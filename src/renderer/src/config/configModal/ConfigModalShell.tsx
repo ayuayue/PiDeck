@@ -56,7 +56,7 @@ export function ConfigModalShell({ open, onRequestClose, sizeClass, saving, hasD
 						) : undefined}
 						<DialogClose asChild>
 							<Button variant="ghost" size="icon-sm" className="size-7" aria-label={t("common.close")} title={t("common.close")}>
-								<X size={16} strokeWidth={2.2} aria-hidden="true" />
+								<X size={16} aria-hidden="true" />
 							</Button>
 						</DialogClose>
 					</div>

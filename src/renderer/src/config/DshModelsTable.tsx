@@ -110,7 +110,7 @@ export function ModelsTable(props: {
 		<div className="grid gap-1">
 			<div className="flex items-center gap-2">
 				<span className="text-caption font-semibold text-muted-foreground">{t("config.dsh.models")}</span>
-				<span className="text-micro text-muted-foreground/70">{inherited ? t("config.dsh.modelsInherited") : t("config.dsh.modelsCustomized", { count: models.length })}</span>
+				<span className="text-micro text-text-tertiary">{inherited ? t("config.dsh.modelsInherited") : t("config.dsh.modelsCustomized", { count: models.length })}</span>
 				{overridden && props.onReset && (
 					<Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-micro text-muted-foreground" disabled={!writable} onClick={props.onReset}>
 						{t("config.dsh.resetModels")}

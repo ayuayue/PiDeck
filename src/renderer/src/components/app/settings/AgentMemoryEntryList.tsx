@@ -308,11 +308,11 @@ export function AgentMemoryEntryList(props: {
 				<TabsList variant="line" className="px-2" aria-label={t("settings.agentMemoryKindLabel")}>
 					<TabsTrigger variant="line" value="memory">
 						{t("settings.agentMemoryTabMemory")}
-						<span className="text-micro tabular-nums opacity-60">{countOf(KIND_TARGETS.memory)}</span>
+						<span className="text-micro tabular-nums text-text-tertiary">{countOf(KIND_TARGETS.memory)}</span>
 					</TabsTrigger>
 					<TabsTrigger variant="line" value="failure">
 						{t("settings.agentMemoryTabFailure")}
-						<span className="text-micro tabular-nums opacity-60">{countOf(KIND_TARGETS.failure)}</span>
+						<span className="text-micro tabular-nums text-text-tertiary">{countOf(KIND_TARGETS.failure)}</span>
 					</TabsTrigger>
 				</TabsList>
 				<TabsContent value={kind} className="mt-0">

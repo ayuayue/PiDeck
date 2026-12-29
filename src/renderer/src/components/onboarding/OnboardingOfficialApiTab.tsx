@@ -65,11 +65,11 @@ export function OnboardingOfficialApiTab({ onConfigured, showToast }: Onboarding
 						onClick={() => selectPreset(item.id)}
 						className={
 							item.id === preset.id
-								? "flex flex-col gap-0.5 rounded-[8px] border-[1.5px] border-[var(--color-accent)] bg-[var(--color-bg-page-raised)] px-2.5 py-1.5 text-left"
-								: "flex flex-col gap-0.5 rounded-[8px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-2.5 py-1.5 text-left hover:border-[var(--color-border-default)]"
+								? "flex flex-col gap-0.5 rounded-md border border-[var(--color-accent)] bg-[var(--color-bg-page-raised)] px-3 py-2 text-left ring-1 ring-[var(--color-accent)]/30"
+								: "flex flex-col gap-0.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-3 py-2 text-left hover:border-[var(--color-border-default)]"
 						}
 					>
-						<span className="flex items-center justify-between gap-1.5 text-control font-medium text-[var(--color-text-primary)]">
+						<span className="flex items-center justify-between gap-1 text-control font-medium text-[var(--color-text-primary)]">
 							<span className="truncate">{item.name}</span>
 							{item.dshMigratable && <span className="shrink-0 rounded-xs bg-[var(--color-bg-muted)] px-1 py-0.5 text-micro text-[var(--color-text-tertiary)]">DSH</span>}
 						</span>
@@ -78,7 +78,7 @@ export function OnboardingOfficialApiTab({ onConfigured, showToast }: Onboarding
 				))}
 			</div>
 
-			<div className="flex flex-col gap-2 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-2.5">
+			<div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 				<div className="flex items-center justify-between gap-2">
 					<span className="text-caption font-medium text-[var(--color-text-primary)]">{t(preset.subKey)}</span>
 					<Button variant="ghost" size="sm" onClick={() => void api.app.openExternal(preset.docsUrl, true).catch(() => undefined)}>
@@ -86,7 +86,7 @@ export function OnboardingOfficialApiTab({ onConfigured, showToast }: Onboarding
 						{t("onboarding.provider.official.getKey")}
 					</Button>
 				</div>
-				<div className="flex items-center gap-1.5">
+				<div className="flex items-center gap-2">
 					<Input value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={preset.placeholder} type="password" autoComplete="off" className="h-8 min-w-0 flex-1 font-mono" onKeyDown={(event) => event.key === "Enter" && void save()} />
 					<Button size="sm" disabled={saving || !apiKey.trim()} onClick={() => void save()}>
 						{saving ? <Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" /> : <KeyRound className="size-3.5" aria-hidden="true" />}
@@ -97,12 +97,12 @@ export function OnboardingOfficialApiTab({ onConfigured, showToast }: Onboarding
 			</div>
 
 			{savedName && (
-				<div className="flex items-center gap-2 rounded-[10px] border border-[var(--color-success)]/25 bg-[var(--color-success-soft)] px-2.5 py-1.5 text-caption text-[var(--color-text-primary)]">
+				<div className="flex items-center gap-2 rounded-lg border border-[var(--color-success)]/25 bg-[var(--color-success-soft)] px-3 py-2 text-caption text-[var(--color-text-primary)]">
 					<Check className="size-4 shrink-0 text-[var(--color-success)]" aria-hidden="true" />
 					<span>{t("onboarding.provider.official.savedCard", { provider: savedName })}</span>
 				</div>
 			)}
-			{error && <div className="rounded-[8px] border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-2.5 py-1.5 text-caption break-words text-[var(--color-danger)]">{error}</div>}
+			{error && <div className="rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-3 py-2 text-caption break-words text-[var(--color-danger)]">{error}</div>}
 		</OnboardingScrollArea>
 	);
 }

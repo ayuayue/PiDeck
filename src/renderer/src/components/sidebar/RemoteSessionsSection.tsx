@@ -78,7 +78,7 @@ function RemoteSessionRow(props: { entry: RemoteSessionEntryView; title: RemoteS
 				) : null}
 				{/* 降级标记：比「暂定」更轻（同色系更淡、无背景），只说明「这次没读到文件尾」，不是错误。 */}
 				{tailDegraded ? (
-					<span data-testid="remote-session-tail-degraded" className="shrink-0 rounded px-1 text-micro leading-4 text-muted-foreground/70">
+					<span data-testid="remote-session-tail-degraded" className="shrink-0 rounded px-1 text-micro leading-4 text-text-tertiary">
 						{t("sidebar.remoteSessions.tailDegraded")}
 					</span>
 				) : null}

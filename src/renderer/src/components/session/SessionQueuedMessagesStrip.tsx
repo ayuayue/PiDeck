@@ -62,7 +62,7 @@ export function SessionQueuedMessagesStrip(props: { sessionId: string }) {
 			<div className="flex h-9 w-full shrink-0 items-center gap-2 px-3">
 				<Clock size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" />
 				<span className="shrink-0 text-control font-medium leading-6 text-foreground">{t("sessionQueue.title")}</span>
-				<span className="shrink-0 rounded-full bg-bg-active px-2 text-micro leading-5 text-text-tertiary">{items.length}</span>
+				<span className="shrink-0 rounded-sm bg-bg-active px-2 text-micro leading-5 text-text-tertiary">{items.length}</span>
 			</div>
 			{/* 限高滚动列表：行必须 shrink-0——overflow-hidden 行在 flex 列里 min-height
 			    被清零会触发整体压扁（见 AGENTS.md 待办条排版事故），先例 SessionTodoStrip。 */}

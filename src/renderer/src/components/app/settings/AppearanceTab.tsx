@@ -283,7 +283,7 @@ export const AppearanceTab = memo(function AppearanceTab(props: AppearanceTabPro
 							aria-label={t("settings.zoomOut")}
 							title={t("settings.zoomOut")}
 						>
-							<Minus size={16} strokeWidth={2.2} aria-hidden="true" />
+							<Minus size={16} aria-hidden="true" />
 						</Button>
 						<output className="min-w-8 text-center font-brand text-control font-semibold text-foreground" aria-live="polite">
 							{Math.round(draft.zoomFactor * 100)}%
@@ -297,7 +297,7 @@ export const AppearanceTab = memo(function AppearanceTab(props: AppearanceTabPro
 							title={t("settings.zoomIn")}
 							onClick={() => changeZoomFactor(ZOOM_FACTOR_STEP)}
 						>
-							<Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+							<Plus size={16} aria-hidden="true" />
 						</Button>
 					</div>
 				</SettingRow>
@@ -568,7 +568,7 @@ const AppearanceStylePicker = memo(function AppearanceStylePicker(props: { value
 							)}
 						</span>
 						<span className="text-control leading-tight text-foreground">{t(preset.labelKey)}</span>
-						{selected && <Check className="absolute right-1 top-1 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
+						{selected && <Check className="absolute right-1 top-1 size-3.5 text-[var(--color-accent)]" aria-hidden="true" />}
 					</button>
 				);
 			})}
@@ -614,7 +614,7 @@ const AppearancePalettePicker = memo(function AppearancePalettePicker(props: { v
 							</span>
 						</span>
 						<span className="text-control leading-tight text-foreground">{t(preset.labelKey)}</span>
-						{selected && <Check className="absolute right-1 top-1 size-3.5 text-[var(--color-accent)]" strokeWidth={3} aria-hidden="true" />}
+						{selected && <Check className="absolute right-1 top-1 size-3.5 text-[var(--color-accent)]" aria-hidden="true" />}
 					</button>
 				);
 			})}

@@ -221,11 +221,11 @@ export function ToolResult({ tool = null, title, children, status = "running", k
 							<ActionSwapRollText value={titleKey}>{title}</ActionSwapRollText>
 						</span>
 						{meta ? (
-							<span className="shrink-0 text-xs text-muted-foreground/60">
+							<span className="shrink-0 text-xs text-text-tertiary">
 								<ActionSwapRollText value={metaKey}>{meta}</ActionSwapRollText>
 							</span>
 						) : null}
-						<span className="min-w-0 truncate font-mono text-micro text-muted-foreground/55">
+						<span className="min-w-0 truncate font-mono text-micro text-text-tertiary">
 							<ActionSwapRollText value={toolKey}>{tool}</ActionSwapRollText>
 						</span>
 					</span>
@@ -261,7 +261,7 @@ export function ToolResult({ tool = null, title, children, status = "running", k
 										<RotateCcw className="size-3.5" />
 									</ToolResultAction>
 								) : null}
-								<span className="ml-auto text-micro text-muted-foreground/55">
+								<span className="ml-auto text-micro text-text-tertiary">
 									<ActionSwapRollText value={status}>{statusLabel}</ActionSwapRollText>
 								</span>
 							</div>

@@ -156,7 +156,7 @@ export function SessionTree(props: {
 	if (!hasRows) {
 		if (onlyInGroups)
 			return (
-				<div className="px-2 py-1 text-caption text-muted-foreground/70" data-testid="sessions-in-groups-only">
+				<div className="px-2 py-1 text-caption text-text-tertiary" data-testid="sessions-in-groups-only">
 					{t("sidebar.sessionsOnlyInGroups")}
 				</div>
 			);

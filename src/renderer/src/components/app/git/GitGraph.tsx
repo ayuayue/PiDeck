@@ -688,7 +688,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 					{!loading && !error && !commits.length && (
 						/* 空仓库/无匹配提交：居中图标 + 文案的完成态，替代顶部一行小灰字（面板主体留白时缺少视觉锚点） */
 						<div className="flex min-h-[120px] flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center">
-							<GitBranch aria-hidden="true" size={26} strokeWidth={1.5} className="text-text-tertiary" />
+							<GitBranch aria-hidden="true" size={26} className="text-text-tertiary" />
 							<div className="text-control font-medium text-[var(--git-desc-fg)]">{t("git.noCommits")}</div>
 						</div>
 					)}

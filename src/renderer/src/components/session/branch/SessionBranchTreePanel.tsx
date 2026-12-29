@@ -31,9 +31,9 @@ type PanelState = { kind: "loading" } | { kind: "empty" } | { kind: "tree"; tree
 const BRANCH_TREE_TIMEOUT_MS = 30_000;
 
 function nodeRoleIcon(role: string | undefined): ReactNode {
-	if (role === "user") return <User size={12} strokeWidth={1.8} aria-hidden="true" />;
-	if (role === "assistant") return <Bot size={12} strokeWidth={1.8} aria-hidden="true" />;
-	return <Sparkles size={12} strokeWidth={1.8} aria-hidden="true" />;
+	if (role === "user") return <User size={12} aria-hidden="true" />;
+	if (role === "assistant") return <Bot size={12} aria-hidden="true" />;
+	return <Sparkles size={12} aria-hidden="true" />;
 }
 
 /** 行文案：优先预览文本；没有预览的结构节点给本地化名字，兜底显示原始类型。 */
@@ -49,7 +49,7 @@ function rowLabel(row: BranchRow): string {
 function BranchTreeEmpty(props: { text: string }) {
 	return (
 		<div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-			<ListTree size={18} strokeWidth={1.6} className="text-text-tertiary" aria-hidden="true" />
+			<ListTree size={18} className="text-text-tertiary" aria-hidden="true" />
 			<p className="text-xs leading-5 text-text-secondary">{props.text}</p>
 		</div>
 	);
@@ -331,7 +331,7 @@ export function SessionBranchTreePanel(props: { forkAtEntry: (entryId: string, f
 						title={t("session.branchTree.forkHere")}
 						aria-label={t("session.branchTree.forkHere")}
 					>
-						<GitFork size={12} strokeWidth={1.8} aria-hidden="true" />
+						<GitFork size={12} aria-hidden="true" />
 					</button>
 				) : null}
 			</div>
@@ -349,18 +349,18 @@ export function SessionBranchTreePanel(props: { forkAtEntry: (entryId: string, f
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex shrink-0 items-center gap-1 px-3 pb-1 pt-2 text-xs font-semibold text-foreground">
-				<ListTree size={13} strokeWidth={1.8} aria-hidden="true" />
+				<ListTree size={13} aria-hidden="true" />
 				{t("session.branchTree.title")}
 				<span className="ml-auto flex items-center gap-1 text-micro font-normal text-text-tertiary">
 					{state.kind === "tree" ? <span className="mr-1">{t("session.branchTree.nodeCount", { count: nodeCount })}</span> : null}
 					<button type="button" className="rounded p-1 hover:bg-muted" onClick={expandAll} title={t("session.branchTree.expandAll")} aria-label={t("session.branchTree.expandAll")}>
-						<ChevronsUpDown size={12} strokeWidth={1.8} aria-hidden="true" />
+						<ChevronsUpDown size={12} aria-hidden="true" />
 					</button>
 					<button type="button" className="rounded p-1 hover:bg-muted" onClick={collapseAll} title={t("session.branchTree.collapseAll")} aria-label={t("session.branchTree.collapseAll")}>
-						<ChevronsDownUp size={12} strokeWidth={1.8} aria-hidden="true" />
+						<ChevronsDownUp size={12} aria-hidden="true" />
 					</button>
 					<button type="button" className="rounded p-1 hover:bg-muted" onClick={() => setRefreshKey((key) => key + 1)} title={t("session.branchTree.refresh")} aria-label={t("session.branchTree.refresh")}>
-						<RefreshCw size={12} strokeWidth={1.8} aria-hidden="true" />
+						<RefreshCw size={12} aria-hidden="true" />
 					</button>
 				</span>
 			</div>

@@ -38,11 +38,14 @@
     --color-bg-app: #ffffff;
     --color-bg-sidebar: #f7f7f7;
     --color-bg-panel: #ffffff;
+    --color-bg-page: var(--color-bg-panel);
     --color-bg-page-raised: color-mix(in srgb, var(--color-bg-sidebar) 62.5%, var(--color-bg-panel));
     --color-bg-popover: #ffffff;
+    --color-bg-input: #ffffff;
     --color-bg-muted: #f4f4f4;
     --color-bg-hover: #eaeaea;
     --color-bg-active: #e4e4e4;
+    --color-surface-ink-subtle: color-mix(in srgb, var(--color-text-primary) 3%, transparent);
     --color-text-primary: #202124;
     --color-text-secondary: #4a4a4a;
     --color-text-tertiary: #666666;
@@ -52,26 +55,44 @@
     --color-border-default: rgba(13, 13, 13, 0.13);
     --color-border-strong: rgba(13, 13, 13, 0.17);
     --color-accent: #18181b;
+    --color-accent-strong: #09090b;
     --color-accent-soft: #e5e7eb;
     --color-danger: #b42318;
+    --color-danger-soft: #fdecea;
     --color-success: #14703a;
+    --color-success-soft: #dcfce7;
     --color-warning: #854d0e;
     --color-info: #1d4ed8;
+    --color-thinking: #6366f1;
+    --color-identity-tool: #0369a1;
+    --color-identity-agent: #6d28d9;
+    --color-identity-source: #0e7490;
+    --color-identity-source-alt: #4338ca;
+    --radius-xs: 4px;
     --radius-sm: 6px;
     --radius-md: 8px;
     --radius-lg: 10px;
+    --radius-xl: 12px;
+    --radius-pill: 999px;
     --shadow-popover: 0 4px 6px -1px rgba(9, 9, 11, 0.1), 0 2px 4px -2px rgba(9, 9, 11, 0.1);
+    --shadow-composer-lifted: 0 2px 12px rgba(9, 9, 11, 0.06), 0 1px 3px rgba(9, 9, 11, 0.04);
+    --shadow-composer-focused: inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 22%, transparent), 0 4px 18px rgba(9, 9, 11, 0.08), 0 1px 4px rgba(9, 9, 11, 0.05);
     --font-family-base: -apple-system, "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-    --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Cascadia Code", "Microsoft YaHei UI", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans CJK SC", monospace;
-    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Noto Sans CJK SC", monospace;
+    --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
     --duration-fast: 120ms;
+    --duration-base: 200ms;
+    --duration-slow: 320ms;
   }
   :root[data-theme="dark"] {
     --color-bg-app: #121212;
     --color-bg-sidebar: #141414;
     --color-bg-panel: #1a1a1a;
+    --color-bg-page: var(--color-bg-panel);
     --color-bg-page-raised: var(--color-bg-panel);
     --color-bg-popover: color-mix(in srgb, var(--color-bg-panel) 95%, white);
+    --color-bg-input: var(--color-bg-panel);
     --color-bg-muted: #262626;
     --color-bg-hover: #262626;
     --color-bg-active: #333333;
@@ -84,12 +105,22 @@
     --color-border-default: rgba(255, 255, 255, 0.09);
     --color-border-strong: rgba(255, 255, 255, 0.14);
     --color-accent: #fafafa;
+    --color-accent-strong: #e4e4e7;
     --color-accent-soft: #2a2a2a;
     --color-danger: #f87171;
+    --color-danger-soft: #3a1d1d;
     --color-success: #4ade80;
+    --color-success-soft: #14291c;
     --color-warning: #fbbf24;
     --color-info: #60a5fa;
+    --color-thinking: #818cf8;
+    --color-identity-tool: #7dd3fc;
+    --color-identity-agent: #c4b5fd;
+    --color-identity-source: #67e8f9;
+    --color-identity-source-alt: #a5b4fc;
     --shadow-popover: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+    --shadow-composer-lifted: 0 2px 16px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-composer-focused: inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 28%, transparent), 0 6px 22px rgba(0, 0, 0, 0.46), 0 2px 5px rgba(0, 0, 0, 0.32);
   }
   :root[data-bg-image="on"] {
     --color-bg-app: linear-gradient(135deg, #c9d6ff 0%, #e2e2e2 50%, #fbc2eb 100%);
@@ -103,9 +134,11 @@
   }
   :root[data-appearance="terminal"] {
     --font-family-base: var(--font-family-mono);
+    --radius-xs: 0px;
     --radius-sm: 0px;
     --radius-md: 0px;
     --radius-lg: 0px;
+    --radius-xl: 0px;
   }
   * { box-sizing: border-box; }
   body {
@@ -129,7 +162,7 @@
     border: 1px solid var(--color-border-default);
     border-radius: var(--radius-lg);
     overflow: hidden;
-    transition: width var(--duration-fast) var(--ease-out);
+    transition: width var(--duration-fast) var(--ease-out-quint);
   }
 </style>
 </head>
@@ -166,7 +199,7 @@
 </html>
 ```
 
-> 迁回 React 时注意：`--color-accent` 在 Tailwind utility 中映射的是 **`bg-primary` / `text-primary`**，切勿误写成 `text-accent`（那会解析成 `--color-bg-active` 悬停灰面导致字底同色消失）。
+> 迁回 React 时注意 Tailwind v4 的 accent/primary 映射规则（`bg-primary` / `text-primary` 与 `text-accent` 的区别），详见 `docs/ui-and-css.md`。
 
 ## 4. 交付给用户拍板时的汇报格式
 

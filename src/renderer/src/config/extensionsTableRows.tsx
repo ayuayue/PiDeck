@@ -79,7 +79,7 @@ export function ExtensionTableRow(props: {
 				<div className="flex min-w-0 flex-col gap-1">
 					<div className="flex min-w-0 items-center gap-2">
 						{/* 禁用态弱化名称，避免与启用扩展抢视觉层级 */}
-						<strong className={`truncate text-control font-medium text-foreground${disabled ? " opacity-50" : ""}`}>{name}</strong>
+						<strong className={`truncate text-control font-medium ${disabled ? "text-text-tertiary" : "text-foreground"}`}>{name}</strong>
 						{extension.builtIn && <span className="text-micro text-muted-foreground">{t("common.builtIn")}</span>}
 						{/* 本地目录包（pi install <dir>）：来源是路径而非 registry 版本，单独标注避免与 npm 包混淆 */}
 						{extension.local && <span className="text-micro text-muted-foreground">{t("config.source.local")}</span>}
@@ -122,7 +122,7 @@ export function ExtensionTableRow(props: {
 							{props.updatingOne ? t("config.extensionUpdatingOne") : t("config.extensionUpdateOne")}
 						</Button>
 						<Button size="xs" variant="ghost" onClick={() => props.onCopyUpdateCommand(extension)}>
-							<Copy size={13} strokeWidth={1.8} className="mr-1" aria-hidden="true" />
+							<Copy size={13} className="mr-1" aria-hidden="true" />
 							{t("config.extensionCopyUpdateCommand")}
 						</Button>
 					</div>
@@ -134,7 +134,7 @@ export function ExtensionTableRow(props: {
 					{remote && extension.local && !isPackageSource(extension.source) && extension.path && <RemoteExtensionSourceButton path={extension.path} onSaved={() => {}} />}
 					{/* 文件位置：真实安装路径（主进程按项目边界授权打开） */}
 					<Button variant="ghost" size="icon-sm" className="size-7" disabled={!extension.path} onClick={() => props.onShowInFolder(extension)} title={t(remote ? "remoteResources.copyPath" : "config.openExtensionLocation")}>
-						<FolderOpen size={14} strokeWidth={1.8} />
+						<FolderOpen size={14} />
 					</Button>
 					{/* 启停开关：Switch 轨道着色（启用 = 主题色填充），避免 Toggle 图标几乎无视觉差;
 					    内置扩展也复用 extensions:toggle；项目作用域下继承的全局行只写项目覆盖，
@@ -149,12 +149,12 @@ export function ExtensionTableRow(props: {
 					{/* 内置行卸载（removeBuiltIn）：不限于启用态——已禁用的内置扩展同样可移除，避免「先禁用就再也即不掉」 */}
 					{extension.builtIn && !inherited && !remote && (
 						<Button variant="ghost" size="icon-sm" className="size-7" disabled={props.removingBuiltIn} onClick={() => props.onRemoveBuiltIn(extension)} title={props.removingBuiltIn ? t("config.uninstalling") : t("config.uninstall")}>
-							<Trash2 size={14} strokeWidth={1.8} />
+							<Trash2 size={14} />
 						</Button>
 					)}
 					{!extension.builtIn && !inherited && (
 						<Button variant="ghost" size="icon-sm" className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={props.uninstalling} onClick={() => props.onUninstall(extension)} title={props.uninstalling ? t("config.uninstalling") : t("config.uninstall")}>
-							<Trash2 size={14} strokeWidth={1.8} />
+							<Trash2 size={14} />
 						</Button>
 					)}
 				</div>
@@ -210,13 +210,13 @@ export function DiscoveredExtensionRow(props: {
 						{/* 打开安装位置：对齐已装行的文件夹按钮（disabled={!item.path}）。 */}
 						{props.onShowInFolder && (
 							<Button variant="ghost" size="icon-sm" className="size-7" disabled={!item.path} onClick={() => props.onShowInFolder?.(item)} title={t("config.openExtensionLocation")}>
-								<FolderOpen size={14} strokeWidth={1.8} />
+								<FolderOpen size={14} />
 							</Button>
 						)}
 						{/* 整包更新 = `pi upgrade <source>`：与已装行同一回路（updateOne），仅项目包行提供。 */}
 						{actionable && props.onUpdate && (
 							<Button variant="ghost" size="icon-sm" className="size-7" disabled={props.updating || props.uninstalling} onClick={() => props.onUpdate?.(item)} title={props.updating ? t("config.extensionUpdatingOne") : t("config.extensionUpdateOne")}>
-								<RefreshCw size={14} strokeWidth={1.8} className={props.updating ? "animate-pideck-spin" : undefined} />
+								<RefreshCw size={14} className={props.updating ? "animate-pideck-spin" : undefined} />
 							</Button>
 						)}
 						{actionable && (
@@ -232,7 +232,7 @@ export function DiscoveredExtensionRow(props: {
 								/>
 								{/* 卸载 = `pi remove <source> -l`：只删项目层记账、不动全局缓存；确认弹窗在 ConfigModal。 */}
 								<Button variant="ghost" size="icon-sm" className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={props.uninstalling} onClick={() => props.onUninstall?.(item)} title={props.uninstalling ? t("config.uninstalling") : t("config.uninstall")}>
-									<Trash2 size={14} strokeWidth={1.8} />
+									<Trash2 size={14} />
 								</Button>
 							</>
 						)}

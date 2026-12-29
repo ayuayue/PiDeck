@@ -244,7 +244,7 @@ export function ImageGeneration({ children, status = "generating", label, prompt
 						) : null}
 					</AnimatePresence>
 
-					{resolution ? <span className="absolute top-2 right-2 z-10 rounded-full bg-background/75 px-2 py-1 font-mono text-micro tabular-nums text-muted-foreground">{resolution}</span> : null}
+					{resolution ? <span className="absolute top-2 right-2 z-10 rounded-md bg-background/75 px-2 py-1 font-mono text-micro tabular-nums text-muted-foreground">{resolution}</span> : null}
 				</div>
 
 				{showStatus || prompt ? (
@@ -278,7 +278,7 @@ export function ImageGeneration({ children, status = "generating", label, prompt
 						onClick={onRetry}
 						whileTap={reduce ? undefined : { scale: 0.96 }}
 						transition={SPRING_PRESS}
-						className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+						className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						<RotateCcw aria-hidden="true" className="size-4" />
 						Try again

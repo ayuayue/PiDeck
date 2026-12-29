@@ -158,8 +158,8 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 					onClick={() => void selectEngine("pi")}
 					className={
 						engine === "pi"
-							? "flex flex-col gap-1.5 rounded-[10px] border-[1.5px] border-[var(--color-accent)] bg-[var(--color-bg-page-raised)] p-3 text-left"
-							: "flex flex-col gap-1.5 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3 text-left hover:border-[var(--color-border-default)]"
+							? "flex flex-col gap-2 rounded-lg border border-[var(--color-accent)] bg-[var(--color-bg-page-raised)] p-3 text-left ring-1 ring-[var(--color-accent)]/30"
+							: "flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3 text-left hover:border-[var(--color-border-default)]"
 					}
 				>
 					<div className="flex items-center justify-between">
@@ -168,12 +168,12 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 							<span>{t("onboarding.env.engine.piName")}</span>
 						</span>
 						{piInstalled ? (
-							<span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-success-soft)] px-1.5 py-0.5 text-micro font-medium text-[var(--color-success)]">
+							<span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-success-soft)] px-1.5 py-0.5 text-micro font-medium text-[var(--color-success)]">
 								<Check className="size-3" aria-hidden="true" />
 								{t("onboarding.env.ready")}
 							</span>
 						) : (
-							<span className="rounded-full bg-[var(--color-bg-muted)] px-1.5 py-0.5 text-micro text-[var(--color-text-tertiary)]">{t("onboarding.env.recommended")}</span>
+							<span className="rounded-md bg-[var(--color-bg-muted)] px-1.5 py-0.5 text-micro text-[var(--color-text-tertiary)]">{t("onboarding.env.recommended")}</span>
 						)}
 					</div>
 					<span className="text-caption leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.env.engine.piDesc")}</span>
@@ -185,8 +185,8 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 					onClick={() => void selectEngine("dsh")}
 					className={
 						engine === "dsh"
-							? "flex flex-col gap-1.5 rounded-[10px] border-[1.5px] border-[var(--color-accent)] bg-[var(--color-bg-page-raised)] p-3 text-left"
-							: "flex flex-col gap-1.5 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3 text-left hover:border-[var(--color-border-default)]"
+							? "flex flex-col gap-2 rounded-lg border border-[var(--color-accent)] bg-[var(--color-bg-page-raised)] p-3 text-left ring-1 ring-[var(--color-accent)]/30"
+							: "flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3 text-left hover:border-[var(--color-border-default)]"
 					}
 				>
 					<div className="flex items-center justify-between">
@@ -195,12 +195,12 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 							<span>DSH</span>
 						</span>
 						{dshInstalled ? (
-							<span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-success-soft)] px-1.5 py-0.5 text-micro font-medium text-[var(--color-success)]">
+							<span className="inline-flex items-center gap-1 rounded-md bg-[var(--color-success-soft)] px-1.5 py-0.5 text-micro font-medium text-[var(--color-success)]">
 								<Check className="size-3" aria-hidden="true" />
 								{t("onboarding.env.ready")}
 							</span>
 						) : (
-							<span className="rounded-full bg-[var(--color-bg-muted)] px-1.5 py-0.5 text-micro text-[var(--color-text-tertiary)]">{t("onboarding.env.optional")}</span>
+							<span className="rounded-md bg-[var(--color-bg-muted)] px-1.5 py-0.5 text-micro text-[var(--color-text-tertiary)]">{t("onboarding.env.optional")}</span>
 						)}
 					</div>
 					<span className="text-caption leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.env.engine.dshDesc")}</span>
@@ -210,9 +210,9 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 
 			{/* Pi 运行环境面板 */}
 			{engine === "pi" && (
-				<div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+				<div className="flex flex-col gap-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 					{piInstalled ? (
-						<div className="flex items-center gap-2.5">
+						<div className="flex items-center gap-3">
 							<span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--color-success-soft)] text-[var(--color-success)]">
 								<Check className="size-4" aria-hidden="true" />
 							</span>
@@ -231,7 +231,7 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 						<div className="flex flex-col gap-2">
 							<div className="text-control font-semibold text-[var(--color-text-primary)]">{t("onboarding.env.wslTitle")}</div>
 							<p className="text-caption leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.env.wslDesc", { distro: settings.wslDistro || "WSL" })}</p>
-							<div className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2.5 py-2 font-mono text-micro text-[var(--color-text-primary)]">
+							<div className="flex items-center justify-between gap-2 rounded-md bg-[var(--color-surface-ink-subtle)] px-3 py-2 font-mono text-micro text-[var(--color-text-primary)]">
 								<span className="truncate">{WSL_INSTALL_COMMAND}</span>
 								<Button variant="secondary" size="sm" onClick={() => void copyTextWithCopiedNotice(WSL_INSTALL_COMMAND)}>
 									<Copy className="size-3.5" aria-hidden="true" />
@@ -246,7 +246,7 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 							</div>
 						</div>
 					) : (
-						<div className="flex flex-col gap-2.5">
+						<div className="flex flex-col gap-3">
 							<div className="flex items-center justify-between gap-2">
 								<div className="flex flex-col">
 									<span className="text-control font-semibold text-[var(--color-text-primary)]">{t("onboarding.env.installTitle")}</span>
@@ -259,13 +259,13 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 							</div>
 
 							{(piBusy || progress.phase > 0) && (
-								<div className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2.5 py-2">
+								<div className="flex flex-col gap-2 rounded-md bg-[var(--color-surface-ink-subtle)] px-3 py-2">
 									<div className="flex items-center justify-between text-caption">
-										<span className="flex items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
+										<span className="flex items-center gap-2 font-medium text-[var(--color-text-primary)]">
 											{piBusy ? <Loader2 className="size-3.5 animate-pideck-spin text-[var(--color-accent)]" aria-hidden="true" /> : <ShieldCheck className="size-3.5 text-[var(--color-success)]" aria-hidden="true" />}
 											{phaseLabel}
 										</span>
-										<span className="font-mono text-micro text-[var(--color-text-secondary)]">
+										<span className="font-mono text-micro text-[var(--color-text-secondary)] tabular-nums">
 											{progress.bytesText ? `${progress.bytesText} · ` : ""}
 											{progress.percent}%
 										</span>
@@ -278,11 +278,11 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 							)}
 
 							{failureText && (
-								<div className="flex items-start gap-1.5 rounded-[8px] border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-2.5 py-1.5 text-caption text-[var(--color-danger)]">
+								<div className="flex items-start gap-2 rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-3 py-2 text-caption text-[var(--color-danger)]">
 									<span className="min-w-0 break-words">{failureText}</span>
 								</div>
 							)}
-							{guide.alreadyInstalled.length > 0 && !piInstalled && <div className="rounded-[8px] border border-[var(--color-warning)]/25 bg-[var(--color-warning-soft)] px-2.5 py-1.5 text-caption text-[var(--color-text-secondary)]">{t("onboarding.env.alreadyInstalledHint")}</div>}
+							{guide.alreadyInstalled.length > 0 && !piInstalled && <div className="rounded-md border border-[var(--color-warning)]/25 bg-[var(--color-warning-soft)] px-3 py-2 text-caption text-[var(--color-text-secondary)]">{t("onboarding.env.alreadyInstalledHint")}</div>}
 						</div>
 					)}
 				</div>
@@ -290,9 +290,9 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 
 			{/* DSH 页内直装面板 */}
 			{engine === "dsh" && (
-				<div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+				<div className="flex flex-col gap-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 					{dshInstalled ? (
-						<div className="flex items-center gap-2.5">
+						<div className="flex items-center gap-3">
 							<span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--color-success-soft)] text-[var(--color-success)]">
 								<Check className="size-4" aria-hidden="true" />
 							</span>
@@ -304,7 +304,7 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 							</div>
 						</div>
 					) : (
-						<div className="flex flex-col gap-2.5">
+						<div className="flex flex-col gap-3">
 							<div className="flex items-center justify-between gap-2">
 								<div className="flex flex-col">
 									<span className="text-control font-semibold text-[var(--color-text-primary)]">{t("onboarding.env.dshInstallTitle")}</span>
@@ -316,17 +316,17 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 								</Button>
 							</div>
 							{(dshInstalling || dshProgress.phase !== null) && dshProgress.phase !== "done" && (
-								<div className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2.5 py-2">
+								<div className="flex flex-col gap-2 rounded-md bg-[var(--color-surface-ink-subtle)] px-3 py-2">
 									<div className="flex items-center justify-between text-caption">
 										<span className="font-medium text-[var(--color-text-primary)]">{t("onboarding.env.dshInstallingLabel")}</span>
-										<span className="font-mono text-micro text-[var(--color-text-secondary)]">{dshProgress.percent}%</span>
+										<span className="font-mono text-micro text-[var(--color-text-secondary)] tabular-nums">{dshProgress.percent}%</span>
 									</div>
 									<div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-border-default)]">
 										<div className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-base" style={{ width: `${dshProgress.percent}%` }} />
 									</div>
 								</div>
 							)}
-							{dshError && <div className="rounded-[8px] border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-2.5 py-1.5 text-caption text-[var(--color-danger)]">{dshError}</div>}
+							{dshError && <div className="rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-3 py-2 text-caption text-[var(--color-danger)]">{dshError}</div>}
 						</div>
 					)}
 				</div>
@@ -334,12 +334,12 @@ export function OnboardingEnvStep(props: OnboardingEnvStepProps) {
 
 			{/* 折叠诊断区：保留 Node/npm 真实状态给排障，不打扰新手主流程 */}
 			<div className="flex flex-col gap-2">
-				<button type="button" onClick={() => setAdvancedOpen((v) => !v)} className="inline-flex w-fit items-center gap-1.5 text-caption text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]">
+				<button type="button" onClick={() => setAdvancedOpen((v) => !v)} className="inline-flex w-fit items-center gap-1 text-caption text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]">
 					<Terminal className="size-3.5" aria-hidden="true" />
 					{t(advancedOpen ? "onboarding.env.advancedHide" : "onboarding.env.advancedShow")}
 				</button>
 				{advancedOpen && (
-					<div className="flex flex-col gap-1.5 rounded-[8px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-2.5 py-2 text-micro text-[var(--color-text-secondary)]">
+					<div className="flex flex-col gap-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-3 py-2 text-micro text-[var(--color-text-secondary)]">
 						<div className="flex items-center justify-between">
 							<span>{t("onboarding.env.advNode")}</span>
 							<span className="font-mono">{guide.nodeStatus?.installed ? guide.nodeStatus.version : guide.nodeStatus?.systemNodeAvailable ? (guide.nodeStatus.systemNodeVersion ?? "system") : t("onboarding.env.advMissing")}</span>

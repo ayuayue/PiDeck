@@ -320,18 +320,6 @@
   --image-preview-control-bg: rgba(255, 255, 255, 0.12);
   --image-preview-control-bg-hover: rgba(255, 255, 255, 0.22);
   --image-thumbnail-remove-bg: rgba(0, 0, 0, 0.6);
-  --brand-wordmark-gradient: linear-gradient(
-    120deg,
-    var(--color-brand-green) 0%,
-    var(--color-brand-blue) 54%,
-    var(--color-brand-amber) 100%
-  );
-  --brand-wordmark-underline: linear-gradient(
-    90deg,
-    var(--color-brand-green) 0%,
-    color-mix(in srgb, var(--color-brand-blue) 48%, transparent) 52%,
-    transparent 100%
-  );
   /* boot 页品牌 logo 底色：与 build/icon.svg 图标同一套黑渐变，不跟随主题色 */
   --logo-boot-gradient: linear-gradient(
     145deg,
@@ -1280,7 +1268,7 @@ select:focus-visible {
   border-radius: 26px;
   background: transparent;
   color: var(--color-text-inverse);
-  box-shadow: 0 18px var(--space-10) rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-lg);
 }
 .boot-logo svg,
 .boot-logo img {
@@ -2104,7 +2092,7 @@ select:focus-visible {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   padding: var(--space-4);
-  box-shadow: var(--shadow-xl);
+  box-shadow: var(--shadow-modal);
   z-index: 1000;
   animation: worktree-dialog-in 0.16s ease-out;
 }
@@ -2447,8 +2435,7 @@ select:focus-visible {
   width: 1px;
   /* 中性灰，不用 border-strong/accent：绿色主题下硬线+阴影会显得发绿 */
   background: color-mix(in srgb, var(--color-border-subtle) 50%, transparent);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--color-border-subtle) 26%, transparent);
-  transition: background 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+  transition: background 0.18s ease, opacity 0.18s ease;
   pointer-events: none;
 }
 /* 视觉命中提示区（库本身还有 resizeTargetMinimumSize 放大） */
@@ -2471,7 +2458,6 @@ select:focus-visible {
   left: 0;
   width: 1.5px;
   background: color-mix(in srgb, var(--color-text-tertiary) 55%, transparent);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--color-text-tertiary) 30%, transparent);
   opacity: 1;
 }
 

@@ -55,13 +55,13 @@ export function SessionGroupNewSessionDialog(props: { group: SessionGroup; scope
 			}}
 		>
 			<DialogContent showCloseButton={false} className="flex max-h-[min(620px,calc(100vh-var(--space-12)))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(460px,calc(100vw-var(--space-12)))]">
-				<DialogHeader className="flex-row items-start justify-between gap-3 px-5 py-4">
+				<DialogHeader className="flex-row items-start justify-between gap-3 px-4 py-4">
 					<div className="flex min-w-0 flex-col gap-1 text-left">
 						<DialogTitle>{t("sidebar.sessionGroupNewSessionTitle", { name: props.group.name })}</DialogTitle>
 						<DialogDescription className="text-label">{t("sidebar.sessionGroupNewSessionDesc")}</DialogDescription>
 					</div>
 					<Button variant="ghost" size="icon" className="-mt-1 shrink-0" aria-label={t("common.close")} title={t("common.close")} disabled={busy} onClick={props.onClose}>
-						<X size={18} strokeWidth={2.2} aria-hidden="true" />
+						<X size={18} aria-hidden="true" />
 					</Button>
 				</DialogHeader>
 
@@ -69,13 +69,13 @@ export function SessionGroupNewSessionDialog(props: { group: SessionGroup; scope
 					{projects.length === 0 ? (
 						<p className="px-2 py-10 text-center text-body text-muted-foreground">{t("sidebar.sessionGroupNewSessionNoProjects")}</p>
 					) : (
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-2">
 							<VirtualStack
 								scrollRef={projectScrollRef}
 								items={projects}
 								getKey={(project) => project.id}
 								estimateHeight={60}
-								rowClassName="pb-1.5"
+								rowClassName="pb-2"
 								renderItem={(project) => {
 									const path = "locator" in project ? project.locator.remotePath : project.path;
 									const isActive = project.id === props.activeProjectId;
@@ -84,14 +84,14 @@ export function SessionGroupNewSessionDialog(props: { group: SessionGroup; scope
 										<button
 											type="button"
 											disabled={busy}
-											className={cn("flex w-full items-center gap-2.5 rounded-md border border-border-subtle bg-bg-panel px-3 py-2 text-left transition-colors duration-fast hover:border-border-strong hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60", isCreating && "border-primary/50 bg-bg-active")}
+											className={cn("flex w-full items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-3 py-2 text-left transition-colors duration-fast hover:border-border-strong hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60", isCreating && "border-primary/50 bg-bg-active")}
 											onClick={() => void createInProject(project)}
 										>
 											<Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 											<span className="min-w-0 flex-1">
-												<span className="flex items-center gap-1.5">
+												<span className="flex items-center gap-2">
 													<span className="truncate text-control font-medium text-text-primary">{project.name}</span>
-													{isActive ? <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-micro text-primary">{t("sidebar.sessionGroupNewSessionCurrent")}</span> : null}
+													{isActive ? <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-micro text-primary">{t("sidebar.sessionGroupNewSessionCurrent")}</span> : null}
 												</span>
 												<span className="block truncate font-mono text-micro text-muted-foreground" title={path}>
 													{path}
@@ -107,11 +107,11 @@ export function SessionGroupNewSessionDialog(props: { group: SessionGroup; scope
 				</div>
 
 				{error ? (
-					<p role="alert" className="shrink-0 border-b border-border-subtle px-5 py-2 text-caption text-destructive">
+					<p role="alert" className="shrink-0 border-b border-border-subtle px-4 py-2 text-caption text-destructive">
 						{error}
 					</p>
 				) : null}
-				<DialogFooter className="px-5 py-3">
+				<DialogFooter className="px-4 py-3">
 					<Button variant="ghost" onClick={props.onClose} disabled={busy}>
 						{t("common.cancel")}
 					</Button>

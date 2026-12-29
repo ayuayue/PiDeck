@@ -9,16 +9,12 @@ description: "新增、修改或检查 PiDeck 任何前端页面、组件或样�
 > 所有前端改动先执行 §0，交付前执行 §5–6。§1–4 的桌面规则只适用于桌面 renderer；Web / 手机壳沿用 `src/renderer/src/web/web.css`，文档站沿用本站主题，不套桌面控件高度、热区和皮肤。
 > 参考文件：
 > - `references/html-prototype-playbook.md`（单文件 HTML 交互原型标准、真实 `foundation.css` Token 模板、宽度滑块与对比交互）
-> - `references/visual-qa-and-tools.md`（`build:fast` + Playwright 截图自查、8 点视觉审查表、外部开源工具协作边界）
+> - `references/visual-qa-and-tools.md`（`build:fast` + Playwright 截图自查、9 点视觉审查表、外部开源工具协作边界）
 
 ## 红线
 
-- **审美真源唯一**：一切颜色、字号、间距、圆角、阴影以 `DESIGN.md`（"The Ink Workbench"）与 `docs/ui-and-css.md` 为准；禁止引入外部“落地页风”渐变、玻璃拟态、彩虹图标墙或第二强调色。
-- **零硬编码与字号/高度纪律**：
-  - JSX 禁止硬编码中英文（走 i18n 四组词典）；禁止写 `emerald-500` / `amber-400` / `rose-500` 等字面状态色。
-  - 界面字号严格复用 `11`（Tab / micro）/ `12`（caption）/ `13`（control）/ `14`（body）/ `16`（title / chat）`+ 20`（heading）轨道，禁止裸写 `text-[13px]`。
-  - **表单输入/选择控件高度只用 36 / 32 两档**（`h-9` / `h-8`），按钮统一走 `Button` 的内置 `size` variant（`xs`/`sm`/`default`/`lg`/`icon`），禁止在调用处临时写 `h-7` / `h-10`。
-- **CSS 双轨铁律**：新改动只写 Tailwind v4 + `src/renderer/src/components/ui-shadcn/` 原语；禁止新增手写 CSS class；禁止 `transition-all`；禁止用 `!important` 反转层序（`theme < base < components < vendor < legacy < utilities`）。
+- **设计语言与工程约束唯一真源**：色板、字号轨道、间距、圆角、阴影、控件高度与 Named Rules 见 `DESIGN.md`；CSS 双轨、层序、标题栏热区、壁纸透明、皮肤与 `beUI` 约定见 `docs/ui-and-css.md`（不在本文件重复定义）。
+- **零硬编码**：JSX 禁硬编码中英文（走 i18n）；禁写 `emerald-500` / `amber-400` / `rose-500` 等字面状态色；禁新增 `transition-all` 或手写 CSS class。
 - **类型与体量**：禁止新增 `any` / 绕过检查的 `as` 强转；新文件目标 ≤ 400 行（hard ≤ 600）；存量巨文件（如 `src/renderer/src/App.tsx`）不得净增长。
 - **协作与提交**：不自动 `git commit` / `push`；不触碰并行 agent 未提交文件；临时原型 HTML 与 `.pi-design/` 不留在仓库提交面。
 
@@ -63,32 +59,28 @@ description: "新增、修改或检查 PiDeck 任何前端页面、组件或样�
 3. **视图与组件组装**：
    - 复用 `src/renderer/src/components/ui-shadcn/`（`DropdownMenu` / `Tooltip` / `Dialog` / `Tabs` / `ScrollArea` / `Button` / `Input` 等），不用原生 `<select>` 或裸 `<input>`。
    - 图标默认 `lucide-react`。
-   - **动效分工**：缓动曲线与弹簧参数从 `src/renderer/src/lib/ease.ts`（`@/lib/ease`）取；**三档时长（120 / 200 / 320ms）用 `src/renderer/src/styles/tailwind.css` 定义的 `duration-fast` / `duration-base` / `duration-slow`（或 `var(--duration-*)`）**；只动 `transform` / `opacity`。常驻循环动画用 CSS `@keyframes`（见 `tests/runStateAnimation.test.mjs`），禁用 Motion `repeat: Infinity`。
+   - **动效分工**：缓动曲线与弹簧参数从 `src/renderer/src/lib/ease.ts`（`@/lib/ease`）取；**三档时长（120 / 200 / 320ms）使用 `src/renderer/src/styles/tailwind.css` 通过 `@utility` 注册的 `duration-fast` / `duration-base` / `duration-slow`（非 `@theme` duration token，因 Tailwind v4 duration utility 仅接受裸数字；CSS 运行时仍由 `:root` 兜底 `--duration-*`）**；只动 `transform` / `opacity`。常驻循环动画用 CSS `@keyframes`（见 `docs/ui-and-css.md`）。
    - 副作用与监听（`ResizeObserver`、`keydown`、timer）放 hook 并确保卸载清理；禁用 React 条件调用 hooks（`npm run check:hooks` 会拦 #310 崩溃）。
 4. **避免重复搬运**：新增块与已有块结构相同时合并为共享原语或配置表，不复制粘贴两套 JSX。
 
 ## 4. 桌面端七大暗坑自查清单
 
-1. **Tailwind v4 颜色映射陷阱（头号隐身坑）**：
-   - 主题强调色 `--color-accent` 对应 **`bg-primary` / `text-primary`**；
-   - **`bg-accent` / `text-accent` 对应 `--color-bg-active`（悬停灰面）**——写 `text-accent` 会亮暗双色字底同色消失（守卫 `tests/storeSuggestionChipContrast.test.mjs`）！
-   - 侧栏（`#f7f7f7`）上的行 hover **必用 `hover:bg-bg-hover`**（禁用 `hover:bg-muted`，后者 `#f4f4f4` 亮度更接近白纸会反向发亮看不见；守卫 `tests/lightNeutralBackground.test.mjs`）。
-2. **顶部 40px 拖拽热区**：压在标题栏上的 Radix portal 浮层靠 `foundation.css` 的 `no-drag` + `titlebarCollisionPadding()`（`src/renderer/src/lib/titlebarInset.ts`）；**非 Radix 的自定义 `createPortal(..., document.body)` 浮层不在默认选择器内，必须自带 `no-drag`**，右上角 `fixed` 浮层须夹紧 `top >= 52px` 防止遮住窗口关闭键；禁止对表单控件加全局 `no-drag`（守卫 `tests/titlebarFloatingHitTest.test.mjs`、`e2e/session-titlebar-drag.spec.ts`）。
-3. **壁纸透明 Chrome**：新增带背景的 chrome/卡片/弹窗/浮层时，核对 `:root[data-bg-image="on"]` 下是否在正确层透明化（utility 背景必须在 `src/renderer/src/styles/tailwind.css` 的 `@layer utilities` 内压制，放 legacy 层会静默失效；守卫 `tests/wallpaperChromeTransparency.test.mjs`）。
-4. **限高滚动容器**：`overflow-y-auto` + `max-h-*` 内的带 `overflow-hidden` 子项必加 `shrink-0`；新增滚动容器必须二选一：
-   - 接 `src/renderer/src/components/ui-shadcn/virtual-stack.tsx`，且容器上的 `ref={x}` 与 `<VirtualStack scrollRef={x}>` **标识符名必须完全相同**；
-   - 在容器**上方**写 `scroll-ok: <类别>`，且 `<类别>` 必须是 6 个白名单值之一：`bounded | transient | nested | flip | probe | text`（写其他词会 `exit 1`，见 `npm run check:scroll-containers`）。
-5. **外观双维与视觉克制**：切到 `data-appearance="terminal"` + `tui` 配色确认等宽字体 + 0 圆角下不撑爆；Flat Timeline（时间线行不加 `box-shadow`）；One Accent Rule（一屏最多一个强调色、占比 ≤ 10%）；状态色与身份色不混用。
+1. **Tailwind v4 颜色映射陷阱**：`bg-primary` / `text-primary` 对应 `--color-accent`，而 `text-accent` 会解析成悬停灰面；侧栏 hover 必用 `hover:bg-bg-hover`（细则与守卫见 `docs/ui-and-css.md` 与 `tests/lightNeutralBackground.test.mjs`、`tests/storeSuggestionChipContrast.test.mjs`）。
+2. **顶部 40px 拖拽热区**：非 Radix 自定义 `createPortal(..., document.body)` 浮层须自带 `no-drag`；右上角 `fixed` 浮层按 `calc(var(--window-drag-height, 0px) + 16px)` 等写法让开热区（如 `src/renderer/src/components/overlays/ImportOverlayHost.tsx`；目前无单测硬编码断言 `52px`）；禁止给表单控件加全局 `no-drag`（机制与守卫见 `docs/ui-and-css.md`）。
+3. **壁纸透明 Chrome**：新增带背景的 chrome/卡片/弹窗/输入框时核对 `:root[data-bg-image="on"]` 透明化与 `[data-slot="input"]` 玻璃底所在层（细则见 `docs/ui-and-css.md`）。
+4. **限高滚动容器**：`overflow-y-auto` + `max-h-*` 内带 `overflow-hidden` 的子项必加 `shrink-0`；新增滚动容器二选一：
+   - 接 `src/renderer/src/components/ui-shadcn/virtual-stack.tsx`，且容器上的 `ref={x}` 与 `<VirtualStack scrollRef={x}>` **标识符名完全相同**；
+   - 在容器**上方**写 `scroll-ok: <类别>`，且 `<类别>` 必须是 6 个白名单值之一：`bounded | transient | nested | flip | probe | text`。
+   注意：`npm run check:scroll-containers` 默认仅对 `measureElement` 清理违例 `exit 1`，未判定滚动容器仅 warn 并 `exit 0`；专项审计需传 `--strict` 才会对未判定项 `exit 1`。
+5. **外观双维与视觉克制**：切 `data-appearance="terminal"` + `tui` 配色实测等宽 + `0px` 圆角；遵守 `DESIGN.md` 的 Flat Timeline、One Accent Rule、同心圆角、盒中盒 ≤ 2 层与状态不只靠颜色。
 6. **无障碍与微交互**：图标按钮必有 `aria-label` 与 tooltip；折叠态保留 `sr-only` 文本；Tab / 列表支持 `focus-visible` 焦点环、Esc 关闭浮层并归还焦点、中键关闭（如适用）、窄宽溢出菜单含完整标题与逐项关闭；激活项自动滚入视口。
-7. **四组词典 i18n 同步**：覆盖 `src/renderer/src/i18n/rendererCopy.zh-CN.ts`（+ `en-US`）、`src/shared/i18n/mainProcessCopy.ts`、`src/main/web/WebI18n.ts`、`src/main/feishu/FeishuI18n.ts`。改任何 `zh-CN` 词典后**必跑 `node scripts/genZhTwCopy.mjs`**（禁止手改 `*.zh-TW.ts`）。注意 `genZhTwCopy.mjs` 是严格行正则翻译器，**词典内只许 Tab 缩进的纯单/双引号字符串字面量，禁止反引号模板字符串与三元表达式**。
+7. **四组词典 i18n 同步**：覆盖 `src/renderer/src/i18n/rendererCopy.zh-CN.ts`（+ `en-US`）、`src/shared/i18n/mainProcessCopy.ts`、`src/main/web/WebI18n.ts`、`src/main/feishu/FeishuI18n.ts`；改 `zh-CN` 后必跑 `node scripts/genZhTwCopy.mjs`（格式约束见 `docs/engineering-standards.md` §i18n 文案）。
 
 ## 5. 视觉拍照自查与外部工具协作
 
-完整步骤见 `references/visual-qa-and-tools.md`：
-- **每次修改 `src/` 后、执行 Playwright 前，必须先跑 `npm run build:fast`**（Playwright 启动的是 `out/main/index.js` 编译产物，不是 Vite dev 热更）。
-- 按参考文件选择桌面、Web / 手机或独立页面的实拍路径，定位到**实际改动的页面与状态**。检查宽、窄及涉及的断点两侧；跨端改动必须包含手机视口。每张图都打开检查布局、对齐、留白、视觉层级与可操作性。
-- 发现问题先复现，修复后以相同视口与状态重拍对照；未实拍的范围不能报通过。交付记录 `页面 / 视口 / 主题与状态 / 截图路径 / 问题与复验结果`。
-- **外部工具借力（按需）**：未安装 `pi-frontend-check` / `pi-design-mode` 等外部包时，**严禁在任务中擅自 `pi install`**，直接回退仓内 Playwright；外部 `stitch-skills` / `pi-frontend-create` 仅限从 0 到 1 独立新页面（如 `docs-site/`），禁覆盖桌面端 `DESIGN.md`。
+- 每次修改 `src/` 后、执行 Playwright 前必先跑 `npm run build:fast`。
+- 实拍命令、证据选取、必看矩阵、9 点视觉审查表及外部工具协作边界统一见 `references/visual-qa-and-tools.md`（未安装外部包严禁擅自 `pi install`）。
+- 交付记录：`页面 / 视口 / 主题与状态 / 截图路径 / 问题与复验结果`；未实拍的范围不能报通过。
 
 ## 6. 必过验证门禁 & 收尾
 

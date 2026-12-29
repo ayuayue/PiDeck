@@ -291,7 +291,7 @@ export function EffortSlider(props: EffortSliderProps) {
 		<div ref={rootRef} data-effort-slider="" data-effort-tier={tier} data-dragging={dragging ? "" : undefined} data-apex={apex ? "" : undefined} data-reduced={reduced ? "" : undefined} className="flex min-w-0 select-none flex-col gap-[3px] px-[7px] pb-1 pt-[3px]" style={EFFORT_TONE_VARS}>
 			<div ref={wheelRef} data-wheel-owned className="flex min-w-0 flex-col gap-2">
 				{/* 头行：强度标签 + 两层名称（旧名占位/新名覆盖）+ 全局快捷键提示 */}
-				<div className="relative flex min-w-0 items-baseline gap-1.5">
+				<div className="relative flex min-w-0 items-baseline gap-1">
 					<span className="shrink-0 text-caption text-muted-foreground">{props.label}</span>
 					<span className="relative min-w-0">
 						<span
@@ -340,16 +340,12 @@ export function EffortSlider(props: EffortSliderProps) {
 					onPointerUp={settle}
 					onPointerCancel={settle}
 					onKeyDown={onKeyDown}
-					className={`relative mt-px h-[30px] touch-none select-none rounded-[10px] outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${disabled ? "cursor-default" : "cursor-pointer"}`}
+					className={`relative mt-px h-[30px] touch-none select-none rounded-lg outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${disabled ? "cursor-default" : "cursor-pointer"}`}
 				>
 					{/* 凹槽：26px 高、圆角 8px，居中在 30px 命中区里 */}
-					<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 -mt-[13px] h-[26px] rounded-[8px]" style={{ backgroundColor: "color-mix(in srgb, var(--color-foreground) 8%, transparent)" }} />
+					<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 -mt-[13px] h-[26px] rounded-md" style={{ backgroundColor: "color-mix(in srgb, var(--color-foreground) 8%, transparent)" }} />
 					{/* 填充段：从轨道左端到滑块中心，右端被不透明滑块吞掉（左侧保持凹槽圆角，右侧方切） */}
-					<div
-						aria-hidden="true"
-						className={`pointer-events-none absolute left-0 top-1/2 -mt-[13px] h-[26px] rounded-l-[8px] ${fillClass}`}
-						style={{ width: fillWidth, background: effortFillBackground(tier), backgroundSize: tier === "surge" ? "200% 100%" : undefined, opacity: apex ? 0 : 1, transition: fillTransition }}
-					/>
+					<div aria-hidden="true" className={`pointer-events-none absolute left-0 top-1/2 -mt-[13px] h-[26px] rounded-l-md ${fillClass}`} style={{ width: fillWidth, background: effortFillBackground(tier), backgroundSize: tier === "surge" ? "200% 100%" : undefined, opacity: apex ? 0 : 1, transition: fillTransition }} />
 					{/* 刻度点：每个档位一颗，填充与滑块自己吞掉已过/当前的点 */}
 					<div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ opacity: apex ? 0 : 1, transition: `opacity ${MOVE_MS}ms ease` }}>
 						{steps.map((step, i) => (
@@ -358,7 +354,7 @@ export function EffortSlider(props: EffortSliderProps) {
 					</div>
 					<EffortMatrix active={apex} reduced={reduced} />
 					{/* 胶囊滑块：白底在明暗两种外观下都成立；拖拽时抬升 1.1 倍、位移不走过渡 */}
-					<div aria-hidden="true" className="pointer-events-none absolute top-1/2 -mt-[15px] h-[30px] w-4 rounded-[5px]" style={{ left: knobLeft, scale: dragging ? 1.1 : 1, backgroundColor: effortKnobBackground(tier), boxShadow: effortKnobShadow(tier), transition: knobTransition }} />
+					<div aria-hidden="true" className="pointer-events-none absolute top-1/2 -mt-[15px] h-[30px] w-4 rounded-sm" style={{ left: knobLeft, scale: dragging ? 1.1 : 1, backgroundColor: effortKnobBackground(tier), boxShadow: effortKnobShadow(tier), transition: knobTransition }} />
 					<EffortTierFx burst={burst} center={fillCss(safeIndex)} />
 				</div>
 				{/* 档位标签行：兼作点击入口，点击只改预览（与拖拽同一套 draft），关闭时统一提交。

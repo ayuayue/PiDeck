@@ -246,7 +246,7 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 			<div
 				// Legacy .composer-box owns border/bg/shadow, including mode and focus states.
 				className={[
-					"composer-box relative flex w-full min-w-0 shrink-0 flex-col overflow-visible rounded-[20px] text-card-foreground transition-[border-color,box-shadow,background-color]",
+					"composer-box relative flex w-full min-w-0 shrink-0 flex-col overflow-visible rounded-xl text-card-foreground transition-[border-color,box-shadow,background-color]",
 					composer.bangMode === "bang-bang" ? "shell-silent-mode" : composer.bangMode === "bang" ? "shell-mode" : composer.mode === "plan" ? "plan-mode" : composer.mode === "goal" ? "goal-mode" : "",
 				]
 					.filter(Boolean)

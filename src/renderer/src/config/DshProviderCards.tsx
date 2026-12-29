@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUpDown, ChevronDown, ChevronRight, Copy, Eye, EyeOff, GripVertical, Plus, Search, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowUpDown, CheckCircle2, ChevronDown, ChevronRight, Copy, Eye, EyeOff, GripVertical, MinusCircle, Plus, Search, Trash2 } from "lucide-react";
 import { t } from "../i18n";
 import { filterIndexedRows } from "../utils/configListSearch";
 import { desktopApi } from "../desktopApi";
@@ -78,13 +78,13 @@ function ProviderRowHead(props: {
 				{props.subtitle && <span className="truncate text-micro text-muted-foreground">{props.subtitle}</span>}
 
 				{props.badges?.map((badge, index) => (
-					<span key={index} className="shrink-0 rounded-full border border-border-subtle px-1 py-px font-mono text-micro text-muted-foreground">
+					<span key={index} className="shrink-0 rounded-sm border border-border-subtle px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
 						{badge}
 					</span>
 				))}
 			</button>
 			{props.keyRef && (
-				<span className="shrink-0 rounded-full border border-border-subtle px-1 py-px font-mono text-micro text-muted-foreground" title={t("config.dsh.keyEnvRef")}>
+				<span className="shrink-0 rounded-sm border border-border-subtle px-1.5 py-0.5 font-mono text-micro text-muted-foreground" title={t("config.dsh.keyEnvRef")}>
 					{props.keyRef}
 				</span>
 			)}
@@ -103,12 +103,24 @@ function ProviderRowHead(props: {
 function KeyStatusDot(props: { state: DshCredentialState | undefined }) {
 	const { state } = props;
 	if (!state) {
-		return <span className="size-2 shrink-0 rounded-full bg-muted-foreground/30" title={t("config.dsh.keyUnknown")} aria-label={t("config.dsh.keyUnknown")} />;
+		return (
+			<span className="inline-flex shrink-0 items-center" role="img" title={t("config.dsh.keyUnknown")} aria-label={t("config.dsh.keyUnknown")}>
+				<MinusCircle className="size-3.5 text-text-tertiary" aria-hidden="true" />
+			</span>
+		);
 	}
 	if (state.configured) {
-		return <span className="size-2 shrink-0 rounded-full bg-success" title={t("config.dsh.keyConfigured")} aria-label={t("config.dsh.keyConfigured")} />;
+		return (
+			<span className="inline-flex shrink-0 items-center" role="img" title={t("config.dsh.keyConfigured")} aria-label={t("config.dsh.keyConfigured")}>
+				<CheckCircle2 className="size-3.5 text-success" aria-hidden="true" />
+			</span>
+		);
 	}
-	return <span className="size-2 shrink-0 rounded-full bg-danger" title={t("config.dsh.keyMissing")} aria-label={t("config.dsh.keyMissing")} />;
+	return (
+		<span className="inline-flex shrink-0 items-center" role="img" title={t("config.dsh.keyMissing")} aria-label={t("config.dsh.keyMissing")}>
+			<AlertCircle className="size-3.5 text-danger" aria-hidden="true" />
+		</span>
+	);
 }
 
 /**
@@ -176,7 +188,7 @@ function ApiKeyField(props: {
 			<span className="flex items-center gap-1 text-caption font-medium text-foreground">
 				{t("config.dsh.apiKey")}
 				<span className="truncate font-mono text-micro text-muted-foreground">{ref}</span>
-				{configured && <span className="rounded-full border border-success/30 bg-success/10 px-1 py-px text-micro text-success  ">{t("config.dsh.keyConfigured")}</span>}
+				{configured && <span className="rounded-sm border border-success/30 bg-success/10 px-1.5 py-0.5 text-micro text-success">{t("config.dsh.keyConfigured")}</span>}
 			</span>
 			<div className="flex items-center gap-2">
 				<div className="relative max-w-sm flex-1">
@@ -237,7 +249,7 @@ function dshModelRows(value: unknown): DshModelRow[] | undefined {
 function CustomSettings(props: { label: ReactNode; children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	return (
-		<div className="rounded-sm border border-border-subtle">
+		<div className="rounded-sm bg-surface-ink-subtle">
 			<button type="button" className="flex w-full items-center gap-1 px-3 py-2 text-left text-caption font-medium text-foreground" onClick={() => setOpen((prev) => !prev)}>
 				{open ? <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />}
 				{props.label}
@@ -525,7 +537,7 @@ export function PiAiProvidersCard(props: {
 		<div className="flex min-w-0 flex-col">
 			<div className="flex shrink-0 items-center gap-2 border-b border-border/40 px-4 py-2">
 				<span className="text-caption font-semibold text-foreground">{namespace.ns}</span>
-				<span className="rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.providersCount", { count: orderedEntries.length })}</span>
+				<span className="rounded-md border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.providersCount", { count: orderedEntries.length })}</span>
 				{error && (
 					<span className="max-w-64 truncate text-micro text-danger" title={error} data-testid="dsh-save-error">
 						{error}
@@ -840,7 +852,7 @@ export function DeepseekRouteCard(props: {
 		<div className="flex min-w-0 flex-col">
 			<div className="flex shrink-0 items-center gap-2 border-b border-border/40 px-4 py-2">
 				<span className="text-caption font-semibold text-foreground">{namespace.ns}</span>
-				<span className="rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{namespace.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
+				<span className="rounded-md border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{namespace.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
 				{error && (
 					<span className="max-w-64 truncate text-micro text-danger" title={error}>
 						{error}

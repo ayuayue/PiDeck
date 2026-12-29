@@ -495,7 +495,7 @@ export function ModelsTab(props: {
 												</Button>
 												<span className="min-w-0 truncate text-control font-semibold text-text-primary">{name}</span>
 												{/* 折叠态把「N 模型」和用量收进标题行，避免底部再占一条 h-9 空行。用量拦截点击，避免点刷新时误折叠卡片。 */}
-												<span className="shrink-0 rounded-full border border-border-subtle px-1 py-px font-mono text-micro tabular-nums text-muted-foreground">{t("config.count.models", { count: provider.models.length })}</span>
+												<span className="shrink-0 rounded-sm border border-border-subtle px-1.5 py-0.5 font-mono text-micro tabular-nums text-muted-foreground">{t("config.count.models", { count: provider.models.length })}</span>
 												{!remote && (
 													<span onClick={(event) => event.stopPropagation()}>
 														<ProviderUsageInline provider={name} variant="card" />
@@ -576,7 +576,7 @@ export function ModelsTab(props: {
 
 										{/* 不再挂 animate-in/fade-in：cn 的 twMerge 会把 animate-* 判同组，保留会盖掉高度动画。 */}
 										<CollapsibleContent className="config-provider-body border-t border-border-subtle bg-bg-muted pt-3">
-											<div className="config-provider-form mx-4 my-3 grid gap-2 rounded-lg border border-border-subtle bg-bg-panel p-3">
+											<div className="config-provider-form mx-4 my-3 grid gap-2 rounded-md bg-bg-panel p-3">
 												<ProviderConnectionForm
 													baseUrl={provider.baseUrl ?? ""}
 													api={provider.api ?? ""}
@@ -626,7 +626,7 @@ export function ModelsTab(props: {
 													<div className="flex min-w-0 flex-wrap items-center gap-2">
 														<span>{t("config.modelList")}</span>
 														{isModelBatchMode && (
-															<span className="rounded-full bg-[color:var(--color-accent-soft)] px-2 py-1 text-micro font-medium tabular-nums text-[color:var(--color-accent)]">
+															<span className="rounded-md bg-[color:var(--color-accent-soft)] px-2 py-1 text-micro font-medium tabular-nums text-[color:var(--color-accent)]">
 																{t("config.modelBatchSelected", {
 																	selected: selectedModelCount,
 																	total: provider.models.length,

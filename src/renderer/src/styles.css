@@ -33,4 +33,3 @@
 @import "./styles/streamdownChrome.css" layer(utilities);
 /* 皮肤专属 chrome（终端皮肤的消息标记/方框线细节）→ 同层最后，压过 tailwind 的布局 utility */
 @import "./styles/terminalSkin.css" layer(utilities);
-/* 玻璃皮肤（毛玻璃/液态玻璃）的画布层 / 侧栏与浮层 backdrop-filter / 边缘高光 → 同层最后 */

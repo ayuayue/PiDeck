@@ -107,7 +107,7 @@ export function ImageLightbox(props: { src: string; alt: string; onClose: () => 
 		>
 			{/* z-10：放大后的图片带 transform 会自建层叠上下文，与定位元素同层绘制；不加这一档关闭钮会被大图盖住 */}
 			<button ref={closeRef} data-close-action="true" type="button" className="image-preview-close z-10 transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-95" onClick={onClose} aria-label={t("app.imagePreviewClose")}>
-				<X size={20} strokeWidth={2.4} />
+				<X size={20} />
 			</button>
 			<img
 				ref={zoom.imageRef}
@@ -139,7 +139,7 @@ export function ImageLightbox(props: { src: string; alt: string; onClose: () => 
 					title={t("app.imagePreviewClose")}
 					aria-label={t("app.imagePreviewClose")}
 				>
-					<X size={14} strokeWidth={2.4} aria-hidden="true" />
+					<X size={14} aria-hidden="true" />
 				</Button>
 			</div>
 		</div>

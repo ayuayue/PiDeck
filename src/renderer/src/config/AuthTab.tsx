@@ -282,7 +282,7 @@ export function AuthTab(props: {
 										<span className={`font-medium ${isSelected ? "text-[color:var(--color-accent)]" : "text-text-primary"}`}>{provider.label}</span>
 										{isSelected && (
 											<span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-[color:var(--color-accent)] text-white">
-												<Check size={11} strokeWidth={3} aria-hidden="true" />
+												<Check size={11} aria-hidden="true" />
 											</span>
 										)}
 									</div>
@@ -320,7 +320,7 @@ export function AuthTab(props: {
 												<span className={`font-medium ${isSelected ? "text-[color:var(--color-accent)]" : "text-text-primary"}`}>{providerName}</span>
 												{isSelected && (
 													<span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-[color:var(--color-accent)] text-white">
-														<Check size={11} strokeWidth={3} aria-hidden="true" />
+														<Check size={11} aria-hidden="true" />
 													</span>
 												)}
 											</div>
@@ -482,7 +482,7 @@ export function AuthTab(props: {
 									</div>
 								</div>
 								{/* 不再挂 animate-in/fade-in：cn 的 twMerge 会把 animate-* 判同组，保留会盖掉高度动画。 */}
-								<CollapsibleContent className="mx-4 my-3 grid gap-2 rounded-lg border border-border-subtle bg-bg-panel p-3">
+								<CollapsibleContent className="mx-4 my-3 grid gap-2 rounded-md bg-bg-panel p-3">
 									<div className="grid grid-cols-[90px_1fr] items-center gap-2">
 										<Label className="pl-1 text-left text-xs font-medium text-text-secondary">{t("config.field.type")}</Label>
 										{remote ? <span className="text-xs">{auth.type ?? "api_key"}</span> : <ConfigSelect value={auth.type ?? "api_key"} options={AUTH_TYPE_OPTIONS} onChange={(v) => props.onUpdate(name, "type", v)} />}

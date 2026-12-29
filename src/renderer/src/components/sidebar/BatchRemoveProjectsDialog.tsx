@@ -91,7 +91,7 @@ export function BatchRemoveProjectsDialog(props: { projects: readonly Project[];
 						<DialogDescription className="text-label">{t("app.projectsBatchRemoveDesc")}</DialogDescription>
 					</div>
 					<Button variant="ghost" size="icon" className="-mt-1 shrink-0" aria-label={t("common.close")} title={t("common.close")} disabled={removing} onClick={props.onClose}>
-						<X size={18} strokeWidth={2.2} aria-hidden="true" />
+						<X size={18} aria-hidden="true" />
 					</Button>
 				</DialogHeader>
 

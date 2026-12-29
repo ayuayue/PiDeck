@@ -145,7 +145,7 @@ export function DshPluginSection() {
 						<div key={plugin.pluginId} className="rounded-md border border-border-subtle bg-bg-panel px-2 py-2">
 							<div className="flex items-center gap-2">
 								<span className="min-w-0 flex-1 truncate text-control font-medium text-foreground">{plugin.packages[0]?.name || plugin.pluginId}</span>
-								<span className={`shrink-0 rounded-full border px-2 py-1 text-micro ${plugin.activeRun ? "border-success/30 bg-success/10 text-success  " : "border-border-subtle text-muted-foreground"}`}>{plugin.activeRun ? t("config.dsh.pluginRunning") : t("config.dsh.pluginStopped")}</span>
+								<span className={`shrink-0 rounded-md border px-2 py-1 text-micro ${plugin.activeRun ? "border-success/30 bg-success/10 text-success" : "border-border-subtle text-muted-foreground"}`}>{plugin.activeRun ? t("config.dsh.pluginRunning") : t("config.dsh.pluginStopped")}</span>
 							</div>
 							<div className="mt-1 flex items-center gap-2 text-caption text-text-secondary">
 								<span className="min-w-0 truncate">{plugin.pluginId}</span>

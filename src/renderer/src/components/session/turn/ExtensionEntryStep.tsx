@@ -54,7 +54,7 @@ function ExtensionEntryRow(props: { message: ChatMessage }) {
 				{!expanded && props.message.text ? <SingleLinePreview text={props.message.text} showSweep={false} className="min-w-0 flex-[1_1_auto] text-text-faint" /> : null}
 				<time className="ml-auto shrink-0 text-chat-detail tabular-nums text-text-faint">{formatTime(props.message.timestamp)}</time>
 				<span aria-hidden="true" className="inline-flex shrink-0 text-text-faint">
-					<ChevronRight size={14} strokeWidth={2.4} aria-hidden="true" className={cn("transition-transform duration-base ease-out-quint", expanded && "rotate-90")} />
+					<ChevronRight size={14} aria-hidden="true" className={cn("transition-transform duration-base ease-out-quint", expanded && "rotate-90")} />
 				</span>
 			</button>
 			{/* 折叠体走共享折叠原语：真高度渐变 + exit 后卸载；display:contents 根不生成盒子，折叠态零空档。 */}

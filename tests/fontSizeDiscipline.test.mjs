@@ -8,15 +8,15 @@ import { join } from "node:path";
  *
  * 规则：渲染层自研组件禁止任意字号 text-[Npx]，必须用语义字号类
  * （text-micro/caption/control/body/title/brand…，随「界面字号」设置缩放）。
- * 例外白名单：text-[9px] —— 徽标计数器/装饰符等刻意微型排版（低于 token 下限，
- * GitPanel ahead/behind 计数、SessionSourceBadge、SettingsTab 折叠箭头）；
+ * 例外白名单：text-[9px] —— 折叠箭头等纯装饰符；text-[10px] —— DESIGN.md 的 dense-micro 徽标计数器
+ *（GitPanel ahead/behind 计数、SessionSourceBadge，高于 9px 更清晰）；
  * ≥20px —— 空态/引导页 hero 大标题等展示型排版（不参与 UI 字号阶梯与缩放语义，如 App.tsx 的 PiDeck 40px）。
  * vendored 目录（ui-shadcn / components/motion）不参与本纪律。
  */
 const RENDERER_ROOT = join(process.cwd(), "src", "renderer", "src");
 const EXEMPT_DIRS = new Set(["ui-shadcn"]);
 const EXEMPT_PATH_FRAGMENTS = [join("components", "motion")];
-const ALLOWED_PX = new Set([9]);
+const ALLOWED_PX = new Set([9, 10]);
 // 展示型排版（hero 大标题）豁免下限：UI 文本阶梯只管可缩放的界面文案
 const DISPLAY_FLOOR_PX = 20;
 
@@ -34,7 +34,7 @@ function* walkTsx(dir) {
 	}
 }
 
-test("renderer self-authored components avoid arbitrary text-[Npx] font sizes (9px badge floor exempt)", () => {
+test("renderer self-authored components avoid arbitrary text-[Npx] font sizes (9px/10px dense micro exempt)", () => {
 	// 空白容忍：text-[ 与 px 之间允许空白，防格式化改动误伤（AGENTS.md 源码正则契约）
 	const arbitrarySize = /text-\[\s*(\d+(?:\.\d+)?)\s*px\s*\]/g;
 	const offenders = [];

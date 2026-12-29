@@ -161,8 +161,8 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 				<span className="text-caption leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.provider.relay.desc")}</span>
 			</div>
 
-			<div className="flex flex-col gap-2 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
-				<div className="grid grid-cols-[1fr_1fr] gap-1.5">
+			<div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+				<div className="grid grid-cols-[1fr_1fr] gap-2">
 					<Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder={t("onboarding.provider.relay.urlPlaceholder")} className="h-8 min-w-0 font-mono" />
 					<Input value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={t("onboarding.provider.relay.keyPlaceholder")} type="password" autoComplete="off" className="h-8 min-w-0 font-mono" />
 				</div>
@@ -174,8 +174,8 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 							onClick={() => setProtocol(item.id)}
 							className={
 								protocol === item.id
-									? "inline-flex h-8 items-center rounded-[6px] border border-[var(--color-accent)] bg-[var(--color-accent)]/10 px-2 text-micro font-medium text-[var(--color-text-primary)]"
-									: "inline-flex h-8 items-center rounded-[6px] border border-[var(--color-border-subtle)] px-2 text-micro text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-muted)]"
+									? "inline-flex h-8 items-center rounded-sm border border-[var(--color-accent)] bg-[var(--color-accent)]/10 px-2 text-micro font-medium text-[var(--color-text-primary)]"
+									: "inline-flex h-8 items-center rounded-sm border border-[var(--color-border-subtle)] px-2 text-micro text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-muted)]"
 							}
 						>
 							{t(item.labelKey)}
@@ -191,7 +191,7 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 				</div>
 			</div>
 
-			<div className="flex flex-col gap-2 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+			<div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 				<div className="flex items-center justify-between">
 					<span className="text-caption font-medium text-[var(--color-text-primary)]">{t("onboarding.provider.relay.modelsTitle", { selected: selectedModels.length, total: models.length })}</span>
 					<div className="flex items-center gap-1">
@@ -203,7 +203,7 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 					</div>
 				</div>
 				{models.length === 0 ? (
-					<span className="rounded-[8px] border border-dashed border-[var(--color-border-default)] px-2.5 py-3 text-center text-caption text-[var(--color-text-tertiary)]">{t("onboarding.provider.relay.modelsEmpty")}</span>
+					<span className="rounded-md border border-dashed border-[var(--color-border-default)] p-3 text-center text-caption text-[var(--color-text-tertiary)]">{t("onboarding.provider.relay.modelsEmpty")}</span>
 				) : (
 					<div ref={modelScrollRef} className="flex max-h-[132px] flex-wrap gap-1 overflow-y-auto">
 						<VirtualStack
@@ -224,8 +224,8 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 											onClick={() => toggleModel(model.id)}
 											className={
 												active
-													? "inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-accent)] bg-[var(--color-accent)]/10 px-2 py-1 font-mono text-micro text-[var(--color-text-primary)]"
-													: "inline-flex items-center gap-1 rounded-[6px] border border-[var(--color-border-subtle)] px-2 py-1 font-mono text-micro text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-muted)]"
+													? "inline-flex items-center gap-1 rounded-sm border border-[var(--color-accent)] bg-[var(--color-accent)]/10 px-2 py-1 font-mono text-micro text-[var(--color-text-primary)]"
+													: "inline-flex items-center gap-1 rounded-sm border border-[var(--color-border-subtle)] px-2 py-1 font-mono text-micro text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-muted)]"
 											}
 										>
 											{active && <Check className="size-3" aria-hidden="true" />}
@@ -239,10 +239,10 @@ export function OnboardingRelayTab({ onConfigured, showToast }: OnboardingProvid
 				)}
 			</div>
 
-			{error && <div className="rounded-[8px] border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-2.5 py-1.5 text-caption break-words text-[var(--color-danger)]">{error}</div>}
+			{error && <div className="rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-3 py-2 text-caption break-words text-[var(--color-danger)]">{error}</div>}
 
 			{savedLabel && (
-				<div className="flex items-center gap-2 rounded-[10px] border border-[var(--color-success)]/25 bg-[var(--color-success-soft)] px-3 py-2 text-caption text-[var(--color-text-primary)]">
+				<div className="flex items-center gap-2 rounded-lg border border-[var(--color-success)]/25 bg-[var(--color-success-soft)] px-3 py-2 text-caption text-[var(--color-text-primary)]">
 					<Check className="size-4 shrink-0 text-[var(--color-success)]" aria-hidden="true" />
 					<span>{savedLabel}</span>
 				</div>

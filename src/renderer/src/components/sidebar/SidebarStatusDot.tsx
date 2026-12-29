@@ -2,6 +2,13 @@ import { isActiveSessionStatus, sessionStatusDotClass } from "../../agentListDis
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
 
+/** 形状区分状态（避免仅靠颜色）：等待/挂起=空心环、错误=菱形、其余=圆点（保留 bg-* 语义类兼容测试）。 */
+function statusDotShapeClass(status?: string | null): string {
+	if (status === "waiting" || status === "pending") return "rounded-full border-[1.5px] border-warning bg-warning/15";
+	if (status === "error") return "rotate-45 rounded-[1px]";
+	return "rounded-full";
+}
+
 /**
  * 侧栏会话行的运行状态点（活动行与最近会话行共用）。
  *
@@ -13,7 +20,7 @@ import { cn } from "../../lib/utils";
 export function SidebarStatusDot(props: { status?: string | null }) {
 	const dotClass = sessionStatusDotClass(props.status);
 	if (!dotClass) return null;
-	return <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden="true" />;
+	return <span className={cn("size-1.5 shrink-0", dotClass, statusDotShapeClass(props.status))} aria-hidden="true" />;
 }
 
 /**
@@ -26,6 +33,6 @@ export function SessionRuntimeStatusDot(props: { status?: string | null }) {
 	const dotClass = sessionStatusDotClass(props.status);
 	if (!dotClass) return null;
 	const active = isActiveSessionStatus(props.status);
-	const label = props.status === "idle" ? t("app.statusIdle") : props.status === "error" ? t("app.statusError") : active ? t("app.statusRunning") : undefined;
-	return <span className={cn("size-1.5 shrink-0 rounded-full", dotClass, active && "animate-pulse")} aria-label={label} title={label} />;
+	const label = props.status === "idle" ? t("app.statusIdle") : props.status === "error" ? t("app.statusError") : props.status === "waiting" ? t("ask.waitingForAnswer") : active ? t("app.statusRunning") : undefined;
+	return <span className={cn("size-1.5 shrink-0", dotClass, statusDotShapeClass(props.status), active && "animate-pulse")} aria-label={label} title={label} />;
 }

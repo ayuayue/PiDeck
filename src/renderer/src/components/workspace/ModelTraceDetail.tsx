@@ -80,11 +80,11 @@ function TraceMessageRow({ message, index }: { message: TraceMessage; index: num
 	return (
 		<Collapsible open={open} className="border-b border-border/40 last:border-b-0">
 			<button type="button" className="flex w-full items-center gap-2 px-2 py-1 text-left hover:bg-accent-soft" onClick={() => setOpen((value) => !value)}>
-				<span className="shrink-0 tabular-nums text-micro text-muted-foreground/60">{index + 1}</span>
+				<span className="shrink-0 tabular-nums text-micro text-text-tertiary">{index + 1}</span>
 				{open ? <ChevronDown className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
 				<RoleBadge role={message.role} />
 				<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{summarizeTraceMessage(message)}</span>
-				<span className="shrink-0 tabular-nums text-micro text-muted-foreground/60">{t("rpc.traceChars", { n: message.chars })}</span>
+				<span className="shrink-0 tabular-nums text-micro text-text-tertiary">{t("rpc.traceChars", { n: message.chars })}</span>
 			</button>
 			{/* 不再挂 animate-in/fade-in：cn 的 twMerge 会把 animate-* 判同组，保留会盖掉原语的高度动画。 */}
 			<CollapsibleContent className="flex flex-col gap-2 px-2 pb-2 pl-9">
@@ -104,7 +104,7 @@ function SectionHeader({ icon, label, meta, open, onToggle, children }: { icon: 
 				{open ? <ChevronDown className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
 				{icon}
 				<span className="text-xs font-medium">{label}</span>
-				{meta ? <span className="min-w-0 flex-1 truncate text-micro text-muted-foreground/70">{meta}</span> : <span className="flex-1" />}
+				{meta ? <span className="min-w-0 flex-1 truncate text-micro text-text-tertiary">{meta}</span> : <span className="flex-1" />}
 			</button>
 			<CollapsibleContent>{children}</CollapsibleContent>
 		</Collapsible>

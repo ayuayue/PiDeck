@@ -90,7 +90,7 @@ function StartSurfaceShell(props: { children: ReactNode }) {
 			<div className="mx-auto flex min-h-full w-full max-w-[860px] flex-col justify-center gap-[clamp(24px,23cqh_-_96px,112px)] pb-3">
 				<header className="flex flex-col items-center gap-3 text-center">
 					<LogoMark size={72} />
-					<h1 lang="en" className="px-2 text-[clamp(24px,5cqw,34px)] font-normal italic leading-[1.18] tracking-[-0.01em] text-foreground [font-family:Georgia,'Times_New_Roman',serif]">
+					<h1 lang="en" className="px-2 text-[clamp(24px,5cqw,34px)] font-normal italic leading-[1.18] tracking-[-0.01em] text-foreground [font-family:var(--font-family-brand)]">
 						<span className="block">{t("session.start.headline")}</span>
 						<span className="block">
 							{t("session.start.subtitle")} <span className="text-[#4d91b1] dark:text-[#80bad4]">{t("session.start.yours")}</span>
@@ -105,12 +105,12 @@ function StartSurfaceShell(props: { children: ReactNode }) {
 
 /**
  * 无项目引导：与输入框同宽的「起始条」——左侧说明、右侧主从动作。
- * 视觉复用输入框的 20px 圆角、1px 墨线、card 底与 lifted 阴影，
+ * 视觉复用输入框的 12px 圆角、1px 墨线、card 底与 lifted 阴影，
  * 让「还没有项目」和「还没有消息」看起来是同一张工作台的不同阶段。
  */
 function NoProjectStart(props: { onAddProject: () => void; onOpenRemote?: () => void }) {
 	return (
-		<div className="mx-auto w-[calc(100%_-_48px)] rounded-[20px] border border-border bg-card shadow-[var(--shadow-composer-lifted)]" aria-labelledby="session-start-no-project">
+		<div className="mx-auto w-[calc(100%_-_48px)] rounded-xl border border-border bg-card shadow-[var(--shadow-composer-lifted)]" aria-labelledby="session-start-no-project">
 			<div className="flex min-h-36 flex-col justify-center gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
 				<div className="flex min-w-0 items-center gap-3">
 					<span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-text-secondary" aria-hidden="true">
@@ -173,13 +173,13 @@ function SessionStartBody(props: SessionStartProps) {
 	const contextBar =
 		(props.sessionId === GUIDE_BOOTSTRAP_SESSION_ID ? props.projectSwitcher : undefined) ??
 		(projectMissing ? (
-			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1 rounded-md px-1 text-caption font-normal text-muted-foreground/70" title={t("app.projectUnavailable")}>
-				<FolderGit2 size={14} strokeWidth={1.8} className="shrink-0 text-muted-foreground/60" aria-hidden="true" />
+			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1 rounded-md px-1 text-caption font-normal text-text-tertiary" title={t("app.projectUnavailable")}>
+				<FolderGit2 size={14} className="shrink-0 text-text-tertiary" aria-hidden="true" />
 				<span className="min-w-0 truncate">{t("app.projectUnavailable")}</span>
 			</span>
 		) : fixedProjectLabel !== undefined ? (
 			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1 rounded-md px-1 text-caption font-normal text-text-secondary">
-				<FolderGit2 size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" aria-hidden="true" />
+				<FolderGit2 size={14} className="shrink-0 text-text-tertiary" aria-hidden="true" />
 				<span className="min-w-0 truncate" title={fixedProjectLabel}>
 					{fixedProjectLabel}
 				</span>

@@ -60,13 +60,13 @@ export function SecurityConfirmCard(props: { request: AgentUiRequest; responding
 			<div className="flex flex-col gap-2">
 				{/* 工具 + 等级：一行徽标，明确「拦的是什么、在什么等级下」 */}
 				<div className="flex flex-wrap items-center gap-1">
-					<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
+					<span className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 						<ShieldAlert size={12} className="shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
 						<span className="shrink-0">{t("security.confirmToolLabel")}</span>
 						<span className="font-semibold text-text-primary">{toolLabel(info.tool)}</span>
 					</span>
 					{info.level ? (
-						<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
+						<span className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 							<span className="shrink-0">{t("security.confirmLevelLabel")}</span>
 							<span className="font-semibold text-text-primary">{info.level}</span>
 						</span>

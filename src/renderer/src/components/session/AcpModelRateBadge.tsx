@@ -14,7 +14,7 @@ export function AcpModelRateBadge(props: { rate?: AcpModelRate; className?: stri
 	}
 	return (
 		<span className={cn("flex shrink-0 items-center gap-1 text-micro tabular-nums leading-4 text-muted-foreground", props.className)}>
-			{rate.was !== undefined ? <span className="line-through opacity-60">{rate.was}×</span> : null}
+			{rate.was !== undefined ? <span className="line-through text-text-tertiary">{rate.was}×</span> : null}
 			<span>{rate.rate}×</span>
 		</span>
 	);

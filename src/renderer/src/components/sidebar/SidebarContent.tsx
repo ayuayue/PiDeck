@@ -465,7 +465,7 @@ export function SidebarContent(props: SidebarContentProps) {
 						}}
 						variant="pill"
 					>
-						<TabsList className="w-full rounded-full bg-muted/70 p-1 [&>div]:min-w-0 [&>div]:flex-1">
+						<TabsList className="w-full rounded-lg bg-muted/70 p-1 [&>div]:min-w-0 [&>div]:flex-1">
 							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-1.5 py-1 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
 								<Activity className="size-4 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarActive")}</span>

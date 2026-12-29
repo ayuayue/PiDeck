@@ -44,7 +44,7 @@ function ResourceRow(props: {
 		<label className="group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-accent/50">
 			<Checkbox checked={props.selected} disabled={props.disabled} onCheckedChange={props.onToggle} />
 			<Puzzle size={14} className="shrink-0 text-text-tertiary" />
-			<span className="min-w-0 flex-1 truncate text-sm text-foreground/70">
+			<span className="min-w-0 flex-1 truncate text-sm text-text-secondary">
 				{props.label ? <span className="rounded bg-accent/70 px-1 py-px text-caption">{props.label}</span> : null} {props.relativePath}
 			</span>
 			{props.disabled && props.reason ? (

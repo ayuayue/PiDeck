@@ -79,9 +79,9 @@ function levelToneClass(level: AnnouncementItem["level"]): string {
 function SectionLabel(props: { children: ReactNode; count?: number }) {
 	const { children, count } = props;
 	return (
-		<div className="flex items-baseline gap-1 px-1 text-micro font-medium uppercase tracking-wide text-muted-foreground/70 first:mt-0 mt-1">
+		<div className="flex items-baseline gap-1 px-1 text-micro font-medium uppercase tracking-wide text-text-tertiary first:mt-0 mt-1">
 			<span>{children}</span>
-			{count !== undefined && count > 0 && <span className="text-muted-foreground/50">({count})</span>}
+			{count !== undefined && count > 0 && <span className="text-text-tertiary">({count})</span>}
 		</div>
 	);
 }
@@ -379,10 +379,10 @@ export function AnnouncementCenter() {
 							{/* 已读归档：公告读过折叠成一行（看过后不该占主列表）；flash 已读不归档直接消失 */}
 							{readNotices.length > 0 && (
 								<section className="flex flex-col gap-2">
-									<Button type="button" variant="ghost" size="sm" className="h-auto justify-start gap-1 self-start px-1 text-micro font-medium uppercase tracking-wide text-muted-foreground/70 hover:bg-transparent hover:text-foreground" onClick={() => setShowRead((v) => !v)} aria-expanded={showRead}>
+									<Button type="button" variant="ghost" size="sm" className="h-auto justify-start gap-1 self-start px-1 text-micro font-medium uppercase tracking-wide text-text-tertiary hover:bg-transparent hover:text-foreground" onClick={() => setShowRead((v) => !v)} aria-expanded={showRead}>
 										{showRead ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
 										{t("announcements.section.read")}
-										<span className="text-muted-foreground/50">({readNotices.length})</span>
+										<span className="text-text-tertiary">({readNotices.length})</span>
 									</Button>
 									{/* 已读归档开合走共享折叠原语（真高度渐变 + exit 后卸载 + reduced-motion 回退）；
 									    折叠体沿用 section 的 flex 列间距（gap-2），卡片间距不变。 */}

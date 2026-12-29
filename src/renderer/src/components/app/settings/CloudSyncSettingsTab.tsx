@@ -414,7 +414,7 @@ export function CloudSyncSettingsTab() {
 									{state.mounts.map((mount) => (
 										<div key={mount.remoteProjectId} className="flex items-center gap-2 px-1">
 											<Folder size={14} className="shrink-0 text-text-tertiary" />
-											<span className="min-w-0 flex-1 truncate text-sm text-foreground/70">
+											<span className="min-w-0 flex-1 truncate text-sm text-text-secondary">
 												<span className="font-medium">{mount.remoteProjectName}</span> → {mount.localPath}
 											</span>
 											<Button size="sm" variant="ghost" className="text-text-tertiary hover:text-destructive" onClick={() => selection.onUnmountProject(mount.remoteProjectId)}>
@@ -431,7 +431,7 @@ export function CloudSyncSettingsTab() {
 									<div className="mb-2 text-caption text-text-tertiary">{t("cloudSync.conflict.desc")}</div>
 									<div className="space-y-2">
 										{state.conflicts.map((conflict) => (
-											<div key={conflict.id} className="flex items-center justify-between gap-2 rounded-md border border-border-subtle px-2 py-1">
+											<div key={conflict.id} className="flex items-center justify-between gap-2 rounded-md bg-surface-ink-subtle px-2 py-1">
 												<span className="flex-1 truncate text-sm">{conflict.label}</span>
 												{/* 二选一按钮组（本地/云端）：选中态 primary，语义等价于 radio，桌面工作台风格。 */}
 												<div className="flex items-center gap-1 text-sm">

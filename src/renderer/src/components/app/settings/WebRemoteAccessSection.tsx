@@ -11,6 +11,7 @@ import type { AppSettings, RemoteAccessChannelId, RemoteAccessState, WebNetworkA
 import { normalizeRemotePublicUrl } from "../../../../../shared/types";
 import { t } from "../../../i18n";
 import { desktopApi } from "../../../desktopApi";
+import { Badge } from "../../ui-shadcn/badge";
 import { Button } from "../../ui-shadcn/button";
 import { Input } from "../../ui-shadcn/input";
 import { Label } from "../../ui-shadcn/label";
@@ -42,7 +43,7 @@ function AccessUrlBlock({ url, showQr, hint }: { url: string; showQr?: boolean; 
 		<div className="flex flex-wrap items-start gap-3">
 			{showQr && qrDataUrl ? <img src={qrDataUrl} alt={t("settings.webQrAlt")} className="size-36 shrink-0 rounded-md bg-white p-2" /> : null}
 			<div className="min-w-0 flex-1">
-				<div className="flex items-start gap-2 rounded-md border border-border-subtle/70 bg-bg-muted/40 p-2">
+				<div className="flex items-start gap-2 rounded-md bg-surface-ink-subtle p-2">
 					<code className="block flex-1 break-all font-mono text-caption text-text-primary">{url}</code>
 					<Button
 						variant="ghost"
@@ -63,15 +64,17 @@ function AccessUrlBlock({ url, showQr, hint }: { url: string; showQr?: boolean; 
 
 /** 渠道卡片骨架：图标 + 名称 + 状态徽标 + 说明 + children（状态区/操作区）。 */
 function ChannelCard({ icon, title, badge, badgeTone, description, children }: { icon: React.ReactNode; title: string; badge: string; badgeTone: "ok" | "warn" | "off"; description: string; children: React.ReactNode }) {
-	const badgeClass = badgeTone === "ok" ? "bg-success/15 text-success" : badgeTone === "warn" ? "bg-warning/15 text-warning" : "bg-bg-muted text-text-tertiary";
+	const badgeVariant = badgeTone === "ok" ? "success" : badgeTone === "warn" ? "warning" : "neutral";
 	return (
 		<div className="grid gap-2 rounded-lg border border-border-subtle/70 bg-bg-muted/20 p-3">
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2">
 					<span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-bg-muted text-text-secondary">{icon}</span>
-					<strong className="truncate text-caption font-semibold text-text-primary">{title}</strong>
+					<strong className="truncate text-control font-semibold text-text-primary">{title}</strong>
 				</div>
-				<span className={`shrink-0 rounded-full px-2 py-1 text-micro font-semibold ${badgeClass}`}>{badge}</span>
+				<Badge variant={badgeVariant} size="sm">
+					{badge}
+				</Badge>
 			</div>
 			<p className="text-micro text-text-tertiary">{description}</p>
 			{children}
@@ -275,7 +278,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 				{cf?.binaryAvailable ? (
 					<div className="mt-1 grid gap-2 border-t border-border-subtle/60 pt-2">
 						<div className="grid items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-							<Label className="text-xs font-bold text-text-tertiary">{t("settings.remote.cf.protocolLabel")}</Label>
+							<Label className="text-caption font-medium text-text-secondary">{t("settings.remote.cf.protocolLabel")}</Label>
 							<Select value={props.draft.webRemoteCloudflaredProtocol ?? "http2"} onValueChange={(value) => props.updateDraft({ webRemoteCloudflaredProtocol: value as AppSettings["webRemoteCloudflaredProtocol"] })}>
 								<SelectTrigger size="sm" className="w-full sm:w-[220px]">
 									<SelectValue />
@@ -288,7 +291,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 							</Select>
 						</div>
 						<div className="grid items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-							<Label className="text-xs font-bold text-text-tertiary">{t("settings.remote.cf.extraArgsLabel")}</Label>
+							<Label className="text-caption font-medium text-text-secondary">{t("settings.remote.cf.extraArgsLabel")}</Label>
 							<Input
 								className="h-8 w-full font-mono text-xs"
 								placeholder={t("settings.remote.cf.extraArgsPlaceholder")}
@@ -306,7 +309,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 			<ChannelCard icon={<Link2 size={15} aria-hidden="true" />} title={t("settings.remote.pub.title")} badge={pubBadge.text} badgeTone={pubBadge.tone} description={t("settings.remote.pub.desc")}>
 				<div className="grid gap-2">
 					<div className="grid items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-						<Label className="text-xs font-bold text-text-tertiary">{t("settings.remote.pub.urlLabel")}</Label>
+						<Label className="text-caption font-medium text-text-secondary">{t("settings.remote.pub.urlLabel")}</Label>
 						<Input
 							className="h-8 w-full font-mono text-xs"
 							placeholder={t("settings.remote.pub.urlPlaceholder")}
@@ -387,7 +390,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 						{/* CLI 路径：官方 Windows 包是「解压即用」，不在 PATH 也没卸载记录，自动检测可能找不到 */}
 						<div className="grid gap-1">
 							<div className="grid items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-								<Label className="text-xs font-bold text-text-tertiary">{t("settings.remote.et.cliPathLabel")}</Label>
+								<Label className="text-caption font-medium text-text-secondary">{t("settings.remote.et.cliPathLabel")}</Label>
 								<div className="flex items-center gap-2">
 									<Input
 										className="h-8 w-full font-mono text-xs"
@@ -407,7 +410,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 						{/* 手动地址始终可填：留空用自动检测，填写后明确优先（多网络/自动结果不对时的覆盖入口） */}
 						<div className="grid gap-1">
 							<div className="grid items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-								<Label className="text-xs font-bold text-text-tertiary">{t("settings.remote.et.manualLabel")}</Label>
+								<Label className="text-caption font-medium text-text-secondary">{t("settings.remote.et.manualLabel")}</Label>
 								<Input
 									className="h-8 w-full font-mono text-xs"
 									placeholder={t("settings.remote.et.manualPlaceholder")}
@@ -420,10 +423,10 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 						</div>
 						{et?.hostname || et?.version ? <small className="text-micro text-text-tertiary">{t("settings.remote.et.nodeInfo", { hostname: et.hostname || "-", version: et.version || "-" })}</small> : null}
 						{/* 托管配置：填齐网络名 + 密钥后由 PiDeck 生成配置并接管 core 的启停 */}
-						<div className="grid gap-2 rounded-md border border-border-subtle/70 bg-bg-muted/30 p-2">
+						<div className="grid gap-2 border-t border-border-subtle pt-3">
 							<small className="text-micro text-text-tertiary">{t("settings.remote.et.managedHint")}</small>
 							<div className="grid items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-								<Label className="text-xs font-bold text-text-tertiary">{t("settings.remote.et.networkNameLabel")}</Label>
+								<Label className="text-caption font-medium text-text-secondary">{t("settings.remote.et.networkNameLabel")}</Label>
 								<Input
 									className="h-8 w-full font-mono text-xs"
 									placeholder={t("settings.remote.et.networkNamePlaceholder")}
@@ -433,7 +436,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 								/>
 							</div>
 							<div className="grid items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
-								<Label className="text-xs font-bold text-text-tertiary">{t("settings.remote.et.networkSecretLabel")}</Label>
+								<Label className="text-caption font-medium text-text-secondary">{t("settings.remote.et.networkSecretLabel")}</Label>
 								{/* 网络密钥默认掩码，点眼睛才摊开：它必须与手机端逐字一致，看不见就没法核对 */}
 								<SecretValueInput
 									label={t("settings.remote.et.networkSecretLabel")}
@@ -450,7 +453,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 								/>
 							</div>
 							<div className="grid gap-1">
-								<Label className="text-xs font-bold text-text-tertiary">{t("settings.remote.et.peersLabel")}</Label>
+								<Label className="text-caption font-medium text-text-secondary">{t("settings.remote.et.peersLabel")}</Label>
 								<textarea
 									className="min-h-16 w-full resize-y rounded-md border border-border-subtle/70 bg-bg-base p-2 font-mono text-xs text-text-primary outline-none focus-visible:border-border-strong"
 									placeholder={t("settings.remote.et.peersPlaceholder")}

@@ -49,7 +49,6 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 			ref={reorder.register}
 			className={cn(
 				"group relative flex h-full flex-col gap-2 rounded-xl border border-border/50 bg-bg-panel/40 p-3 transition-[background-color,border-color,box-shadow,transform,opacity] duration-base ease-out-quint hover:border-border hover:bg-bg-panel/80 hover:shadow-sm",
-				!reorder.dragging && "hover:-translate-y-0.5",
 				active && "border-primary/40 bg-primary/5 hover:border-primary/40",
 				selectionMode && checked && "border-primary/50 bg-primary/10 hover:border-primary/50",
 				selectionMode && "cursor-pointer",
@@ -72,7 +71,7 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 				aria-pressed={selectionMode ? checked : undefined}
 				onClick={() => (selectionMode ? onToggleSelect(agent) : onOpen(agent))}
 			>
-				<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-bg-muted text-lg leading-none transition-transform duration-base ease-out-quint group-hover:scale-105" aria-hidden="true">
+				<span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-bg-muted text-lg leading-none transition-transform duration-base ease-out-quint group-hover:scale-105" aria-hidden="true">
 					<AgentIcon icon={agent.icon} />
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col gap-1">

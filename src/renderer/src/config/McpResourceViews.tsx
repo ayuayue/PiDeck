@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { AppWindow, BookOpen, CircleDot, CreditCard, Database, Flame, GitBranch, Globe, LogIn, LogOut, Map, MapPin, MessageSquare, Notebook, Bell, PenTool, RefreshCw, Search, ShieldAlert, TrainFront, Boxes } from "lucide-react";
+import { AlertCircle, AppWindow, BookOpen, CheckCircle2, Circle, CircleDot, CircleMinus, CircleX, CreditCard, Database, Flame, GitBranch, Globe, KeyRound, LogIn, LogOut, Map, MapPin, MessageSquare, Notebook, Bell, PenTool, RefreshCw, Search, ShieldAlert, TrainFront, Boxes } from "lucide-react";
 import { Button } from "../components/ui-shadcn/button";
 import { LogoMark } from "../components/app/LogoMark";
 import { McpCatalogConfiguredMark, McpCatalogGroupTitle } from "./McpServiceTemplateForm";
@@ -93,9 +93,21 @@ export function McpServerListPane(props: {
 							<span
 								role="img"
 								aria-label={connected ? t("config.mcp.status.connected", { count: status?.tools.length ?? 0 }) : needsAuth ? t("config.mcp.status.needsAuth") : disabled ? t("config.mcp.status.disabled") : status ? t("config.mcp.status.disconnected") : t("config.mcp.status.notTested")}
-								className={`size-1.5 shrink-0 rounded-full ${connected ? "bg-[var(--color-success)]" : needsAuth ? "bg-[var(--color-warning,#d97706)]" : disabled ? "bg-muted-foreground" : status ? "bg-danger" : "bg-muted-foreground"}`}
-							/>
-							<span className={`min-w-0 flex-1 truncate font-medium ${item.pendingDelete && !item.revertsToInherited ? "line-through opacity-60" : ""}`}>{item.name}</span>
+								className="inline-flex shrink-0 items-center"
+							>
+								{connected ? (
+									<CheckCircle2 className="size-3.5 text-[var(--color-success)]" aria-hidden="true" />
+								) : needsAuth ? (
+									<KeyRound className="size-3.5 text-warning" aria-hidden="true" />
+								) : disabled ? (
+									<CircleMinus className="size-3.5 text-text-tertiary" aria-hidden="true" />
+								) : status ? (
+									<CircleX className="size-3.5 text-danger" aria-hidden="true" />
+								) : (
+									<Circle className="size-3.5 text-text-tertiary" aria-hidden="true" />
+								)}
+							</span>
+							<span className={`min-w-0 flex-1 truncate font-medium ${item.pendingDelete && !item.revertsToInherited ? "text-text-tertiary line-through" : ""}`}>{item.name}</span>
 							{item.pendingDelete ? <span className="shrink-0 rounded-sm border border-border-subtle px-1 text-micro text-muted-foreground">{item.revertsToInherited ? t("config.mcp.revertBadge") : t("config.mcp.pendingDeleteBadge")}</span> : null}
 							{item.originScope === "project-pi" && !item.pendingDelete ? <span className="shrink-0 rounded-sm border border-border-subtle px-1 text-micro text-muted-foreground">{t("config.mcp.layer.projectPi")}</span> : null}
 							{connected ? (
@@ -133,7 +145,11 @@ export function McpServerListPane(props: {
 									<LogOut size={12} />
 								</Button>
 							) : null}
-							{status?.error ? <span role="img" aria-label={status.error} className="size-1.5 shrink-0 rounded-full bg-danger" title={status.error} /> : null}
+							{status?.error ? (
+								<span role="img" aria-label={status.error} className="inline-flex shrink-0 items-center" title={status.error}>
+									<AlertCircle className="size-3.5 text-danger" aria-hidden="true" />
+								</span>
+							) : null}
 						</div>
 					);
 				})

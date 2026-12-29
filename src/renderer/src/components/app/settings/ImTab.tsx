@@ -758,7 +758,7 @@ function FeishuPane(_props: Props) {
 						<div className="config-im-guide-modal-header">
 							<strong>{t("config.im.guide")}</strong>
 							<Button variant="ghost" size="icon-sm" className="size-7" onClick={closeGuide}>
-								<X size={16} strokeWidth={2.2} />
+								<X size={16} />
 							</Button>
 						</div>
 						<div className="config-im-guide-modal-body">

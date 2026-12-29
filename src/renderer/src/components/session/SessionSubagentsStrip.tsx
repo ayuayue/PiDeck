@@ -49,7 +49,7 @@ function SubagentStatusIcon({ status }: { status: string }) {
 	if (kind === "active") return <Loader2 size={14} className="animate-pideck-spin text-[var(--color-accent)]" />;
 	if (kind === "error") return <X size={14} className="text-[var(--color-danger)]" />;
 	// 非成功终态必须可明确区分：stopped/aborted 用红色系图形，绝不允许看起来像完成/未知
-	if (kind === "stopped") return <Square size={11} strokeWidth={2.5} className="text-[var(--color-danger)]" />;
+	if (kind === "stopped") return <Square size={11} className="text-[var(--color-danger)]" />;
 	if (kind === "aborted") return <Ban size={13} className="text-[var(--color-warning)]" />;
 	if (kind === "steered") return <CornerUpRight size={13} className="text-[var(--color-info)]" />;
 	return <span className="flex size-3.5 items-center justify-center rounded-full border border-text-tertiary" />;

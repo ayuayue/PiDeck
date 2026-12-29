@@ -50,7 +50,7 @@ export function AgentMarketGrid({ agents, orderIds, totalCount, selectionDefault
 		return (
 			<AsyncEmptyBlock
 				icon={emptyMarket ? KubaiBot : KubaiBinoculars}
-				iconClassName="mb-2 size-24 rounded-3xl border border-info/20 bg-linear-to-b from-info/15 to-info/5 text-info [&>svg]:size-16"
+				iconClassName="mb-2 size-24 rounded-xl border border-border-subtle bg-bg-muted text-text-tertiary [&>svg]:size-16"
 				title={emptyMarket ? t("agentMarket.empty") : t("agentMarket.noResults")}
 				description={emptyMarket ? t("agentMarket.emptyDesc") : undefined}
 				action={

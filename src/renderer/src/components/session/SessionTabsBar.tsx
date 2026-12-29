@@ -668,7 +668,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 														props.onSplitGroupRename?.(next);
 													}
 												}}
-												className="h-8 w-full rounded-md border border-border-strong bg-background px-2 text-caption text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-accent focus:ring-1 focus:ring-accent/40"
+												className="h-8 w-full rounded-md border border-border-strong bg-background px-2 text-caption text-foreground outline-none placeholder:text-text-tertiary focus:border-accent focus:ring-1 focus:ring-accent/40"
 											/>
 											{/* 颜色选择排（浏览器标签组同款：预设色板）。role="radio" 的方向键与 Tab 停靠点
 											    必须自己实现（原生 input[type=radio] 才有浏览器行为）：整组一个停靠点，
@@ -1084,7 +1084,7 @@ function SessionTab(props: {
 			<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1 px-2 text-sm font-medium text-foreground" aria-label={ariaLabel}>
 				<SessionActivityIndicator status={status} sessionId={sessionId} busy={props.isRestarting || props.isStopping || props.isReloading} />
 				{pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
-				<span className="min-w-0 flex-1 truncate font-bold">{title}</span>
+				<span className="min-w-0 flex-1 truncate font-semibold">{title}</span>
 				{hasDraft && <span aria-hidden="true" title={t("tabs.hasDraft")} className="size-1.5 shrink-0 rounded-full bg-warning" />}
 				{record?.backend === "acp" ? (
 					// ACP 会话用工具品牌图标（Claude/Codex/CodeBuddy…），与消息区作者标同源；

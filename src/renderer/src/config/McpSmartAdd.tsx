@@ -77,8 +77,8 @@ export function McpSmartAdd(props: { existingNames: ReadonlySet<string>; disable
 				placeholder={t("config.mcp.smartAdd.placeholder")}
 			/>
 			{parse && badge ? (
-				<div className="flex flex-wrap items-center gap-2 rounded-sm border border-border-subtle bg-bg-hover px-2 py-2 text-control">
-					<span className="flex items-center gap-1 rounded-sm border border-border-subtle px-1 py-1 text-micro text-muted-foreground">
+				<div className="flex flex-wrap items-center gap-2 rounded-sm bg-bg-hover px-2 py-2 text-control">
+					<span className="flex items-center gap-1 rounded-sm bg-bg-panel px-1.5 py-0.5 text-micro text-muted-foreground">
 						<badge.icon size={12} aria-hidden="true" />
 						{parse.kind === "json" ? t("config.mcp.smartAdd.kindJsonCount", { count: parse.servers.length }) : t(badge.labelKey)}
 					</span>
@@ -103,7 +103,7 @@ export function McpSmartAdd(props: { existingNames: ReadonlySet<string>; disable
 				</Button>
 			</div>
 			{/* AI 代配入口：不会配的用户交给会话里的 AI（技能教它查官方文档 + 写 mcp.json + 验证）。 */}
-			<div className="mt-1 rounded-sm border border-border-subtle bg-bg-hover px-2 py-2">
+			<div className="mt-1 rounded-sm bg-bg-hover px-2 py-2">
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex min-w-0 items-center gap-1">
 						<Bot size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />

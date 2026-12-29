@@ -124,9 +124,9 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 	return (
 		<div className="fixed inset-x-0 top-10 bottom-0 z-[100] flex flex-col bg-[var(--color-bg-app)] text-[var(--color-text-primary)]" role="dialog" aria-modal="true" aria-label={t("onboarding.title")}>
 			{/* 顶部条（保留窗口标题栏 40px 可拖拽/最小化/关闭） */}
-			<div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--color-border-subtle)] px-5">
-				<div className="flex min-w-0 items-center gap-2.5">
-					<span className="grid size-7 shrink-0 place-items-center rounded-[7px] bg-[#16222D]">
+			<div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--color-border-subtle)] px-4 lg:px-6">
+				<div className="flex min-w-0 items-center gap-2">
+					<span className="grid size-7 shrink-0 place-items-center rounded-sm bg-[#16222D]">
 						<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
 							<path fill="#FAF8F2" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z" />
 							<path fill="#FF7445" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z" />
@@ -146,8 +146,8 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 
 			<div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,46%)_minmax(0,54%)]">
 				{/* 左侧：步骤导航 + 真实配置区 + 底部操作 */}
-				<div className="flex min-h-0 flex-col overflow-hidden px-5 pt-4 pb-4 lg:px-7 lg:pt-5">
-					<nav className="grid shrink-0 grid-cols-4 gap-1.5" aria-label={t("onboarding.stepsAria")}>
+				<div className="flex min-h-0 flex-col overflow-hidden p-4 lg:p-6">
+					<nav className="grid shrink-0 grid-cols-4 gap-2" aria-label={t("onboarding.stepsAria")}>
 						{STEP_META.map((meta, index) => {
 							const i = index as OnboardingStep;
 							const active = step === i;
@@ -158,9 +158,9 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 									type="button"
 									onClick={() => goStep(i)}
 									aria-current={active ? "step" : undefined}
-									className={active ? "flex min-w-0 flex-col gap-0.5 rounded-[8px] border border-[var(--color-border-default)] bg-[var(--color-bg-page-raised)] px-2.5 py-2 text-left" : "flex min-w-0 flex-col gap-0.5 rounded-[8px] border border-transparent px-2.5 py-2 text-left hover:bg-[var(--color-bg-muted)]"}
+									className={active ? "flex min-w-0 flex-col gap-0.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-page-raised)] p-2 text-left" : "flex min-w-0 flex-col gap-0.5 rounded-md border border-transparent p-2 text-left hover:bg-[var(--color-bg-muted)]"}
 								>
-									<span className="flex items-center gap-1.5">
+									<span className="flex items-center gap-1">
 										<span
 											className={
 												done
@@ -189,9 +189,9 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 								</div>
 
 								<div className="grid grid-cols-2 gap-2">
-									<div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+									<div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 										<div className="flex items-center justify-between">
-											<span className="flex items-center gap-1.5 text-caption font-medium text-[var(--color-text-primary)]">
+											<span className="flex items-center gap-1 text-caption font-medium text-[var(--color-text-primary)]">
 												<Cpu className="size-3.5 text-[var(--color-text-secondary)]" aria-hidden="true" />
 												{t("onboarding.welcome.runtimeTitle")}
 											</span>
@@ -201,9 +201,9 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 										<span className="mt-auto text-micro text-[var(--color-text-tertiary)]">{t("onboarding.welcome.runtimeFootnote")}</span>
 									</div>
 
-									<div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+									<div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 										<div className="flex items-center justify-between">
-											<span className="flex items-center gap-1.5 text-caption font-medium text-[var(--color-text-primary)]">
+											<span className="flex items-center gap-1 text-caption font-medium text-[var(--color-text-primary)]">
 												<KeyRound className="size-3.5 text-[var(--color-text-secondary)]" aria-hidden="true" />
 												{t("onboarding.welcome.providerTitle")}
 											</span>
@@ -214,7 +214,7 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 									</div>
 								</div>
 
-								<div className="flex flex-col gap-2 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+								<div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 									<span className="text-caption font-semibold text-[var(--color-text-primary)]">{t("onboarding.welcome.planTitle")}</span>
 									<div className="flex items-start gap-2 text-caption text-[var(--color-text-secondary)]">
 										<span className="grid size-4 shrink-0 place-items-center rounded-full bg-[var(--color-accent)]/12 font-mono text-micro font-semibold text-[var(--color-accent)]">1</span>
@@ -244,16 +244,16 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 								</div>
 
 								<div className="grid grid-cols-2 gap-2">
-									<div className="flex flex-col gap-1 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
-										<span className="flex items-center gap-1.5 text-micro text-[var(--color-text-tertiary)]">
+									<div className="flex flex-col gap-1 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+										<span className="flex items-center gap-1 text-micro text-[var(--color-text-tertiary)]">
 											<Terminal className="size-3.5" aria-hidden="true" />
 											{t("onboarding.ready.envTitle")}
 										</span>
 										<span className="truncate text-control font-semibold text-[var(--color-text-primary)]">{engineSummary}</span>
 										<span className="text-micro text-[var(--color-text-secondary)]">{envReady ? t("onboarding.ready.envReady") : t("onboarding.ready.envPending")}</span>
 									</div>
-									<div className="flex flex-col gap-1 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
-										<span className="flex items-center gap-1.5 text-micro text-[var(--color-text-tertiary)]">
+									<div className="flex flex-col gap-1 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+										<span className="flex items-center gap-1 text-micro text-[var(--color-text-tertiary)]">
 											<KeyRound className="size-3.5" aria-hidden="true" />
 											{t("onboarding.ready.providerTitle")}
 										</span>
@@ -262,14 +262,14 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 									</div>
 								</div>
 
-								<div className="flex flex-col gap-2 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
-									<span className="flex items-center gap-1.5 text-caption font-semibold text-[var(--color-text-primary)]">
+								<div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+									<span className="flex items-center gap-1 text-caption font-semibold text-[var(--color-text-primary)]">
 										<Sparkles className="size-3.5" aria-hidden="true" />
 										{t("onboarding.ready.shortcutsTitle")}
 									</span>
-									<div className="grid grid-cols-3 gap-1.5">
+									<div className="grid grid-cols-3 gap-2">
 										{SHORTCUTS.map((item) => (
-											<div key={item.key} className="flex flex-col gap-0.5 rounded-[8px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2.5 py-2">
+											<div key={item.key} className="flex flex-col gap-0.5 rounded-md bg-[var(--color-surface-ink-subtle)] p-2">
 												<span className="font-mono text-caption font-semibold text-[var(--color-accent)]">{item.key}</span>
 												<span className="text-caption font-medium text-[var(--color-text-primary)]">{t(item.titleKey)}</span>
 												<span className="text-micro leading-relaxed text-[var(--color-text-tertiary)]">{t(item.descKey)}</span>
@@ -321,7 +321,7 @@ export function OnboardingOverlay({ initialStep, settings, setSettings, showToas
 				<OnboardingScrollArea reel>
 					<div className="flex items-center justify-between gap-2">
 						<span className="text-caption font-semibold text-[var(--color-text-primary)]">{t("onboarding.reel.heading")}</span>
-						<span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2 py-0.5 font-mono text-micro text-[var(--color-text-tertiary)]">
+						<span className="inline-flex items-center gap-1 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2 py-0.5 font-mono text-micro text-[var(--color-text-tertiary)]">
 							{Math.round(ONBOARDING_REEL_DURATION)}s · {t("onboarding.reel.badge")}
 						</span>
 					</div>

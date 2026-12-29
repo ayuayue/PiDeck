@@ -10,7 +10,7 @@ export function ModelTypeBadge({ type }: { type?: unknown }) {
 	const modelType = normalizeModelType(type);
 	if (modelType === "chat") return null;
 	return (
-		<span className="shrink-0 rounded-full border border-border-subtle px-1.5 py-px font-mono text-micro text-text-tertiary" title={t("config.modelTypeHint")}>
+		<span className="shrink-0 rounded-sm border border-border-subtle px-1.5 py-0.5 font-mono text-micro text-text-tertiary" title={t("config.modelTypeHint")}>
 			{t(modelType === "image" ? "config.modelType.image" : "config.modelType.classifier")}
 		</span>
 	);

@@ -285,11 +285,11 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 			{/* 主机 / 端口 */}
 			<div className="mt-2 grid grid-cols-2 gap-2">
 				<div className="min-w-0">
-					<Label className="text-xs font-bold text-text-tertiary">{t("settings.webServiceHost")}</Label>
+					<Label className="text-caption font-medium text-text-secondary">{t("settings.webServiceHost")}</Label>
 					<Input value={draft.webServiceHost} disabled={webServiceChanging} className="mt-1 font-mono text-sm tabular-nums" onChange={(event) => updateDraft({ webServiceHost: event.target.value })} onBlur={(event) => updateDraft({ webServiceHost: event.target.value.trim() })} />
 				</div>
 				<div className="min-w-0">
-					<Label className="text-xs font-bold text-text-tertiary">{t("settings.webServicePort")}</Label>
+					<Label className="text-caption font-medium text-text-secondary">{t("settings.webServicePort")}</Label>
 					<Input
 						type="number"
 						min={1}
@@ -337,7 +337,7 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 					</div>
 					{availableWebAddresses.length > 0 ? (
 						<div className="grid gap-1">
-							<Label className="text-xs font-bold text-text-tertiary">{t("settings.webQrAddress")}</Label>
+							<Label className="text-caption font-medium text-text-secondary">{t("settings.webQrAddress")}</Label>
 							<Select value={activeWebAddress} onValueChange={setSelectedWebAddress}>
 								<SelectTrigger className="font-mono text-sm tabular-nums">
 									<SelectValue />
@@ -363,7 +363,7 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 						<div className="flex flex-wrap items-start gap-3 pt-1">
 							<img src={webQrDataUrl} alt={t("settings.webQrAlt")} className="size-44 rounded-md bg-white p-2" />
 							<div className="min-w-0 flex-1">
-								<div className="flex items-start gap-2 rounded-md border border-border-subtle/70 bg-bg-muted/40 p-2">
+								<div className="flex items-start gap-2 rounded-md bg-surface-ink-subtle p-2">
 									<code className="block flex-1 break-all font-mono text-caption text-text-primary">{qrUrl}</code>
 									<Button
 										variant="ghost"

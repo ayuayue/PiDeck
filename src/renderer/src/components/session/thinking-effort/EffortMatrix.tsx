@@ -205,7 +205,7 @@ export function EffortMatrix({ active, reduced }: { active: boolean; reduced: bo
 	}, [active, reduced]);
 
 	return (
-		<div ref={hostRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 -mt-[13px] h-[26px] overflow-hidden rounded-[8px]" style={{ display: active ? "block" : "none" }}>
+		<div ref={hostRef} aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-1/2 -mt-[13px] h-[26px] overflow-hidden rounded-md" style={{ display: active ? "block" : "none" }}>
 			<canvas ref={canvasRef} className="block size-full" />
 		</div>
 	);

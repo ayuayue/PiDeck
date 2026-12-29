@@ -451,7 +451,7 @@ export function BrowserPanel(props: {
 	const urlIcon = isLocalDocumentUrl(url) ? <FileCode2 size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : /^https:\/\//i.test(url) ? <Lock size={12} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : <Globe size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" />;
 	const isBlankPage = url === DEFAULT_HOME;
 	const canOpenExternal = /^https?:\/\//i.test(url);
-	const navButtonClass = "size-6 rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30";
+	const navButtonClass = "size-6 text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30";
 
 	return (
 		<div ref={panelRef} data-close-scope="local" className={panelClass} onClick={(event) => event.stopPropagation()}>
@@ -475,7 +475,7 @@ export function BrowserPanel(props: {
 						<Home size={12} />
 					</Button>
 				</div>
-				<div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-full border border-transparent bg-bg-subtle/85 px-2 transition-colors hover:bg-bg-subtle focus-within:border-[var(--color-accent)]/60 focus-within:bg-bg-input focus-within:shadow-[var(--focus-ring)]">
+				<div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-transparent bg-bg-subtle/85 px-2 transition-colors hover:bg-bg-subtle focus-within:border-[var(--color-accent)]/60 focus-within:bg-bg-input focus-within:shadow-[var(--focus-ring)]">
 					{urlIcon}
 					<Input
 						ref={urlInputRef}
@@ -495,7 +495,7 @@ export function BrowserPanel(props: {
 								type="button"
 								variant="ghost"
 								size="icon-sm"
-								className={`size-6 rounded-full outline-none focus-visible:shadow-[var(--focus-ring)]${device !== "pc" ? " bg-bg-active text-text-primary hover:bg-bg-active" : " text-text-secondary hover:bg-bg-hover hover:text-text-primary"}`}
+								className={`size-6 outline-none focus-visible:shadow-[var(--focus-ring)]${device !== "pc" ? " bg-bg-active text-text-primary hover:bg-bg-active" : " text-text-secondary hover:bg-bg-hover hover:text-text-primary"}`}
 								title={`${t("browser.deviceLabel")}: ${t(activeDevicePreset.label as Parameters<typeof t>[0])}`}
 								aria-label={`${t("browser.deviceLabel")}: ${t(activeDevicePreset.label as Parameters<typeof t>[0])}`}
 							>
@@ -516,7 +516,7 @@ export function BrowserPanel(props: {
 						type="button"
 						variant="ghost"
 						size="icon-sm"
-						className={`size-6 rounded-full ${annotation.phase !== "idle" ? "bg-[var(--color-accent)] text-white shadow-sm hover:bg-[var(--color-accent-strong)] hover:text-white" : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"} disabled:opacity-30`}
+						className={`size-6 ${annotation.phase !== "idle" ? "bg-[var(--color-accent)] text-white shadow-sm hover:bg-[var(--color-accent-strong)] hover:text-white" : "text-text-secondary hover:bg-bg-hover hover:text-text-primary"} disabled:opacity-30`}
 						disabled={isLoading || Boolean(loadError) || url === DEFAULT_HOME || !activeTabId}
 						onClick={annotation.togglePicking}
 						title={annotation.phase !== "idle" ? t("browser.annotation.exit") : t("browser.annotation.toggle")}

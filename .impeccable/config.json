@@ -18,7 +18,8 @@
       "src/renderer/src/components/app/PiTuiLogo.tsx",
       "src/renderer/src/components/app/piTuiLogoData.ts",
       "src/renderer/src/components/app/LogoMark.tsx",
-      "src/renderer/src/web/web.css"
+      "src/renderer/src/web/web.css",
+      "src/renderer/src/components/session/SessionStartSurface.tsx"
     ],
     "ignoreValues": []
   }

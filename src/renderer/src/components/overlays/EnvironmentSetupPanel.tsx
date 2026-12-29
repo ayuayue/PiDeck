@@ -18,7 +18,7 @@ function SetupStepRow(props: { state: StepState; title: string; detail: string }
 	return (
 		<li className="flex items-start gap-2">
 			<span className={cn("mt-px flex size-4 shrink-0 items-center justify-center rounded-full", state === "done" && "bg-success/15 text-success", state === "running" && "text-primary", state === "error" && "bg-danger/15 text-danger", state === "pending" && "text-text-tertiary")}>
-				{state === "done" ? <Check size={11} strokeWidth={3} aria-hidden="true" /> : state === "running" ? <Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" /> : state === "error" ? <AlertCircle size={12} aria-hidden="true" /> : <Circle size={9} strokeWidth={2.5} aria-hidden="true" />}
+				{state === "done" ? <Check size={11} aria-hidden="true" /> : state === "running" ? <Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" /> : state === "error" ? <AlertCircle size={12} aria-hidden="true" /> : <Circle size={9} aria-hidden="true" />}
 			</span>
 			<div className="min-w-0 flex-1 text-xs leading-5">
 				<span className={cn("font-medium", state === "pending" ? "text-text-secondary" : "text-text-primary")}>{title}</span>
@@ -197,7 +197,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 
 				{guide.installed && (
 					<p className="m-0 flex items-center gap-1 text-xs text-success">
-						<Check size={13} strokeWidth={3} aria-hidden="true" />
+						<Check size={13} aria-hidden="true" />
 						{t("environment.setupInstalledHint")}
 					</p>
 				)}

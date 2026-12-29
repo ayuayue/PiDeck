@@ -251,7 +251,7 @@ function InstallationRow(props: InstallationRowProps) {
 				    徽章留在第一行会比按钮高出半行，看起来是歪的。 */}
 				{badgeKey && (
 					<span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-accent-soft px-1 py-1 text-text-primary text-caption">
-						{badge === "active" && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+						{badge === "active" && <Check size={11} aria-hidden="true" />}
 						{t(badgeKey)}
 					</span>
 				)}

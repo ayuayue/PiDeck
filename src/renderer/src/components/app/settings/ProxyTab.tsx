@@ -258,7 +258,7 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 							</span>
 							{/* 固定宽度摘要：首次勾选时文案变化不能改变触发器高度/左列宽度，
 							    否则滚动锚定会把整个设置面板弹走（e2e/proxy-model-selection-scroll 守卫）。 */}
-							<span className="inline-flex w-24 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border-subtle bg-bg-muted/60 px-2 py-1 text-micro tabular-nums text-text-secondary">
+							<span className="inline-flex w-24 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-border-subtle bg-bg-muted/60 px-2 py-1 text-micro tabular-nums text-text-secondary">
 								{hasModelFilter ? t("settings.piProxyModelsSummaryOn", { count: selectedModels.size }) : t("settings.piProxyModelsSummaryOff")}
 							</span>
 						</button>
@@ -397,7 +397,7 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 																	>
 																		{expanded ? <ChevronDown className="size-3.5 flex-none text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3.5 flex-none text-muted-foreground" aria-hidden="true" />}
 																		<span className="max-w-[45%] flex-none truncate font-mono text-caption font-medium text-foreground">{provider}</span>
-																		<span className="flex-none whitespace-nowrap font-mono text-caption text-muted-foreground/70">{t("config.count.models", { count: models.length })}</span>
+																		<span className="flex-none whitespace-nowrap font-mono text-caption text-text-tertiary">{t("config.count.models", { count: models.length })}</span>
 																		{/* 固定预留已选计数宽度，首次选择时组头不会因插入文字而重排。 */}
 																		<span className="min-w-4 flex-1" />
 																		<span className={`min-w-20 flex-none whitespace-nowrap text-right text-micro font-medium text-warning/90 /90 ${selectedInGroup === 0 ? "invisible" : ""}`} aria-hidden={selectedInGroup === 0}>
@@ -441,8 +441,8 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 									</Table>
 								</div>
 							)}
-							{modelSearchQuery && visibleModels.length > 0 && <span className="text-micro text-muted-foreground/70">{t("settings.piProxyModelsSearchHint")}</span>}
-							<span className="text-micro text-muted-foreground/70">{t("settings.piProxyModelsHint")}</span>
+							{modelSearchQuery && visibleModels.length > 0 && <span className="text-micro text-text-tertiary">{t("settings.piProxyModelsSearchHint")}</span>}
+							<span className="text-micro text-text-tertiary">{t("settings.piProxyModelsHint")}</span>
 						</div>
 					</CollapsibleContent>
 				</Collapsible>

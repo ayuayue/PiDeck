@@ -63,7 +63,7 @@ export function ComposerAttachmentBar(props: {
 						{/* 缩略图只有 64px：删除钮用 20px 圆点（size-5 + 12px 字形），
 						   size="icon" 的 size-9 会盖掉 legacy 宽度，必须在这里用 utility 收窄 */}
 						<Button variant="ghost" size="icon" className="image-remove-btn size-5 rounded-full" aria-label={t("app.imageRemove")} title={t("app.imageRemove")} onClick={() => props.onRemove(index)}>
-							<X size={12} strokeWidth={2.4} className="size-3" aria-hidden="true" />
+							<X size={12} className="size-3" aria-hidden="true" />
 						</Button>
 					</div>
 				);
@@ -79,7 +79,7 @@ export function ComposerAttachmentBar(props: {
 							<img src={src} alt={t("browser.annotation.screenshotAlt")} />
 						</button>
 						<Button variant="ghost" size="icon" className="image-remove-btn size-5 rounded-full" aria-label={t("app.imageRemove")} title={t("app.imageRemove")} onClick={() => props.onRemoveBrowserAnnotationScreenshot?.(item.id)}>
-							<X size={12} strokeWidth={2.4} className="size-3" aria-hidden="true" />
+							<X size={12} className="size-3" aria-hidden="true" />
 						</Button>
 					</div>
 				);
@@ -107,7 +107,7 @@ export function ComposerAttachmentBar(props: {
 							);
 						}}
 					>
-						<FolderOpen size={12} strokeWidth={2.4} aria-hidden="true" />
+						<FolderOpen size={12} aria-hidden="true" />
 					</Button>
 					<Button
 						variant="ghost"
@@ -121,10 +121,10 @@ export function ComposerAttachmentBar(props: {
 							});
 						}}
 					>
-						<Copy size={12} strokeWidth={2.4} aria-hidden="true" />
+						<Copy size={12} aria-hidden="true" />
 					</Button>
 					<Button variant="ghost" size="icon" className="image-remove-btn paste-file-remove-btn" aria-label={t("app.pasteFileRemove")} title={t("app.pasteFileRemove")} onClick={() => props.onRemovePasteFile?.(index)}>
-						<X size={12} strokeWidth={2.4} aria-hidden="true" />
+						<X size={12} aria-hidden="true" />
 					</Button>
 				</div>
 			))}
@@ -476,11 +476,11 @@ export function ComposerSendControls(props: {
 				onClick={primaryStops ? props.onStop : props.onSend}
 			>
 				{props.isGeneratingImage ? (
-					<LoaderCircle key="loading" size={15} strokeWidth={2.4} className="animate-pideck-spin" aria-hidden="true" />
+					<LoaderCircle key="loading" size={15} className="animate-pideck-spin" aria-hidden="true" />
 				) : primaryStops ? (
 					<Square key="stop" size={12} strokeWidth={0} fill="currentColor" className="animate-pideck-icon-pop" aria-hidden="true" />
 				) : (
-					<ArrowUp key="send" size={15} strokeWidth={2.4} className="animate-pideck-icon-pop" aria-hidden="true" />
+					<ArrowUp key="send" size={15} className="animate-pideck-icon-pop" aria-hidden="true" />
 				)}
 			</Button>
 			{hasSplitMenu ? (
@@ -495,7 +495,7 @@ export function ComposerSendControls(props: {
 							title={t("app.sendBehaviorTitle")}
 							disabled={splitDisabled}
 						>
-							<ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+							<ChevronDown size={14} aria-hidden="true" />
 						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" side="top" sideOffset={6} className="min-w-52">

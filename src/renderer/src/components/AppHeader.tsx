@@ -73,10 +73,10 @@ export function AppHeader({ simple = false, useNativeTitleBar, platform, toggleA
 							setWindowAlwaysOnTop(next);
 						}}
 					>
-						<Pin size={12} strokeWidth={2.2} aria-hidden="true" />
+						<Pin size={12} aria-hidden="true" />
 					</button>
 					<button type="button" className="window-control" aria-label={t("app.windowMinimize")} title={t("app.windowMinimize")} onClick={() => minimizeWindow()}>
-						<Minus size={12} strokeWidth={2.2} aria-hidden="true" />
+						<Minus size={12} aria-hidden="true" />
 					</button>
 					<button
 						type="button"
@@ -92,7 +92,7 @@ export function AppHeader({ simple = false, useNativeTitleBar, platform, toggleA
 						{maximized ? <RestoreIcon /> : <Square size={11} strokeWidth={2} aria-hidden="true" />}
 					</button>
 					<button type="button" className="window-control close" aria-label={t("app.windowClose")} title={t("app.windowClose")} onClick={() => closeWindow()}>
-						<X size={13} strokeWidth={2.2} aria-hidden="true" />
+						<X size={13} aria-hidden="true" />
 					</button>
 				</div>
 			) : null}

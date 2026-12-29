@@ -137,7 +137,7 @@ export function EffortTierFx({ burst, center }: { burst: EffortBurst | null; cen
 	return (
 		<div key={burst.id} aria-hidden="true" data-effort-fx={burst.tier} className="pointer-events-none absolute inset-0 overflow-visible" style={{ "--bx": center } as CSSProperties}>
 			{frame.groove ? (
-				<div className="pointer-events-none absolute inset-x-0 top-1/2 -mt-[13px] h-[26px] overflow-hidden rounded-[8px]">
+				<div className="pointer-events-none absolute inset-x-0 top-1/2 -mt-[13px] h-[26px] overflow-hidden rounded-md">
 					{frame.wash ? <div className={`absolute inset-0 ${frame.wash.className}`} style={{ background: frame.wash.background, animationDuration: frame.wash.duration, animationTimingFunction: frame.wash.easing, opacity: 0 }} /> : null}
 					{frame.beams.map((beam, beamIndex) => (
 						<div

@@ -25,7 +25,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 				<div className="flex min-w-0 items-center gap-1.5 font-medium">
 					<span>{t("browser.annotation.countPill", { count: items.length })}</span>
 					{staleCount > 0 ? (
-						<span className="inline-flex items-center gap-0.5 text-micro font-normal text-amber-600" title={t("browser.annotation.stale")}>
+						<span className="inline-flex items-center gap-0.5 text-micro font-normal text-warning" title={t("browser.annotation.stale")}>
 							<TriangleAlert size={11} aria-hidden="true" />
 							{staleCount}
 						</span>
@@ -54,7 +54,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 					{items.map((item) => (
 						<div key={item.id} className="group flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-bg-hover/70" data-browser-annotation-item={item.id}>
 							{item.stale ? (
-								<span className="mt-0.5 inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-600" title={t("browser.annotation.stale")}>
+								<span className="mt-0.5 inline-flex size-[18px] shrink-0 items-center justify-center rounded-xs bg-warning/15 text-warning" title={t("browser.annotation.stale")}>
 									<TriangleAlert size={10} aria-hidden="true" />
 								</span>
 							) : (
@@ -100,7 +100,7 @@ function AnnotationListBody(props: AnnotationListBodyProps) {
 										<Pencil size={11} aria-hidden="true" />
 									</Button>
 								) : null}
-								<Button type="button" variant="ghost" size="icon-sm" className="size-5 rounded text-text-tertiary hover:text-red-500" title={t("browser.annotation.delete")} onClick={() => onRemove(item.id)}>
+								<Button type="button" variant="ghost" size="icon-sm" className="size-5 rounded text-text-tertiary hover:text-danger" title={t("browser.annotation.delete")} onClick={() => onRemove(item.id)}>
 									<Trash2 size={11} aria-hidden="true" />
 								</Button>
 							</div>
@@ -127,7 +127,7 @@ export function BrowserAnnotationToolbarBadge(props: { items: readonly BrowserAn
 					size="sm"
 					data-browser-annotation-count=""
 					title={t("browser.annotation.countPill", { count: props.items.length })}
-					className={`h-6 gap-1 rounded-full px-1.5 text-micro font-medium tabular-nums ${hasStale ? "bg-amber-500/15 text-amber-700 hover:bg-amber-500/20 dark:text-amber-400" : "bg-bg-subtle text-text-primary hover:bg-bg-hover"}`}
+					className={`h-6 gap-1 rounded-md border px-1.5 text-micro font-medium tabular-nums ${hasStale ? "border-warning/30 bg-warning/15 text-warning hover:bg-warning/20" : "border-border-subtle bg-bg-subtle text-text-primary hover:bg-bg-hover"}`}
 				>
 					<MessageSquareText size={11} aria-hidden="true" />
 					<span>{props.items.length}</span>
@@ -147,10 +147,10 @@ export function ComposerBrowserAnnotationChip(props: { items: readonly BrowserAn
 	const hasStale = props.items.some((item) => item.stale);
 
 	return (
-		<div className="inline-flex h-7 items-center gap-0.5 rounded-full border border-border-subtle bg-bg-subtle/90 pl-2 pr-1 text-xs font-medium text-text-primary animate-pideck-pop-in" data-composer-browser-annotations="">
+		<div className="inline-flex h-7 items-center gap-1 rounded-md border border-border-subtle bg-bg-subtle/90 pl-2 pr-1 text-xs font-medium text-text-primary animate-pideck-pop-in" data-composer-browser-annotations="">
 			<Popover open={open} onOpenChange={setOpen}>
 				<PopoverTrigger asChild>
-					<button type="button" className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap outline-none ${hasStale ? "text-amber-700 dark:text-amber-400" : "text-text-primary hover:text-[var(--color-accent)]"}`}>
+					<button type="button" className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap outline-none ${hasStale ? "text-warning" : "text-text-primary hover:text-[var(--color-accent)]"}`}>
 						<MessageSquareText size={13} className="shrink-0" aria-hidden="true" />
 						<span>{t("browser.annotation.countPill", { count: props.items.length })}</span>
 					</button>
@@ -159,8 +159,8 @@ export function ComposerBrowserAnnotationChip(props: { items: readonly BrowserAn
 					<AnnotationListBody items={props.items} onReveal={props.onReveal} onEdit={props.onEdit} onRemove={props.onRemove} onClear={props.onClear} onClose={() => setOpen(false)} />
 				</PopoverContent>
 			</Popover>
-			<Button type="button" variant="ghost" size="icon" className="size-5 rounded-full text-text-tertiary hover:bg-bg-hover hover:text-text-primary" aria-label={t("browser.annotation.clear")} title={t("browser.annotation.clear")} onClick={props.onClear}>
-				<X size={11} strokeWidth={2.4} aria-hidden="true" />
+			<Button type="button" variant="ghost" size="icon" className="size-5 rounded-sm text-text-tertiary hover:bg-bg-hover hover:text-text-primary" aria-label={t("browser.annotation.clear")} title={t("browser.annotation.clear")} onClick={props.onClear}>
+				<X size={11} aria-hidden="true" />
 			</Button>
 		</div>
 	);

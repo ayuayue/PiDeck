@@ -159,7 +159,7 @@ export function SessionHoverCard({ children, session, title, projectName, status
 					) : validTitle || validPreview ? (
 						<div className="text-xs leading-relaxed text-foreground whitespace-pre-wrap break-words font-medium">{isSameContent ? (validPreview!.length >= validTitle!.length ? validPreview : validTitle) : (validTitle ?? validPreview)}</div>
 					) : (
-						<div className="text-xs leading-relaxed text-muted-foreground/70 italic">{t("sidebar.hoverCard.emptyPreview")}</div>
+						<div className="text-xs leading-relaxed text-text-tertiary italic">{t("sidebar.hoverCard.emptyPreview")}</div>
 					)}
 				</div>
 

@@ -117,7 +117,7 @@ function ChildGroupLabel(props: { icon: ReactNode; label: string; count: number;
 			{props.onToggle && <ChevronDown className="size-3" aria-hidden="true" />}
 		</>
 	);
-	const className = "mt-1 mb-1 flex w-full items-center gap-1 rounded px-1 py-1 text-micro font-semibold text-muted-foreground/70";
+	const className = "mt-1 mb-1 flex w-full items-center gap-1 rounded px-1 py-1 text-micro font-semibold text-text-tertiary";
 	if (!props.onToggle) return <div className={className}>{content}</div>;
 	return (
 		<button type="button" className={cn(className, "text-left transition-colors hover:bg-bg-hover hover:text-muted-foreground")} title={t("sidebar.childGroupCollapse")} onClick={props.onToggle}>

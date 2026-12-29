@@ -432,7 +432,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 					<span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{doneLabel}</span>
 				)}
 				<span aria-hidden="true" className="inline-flex shrink-0 text-text-faint">
-					<ChevronRight size={14} strokeWidth={2.4} aria-hidden="true" className={cn("transition-transform duration-base ease-out-quint", props.open && "rotate-90")} />
+					<ChevronRight size={14} aria-hidden="true" className={cn("transition-transform duration-base ease-out-quint", props.open && "rotate-90")} />
 				</span>
 			</button>
 
@@ -464,7 +464,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 										// 超出挂载预算的早期成员入口：与 TurnRow 的「显示更早的 N 条步骤」同款观感。
 										<button
 											type="button"
-											className="mt-1 inline-flex h-[26px] shrink-0 items-center gap-2 self-start rounded-[var(--radius-md)] border border-border-subtle bg-[var(--color-chat-card-bg)] px-3 text-chat-detail font-medium text-text-secondary transition-colors hover:border-border-strong hover:bg-bg-hover hover:text-text-primary"
+											className="mt-1 inline-flex h-[26px] shrink-0 items-center gap-2 self-start rounded-md border border-border-subtle bg-[var(--color-chat-card-bg)] px-3 text-chat-detail font-medium text-text-secondary transition-colors hover:border-border-strong hover:bg-bg-hover hover:text-text-primary"
 											onClick={() => {
 												// 这是真实的长高动作（下方多挂一批成员）：先停组体跟底，阅读位置才不会被抽走。
 												pauseFollowForGrowth();

@@ -55,8 +55,8 @@ test("tailwind 主题把 accent 映射为悬停面色（text-accent 不是正文
 });
 
 test("商店搜索栏热门词 chip 悬停态使用面上的前景色 token", () => {
-	const chipClasses = classNameLiterals(storeSearchBar).filter((value) => value.includes("rounded-full") && value.includes("bg-bg-muted"));
-	assert.equal(chipClasses.length, 1, "StoreSearchBar 应保留热门词 chip 的胶囊类名");
+	const chipClasses = classNameLiterals(storeSearchBar).filter((value) => value.includes("rounded-md") && value.includes("bg-bg-muted"));
+	assert.equal(chipClasses.length, 1, "StoreSearchBar 应保留热门词 chip 的类名");
 	const classes = ` ${chipClasses[0]} `;
 	// 悬停高亮：ghost Button 语义（bg-accent 面 + text-accent-foreground 前景）
 	assert.ok(classes.includes(" hover:bg-accent "), `chip 悬停缺少 hover:bg-accent：${classes}`);

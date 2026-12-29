@@ -376,7 +376,7 @@ export function AgentAvatar(props: { status: string }) {
 				</svg>
 			</span>
 			<span className="avatar-status-indicator" aria-label={normalizedStatus}>
-				{normalizedStatus === "error" ? <CircleAlert size={8} strokeWidth={2.5} /> : normalizedStatus === "starting" ? <CircleDot size={8} strokeWidth={2.5} /> : normalizedStatus === "running" ? <LoaderCircle size={8} strokeWidth={2.5} className="animate-pideck-spin" /> : <Check size={8} strokeWidth={2.5} />}
+				{normalizedStatus === "error" ? <CircleAlert size={8} /> : normalizedStatus === "starting" ? <CircleDot size={8} /> : normalizedStatus === "running" ? <LoaderCircle size={8} className="animate-pideck-spin" /> : <Check size={8} />}
 			</span>
 		</div>
 	);
@@ -962,7 +962,7 @@ export const UserBubble = memo(function UserBubble(props: {
 							title={t("app.undoUserTurnTitle")}
 							aria-label={t("app.undoUserTurn")}
 						>
-							<Undo2 size={14} strokeWidth={1.8} aria-hidden="true" />
+							<Undo2 size={14} aria-hidden="true" />
 						</Button>
 					)}
 					{(props.isLastUserMessage || props.showResendButton) && props.onResendUserMessage && (

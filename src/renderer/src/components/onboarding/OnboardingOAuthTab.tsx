@@ -83,11 +83,11 @@ export function OnboardingOAuthTab({ onConfigured }: OnboardingProviderTabProps)
 			</div>
 
 			{loggedIn.length > 0 && (
-				<div className="flex flex-col gap-1.5 rounded-[10px] border border-[var(--color-success)]/25 bg-[var(--color-success-soft)] px-3 py-2">
+				<div className="flex flex-col gap-2 rounded-lg border border-[var(--color-success)]/25 bg-[var(--color-success-soft)] px-3 py-2">
 					<span className="text-caption font-medium text-[var(--color-text-primary)]">{t("onboarding.provider.oauth.loggedInTitle", { count: loggedIn.length })}</span>
-					<div className="flex flex-wrap gap-1.5">
+					<div className="flex flex-wrap gap-1">
 						{loggedIn.map((provider) => (
-							<span key={provider.id} className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-bg-panel)] px-2 py-0.5 text-micro text-[var(--color-text-primary)]">
+							<span key={provider.id} className="inline-flex items-center gap-1 rounded-md bg-[var(--color-bg-panel)] px-2 py-0.5 text-micro text-[var(--color-text-primary)]">
 								<Check className="size-3 text-[var(--color-success)]" aria-hidden="true" />
 								{provider.name || provider.id}
 							</span>
@@ -97,18 +97,18 @@ export function OnboardingOAuthTab({ onConfigured }: OnboardingProviderTabProps)
 			)}
 
 			{loading ? (
-				<div className="flex items-center justify-center gap-2 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] py-8 text-caption text-[var(--color-text-secondary)]">
+				<div className="flex items-center justify-center gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] py-8 text-caption text-[var(--color-text-secondary)]">
 					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 					{t("onboarding.provider.oauth.loading")}
 				</div>
 			) : error ? (
-				<div className="rounded-[8px] border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-2.5 py-1.5 text-caption break-words text-[var(--color-danger)]">{error}</div>
+				<div className="rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-3 py-2 text-caption break-words text-[var(--color-danger)]">{error}</div>
 			) : visible.length === 0 ? (
-				<div className="rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-3 py-4 text-caption text-[var(--color-text-secondary)]">{t("onboarding.provider.oauth.empty")}</div>
+				<div className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-3 py-4 text-caption text-[var(--color-text-secondary)]">{t("onboarding.provider.oauth.empty")}</div>
 			) : (
-				<div className="grid grid-cols-2 gap-1.5">
+				<div className="grid grid-cols-2 gap-2">
 					{visible.map((provider) => (
-						<div key={provider.id} className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-2.5 py-2">
+						<div key={provider.id} className="flex items-center justify-between gap-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-3 py-2">
 							<div className="flex min-w-0 flex-col">
 								<span className="truncate text-control font-medium text-[var(--color-text-primary)]">{provider.name || provider.id}</span>
 								<span className="truncate text-micro text-[var(--color-text-tertiary)]">{provider.oauth ? provider.oauth.label : (provider.apiKey?.name ?? provider.id)}</span>

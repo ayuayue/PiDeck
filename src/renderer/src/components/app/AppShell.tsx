@@ -485,7 +485,7 @@ export function AppShell(props: AppShellProps) {
 				<ResizablePanel id="chat" minSize={360} className="shell-panel-chat">
 					<main
 						ref={chatPaneRef}
-						className={cn("chat-pane bg-bg-page", props.simpleShell && "rounded-tl-[18px]")}
+						className={cn("chat-pane bg-bg-page", props.simpleShell && "rounded-tl-xl")}
 						style={
 							{
 								"--terminal-row-h": `${terminalRowHeight}px`,

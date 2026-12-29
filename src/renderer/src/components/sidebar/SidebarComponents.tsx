@@ -274,7 +274,7 @@ export function SessionManagerModal(props: {
 							{filteredSessions.length} / {props.sessions.length} sessions <DiscoveredAcpCount projects={props.projects} projectId={props.projectId} />
 						</small>
 						<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")} data-testid="session-manager-close" onClick={props.onClose}>
-							<X size={18} strokeWidth={2.2} aria-hidden="true" />
+							<X size={18} aria-hidden="true" />
 						</Button>
 					</div>
 				</DialogHeader>
@@ -294,7 +294,7 @@ export function SessionManagerModal(props: {
 												key={pill}
 												variant="outline"
 												size="sm"
-												className={`h-auto rounded-full border border-border-subtle bg-transparent px-3 py-1 text-caption font-medium text-text-tertiary transition-colors duration-fast hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]${activePills.has(pill) ? " border-[var(--color-accent)] bg-bg-active font-semibold text-[var(--color-accent)]" : ""}`}
+												className={`h-auto rounded-md border border-border-subtle bg-transparent px-3 py-1 text-caption font-medium text-text-tertiary transition-colors duration-fast hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]${activePills.has(pill) ? " border-[var(--color-accent)] bg-bg-active font-semibold text-[var(--color-accent)]" : ""}`}
 												onClick={() => togglePill(pill)}
 											>
 												{t(pill === "dsh" ? "sessionBackend.dsh" : pill === "acp" ? "sessionBackend.acp" : pill === "imagegen" ? "sessionBackend.imagegen" : `sessionSource.${pill}`)}
@@ -339,7 +339,7 @@ export function SessionManagerModal(props: {
 							<Button
 								variant="outline"
 								size="sm"
-								className={`h-auto gap-1 rounded-full border border-border-subtle bg-transparent px-3 py-1 text-caption font-medium transition-colors duration-fast hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]${showArchived ? " border-[var(--color-accent)] bg-bg-active font-semibold text-[var(--color-accent)]" : " text-text-tertiary"}`}
+								className={`h-auto gap-1 rounded-md border border-border-subtle bg-transparent px-3 py-1 text-caption font-medium transition-colors duration-fast hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]${showArchived ? " border-[var(--color-accent)] bg-bg-active font-semibold text-[var(--color-accent)]" : " text-text-tertiary"}`}
 								onClick={() => {
 									if (showArchived) {
 										setShowArchived(false);
@@ -1267,10 +1267,10 @@ export function ProjectAvatar(props: { name: string; kind?: "chat" | "project"; 
 	const StatusIcon = props.status === "running" ? LoaderCircle : props.status === "starting" ? CircleDot : props.status === "error" ? CircleAlert : null;
 	return (
 		<div className={cn("conversation-avatar project-avatar relative", props.kind === "chat" && "chat-avatar", props.status && `avatar-status-${props.status}`)} title={t("app.projectAvatarTitle", { name: props.name })} data-avatar-status={props.status ?? "idle"}>
-			{props.kind === "chat" ? <MessageCircle size={16} strokeWidth={1.9} /> : <Folder size={16} strokeWidth={1.8} />}
+			{props.kind === "chat" ? <MessageCircle size={16} /> : <Folder size={16} />}
 			{StatusIcon && (
 				<span className="avatar-status-indicator" aria-label={props.status}>
-					<StatusIcon size={8} strokeWidth={2.5} className={props.status === "running" ? "animate-pideck-spin" : undefined} />
+					<StatusIcon size={8} className={props.status === "running" ? "animate-pideck-spin" : undefined} />
 				</span>
 			)}
 		</div>

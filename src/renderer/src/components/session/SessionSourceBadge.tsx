@@ -233,7 +233,7 @@ export function SessionBackendBadge(props: { backend?: AgentBackend; className?:
 			aria-label={label}
 			title={label}
 			data-backend={backend}
-			className={cn("h-4 rounded px-1 text-[9px] font-semibold leading-none tracking-wide", isImageGen ? "border-[var(--color-identity-agent-line)] text-[var(--color-identity-agent)]  " : "border-muted-foreground/40 text-muted-foreground", props.className)}
+			className={cn("h-4 rounded px-1 text-[10px] font-semibold leading-none tracking-wide", isImageGen ? "border-[var(--color-identity-agent-line)] text-[var(--color-identity-agent)]  " : "border-muted-foreground/40 text-muted-foreground", props.className)}
 		>
 			{isImageGen && <ImageIcon className="mr-1 size-2.5" aria-hidden="true" />}
 			{isAcp && <TerminalIcon className="mr-1 size-2.5" aria-hidden="true" />}

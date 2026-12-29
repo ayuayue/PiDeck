@@ -304,7 +304,7 @@ export function ComposerBranchSwitcher(props: { gitInfo: GitBranchInfo; disabled
 							count: props.gitInfo.branches.length,
 						})}
 					>
-						<GitBranch size={15} strokeWidth={1.8} aria-hidden="true" />
+						<GitBranch size={15} aria-hidden="true" />
 						<span className="composer-bar-branch-name min-w-0 truncate">{props.gitInfo.current}</span>
 					</Button>
 				</DropdownMenuTrigger>
@@ -788,7 +788,7 @@ export function PickerDialog(props: { title: string; hint?: string; onClose: () 
 					</div>
 					<DialogClose asChild>
 						<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")}>
-							<X size={18} strokeWidth={2.2} aria-hidden="true" />
+							<X size={18} aria-hidden="true" />
 						</Button>
 					</DialogClose>
 				</DialogHeader>
@@ -1013,7 +1013,7 @@ export function ModelPicker(props: {
 							props.onToggleFavorite?.(model.provider, model.id);
 						}}
 					>
-						<Star size={14} strokeWidth={1.8} fill={favorited ? "currentColor" : "none"} />
+						<Star size={14} fill={favorited ? "currentColor" : "none"} />
 					</button>
 				)}
 				<ModelVendorMark modelId={model.id} modelName={model.name} className="size-4" />
@@ -1034,7 +1034,7 @@ export function ModelPicker(props: {
 							props.onToggleHideModel?.(model.provider, model.id);
 						}}
 					>
-						<EyeOff size={13} strokeWidth={1.8} />
+						<EyeOff size={13} />
 					</button>
 				)}
 				{selected ? <Check size={15} className="ml-auto shrink-0 text-primary" aria-hidden="true" /> : null}
@@ -1110,7 +1110,7 @@ export function ModelPicker(props: {
 												props.onToggleHideModel?.(model.provider, model.id);
 											}}
 										>
-											<Eye size={14} strokeWidth={1.8} />
+											<Eye size={14} />
 										</button>
 									</CommandItem>
 								);
@@ -1151,7 +1151,7 @@ export function PromptTemplatePicker(props: {
 				<div className="picker-preview-inline">
 					<div className="flex items-center justify-between gap-2">
 						<Button type="button" variant="ghost" className="h-auto gap-1 px-1 text-caption" onClick={() => setPreviewTemplate(null)} title={t("app.promptTemplateBackToPicker")}>
-							<ChevronLeft size={16} strokeWidth={2.2} />
+							<ChevronLeft size={16} />
 							{t("app.promptTemplateBackToPicker")}
 						</Button>
 						{/* 预览里同样可以一键插入全文（与条目上的插入按钮入口并列） */}
@@ -1179,7 +1179,7 @@ export function PromptTemplatePicker(props: {
 				// key 用 name+path：包带模板（来源 B）没有可编辑路径，path 恒为空，单用 path 会撞 key
 				<CommandItem key={`${template.name}:${template.path}`} value={`/${template.name}`} keywords={[template.name, template.description, template.argumentHint ?? ""]} onSelect={() => props.onPick(template)} className="group min-h-10 items-center gap-2 rounded-md px-3 py-2">
 					<span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted/70 text-muted-foreground">
-						<FileText size={14} strokeWidth={1.8} aria-hidden="true" />
+						<FileText size={14} aria-hidden="true" />
 					</span>
 					<span className="min-w-0 flex-1">
 						<span className="flex items-center gap-1">
@@ -1204,7 +1204,7 @@ export function PromptTemplatePicker(props: {
 							setPreviewTemplate(template);
 						}}
 					>
-						<Eye size={14} strokeWidth={1.8} aria-hidden="true" />
+						<Eye size={14} aria-hidden="true" />
 					</Button>
 					{/* 一键插入全文：把模板内容整段塞进输入框（不生成斜线命令），
 						    与 onPick（插入 /名称 命令）是并列入口，两者由用户视需要选择。 */}
@@ -1219,7 +1219,7 @@ export function PromptTemplatePicker(props: {
 								props.onInsertContent?.(template);
 							}}
 						>
-							<CornerDownLeft size={14} strokeWidth={1.8} aria-hidden="true" />
+							<CornerDownLeft size={14} aria-hidden="true" />
 						</Button>
 					)}
 				</CommandItem>

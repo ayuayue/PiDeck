@@ -367,7 +367,7 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 					</span>
 					{entries.length > 0 && (
 						<span className={cn("inline-flex shrink-0 items-center gap-1 text-caption font-normal", following ? "text-text-secondary" : "text-text-tertiary")}>
-							<Radio size={11} strokeWidth={2.2} className={following ? "animate-pulse text-primary" : ""} aria-hidden="true" />
+							<Radio size={11} className={following ? "animate-pulse text-primary" : ""} aria-hidden="true" />
 							{t("rpc.live")}
 						</span>
 					)}
@@ -383,7 +383,7 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 						<ClipboardList size={15} strokeWidth={2} aria-hidden="true" />
 					</Button>
 					<Button variant="ghost" size="icon-sm" className="size-7" onClick={onClose} title={t("common.close")} aria-label={t("common.close")}>
-						<X size={16} strokeWidth={2.2} aria-hidden="true" />
+						<X size={16} aria-hidden="true" />
 					</Button>
 				</div>
 			</header>

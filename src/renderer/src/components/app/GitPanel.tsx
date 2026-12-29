@@ -663,7 +663,7 @@ export function GitPanel(props: GitPanelProps) {
               与固定 text-white 组合会白底白字不可读；但暗色 info 也是亮蓝 #60a5fa，
               白字对比不足（~2.3:1），文字同样走 --color-text-inverse（暗色近黑）。 */}
 					{!pushing && aheadBehind && aheadBehind.ahead > 0 && (
-						<span className="pointer-events-none absolute -top-1 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--color-info)] px-1 text-[9px] leading-none font-semibold text-[var(--color-text-inverse)] tabular-nums" aria-label={t("git.pushAhead", { count: aheadBehind.ahead })}>
+						<span className="pointer-events-none absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-info)] px-1 text-[10px] leading-none font-semibold text-[var(--color-text-inverse)] tabular-nums" aria-label={t("git.pushAhead", { count: aheadBehind.ahead })}>
 							{aheadBehind.ahead}
 						</span>
 					)}
@@ -685,7 +685,7 @@ export function GitPanel(props: GitPanelProps) {
 					</Button>
 					{/* 落后角标：远程领先本地的提交数，提示需要拉取（颜色同领先角标，见上注释） */}
 					{!pulling && aheadBehind && aheadBehind.behind > 0 && (
-						<span className="pointer-events-none absolute -top-1 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--color-info)] px-1 text-[9px] leading-none font-semibold text-[var(--color-text-inverse)] tabular-nums" aria-label={t("git.pullBehind", { count: aheadBehind.behind })}>
+						<span className="pointer-events-none absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-info)] px-1 text-[10px] leading-none font-semibold text-[var(--color-text-inverse)] tabular-nums" aria-label={t("git.pullBehind", { count: aheadBehind.behind })}>
 							{aheadBehind.behind}
 						</span>
 					)}
@@ -844,7 +844,7 @@ export function GitPanel(props: GitPanelProps) {
 								{gitNotInstalled ? (
 									<div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
 										{/* 未装 git 的空状态用统一的 lucide 矢量图标（三角警示 + 弱化色），弃用 emoji ⚡（跨平台字形不稳、显糙） */}
-										<TriangleAlert aria-hidden size={32} strokeWidth={1.5} className="text-text-tertiary" />
+										<TriangleAlert aria-hidden size={32} className="text-text-tertiary" />
 										<div className="text-sm font-semibold text-text-primary">{t("git.gitNotInstalled")}</div>
 										<div className="max-w-[360px] text-xs leading-[var(--line-height-body)] text-text-tertiary">{t("git.gitNotInstalledDesc")}</div>
 									</div>

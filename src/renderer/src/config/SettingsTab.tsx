@@ -641,14 +641,14 @@ function EnabledModelsInput(props: {
 					{[...selected].map((fullKey) => (
 						<span
 							key={fullKey}
-							className="inline-flex h-6 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_8%,var(--color-bg-panel))] pl-2 pr-1 font-mono text-xs leading-[var(--line-height-caption)] whitespace-nowrap text-text-primary"
+							className="inline-flex h-6 items-center gap-1 rounded-sm border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_8%,var(--color-bg-panel))] pl-2 pr-1 font-mono text-xs leading-[var(--line-height-caption)] whitespace-nowrap text-text-primary"
 						>
 							<span>{fullKey}</span>
 							<Button
 								type="button"
 								variant="ghost"
 								size="icon-xs"
-								className="rounded-full border-0 bg-transparent text-text-tertiary hover:bg-[color:color-mix(in_srgb,var(--color-danger)_16%,transparent)] hover:text-[color:var(--color-danger)]"
+								className="rounded-xs border-0 bg-transparent text-text-tertiary hover:bg-[color:color-mix(in_srgb,var(--color-danger)_16%,transparent)] hover:text-[color:var(--color-danger)]"
 								onClick={(e) => {
 									e.stopPropagation();
 									removeSelected(fullKey);

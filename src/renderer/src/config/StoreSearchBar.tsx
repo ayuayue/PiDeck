@@ -72,7 +72,7 @@ export const StoreSearchBar = forwardRef<HTMLInputElement, StoreSearchBarProps>(
 							// 禁止写 hover:text-accent：Tailwind 主题里 --color-accent 指向 --color-bg-active
 							// （背景色），当文字色用会与悬停底色同值，亮/暗两种模式下都表现为
 							// 「悬停后变色块、文字消失」。
-							className="h-7 rounded-full border border-border-subtle bg-bg-muted px-2 text-caption font-normal text-text-secondary hover:border-accent hover:bg-accent hover:text-accent-foreground"
+							className="h-7 rounded-md border border-border-subtle bg-bg-muted px-2 text-caption font-normal text-text-secondary hover:border-accent hover:bg-accent hover:text-accent-foreground"
 							onClick={() => onSuggestionClick?.(s)}
 						>
 							{s}

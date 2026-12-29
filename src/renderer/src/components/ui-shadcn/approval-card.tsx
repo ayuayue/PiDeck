@@ -120,7 +120,7 @@ export function ApprovalCard(props: {
 				</div>
 				<div className="ml-auto flex shrink-0 items-center gap-1">
 					{props.status ? (
-						<span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1 py-px text-micro font-medium text-primary">
+						<span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-sm border border-primary/30 bg-primary/10 px-1 py-px text-micro font-medium text-primary">
 							{props.statusTone ? <StatusIndicator tone={props.statusTone} /> : null}
 							{props.status}
 						</span>

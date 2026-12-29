@@ -74,23 +74,23 @@ export function CuaApprovalDialog(props: { request: CuaApprovalPayload | null; p
 					<div className="flex flex-col gap-2">
 						{/* 操作类型徽标 */}
 						<div className="flex flex-wrap items-center gap-1">
-							<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
+							<span className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 								<MousePointer2 size={12} className="shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
 								<span className="shrink-0">{t("cua.approval.action")}</span>
 								<span className="font-semibold text-text-primary">{actionLabel}</span>
 							</span>
-							<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
+							<span className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 								<span className="shrink-0">{t("cua.approval.session")}</span>
 								<span className="font-mono text-text-primary">{request.sessionId.slice(0, 8)}</span>
 							</span>
 							{request.agentId && (
-								<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
+								<span className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 									<span className="shrink-0">{t("cua.approval.agent")}</span>
 									<span className="font-mono text-text-primary">{request.agentId}</span>
 								</span>
 							)}
 							{typeof request.runtimeGeneration === "number" && (
-								<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
+								<span className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 									<span className="shrink-0">{t("cua.approval.generation")}</span>
 									<span className="font-mono text-text-primary">{request.runtimeGeneration}</span>
 								</span>

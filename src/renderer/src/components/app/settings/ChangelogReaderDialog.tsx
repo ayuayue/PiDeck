@@ -70,7 +70,7 @@ export function ChangelogReaderDialog(props: {
 						</ScrollArea>
 						{props.belowBody}
 						<div className="flex items-center justify-between gap-2">
-							<span className="text-caption text-muted-foreground/70">
+							<span className="text-caption text-text-tertiary">
 								{t("changelog.sourceLabel", { source: props.state.source ?? "—" })}
 								{props.state.fetchedAt ? ` · ${t("changelog.updatedAt", { time: formatI18nDateTime(props.state.fetchedAt) })}` : ""}
 							</span>

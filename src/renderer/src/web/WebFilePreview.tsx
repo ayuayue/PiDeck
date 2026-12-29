@@ -112,7 +112,7 @@ function NumberedText({ content, line }: { content: string; line?: number }) {
 		return (
 			// data-line 供定位与未来扩展（跳转/复制单行）；行内容原样展示不转义 HTML（React 默认安全）
 			<div data-line={lineNumber} ref={highlighted ? targetRef : undefined} className={`flex gap-2 whitespace-pre-wrap px-1 text-micro leading-relaxed ${highlighted ? "rounded bg-primary/15 text-foreground" : "text-foreground/90"}`}>
-				<span className="w-8 shrink-0 select-none text-right tabular-nums text-muted-foreground/70">{lineNumber}</span>
+				<span className="w-8 shrink-0 select-none text-right tabular-nums text-text-tertiary">{lineNumber}</span>
 				<span className="min-w-0 flex-1 break-all">{text || " "}</span>
 			</div>
 		);

@@ -132,8 +132,8 @@ export function FileDiff({ file, lines, status = "streaming", open, defaultOpen 
 			const type = line.type ?? "context";
 			return (
 				<div className={cn("grid grid-cols-[2.25rem_2.25rem_1rem_minmax(0,1fr)]", type === "added" && "bg-success/[0.07]", type === "removed" && "bg-danger/[0.07]")}>
-					<span className="select-none pr-2 text-right tabular-nums text-muted-foreground/40">{line.oldLine}</span>
-					<span className="select-none pr-2 text-right tabular-nums text-muted-foreground/40">{line.newLine}</span>
+					<span className="select-none pr-2 text-right tabular-nums text-text-tertiary">{line.oldLine}</span>
+					<span className="select-none pr-2 text-right tabular-nums text-text-tertiary">{line.newLine}</span>
 					<span className={cn("select-none text-center text-muted-foreground/45", type === "added" && "text-success", type === "removed" && "text-danger")}>{type === "added" ? "+" : type === "removed" ? "−" : ""}</span>
 					<AgentCodeLine code={line.content} tokens={tokens?.[index]} className="min-w-0 whitespace-pre px-1" />
 				</div>

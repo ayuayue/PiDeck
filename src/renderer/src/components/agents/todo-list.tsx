@@ -296,8 +296,8 @@ export function TodoList({ items, title = t("app.todoListTitle"), open, defaultO
 													// 前景色；完成/取消保留淡色弱化（☑ 对勾已足够区分完成态）
 													status === "pending" && "text-foreground",
 													status === "in-progress" && "text-foreground",
-													status === "completed" && "text-muted-foreground/60",
-													status === "cancelled" && "text-muted-foreground/55",
+													status === "completed" && "text-text-tertiary",
+													status === "cancelled" && "text-text-tertiary",
 												)}
 											>
 												{item.title}
@@ -307,7 +307,7 @@ export function TodoList({ items, title = t("app.todoListTitle"), open, defaultO
 													className={cn(
 														"shrink-0",
 														// 与条目同理：显式 length 只设字号、不带行高，且与状态色共存
-														compact ? "text-[length:var(--text-widget-detail)] text-muted-foreground/55" : "text-sm text-muted-foreground/55",
+														compact ? "text-[length:var(--text-widget-detail)] text-text-tertiary" : "text-sm text-text-tertiary",
 													)}
 												>
 													{item.detail}

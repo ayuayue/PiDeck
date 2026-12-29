@@ -268,7 +268,7 @@ export function SessionHistoryModal(props: {
 					<DialogTitle>{t("drawer.historyTitle")}</DialogTitle>
 					<DialogClose asChild>
 						<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")}>
-							<X size={18} strokeWidth={2.2} aria-hidden="true" />
+							<X size={18} aria-hidden="true" />
 						</Button>
 					</DialogClose>
 				</DialogHeader>

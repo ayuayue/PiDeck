@@ -1,6 +1,6 @@
 # UI 与样式（Tailwind v4 + shadcn + 旧轨迁移）
 
-> **Status: Current（2026-12-26 核对；以代码与测试为准）**
+> **Status: Current（2026-12-29 核对；以代码与测试为准）**
 
 > 改渲染层布局、颜色、组件样式、引入 UI 依赖前读本文。
 > **分工**：根 [`DESIGN.md`](../DESIGN.md) 管审美与设计语言（色板、四档字号、阴影配给、组件原则、Named Rules；豁免清单见 `.impeccable/config.json`）；本文管技术落地（Tailwind v4、CSS 双轨、标题栏热区、主题皮肤、壁纸透明契约）。配套流程：`.pi/skills/pideck-ui-feature/SKILL.md`。
@@ -11,10 +11,10 @@
 - 普通图标默认使用 `lucide-react`，品牌 Logo 用 `LogoMark`。Kubai 试点限于智能体市场空态（机器人 / 望远镜，64px）。Kubai 均按单图标深路径导入，MIT 许可随 renderer 产物发布；扩大范围前先做实际尺寸与主题视觉回归。
 - 颜色/圆角/字号复用 `styles/` 语义 token，暗色模式自然适配。
 - 布局保持桌面工作台结构：左列表 / 中会话 / 右多 Tab 抽屉（启动页 + 主会话绑定侧边提问 + 右上角 `⋯` 快捷栏 + 窄宽图标压缩与溢出菜单，纯策略见 `utils/rightSidebarTabs.ts`、`utils/rightSidebarQuickBar.ts`）/ 底终端。
-- **交互方案分歧先出原型**：涉及多种可行交互形态或窄宽手感难以仅靠文字判断的 UI 改动，先出单文件 HTML 交互原型供用户实操确认，再落 React 生产代码。
+- **交互方案分歧先出原型**：触发条件、单文件 HTML 约束与模板见 `.pi/skills/pideck-ui-feature/SKILL.md` §2。
 - 跨组件状态只用 Jotai（`atoms/` 按域建 atom）；副作用放 hook，视图放 component；禁止引入第二种全局状态方案。
-- 文案走 i18n（见 `docs/engineering-standards.md` §i18n）。
-- **顶部 40px 是拖拽热区，不是可用布局区**：frameless 自绘标题栏下 `.window-drag-layer` 是一条 `-webkit-app-region: drag` 的 fixed 透明矩形。拖拽命中**与 z-index 无关**：Electron 把页面报上来的 app-region 矩形按顺序合成一张 SkRegion（drag 并集 / no-drag 差集，后出现的矩形覆盖先出现的，见 `ui/gfx/draggable_region.h`），矩形由 Blink 按布局树（DOM 顺序）收集，所以压在热区上的浮层「画得上去却点不动」，抬 z-index 也没用。两条必做：① portal 到 body 的 Radix 浮层显式 `no-drag`（`foundation.css` 的 `[data-radix-popper-content-wrapper] *`，与 toast 同款；portal 排在 shell 之后，所以能反超热区）；② 靠 Radix 排布的菜单把热区高度算进碰撞边界——`titlebarCollisionPadding()`（`lib/titlebarInset.ts`）返回 `{ top: 热区高度 }`（正好一个热区，不加呼吸间距，否则标题栏按钮的下拉菜单会被推离触发器）。坑：`.custom-titlebar-enabled` 作用域规则对 portal 出来的浮层一律失效；子菜单 `SubContent` 不走 portal 也拿不到该 padding，全靠 ① 兜底；非 Radix 的 `createPortal` 浮层（FeishuLinkIndicator / morphing-search 等）不在 ① 的选择器内，压在热区上需各自声明。守卫：`tests/titlebarFloatingHitTest.test.mjs`（规则/取值）+ `e2e/titlebar-floating-menu.spec.ts`（真实窗口里的菜单几何）。
+- 文案走 i18n（见 `docs/engineering-standards.md` §i18n 文案）。
+- **顶部 40px 是拖拽热区，不是可用布局区**：frameless 自绘标题栏下 `.window-drag-layer` 是一条 `-webkit-app-region: drag` 的 fixed 透明矩形。拖拽命中**与 z-index 无关**：Electron 把页面报上来的 app-region 矩形按顺序合成一张 SkRegion（drag 并集 / no-drag 差集，后出现的矩形覆盖先出现的，见 `ui/gfx/draggable_region.h`），矩形由 Blink 按布局树（DOM 顺序）收集，所以压在热区上的浮层「画得上去却点不动」，抬 z-index 也没用。两条必做：① portal 到 body 的 Radix 浮层显式 `no-drag`（`foundation.css` 的 `[data-radix-popper-content-wrapper] *`，与 toast 同款；portal 排在 shell 之后，所以能反超热区）；② 靠 Radix 排布的菜单把热区高度算进碰撞边界——`titlebarCollisionPadding()`（`lib/titlebarInset.ts`）返回 `{ top: 热区高度 }`（正好一个热区，不加呼吸间距，否则标题栏按钮的下拉菜单会被推离触发器）。坑：`.custom-titlebar-enabled` 作用域规则对 portal 出来的浮层一律失效；子菜单 `SubContent` 不走 portal 也拿不到该 padding，全靠 ① 兜底；非 Radix 的 `createPortal` 浮层（`src/renderer/src/components/feishu/FeishuLinkIndicator.tsx` / `src/renderer/src/components/motion/morphing-search.tsx` 等）不在 ① 的选择器内，压在热区上需各自声明。守卫：`tests/titlebarFloatingHitTest.test.mjs`（规则/取值）+ `e2e/titlebar-floating-menu.spec.ts`（真实窗口里的菜单几何）。
 
 - **`no-drag` 不全局匹配表单控件**：仅标记真正位于标题栏内的控件及 portal 浮层，不使用 `.custom-titlebar-enabled button/input/textarea/select` 这类全局规则。Blink 上报 app-region 时不裁剪滚动容器外的矩形，聊天区已滚出视口的按钮仍会在标题栏形成不可见死区；文件分屏改变列宽后，死区还会横移。回归：`e2e/session-titlebar-drag.spec.ts` 把真实执行过程按钮滚到标题栏背后，使用 Windows `WM_NCHITTEST` 验证最大化下空白仍是 `HTCAPTION`、可见标签和抽屉按钮仍是 `HTCLIENT`；CDP 合成拖动不能代替原生命中测试。
 
@@ -32,12 +32,15 @@
 6. **限高 flex 列的子项必须 `shrink-0`**（近期排版事故）：`overflow-y-auto` + `max-h-*` 容器里，子项带 `overflow:hidden` 后 `min-height:auto` 被清零 → 内容被线性压缩成横条且滚动条不出现。给限高容器子项加 `overflow-hidden` 时必须同步 `shrink-0`。守卫：`tests/sessionTodoStrip.test.mjs` + `e2e/todo-strip-scrollbar.spec.ts`。
 7. **utility「看不见」时用 DevTools 看胜出规则来自哪一层**，先处理冲突源再改 class。
 8. **常驻循环动画走 CSS keyframes，不用 Motion 的 `repeat: Infinity`**：Motion 只把 opacity/backgroundColor 交给 WAAPI，`transform` 仍由自己的 rAF 循环每帧写内联样式（issue #510 实测：一个九点等待指示器 2s 内 1006 次 style 写入 → 改 CSS 后 0 次）。写法：`@theme { --animate-xxx: xxx 1.1s cubic-bezier(...) infinite; @keyframes xxx {...} }` + `animate-xxx`；错峰用 `animation-delay`，并在 token 里带 `backwards` 填充，否则延迟期会先显示基准样式。token 里的缓动**写字面量**，不要 `var(--ease-*)`——Tailwind 只输出被 utility 直接引用的 theme 变量，引用未输出的变量会让整条 `animation` 简写静默失效。守卫：`tests/runStateAnimation.test.mjs`。
+9. **`@theme inline reference` 的 `:root` 运行时兜底与圆角桥接**：`tailwind.css` 使用 `@theme inline reference`（仅在构建期内联进 utility，不把变量输出到 `:root`）。因此 `tailwind.css` 的 `:root` 兼容块必须保留 shadcn 裸变量（`--muted-foreground`、`--foreground`）、`--color-*` 语义别名，以及运行时 `var()` 引用的 `--ease-out-quint`、`--ease-standard`、`--duration-fast`、`--duration-base`、`--duration-slow`、`--text-micro`，缺失会触发 IACVT 让 `animation` / `transition` / 字体静默失效。`--radius-xl` 已在该 `@theme inline reference` 中桥接（随 `data-appearance="terminal"` 归零为 `0px`）。
+10. **减弱动效（`data-motion="reduced"` / `prefers-reduced-motion`）**：应用内开关写 `:root[data-motion="reduced"]`，与系统 `prefers-reduced-motion: reduce` 一并在 `tailwind.css` 把动画/过渡时长压到 `0.001ms`（而非 `none`），保留 `animationend` / `transitionend` 收尾事件；`animation-iteration-count: 1`、`scroll-behavior: auto`，并将 View Transition 的 `--vt-root-duration` / `--vt-panel-duration` 归零。
 
 ## 壁纸模式透明 Chrome 契约
 
 守卫：`tests/wallpaperChromeTransparency.test.mjs`。壁纸启用（`:root[data-bg-image="on"]`）时，磨砂灰白补丁来自「背景未按所在层透明化」或「弹窗内外两层白底叠加」：
 
 - **utilities 层透明化**：背景来自 Tailwind utility 的元素（`.session-tabs-bar`、`.chat-header`、`.drawer-activity-rail`、`.window-controls`、`.composer-box`、`.user-turn-bubble`、`.tool-card`），必须在 `tailwind.css` 的 `@layer utilities` 内设 `background: transparent`；放 legacy 层会被 `utilities` 压住导致静默失效。
+- **输入框表面保持可见**：`:root[data-bg-image="on"] [data-slot="input"]` 在 `tailwind.css` `@layer utilities` 内设 `background-color: var(--color-bg-input)`，压过 `Input` 默认 `bg-transparent`，避免壁纸下边界融掉或发灰。
 - **legacy 层透明化**：背景写在手写 CSS 的元素（如 `.project-avatar`），在 `foundation.css` 用 `:root[data-bg-image="on"]` 透明化。
 - **浮层与工作台弹框**：`.ctx-detail-tooltip` 与 `.copy-menu-popover` 的 `--color-bg-popover` 降到 `--wallpaper-panel-alpha` 档；`config-modal` 等工作台弹框需将内部卡片/列表底色透明化，避免与弹窗自身半透明底叠加成双层白。
 
@@ -67,7 +70,7 @@ Markdown 渲染（streamdown）的颜色一律走 `--color-md-*` 语义 token，
 | `--font-family-md` | Markdown 正文字体 | `var(--font-family-base)` |
 
 **为什么有一半规则写在 `streamdownChrome.css`**：streamdown 给元素自带 utility 颜色（链接 `text-primary`、引用 `text-muted-foreground`、hr `border-border`），同样在 `utilities` 层，legacy 层的高 specificity 规则也压不住。所以这些覆盖必须写在 `streamdownChrome.css`（`@layer utilities`，且 `@import` 排在 `tailwind.css` 之后）；标题、行内码没有 utility 颜色，仍由 `timeline.css` 负责。
-文件链接（`data-md-file-link`，`MarkdownLink.tsx` 为可点击本地/文件引用加的自定义属性）固定为 `--color-accent`，不跟随 `--color-md-link`，避免改 md 链接色时连带改掉「可打开文件」这一语义。
+文件链接（`data-md-file-link`，`src/renderer/src/components/session/MarkdownLink.tsx` 为可点击本地/文件引用加的自定义属性）固定为 `--color-accent`，不跟随 `--color-md-link`，避免改 md 链接色时连带改掉「可打开文件」这一语义。
 代码块里的 token 颜色由 Shiki 生成的 inline style 决定，CSS 变量管不到；`tui` 配色另带一套 Shiki 主题（`src/renderer/src/components/session/markdown/piTuiShikiThemes.ts`，`MarkdownStream` 用 `useDocumentPalette()` 订阅 `data-palette` 后换 `createCodePlugin`）——代码 token 色是颜色，归配色维度不归样式维度。移植 TUI 语法高亮时就改那个文件。
 
 ## 外观（样式 × 配色）与自定义主题
@@ -82,7 +85,7 @@ Markdown 渲染（streamdown）的颜色一律走 `--color-md-*` 语义 token，
 - **分工是硬约束，守卫双向查**：`tests/appearanceThemes.test.mjs` 断言样式块里没有任何 `--color-*` 声明、配色块里没有任何 `--radius-*`/`--font-family-*`。想加形状就改样式，想加颜色就改配色——写错维度会让「换配色不换形状」这个能力直接失效。
 - 为什么拆：旧模型是单维 `themeSkin`（一套皮肤同时定形状和颜色），结果是纯换色的条目与真换形状的条目并列在同一个列表，用户看不出区别；靠半透明面色伪装的「毛玻璃」在分栏布局下根本看不出磨砂质感。
 - 迁移：`shared/themeSkinMigration.ts` 的 `LEGACY_SKIN_MAP` 把每个旧 id 落到 (样式, 配色)——`terminal → terminal + tui`（观感不变）、纯配色皮肤 → `classic + 同名`、已下线的 `glass`/`liquid-glass` → 默认观感。`SettingsStore.load()` 迁移后 `delete themeSkin`。守卫要求旧 id 全覆盖：漏一个等于升级后静默丢掉用户的皮肤选择。
-- `classic` 样式与 `classic-green` 配色都**不声明 CSS 块**：它们的观感就是 `:root` 本身，声明块会掩盖默认值缺陷。
+- `classic` 样式与 `classic-green` 配色都**不声明 CSS 块**：它们的观感就是 `:root` 本身，声明块会掩盖默认值缺陷。内置带 CSS 块的配色为 `fresh-green`、`graphite`、`sea-blue`、`warm-beige`、`parchment`（暖纸面 + 赤陶土主色，CSS 块直接接管 accent，`PALETTE_PRESETS[].accent = "default"` 仅满足字段契约）与 `tui`；另加用户自定义 `custom`。
 - 内置 `terminal` 样式 + `tui` 配色是 pi 终端主题的**成套移植**（不是只借几块 md 色）：配色取 TUI 的 `pageBg/cardBg`、`text/muted/dim`、`border/borderAccent`、`userMessageBg` 与全套 `mdHeading/mdLink/mdCode/mdQuote/mdListBullet`；样式给 `--font-family-base/md` 换等宽（整屏等宽）、`--radius-*` 全归零成方框，再加 `terminalSkin.css` 的 `⏺`（助手轮）/`❯`（用户消息）标记、表头大写标签、代码块头部等宽。
   移植硬约束：**状态语义色（`--color-info`/`--color-warning`/`--color-danger`/`--color-success` 及其 soft/strong）不许被样式或配色覆盖**（状态灯跨配色恒定，守卫 `tests/appearanceThemes.test.mjs`），只能改装饰色（面/字/边框/md/代码/chip）。
 - 样式专属的形状 chrome 放 `styles/terminalSkin.css`（`@import … layer(utilities)` 排在 `streamdownChrome.css` 之后，才能压过 Tailwind 布局 utility），色值仍在 `foundation.css` 的配色块里。
@@ -97,5 +100,14 @@ Markdown 渲染（streamdown）的颜色一律走 `--color-md-*` 语义 token，
 ## beUI 组件迁移
 
 - 安装走 CLI（`npx shadcn add @beui/<name>`），不手动复制源码；文件存在加 `--overwrite`。
-- `lib/ease.ts` / `lib/utils.ts` / `agents/agent-disclosure.tsx` 保持官方原版，禁止存私有曲线值（历史上曾改私有值导致每次安装被 CLI 连坐覆盖）；运动常量统一从 `@/lib/ease` 取。
+- `lib/ease.ts` / `lib/utils.ts` / `src/renderer/src/components/agents/agent-disclosure.tsx` 保持官方原版，禁止存私有曲线值（历史上曾改私有值导致每次安装被 CLI 连坐覆盖）；运动常量统一从 `@/lib/ease` 取。
 - 迁移惯例：文件放 `components/<域>/`，头部保留 `// beui.dev/components/<path>` 注释，文案走 i18n。
+
+## 守卫测试索引
+
+| 守卫 | 保护的契约 |
+|---|---|
+| `tests/fontSizeDiscipline.test.mjs` | 禁止自研组件写裸 `text-[Npx]`（豁免 `9px`、`10px`、`>=20px`、`ui-shadcn`、`components/motion`），校验 `foundation.css` 字号阶梯与译文 `font-sans` |
+| `tests/controlHeightContract.test.mjs` | `Input` / `SelectTrigger` 仅 `default`（36px）/ `sm`（32px）两档，禁止设置/配置/自动化页直接写 `h-7` / `h-10` |
+| `tests/lightNeutralBackground.test.mjs` | 浅色中性灰阶与墨线边框契约，禁止侧栏行 hover 使用反向变亮的 `bg-muted` |
+| 其余 UI 守卫 | `cssCascadeLayers`、`appearanceThemes`、`themeContrast`、`storeSuggestionChipContrast`、`wallpaperChromeTransparency`、`titlebarFloatingHitTest`、`runStateAnimation`、`sessionTodoStrip` |

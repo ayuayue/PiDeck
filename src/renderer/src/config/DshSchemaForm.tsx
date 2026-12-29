@@ -108,7 +108,7 @@ export function DshSchemaForm(props: DshSchemaFormProps) {
 		<div className="flex min-w-0 flex-col">
 			<div className="flex shrink-0 items-center gap-2 border-b border-border/40 px-4 py-2">
 				<span className="text-caption font-semibold text-foreground">{namespace.ns}</span>
-				<span className="rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{namespace.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
+				<span className="rounded-md border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{namespace.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
 				{error && (
 					<span className="max-w-64 truncate text-micro text-danger" title={error}>
 						{error}
@@ -122,7 +122,7 @@ export function DshSchemaForm(props: DshSchemaFormProps) {
 				{saving && <span className="ml-auto text-micro text-muted-foreground">{t("common.saving")}</span>}
 			</div>
 			<div className="p-4">
-				{!writable && <div className="mb-3 rounded-sm border border-border-subtle bg-bg-panel px-3 py-2 text-control text-muted-foreground">{t("config.dsh.readOnly")}</div>}
+				{!writable && <div className="mb-3 rounded-sm bg-surface-ink-subtle px-3 py-2 text-control text-muted-foreground">{t("config.dsh.readOnly")}</div>}
 				<div className="grid max-w-2xl gap-3">
 					<Field schema={schema} ref={root} path={[]} value={value([])} secrets={namespace.secrets} onChange={update} writable={writable} />
 				</div>
@@ -167,7 +167,7 @@ function Field(props: { schema: DshSchema; ref: DshSchemaRef; path: string[]; va
 		return (
 			<div className="grid gap-2">
 				{entries.map((entry) => (
-					<div key={entry.key} className="rounded-sm border border-border-subtle bg-bg-panel px-3 py-2">
+					<div key={entry.key} className="rounded-sm bg-surface-ink-subtle px-3 py-2">
 						<div className="mb-2 flex items-center gap-2">
 							<span className="truncate font-mono text-micro font-semibold text-foreground">{entry.key}</span>
 						</div>
@@ -266,7 +266,7 @@ function Labeled(props: { name: string; meta: Record<string, unknown>; children:
 			<span className="grid min-w-0 gap-1">
 				<span className="flex items-center gap-1 text-caption font-medium text-foreground">
 					{title ? <span className="truncate">{title}</span> : null}
-					{props.secretSet && <span className="rounded-full border border-success/30 bg-success/10 px-1 py-px text-micro text-success  ">{t("config.dsh.secretSet")}</span>}
+					{props.secretSet && <span className="rounded-sm border border-success/30 bg-success/10 px-1.5 py-0.5 text-micro text-success">{t("config.dsh.secretSet")}</span>}
 				</span>
 				{description && <span className="text-micro text-muted-foreground">{description}</span>}
 			</span>
@@ -283,7 +283,7 @@ function JsonReadonly(props: { value: unknown; label?: string }) {
 		text = String(props.value);
 	}
 	return (
-		<div className="rounded-sm border border-border-subtle bg-bg-panel px-3 py-2">
+		<div className="rounded-sm bg-surface-ink-subtle px-3 py-2">
 			{props.label && <div className="mb-1 text-micro text-muted-foreground">{props.label}</div>}
 			{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
 			<pre className="max-h-48 overflow-auto font-mono text-micro text-muted-foreground">{text}</pre>

@@ -60,7 +60,7 @@ export function MultiSelectModal(props: { renderedRuns: RenderMessage[]; onClose
 					<DialogTitle>{t("app.multiSelectEnter")}</DialogTitle>
 					<DialogClose asChild>
 						<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")}>
-							<X size={18} strokeWidth={2.2} aria-hidden="true" />
+							<X size={18} aria-hidden="true" />
 						</Button>
 					</DialogClose>
 				</DialogHeader>
@@ -86,13 +86,13 @@ export function MultiSelectModal(props: { renderedRuns: RenderMessage[]; onClose
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
 						<Button variant="default" size="sm" className={cn("h-auto px-4 py-1 shadow-none", copying === "text" && "border-[var(--color-success)] bg-transparent text-[var(--color-success)] hover:bg-transparent")} disabled={!selectedCount || busy} onClick={() => handleCopy("text")}>
-							{copying === "text" ? <Check size={14} strokeWidth={3} aria-hidden="true" /> : t("app.shareAsText")}
+							{copying === "text" ? <Check size={14} aria-hidden="true" /> : t("app.shareAsText")}
 						</Button>
 						<Button variant="outline" size="sm" className={cn("h-auto px-4 py-1 shadow-none", copying === "markdown" && "border-[var(--color-success)] text-[var(--color-success)]")} disabled={!selectedCount || busy} onClick={() => handleCopy("markdown")}>
-							{copying === "markdown" ? <Check size={14} strokeWidth={3} aria-hidden="true" /> : t("app.shareAsMarkdown")}
+							{copying === "markdown" ? <Check size={14} aria-hidden="true" /> : t("app.shareAsMarkdown")}
 						</Button>
 						<Button variant="outline" size="sm" className={cn("h-auto px-4 py-1 shadow-none", copying === "image" && "border-[var(--color-success)] text-[var(--color-success)]")} disabled={!selectedCount || busy} onClick={() => handleCopy("image")}>
-							{copying === "image" ? <Check size={14} strokeWidth={3} aria-hidden="true" /> : t("app.shareAsImage")}
+							{copying === "image" ? <Check size={14} aria-hidden="true" /> : t("app.shareAsImage")}
 						</Button>
 						<Button variant="ghost" size="sm" className="ml-auto h-auto px-3 py-1 text-caption" onClick={props.onClose} disabled={busy}>
 							{t("app.multiSelectCancel")}

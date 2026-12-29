@@ -62,7 +62,7 @@ export function ConfigSkillsTab(props: ConfigSkillsTabProps) {
 								<span className="file-diff-header-file">{editingSkill.name} · SKILL.md</span>
 								<div className="file-diff-header-actions">
 									<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")} onClick={requestClose}>
-										<X size={18} strokeWidth={2.2} aria-hidden="true" />
+										<X size={18} aria-hidden="true" />
 									</Button>
 								</div>
 							</div>

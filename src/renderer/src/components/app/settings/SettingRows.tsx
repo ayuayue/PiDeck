@@ -14,7 +14,7 @@ import { Textarea } from "../../ui-shadcn/textarea";
  */
 export function SettingApplyBadge(props: { mode: "live" | "newSession" | "restart" }) {
 	const key = props.mode === "live" ? "settings.apply.live" : props.mode === "newSession" ? "settings.apply.newSession" : "settings.apply.restart";
-	return <span className="ml-2 shrink-0 rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground align-middle">{t(key)}</span>;
+	return <span className="ml-2 shrink-0 rounded-md border border-border-subtle px-2 py-1 text-micro text-muted-foreground align-middle">{t(key)}</span>;
 }
 
 /** 已修改但未保存的字段标记：在标签右侧显示一个黄色圆点 */
@@ -64,7 +64,7 @@ export function SettingRow(props: {
 	return (
 		<div id={props.anchor ? `settings-section-${props.anchor}` : undefined} className={cn("grid gap-6 border-t border-border-subtle/60 px-1 py-1 first:border-t-0", props.stacked ? "min-h-0 grid-cols-1 items-start" : "min-h-[54px] grid-cols-[minmax(0,1fr)_260px] items-center")}>
 			<span className="min-w-0">
-				<span className={cn("inline-flex items-center gap-1 text-foreground", level === 1 ? "text-body font-bold" : "text-control font-medium")}>{props.title}</span>
+				<span className={cn("inline-flex items-center gap-1 text-foreground", level === 1 ? "text-body font-semibold" : "text-control font-medium")}>{props.title}</span>
 				{props.description && <small className="mt-1 block text-caption leading-relaxed text-muted-foreground">{props.description}</small>}
 			</span>
 			<span className={cn("min-w-0", !props.stacked && (props.alignEnd ?? true) && "flex justify-end")}>{props.children}</span>

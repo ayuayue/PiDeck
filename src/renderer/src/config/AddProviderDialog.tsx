@@ -495,7 +495,7 @@ export function AddProviderDialog(props: {
 						<div className="flex min-w-0 flex-wrap items-center gap-2">
 							<span className="text-xs font-semibold text-text-primary">{t("config.modelList")}</span>
 							{modelBatchMode && (
-								<span className="rounded-full bg-[color:var(--color-accent-soft)] px-2 py-1 text-micro font-medium tabular-nums text-[color:var(--color-accent)]">
+								<span className="rounded-md bg-[color:var(--color-accent-soft)] px-2 py-1 text-micro font-medium tabular-nums text-[color:var(--color-accent)]">
 									{t("config.modelBatchSelected", {
 										selected: countSelectedModelIndexes(selectedModelIndexes, models.length),
 										total: models.length,

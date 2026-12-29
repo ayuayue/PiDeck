@@ -121,7 +121,7 @@ export function PiBuiltinExtensionsPanel(props: {
 			</div>
 
 			{error ? (
-				<div className="mt-2 flex items-start gap-1 rounded-sm border border-danger/20 bg-danger-soft px-2 py-1 text-micro text-danger">
+				<div className="mt-2 flex items-start gap-1 rounded-sm bg-danger-soft px-2 py-1 text-micro text-danger">
 					<AlertTriangle size={13} className="mt-px shrink-0" />
 					<span className="break-all">{error}</span>
 				</div>
@@ -137,7 +137,7 @@ export function PiBuiltinExtensionsPanel(props: {
 			{summary ? (
 				<div className="mt-2 grid gap-1">
 					{summary.builtins.map((item) => (
-						<div key={item.name} className="flex items-center justify-between gap-3 rounded-sm border border-border-subtle px-2 py-1">
+						<div key={item.name} className="flex items-center justify-between gap-3 rounded-sm bg-surface-ink-subtle px-2 py-1">
 							<div className="min-w-0">
 								<div className="flex items-center gap-1">
 									<span className="font-mono text-control text-text-primary">builtin:{item.name}</span>

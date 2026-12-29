@@ -123,7 +123,7 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 				<button
 					type="button"
 					disabled={!props.stepsVisible}
-					className="mt-1 inline-flex h-[26px] items-center gap-2 self-start rounded-[var(--radius-md)] border border-border-subtle bg-[var(--color-chat-card-bg)] px-3 text-chat-detail font-medium text-text-secondary transition-colors hover:border-border-strong hover:bg-bg-hover hover:text-text-primary"
+					className="mt-1 inline-flex h-[26px] items-center gap-2 self-start rounded-md border border-border-subtle bg-[var(--color-chat-card-bg)] px-3 text-chat-detail font-medium text-text-secondary transition-colors hover:border-border-strong hover:bg-bg-hover hover:text-text-primary"
 					onClick={() => {
 						// 多挂一批一级节点就是把「上方内容」变高：先停会话跟底，否则阅读位置会被抽走。
 						const scroll = geometry?.scrollRef.current;

@@ -16,14 +16,14 @@ export function BrowserStartOverlay(props: { onNavigate: (url: string) => void; 
 	const { onNavigate, onFocusUrl } = props;
 	return (
 		<div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-bg-page px-6 text-center select-none" data-browser-start-overlay="">
-			<div className="flex size-12 items-center justify-center rounded-2xl bg-bg-subtle text-text-secondary ring-1 ring-border-subtle/70">
-				<Globe size={22} strokeWidth={1.75} aria-hidden="true" />
+			<div className="flex size-12 items-center justify-center rounded-xl bg-bg-subtle text-text-secondary ring-1 ring-border-subtle/70">
+				<Globe size={22} aria-hidden="true" />
 			</div>
 			<h2 className="mt-4 text-sm font-medium text-text-primary">{t("browser.startTitle")}</h2>
-			<p className="mt-1.5 max-w-[280px] text-xs leading-relaxed text-text-tertiary">{t("browser.startSubtitle")}</p>
-			<div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
+			<p className="mt-2 max-w-[280px] text-xs leading-relaxed text-text-tertiary">{t("browser.startSubtitle")}</p>
+			<div className="mt-4 flex flex-wrap items-center justify-center gap-2">
 				{LOCAL_DEV_SHORTCUTS.map((item) => (
-					<Button key={item.url} type="button" variant="outline" size="sm" className="h-7 rounded-full border-border-subtle/80 bg-bg-panel px-3 text-xs font-normal text-text-secondary hover:border-[var(--color-accent)]/40 hover:bg-bg-hover hover:text-text-primary" onClick={() => onNavigate(item.url)}>
+					<Button key={item.url} type="button" variant="outline" size="xs" className="border-border-subtle/80 bg-bg-panel px-3 text-xs font-normal text-text-secondary hover:border-[var(--color-accent)]/40 hover:bg-bg-hover hover:text-text-primary" onClick={() => onNavigate(item.url)}>
 						{item.label}
 					</Button>
 				))}

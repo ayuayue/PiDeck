@@ -8,7 +8,7 @@
 export function ForkBranchIcon(props: { size?: number; strokeWidth?: number; className?: string }) {
 	const size = props.size ?? 14;
 	return (
-		<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={props.strokeWidth ?? 1.8} strokeLinecap="round" strokeLinejoin="round" className={props.className} aria-hidden="true">
+		<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={props.strokeWidth ?? 2} strokeLinecap="round" strokeLinejoin="round" className={props.className} aria-hidden="true">
 			<path d="M15 20V4m-3 3 3-3 3 3" />
 			<path d="M6 13h5a4 4 0 0 1 4 4" />
 			<path d="m9 10-3 3 3 3" />

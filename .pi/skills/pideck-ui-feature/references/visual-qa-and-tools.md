@@ -32,7 +32,7 @@ PIDECK_E2E_WINDOW_MODE=visible npx playwright test e2e/drawer.spec.ts
 $env:PIDECK_E2E_WINDOW_MODE="visible"; npx playwright test e2e/drawer.spec.ts
 ```
 
-> 未进 CI 的部分 e2e 存在历史环境问题，先查 `docs/e2e-known-failures.md`；红灯时用改动前基线判定归属。
+> 未进 CI 的部分 e2e 存在历史环境问题，先查 `docs/e2e-known-failures.md`；时间线专项人工验收清单见 `docs/timeline-manual-qa.md`；红灯时用改动前基线判定归属。
 
 ### 选取证据
 
@@ -51,7 +51,7 @@ $env:PIDECK_E2E_WINDOW_MODE="visible"; npx playwright test e2e/drawer.spec.ts
 
 生成 PNG 后，**用图像读取工具逐张打开检查**（不要只看 Playwright exit code = 0）。
 
-## 2. 八点视觉审查表（看图必查）
+## 2. 九点视觉审查表（看图必查）
 
 | 检查项 | 典型缺陷 |
 |---|---|
@@ -60,9 +60,10 @@ $env:PIDECK_E2E_WINDOW_MODE="visible"; npx playwright test e2e/drawer.spec.ts
 | 3. 对比度与层次 | `text-accent` 字底同色消失、侧栏 `hover:bg-muted` 反向变亮、暗色下三级文字发糊、Borders 用实色灰 |
 | 4. 暗色漏浅底 | 暗色主题下状态 soft 底、badge、tooltip 或弹窗内部仍漏出浅灰/白块 |
 | 5. 壁纸双层白 | 壁纸模式下出现 ≈50% 磨砂白补丁（弹窗内外两层背景叠加，或透明化规则错放在 legacy 层） |
-| 6. 热区与遮挡 | 顶部 40px 拖拽热区压住菜单导致点不动；非 Radix portal 漏 `no-drag`；右上角浮层未夹紧 `top >= 52px` 盖住关闭键 |
+| 6. 热区与遮挡 | 顶部 40px 拖拽热区压住菜单导致点不动；非 Radix portal 漏 `no-drag`；右上角浮层未按 `calc(var(--window-drag-height, 0px) + 安全间距)`（如 `+ 16px`）避让关闭键（无单测硬编码 `52px`） |
 | 7. 焦点与状态 | 缺少 `focus-visible` 环；禁用态看不出不可点；加载/空/错态只有空白没有引导文案 |
 | 8. 中英混排与字体 | 等宽数字未对齐（跳动）；11px 中文糊成一团；英文长单词撑破布局；未走 i18n 漏出硬编码文案 |
+| 9. 几何、图标与层级纪律 | 嵌套圆角偏离同心公式（`terminal` 0px 豁免）；混用非 `strokeWidth=2` 的常规图标；状态只靠颜色区分；连续带边框容器超过 2 层（盒中盒） |
 
 发现任何 P1 视觉缺陷：修完重新 `npm run build:fast` + 截图再看一次，直到清单全过。
 

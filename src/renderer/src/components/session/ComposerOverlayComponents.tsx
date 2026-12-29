@@ -47,7 +47,7 @@ export function PromptSuggestions(props: {
 			<div className="flex items-center justify-between border-b border-border-subtle px-3 py-2 text-caption font-medium text-text-secondary">
 				<span>{headerLabel}</span>
 				<Button variant="ghost" size="icon" className="h-6 w-6 text-text-tertiary hover:bg-bg-hover hover:text-text-secondary" aria-label={t("common.close")} title={t("common.close")} onClick={props.onClose}>
-					<X size={16} strokeWidth={2.2} aria-hidden="true" />
+					<X size={16} aria-hidden="true" />
 				</Button>
 			</div>
 			<div

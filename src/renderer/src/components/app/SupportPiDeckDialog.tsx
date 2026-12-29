@@ -182,7 +182,7 @@ export function SupportPiDeckDialog(props: SupportPiDeckDialogProps) {
 							<div className="flex size-52 items-center justify-center rounded-md border border-border-subtle bg-bg-panel">{loading ? <Loader2 className="size-5 animate-pideck-spin text-muted-foreground" /> : <Coffee className="size-6 text-muted-foreground/50" aria-hidden="true" />}</div>
 						)}
 						{hint}
-						{hasPurchase && !loading && !error && <p className="text-micro text-muted-foreground/70">{t("support.qrExpiry")}</p>}
+						{hasPurchase && !loading && !error && <p className="text-micro text-text-tertiary">{t("support.qrExpiry")}</p>}
 						{paid && <p className="text-xs text-success">{t("support.paid")}</p>}
 						{polling && !paid && !loading && (
 							<p className="flex items-center gap-1 text-xs text-muted-foreground">

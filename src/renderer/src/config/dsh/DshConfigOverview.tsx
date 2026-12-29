@@ -197,12 +197,12 @@ export function DshConfigOverview(props: { status: DshStatus | null; hasDocument
 				</h3>
 				<div className="flex items-center gap-2">
 					{status?.started ? (
-						<span className="rounded-full border border-success/30 bg-success/10 px-2 py-1 text-micro font-medium text-success  ">{t("config.dsh.started")}</span>
+						<span className="rounded-md border border-success/30 bg-success/10 px-2 py-1 text-micro font-medium text-success">{t("config.dsh.started")}</span>
 					) : status?.manuallyStopped ? (
 						// 手动停止是用户的主动选择，用中性徽标而非错误红：区别于 boot 失败。
-						<span className="rounded-full border border-border-subtle bg-bg-panel px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.manuallyStopped")}</span>
+						<span className="rounded-md border border-border-subtle bg-bg-panel px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.manuallyStopped")}</span>
 					) : (
-						<span className="rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.notStarted")}</span>
+						<span className="rounded-md border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.notStarted")}</span>
 					)}
 					{/* 停止/启动互斥：运行中→停止；已手动停止→启动（唯一恢复入口）。重启仅在运行中可用。 */}
 					{status?.started ? (

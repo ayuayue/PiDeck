@@ -159,8 +159,8 @@ export function SessionProxyDialog(props: { sessionId: string; onClose: () => vo
 					{globalUrlEmpty && <p className="text-warning">{t("sessionProxy.globalEmptyWarn")}</p>}
 					{/* 按供应商过滤的生效提示：仅当 follow 时才会被白名单覆盖，显式 on/off 最高优 */}
 					{globalProxy && globalProxy.providers.length > 0 && currentMode === "follow" && provider && (globalProxy.providers.includes(provider) ? <p className="text-primary/80">{t("sessionProxy.providerFilterMatched", { provider })}</p> : <p>{t("sessionProxy.providerFilterNotMatched", { provider })}</p>)}
-					{globalProxy && globalProxy.providers.length > 0 && <p className="text-muted-foreground/60">{t("sessionProxy.providerFilterHint")}</p>}
-					{isDsh && <p className="text-muted-foreground/70">{t("sessionProxy.dshShareHint")}</p>}
+					{globalProxy && globalProxy.providers.length > 0 && <p className="text-text-tertiary">{t("sessionProxy.providerFilterHint")}</p>}
+					{isDsh && <p className="text-text-tertiary">{t("sessionProxy.dshShareHint")}</p>}
 					{/* pi 会话运行中：保存即自动重启进程让代理生效，提前告知避免用户以为要手动重启 */}
 					{!isDsh && isSessionLive && <p className="text-primary/80">{t("sessionProxy.autoRestartHint")}</p>}
 				</div>

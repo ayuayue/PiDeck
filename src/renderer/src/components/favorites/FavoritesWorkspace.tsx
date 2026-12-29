@@ -198,7 +198,7 @@ export function FavoritesWorkspace() {
 							aria-pressed={filter === item.value}
 							onClick={() => setFilter(item.value)}
 							className={cn(
-								"inline-flex h-6 items-center rounded-full border px-2 text-xs transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-95",
+								"inline-flex h-6 items-center rounded-md border px-2 text-xs transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-95",
 								filter === item.value ? "border-primary/40 bg-primary/10 font-medium text-primary" : "border-border/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
 							)}
 						>
@@ -453,7 +453,7 @@ function FavoriteDetailDrawer(props: { entry: FavoriteEntry | null; onClose: () 
 					</div>
 					<div className="flex shrink-0 flex-col gap-1 border-b border-border/40 px-4 py-3 text-micro text-muted-foreground">
 						<div className="flex items-center gap-2">
-							<span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 px-1 py-1">
+							<span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/60 px-1 py-1">
 								<TextQuote className="size-3" aria-hidden="true" />
 								{isSelection ? t("favorites.kindSelection") : t("favorites.kindMessage")}
 							</span>

@@ -985,8 +985,9 @@
   overflow: hidden;
   width: 100%;
   max-width: 100%;
+  gap: 0;
+  border-bottom: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
   animation: ask-step-enter 240ms var(--ease-out-quint) both;
 }
 .ask-inline-bar--active {
@@ -1018,12 +1019,6 @@
 }
 
 /* Ask 交互区统一使用紧凑密度：输入框自身负责 resize，外层 composer 不参与高度计算。 */
-.ask-inline-bar {
-  gap: 0;
-  border-bottom: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
-}
 .ask-inline-bar .ask-inline-bar-option {
   min-height: 26px;
   padding: var(--space-1) var(--space-2);
@@ -2286,7 +2281,7 @@
 }
 .skill-rename-inline input:focus {
   border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-soft);
+  box-shadow: var(--focus-ring);
 }
 
 .session-rename-row {

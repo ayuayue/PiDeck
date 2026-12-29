@@ -47,7 +47,7 @@ export function SessionGroupCreateDialog(props: { scope: SessionGroupScope; onCl
 						<DialogDescription className="text-label">{t("sidebar.sessionGroupCreateDesc")}</DialogDescription>
 					</div>
 					<Button variant="ghost" size="icon" className="-mt-1 shrink-0" aria-label={t("common.close")} title={t("common.close")} disabled={saving} onClick={props.onClose}>
-						<X size={18} strokeWidth={2.2} aria-hidden="true" />
+						<X size={18} aria-hidden="true" />
 					</Button>
 				</DialogHeader>
 				<div className="flex flex-col gap-2 px-5 pb-4">

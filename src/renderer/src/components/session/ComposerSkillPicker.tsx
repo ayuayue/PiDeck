@@ -173,7 +173,7 @@ export function ComposerSkillPicker(props: {
 				<div className="picker-preview-inline">
 					<div className="flex items-center justify-between gap-2">
 						<Button type="button" variant="ghost" className="h-auto gap-1 px-1 text-caption" onClick={() => setDetail(null)} title={t("app.skillPreviewBack")}>
-							<ChevronLeft size={16} strokeWidth={2.2} />
+							<ChevronLeft size={16} />
 							{t("app.skillPreviewBack")}
 						</Button>
 						{/* 预览里同样可以一键插入全文（与条目上的插入按钮入口并列） */}
@@ -219,7 +219,7 @@ export function ComposerSkillPicker(props: {
 			次行描述截断 + 右侧详情/插入按钮。旧 picker-palette-* 单行排版弃用。 */
 		<CommandItem key={skill.name} value={`/${skill.name}`} keywords={[skill.name, skill.description, skill.whenToUse ?? "", toSkillInvocationToken(props.backend, skill.name)]} onSelect={() => props.onPick(skill.name)} className="group min-h-10 items-center gap-2 rounded-md px-3 py-2">
 			<span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted/70 text-muted-foreground">
-				<Sparkles size={14} strokeWidth={1.8} aria-hidden="true" />
+				<Sparkles size={14} aria-hidden="true" />
 			</span>
 			<span className="min-w-0 flex-1">
 				<span className="flex items-center gap-1">
@@ -254,7 +254,7 @@ export function ComposerSkillPicker(props: {
 						openDetail(skill);
 					}}
 				>
-					<Eye size={14} strokeWidth={1.8} aria-hidden="true" />
+					<Eye size={14} aria-hidden="true" />
 				</Button>
 			)}
 			{skill.path && props.onInsertContent && (
@@ -268,7 +268,7 @@ export function ComposerSkillPicker(props: {
 						insertContent(skill);
 					}}
 				>
-					<CornerDownLeft size={14} strokeWidth={1.8} aria-hidden="true" />
+					<CornerDownLeft size={14} aria-hidden="true" />
 				</Button>
 			)}
 		</CommandItem>

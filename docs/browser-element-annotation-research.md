@@ -4,7 +4,7 @@
 
 ## 0. 结论
 
-**目前 PiDeck 没有这个功能。** 没有「进入批注模式 → 点选页面元素/框选区域 → 写评论 → 把批注带进对话提问」的用户界面或链路。
+**注：PiDeck 现已实现 MVP**（实际落地差异见文末 [§9 实现落地](#9-实现落地mvp2026-12-24)）。以下 §0–§8 保留 2026-12-24 调研当时「尚无用户侧元素批注界面或链路」的背景分析与方案评估。
 
 但底层积木大部分已经存在，**可行且值得做**：
 
@@ -28,7 +28,7 @@
 | 引用并提问 | `components/session/composer/quoteChip.ts`、`shared/expandedRefBlocks.ts`、`SelectionToolbar.tsx` | 划选文本 → 草稿里放短 token chip → 发送时展开为自包含 `<quoted_context>` 块 → 气泡里折叠成 chip；持久化后可还原 | 可复用「自包含块 + chip」模式，但需要新增一种浏览器批注块 |
 | 当前会话状态 | `currentSessionIdAtom`、`sessionDraftByIdAtom`、`setSessionAttachmentsAtom` | 可从浏览器面板读取当前会话、追加草稿文本与图片附件 | 需要确定「发送到当前聚焦会话」以及无会话时的降级 |
 
-**结论：没有用户侧元素批注。** 现有 `browser_snapshot` 的蓝色识别框与动作高亮只是给用户看 Agent 在操作什么，不是批注。
+**调研当时缺口：** 尚未具备用户侧元素批注。现有 `browser_snapshot` 的蓝色识别框与动作高亮只是给用户看 Agent 在操作什么，不是批注（MVP 实现见 §9）。
 
 ---
 

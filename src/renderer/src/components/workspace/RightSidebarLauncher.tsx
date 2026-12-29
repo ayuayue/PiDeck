@@ -45,9 +45,9 @@ function LauncherCard(props: { item: RightSidebarLauncherItem }) {
 					<span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-ink-subtle text-text-secondary transition-colors group-hover:bg-accent group-hover:text-foreground" aria-hidden="true">
 						{item.icon}
 					</span>
-					{item.opened ? <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-micro font-medium leading-none text-foreground/80">{t("drawer.launcherOpened")}</span> : null}
+					{item.opened ? <span className="shrink-0 rounded-md bg-accent px-1.5 py-0.5 text-micro font-medium leading-none text-foreground/80">{t("drawer.launcherOpened")}</span> : null}
 				</div>
-				<div className="flex w-full min-w-0 flex-col gap-0.5">
+				<div className="flex w-full min-w-0 flex-col gap-1">
 					<span className="truncate text-control font-medium text-foreground">{item.label}</span>
 					<span className="line-clamp-2 text-micro leading-4 text-text-tertiary">{item.description}</span>
 				</div>
@@ -85,13 +85,13 @@ function LauncherCompactRow(props: { item: RightSidebarLauncherItem }) {
 				data-testid={`drawer-launcher-${item.id}`}
 				disabled={item.disabled}
 				onClick={item.onSelect}
-				className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
+				className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-3 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
 			>
 				<span className="shrink-0 text-text-tertiary transition-colors group-hover:text-foreground" aria-hidden="true">
 					{item.icon}
 				</span>
 				<span className="min-w-0 flex-1 truncate text-caption font-medium text-text-secondary transition-colors group-hover:text-foreground">{item.label}</span>
-				{item.opened ? <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-micro font-medium leading-none text-foreground/80">{t("drawer.launcherOpened")}</span> : null}
+				{item.opened ? <span className="shrink-0 rounded-md bg-accent px-1.5 py-0.5 text-micro font-medium leading-none text-foreground/80">{t("drawer.launcherOpened")}</span> : null}
 			</button>
 			{item.onTogglePin ? (
 				<button
@@ -129,7 +129,7 @@ export function RightSidebarLauncher(props: RightSidebarLauncherProps) {
 	return (
 		<div data-testid="right-sidebar-launcher" className="@container flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-bg-page-raised px-4 py-4">
 			<div className="mb-4 flex items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-col gap-0.5">
+				<div className="flex min-w-0 flex-col gap-1">
 					<h2 className="truncate text-sm font-semibold text-foreground">{t("drawer.launcherTitle")}</h2>
 					<p className="text-micro leading-4 text-text-tertiary">{t("drawer.launcherSubtitle")}</p>
 				</div>
@@ -141,10 +141,10 @@ export function RightSidebarLauncher(props: RightSidebarLauncherProps) {
 				) : null}
 			</div>
 
-			<div className="flex flex-col gap-5 pb-4">
+			<div className="flex flex-col gap-6 pb-4">
 				{coreItems.length > 0 ? (
 					<section className="flex flex-col gap-2">
-						<h3 className="px-0.5 text-micro font-medium text-text-tertiary">{t("drawer.launcherGroupCore")}</h3>
+						<h3 className="text-micro font-medium text-text-tertiary">{t("drawer.launcherGroupCore")}</h3>
 						<div className="grid grid-cols-1 gap-2 @[300px]:grid-cols-2">
 							{coreItems.map((item) => (
 								<LauncherCard key={item.id} item={item} />
@@ -155,7 +155,7 @@ export function RightSidebarLauncher(props: RightSidebarLauncherProps) {
 
 				{workspaceItems.length > 0 ? (
 					<section className="flex flex-col gap-2">
-						<h3 className="px-0.5 text-micro font-medium text-text-tertiary">{t("drawer.launcherGroupWorkspace")}</h3>
+						<h3 className="text-micro font-medium text-text-tertiary">{t("drawer.launcherGroupWorkspace")}</h3>
 						<div className="grid grid-cols-1 gap-2 @[300px]:grid-cols-2">
 							{workspaceItems.map((item) => (
 								<LauncherCard key={item.id} item={item} />
@@ -165,9 +165,9 @@ export function RightSidebarLauncher(props: RightSidebarLauncherProps) {
 				) : null}
 
 				{moreItems.length > 0 ? (
-					<section className="flex flex-col gap-1.5">
-						<h3 className="px-0.5 text-micro font-medium text-text-tertiary">{t("drawer.launcherGroupMore")}</h3>
-						<div className="flex flex-col gap-0.5 rounded-xl border border-border-subtle/60 bg-bg-panel/40 p-1">
+					<section className="flex flex-col gap-2">
+						<h3 className="text-micro font-medium text-text-tertiary">{t("drawer.launcherGroupMore")}</h3>
+						<div className="flex flex-col gap-1">
 							{moreItems.map((item) => (
 								<LauncherCompactRow key={item.id} item={item} />
 							))}

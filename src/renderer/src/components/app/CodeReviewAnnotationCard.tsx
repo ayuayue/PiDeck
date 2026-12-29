@@ -34,8 +34,8 @@ function CodeReviewDraftCard(props: { draft: CodeReviewDraft; initialComment?: s
 	};
 
 	return (
-		<div data-code-review-card="draft" className="mx-2 my-1.5 min-w-0 rounded-md border border-border-default border-l-2 border-l-primary bg-bg-popover p-2 font-sans text-caption text-text-primary shadow-sm" onPointerDown={stopCardEvents} onMouseDown={stopCardEvents} onClick={stopCardEvents} onKeyDown={stopCardEvents}>
-			<div className="mb-1.5 flex items-center gap-1.5 text-micro text-text-tertiary">
+		<div data-code-review-card="draft" className="mx-2 my-2 min-w-0 rounded-md border border-border-default border-l-2 border-l-primary bg-bg-popover p-2 font-sans text-caption text-text-primary shadow-sm" onPointerDown={stopCardEvents} onMouseDown={stopCardEvents} onClick={stopCardEvents} onKeyDown={stopCardEvents}>
+			<div className="mb-2 flex items-center gap-2 text-micro text-text-tertiary">
 				<span className="font-medium text-text-secondary">{props.title ?? t("editor.review.addTitle")}</span>
 				<span className="rounded-xs bg-bg-muted px-1.5 py-0.5 font-mono tabular-nums text-text-tertiary">{formatLineRangeBadge(props.draft.startLine, props.draft.endLine)}</span>
 				{props.draft.side === "deletions" ? <span className="rounded-xs bg-danger-soft px-1.5 py-0.5 text-danger">{t("editor.review.deletedSide")}</span> : null}
@@ -58,13 +58,13 @@ function CodeReviewDraftCard(props: { draft: CodeReviewDraft; initialComment?: s
 						submit();
 					}
 				}}
-				className="w-full resize-y rounded-sm border border-border-subtle bg-transparent px-2 py-1.5 font-sans text-caption text-text-primary outline-none placeholder:text-text-tertiary focus:border-border-strong"
+				className="w-full resize-y rounded-sm border border-border-subtle bg-transparent px-2 py-2 font-sans text-caption text-text-primary outline-none placeholder:text-text-tertiary focus:border-border-strong"
 			/>
-			<div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
+			<div className="mt-2 flex flex-wrap items-center justify-end gap-2">
 				<Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 px-2 text-micro" onClick={props.onCancel}>
 					{t("common.cancel")}
 				</Button>
-				<Button type="button" size="sm" className="h-6 shrink-0 px-2.5 text-micro" disabled={!text.trim()} onClick={submit}>
+				<Button type="button" size="sm" className="h-6 shrink-0 px-3 text-micro" disabled={!text.trim()} onClick={submit}>
 					{t("editor.review.save")}
 				</Button>
 			</div>
@@ -91,17 +91,17 @@ function CodeReviewSavedCard(props: { item: CodeReviewAnnotation; index: number;
 	}
 
 	return (
-		<div data-code-review-card="saved" className="mx-2 my-1.5 min-w-0 rounded-md border border-border-subtle border-l-2 border-l-primary bg-bg-muted/70 px-2 py-1.5 font-sans text-caption text-text-primary" onPointerDown={stopCardEvents} onMouseDown={stopCardEvents} onClick={stopCardEvents} onKeyDown={stopCardEvents}>
+		<div data-code-review-card="saved" className="mx-2 my-2 min-w-0 rounded-md border border-border-subtle border-l-2 border-l-primary bg-bg-muted/70 px-2 py-2 font-sans text-caption text-text-primary" onPointerDown={stopCardEvents} onMouseDown={stopCardEvents} onClick={stopCardEvents} onKeyDown={stopCardEvents}>
 			<div className="flex items-start justify-between gap-2">
 				<div className="min-w-0 flex-1">
-					<div className="mb-1 flex items-center gap-1.5 text-micro text-text-tertiary">
+					<div className="mb-1 flex items-center gap-2 text-micro text-text-tertiary">
 						<span className="font-mono font-semibold text-primary tabular-nums">#{props.index + 1}</span>
 						<span className="rounded-xs bg-bg-panel px-1.5 py-0.5 font-mono tabular-nums text-text-secondary">{formatLineRangeBadge(props.item.startLine, props.item.endLine)}</span>
 						{props.item.side === "deletions" ? <span className="rounded-xs bg-danger-soft px-1.5 py-0.5 text-danger">{t("editor.review.deletedSide")}</span> : null}
 					</div>
 					<p className="whitespace-pre-wrap break-words text-caption leading-snug text-text-primary">{props.item.comment}</p>
 				</div>
-				<div className="flex shrink-0 items-center gap-0.5">
+				<div className="flex shrink-0 items-center gap-1">
 					<button type="button" title={t("editor.review.edit")} aria-label={t("editor.review.edit")} onClick={() => setEditing(true)} className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-xs text-text-tertiary transition-colors hover:bg-bg-hover hover:text-text-primary">
 						<Pencil size={12} aria-hidden="true" />
 					</button>

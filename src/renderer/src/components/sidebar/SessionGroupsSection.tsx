@@ -233,7 +233,7 @@ export function SessionGroupsSection(props: {
 							</div>
 							{/* 组内会话行距必须小于组与组的 space-y-1；行本身 min-h-8 撑点击区。 */}
 							<CollapseMotion open={!collapsed} overflowVisibleWhenOpen contentClassName="ml-3 space-y-0 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong">
-								{sessions.length === 0 && <div className="px-2 py-1 text-caption text-muted-foreground/70">{t("sidebar.sessionGroupsEmpty")}</div>}
+								{sessions.length === 0 && <div className="px-2 py-1 text-caption text-text-tertiary">{t("sidebar.sessionGroupsEmpty")}</div>}
 								{sessions.map((session) => {
 									const project = props.projectsById[session.projectId];
 									if (!project) return null;
@@ -298,7 +298,7 @@ export function SessionGroupsSection(props: {
 																{pendingAsk && <PendingAskBadge count={1} />}
 																{session.channel && <SessionChannelMark channel={session.channel} />}
 																{session.sideTask && <SideTaskMark />}
-																{projectCount > 1 && <span className="max-w-24 shrink-0 truncate text-micro text-muted-foreground/70">{projectLabel.name}</span>}
+																{projectCount > 1 && <span className="max-w-24 shrink-0 truncate text-micro text-text-tertiary">{projectLabel.name}</span>}
 																{/* 子项计数占位：真实按钮锚定在行容器浮层上（父行本身是 button，不能嵌套 button）。 */}
 																<ChildGroupToggle kind="linked" slot groupKey={groupKey} count={linkedCount} expanded={linkedExpanded} onToggle={props.controller.toggleChildGroup} />
 																<ChildGroupToggle kind="agents" slot groupKey={groupKey} count={childCount} expanded={agentsExpanded} onToggle={props.controller.toggleChildGroup} />

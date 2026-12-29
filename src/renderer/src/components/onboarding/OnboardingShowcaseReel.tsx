@@ -143,8 +143,7 @@ export function OnboardingShowcaseReel({ chapter, reduceMotion, onChapterChange 
 
 	return (
 		<div className="flex w-full flex-col gap-3">
-			<div ref={frameRef} className="relative aspect-[16/10] w-full overflow-hidden rounded-[14px] border border-[var(--color-border-default)] bg-[var(--color-bg-panel)] shadow-[var(--shadow-card)]">
-				<div className="pointer-events-none absolute inset-0 opacity-50" style={{ backgroundImage: "radial-gradient(circle, var(--color-border-subtle) 1px, transparent 1px)", backgroundSize: "16px 16px" }} aria-hidden="true" />
+			<div ref={frameRef} className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-panel)] shadow-[var(--shadow-sm)]">
 				<OnboardingReelScenes refs={refs} />
 			</div>
 
@@ -167,7 +166,7 @@ export function OnboardingShowcaseReel({ chapter, reduceMotion, onChapterChange 
 				</span>
 			</div>
 
-			<div className="flex flex-wrap items-center gap-1.5">
+			<div className="flex flex-wrap items-center gap-2">
 				{ONBOARDING_REEL_DEMOS.map((demo, index) => (
 					<button
 						key={demo.titleKey}
@@ -175,8 +174,8 @@ export function OnboardingShowcaseReel({ chapter, reduceMotion, onChapterChange 
 						onClick={() => jumpToChapter(index)}
 						className={
 							index === activeChapter
-								? "inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[var(--color-border-default)] bg-[var(--color-bg-page-raised)] px-2.5 text-caption font-medium text-[var(--color-text-primary)]"
-								: "inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-transparent px-2.5 text-caption text-[var(--color-text-tertiary)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-text-secondary)]"
+								? "inline-flex h-8 items-center gap-1 rounded-sm border border-[var(--color-border-default)] bg-[var(--color-bg-page-raised)] px-3 text-caption font-medium text-[var(--color-text-primary)]"
+								: "inline-flex h-8 items-center gap-1 rounded-sm border border-transparent px-3 text-caption text-[var(--color-text-tertiary)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-text-secondary)]"
 						}
 					>
 						<span className="font-mono text-micro opacity-70">{String(index + 1).padStart(2, "0")}</span>
@@ -185,7 +184,7 @@ export function OnboardingShowcaseReel({ chapter, reduceMotion, onChapterChange 
 				))}
 			</div>
 
-			<div className="flex flex-col gap-1 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-3 py-2.5">
+			<div className="flex flex-col gap-1 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 				<span className="text-micro font-semibold tracking-wide text-[var(--color-text-tertiary)] uppercase">{t(activeDemo.kickerKey)}</span>
 				<span className="text-title font-semibold text-[var(--color-text-primary)]">{t(activeDemo.titleKey)}</span>
 				<span className="text-caption leading-relaxed text-[var(--color-text-secondary)]">{t(activeDemo.subKey)}</span>

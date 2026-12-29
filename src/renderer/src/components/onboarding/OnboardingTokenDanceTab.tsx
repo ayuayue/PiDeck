@@ -157,27 +157,27 @@ export function OnboardingTokenDanceTab({ onConfigured, showToast }: OnboardingP
 					<span className="text-body font-semibold text-[var(--color-text-primary)]">{t("onboarding.provider.td.title")}</span>
 					<span className="text-caption leading-relaxed text-[var(--color-text-secondary)]">{t("onboarding.provider.td.desc")}</span>
 				</div>
-				<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--color-accent)]/10 px-2 py-0.5 text-micro font-medium text-[var(--color-accent)]">{t("onboarding.provider.recommended")}</span>
+				<span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--color-accent)]/10 px-2 py-0.5 text-micro font-medium text-[var(--color-accent)]">{t("onboarding.provider.recommended")}</span>
 			</div>
 
-			<div className="grid gap-1.5 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
-				<span className="flex items-start gap-1.5 text-caption text-[var(--color-text-secondary)]">
-					<span className="mt-1.5 size-1 shrink-0 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
+			<div className="grid gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+				<span className="flex items-start gap-2 text-caption text-[var(--color-text-secondary)]">
+					<span className="mt-2 size-1 shrink-0 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
 					{t("config.tokendance.advantageOne")}
 				</span>
-				<span className="flex items-start gap-1.5 text-caption text-[var(--color-text-secondary)]">
-					<span className="mt-1.5 size-1 shrink-0 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
+				<span className="flex items-start gap-2 text-caption text-[var(--color-text-secondary)]">
+					<span className="mt-2 size-1 shrink-0 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
 					{t("config.tokendance.advantageTwo")}
 				</span>
-				<span className="flex items-start gap-1.5 text-caption text-[var(--color-text-secondary)]">
-					<span className="mt-1.5 size-1 shrink-0 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
+				<span className="flex items-start gap-2 text-caption text-[var(--color-text-secondary)]">
+					<span className="mt-2 size-1 shrink-0 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
 					{t("config.tokendance.advantageCredit")}
 				</span>
-				<span className="mt-1 rounded-[6px] bg-[var(--color-bg-muted)] px-2 py-1.5 text-micro text-[var(--color-text-tertiary)]">{catalogCount !== null ? t("onboarding.provider.td.catalogHint", { count: catalogCount }) : t("config.tokendance.installWrites")}</span>
+				<span className="mt-1 rounded-sm bg-[var(--color-bg-muted)] px-2 py-1 text-micro text-[var(--color-text-tertiary)]">{catalogCount !== null ? t("onboarding.provider.td.catalogHint", { count: catalogCount }) : t("config.tokendance.installWrites")}</span>
 			</div>
 
 			{phase === "done" && (
-				<div className="flex items-center gap-2.5 rounded-[10px] border border-[var(--color-success)]/25 bg-[var(--color-success-soft)] px-3 py-2.5">
+				<div className="flex items-center gap-3 rounded-lg border border-[var(--color-success)]/25 bg-[var(--color-success-soft)] p-3">
 					<span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--color-bg-panel)] text-[var(--color-success)]">
 						<Check className="size-4" aria-hidden="true" />
 					</span>
@@ -209,19 +209,19 @@ export function OnboardingTokenDanceTab({ onConfigured, showToast }: OnboardingP
 			)}
 
 			{phase === "waiting" && (
-				<div className="flex items-center gap-2 rounded-[8px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-2.5 py-2 text-caption text-[var(--color-text-secondary)]">
+				<div className="flex items-center gap-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] px-3 py-2 text-caption text-[var(--color-text-secondary)]">
 					<Loader2 className="size-3.5 shrink-0 animate-pideck-spin text-[var(--color-accent)]" aria-hidden="true" />
 					<span>{t("onboarding.provider.td.waitingHint")}</span>
 				</div>
 			)}
 
-			{error && <div className="rounded-[8px] border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-2.5 py-1.5 text-caption break-words text-[var(--color-danger)]">{error}</div>}
+			{error && <div className="rounded-md border border-[var(--color-danger)]/25 bg-[var(--color-danger-soft)] px-3 py-2 text-caption break-words text-[var(--color-danger)]">{error}</div>}
 
 			{(manualOpen || phase === "manual") && phase !== "done" && (
-				<div className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
+				<div className="flex flex-col gap-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-page-raised)] p-3">
 					<span className="text-micro text-[var(--color-text-tertiary)]">{t("onboarding.provider.td.manualHint")}</span>
 					{flow && (
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<div className="flex items-center justify-between gap-2">
 								<span className="text-caption text-[var(--color-text-secondary)]">{t("onboarding.provider.td.codeLabel")}</span>
 								<Button variant="ghost" size="sm" onClick={() => void api.app.openExternal(flow.authUrl, true).catch(() => undefined)}>
@@ -229,7 +229,7 @@ export function OnboardingTokenDanceTab({ onConfigured, showToast }: OnboardingP
 									{t("config.tokendance.oauthReopen")}
 								</Button>
 							</div>
-							<div className="flex items-center gap-1.5">
+							<div className="flex items-center gap-2">
 								<Input value={code} onChange={(event) => setCode(event.target.value)} placeholder={t("config.tokendance.oauthCodePlaceholder")} className="h-8 min-w-0 flex-1 font-mono" />
 								<Button variant="secondary" size="sm" disabled={!code.trim() || busy} onClick={() => void exchangeCode()}>
 									{t("config.tokendance.oauthExchange")}
@@ -237,9 +237,9 @@ export function OnboardingTokenDanceTab({ onConfigured, showToast }: OnboardingP
 							</div>
 						</div>
 					)}
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-1">
 						<span className="text-caption text-[var(--color-text-secondary)]">{t("config.tokendance.keyOptionPaste")}</span>
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-2">
 							<Input value={pastedKey} onChange={(event) => setPastedKey(event.target.value)} placeholder={t("config.tokendance.keyPastePlaceholder")} type="password" className="h-8 min-w-0 flex-1 font-mono" />
 							<Button variant="secondary" size="sm" disabled={!pastedKey.trim() || busy} onClick={() => void applyPastedKey()}>
 								{t("config.tokendance.keyApply")}

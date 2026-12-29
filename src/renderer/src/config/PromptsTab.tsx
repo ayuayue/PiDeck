@@ -42,7 +42,7 @@ function DiscoveredPromptRow(props: {
 			<TableCell className="w-[22rem] max-w-[22rem]">
 				<div className="flex min-w-0 flex-col gap-1">
 					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-						<FileText size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
+						<FileText size={14} className="shrink-0 text-text-tertiary" />
 						<strong className="min-w-0 flex-1 break-words whitespace-normal">/{item.name}</strong>
 						<Badge variant="outline" size="sm" title={t("config.resourceManagedHint")}>
 							{t(isProjectDiscoverySource(item.sourceId) ? "config.source.project" : "config.source.global")}
@@ -253,7 +253,7 @@ export function PromptsTab(props: {
 						) : (
 							<button type="button" className="prompts-list-item-info" onClick={() => props.onEdit(template)} disabled={inherited} title={inherited ? undefined : t("common.edit")}>
 								<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-									<FileText size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
+									<FileText size={14} className="shrink-0 text-text-tertiary" />
 									<strong className="min-w-0 flex-1 break-words whitespace-normal">/{template.name}</strong>
 									<Badge variant={effectiveEnabled ? "success" : "neutral"} size="sm">
 										{effectiveEnabled ? t("common.enabled") : t("common.disabled")}
@@ -272,7 +272,7 @@ export function PromptsTab(props: {
 							{!inherited ? (
 								<>
 									<Button variant="ghost" size="icon-sm" className="size-7" onClick={() => props.onEdit(template)} title={t("common.edit")}>
-										<Pencil size={14} strokeWidth={1.8} />
+										<Pencil size={14} />
 									</Button>
 									<Button
 										variant="ghost"
@@ -284,10 +284,10 @@ export function PromptsTab(props: {
 										}}
 										title={t("common.rename")}
 									>
-										<FileEdit size={14} strokeWidth={1.8} />
+										<FileEdit size={14} />
 									</Button>
 									<Button variant="ghost" size="icon-sm" className="size-7 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => props.onDelete(template)} title={t("common.delete")}>
-										<Trash2 size={14} strokeWidth={1.8} />
+										<Trash2 size={14} />
 									</Button>
 								</>
 							) : null}
@@ -319,7 +319,7 @@ export function PromptsTab(props: {
 					}}
 					items={[
 						{ value: "local", label: t("config.nav.prompts") },
-						{ value: "store", label: t("config.promptStoreTab"), icon: <ShoppingBag size={14} strokeWidth={1.8} /> },
+						{ value: "store", label: t("config.promptStoreTab"), icon: <ShoppingBag size={14} /> },
 					]}
 				/>
 				{/* 全局下拉：商店 tab 右侧、Tabs 行内（不进 Table） */}
@@ -421,7 +421,7 @@ export function PromptsTab(props: {
 									</span>
 									<div className="file-diff-header-actions">
 										<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")} onClick={props.onCancelEdit}>
-											<X size={18} strokeWidth={2.2} aria-hidden="true" />
+											<X size={18} aria-hidden="true" />
 										</Button>
 									</div>
 								</div>

@@ -45,7 +45,7 @@ function AgentMarketCategoryChip({ label, active, onClick }: AgentMarketCategory
 			aria-pressed={active}
 			onClick={onClick}
 			className={cn(
-				"inline-flex h-6 items-center rounded-full border px-2 text-xs transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-95",
+				"inline-flex h-6 items-center rounded-md border px-2 text-xs transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-95",
 				active ? "border-primary/40 bg-primary/10 font-medium text-primary" : "border-border/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
 			)}
 		>

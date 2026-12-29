@@ -32,7 +32,7 @@ export type SessionOverviewPanelProps = {
 function InspectorSection(props: { icon: ReactNode; title: string; badge?: ReactNode; emptyText?: string; children?: ReactNode }) {
 	if (props.emptyText !== undefined) {
 		return (
-			<section className="flex min-w-0 items-center gap-2 py-2.5">
+			<section className="flex min-w-0 items-center gap-2 py-2">
 				<span className="shrink-0 text-text-faint" aria-hidden="true">
 					{props.icon}
 				</span>
@@ -45,7 +45,7 @@ function InspectorSection(props: { icon: ReactNode; title: string; badge?: React
 	}
 	return (
 		<section className="min-w-0 py-3">
-			<div className="flex min-w-0 items-center gap-1.5">
+			<div className="flex min-w-0 items-center gap-2">
 				<span className="shrink-0 text-text-tertiary" aria-hidden="true">
 					{props.icon}
 				</span>
@@ -58,7 +58,15 @@ function InspectorSection(props: { icon: ReactNode; title: string; badge?: React
 }
 
 function OverviewCountBadge(props: { children: ReactNode; tone?: "neutral" | "success" }) {
-	return <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-micro font-medium leading-none tabular-nums", props.tone === "success" ? "bg-success-soft text-success-strong" : "bg-surface-ink text-text-secondary")}>{props.children}</span>;
+	return <span className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-micro font-medium leading-none tabular-nums", props.tone === "success" ? "bg-success-soft text-success-strong" : "bg-surface-ink text-text-secondary")}>{props.children}</span>;
+}
+
+/** 形状区分状态（避免仅靠颜色）：等待=空心环、活跃=方点、异常=菱形、空闲/完成=圆点。 */
+function overviewStatusDotShapeClass(status?: string): string {
+	if (status === "waiting") return "rounded-full border-[1.5px] border-warning bg-warning/15";
+	if (status && isOverviewActiveStatus(status)) return "rounded-[1px]";
+	if (status === "error" || status === "stopped" || status === "aborted") return "rotate-45 rounded-[1px]";
+	return "rounded-full";
 }
 
 type OverviewExpandableGroup = "todo" | "subagents" | "background";
@@ -106,10 +114,10 @@ function PathRow(props: { label: string; path: string; openLabel?: string; showT
 		});
 	};
 	return (
-		<div className="group flex min-w-0 w-full flex-col gap-0.5 rounded-lg bg-surface-ink-subtle/80 px-2.5 py-1.5 transition-colors hover:bg-surface-ink">
+		<div className="group flex min-w-0 w-full flex-col gap-1 rounded-lg bg-surface-ink-subtle/80 px-3 py-2 transition-colors hover:bg-surface-ink">
 			<div className="flex min-w-0 items-center justify-between gap-1">
 				<span className="min-w-0 truncate text-micro text-text-tertiary">{props.label}</span>
-				<div className="flex shrink-0 items-center gap-0.5">
+				<div className="flex shrink-0 items-center gap-1">
 					<Button type="button" variant="ghost" size="icon-xs" className="size-5 shrink-0 rounded text-text-tertiary hover:bg-bg-hover hover:text-text-primary" title={t("common.copy")} aria-label={`${t("common.copy")} ${props.label}`} onClick={() => void copy()}>
 						<Copy size={11} aria-hidden="true" />
 					</Button>
@@ -192,13 +200,14 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 	const visibleBranch = props.gitBranch && props.enableGit ? props.gitBranch : undefined;
 	const hasHeaderMeta = Boolean(modelName || visibleBranch || props.activeProject?.name);
 	const runtimeActive = isOverviewActiveStatus(runtime?.status);
+	const runtimeStatusLabel = runtime?.status === "error" ? t("app.statusError") : runtimeActive ? t("app.statusRunning") : runtime?.status ? t("app.statusIdle") : undefined;
 
 	return (
 		<div data-testid="session-overview-panel" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-page-raised">
 			{!sessionId ? (
-				<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
+				<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
 					<span className="grid size-10 place-items-center rounded-xl border border-border-subtle/80 bg-bg-panel text-text-tertiary shadow-xs" aria-hidden="true">
-						<CircleGauge size={17} strokeWidth={1.7} />
+						<CircleGauge size={17} />
 					</span>
 					<div className="flex flex-col gap-1">
 						<p className="text-control font-medium text-foreground">{t("sessionOverview.title")}</p>
@@ -207,16 +216,16 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 				</div>
 			) : (
 				<>
-					<header className="shrink-0 border-b border-border-subtle/70 px-3.5 py-2.5">
+					<header className="shrink-0 border-b border-border-subtle/70 px-3 py-2">
 						<div className="flex min-w-0 items-center gap-2">
-							{runtime && <span className={cn("size-1.5 shrink-0 rounded-full", runtimeActive ? "bg-warning animate-pulse" : "bg-success/80")} aria-hidden="true" />}
+							{runtime && <span role="img" aria-label={runtimeStatusLabel} title={runtimeStatusLabel} className={cn("size-1.5 shrink-0", runtimeActive ? "bg-warning animate-pulse" : runtime.status === "error" ? "bg-danger" : "bg-success/80", overviewStatusDotShapeClass(runtime.status))} />}
 							<h2 className="min-w-0 flex-1 truncate text-control font-semibold leading-5 text-foreground" title={sessionTitle}>
 								{sessionTitle}
 							</h2>
 							{record && <SessionBackendMark backend={record.backend} className="h-3.5 shrink-0 opacity-85" />}
 						</div>
 						{hasHeaderMeta && (
-							<div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+							<div className="mt-2 flex min-w-0 items-center gap-2">
 								{modelName && (
 									<span className="inline-flex min-w-0 max-w-[62%] items-center gap-1 rounded-md bg-surface-ink-subtle px-1.5 py-0.5 text-micro leading-4 text-text-secondary" title={modelName}>
 										<Cpu size={10} className="shrink-0 text-text-tertiary" aria-hidden="true" />
@@ -243,9 +252,9 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 					   展开全部由用户显式触发，条目数受单会话数据约束。关掉滚动锚定并锁死横向溢出。 */}
 					<div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain [overflow-anchor:none] [scrollbar-gutter:stable]">
 						{/* 上下文占用：唯一抬升指标卡，作为全页视觉锚点 */}
-						<section className="mx-3 mt-3 min-w-0 rounded-xl border border-border-subtle/80 bg-bg-panel px-3 py-2.5">
+						<section className="mx-3 mt-3 min-w-0 rounded-xl border border-border-subtle/80 bg-bg-panel p-3">
 							<div className="flex min-w-0 items-center justify-between gap-2">
-								<div className="flex min-w-0 items-center gap-1.5">
+								<div className="flex min-w-0 items-center gap-2">
 									<Gauge size={12} className="shrink-0 text-text-tertiary" aria-hidden="true" />
 									<h3 className="min-w-0 truncate text-micro font-medium text-text-secondary">{t("sessionOverview.context")}</h3>
 								</div>
@@ -259,7 +268,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 							{occupancy ? (
 								<>
 									<div className="mt-2 flex min-w-0 items-baseline justify-between gap-2">
-										<span className={cn("text-[20px] font-semibold leading-none tracking-tight tabular-nums", contextPercentClass)}>{formatPercent(occupancy.percent)}%</span>
+										<span className={cn("text-heading font-semibold leading-none tracking-tight tabular-nums", contextPercentClass)}>{formatPercent(occupancy.percent)}%</span>
 										{loadedMessages > 0 && <span className="min-w-0 truncate text-micro tabular-nums text-text-tertiary">{t("sessionOverview.messagesLoaded", { count: loadedMessages })}</span>}
 									</div>
 									<div role="progressbar" aria-label={t("sessionContext.used", { percent: formatPercent(occupancy.percent) })} aria-valuenow={Math.round(occupancy.percent)} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-bg-muted/80">
@@ -269,20 +278,20 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 							) : (
 								<>
 									<div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-bg-muted/60" aria-hidden="true" />
-									<p className="mt-1.5 truncate text-micro text-text-tertiary">{runtime ? t("sessionContext.unavailable") : t("sessionOverview.contextWait")}</p>
+									<p className="mt-2 truncate text-micro text-text-tertiary">{runtime ? t("sessionContext.unavailable") : t("sessionOverview.contextWait")}</p>
 								</>
 							)}
 						</section>
 
 						{/* 其余四组采用细分割线检验器布局：实时态势优先，目录参考置底 */}
-						<div className="mt-1.5 flex min-w-0 flex-col divide-y divide-border-subtle/60 px-3.5 pb-4">
+						<div className="mt-2 flex min-w-0 flex-col divide-y divide-border-subtle/60 px-3 pb-4">
 							<InspectorSection
 								icon={<ListChecks size={12} />}
 								title={t("sessionOverview.todo")}
 								badge={todoItems.length > 0 ? <OverviewCountBadge tone={todoAllCompleted ? "success" : "neutral"}>{todoProgressBadge(todoItems)}</OverviewCountBadge> : undefined}
 								emptyText={todoItems.length === 0 ? t("sessionTodo.empty") : undefined}
 							>
-								<div className="flex min-w-0 flex-col gap-1.5">
+								<div className="flex min-w-0 flex-col gap-2">
 									<div className="flex min-w-0 items-center gap-2">
 										<div className="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-bg-muted/80" aria-hidden="true">
 											<div className="h-full rounded-full bg-success transition-[width] duration-slow ease-out" style={{ width: `${todoPercent}%` }} />
@@ -303,7 +312,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 								title={t("sessionOverview.subagents")}
 								badge={
 									subagents.running > 0 ? (
-										<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning/15 px-1.5 py-0.5 text-micro font-medium leading-none text-warning">
+										<span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-warning/15 px-1.5 py-0.5 text-micro font-medium leading-none text-warning">
 											<span className="size-1.5 rounded-full bg-warning animate-pulse" aria-hidden="true" />
 											<span>{t("sessionStatus.subagentsRunning", { count: subagents.running })}</span>
 										</span>
@@ -313,15 +322,15 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 								}
 								emptyText={subagentPreview.length === 0 ? (runtime ? t("sessionSubagents.empty") : t("sessionOverview.subagentsWait")) : undefined}
 							>
-								<div className="flex min-w-0 flex-col gap-0.5">
-									<ul className="flex min-w-0 flex-col gap-0.5">
+								<div className="flex min-w-0 flex-col gap-1">
+									<ul className="flex min-w-0 flex-col gap-1">
 										{subagentPreview.map((entry) => (
-											<li key={entry.id} className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-surface-ink-subtle">
-												<span className={cn("size-1.5 shrink-0 rounded-full", overviewStatusDotClass(entry.status))} aria-hidden="true" />
+											<li key={entry.id} className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-surface-ink-subtle">
+												<span className={cn("size-1.5 shrink-0", overviewStatusDotClass(entry.status), overviewStatusDotShapeClass(entry.status))} aria-hidden="true" />
 												<span className="block min-w-0 flex-1 truncate text-caption text-foreground/90" title={entry.label}>
 													{entry.label}
 												</span>
-												<span className={cn("shrink-0 rounded px-1.5 py-0.5 text-micro leading-none", subagentStatusPillClass(entry.status))}>{t(overviewStatusLabelKey(entry.status))}</span>
+												<span className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-micro leading-none", subagentStatusPillClass(entry.status))}>{t(overviewStatusLabelKey(entry.status))}</span>
 											</li>
 										))}
 									</ul>
@@ -333,7 +342,7 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 								<div className="flex min-w-0 flex-col gap-1">
 									<ul className="flex min-w-0 flex-col gap-1">
 										{toolActivity.rows.map((activity) => (
-											<li key={`${activity.kind}:${activity.id}`} className="flex min-w-0 items-center gap-2 rounded-lg border border-border-subtle/60 bg-surface-ink-subtle/75 px-2 py-1.5">
+											<li key={`${activity.kind}:${activity.id}`} className="flex min-w-0 items-center gap-2 rounded-lg border border-border-subtle/60 bg-surface-ink-subtle/75 px-2 py-2">
 												<span className="shrink-0 text-text-tertiary" aria-hidden="true">
 													{activity.kind === "background-command" ? <Terminal size={12} /> : activity.kind === "team-task" ? <Network size={12} /> : overviewToolIcon(activity.toolName)}
 												</span>
@@ -358,9 +367,9 @@ export function SessionOverviewPanel(props: SessionOverviewPanelProps) {
 									) : undefined
 								}
 							>
-								<div className="flex min-w-0 flex-col gap-1.5">
+								<div className="flex min-w-0 flex-col gap-2">
 									{props.activeProject?.path && <PathRow label={t("sessionOverview.projectDir")} path={props.activeProject.path} showToast={props.showToast} />}
-									{sessionFile ? <PathRow label={t("sessionOverview.sessionDir")} path={sessionFile} openLabel={t("common.open")} showToast={props.showToast} /> : <p className="rounded-lg bg-surface-ink-subtle/50 px-2.5 py-1.5 text-micro text-text-tertiary">{t("sessionOverview.sessionDirUnavailable")}</p>}
+									{sessionFile ? <PathRow label={t("sessionOverview.sessionDir")} path={sessionFile} openLabel={t("common.open")} showToast={props.showToast} /> : <p className="rounded-lg bg-surface-ink-subtle/50 px-3 py-2 text-micro text-text-tertiary">{t("sessionOverview.sessionDirUnavailable")}</p>}
 								</div>
 							</InspectorSection>
 						</div>

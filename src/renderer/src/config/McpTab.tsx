@@ -725,7 +725,7 @@ export const McpTab = forwardRef<
 					) : (
 						<>
 							{selectedItem?.pendingDelete ? (
-								<div className="flex flex-wrap items-center gap-2 rounded-sm border border-border-subtle bg-bg-hover px-2 py-2 text-micro text-muted-foreground">
+								<div className="flex flex-wrap items-center gap-2 rounded-sm bg-bg-hover px-2 py-2 text-micro text-muted-foreground">
 									<span>{t("config.mcp.pendingDeleteNotice")}</span>
 									<Button variant="outline" size="xs" onClick={undoDelete} disabled={saving}>
 										{t("config.mcp.undoDelete")}
@@ -739,7 +739,7 @@ export const McpTab = forwardRef<
 							) : null}
 
 							{/* ═══ 第一段：基本信息 ═══ */}
-							<div className="rounded-md border border-border-subtle p-3">
+							<div className="rounded-md bg-surface-ink-subtle p-3">
 								<div className="mb-2 text-control font-medium">{t("config.mcp.section.basic")}</div>
 								<div className="grid gap-2">
 									<Label>{t("config.mcp.field.name")}</Label>
@@ -787,7 +787,7 @@ export const McpTab = forwardRef<
 							</div>
 
 							{/* ═══ 第二段：连接与认证 ═══ */}
-							<div className="rounded-md border border-border-subtle p-3">
+							<div className="rounded-md bg-surface-ink-subtle p-3">
 								<div className="mb-2 flex items-center justify-between gap-2">
 									<div className="text-control font-medium">{t("config.mcp.section.auth")}</div>
 									<Button variant="outline" size="xs" onClick={() => void runStatusCheck()} disabled={statusLoading || saving}>
@@ -823,7 +823,7 @@ export const McpTab = forwardRef<
 										<span className="text-micro text-muted-foreground">{t("config.mcp.tools.title")}</span>
 										<div className="flex flex-wrap gap-1">
 											{statusByName[selected].tools.map((tool) => (
-												<span key={tool} className="rounded-sm border border-border-subtle bg-bg-panel px-1 py-1 font-mono text-micro text-muted-foreground">
+												<span key={tool} className="rounded-sm bg-bg-panel px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
 													{tool}
 												</span>
 											))}
@@ -895,7 +895,7 @@ export const McpTab = forwardRef<
 							</div>
 
 							{/* ═══ 第三段：启用 ═══ */}
-							<div className="flex items-center justify-between gap-3 rounded-md border border-border-subtle p-3">
+							<div className="flex items-center justify-between gap-3 rounded-md bg-surface-ink-subtle p-3">
 								<div>
 									<div className="text-control font-medium">{t("config.mcp.field.enabled")}</div>
 									<div className="text-micro text-muted-foreground">{t("config.mcp.field.enabledHint")}</div>
@@ -920,12 +920,12 @@ export const McpTab = forwardRef<
 
 							{/* ═══ 第四段：高级（折叠） ═══ */}
 							<Collapsible>
-								<CollapsibleTrigger className="flex w-full items-center gap-1 rounded-md border border-border-subtle px-3 py-2 text-control text-muted-foreground hover:bg-bg-hover [&[data-state=open]>svg]:rotate-90">
+								<CollapsibleTrigger className="flex w-full items-center gap-1 rounded-md bg-surface-ink-subtle px-3 py-2 text-control text-muted-foreground hover:bg-bg-hover [&[data-state=open]>svg]:rotate-90">
 									<ChevronRight size={14} className="transition-transform" />
 									{t("config.mcp.section.advanced")}
 								</CollapsibleTrigger>
 								<CollapsibleContent>
-									<div className="mt-1 grid gap-3 rounded-md border border-border-subtle p-3">
+									<div className="mt-1 grid gap-3 rounded-md bg-surface-ink-subtle p-3">
 										{transport === "http" && !isProjectScope ? (
 											<div className="grid gap-2">
 												<Label>{t("config.mcp.providerAuth.provider")}</Label>
@@ -964,7 +964,7 @@ export const McpTab = forwardRef<
 											<ConfigSelect value={editingDisplayDef.exposure ?? "codemode"} options={EXPOSURE_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))} onChange={(value) => patchEditing({ exposure: value as McpExposure })} />
 											<p className="text-micro text-muted-foreground">{t("config.mcp.exposureHint")}</p>
 										</div>
-										<div className="rounded-sm border border-border-subtle p-2">
+										<div className="border-t border-border-subtle pt-3">
 											<div className="flex items-center justify-between gap-2">
 												<div>
 													<div className="text-control font-medium">{t("config.mcp.toolExposure.section")}</div>
@@ -1051,7 +1051,7 @@ export const McpTab = forwardRef<
 									</Button>
 								)}
 							</div>
-							{probe ? <div className={`rounded-sm border px-2 py-2 text-micro ${probe.ok ? "border-[var(--color-success)]/30 text-[var(--color-success)]" : "border-danger/20 text-danger"}`}>{probe.ok ? `${t("config.mcp.probeOk")} · ${probe.detail}` : `${t("config.mcp.probeFail")} · ${probe.error}`}</div> : null}
+							{probe ? <div className={`rounded-sm px-2 py-2 text-micro ${probe.ok ? "bg-success/10 text-[var(--color-success)]" : "bg-danger-soft text-danger"}`}>{probe.ok ? `${t("config.mcp.probeOk")} · ${probe.detail}` : `${t("config.mcp.probeFail")} · ${probe.error}`}</div> : null}
 							{selectedItem && !creating ? (
 								<p className="text-micro text-muted-foreground" title={selectedItem.originPath}>
 									{t("config.mcp.origin")}: {selectedItem.originPath}
@@ -1059,7 +1059,7 @@ export const McpTab = forwardRef<
 								</p>
 							) : null}
 							{isProjectScope && selectedItem && !creating && !selectedItem.ownedByWritable ? (
-								<div className="flex flex-wrap items-center gap-1 rounded-sm border border-border-subtle bg-bg-hover px-2 py-2">
+								<div className="flex flex-wrap items-center gap-1 rounded-sm bg-bg-hover px-2 py-2">
 									<Button variant="outline" size="xs" onClick={() => toggleDisabled(selectedItem, true)} disabled={saving}>
 										{t("config.mcp.disableInherited")}
 									</Button>
