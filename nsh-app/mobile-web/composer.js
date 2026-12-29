@@ -1,4 +1,4 @@
-import { action, button, close, dialog, el, panel } from "./ui.js";
+import { action, button, close, dialog, display, el, panel } from "./ui.js";
 
 // The remote gateway doesn't expose a command catalog. Use ordinary messages for both pi and ACP.
 const shortcuts = [
@@ -14,6 +14,44 @@ const templates = [
 ];
 const keyboardHint = "点按消息框，再点系统键盘上的麦克风听写。若没有麦克风，请在系统或输入法设置中开启听写。";
 
+// Mirror ui/quickReplies.ts and ui/quickReplyRules.ts in the standalone mobile client.
+// Only fixed prompts leave the matcher. Never turn words from the conversation into controls.
+const offer = /是否|要不要|要我|需要我|需不需要|想让我|可以帮你|我可以|要继续|接下来可以|(?:^|[，,]\s*)(?:要|需要|继续)|\b(?:shall i|should i|would you like me to|do you want me to|i can)\b/i;
+function quickReplies(markdown) {
+	// Avoid matching an incomplete excerpt from inside a long code fence or thought.
+	if (!markdown || markdown.length > 65536) return [];
+	const text = display(markdown).replace(/<think(?:ing)?\b[^>]*>[\s\S]*?(?:<\/think(?:ing)?>|$)/gi, " ")
+		.replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, " ").replace(/^[ \t]*>.*$/gm, " ")
+		.replace(/`[^`\n]+`|\]\([^\n)]*\)/g, " ").replace(/[*_~]/g, "").trim().slice(-600);
+	const ending = text.split(/[。！？!?\n]|\.\s/).map(part => part.trim()).filter(Boolean).at(-1);
+	if (!ending) return [];
+	const clause = ending.split(/[，,；;]/).at(-1).trim().replace(/要不要|需不需要/g, "是否");
+	if ((offer.test(clause) || /^(?:提交|推送).{0,12}吗$/.test(clause)) &&
+		!/不(?:要|用|需要|提交|推送)|暂不|别提交|禁止|已(?:经)?(?:提交|推送)|如何|怎么|解释|检查是否|提交(?:表单|申请|订单|反馈|材料|任务)|通知|消息|\b(?:not|already|explain|how)\b/i.test(clause)) {
+		if (/提交|\bcommit\b/i.test(clause)) return [["提交", "请检查并仅提交本次任务的改动，不要推送。"],
+			["提交并推送", "请检查并仅提交本次任务的改动，确认分支和远端后推送。如有无关提交，请先停下确认。"]];
+		if (/推送|\bpush\b/i.test(clause)) return [["推送", "请核对分支、远端和待推送的提交，只在确认均属于本次任务后推送。"]];
+	}
+	const proposed = offer.test(ending);
+	if (/测试失败|验证未通过|仍然报错|未能复现|tests? failed/i.test(ending)) return [["排查原因", "请先复现问题，定位原因并说明最小修复方案。"]];
+	if (/尚未测试|未跑测试|未运行测试|未验证|not tested/i.test(ending) || proposed && /测试|验证|\btests?\b/i.test(ending))
+		return [["运行测试", "请运行与本次改动直接相关的测试，说明结果和未覆盖的部分。"], ["补充用例", "请针对这次改动补充关键边界和回归用例，并运行验证。"]];
+	if (/选哪|倾向哪|更喜欢哪|偏好哪|哪个方案|which (?:one|option|approach)/i.test(ending))
+		return [["帮我推荐", "请根据我的目标推荐一个方案，简要说明理由。"], ["对比优缺点", "请对比这些方案的优缺点、成本和适用场景。"]];
+	if (/配色|排版|布局|视觉|设计稿|界面|原型|深色模式|浅色模式|\b(?:layout|mockup|ui)\b/i.test(text) && /预览|效果图|一版|换个风格|调整|细化|优化|设计稿|preview|variant/i.test(ending))
+		return [["看预览", "请展示当前设计的实际预览，标出关键变化。"], ["换个风格", "请保留功能和信息层级，再给一版视觉风格不同的方案供对比。"]];
+	if (proposed && /实施|实现|执行计划|开始动手|开始修改|按.{0,12}方案|implement|proceed/i.test(ending))
+		return [["按方案实施", "请按上述方案实施，完成后验证并说明结果。"], ["先评估风险", "先不要改动，请说明方案的主要风险和回退方式。"]];
+	if (/润色|改写|调整语气|精简文案|rewrite|rephrase/i.test(ending))
+		return [["更简洁", "请保留关键信息，改写得更简洁。"], ["更自然", "请保持原意，把语气改得更自然、口语化。"]];
+	if (proposed && /举例|例子|示例|展开|详细解释|example|explain/i.test(ending))
+		return [["举个例子", "请用一个具体例子说明。"], ["展开讲讲", "请展开讲讲关键步骤和背后的原因。"]];
+	if (proposed && /总结|提炼|整理成|列个清单|summarize|checklist/i.test(ending))
+		return [["总结要点", "请用三句话总结最重要的结论。"], ["列成清单", "请把下一步整理成可执行的清单，按优先级排序。"]];
+	if (/是否继续|要不要继续|需要我继续|要我继续|继续吗|shall i continue/i.test(ending)) return [["继续", "请从刚才停下的地方继续。"]];
+	return [];
+}
+
 function microphone() {
 	const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
 	svg.setAttribute("viewBox", "0 0 24 24");
@@ -25,8 +63,23 @@ function microphone() {
 }
 
 // Each invocation owns its selection and its sheet. A late event cannot close another chat's dialog.
-export function composerTools(text) {
-	let dismiss;
+export function composerTools(text, appendDraft) {
+	let dismiss, source;
+	const replies = el("div", "row quick-replies");
+	function suggest(markdown) {
+		if (source === markdown && (text.value || !replies.hidden)) return;
+		replies.hidden = false;
+		source = markdown;
+		const choices = quickReplies(markdown);
+		replies.replaceChildren(...choices.map(([label, value]) => {
+			const choice = button(`快捷回复：${label}`, () => {
+				if (replies.hidden || !choice.isConnected || !text.isConnected || text.disabled || document.hidden) return;
+				replies.hidden = true;
+				appendDraft(value);
+			}, "outline", label);
+			return choice;
+		}));
+	}
 	function reset() { dismiss?.(); }
 	function open(title, draw) {
 		if (text.disabled || !text.isConnected || document.hidden) return;
@@ -64,7 +117,7 @@ export function composerTools(text) {
 	const voice = button("语音输入", () => open("语音输入", dictation), "square compose-action", microphone());
 	quick.classList.add("compose-action");
 	for (const control of [quick, voice]) control.setAttribute("aria-haspopup", "dialog");
-	return { quick, voice, reset, disable(value) {
+	return { quick, voice, reset, replies, suggest, disable(value) {
 		quick.disabled = voice.disabled = value;
 		if (value) reset();
 	} };

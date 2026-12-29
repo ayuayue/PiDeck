@@ -37,6 +37,56 @@ async function fixture(t, editable = true) {
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const long = "这是历史内容。\n".repeat(30) + "末尾";
 
+test("查找仅统计脱敏消息正文，翻页和增量保持已选消息，关闭与重置清空查询", async t => {
+	const page = await fixture(t, false);
+	await page.evaluate(() => {
+		const root = document.querySelector(".stage");
+		root.prepend(log.finder.toggle, log.finder.bar);
+		log.reset([{ kind: "assistant", blocks: [{ type: "thinking", text: "私有信息" }, { type: "tool", result: "私有信息" }], errorMessage: "私有信息" },
+			{ kind: "notice", text: "私有信息" }, { kind: "user", text: "检查 /home/demo/私有信息" },
+			{ kind: "assistant", text: "首项。\n".repeat(120) + "末行 Needle" }, { kind: "user", text: "第二项 needle needle" }]);
+	});
+	await button(page, "查找消息").click();
+	const field = page.getByRole("searchbox");
+	const count = page.getByRole("status");
+	await field.fill("私有信息");
+	await expect(count).toHaveText("无匹配");
+	await expect(page.locator("details[open]")).toHaveCount(0);
+	await field.fill("NEEDLE");
+	await expect(count).toHaveText("2/2");
+	await field.press("Shift+Enter");
+	await expect(count).toHaveText("1/2");
+	const expanded = await page.locator(".find-current .markdown").elementHandle();
+	await field.fill("末行 Needle");
+	assert.ok(await expanded.evaluate(node => node.isConnected));
+	await field.fill("NEEDLE");
+	await field.press("Shift+Enter");
+	assert.ok(await page.evaluate(() => {
+		const rect = [...CSS.highlights.get("message-hit")][0].getBoundingClientRect();
+		const thread = document.querySelector(".thread").getBoundingClientRect();
+		return rect.top >= thread.top && rect.bottom <= thread.bottom;
+	}));
+	await page.evaluate(() => {
+		log.prepend([{ kind: "user", text: "更早的 needle" }]);
+		log.apply([{ kind: "text_delta", delta: "新的 needle" }]);
+	});
+	await expect(count).toHaveText("2/4");
+	await field.press("Enter");
+	await expect(count).toHaveText("3/4");
+	await expect(page.locator(".message-preview")).toHaveCount(1);
+	await field.press("Enter");
+	await page.evaluate(() => log.apply([{ kind: "text_delta", delta: " 增量" }]));
+	assert.equal(await page.evaluate(() => [...CSS.highlights.get("message-hit")][0].toString()), "needle");
+	await field.press("Escape");
+	await expect(field).toBeHidden();
+	await button(page, "查找消息").click();
+	await expect(field).toHaveValue("");
+	await field.fill("needle");
+	await page.evaluate(() => log.reset([]));
+	await expect(page.locator("[role=search] input")).toHaveValue("");
+	assert.equal(await page.evaluate(() => CSS.highlights.has("message-hit")), false);
+});
+
 test("320px 长会话分页保持锚点，120 条折叠回复只渲染展开的一条", async t => {
 	const page = await fixture(t);
 	const text = i => `第 ${i} 条分页记录\n` + "- **保留顺序**，复查页面滚动与复制。\n".repeat(80) + "```js\nconst page = 1;\n```";

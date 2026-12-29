@@ -23,19 +23,20 @@ function clearLibrary() {
 	try { localStorage.removeItem(libraryKey); } catch { /* Private browsing. */ }
 }
 function library(scope) {
-	const data = { scope, stars: [], recent: [] };
+	const limits = { stars: 100, recent: 30, pins: 30 };
+	const data = { scope, stars: [], recent: [], pins: [] };
 	try {
 		const saved = JSON.parse(localStorage.getItem(libraryKey));
 		if (saved && saved.scope !== scope) clearLibrary();
-		else if (saved) for (const key of ["stars", "recent"]) {
-			if (Array.isArray(saved[key])) data[key] = saved[key].filter(id => typeof id === "string" && /^[\w-]{43}$/.test(id)).slice(0, 100);
+		else if (saved) for (const key of Object.keys(limits)) {
+			if (Array.isArray(saved[key])) data[key] = saved[key].filter(id => typeof id === "string" && /^[\w-]{43}$/.test(id)).slice(0, limits[key]);
 		}
 	} catch { /* Use the in-memory list. */ }
 	function update(key, ref, add = true) {
 		if (!ref) return;
 		data[key] = data[key].filter(id => id !== ref);
 		if (add) data[key].unshift(ref);
-		data[key] = data[key].slice(0, key === "stars" ? 100 : 30);
+		data[key] = data[key].slice(0, limits[key]);
 		try { localStorage.setItem(libraryKey, JSON.stringify(data)); } catch { /* Private browsing. */ }
 	}
 	return { data, update };
@@ -213,17 +214,35 @@ function pairing(scanned = "", issue = "") {
 	if (scanned) send(scanned);
 }
 
-function chooseProject(projects, select) {
+function orderedProjects(projects, pins) {
+	const ranks = new Map(pins.map((ref, i) => [ref, i]));
+	return projects.slice().sort((a, b) => (ranks.get(a.ref) ?? pins.length) - (ranks.get(b.ref) ?? pins.length));
+}
+function chooseProject(projects, current, saved, select) {
 	const list = el("div", "scroll rows");
 	function filter(query) {
-		const found = projects.filter(p => display(p.name).toLowerCase().includes(query.toLowerCase()));
+		const found = orderedProjects(projects, saved.data.pins).filter(p => display(p.name).toLowerCase().includes(query.toLowerCase()));
 		let count = 0;
 		list.replaceChildren();
 		const more = button("更多项目", append, "wide muted");
 		function append() {
 			more.remove();
 			for (const project of found.slice(count, count + 50)) {
-				list.append(button(project.name, () => { close(); select(project); }, "row wide", icon("folder"), clip(project.name)));
+				const selected = project === current;
+				const open = button(project.name, () => { close(); if (!selected) select(project); }, "grow", icon("folder"), clip(project.name), selected ? icon("check") : null);
+				const pinned = saved.data.pins.includes(project.ref);
+				const label = (pinned ? "取消置顶 · " : "置顶 · ") + project.name;
+				const pin = action("pin", label, () => {
+					if (!pinned && saved.data.pins.length >= 30) {
+						panel("置顶已满", el("p", "inset", "最多置顶 30 个项目，请先取消部分置顶。"));
+						return;
+					}
+					saved.update("pins", project.ref, !pinned);
+					filter(query);
+					list.scrollTop = 0;
+				});
+				pin.setAttribute("aria-pressed", String(pinned));
+				list.append(el("div", "row tight project-option", open, pin));
 				count++;
 			}
 			if (count < found.length) list.append(more);
@@ -238,6 +257,9 @@ function chooseProject(projects, select) {
 function workbench(host) {
 	const tasks = new Set();
 	const saved = library(host.scope);
+	const recent = [];
+	const available = new Set(host.projects.map(p => p.ref));
+	saved.data.pins = saved.data.pins.filter(ref => available.has(ref));
 	let scope = "";
 	let lastAlert, taskSheet, refreshMonitor, queued = false;
 	let project, current, query = "", listing, retryPage, debounce;
@@ -251,7 +273,7 @@ function workbench(host) {
 	const diagnostics = el("div", "row", el("div", "grow", el("p", "", via), resultLine), testConnection);
 	const manager = action("computer", "管理电脑", () => computers(true, el("div", "stack", access, notices?.settings), health, diagnostics));
 	const top = el("header", "bar", brand(), action("tasks", "跨项目任务", monitor), appearance(), manager);
-	const projects = button("切换项目", () => chooseProject(host.projects, select), "row grow");
+	const projects = button("切换项目", () => chooseProject(host.projects, project, saved, select), "row grow");
 	const shell = action("tool", "项目终端", () => terminal(project));
 	shell.hidden = true;
 	const browse = action("folder", "项目文件", () => files(project));
@@ -312,8 +334,18 @@ function workbench(host) {
 	app.className = "workspace";
 	// A browser history snapshot may belong to an expired or replaced pairing.
 	const restore = el("div", "restore");
-	let snapshot = 0;
-	let checking = false, heartbeat, reachable = true, syncing = false, failures = 0;
+	let checking, heartbeat, reachable = true, syncing = false, failures = 0;
+	function finishCheck() {
+		checking = null;
+		testConnection.disabled = false;
+		testConnection.textContent = "检测连接";
+	}
+	function cancelCheck() {
+		clearTimeout(heartbeat);
+		heartbeat = null;
+		checking?.abort();
+		finishCheck();
+	}
 	function report(ok) {
 		if (!rail.isConnected) return;
 		if (ok && syncing) return;
@@ -345,13 +377,13 @@ function workbench(host) {
 		if (checking) return;
 		clearTimeout(heartbeat);
 		heartbeat = null;
-		const version = snapshot;
-		checking = testConnection.disabled = true;
+		const controller = checking = new AbortController();
+		testConnection.disabled = true;
 		testConnection.textContent = "检测中…";
 		const started = performance.now();
 		try {
-			const result = await api("ping");
-			if (!rail.isConnected || version !== snapshot) return;
+			const result = await api("ping", {}, controller.signal);
+			if (!rail.isConnected || controller.signal.aborted) return;
 			if (result.scope !== host.scope) { connect(); return; }
 			failures = 0;
 			const elapsed = Math.max(1, Math.round(performance.now() - started));
@@ -366,14 +398,12 @@ function workbench(host) {
 			}
 			report(true);
 		} catch (error) {
-			if (!rail.isConnected || version !== snapshot) return;
+			if (!rail.isConnected || controller.signal.aborted) return;
 			if (restore.isConnected) restore.replaceChildren(failure(error, check));
 			disconnected();
 			failures++;
 		} finally {
-			checking = testConnection.disabled = false;
-			testConnection.textContent = "检测连接";
-			if (rail.isConnected && version !== snapshot) check();
+			if (checking === controller) finishCheck();
 		}
 	}
 	function tracked() {
@@ -549,8 +579,35 @@ function workbench(host) {
 		if (!current) return;
 		const task = current;
 		current = null;
+		if (task.chat.id) {
+			const index = recent.findIndex(r => r.project === task.project && r.session.id === task.chat.id);
+			if (index >= 0) recent.splice(index, 1);
+			recent.unshift({ project: task.project, session: { ...task.session, id: task.chat.id, title: task.chat.title } });
+			if (recent.length > 30) recent.pop();
+		}
 		if (task.notice || task.chat.activity || task.chat.draft) task.chat.hide();
 		else forget(task);
+	}
+	function switchChat() {
+		const rows = el("div", "scroll rows");
+		const heading = label => el("p", "meta group-label", label);
+		const row = (title, detail, go) => button(title, go, "task-link wide", clip(title), el("span", "meta clip", detail));
+		const pending = tracked().filter(t => t !== current);
+		if (pending.length) rows.append(heading("任务与草稿"));
+		for (const t of pending) rows.append(row(t.chat.title, t.project.name + " · " + summary(t), () => showTask(t)));
+		const others = recent.filter(r => ![...tasks].some(t => t.project === r.project && t.chat.id === r.session.id));
+		if (others.length) rows.append(heading("本页最近打开"));
+		for (const r of others) {
+			rows.append(row(r.session.title, r.project.name + " · " + r.session.backend, () => {
+				if (tracked().length >= 8) { taskCenter(true); return; }
+				close();
+				if (project !== r.project) select(r.project);
+				open(r.session);
+			}));
+		}
+		rows.append(button("跨项目任务", monitor, "row wide", icon("tasks"), clip("跨项目任务")),
+			button("查看会话列表", () => { close(); app.classList.remove("in-chat"); sessions(); }, "row wide", icon("chat"), clip("查看会话列表")));
+		panel("切换对话", rows);
 	}
 	function showTask(task) {
 		if (!tasks.has(task)) return;
@@ -579,14 +636,18 @@ function workbench(host) {
 	function resume() {
 		if (document.hidden) return;
 		failures = 0;
-		if (!syncing && checking) snapshot++;
+		if (syncing && checking) return;
+		if (checking) cancelCheck();
 		pauseTasks();
 		check();
 	}
+	function freeze() {
+		cancelCheck();
+		pauseTasks();
+	}
 	function hideSnapshot(event) {
 		if (!event.persisted) return;
-		snapshot++;
-		pauseTasks();
+		freeze();
 		close();
 		root.classList.add("verifying");
 		restore.textContent = "正在验证连接…";
@@ -604,7 +665,9 @@ function workbench(host) {
 		if (!restore.isConnected) hideSnapshot(event);
 		check();
 	}, options);
-	window.addEventListener("offline", disconnected, options);
+	document.addEventListener("freeze", freeze, options);
+	document.addEventListener("resume", resume, options);
+	window.addEventListener("offline", () => { cancelCheck(); disconnected(); }, options);
 	window.addEventListener("unreachable", disconnected, options);
 	window.addEventListener("online", resume, options);
 	window.addEventListener("permissionchange", check, options);
@@ -612,7 +675,7 @@ function workbench(host) {
 	navigator.serviceWorker?.addEventListener("message", onMessage, options);
 	report(true);
 	dispose = () => {
-		clearTimeout(heartbeat);
+		cancelCheck();
 		reveal();
 		listeners.abort();
 		notices?.dispose();
@@ -672,7 +735,7 @@ function workbench(host) {
 					saved.update("recent", ref);
 				}
 				if (project === task.project) sessions();
-			}, report, message => notify(task, message), changed);
+			}, report, message => notify(task, message), changed, switchChat);
 		if (syncing) task.chat.disconnect();
 		tasks.add(task);
 		showTask(task);
@@ -736,7 +799,7 @@ function workbench(host) {
 			loading.replaceWith(feedback);
 		}
 	}
-	select(host.projects[0]);
+	select(orderedProjects(host.projects, saved.data.pins)[0]);
 }
 
 async function connect(attempt = 0) {

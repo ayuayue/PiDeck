@@ -46,13 +46,18 @@ function encodeImage(file) {
 	});
 }
 
-export function chat(stage, project, session, readOnly, back, refresh, report, notify, changed) {
+export function chat(stage, project, session, readOnly, back, refresh, report, notify, changed, switchChat) {
 	const projectId = project.id;
 	let id = session.id;
 	const { draftId, backend, acpToolId } = session;
 	const title = clip(session.title || "未命名会话");
 	const subtitle = clip("");
-	const header = el("header", "bar chat-head", action("back", "返回会话", () => { tools.reset(); back(); }), el("div", "grow", title, subtitle),
+	let log = timeline(readOnly ? undefined : reuse);
+	const latest = action("up", "回到最新", () => { log.finder.close(false); bottom(); });
+	latest.classList.add("latest-message");
+	latest.hidden = true;
+	const header = el("header", "bar chat-head", action("back", "返回会话", () => { tools.reset(); log.finder.close(false); back(); }),
+		button("切换对话", switchChat, "grow", el("span", "grow", title, subtitle), icon("chevrons")), latest, log.finder.toggle,
 		action("git", "Git 变更", () => files(project, "git")), action("folder", "项目文件", () => files(project)));
 	function reuse(value) {
 		if (readOnly || text.disabled || composer.classList.contains("waiting")) {
@@ -64,7 +69,6 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		text.focus();
 		text.setSelectionRange(text.value.length, text.value.length);
 	}
-	let log = timeline(readOnly ? undefined : reuse);
 	const earlier = button("更早消息", () => loadEarlier(), "wide muted");
 	earlier.hidden = true;
 	const emptyTitle = el("h2", "", readOnly ? "暂无消息" : "开始对话");
@@ -105,12 +109,13 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	stop.hidden = true;
 	send.classList.add("primary");
 	stop.classList.add("primary");
-	const tools = composerTools(text);
+	const tools = composerTools(text, reuse);
+	log.feed.after(tools.replies);
 	const controls = el("div", "row tools", add, tools.quick, model, thinking, tools.voice, send, stop);
 	const composer = el("div", "composer", previews, images, text, controls);
 	const viewer = el("p", "meta empty", "只读 · 仅可查看历史消息");
 	const dock = el("footer", "column dock", warning, steps, status, prompt, readOnly ? viewer : composer);
-	stage.replaceChildren(header, thread, dock);
+	stage.replaceChildren(header, log.finder.bar, thread, dock);
 
 	let preparing = false, disposed = false, background = false, savedScroll = 0;
 	let generation = 0, mutation = 0, pendingPoll, timer, cursor, handle, start, models = [], state = {}, todos = [], answered;
@@ -118,11 +123,23 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	let paused = false, opening = false, offline = false, sending = false, stopping = false, busy = false;
 	let picked = [], request, retry, chosenLevel, lastPrompt;
 	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false;
-	function bottom() { thread.scrollTop = thread.scrollHeight; }
-	// Keyboard/dock resize should keep the last reply in sight without pulling readers off older turns.
+	// Only read layout on scroll or resize. An idle poll must not measure the entire thread.
 	let following = true;
-	thread.onscroll = () => { following = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80; };
-	const resizeObserver = new ResizeObserver(() => { if (following) bottom(); });
+	function bottom() {
+		following = true;
+		if (!latest.hidden) latest.hidden = true;
+		thread.scrollTop = thread.scrollHeight;
+	}
+	function trackPosition() {
+		if (background || !thread.clientHeight) return;
+		following = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+		if (latest.hidden !== following) latest.hidden = following;
+	}
+	thread.onscroll = trackPosition;
+	const resizeObserver = new ResizeObserver(() => {
+		if (following && !log.finder.active) bottom();
+		else trackPosition();
+	});
 	resizeObserver.observe(thread);
 	function resize() {
 		text.rows = 1;
@@ -229,6 +246,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		thinking.disabled = locked || backend === "pi" && state.model?.reasoning === false;
 		text.disabled = readOnly || busy && !running;
 		tools.disable(text.disabled || composer.classList.contains("waiting"));
+		tools.suggest(locked || opening || preparing || stopping || pendingSend || prompt.key || state.error ? undefined : log.lastReply());
 		add.disabled = readOnly || preparing || busy || backend === "acp" || state.model?.supportsImages === false;
 		for (const btn of previews.querySelectorAll("button")) btn.disabled = busy || preparing;
 		stop.hidden = !running;
@@ -248,16 +266,16 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			if (key !== generation) return;
 			following = false;
 			const old = thread.scrollHeight;
-			log.prepend(page.items);
 			start = page.start;
 			earlier.hidden = !page.hasMore;
-			thread.scrollTop += thread.scrollHeight - old;
+			const jumped = log.prepend(page.items);
+			if (!jumped) thread.scrollTop += thread.scrollHeight - old;
+			trackPosition();
 		} catch (e) { if (key === generation) warning.textContent = display(e.message); }
 		finally { earlier.disabled = false; }
 	}
 	function snapshot(data) {
 		const events = data.events || [];
-		const following = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
 		const settled = events.findLast(ev => ev.kind === "settled");
 		const ended = !data.state.streaming && (state.streaming || !!settled);
 		if (data.models?.length) models = data.models;
@@ -305,7 +323,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			notify(settled?.aborted ? "已停止生成" : failed ? "回复中断" : "回复已完成");
 		} else if (lastPrompt && !prompt.key) notify("");
 		lastPrompt = prompt.key;
-		if (following) bottom();
+		if (events.length && following && !log.finder.active && !background) bottom();
 	}
 	// Only one poll per attachment. A stale handle or missing event window needs a fresh snapshot, never a replayed send.
 	function schedule() {
@@ -445,6 +463,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		request.awaitEcho = true;
 		const { requestId } = request;
 		command("send", async () => ({ message, requestId, images: picked.length ? await Promise.all(picked.map(encodeImage)) : undefined }), (_, payload) => {
+			log.finder.close(false);
 			log.append({ kind: "user", id: requestId, text: message, pending: true, imageCount: picked.length, images: payload.images });
 			if (!id && message) title.title = title.textContent = display(message.split("\n")[0].slice(0, 48));
 			sending = true;
@@ -463,9 +482,11 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		answered = lastPrompt = uncertainPrompt = undefined;
 		progress([]);
 		log.reset([]);
-		const previous = log.feed;
+		const previous = log;
 		log = timeline(readOnly ? undefined : reuse);
-		previous.replaceWith(log.feed);
+		previous.feed.replaceWith(log.feed);
+		previous.finder.bar.replaceWith(log.finder.bar);
+		previous.finder.toggle.replaceWith(log.finder.toggle);
 		earlier.hidden = true;
 		emptyTitle.textContent = readOnly ? "暂无消息" : "开始对话";
 		if (readOnly) composer.replaceWith(viewer);
@@ -485,6 +506,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		get offline() { return offline; },
 		hide() {
 			tools.reset();
+			log.finder.close(false);
 			savedScroll = thread.scrollTop;
 			background = true;
 			resizeObserver.disconnect();
@@ -513,6 +535,6 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			clearTimeout(timer);
 			update();
 		},
-		dispose() { disposed = true; generation++; pendingPoll?.abort(); tools.reset(); clearTimeout(timer); resizeObserver.disconnect(); release(); },
+		dispose() { disposed = true; generation++; pendingPoll?.abort(); log.finder.close(false); tools.reset(); tools.suggest(); clearTimeout(timer); resizeObserver.disconnect(); release(); },
 	};
 }

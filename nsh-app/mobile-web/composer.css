@@ -1,5 +1,8 @@
 /* Keep the last visible line intact when the virtual keyboard shrinks the viewport. */
 .composer textarea { max-height: calc(max(1lh, round(down, var(--view) * .18 - 8px, 1lh)) + 8px); }
+.quick-replies:not(:empty) { flex-wrap: wrap; margin: -12px 0 16px; }
+.quick-replies:empty { display: none; }
+.quick-replies button { background: var(--paper); min-width: var(--hit); }
 .tools .compose-action { padding: 0; }
 .tools .thinking { min-width: var(--hit); }
 .compose-list { padding: 12px 8px var(--safe); }

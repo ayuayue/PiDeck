@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.junit.Test;
@@ -30,6 +31,56 @@ import java.io.IOException;
 @Config(sdk = 35, qualifiers = "zh-rCN-w390dp-h844dp-mdpi")
 public class MainActivityTest {
     private static final String SAMPLE = "http://192.168.1.4:48120";
+
+    @Test public void firstConnectionHelpKeepsManualEntryAndDoesNotStartPairing() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            var prefs = activity.getSharedPreferences("remote", 0);
+            prefs.edit().putString("recent", "invalid").commit();
+            controller.setup();
+            assertTrue(activity.findViewById(R.id.guide).isShown());
+            assertTrue(activity.findViewById(R.id.manual).isShown());
+            assertFalse(activity.findViewById(R.id.history).isShown());
+            EditText address = activity.findViewById(R.id.address);
+            address.setText(SAMPLE);
+            activity.findViewById(R.id.connection_help).performClick();
+            AlertDialog help = ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(help.isShowing());
+            TextView message = help.findViewById(android.R.id.message);
+            assertEquals(activity.getString(R.string.connection_steps), message.getText().toString());
+            accept(help, AlertDialog.BUTTON_POSITIVE);
+            assertFalse(help.isShowing());
+            assertEquals(SAMPLE, address.getText().toString());
+            assertEquals("invalid", prefs.getString("recent", ""));
+            assertNull(shadowOf(activity).getNextStartedActivityForResult());
+            assertNull(findWebView(activity.findViewById(android.R.id.content)));
+            activity.findViewById(R.id.connect).performClick();
+            assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        }
+    }
+
+    @Test public void returningUserCanReconnectDirectlyAndRecoverGuideAfterRemoval() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            String origin = "https://desk.lab.ts.net:18443";
+            activity.getSharedPreferences("remote", 0).edit().putString("recent", origin).commit();
+            controller.setup();
+            assertFalse(activity.findViewById(R.id.guide).isShown());
+            assertFalse(activity.findViewById(R.id.manual).isShown());
+            View root = activity.findViewById(android.R.id.content);
+            root.findViewWithTag(origin).performClick();
+            WebView web = findWebView(root);
+            assertEquals(origin + "/", shadowOf(web).getLastLoadedUrl());
+            web.getWebViewClient().onRenderProcessGone(web, null);
+            activity.findViewById(R.id.connection_help).performClick();
+            accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
+            assertTrue(activity.findViewById(R.id.retry).isShown());
+            root.findViewWithTag("remove:" + origin).performClick();
+            accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
+            assertTrue(activity.findViewById(R.id.guide).isShown());
+            assertTrue(activity.findViewById(R.id.manual).isShown());
+        }
+    }
 
     @Test public void untrustedQrAndTypedUrlsStayOnHome() {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
@@ -288,7 +339,72 @@ public class MainActivityTest {
         render(761, 640, "tablet-wide");
     }
 
+    private void renderFirstConnection(int width, int height, String name) throws IOException {
+        try (var controller = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity activity = controller.get();
+            activity.getSharedPreferences("remote", 0).edit().remove("recent").commit();
+            controller.setup();
+            View root = activity.findViewById(android.R.id.content);
+            View help = activity.findViewById(R.id.connection_help);
+            ScrollView scroll = (ScrollView) activity.findViewById(R.id.history).getParent().getParent();
+            layoutHome(root, scroll, width, height);
+            screenshot(root, name + "-first");
+            for (int id : new int[]{R.id.connection_help, R.id.scan, R.id.address, R.id.connect}) {
+                View action = activity.findViewById(id);
+                assertTrue(action.isShown() && action.getWidth() >= 48 && action.getHeight() >= 48);
+                assertTrue(action.getBottom() <= height);
+            }
+            assertTrue(activity.findViewById(R.id.scan).getWidth() <= 521);
+            if (width >= 760) return;
+            help.performClick();
+            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+            View panel = dialog.getWindow().getDecorView();
+            panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST));
+            panel.layout(0, 0, width, panel.getMeasuredHeight());
+            screenshot(panel, name + "-help");
+            TextView message = dialog.findViewById(android.R.id.message);
+            View parent = (View) message.getParent();
+            while (!(parent instanceof ScrollView)) parent = (View) parent.getParent();
+            ScrollView body = (ScrollView) parent;
+            body.scrollTo(0, body.getChildAt(0).getHeight());
+            android.graphics.Rect bounds = new android.graphics.Rect();
+            message.getDrawingRect(bounds);
+            body.offsetDescendantRectToMyCoords(message, bounds);
+            assertTrue(bounds.bottom - body.getScrollY() <= body.getHeight());
+            assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).getHeight() >= 48);
+            if (width == 320) {
+                assertTrue(body.getScrollY() > 0);
+                screenshot(panel, name + "-help-end");
+            }
+            accept(dialog, AlertDialog.BUTTON_POSITIVE);
+            EditText address = activity.findViewById(R.id.address);
+            // A focused field starts a scroll animation on resize. Render its settled position.
+            scroll.setSmoothScrollingEnabled(false);
+            address.requestFocus();
+            address.setText("https://desk.lab.ts.net:18443");
+            layoutHome(root, scroll, width, height - 240);
+            View connect = activity.findViewById(R.id.connect);
+            assertTrue(address.hasFocus());
+            assertTrue(address.getBottom() - scroll.getScrollY() <= scroll.getHeight());
+            connect.requestRectangleOnScreen(new android.graphics.Rect(0, 0, connect.getWidth(), connect.getHeight() + 16), true);
+            screenshot(root, name + "-manual");
+            assertTrue(address.getTop() >= scroll.getScrollY());
+            assertTrue(connect.getBottom() - scroll.getScrollY() <= scroll.getHeight());
+        }
+    }
+
+    private void layoutHome(View root, View scroll, int width, int height) {
+        // The home width cap updates padding during the first layout pass.
+        for (int pass = 0; pass < 2; pass++) {
+            scroll.requestLayout();
+            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            root.layout(0, 0, width, height);
+        }
+    }
+
     private void render(int width, int height, String name) throws IOException {
+        renderFirstConnection(width, height, name);
         try (var controller = Robolectric.buildActivity(MainActivity.class)) {
             MainActivity activity = controller.get();
             activity.getSharedPreferences("remote", 0).edit().putString("recent", "https://long-desktop-name.large-network.ts.net:18443\n" + SAMPLE).commit();
@@ -322,13 +438,8 @@ public class MainActivityTest {
             assertTrue(entry.getText().toString().startsWith(longName + "\n" + SAMPLE));
             assertTrue(entry.getText().toString().contains(activity.getString(R.string.online)));
             assertTrue(entry.getText().toString().endsWith(activity.getString(R.string.last_failed)));
-            android.widget.ScrollView scroll = (android.widget.ScrollView) history.getParent().getParent();
-            // The home width cap updates padding during the first layout pass.
-            for (int pass = 0; pass < 2; pass++) {
-                scroll.requestLayout();
-                root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
-                root.layout(0, 0, width, height);
-            }
+            ScrollView scroll = (ScrollView) history.getParent().getParent();
+            layoutHome(root, scroll, width, height);
             View connect = activity.findViewById(R.id.connect);
             assertTrue(connect.getWidth() <= Math.min(width, 521) && connect.getHeight() >= 48);
             if (width < 760) screenshot(root, name);

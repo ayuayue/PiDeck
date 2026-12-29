@@ -1,3 +1,11 @@
+.message-find { flex: none; padding: 4px 8px 4px var(--edge); gap: 0; border-bottom: 1px solid var(--line); }
+.message-find input { flex: 1; background: var(--paper); }
+.message-find .meta { margin-inline: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chat-head .square[aria-expanded=true] { display: none; }
+.messages .find-current { scroll-margin-top: 8px; }
+.messages .find-current.assistant, .messages .find-current .bubble { outline: 1px solid var(--muted); outline-offset: 4px; border-radius: var(--r); }
+.messages ::highlight(message-hit) { color: var(--inverse); background-color: var(--ink); }
+.find-previous svg, .latest-message svg { transform: rotate(180deg); }
 .messages .user { flex-direction: column; align-items: flex-end; }
 .messages .bubble > span {
 	display: block; max-width: 100%; aspect-ratio: var(--image-ratio);

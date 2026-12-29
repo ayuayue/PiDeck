@@ -16,6 +16,7 @@ export function el(tag, cls = "", ...children) {
 
 const paths = {
 	tasks: "M9 5h12M9 12h12M9 19h12M2 5l2 2 3-4M2 12l2 2 3-4M2 19l2 2 3-4",
+	pin: "M9 3h6m-5 0-1 8-3 3v2h12v-2l-3-3-1-8M12 16v5",
 	star: "M12 3l2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9z",
 	computer: "M3 4h18v13H3z M8 21h8 M12 17v4",
 	chevrons: "m8 9 4-4 4 4m-8 6 4 4 4-4",

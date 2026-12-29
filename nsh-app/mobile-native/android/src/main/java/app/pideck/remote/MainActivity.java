@@ -103,6 +103,7 @@ public final class MainActivity extends Activity {
             int margin = Math.max(0, (r - l - dp(520)) / 2);
             if (margin != v.getPaddingLeft()) v.setPadding(margin, 0, margin, 0);
         });
+        home.findViewById(R.id.connection_help).setOnClickListener(v -> showConnectionHelp());
         EditText address = home.findViewById(R.id.address);
         home.findViewById(R.id.connect).setOnClickListener(v -> {
             Endpoint endpoint = Endpoint.parse(address.getText().toString());
@@ -116,7 +117,12 @@ public final class MainActivity extends Activity {
             startActivityForResult(options.createScanIntent(this), SCAN);
         });
         LinearLayout history = home.findViewById(R.id.history);
-        if (recent.isEmpty()) history.setVisibility(View.GONE);
+        // History records attempts, not authorizations. Help stays available even after a failed attempt.
+        if (recent.isEmpty()) {
+            history.setVisibility(View.GONE);
+            home.findViewById(R.id.guide).setVisibility(View.VISIBLE);
+            home.findViewById(R.id.manual).setVisibility(View.VISIBLE);
+        }
         for (String origin : recent) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -151,6 +157,14 @@ public final class MainActivity extends Activity {
             prefs.edit().putBoolean("lock", lock.isChecked()).apply();
         });
         reminders.bind(home.findViewById(R.id.reminders));
+    }
+
+    private void showConnectionHelp() {
+        if (!unlocked() || (dialog != null && dialog.isShowing())) return;
+        dialog = new AlertDialog.Builder(this).setTitle(R.string.connection_help).setMessage(R.string.connection_steps)
+                .setPositiveButton(android.R.string.ok, null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
     }
 
     private void error(int message) {

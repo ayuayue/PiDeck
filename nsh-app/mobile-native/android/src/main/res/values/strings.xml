@@ -1,9 +1,14 @@
 <resources>
     <string name="app_name">PiDeck Remote</string>
     <string name="connect">连接电脑</string>
-    <string name="how">打开电脑上的 PiDeck，在「设置 → 远程连接」启用服务，然后扫码或粘贴地址。</string>
+    <string name="how">在电脑端 PiDeck 的「设置 → 远程连接」选好网络，点「启用远程连接」。</string>
+    <string name="networks"><b>Tailscale</b> 支持跨网络加密连接。手机和电脑需连上同一 Tailscale 网络。\n<b>局域网</b> 仅限同一可信网络。HTTP 明文传输，勿用公共 Wi-Fi。</string>
+    <string name="verify">扫码后核对设备名和两端的 <b>6 位数字</b>。\n一致才在电脑选「仅查看」或「允许」。</string>
+    <string name="manual">无法扫码？粘贴电脑显示的完整地址，连接后在网页输入 <b>8 位配对码</b>。</string>
+    <string name="connection_help">连接帮助</string>
+    <string name="connection_steps"><b>电脑上没有二维码</b>\n打开 PiDeck「设置 → 远程连接」，选好网络后点「启用远程连接」。电脑重启后需重新启用。\n\n<b>Tailscale 连不上</b>\n确认两端已登录并连接同一 Tailscale 网络。在电脑点「检测 Tailscale」，检查 MagicDNS、HTTPS 证书和 TCP 18443 访问权限。\n\n<b>局域网连不上</b>\n两端须在同一可信网络。核对电脑选择的私网地址，检查路由器的设备隔离和电脑防火墙。HTTP 明文传输，勿用公共 Wi-Fi。\n\n<b>无法扫码或配对码过期</b>\n在电脑点「刷新配对码」后重扫，或粘贴完整地址（含端口），连接后在网页输入新的 8 位配对码。\n\n<b>等待电脑确认</b>\n核对设备名和两端的 6 位数字。不一致请拒绝。确认一致后，在电脑选「仅查看」或「允许」。</string>
     <string name="scan">扫描配对二维码</string>
-    <string name="unavailable">扫码不可用，请粘贴电脑地址，连接后输入配对码。</string>
+    <string name="unavailable">扫码不可用，请粘贴电脑地址，连接后在网页输入 8 位配对码。</string>
     <string name="address">电脑地址</string>
     <string name="address_hint">https://…ts.net:18443</string>
     <string name="invalid">请使用 PiDeck 显示的 Tailscale 或局域网地址和端口。</string>

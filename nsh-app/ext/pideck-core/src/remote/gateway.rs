@@ -167,7 +167,7 @@ fn projects(host: &Host, read_only: bool, id: &str) -> ApiResult<Value> {
     entries.sort_by_key(|p| (!p.pinned, p.sort_order));
     let projects: Vec<_> = entries
         .into_iter()
-        .map(|p| json!({"id":p.id,"name":p.name}))
+        .map(|p| json!({"id":p.id,"name":p.name,"ref":reference(id, &p.id, "")}))
         .collect();
     let mut cfg = settings::load(&host.state);
     cfg.acp_tools

@@ -8,6 +8,13 @@
         <item name="android:textSize">15sp</item>
         <item name="android:saveEnabled">false</item>
     </style>
+    <style name="Hint">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:lineSpacingExtra">4dp</item>
+        <item name="android:textColor">@color/muted</item>
+    </style>
     <style name="Heading">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

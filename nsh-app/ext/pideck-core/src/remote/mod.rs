@@ -49,7 +49,7 @@ struct Host {
     access: Mutex<Access>,
     chat: Mutex<gateway::Bindings>,
     issue: Mutex<Option<String>>,
-    paused: std::sync::atomic::AtomicBool,
+    verified_at: std::sync::atomic::AtomicU64,
 }
 impl Host {
     fn access(&self) -> Result<std::sync::MutexGuard<'_, Access>, String> {
@@ -58,8 +58,16 @@ impl Host {
             .map_err(|_| "授权状态异常，请停止服务".into())
     }
     fn online(&self) -> ApiResult<()> {
-        if self.paused.load(std::sync::atomic::Ordering::Acquire) {
+        let verified = self.verified_at.load(std::sync::atomic::Ordering::Acquire);
+        if verified == 0 {
             return Err(ApiError(503, "正在等待 Tailscale 恢复连接".into()));
+        }
+        // Wall time includes sleep even on platforms where monotonic timers stop during suspend.
+        if access::now()
+            .checked_sub(verified)
+            .is_none_or(|ms| ms >= 30_000)
+        {
+            return Err(ApiError(503, "正在重新检查远程连接，请稍候".into()));
         }
         Ok(())
     }
@@ -121,7 +129,7 @@ impl Service {
             access: Mutex::new(access),
             chat: Mutex::default(),
             issue: Mutex::default(),
-            paused: Default::default(),
+            verified_at: access::now().into(),
         });
         let (stop, rx) = mpsc::channel();
         let (cancel, shutdown) = tokio::sync::oneshot::channel();
@@ -136,23 +144,27 @@ impl Service {
                     if let Ok(mut auth) = monitor.access() {
                         auth.expire();
                     }
+                    // A check that straddled sleep cannot establish freshness after waking.
+                    let started = access::now();
                     let health = if server.is_finished() {
                         Err("远程监听已结束".into())
                     } else if let Some(s) = serve.as_mut() {
-                        s.check().map(|online| {
-                            monitor
-                                .paused
-                                .store(!online, std::sync::atomic::Ordering::Release)
-                        })
+                        s.check()
                     } else if lan.is_some_and(|ip| !ip.is_loopback() && !addresses().contains(&ip))
                     {
                         Err("局域网地址已改变，请重新连接".into())
                     } else {
-                        Ok(())
+                        Ok(true)
                     };
-                    if let Err(reason) = health {
-                        monitor.fail(reason);
-                        break;
+                    match health {
+                        Ok(online) => monitor.verified_at.store(
+                            if online { started } else { 0 },
+                            std::sync::atomic::Ordering::Release,
+                        ),
+                        Err(reason) => {
+                            monitor.fail(reason);
+                            break;
+                        }
                     }
                 }
                 let _ = cancel.send(());

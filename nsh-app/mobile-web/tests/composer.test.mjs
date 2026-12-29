@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { chromium, expect } from "@playwright/test";
 
 // Exercise the real chat lifecycle without a server, browser speech service or microphone.
-async function fixture(t, mode = "local") {
+async function fixture(t, mode = "local", items) {
 	const browser = await chromium.launch({ headless: true });
 	const errors = [];
 	t.after(async () => { await browser.close(); assert.deepEqual(errors, []); });
@@ -16,7 +17,7 @@ async function fixture(t, mode = "local") {
 	const state = { status: "ready", model, thinkingLevel: "xhigh" };
 	const replies = {
 		projects: { projects: [{ id: "p", name: "Field Notes" }] }, sessions: { sessions, total: sessions.length },
-		history: { items: [{ kind: "user", text: "检查一下分页逻辑。" }, { kind: "assistant", text: "切换筛选条件后需要重置游标。" }] },
+		history: { items: items || [{ kind: "user", text: "检查一下分页逻辑。" }, { kind: "assistant", text: "切换筛选条件后需要重置游标。" }] },
 		open: { handle: "demo", models: [model], state }, poll: { state }, ping: {},
 	};
 	const assets = ["editor.js", "git-sync.js", "console.js", "editor.css", "git-sync.css", "ui.js", "chat.js", "composer.js", "files.js", "images.js", "timeline.js", "app.js", "ink.css", "composer.css", "files.css", "timeline.css", "icon.svg", "manifest.webmanifest"];
@@ -52,11 +53,146 @@ async function fixture(t, mode = "local") {
 	await click("分页检查");
 	await expect(button("选择模型")).toBeEnabled();
 	const field = page.getByRole("textbox", { name: "消息", exact: true });
-	const shot = name => page.screenshot({ path: fileURLToPath(new URL(`../test-results/composer-${name}.png`, import.meta.url)), animations: "disabled" });
+	const directory = process.env.PIDECK_MOBILE_SHOTS || fileURLToPath(new URL("../test-results/", import.meta.url));
+	const shot = name => page.screenshot({ path: join(directory, `composer-${name}.png`), animations: "disabled" });
 	return { page, field, click, button, shot, replies };
 }
 
 const shortcuts = "快捷指令与常用提示词";
+const offer = { kind: "assistant", text: "已检查分页逻辑。是否需要我运行测试？" };
+
+test("快捷回复优先结尾提问，忽略路径、否定、代码、引用和思考内容", async t => {
+	const { page } = await fixture(t, "local", [{ kind: "assistant", text: "已保存 /home/example/是否提交？" }]);
+	await expect(page.locator(".quick-replies button")).toHaveCount(0);
+	const choices = await page.evaluate(async () => {
+		const { composerTools } = await import("/composer.js");
+		const tools = composerTools(document.createElement("textarea"));
+		return ["**是否提交？**", "已提交，要推送吗？", "是否提交？是否运行测试？", "要我继续吗？", "需要我举个例子吗？",
+			"暂时不要提交。", "要不要提交表单？", "`是否提交？`", "> 是否提交？", "```md\n是否提交？\n```", "<think>要我继续吗？</think>", "下面是示例。\n~~~\n是否提交？"].map(text => {
+			tools.suggest(text);
+			return [...tools.replies.children].map(button => button.textContent);
+		});
+	});
+	assert.deepEqual(choices, [["提交", "提交并推送"], ["推送"], ["运行测试", "补充用例"], ["继续"], ["举个例子", "展开讲讲"], [], [], [], [], [], [], []]);
+});
+
+test("快捷回复追加到草稿末尾，允许编辑，不自动发送，切换只读后旧按钮失效", async t => {
+	const { page, field, click, button, replies } = await fixture(t, "local", [offer]);
+	const run = button("快捷回复：运行测试");
+	await expect(run).toBeVisible();
+	await field.fill("先保留原文");
+	await field.selectText();
+	await run.click();
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue("先保留原文\n请运行与本次改动直接相关的测试，说明结果和未覆盖的部分。");
+	await page.keyboard.insertText("仅检查分页。");
+	assert.ok((await field.inputValue()).endsWith("部分。仅检查分页。"));
+	await expect(button("发送")).toBeEnabled();
+	await field.fill("");
+	const stale = await run.elementHandle();
+	replies.ping.rights = { readOnly: true };
+	await page.evaluate(() => window.dispatchEvent(new Event("permissionchange")));
+	await expect(page.locator(".composer")).toHaveCount(0);
+	await expect(run).toHaveCount(0);
+	await stale.evaluate(node => node.click());
+	replies.ping.rights = { readOnly: false };
+	await page.evaluate(() => window.dispatchEvent(new Event("permissionchange")));
+	await expect(run).toBeVisible();
+	await expect(field).toHaveValue("");
+	await click("返回会话");
+	await click("只读会话");
+	await expect(page.locator(".assistant")).toBeVisible();
+	await expect(run).toHaveCount(0);
+});
+
+test("快捷回复只看当前轮最后正文，生成、审批和中断时不显示", async t => {
+	const { page, button, replies } = await fixture(t, "local", [offer]);
+	const quick = page.getByRole("button", { name: /^快捷回复/ });
+	const poll = async (events, extra = {}) => {
+		replies.poll = { state: { ...replies.open.state, ...extra }, events };
+		const response = page.waitForResponse("**/api/poll");
+		await page.evaluate(() => window.dispatchEvent(new Event("online")));
+		await (await response).finished();
+	};
+	await expect(quick).toHaveCount(2);
+	await poll([{ kind: "permission_request", id: "p", options: [] }]);
+	await expect(page.getByText("工具请求授权")).toBeVisible();
+	await expect(quick).toHaveCount(0);
+	await poll([{ kind: "permission_resolved", id: "p" }, { kind: "user_message", text: "重新检查" }]);
+	await expect(page.getByText("重新检查")).toBeVisible();
+	await expect(quick).toHaveCount(0);
+	await poll([{ kind: "text_delta", delta: "要继续吗？" }], { streaming: true });
+	await expect(button("停止生成")).toBeVisible();
+	await expect(quick).toHaveCount(0);
+	await poll([], { streaming: true, dialog: { kind: "plan", id: "d", title: "检查计划", steps: [] } });
+	await expect(button("批准计划")).toBeVisible();
+	await expect(quick).toHaveCount(0);
+	await poll([{ kind: "assistant_end", blocks: [{ type: "text", text: "是否继续？" }, { type: "tool", id: "t", result: offer.text }] }, { kind: "settled" }]);
+	await expect(page.locator(".tool")).toBeVisible();
+	await expect(quick).toHaveCount(0);
+	await poll([{ kind: "assistant_end", blocks: [{ type: "text", text: "是否提交？" }, { type: "text", text: "测试失败。" }] }]);
+	await expect(button("快捷回复：排查原因")).toBeVisible();
+	await expect(quick).toHaveCount(1);
+	await poll([{ kind: "settled", aborted: true }]);
+	await expect(page.getByText("已停止生成")).toBeVisible();
+	await expect(quick).toHaveCount(0);
+});
+
+test("加载更早消息后首次命中时，分页的滚动补偿不覆盖查找定位", async t => {
+	const { page, click, replies } = await fixture(t);
+	replies.history = { hasMore: true, start: 12, items: Array.from({ length: 15 }, () => ({ kind: "assistant", text: "普通消息" })) };
+	await click("返回会话");
+	await click("第二个会话");
+	await click("查找消息");
+	await page.getByRole("searchbox").fill("目标");
+	await expect(page.getByText("无匹配")).toBeVisible();
+	replies.history = { items: [{ kind: "user", text: "目标" }, ...replies.history.items] };
+	await click("更早消息");
+	await expect(page.getByText("目标", { exact: true })).toBeInViewport({ ratio: 1 });
+});
+
+test("已加载消息查找、返回最新和快捷回复在窄屏与键盘高度下可用", async t => {
+	const items = Array.from({ length: 80 }, (_, i) => ({ kind: "assistant", text: `第 ${i + 1} 轮检查完成。` }));
+	items[2].text = "分页检查记录。\n".repeat(100) + "首个锚点。";
+	items[20] = { kind: "user", text: "请检查第二个锚点。" };
+	items.push(offer);
+	const { page, button, click, shot, replies } = await fixture(t, "local", items);
+	const thread = page.locator(".thread");
+	const field = page.getByRole("searchbox", { name: "查找已加载消息" });
+	await expect(button("回到最新")).toBeHidden();
+	await shot("replies-320");
+	await expect(button("快捷回复：运行测试")).toBeInViewport();
+	await click("查找消息");
+	await expect(field).toBeFocused();
+	await field.fill("锚点");
+	await expect(page.getByText("请检查第二个锚点。")).toBeInViewport();
+	await click("上一条匹配");
+	const hit = page.getByText(/首个锚点/);
+	await expect(hit).toBeInViewport();
+	for (const [width, height, theme] of [[320, 640, "light"], [390, 844, "dark"], [760, 720, "light"], [761, 720, "dark"], [390, 355, "dark"]]) {
+		await page.setViewportSize({ width, height });
+		await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+		await click("下一条匹配");
+		await expect(page.getByText("请检查第二个锚点。")).toBeInViewport({ ratio: 1 });
+		await expect(button("回到最新")).toBeInViewport({ ratio: 1 });
+		await expect(button("发送")).toBeInViewport({ ratio: 1 });
+		await shot(`find-${width}-${height}`);
+		assert.deepEqual(await page.locator(".stage").evaluate(node => {
+			const small = [...node.querySelectorAll("header .square, [role=search] button, .quick-replies button")].filter(b => b.offsetWidth && (b.offsetWidth < 44 || b.offsetHeight < 44));
+			return [node.scrollWidth - node.clientWidth, ...small.map(b => [b.title, b.offsetWidth, b.offsetHeight])];
+		}), [0]);
+		await click("上一条匹配");
+	}
+	await click("关闭查找");
+	const top = await thread.evaluate(node => node.scrollTop);
+	replies.poll = { state: { streaming: true }, events: [{ kind: "text_delta", delta: "新的回复。" }] };
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect(button("停止生成")).toBeVisible();
+	assert.equal(await thread.evaluate(node => node.scrollTop), top);
+	await click("回到最新");
+	await expect(page.getByText("新的回复。")).toBeInViewport();
+	await expect(button("回到最新")).toBeHidden();
+});
 const consent = "同意并开始本次听写";
 
 test("快捷指令替换选区，模板接在光标处，保留后文和草稿，不发送", async t => {

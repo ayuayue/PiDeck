@@ -1,4 +1,4 @@
-import { button, clip, display, el, icon, uid } from "./ui.js";
+import { action, button, clip, display, el, icon, input, uid } from "./ui.js";
 
 // Small, non-HTML Markdown dialect. Even links/images stay inert: no automatic network access.
 function inline(node, text) {
@@ -167,9 +167,8 @@ function actions(item, text, reuse) {
 		if (!item.fold) {
 			item.expanded = !!item.streaming;
 			item.fold = button("展开全文", () => {
-				item.expanded = !item.expanded;
-				if (item.kind === "user") item.bubble.firstChild.replaceWith(updateFold(item) || el("div", "", item.copyText));
-				else renderAssistant(item);
+				item.openedByFind = false;
+				toggleFold(item);
 			});
 			item.actions.prepend(item.fold);
 		}
@@ -177,6 +176,12 @@ function actions(item, text, reuse) {
 		return updateFold(item);
 	}
 	if (item.fold && !item.fold.hidden) item.fold.hidden = true;
+}
+
+function toggleFold(item) {
+	item.expanded = !item.expanded;
+	if (item.kind === "user") item.bubble.firstChild.replaceWith(updateFold(item) || el("div", "", item.copyText));
+	else renderAssistant(item);
 }
 
 // Keep only the fence controls while folded, not the old Markdown tree or code payload.
@@ -262,10 +267,124 @@ function mergeBlocks(previous, incoming) {
 	previous.forEach((block, index) => { if (block.type === "tool" && tools.delete(block.id)) merged.splice(index, 0, block); });
 	return merged;
 }
+// Inspect only the selected message's rendered prose. Markdown syntax may span nodes, so the row is always marked too.
+function revealMatch(item, query, jump = true) {
+	if (jump && item.fold && !item.fold.hidden && !item.expanded) {
+		item.openedByFind = true;
+		toggleFold(item);
+	}
+	item.node.classList.add("find-current");
+	const walker = document.createTreeWalker(item.node, NodeFilter.SHOW_TEXT);
+	for (let node; (node = walker.nextNode());) {
+		if (node.parentElement.closest("details, .danger, button, .snippet .row")) continue;
+		const index = node.data.toLowerCase().indexOf(query);
+		if (index < 0 || index + query.length > node.length) continue;
+		const range = new Range();
+		range.setStart(node, index);
+		range.setEnd(node, index + query.length);
+		if (CSS.highlights) CSS.highlights.set("message-hit", new Highlight(range));
+		if (!jump) return;
+		const thread = item.node.closest(".thread");
+		const target = range.getBoundingClientRect();
+		const viewport = thread.getBoundingClientRect();
+		thread.scrollTop += target.top - viewport.top - Math.max(0, (viewport.height - target.height) / 2);
+		return;
+	}
+	if (jump) item.node.scrollIntoView({ block: "start" });
+}
+
+// Keep matches as row references, never extra previews, DOM copies, or a persistent index of conversation text.
+function messageFinder(getRows) {
+	const field = input("查找已加载消息", "search");
+	Object.assign(field, { maxLength: 128, spellcheck: false, enterKeyHint: "search", autocapitalize: "off" });
+	const count = el("span", "meta");
+	count.role = "status";
+	const previous = action("down", "上一条匹配", () => move(-1));
+	previous.classList.add("find-previous");
+	const next = action("down", "下一条匹配", () => move(1));
+	const toggle = action("search", "查找消息", () => {
+		if (!bar.hidden) return close();
+		bar.hidden = false;
+		toggle.setAttribute("aria-expanded", "true");
+		field.focus();
+	});
+	const bar = el("div", "row message-find", field, count, previous, next, action("close", "关闭查找", () => close()));
+	bar.role = "search";
+	let query = "", matches = [], selected;
+	function clear(collapse) {
+		if (!selected) return;
+		selected.node.classList.remove("find-current");
+		CSS.highlights?.delete("message-hit");
+		if (collapse && selected.openedByFind && selected.expanded) toggleFold(selected);
+		selected.openedByFind = false;
+		selected = undefined;
+	}
+	function status() {
+		previous.disabled = next.disabled = matches.length < 2;
+		count.textContent = !query ? "" : matches.length ? `${matches.indexOf(selected) + 1}/${matches.length}` : "无匹配";
+	}
+	function select(item) {
+		if (item !== selected) clear(true);
+		selected = item;
+		if (selected) revealMatch(selected, query);
+		status();
+	}
+	function move(step) {
+		if (matches.length) select(matches[(matches.indexOf(selected) + step + matches.length) % matches.length]);
+	}
+	const matchesQuery = item => item.copyText?.toLowerCase().includes(query);
+	// Streaming updates should only search changed bodies, without moving the reader.
+	function refresh(changed) {
+		if (!query) return;
+		let modified = false;
+		const hits = new Set(matches);
+		for (const item of changed) {
+			if (hits.has(item) === !!matchesQuery(item)) continue;
+			modified = true;
+			if (!hits.delete(item)) hits.add(item);
+		}
+		if (modified) {
+			matches = getRows().filter(item => hits.has(item));
+			if (!hits.has(selected)) {
+				select(matches.at(-1));
+				return !!selected;
+			}
+			status();
+		}
+		if (selected && changed.has(selected)) revealMatch(selected, query, false);
+	}
+	function close(focus = true) {
+		clear(false);
+		matches = [];
+		query = field.value = "";
+		bar.hidden = true;
+		toggle.setAttribute("aria-expanded", "false");
+		status();
+		if (focus) toggle.focus();
+	}
+	field.oninput = event => {
+		if (event.isComposing) return;
+		const value = field.value.trim().toLowerCase();
+		if (query === value) return;
+		query = value;
+		matches = query ? getRows().filter(matchesQuery) : [];
+		select(matches.at(-1));
+	};
+	field.oncompositionend = field.oninput;
+	bar.onkeydown = event => {
+		if (event.isComposing) return;
+		if (event.key === "Escape") { event.preventDefault(); close(); }
+		if (event.key === "Enter" && event.target === field) { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
+	};
+	close(false);
+	return { toggle, bar, close, refresh, get active() { return !!query; } };
+}
+
 const normalize = text => (text || "").replace(/\[图片\]/g, "").trim();
 export function timeline(reuse) {
 	const feed = el("div", "messages");
 	let rows = [];
+	const finder = messageFinder(() => rows);
 	const dirty = new Set();
 	let observer;
 	function attachment(image) {
@@ -323,6 +442,7 @@ export function timeline(reuse) {
 			if (cut >= 0 && (items[cut].id === first.id || normalize(items[cut].text) === normalize(first.text) && (items[cut].imageCount || 0) === (first.imageCount || 0))) items = items.slice(0, cut);
 		}
 		observer?.disconnect();
+		finder.close(false);
 		rows = [...items, ...live].map(row);
 		feed.replaceChildren(...rows.map(item => item.node));
 	}
@@ -330,6 +450,7 @@ export function timeline(reuse) {
 		const more = items.map(row);
 		feed.prepend(...more.map(item => item.node));
 		rows = more.concat(rows);
+		return finder.refresh(new Set(more));
 	}
 	function current(match) {
 		for (let i = rows.length - 1; i >= 0 && rows[i].kind !== "user"; i--) {
@@ -369,6 +490,7 @@ export function timeline(reuse) {
 		});
 	}
 	function apply(events, settled = false) {
+		const added = rows.length;
 		for (const ev of events) {
 			switch (ev.kind) {
 				case "user_message": {
@@ -392,6 +514,7 @@ export function timeline(reuse) {
 					const m = assistant(ev.id);
 					m.streaming = false;
 					m.errorMessage = ev.errorMessage;
+					m.stopReason = ev.stopReason;
 					m.blocks = mergeBlocks(m.blocks, ev.blocks);
 					break;
 				}
@@ -407,7 +530,17 @@ export function timeline(reuse) {
 		}
 		if (settled) finish();
 		for (const m of dirty) renderAssistant(m);
+		if (finder.active && (dirty.size || rows.length !== added)) {
+			for (let index = added; index < rows.length; index++) dirty.add(rows[index]);
+			finder.refresh(dirty);
+		}
 		dirty.clear();
 	}
-	return { feed, reset, prepend, append, apply };
+	function lastReply() {
+		const item = rows.at(-1);
+		if (item?.kind !== "assistant" || item.streaming || item.errorMessage || item.stopReason && !["stop", "end_turn"].includes(item.stopReason)) return;
+		const last = item.blocks?.at(-1);
+		if (last?.type === "text") return last.text;
+	}
+	return { feed, reset, prepend, append, apply, finder, lastReply };
 }

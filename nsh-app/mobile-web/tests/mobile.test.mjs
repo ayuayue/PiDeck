@@ -13,7 +13,7 @@ const base = "https://workbench.invalid";
 const model = { provider: "Demo", name: "Atlas", id: "atlas", reasoning: true };
 const other = { ...model, name: "Lumen", id: "lumen" };
 const state = { status: "ready", streaming: false, model, thinkingLevel: "medium" };
-const project = { id: "demo", name: "Field Notes" };
+const project = { id: "demo", ref: "F".repeat(43), name: "Field Notes" };
 const items = [
 	{ kind: "user", id: "question", text: "检查一下列表页的加载逻辑。" },
 	{ kind: "assistant", id: "answer", blocks: [
@@ -43,7 +43,7 @@ async function fixture(t, options = {}) {
 	let current = { ...state };
 	let handle = 0;
 	const api = {
-		projects: () => authorized ? { scope: "one", name: "Studio", projects: [project, ...Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, name: `Workshop ${i}` }))], acp: true, acpTools: [{ id: "demo-tool", name: "Demo Tool" }], readOnly: options.readOnly } : 401,
+		projects: () => authorized ? { scope: "one", name: "Studio", projects: [project, ...Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, ref: String(i).padStart(43, "p"), name: `Workshop ${i}` }))], acp: true, acpTools: [{ id: "demo-tool", name: "Demo Tool" }], readOnly: options.readOnly } : 401,
 		pair: () => ({ ticket: "fixture", number: "012345" }),
 		confirm: () => { authorized = true; return { ok: true }; },
 		ping: () => authorized ? { ok: true, scope: "one" } : 401,
@@ -154,7 +154,7 @@ test("收藏和最近访问可跨页筛选，只保存配对内引用并在退�
 	await expect(button("记录 52")).toBeVisible();
 	await shot("bookmarks", 320, 640);
 	const saved = await page.evaluate(() => JSON.parse(localStorage["pideck.sessions"]));
-	assert.deepEqual(saved, { scope: "one", stars: [sessions[52].ref], recent: [sessions[1].ref, sessions[52].ref] });
+	assert.deepEqual(saved, { scope: "one", pins: [], stars: [sessions[52].ref], recent: [sessions[1].ref, sessions[52].ref] });
 	await click("取消收藏 · 记录 52");
 	await expect(page.getByText(/星标即可收藏/)).toBeVisible();
 	await click("管理电脑");
@@ -187,6 +187,63 @@ test("从历史缓存恢复先核验权限，保留同一配对的草稿，撤�
 	await cycle();
 	await expect(button("请求配对")).toBeVisible();
 	await expect(page.locator(".stage")).toHaveCount(0);
+});
+
+test("手机置顶跨页项目，重载优先打开且与新配对隔离", async t => {
+	const { page, api, click, button, calls, shot } = await fixture(t, { readOnly: true });
+	await click("切换项目");
+	await click("更多项目");
+	await click("置顶 · Workshop 57");
+	await expect(page.locator(".project-option").first()).toContainText("Workshop 57");
+	await expect(button("取消置顶 · Workshop 57")).toHaveAttribute("aria-pressed", "true");
+	await shot("pinned-projects", 320, 640);
+	const saved = await page.evaluate(() => JSON.parse(localStorage["pideck.sessions"]));
+	assert.deepEqual(saved.pins, ["57".padStart(43, "p")]);
+	await page.reload();
+	await expect(button("切换项目")).toHaveText("Workshop 57");
+	await expect(button("更多会话")).toBeAttached();
+	assert.equal(calls("sessions").at(-1).projectId, "p57");
+	await click("切换项目");
+	await click("取消置顶 · Workshop 57");
+	await expect(page.locator(".project-option").first()).toContainText("Field Notes");
+	await click("置顶 · Workshop 7");
+	const projects = api.projects;
+	api.projects = () => ({ ...projects(), scope: "another" });
+	await page.reload();
+	await expect(button("切换项目")).toHaveText("Field Notes");
+	assert.equal(await page.evaluate(() => localStorage.getItem("pideck.sessions")), null);
+});
+
+test("标题切换同名对话保持项目、草稿和最近访问，不重复创建任务", async t => {
+	const { page, click, button, calls, shot } = await fixture(t);
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await field.fill("尚未发送");
+	await click("返回会话");
+	await click("切换项目");
+	await click("Workshop 7");
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await click("切换对话");
+	const sheet = page.getByRole("dialog");
+	await sheet.getByText("Field Notes · 草稿").click();
+	await expect(field).toHaveValue("尚未发送");
+	await click("切换对话");
+	await expect(sheet.locator(".task-link")).toHaveCount(1);
+	await sheet.getByText("Workshop 7 · pi").click();
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	await click("返回会话");
+	await click(sessions[1].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await click("切换对话");
+	await expect(sheet.locator(".task-link")).toHaveCount(2);
+	await shot("switch-chat", 320, 640);
+	await sheet.getByText("Field Notes · 草稿").click();
+	await expect(field).toHaveValue("尚未发送");
+	assert.deepEqual(calls("open").map(c => c.projectId), ["demo", "p7", "p7", "p7"]);
+	assert.equal(calls("send").length, 0);
 });
 
 test("项目和会话搜索分页、历史、只读设备、文件与 Git", async t => {
@@ -684,6 +741,42 @@ test("任务上限不会挤掉草稿，移除需确认并释放名额", async t 
 	await click("列表页的加载逻辑");
 	await expect(button("选择模型")).toBeEnabled();
 	assert.equal(calls("open").length, 9);
+	assert.equal(calls("send").length, 0);
+});
+
+test("手机冻结或离线时取消旧心跳，唤醒即复核，迟到的旧响应不清空草稿", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("唤醒草稿");
+	const ping = api.ping;
+	for (const kind of ["freeze", "offline"]) {
+		const before = calls("ping").length;
+		const old = Promise.withResolvers(), fresh = Promise.withResolvers();
+		api.ping = () => old.promise;
+		await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+		await expect.poll(() => calls("ping").length).toBe(before + 1);
+		api.ping = () => fresh.promise;
+		await page.evaluate(kind => {
+			if (kind === "freeze") {
+				document.dispatchEvent(new Event("freeze"));
+				document.dispatchEvent(new Event("resume"));
+			} else {
+				window.dispatchEvent(new Event("offline"));
+				window.dispatchEvent(new Event("online"));
+			}
+			document.dispatchEvent(new Event("visibilitychange"));
+		}, kind);
+		await expect.poll(() => calls("ping").length, { timeout: 1800 }).toBe(before + 2);
+		await expect(button("发送")).toBeDisabled();
+		old.resolve(401);
+		fresh.resolve(ping());
+		await expect(button("发送")).toBeEnabled();
+		await expect(field).toHaveValue("唤醒草稿");
+		assert.equal(calls("ping").length, before + 2);
+	}
+	assert.equal(calls("open").length, 1);
 	assert.equal(calls("send").length, 0);
 });
 

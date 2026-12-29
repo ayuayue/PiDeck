@@ -221,15 +221,23 @@ fn http_enforces_read_only_and_revocation() {
     let data = json!({"projectId":"p","sessionId":"one","path":"note.txt"});
     let projects = req("projects", &data, cookie).2;
     assert_eq!(projects["readOnly"], true);
+    let project_ref = projects["projects"][0]["ref"].as_str().unwrap();
+    assert_eq!(project_ref.len(), 43);
     assert_eq!(
         projects["projects"],
-        json!([{"id":"p","name":"Mobile lab"}])
+        json!([{"id":"p","name":"Mobile lab","ref":project_ref}])
     );
+    assert_eq!(
+        req("projects", &data, cookie).2["projects"][0]["ref"],
+        project_ref
+    );
+    assert_ne!(projects["scope"], project_ref);
     assert_eq!(projects["scope"], req("ping", &data, cookie).2["scope"]);
     let page = req("sessions", &data, cookie).2;
     assert_eq!(page["sessions"][0]["id"], "one");
     let key = page["sessions"][0]["ref"].as_str().unwrap();
     assert_eq!(key.len(), 43);
+    assert_ne!(key, project_ref);
     let search = |selected: Value| {
         req(
             "sessions",
@@ -248,11 +256,15 @@ fn http_enforces_read_only_and_revocation() {
     assert_eq!(search(json!([true])).0, 400);
     assert_eq!(search(json!([key])).0, 404);
     fs::write(&catalog, original).unwrap();
-    h.paused.store(true, std::sync::atomic::Ordering::Release);
-    for op in ["pair", "ping", "history"] {
-        assert_eq!(req(op, &data, cookie).0, 503);
+    for verified in [0, access::now() - 30_000, access::now() + 60_000] {
+        h.verified_at
+            .store(verified, std::sync::atomic::Ordering::Release);
+        for op in ["pair", "ping", "history"] {
+            assert_eq!(req(op, &data, cookie).0, 503);
+        }
     }
-    h.paused.store(false, std::sync::atomic::Ordering::Release);
+    h.verified_at
+        .store(access::now(), std::sync::atomic::Ordering::Release);
     assert_eq!(
         req("history", &data, cookie).2["items"][0]["text"],
         "Message from the fixture"

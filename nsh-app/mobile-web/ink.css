@@ -141,7 +141,13 @@ time { font-variant-numeric: tabular-nums; }
 .rail footer { padding: 12px var(--edge) var(--safe); border-top: 1px solid var(--line); }
 .dot { background: var(--success); width: 7px; height: 7px; border-radius: 50%; }
 .chat-head { padding-left: 4px; border-bottom: 1px solid var(--line); }
-.chat-head > .grow { padding: 0 8px; }
+.chat-head > .grow { padding: 0 8px; gap: 4px; text-align: left; }
+.chat-head > .grow svg { width: 16px; color: var(--muted); }
+.project-option > .grow { justify-content: flex-start; padding-inline: 8px; font-size: var(--body); }
+.project-option .square { color: var(--muted); }
+.project-option [aria-pressed=true] { color: var(--info); }
+.project-option [aria-pressed=true] svg { fill: currentColor; }
+.rows .group-label { padding: 12px 8px 4px; font-weight: 500; }
 .chat-head .clip:first-child { font-size: var(--chat); font-weight: 600; line-height: 24px; }
 .chat-head .clip + .clip { font-size: var(--caption); color: var(--muted); line-height: 18px; }
 .column { width: min(100%, 768px); padding: 0 var(--edge); margin: 0 auto; }
