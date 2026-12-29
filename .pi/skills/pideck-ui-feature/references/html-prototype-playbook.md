@@ -10,7 +10,7 @@
   - 在支持 artifact 目录的宿主中，写入对话 artifact 目录（如支持 `<agent-embed>` 可按宿主规则内嵌紧凑预览）。
   - 在 Pi / PiDeck 中，写入系统临时目录或 `.tmp/`，再提示用户用 **PiDeck 内置浏览器**直接打开（切记不要把临时原型提交进仓库，除非明确要留作设计档案）。
 
-## 2. 六条硬约束
+## 2. 七条硬约束
 
 1. **零外链离线可用**：不依赖 CDN（Tailwind CDN / Google Fonts / 图标 CDN 全部禁用，否则内网或 CSP 环境直接白屏）。CSS + 内联 SVG 图标 + 原生 JS 全写在单个 `.html` 文件里。
 2. **1:1 对齐真实 `src/renderer/src/styles/foundation.css` 变量与色值**：禁止自造 `--bg-app` / `--text-muted` / `--accent` 等假变量名，切换属性严格使用 `:root[data-theme="dark"]`、`:root[data-bg-image="on"]` 与 `:root[data-appearance="terminal"]`。
@@ -23,6 +23,7 @@
    - 与 `DESIGN.md` 一致：`11px` 允许用于会话 Tab 标题与计数微标，`caption`/`body`/`control` 等阅读与操作文字保持 `>= 12px`。
    - 避免固定高度的嵌套 `overflow-y: auto` 相互抢滚动；对比视图优先并排或切换器，紧凑一屏看完核心差异。
 6. **少解释多展示**：控制栏控制在 1–2 行，不要在原型里写大段设计作文——说明留在对话里。
+7. **真实内容与去模板化**：使用真实字段与功能入口，不虚构指标或假按钮，不套用大居中 hero + 三张等宽特色卡模板；若必须放占位样例，需在对话说明为演示数据；容器内自适应优先用 CSS `@container` 而不是手写 JS 测宽。
 
 ## 3. 可直接复制的零外链 Token 起步模板（1:1 映射 `foundation.css`）
 

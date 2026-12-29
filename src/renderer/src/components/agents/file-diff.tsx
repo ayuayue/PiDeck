@@ -173,7 +173,7 @@ export function FileDiff({ file, lines, status = "streaming", open, defaultOpen 
 					<ChangeCount value={additions} type="added" />
 					<ChangeCount value={deletions} type="removed" />
 				</span>
-				<span className="grid size-4 shrink-0 place-items-center text-muted-foreground/60">{streaming ? <LoaderCircle aria-label="Applying changes" className={cn("size-3.5", !reduce && "animate-pideck-spin")} /> : <Check aria-label="Changes applied" className="size-3.5" />}</span>
+				<span className="grid size-4 shrink-0 place-items-center text-muted-foreground">{streaming ? <LoaderCircle aria-label="Applying changes" className={cn("size-3.5", !reduce && "animate-pideck-spin")} /> : <Check aria-label="Changes applied" className="size-3.5" />}</span>
 				<motion.span aria-hidden="true" animate={{ rotate: currentOpen ? 180 : 0 }} transition={reduce ? { duration: 0 } : SPRING_SWAP} className="shrink-0 text-muted-foreground/45 transition-colors group-hover:text-muted-foreground">
 					<ChevronDown className="size-3.5" />
 				</motion.span>

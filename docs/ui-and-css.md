@@ -34,6 +34,10 @@
 8. **常驻循环动画走 CSS keyframes，不用 Motion 的 `repeat: Infinity`**：Motion 只把 opacity/backgroundColor 交给 WAAPI，`transform` 仍由自己的 rAF 循环每帧写内联样式（issue #510 实测：一个九点等待指示器 2s 内 1006 次 style 写入 → 改 CSS 后 0 次）。写法：`@theme { --animate-xxx: xxx 1.1s cubic-bezier(...) infinite; @keyframes xxx {...} }` + `animate-xxx`；错峰用 `animation-delay`，并在 token 里带 `backwards` 填充，否则延迟期会先显示基准样式。token 里的缓动**写字面量**，不要 `var(--ease-*)`——Tailwind 只输出被 utility 直接引用的 theme 变量，引用未输出的变量会让整条 `animation` 简写静默失效。守卫：`tests/runStateAnimation.test.mjs`。
 9. **`@theme inline reference` 的 `:root` 运行时兜底与圆角桥接**：`tailwind.css` 使用 `@theme inline reference`（仅在构建期内联进 utility，不把变量输出到 `:root`）。因此 `tailwind.css` 的 `:root` 兼容块必须保留 shadcn 裸变量（`--muted-foreground`、`--foreground`）、`--color-*` 语义别名，以及运行时 `var()` 引用的 `--ease-out-quint`、`--ease-standard`、`--duration-fast`、`--duration-base`、`--duration-slow`、`--text-micro`，缺失会触发 IACVT 让 `animation` / `transition` / 字体静默失效。`--radius-xl` 已在该 `@theme inline reference` 中桥接（随 `data-appearance="terminal"` 归零为 `0px`）。
 10. **减弱动效（`data-motion="reduced"` / `prefers-reduced-motion`）**：应用内开关写 `:root[data-motion="reduced"]`，与系统 `prefers-reduced-motion: reduce` 一并在 `tailwind.css` 把动画/过渡时长压到 `0.001ms`（而非 `none`），保留 `animationend` / `transitionend` 收尾事件；`animation-iteration-count: 1`、`scroll-behavior: auto`，并将 View Transition 的 `--vt-root-duration` / `--vt-panel-duration` 归零。
+11. **双轨响应式媒体查询勿被 utility 静默压死**：`@layer legacy`（如 `surfaces.css`）里的 `@media (max-width: 820px)` 若修改 `display` / `flex-direction`，同一元素上的 Tailwind `flex-row` / `flex-col`（`@layer utilities`）会直接覆盖它。必须在 TSX 同步补齐 `max-[820px]:flex-col` / `max-[820px]:flex-none max-[820px]:flex-row` 等变体（参照 `SettingsModal.tsx`）。
+12. **局部自适应优先 CSS `@container`，慎用 `display: contents` + `ResizeObserver`**：随内容列宽换行/堆叠的表单与设置行（如 `SettingBox` + `SettingRow` 的 `@max-[460px]` 单列堆叠）优先用 Tailwind v4 `@container`，零 JS、无首帧闪烁。若确需 `ResizeObserver` 测宽：**严禁挂在 `className="contents"` 的元素上**（`display: contents` 无布局盒，`clientWidth` 恒为 `0`，会永久误判窄屏），并守卫 `node.clientWidth > 0`，防止 `forceMount + hidden`（`display: none`）误触发。
+13. **ViewTransition Effect 禁止直接依赖新对象引用**：在会调用 `document.startViewTransition()` 的 hook（如 `useAppAppearance.ts`）中，IPC 每次回读 `settings`（如切会话/保存无关字段）都会返回全新的 `customTheme` / `customThemeOverrides` 对象引用；直接放进依赖数组会触发无谓的整窗过渡，过渡期 `::view-transition` 会吞掉指针命中（曾致 `e2e/browser-annotation.spec.ts` 超时）。必须先转成稳定的原始值 key（`customThemeKey` / `customThemeOverridesKey`）。
+14. **紧凑模式下避免重复控件**：可见搜索框内已有 `<Search>` 图标时，窄列只需收起辅助提示文案（`title`/`aria-label` 保留说明），不要在输入框旁再补第二个无新功能的放大镜按钮（参照 `SettingsSearchBox.tsx`）。
 
 ## 壁纸模式透明 Chrome 契约
 
@@ -107,6 +111,7 @@ Markdown 渲染（streamdown）的颜色一律走 `--color-md-*` 语义 token，
 
 | 守卫 | 保护的契约 |
 |---|---|
+| `tests/uiDesignDisciplineGuard.test.mjs` | 禁止死 `--shadow-*` 变量、越界任意圆角（`rounded-2xl/3xl/[*px]`）、字面状态色（`emerald/amber/rose/red/green/yellow`）、`muted/10..60` 压糊可读字、`display:contents` 挂 `ref` 测宽与 `web/` `transition-all` |
 | `tests/fontSizeDiscipline.test.mjs` | 禁止自研组件写裸 `text-[Npx]`（豁免 `9px`、`10px`、`>=20px`、`ui-shadcn`、`components/motion`），校验 `foundation.css` 字号阶梯与译文 `font-sans` |
 | `tests/controlHeightContract.test.mjs` | `Input` / `SelectTrigger` 仅 `default`（36px）/ `sm`（32px）两档，禁止设置/配置/自动化页直接写 `h-7` / `h-10` |
 | `tests/lightNeutralBackground.test.mjs` | 浅色中性灰阶与墨线边框契约，禁止侧栏行 hover 使用反向变亮的 `bg-muted` |

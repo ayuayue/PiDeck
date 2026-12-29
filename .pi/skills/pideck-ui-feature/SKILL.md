@@ -9,7 +9,7 @@ description: "新增、修改或检查 PiDeck 任何前端页面、组件或样�
 > 所有前端改动先执行 §0，交付前执行 §5–6。§1–4 的桌面规则只适用于桌面 renderer；Web / 手机壳沿用 `src/renderer/src/web/web.css`，文档站沿用本站主题，不套桌面控件高度、热区和皮肤。
 > 参考文件：
 > - `references/html-prototype-playbook.md`（单文件 HTML 交互原型标准、真实 `foundation.css` Token 模板、宽度滑块与对比交互）
-> - `references/visual-qa-and-tools.md`（`build:fast` + Playwright 截图自查、9 点视觉审查表、外部开源工具协作边界）
+> - `references/visual-qa-and-tools.md`（`build:fast` + Playwright 截图自查、25 条设计品质核对矩阵 + 12 点视觉审查表、外部开源工具协作边界）
 
 ## 红线
 
@@ -23,7 +23,7 @@ description: "新增、修改或检查 PiDeck 任何前端页面、组件或样�
 1. `DESIGN.md`：色板、排版轨道、4px 网格、阴影配给、Named Rules 与 Do's / Don'ts。
 2. `.impeccable/config.json`：已登记的调色板豁免文件清单。
 3. `docs/ui-and-css.md`：CSS 双轨、顶部 40px 拖拽热区、壁纸透明 Chrome 契约、样式 × 配色双维皮肤、`beUI` 迁移约定。
-4. 目标域组件、样式入口与测试。先说明页面服务谁、主任务、最窄可用宽度及会被折叠的次要项；从 `DESIGN.md` 的 Token 表选取字号、留白、圆角、控件档。改共享 Token 时检查直接消费者和长文本；不把六套参考系统的原始尺寸带进组件。
+4. 目标域组件、样式入口与测试。先说明页面服务谁、主任务、最窄可用宽度及会被折叠的次要项；**改既有响应式断点或导航行为前先查 `git log`**，区分「历史有意约定」（如 `SettingsModal` 在 `≤820px` 上下横排）与「新引入回归」，勿盲目推翻。从 `DESIGN.md` 的 Token 表选取字号、留白、圆角、控件档。改共享 Token 时检查直接消费者和长文本；不把六套参考系统的原始尺寸带进组件。
 
 ## 1. 痛点拆解与桌面工作台定调
 
@@ -60,10 +60,18 @@ description: "新增、修改或检查 PiDeck 任何前端页面、组件或样�
    - 复用 `src/renderer/src/components/ui-shadcn/`（`DropdownMenu` / `Tooltip` / `Dialog` / `Tabs` / `ScrollArea` / `Button` / `Input` 等），不用原生 `<select>` 或裸 `<input>`。
    - 图标默认 `lucide-react`。
    - **动效分工**：缓动曲线与弹簧参数从 `src/renderer/src/lib/ease.ts`（`@/lib/ease`）取；**三档时长（120 / 200 / 320ms）使用 `src/renderer/src/styles/tailwind.css` 通过 `@utility` 注册的 `duration-fast` / `duration-base` / `duration-slow`（非 `@theme` duration token，因 Tailwind v4 duration utility 仅接受裸数字；CSS 运行时仍由 `:root` 兜底 `--duration-*`）**；只动 `transform` / `opacity`。常驻循环动画用 CSS `@keyframes`（见 `docs/ui-and-css.md`）。
-   - 副作用与监听（`ResizeObserver`、`keydown`、timer）放 hook 并确保卸载清理；禁用 React 条件调用 hooks（`npm run check:hooks` 会拦 #310 崩溃）。
+   - 副作用与监听（`ResizeObserver`、`keydown`、timer）放 hook 并确保卸载清理；禁用 React 条件调用 hooks（`npm run check:hooks` 会拦 #310 崩溃）。**局部容器宽度自适应优先用 Tailwind v4 `@container` + `@max-[*]`**（如 `SettingBox` + `SettingRow` 在 `<460px` 单列堆叠），只有必须按容器宽做 JS 行为切换时才用 `ResizeObserver`。
+   - **真实内容与克制表达**：用真实数据、真实状态与真实操作入口，不编造指标或假按钮；不默认套用营销型首页模板。
 4. **避免重复搬运**：新增块与已有块结构相同时合并为共享原语或配置表，不复制粘贴两套 JSX。
+5. **仓内标杆样板（Golden References，写前先对照）**：
+   - **设置行与 `@container` 窄列堆叠**：`src/renderer/src/components/app/settings/SettingRows.tsx` + `SettingsSearchBox.tsx`
+   - **工作区统一页头**：`src/renderer/src/components/common/PageHeader.tsx`
+   - **无框签名工具行 / 扁平时间线**：`src/renderer/src/components/agents/tool-result.tsx` + `src/renderer/src/styles/timeline.css`
+   - **多 Tab 右抽屉窄宽压缩与纯策略分离**：`src/renderer/src/utils/rightSidebarTabs.ts` + `src/renderer/src/components/workspace/RightSidebarLauncher.tsx`
+   - **双维外观与稳定 ViewTransition 依赖键**：`src/renderer/src/hooks/appearance/useAppAppearance.ts` + `appearanceTransition.ts`
+   - **虚拟化滚动容器接线**：`src/renderer/src/components/ui-shadcn/virtual-stack.tsx`
 
-## 4. 桌面端七大暗坑自查清单
+## 4. 桌面端九大暗坑自查清单
 
 1. **Tailwind v4 颜色映射陷阱**：`bg-primary` / `text-primary` 对应 `--color-accent`，而 `text-accent` 会解析成悬停灰面；侧栏 hover 必用 `hover:bg-bg-hover`（细则与守卫见 `docs/ui-and-css.md` 与 `tests/lightNeutralBackground.test.mjs`、`tests/storeSuggestionChipContrast.test.mjs`）。
 2. **顶部 40px 拖拽热区**：非 Radix 自定义 `createPortal(..., document.body)` 浮层须自带 `no-drag`；右上角 `fixed` 浮层按 `calc(var(--window-drag-height, 0px) + 16px)` 等写法让开热区（如 `src/renderer/src/components/overlays/ImportOverlayHost.tsx`；目前无单测硬编码断言 `52px`）；禁止给表单控件加全局 `no-drag`（机制与守卫见 `docs/ui-and-css.md`）。
@@ -75,11 +83,13 @@ description: "新增、修改或检查 PiDeck 任何前端页面、组件或样�
 5. **外观双维与视觉克制**：切 `data-appearance="terminal"` + `tui` 配色实测等宽 + `0px` 圆角；遵守 `DESIGN.md` 的 Flat Timeline、One Accent Rule、同心圆角、盒中盒 ≤ 2 层与状态不只靠颜色。
 6. **无障碍与微交互**：图标按钮必有 `aria-label` 与 tooltip；折叠态保留 `sr-only` 文本；Tab / 列表支持 `focus-visible` 焦点环、Esc 关闭浮层并归还焦点、中键关闭（如适用）、窄宽溢出菜单含完整标题与逐项关闭；激活项自动滚入视口。
 7. **四组词典 i18n 同步**：覆盖 `src/renderer/src/i18n/rendererCopy.zh-CN.ts`（+ `en-US`）、`src/shared/i18n/mainProcessCopy.ts`、`src/main/web/WebI18n.ts`、`src/main/feishu/FeishuI18n.ts`；改 `zh-CN` 后必跑 `node scripts/genZhTwCopy.mjs`（格式约束见 `docs/engineering-standards.md` §i18n 文案）。
+8. **双轨响应式、测宽与重复控件陷阱**：`@layer legacy` 的 `@media (max-width: ...)` 会被 TSX 上的 `@layer utilities`（`flex-row`/`flex-col`）静默压死，必须在 TSX 同步补齐 `max-[820px]:*`；严禁把 `ResizeObserver` / `clientWidth` 测宽挂在 `display: contents` 元素上（恒为 `0`），并守卫 `node.clientWidth > 0` 防 `forceMount + hidden` 误判；紧凑模式下勿在可见搜索框旁重复放无新功能的放大镜按钮。
+9. **ViewTransition 对象引用陷阱**：调用 `document.startViewTransition()` 的 effect（如 `useAppAppearance`）不得直接依赖 IPC 回读的新对象引用（`customTheme` / `customThemeOverrides`），须先转成稳定原始值 key，避免切会话或保存无关设置时整窗过渡吞掉指针命中（见 `docs/ui-and-css.md`）。
 
 ## 5. 视觉拍照自查与外部工具协作
 
 - 每次修改 `src/` 后、执行 Playwright 前必先跑 `npm run build:fast`。
-- 实拍命令、证据选取、必看矩阵、9 点视觉审查表及外部工具协作边界统一见 `references/visual-qa-and-tools.md`（未安装外部包严禁擅自 `pi install`）。
+- 实拍命令、证据选取、必看矩阵、**25 条设计品质核对表 + 12 点视觉审查表**及外部工具协作边界统一见 `references/visual-qa-and-tools.md`（未安装外部包严禁擅自 `pi install`）。
 - 交付记录：`页面 / 视口 / 主题与状态 / 截图路径 / 问题与复验结果`；未实拍的范围不能报通过。
 
 ## 6. 必过验证门禁 & 收尾
@@ -100,7 +110,7 @@ node node_modules/@biomejs/biome/bin/biome format --write --no-errors-on-unmatch
 涉样式、主题、壁纸、热区或 i18n 时，加跑对应守卫：
 
 ```bash
-node --test tests/cssCascadeLayers.test.mjs tests/appearanceThemes.test.mjs tests/themeContrast.test.mjs tests/lightNeutralBackground.test.mjs tests/storeSuggestionChipContrast.test.mjs tests/wallpaperChromeTransparency.test.mjs tests/titlebarFloatingHitTest.test.mjs tests/zhTwCopy.test.mjs tests/rendererProductCopyI18n.test.mjs
+node --test tests/uiDesignDisciplineGuard.test.mjs tests/fontSizeDiscipline.test.mjs tests/spacingRhythm.test.mjs tests/motionTokenDiscipline.test.mjs tests/cssCascadeLayers.test.mjs tests/appearanceThemes.test.mjs tests/themeContrast.test.mjs tests/lightNeutralBackground.test.mjs tests/storeSuggestionChipContrast.test.mjs tests/wallpaperChromeTransparency.test.mjs tests/titlebarFloatingHitTest.test.mjs tests/zhTwCopy.test.mjs tests/rendererProductCopyI18n.test.mjs
 ```
 
 收尾时列出：① 本任务改动文件；② 行为变化与交互决策；③ 验证命令与结果（含截图自查结论）；④ 询问用户是否提交，停手不自动 commit。
