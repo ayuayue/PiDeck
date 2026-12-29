@@ -219,7 +219,7 @@ impl RuntimeRegistry {
     }
 
     /// 挑选可淘汰的运行时：先清理已退出进程，再按最久未更新时间淘汰空闲会话；
-    /// 正在生成（streaming）的会话永不淘汰。
+    /// 正在生成或压缩的会话永不淘汰。
     fn evict_candidate(&self, exclude: Option<u64>) -> Option<u64> {
         if let Some(dead) = self.runtimes.iter().find(|engine| Some(engine.id) != exclude && !engine.alive()) {
             return Some(dead.id);
@@ -227,7 +227,7 @@ impl RuntimeRegistry {
         self.runtimes
             .iter()
             .filter(|engine| Some(engine.id) != exclude && !self.remote.contains_key(&engine.id)
-                && !engine.shared.lock().unwrap().streaming)
+                && !engine.shared.lock().unwrap().busy())
             .min_by(|a, b| {
                 let at = a.shared.lock().unwrap().updated_at;
                 let bt = b.shared.lock().unwrap().updated_at;
@@ -314,7 +314,7 @@ fn collect_reapable(reg: &mut RuntimeRegistry, policy: IdlePolicy, now: f64) -> 
             continue;
         }
         let shared = engine.shared.lock().unwrap();
-        if shared.streaming {
+        if shared.busy() {
             continue;
         }
         if let Some(lease) = reg.remote.get(&engine.id) {
@@ -2050,8 +2050,19 @@ fn normalize_event(msg: &Value) -> Option<Value> {
             "attempt": msg.get("attempt").cloned().unwrap_or(json!(0)),
             "finalError": msg.get("finalError").and_then(Value::as_str).unwrap_or_default(),
         })),
-        "compaction_start" => Some(json!({ "kind": "notice", "tone": "muted", "text": "正在压缩上下文…" })),
-        "compaction_end" => Some(json!({ "kind": "notice", "tone": "muted", "text": "上下文压缩完成", "compacted": true })),
+        "compaction_start" => Some(json!({ "kind": "notice", "compacting": true, "tone": "muted", "text": "正在压缩上下文…" })),
+        "compaction_end" => {
+            let (tone, text, compacted) = if msg["aborted"] == true {
+                ("muted", "已取消上下文压缩".to_owned(), false)
+            } else if let Some(error) = msg["errorMessage"].as_str().filter(|s| !s.is_empty()) {
+                ("danger", format!("压缩上下文失败：{error}"), false)
+            } else if msg["result"].is_object() {
+                ("muted", "上下文压缩完成".to_owned(), true)
+            } else {
+                ("warning", "上下文未压缩".to_owned(), false)
+            };
+            Some(json!({ "kind": "notice", "compacting": false, "tone": tone, "text": text, "compacted": compacted }))
+        }
         "thinking_level_changed" => Some(json!({
             "kind": "thinking_changed",
             "level": msg.get("level").and_then(Value::as_str).unwrap_or_default(),
@@ -2876,12 +2887,20 @@ fn event_bytes(value: &Value) -> usize {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Compaction {
+    Idle,
+    Requested,
+    Background,
+}
+
 struct SharedState {
     cursor: u64,
     events: VecDeque<Value>,
     buffered_bytes: usize,
     status: String,
     streaming: bool,
+    compaction: Compaction,
     has_user_activity: bool,
     error: Option<String>,
     session_file: Option<String>,
@@ -2905,6 +2924,7 @@ impl SharedState {
             buffered_bytes: 0,
             status: "starting".to_owned(),
             streaming: false,
+            compaction: Compaction::Idle,
             has_user_activity: false,
             error: None,
             session_file: None,
@@ -2919,6 +2939,10 @@ impl SharedState {
             dialogs: VecDeque::new(),
             stats: LiveStats::default(),
         }
+    }
+
+    fn busy(&self) -> bool {
+        self.streaming || self.compaction != Compaction::Idle
     }
 
     fn push(&mut self, mut event: Value) {
@@ -2981,7 +3005,15 @@ impl SharedState {
                 self.stats.on_assistant_end(&event, model.as_ref());
             }
             Some("notice") => {
-                if event.get("compacted").and_then(Value::as_bool) == Some(true) {
+                if let Some(active) = event["compacting"].as_bool() {
+                    // 手动请求由 RPC 结算；早到的 end 不提前释放发送锁，也不重复通知。
+                    if self.compaction == Compaction::Requested {
+                        event["manualCompaction"] = json!(true);
+                    } else {
+                        self.compaction = if active { Compaction::Background } else { Compaction::Idle };
+                    }
+                }
+                if event["compacted"] == true {
                     self.stats.context_tokens = None;
                     self.stats.context_percent = None;
                 }
@@ -3031,6 +3063,7 @@ impl SharedState {
         json!({
             "status": self.status,
             "streaming": self.streaming,
+            "compacting": self.compaction != Compaction::Idle,
             "error": self.error,
             "sessionFile": self.session_file,
             "sessionId": self.session_id,
@@ -3596,7 +3629,7 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
             let pristine_draft = !reg.remote.contains_key(&engine.id)
                 && engine.session_key.is_empty()
                 && !shared.has_user_activity
-                && !shared.streaming
+                && !shared.busy()
                 && shared.status == "ready";
             if pristine_draft {
                 found = Some(engine.clone());
@@ -3892,6 +3925,9 @@ pub fn send(body: &Value) -> Result<Value, String> {
         if shared.streaming {
             return Err("当前回复尚未结束".to_owned());
         }
+        if shared.compaction != Compaction::Idle {
+            return Err("正在压缩上下文，请稍后再发送".to_owned());
+        }
         shared.error = None;
         shared.retry = None;
         shared.has_user_activity = true;
@@ -3945,14 +3981,23 @@ pub fn compact(body: &Value) -> Result<Value, String> {
     if !engine.alive() {
         return Err("pi 进程已退出".to_owned());
     }
-    if engine.shared.lock().unwrap().streaming {
-        return Err("当前回复尚未结束，无法压缩上下文".to_owned());
+    {
+        let mut shared = engine.shared.lock().unwrap();
+        if shared.streaming {
+            return Err("当前回复尚未结束，无法压缩上下文".to_owned());
+        }
+        if shared.compaction != Compaction::Idle {
+            return Err("上下文正在压缩，请勿重复操作".to_owned());
+        }
+        shared.compaction = Compaction::Requested;
     }
     let mut command = json!({ "type": "compact" });
     if let Some(instructions) = instructions {
         command["customInstructions"] = json!(instructions);
     }
-    let data = engine.request(command, Duration::from_secs(240))?;
+    let result = engine.request(command, Duration::from_secs(240));
+    engine.shared.lock().unwrap().compaction = Compaction::Idle;
+    let data = result?;
     refresh_engine_stats(&engine);
     Ok(json!({ "ok": true, "compaction": data, "state": engine.state_json() }))
 }
@@ -4059,7 +4104,7 @@ pub fn close(body: &Value) -> Result<Value, String> {
                     if keep_active && active_id == Some(engine.id) {
                         return false;
                     }
-                    !engine.shared.lock().unwrap().streaming
+                    !engine.shared.lock().unwrap().busy()
                 })
                 .map(|engine| engine.id)
                 .collect();
@@ -4071,7 +4116,7 @@ pub fn close(body: &Value) -> Result<Value, String> {
         } else if let Some(id) = runtime_id_from(body) {
             let allow = reg
                 .get(id)
-                .map(|engine| !only_if_idle || !engine.shared.lock().unwrap().streaming)
+                .map(|engine| !only_if_idle || !engine.shared.lock().unwrap().busy())
                 .unwrap_or(false);
             if allow {
                 if let Some(engine) = reg.remove(id) {
@@ -4090,7 +4135,7 @@ pub fn close(body: &Value) -> Result<Value, String> {
             if !has_target {
                 let allow = reg
                     .active()
-                    .map(|engine| !only_if_idle || !engine.shared.lock().unwrap().streaming)
+                    .map(|engine| !only_if_idle || !engine.shared.lock().unwrap().busy())
                     .unwrap_or(false);
                 if allow {
                     if let Some(engine) = reg.remove_active() {
@@ -4103,7 +4148,7 @@ pub fn close(body: &Value) -> Result<Value, String> {
                     .iter()
                     .filter(|engine| {
                         let shared = engine.shared.lock().unwrap();
-                        if only_if_idle && shared.streaming {
+                        if only_if_idle && shared.busy() {
                             return false;
                         }
                         if !wanted_file.is_empty() {
@@ -4737,6 +4782,29 @@ rl.on("line", (line) => {
         let _ = close_all().expect("close all");
         assert!(runtimes().expect("empty").runtimes_empty());
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn compaction_snapshot_and_outcome_distinguish_failure_cancel_and_success() {
+        let mut shared = SharedState::new();
+        shared.stats.context_tokens = Some(900);
+        for outcome in [json!({"aborted":true}), json!({"errorMessage":"no model"}), json!({}), json!({"result":{"summary":"ok"}})] {
+            shared.push(normalize_event(&json!({"type":"compaction_start"})).unwrap());
+            assert_eq!(shared.state_json(false)["compacting"], true);
+            let mut end = outcome.clone();
+            end["type"] = json!("compaction_end");
+            shared.push(normalize_event(&end).unwrap());
+            assert_eq!(shared.state_json(false)["compacting"], false);
+            let last = shared.events.back().unwrap();
+            assert_eq!(last["compacted"], outcome["result"].is_object());
+            assert_eq!(last["text"] == "上下文压缩完成", outcome["result"].is_object());
+            assert_eq!(shared.stats.context_tokens.is_none(), outcome["result"].is_object());
+        }
+        assert!(!shared.busy());
+        shared.compaction = Compaction::Requested;
+        shared.push(normalize_event(&json!({"type":"compaction_end", "aborted":true})).unwrap());
+        assert!(shared.busy());
+        assert_eq!(shared.events.back().unwrap()["manualCompaction"], true);
     }
 
     #[test]

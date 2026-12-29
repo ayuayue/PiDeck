@@ -472,6 +472,7 @@ export type TaskDialog = { id: string } & (
 export type TaskAnswer = string[][] | true | null;
 
 export interface ChatState {
+  compacting?: boolean;
   dialog?: TaskDialog | null;
   planning?: boolean;
   todos?: TodoItem[] | null;

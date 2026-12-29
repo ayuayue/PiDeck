@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, setColorScheme, signal, Text, View } from "nsh";
 import { coreApi } from "../ui/api";
 import { Composer } from "../ui/Composer";
 import { Timeline } from "../ui/Timeline";
@@ -6,6 +6,8 @@ import { DARK, LIGHT } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 
 let resolveOpen: ((value: Awaited<ReturnType<typeof coreApi.chatOpen>>) => void) | null = null;
+let finishCompact: ((ok: boolean) => void) | null = null;
+let compacting = false;
 const sentMessages = signal<string[]>([]);
 const darkMode = signal(false);
 const readOnly = signal(false);
@@ -18,13 +20,25 @@ const wb = createWorkbench({
     new Promise((resolve) => {
       resolveOpen = resolve;
     }),
-  chatPoll: async () => ({
-    events: [],
-    cursor: 0,
+  chatPoll: async (cursor) => ({
+    events: compacting && !cursor ? [{ kind: "notice", compacting: true, text: "正在压缩上下文…" }] : [],
+    cursor: compacting ? 1 : cursor,
     skipped: false,
-    state: { status: "ready", streaming: false, sessionFile: "a.jsonl" },
+    state: { status: "ready", streaming: false, compacting, sessionFile: "a.jsonl" },
     models: [],
   }),
+  chatCompact: () => new Promise((resolve) => {
+    compacting = true;
+    finishCompact = (ok) => {
+      compacting = false;
+      finishCompact = null;
+      resolve({ ok });
+    };
+  }),
+  chatAbort: async () => {
+    finishCompact?.(false);
+    return { ok: true };
+  },
   chatSend: async (text) => {
     sentMessages.set([...sentMessages(), text]);
     return { ok: true };
@@ -95,6 +109,9 @@ function Preview() {
         >
           <Text style={{ fontSize: 12, color: p().ink }}>加载回复</Text>
         </View>
+        <View role="button" accessible accessibilityLabel="完成压缩" onPress={() => finishCompact?.(true)}>
+          <Text style={{ fontSize: 12, color: p().ink }}>完成压缩</Text>
+        </View>
         <View role="button" accessible accessibilityLabel="只读" onPress={() => readOnly.set(!readOnly())}>
           <Text style={{ fontSize: 12, color: p().ink }}>只读</Text>
         </View>
@@ -122,7 +139,10 @@ function Preview() {
           role="button"
           accessible
           accessibilityLabel="切换暗色"
-          onPress={() => darkMode.set(!darkMode())}
+          onPress={() => {
+            setColorScheme(darkMode() ? "light" : "dark");
+            darkMode.set(!darkMode());
+          }}
           style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: p().ash }}
         >
           <Text style={{ fontSize: 12, color: p().ink }}>切换暗色</Text>

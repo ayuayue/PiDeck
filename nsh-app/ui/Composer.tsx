@@ -260,17 +260,16 @@ export function Composer(props: {
   let disposed = false;
   cleanup(() => { disposed = true; });
   const ready = () => !savingPaste() && !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
-  const canQueue = () =>
-    (wb.chat.streaming() || wb.chat.sending()) && !wb.chat.stopping() && !wb.chat.permission();
-  const sendBlocked = () =>
-    wb.chat.streaming() || wb.chat.sending() || wb.chat.stopping() || wb.chat.permission() !== null;
+  const running = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.compacting();
+  const canQueue = () => running() && !wb.chat.stopping() && !wb.chat.permission();
+  const sendBlocked = () => running() || wb.chat.stopping() || wb.chat.permission() !== null;
   const submit = () => {
     if (props.disabled || !ready() || (sendBlocked() && !canQueue())) return;
     const recalled = recall() ? inputText() : undefined;
     recall.set(null);
     void wb.send(recalled);
   };
-  const active = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.stopping();
+  const active = () => running() || wb.chat.stopping();
   const preparing = () => wb.chat.preparing() && !active();
   const waitingStartToSend = () => wb.chat.preparing() && wb.chat.sending() && !wb.chat.stopping();
   const modelName = () => wb.chat.model()?.name ?? "";
@@ -603,6 +602,16 @@ export function Composer(props: {
           )}
         </If>
 
+        <If when={wb.chat.compacting()}>
+          {() => (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+              <Spinner p={p} color={p.graphite} size={TYPE.control} pendingSend />
+              <Text style={{ fontSize: TYPE.control, lineHeight: 18, color: p.graphite, fontFamily: FONT_SANS }}>
+                {wb.chat.stopping() ? "正在取消压缩…" : wb.chat.preparing() ? "正在启动 Agent，准备压缩上下文…" : "正在压缩上下文…"}
+              </Text>
+            </View>
+          )}
+        </If>
         <If when={wb.queued().length > 0}>
           {() => (
             <View style={{ gap: GAP.tight, paddingHorizontal: SPACE.md }}>
@@ -1168,8 +1177,8 @@ export function Composer(props: {
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel={waitingStartToSend() ? "取消发送" : "停止生成"}
-                    tooltip={tip(p, waitingStartToSend() ? "取消待发送消息" : "停止生成")}
+                    accessibilityLabel={wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消发送" : "停止生成"}
+                    tooltip={tip(p, wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消待发送消息" : "停止生成")}
                     onPress={() => void wb.stop()}
                     style={{
                       width: 32,

@@ -239,6 +239,65 @@ function queueSetup(overrides: Partial<PideckApi> = {}) {
   return { wb, select, start, sent, poll };
 }
 
+test("压缩失败恢复指令、暂停队列，迟到的压缩事件不会留下重复提示", async () => {
+  const compact = deferred<{ ok: boolean }>();
+  const started = deferred<void>();
+  const { wb, select, poll, sent } = queueSetup({
+    chatCompact: (focus) => {
+      expect(focus).toBe("测试记录");
+      started.resolve();
+      return compact.promise;
+    },
+  });
+  try {
+    await select("a");
+    wb.draft.set("/compact 测试记录");
+    const task = wb.send();
+    await started.promise;
+    expect(wb.chat.sending()).toBe(false);
+    expect(wb.chat.compacting()).toBe(true);
+    expect(await wb.compactContext()).toBe(false);
+    wb.draft.set("请继续");
+    await wb.send();
+    compact.reject(new Error("上下文太短"));
+    await task;
+    await poll.deliver({ events: [
+      { kind: "notice", compacting: true, text: "正在压缩上下文…" },
+      { kind: "notice", manualCompaction: true, compacted: false, text: "压缩失败" },
+    ] });
+    expect(wb.chat.compacting()).toBe(false);
+    expect(wb.draft()).toBe("/compact 测试记录");
+    expect(wb.queuePaused()).toBe(true);
+    expect(wb.queued()[0].text).toBe("请继续");
+    expect(sent.length).toBe(0);
+    expect(wb.timeline().length).toBe(0);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("切换会话后旧压缩返回，不清除新会话的压缩状态", async () => {
+  const first = deferred<{ ok: boolean }>();
+  const second = deferred<{ ok: boolean }>();
+  const started = deferred<void>();
+  const { wb, select } = queueSetup({ chatCompact: (focus) => {
+    if (focus === "A") { started.resolve(); return first.promise; }
+    return second.promise;
+  } });
+  try {
+    await select("a");
+    const a = wb.compactContext("A");
+    await started.promise;
+    await select("b");
+    expect(wb.chat.compacting()).toBe(false);
+    const b = wb.compactContext("B");
+    first.resolve({ ok: true });
+    await a;
+    expect(wb.chat.compacting()).toBe(true);
+    second.resolve({ ok: true });
+    expect(await b).toBe(true);
+    expect(wb.chat.compacting()).toBe(false);
+  } finally { wb.goHome(); }
+}, 3000);
+
 const settled = { kind: "settled", aborted: false };
 const screenshot = { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=" } as const;
 

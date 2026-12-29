@@ -202,6 +202,37 @@ test("输入框渲染自定义打字机平滑光标与拖影层", async () => {
   expect(app.layout("id:composer-caret-trail")).not.toBeNull();
 });
 
+test("/compact 只显示一次临时压缩状态，完成后继续排队的普通消息", async () => {
+  const app = await open("./testing/PreparingSendPreview.tsx", { width: 820, height: 520, platform: "windows" });
+  await app.press("label:加载回复");
+  await app.type(input, "/compact 聚焦接口");
+  await app.keyboard.press("enter");
+  await app.press("label:完成启动");
+  await app.waitUntil(() => app.shows("正在压缩上下文…"));
+  expect(app.shows("正在思考…")).toBe(false);
+  expect(app.layout("label:停止生成")).toBeNull();
+  expect(app.texts().filter((text) => text === "正在压缩上下文…").length).toBe(1);
+  await app.type(input, "继续检查接口");
+  await app.keyboard.press("enter");
+  expect(app.texts("id:sent-count")).toContain("sent:0");
+  await app.press("label:完成压缩");
+  await app.waitUntil(() => app.texts("id:sent-count").includes("sent:1"));
+  expect(app.shows("正在压缩上下文…")).toBe(false);
+  expect(app.shows("正在思考…")).toBe(true);
+});
+
+test("取消 /compact 不等待普通回复的 settled，恢复草稿并解除停止状态", async () => {
+  const app = await open("./testing/PreparingSendPreview.tsx", { width: 820, height: 520, platform: "windows" });
+  await app.type(input, "/compact 关注测试");
+  await app.keyboard.press("enter");
+  await app.press("label:完成启动");
+  await app.waitUntil(() => app.shows("正在压缩上下文…"));
+  await app.press("label:取消压缩");
+  await app.waitUntil(() => app.layout("label:发送消息") !== null);
+  expect(app.shows("正在压缩上下文…")).toBe(false);
+  expect(app.shows("text:/compact 关注测试")).toBe(true);
+});
+
 test("Agent 启动期间输入即可直接发送，且在时间线展示启动等待提示并在就绪后自动发出", async () => {
   const app = await open("./testing/PreparingSendPreview.tsx", { width: 820, height: 520, platform: "windows" });
   await app.type(input, "不用等启动，先发出去");

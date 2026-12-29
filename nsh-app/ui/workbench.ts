@@ -367,7 +367,7 @@ export interface Workbench {
     streaming: Signal<boolean>;
     preparing: Signal<boolean>;
     restarting: Signal<boolean>;
-    compacting: Signal<boolean>;
+    compacting: () => boolean;
     sending: Signal<boolean>;
     stopping: Signal<boolean>;
     error: Signal<string>;
@@ -878,12 +878,15 @@ export function createWorkbench(
     queuePaused.set(true);
   }
   const historyStats = signal<SessionStats | null>(null);
+  // 手动请求从挂载前就占用输入；轮询快照还覆盖扩展触发和切回时正在进行的压缩。
+  const manualCompacting = signal(false);
+  const runtimeCompacting = signal(false);
   const chat = {
     status: signal("idle"),
     streaming: signal(false),
     preparing: signal(false),
     restarting: signal(false),
-    compacting: signal(false),
+    compacting: () => manualCompacting() || runtimeCompacting(),
     sending: signal(false),
     stopping: signal(false),
     error: signal(""),
@@ -1365,7 +1368,7 @@ export function createWorkbench(
     for (const rt of runtimes()) {
       if (rt.streaming) ids.add(rt.sessionId || `runtime:${rt.runtimeId}`);
     }
-    if (chat.streaming() || chat.sending() || chat.stopping() || chat.permission() !== null) {
+    if (sendBlocked()) {
       const selected = view() === "session" ? selectedSessionId() : "";
       ids.add(selected || "current");
     }
@@ -1983,11 +1986,9 @@ export function createWorkbench(
   }
   const draftName = signal("");
   const newSessionTitle = computed(() => selectedSession()?.title || draftName() || firstMessageTitle(timeline()) || "新会话");
-  const busy = computed(
-    () => chat.streaming() || chat.preparing() || chat.sending() || chat.stopping() || chat.permission() !== null,
-  );
   const sendBlocked = () =>
-    chat.streaming() || chat.sending() || chat.stopping() || chat.permission() !== null;
+    chat.streaming() || chat.sending() || chat.compacting() || chat.stopping() || chat.permission() !== null;
+  const busy = computed(() => chat.preparing() || sendBlocked());
   // 首页和新会话共享项目草稿。未选择时跟随设置，显式空串表示本次用 pi。
   const draftTools = signal(new Map<string, string>());
   const defaultToolId = () => {
@@ -1997,7 +1998,7 @@ export function createWorkbench(
   const draftToolId = (projectId = selectedProjectId() ?? "") => draftTools().get(projectId) ?? defaultToolId();
   const usesAcp = () => view() === "session" ? selectedSession()?.backend === "acp" : !!draftToolId();
   const canChooseBackend = () => !!selectedProjectId() && view() !== "session" && !sendBlocked() &&
-    !chat.restarting() && !chat.compacting() && !timeline().some((item) => item.kind === "user");
+    !chat.restarting() && !timeline().some((item) => item.kind === "user");
 
   function clearDraftTool(projectId: string) {
     if (!draftTools().has(projectId)) return;
@@ -3621,6 +3622,7 @@ export function createWorkbench(
   let answeredId = "";
   function applyChatState(state: ChatState) {
     chat.planning.set(!!state.planning);
+    runtimeCompacting.set(!!state.compacting);
     const dialog = state.streaming && state.dialog?.id !== answeredId ? state.dialog ?? null : null;
     if (chat.dialog()?.id !== dialog?.id) chat.dialog.set(dialog);
     if (state.todos != null) todos.set(state.todos);
@@ -3736,7 +3738,7 @@ export function createWorkbench(
   function sessionIndicator(sessionId: string): SessionIndicatorState {
     const rt = runtimeForSession(sessionId);
     const isSelected = selectedSessionId() === sessionId && view() === "session";
-    if (isSelected && (chat.preparing() || chat.sending() || chat.streaming() || chat.stopping() || chat.permission() !== null)) {
+    if (isSelected && busy()) {
       return "running";
     }
     if (rt && (rt.streaming || rt.status === "starting")) {
@@ -3769,7 +3771,7 @@ export function createWorkbench(
       return sid ? sessionIndicator(sid) : "none";
     }
     if (view() === "new") {
-      if (chat.preparing() || chat.sending() || chat.streaming() || chat.stopping() || chat.permission() !== null) return "running";
+      if (busy()) return "running";
       if (chat.status() === "error" || !!chat.error()) return "failed";
       if (newSessionCompleted() || (chat.engineId() !== null && chat.status() === "ready")) return "completed";
       return "none";
@@ -3860,6 +3862,8 @@ export function createWorkbench(
     chat.status.set("idle");
     chat.streaming.set(false);
     chat.preparing.set(false);
+    manualCompacting.set(false);
+    runtimeCompacting.set(false);
     chat.sending.set(false);
     chat.stopping.set(false);
     chat.error.set("");
@@ -4314,6 +4318,8 @@ export function createWorkbench(
         break;
       }
       case "notice": {
+        // 开始状态只临时显示；手动命令由 RPC 结算，轮询可能晚于成功提示和历史刷新。
+        if (ev.compacting === true || ev.manualCompaction === true) break;
         if (ev.tone === "danger") blockQueue();
         pushNotice(String(ev.text ?? ""), String(ev.tone ?? "muted"));
         break;
@@ -4638,6 +4644,7 @@ export function createWorkbench(
       if (res.models && res.models.length > 0 && chat.models().length === 0) chat.models.set(res.models);
       if (res.commands && res.commands.length > 0 && chat.commands().length === 0) chat.commands.set(res.commands);
       const wasStreaming = chat.streaming();
+      const wasCompacting = runtimeCompacting();
       let settledReattached = false;
       const settled = res.events.some((ev) => ev.kind === "settled");
       if (res.skipped || res.state.error) blockQueue();
@@ -4712,6 +4719,14 @@ export function createWorkbench(
         await reloadSelectedHistory();
         if (seq !== openSeq) return;
         void refreshRuntimes();
+      }
+      // 切回后台压缩中的会话时，前台没有对应 RPC，也不会收到普通回复的 settled。
+      if (wasCompacting && !chat.compacting() && !chat.streaming() && !settled) {
+        chat.stopping.set(false);
+        if (res.events.some((ev) => ev.compacted === true)) {
+          void reloadSelectedHistory();
+          if (!queuePaused() && queued().length) void resumeQueue();
+        } else blockQueue();
       }
       // 消化整个批次后再放行一条；不能在 settled 回调中抢在退出/错误快照之前发送。
       if (settled) {
@@ -5720,13 +5735,13 @@ export function createWorkbench(
       return handleGoalSlashCommand(goalCmd);
     }
     if (view() === "home" && startupSends.has(drafts.key())) void startNewSession();
-    if ((chat.streaming() || chat.sending()) && !chat.stopping() && !chat.permission()) {
+    if ((chat.streaming() || chat.sending() || chat.compacting()) && !chat.stopping() && !chat.permission()) {
       const original = recalled ?? draft();
       const text = original.trim();
       const attached = recalled === undefined ? images() : [];
       if (!canSubmit(text, attached)) return;
       if (text.startsWith("/")) {
-        showToast("命令不能排队，请等当前回复结束后再发送", "info");
+        showToast(chat.compacting() ? "命令不能排队，请等压缩结束后再发送" : "命令不能排队，请等当前回复结束后再发送", "info");
         return;
       }
       if (!queued().length) queuePaused.set(turnBlocked);
@@ -5756,7 +5771,18 @@ export function createWorkbench(
       if (item) blockQueue();
       return;
     }
-    if (!options?.internalGoal) {
+    const compactMatch = text.match(/^\/compact(?:\s+([\s\S]*))?$/);
+    if (compactMatch) {
+      if (view() === "home") {
+        showToast("请先打开一个 pi 会话或直接开始对话，再压缩上下文", "info");
+        return;
+      }
+      if (usesAcp()) {
+        showToast("当前 ACP 会话不支持本地上下文压缩", "danger");
+        return;
+      }
+    }
+    if (!compactMatch && !options?.internalGoal) {
       // 当目标处于阻塞状态时，用户主动发送回复默认视为解除阻塞并继续推进目标。
       const activeKey = goalOwnerKey();
       const blockedGoal = activeKey ? goals()[activeKey] : null;
@@ -5807,18 +5833,6 @@ export function createWorkbench(
       historyStatus.set("ready");
     }
 
-    const compactMatch = text.match(/^\/compact(?:\s+([\s\S]*))?$/);
-    if (compactMatch) {
-      if (view() === "home") {
-        showToast("请先打开一个 pi 会话或直接开始对话，再压缩上下文", "info");
-        return;
-      }
-      if (usesAcp()) {
-        showToast("当前 ACP 会话不支持本地上下文压缩", "danger");
-        return;
-      }
-    }
-
     const owner = drafts.key();
     if (item) {
       drafts.remove(item.id);
@@ -5826,7 +5840,8 @@ export function createWorkbench(
     } else if (recalled === undefined) drafts.clear();
     turnBlocked = false;
     sendSeq++;
-    chat.sending.set(true);
+    if (compactMatch) manualCompacting.set(true);
+    else chat.sending.set(true);
     if (pollTimer !== undefined) ensurePolling();
     const localId = `local-${sendSeq}-${Date.now()}`;
     const attempt = { localId, owner, original, images: attached, item, confirmed: false };
@@ -5877,7 +5892,11 @@ export function createWorkbench(
       if (seq !== openSeq && pendingSend !== attempt) return;
       if (seq !== openSeq) chat.preparing.set(false);
       blockQueue();
-      chat.sending.set(false);
+      if (compactMatch) {
+        if (submitted) runtimeCompacting.set(false);
+        manualCompacting.set(false);
+        chat.stopping.set(false);
+      } else chat.sending.set(false);
       clearPendingBubble();
     };
     const cancelSend = () => {
@@ -5968,27 +5987,31 @@ export function createWorkbench(
         return;
       }
       if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
-      if (!detached && chat.streaming()) {
+      if (!detached && (chat.streaming() || runtimeCompacting())) {
         if (!compactMatch && !text.startsWith("/") && !chat.permission()) {
           chat.sending.set(false);
           clearPendingBubble();
           if (!item && !queued().length) queuePaused.set(turnBlocked);
           drafts.requeue(attempt.owner, item ?? { text: original, images: attached });
-          showToast("当前会话正在回复，消息已加入排队", "info");
+          showToast(runtimeCompacting() ? "正在压缩上下文，消息已加入排队" : "当前会话正在回复，消息已加入排队", "info");
           return;
         }
         restore();
         return;
       }
       if (compactMatch) {
+        submitted = true;
         const res = await api.chatCompact(compactMatch[1]?.trim() || undefined);
-        if (seq === openSeq) {
-          if (res.state) applyChatState(res.state);
-          chat.sending.set(false);
-          showToast("上下文压缩已完成", "success");
-          void reloadSelectedHistory();
-          if (!queuePaused() && queued().length) void resumeQueue();
-        }
+        if (!res.ok) throw new Error(res.state?.error || "未完成压缩");
+        if (seq !== openSeq) return;
+        if (res.state) applyChatState(res.state);
+        else runtimeCompacting.set(false);
+        manualCompacting.set(false);
+        chat.stopping.set(false);
+        showToast("上下文压缩已完成", "success");
+        void reloadSelectedHistory();
+        if (!queuePaused() && queued().length) void resumeQueue();
+        return true;
       } else {
         const error = attached.length && (detached ? imageError(detached.state.model ?? null, detached.models, acp) : imageError());
         if (error) throw new Error(error);
@@ -6029,8 +6052,10 @@ export function createWorkbench(
         }
       }
     } catch (e) {
+      const stopped = compactMatch && seq === openSeq && chat.stopping();
       if (!cancelled) restore();
-      if (!cancelled && (seq === openSeq || job) && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
+      if (stopped) showToast("已取消上下文压缩", "info");
+      else if (!cancelled && (seq === openSeq || job) && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
     } finally {
       if (job) {
         if (!cancelled) startupSends.delete(owner);
@@ -6208,39 +6233,8 @@ export function createWorkbench(
   }
 
   async function compactContext(customInstructions?: string): Promise<boolean> {
-    if (chat.compacting() || chat.streaming() || chat.sending()) return false;
-    const active = view() === "session" ? selectedSession() : null;
-    const projectId = active?.projectId ?? selectedProjectId();
-    if (!projectId) return false;
-    if (active && !canRestartAgent(active)) {
-      showToast("该会话为只读归档，无法压缩上下文", "info");
-      return false;
-    }
-    const seq = openSeq;
-    chat.compacting.set(true);
-    try {
-      if (chat.engineId() === null || chat.status() === "idle" || chat.status() === "error") {
-        const isAcp = active?.backend === "acp";
-        const ok = await attachEngine(
-          projectId,
-          active && !isAcp ? active.filePath || null : null,
-          isAcp ? active : null,
-          active ? selectedHistoryLoadedAt : undefined,
-        );
-        if (!ok || seq !== openSeq) return false;
-      }
-      const res = await api.chatCompact(customInstructions?.trim() || undefined);
-      if (seq !== openSeq) return false;
-      if (res.state) applyChatState(res.state);
-      showToast("上下文压缩已完成", "success");
-      void reloadSelectedHistory();
-      return true;
-    } catch (e) {
-      if (seq === openSeq) showToast(`压缩上下文失败：${errorMessage(e)}`, "danger");
-      return false;
-    } finally {
-      chat.compacting.set(false);
-    }
+    const command = customInstructions?.trim() ? `/compact ${customInstructions.trim()}` : "/compact";
+    return (await dispatchMessage(undefined, command)) === true;
   }
 
   async function closeAgent(session: Session): Promise<void> {
@@ -6285,7 +6279,7 @@ export function createWorkbench(
         setGoalForKey(key, transitionGoalPause(existing, "已手动停止，目标模式已暂停"));
       }
     }
-    if (chat.sending() && cancelPreparingSend) {
+    if ((chat.sending() || manualCompacting()) && cancelPreparingSend) {
       cancelPreparingSend();
       return;
     }

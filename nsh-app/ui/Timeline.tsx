@@ -1938,6 +1938,7 @@ function AssistantTurnView(props: {
     return matchQuickReplies(last.block.text, quickReplyRules);
   });
   const awaitingNextStep = () => {
+    if (props.wb.chat.compacting()) return false;
     const t = turn();
     if (t.errorMessage) return false;
     if (t.streaming && !t.hasVisibleBlocks) return true;
@@ -3301,7 +3302,7 @@ export function Timeline(props: {
   });
 
   const entries = computed(() =>
-    buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() }),
+    buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() && !wb.chat.compacting() }),
   );
   // 正文只挂载相邻两页。上翻后固定起点，避免新增消息挤走正在读的行。
   const pageSize = 48;
@@ -3341,7 +3342,7 @@ export function Timeline(props: {
     computeTimelinePaddingRight(viewportWidth(), turns().length > 0, LAYOUT.contentMax, LAYOUT.gutter),
   );
   const liveActivity = computed(() =>
-    props.readOnly
+    props.readOnly || wb.chat.compacting()
       ? null
       : deriveLiveActivity({
           entries: entries(),
@@ -3375,7 +3376,7 @@ export function Timeline(props: {
   const statusDockWarning = computed(() => showLiveBar() && liveActivity()?.tone === "warning");
 
   const showPendingThinking = computed(() => {
-    if (wb.chat.dialog()) return false;
+    if (wb.chat.dialog() || wb.chat.compacting()) return false;
     const retry = wb.chat.retry();
     if (!retry && !wb.chat.sending() && !wb.chat.streaming()) return false;
     const list = entries();

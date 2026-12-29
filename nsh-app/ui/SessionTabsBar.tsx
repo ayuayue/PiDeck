@@ -828,7 +828,7 @@ export function SessionTabsBar(props: {
               props.readOnly()
                 ? "只读"
                 : state() === "running"
-                  ? streaming()
+                  ? streaming() || wb.chat.compacting()
                     ? "运行中"
                     : preparing()
                       ? "启动中"
