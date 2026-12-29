@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { DARK, LIGHT } from "./ui/theme";
 
 test("native NSH updater supports custom local feed, delta hot-update package and shell update fallback", async () => {
   const app = await open("./testing/NativeUpdaterPreview.tsx", {
@@ -47,14 +48,33 @@ test("native NSH updater supports custom local feed, delta hot-update package an
   await app.press("label:关闭设置");
   await app.waitUntil(() => app.shows("label:模拟两个运行中的会话"), { timeout: 4000 });
   await app.press("label:模拟两个运行中的会话");
-  await app.press("label:打开设置");
-  await app.waitUntil(() => app.shows("label:立即重启并应用更新"), { timeout: 4000 });
-  await app.press("label:立即重启并应用更新");
-  await app.waitUntil(() => app.shows("label:确认停止会话并重启"), { timeout: 4000 });
-  expect(app.texts().some((t) => t.includes("有 2 个会话正在运行"))).toBe(true);
-  expect(app.texts().some((t) => t.includes("pkgRestart=1"))).toBe(true);
-  await app.press("label:取消重启");
-  await app.waitUntil(() => !app.shows("label:确认停止会话并重启"), { timeout: 4000 });
+  for (const palette of [LIGHT, DARK]) {
+    if (palette === DARK) {
+      await app.press("label:关闭设置");
+      await app.press("label:切换暗色");
+    }
+    await app.press("label:打开设置");
+    await app.waitUntil(() => app.shows("label:立即重启并应用更新"), { timeout: 4000 });
+    await app.press("label:立即重启并应用更新");
+    await app.waitUntil(() => app.shows("label:确认停止会话并重启"), { timeout: 4000 });
+    expect(app.texts().some((t) => t.includes("有 2 个会话正在运行"))).toBe(true);
+    expect(app.spanStyle("text:有 2 个会话正在运行").color).toBe(palette.inkStrong + "ff");
+    for (const [width, height] of [[1040, 640], [1440, 900], [1120, 780]]) {
+      await app.setViewport(width, height);
+      const title = app.layout("有 2 个会话正在运行")!;
+      const confirm = app.layout("label:确认停止会话并重启")!;
+      // Dialog 的可访问节点覆盖整个窗口；用卡片内容的对称内边距检查实际位置。
+      expect(Math.abs(title.x + title.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      expect(Math.abs((title.y + confirm.y + confirm.height) / 2 - height / 2)).toBeLessThanOrEqual(1);
+      expect(title.x).toBeGreaterThan(0);
+      expect(title.y).toBeGreaterThan(0);
+      expect(title.clipped).toBe(false);
+      expect(confirm.clipped).toBe(false);
+    }
+    expect(app.texts().some((t) => t.includes("pkgRestart=1"))).toBe(true);
+    await app.press("label:取消重启");
+    await app.waitUntil(() => !app.shows("label:确认停止会话并重启"), { timeout: 4000 });
+  }
   await app.press("label:立即重启并应用更新");
   await app.press("label:确认停止会话并重启");
   await app.waitUntil(() => app.texts().some((t) => t.includes("pkgRestart=2")), { timeout: 4000 });

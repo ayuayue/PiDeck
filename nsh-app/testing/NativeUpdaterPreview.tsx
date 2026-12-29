@@ -1,8 +1,8 @@
-import { mount, signal, Text, View } from "nsh";
+import { colorScheme, mount, setColorScheme, signal, Text, View } from "nsh";
 import { coreApi, type PideckApi, type UpdateStatus } from "../ui/api";
 import type { NativeUpdaterDriver } from "../ui/nativeUpdater";
 import { SettingsModal } from "../ui/SettingsModal";
-import { LIGHT } from "../ui/theme";
+import { DARK, LIGHT } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 
 let storedChannel: "stable" | "beta" = "stable";
@@ -165,7 +165,7 @@ function NativeUpdaterPreview() {
   return (
     <View style={{ flex: 1, width: "100%", height: "100%", backgroundColor: LIGHT.canvas }}>
       <If when={wb.settingsOpen()}>
-        {() => <SettingsModal wb={wb} p={LIGHT} scheme="light" />}
+        {() => <SettingsModal wb={wb} p={colorScheme() === "dark" ? DARK : LIGHT} scheme={colorScheme()} />}
       </If>
       <View
         role="button"
@@ -228,6 +228,9 @@ function NativeUpdaterPreview() {
           style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 5, backgroundColor: LIGHT.ash }}
         >
           <Text style={{ fontSize: 11, color: LIGHT.charcoal }}>运行中会话</Text>
+        </View>
+        <View role="button" accessible accessibilityLabel="切换暗色" onPress={() => setColorScheme("dark")}>
+          <Text style={{ fontSize: 11, color: LIGHT.charcoal }}>暗色</Text>
         </View>
         <Text style={{ fontSize: 11, color: LIGHT.graphite }}>
           {`url=${lastCheckedUrl()} pkgRestart=${restartPackageCount()} shellRestart=${installRestartCount()} shellQuit=${installOnQuitCount()}`}

@@ -3403,12 +3403,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         animation="fade"
         accessibilityLabel="确认重启并停止会话"
         style={{
-          width: 420,
-          maxWidth: "92%",
-          borderRadius: 12,
-          backgroundColor: p.paper,
-          borderWidth: 1,
-          borderColor: p.hairline,
+          width: 420, maxWidth: "92%",
+          alignSelf: "center", marginHorizontal: "auto", marginVertical: "auto",
+          borderRadius: 12, backgroundColor: p.paper,
+          borderWidth: 1, borderColor: p.hairlineStrong,
+          boxShadow: p.shadowModal,
           padding: SPACE.lg,
           gap: GAP.group,
         }}
