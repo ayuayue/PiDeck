@@ -344,8 +344,7 @@ export function Composer(props: {
   const contentHeight = signal(22);
   const focused = signal(false);
   const height = () => Math.min(168, Math.max(40, contentHeight() + SPACE.md + SPACE.xs));
-  // 丝滑打字机光标：隐藏原生硬跳光标，使用 UI 线程原生 Spring 驱动主光标 + 柔和拖影，
-  // 连续输入时保持速度动量平滑滑行，停顿后切入平滑正弦呼吸闪烁。
+  // 光标直接跟随原生位置，仅在停顿时淡入淡出，避免逐键弹簧、缩放和拖影。
   const caretBox = signal<{ x: number; y: number; h: number } | null>(null);
   const hasSelection = signal(false);
   const composing = signal(false);
@@ -354,22 +353,9 @@ export function Composer(props: {
   const caretIdle = computed(
     () => caretVisible() && !typing() && !composing(),
   );
-  const caretAnimX = createAnimatedValue(SPACE.lg);
-  const caretAnimY = createAnimatedValue(SPACE.md);
-  const caretAnimScaleX = createAnimatedValue(1);
-  const caretAnimScaleY = createAnimatedValue(1);
   const caretAnimOpacity = createAnimatedValue(0);
-  const trailAnimX = createAnimatedValue(SPACE.lg);
-  const trailAnimY = createAnimatedValue(SPACE.md);
-  const trailAnimScaleX = createAnimatedValue(1);
-  const trailAnimScaleY = createAnimatedValue(1);
-  const trailAnimOpacity = createAnimatedValue(0);
 
-  let caretPositioned = false;
-  let lastCaretPos: { x: number; y: number; h: number } | null = null;
   let typingTimer: ReturnType<typeof setTimeout> | null = null;
-  let trailFadeTimer: ReturnType<typeof setTimeout> | null = null;
-  let stretchTimer: ReturnType<typeof setTimeout> | null = null;
   let blinkAnim: ReturnType<typeof Animated.loop> | null = null;
 
   const stopBlink = () => {
@@ -386,75 +372,6 @@ export function Composer(props: {
       typing.set(false);
     }, 540);
   };
-  const moveCaretTo = (x: number, y: number, h: number) => {
-    const scaleY = Math.max(0.82, Math.min(1.25, (h - 2) / 20));
-    const centeredY = y + (h - 20) / 2;
-    const prev = lastCaretPos;
-    lastCaretPos = { x, y: centeredY, h };
-    caretBox.set({ x, y, h });
-    if (!caretPositioned || !prev) {
-      caretPositioned = true;
-      caretAnimX.set(x);
-      caretAnimY.set(centeredY);
-      caretAnimScaleY.set(scaleY);
-      caretAnimScaleX.set(1);
-      trailAnimX.set(x);
-      trailAnimY.set(centeredY);
-      trailAnimScaleY.set(scaleY);
-      trailAnimScaleX.set(1);
-      trailAnimOpacity.set(0);
-      return;
-    }
-    const dx = x - prev.x;
-    const dy = centeredY - prev.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 0.5) return;
-
-    const isLineJump = Math.abs(dy) > 4;
-    const isFarJump = Math.abs(dx) > 120 || Math.abs(dy) > 36;
-    const mainSpring = isFarJump
-      ? { stiffness: 340, damping: 32, mass: 0.95 }
-      : { stiffness: 220, damping: 25, mass: 1.0 };
-
-    // 主光标：UI 线程弹性滑行（连续击键保留速度动量，无停顿锯齿）
-    void caretAnimX.spring(x, mainSpring);
-    void caretAnimY.spring(centeredY, mainSpring);
-    // 轻微击键弹性缩放，增强打字机触感
-    const pulseX = !isLineJump && !isFarJump ? Math.min(1.5, 1.15 + Math.abs(dx) / 42) : 1.18;
-    const pulseY = Math.min(1.3, scaleY * 1.06);
-    void caretAnimScaleX.timing(pulseX, { duration: 60, easing: Easing.out(Easing.quad) });
-    void caretAnimScaleY.timing(pulseY, { duration: 60, easing: Easing.out(Easing.quad) });
-
-    // 柔和拖影：用更舒缓的弹簧紧随主光标，同输入行滑动时拉出微弱暖色尾迹；换行/远跳不横向拉扯
-    const trailStretch = isLineJump || isFarJump ? 1 : Math.min(3.6, 1 + Math.min(Math.abs(dx), 64) / 12);
-    const trailSpring = isFarJump
-      ? { stiffness: 220, damping: 26, mass: 1.0 }
-      : { stiffness: 115, damping: 19, mass: 1.0 };
-    void trailAnimX.spring(x, trailSpring);
-    void trailAnimY.spring(centeredY, trailSpring);
-    void trailAnimScaleX.spring(trailStretch, { stiffness: 220, damping: 20, mass: 0.85 });
-    void trailAnimScaleY.spring(scaleY, { stiffness: 220, damping: 24, mass: 0.9 });
-    if (caretVisible()) {
-      void trailAnimOpacity.timing(isLineJump || isFarJump ? 0.14 : 0.34, {
-        duration: 50,
-        easing: Easing.out(Easing.quad),
-      });
-    }
-
-    if (stretchTimer) clearTimeout(stretchTimer);
-    stretchTimer = setTimeout(() => {
-      stretchTimer = null;
-      void caretAnimScaleX.spring(1, { stiffness: 280, damping: 23, mass: 0.85 });
-      void caretAnimScaleY.spring(scaleY, { stiffness: 280, damping: 24, mass: 0.85 });
-      void trailAnimScaleX.spring(1, { stiffness: 165, damping: 21, mass: 0.9 });
-    }, 75);
-
-    if (trailFadeTimer) clearTimeout(trailFadeTimer);
-    trailFadeTimer = setTimeout(() => {
-      trailFadeTimer = null;
-      void trailAnimOpacity.timing(0, { duration: 220, easing: Easing.out(Easing.cubic) });
-    }, 125);
-  };
 
   effect(() => {
     const visible = caretVisible();
@@ -462,7 +379,6 @@ export function Composer(props: {
     stopBlink();
     if (!visible) {
       void caretAnimOpacity.timing(0, { duration: 120, easing: Easing.out(Easing.quad) });
-      void trailAnimOpacity.timing(0, { duration: 100, easing: Easing.out(Easing.quad) });
       return;
     }
     if (!idle) {
@@ -489,8 +405,6 @@ export function Composer(props: {
   cleanup(() => {
     stopBlink();
     if (typingTimer) clearTimeout(typingTimer);
-    if (trailFadeTimer) clearTimeout(trailFadeTimer);
-    if (stretchTimer) clearTimeout(stretchTimer);
   });
   // 浏览历史只替换输入框展示，切换会话或退出浏览时原稿仍在。
   const recall = linkedSignal(() => {
@@ -1132,10 +1046,7 @@ export function Composer(props: {
                 focused.set(true);
                 markTyping();
               }}
-              onBlur={() => {
-                focused.set(false);
-                caretPositioned = false;
-              }}
+              onBlur={() => focused.set(false)}
               onChange={({ value }) => {
                 recall.set(null);
                 wb.draft.set(value);
@@ -1170,10 +1081,7 @@ export function Composer(props: {
                 hasSelection.set(start !== end);
               }}
               onCaretMove={({ bounds }) => {
-                if (nativeCaret()) {
-                  caretPositioned = false;
-                  return;
-                }
+                if (nativeCaret()) return;
                 const { x, y } = bounds.origin;
                 const h = bounds.size.height;
                 if (
@@ -1188,7 +1096,7 @@ export function Composer(props: {
                   return;
                 }
                 markTyping();
-                moveCaretTo(x, y, h);
+                caretBox.set({ x, y, h });
               }}
               onSubmit={submit}
               onContentSizeChange={({ size }) => {
@@ -1213,43 +1121,17 @@ export function Composer(props: {
               }}
             />
             <View
-              testID="composer-caret-trail"
-              style={{
-                pointerEvents: "none",
-                position: "absolute",
-                left: -2,
-                top: 0,
-                width: 6,
-                height: 20,
-                borderRadius: 3,
-                backgroundColor: p.brand,
-                opacity: nativeCaret() ? 0 : trailAnimOpacity,
-                transform: [
-                  { translateX: trailAnimX },
-                  { translateY: trailAnimY },
-                  { scaleX: trailAnimScaleX },
-                  { scaleY: trailAnimScaleY },
-                ],
-              }}
-            />
-            <View
               testID="composer-caret"
               style={{
                 pointerEvents: "none",
                 position: "absolute",
-                left: 0,
-                top: 0,
+                left: caretBox()?.x ?? SPACE.lg,
+                top: (caretBox()?.y ?? SPACE.md) + 1,
                 width: 2,
-                height: 20,
+                height: Math.max(1, (caretBox()?.h ?? INPUT_LINE_HEIGHT) - 2),
                 borderRadius: 1,
                 backgroundColor: p.brand,
                 opacity: nativeCaret() ? 0 : caretAnimOpacity,
-                transform: [
-                  { translateX: caretAnimX },
-                  { translateY: caretAnimY },
-                  { scaleX: caretAnimScaleX },
-                  { scaleY: caretAnimScaleY },
-                ],
               }}
             />
           </View>

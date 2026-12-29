@@ -181,13 +181,12 @@ test("多行粘贴不触发提交，输入区限高且保留全部字符", async
   expect(app.layout("label:停止生成")!.y < 420).toBe(true);
 });
 
-test("Shift+Enter 连续换行时隐藏旧行的自绘光标，继续输入仍在新行并恢复动画", async () => {
+test("Shift+Enter 连续换行时隐藏旧行的自绘光标，继续输入仍在新行并恢复光标", async () => {
   const app = await preview();
   await app.type(input, "第一行");
   for (let i = 0; i < 2; i++) {
     await app.keyboard.press("shift+enter");
     expect(app.viewStyle("id:composer-caret")?.opacity).toBe(0);
-    expect(app.viewStyle("id:composer-caret-trail")?.opacity).toBe(0);
   }
   await app.keyboard.press("x");
   expect(app.value(field)).toBe("第一行\n\nx");
@@ -195,11 +194,18 @@ test("Shift+Enter 连续换行时隐藏旧行的自绘光标，继续输入仍�
   expect(app.texts("id:count")).toContain("0");
 });
 
-test("输入框渲染自定义打字机平滑光标与拖影层", async () => {
+test("输入光标直接跟随文字，只保留固定细线，不产生拖影或缩放", async () => {
   const app = await preview();
-  await app.type(input, "Hello 打字机");
-  expect(app.layout("id:composer-caret")).not.toBeNull();
-  expect(app.layout("id:composer-caret-trail")).not.toBeNull();
+  await app.type(input, "Hello 打字");
+  const before = app.layout("id:composer-caret")!;
+  await app.keyboard.press("x");
+  const after = app.layout("id:composer-caret")!;
+  expect(after.x).toBeGreaterThan(before.x);
+  expect(after.width).toBe(2);
+  expect(after.height).toBe(before.height);
+  expect(before.width).toBe(after.width);
+  expect(app.layout("id:composer-caret-trail")).toBeNull();
+  expect(app.value(field)).toBe("Hello 打字x");
 });
 
 test("/compact 状态位于待办上方且只显示一次，完成后继续排队的普通消息", async () => {
