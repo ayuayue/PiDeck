@@ -78,6 +78,13 @@ e2eTest("用户旅程名称", async (d) => {
 10. **终端输入与快捷键**：终端输入框用 `accessibilityLabel="终端命令输入"`，测试用 `app.paste("label:终端命令输入", { text: "..." })` + `app.keyboard.press("enter")` 驱动；输入框设置 `submitBehavior="submit"`，回车后保持焦点并清空草稿。终端进程已退出时保留草稿（方便重启后重发），所以测试「已退出」提示时应聚焦输入框后直接回车（空回车即可提示），不要在停止状态粘贴命令，否则重启后会把残留文本拼接到下一条命令。观察服务端输出时必须等待与输入不同的输出文本（如夹具 `version` → `PiDeck Terminal Fixture 1.0`），不能只断言本地回显的命令本身。
 11. **文件自动刷新用例**：后台 watch 轮询间隔 3 秒；夹具通过终端 `echo hello > auto.txt` 调用 `fixtureExternalWrite` 递增 `filesKey/gitKey` 并给 Git 未跟踪列表加 `auto.txt`。E2E 等待 `文件 auto.txt` 的超时至少 9000ms，之后切到 Git 标签断言 `auto.txt` 出现；不要在测试里主动调用 watch 刷新，否则会绕过真实轮询链路。
 
+## 图片预览回归
+
+- `ImageLightbox.test.tsx` + `testing/ImageLightboxPreview.tsx`：浅/深色下按钮避开原生标题栏，缩放、切图、复制、打开、关闭各自生效；保存成功、取消和失败反馈不关闭预览。夹具切换主题时同时调用 `setColorScheme`，否则原生图标仍沿用旧主题。
+- `ImageSave.test.tsx`：保存原始图片字节，按 MIME 提供文件名/扩展名，只写系统另存为选定的路径；取消不写盘，非法数据、超过单次写入上限 8 MiB 或写入失败不报成功。选择路径和写入用注入的 IO 验证，系统另存为/覆盖确认对话框本身仍需手测。
+- Windows 原生布局回归：`node scripts/win-isolated-nsh.mjs test --offline --target windows --headless ImageLightbox.test.tsx ImageSave.test.tsx FileLinksAndEditors.test.tsx MessageImages.test.tsx`。
+- 跨平台模拟回归：`node scripts/win-isolated-nsh.mjs test --offline FilePreview.test.tsx`。不要加 `--target windows`：原生 target 会覆盖用例的模拟平台，导致 macOS/Linux 文件管理器标签断言失败。
+
 ## 新增 Rust 路由操作测试
 
 `ext/pideck-core/src/store.rs` 的测试模块已提供 `fixture()` / `state_for()` / `write_fixture()` / `dispatch_in(root, state, route, body)`：

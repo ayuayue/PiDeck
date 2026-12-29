@@ -1,0 +1,57 @@
+import { expect, open, test } from "nsh/test";
+
+for (const dark of [false, true]) {
+  test(`图片工具栏避开原生标题栏且每个按钮独立工作（${dark ? "暗色" : "浅色"}）`, async () => {
+    const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+    await app.waitFor("label:打开预览");
+    if (dark) await app.press("label:切换暗色");
+    await app.press("label:打开预览");
+    await app.waitFor("label:复制图片");
+    for (const label of ["缩小图片", "放大图片", "重置缩放", "复制图片", "打开原图", "关闭图片预览"]) {
+      expect(app.layout(`label:${label}`)!.y).toBeGreaterThanOrEqual(42);
+    }
+    await app.press("label:放大图片");
+    expect(app.texts()).toContain("125%");
+    await app.press("label:缩小图片");
+    expect(app.texts()).toContain("100%");
+    await app.press("label:缩小图片");
+    expect(app.texts()).toContain("75%");
+    await app.press("label:重置缩放");
+    expect(app.texts()).toContain("100%");
+    await app.press("label:下一张图片");
+    expect(app.texts()).toContain("2 / 2");
+    await app.press("label:复制图片");
+    await app.press("label:打开原图");
+    expect(app.window("main").state()?.minimized).toBe(false);
+    expect(app.shows("label:关闭图片预览")).toBe(true);
+    await app.press("label:关闭图片预览");
+    expect(app.texts()).toContain("已复制图片到剪贴板");
+    expect(app.texts()).toContain("打开了 第二张图片.png");
+    await app.press("label:打开预览");
+    expect(app.shows("label:保存图片")).toBe(true);
+    expect(app.layout("label:保存图片")!.y).toBeGreaterThanOrEqual(42);
+    await app.press("label:保存图片");
+    await app.waitUntil(() => app.texts().includes("已保存图片"));
+    expect(app.shows("label:关闭图片预览")).toBe(true);
+    expect(app.window("main").state()?.minimized).toBe(false);
+    await app.keyboard.press("escape");
+    expect(app.shows("label:关闭图片预览")).toBe(false);
+  });
+}
+
+test("取消保存不报成功，保存失败在预览中显示且可重试", async () => {
+  const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:模拟取消保存");
+  await app.press("label:模拟取消保存");
+  await app.press("label:打开预览");
+  await app.press("label:保存图片");
+  expect(app.texts()).not.toContain("已保存图片");
+  expect(app.shows("label:关闭图片预览")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press("label:模拟保存失败");
+  await app.press("label:打开预览");
+  await app.press("label:保存图片");
+  await app.waitUntil(() => app.texts().includes("保存图片失败：没有写入权限"));
+  await app.press("label:保存图片");
+  expect(app.shows("label:关闭图片预览")).toBe(true);
+});

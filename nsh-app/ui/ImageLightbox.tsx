@@ -1,17 +1,20 @@
-import { cleanup, Clipboard, Image, keymap, linkedSignal, Overlay, Scroll, Text, View } from "nsh";
+import { cleanup, Clipboard, Image, keymap, linkedSignal, Overlay, Scroll, signal, Text, View } from "nsh";
+import { currentWindow } from "nsh/desktop";
 import { Icon } from "./icon";
 import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   ExternalLink,
   RotateCcw,
   X,
   ZoomIn,
   ZoomOut,
 } from "nsh-icon-lucide";
-import { GAP, SPACE, DARK, EASE_OUT, FONT_MONO, FONT_SANS, type Palette } from "./theme";
+import { GAP, SPACE, DARK, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, RADIUS, type Palette } from "./theme";
 import type { LightboxImageItem, Workbench } from "./workbench";
+import { saveLightboxImage } from "./imageSave";
 import { tip } from "./widgets";
 
 const MIN_ZOOM = 0.25;
@@ -42,6 +45,7 @@ function LightboxToolButton(props: {
       focusable={!props.disabled}
       accessible
       accessibilityLabel={props.label}
+      accessibilityState={{ disabled: !!props.disabled }}
       tooltip={tip(props.p, props.tipText)}
       onPress={() => {
         if (!props.disabled) props.onPress();
@@ -64,7 +68,7 @@ function LightboxToolButton(props: {
 }
 
 /**
- * 独立可控的图片灯箱视图：支持缩放（25%–400%）、多图切换、ESC 关闭、复制图片与打开原图。
+ * 独立可控的图片灯箱视图：支持缩放（25%–400%）、多图切换、ESC 关闭、复制、保存与打开原图。
  */
 export function ImageLightboxView(props: {
   p: Palette;
@@ -73,10 +77,17 @@ export function ImageLightboxView(props: {
   onIndexChange: (next: number) => void;
   onClose: () => void;
   onCopy?: (item: LightboxImageItem) => Promise<void>;
+  onSave?: (item: LightboxImageItem) => Promise<string | null>;
   onOpenExternal?: (item: LightboxImageItem) => Promise<void>;
   onNotice?: (text: string, tone?: "info" | "danger" | "success") => void;
 }) {
   const p = props.p;
+  const saving = signal(false);
+  const actionNotice = signal("");
+  const notify = (text: string, tone?: "info" | "danger" | "success") => {
+    actionNotice.set(text);
+    props.onNotice?.(text, tone);
+  };
   const zoom = linkedSignal(() => {
     void props.index();
     return 1;
@@ -113,18 +124,33 @@ export function ImageLightboxView(props: {
     try {
       if (item.src.startsWith("data:")) {
         await Clipboard.writeImage(item.src);
-        props.onNotice?.("已复制图片到剪贴板", "success");
+        notify("已复制图片到剪贴板", "success");
         return;
       }
       await Clipboard.writeText(item.path || item.rawSrc || item.src);
-      props.onNotice?.("已复制图片地址", "success");
+      notify("已复制图片地址", "success");
     } catch {
       try {
         await Clipboard.writeText(item.path || item.rawSrc || item.src);
-        props.onNotice?.("已复制图片地址", "success");
+        notify("已复制图片地址", "success");
       } catch {
-        props.onNotice?.("复制图片失败", "danger");
+        notify("复制图片失败", "danger");
       }
+    }
+  };
+
+  const handleSave = async () => {
+    const item = current();
+    if (!item || saving()) return;
+    saving.set(true);
+    actionNotice.set("");
+    try {
+      const path = await (props.onSave ?? saveLightboxImage)(item);
+      if (path) notify("已保存图片", "success");
+    } catch (error) {
+      notify(`保存图片失败：${error instanceof Error ? error.message : String(error)}`, "danger");
+    } finally {
+      saving.set(false);
     }
   };
 
@@ -163,7 +189,8 @@ export function ImageLightboxView(props: {
     <Overlay
       onCancel={props.onClose}
       onPressOutside={props.onClose}
-      style={{ top: 0, bottom: 0, left: 0, right: 0 }}
+      // 系统标题栏即使被 Overlay 遮住仍参与非客户区命中，工具栏必须在其下方。
+      style={{ top: currentWindow().titleBar().height, bottom: 0, left: 0, right: 0 }}
     >
       <View
         style={{
@@ -293,6 +320,14 @@ export function ImageLightboxView(props: {
               tipText="复制图片"
               onPress={() => void handleCopy()}
             />
+            <LightboxToolButton
+              p={p}
+              icon={Download}
+              label="保存图片"
+              tipText={saving() ? "正在保存图片…" : "保存图片…"}
+              disabled={saving()}
+              onPress={() => void handleSave()}
+            />
             <If when={!!props.onOpenExternal}>
               <LightboxToolButton
                 p={p}
@@ -371,6 +406,17 @@ export function ImageLightboxView(props: {
               </If>
             </View>
           </Scroll>
+
+          <If when={!!actionNotice()}>
+            <View style={{
+              position: "absolute", bottom: SPACE.lg, alignSelf: "center", maxWidth: "90%",
+              padding: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: "rgba(15,17,23,0.92)",
+            }}>
+              <Text style={{ fontSize: TYPE.control, lineHeight: 18, color: "#f8fafc", fontFamily: FONT_SANS }}>
+                {actionNotice()}
+              </Text>
+            </View>
+          </If>
 
           {/* 左右切图按钮 */}
           <If when={count() > 1}>
