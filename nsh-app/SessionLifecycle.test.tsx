@@ -556,6 +556,18 @@ test("统一会话状态点：未启动无状态 -> 启动/运行中黄色 -> �
   }
 });
 
+test("侧栏 ACP 会话显示工具图标，名称仅作为无障碍标签", async () => {
+  const app = await open("./ui/ShellPreview.tsx", {
+    width: 1040, height: 640, platform: "windows", colorScheme: "light",
+  });
+  await app.waitFor("label:项目 Beta");
+  await app.press("label:项目 Beta");
+  const row = "label:会话 Beta 会话";
+  await app.waitFor(row);
+  expect(app.shows(`${row} >> text:anthropic`)).toBe(false);
+  expect(app.shows(`${row} >> label:anthropic`)).toBe(true);
+});
+
 test("子代理会话父子嵌套组装与 ACP 会话标签展示", () => {
   const parent = makeSession("parent-1", "p1", { title: "主会话" });
   const child = makeSession("sub-1", "p1", { title: "研究子代理", parentSessionId: "parent-1", isSubagent: true });

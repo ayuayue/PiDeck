@@ -21,23 +21,14 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Project, Session } from "./api";
-import { acpProvider } from "./BackendPicker";
-import { ProviderBadge } from "./ComposerPickers";
+import { AcpToolLogo } from "./BackendPicker";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import { draftTabProject } from "./sessionTabs";
 import type { Workbench } from "./workbench";
 import { Dot, Pill, Spinner, tip } from "./widgets";
 import { RestartAgentDialog } from "./WorkspaceDialogs";
-
-function AcpTabLogo(props: { wb: Workbench; toolId?: string; provider?: string }) {
-  const brand = computed(() => {
-    const tool = props.wb.settings()?.acp.tools.find((item) => item.id === props.toolId);
-    return acpProvider(props.toolId ?? "", tool?.name || props.provider || "", tool?.presetId);
-  });
-  return <ProviderBadge provider={brand()} modelId={brand()} size={TYPE.title} />;
-}
 
 function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: string }) {
   const { wb, p, id, projectId } = props;
@@ -62,7 +53,7 @@ function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: str
         style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 1, height: "100%" }}
       >
         <If when={!!wb.draftToolId(projectId)} else={<Icon icon={Sparkles} size={12.5} style={{ color: p.brand, flexShrink: 0 }} />}>
-          {() => <AcpTabLogo wb={wb} toolId={wb.draftToolId(projectId)} />}
+          {() => <AcpToolLogo wb={wb} toolId={wb.draftToolId(projectId)} />}
         </If>
         <Text style={{
           fontSize: 12.5, lineHeight: 16, fontWeight: active() ? 600 : 500, letterSpacing: -0.1,
@@ -381,7 +372,7 @@ function SessionTabPill(props: {
           {() => <Icon icon={Pin} size={10.5} style={{ color: p.warning, flexShrink: 0 }} />}
         </If>
         <If when={nonPiBackend() === "acp"}>
-          {() => <AcpTabLogo wb={wb} toolId={session()?.acpToolId} provider={session()?.provider} />}
+          {() => <AcpToolLogo wb={wb} toolId={session()?.acpToolId} provider={session()?.provider} />}
         </If>
         <If when={!!nonPiBackend() && nonPiBackend() !== "acp"}>
           {() => (

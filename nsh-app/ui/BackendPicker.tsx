@@ -24,6 +24,14 @@ export function acpProvider(toolId: string, name: string, presetId?: string | nu
   return "acp";
 }
 
+export function AcpToolLogo(props: { wb: Workbench; toolId?: string; provider?: string }) {
+  const brand = computed(() => {
+    const tool = props.wb.settings()?.acp.tools.find((item) => item.id === props.toolId);
+    return acpProvider(props.toolId ?? "", tool?.name || props.provider || "", tool?.presetId);
+  });
+  return <ProviderBadge provider={brand()} modelId={brand()} size={TYPE.title} />;
+}
+
 /** 首发前可直接选任意已启用的标准 ACP 工具，不必先把它设为默认。 */
 export function BackendPicker(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;

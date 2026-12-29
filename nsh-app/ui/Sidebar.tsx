@@ -42,6 +42,7 @@ import {
 } from "nsh-icon-lucide";
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
 import { createProjectList, projectDropTarget } from "./projectOrder";
+import { AcpToolLogo } from "./BackendPicker";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
 import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
@@ -118,10 +119,7 @@ function groupSessionTreeByDate(
 export function acpBadgeLabel(session: Session): string {
   if (session.backend !== "acp") return "";
   const provider = session.provider?.trim();
-  if (provider && provider.toLowerCase() !== "acp") {
-    return provider.length > 14 ? `${provider.slice(0, 13)}…` : provider;
-  }
-  return "ACP";
+  return provider && provider.toLowerCase() !== "acp" ? provider : "ACP";
 }
 
 function shortModel(model: string): string {
@@ -291,19 +289,11 @@ function SessionRow(props: {
             {session.title}
           </Text>
           <If when={!!acpTag && !!props.compact}>
-            <View
-              style={{
-                paddingHorizontal: SPACE.xs,
-                borderRadius: 4,
-                borderCurve: "continuous",
-                backgroundColor: p.ash,
-                flexShrink: 0,
-              }}
-            >
-              <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 500, color: p.graphite, fontFamily: FONT_SANS }}>
-                {acpTag}
-              </Text>
-            </View>
+            {() => (
+              <View accessible accessibilityLabel={acpTag} tooltip={tip(p, acpTag)} style={{ flexShrink: 0 }}>
+                <AcpToolLogo wb={wb} toolId={session.acpToolId} provider={session.provider} />
+              </View>
+            )}
           </If>
           <If when={showSubagentTag && !!props.compact}>
             <View
