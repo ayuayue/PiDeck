@@ -1882,6 +1882,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::set_thinking(&payload)?.to_string())
             }
         }
+        "chat.set_config_option" => {
+            if current_chat_backend() == "acp" {
+                Ok(acp::set_config_option(&payload)?.to_string())
+            } else {
+                Err("当前会话后端不支持 ACP 配置项".to_owned())
+            }
+        }
         "chat.sync" => {
             if current_chat_backend() == "acp" {
                 Ok(acp::sync()?.to_string())

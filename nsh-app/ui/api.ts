@@ -282,9 +282,35 @@ export interface TodoItem {
   status: "pending" | "running" | "completed";
 }
 
+export interface AcpConfigOptionValue {
+  value: string;
+  name: string;
+  description?: string;
+  group?: string;
+}
+
+export interface AcpConfigOption {
+  id: string;
+  name: string;
+  description?: string;
+  category?: string;
+  type: "select" | "boolean" | string;
+  currentValue: string | boolean;
+  options?: AcpConfigOptionValue[];
+}
+
+export interface AcpHistoryState {
+  model?: ModelInfo | null;
+  thinkingLevel?: string | null;
+  configOptions?: AcpConfigOption[];
+  models?: ModelInfo[];
+}
+
 export interface HistoryResponse {
   /** pi 当前分支的最后一次选模或回复，不受分页影响。 */
   branchModel?: Pick<ModelInfo, "provider" | "id">;
+  /** ACP 归档最近一次记录的模型、思考与预设参数快照。 */
+  acpState?: AcpHistoryState | null;
   /** 未提供时按工具记录推算；空数组表示计划已清空。 */
   todos?: TodoItem[];
   /** 首屏之前的用户发言索引，不包含工具结果或原图。 */
@@ -494,6 +520,7 @@ export interface ChatState {
   sessionId?: string | null;
   model?: ModelInfo | null;
   thinkingLevel?: string | null;
+  configOptions?: AcpConfigOption[];
   retry?: ChatRetryState | null;
   updatedAt?: number;
   stats?: SessionStats | null;
@@ -994,8 +1021,9 @@ export interface PideckApi {
   chatAbort(runtimeId?: number): Promise<{ ok: boolean }>;
   chatAnswer(runtimeId: number, id: string, answer: TaskAnswer): Promise<{ ok: boolean }>;
   chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
-  chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState }>;
-  chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState }>;
+  chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
+  chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
+  chatSetConfigOption?(configId: string, value: string | boolean): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
   chatCompact(customInstructions?: string): Promise<{ ok: boolean; compaction?: unknown; state?: ChatState }>;
   chatSync(runtimeId?: number): Promise<{ state: ChatState }>;
   chatRuntimes(): Promise<ChatRuntimesResponse>;
@@ -1154,8 +1182,10 @@ export const coreApi: PideckApi = {
   chatAnswer: (runtimeId, id, answer) => request<{ ok: boolean }>("chat.answer", { runtimeId, id, answer }),
   chatPermission: (id, optionId) => request<{ ok: boolean }>("chat.permission", { id, optionId }),
   chatSetModel: (provider, modelId) =>
-    request<{ ok: boolean; state: ChatState }>("chat.set_model", { provider, modelId }),
-  chatSetThinking: (level) => request<{ ok: boolean; state: ChatState }>("chat.set_thinking", { level }),
+    request<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>("chat.set_model", { provider, modelId }),
+  chatSetThinking: (level) => request<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>("chat.set_thinking", { level }),
+  chatSetConfigOption: (configId, value) =>
+    request<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>("chat.set_config_option", { configId, value }),
   chatCompact: (customInstructions) =>
     request<{ ok: boolean; compaction?: unknown; state?: ChatState }>("chat.compact", {
       ...(customInstructions?.trim() ? { customInstructions } : {}),

@@ -718,3 +718,173 @@ test("侧栏子代理默认折叠可展开收起，且加载更多后支持收�
   expect(app.shows("label:加载更多聊天会话")).toBe(true);
   expect(app.shows("label:收起聊天会话")).toBe(false);
 });
+
+test("打开带归档快照的 ACP 会话直接恢复自身模型/思考/预设且不被 pi 目录污染，旧归档自动补拉一次", async () => {
+  const acpModels = [
+    { provider: "Claude Agent", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", reasoning: true },
+    { provider: "Claude Agent", id: "claude-opus-4-6", name: "Claude Opus 4.6", reasoning: true },
+  ];
+  const archivedOptions = [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select" as const,
+      currentValue: "claude-sonnet-4-6",
+      options: acpModels.map((m) => ({ value: m.id, name: m.name })),
+    },
+    {
+      id: "thought_level",
+      name: "Thinking",
+      category: "thought_level",
+      type: "select" as const,
+      currentValue: "high",
+      options: [
+        { value: "low", name: "Low" },
+        { value: "high", name: "High" },
+      ],
+    },
+    {
+      id: "mode",
+      name: "Mode",
+      category: "mode",
+      type: "select" as const,
+      currentValue: "code",
+      options: [
+        { value: "code", name: "Code" },
+        { value: "plan", name: "Plan" },
+      ],
+    },
+  ];
+  const chatOpenCalls: string[] = [];
+  const configCalls: Array<{ id: string; value: string | boolean }> = [];
+  const acpHydrated = makeSession("acp-hydrated", "p1", {
+    title: "新归档 ACP",
+    backend: "acp",
+    source: "acp",
+    provider: "Claude Agent",
+    model: "claude-sonnet-4-6",
+    filePath: "",
+    archivePath: "C:\\state\\acp\\acp-hydrated.json",
+    acpToolId: "one",
+    acpResumable: true,
+  });
+  const acpLegacy = makeSession("acp-legacy", "p1", {
+    title: "旧归档 ACP",
+    backend: "acp",
+    source: "acp",
+    provider: "Claude Agent",
+    model: "claude-sonnet-4-6",
+    filePath: "",
+    archivePath: "C:\\state\\acp\\acp-legacy.json",
+    acpToolId: "one",
+    acpResumable: true,
+  });
+  const piSession = makeSession("pi-1", "p1", { title: "普通 pi 会话", filePath: "pi-1.jsonl" });
+
+  let liveOptions: import("./ui/api").AcpConfigOption[] = archivedOptions.map((o) => ({ ...o }));
+  const api = makeBaseApi({
+    settingsGet: async () => backendSettings("pi"),
+    sessions: async () => ({ sessions: [acpHydrated, acpLegacy, piSession], total: 3, hasMore: false, offset: 0, limit: 50 }),
+    history: async (_file, _limit, archive) => {
+      if (archive?.includes("acp-hydrated")) {
+        return {
+          sessionId: "acp-hydrated",
+          cwd: "C:\\work\\alpha",
+          items: [{ id: "u1", kind: "user", text: "你好" }],
+          total: 1,
+          start: 0,
+          hasMore: false,
+          acpState: {
+            model: acpModels[0],
+            models: acpModels,
+            thinkingLevel: "high",
+            configOptions: archivedOptions,
+          },
+        };
+      }
+      return {
+        sessionId: archive ? "acp-legacy" : "pi-1",
+        cwd: "C:\\work\\alpha",
+        items: [{ id: "u1", kind: "user", text: "旧会话" }],
+        total: 1,
+        start: 0,
+        hasMore: false,
+      };
+    },
+    chatOpen: async (_projectId, _file, options) => {
+      chatOpenCalls.push(options?.sessionId ?? options?.acpToolId ?? options?.backend ?? "");
+      return {
+        reused: false,
+        engineId: 77,
+        cursor: 0,
+        models: acpModels,
+        events: [],
+        state: {
+          status: "ready",
+          streaming: false,
+          sessionFile: null,
+          sessionId: options?.sessionId ?? "acp-live",
+          model: acpModels[0],
+          thinkingLevel: "high",
+          configOptions: liveOptions,
+        },
+      };
+    },
+    chatSetConfigOption: async (configId, value) => {
+      configCalls.push({ id: configId, value });
+      liveOptions = liveOptions.map((o) => (o.id === configId ? { ...o, currentValue: value } : o));
+      return {
+        ok: true,
+        models: acpModels,
+        state: {
+          status: "ready",
+          streaming: false,
+          sessionFile: null,
+          sessionId: "acp-hydrated",
+          model: acpModels[0],
+          thinkingLevel: "high",
+          configOptions: liveOptions,
+        },
+      };
+    },
+  });
+
+  const wb = createWorkbench(api);
+  try {
+    await bootWorkbench(wb);
+    // 初始在 pi 首页，使用 pi 目录
+    expect(wb.chat.models().map((m) => m.id)).toEqual(["deepseek-v4", "gpt-5.4"]);
+
+    // 1. 切到带 acpState 的 ACP 会话：无需启动进程即可还原自身模型、思考和预设，且不出现 pi 模型
+    wb.selectSession("acp-hydrated");
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(chatOpenCalls).toEqual([]);
+    expect(wb.chat.model()?.id).toBe("claude-sonnet-4-6");
+    expect(wb.chat.models().map((m) => m.id)).toEqual(["claude-sonnet-4-6", "claude-opus-4-6"]);
+    expect(wb.chat.thinkingLevel()).toBe("high");
+    expect(wb.chat.configOptions().find((o) => o.id === "mode")?.currentValue).toBe("code");
+
+    // 2. 在未启动运行时修改预设：先乐观更新，自动启动 ACP 运行时并把修改同步给后端
+    await wb.setConfigOption("mode", "plan");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(chatOpenCalls).toEqual(["acp-hydrated"]);
+    expect(configCalls).toEqual([{ id: "mode", value: "plan" }]);
+    expect(wb.chat.configOptions().find((o) => o.id === "mode")?.currentValue).toBe("plan");
+
+    // 3. 切回 pi 会话：恢复 pi 模型目录并清空 ACP configOptions
+    wb.selectSession("pi-1");
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(wb.chat.models().map((m) => m.id)).toEqual(["deepseek-v4", "gpt-5.4"]);
+    expect(wb.chat.configOptions()).toEqual([]);
+
+    // 4. 打开缺少 acpState 的旧版 ACP 归档：自动连接一次以恢复真实模型与预设
+    wb.selectSession("acp-legacy");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(chatOpenCalls).toEqual(["acp-hydrated", "acp-legacy"]);
+    expect(wb.chat.models().map((m) => m.id)).toEqual(["claude-sonnet-4-6", "claude-opus-4-6"]);
+    expect(wb.chat.configOptions().some((o) => o.id === "mode")).toBe(true);
+  } finally {
+    wb.goHome();
+  }
+});

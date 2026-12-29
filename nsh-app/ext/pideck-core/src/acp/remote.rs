@@ -102,7 +102,7 @@ fn snapshot(engine: &AcpEngine, reused: bool) -> Value {
     json!({
         "backend":"acp", "engineId":engine.id, "reused":reused,
         "cursor":shared.cursor, "events":shared.permissions.iter().map(|p| &p.event).collect::<Vec<_>>(),
-        "liveMessages":live, "state":shared.to_json(), "models":*engine.models.lock().unwrap(),
+        "liveMessages":live, "state":shared.to_json(), "models":shared.models, "commands":shared.commands,
     })
 }
 
@@ -232,6 +232,7 @@ pub(crate) fn action(id: u64, op: &str, body: &Value) -> Result<Value, String> {
         "permission" => permission_for(&engine, body),
         "model" => model_for(&engine, body),
         "thinking" => thinking_for(&engine, body),
+        "config_option" => config_option_for(&engine, body),
         _ => Err("不支持的 ACP 操作".into()),
     };
     if result.is_err() && !engine.alive() {
@@ -265,7 +266,6 @@ mod engine {
             shared: Arc::new(Mutex::new(state)),
             pending: Arc::default(),
             closed: Arc::default(),
-            models: Mutex::default(),
             capabilities: Mutex::default(),
         })
     }

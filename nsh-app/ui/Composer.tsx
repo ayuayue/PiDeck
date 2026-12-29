@@ -17,8 +17,16 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { FileEntry } from "./api";
-import { BackendPicker } from "./BackendPicker";
-import { ModelDropdown, ThinkingDropdown } from "./ComposerPickers";
+import { acpProvider, BackendPicker } from "./BackendPicker";
+import {
+  AcpConfigOptionDropdown,
+  AcpPresetsDropdown,
+  extraAcpConfigOptions,
+  ModelDropdown,
+  ProviderBadge,
+  ThinkingDropdown,
+  thinkingOptions,
+} from "./ComposerPickers";
 import { GoalBanner, goalStatusTone } from "./GoalPanel";
 import { computeGoalProgress, goalStatusLabel } from "./goalMode";
 import type { Palette } from "./theme";
@@ -277,7 +285,16 @@ export function Composer(props: {
   const toolbarWidth = signal<number>(LAYOUT.contentMax);
   const compact = () => toolbarWidth() < LAYOUT.actionMin * 2;
   const backend = () => wb.usesAcp() ? "ACP" : "pi";
-  const acpTool = () => wb.settings()?.acp.tools.find((tool) => tool.id === wb.draftToolId())?.name ?? "ACP";
+  const activeAcpTool = () => {
+    const toolId = wb.view() === "session" ? wb.selectedSession()?.acpToolId : wb.draftToolId();
+    return wb.settings()?.acp.tools.find((tool) => tool.id === toolId) ?? null;
+  };
+  const acpTool = () => activeAcpTool()?.name ?? wb.selectedSession()?.provider ?? "ACP";
+  const acpToolProvider = () => acpProvider(activeAcpTool()?.id ?? "", acpTool(), activeAcpTool()?.presetId);
+  const acpExtras = computed(() => extraAcpConfigOptions(wb.chat.configOptions()));
+  const hasThinking = computed(() => thinkingOptions(wb).length > 0);
+  const hasAcpModel = () => wb.chat.models().length > 0 || !!wb.chat.model() || !!wb.selectedSession()?.model;
+  const hasAnyAcpPreset = () => hasAcpModel() || hasThinking() || acpExtras().length > 0;
   const placeholder = () => {
     if (props.disabled) return "该会话不可续聊，请在当前项目新建会话";
     if (wb.view() === "session") return `给 ${backend()} 发指令…（/ 命令 · @ 引用文件 · Enter 发送）`;
@@ -1014,14 +1031,103 @@ export function Composer(props: {
                 </If>
               </View>
             </If>
-            <If when={wb.usesAcp() && wb.view() !== "session" && wb.chat.status() !== "ready"}
+            <If
+              when={wb.usesAcp()}
               else={
                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0, flexShrink: 1 }}>
                   <ModelDropdown wb={wb} p={p} displayName={() => modelName() || wb.selectedSession()?.model || ""} />
                   <ThinkingDropdown wb={wb} p={p} />
                 </View>
-              }>
-              {() => <Text style={{ fontSize: TYPE.caption, color: p.slate, numberOfLines: 1, flexShrink: 1 }}>{acpTool()}</Text>}
+              }
+            >
+              {() => (
+                <If
+                  when={!hasAnyAcpPreset()}
+                  else={
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0, flexShrink: 1 }}>
+                      <If when={hasAcpModel() || wb.chat.preparing()}>
+                        <ModelDropdown
+                          wb={wb}
+                          p={p}
+                          displayName={() => modelName() || wb.selectedSession()?.model || acpTool()}
+                          fallbackProvider={acpToolProvider}
+                        />
+                      </If>
+                      <If when={hasThinking()}>
+                        <ThinkingDropdown wb={wb} p={p} />
+                      </If>
+                      <If when={acpExtras().length > 0}>
+                        {() => (
+                          <If
+                            when={!compact() && acpExtras()[0]?.type === "select"}
+                            else={
+                              <AcpPresetsDropdown
+                                wb={wb}
+                                p={p}
+                                options={acpExtras}
+                                label={() =>
+                                  acpExtras().length === 1 ? acpExtras()[0].name : `预设 · ${acpExtras().length}`
+                                }
+                              />
+                            }
+                          >
+                            {() => (
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
+                                <AcpConfigOptionDropdown wb={wb} p={p} option={() => acpExtras()[0]} />
+                                <If when={acpExtras().length > 1}>
+                                  <AcpPresetsDropdown
+                                    wb={wb}
+                                    p={p}
+                                    options={() => acpExtras().slice(1)}
+                                    label={() => `预设 · ${acpExtras().length - 1}`}
+                                  />
+                                </If>
+                              </View>
+                            )}
+                          </If>
+                        )}
+                      </If>
+                      <If when={wb.chat.preparing() && wb.chat.models().length === 0 && wb.chat.configOptions().length === 0}>
+                        <Spinner p={p} color={p.graphite} size={11} />
+                      </If>
+                    </View>
+                  }
+                >
+                  {() => (
+                    <View
+                      role="button"
+                      accessible
+                      accessibilityLabel={`加载 ${acpTool()} 模型与预设`}
+                      tooltip={tip(p, wb.chat.preparing() ? `正在加载 ${acpTool()} 预设…` : `点击加载 ${acpTool()} 的模型与预设参数`)}
+                      onPress={() => {
+                        if (!props.disabled && !wb.chat.preparing()) wb.warmupEngine(true);
+                      }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: GAP.tight,
+                        paddingHorizontal: SPACE.xs,
+                        paddingVertical: SPACE.xs,
+                        borderRadius: RADIUS.control,
+                        borderCurve: "continuous",
+                        flexShrink: 1,
+                        minWidth: 0,
+                        ...EASE_OUT,
+                      }}
+                      hoverStyle={{ backgroundColor: props.disabled ? "transparent" : p.ashHover }}
+                      activeStyle={{ backgroundColor: props.disabled ? "transparent" : p.ashActive }}
+                    >
+                      <ProviderBadge provider={acpToolProvider()} modelId={acpToolProvider()} size={16} />
+                      <Text style={{ fontSize: TYPE.caption, color: p.slate, numberOfLines: 1, flexShrink: 1 }}>
+                        {acpTool()}
+                      </Text>
+                      <If when={wb.chat.preparing()}>
+                        <Spinner p={p} color={p.graphite} size={11} />
+                      </If>
+                    </View>
+                  )}
+                </If>
+              )}
             </If>
 
             {/* 目标模式触发器 */}

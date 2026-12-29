@@ -173,6 +173,10 @@ fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String>
         "title": title,
         "createdAt": shared.created_at,
         "updatedAt": updated_at,
+        "model": shared.model,
+        "thinkingLevel": shared.thinking_level,
+        "configOptions": shared.config_options,
+        "models": shared.models,
         "messages": shared.messages,
     });
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -266,6 +270,7 @@ struct ReplayState {
 
 #[derive(Clone)]
 struct AcpShared {
+    tool_name: String,
     permissions: Vec<PendingPermission>,
     cancelling: bool,
     cursor: u64,
@@ -278,6 +283,12 @@ struct AcpShared {
     archive_path: String,
     model: Option<Value>,
     thinking_level: Option<String>,
+    models: Vec<Value>,
+    commands: Vec<Value>,
+    config_options: Vec<Value>,
+    mode_uses_legacy: bool,
+    model_config_id: Option<String>,
+    thought_config_id: Option<String>,
     updated_at: f64,
     messages: Vec<Value>,
     turn_blocks: Vec<Value>,
@@ -290,6 +301,7 @@ struct AcpShared {
 impl AcpShared {
     fn new() -> Self {
         Self {
+            tool_name: String::new(),
             permissions: Vec::new(),
             cancelling: false,
             cursor: 0,
@@ -302,6 +314,12 @@ impl AcpShared {
             archive_path: String::new(),
             model: None,
             thinking_level: None,
+            models: Vec::new(),
+            commands: Vec::new(),
+            config_options: Vec::new(),
+            mode_uses_legacy: false,
+            model_config_id: None,
+            thought_config_id: None,
             updated_at: now_ms(),
             messages: Vec::new(),
             turn_blocks: Vec::new(),
@@ -352,6 +370,7 @@ impl AcpShared {
             "sessionId": self.session_id,
             "model": self.model,
             "thinkingLevel": self.thinking_level,
+            "configOptions": self.config_options,
             "retry": Value::Null,
             "updatedAt": self.updated_at,
         })
@@ -370,7 +389,6 @@ struct AcpEngine {
     pending: Arc<Mutex<HashMap<u64, Sender<Value>>>>,
     shared: Arc<Mutex<AcpShared>>,
     closed: Arc<AtomicBool>,
-    models: Mutex<Vec<Value>>,
     capabilities: Mutex<Value>,
 }
 
@@ -808,7 +826,30 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
     let Some(update) = params.get("update") else { return };
     let kind = update.get("sessionUpdate").and_then(Value::as_str).unwrap_or_default();
     let mut s = shared.lock().unwrap();
-    if params["sessionId"].as_str().is_some_and(|id| id != s.acp_session_id) { return; }
+    if params["sessionId"].as_str().is_some_and(|id| !s.acp_session_id.is_empty() && id != s.acp_session_id) {
+        return;
+    }
+    // 元数据/配置更新可能在 session/load 重放期或空闲期推送，必须优先吸收。
+    match kind {
+        "config_option_update" => {
+            apply_config_option_update(&mut s, update);
+            return;
+        }
+        "current_mode_update" => {
+            if let Some(mode) = update.get("currentModeId").and_then(Value::as_str).filter(|m| !m.is_empty()) {
+                apply_current_mode(&mut s, mode);
+                if s.streaming {
+                    s.push(json!({ "kind": "notice", "tone": "muted", "text": format!("ACP 会话模式：{mode}") }));
+                }
+            }
+            return;
+        }
+        "available_commands_update" => {
+            apply_available_commands(&mut s, update);
+            return;
+        }
+        _ => {}
+    }
     if s.replay.active {
         handle_replay_update(&mut s, update);
         return;
@@ -883,13 +924,6 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
                 }
             }
         }
-        "current_mode_update" => {
-            if let Some(mode) = update.get("currentModeId").and_then(Value::as_str) {
-                s.push(json!({ "kind": "notice", "tone": "muted", "text": format!("ACP 会话模式：{mode}") }));
-            }
-        }
-        "config_option_update" => {}
-        "available_commands_update" => {}
         _ => {}
     }
 }
@@ -1136,66 +1170,406 @@ fn find_tool(state_dir: &Path, tool_id: &str) -> Result<AcpToolConfig, String> {
         })
 }
 
-fn extract_models(session_result: &Value, tool_name: &str) -> Vec<Value> {
+fn infer_option_category(id: &str, raw_category: Option<&str>) -> String {
+    if let Some(cat) = raw_category.map(str::trim).filter(|s| !s.is_empty()) {
+        return cat.to_owned();
+    }
+    match id {
+        "model" => "model".to_owned(),
+        "thought_level" | "reasoning_effort" | "thinking_level" => "thought_level".to_owned(),
+        "mode" => "mode".to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn is_model_option(option: &Value) -> bool {
+    let cat = option.get("category").and_then(Value::as_str).unwrap_or_default();
+    let id = option.get("id").and_then(Value::as_str).unwrap_or_default();
+    cat == "model" || id == "model"
+}
+
+fn is_thought_option(option: &Value) -> bool {
+    let cat = option.get("category").and_then(Value::as_str).unwrap_or_default();
+    let id = option.get("id").and_then(Value::as_str).unwrap_or_default();
+    cat == "thought_level" || matches!(id, "thought_level" | "reasoning_effort" | "thinking_level")
+}
+
+fn is_mode_option(option: &Value) -> bool {
+    let cat = option.get("category").and_then(Value::as_str).unwrap_or_default();
+    let id = option.get("id").and_then(Value::as_str).unwrap_or_default();
+    cat == "mode" || id == "mode"
+}
+
+fn normalize_select_values(raw: &Value) -> Vec<Value> {
+    let Some(list) = raw.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let push_entry = |out: &mut Vec<Value>, item: &Value, group: Option<&str>| {
+        let value = item
+            .get("value")
+            .or_else(|| item.get("id"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        if value.is_empty() {
+            return;
+        }
+        let name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(value);
+        let mut entry = json!({
+            "value": value,
+            "name": name,
+        });
+        if let Some(desc) = item.get("description").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            entry["description"] = json!(desc);
+        }
+        if let Some(group_name) = group.map(str::trim).filter(|s| !s.is_empty()) {
+            entry["group"] = json!(group_name);
+        }
+        out.push(entry);
+    };
+    for item in list {
+        if let Some(inner) = item.get("options").and_then(Value::as_array) {
+            let group = item
+                .get("name")
+                .or_else(|| item.get("group"))
+                .and_then(Value::as_str);
+            for v in inner {
+                push_entry(&mut out, v, group);
+            }
+        } else {
+            push_entry(&mut out, item, item.get("group").and_then(Value::as_str));
+        }
+    }
+    out
+}
+
+fn normalize_config_option(raw: &Value) -> Option<Value> {
+    let id = raw.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?;
+    let name = raw
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(id);
+    let category = infer_option_category(id, raw.get("category").and_then(Value::as_str));
+    let raw_type = raw.get("type").and_then(Value::as_str).unwrap_or_default();
+    let is_boolean = raw_type == "boolean"
+        || (raw_type.is_empty()
+            && raw.get("options").is_none()
+            && raw.get("currentValue").is_some_and(Value::is_boolean));
+    let mut obj = if is_boolean {
+        let current = raw.get("currentValue").and_then(Value::as_bool).unwrap_or(false);
+        json!({
+            "id": id,
+            "name": name,
+            "category": category,
+            "type": "boolean",
+            "currentValue": current,
+        })
+    } else {
+        let options = normalize_select_values(raw.get("options").unwrap_or(&Value::Null));
+        let current = match raw.get("currentValue") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Bool(b)) => b.to_string(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => options
+                .first()
+                .and_then(|o| o.get("value"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        };
+        json!({
+            "id": id,
+            "name": name,
+            "category": category,
+            "type": "select",
+            "currentValue": current,
+            "options": options,
+        })
+    };
+    if let Some(desc) = raw.get("description").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        obj["description"] = json!(desc);
+    }
+    Some(obj)
+}
+
+fn normalize_modes_option(modes: &Value) -> Option<Value> {
+    let list = modes.get("availableModes").and_then(Value::as_array)?;
+    if list.is_empty() {
+        return None;
+    }
+    let options: Vec<Value> = list
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?;
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id);
+            let mut entry = json!({ "value": id, "name": name });
+            if let Some(desc) = item.get("description").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                entry["description"] = json!(desc);
+            }
+            Some(entry)
+        })
+        .collect();
+    if options.is_empty() {
+        return None;
+    }
+    let current = modes
+        .get("currentModeId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| options.first().and_then(|o| o.get("value")).and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    Some(json!({
+        "id": "mode",
+        "name": "模式",
+        "category": "mode",
+        "type": "select",
+        "currentValue": current,
+        "options": options,
+    }))
+}
+
+fn extract_legacy_models(session_result: &Value, tool_name: &str, reasoning: bool) -> (Vec<Value>, Option<String>) {
     let mut models = Vec::new();
-    if let Some(list) = session_result
-        .get("models")
-        .and_then(|m| m.get("availableModels"))
-        .and_then(Value::as_array)
-    {
+    let Some(models_obj) = session_result.get("models") else {
+        return (models, None);
+    };
+    let current_id = models_obj
+        .get("currentModelId")
+        .or_else(|| models_obj.get("currentModel"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if let Some(list) = models_obj.get("availableModels").and_then(Value::as_array) {
         for item in list {
             let id = item
                 .get("modelId")
                 .or_else(|| item.get("id"))
                 .and_then(Value::as_str)
+                .map(str::trim)
                 .unwrap_or_default();
             if id.is_empty() {
                 continue;
             }
-            let name = item.get("name").and_then(Value::as_str).unwrap_or(id);
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id);
             models.push(json!({
                 "provider": tool_name,
                 "id": id,
                 "name": name,
-                "reasoning": false,
+                "reasoning": reasoning,
             }));
         }
     }
-    if models.is_empty() {
-        if let Some(options) = session_result.get("configOptions").and_then(Value::as_array) {
-            for option in options {
-                let id = option.get("id").and_then(Value::as_str).unwrap_or_default();
-                if id != "model" {
+    (models, current_id)
+}
+
+fn find_model_entry(models: &[Value], tool_name: &str, model_id: &str, reasoning: bool) -> Value {
+    models
+        .iter()
+        .find(|m| m.get("id").and_then(Value::as_str) == Some(model_id))
+        .cloned()
+        .unwrap_or_else(|| {
+            json!({
+                "provider": tool_name,
+                "id": model_id,
+                "name": model_id,
+                "reasoning": reasoning,
+            })
+        })
+}
+
+fn sync_derived_from_config(shared: &mut AcpShared) {
+    let thought_opt = shared.config_options.iter().find(|o| is_thought_option(o)).cloned();
+    shared.thought_config_id = thought_opt
+        .as_ref()
+        .and_then(|o| o.get("id").and_then(Value::as_str))
+        .map(str::to_owned);
+    if let Some(thought) = thought_opt.as_ref() {
+        let level = thought
+            .get("currentValue")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        shared.thinking_level = level;
+    }
+    let has_reasoning = shared.thought_config_id.is_some();
+
+    let model_opt = shared.config_options.iter().find(|o| is_model_option(o)).cloned();
+    shared.model_config_id = model_opt
+        .as_ref()
+        .and_then(|o| o.get("id").and_then(Value::as_str))
+        .map(str::to_owned);
+    if let Some(opt) = model_opt.as_ref() {
+        let mut models = Vec::new();
+        if let Some(values) = opt.get("options").and_then(Value::as_array) {
+            for v in values {
+                let id = v.get("value").and_then(Value::as_str).unwrap_or_default();
+                if id.is_empty() {
                     continue;
                 }
-                let mut push_values = |values: &[Value]| {
-                    for item in values {
-                        if let Some(inner) = item.get("options").and_then(Value::as_array) {
-                            for v in inner {
-                                let value = v.get("value").and_then(Value::as_str).unwrap_or_default();
-                                if value.is_empty() {
-                                    continue;
-                                }
-                                let name = v.get("name").and_then(Value::as_str).unwrap_or(value);
-                                models.push(json!({ "provider": tool_name, "id": value, "name": name, "reasoning": false }));
-                            }
-                        } else {
-                            let value = item.get("value").and_then(Value::as_str).unwrap_or_default();
-                            if value.is_empty() {
-                                continue;
-                            }
-                            let name = item.get("name").and_then(Value::as_str).unwrap_or(value);
-                            models.push(json!({ "provider": tool_name, "id": value, "name": name, "reasoning": false }));
-                        }
-                    }
-                };
-                if let Some(values) = option.get("options").and_then(Value::as_array) {
-                    push_values(values);
-                }
+                let name = v.get("name").and_then(Value::as_str).unwrap_or(id);
+                models.push(json!({
+                    "provider": shared.tool_name,
+                    "id": id,
+                    "name": name,
+                    "reasoning": has_reasoning,
+                }));
             }
         }
+        if !models.is_empty() {
+            shared.models = models;
+        }
+        if let Some(current) = opt
+            .get("currentValue")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            shared.model = Some(find_model_entry(&shared.models, &shared.tool_name, current, has_reasoning));
+        }
+    } else if has_reasoning {
+        for m in &mut shared.models {
+            m["reasoning"] = json!(true);
+        }
+        if let Some(m) = shared.model.as_mut() {
+            m["reasoning"] = json!(true);
+        }
     }
-    models
+}
+
+fn apply_setup_state(shared: &mut AcpShared, setup_result: &Value) {
+    let mut options: Vec<Value> = setup_result
+        .get("configOptions")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(normalize_config_option).collect())
+        .unwrap_or_default();
+
+    let has_config_mode = options.iter().any(is_mode_option);
+    if !has_config_mode {
+        if let Some(modes) = setup_result.get("modes") {
+            if let Some(mode_opt) = normalize_modes_option(modes) {
+                options.push(mode_opt);
+                shared.mode_uses_legacy = true;
+            }
+        }
+    } else {
+        shared.mode_uses_legacy = false;
+    }
+
+    if !options.is_empty() {
+        shared.config_options = options;
+    } else if let Some(current_mode) = setup_result
+        .get("modes")
+        .and_then(|m| m.get("currentModeId"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        apply_current_mode(shared, current_mode);
+    }
+
+    sync_derived_from_config(shared);
+
+    let has_reasoning = shared.thought_config_id.is_some();
+    let (legacy_models, legacy_current_id) = extract_legacy_models(setup_result, &shared.tool_name, has_reasoning);
+    if shared.model_config_id.is_none() {
+        if !legacy_models.is_empty() {
+            shared.models = legacy_models;
+        }
+        if let Some(current_id) = legacy_current_id {
+            shared.model = Some(find_model_entry(&shared.models, &shared.tool_name, &current_id, has_reasoning));
+        } else if shared.model.is_none() {
+            shared.model = shared.models.first().cloned();
+        }
+    } else if shared.models.is_empty() && !legacy_models.is_empty() {
+        shared.models = legacy_models;
+    }
+    shared.updated_at = now_ms();
+}
+
+fn apply_config_option_update(shared: &mut AcpShared, update: &Value) {
+    if let Some(list) = update.get("configOptions").and_then(Value::as_array) {
+        let mut next: Vec<Value> = list.iter().filter_map(normalize_config_option).collect();
+        let incoming_has_mode = next.iter().any(is_mode_option);
+        if incoming_has_mode {
+            shared.mode_uses_legacy = false;
+        } else if shared.mode_uses_legacy {
+            if let Some(existing_mode) = shared.config_options.iter().find(|o| is_mode_option(o)).cloned() {
+                next.push(existing_mode);
+            }
+        }
+        shared.config_options = next;
+        sync_derived_from_config(shared);
+        shared.updated_at = now_ms();
+        return;
+    }
+    let single = update.get("configOption").unwrap_or(update);
+    if let Some(opt) = normalize_config_option(single) {
+        let id = opt.get("id").and_then(Value::as_str).unwrap_or_default();
+        if let Some(existing) = shared
+            .config_options
+            .iter_mut()
+            .find(|o| o.get("id").and_then(Value::as_str) == Some(id))
+        {
+            *existing = opt;
+        } else {
+            shared.config_options.push(opt);
+        }
+        sync_derived_from_config(shared);
+        shared.updated_at = now_ms();
+    }
+}
+
+fn apply_current_mode(shared: &mut AcpShared, mode: &str) {
+    if let Some(existing) = shared.config_options.iter_mut().find(|o| is_mode_option(o)) {
+        existing["currentValue"] = json!(mode);
+        shared.updated_at = now_ms();
+    }
+}
+
+fn apply_available_commands(shared: &mut AcpShared, update: &Value) {
+    let Some(list) = update.get("availableCommands").and_then(Value::as_array) else {
+        return;
+    };
+    let commands: Vec<Value> = list
+        .iter()
+        .filter_map(|item| {
+            let name = item.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?;
+            let description = item.get("description").and_then(Value::as_str).unwrap_or_default();
+            Some(json!({
+                "name": name,
+                "description": description,
+                "source": "acp",
+            }))
+        })
+        .collect();
+    shared.commands = commands;
+    shared.updated_at = now_ms();
+}
+
+fn persist_archive_if_exists(engine: &AcpEngine, shared: &AcpShared) {
+    if !shared.archive_path.is_empty() && Path::new(&shared.archive_path).is_file() {
+        let _ = persist_archive(engine, shared);
+    }
 }
 
 fn spawn_engine(
@@ -1226,6 +1600,7 @@ fn spawn_engine(
 
     if let Some(meta) = resume.as_ref() {
         let mut s = shared.lock().unwrap();
+        s.tool_name = tool.name.clone();
         s.session_id = Some(meta.id.clone());
         s.acp_session_id = meta.acp_session_id.clone();
         s.archive_path = meta.archive_path.clone();
@@ -1233,6 +1608,7 @@ fn spawn_engine(
         s.created_at = meta.created_at;
     } else {
         let mut s = shared.lock().unwrap();
+        s.tool_name = tool.name.clone();
         s.session_id = Some(new_session_id());
         s.created_at = now_ms();
         s.archive_path = String::new();
@@ -1275,7 +1651,6 @@ fn spawn_engine(
         pending,
         shared: shared.clone(),
         closed,
-        models: Mutex::new(Vec::new()),
         capabilities: Mutex::new(Value::Null),
     });
 
@@ -1312,11 +1687,25 @@ fn spawn_engine(
     let mut fallback_notice = false;
     let mut replay_updated = false;
     if let Some(meta) = resume.as_ref() {
-        // 无论 session/load 是否受支持，先把本地归档消息载入内存：
+        // 无论 session/load 是否受支持，先把本地归档消息与上次配置载入内存：
         // 恢复成功后继续追加，回退到新会话时也不会丢掉旧归档内容。
         if let Some(payload) = load_archive_meta(&meta.archive_path) {
             let messages = payload.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
-            shared.lock().unwrap().messages = messages;
+            let mut s = shared.lock().unwrap();
+            s.messages = messages;
+            if let Some(opts) = payload.get("configOptions").and_then(Value::as_array) {
+                s.config_options = opts.iter().filter_map(normalize_config_option).collect();
+            }
+            if let Some(models) = payload.get("models").and_then(Value::as_array) {
+                s.models = models.clone();
+            }
+            if let Some(model) = payload.get("model").filter(|v| v.is_object()) {
+                s.model = Some(model.clone());
+            }
+            if let Some(level) = payload.get("thinkingLevel").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+                s.thinking_level = Some(level.to_owned());
+            }
+            sync_derived_from_config(&mut s);
         }
         if load_supported {
             shared.lock().unwrap().replay = ReplayState { active: true, ..Default::default() };
@@ -1388,14 +1777,11 @@ fn spawn_engine(
         }
     }
 
-    let models = extract_models(&setup_result, &tool.name);
-    {
+    let should_persist_archive = {
         let mut s = shared.lock().unwrap();
+        apply_setup_state(&mut s, &setup_result);
         s.status = "ready".to_owned();
         s.updated_at = now_ms();
-        if let Some(first) = models.first() {
-            s.model = Some(first.clone());
-        }
         s.archive_path = archive_path_for(state_dir, s.session_id.as_deref().unwrap_or_default())
             .to_string_lossy()
             .into_owned();
@@ -1406,14 +1792,14 @@ fn spawn_engine(
                 "text": "当前 ACP 工具不支持恢复原会话，已开启新的 ACP 会话（本地归档仍保留）"
             }));
         }
-    }
-    if replay_updated {
+        replay_updated || (resume.is_some() && Path::new(&s.archive_path).is_file())
+    };
+    if should_persist_archive {
         let snapshot = shared.lock().unwrap().clone();
         let _ = persist_archive(&engine, &snapshot);
     }
 
     *engine.capabilities.lock().unwrap() = caps;
-    *engine.models.lock().unwrap() = models;
     Ok(engine)
 }
 
@@ -1493,16 +1879,17 @@ fn poll_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
         "events": events,
         "skipped": skipped,
         "state": shared.to_json(),
-        "models": engine.models.lock().unwrap().clone(),
+        "models": shared.models,
+        "commands": shared.commands,
     }))
 }
 
 pub fn state() -> Result<Value, String> {
     let Some(engine) = desktop() else {
-        return Ok(json!({ "state": { "status": "idle", "streaming": false }, "models": [] }));
+        return Ok(json!({ "state": { "status": "idle", "streaming": false }, "models": [], "commands": [] }));
     };
     let shared = engine.shared.lock().unwrap();
-    Ok(json!({ "cursor": shared.cursor, "state": shared.to_json(), "models": engine.models.lock().unwrap().clone() }))
+    Ok(json!({ "cursor": shared.cursor, "state": shared.to_json(), "models": shared.models, "commands": shared.commands }))
 }
 
 fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
@@ -1712,27 +2099,59 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
 }
 
 fn model_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
-    let model_id = body.get("modelId").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let model_id = body.get("modelId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     if model_id.is_empty() {
         return Err("缺少 modelId".to_owned());
     }
-    let acp_session_id = engine.shared.lock().unwrap().acp_session_id.clone();
-    engine.request(
-        "session/set_config_option",
-        json!({ "sessionId": acp_session_id, "configId": "model", "value": model_id }),
-        Duration::from_secs(15),
-    )?;
-    {
+    let (acp_session_id, model_config_id) = {
+        let shared = engine.shared.lock().unwrap();
+        (shared.acp_session_id.clone(), shared.model_config_id.clone())
+    };
+    let result = if let Some(config_id) = model_config_id.as_deref() {
+        match engine.request(
+            "session/set_config_option",
+            json!({ "sessionId": acp_session_id, "configId": config_id, "value": model_id }),
+            Duration::from_secs(15),
+        ) {
+            Ok(res) => res,
+            Err(err) if err.contains("（-32601）") => engine.request(
+                "session/set_model",
+                json!({ "sessionId": acp_session_id, "modelId": model_id }),
+                Duration::from_secs(15),
+            )?,
+            Err(err) => return Err(err),
+        }
+    } else {
+        match engine.request(
+            "session/set_model",
+            json!({ "sessionId": acp_session_id, "modelId": model_id }),
+            Duration::from_secs(15),
+        ) {
+            Ok(res) => res,
+            Err(err) if err.contains("（-32601）") => engine.request(
+                "session/set_config_option",
+                json!({ "sessionId": acp_session_id, "configId": "model", "value": model_id }),
+                Duration::from_secs(15),
+            )?,
+            Err(err) => return Err(err),
+        }
+    };
+    let snapshot = {
         let mut shared = engine.shared.lock().unwrap();
-        shared.model = Some(json!({
-            "provider": engine.tool.name,
-            "id": model_id,
-            "name": model_id,
-            "reasoning": false,
-        }));
-        shared.updated_at = now_ms();
-    }
-    Ok(json!({ "ok": true, "state": engine.state_json() }))
+        if result.get("configOptions").is_some() {
+            apply_config_option_update(&mut shared, &result);
+        } else {
+            let has_reasoning = shared.thought_config_id.is_some();
+            if let Some(opt) = shared.config_options.iter_mut().find(|o| is_model_option(o)) {
+                opt["currentValue"] = json!(model_id);
+            }
+            shared.model = Some(find_model_entry(&shared.models, &shared.tool_name, &model_id, has_reasoning));
+            shared.updated_at = now_ms();
+        }
+        shared.clone()
+    };
+    persist_archive_if_exists(engine, &snapshot);
+    Ok(json!({ "ok": true, "state": snapshot.to_json(), "models": snapshot.models }))
 }
 
 pub fn set_thinking(body: &Value) -> Result<Value, String> {
@@ -1740,22 +2159,100 @@ pub fn set_thinking(body: &Value) -> Result<Value, String> {
 }
 
 fn thinking_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
-    let level = body.get("level").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let level = body.get("level").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
     if level.is_empty() {
         return Err("缺少 thinking level".to_owned());
     }
-    let acp_session_id = engine.shared.lock().unwrap().acp_session_id.clone();
-    engine.request(
+    let (acp_session_id, config_id) = {
+        let shared = engine.shared.lock().unwrap();
+        (
+            shared.acp_session_id.clone(),
+            shared
+                .thought_config_id
+                .clone()
+                .unwrap_or_else(|| "thought_level".to_owned()),
+        )
+    };
+    let result = engine.request(
         "session/set_config_option",
-        json!({ "sessionId": acp_session_id, "configId": "thought_level", "value": level }),
+        json!({ "sessionId": acp_session_id, "configId": config_id, "value": level }),
         Duration::from_secs(10),
     )?;
-    {
-        let mut state = engine.shared.lock().unwrap();
-        state.thinking_level = Some(level);
-        state.updated_at = now_ms();
+    let snapshot = {
+        let mut shared = engine.shared.lock().unwrap();
+        if result.get("configOptions").is_some() {
+            apply_config_option_update(&mut shared, &result);
+        } else {
+            if let Some(opt) = shared.config_options.iter_mut().find(|o| is_thought_option(o)) {
+                opt["currentValue"] = json!(level);
+            }
+            shared.thinking_level = Some(level);
+            shared.updated_at = now_ms();
+        }
+        shared.clone()
+    };
+    persist_archive_if_exists(engine, &snapshot);
+    Ok(json!({ "ok": true, "state": snapshot.to_json(), "models": snapshot.models }))
+}
+
+pub fn set_config_option(body: &Value) -> Result<Value, String> {
+    config_option_for(desktop().ok_or("还没有打开 ACP 会话")?.as_ref(), body)
+}
+
+fn config_option_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
+    let config_id = body
+        .get("configId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if config_id.is_empty() {
+        return Err("缺少 configId".to_owned());
     }
-    Ok(json!({ "ok": true, "state": engine.state_json() }))
+    let value = body.get("value").cloned().unwrap_or(Value::Null);
+    if !value.is_string() && !value.is_boolean() {
+        return Err("缺少有效的配置项值".to_owned());
+    }
+    let (acp_session_id, use_legacy_mode) = {
+        let shared = engine.shared.lock().unwrap();
+        (
+            shared.acp_session_id.clone(),
+            shared.mode_uses_legacy && config_id == "mode",
+        )
+    };
+    let result = if use_legacy_mode {
+        let mode_id = value.as_str().ok_or("模式值必须是字符串")?;
+        engine.request(
+            "session/set_mode",
+            json!({ "sessionId": acp_session_id, "modeId": mode_id }),
+            Duration::from_secs(15),
+        )?
+    } else {
+        engine.request(
+            "session/set_config_option",
+            json!({ "sessionId": acp_session_id, "configId": config_id, "value": value }),
+            Duration::from_secs(15),
+        )?
+    };
+    let snapshot = {
+        let mut shared = engine.shared.lock().unwrap();
+        if result.get("configOptions").is_some() {
+            apply_config_option_update(&mut shared, &result);
+        } else {
+            if let Some(opt) = shared
+                .config_options
+                .iter_mut()
+                .find(|o| o.get("id").and_then(Value::as_str) == Some(config_id.as_str()))
+            {
+                opt["currentValue"] = value;
+            }
+            sync_derived_from_config(&mut shared);
+            shared.updated_at = now_ms();
+        }
+        shared.clone()
+    };
+    persist_archive_if_exists(engine, &snapshot);
+    Ok(json!({ "ok": true, "state": snapshot.to_json(), "models": snapshot.models }))
 }
 
 pub fn sync() -> Result<Value, String> {
@@ -2510,7 +3007,7 @@ rl.on('line', (line) => {
         };
         let engine = spawn_engine("p1", &project.to_string_lossy(), tool.clone(), None, &state, false).expect("handshake");
         assert_eq!(engine.shared.lock().unwrap().to_json()["status"], "ready");
-        assert_eq!(engine.models.lock().unwrap().len(), 1);
+        assert_eq!(engine.shared.lock().unwrap().models.len(), 1);
         remote::set_desktop(Some(engine));
         send(&json!({ "message": "你好" })).unwrap();
         let mut cursor = 0u64;
@@ -2600,5 +3097,136 @@ rl.on('line', (line) => {
         assert!(items.iter().any(|item| item["kind"] == "assistant" && item["blocks"].to_string().contains("第二答")));
         engine2.stop();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn setup_state_normalizes_config_options_modes_and_models() {
+        let mut shared = AcpShared::new();
+        shared.tool_name = "Codex ACP".to_owned();
+        let setup = json!({
+            "configOptions": [
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "type": "select",
+                    "currentValue": "gpt-5.4",
+                    "options": [
+                        {
+                            "name": "Default",
+                            "options": [
+                                { "value": "gpt-5.4", "name": "GPT-5.4" },
+                                { "value": "o3", "name": "o3", "description": "Deep reasoning" }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "reasoning_effort",
+                    "name": "Reasoning Effort",
+                    "category": "thought_level",
+                    "type": "select",
+                    "currentValue": "xhigh",
+                    "options": [
+                        { "value": "low", "name": "Low" },
+                        { "value": "high", "name": "High" },
+                        { "value": "xhigh", "name": "Extra High" }
+                    ]
+                },
+                {
+                    "id": "sandbox",
+                    "name": "Sandbox",
+                    "type": "select",
+                    "currentValue": "workspace-write",
+                    "options": [
+                        { "value": "read-only", "name": "Read Only" },
+                        { "value": "workspace-write", "name": "Workspace Write" }
+                    ]
+                },
+                {
+                    "id": "web_search",
+                    "name": "Web Search",
+                    "type": "boolean",
+                    "currentValue": true
+                }
+            ],
+            "modes": {
+                "currentModeId": "auto",
+                "availableModes": [
+                    { "id": "ask", "name": "Ask" },
+                    { "id": "auto", "name": "Auto", "description": "Auto approve" }
+                ]
+            }
+        });
+
+        apply_setup_state(&mut shared, &setup);
+        assert_eq!(shared.model_config_id.as_deref(), Some("model"));
+        assert_eq!(shared.thought_config_id.as_deref(), Some("reasoning_effort"));
+        assert_eq!(shared.thinking_level.as_deref(), Some("xhigh"));
+        assert_eq!(shared.models.len(), 2);
+        assert_eq!(shared.models[0]["id"], "gpt-5.4");
+        assert_eq!(shared.models[0]["reasoning"], true);
+        assert_eq!(shared.model.as_ref().and_then(|m| m["id"].as_str()), Some("gpt-5.4"));
+        assert!(shared.mode_uses_legacy);
+        assert_eq!(shared.config_options.len(), 5);
+        assert!(shared.config_options.iter().any(|o| o["id"] == "mode" && o["currentValue"] == "auto"));
+        assert!(shared.config_options.iter().any(|o| o["id"] == "web_search" && o["type"] == "boolean" && o["currentValue"] == true));
+
+        // 实时推送 config_option_update（不含 legacy mode 时应保留 legacy mode，并更新派生模型/思考）
+        apply_config_option_update(
+            &mut shared,
+            &json!({
+                "configOptions": [
+                    {
+                        "id": "model",
+                        "name": "Model",
+                        "category": "model",
+                        "type": "select",
+                        "currentValue": "o3",
+                        "options": [
+                            { "value": "gpt-5.4", "name": "GPT-5.4" },
+                            { "value": "o3", "name": "o3" }
+                        ]
+                    },
+                    {
+                        "id": "reasoning_effort",
+                        "name": "Reasoning Effort",
+                        "category": "thought_level",
+                        "type": "select",
+                        "currentValue": "low",
+                        "options": [
+                            { "value": "low", "name": "Low" },
+                            { "value": "high", "name": "High" }
+                        ]
+                    }
+                ]
+            }),
+        );
+        assert_eq!(shared.model.as_ref().and_then(|m| m["id"].as_str()), Some("o3"));
+        assert_eq!(shared.thinking_level.as_deref(), Some("low"));
+        assert!(shared.config_options.iter().any(|o| o["id"] == "mode" && o["currentValue"] == "auto"));
+
+        apply_current_mode(&mut shared, "ask");
+        assert!(shared.config_options.iter().any(|o| o["id"] == "mode" && o["currentValue"] == "ask"));
+    }
+
+    #[test]
+    fn setup_state_respects_legacy_models_current_model_id() {
+        let mut shared = AcpShared::new();
+        shared.tool_name = "Claude ACP".to_owned();
+        let setup = json!({
+            "models": {
+                "currentModelId": "claude-opus-4-6",
+                "availableModels": [
+                    { "modelId": "claude-sonnet-4-6", "name": "Sonnet 4.6" },
+                    { "modelId": "claude-opus-4-6", "name": "Opus 4.6" }
+                ]
+            }
+        });
+        apply_setup_state(&mut shared, &setup);
+        assert_eq!(shared.model_config_id, None);
+        assert_eq!(shared.models.len(), 2);
+        assert_eq!(shared.model.as_ref().and_then(|m| m["id"].as_str()), Some("claude-opus-4-6"));
+        assert_eq!(shared.model.as_ref().and_then(|m| m["name"].as_str()), Some("Opus 4.6"));
     }
 }

@@ -1,6 +1,18 @@
 import { expect, open, test } from "nsh/test";
 import type { ModelInfo } from "./ui/api";
-import { buildModelSections, modelFavoriteKey, providerMark, shortModelName, thinkingSliderIndex, THINKING_LEVELS } from "./ui/ComposerPickers";
+import {
+  buildModelSections,
+  extraAcpConfigOptions,
+  findAcpModelOption,
+  findAcpThoughtOption,
+  formatAcpConfigOptionValue,
+  modelFavoriteKey,
+  providerMark,
+  shortAcpOptionLabel,
+  shortModelName,
+  thinkingSliderIndex,
+  THINKING_LEVELS,
+} from "./ui/ComposerPickers";
 import {
   buildTimelineEntries,
   computeTimelinePaddingRight,
@@ -249,4 +261,86 @@ test("输入框模型与思考强度改为普通下拉，支持搜索、收藏�
   await app.press("label:高（high）");
   await app.waitUntil(() => app.texts().includes("更充分的推理"));
   expect(app.texts()).toContain("高 · high");
+});
+
+test("ACP configOptions 辅助函数正确区分 model、thought_level 与额外预设", () => {
+  const opts = [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select" as const,
+      currentValue: "claude-sonnet-4-6",
+      options: [{ value: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" }],
+    },
+    {
+      id: "thought_level",
+      name: "Thinking",
+      category: "thought_level",
+      type: "select" as const,
+      currentValue: "medium",
+      options: [{ value: "medium", name: "Medium" }],
+    },
+    {
+      id: "mode",
+      name: "Mode",
+      category: "mode",
+      type: "select" as const,
+      currentValue: "architect",
+      options: [{ value: "architect", name: "Architect" }],
+    },
+    {
+      id: "auto_approve",
+      name: "自动放行",
+      type: "boolean" as const,
+      currentValue: true,
+      options: [],
+    },
+  ];
+  expect(findAcpModelOption(opts)?.id).toBe("model");
+  expect(findAcpThoughtOption(opts)?.id).toBe("thought_level");
+  expect(extraAcpConfigOptions(opts).map((o) => o.id)).toEqual(["mode", "auto_approve"]);
+  expect(formatAcpConfigOptionValue(opts[2])).toBe("Architect");
+  expect(formatAcpConfigOptionValue(opts[3])).toBe("开启");
+  expect(shortAcpOptionLabel("这是一个非常长的模式名字测试截断效果", 8)).toBe("这是一个非常长…");
+});
+
+test("ACP 输入框加载原模型、思考强度与额外预设，不混入 pi 模型列表", async () => {
+  const app = await open("./testing/AcpComposerPreview.tsx", {
+    width: 1120,
+    height: 700,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts("id:acp-model-id").includes("claude-sonnet-4-6"), { timeout: 4000 });
+  expect(app.texts()).not.toContain("公益gpt · routing group");
+
+  // 1. 打开模型下拉：只展示 ACP 自身模型，不包含 pi 目录模型，且可切换
+  await app.press("label:切换模型");
+  await app.waitUntil(() => app.texts().includes("Claude Opus 4.6"), { timeout: 3000 });
+  expect(app.texts()).not.toContain("公益gpt · routing group");
+  await app.press("label:Claude Opus 4.6");
+  await app.waitUntil(() => app.texts("id:acp-model-id").includes("claude-opus-4-6"), { timeout: 3000 });
+
+  // 2. 打开思考强度下拉：仅展示 ACP 定义的档位（off / medium / max），不含 pi 的 xhigh
+  await app.press("label:切换思考强度");
+  await app.waitUntil(() => app.shows("label:最大（max）"), { timeout: 3000 });
+  expect(app.shows("label:超高（xhigh）")).toBe(false);
+  await app.press("label:最大（max）");
+  await app.waitUntil(() => app.texts("id:acp-thinking").includes("max"), { timeout: 3000 });
+  await app.keyboard.press("escape");
+
+  // 3. 切换输入框直出的首个 ACP 预设下拉（Mode）
+  await app.press("label:切换 Mode");
+  await app.waitUntil(() => app.shows("label:Mode Architect"), { timeout: 3000 });
+  await app.press("label:Mode Architect");
+  await app.waitUntil(() => app.texts("id:acp-mode").includes("architect"), { timeout: 3000 });
+
+  // 4. 打开「ACP 预设参数」浮层：可切换其余 select 预设与 boolean 开关
+  await app.press("label:ACP 预设参数");
+  await app.waitUntil(() => app.shows("label:审批策略 全自动"), { timeout: 3000 });
+  await app.press("label:审批策略 全自动");
+  await app.waitUntil(() => app.texts("id:acp-perm").includes("bypass"), { timeout: 3000 });
+  await app.press("label:自动放行只读工具");
+  await app.waitUntil(() => app.texts("id:acp-bool").includes("false"), { timeout: 3000 });
 });

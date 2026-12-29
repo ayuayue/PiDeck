@@ -1,5 +1,5 @@
 import { cleanup, computed, Image, keymap, List, Scroll, signal, Text, View, type ImageAsset, type InputRef } from "nsh";
-import { Input, Popover, Slider } from "nsh/base";
+import { Input, Popover, Slider, Switch } from "nsh/base";
 import { Icon } from "./icon";
 import { Check, ChevronDown, ChevronUp, Layers, Lightbulb, Search, Settings, Star, X } from "nsh-icon-lucide";
 import acpLogo from "../assets/brands/acp.svg";
@@ -26,10 +26,10 @@ import opencodeLogo from "../assets/brands/opencode.svg";
 import cursorLogo from "../assets/brands/cursor.svg";
 import piLogo from "../assets/brands/pi.svg";
 import qwenLogo from "../assets/brands/qwen.svg";
-import type { ModelInfo } from "./api";
+import type { AcpConfigOption, AcpConfigOptionValue, ModelInfo } from "./api";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -140,13 +140,90 @@ export function providerMark(provider: string, modelId = "", name = ""): Provide
   };
 }
 
+const THINKING_LABEL_BY_LEVEL = new Map(THINKING_LEVELS.map((item) => [item.level, item.label]));
+
+export function findAcpModelOption(options: readonly AcpConfigOption[]): AcpConfigOption | null {
+  return (
+    options.find((opt) => opt.category === "model") ??
+    options.find((opt) => opt.id.toLowerCase() === "model") ??
+    null
+  );
+}
+
+export function findAcpThoughtOption(options: readonly AcpConfigOption[]): AcpConfigOption | null {
+  const isThought = (opt: AcpConfigOption) =>
+    opt.type === "select" &&
+    Array.isArray(opt.options) &&
+    opt.options.length > 0 &&
+    (opt.category === "thought_level" ||
+      ["thought_level", "reasoning_effort", "thinking", "thinking_level"].includes(opt.id.toLowerCase()));
+  return (
+    options.find((opt) => opt.category === "thought_level" && isThought(opt)) ??
+    options.find(isThought) ??
+    null
+  );
+}
+
+export function extraAcpConfigOptions(options: readonly AcpConfigOption[]): AcpConfigOption[] {
+  const modelOpt = findAcpModelOption(options);
+  const thoughtOpt = findAcpThoughtOption(options);
+  const extras = options.filter((opt) => opt !== modelOpt && opt !== thoughtOpt);
+  return extras.sort((a, b) => {
+    const aMode = a.category === "mode" || a.id.toLowerCase() === "mode" ? 0 : 1;
+    const bMode = b.category === "mode" || b.id.toLowerCase() === "mode" ? 0 : 1;
+    return aMode - bMode;
+  });
+}
+
+export function formatAcpConfigOptionValue(option: AcpConfigOption): string {
+  if (option.type === "boolean" || typeof option.currentValue === "boolean") {
+    return option.currentValue ? "开启" : "关闭";
+  }
+  const current = String(option.currentValue ?? "");
+  const matched = option.options?.find((item) => item.value === current);
+  return matched?.name || current || "默认";
+}
+
+export function shortAcpOptionLabel(name: string, max = 16): string {
+  const clean = name.trim();
+  if (!clean) return "默认";
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function acpThinkingLabel(item: AcpConfigOptionValue): string {
+  const key = item.value.trim().toLowerCase();
+  const normalizedName = item.name.trim().toLowerCase();
+  const mapped = THINKING_LABEL_BY_LEVEL.get(key);
+  if (
+    mapped &&
+    (!normalizedName ||
+      normalizedName === key ||
+      /^(off|none|minimal|low|medium|high|xhigh|extra high|max)$/.test(normalizedName))
+  ) {
+    return mapped;
+  }
+  return item.name || item.value;
+}
+
 export function thinkingOptions(wb: Workbench) {
+  if (wb.usesAcp()) {
+    const thoughtOpt = findAcpThoughtOption(wb.chat.configOptions());
+    if (!thoughtOpt?.options?.length) return [];
+    return thoughtOpt.options.map((item) => ({
+      level: item.value,
+      label: acpThinkingLabel(item),
+      hint: item.description || "",
+    }));
+  }
   const all = wb.thinkingLevels();
-  const levels = supportedLevels(wb.usesAcp() ? null : wb.chat.model(), all.length ? all : undefined);
+  const levels = supportedLevels(wb.chat.model(), all.length ? all : undefined);
   return THINKING_LEVELS.filter((item) => levels.includes(item.level));
 }
 
 export function thinkingSliderIndex(level: string, levels: { level: string }[]): number {
+  if (levels.length === 0) return 0;
+  const exact = levels.findIndex((item) => item.level === level);
+  if (exact >= 0) return exact;
   const active = clampLevel(PI_LEVELS.includes(level) ? level : "medium", levels.map((item) => item.level));
   return Math.max(0, levels.findIndex((item) => item.level === active));
 }
@@ -233,8 +310,14 @@ export function ModelPickerPanel(props: {
   const activeIndex = signal(0);
   let searchRef: InputRef | null = null;
 
+  const isAcp = () => wb.usesAcp();
   const sections = computed(() =>
-    buildModelSections(wb.chat.models(), wb.favoriteModels(), query(), favoritesOnly()),
+    buildModelSections(
+      wb.chat.models(),
+      isAcp() ? [] : wb.favoriteModels(),
+      query(),
+      isAcp() ? false : favoritesOnly(),
+    ),
   );
   const flatModels = computed(() => sections().flatMap((section) => section.items));
   const favoriteSet = computed(() => new Set(wb.favoriteModels()));
@@ -346,47 +429,49 @@ export function ModelPickerPanel(props: {
               <Icon icon={X} size={11.5} style={{ color: p.mist }} />
             </View>
           </If>
-          <View
-            role="button"
-            accessible
-            accessibilityLabel={favoritesOnly() ? "显示全部模型" : "仅看收藏模型"}
-            tooltip={tip(p, favoritesOnly() ? "显示全部模型" : "仅看收藏模型")}
-            onPress={() => {
-              favoritesOnly.set(!favoritesOnly());
-              activeIndex.set(0);
-            }}
-            style={{
-              height: 24,
-              paddingHorizontal: SPACE.sm,
-              borderRadius: 6,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: GAP.tight,
-              flexShrink: 0,
-              backgroundColor: favoritesOnly() ? p.warningBg : p.ash,
-              borderWidth: 1,
-              borderColor: favoritesOnly() ? p.warningBorder : "transparent",
-              ...EASE_OUT,
-            }}
-            hoverStyle={{ backgroundColor: favoritesOnly() ? p.warningBg : p.ashHover }}
-          >
-            <Icon
-              icon={favoritesOnly() ? StarFilled : Star}
-              size={11.5}
-              style={{ color: favoritesOnly() ? p.warning : p.graphite }}
-            />
-            <Text
-              style={{
-                fontSize: 11,
-                lineHeight: 14,
-                fontWeight: 500,
-                color: favoritesOnly() ? p.warning : p.slate,
-                fontFamily: FONT_SANS,
+          <If when={!isAcp()}>
+            <View
+              role="button"
+              accessible
+              accessibilityLabel={favoritesOnly() ? "显示全部模型" : "仅看收藏模型"}
+              tooltip={tip(p, favoritesOnly() ? "显示全部模型" : "仅看收藏模型")}
+              onPress={() => {
+                favoritesOnly.set(!favoritesOnly());
+                activeIndex.set(0);
               }}
+              style={{
+                height: 24,
+                paddingHorizontal: SPACE.sm,
+                borderRadius: 6,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: GAP.tight,
+                flexShrink: 0,
+                backgroundColor: favoritesOnly() ? p.warningBg : p.ash,
+                borderWidth: 1,
+                borderColor: favoritesOnly() ? p.warningBorder : "transparent",
+                ...EASE_OUT,
+              }}
+              hoverStyle={{ backgroundColor: favoritesOnly() ? p.warningBg : p.ashHover }}
             >
-              收藏
-            </Text>
-          </View>
+              <Icon
+                icon={favoritesOnly() ? StarFilled : Star}
+                size={11.5}
+                style={{ color: favoritesOnly() ? p.warning : p.graphite }}
+              />
+              <Text
+                style={{
+                  fontSize: 11,
+                  lineHeight: 14,
+                  fontWeight: 500,
+                  color: favoritesOnly() ? p.warning : p.slate,
+                  fontFamily: FONT_SANS,
+                }}
+              >
+                收藏
+              </Text>
+            </View>
+          </If>
         </View>
 
         {/* 模型列表 */}
@@ -394,16 +479,45 @@ export function ModelPickerPanel(props: {
           when={flatModels().length > 0}
           else={
             <View style={{ alignItems: "center", justifyContent: "center", gap: GAP.related, paddingVertical: SPACE.gutter, paddingHorizontal: SPACE.lg }}>
-              <If when={wb.catalogSyncing() && wb.chat.models().length === 0}>
+              <If when={(isAcp() ? wb.chat.preparing() : wb.catalogSyncing()) && wb.chat.models().length === 0}>
                 <Spinner p={p} color={p.brand} size={13} />
               </If>
               <Text style={{ fontSize: 12, lineHeight: 17, color: p.mist, fontFamily: FONT_SANS }}>
-                {wb.catalogSyncing() && wb.chat.models().length === 0
-                  ? "正在同步模型列表…"
-                  : favoritesOnly() && wb.favoriteModels().length === 0
-                    ? "暂无收藏模型，点击星标即可收藏"
-                    : "没有匹配的模型"}
+                {isAcp()
+                  ? wb.chat.preparing()
+                    ? "正在连接 ACP 并读取模型…"
+                    : wb.chat.status() === "idle" || wb.chat.status() === "error"
+                      ? "尚未连接 ACP 运行时，点击下方加载预设"
+                      : "当前 ACP 工具未提供可切换模型"
+                  : wb.catalogSyncing() && wb.chat.models().length === 0
+                    ? "正在同步模型列表…"
+                    : favoritesOnly() && wb.favoriteModels().length === 0
+                      ? "暂无收藏模型，点击星标即可收藏"
+                      : "没有匹配的模型"}
               </Text>
+              <If when={isAcp() && (wb.chat.status() === "idle" || wb.chat.status() === "error") && !wb.chat.preparing()}>
+                <View
+                  role="button"
+                  accessible
+                  accessibilityLabel="立即加载 ACP 模型与预设"
+                  onPress={() => wb.warmupEngine(true)}
+                  style={{
+                    height: 28,
+                    paddingHorizontal: SPACE.md,
+                    borderRadius: RADIUS.control,
+                    backgroundColor: p.ash,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    ...EASE_OUT,
+                  }}
+                  hoverStyle={{ backgroundColor: p.ashHover }}
+                  activeStyle={{ backgroundColor: p.ashActive }}
+                >
+                  <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.inkStrong, fontFamily: FONT_SANS }}>
+                    立即加载 ACP 预设
+                  </Text>
+                </View>
+              </If>
             </View>
           }
         >
@@ -537,31 +651,33 @@ export function ModelPickerPanel(props: {
                                   <Icon icon={Check} size={13.5} style={{ color: p.brand, flexShrink: 0 }} />
                                 </If>
                               </View>
-                              <View
-                                role="button"
-                                accessible
-                                accessibilityLabel={isFav() ? `取消收藏 ${label()}` : `收藏 ${label()}`}
-                                tooltip={tip(p, isFav() ? "取消收藏" : "收藏模型")}
-                                onPress={() => void wb.toggleFavoriteModel(model().provider, model().id)}
-                                style={{
-                                  width: 28,
-                                  height: 28,
-                                  marginRight: SPACE.xs,
-                                  borderRadius: 6,
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  flexShrink: 0,
-                                  ...EASE_OUT,
-                                }}
-                                hoverStyle={{ backgroundColor: p.ashHover }}
-                                activeStyle={{ backgroundColor: p.ashActive }}
-                              >
-                                <Icon
-                                  icon={isFav() ? StarFilled : Star}
-                                  size={13}
-                                  style={{ color: isFav() ? p.warning : p.mist }}
-                                />
-                              </View>
+                              <If when={!isAcp()}>
+                                <View
+                                  role="button"
+                                  accessible
+                                  accessibilityLabel={isFav() ? `取消收藏 ${label()}` : `收藏 ${label()}`}
+                                  tooltip={tip(p, isFav() ? "取消收藏" : "收藏模型")}
+                                  onPress={() => void wb.toggleFavoriteModel(model().provider, model().id)}
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    marginRight: SPACE.xs,
+                                    borderRadius: 6,
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    flexShrink: 0,
+                                    ...EASE_OUT,
+                                  }}
+                                  hoverStyle={{ backgroundColor: p.ashHover }}
+                                  activeStyle={{ backgroundColor: p.ashActive }}
+                                >
+                                  <Icon
+                                    icon={isFav() ? StarFilled : Star}
+                                    size={13}
+                                    style={{ color: isFav() ? p.warning : p.mist }}
+                                  />
+                                </View>
+                              </If>
                             </View>
                           );
                         }}
@@ -588,10 +704,10 @@ export function ModelPickerPanel(props: {
             role="button"
             focusable
             accessible
-            accessibilityLabel="管理模型与供应商"
+            accessibilityLabel={isAcp() ? "管理 ACP 工具" : "管理模型与供应商"}
             onPress={() => {
               props.onClose();
-              wb.settingsCategory.set("models");
+              wb.settingsCategory.set(isAcp() ? "acp" : "models");
               wb.settingsOpen.set(true);
             }}
             style={{
@@ -609,7 +725,7 @@ export function ModelPickerPanel(props: {
           >
             <Icon icon={Settings} size={12.5} style={{ color: p.graphite }} />
             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>
-              模型与供应商设置…
+              {isAcp() ? "管理 ACP 工具…" : "模型与供应商设置…"}
             </Text>
           </View>
         </View>
@@ -621,6 +737,7 @@ export function ModelDropdown(props: {
   wb: Workbench;
   p: Palette;
   displayName: () => string;
+  fallbackProvider?: () => string;
 }) {
   const wb = props.wb;
   const p = props.p;
@@ -639,7 +756,11 @@ export function ModelDropdown(props: {
       onOpenChange={({ open: next }) => {
         open.set(next);
         if (next && wb.chat.models().length === 0) {
-          void wb.syncModelCatalog({ silent: true });
+          if (wb.usesAcp()) {
+            if ((wb.chat.status() === "idle" || wb.chat.status() === "error") && !wb.chat.preparing()) wb.warmupEngine(true);
+          } else {
+            void wb.syncModelCatalog({ silent: true });
+          }
         }
       }}
       onOpen={() => {
@@ -679,7 +800,7 @@ export function ModelDropdown(props: {
           activeStyle={{ backgroundColor: p.ashActive }}
         >
           <ProviderBadge
-            provider={wb.chat.model()?.provider || ""}
+            provider={wb.chat.model()?.provider || props.fallbackProvider?.() || ""}
             modelId={wb.chat.model()?.id}
             name={props.displayName()}
             size={16}
@@ -766,13 +887,22 @@ export function ThinkingPanel(props: { wb: Workbench; p: Palette }) {
   const p = props.p;
   const current = wb.chat.thinkingLevel;
   const items = computed(() => thinkingOptions(wb));
-  const index = () => thinkingSliderIndex(current() || "high", items());
+  const resolvedCurrent = () => {
+    const raw = current();
+    if (raw) return raw;
+    if (wb.usesAcp()) {
+      const opt = findAcpThoughtOption(wb.chat.configOptions());
+      return opt ? String(opt.currentValue ?? "") : "";
+    }
+    return "high";
+  };
+  const index = () => thinkingSliderIndex(resolvedCurrent(), items());
   const active = () => items()[index()] ?? items()[0];
   const progress = () => index() / Math.max(1, items().length - 1);
   const apply = (next: number) => {
     const list = items();
     const item = list[Math.max(0, Math.min(list.length - 1, Math.round(next)))];
-    if (item && item.level !== (current() || "high")) void wb.setThinking(item.level);
+    if (item && item.level !== resolvedCurrent()) void wb.setThinking(item.level);
   };
   return (
     <View style={{ width: "100%", padding: SPACE.md, gap: GAP.group }}>
@@ -899,7 +1029,12 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
           <Icon icon={Lightbulb} size={12.5} style={{ color: open() ? p.thinking : p.graphite, flexShrink: 0 }} />
           {() => {
             const items = levels();
-            const index = thinkingSliderIndex(current() || "high", items);
+            const raw =
+              current() ||
+              (wb.usesAcp()
+                ? String(findAcpThoughtOption(wb.chat.configOptions())?.currentValue ?? "")
+                : "high");
+            const index = thinkingSliderIndex(raw, items);
             const active = items[index] ?? items[0];
             return (
               <Text
@@ -911,7 +1046,7 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
                   fontFamily: FONT_SANS,
                 }}
               >
-                {active?.label || current() || "high"}
+                {active?.label || raw || "high"}
               </Text>
             );
           }}
@@ -927,6 +1062,523 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
       }
     >
       <ThinkingPanel wb={wb} p={p} />
+    </Popover>
+  );
+}
+
+function AcpSwitch(props: { p: Palette; checked: boolean; label: string; onChange: (next: boolean) => void }) {
+  const p = props.p;
+  const trackHeight = 20;
+  const thumbSize = 16;
+  return (
+    <Switch
+      checked={props.checked}
+      accessibilityLabel={props.label}
+      onChange={({ checked }) => props.onChange(checked)}
+      style={{
+        width: 36,
+        height: trackHeight,
+        borderRadius: 999,
+        padding: (trackHeight - thumbSize) / 2,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "flex-start",
+        backgroundColor: props.checked ? p.brand : p.ashActive,
+        flexShrink: 0,
+        ...EASE_OUT,
+      }}
+      thumbStyle={{
+        width: thumbSize,
+        height: thumbSize,
+        borderRadius: 999,
+        backgroundColor: p.paper,
+        boxShadow: p.shadowComposer,
+        transform: props.checked ? "translateX(16px)" : "translateX(0px)",
+        transitionProperty: "transform",
+        transitionDuration: 200,
+        transitionTimingFunction: "spring(360, 28)",
+      }}
+    />
+  );
+}
+
+function groupAcpOptionValues(items: readonly AcpConfigOptionValue[]) {
+  const groups: Array<{ group: string; items: AcpConfigOptionValue[] }> = [];
+  for (const item of items) {
+    const key = item.group ?? "";
+    const existing = groups.find((g) => g.group === key);
+    if (existing) existing.items.push(item);
+    else groups.push({ group: key, items: [item] });
+  }
+  return groups;
+}
+
+export function AcpConfigOptionDropdown(props: {
+  wb: Workbench;
+  p: Palette;
+  option: () => AcpConfigOption;
+}) {
+  const wb = props.wb;
+  const p = props.p;
+  const open = signal(false);
+  const currentLabel = () => formatAcpConfigOptionValue(props.option());
+  const groups = computed(() => groupAcpOptionValues(props.option().options ?? []));
+
+  return (
+    <Popover
+      open={open()}
+      placement="top"
+      align="start"
+      offset={SPACE.sm}
+      margin={SPACE.md}
+      closeOnEscape
+      closeOnPressOutside
+      onOpenChange={({ open: next }) => open.set(next)}
+      popupStyle={{
+        width: 280,
+        backgroundColor: p.paper,
+        borderWidth: 1,
+        borderColor: p.hairlineStrong,
+        borderRadius: RADIUS.panel,
+        borderCurve: "continuous",
+        boxShadow: p.shadowPopover,
+        overflow: "hidden",
+      }}
+      trigger={
+        <View
+          testID={`acp-config-trigger-${props.option().id}`}
+          role="button"
+          accessible
+          accessibilityLabel={`切换 ${props.option().name}`}
+          tooltip={tip(
+            p,
+            `${props.option().name}：${currentLabel()}${props.option().description ? ` · ${props.option().description}` : ""}`,
+          )}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.xs,
+            paddingVertical: SPACE.xs,
+            borderRadius: RADIUS.control,
+            borderCurve: "continuous",
+            maxWidth: 150,
+            backgroundColor: open() ? p.ashActive : "transparent",
+            ...EASE_OUT,
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon icon={Layers} size={12.5} style={{ color: open() ? p.inkStrong : p.graphite, flexShrink: 0 }} />
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 16,
+              fontWeight: 500,
+              color: open() ? p.inkStrong : p.slate,
+              fontFamily: FONT_SANS,
+              flexShrink: 1,
+              numberOfLines: 1,
+            }}
+          >
+            {shortAcpOptionLabel(currentLabel())}
+          </Text>
+          <Icon icon={open() ? ChevronUp : ChevronDown} size={11} style={{ color: p.mist, flexShrink: 0 }} />
+        </View>
+      }
+    >
+      <If when={open()}>
+        {() => (
+          <View style={{ width: "100%" }}>
+            <View
+              style={{
+                paddingHorizontal: SPACE.md,
+                paddingVertical: SPACE.sm,
+                borderBottomWidth: 1,
+                borderBottomColor: p.hairline,
+                gap: 2,
+              }}
+            >
+              <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
+                {props.option().name}
+              </Text>
+              <If when={!!props.option().description}>
+                <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 2 }}>
+                  {props.option().description}
+                </Text>
+              </If>
+            </View>
+            <Scroll style={{ maxHeight: 280 }}>
+              <View style={{ padding: SPACE.xs, gap: GAP.tight }}>
+                <Each of={groups()} key={(g) => g.group || "__default__"}>
+                  {(group) => (
+                    <View style={{ gap: GAP.tight }}>
+                      <If when={!!group().group}>
+                        <Text
+                          style={{
+                            paddingHorizontal: SPACE.sm,
+                            paddingTop: SPACE.xs,
+                            fontSize: 11,
+                            lineHeight: 14,
+                            fontWeight: 600,
+                            color: p.mist,
+                            fontFamily: FONT_SANS,
+                          }}
+                        >
+                          {group().group}
+                        </Text>
+                      </If>
+                      <Each of={group().items} key={(item) => item.value}>
+                        {(item) => {
+                          const selected = () => String(props.option().currentValue) === item().value;
+                          return (
+                            <View
+                              role="button"
+                              accessible
+                              accessibilityLabel={`${props.option().name} ${item().name}`}
+                              onPress={() => {
+                                open.set(false);
+                                void wb.setConfigOption(props.option().id, item().value);
+                              }}
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: GAP.related,
+                                paddingHorizontal: SPACE.sm,
+                                paddingVertical: 6,
+                                borderRadius: RADIUS.control,
+                                borderCurve: "continuous",
+                                backgroundColor: selected() ? p.brandSoft : "transparent",
+                                ...EASE_OUT,
+                              }}
+                              hoverStyle={{ backgroundColor: selected() ? p.brandSoft : p.ash }}
+                              activeStyle={{ backgroundColor: p.ashActive }}
+                            >
+                              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                <Text
+                                  style={{
+                                    fontSize: 12.5,
+                                    lineHeight: 17,
+                                    fontWeight: selected() ? 600 : 500,
+                                    color: selected() ? p.inkStrong : p.charcoal,
+                                    fontFamily: FONT_SANS,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {item().name}
+                                </Text>
+                                <If when={!!item().description}>
+                                  <Text
+                                    style={{
+                                      fontSize: 11,
+                                      lineHeight: 14,
+                                      color: p.mist,
+                                      fontFamily: FONT_SANS,
+                                      numberOfLines: 2,
+                                    }}
+                                  >
+                                    {item().description}
+                                  </Text>
+                                </If>
+                              </View>
+                              <If when={selected()}>
+                                <Icon icon={Check} size={13.5} style={{ color: p.brand, flexShrink: 0 }} />
+                              </If>
+                            </View>
+                          );
+                        }}
+                      </Each>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </Scroll>
+          </View>
+        )}
+      </If>
+    </Popover>
+  );
+}
+
+export function AcpPresetsDropdown(props: {
+  wb: Workbench;
+  p: Palette;
+  options: () => AcpConfigOption[];
+  label: () => string;
+}) {
+  const wb = props.wb;
+  const p = props.p;
+  const open = signal(false);
+
+  return (
+    <Popover
+      open={open()}
+      placement="top"
+      align="start"
+      offset={SPACE.sm}
+      margin={SPACE.md}
+      closeOnEscape
+      closeOnPressOutside
+      onOpenChange={({ open: next }) => open.set(next)}
+      popupStyle={{
+        width: 320,
+        backgroundColor: p.paper,
+        borderWidth: 1,
+        borderColor: p.hairlineStrong,
+        borderRadius: RADIUS.panel,
+        borderCurve: "continuous",
+        boxShadow: p.shadowPopover,
+        overflow: "hidden",
+      }}
+      trigger={
+        <View
+          testID="acp-presets-trigger"
+          role="button"
+          accessible
+          accessibilityLabel="ACP 预设参数"
+          tooltip={tip(p, "ACP 预设参数")}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: GAP.tight,
+            paddingHorizontal: SPACE.xs,
+            paddingVertical: SPACE.xs,
+            borderRadius: RADIUS.control,
+            borderCurve: "continuous",
+            backgroundColor: open() ? p.ashActive : "transparent",
+            ...EASE_OUT,
+          }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon icon={Settings} size={12.5} style={{ color: open() ? p.inkStrong : p.graphite, flexShrink: 0 }} />
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 16,
+              fontWeight: 500,
+              color: open() ? p.inkStrong : p.slate,
+              fontFamily: FONT_SANS,
+              numberOfLines: 1,
+            }}
+          >
+            {props.label()}
+          </Text>
+          <Icon icon={open() ? ChevronUp : ChevronDown} size={11} style={{ color: p.mist, flexShrink: 0 }} />
+        </View>
+      }
+    >
+      <If when={open()}>
+        {() => (
+          <View style={{ width: "100%" }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingHorizontal: SPACE.md,
+                paddingVertical: SPACE.sm,
+                borderBottomWidth: 1,
+                borderBottomColor: p.hairline,
+              }}
+            >
+              <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
+                ACP 预设参数
+              </Text>
+              <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+                {`${props.options().length} 项`}
+              </Text>
+            </View>
+            <Scroll style={{ maxHeight: 340 }}>
+              <View style={{ padding: SPACE.md, gap: GAP.group }}>
+                <Each of={props.options()} key={(opt) => opt.id}>
+                  {(opt) => {
+                    const isBool = () => opt().type === "boolean" || typeof opt().currentValue === "boolean";
+                    const choices = () => opt().options ?? [];
+                    const useChips = () =>
+                      choices().length > 0 &&
+                      choices().length <= 4 &&
+                      choices().every((item) => !item.description && item.name.length <= 18);
+                    return (
+                      <View style={{ gap: GAP.tight }}>
+                        <If
+                          when={isBool()}
+                          else={
+                            <View style={{ gap: GAP.tight }}>
+                              <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: GAP.related }}>
+                                <Text
+                                  style={{
+                                    fontSize: 12,
+                                    lineHeight: 16,
+                                    fontWeight: 600,
+                                    color: p.inkStrong,
+                                    fontFamily: FONT_SANS,
+                                    flex: 1,
+                                    minWidth: 0,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {opt().name}
+                                </Text>
+                                <Text
+                                  style={{
+                                    fontSize: 11,
+                                    lineHeight: 14,
+                                    color: p.graphite,
+                                    fontFamily: FONT_SANS,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {formatAcpConfigOptionValue(opt())}
+                                </Text>
+                              </View>
+                              <If when={!!opt().description}>
+                                <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+                                  {opt().description}
+                                </Text>
+                              </If>
+                              <If
+                                when={useChips()}
+                                else={
+                                  <View style={{ gap: 2 }}>
+                                    <Each of={choices()} key={(item) => item.value}>
+                                      {(item) => {
+                                        const selected = () => String(opt().currentValue) === item().value;
+                                        return (
+                                          <View
+                                            role="button"
+                                            accessible
+                                            accessibilityLabel={`${opt().name} ${item().name}`}
+                                            onPress={() => void wb.setConfigOption(opt().id, item().value)}
+                                            style={{
+                                              flexDirection: "row",
+                                              alignItems: "center",
+                                              gap: GAP.related,
+                                              paddingHorizontal: SPACE.sm,
+                                              paddingVertical: 5,
+                                              borderRadius: RADIUS.control,
+                                              borderCurve: "continuous",
+                                              backgroundColor: selected() ? p.brandSoft : p.canvasRaised,
+                                              borderWidth: 1,
+                                              borderColor: selected() ? p.brandBorder : p.hairline,
+                                              ...EASE_OUT,
+                                            }}
+                                            hoverStyle={{ backgroundColor: selected() ? p.brandSoft : p.ash }}
+                                          >
+                                            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                                              <Text
+                                                style={{
+                                                  fontSize: 12,
+                                                  lineHeight: 16,
+                                                  fontWeight: selected() ? 600 : 500,
+                                                  color: selected() ? p.inkStrong : p.charcoal,
+                                                  fontFamily: FONT_SANS,
+                                                  numberOfLines: 1,
+                                                }}
+                                              >
+                                                {item().name}
+                                              </Text>
+                                              <If when={!!item().description}>
+                                                <Text
+                                                  style={{
+                                                    fontSize: 10.5,
+                                                    lineHeight: 14,
+                                                    color: p.mist,
+                                                    fontFamily: FONT_SANS,
+                                                    numberOfLines: 2,
+                                                  }}
+                                                >
+                                                  {item().description}
+                                                </Text>
+                                              </If>
+                                            </View>
+                                            <If when={selected()}>
+                                              <Icon icon={Check} size={12.5} style={{ color: p.brand, flexShrink: 0 }} />
+                                            </If>
+                                          </View>
+                                        );
+                                      }}
+                                    </Each>
+                                  </View>
+                                }
+                              >
+                                {() => (
+                                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.tight }}>
+                                    <Each of={choices()} key={(item) => item.value}>
+                                      {(item) => {
+                                        const selected = () => String(opt().currentValue) === item().value;
+                                        return (
+                                          <View
+                                            role="button"
+                                            accessible
+                                            accessibilityLabel={`${opt().name} ${item().name}`}
+                                            onPress={() => void wb.setConfigOption(opt().id, item().value)}
+                                            style={{
+                                              height: 26,
+                                              paddingHorizontal: SPACE.sm,
+                                              borderRadius: RADIUS.control,
+                                              borderCurve: "continuous",
+                                              flexDirection: "row",
+                                              alignItems: "center",
+                                              gap: GAP.tight,
+                                              backgroundColor: selected() ? p.brandSoft : p.ash,
+                                              borderWidth: 1,
+                                              borderColor: selected() ? p.brandBorder : "transparent",
+                                              ...EASE_OUT,
+                                            }}
+                                            hoverStyle={{ backgroundColor: selected() ? p.brandSoft : p.ashHover }}
+                                          >
+                                            <Text
+                                              style={{
+                                                fontSize: 11.5,
+                                                lineHeight: 15,
+                                                fontWeight: selected() ? 600 : 500,
+                                                color: selected() ? p.inkStrong : p.slate,
+                                                fontFamily: FONT_SANS,
+                                              }}
+                                            >
+                                              {item().name}
+                                            </Text>
+                                          </View>
+                                        );
+                                      }}
+                                    </Each>
+                                  </View>
+                                )}
+                              </If>
+                            </View>
+                          }
+                        >
+                          {() => (
+                            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
+                              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
+                                  {opt().name}
+                                </Text>
+                                <If when={!!opt().description}>
+                                  <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+                                    {opt().description}
+                                  </Text>
+                                </If>
+                              </View>
+                              <AcpSwitch
+                                p={p}
+                                checked={Boolean(opt().currentValue)}
+                                label={opt().name}
+                                onChange={(checked) => void wb.setConfigOption(opt().id, checked)}
+                              />
+                            </View>
+                          )}
+                        </If>
+                      </View>
+                    );
+                  }}
+                </Each>
+              </View>
+            </Scroll>
+          </View>
+        )}
+      </If>
     </Popover>
   );
 }

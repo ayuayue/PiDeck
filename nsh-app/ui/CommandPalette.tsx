@@ -283,12 +283,16 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       wb.toggleDrawer();
     } else if (id === "action:model") {
       if (wb.chat.models().length > 0) wb.picker.set("model");
-      else {
+      else if (wb.usesAcp()) {
+        if (wb.chat.status() === "idle" && !wb.chat.preparing()) wb.warmupEngine();
+        wb.showToast(wb.chat.preparing() ? "正在加载 ACP 模型列表，请稍候再试" : "当前 ACP 会话暂无可切换模型", "info");
+      } else {
         void wb.syncModelCatalog({ silent: true });
         wb.showToast("正在同步模型列表，请稍候再试", "info");
       }
     } else if (id === "action:thinking") {
-      wb.picker.set("thinking");
+      if (thinkingOptions(wb).length > 0) wb.picker.set("thinking");
+      else wb.showToast("当前会话不支持调整思考强度", "info");
     } else if (id === "action:theme") {
       wb.toggleTheme();
     } else if (id.startsWith("theme:")) {

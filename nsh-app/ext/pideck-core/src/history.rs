@@ -432,6 +432,7 @@ struct SessionBranch {
 
 struct History {
     branch_model: Option<Value>,
+    acp_state: Option<Value>,
     todos: Option<Vec<Value>>,
     session_id: String,
     cwd: String,
@@ -466,6 +467,9 @@ impl History {
         });
         if before.is_none() && let Some(todos) = &self.todos {
             page["todos"] = json!(todos);
+        }
+        if before.is_none() && let Some(acp_state) = &self.acp_state {
+            page["acpState"] = acp_state.clone();
         }
         if turn_limit.is_some() && before.is_none() {
             let mut turns = Vec::new();
@@ -778,7 +782,7 @@ fn project_session(file_path: &str, with_items: bool) -> Result<History, String>
         }
     }
 
-    Ok(History { session_id, cwd, items, stats, todos, branch_model })
+    Ok(History { session_id, cwd, items, stats, todos, branch_model, acp_state: None })
 }
 
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
@@ -911,7 +915,26 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
         }
     }
 
-    Ok(History { session_id, cwd: String::new(), items, stats, todos: None, branch_model: None })
+    let mut acp_meta = serde_json::Map::new();
+    if let Some(model) = payload.get("model").filter(|v| v.is_object()) {
+        acp_meta.insert("model".to_owned(), model.clone());
+    }
+    if let Some(level) = payload.get("thinkingLevel").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        acp_meta.insert("thinkingLevel".to_owned(), json!(level));
+    }
+    if let Some(opts) = payload.get("configOptions").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+        acp_meta.insert("configOptions".to_owned(), Value::Array(opts.clone()));
+    }
+    if let Some(models) = payload.get("models").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+        acp_meta.insert("models".to_owned(), Value::Array(models.clone()));
+    }
+    let acp_state = if acp_meta.is_empty() {
+        None
+    } else {
+        Some(Value::Object(acp_meta))
+    };
+
+    Ok(History { session_id, cwd: String::new(), items, stats, todos: None, branch_model: None, acp_state })
 }
 
 #[cfg(test)]
@@ -1101,6 +1124,7 @@ mod tests {
         items.extend((1..=1200).map(|i| json!({"kind":"assistant", "id":i})));
         let history = History {
             branch_model: None,
+            acp_state: None,
             todos: None,
             session_id: String::new(),
             cwd: String::new(),
