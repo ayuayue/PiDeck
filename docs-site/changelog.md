@@ -10,6 +10,18 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.16.1
+
+发布时间：2026-12-30
+
+- 🚀 **自动任务工作台**
+- 🚀 **Diff 与文件预览升级**
+- 🚀 **技能沉淀历史管理**
+- ✨ **包体与加载优化**
+- ✨ **自动任务默认限额**
+- ✨ **视觉与样式一致性**
+- ✨ **关闭按钮样式统一**
+
 ## v0.16.0
 
 发布时间：2026-12-28

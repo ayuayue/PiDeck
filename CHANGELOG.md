@@ -1,3 +1,30 @@
+## v0.16.1 (2026-12-30)
+
+PiDeck 0.16.1 upgrades the automation workspace and Diff viewer, improves UI consistency and load performance, and fixes mobile QR pairing on HarmonyOS containers, Tailscale Serve setup guidance, and ACP stuck queues after stopping a turn.
+
+### 🚀 New Features
+- **Automation Workspace** — Rebuilt the automation task workspace with task creation from both AI conversations and the page.
+- **Diff and file preview upgrade** — Standardized on @pierre/diffs 1.7.3 with Chinese UI, read-only and Diff search, inline comment summaries, and refined file and Diff visuals.
+- **Skill proposal history** — Improved skill proposal lifecycle management and history record deletion.
+
+### ✨ Improvements
+- **Bundle and load performance** — Split large settings and panel components, lazy-load editors and icon packs, and trim stylesheet bundle size.
+- **Automation default limits** — Automation tasks have no default run limit, with settings simplified to time, Token, and cost caps.
+- **Visual and style consistency** — Tightened design tokens and style rules for consistent spacing and UI details.
+- **Close button consistency** — Added a circular close button to the image lightbox toolbar and unified browser tab close buttons to the shared circular style.
+
+### 🐛 Fixes
+- **QR pairing false rejection on HarmonyOS and similar containers** — Support Android WebViews that parse custom-scheme URLs non-standardly (such as HarmonyOS EasyAbroad), so valid QR codes no longer report invalid invitations and parse errors show the specific cause.
+- **Misleading Tailscale private connection error** — Report immediately with the official setup link when the tailnet has not enabled Serve / HTTPS, instead of waiting 12 seconds to show a generic network error.
+- **ACP stuck queue after stop** — Clear the cancelled state after stopping a turn so subsequent messages are not stuck in the send queue forever.
+- **Side task isolation** — Moved side-task ownership isolation into the state layer and unified session canvas backgrounds.
+- **Narrow settings layout** — Restored horizontal settings navigation at narrow widths (≤820px) and fixed narrow-row wrapping and duplicate search icons.
+- **Redundant appearance transitions** — Avoided redundant whole-window transitions for equivalent themes.
+- **Source control graph branch** — Source control graph now follows the current branch by default.
+- **Workspace identity persistence** — Closing a workspace only unbinds it without deleting project records, keeping project identity stable.
+- **Sidebar group details** — Restored child counts and nested lists for group sessions, allowed deleting draft agents created in groups, and tightened worktree indentation.
+- **Batch notification bursts** — Coalesced batch action toasts to avoid showing many notifications in a row.
+
 ## v0.16.0 (2026-12-28)
 
 PiDeck 0.16.0 adds session skill sediment, a full-screen setup guide, file icon themes, a unified multi-tab right sidebar, and configurable idle-session archiving, and fixes remote file overwrites, missing Wayland windows, Linux notifications, and sidebar clipping.

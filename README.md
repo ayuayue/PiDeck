@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.16.0-blue)
+![Version](https://img.shields.io/badge/version-0.16.1-blue)
 
 > 🐱 **作者的中转推荐：[猫猫API](https://api.caoayu.eu.org)**
 
@@ -94,21 +94,16 @@
 
 ## 📋 更新日志
 
-> **最新版本 v0.16.0**（2026-12-28）
+> **最新版本 v0.16.1**（2026-12-30）
 
-### v0.16.0 更新亮点
-- 🚀 **会话技能沉淀**
-- 🚀 **全屏启动引导**
-- 🚀 **文件图标主题**
-- 🚀 **统一多标签右侧栏**
-- 🚀 **闲置会话自动归档**
-- 🚀 **侧栏分组与快捷键**
-- 🚀 **消息操作**
-- 🚀 **MCP 预设**
-- ✨ **pi 1.12.0**
-- ✨ **品牌图标**
-- ✨ **运行性能**
-- ✨ **执行过程**
+### v0.16.1 更新亮点
+- 🚀 **自动任务工作台**
+- 🚀 **Diff 与文件预览升级**
+- 🚀 **技能沉淀历史管理**
+- ✨ **包体与加载优化**
+- ✨ **自动任务默认限额**
+- ✨ **视觉与样式一致性**
+- ✨ **关闭按钮样式统一**
 
 [查看完整更新日志 →](CHANGELOG.zh-CN.md)
 
