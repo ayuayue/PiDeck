@@ -115,7 +115,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			const startedAt = performance.now();
 			let frames = 0;
 			let frame = 0;
-			// 「人动手了」只认引擎判定过的真实输入（wheel/触摸/键盘），见 setUserScrollIntent。
+			// Interruption is reported by the shared viewport, not by a competing scroll listener.
 			// 不在这里自己挂 wheel/pointer 监听：那是 2026-09 已经拆掉的完结定位取消链的形状，
 			// 而且分不清「用户滚了」与「浏览器为锚定自行修正了 scrollTop」——后者恰恰是本循环
 			// 要补的那种漂移，误判成用户动手就等于这次跳转不修了。

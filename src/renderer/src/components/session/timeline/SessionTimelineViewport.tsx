@@ -25,6 +25,7 @@ import type { FlatTimelineViewportHandle } from "./FlatTimelineViewport";
 import { historyPagePins, readStoredHistoryClampedWheel, readStoredHistoryPageIntent, advanceStoredHistoryPageTicket, resolveInitialStoredHistoryPageIntent, type StoredHistoryPageDirection } from "./storedHistoryPageIntent";
 import { findTimelineRevealRow, type TimelineRevealTarget } from "../../../hooks/timeline/timelineRevealChannel";
 import { readTimelineLayoutAnchor, storedReadingCandidates, type TimelinePaintWindow } from "./timelineRowGeometry";
+import { historyPageLead } from "../../../hooks/timeline/autoExpandThreshold";
 import { findTimelineRoot, findVisibleTimelineTarget, type TimelineNodeLocator } from "./timelineTreeNavigation";
 import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
 import { ToolCard } from "../ToolCallComponents";
@@ -84,6 +85,7 @@ interface SessionTimelineViewportProps {
 		isPagePending: () => boolean;
 		navigationPending: boolean;
 		noteDirection: (direction?: StoredHistoryPageDirection) => void;
+		warm: (direction: StoredHistoryPageDirection) => void;
 		restoreEntry: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "superseded">;
 		latest?: () => void;
 		failure?: { direction: StoredHistoryPageDirection | "latest"; reason: string };
@@ -221,7 +223,11 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 			tryPositionSubmission();
 		}
 		if (movement === "scroll" && previous?.layout === paint.layout && previous.scrollTop !== paint.scrollTop) {
-			page.noteDirection(paint.scrollTop < previous.scrollTop ? "older" : "newer");
+			const direction = paint.scrollTop < previous.scrollTop ? "older" : "newer";
+			page.noteDirection(direction);
+			// Speculation shares the committed viewport's direction and cursor; it never commits a page.
+			const distance = direction === "older" ? paint.scrollTop : paint.layout.height - paint.viewportHeight - paint.scrollTop;
+			if (page[direction] && !page.failure && !page.navigationPending && distance <= historyPageLead(paint.viewportHeight, paint.layout.height, direction)) page.warm(direction);
 		}
 		previousPaint.current = paint;
 		const initialIntent = resolveInitialStoredHistoryPageIntent(requestedDirection, {

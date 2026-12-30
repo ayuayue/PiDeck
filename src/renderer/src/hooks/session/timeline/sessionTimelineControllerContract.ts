@@ -55,7 +55,7 @@ export type SessionTimelineController = {
 	 * 近顶部自动扩窗/预取只消费该意图，布局 resize/clamp 不算用户上滑。
 	 * 真实输入可终止在途定位动画，引擎确认回到尾部时还会结束历史浏览。
 	 */
-	setUserScrollIntent: (intent: "up" | "down" | "relock", source?: "scroll" | "input") => void;
+	warmTimelinePage: (direction: "older" | "newer") => void;
 	flatTimelineRef: RefObject<SessionTimelineViewportHandle | null>;
 	/** 上滚查看历史时的渲染窗口轮数（贴底时渲染层用 TIMELINE_MOUNTED_TURN_LIMIT，忽略此值）。
 	 *  2026-08 黑屏治理：历史不再全量放开挂载，窗口随「显示更早」逐步扩大。 */

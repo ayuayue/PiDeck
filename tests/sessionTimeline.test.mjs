@@ -197,23 +197,14 @@ test("load-more compensation is skipped at the very top so prepended content sta
 	assert.equal(resolveTimelineTopCompensation(240, 0), 240);
 });
 
-test("auto history load consumes engine intent without a competing scroll listener", () => {
-	// stick 引擎逐次上报真实用户输入；controller 下一帧读取最终位置后直接决策。
-	// 普通 scroll 仅保存锚点，resize/clamp/动画不能凭 scrollTop 变化取得扩窗权限。
-	assert.match(source, /const setUserScrollIntent = useCallback/);
-	assert.match(source, /if \(intent !== "up"\) return checkForwardBoundary\(true\)/);
-	assert.match(paging, /!newerEntryId \|\| loadMoreError/);
-	assert.match(paging, /if \(distance <= historyPageLead\(clientHeight, scrollHeight, "newer"\)\)[\s\S]*warmNewerPage\(\)/);
-	assert.match(paging, /if \(distance <= \(early && !diskPage \? Math.max\(240, clientHeight \/ 2\) : 3\)\) \{\s*loadNewerMessages\("scroll"\);/);
-	assert.match(source, /if \(!isEarlierHistoryCommitEdge\(timeline\.scrollTop, expandThreshold, Boolean\(diskPage\)\)\) \{/);
-	const { isEarlierHistoryCommitEdge } = loadTsCommonJs("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");
-	assert.equal(isEarlierHistoryCommitEdge(381, 384, true), false);
-	assert.equal(isEarlierHistoryCommitEdge(1, 384, true), true);
-	assert.equal(isEarlierHistoryCommitEdge(381, 384, false), true);
-	assert.match(source, /userScrollIntentFrameRef\.current = window\.requestAnimationFrame/);
-	assert.match(source, /if \(isProgrammaticScrollActive\(programmaticScrollGuardRef\.current, performance\.now\(\)\)\) return;/);
-	assert.match(source, /HISTORY_AUTO_LOAD_THRESHOLD/);
-	assert.doesNotMatch(source, /timeline\.addEventListener\("scroll", onScroll/);
+test("only the shared viewport turns scroll intent into history paging", () => {
+	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+	assert.match(viewport, /requestedDirection = movement === "scroll" \? readStoredHistoryPageIntent\(previous, paint\) : undefined/);
+	assert.match(viewport, /page\.noteDirection\(direction\)/);
+	assert.match(viewport, /distance <= historyPageLead\([^;\n]+\)\) page\.warm\(direction\)/);
+	assert.match(paging, /const warmNewerPage = useCallback[\s\S]*?return getNewerPage\(/);
+	assert.match(paging, /const warmOlderPage = useCallback[\s\S]*?readOlderDiskScrollPage\(/);
+	assert.doesNotMatch(source, /setUserScrollIntent|checkForwardBoundary|forwardIntentRef|timeline\.addEventListener\("scroll", onScroll/);
 });
 
 test("翻页过期的重试提示覆盖所有语言", () => {

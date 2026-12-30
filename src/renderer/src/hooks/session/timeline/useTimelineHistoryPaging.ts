@@ -8,7 +8,6 @@ import type { SessionLoadState, SessionMessageCacheEntry } from "../../../atoms"
 import type { TranslationKey } from "../../../i18n";
 import { sessionHistoryUnavailableState } from "../../../utils/sessionHistoryAvailability";
 import { sessionDiskPageCursor } from "../../../utils/sessionDiskPageCursor";
-import { historyPageLead } from "../../timeline/autoExpandThreshold";
 import { planLoadMorePinSteps, shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPolicy";
 import { beginHistoryPageTrace, type HistoryPageCommitTrace } from "./historyPageTrace";
 import type { PageFailure } from "./sessionTimelineControllerContract";
@@ -64,7 +63,6 @@ export interface TimelineHistoryPagingOptions {
 	autoScroll: boolean;
 	autoScrollRef: RefObject<boolean>;
 	historyBrowseGenerationRef: RefObject<number>;
-	forwardIntentRef: RefObject<{ ownerKey: string; generation: number; until: number } | null>;
 	loadMoreAnchorRef: RefObject<TaggedTimelinePrependAnchor | undefined>;
 	windowExpandableRef: RefObject<boolean>;
 	escapeAutoScroll: () => void;
@@ -94,7 +92,7 @@ export interface TimelineHistoryPagingState {
 	noteScrollDirection: (direction?: "older" | "newer") => void;
 	isPagePending: () => boolean;
 	warmOlderPage: () => void;
-	checkForwardBoundary: (early: boolean) => void;
+	warmNewerPage: () => Promise<SessionMessagePage> | undefined;
 	returnToLatest: () => void;
 	reloadFromDisk: () => Promise<void>;
 	startDshHostAndReload: () => Promise<boolean>;
@@ -115,7 +113,6 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		autoScroll,
 		autoScrollRef,
 		historyBrowseGenerationRef,
-		forwardIntentRef,
 		loadMoreAnchorRef,
 		windowExpandableRef,
 		escapeAutoScroll,
@@ -477,28 +474,6 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		},
 		[ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, isPagePending, loadMoreAnchorRef, newerEntryId, ownerKey, getNewerPage, readRecordMessagePage, sessionId, t, diskPage, timelineRef],
 	);
-	const checkForwardBoundary = useCallback(
-		(early: boolean) => {
-			const timeline = timelineRef.current;
-			if (!timeline || ownerKeyRef.current !== ownerKey || !controllerEnabled || !newerEntryId || loadMoreError) return;
-			const { clientHeight, scrollHeight, scrollTop } = timeline;
-			const distance = scrollHeight - scrollTop - clientHeight;
-			if (distance <= (early && !diskPage ? Math.max(240, clientHeight / 2) : 3)) {
-				loadNewerMessages("scroll");
-			} else if (distance <= historyPageLead(clientHeight, scrollHeight, "newer")) {
-				// Cache only. Settling speculative I/O cannot move the reading window.
-				void warmNewerPage();
-			}
-		},
-		[controllerEnabled, diskPage, loadMoreError, loadNewerMessages, newerEntryId, ownerKey, ownerKeyRef, timelineRef, warmNewerPage],
-	);
-
-	// Tool-only pages can advance the cursor without increasing rendered height.
-	useEffect(() => {
-		const intent = forwardIntentRef.current;
-		if (!isLoadingMessagePage && intent?.ownerKey === ownerKey && intent.generation === historyBrowseGenerationRef.current && intent.until >= performance.now()) checkForwardBoundary(false);
-	}, [cachedEntry?.revision, checkForwardBoundary, forwardIntentRef, historyBrowseGenerationRef, isLoadingMessagePage, ownerKey]);
-
 	// 旧页的末尾不是会话末尾。运行中的会话已有尾窗，磁盘会话只读一次最新页。
 	const returnToLatest = useCallback(() => {
 		if (!sessionId || !newerEntryId) return;
@@ -552,7 +527,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		isPagePending,
 		warmOlderPage,
 		loadNewerMessages,
-		checkForwardBoundary,
+		warmNewerPage,
 		returnToLatest,
 		reloadFromDisk,
 		startDshHostAndReload,

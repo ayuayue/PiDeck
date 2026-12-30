@@ -842,6 +842,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		older: controller.hasMoreMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("older", readVisibleMessageIds, onApplied) : undefined,
 		newer: controller.hasNewerMessages && supportsTimelineNewerPage({ backend: session?.backend, sshLocator: session?.locator?.kind === "ssh" }) ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("newer", readVisibleMessageIds, onApplied) : undefined,
 		noteDirection: controller.noteScrollDirection,
+		warm: controller.warmTimelinePage,
 		isPagePending: controller.isPagePending,
 		navigationPending: loadingPilotSearch,
 		restoreEntry: controller.loadTimelineEntryPage,
