@@ -533,8 +533,12 @@ type ChangesStackRow = { kind: "group"; spec: ChangesGroupSpec; border: boolean 
  * 小列表 DOM 与旧结构一致（分组包裹层的分隔线改由每组末行的 border-b 承担）。
  */
 export const ChangesGroupsStack = memo(function ChangesGroupsStack(props: {
-	/** 变更区自己的限高滚动容器；VirtualStack 依靠它计算可视窗口 */
+	/** 变更区自己的限高滚动容器（单仓 full 布局的视口）；VirtualStack 依靠它计算可视窗口 */
 	scrollRef: RefObject<HTMLDivElement | null>;
+	/** 多仓 changesOnly：改用外层仓库列表当视口（为什么必须这样做见 useScrollMargin 顶部注释）。 */
+	outerScrollRef?: RefObject<HTMLElement | null>;
+	/** 内容盒在外层视口里的起始偏移；仅与 outerScrollRef 成对使用。 */
+	scrollMargin?: number;
 	groups: readonly ChangesGroupSpec[];
 	viewMode: GitChangeViewMode;
 	collapsedDirs: ReadonlySet<string>;
@@ -563,7 +567,8 @@ export const ChangesGroupsStack = memo(function ChangesGroupsStack(props: {
 	return (
 		<VirtualStack
 			items={items}
-			scrollRef={props.scrollRef}
+			scrollRef={props.outerScrollRef ?? props.scrollRef}
+			scrollMargin={props.outerScrollRef ? (props.scrollMargin ?? 0) : 0}
 			estimateHeight={28}
 			getKey={(item) => (item.kind === "group" ? `${item.spec.key}:group` : item.kind === "dir" ? `${item.spec.key}:dir:${item.row.path}` : `${item.spec.key}:file:${item.resource.path}`)}
 			renderItem={(item) => {

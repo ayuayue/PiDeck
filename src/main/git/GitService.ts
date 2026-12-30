@@ -19,6 +19,21 @@ const GIT_MUTATION_TIMEOUT_MS = 30_000;
 /** 提交摘要读暂存区 diff 的输出上限：超过即降级用截断输出（提示词只用前 8000 字符）。 */
 const STAGED_DIFF_MAX_BUFFER = 10 * 1024 * 1024;
 
+/**
+ * 桌面 Git 面板展示用的 status 条目上限（与 VS Code `git.statusLimit` 同一定位）。
+ *
+ * 为什么不设上限会把面板卡死：条目数直接决定主进程的解析/装饰耗时与 IPC 载荷
+ * （实测 2 万条：主线程同步阻塞 ~300ms、载荷 16.8MB），而在多仓 changesOnly 布局下
+ * 还会把行一次性挂进 DOM。超过上限就截断并置 `truncated`，由渲染层提示「仅显示前 N 项」。
+ *
+ * **只作用于桌面面板的展示路径**（`git:status` IPC 显式传入）：
+ * - `getStatusContext` 同时被 5 条写校验路径复用（stage/unstage/discard/discardFiles/deleteFiles
+ *   + 单文件 diff），它们按完整 status 校验资源是否仍属当前组；截断会让超限文件的写操作
+ *   在 candidates 里找不到、被当 stale 静默跳过（用户点了没反应）。校验路径一律不传上限。
+ * - 自动化统计与 Web 端 status 也要真实数字，不在这里封顶（getStatus 省略 limit 时不截断）。
+ */
+export const GIT_STATUS_DISPLAY_LIMIT = 5000;
+
 /** 渲染层传入的 hash 是不可信输入：以 `-` 开头的值会被 git 当作选项
  *  （如 cherry-pick 的 `--exec=` 参数注入），非全 SHA 的短 ref 也可能命中意外对象。
  *  UI 侧 commit log 一律输出 %H 全 SHA（见 getCommitLog 的 COMMIT_FORMAT），
@@ -236,8 +251,18 @@ export class GitService {
 		}
 	}
 
-	private async getStatusContext(cwd: string): Promise<{
+	/**
+	 * 读取并分组工作区状态。
+	 *
+	 * @param limit 条目上限；省略 = 不截断。**仅展示路径**（getStatus）传上限，
+	 *   所有写校验路径必须省略——见 GIT_STATUS_DISPLAY_LIMIT 的注释。
+	 */
+	private async getStatusContext(
+		cwd: string,
+		limit?: number,
+	): Promise<{
 		groups: LocalGitResourceGroups;
+		truncated: boolean;
 		repoRoot: string;
 		inputProjectRoot: string;
 		projectRoot: string;
@@ -255,7 +280,11 @@ export class GitService {
 			// 对外保留 ProjectStore 中的路径表示（Windows 可能是 8.3 短路径）。
 			return resolve(inputProjectRoot, scoped);
 		};
-		const resources = parsePorcelainStatus(statusRaw).flatMap((resource) => {
+		// 截断在分组**之前**按 status 原始顺序切：条目数（不是行数）才是成本来源，
+		// 而且“前 N 条”是用户能预期的一个稳定切片（git 自己按路径排序）。
+		const parsed = parsePorcelainStatus(statusRaw);
+		const truncated = limit !== undefined && parsed.length > limit;
+		const resources = (truncated ? parsed.slice(0, limit) : parsed).flatMap((resource) => {
 			const displayPath = toProjectPath(resolve(repoRoot, resource.path));
 			if (!displayPath) return [];
 			const displayOldPath = resource.oldPath ? toProjectPath(resolve(repoRoot, resource.oldPath)) : null;
@@ -285,14 +314,21 @@ export class GitService {
 				groups.merge.push(resource);
 			else groups.workingTree.push(resource);
 		}
-		return { groups, repoRoot, inputProjectRoot, projectRoot };
+		return { groups, truncated, repoRoot, inputProjectRoot, projectRoot };
 	}
 
-	/** 获取 Git 工作区状态（VS Code 风格分组）。
-	 * 非 Git 仓库和 Git 未安装的错误向上抛出，让渲染层展示初始化提示或安装引导。 */
-	async getStatus(cwd: string): Promise<LocalGitResourceGroups> {
+	/**
+	 * 获取 Git 工作区状态（VS Code 风格分组），供**展示**用。
+	 * 非 Git 仓库和 Git 未安装的错误向上抛出，让渲染层展示初始化提示或安装引导。
+	 *
+	 * @param limit 条目上限；**省略 = 不截断**。上限只由桌面 Git 面板的 `git:status` IPC 显式传入
+	 *   （见 gitIpc）：自动化统计的变更文件数与 Web 端 status 仍要真实数字，默默封顶会让它们报错数
+	 *   而无从察觉。写校验路径不经过本方法，一律走 `getStatusContext(cwd)` 拿完整状态。
+	 */
+	async getStatus(cwd: string, limit?: number): Promise<LocalGitResourceGroups & { truncated: boolean }> {
 		try {
-			return (await this.getStatusContext(cwd)).groups;
+			const context = await this.getStatusContext(cwd, limit);
+			return { ...context.groups, truncated: context.truncated };
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : String(err);
 			// 非 Git 仓库或 Git 未安装时抛出异常，让渲染层展示对应提示。
@@ -300,7 +336,7 @@ export class GitService {
 			if (/not a git repository|fatal:|command not found|git is not installed|No such file or directory|ENOENT|spawn.*git.*ENOENT/i.test(msg)) {
 				throw err;
 			}
-			return { merge: [], index: [], workingTree: [], untracked: [] };
+			return { merge: [], index: [], workingTree: [], untracked: [], truncated: false };
 		}
 	}
 
