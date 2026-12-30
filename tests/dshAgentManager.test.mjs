@@ -594,6 +594,27 @@ test("create attach 历史投影过滤注入上下文（source.kind=agent-instru
 	assert.equal(messages[1].role, "assistant");
 });
 
+test("DSH sequential tool page and process index share projected identities", async () => {
+	const { host, sessions, historyBySession } = makeFakeHost();
+	const id = "session-indexed";
+	sessions.set(id, { sessionId: id, cwd: PROJECT.path, running: false, blank: false });
+	historyBySession.set(id, [
+		event("turn/start", 1),
+		event("user/message", 2, { content: [{ type: "text", text: "question" }], source: { kind: "user", rpcId: "rpc-2" } }),
+		event("tool/call", 4, { toolName: "read", callId: "call-1", arguments: "{}" }),
+		event("tool/result", 5, { message: { source: { callId: "call-1" }, content: [{ type: "text", text: "ok" }] } }),
+		event("assistant/message", 7, { message: { content: [{ type: "text", text: "done" }] } }),
+	]);
+	const manager = new DshAgentManager(host, () => PROJECT);
+	const page = await manager.readHistoryPage(id, undefined, { turnCount: 1 });
+	const tool = page.messages.find((message) => message.role === "tool");
+	assert.ok(tool);
+	assert.equal(page.messages.at(-1).meta.historyReplyId, tool.id);
+	const index = await manager.readTimelineProcessIndex(id);
+	const [head] = index.groupsForReply(tool.id);
+	assert.equal(index.children(head, 0, 1).value.slots[0].entryId, tool.id);
+});
+
 test("readHistoryPage 显式消息窗口（maxMessages）保持 disk 分页协议（seq 游标、hasMore 边界）", async () => {
 	const { host, sessions, historyBySession, calls } = makeFakeHost();
 	sessions.set("session-hist-1", { sessionId: "session-hist-1", cwd: PROJECT.path, running: false, blank: false });

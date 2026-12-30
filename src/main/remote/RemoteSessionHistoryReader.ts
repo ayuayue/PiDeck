@@ -472,14 +472,16 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 			}
 			const parsed = parseWindowEntries(lines, addressed ? undefined : seedEntryId);
 			if (parsed.corruptLines > 0) ports.logger?.warn("remote session history has unparsable lines", { hostId, corruptLines: parsed.corruptLines, lines: lines.length });
-			const messages = parsed.rawMessages.length === 0 ? [] : ports.project(parsed.rawMessages, parsed.activeEntryIds);
+			const projected = parsed.rawMessages.length === 0 ? [] : ports.project(parsed.rawMessages, parsed.activeEntryIds);
+			const facts = indexMaterializedTimelineProcesses(projected);
 			const next = window.nextBefore;
 			if (addressed) {
-				const snapshot: AddressedHistory = { hostId, path: remotePath, stamp, facts: indexMaterializedTimelineProcesses(messages), boundaries: parsed.boundaries };
+				const snapshot: AddressedHistory = { hostId, path: remotePath, stamp, facts, boundaries: parsed.boundaries };
 				retainedAddressedHistory = snapshot;
 				return finishAddressed(snapshot);
 			}
 			// 到文件头：没有更早内容可读，到此为止（页首可能是半轮，这是文件边界）。
+			const messages = [...facts.messages];
 			if (next === undefined) return pageOf(messages, next, parsed.branchAnchorParentId);
 			// 种子还没出现在累积行里（窗口边界把上一页的链根切在更早的位置）：继续往前读，
 			// 不能用窗口尾行代替叶子——那正是「旧分支被当成正文」的成因。

@@ -1,7 +1,7 @@
 import type { AgentBackend, AgentGatewayCapability, AgentRuntimeState, AgentTab, AvailableModel, ChatMessage, CreateAgentInput, DshSkillView, ImageContent, PiCommand, Project, SendPromptInput, SendPromptResult, SessionMessagePage, SessionRuntimeModelSelection, SessionUiResponseInput } from "../../shared/types";
 import { emitAgentMessageMeasured } from "../perf/messageFlushMeter";
 import type { SessionProcessEvent } from "../../shared/types/trajectory";
-import { materializedTimelinePage, withTimelineEntryId, type MaterializedTimelinePageTarget } from "../sessions/materializedTimelinePage";
+import { materializedTimelinePage, type MaterializedTimelinePageTarget } from "../sessions/materializedTimelinePage";
 import { indexMaterializedTimelineProcesses } from "../sessions/materializedTimelineProcesses";
 import type { DshExportMessagesCollection } from "./dshExportMessages";
 // DSH 会话 id 品牌类型（零运行时成本，仅类型擦除）
@@ -1019,7 +1019,7 @@ export class DshAgentManager implements SessionAgentGateway {
 			return { ...page, messages: await this.hydrateDshImageRefs(client, dshSessionId as SessionId, page.messages) };
 		}
 		const page = await readDshHistoryPage(this.historyReadHost, dshSessionId, beforeSeq, options);
-		return { ...page, messages: page.messages.map(withTimelineEntryId) };
+		return { ...page, messages: [...indexMaterializedTimelineProcesses(page.messages).messages] };
 	}
 
 	/**

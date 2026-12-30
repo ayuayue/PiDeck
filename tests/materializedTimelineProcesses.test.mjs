@@ -35,6 +35,20 @@ test("DSH addressed pages use the indexed message IDs, not the host sequence as 
 	const [head] = snapshot.index.groupsForReply("dsh:312");
 	assert.equal(snapshot.index.children(head, 0, 1).value.slots[0].entryId, "dsh:312");
 });
+test("intermediate answers and reasoning keep their position between indexed tools", () => {
+	const facts = history();
+	facts.splice(2, 0, message("note", "assistant", { thinking: "plan", stopReason: "toolUse" }));
+	const { messages, index } = indexMaterializedTimelineProcesses(facts);
+	const [head] = index.groupsForReply("tool-1");
+	assert.equal(head?.childCount, 2);
+	assert.equal(messages[2].meta.historyOrder.toolsBefore, 1);
+	assert.equal(messages[3].meta.historyOrder.toolsBefore, 1);
+	assert.equal(messages[4].meta.historyOrder.toolsBefore, 2);
+	assert.equal(index.children(head, 1, 1).value.slots[0].entryId, "tool-2");
+	const projection = projectStoredHistory(groupToolMessages(messages), true);
+	assert.deepEqual([...projection.replies.values()], ["tool-1"]);
+});
+
 test("ambiguous, pending, and hidden-tool runs do not receive a claimed complete process address", () => {
 	const sameId = history();
 	sameId[2] = { ...sameId[2], id: "tool-1" };

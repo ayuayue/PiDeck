@@ -192,6 +192,28 @@ test("SSH forward cursor cannot read a rewound branch", async () => {
 	const exact = await service.readPage({ ...address, beforeEntryId: "a1", includeBeforeEntry: true });
 	assert.deepEqual(texts(exact), []);
 });
+test("SSH sequential pages share tool addresses without losing byte cursors", async () => {
+	const original = conversation(5) + line("u", null, "user", "start") + line("tool", "u", "toolResult", "output") + line("a", "tool", "assistant", "done");
+	const remote = fakeRemote(original);
+	const request = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/history.jsonl") };
+	const service = createRemoteSessionHistoryReader({
+		transport: remote.transport,
+		windowBytes: 420,
+		project: (raw, ids) =>
+			fakeProject(raw, ids).map((message) => {
+				if (message.role === "toolResult") return { ...message, role: "tool" };
+				return message.role === "assistant" ? { ...message, stopReason: "stop" } : message;
+			}),
+	});
+	const page = await service.readPage(request);
+	assert.ok(page.nextBefore > 0);
+	assert.equal(remote.commands.length, 1);
+	assert.equal(page.messages.at(-1).meta.historyReplyId, "tool");
+	const index = await service.readProcessIndex(request);
+	const [head] = index.groupsForReply("tool");
+	assert.equal(index.children(head, 0, 1).value.slots[0].entryId, "tool");
+});
+
 test("SSH addressed pages and node reads use one checked active-branch snapshot", async () => {
 	const original = line("u", null, "user", "start") + line("tool", "u", "toolResult", "old output") + line("a", "tool", "assistant", "done");
 	let remote = fakeRemote(original);
@@ -587,7 +609,10 @@ test("wiring: the message-page path routes ssh locators to the remote reader", (
 	const assembly = mainIpcSource;
 	const manager = agentManagerSource;
 	// 读消息页的 handler 必须先按 locator 分流，且远端口缺失时按稳定码拒绝（绝不落回本机读空页）。
-	assert.match(ipc, /sessionsCatalogReadMessagePage[\s\S]{0,4000}?locator\?\.kind === "ssh"[\s\S]{0,600}?REMOTE_SESSION_HISTORY_UNAVAILABLE/);
+	assert.match(ipc, /ipcMain\.handle\(\s*ipcChannels\.sessionsCatalogReadMessagePage,\s*[^;]*?=>\s*readMessagePage\(\s*rawSessionId,\s*rawBefore,\s*rawPageSize,\s*rawOptions\s*\)/);
+	const reader = ipc.slice(ipc.indexOf("async function readMessagePage("), ipc.indexOf("ipcMain.handle(ipcChannels.sessionsCatalogReadMessagePage"));
+	assert.match(reader, /const\s+remoteLocator\s*=\s*entry\?\.locator\?\.kind\s*===\s*"ssh"\s*\?\s*entry\.locator\s*:\s*undefined/);
+	assert.match(reader, /if\s*\(remoteLocator\)\s*\{[\s\S]*?if\s*\(!readRemoteSessionHistoryPage\)\s*throw new Error\("REMOTE_SESSION_HISTORY_UNAVAILABLE"\)[\s\S]*?return await readRemoteSessionHistoryPage\(\{\s*hostId:\s*remoteLocator\.hostId,\s*locator:\s*remoteLocator,/);
 	assert.match(assembly, /readRemoteSessionHistoryPage,/);
 	assert.match(assembly, /createRemoteSessionHistoryReader\(\{/);
 	assert.match(manager, /projectRemoteHistoryMessages\(/);

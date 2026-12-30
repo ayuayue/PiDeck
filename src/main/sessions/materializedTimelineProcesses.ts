@@ -15,6 +15,10 @@ function plainTool(message: ChatMessage): boolean {
 	return message.role === "tool" && !message.images?.length && !message.meta?.ptcNested && !message.meta?.imageGen && !message.meta?.videoGen;
 }
 
+function processStep(message: ChatMessage): boolean {
+	if (message.role === "tool") return plainTool(message);
+	return message.role === "assistant" && message.stopReason === "toolUse" && !message.images?.length && !message.meta?.imageGen && !message.meta?.videoGen;
+}
 function plainFinal(message: ChatMessage | undefined): boolean {
 	return message?.role === "assistant" && message.stopReason === "stop" && Boolean(message.text.trim()) && !message.thinking && !message.images?.length && !message.meta?.imageGen && !message.meta?.videoGen;
 }
@@ -36,15 +40,16 @@ export function indexMaterializedTimelineProcesses(snapshot: readonly ChatMessag
 	}
 	for (let start = 1; start < messages.length; start++) {
 		const root = messages[start];
-		if (messages[start - 1].role !== "user" || !plainTool(root)) continue;
+		if (messages[start - 1].role !== "user" || !processStep(root)) continue;
 		let end = start + 1;
-		while (end < messages.length && plainTool(messages[end])) end++;
+		while (end < messages.length && processStep(messages[end])) end++;
 		const final = messages[end];
 		if (!plainFinal(final)) continue;
 		const groupId = timelineEntryId(root);
 		const turns = messages.slice(start, end + 1);
 		if (turns.some((message) => duplicate.has(timelineEntryId(message)))) continue;
-		const toolCount = end - start;
+		const toolCount = turns.filter(plainTool).length;
+		if (!toolCount) continue;
 		const revision = createHash("sha256")
 			.update(JSON.stringify([start, turns]))
 			.digest("hex");
@@ -60,10 +65,10 @@ export function indexMaterializedTimelineProcesses(snapshot: readonly ChatMessag
 					historyReplyHasTools: true,
 					historyReplyToolCount: toolCount,
 					historyGroupId: groupId,
-					historyOrder: { source: i, group: start, toolsBefore: i - start, hasTools: true },
+					historyOrder: { source: i, group: start, toolsBefore: tools.length, hasTools: true },
 				},
 			};
-			if (i < end) {
+			if (plainTool(message)) {
 				const name = message.meta?.toolName;
 				tools.push({ entryId: timelineEntryId(message), order: i, toolName: typeof name === "string" ? name : undefined, message: messages[i] });
 			}
