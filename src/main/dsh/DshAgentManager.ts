@@ -1,6 +1,7 @@
-import type { AgentBackend, AgentGatewayCapability, AgentRuntimeState, AgentTab, AvailableModel, ChatMessage, CreateAgentInput, DshSkillView, ImageContent, PiCommand, Project, SendPromptInput, SendPromptResult, SessionRuntimeModelSelection, SessionUiResponseInput } from "../../shared/types";
+import type { AgentBackend, AgentGatewayCapability, AgentRuntimeState, AgentTab, AvailableModel, ChatMessage, CreateAgentInput, DshSkillView, ImageContent, PiCommand, Project, SendPromptInput, SendPromptResult, SessionMessagePage, SessionRuntimeModelSelection, SessionUiResponseInput } from "../../shared/types";
 import { emitAgentMessageMeasured } from "../perf/messageFlushMeter";
 import type { SessionProcessEvent } from "../../shared/types/trajectory";
+import { materializedTimelinePage, withTimelineEntryId, type MaterializedTimelinePageTarget } from "../sessions/materializedTimelinePage";
 // DSH 会话 id 品牌类型（零运行时成本，仅类型擦除）
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { agentEventTags, ipcChannels } from "../../shared/ipc";
@@ -1004,8 +1005,19 @@ export class DshAgentManager implements SessionAgentGateway {
 	}
 
 	/** 历史分页（D04）：实现在 manager/dshHistoryReads（seq 游标 + 轮分页预算）。 */
-	async readHistoryPage(dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number } = {}): Promise<{ messages: ChatMessage[]; total: number; nextBefore: number | null }> {
-		return readDshHistoryPage(this.historyReadHost, dshSessionId, beforeSeq, options);
+	async readHistoryPage(dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number; target?: MaterializedTimelinePageTarget } = {}): Promise<SessionMessagePage> {
+		const { target } = options;
+		if (target?.beforeEntryId || target?.afterEntryId) {
+			// Addresses belong to projected messages, not to the host's event sequence.
+			// A missing prefix in an export snapshot must never be reported as the history boundary.
+			const snapshot = await this.readSessionExportMessages(dshSessionId, { includeImages: false });
+			if (snapshot.truncated) throw new Error("DSH_TIMELINE_ADDRESS_WINDOW_LIMIT");
+			const page = materializedTimelinePage(snapshot.messages, undefined, options.turnCount, target);
+			const client = await this.ensureClient();
+			return { ...page, messages: await this.hydrateDshImageRefs(client, dshSessionId as SessionId, page.messages) };
+		}
+		const page = await readDshHistoryPage(this.historyReadHost, dshSessionId, beforeSeq, options);
+		return { ...page, messages: page.messages.map(withTimelineEntryId) };
 	}
 
 	/**

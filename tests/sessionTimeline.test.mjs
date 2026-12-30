@@ -50,11 +50,6 @@ function loadSessionAtoms() {
 	return createTsSandbox()("src/renderer/src/atoms/session-atoms.ts");
 }
 
-test("timeline pagination restores the load-more anchor instead of jumping the viewport", () => {
-	const { restoreTimelineAnchor } = loadTimelineHelpers();
-	assert.equal(restoreTimelineAnchor(240, 600), 840);
-	assert.equal(restoreTimelineAnchor(0, 0), 0);
-});
 
 test("remount loads the owning branch snapshot before the shared viewport decides whether to follow", () => {
 	const view = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
@@ -81,7 +76,6 @@ test("timeline owns paging, delegated scroll follow, and outline jump lifecycle"
 	assert.match(source, /setAutoScrollFromScroller/);
 	// 2026-11：100 条分页器已删除，jump 不再扩渲染窗口（数据全量在 atom）
 	assert.doesNotMatch(source, /pagination\.loadUntilIncluded\(index\)/);
-	assert.match(source, /restoreTimelineAnchor\(/);
 });
 
 test("reading restoration waits for the exact entry and only falls back after it is unavailable", () => {
@@ -155,17 +149,6 @@ test("paging does not create a second writer or a detached scroll anchor", () =>
 	assert.doesNotMatch(scrollOwnershipSource, /captureBrowsePin|pinBrowseRow|\.restoreAt\(/);
 });
 
-test("load-more compensation is skipped at the very top so prepended content stays visible", () => {
-	// 2026-02 回归：视口在顶部（≤8px 阈值）时 prepend/展开不补偿 scrollTop——
-	// 容器 overflow-anchor:none，插入内容不会自动调整滚动位置，补偿会把新内容推出视口上方，
-	// 表现为「点击加载更多/显示更早无反馈」。中部才按高度差补偿保持视口内容不动。
-	const { resolveTimelineTopCompensation } = loadTimelineHelpers();
-	assert.equal(resolveTimelineTopCompensation(0, 600), null);
-	assert.equal(resolveTimelineTopCompensation(8, 600), null);
-	assert.equal(resolveTimelineTopCompensation(240, 600), 840);
-	assert.equal(resolveTimelineTopCompensation(9, -100), -91);
-	assert.equal(resolveTimelineTopCompensation(240, 0), 240);
-});
 
 test("only the shared viewport turns scroll intent into history paging", () => {
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");

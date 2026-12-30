@@ -49,6 +49,7 @@ import { buildActiveBranchEntryIds } from "../pi/AgentMessageProjector";
 import { buildTimelineProjection, type ProjectedSessionEntry } from "../pi/sessionContextProjection";
 import { isRoleMessageRole } from "../pi/sessionEntryIds";
 import type { ChatMessage, SessionMessagePage } from "../../shared/types";
+import { materializedTimelinePage, type MaterializedTimelinePageTarget } from "../sessions/materializedTimelinePage";
 import { REMOTE_SESSION_HISTORY_CODES, REMOTE_SESSION_HISTORY_READER_OPTIONS_INVALID, REMOTE_SESSION_HISTORY_WINDOW_BYTES, REMOTE_SESSION_HISTORY_TRANSPORT_BYTES, REMOTE_SESSION_HISTORY_WINDOW_SKIPS } from "./RemoteSessionHistoryWindow";
 export {
 	REMOTE_SESSION_HISTORY_CODES,
@@ -344,9 +345,11 @@ export type RemoteSessionHistoryReaderPorts = {
 	windowBytes?: number;
 };
 
+export type RemoteTimelinePageRequest = MaterializedTimelinePageTarget & { hostId: string; locator: SshSessionLocator; before?: number; turnCount?: number };
+const MAX_ADDRESSED_TIMELINE_WINDOWS = 16;
 export type RemoteSessionHistoryReader = {
 	/** 读一页远端历史（有界窗口）。任何失败都返回/抛出稳定码，绝不裸异常。 */
-	readPage(input: { hostId: string; locator: SshSessionLocator; before?: number; beforeEntryId?: string }): Promise<SessionMessagePage>;
+	readPage(input: RemoteTimelinePageRequest): Promise<SessionMessagePage>;
 };
 
 /** 一行的解析结果：原始 pi 消息 + 它所在的条目（parentId 链要用）。 */
@@ -370,7 +373,8 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 			const locator = readSshSessionLocator(input?.locator);
 			if (locator === undefined) throw stable(REMOTE_SESSION_HISTORY_CODES.locatorInvalid);
 			if (typeof hostId !== "string" || !PROJECT_HOST_ID_PATTERN.test(hostId) || locator.hostId !== hostId) throw stable(REMOTE_SESSION_HISTORY_CODES.hostIdInvalid);
-			const before = Number.isSafeInteger(input?.before) && (input.before as number) > 0 ? (input.before as number) : undefined;
+			const addressed = Boolean(input.afterEntryId || ((input.includeBeforeEntry || input.entryOnly) && input.beforeEntryId));
+			const before = !addressed && Number.isSafeInteger(input.before) && (input.before ?? 0) > 0 ? input.before : undefined;
 			// 上一页递来的活动链叶子种子（与本地 `nextBeforeEntryId` 同义）：窗口最后一行未必在活动链上，
 			// 没有它，跨页的分支归属就会回退成「拿窗口尾行的回溯结果当活动链」（旧分支被当成正文）。
 			const seedEntryId = typeof input?.beforeEntryId === "string" && input.beforeEntryId.trim().length > 0 && input.beforeEntryId.length <= 256 ? input.beforeEntryId : undefined;
@@ -404,7 +408,8 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 				// 空页同样带版本：renderer 必须校验每个游标页，不能让中间的空页抹掉代际证据。
 				...(fileIdentity !== undefined && fileModifiedAt !== undefined && fileSize !== undefined ? { indexVersion: `remote:${fileIdentity}:${fileModifiedAt}:${fileSize}` } : {}),
 			});
-			for (let attempt = 0; attempt <= REMOTE_SESSION_HISTORY_WINDOW_SKIPS; attempt += 1) {
+			const maxWindows = addressed ? MAX_ADDRESSED_TIMELINE_WINDOWS : 1 + REMOTE_SESSION_HISTORY_WINDOW_SKIPS;
+			for (let attempt = 0; attempt < maxWindows; attempt += 1) {
 				const nonce = randomBytes(16).toString("hex");
 				const remoteCommand = buildRemoteSessionWindowCommand({ remotePath, windowBytes, nonce, ...(cursor !== undefined ? { endOffset: cursor - 1 } : {}) });
 				const marker = remoteSessionHistoryMarker(nonce);
@@ -435,10 +440,26 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 				// 每轮读的是「更早」的一段：串起来要保持文件顺序（更早的在前），且两轮的行区间不重叠
 				// （游标是首完整行的偏移，上一轮丢掉的半行会在下一轮尾部完整读回）。
 				lines.unshift(...window.lines);
-				const parsed = parseWindowEntries(lines, seedEntryId);
+				if (addressed && window.nextBefore !== undefined) {
+					cursor = window.nextBefore;
+					continue;
+				}
+				const parsed = parseWindowEntries(lines, addressed ? undefined : seedEntryId);
 				if (parsed.corruptLines > 0) ports.logger?.warn("remote session history has unparsable lines", { hostId, corruptLines: parsed.corruptLines, lines: lines.length });
 				const messages = parsed.rawMessages.length === 0 ? [] : ports.project(parsed.rawMessages, parsed.activeEntryIds);
 				const next = window.nextBefore;
+				if (addressed) {
+					const page = materializedTimelinePage(messages, undefined, input.turnCount, input);
+					if (input.afterEntryId && !messages.some((message) => message.id === input.afterEntryId || message.meta?.entryId === input.afterEntryId)) throw new Error("REMOTE_TIMELINE_CURSOR_NOT_FOUND");
+					// Older sequential pages still speak in byte offsets and active-branch seeds.
+					const boundary = page.nextBeforeEntryId ? parsed.boundaries.get(page.nextBeforeEntryId) : undefined;
+					if (page.nextBefore !== null && !boundary) throw new Error("REMOTE_TIMELINE_BOUNDARY_NOT_FOUND");
+					return {
+						...pageOf(page.messages, boundary?.offset, boundary?.parentId ?? undefined),
+						total: page.total,
+						...(page.nextAfterEntryId ? { nextAfterEntryId: page.nextAfterEntryId } : {}),
+					};
+				}
 				// 到文件头：没有更早内容可读，到此为止（页首可能是半轮，这是文件边界）。
 				if (next === undefined) return pageOf(messages, next, parsed.branchAnchorParentId);
 				// 种子还没出现在累积行里（窗口边界把上一页的链根切在更早的位置）：继续往前读，
@@ -460,6 +481,7 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 			}
 			// 连续跨完预算仍然没有可呈现的行（单行比一页上界还大，或整段都是非角色条目）：
 			// 给出**推进后的游标**而不是 null，让下一次「加载更早」接着往前走，不再永久卡在同一位置。
+			if (addressed) throw new Error("REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT");
 			return {
 				messages: [],
 				total: 0,
@@ -489,8 +511,9 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
  *   不能用 `buildSessionProjection`：它会按「窗口内最后一条 compaction」裁剪，而窗口里看不到更新的那条
  *   compaction 时，那段历史就被错误地当成「已被摘要替代」——真机现象是远端上翻时整段自己的消息消失。
  */
-function parseWindowEntries(lines: readonly RemoteSessionHistoryLine[], seedEntryId?: string): { rawMessages: unknown[]; activeEntryIds: string[] | undefined; corruptLines: number; branchAnchorParentId: string | undefined; seedApplied: boolean } {
+function parseWindowEntries(lines: readonly RemoteSessionHistoryLine[], seedEntryId?: string): { rawMessages: unknown[]; activeEntryIds: string[] | undefined; corruptLines: number; branchAnchorParentId: string | undefined; seedApplied: boolean; boundaries: ReadonlyMap<string, { offset: number; parentId: string | null }> } {
 	const entries: ParsedEntry[] = [];
+	const boundaries = new Map<string, { offset: number; parentId: string | null }>();
 	let corruptLines = 0;
 	for (const line of lines) {
 		if (line.text.trim().length === 0) continue;
@@ -505,6 +528,7 @@ function parseWindowEntries(lines: readonly RemoteSessionHistoryLine[], seedEntr
 			corruptLines += 1;
 			continue;
 		}
+		boundaries.set(record.id, { offset: line.offset, parentId: typeof record.parentId === "string" ? record.parentId : null });
 		entries.push({
 			id: record.id,
 			parentId: typeof record.parentId === "string" ? record.parentId : null,
@@ -543,7 +567,7 @@ function parseWindowEntries(lines: readonly RemoteSessionHistoryLine[], seedEntr
 		rawMessages.push(projected.messages[0]);
 		projectedEntryIds.push(entry.id);
 	}
-	return { rawMessages, activeEntryIds: projectedEntryIds, corruptLines, branchAnchorParentId, seedApplied: seed !== undefined };
+	return { rawMessages, activeEntryIds: projectedEntryIds, corruptLines, branchAnchorParentId, seedApplied: seed !== undefined, boundaries };
 }
 
 /**

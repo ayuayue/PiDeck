@@ -5,7 +5,6 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const renderer = new URL("../src/renderer/src/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, renderer), "utf8");
-const { supportsTimelineNewerPage } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelinePageCapabilities.ts");
 
 test("desktop timeline hooks route programmatic scrolling to the viewport", () => {
 	const hooks = ["useTimelineScrollOwnership"];
@@ -73,11 +72,10 @@ test("the sole viewport uses the original loading overlay and newer-page control
 	assert.match(shared, /renderUnloadedTail=\{[\s\S]*data-testid="timeline-load-newer"[^>]*variant="outline"/);
 });
 
-test("the shared surface respects source-specific forward pagination", () => {
-	assert.equal(supportsTimelineNewerPage({ backend: "pi", sshLocator: false }), true);
-	assert.equal(supportsTimelineNewerPage({ backend: "acp", sshLocator: false }), true);
-	assert.equal(supportsTimelineNewerPage({ backend: "pi", sshLocator: true }), false);
-	assert.equal(supportsTimelineNewerPage({ backend: "dsh", sshLocator: false }), false);
+test("the shared surface exposes the forward action when the source supplies a cursor", () => {
+	const session = read("components/session/SessionMessageTimeline.tsx");
+	assert.match(session, /newer: controller\.hasNewerMessages \?/);
+	assert.doesNotMatch(session, /supportsTimelineNewerPage|newer:.*(?:dsh|ssh|acp)/);
 });
 
 test("initial follow can fill after a row is measured, without reopening a reading window", () => {

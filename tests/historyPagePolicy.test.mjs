@@ -127,7 +127,7 @@ test("没有任何游标时返回 null：宁可不出按钮，也不出点了没
 });
 
 test("ACP：无会话文件、无 entryId 时用投递窗口起点当游标", () => {
-	// ACP 的历史在 agent CLI 侧，主进程 acpMessagePage 的游标就是数组下标 = windowStart
+	// ACP 的历史在 agent CLI 侧，主进程 materializedTimelinePage 的游标就是数组下标 = windowStart
 	assert.equal(policy.resolveEarlierHistoryCursor({ windowMessages: [{ meta: {} }], windowStart: 100 }).before, 100);
 	// 0 是窗口头（整段都在窗口里）：没有更早历史，按钮不能常驻
 	assert.equal(policy.resolveEarlierHistoryCursor({ windowMessages: [{ meta: {} }], windowStart: 0 }), null);

@@ -13,7 +13,7 @@ import { dshSessionModelPatch } from "../dsh/dshSessionModelSync";
 import { missingSessionFilePage } from "../sessions/sessionFileMissingPage";
 import { downgradeRunningStartedBefore, downgradeStaleRunning } from "../pi/derivedSubagents";
 import { isRecord, parseSessionId } from "./sessionIpcInputGuards";
-import { acpMessagePage } from "../acp/acpMessagePage";
+import { materializedTimelinePage } from "../sessions/materializedTimelinePage";
 import type { SessionIpcDeps, DshBackendIpcDeps } from "./sessionIpc";
 import { registerSessionTimelineNodeIpc } from "./sessionTimelineNodeIpc";
 
@@ -62,7 +62,6 @@ export type SessionMessageReadIpcDeps = Pick<SessionIpcDeps, "sessionCatalog" | 
 };
 
 export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): void {
-	registerSessionTimelineNodeIpc(deps);
 	const { sessionCatalog, sessionRuntimeCoordinator, agentManager, appLogger, getMainWindow, readImageSessionMessages, readRemoteSessionHistoryPage, readVideoSessionMessages, dshBackend } = deps;
 	const { readDshHistoryPage, readAcpMessages, readDshSessionModel } = dshBackend ?? {};
 	const localSessionFilePath = (sessionId: string) => sessionCatalog.getLocalFilePath(sessionId);
@@ -272,7 +271,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		return agentManager.readSessionTodo(entry.filePath);
 	});
 
-	ipcMain.handle(ipcChannels.sessionsCatalogReadMessagePage, async (_event, rawSessionId: unknown, rawBefore?: unknown, rawPageSize?: unknown, rawOptions?: unknown) => {
+	async function readMessagePage(rawSessionId: unknown, rawBefore?: unknown, rawPageSize?: unknown, rawOptions?: unknown): Promise<SessionMessagePage> {
 		const sessionId = parseSessionId(rawSessionId);
 		const before = parseSessionPageCursor(rawBefore);
 		const pageSize = parseSessionPageSize(rawPageSize);
@@ -292,7 +291,6 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			return agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, undefined, 1, options.beforeEntryId, { projectId: entry.projectId, entryOnly: true });
 		}
 		if (remoteLocator) {
-			if (options?.afterEntryId) throw new Error("REMOTE_SESSION_NEWER_PAGE_UNSUPPORTED");
 			// 游标含义：本地页是「活动分支消息下标」，这里是**远端文件字节偏移**（上一个窗口首行的偏移）；
 			// 两者都是 number|null 的同一契约字段。`options.beforeEntryId` 是本地缓存路径的锚点，对远端不适用。
 			if (!readRemoteSessionHistoryPage) throw new Error("REMOTE_SESSION_HISTORY_UNAVAILABLE");
@@ -304,6 +302,10 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 					// 跨页活动链种子（渲染层 `diskPage.nextBeforeEntryId`）：远端窗口最后一行未必在活动链上，
 					// 没有它下一页会把 rewind 掉的旧分支当正文（用户看到「顺序乱、夹着别处的对话」）。
 					...(options?.beforeEntryId ? { beforeEntryId: options.beforeEntryId } : {}),
+					...(options?.afterEntryId ? { afterEntryId: options.afterEntryId } : {}),
+					...(options?.includeBeforeEntry ? { includeBeforeEntry: true } : {}),
+					...(options?.entryOnly ? { entryOnly: true } : {}),
+					turnCount: pageSize,
 				});
 			} catch (error) {
 				// 失败必须是**可见的结构化失败**：渲染层靠 reject 显示明确错误态，而不是拿到空页
@@ -316,18 +318,19 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 				throw error;
 			}
 		}
-		if (options?.afterEntryId && entry?.backend === "dsh") throw new Error("SESSION_NEWER_PAGE_UNSUPPORTED");
-		if (entry?.backend === "acp") return acpMessagePage((await readAcpMessages?.(entry.acpSessionId ?? "")) ?? [], before, pageSize, options);
+		if (entry?.backend === "acp") return materializedTimelinePage((await readAcpMessages?.(entry.acpSessionId ?? "")) ?? [], before, pageSize, options);
 		// 顺序要求（2026-10 修复）：本机路径解析必须在远端分流之后 —— ssh 条目的 filePath 在规范化时
 		// 已被清空，一旦远端分支被挪到它后面就会变成不可达的死代码。合并后本机路径就是 dev 的
 		// `entry.filePath`（不再额外调 localSessionFilePath：它对 ssh 抛稳定码，且夹具无需提供该端口）。
 		// DSH 会话没有 pi 会话文件：历史浏览走 host 的 session.history 事件流翻页
 		// （游标 = 事件 seq），与 pi 的磁盘分页同形状（messages/total/nextBefore）；
 		// 第三条参数在 pi 路径是「轮数」，所以 DSH 这里按 turnCount 传（main 侧换算消息预算）。
-		if (entry?.backend === "dsh" && entry.dshSessionId && readDshHistoryPage) {
+		if (entry?.backend === "dsh") {
+			if (!entry.dshSessionId || !readDshHistoryPage) throw new Error("DSH_SESSION_HISTORY_UNAVAILABLE");
 			try {
 				const page = await readDshHistoryPage(entry.dshSessionId, before, {
 					turnCount: pageSize,
+					target: options,
 				});
 				// 打开会话（首屏/上翻）顺带把 host 会话模型补录回 catalog：
 				// 冷会话真值只在 host 投影里，缺 model 时底栏会错误显示全局部署默认。
@@ -350,7 +353,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 走独立存储恢复历史（生图 ImageSession / 生视频 VideoSession），避免落到不存在的 pi 文件
 			const independentMessages = entry?.backend === "videogen" ? ((await readVideoSessionMessages?.(sessionId)) ?? []) : ((await readImageSessionMessages?.(sessionId)) ?? []);
 			// 游标是这条独立时间线的消息数组下标；必须与首屏及上翻按完整轮次对齐。
-			return acpMessagePage(independentMessages, before, pageSize, options);
+			return materializedTimelinePage(independentMessages, before, pageSize, options);
 		}
 		// 读盘失败（文件被删/路径失效/解析异常）不能静默：渲染层靠 reject 显示明确错误态，
 		// 否则「正在加载历史」骨架无限滞留（2026-08 生图会话文件缺失反馈）。
@@ -397,7 +400,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 都无记录才按失败处理（渲染层显示明确错误态 + 日志）。
 			const imageSessionMessages = (await readImageSessionMessages?.(sessionId)) ?? [];
 			if (imageSessionMessages.length > 0) {
-				return acpMessagePage(imageSessionMessages, before, pageSize, options);
+				return materializedTimelinePage(imageSessionMessages, before, pageSize, options);
 			}
 			appLogger.warn("session", "Read message page failed", {
 				sessionId,
@@ -406,5 +409,9 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			});
 			throw error;
 		}
-	});
+	}
+	ipcMain.handle(ipcChannels.sessionsCatalogReadMessagePage, (_event, rawSessionId: unknown, rawBefore?: unknown, rawPageSize?: unknown, rawOptions?: unknown) =>
+		readMessagePage(rawSessionId, rawBefore, rawPageSize, rawOptions),
+	);
+	registerSessionTimelineNodeIpc(deps, (sessionId, entryId) => readMessagePage(sessionId, undefined, 1, { beforeEntryId: entryId, entryOnly: true }));
 }

@@ -33,7 +33,6 @@ import { useSessionVisionBridgeExpected } from "../../hooks/useSessionVisionBrid
 import { useAcpRestoreHint } from "../../hooks/useAcpRestoreHint";
 import { buildNextUserMessageByRunId } from "./timeline/nextUserByRun";
 import { SessionTimelineViewport, type SessionTimelineViewportHandle } from "./timeline/SessionTimelineViewport";
-import { supportsTimelineNewerPage } from "./timeline/timelinePageCapabilities";
 import { isRenderableTimelineItem } from "./timeline/timelineRenderingPolicy";
 import { resolvePendingAssistantRun } from "./timeline/pendingAssistantRun";
 import { REVEAL_TIMELINE_ENTRY_EVENT, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, timelineRevealTarget, type TimelineRevealDetail, type TimelineRevealTarget } from "../../hooks/timeline/timelineRevealChannel";
@@ -838,7 +837,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	);
 	const page = {
 		older: controller.hasMoreMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("older", readVisibleMessageIds, onApplied) : undefined,
-		newer: controller.hasNewerMessages && supportsTimelineNewerPage({ backend: session?.backend, sshLocator: session?.locator?.kind === "ssh" }) ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("newer", readVisibleMessageIds, onApplied) : undefined,
+		newer: controller.hasNewerMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("newer", readVisibleMessageIds, onApplied) : undefined,
 		noteDirection: controller.noteScrollDirection,
 		warm: controller.warmTimelinePage,
 		isPagePending: controller.isPagePending,

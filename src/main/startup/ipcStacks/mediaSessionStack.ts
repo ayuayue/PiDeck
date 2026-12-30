@@ -67,7 +67,7 @@ export interface MediaSessionStackContext {
 }
 
 export interface MediaSessionStackResult {
-	readonly readRemoteSessionHistoryPage: ((input: { hostId: string; locator: SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<SessionMessagePage>) | undefined;
+	readonly readRemoteSessionHistoryPage: ((input: import("../../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<SessionMessagePage>) | undefined;
 	readonly remotePiModelCatalog: RemoteModelCatalog | undefined;
 	readonly remoteModelCatalogForProject: ((projectId: string, sessionId: string, force: boolean) => Promise<import("../../../shared/types").ModelListReport | null>) | undefined;
 	readonly exportRemoteCatalogSessionHtml: ((sessionId: string) => Promise<Record<string, unknown> & { path: string }>) | undefined;
@@ -103,7 +103,7 @@ export function registerMediaSessionStack(ctx: MediaSessionStackContext): MediaS
 	 * 那些机器上读错文件。
 	 */
 	const readRemoteSessionHistoryPage = remoteFeatureEnabled
-		? async (input: { hostId: string; locator: SshSessionLocator; before?: number; beforeEntryId?: string }) => {
+		? async (input: import("../../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => {
 				const reader = createRemoteSessionHistoryReader({
 					// 一页 1 MiB，必须把传输层的输出缓冲从缺省 256 KiB 放宽到窗口上界之上；
 					// 其余远端短命令（扫描/Git/目录）仍用缺省。

@@ -169,6 +169,29 @@ test("a non-empty page carries an indexVersion so the disk page survives the run
 	assert.equal(page.indexVersion, `remote:42:1700000000:${remote.bytes.length}`);
 });
 
+test("SSH exact and forward pages keep the shared identity and byte cursor", async () => {
+	const source = fakeRemote(conversation(8));
+	const service = reader(source, { windowBytes: 410 });
+	const address = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/history.jsonl") };
+	const jumped = await service.readPage({ ...address, beforeEntryId: "a4", includeBeforeEntry: true, turnCount: 1 });
+	assert.deepEqual(texts(jumped), ["question-4", "answer-4"]);
+	assert.equal(jumped.nextBeforeEntryId, "a3");
+	assert.equal(jumped.nextAfterEntryId, "a4");
+	const older = await service.readPage({ ...address, before: jumped.nextBefore, beforeEntryId: jumped.nextBeforeEntryId });
+	assert.ok(texts(older).includes("answer-3"));
+	assert.ok(!texts(older).includes("question-4"));
+	const newer = await service.readPage({ ...address, afterEntryId: jumped.nextAfterEntryId, turnCount: 1 });
+	assert.deepEqual(texts(newer), ["question-5", "answer-5"]);
+});
+
+test("SSH forward cursor cannot read a rewound branch", async () => {
+	const source = fakeRemote(conversation(3) + line("replacement", "a0", "user", "new branch"));
+	const service = reader(source);
+	const address = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/history.jsonl") };
+	await assert.rejects(service.readPage({ ...address, afterEntryId: "a1" }), /REMOTE_TIMELINE_CURSOR_NOT_FOUND/);
+	const exact = await service.readPage({ ...address, beforeEntryId: "a1", includeBeforeEntry: true });
+	assert.deepEqual(texts(exact), []);
+});
 test("the tail page reaches EOF and reports an earlier cursor", async () => {
 	const remote = fakeRemote(conversation(40));
 	const page = await reader(remote, { windowBytes: 400 }).readPage({ hostId: HOST_ID, locator: sshLocator("/s/a.jsonl") });

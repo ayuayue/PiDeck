@@ -3053,7 +3053,7 @@ function registerIpc() {
 		updateChannel,
 		usageStatsService,
 	});
-	let readRemoteSessionHistoryPageRef: ((input: { hostId: string; locator: import("../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<import("../shared/types").SessionMessagePage>) | undefined;
+	let readRemoteSessionHistoryPageRef: ((input: import("./remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<import("../shared/types").SessionMessagePage>) | undefined;
 	registerHostServicesStack({
 		acpAgentManager,
 		agentManager,

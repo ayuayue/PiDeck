@@ -9,7 +9,6 @@ import { sessionHistoryUnavailableState } from "../../../utils/sessionHistoryAva
 import { sessionDiskPageCursor } from "../../../utils/sessionDiskPageCursor";
 import { beginHistoryPageTrace, type HistoryPageCommitTrace } from "./historyPageTrace";
 import type { PageFailure } from "./sessionTimelineControllerContract";
-import { readHistoryViewportMessageIds } from "./timelineSurfacePolicy";
 
 /**
  * 历史窗口加载与分页所需的域外能力。
@@ -260,7 +259,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					trace?.("committing");
 					const applied = flushSync(() =>
 						diskPage
-							? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", visibleMessageIds: source === "scroll" ? (readVisibleMessageIds?.() ?? readHistoryViewportMessageIds(timelineRef.current)) : undefined, expectedRevision, page, traceCapture })
+							? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", visibleMessageIds: source === "scroll" ? readVisibleMessageIds?.() : undefined, expectedRevision, page, traceCapture })
 							: prependHistoryPage({ sessionId, before, expectedRevision, visibleMessageIds: source === "scroll" ? readVisibleMessageIds?.() : undefined, page }),
 					);
 					if (!applied) {
@@ -275,7 +274,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				.catch(request.fail)
 				.finally(request.finish);
 		},
-		[beginPage, ports.getRevision, cachedEntry?.revision, diskPage, earlierHistoryCursor, escapeAutoScroll, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, prependHistoryPage, prependMessagePage, readOlderDiskScrollPage, readRecordMessagePage, sessionId, t, timelineRef],
+		[beginPage, ports.getRevision, cachedEntry?.revision, diskPage, earlierHistoryCursor, escapeAutoScroll, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, prependHistoryPage, prependMessagePage, readOlderDiskScrollPage, readRecordMessagePage, sessionId, t],
 	);
 
 	const warmedNewer = useRef(new Map<string, { ownerKey: string; revision: number; page: Promise<SessionMessagePage> }>());
@@ -349,7 +348,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					if (page.messages.length > 0) escapeAutoScroll();
 					const remainder: { value?: { cursor: string; revision: number; page: SessionMessagePage } } = {};
 					trace?.("committing");
-					if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, visibleMessageIds: readVisibleMessageIds?.() ?? (diskPage ? readHistoryViewportMessageIds(timelineRef.current) : undefined), afterEntryId: newerEntryId, expectedRevision, page, traceCapture, remainder }))) {
+					if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, visibleMessageIds: readVisibleMessageIds?.(), afterEntryId: newerEntryId, expectedRevision, page, traceCapture, remainder }))) {
 						if (ports.getRevision(sessionId) !== expectedRevision) return;
 						request.fail(t("timeline.loadMoreRetryable"));
 					} else {
@@ -364,7 +363,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				.catch(request.fail)
 				.finally(request.finish);
 		},
-		[ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, escapeAutoScroll, isPagePending, newerEntryId, ownerKey, getNewerPage, readRecordMessagePage, sessionId, t, diskPage, timelineRef],
+		[ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, escapeAutoScroll, isPagePending, newerEntryId, ownerKey, getNewerPage, readRecordMessagePage, sessionId, t],
 	);
 	// 旧页的末尾不是会话末尾。运行中的会话已有尾窗，磁盘会话只读一次最新页。
 	const returnToLatest = useCallback(() => {

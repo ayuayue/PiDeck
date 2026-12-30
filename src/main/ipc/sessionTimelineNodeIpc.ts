@@ -1,6 +1,7 @@
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import type { TimelineNodeReply, TimelineNodeRequest } from "../../shared/timelineNodeReads";
+import type { SessionMessagePage } from "../../shared/types";
 import { isRecord, parseSessionId } from "./sessionIpcInputGuards";
 import type { SessionMessageReadIpcDeps } from "./sessionMessageReadIpc";
 
@@ -26,12 +27,22 @@ export function parseTimelineNodeRequest(input: unknown): TimelineNodeRequest {
 	throw new Error("SESSION_TIMELINE_NODE_INVALID_REQUEST");
 }
 
-export function registerSessionTimelineNodeIpc({ sessionCatalog, agentManager }: Pick<SessionMessageReadIpcDeps, "sessionCatalog" | "agentManager">) {
+export function registerSessionTimelineNodeIpc(
+	{ sessionCatalog, agentManager }: Pick<SessionMessageReadIpcDeps, "sessionCatalog" | "agentManager">,
+	readToolPage: (sessionId: string, entryId: string) => Promise<SessionMessagePage>,
+) {
 	ipcMain.handle(ipcChannels.sessionsCatalogReadTimelineNode, async (_event, rawSessionId: unknown, rawRequest: unknown): Promise<TimelineNodeReply> => {
 		const sessionId = parseSessionId(rawSessionId);
 		const request = parseTimelineNodeRequest(rawRequest);
 		const entry = sessionCatalog.get(sessionId);
-		if (!entry?.filePath || entry.locator?.kind === "ssh" || (entry.backend !== undefined && entry.backend !== "pi")) return { kind: "unsupported" };
+		if (!entry?.filePath || entry.locator?.kind === "ssh" || (entry.backend !== undefined && entry.backend !== "pi")) {
+			if (!entry || request.kind !== "tool-result") return { kind: "unsupported" };
+			const page = await readToolPage(sessionId, request.entryId);
+			const message = page.messages.find((item) => item.role === "tool" && item.meta?.entryId === request.entryId);
+			if (!message) return { kind: "tool-result", value: { status: "not-found" } };
+			const fullText = message.meta?.fullText;
+			return { kind: "tool-result", value: { status: "ok", value: { text: typeof fullText === "string" ? fullText : message.text } } };
+		}
 		const reader = agentManager.timelineNodes;
 		const { kind } = request;
 		if (kind === "assistant-body") return { kind, value: await reader.readTimelineAssistantBody(entry.filePath, request.entryId, request.part) };

@@ -96,7 +96,7 @@ export interface HostServicesStackContext {
 	readonly remoteFeatureEnabled?: boolean;
 	readonly remoteHostServiceIfEnabled?: () => Promise<import("../../remote/RemoteHostConnectionService").RemoteHostConnectionService> | undefined;
 	readonly runPinnedRemoteCommand?: (input: { hostId: string; remoteCommand: string; timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr?: string }>;
-	readonly getReadRemoteSessionHistoryPage?: () => ((input: { hostId: string; locator: import("../../../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<import("../../../shared/types").SessionMessagePage>) | undefined;
+	readonly getReadRemoteSessionHistoryPage?: () => ((input: import("../../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<import("../../../shared/types").SessionMessagePage>) | undefined;
 }
 
 export function registerHostServicesStack(ctx: HostServicesStackContext): void {

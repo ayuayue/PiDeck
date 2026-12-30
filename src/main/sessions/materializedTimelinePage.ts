@@ -2,7 +2,7 @@ import type { ChatMessage, SessionMessagePage } from "../../shared/types/session
 import { SessionHistoryReader } from "../pi/SessionHistoryReader";
 import { findTurnPageEnd, findTurnPageStart } from "../pi/sessionReader/sessionTurnWindow";
 
-type MessagePageTarget = { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string };
+export type MaterializedTimelinePageTarget = { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; entryOnly?: boolean };
 
 /** Materialized backends without file entry IDs use their stable message IDs. */
 function entryIdOf(message: ChatMessage): string {
@@ -10,6 +10,10 @@ function entryIdOf(message: ChatMessage): string {
 	return typeof id === "string" && id.length > 0 ? id : message.id;
 }
 
+export function withTimelineEntryId(message: ChatMessage): ChatMessage {
+	const entryId = entryIdOf(message);
+	return message.meta?.entryId === entryId ? message : { ...message, meta: { ...message.meta, entryId } };
+}
 function positionOf(messages: readonly ChatMessage[], key: string): number | undefined {
 	let entry: number | undefined;
 	let alias: number | undefined;
@@ -28,9 +32,9 @@ function positionOf(messages: readonly ChatMessage[], key: string): number | und
 	return alias;
 }
 
-/** ACP and generated media already expose ordered message snapshots. Page
+/** Project ordered message facts from ACP, DSH and generated media. Page
  * their materialized slices without assigning session-file positions to them. */
-export function acpMessagePage(messages: readonly ChatMessage[], before?: number, turnCount?: number, target?: MessagePageTarget): SessionMessagePage {
+export function materializedTimelinePage(messages: readonly ChatMessage[], before?: number, turnCount?: number, target?: MaterializedTimelinePageTarget): SessionMessagePage {
 	const turns = typeof turnCount === "number" && Number.isFinite(turnCount) ? Math.min(SessionHistoryReader.maxTurnPageSize(), Math.max(1, Math.floor(turnCount))) : SessionHistoryReader.DEFAULT_TURN_PAGE_SIZE;
 	const total = messages.length;
 	const empty = () => ({ messages: [], total, nextBefore: null });
@@ -38,6 +42,10 @@ export function acpMessagePage(messages: readonly ChatMessage[], before?: number
 	const position = cursor ? positionOf(messages, cursor) : undefined;
 	const around = target?.includeBeforeEntry && !target.afterEntryId;
 	if (cursor && position === undefined) return empty();
+	if (target?.entryOnly) {
+		const message = position !== undefined ? messages[position] : undefined;
+		return message?.role === "tool" ? { ...empty(), messages: [withTimelineEntryId(message)] } : empty();
+	}
 
 	let start: number;
 	let end: number;
@@ -53,10 +61,7 @@ export function acpMessagePage(messages: readonly ChatMessage[], before?: number
 		start = findTurnPageStart(messages, end, turns);
 	}
 	return {
-		messages: messages.slice(start, end).map((message) => {
-			const entryId = entryIdOf(message);
-			return message.meta?.entryId === entryId ? message : { ...message, meta: { ...message.meta, entryId } };
-		}),
+		messages: messages.slice(start, end).map(withTimelineEntryId),
 		total,
 		nextBefore: start > 0 ? start : null,
 		...(start > 0 ? { nextBeforeEntryId: entryIdOf(messages[start]) } : {}),

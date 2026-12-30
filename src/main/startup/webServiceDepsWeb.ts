@@ -4,7 +4,7 @@ import { isLocalProject } from "../../shared/projectLocation";
 import { agentEventTags } from "../../shared/ipc";
 import type { SessionRecord } from "../../shared/types";
 import { createSessionModelPreference } from "../../shared/modelDisplayName";
-import { acpMessagePage } from "../acp/acpMessagePage";
+import { materializedTimelinePage } from "../sessions/materializedTimelinePage";
 import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
 import { isAcpEntryVisible } from "../../shared/acpSessionVisibility";
 import { runForScatteredSubtreeFiles } from "../sessions/sessionSubtreeFiles";
@@ -305,7 +305,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			}
 			// ACP 会话同样没有 pi 会话文件：历史来自运行时投影 / 内存快照 / deck 侧归档
 			// （readMessagesWithArchive 异步读口）。没有 acpSessionId（草稿）或归档为空时
-			// 退化成空窗口，与分页接口同源（acpMessagePage 按轮次切片）。
+			// 退化成空窗口，与分页接口同源（materializedTimelinePage 按轮次切片）。
 			if (entry?.backend === "acp" && entry.acpSessionId) {
 				const messages = await getAcpAgentManager().readMessagesWithArchive(entry.acpSessionId);
 				return { messages, total: messages.length, windowStart: 0, truncated: false };
@@ -325,7 +325,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			}
 			// ACP 分页：归档/投影消息按轮次切片（与桌面 IPC sessions:catalog-read-message-page 同源）。
 			if (entry?.backend === "acp" && entry.acpSessionId) {
-				return acpMessagePage(await getAcpAgentManager().readMessagesWithArchive(entry.acpSessionId), before, pageSize);
+				return materializedTimelinePage(await getAcpAgentManager().readMessagesWithArchive(entry.acpSessionId), before, pageSize);
 			}
 			if (!entry?.filePath) return { messages: [], total: 0, nextBefore: null };
 			return agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, before, pageSize, undefined, { projectId: entry.projectId });

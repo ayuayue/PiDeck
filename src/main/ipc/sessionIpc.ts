@@ -162,7 +162,7 @@ export type DshBackendIpcDeps = {
 	 * 第三个参数二选一：`turnCount` = 渲染层契约的轮数（首屏 9 / 加载更多 3，由 main 侧
 	 * 按 24 条/轮换算成 host 的消息预算）；`maxMessages` = 显式消息窗口（Web/工具结果回读）。
 	 */
-	readDshHistoryPage?: (dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number }) => Promise<{ messages: import("../../shared/types").ChatMessage[]; total: number; nextBefore: number | null }>;
+	readDshHistoryPage?: (dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number; target?: import("../sessions/materializedTimelinePage").MaterializedTimelinePageTarget }) => Promise<import("../../shared/types").SessionMessagePage>;
 	/**
 	 * DSH 会话 host 投影里的当前模型选择（session/projections 的 modelSelection.next ?? lastUsed）。
 	 * 冷读、不激活会话；未装配 / host 未就绪 / 会话无选择时 undefined。
@@ -328,7 +328,7 @@ export type SessionIpcDeps = {
 	 * **绝不**落回本机/生图那条「没有会话文件」的分支——那条分支会把远端历史读成一个空页，
 	 * 再被渲染层 force 写进缓存（重启后点开远端会话看不到历史）。
 	 */
-	readRemoteSessionHistoryPage?: (input: { hostId: string; locator: import("../../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string; afterEntryId?: string }) => Promise<import("../../shared/types").SessionMessagePage>;
+	readRemoteSessionHistoryPage?: (input: import("../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<import("../../shared/types").SessionMessagePage>;
 	copyCatalogSession: (sessionId: string) => Promise<{ cancelled: boolean; targetSessionId?: string }>;
 	exportCatalogSessionHtml: (sessionId: string) => Promise<Record<string, unknown> & { path: string }>;
 	/**

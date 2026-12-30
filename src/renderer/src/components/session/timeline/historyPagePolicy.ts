@@ -108,7 +108,7 @@ export interface EarlierHistoryCursorInput {
 	windowStartFilePos?: number | null;
 	/**
 	 * 投递窗口起点（runtime 数组下标）。ACP 没有会话文件、消息也不带 entryId，
-	 * 只能用它当游标：主进程 acpMessagePage 按「数组下标 before」按轮切片。
+	 * 只能用它当游标：主进程 materializedTimelinePage 按「数组下标 before」按轮切片。
 	 */
 	windowStart?: number | null;
 }

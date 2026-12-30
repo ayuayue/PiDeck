@@ -1,7 +1,5 @@
 import type { AgentRuntimeState, SessionRecord } from "../../../../../shared/types";
 import type { SessionLoadState } from "../../../atoms";
-import { pickVisibleRootRow, type BrowsePin } from "../../timeline/browsePin";
-import { ROOT_ROW_SELECTOR, type VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
 
 /**
  * 时间线控制器的纯策略（2026-12 从 useSessionTimelineController 提出）。
@@ -23,92 +21,6 @@ export const BOTTOM_THRESHOLD = 16;
 
 export function isTimelineAtBottom(scrollTop: number, scrollHeight: number, clientHeight: number): boolean {
 	return scrollHeight - scrollTop - clientHeight < BOTTOM_THRESHOLD;
-}
-
-export function restoreTimelineAnchor(previousTop: number, heightDelta: number): number {
-	return previousTop + heightDelta;
-}
-/**
- * 视口顶基准（相对 page）：IO 的 root 相交矩形以 padding box 为界（不含 border），
- * 快路径 origin 也加了 clientTop；全量回落与 pin 测量必须同基准，否则一旦
- * .message-timeline 加 border，两条路径会差一个 border 宽度（#401 终审 P2）。
- */
-export function timelineViewportTop(timeline: HTMLElement): number {
-	// clientTop 在真实 DOM 里一定是数字；替身/异常节点缺失时按 0 处理，避免 NaN 毒化整个锚点。
-	const clientTop = Number.isFinite(timeline.clientTop) ? timeline.clientTop : 0;
-	return timeline.getBoundingClientRect().top + clientTop;
-}
-
-/** Read before the DOM changes. A row pinned at the top is not the whole viewport. */
-export function readHistoryViewportMessageIds(timeline: HTMLElement | null): string[] {
-	if (!timeline) return [];
-	const top = timelineViewportTop(timeline);
-	const bottom = top + timeline.clientHeight;
-	const ids: string[] = [];
-	for (const row of timeline.querySelectorAll<HTMLElement>(ROOT_ROW_SELECTOR)) {
-		const rect = row.getBoundingClientRect();
-		if (rect.top >= bottom) break;
-		if (rect.bottom <= top || rect.height <= 0) continue;
-		if (row.dataset.messageId) ids.push(row.dataset.messageId);
-		// The collapsed row's wrapper ID names only one fragment. Its reply ID
-		// includes the other resident fragments that determine the painted height.
-		if (row.dataset.collapsedHistoryReplyId) ids.push("history-reply:" + row.dataset.collapsedHistoryReplyId);
-		// A clipped run can have a new wrapper key after joining the next page;
-		// individual painted entries inside that run still have their original identities.
-		for (const entry of row.querySelectorAll<HTMLElement>("[data-message-id]")) {
-			const bounds = entry.getBoundingClientRect();
-			if (bounds.height > 0 && bounds.bottom > top && bounds.top < bottom && entry.dataset.messageId) ids.push(entry.dataset.messageId);
-		}
-	}
-	return ids;
-}
-
-/** 钉行相对视口顶的偏移；行未挂载时返回 null。 */
-export function measureBrowsePinViewportTop(timeline: HTMLElement | null, messageId: string): number | null {
-	if (!timeline || !messageId) return null;
-	const el = timeline.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`) as HTMLElement | null;
-	if (!el) return null;
-	return el.getBoundingClientRect().top - timelineViewportTop(timeline);
-}
-
-/**
- * 视口里第一条底部仍在视口内的轮根节点（user-turn / turn-row）；不要求整行都在视口里。
- * 浏览钉行用：即使物理上仍接近底部（短 3 轮窗口）也要能钉住，所以不走 isTimelineAtBottom。
- */
-export function findBrowsePin(timeline: HTMLElement | null, visibleRows?: readonly VisibleTimelineRow[]): BrowsePin | null {
-	if (!timeline) return null;
-	// 快路径：可见行已按 top 升序，取第一条还没被视口顶切掉的行即可。
-	// 命中轮根才走快路径；可见集合里没有轮根（长回答内部、只有子元素）时必须回落到
-	// 下面的全量遍历 —— 原实现会继续找「视口下方最近的轮根」，直接 return null 会丢 pin
-	// 导致插页后位置漂移（2026-10-23 评审实测回归）。
-	if (visibleRows && visibleRows.length > 0) {
-		// 与原逻辑一致：findBrowsePin 只认轮根，不做卡类降级（降级是 computeCurrentAnchor 的两级策略）
-		const row = pickVisibleRootRow(visibleRows);
-		if (row) return { messageId: row.id, expectedViewportTop: row.top };
-	}
-	const viewportTop = timelineViewportTop(timeline);
-	const rows = timeline.querySelectorAll<HTMLElement>(ROOT_ROW_SELECTOR);
-	for (const row of rows) {
-		const rect = row.getBoundingClientRect();
-		if (rect.bottom < viewportTop + 1) continue;
-		const messageId = row.dataset.messageId ?? "";
-		if (!messageId) continue;
-		return {
-			messageId,
-			expectedViewportTop: rect.top - viewportTop,
-		};
-	}
-	return null;
-}
-
-/** 顶部补偿决策（数据 prepend / turn 窗口扩大共用，2026-02 修复）：
- *  视口在顶部（≤阈值）时不补偿，保持原位让新加载/展开的内容直接出现在视口顶部——
- *  容器 overflow-anchor:none，插入内容不会自动调整滚动位置，补偿反而把新内容推出视口，
- *  表现为「点击加载更多/显示更早无反馈」。视口中部时按高度差补偿以保持视口内容不动。
- *  返回补偿后的 scrollTop；null = 不补偿（保持原位）。 */
-export function resolveTimelineTopCompensation(previousTop: number, heightDelta: number, threshold = HISTORY_AUTO_LOAD_THRESHOLD): number | null {
-	if (previousTop <= threshold) return null;
-	return restoreTimelineAnchor(previousTop, heightDelta);
 }
 
 export function matchesTimelineOwner(taggedOwnerKey: string, currentOwnerKey: string): boolean {

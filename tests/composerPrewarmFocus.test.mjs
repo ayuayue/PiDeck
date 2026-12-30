@@ -22,7 +22,6 @@ function compile(filePath, imports = {}, globals = {}) {
 	return module.exports;
 }
 
-const browsePin = compile("src/renderer/src/hooks/timeline/browsePin.ts");
 // #400 的视口行筛选是纯函数（不碰 DOM）：拿真实模块直接驱动几何用例，
 // 不再用正则去钉实现字符串。
 const visibleRowsModule = compile("src/renderer/src/hooks/timeline/useVisibleTimelineRows.ts", { react: {} });
@@ -31,7 +30,6 @@ const visibleRowsModule = compile("src/renderer/src/hooks/timeline/useVisibleTim
 // 因为这层逻辑本身有行为测试，stub 掉等于让控制器测试跑在假实现上。
 // 流式跳转仲裁的纯判定（2026-11 新增）：同样编译真模块；stub 成恒 false 会让
 // 「点刻度时该忽略贴底上报」的行为测试永远绿在假实现上。
-const timelineJumpGuard = compile("src/renderer/src/hooks/timelineJumpGuard.ts");
 const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts", {
 	react: {},
 	jotai: { atom: (value) => ({ _mockInit: value }) },
@@ -49,7 +47,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// 缺失时 loader 会回落到以 tests/ 为基准的 nodeRequire，解析 .ts 必掉 —— 与上面两条同因。
 	"../components/session/timeline/useJumpPageFetch": { useJumpPageFetch: () => () => false },
 	// 流式跳转仲裁的纯判定（2026-11 新增）：同样编译真模块，别 stub 成恒 false。
-	"./timelineJumpGuard": timelineJumpGuard,
 	// 控制器用 t() 播报「DSH 已停止」文案，而 i18n.ts 会拉起整份字典 → 给最小 stub；
 	// sessionHistoryAvailability 是纯函数（只有 type import），照 browsePin 的做法编译真模块。
 	// 两个都必须在 stub 表里：缺失时 loader 回落到以 tests/ 为基准的 nodeRequire，解析 .ts 必失败。
@@ -72,7 +69,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	"../components/session/timeline/jumpTarget": compile("src/renderer/src/components/session/timeline/jumpTarget.ts"),
 	// 子代理首屏分页读取（dev 引入）：控制器只调用 readSessionFirstScreenPage，stub 成空实现。
 	"../components/session/sessionSubagentTranscript": { readSessionFirstScreenPage: () => undefined },
-	"./timeline/browsePin": browsePin,
 	// 拆分出的两个域子 hook（2026-12）：本测试只用控制器导出的纯函数（surface 派生 / 锚点选择），
 	// 不驱动 hook 本体；缺这两条时 loader 会回落到以 tests/ 为基准的 nodeRequire 解析 .ts 失败。
 	"./session/timeline/useTimelineHistoryPaging": {},
@@ -80,7 +76,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// 纯策略模块（2026-12 从控制器提出：贴底判定 / 顶部补偿 / 浏览钉选择 / 首屏读盘跳过）。
 	// 里面有纯函数行为用例（assert 直接打控制器导出的这些函数），编译真模块而不是 stub。
 	"./session/timeline/timelineSurfacePolicy": compile("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts", {
-		"../../timeline/browsePin": browsePin,
 		"../../timeline/useVisibleTimelineRows": visibleRowsModule,
 		"../../../components/session/timeline/turnRenderWindow": { TIMELINE_SCROLLED_TURN_LIMIT: 3 },
 	}),
@@ -156,62 +151,6 @@ test("session header does not grow when agent is only prewarming", () => {
 });
 
 // ── #400 浏览钉快路径（评审 d#1：替身恒返回 []，快路径 0 次执行 → 这里直接驱动它）
-test("pickVisibleRootRow：只认没被视口顶切掉的轮根（锚点与浏览钉共用这一判据）", () => {
-	const rows = [
-		{ id: "cut", top: -80, bottom: 0, isRootRow: true },
-		{ id: "card", top: 2, bottom: 20, isRootRow: false },
-		{ id: "root", top: 30, bottom: 90, isRootRow: true },
-	];
-	assert.equal(browsePin.pickVisibleRootRow(rows).id, "root");
-	assert.equal(browsePin.pickVisibleRootRow([]), null);
-	assert.equal(browsePin.pickVisibleRootRow([{ id: "card", top: 2, bottom: 20, isRootRow: false }]), null);
-});
-
-const domRow = (id, top, bottom) => ({
-	dataset: { messageId: id },
-	getBoundingClientRect: () => ({ top, bottom, width: 10, height: bottom - top }),
-});
-const fakeTimeline = (rows = []) => ({
-	getBoundingClientRect: () => ({ top: 100, bottom: 900, width: 800, height: 800 }),
-	clientTop: 0,
-	querySelectorAll: () => rows,
-});
-
-test("findBrowsePin 快路径：跳过被视口顶切掉的行，取第一条底部仍在视口内的轮根", () => {
-	const rows = [
-		{ id: "cut", top: -80, bottom: 0, isRootRow: true },
-		{ id: "next", top: 6, bottom: 40, isRootRow: true },
-	];
-	const pin = timeline.findBrowsePin(fakeTimeline(), rows);
-	assert.equal(pin.messageId, "next");
-	assert.equal(pin.expectedViewportTop, 6);
-});
-
-test("findBrowsePin 快路径优先轮根：卡类行在前也不选它", () => {
-	const rows = [
-		{ id: "card", top: 2, bottom: 20, isRootRow: false },
-		{ id: "root", top: 30, bottom: 90, isRootRow: true },
-	];
-	const pin = timeline.findBrowsePin(fakeTimeline(), rows);
-	assert.equal(pin.messageId, "root");
-	assert.equal(pin.expectedViewportTop, 30);
-});
-
-test("findBrowsePin 快路径无轮根时回落全量遍历（评审 d#3 的回归点）", () => {
-	const cards = [{ id: "card", top: 2, bottom: 20, isRootRow: false }];
-	const fallback = [domRow("below", 150, 200)];
-	const pin = timeline.findBrowsePin(fakeTimeline(fallback), cards);
-	assert.equal(pin.messageId, "below");
-	assert.equal(pin.expectedViewportTop, 50);
-});
-
-test("findBrowsePin 空可见集合走全量遍历", () => {
-	const fallback = [domRow("only", 120, 180)];
-	const pin = timeline.findBrowsePin(fakeTimeline(fallback), []);
-	assert.equal(pin.messageId, "only");
-	assert.equal(pin.expectedViewportTop, 20);
-});
-
 // ── #400 视口行筛选（纯函数）：几何用例钉住判据，不再用正则匹配实现 ──
 const row = (id, top, bottom, isRootRow = true, width = 10, height = bottom - top) => ({ id, top, bottom, isRootRow, width, height });
 // vm 沙箱里创建的数组原型属于另一个 realm，deepStrictEqual 会判不等；Array.from 转回主 realm。
