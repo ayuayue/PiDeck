@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import type { SettingsResponse } from "./ui/api";
 import { createPluginHost } from "./ui/plugins/host";
+import { pluginCopy } from "./ui/plugins/PluginSettings";
 import { durations, MOTION_PLUGIN, registerPlugins, resolvePlugins, THEME_PLUGIN, type PluginPrefs } from "./ui/plugins/registry";
 
 const preset = { id: "ink", label: "墨蓝", colors: { brand: "#224488" }, titleBadge: "DEV", motion: { tab: "ultimate" } };
@@ -31,6 +32,18 @@ test("清单按项隔离：拒绝越权字段、保留名、重复标识、错�
     expect(durations.off[channel]).toBe(0);
     expect(durations.normal[channel] > 0 && durations.ultimate[channel] > durations.normal[channel]).toBe(true);
   }
+});
+
+test("开发指南模板可直接注册，两个选项分别设置徽标和标签动效", () => {
+  const fromTemplate = registerPlugins({ manifests: [JSON.parse(pluginCopy.template)], errors: [] });
+  expect(fromTemplate.errors).toEqual([]);
+  expect(fromTemplate.plugins.some((plugin) => plugin.id === "custom.ocean")).toBe(true);
+  const appliedTemplate = resolvePlugins(fromTemplate.plugins, { "custom.ocean": { enabled: true, choice: "ocean" } });
+  expect(appliedTemplate.palette.brand).toBe("#2563EB");
+  expect(appliedTemplate.titleBadge).toBe("DEV");
+  const calm = resolvePlugins(fromTemplate.plugins, { "custom.ocean": { enabled: true, choice: "calm" } });
+  expect(calm.titleBadge).toBe("");
+  expect(calm.motion).toEqual({ typing: "normal", window: "normal", tab: "off" });
 });
 
 test("偏好继承旧主题、合并加载期间的操作，连续修改有序写入，失败回滚", async () => {
@@ -85,10 +98,18 @@ test("插件页可原位切换主题、停用再启用动效并保留档位", as
   };
   const selected = (name: string) => app.accessibility(`label:${name}`)?.selected === true;
   await tap("打开设置");
-  await tap("设置分类 界面插件");
+  await tap("设置分类 插件系统");
   await app.waitFor("label:界面动效：一般");
   await app.wait(350);
   expect(selected("界面动效：一般")).toBe(true);
+  expect(app.shows("text:开放能力")).toBe(true);
+  expect(app.shows("text:如何开发自定义插件")).toBe(true);
+  await tap("复制插件目录路径");
+  await app.waitUntil(() => app.clipboard() === "C:\\fixture\\nsh-state\\ui-plugins");
+  await app.scroll("label:复制插件目录路径", 880);
+  await tap("复制插件清单模板");
+  await app.waitUntil(() => app.clipboard() === pluginCopy.template);
+  await app.scroll("label:复制插件清单模板", -1200);
   await tap("界面动效：关闭");
   await app.waitUntil(() => selected("界面动效：关闭"));
   await tap("界面动效：极致");
@@ -115,7 +136,7 @@ test("插件页可原位切换主题、停用再启用动效并保留档位", as
   expect(app.value("id:composer-input")).toBe("预览提问\nx");
   expect((app.viewStyle("id:composer-caret")?.opacity ?? 0) > 0).toBe(true);
   await tap("打开设置");
-  await tap("设置分类 界面插件");
+  await tap("设置分类 插件系统");
   await tap("界面动效：一般");
   await app.waitUntil(() => selected("界面动效：一般"));
   await tap("关闭设置");
