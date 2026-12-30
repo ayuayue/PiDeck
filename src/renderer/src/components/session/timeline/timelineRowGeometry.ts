@@ -152,6 +152,13 @@ export interface TimelinePaintWindow {
 	readonly trailingSpacePx?: number;
 }
 
+/** A previously painted overscan range can cover a native scroll without a synchronous re-render. */
+export function coversTimelineScroll(paint: TimelinePaintWindow | null, scrollTop: number, viewportHeight: number): boolean {
+	if (!paint) return false;
+	const visible = timelineRangeAt(paint.layout, scrollTop, viewportHeight);
+	return visible.start === visible.end || (visible.start >= paint.range.start && visible.end <= paint.range.end);
+}
+
 export function timelinePaintWindow(layout: TimelineRowLayout, scrollTop: number, viewportHeight: number, overscanPx = 0, trailingSpacePx = 0): TimelinePaintWindow {
 	const clamped = Math.min(Math.max(0, layout.height + trailingSpacePx - viewportHeight), Math.max(0, scrollTop));
 	return { layout, viewportHeight, scrollTop: clamped, range: timelineRangeAt(layout, clamped, viewportHeight, overscanPx), ...(trailingSpacePx > 0 ? { trailingSpacePx } : {}) };

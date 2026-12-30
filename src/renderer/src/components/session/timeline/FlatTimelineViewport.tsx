@@ -2,7 +2,20 @@ import { createTimelineMeasurements, type Measurement, mergeTimelineMeasurements
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type UIEvent, type WheelEventHandler } from "react";
 import { flushSync } from "react-dom";
 import { FlatTimelineRows, type RegisterRow } from "./FlatTimelineRows";
-import { buildTimelineRowLayout, isTimelineUserScroll, planTimelineLayoutCommit, planTimelineSubmission, readTimelineLayoutAnchor, timelineNewerControlSpace, timelinePaintWindow, timelineScrollTopForRow, type TimelineLayoutRow, type TimelinePaintWindow, type TimelineRowAlignment } from "./timelineRowGeometry";
+import {
+	buildTimelineRowLayout,
+	coversTimelineScroll,
+	isTimelineUserScroll,
+	planTimelineLayoutCommit,
+	planTimelineSubmission,
+	readTimelineLayoutAnchor,
+	timelineNewerControlSpace,
+	timelinePaintWindow,
+	timelineScrollTopForRow,
+	type TimelineLayoutRow,
+	type TimelinePaintWindow,
+	type TimelineRowAlignment,
+} from "./timelineRowGeometry";
 import { pinScrollDurationMs, pinScrollEase } from "../../../lib/pinTurnScroll";
 import { timelineAnchorTraceSink } from "./timelineAnchorTrace";
 import { chatContentWidthStyle } from "../chatContentWidth";
@@ -505,9 +518,10 @@ export function FlatTimelineViewport({
 				}
 			}
 			latestPhysicalTop.current = top;
-			// Native scroll events precede the frame callback. Commit the window
-			// in the event rather than allowing React to paint the previous range.
-			flushSync(() => setSampledTop(top));
+			// React may batch ordinary scroll while the current rows still cover the screen.
+			// A scrollbar drag can outrun overscan; fill that range before the browser paints.
+			if (coversTimelineScroll(lastPaint.current, top, event.currentTarget.clientHeight)) setSampledTop(top);
+			else flushSync(() => setSampledTop(top));
 		},
 		[suspended, stopFollowing, fixedOverscan, liteMode, userScroll, renderUnloadedTail, interruptSubmissionMotion],
 	);

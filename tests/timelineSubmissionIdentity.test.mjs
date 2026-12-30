@@ -63,6 +63,21 @@ test("ordinary history window changes are not submission identity transitions", 
 });
 
 const { buildTimelineRowLayout, planTimelineSubmission, SUBMISSION_TOP_GAP_PX, timelinePaintWindow } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+
+test("only scroll that outruns mounted rows requires a synchronous paint", () => {
+	const { coversTimelineScroll } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const layout = buildTimelineRowLayout(
+		Array.from({ length: 100 }, (_, i) => ({ id: String(i), estimatedHeight: 32 })),
+		() => undefined,
+	);
+	const paint = timelinePaintWindow(layout, 320, 160, 64);
+	assert.equal(coversTimelineScroll(paint, 288, 160), true);
+	assert.equal(coversTimelineScroll(paint, 384, 160), true);
+	assert.equal(coversTimelineScroll(paint, 385, 160), false);
+	assert.equal(coversTimelineScroll(paint, 240, 160), false);
+	assert.equal(coversTimelineScroll(paint, 320, 240), false);
+	assert.equal(coversTimelineScroll(null, 320, 160), false);
+});
 const paintLayout = (entries) =>
 	buildTimelineRowLayout(
 		entries.map(([id, estimatedHeight]) => ({ id, estimatedHeight })),
