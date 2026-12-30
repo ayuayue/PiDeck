@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { createActivityClock, formatElapsed } from "./ui/activityClock";
 import { coreApi } from "./ui/api";
 import { progressEvents } from "./ui/sessionProgress";
 import {
@@ -703,6 +704,7 @@ test("deriveLiveActivity 准确提取运行中工具、并行计数、工具空�
   expect(deriveLiveActivity({ ...base, entries: runningEntries })).toEqual({
     kind: "tool",
     label: "正在搜索内容",
+    runningToolIds: ["t2", "t3"],
     detail: "deriveLiveActivity",
     progress: "2 项运行中 · 已完成 1 步",
     tone: "info",
@@ -776,12 +778,39 @@ test("deriveLiveActivity 准确提取运行中工具、并行计数、工具空�
   expect(deriveLiveActivity({ ...base, streaming: false, entries: gapEntries })).toBe(null);
 });
 
+test("整轮计时跨步骤连续，流式更新不重置当前计时，并行工具各自计时", () => {
+  expect(formatElapsed(-20)).toBe("0秒");
+  expect(formatElapsed(59999)).toBe("59秒");
+  expect(formatElapsed(60000)).toBe("1分0秒");
+  expect(formatElapsed(3723000)).toBe("1小时2分3秒");
+  const clock = createActivityClock();
+  const t = 1_800_000_000_000;
+  const entries = buildTimelineEntries([{ id: "a", kind: "user", timestamp: t }]);
+  const thinking = { kind: "thinking", label: "思考", tone: "thinking" } as const;
+  const tool = { kind: "tool", label: "搜索", tone: "info" } as const;
+  const tick = (ms: number, ...runningToolIds: string[]) => clock("s", entries,
+    runningToolIds.length ? { ...tool, runningToolIds } : thinking, null, t + ms);
+  expect(tick(1000)).toEqual({ totalStart: t, stepStart: t + 1000 });
+  expect(tick(3000)?.stepStart).toBe(t + 1000);
+  expect(tick(4000, "1")?.stepStart).toBe(t + 4000);
+  expect(tick(7000, "1", "2")?.stepStart).toBe(t + 7000);
+  expect(tick(10000, "1", "2")?.stepStart).toBe(t + 7000);
+  expect(tick(12000, "1")).toEqual({ totalStart: t, stepStart: t + 4000 });
+  expect(tick(15000)).toEqual({ totalStart: t, stepStart: t + 15000 });
+  expect(clock("s", entries, null, null, t + 16000)).toBeNull();
+  expect(clock("next", [], thinking, null, t + 17000)).toEqual({ totalStart: t + 17000, stepStart: t + 17000 });
+});
+
 test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合并回到最新入口，结束后自动收起", async () => {
   const app = await preview();
   // 短会话工具空窗期不重复弹出底部常驻条
   await app.press("label:toolGap");
   await app.waitUntil(() => app.shows("已思考 · 读取文件 1 · 思考中…"));
   expect(app.layout("id:timeline-live-activity-bar")).toBeNull();
+
+  expect(app.shows("当前 0秒")).toBe(true);
+  await app.waitUntil(() => app.shows("总计 1秒"), { timeout: 2500 });
+  expect(app.shows("当前 1秒")).toBe(true);
 
   // 长回复运行工具：底部常驻条固定在视口最下方且展示当前步骤与已完成步数
   await app.press("label:longTool");
@@ -812,6 +841,7 @@ test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合�
   // 整轮结束后底部运行条自动消失
   await app.press("label:longDone");
   await app.waitUntil(() => !app.layout("id:timeline-live-activity-bar"));
+  expect(app.layout("id:timeline-live-timing")).toBeNull();
 });
 
 test("工具之后续写正文跟底，上翻后继续追加不抢回滚动位置", async () => {

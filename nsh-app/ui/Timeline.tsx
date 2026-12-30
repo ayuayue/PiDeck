@@ -4,6 +4,9 @@ import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
 import { matchQuickReplies } from "./quickReplies";
 import { quickReplyRules } from "./quickReplyRules";
+import { createActivityClock, formatElapsed } from "./activityClock";
+import { createShareSelection, MessageShareBar, ShareAction } from "./MessageShareBar";
+import { turnCopyText } from "./messageShare";
 import { TaskPanel } from "./TaskPanel";
 import { SessionProgressBar } from "./SessionProgressBar";
 import { deriveSessionProgress, progressEvents } from "./sessionProgress";
@@ -1762,6 +1765,7 @@ function AssistantTurnView(props: {
   wb: Workbench;
   p: Palette;
   turn: () => AssistantTurnEntry;
+  selection: ReturnType<typeof createShareSelection>;
   isLast?: () => boolean;
   readOnly?: boolean;
   activeMatch?: boolean;
@@ -1987,6 +1991,9 @@ function AssistantTurnView(props: {
               tipText="复制这条回复的正文"
               onPress={() => void props.wb.copyText(turnCopyText(turn()), "已复制回复")}
             />
+            <If when={turn().segments.some(segment => segment.kind === "text")}>
+              {() => <ShareAction p={p} selection={props.selection} entry={turn()} index={turn().lastIndex} />}
+            </If>
             <If when={canFork()}>
               {() => (
                 <MessageAction
@@ -2100,7 +2107,7 @@ export function formatRetryStatus(retry: ChatRetryState, now = Date.now()): stri
   return `连接异常，${seconds} 秒后重试${progress}`;
 }
 
-function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
+function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => ActivityTiming | null }) {
   const p = props.p;
   const now = signal(Date.now());
   const retryActive = computed(() => props.wb.chat.retry() !== null);
@@ -2138,7 +2145,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
     <If
       when={retryActive()}
       else={
-        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
           <Spinner p={p} color={p.graphite} size={13} pendingSend />
           <Text
             style={{
@@ -2150,6 +2157,9 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
           >
             {props.wb.chat.preparing() ? "正在启动 Agent，就绪后自动发送…" : "正在思考…"}
           </Text>
+          <If when={!!props.timing?.()}>
+            {() => <LiveTimingRow p={p} timing={() => props.timing!()!} />}
+          </If>
         </View>
       }
     >
@@ -2299,15 +2309,6 @@ function formatMessageTime(timestamp?: number): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return "";
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
-function turnCopyText(turn: AssistantTurnEntry): string {
-  return turn.messages
-    .flatMap((msg) => msg.blocks ?? [])
-    .filter((block): block is TextBlock => block.type === "text")
-    .map((block) => block.text.trim())
-    .filter(Boolean)
-    .join("\n\n");
 }
 
 function MessageAction(props: {
@@ -2907,6 +2908,32 @@ function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; new
   );
 }
 
+type ActivityTiming = { totalStart: number; stepStart: number };
+
+function LiveTimingRow(props: {
+  p: Palette;
+  timing: () => ActivityTiming;
+  progress?: () => string | undefined;
+}) {
+  const { p } = props;
+  const now = signal(Date.now());
+  const tick = setInterval(() => now.set(Date.now()), 1000);
+  cleanup(() => clearInterval(tick));
+  const elapsed = (start: number) => formatElapsed(now() - start);
+  const timeStyle = { fontSize: TYPE.caption, fontFamily: FONT_SANS, fontVariant: TABULAR_NUMS, color: p.slate };
+  return (
+    <View testID="timeline-live-timing" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center",
+      flexShrink: 1, paddingHorizontal: props.progress ? SPACE.lg : 0, paddingVertical: props.progress ? SPACE.xs : 0,
+      columnGap: GAP.group, rowGap: GAP.tight }}>
+      <Text style={timeStyle}>{`总计 ${elapsed(props.timing().totalStart)}`}</Text>
+      <Text style={{ ...timeStyle, color: p.inkStrong, fontWeight: 500 }}>{`当前 ${elapsed(props.timing().stepStart)}`}</Text>
+      <If when={!!props.progress?.()}>
+        {() => <Text style={{ ...timeStyle, fontSize: TYPE.micro, color: p.graphite, marginLeft: "auto" }}>{props.progress?.()}</Text>}
+      </If>
+    </View>
+  );
+}
+
 function LiveActivityBar(props: {
   wb: Workbench;
   p: Palette;
@@ -2955,7 +2982,6 @@ function LiveActivityBar(props: {
     return current.label;
   };
   const detailText = () => props.activity().detail ?? "";
-  const progressText = () => props.activity().progress ?? "";
   const isMonoDetail = () => props.activity().kind === "tool" || props.activity().kind === "retry";
   const jumpable = () => !props.following();
 
@@ -3055,22 +3081,6 @@ function LiveActivityBar(props: {
       </View>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
-        <If when={!!progressText()}>
-          {() => (
-            <Text
-              style={{
-                fontSize: TYPE.micro,
-                lineHeight: 15,
-                color: p.graphite,
-                fontFamily: FONT_SANS,
-                fontVariant: TABULAR_NUMS,
-                flexShrink: 0,
-              }}
-            >
-              {progressText()}
-            </Text>
-          )}
-        </If>
         <If when={jumpable()}>
           {() => (
             <View
@@ -3164,6 +3174,7 @@ export function Timeline(props: {
     prevFirstRowKey = firstKey;
     return `${contextEpoch}`;
   });
+  const shareSelection = createShareSelection(contextKey);
   const sendSeqSig = computed(() => wb.chat.lastSend?.()?.seq ?? 0);
   const follow = linkedSignal(() => {
     void contextKey();
@@ -3322,11 +3333,14 @@ export function Timeline(props: {
         }),
   );
 
+  const clock = createActivityClock();
+  const timing = computed(() => clock(contextKey(), entries(), liveActivity(), wb.chat.retry(), Date.now()), {
+    equals: (a, b) => a?.totalStart === b?.totalStart && a?.stepStart === b?.stepStart,
+  });
+  const showTiming = computed(() => !!timing() && !wb.chat.dialog() && !props.activeMatchId?.());
   const showLiveBar = computed(() => {
-    if (wb.chat.dialog()) return false;
-    const activity = liveActivity();
-    if (!activity) return false;
-    if (props.activeMatchId?.()) return false;
+    if (!showTiming()) return false;
+    const activity = liveActivity()!;
     if (!follow()) return true;
     if (activity.hiddenAboveTail) return true;
     const ch = containerHeight();
@@ -3345,7 +3359,6 @@ export function Timeline(props: {
   const showSessionProgress = computed(
     () => !wb.chat.dialog() && (sessionProgress().todos.length > 0 || sessionProgress().agents.length > 0),
   );
-  const showStatusDock = computed(() => showLiveBar() || showSessionProgress());
   const statusDockWarning = computed(() => showLiveBar() && liveActivity()?.tone === "warning");
 
   const showPendingThinking = computed(() => {
@@ -3364,6 +3377,11 @@ export function Timeline(props: {
     }
     return true;
   });
+
+  // 等待首块时复用思考行，不额外挤占发送置顶的视口。
+  const inlineTiming = computed(() => showTiming() && !showLiveBar() && !hasNewer() && showPendingThinking() && !wb.chat.retry());
+  const dockTiming = computed(() => showTiming() && !inlineTiming());
+  const showStatusDock = computed(() => dockTiming() || showSessionProgress());
 
   const activeTurnIndex = computed(() => {
     void layoutTick();
@@ -3877,6 +3895,7 @@ export function Timeline(props: {
                                 wb={wb}
                                 p={p}
                                 turn={() => entry() as AssistantTurnEntry}
+                                selection={shareSelection}
                                 isLast={() => !hasNewer() && entryIndex() === shownEntries().length - 1}
                                 readOnly={props.readOnly}
                                 activeMatch={isMatch()}
@@ -3984,6 +4003,7 @@ export function Timeline(props: {
                                         />
                                       )}
                                     </If>
+                                    <ShareAction p={p} selection={shareSelection} entry={userEntry()} index={userEntry().messageIndex} />
                                   </View>
                                 </View>
                               );
@@ -4001,7 +4021,7 @@ export function Timeline(props: {
               {() => <HistoryButton p={p} newer busy={false} onPress={() => shiftWindow(1)} />}
             </If>
             <If when={!hasNewer() && showPendingThinking()}>
-              {() => <PendingThinkingRow wb={wb} p={p} />}
+              {() => <PendingThinkingRow wb={wb} p={p} timing={() => inlineTiming() ? timing() : null} />}
             </If>
 
             <If when={!hasNewer()}>
@@ -4090,7 +4110,10 @@ export function Timeline(props: {
                   />
                 )}
               </If>
-              <If when={showLiveBar() && showSessionProgress()}>
+              <If when={dockTiming()}>
+                {() => <LiveTimingRow p={p} timing={() => timing()!} progress={() => liveActivity()?.progress} />}
+              </If>
+              <If when={dockTiming() && showSessionProgress()}>
                 {() => <View style={{ height: 1, backgroundColor: p.hairline }} />}
               </If>
               <If when={showSessionProgress()}>
@@ -4099,6 +4122,9 @@ export function Timeline(props: {
             </View>
           </View>
         )}
+      </If>
+      <If when={shareSelection.keys().size > 0}>
+        {() => <MessageShareBar p={p} wb={wb} selection={shareSelection} entries={entries} />}
       </If>
       <TaskPanel wb={wb} p={p} />
     </View>

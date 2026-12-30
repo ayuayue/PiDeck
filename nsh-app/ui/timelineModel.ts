@@ -647,6 +647,7 @@ export interface LiveActivityState {
   label: string;
   detail?: string;
   progress?: string;
+  runningToolIds?: string[];
   tone: "info" | "thinking" | "warning" | "neutral";
   /** 运行中的步骤不在时间线最末尾（如被后续正文压住），即使未溢出视口也应在底部提示 */
   hiddenAboveTail?: boolean;
@@ -720,6 +721,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
     return {
       kind: "tool",
       label: info.activeLabel,
+      runningToolIds: runningTools.map(({ block }) => block.id),
       detail,
       progress: progressParts.join(" · ") || undefined,
       tone: "info",

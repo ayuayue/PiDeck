@@ -1,4 +1,6 @@
 import { expect, open, test, type App } from "nsh/test";
+import { shareMessages, shareText, wrapShareLine } from "./ui/messageShare";
+import { buildTimelineEntries } from "./ui/timelineModel";
 
 // 多次操作可叠放通知；断言反馈后再关闭，避免挡住右上角的下一次点击。
 async function dismissNotifications(app: App) {
@@ -6,6 +8,53 @@ async function dismissNotifications(app: App) {
     await app.press("label:关闭通知 >> nth=0");
   }
 }
+
+test("多条分享保留对话顺序和正文，附件仅标数量，图片换行不截断 Unicode 码点", () => {
+  const entries = buildTimelineEntries([
+    { id: "u", kind: "user", imageCount: 2 },
+    { id: "a", kind: "assistant", blocks: [
+      { type: "thinking", text: "内部推理" },
+      { type: "tool", id: "t", name: "read", result: "本机内容", done: true },
+      { type: "text", text: "**结论**" },
+    ] },
+    { id: "n", kind: "notice", text: "系统通知" },
+  ]);
+  const selected = shareMessages(entries, new Set(entries.map(entry => entry.renderKey).reverse()));
+  expect(shareText(selected, true)).toBe("## 我\n\n[图片 ×2]\n\n## 助手\n\n**结论**");
+  expect(wrapShareLine("甲🚀乙", part => part.length <= 2)).toEqual(["甲", "🚀", "乙"]);
+  expect(wrapShareLine("", () => true)).toEqual([""]);
+});
+
+test("消息分享支持单选、逆序多选、取消和切换会话，纯文本不包含 Markdown 标记或工具输出", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1440, height: 900, platform: "windows" });
+  await app.waitFor("label:会话 重构 PiDeck");
+  await app.press("label:会话 重构 PiDeck");
+  await app.waitFor("label:分享消息 2");
+  await app.press("label:分享消息 2");
+  expect(app.shows("已选 1 条")).toBe(true);
+  expect(app.shows("label:生成分享图片")).toBe(true);
+  await app.press("label:复制Markdown");
+  await app.waitFor("label:分享消息 2");
+  expect(app.clipboard()).toContain("已读取 `ui/AppShell.tsx`");
+  expect(app.clipboard()).not.toContain("## 助手");
+  await app.press("label:分享消息 2");
+  await app.press("label:加入分享 1");
+  expect(app.shows("已选 2 条")).toBe(true);
+  await app.press("label:复制纯文本");
+  await app.waitFor("label:分享消息 2");
+  expect(app.clipboard()).toContain("我：\n继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。\n\n助手：\n已读取 ui/AppShell.tsx");
+  expect(app.clipboard()).not.toContain("nsh check");
+  expect(app.clipboard()).not.toContain("`");
+  await app.press("label:分享消息 1");
+  await app.press("label:加入分享 2");
+  await app.press("label:取消选择 1");
+  expect(app.shows("已选 1 条")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("label:取消分享")).toBe(false);
+  await app.press("label:分享消息 2");
+  await app.press("label:会话 修复登录");
+  await app.waitUntil(() => !app.shows("label:生成分享图片"));
+});
 
 test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows", colorScheme: "light" });
