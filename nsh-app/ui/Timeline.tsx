@@ -10,6 +10,7 @@ import { deriveSessionProgress, progressEvents } from "./sessionProgress";
 import {
   extractMarkdownImages,
   isLocalImageSrc,
+  createStreamingFileLinker,
   linkifyLocalFilePaths,
   type MarkdownImageRef,
 } from "./fileLinks";
@@ -754,7 +755,8 @@ function MarkdownSegmentView(props: {
   onOpenImage: (image: TextViewImage, rawMarkdown: string) => void;
 }) {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
-  const linked = computed(() => linkifyLocalFilePaths(props.segment().block.text));
+  const linkify = createStreamingFileLinker();
+  const linked = computed(() => linkify(props.segment().block.text, props.segment().live));
   const managedDoc = computed(() => parseManagedDocument(linked(), { streaming: props.segment().live, tables: true }));
 
   const renderImage = (image: TextViewImage, context: TextViewImageContext) => (
@@ -3660,6 +3662,8 @@ export function Timeline(props: {
     >
       <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll
+        smoothWheel
+        scrollEventThrottle={16}
         ref={(ref) => {
           const prev = scrollRef;
           scrollRef = ref;

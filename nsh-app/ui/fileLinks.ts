@@ -611,35 +611,50 @@ function scanLine(line: string, images?: MarkdownImageRef[]): string {
   return images ? line : out;
 }
 
+interface LinkPrefix {
+  source: string;
+  linked: string;
+  fence: string;
+}
+
 /** 仅处理围栏之外的正文，结束围栏必须同类且不短于开始围栏。 */
-function scanMarkdown(markdown: string, images?: MarkdownImageRef[]): string {
-  if (!markdown) return markdown;
-  const lines = markdown.split("\n");
-  let inFence = false;
-  let fenceChar = "";
-  let fenceLen = 0;
+function scanMarkdown(markdown: string, images?: MarkdownImageRef[], prefix?: LinkPrefix): string {
+  const reuse = prefix && markdown.startsWith(prefix.source) ? prefix : undefined;
+  const start = reuse?.source.length ?? 0;
+  const linked = reuse?.linked ?? "";
+  let fence = reuse?.fence ?? "";
+  const lines = markdown.slice(start).split("\n");
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
+    // 末行的路径、反引号和闭合围栏都可能被下一批增量改变，只记住它之前的状态。
+    if (prefix && idx === lines.length - 1 && (idx > 0 || !reuse)) {
+      prefix.source = markdown.slice(0, markdown.length - line.length);
+      prefix.linked = linked + (idx > 0 ? lines.slice(0, idx).join("\n") + "\n" : "");
+      prefix.fence = fence;
+    }
     const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})/);
     if (fenceMatch) {
       const marker = fenceMatch[1];
-      if (!inFence) {
-        inFence = true;
-        fenceChar = marker[0];
-        fenceLen = marker.length;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLen && /^\s*$/.test(line.slice(fenceMatch[0].length))) {
-        inFence = false;
-        fenceChar = "";
-        fenceLen = 0;
-      }
+      if (!fence) fence = marker;
+      else if (marker.startsWith(fence) && /^\s*$/.test(line.slice(fenceMatch[0].length))) fence = "";
       continue;
     }
-    if (inFence) continue;
-    lines[idx] = scanLine(line, images);
+    if (!fence) lines[idx] = scanLine(line, images);
   }
 
-  return images ? markdown : lines.join("\n");
+  return images ? markdown : linked + lines.join("\n");
+}
+
+/** 每段回复独享一个前缀，完成后释放，历史消息不留副本。 */
+export function createStreamingFileLinker() {
+  let prefix: LinkPrefix | undefined;
+  return (markdown: string, live: boolean) => {
+    if (live) prefix ??= { source: "", linked: "", fence: "" };
+    const result = scanMarkdown(markdown, undefined, prefix);
+    if (!live) prefix = undefined;
+    return result;
+  };
 }
 
 /** 正文与行内代码中的本地路径走 pideck-file，HTTP(S) 地址直接交给外部打开。 */

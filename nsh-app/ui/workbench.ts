@@ -1775,6 +1775,7 @@ export function createWorkbench(
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
   const activePollMs = 65;
+  const streamingPollMs = 33;
   let pollDelay = activePollMs;
   let runtimePollTimer: any = undefined;
   let runtimesBusy = false;
@@ -3359,6 +3360,7 @@ export function createWorkbench(
   const TERMINAL_POLL_MS = 140;
   let terminalCache: Record<string, { tabs: TerminalTabState[]; activeId: string | null }> = {};
   let terminalTimer: any = undefined;
+  let terminalOutputTimer: ReturnType<typeof setTimeout> | undefined;
   const terminalPolls = new Map<string, Promise<void>>();
   let terminalShellsPromise: Promise<void> | null = null;
 
@@ -3421,6 +3423,7 @@ export function createWorkbench(
   }
 
   function stopTerminalPolling() {
+    clearTimeout(terminalOutputTimer);
     if (terminalTimer !== undefined) {
       clearInterval(terminalTimer);
       terminalTimer = undefined;
@@ -3441,6 +3444,17 @@ export function createWorkbench(
     for (const tab of terminal.tabs()) {
       if (tab.running) void pollTerminalOnce(projectId, tab);
     }
+    // 两次常规轮询之间仅给正在输出的前台终端补拉一次，不加快后台标签。
+    clearTimeout(terminalOutputTimer);
+    const visibleTab = () => drawerOpen() && drawerTab() === "terminal" ? activeTerminal() : null;
+    const before = visibleTab();
+    if (!before?.running) return;
+    terminalOutputTimer = setTimeout(() => {
+      const tab = visibleTab();
+      if (tab?.running && tab.id === before.id && tab.startedAt === before.startedAt && tab.cursor !== before.cursor) {
+        void pollTerminalOnce(projectId, tab);
+      }
+    }, TERMINAL_POLL_MS / 2);
   }
 
   function pollTerminalOnce(projectId: string, tab: TerminalTabState) {
@@ -4882,6 +4896,7 @@ export function createWorkbench(
       }
       const wasStreaming = chat.streaming();
       const wasCompacting = runtimeCompacting();
+      let receivedText = false;
       let settledReattached = false;
       const settled = res.events.some((ev) => ev.kind === "settled");
       if (res.skipped || res.state.error) blockQueue(res.state.error || "");
@@ -4911,7 +4926,9 @@ export function createWorkbench(
           continue;
         }
         // 一轮轮询中只合并相邻同类增量，避免每个 token 都复制时间线，工具和消息边界仍按序处理。
-        if ((ev.kind === "text_delta" || ev.kind === "thinking_delta") && res.events[i + 1]?.kind === ev.kind) {
+        const textDelta = ev.kind === "text_delta" || ev.kind === "thinking_delta";
+        if (textDelta) receivedText = true;
+        if (textDelta && res.events[i + 1]?.kind === ev.kind) {
           let delta = String(ev.delta ?? "");
           while (res.events[i + 1]?.kind === ev.kind) delta += String(res.events[++i].delta ?? "");
           applyEvent({ ...ev, delta });
@@ -4922,7 +4939,7 @@ export function createWorkbench(
       applyChatState(res.state, modeAtPoll);
       if (pollTimer !== undefined) {
         const idle = !res.events.length && res.state.status === "ready" && !busy() && !pendingSend && !chat.retry();
-        ensurePolling(idle ? 500 : activePollMs);
+        ensurePolling(idle ? 500 : receivedText && res.state.streaming ? streamingPollMs : activePollMs);
       }
       const ended = !res.state.streaming && ["error", "stopped", "idle"].includes(res.state.status);
       if (ended) {

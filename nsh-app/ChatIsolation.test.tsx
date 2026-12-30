@@ -162,6 +162,36 @@ test("空闲聊天降低轮询频率，发送后立即恢复快速轮询", async
   } finally { wb.goHome(); }
 }, 3000);
 
+test("只有前台终端在持续输出时补拉，隐藏后与后台标签一起恢复常规轮询", async () => {
+  const tab = { projectId: "p", shell: "sh", shellLabel: "sh", title: "sh", cwd: "p", startedAt: 1, running: true, exitCode: null };
+  const calls: string[] = [];
+  const extra = deferred<void>();
+  const next = deferred<void>();
+  const { wb } = setup({
+    terminalShells: async () => ({ shells: [], default: "sh" }),
+    terminalList: async () => ({ tabs: ["front", "back"].map((id) => ({ ...tab, id })) }),
+    terminalPoll: async (id, since) => {
+      calls.push(id);
+      if (id === "front" && since === 1) extra.resolve();
+      if (id === "back" && since === 2) next.resolve();
+      return { id, cursor: since + 1, data: "A", dropped: false, running: true, exitCode: null };
+    },
+  });
+  try {
+    wb.drawerTab.set("terminal");
+    wb.drawerOpen.set(true);
+    await wb.ensureTerminal();
+    await extra.promise;
+    expect(calls).toEqual(["front", "back", "front"]);
+    wb.drawerOpen.set(false);
+    await next.promise;
+    expect(calls.slice(3)).toEqual(["front", "back", "front", "back"]);
+  } finally {
+    wb.terminal.tabs.set([]);
+    wb.goHome();
+  }
+}, 3000);
+
 test("终端空轮询保留标签引用，停止时串行补拉尾部输出", async () => {
   const tab = { id: "t", projectId: "p", shell: "sh", shellLabel: "sh", title: "sh", cwd: "p", startedAt: 1, running: true, exitCode: null };
   const empty = { id: "t", cursor: 0, data: "", dropped: false, running: true, exitCode: null };
