@@ -11,7 +11,7 @@ import { IconButton, tip } from "./widgets";
 export function EditorPaneActions(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const confirming = signal(false);
-  const saving = () => wb.editorPane.tabs().some((tab) => tab.saving);
+  const saving = wb.editorPane.saving;
   const cancel = () => confirming.set(false);
   const closeAll = () => {
     if (!saving() && !wb.editorPane.closeAll()) confirming.set(true);

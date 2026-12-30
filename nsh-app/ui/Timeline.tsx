@@ -1,6 +1,5 @@
-import { dialogAnimation } from "./plugins/motion";
 import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
-import { ContextMenu, Dialog, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
+import { ContextMenu, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
 import { matchQuickReplies } from "./quickReplies";
@@ -83,7 +82,7 @@ import {
   type TurnFileDiffLine,
 } from "./timelineModel";
 import type { HistoryGap, LightboxImageItem, UiMessage, Workbench } from "./workbench";
-import { Spinner, tip } from "./widgets";
+import { IconButton, Spinner, tip } from "./widgets";
 
 const TOOL_CATEGORY_ICON: Record<ToolCategory, any> = {
   command: Terminal,
@@ -959,19 +958,14 @@ function turnHasRunningTool(turn: AssistantTurnEntry): boolean {
 const FILE_CHIP_GAP = GAP.related;
 const DIFF_INITIAL_LINE_CAP = 600;
 
-function openTurnFilePreviewOrExternal(wb: Workbench, entry: TurnFileChange) {
-  if (entry.relativePath) {
-    wb.openFileInDrawer(entry.relativePath);
-    return;
-  }
-  void wb.openFileLink(entry.absolutePath);
+function openTurnFile(wb: Workbench, entry: TurnFileChange) {
+  void wb.openInEditorPane({ path: entry.absolutePath, relativePath: entry.relativePath, label: entry.label });
 }
 
 function TurnFileChangesBar(props: {
   wb: Workbench;
   p: Palette;
   turn: () => AssistantTurnEntry;
-  onInspectDiff: (files: TurnFileChange[], index: number) => void;
 }) {
   const { wb, p } = props;
   const files = computed(() => collectTurnFileChanges(props.turn(), wb.selectedProject()?.path));
@@ -1004,11 +998,9 @@ function TurnFileChangesBar(props: {
   });
 
   const handleChipPress = (entry: TurnFileChange, index: number) => {
-    if (entry.hasPayload) {
-      props.onInspectDiff(files(), index);
-      return;
-    }
-    openTurnFilePreviewOrExternal(wb, entry);
+    if (!entry.hasPayload) return openTurnFile(wb, entry);
+    const id = `turn:${wb.selectedSessionId()}:${props.turn().id}`;
+    wb.editorPane.openTurnDiff(id, files(), index);
   };
 
   return (
@@ -1261,28 +1253,21 @@ function TurnFileChangesBar(props: {
                   >
                     <If when={entry().hasPayload}>
                       <MenuItem
-                        onSelect={() => props.onInspectDiff(files(), idx())}
+                        onSelect={() => handleChipPress(entry(), idx())}
                         style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                         hoverStyle={{ backgroundColor: p.ash }}
                       >
                         <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>查看本次变更</Text>
                       </MenuItem>
                     </If>
-                    <If when={!!entry().relativePath}>
-                      <MenuItem
-                        onSelect={() => {
-                          const rel = entry().relativePath;
-                          if (rel) wb.openFileInDrawer(rel);
-                        }}
-                        style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
-                        hoverStyle={{ backgroundColor: p.ash }}
-                      >
-                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>预览文件</Text>
-                      </MenuItem>
-                    </If>
-                    <If when={entry().hasPayload || !!entry().relativePath}>
-                      <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
-                    </If>
+                    <MenuItem
+                      onSelect={() => openTurnFile(wb, entry())}
+                      style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
+                      hoverStyle={{ backgroundColor: p.ash }}
+                    >
+                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>预览文件</Text>
+                    </MenuItem>
+                    <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
                     <MenuItem
                       onSelect={() =>
                         void wb.openTargetInEditor(
@@ -1400,12 +1385,11 @@ function diffLineStyle(line: TurnFileDiffLine, p: Palette): { color: string; bg?
   return { color: p.charcoal, prefix: " " };
 }
 
-function TurnFileDiffDialog(props: {
+export function TurnFileDiffView(props: {
   wb: Workbench;
   p: Palette;
   state: () => { files: TurnFileChange[]; index: number } | null;
   onSelectIndex: (index: number) => void;
-  onClose: () => void;
 }) {
   const { wb, p } = props;
   const showAllLines = linkedSignal(() => {
@@ -1435,47 +1419,21 @@ function TurnFileDiffDialog(props: {
   });
 
   return (
-    <Dialog
-      open={props.state() !== null}
-      animation={dialogAnimation(props.wb)}
-      accessibilityLabel="本轮文件变更"
-      onCancel={props.onClose}
-      onOpenChange={({ open }) => {
-        if (!open) props.onClose();
-      }}
-      backdropStyle={{ backgroundColor: p.overlay }}
-      style={{
-        width: 780,
-        maxWidth: "92%",
-        height: 540,
-        maxHeight: "84%",
-        alignSelf: "center",
-        marginHorizontal: "auto",
-        marginVertical: "auto",
-        backgroundColor: p.paper,
-        borderWidth: 1,
-        borderColor: p.hairlineStrong,
-        borderRadius: 14,
-        borderCurve: "continuous",
-        overflow: "hidden",
-        boxShadow: p.shadowModal,
-      }}
-    >
       <If when={activeEntry() !== null}>
         {() => {
           const entry = () => activeEntry()!;
           const files = () => props.state()?.files ?? [];
           const activeIdx = () => props.state()?.index ?? 0;
           return (
-            <View testID="turn-file-diff-dialog" style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+            <View testID="turn-file-diff" accessibilityLabel="本轮文件变更" style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
               {/* 顶部文件标题与操作 */}
               <View
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: GAP.group,
-                  paddingHorizontal: SPACE.lg,
-                  paddingVertical: SPACE.md,
+                  gap: GAP.related,
+                  paddingHorizontal: SPACE.sm,
+                  paddingVertical: SPACE.sm,
                   borderBottomWidth: 1,
                   borderBottomColor: p.hairline,
                   backgroundColor: p.canvasRaised,
@@ -1565,108 +1523,15 @@ function TurnFileDiffDialog(props: {
                   </Text>
                 </View>
 
-                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
-                  <If when={!!entry().relativePath}>
-                    <View
-                      role="button"
-                      accessible
-                      accessibilityLabel="在文件抽屉预览"
-                      tooltip={tip(p, "在右侧文件抽屉预览完整文件")}
-                      onPress={() => {
-                        const rel = entry().relativePath;
-                        props.onClose();
-                        if (rel) wb.openFileInDrawer(rel);
-                      }}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: GAP.tight,
-                        height: 28,
-                        paddingHorizontal: SPACE.sm,
-                        borderRadius: RADIUS.control,
-                        borderWidth: 1,
-                        borderColor: p.hairlineStrong,
-                        backgroundColor: p.paper,
-                        ...EASE_OUT,
-                      }}
-                      hoverStyle={{ backgroundColor: p.ashHover }}
-                      activeStyle={{ backgroundColor: p.ashActive }}
-                    >
-                      <Icon icon={Eye} size={12.5} style={{ color: p.charcoal }} />
-                      <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>预览</Text>
-                    </View>
-                  </If>
-                  <View
-                    role="button"
-                    accessible
-                    accessibilityLabel="用外部编辑器打开"
-                    tooltip={tip(p, "打开文件")}
-                    onPress={() => {
-                      const current = entry();
-                      void wb.openTargetInEditor({
-                        path: current.absolutePath,
-                        relativePath: current.relativePath,
-                        label: current.label,
-                        kind: "file",
-                      });
-                    }}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: GAP.tight,
-                      height: 28,
-                      paddingHorizontal: SPACE.sm,
-                      borderRadius: RADIUS.control,
-                      borderWidth: 1,
-                      borderColor: p.hairlineStrong,
-                      backgroundColor: p.paper,
-                      ...EASE_OUT,
-                    }}
-                    hoverStyle={{ backgroundColor: p.ashHover }}
-                    activeStyle={{ backgroundColor: p.ashActive }}
-                  >
-                    <Icon icon={ExternalLink} size={12.5} style={{ color: p.charcoal }} />
-                    <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>打开</Text>
-                  </View>
-                  <View
-                    role="button"
-                    accessible
-                    accessibilityLabel="复制文件路径"
-                    tooltip={tip(p, "复制路径")}
-                    onPress={() => void wb.copyText(entry().path, "已复制文件路径")}
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: RADIUS.control,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      ...EASE_OUT,
-                    }}
-                    hoverStyle={{ backgroundColor: p.ashHover }}
-                    activeStyle={{ backgroundColor: p.ashActive }}
-                  >
-                    <Icon icon={Copy} size={13} style={{ color: p.graphite }} />
-                  </View>
-                  <View
-                    role="button"
-                    accessible
-                    accessibilityLabel="关闭文件变更"
-                    tooltip={tip(p, "关闭")}
-                    onPress={props.onClose}
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: RADIUS.control,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      ...EASE_OUT,
-                    }}
-                    hoverStyle={{ backgroundColor: p.ashHover }}
-                    activeStyle={{ backgroundColor: p.ashActive }}
-                  >
-                    <Icon icon={X} size={14} style={{ color: p.graphite }} />
-                  </View>
-                </View>
+                <IconButton p={p} icon={Eye} size={24} iconSize={13} tooltip="在分屏编辑器查看完整文件"
+                  accessibilityLabel="查看完整文件" onPress={() => openTurnFile(wb, entry())} />
+                <IconButton p={p} icon={ExternalLink} size={24} iconSize={13} tooltip="用外部编辑器打开"
+                  onPress={() => {
+                    const current = entry();
+                    void wb.openTargetInEditor({ path: current.absolutePath, relativePath: current.relativePath, label: current.label, kind: "file" });
+                  }} />
+                <IconButton p={p} icon={Copy} size={24} iconSize={13} tooltip="复制文件路径"
+                  onPress={() => void wb.copyText(entry().path, "已复制文件路径")} />
               </View>
 
               {/* 多文件切换栏 */}
@@ -1860,7 +1725,6 @@ function TurnFileDiffDialog(props: {
           );
         }}
       </If>
-    </Dialog>
   );
 }
 
@@ -1871,7 +1735,6 @@ function AssistantTurnView(props: {
   isLast?: () => boolean;
   readOnly?: boolean;
   activeMatch?: boolean;
-  onInspectDiff: (files: TurnFileChange[], index: number) => void;
 }) {
   const p = props.p;
   const turn = props.turn;
@@ -2058,7 +1921,6 @@ function AssistantTurnView(props: {
             wb={props.wb}
             p={p}
             turn={turn}
-            onInspectDiff={props.onInspectDiff}
           />
         )}
       </If>
@@ -3253,10 +3115,6 @@ export function Timeline(props: {
     void contextKey();
     return false;
   });
-  const diffModal = linkedSignal<{ files: TurnFileChange[]; index: number } | null>(() => {
-    void contextKey();
-    return null;
-  });
   const scrollOffset = linkedSignal(() => {
     void contextKey();
     return 0;
@@ -3949,7 +3807,6 @@ export function Timeline(props: {
                                 isLast={() => !hasNewer() && entryIndex() === shownEntries().length - 1}
                                 readOnly={props.readOnly}
                                 activeMatch={isMatch()}
-                                onInspectDiff={(files, index) => diffModal.set({ files, index })}
                               />
                             }
                           >
@@ -4166,17 +4023,6 @@ export function Timeline(props: {
         )}
       </If>
       <TaskPanel wb={wb} p={p} />
-
-      <TurnFileDiffDialog
-        wb={wb}
-        p={p}
-        state={diffModal}
-        onSelectIndex={(index) => {
-          const current = diffModal();
-          if (current) diffModal.set({ files: current.files, index });
-        }}
-        onClose={() => diffModal.set(null)}
-      />
     </View>
   );
 }

@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  FileDiff,
   FileText,
   RefreshCw,
   Save,
@@ -18,7 +19,8 @@ import { FileIcon } from "./FileIcon";
 import { isLocalImageSrc } from "./fileLinks";
 import { Icon } from "./icon";
 import { documentUrl, fileUrl, linkActions, linkMenu, ResourceMenu } from "./LinkActions";
-import { MarkdownImageNode, textViewStyles } from "./Timeline";
+import { GitDiffView } from "./GitPanel";
+import { MarkdownImageNode, textViewStyles, TurnFileDiffView } from "./Timeline";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, type Palette } from "./theme";
 import { tabTransition } from "./plugins/motion";
 import type { EditorPaneTab, Workbench } from "./workbench";
@@ -190,12 +192,20 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const tabs = wb.editorPane.tabs;
   const activeTab = wb.editorPane.activeTab;
+  const activeFile = () => {
+    const tab = activeTab();
+    return tab?.kind ? null : tab;
+  };
+  const activeDiff = () => {
+    const tab = activeTab();
+    return tab?.kind ? [tab] : [];
+  };
   const tabOpacity = tabTransition(wb, () => activeTab()?.id ?? null);
 
   const unbind = keymap.bind(
     {
       "mod+s": () => {
-        if (wb.editorPane.open() && activeTab()?.writable) {
+        if (wb.editorPane.open() && activeFile()?.writable) {
           void wb.saveEditorTab();
         }
       },
@@ -278,7 +288,9 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                         gap: GAP.tight,
                       }}
                     >
-                      <FileIcon p={p} path={getTab().name} size={13} />
+                      <If when={!!getTab().kind} else={<FileIcon p={p} path={getTab().name} size={13} />}>
+                        <Icon icon={FileDiff} size={13} style={{ color: p.slate }} />
+                      </If>
                       <Text
                         style={{
                           fontSize: 12,
@@ -322,9 +334,19 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
         <EditorPaneActions wb={wb} p={p} />
       </View>
 
-      <If
-        when={activeTab() !== null}
-        else={
+      <Each of={activeDiff()} key={(tab) => tab.id}>
+        {(item) => {
+          const tab = item();
+          if (tab.kind === "git") return <GitDiffView wb={wb} p={p} path={tab.path} hash={tab.hash} />;
+          const state = () => {
+            const current = item();
+            return current.kind === "turn" ? current : null;
+          };
+          return <TurnFileDiffView wb={wb} p={p} state={state}
+            onSelectIndex={(index) => wb.editorPane.openTurnDiff(tab.id, tab.files, index)} />;
+        }}
+      </Each>
+      <If when={activeTab() === null}>
           <View
             style={{
               flex: 1,
@@ -343,10 +365,10 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
               点击消息中的文件路径或右侧文件树里的文件，即可在此处直接查看与编辑。
             </Text>
           </View>
-        }
-      >
+      </If>
+      <If when={activeFile() !== null}>
         {() => {
-          const tab = () => activeTab()!;
+          const tab = () => activeFile()!;
           const dirty = () => isDirty(tab());
           const canTogglePreview = () => !tab().binary && !tab().imageData && isDocumentFile(tab().name);
 

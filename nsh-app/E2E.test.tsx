@@ -228,11 +228,13 @@ e2eTest("全局搜索命中内容片段、空结果提示与清空恢复", async
   });
 });
 
-e2eTest("Git 抽屉查看 diff、暂存与取消暂存并返回列表", async (d) => {
+e2eTest("Git 抽屉保留列表，在分屏编辑器查看 diff、暂存与取消暂存", async (d) => {
   await d.openDrawerTab("Git");
   await d.waitLabel("查看 README.md 的 diff");
   await d.tap("查看 README.md 的 diff");
   await d.waitIncludes("diff --git a/README.md b/README.md");
+  await d.waitLabel("查看 README.md 的 diff");
+  await d.waitLabel("切换编辑器标签 README.md · Git");
   await d.tap("复制文件路径");
   await d.waitIncludes("已复制文件路径");
   await d.tap("关闭通知");
@@ -244,7 +246,8 @@ e2eTest("Git 抽屉查看 diff、暂存与取消暂存并返回列表", async (d
   await d.waitNoLabel("暂存");
   await d.tap("取消暂存");
   await d.waitLabel("暂存");
-  await d.tap("返回变更列表");
+  await d.tap("关闭编辑器标签 README.md · Git");
+  await d.waitNoIncludes("diff --git a/README.md b/README.md");
   await d.waitLabel("查看 README.md 的 diff");
   await d.waitText("全部暂存");
 });

@@ -141,6 +141,7 @@ export interface EditorPaneOpenTarget {
 }
 
 export interface EditorPaneTab {
+  kind?: never;
   id: string;
   requestPath: string;
   displayPath: string;
@@ -499,11 +500,6 @@ export interface Workbench {
     status: Signal<GitStatus | null>;
     loading: Signal<boolean>;
     error: Signal<string>;
-    selectedPath: Signal<string | null>;
-    diff: Signal<string>;
-    diffLoading: Signal<boolean>;
-    diffError: Signal<string>;
-    diffCommitHash: Signal<string | null>;
     actionBusy: Signal<string>;
     commitMessage: Signal<string>;
     branches: Signal<GitBranches | null>;
@@ -525,9 +521,6 @@ export interface Workbench {
     commitDetailError: Signal<string>;
   };
   refreshGit: () => void;
-  selectGitFile: (path: string) => void;
-  selectGitCommitFile: (hash: string, path: string) => Promise<void>;
-  closeGitDiff: () => void;
   setGitViewMode: (mode: GitViewMode) => void;
   toggleGitTreeDir: (dirId: string) => void;
   loadGitLog: (reset?: boolean) => Promise<void>;
@@ -1086,11 +1079,6 @@ export function createWorkbench(
     status: signal<GitStatus | null>(null),
     loading: signal(false),
     error: signal(""),
-    selectedPath: signal<string | null>(null),
-    diff: signal(""),
-    diffLoading: signal(false),
-    diffError: signal(""),
-    diffCommitHash: signal<string | null>(null),
     actionBusy: signal(""),
     commitMessage: signal(""),
     branches: signal<GitBranches | null>(null),
@@ -2822,11 +2810,9 @@ export function createWorkbench(
     git.status.set(null);
     git.loading.set(false);
     git.error.set("");
-    git.selectedPath.set(null);
-    git.diff.set("");
-    git.diffLoading.set(false);
-    git.diffError.set("");
-    git.diffCommitHash.set(null);
+    for (const tab of editorPaneTabs()) {
+      if (tab.kind) closeEditorTab(tab.id);
+    }
     git.branches.set(null);
     git.branchPickerOpen.set(false);
     git.branchCreateName.set("");
@@ -2964,10 +2950,6 @@ export function createWorkbench(
     const projectId = selectedProjectId();
     if (!projectId || !hash.trim()) return;
     git.selectedCommitHash.set(hash);
-    git.selectedPath.set(null);
-    git.diffCommitHash.set(null);
-    git.diff.set("");
-    git.diffError.set("");
     git.commitDetailLoading.set(true);
     git.commitDetailError.set("");
     if (git.selectedCommit()?.commit.hash !== hash) {
@@ -2991,60 +2973,6 @@ export function createWorkbench(
     git.selectedCommit.set(null);
     git.commitDetailLoading.set(false);
     git.commitDetailError.set("");
-    if (git.diffCommitHash()) {
-      git.selectedPath.set(null);
-      git.diffCommitHash.set(null);
-      git.diff.set("");
-      git.diffError.set("");
-    }
-  }
-
-  async function selectGitFile(path: string) {
-    const projectId = selectedProjectId();
-    if (!projectId) return;
-    git.diffCommitHash.set(null);
-    git.selectedPath.set(path);
-    git.diffLoading.set(true);
-    git.diffError.set("");
-    try {
-      const res = await api.gitDiff(projectId, path);
-      if (git.selectedPath() !== path || git.diffCommitHash() !== null) return;
-      git.diff.set(res.diff);
-    } catch (e) {
-      if (git.selectedPath() !== path || git.diffCommitHash() !== null) return;
-      git.diff.set("");
-      git.diffError.set(errorMessage(e));
-    } finally {
-      if (git.selectedPath() === path && git.diffCommitHash() === null) git.diffLoading.set(false);
-    }
-  }
-
-  async function selectGitCommitFile(hash: string, path: string) {
-    const projectId = selectedProjectId();
-    if (!projectId || !hash.trim()) return;
-    git.diffCommitHash.set(hash);
-    git.selectedPath.set(path);
-    git.diffLoading.set(true);
-    git.diffError.set("");
-    try {
-      const res = await api.gitCommitDiff(projectId, hash, path || undefined);
-      if (git.selectedPath() !== path || git.diffCommitHash() !== hash) return;
-      git.diff.set(res.diff);
-    } catch (e) {
-      if (git.selectedPath() !== path || git.diffCommitHash() !== hash) return;
-      git.diff.set("");
-      git.diffError.set(errorMessage(e));
-    } finally {
-      if (git.selectedPath() === path && git.diffCommitHash() === hash) git.diffLoading.set(false);
-    }
-  }
-
-  function closeGitDiff() {
-    git.selectedPath.set(null);
-    git.diffCommitHash.set(null);
-    git.diff.set("");
-    git.diffError.set("");
-    git.diffLoading.set(false);
   }
 
   async function refreshBranches() {
@@ -3085,22 +3013,6 @@ export function createWorkbench(
         git.selectedCommitHash.set(null);
         git.selectedCommit.set(null);
       }
-      if (!git.diffCommitHash()) {
-        if (res.isRepo && res.files.length > 0) {
-          const current = git.selectedPath();
-          const keep = current && res.files.some((f) => f.path === current) ? current : null;
-          if (keep !== current) {
-            git.selectedPath.set(keep);
-            git.diff.set("");
-            git.diffError.set("");
-          } else if (keep && !git.diff()) {
-            void selectGitFile(keep);
-          }
-        } else {
-          git.selectedPath.set(null);
-          git.diff.set("");
-        }
-      }
     } catch (e) {
       if (selectedProjectId() !== projectId) return;
       git.error.set(errorMessage(e));
@@ -3120,16 +3032,6 @@ export function createWorkbench(
       const res = await action(projectId);
       if (selectedProjectId() !== projectId) return false;
       git.status.set(res.status);
-      if (!git.diffCommitHash()) {
-        const current = git.selectedPath();
-        if (current && res.status.isRepo && res.status.files.some((file) => file.path === current)) {
-          void selectGitFile(current);
-        } else {
-          git.selectedPath.set(null);
-          git.diff.set("");
-          git.diffError.set("");
-        }
-      }
       void refreshFiles();
       return true;
     } catch (e) {
@@ -3178,10 +3080,6 @@ export function createWorkbench(
       const res = await api.gitCheckout(projectId, branch);
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
-      git.selectedPath.set(null);
-      git.diffCommitHash.set(null);
-      git.diff.set("");
-      git.diffError.set("");
       git.selectedCommitHash.set(null);
       git.selectedCommit.set(null);
       showToast(`已切换到分支 ${branch}`, "success");
@@ -3208,9 +3106,6 @@ export function createWorkbench(
       const res = await api.gitCreateBranch(projectId, name);
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
-      git.selectedPath.set(null);
-      git.diff.set("");
-      git.diffError.set("");
       git.branchCreateName.set("");
       git.branchPickerOpen.set(false);
       showToast(`已创建并切换到分支 ${name}`, "success");
@@ -3255,9 +3150,6 @@ export function createWorkbench(
       const res = await api.gitPull(projectId);
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
-      git.selectedPath.set(null);
-      git.diff.set("");
-      git.diffError.set("");
       showToast("已拉取远程更新", "success");
       void refreshBranches();
       void loadGitLog(true, true);
@@ -3394,11 +3286,6 @@ export function createWorkbench(
         const needGit = gitChanged || (filesChanged && (drawerOpen() || git.status() !== null));
         if (needGit) {
           await refreshGit(true, gitChanged);
-          if (selectedProjectId() !== projectId) return;
-          if (!git.diffCommitHash()) {
-            const selectedPath = git.selectedPath();
-            if (selectedPath) void selectGitFile(selectedPath);
-          }
         }
       }
 
@@ -7221,7 +7108,7 @@ export function createWorkbench(
   }
 
   function patchEditorTab(id: string, updater: (tab: EditorPaneTab) => EditorPaneTab) {
-    editorPaneTabs.set(editorPaneTabs().map((tab) => (tab.id === id ? updater(tab) : tab)));
+    editorPaneTabs.set(editorPaneTabs().map((tab) => (!tab.kind && tab.id === id ? updater(tab) : tab)));
   }
 
   async function loadEditorTabData(tabId: string, requestPath: string, relativeHint?: string): Promise<boolean> {
@@ -7304,10 +7191,11 @@ export function createWorkbench(
         : absHint;
     const key = normalizeEditorTabKey(absHint || raw);
     const existing = editorPaneTabs().find(
-      (tab) =>
+      (tab): tab is EditorPaneTab => !tab.kind && (
         normalizeEditorTabKey(tab.absolutePath) === key ||
         normalizeEditorTabKey(tab.requestPath) === normalizeEditorTabKey(requestPath) ||
-        (!!target.relativePath && tab.relativePath === target.relativePath),
+        (!!target.relativePath && tab.relativePath === target.relativePath)
+      ),
     );
     editorPaneOpen.set(true);
     editorJumpSeq += 1;
@@ -7369,9 +7257,9 @@ export function createWorkbench(
     // 读取完成后按真实绝对路径去重（比如先通过裸文件名打开、后通过完整路径打开同一文件）。
     if (ok) {
       const loaded = editorPaneTabs().find((t) => t.id === newId);
-      if (loaded) {
+      if (loaded && !loaded.kind) {
         const dup = editorPaneTabs().find(
-          (t) => t.id !== newId && normalizeEditorTabKey(t.absolutePath) === normalizeEditorTabKey(loaded.absolutePath),
+          (t) => !t.kind && t.id !== newId && normalizeEditorTabKey(t.absolutePath) === normalizeEditorTabKey(loaded.absolutePath),
         );
         if (dup) {
           editorPaneTabs.set(editorPaneTabs().filter((t) => t.id !== newId));
@@ -7430,7 +7318,7 @@ export function createWorkbench(
 
   async function saveEditorTab(id?: string): Promise<boolean> {
     const tab = id ? editorPaneTabs().find((t) => t.id === id) ?? null : editorPaneActiveTab();
-    if (!tab || tab.loading || tab.saving || tab.binary || !tab.writable) return false;
+    if (!tab || tab.kind || tab.loading || tab.saving || tab.binary || !tab.writable) return false;
     if (tab.content === tab.savedContent) {
       showToast("文件无未保存修改", "info");
       return true;
@@ -7465,7 +7353,7 @@ export function createWorkbench(
 
   async function reloadEditorTab(id?: string): Promise<void> {
     const tab = id ? editorPaneTabs().find((t) => t.id === id) ?? null : editorPaneActiveTab();
-    if (!tab || tab.loading) return;
+    if (!tab || tab.kind || tab.loading) return;
     patchEditorTab(tab.id, (t) => ({ ...t, loading: true, error: "" }));
     await loadEditorTabData(tab.id, tab.absolutePath || tab.requestPath, tab.relativePath);
   }
@@ -7904,9 +7792,6 @@ export function createWorkbench(
     closePreview,
     git,
     refreshGit: () => void refreshGit(),
-    selectGitFile: (path) => void selectGitFile(path),
-    selectGitCommitFile,
-    closeGitDiff,
     setGitViewMode,
     toggleGitTreeDir,
     loadGitLog: (reset = true) => loadGitLog(reset),

@@ -1,5 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { coreApi } from "../ui/api";
+import { EditorPane } from "../ui/EditorPane";
 import { Timeline } from "../ui/Timeline";
 import { LIGHT } from "../ui/theme";
 import { createWorkbench, type UiMessage } from "../ui/workbench";
@@ -7,6 +8,11 @@ import { createWorkbench, type UiMessage } from "../ui/workbench";
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
 const wb = createWorkbench({
   ...coreApi,
+  async fileReadPath({ path }) {
+    const content = "// 完整文件";
+    return { path, absolutePath: path, name: path.split("/").pop()!, content, size: content.length,
+      binary: false, truncated: false, writable: true };
+  },
   async history(file, limit, _archive, before, turns) {
     const start = before === undefined ? 80 : Math.max(0, before - Math.min(turns ?? 200, limit ?? 200));
     return { sessionId: file, cwd: "", total: 98, start, hasMore: start > 0,
@@ -525,7 +531,7 @@ const actions = {
             id: "tf-8",
             name: "edit",
             summary: "nsh-app/ui/modelDelta.ts",
-            args: { path: "nsh-app/ui/modelDelta.ts", oldText: "d", newText: "d1" },
+            args: { path: "nsh-app/ui/modelDelta.ts" },
             done: true,
             isError: false,
           },
@@ -558,8 +564,13 @@ function Preview() {
           )}
         </Each>
       </View>
-      <View testID="reader" style={{ flex: 1 }}>
-        <Timeline wb={wb} p={LIGHT} activeMatchId={match} readOnly={readOnly()} />
+      <View style={{ flex: 1, flexDirection: "row" }}>
+        <View testID="reader" style={{ flex: 1, minWidth: 0 }}>
+          <Timeline wb={wb} p={LIGHT} activeMatchId={match} readOnly={readOnly()} />
+        </View>
+        <If when={wb.editorPane.open()}>
+          {() => <EditorPane wb={wb} p={LIGHT} />}
+        </If>
       </View>
       <View style={{ height: composerExtraHeight() }} />
       <Text testID="draft">{wb.draft()}</Text>

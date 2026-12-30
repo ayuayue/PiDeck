@@ -1,4 +1,4 @@
-import { computed, List as VirtualList, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, linkedSignal, List as VirtualList, Scroll, signal, Text, View } from "nsh";
 import { Collapsible, HoverCard, Input, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
 import { FileIcon, FileIconTile } from "./FileIcon";
@@ -318,7 +318,7 @@ function UncommittedFileRow(props: {
       role="button"
       accessible
       accessibilityLabel={`查看 ${value.path} 的 diff`}
-      onPress={() => void wb.selectGitFile(value.path)}
+      onPress={() => wb.editorPane.openGitDiff(value.path)}
       style={{
         minHeight: 30,
         flexDirection: "row",
@@ -510,7 +510,7 @@ function CommitFileRow(props: {
       accessible
       accessibilityLabel={`查看提交文件 ${file.path} 的 diff`}
       tooltip={tip(p, file.oldPath ? `${file.oldPath} → ${file.path}` : file.path)}
-      onPress={() => void wb.selectGitCommitFile(props.hash, file.path)}
+      onPress={() => wb.editorPane.openGitDiff(file.path, props.hash)}
       style={{
         minHeight: 30,
         flexDirection: "row",
@@ -1159,7 +1159,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                         <GitMiniButton
                           p={p}
                           label="全部 diff"
-                          onPress={() => void wb.selectGitCommitFile(hash(), "")}
+                          onPress={() => wb.editorPane.openGitDiff("", hash())}
                         />
                       )}
                     </If>
@@ -1243,14 +1243,41 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
   );
 }
 
-function DiffView(props: { wb: Workbench; p: Palette }) {
-  const wb = props.wb;
-  const p = props.p;
-  const selected = () => wb.git.selectedPath() ?? "";
-  const commitHash = wb.git.diffCommitHash;
+export function GitDiffView(props: { wb: Workbench; p: Palette; path: string; hash: string | null }) {
+  const { wb, p } = props;
+  const selected = () => props.path;
+  const commitHash = () => props.hash;
   const isCommitDiff = () => commitHash() !== null;
   const selectedFile = () => (isCommitDiff() ? null : wb.git.status()?.files.find((file) => file.path === selected()) ?? null);
-  const diff = computed(() => (wb.git.diff() ?? "").split(/\r?\n/, 1601));
+  const refresh = signal(0);
+  // 工作区状态随暂存、丢弃和文件监视刷新；历史提交不受这些变动影响。
+  const source = computed(() => ({
+    projectId: wb.selectedProjectId(),
+    status: isCommitDiff() ? null : wb.git.status(),
+    refresh: refresh(),
+  }));
+  const result = linkedSignal<{ diff: string; error?: string } | null>(() => {
+    void source();
+    return null;
+  });
+  const loading = () => result() === null;
+  const error = () => result()?.error;
+  const content = () => result()?.diff ?? "";
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+  effect(() => {
+    const key = source();
+    if (!key.projectId) return;
+    const hash = commitHash();
+    const request = hash
+      ? wb.api.gitCommitDiff(key.projectId, hash, selected() || undefined)
+      : wb.api.gitDiff(key.projectId, selected());
+    request.then(
+      ({ diff }) => { if (!disposed && key === source()) result.set({ diff }); },
+      (e) => { if (!disposed && key === source()) result.set({ diff: "", error: e instanceof Error ? e.message : String(e) }); },
+    );
+  });
+  const diff = computed(() => content().split(/\r?\n/, 1601));
   const lines = computed(() => diff().slice(0, 1600));
   const headerTitle = () => {
     if (selected()) return selected();
@@ -1271,15 +1298,6 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
           borderBottomColor: p.hairline,
         }}
       >
-        <IconButton
-          p={p}
-          icon={ArrowLeft}
-          size={24}
-          iconSize={13}
-          tooltip={isCommitDiff() ? "返回提交详情" : "返回变更列表"}
-          accessibilityLabel={isCommitDiff() ? "返回提交详情" : "返回变更列表"}
-          onPress={() => wb.closeGitDiff()}
-        />
         <If
           when={!!selected()}
           else={
@@ -1332,7 +1350,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
           {() => {
             const file = () => selectedFile()!;
             const staged = () => gitFileIsStaged(file());
-            const busy = () => wb.git.actionBusy() !== "" || wb.git.diffLoading();
+            const busy = () => wb.git.actionBusy() !== "" || loading();
             return (
               <GitMiniButton
                 p={p}
@@ -1351,7 +1369,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
           {() => {
             const file = () => selectedFile()!;
             const armed = () => wb.git.discardConfirm() === file().path;
-            const busy = () => wb.git.actionBusy() !== "" || wb.git.diffLoading();
+            const busy = () => wb.git.actionBusy() !== "" || loading();
             return (
               <GitMiniButton
                 p={p}
@@ -1366,7 +1384,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
             );
           }}
         </If>
-        <If when={wb.git.diffLoading()}>
+        <If when={loading()}>
           {() => <Spinner p={p} size={12} />}
         </If>
         <If when={!!selected()}>
@@ -1393,19 +1411,15 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
           size={24}
           iconSize={12}
           tooltip="刷新 diff"
-          onPress={() => {
-            const hash = commitHash();
-            if (hash) void wb.selectGitCommitFile(hash, selected());
-            else void wb.selectGitFile(selected());
-          }}
+          onPress={() => refresh.set(refresh() + 1)}
         />
       </View>
 
-      <If when={!!wb.git.diffError()}>
+      <If when={!!error()}>
         {() => (
           <View style={{ padding: SPACE.md, flexDirection: "row", gap: GAP.related, alignItems: "flex-start" }}>
             <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
-            <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: p.danger }}>{wb.git.diffError()}</Text>
+            <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: p.danger }}>{error()}</Text>
           </View>
         )}
       </If>
@@ -1413,7 +1427,7 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
       <Scroll style={{ flex: 1, minHeight: 0 }}>
         <View style={{ paddingVertical: SPACE.sm, backgroundColor: p.paper, minWidth: "100%" }}>
           <If
-            when={!wb.git.diffLoading() && !wb.git.diffError() && (wb.git.diff() ?? "").trim().length === 0}
+            when={!loading() && !error() && !content().trim()}
             else={
               <VirtualList each={lines()} viewport="parent" estimatedItemSize={17}>
                 {(line, index) => {
@@ -1477,18 +1491,9 @@ function DiffView(props: { wb: Workbench; p: Palette }) {
 export function GitTab(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
-  const selectedPath = wb.git.selectedPath;
-  const selectedCommitHash = wb.git.selectedCommitHash;
   return (
-    <If
-      when={selectedPath() !== null}
-      else={
-        <If when={selectedCommitHash() !== null} else={<GitList wb={wb} p={p} />}>
-          {() => <CommitDetailView wb={wb} p={p} />}
-        </If>
-      }
-    >
-      {() => <DiffView wb={wb} p={p} />}
+    <If when={wb.git.selectedCommitHash() !== null} else={<GitList wb={wb} p={p} />}>
+      {() => <CommitDetailView wb={wb} p={p} />}
     </If>
   );
 }

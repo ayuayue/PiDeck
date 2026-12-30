@@ -29,7 +29,7 @@ import qwenLogo from "../assets/brands/qwen.svg";
 import type { AcpConfigOption, AcpConfigOptionValue, AcpModelRate, ModelInfo } from "./api";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
-import { GAP, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { BRIGHT_WHITE, GAP, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -124,6 +124,8 @@ function modelLogo(value: string): ImageAsset | undefined {
   return undefined;
 }
 
+const LETTER_MARK_COLORS = [BRIGHT_WHITE.info, BRIGHT_WHITE.success, BRIGHT_WHITE.brandHover, BRIGHT_WHITE.warning];
+
 export function providerMark(provider: string, modelId = "", name = ""): ProviderMark {
   const key = provider.trim().toLowerCase();
   const brand = Object.hasOwn(PROVIDER_LOGOS, key) ? PROVIDER_LOGOS[key] : undefined;
@@ -134,8 +136,8 @@ export function providerMark(provider: string, modelId = "", name = ""): Provide
   return {
     logo,
     letter: logo ? "" : letter,
-    color: "#4b525c",
-    onColor: "#f7f6f2",
+    color: LETTER_MARK_COLORS[(letter.charCodeAt(0) + (letter.charCodeAt(1) || 0)) % LETTER_MARK_COLORS.length],
+    onColor: BRIGHT_WHITE.paper,
     acp,
   };
 }
@@ -984,7 +986,7 @@ export function ProviderBadge(props: { provider: string; modelId?: string; name?
       <If when={!!mark().logo} else={
         <Text
           style={{
-            fontSize: mark().letter.length > 1 ? Math.max(7, size * 0.38) : Math.max(9, size * 0.52),
+            fontSize: mark().letter.length > 1 ? Math.max(8, size * 0.46) : Math.max(10, size * 0.58),
             lineHeight: size,
             fontWeight: 700,
             color: mark().onColor,

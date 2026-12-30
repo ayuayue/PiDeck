@@ -835,7 +835,7 @@ test("collectTurnFileChanges 正确聚合本轮修改文件、去重计数、真
   expect(fitOneRow([100, 100, 100, 100], 6, 280, () => 48)).toBe(2);
 });
 
-test("轮次结束后展示本轮修改的文件，支持展开收起与点击查看变更弹窗", async () => {
+test("轮次结束后展示本轮修改的文件，支持在分屏编辑器查看变更和完整文件", async () => {
   const app = await preview();
 
   // 运行中不提前渲染轮末修改文件条
@@ -860,15 +860,23 @@ test("轮次结束后展示本轮修改的文件，支持展开收起与点击�
   expect(app.shows("b/index.ts")).toBe(true);
   expect(app.shows("收起")).toBe(true);
 
-  // 点击具体文件 chip 弹出变更详情，支持切换文件与关闭
+  // 分屏查看本轮快照，消息仍在原处，完整文件使用独立标签。
   await app.press("label:查看修改的文件 Timeline.tsx");
-  await app.waitUntil(() => !!app.layout("id:turn-file-diff-dialog"));
+  await app.waitFor("id:turn-file-diff");
+  expect(app.shows("id:split-editor-pane")).toBe(true);
+  expect(app.shows("id:turn-file-changes")).toBe(true);
   expect(app.shows("const nextVal = 2;")).toBe(true);
   expect(app.shows("const oldVal = 1;")).toBe(true);
   await app.press("label:切换到 NewHelper.ts");
   await app.waitUntil(() => app.shows("export const VERSION = 1;"));
-  await app.press("label:关闭文件变更");
-  await app.waitUntil(() => !app.layout("id:turn-file-diff-dialog"));
+  await app.press("label:查看完整文件");
+  await app.waitFor("label:代码编辑器 NewHelper.ts");
+  await app.press("label:切换编辑器标签 NewHelper.ts · 本轮");
+  await app.waitUntil(() => app.shows("export const VERSION = 1;"));
+  await app.press("label:查看修改的文件 modelDelta.ts");
+  await app.waitFor("label:代码编辑器 modelDelta.ts");
+  await app.press("label:关闭全部编辑器标签");
+  await app.waitUntil(() => !app.layout("id:split-editor-pane"));
 
   // 再次点「收起」恢复单行折叠
   await app.press("id:turn-file-changes-more");
