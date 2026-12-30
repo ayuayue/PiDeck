@@ -776,10 +776,11 @@ function MarkdownSegmentView(props: {
   onOpenImage: (image: TextViewImage, rawMarkdown: string) => void;
 }) {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
+  const live = computed(() => props.segment().live);
   const linkify = createStreamingFileLinker();
-  const linked = computed(() => linkify(props.segment().block.text, props.segment().live));
+  const linked = computed(() => linkify(props.segment().block.text, live()));
   const parse = createStreamingDocumentParser();
-  const managedDoc = computed(() => parse(linked(), props.segment().live));
+  const managedDoc = computed(() => parse(linked(), live()));
 
   const renderImage = (image: TextViewImage, context: TextViewImageContext) => (
     <MarkdownImageNode
@@ -810,11 +811,11 @@ function MarkdownSegmentView(props: {
         markdown={managedDoc() ? undefined : linked()}
         document={managedDoc() ?? undefined}
         selectable
-        options={{ streaming: props.segment().live }}
+        options={{ streaming: live() }}
         renderCodeBlock={(block) => <MarkdownCodeBlock wb={props.wb} p={props.p} block={block} />}
         styles={textViewStyles(props.p)}
         streamingCaret={
-          props.segment().live ? (
+          live() ? (
             <View
               style={{
                 width: 7,
@@ -3421,7 +3422,7 @@ export function Timeline(props: {
       clearShortPinCheck();
     }
 
-    void wb.timeline();
+    // 同行续写不改变滚动目标；换行、增删消息由下方的内容高度和布局信号驱动。
     void wb.chat.retry();
     void wb.chat.sending();
     void wb.chat.streaming();

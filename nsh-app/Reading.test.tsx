@@ -270,6 +270,27 @@ test("流式更新复用未变轮次，历史修订与活跃尾轮变化仍重�
   expect(buildTimelineEntries(messages.slice(1), { previous: next })).toEqual(buildTimelineEntries(messages.slice(1)));
 });
 
+test("同轮续写只更新尾段，工具修订和流式结束仍刷新对应段", () => {
+  const intro = { type: "text" as const, text: "检查配置" };
+  const tool = { type: "tool" as const, id: "r", name: "read", done: true };
+  const tail = { type: "text" as const, text: "已读取" };
+  const message: UiMessage = { kind: "assistant", id: "a", streaming: true, blocks: [intro, tool, tail] };
+  const first = buildTimelineEntries([message])[0] as AssistantTurnEntry;
+  const updated = { ...message, blocks: [intro, tool, { ...tail, text: "已读取配置" }] };
+  const next = buildTimelineEntries([updated], { previous: [first] })[0] as AssistantTurnEntry;
+  expect(next.segments[0]).toBe(first.segments[0]);
+  expect(next.segments[1]).toBe(first.segments[1]);
+  expect(next.segments[2]).not.toBe(first.segments[2]);
+  for (const revision of [
+    { ...updated, streaming: false },
+    { ...updated, blocks: [intro, { ...tool, isError: true }, updated.blocks[2]] },
+    { ...updated, blocks: [intro, tool] },
+    { ...updated, id: "confirmed", renderKey: "a" },
+  ]) {
+    expect(buildTimelineEntries([revision], { previous: [next] })).toEqual(buildTimelineEntries([revision]));
+  }
+});
+
 test("流式追加复用历史刻度和进度，修订、前插和截断后仍与全量一致", () => {
   const anchors = createTurnProjection(extractTurnAnchors);
   const scanned: number[] = [];
@@ -791,6 +812,34 @@ test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合�
   // 整轮结束后底部运行条自动消失
   await app.press("label:longDone");
   await app.waitUntil(() => !app.layout("id:timeline-live-activity-bar"));
+});
+
+test("工具之后续写正文跟底，上翻后继续追加不抢回滚动位置", async () => {
+  const app = await preview();
+  await app.press("label:longGap");
+  await app.waitUntil(() => app.shows("正在思考下一步…"));
+  await app.press("label:extendReply");
+  // TextView 用对象占位符表示行内光标，结束后只应留下正文。
+  const liveText = (n: number) => app.layout("继续。".repeat(n) + "\uFFFC");
+  await app.waitUntil(() => liveText(1)?.clipped === false);
+  expect(app.shows("正在生成回复…")).toBe(true);
+  const first = liveText(1)!;
+  for (let i = 1; i < 32; i++) await app.press("label:extendReply");
+  await app.waitUntil(() => {
+    const wrapped = liveText(32);
+    return !!wrapped && !wrapped.clipped && wrapped.height > first.height &&
+      Math.abs(wrapped.y + wrapped.height - first.y - first.height) < 1;
+  });
+  await app.wheel("id:reader", { y: -360 });
+  await app.waitUntil(() => app.shows("回到最新"));
+  const y = app.layout("id:timeline-column")!.y;
+  await app.press("label:extendReply");
+  await app.wait(60);
+  expect(app.layout("id:timeline-column")!.y).toBe(y);
+  await app.press("label:回到最新消息");
+  await app.press("label:longDone");
+  await app.waitUntil(() => app.layout("继续。".repeat(33))?.clipped === false);
+  expect(app.layout("id:timeline-live-activity-bar")).toBeNull();
 });
 
 test("已有正文后开启下一条空 assistant 消息时，末尾立即显示等待思考提示", async () => {

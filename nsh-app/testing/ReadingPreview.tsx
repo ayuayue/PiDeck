@@ -183,6 +183,18 @@ const actions = {
       },
     ]);
   },
+  extendReply: () => {
+    const rows = wb.timeline().slice();
+    const last = rows[rows.length - 1];
+    if (last?.kind !== "assistant") return;
+    const blocks = last.blocks?.slice() ?? [];
+    const tail = blocks[blocks.length - 1];
+    if (tail?.type === "text") blocks[blocks.length - 1] = { type: "text", text: tail.text + "继续。" };
+    else blocks.push({ type: "text", text: "继续。" });
+    wb.chat.streaming.set(true);
+    rows[rows.length - 1] = { ...last, streaming: true, blocks };
+    wb.timeline.set(rows);
+  },
   replyLong: () => {
     wb.chat.sending.set(false);
     wb.chat.streaming.set(false);

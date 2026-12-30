@@ -213,7 +213,8 @@ function buildAssistantTurn(
   messages: UiMessage[],
   firstIndex: number,
   lastIndex: number,
-  activeTail = false,
+  activeTail: boolean,
+  previous?: AssistantTurnEntry,
 ): AssistantTurnEntry {
   const first = messages[0];
   const last = messages[messages.length - 1];
@@ -260,8 +261,16 @@ function buildAssistantTurn(
 
     const live = (groupActive && isTail) || runningTool !== null;
     const isPureThinking = toolCount === 0 && thinkingCount > 0;
-    const key = `${renderKey}:pg-${groupSeq}`;
-    groupSeq += 1;
+    const key = `${renderKey}:pg-${groupSeq++}`;
+    const prev = previous?.segments[segments.length];
+    // 同轮正文追加不应唤醒已展开的工具列表。尾组即使块不变，也可能切换为非活动状态。
+    if (prev?.kind === "process-group" && prev.key === key && prev.live === live &&
+        prev.steps.length === steps.length && prev.steps.every((step, i) =>
+          step.block === steps[i].block && step.key === steps[i].key &&
+          step.messageId === steps[i].messageId && step.blockIndex === steps[i].blockIndex)) {
+      segments.push(prev);
+      return;
+    }
     segments.push({
       kind: "process-group",
       key,
@@ -303,13 +312,17 @@ function buildAssistantTurn(
         continue;
       }
       flushGroup(false);
-      segments.push({
+      const prev = previous?.segments[segments.length];
+      const key = `${renderKey}:txt-${segments.length}`;
+      const live = item.messageStreaming && isLast;
+      segments.push(prev?.kind === "text" && prev.key === key && prev.live === live &&
+        prev.block === item.block && prev.messageId === item.messageId && prev.blockIndex === item.blockIndex ? prev : {
         kind: "text",
-        key: `${renderKey}:txt-${segments.length}`,
+        key,
         messageId: item.messageId,
         blockIndex: item.blockIndex,
         block: item.block,
-        live: item.messageStreaming && isLast,
+        live,
       });
     }
   }
@@ -386,7 +399,8 @@ export function buildTimelineEntries(
       entries.push(prev);
     } else {
       const isActiveTail = Boolean(options?.activeTurn) && i === messages.length;
-      entries.push(buildAssistantTurn(messages.slice(start, i), start, i - 1, isActiveTail));
+      entries.push(buildAssistantTurn(messages.slice(start, i), start, i - 1, isActiveTail,
+        prev?.kind === "assistant-turn" ? prev : undefined));
     }
   }
 
