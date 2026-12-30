@@ -254,6 +254,45 @@ export function parseManagedDocument(
   const { tables, html, streaming = false } = options;
   if (!text.includes("[") && !text.includes("<") && !(tables && text.includes("|"))) return null;
   const doc = html ? TextView.parseHtml(text) : TextView.parse(text, { streaming });
+  return manageBlocks(doc, tables) ? doc : null;
+}
+
+// 无表格的流式正文交给 TextView.markdown 原生增量解析；普通链接仍由 onLinkPress 和 linkMenu 处理。
+// 自适应表格需要 document。只封存空行前已确定的顶层段落和表格，不切开列表、围栏或跨段定义。
+export function createStreamingDocumentParser() {
+  let prefix = "";
+  const blocks: TextViewBlock[] = [];
+  let lastBoundary = -1;
+  return (text: string, streaming: boolean): TextViewDocument | null => {
+    const native = streaming && !text.includes("|") && !text.includes("<");
+    const whole = !streaming || (!native && /\]:|\[\^|<|\$\$/.test(text));
+    if (native || whole || !text.startsWith(prefix)) {
+      prefix = "";
+      blocks.length = 0;
+      lastBoundary = -1;
+    }
+    if (native) return null;
+    if (whole) return parseManagedDocument(text, { tables: true, streaming });
+    const boundary = text.lastIndexOf("\n\n");
+    // 复杂前缀不能拆分，同一空行只尝试一次，避免每个增量都多解析一遍。
+    if (boundary >= prefix.length && boundary !== lastBoundary) {
+      lastBoundary = boundary;
+      const end = boundary + 2;
+      const part = TextView.parse(text.slice(prefix.length, end));
+      if (part.blocks.every((b) => b.type === "paragraph" || b.type === "table") &&
+          (manageBlocks(part, true) || blocks.length > 0)) {
+        prefix = text.slice(0, end);
+        for (const block of part.blocks) blocks.push(block);
+      }
+    }
+    if (!prefix) return parseManagedDocument(text, { tables: true, streaming });
+    const tail = TextView.parse(text.slice(prefix.length), { streaming });
+    manageBlocks(tail, true);
+    return { ...tail, blocks: blocks.concat(tail.blocks) };
+  };
+}
+
+function manageBlocks(doc: TextViewDocument, tables = false): boolean {
   let changed = false;
   function links(content: TextViewInline[]) {
     for (const [i, node] of content.entries()) {
@@ -289,5 +328,5 @@ export function parseManagedDocument(
   }
   visit(doc.blocks);
   for (const note of doc.footnotes ?? []) visit(note.children);
-  return changed ? doc : null;
+  return changed;
 }

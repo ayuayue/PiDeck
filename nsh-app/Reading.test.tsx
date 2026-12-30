@@ -14,7 +14,7 @@ import {
   SEND_PIN_TOP_GAP,
   type AssistantTurnEntry,
 } from "./ui/timelineModel";
-import { createWorkbench } from "./ui/workbench";
+import { createWorkbench, type UiMessage } from "./ui/workbench";
 
 function visible(app: Awaited<ReturnType<typeof preview>>, n: number) {
   const row = app.layout(`消息 ${n}`);
@@ -215,6 +215,59 @@ test("多步工具往返空窗期保持过程卡片稳定展开，不闪折且�
   expect(app.shows("第一步先读配置。")).toBe(false);
 });
 
+test("长会话只保留视口附近的消息正文，滚回同一行不改变位置", async () => {
+  const app = await preview();
+  await app.press("label:many");
+  await app.waitUntil(() => visible(app, 300));
+  const y = app.layout("消息 300")!.y;
+  const mounted = () => app.texts().filter((s) => /^消息 \d+$/.test(s)).length;
+  await app.wait(80);
+  expect(mounted()).toBeLessThan(32);
+  expect(app.texts()).not.toContain("消息 250");
+  await app.wheel("id:reader", { y: -30000 });
+  await app.waitUntil(() => visible(app, 205));
+  expect(app.texts()).not.toContain("消息 300");
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 300));
+  expect(app.layout("消息 300")!.y).toBe(y);
+});
+
+test("长会话变窄后重新测量离屏回答，跳转和发送仍对齐", async () => {
+  const app = await preview();
+  await app.press("label:mixed");
+  await app.waitUntil(() => visible(app, 32));
+  await app.waitUntil(() => !app.texts().includes("回答 1"));
+  await app.setViewport(440, 490);
+  await app.waitUntil(() => visible(app, 32));
+  await app.press("label:跳到第 1 轮：消息 1");
+  await app.waitUntil(() => visible(app, 1) && app.layout("回答 1")?.clipped === false);
+  expect(app.texts()).not.toContain("回答 16");
+  await app.press("label:send");
+  await app.waitUntil(() => {
+    const sent = app.layout("新发消息 1");
+    return !!sent && Math.abs(sent.y - app.layout("id:reader")!.y - SEND_PIN_TOP_GAP) <= 18;
+  });
+});
+
+test("流式更新复用未变轮次，历史修订与活跃尾轮变化仍重新计算", () => {
+  const history: UiMessage[] = [
+    { kind: "user", id: "u", text: "问题" },
+    { kind: "assistant", id: "a", blocks: [{ type: "text", text: "正文" }] },
+    { kind: "assistant", id: "b", blocks: [{ type: "thinking", text: "思路" }] },
+    { kind: "user", id: "v", text: "继续" },
+  ];
+  const first = buildTimelineEntries([...history, { kind: "assistant", id: "c", errorMessage: "中断" }], { activeTurn: true });
+  const messages = [...history, { kind: "assistant" as const, id: "c", errorMessage: "失败" }];
+  const next = buildTimelineEntries(messages, { activeTurn: true, previous: first });
+  expect(next[0]).toBe(first[0]);
+  expect(next[1]).toBe(first[1]);
+  expect(next[3]).not.toBe(first[3]);
+  expect(buildTimelineEntries(messages, { previous: next })).toEqual(buildTimelineEntries(messages));
+  const revised = messages.map((m) => m.id === "b" ? { ...m, blocks: [{ type: "text" as const, text: "修订" }] } : m);
+  expect(buildTimelineEntries(revised, { previous: next })).toEqual(buildTimelineEntries(revised));
+  expect(buildTimelineEntries(messages.slice(1), { previous: next })).toEqual(buildTimelineEntries(messages.slice(1)));
+});
+
 test("长会话只挂载相邻两页，前后翻页保留交界消息", async () => {
   const app = await preview();
   await app.press("label:many");
@@ -294,7 +347,11 @@ test("目录可跨页跳到未加载的轮次，点中间加载后保留两边�
   await app.press(gap);
   await app.waitUntil(() => visible(app, 80) && visible(app, 81));
   expect(app.shows("加载中间消息（还剩 30 条）")).toBe(true);
+  await app.wheel("id:reader", { y: -30000 });
+  await app.waitUntil(() => visible(app, 3));
   expect(app.texts().filter((item) => item === "消息 3").length).toBe(1);
+  await app.wheel("id:reader", { y: 30000 });
+  await app.waitUntil(() => visible(app, 98));
   expect(app.texts().filter((item) => item === "消息 98").length).toBe(1);
 });
 

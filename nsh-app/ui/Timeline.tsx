@@ -16,6 +16,7 @@ import {
 } from "./fileLinks";
 import {
   computeTableLayout,
+  createStreamingDocumentParser,
   MARKDOWN_TABLE_NODE,
   parseManagedDocument,
 } from "./markdownTable";
@@ -77,6 +78,7 @@ import {
   type ProcessGroupSegment,
   type ProcessStep,
   type TextSegment,
+  type TimelineEntry,
   type ToolCategory,
   type TurnAnchor,
   type TurnFileChange,
@@ -757,7 +759,8 @@ function MarkdownSegmentView(props: {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
   const linkify = createStreamingFileLinker();
   const linked = computed(() => linkify(props.segment().block.text, props.segment().live));
-  const managedDoc = computed(() => parseManagedDocument(linked(), { streaming: props.segment().live, tables: true }));
+  const parse = createStreamingDocumentParser();
+  const managedDoc = computed(() => parse(linked(), props.segment().live));
 
   const renderImage = (image: TextViewImage, context: TextViewImageContext) => (
     <MarkdownImageNode
@@ -2458,17 +2461,39 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
   );
 }
 
+// 含展开状态、异步图片或独立横滚位置的行不能在离屏时销毁。
+function canParkRow(entry: TimelineEntry) {
+  const interactive = /!\[|<|\||```|~~~/;
+  if (entry.kind === "user") {
+    const m = entry.message;
+    return !m.images?.length && !m.imageCount && !interactive.test(m.text ?? "");
+  }
+  return entry.kind === "assistant-turn" && !entry.streaming && entry.segments.every(
+    (seg) => seg.kind === "text" && !interactive.test(seg.block.text),
+  );
+}
+
 // 让命中行在布局完成后自行定位，同时登记轮次坐标供右侧会话刻度跳转与高亮。
 function TimelineRow(props: {
   active: boolean;
+  parkable: boolean;
+  band: { top: number; bottom: number } | null;
   anchorId?: string;
   anchorKey?: string;
   onRegisterRef?: (id: string, ref: ViewRef | undefined) => void;
   onRebindAnchor?: (prevId: string, nextId: string, ref: ViewRef | undefined, y: number | undefined) => void;
   onMeasureRow?: (id: string | undefined, key: string | undefined, y: number, height: number) => void;
   onUnmountKey?: (key: string) => void;
-  children?: JSX.Element;
+  children: () => JSX.Element;
 }) {
+  const bounds = signal<{ y: number; width: number; height: number } | null>(null);
+  const measuredWidth = signal(0);
+  const parked = computed(() => {
+    const band = props.band;
+    const rect = bounds();
+    return !!band && !!rect && rect.height > 0 && (rect.y + rect.height < band.top || rect.y > band.bottom)
+      && rect.width === measuredWidth() && !props.active && props.parkable;
+  });
   let row: ViewRef | undefined;
   let lastY: number | undefined;
   let lastAnchorId: string | undefined;
@@ -2502,12 +2527,19 @@ function TimelineRow(props: {
       }}
       onLayout={(e) => {
         lastY = e.bounds.origin.y;
+        bounds.set({ y: lastY, width: e.bounds.size.width, height: e.bounds.size.height });
         if (props.anchorId || props.anchorKey) {
           props.onMeasureRow?.(props.anchorId, props.anchorKey, lastY, e.bounds.size.height);
         }
       }}
     >
-      {props.children}
+      <If when={!parked()} else={<View style={{ height: bounds()?.height }} />}>
+        {() => (
+          <View onLayout={(e) => measuredWidth.set(e.bounds.size.width)}>
+            {props.children()}
+          </View>
+        )}
+      </If>
     </View>
   );
 }
@@ -3210,8 +3242,8 @@ export function Timeline(props: {
     });
   });
 
-  const entries = computed(() =>
-    buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() && !wb.chat.compacting() }),
+  const entries = computed<TimelineEntry[]>((previous) =>
+    buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() && !wb.chat.compacting(), previous }),
   );
   // 正文只挂载相邻两页。上翻后固定起点，避免新增消息挤走正在读的行。
   const pageSize = 48;
@@ -3224,6 +3256,13 @@ export function Timeline(props: {
   const windowStart = computed(() => Math.min(readingStart() ?? lastStart(), lastStart()));
   const hasNewer = () => windowStart() < lastStart();
   const shownEntries = computed(() => entries().slice(windowStart(), windowStart() + pageSize * 2));
+  // 保留定位外壳，用实测行高占位。按整屏移动预渲染范围，不让每次滚轮事件唤醒所有行。
+  const renderBand = computed(() => {
+    const height = viewportHeight();
+    if (!height || shownEntries().length <= pageSize) return null;
+    const top = Math.floor((scrollOffset() - listTopOffset()) / height) * height;
+    return { top: top - 2 * height, bottom: top + 4 * height };
+  }, { equals: (a, b) => a?.top === b?.top && a?.bottom === b?.bottom });
   const focusEntry = (index: number) => {
     if (index < 0 || (index >= windowStart() && index < windowStart() + shownEntries().length)) return false;
     readingStart.set(Math.min(lastStart(), Math.max(0, index - pageSize)));
@@ -3785,9 +3824,13 @@ export function Timeline(props: {
                       if (current.kind === "assistant-turn") return current.ids.includes(active);
                       return current.id === active;
                     };
+                    const parkable = computed(() => canParkRow(entry()));
                     return (
                       <TimelineRow
                         active={isMatch()}
+                        band={renderBand()}
+                        parkable={parkable() && entry().renderKey !== pinnedSend()?.key &&
+                          !(entry().kind === "assistant-turn" && entryIndex() === shownEntries().length - 1)}
                         anchorId={entry().id}
                         anchorKey={entry().kind === "user" ? entry().renderKey : undefined}
                         onRegisterRef={registerRowRef}
@@ -3795,7 +3838,7 @@ export function Timeline(props: {
                         onMeasureRow={recordRowLayout}
                         onUnmountKey={unregisterRowKey}
                       >
-                        <If
+                        {() => <If
                           when={entry().kind !== "notice"}
                           else={
                             <If when={!!notice().historyGap} else={<NoticeRow p={p} message={notice} />}>
@@ -3925,7 +3968,7 @@ export function Timeline(props: {
                               );
                             }}
                           </If>
-                        </If>
+                        </If>}
                       </TimelineRow>
                     );
                   }}

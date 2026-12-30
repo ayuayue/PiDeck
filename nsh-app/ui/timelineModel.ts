@@ -342,16 +342,18 @@ function buildAssistantTurn(
  */
 export function buildTimelineEntries(
   messages: readonly UiMessage[],
-  options?: { activeTurn?: boolean },
+  options?: { activeTurn?: boolean; previous?: readonly TimelineEntry[] },
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
+  const previous = options?.previous;
   let turnIndex = 0;
   let i = 0;
 
   while (i < messages.length) {
     const msg = messages[i];
+    const prev = previous?.[entries.length];
     if (msg.kind === "user") {
-      entries.push({
+      entries.push(prev?.kind === "user" && prev.message === msg && prev.messageIndex === i && prev.turnIndex === turnIndex ? prev : {
         kind: "user",
         id: msg.id,
         renderKey: msg.renderKey ?? msg.id,
@@ -364,7 +366,7 @@ export function buildTimelineEntries(
       continue;
     }
     if (msg.kind === "notice") {
-      entries.push({
+      entries.push(prev?.kind === "notice" && prev.message === msg && prev.messageIndex === i ? prev : {
         kind: "notice",
         id: msg.id,
         renderKey: msg.renderKey ?? msg.id,
@@ -376,13 +378,16 @@ export function buildTimelineEntries(
     }
 
     const start = i;
-    const run: UiMessage[] = [];
-    while (i < messages.length && messages[i].kind === "assistant") {
-      run.push(messages[i]);
-      i += 1;
+    while (i < messages.length && messages[i].kind === "assistant") i += 1;
+    // 增量替换的是消息对象。前后任一版本的尾轮都可能仅因 activeTurn 改变而切换状态。
+    if (prev?.kind === "assistant-turn" && prev.firstIndex === start && prev.lastIndex === i - 1 &&
+        i < messages.length && previous?.[entries.length + 1] &&
+        prev.messages.every((m, index) => m === messages[start + index])) {
+      entries.push(prev);
+    } else {
+      const isActiveTail = Boolean(options?.activeTurn) && i === messages.length;
+      entries.push(buildAssistantTurn(messages.slice(start, i), start, i - 1, isActiveTail));
     }
-    const isActiveTail = Boolean(options?.activeTurn) && i === messages.length;
-    entries.push(buildAssistantTurn(run, start, i - 1, isActiveTail));
   }
 
   return entries;

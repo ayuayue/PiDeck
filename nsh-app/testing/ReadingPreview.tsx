@@ -50,6 +50,11 @@ function fail(notice: boolean) {
 
 const actions = {
   many: () => wb.timeline.set(rows(1, 300)),
+  mixed: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
+    user,
+    { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
+      text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(6)}` }] },
+  ])),
   history: () => {
     wb.selectedSessionId.set("history");
     wb.timeline.set([]);
