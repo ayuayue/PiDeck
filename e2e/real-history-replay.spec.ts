@@ -115,14 +115,35 @@ test.describe("isolated real history", () => {
 		const view = window.locator("[data-flat-timeline-viewport]:visible");
 		await expect(view, "selected Pi catalog record did not open the flat timeline").toHaveCount(1);
 
-		const sample = async (captureAuthors = false) => {
-			const { viewport, rows, layout, loaded, authors } = await view.evaluate((panel, withAuthors) => {
+		const sample = async (captureAuthors = false, includeNewerControl = false) => {
+			const { viewport, rows, layout, loaded, authors, newerControl } = await view.evaluate((panel, withAuthors) => {
 				const { top, bottom, width } = panel.getBoundingClientRect();
 				const column = panel.querySelector("[role=log]");
 				const layer = column?.querySelector(":scope > [data-flat-timeline-rows]")?.getBoundingClientRect();
-				const unloadedTailHeight = column?.querySelector("[data-timeline-unloaded-tail]")?.getBoundingClientRect().height ?? 0;
+				const tail = column?.querySelector("[data-timeline-unloaded-tail]");
+				const bounds = tail?.getBoundingClientRect();
+				const unloadedTailHeight = bounds?.height ?? 0;
+				const button = tail?.querySelector<HTMLButtonElement>('[data-testid="timeline-load-newer"]');
+				const rect = button?.getBoundingClientRect();
+				// Only a painted, full-size paging control can account for the 40px row after browsing older history.
+				const newerControl =
+					bounds &&
+					button &&
+					rect &&
+					button.textContent?.trim() &&
+					button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+					Math.abs(bounds.height - 40) < 1 &&
+					Math.abs(rect.top - bounds.top) < 1 &&
+					rect.height >= 31 &&
+					rect.bottom <= bounds.bottom + 1 &&
+					rect.width > 0 &&
+					rect.left >= bounds.left - 1 &&
+					rect.right <= bounds.right + 1
+						? { top: bounds.top, bottom: bounds.bottom }
+						: null;
 				return {
 					viewport: { top, bottom },
+					newerControl,
 					loaded: layer ? { top: layer.top, bottom: layer.bottom - unloadedTailHeight } : null,
 					authors: withAuthors
 						? Array.from(panel.querySelectorAll<HTMLElement>(".user-turn[data-message-id]")).flatMap((node) => {
@@ -162,7 +183,7 @@ test.describe("isolated real history", () => {
 					leading: Math.max(0, (visible[0]?.top ?? viewport.bottom) - viewport.top),
 					trailing: Math.max(0, viewport.bottom - (visible.at(-1)?.bottom ?? viewport.top)),
 				},
-				...measureTimelinePaintSeams(viewport, visible),
+				...measureTimelinePaintSeams(viewport, includeNewerControl && newerControl ? [...visible, newerControl] : visible),
 			};
 		};
 		const check = (paint: Awaited<ReturnType<typeof sample>>) => {
@@ -365,7 +386,7 @@ test.describe("isolated real history", () => {
 			expect(settled?.kind).toBe("anchored");
 			const offsetError = Math.abs((settled?.actualOffsetPx ?? Number.POSITIVE_INFINITY) - (settled?.expectedOffsetPx ?? 0));
 			expect(offsetError).toBeLessThan(TIMELINE_LAYOUT_ERROR_LIMIT_PX);
-			check(await sample());
+			check(await sample(false, true));
 			expect(currentBytes()).toBe(startBytes);
 			console.log("REAL_MATH_DYNAMIC_HEIGHT", JSON.stringify({ aboveViewportGrowthPx: growth?.delta, readingOffsetErrorPx: offsetError, injectedGeometryOnly: true }));
 			return;

@@ -326,9 +326,14 @@ export function SessionTimelineViewport({
 		if (liveGroup && next.has(liveExecution) && flow.expandLatestProcessGroup && !closed.has(liveGroup)) next.add(liveGroup);
 		return next;
 	}, [liveOpen, manual, closed, flow, liveExecution, liveGroup]);
-	const toggle = (id: RowId, composed: Pick<typeof tree, "parentOf">) => {
+	const toggle = (id: RowId, composed: Pick<typeof tree, "parentOf">, storedGroup: boolean) => {
 		const opening = !expanded.has(id);
-		if (opening) viewport.current?.pauseFollow();
+		if (opening) {
+			const paint = previousPaint.current;
+			const atTail = paint && !page.newer && paint.scrollTop + paint.viewportHeight >= paint.layout.height - 1;
+			if (atTail && (storedGroup || material.get(id)?.kind === "runtime-group")) viewport.current?.followEnd();
+			else viewport.current?.pauseFollow();
+		}
 		// Expansions inside the running reply expire when its final answer arrives.
 		// Keep historical branches in the durable reading scope, even across a switch.
 		let owner: RowId | null | undefined = id;

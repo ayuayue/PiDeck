@@ -71,7 +71,7 @@ test("opening the outer fold keeps the latest inner group collapsed", async ({ w
 	await expect(groupHead).toHaveAttribute("aria-expanded", "false");
 	const viewport = window.locator("[data-flat-timeline-viewport]");
 	await expect(viewport).toHaveCount(1);
-	const tools = viewport.getByRole("button", { name: "bash", exact: true });
+	const tools = viewport.locator(".tool-card button[aria-expanded]").filter({ hasText: /echo step-\d+/ });
 	await expect(tools).toHaveCount(0);
 	await groupHead.click();
 	await expect(tools.first()).toBeVisible();
@@ -124,20 +124,26 @@ test.describe("sibling process groups", () => {
 	test.use({ seedSessionFiles: history(2, true) });
 	test("toggling one shared branch does not reset another branch", async ({ window }) => {
 		const { timeline, viewport } = await openGroup(window);
-		for (const summary of await timeline.locator(".execution-summary-toggle").all()) {
-			if ((await summary.getAttribute("aria-expanded")) !== "true") await summary.click();
-		}
-		const groups = viewport.locator("[data-process-group-head]");
-		const first = groups.first();
-		const last = groups.last();
-		await expect(groups).toHaveCount(2);
-		if ((await last.getAttribute("aria-expanded")) !== "true") await last.click();
 		const peer = toolDetail(viewport, "echo adjacent");
+		await expect(peer).toBeVisible();
 		if ((await peer.getAttribute("aria-expanded")) !== "true") await peer.click();
+		await expect(peer).toHaveAttribute("aria-expanded", "true");
+		// The long interim answer keeps the two groups outside each other's paint window.
+		await viewport.hover();
+		await window.mouse.wheel(0, -10000);
+		await expect(timeline.getByText("Review process", { exact: true })).toBeInViewport();
+		const summary = timeline.locator(".execution-summary-toggle").first();
+		if ((await summary.getAttribute("aria-expanded")) !== "true") await summary.click();
+		const first = viewport.locator("[data-process-group-head]").first();
+		if ((await first.getAttribute("aria-expanded")) !== "true") await first.click();
+		await expect(toolDetail(viewport, "echo step-0")).toBeVisible();
 		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "false");
 		await first.click();
-		await last.scrollIntoViewIfNeeded();
-		await expect(last).toHaveAttribute("aria-expanded", "true");
+		await expect(toolDetail(viewport, "echo step-0")).toBeVisible();
+		await window.mouse.wheel(0, 10000);
+		await expect(peer).toBeInViewport();
+		await expect(viewport.locator("[data-process-group-head]").last()).toHaveAttribute("aria-expanded", "true");
 		await expect(peer).toHaveAttribute("aria-expanded", "true");
 	});
 });

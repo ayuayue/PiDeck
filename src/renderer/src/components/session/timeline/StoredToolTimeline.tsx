@@ -1,3 +1,6 @@
+import { useStore } from "jotai";
+import { readingStateBySessionAtomFamily } from "../../../atoms/session-timeline-atoms";
+import { clearReadingScope, ReadingScope } from "./useReadingState";
 import type { ChatMessage } from "../../../../../shared/types";
 import { ToolCard } from "../ToolCallComponents";
 import { getToolName } from "../TimelineFormat";
@@ -22,7 +25,7 @@ interface StoredToolTimelineProps extends Omit<FlatTimelineTreeProps, "estimateR
 	onOpenFile?: (path: string) => void;
 	replies: ReadonlyMap<RowId, string>;
 	companions?: ReadonlyMap<RowId, readonly TimelineToolCompanion[]>;
-	toggle: (id: RowId, tree: FlatTimelineTreeProps["tree"]) => void;
+	toggle: (id: RowId, tree: FlatTimelineTreeProps["tree"], group: boolean) => void;
 	renderHistoryRow: (row: VisibleTimelineRow, onToggle: () => void, toggleBranch: (id: RowId) => void) => ReactNode;
 }
 
@@ -58,6 +61,16 @@ export function StoredToolTimeline({ sessionId, projectedTools, onOpenFile, repl
 		}),
 		[replies, structure, tree],
 	);
+	const store = useStore();
+	const scopeFor = (id: RowId) => {
+		const path = [id];
+		for (let parent = composed.parentOf(id); parent != null; parent = composed.parentOf(parent)) path.push(parent);
+		return [sessionId, ...path.reverse()];
+	};
+	const toggleBranch = (id: RowId, group = false) => {
+		if (expanded.has(id)) store.set(readingStateBySessionAtomFamily(sessionId), (state) => clearReadingScope(state, scopeFor(id)));
+		toggle(id, composed, group);
+	};
 	return (
 		<TimelineDemandContext value={demand.queue}>
 			<FlatTimelineTree
@@ -69,13 +82,16 @@ export function StoredToolTimeline({ sessionId, projectedTools, onOpenFile, repl
 				nodeDemand={demand}
 				renderRow={(row) => {
 					const content = rows.content(row.id);
-					const onToggle = () => toggle(row.id, composed);
-					if (content === undefined) return renderHistoryRow(row, onToggle, (id) => toggle(id, composed));
-					return (
-						<div className={content.kind === "group" ? "min-w-0" : "min-w-0 ml-5 border-l-2 border-border-subtle pl-3"} data-process-group-id={content.kind === "group" ? content.group.groupId : undefined} data-stored-timeline-row={content.kind}>
-							<StoredNode content={content} open={expanded.has(row.id)} onToggle={onToggle} message={content.kind === "header" ? (projectedTools.get(content.entryId) ?? content.header?.message) : undefined} sessionId={sessionId} onOpenFile={onOpenFile} />
-						</div>
-					);
+					const onToggle = () => toggleBranch(row.id, content?.kind === "group");
+					const node =
+						content === undefined ? (
+							renderHistoryRow(row, onToggle, toggleBranch)
+						) : (
+							<div className={content.kind === "group" ? "min-w-0" : "min-w-0 ml-5 border-l-2 border-border-subtle pl-3"} data-process-group-id={content.kind === "group" ? content.group.groupId : undefined} data-stored-timeline-row={content.kind}>
+								<StoredNode content={content} open={expanded.has(row.id)} onToggle={onToggle} message={content.kind === "header" ? (projectedTools.get(content.entryId) ?? content.header?.message) : undefined} sessionId={sessionId} onOpenFile={onOpenFile} />
+							</div>
+						);
+					return <ReadingScope value={scopeFor(row.id)}>{node}</ReadingScope>;
 				}}
 			/>
 		</TimelineDemandContext>
