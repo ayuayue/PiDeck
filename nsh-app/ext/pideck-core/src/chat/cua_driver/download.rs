@@ -46,6 +46,8 @@ pub(super) fn run(
         .arg(format!("{RELEASES}/{}/{ASSET}", wire::VERSION))
         .stdin(Stdio::null())
         .stderr(Stdio::null());
+    // 只改子进程环境，保留 curl 对 NO_PROXY（含重定向目标）的原生处理。
+    crate::network::apply(&mut curl, "app", false)?;
     transfer(output, stopped, progress, |file| {
         curl.stdout(file)
             .spawn()

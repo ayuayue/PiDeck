@@ -5,7 +5,7 @@ mod provider;
 pub(crate) use provider::official_gateway;
 use crate::codes::{nonce, qr};
 use serde_json::Value;
-use std::{path::Path, sync::LazyLock, time::Duration};
+use std::path::Path;
 use url::Url;
 
 pub(crate) fn token_dance_key(agent: &Path) -> Result<String, String> {
@@ -56,46 +56,15 @@ fn request(raw: &str, key: Option<&str>, body: Option<&Value>) -> Result<Value, 
         }
         _ => return Err("不受信任的服务地址".into()),
     };
-    static CLIENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-        ureq::Agent::config_builder()
-            .https_only(true)
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(20)))
-            .build()
-            .into()
-    });
-    let mut req = ureq::http::Request::builder()
-        .uri(url.as_str())
-        .method(if body.is_some() { "POST" } else { "GET" })
-        .header("Accept", "application/json");
-    if let Some(key) = key {
-        req = req.header("Authorization", format!("Bearer {key}"));
-    }
-    let data = if let Some(body) = body {
-        req = req.header("Content-Type", "application/json");
-        body.to_string()
-    } else {
-        String::new()
-    };
-    let req = req.body(data.as_bytes()).map_err(|_| "请求参数无效")?;
-    // Never propagate raw HTTP errors, URLs or response bodies: they may contain credentials.
-    let mut res = CLIENT
-        .run(req)
+    let (status, bytes) = crate::network::http::service(&url, key, body, limit)
         .map_err(|_| "无法连接服务，请检查网络后重试")?;
-    if !res.status().is_success() {
-        return Err(match res.status().as_u16() {
+    if !(200..300).contains(&status) {
+        return Err(match status {
             401 | 403 => "授权无效或已过期，请重新连接".into(),
             429 => "请求过于频繁，请稍后再试".into(),
             code => format!("服务请求失败（HTTP {code}）"),
         });
     }
-    let bytes = res
-        .body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|_| "服务响应过大或读取失败")?;
     serde_json::from_slice(&bytes).map_err(|_| "服务响应格式异常".into())
 }
 

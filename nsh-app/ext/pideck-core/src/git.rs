@@ -9,6 +9,9 @@ fn git_command(root: &Path, args: &[&str]) -> Result<Output, String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(root).arg("-c").arg("core.quotepath=false").args(args);
     cmd.env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never");
+    if matches!(args.first(), Some(&"push" | &"pull")) {
+        crate::network::apply(&mut cmd, "git", false)?;
+    }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {

@@ -1183,6 +1183,10 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    let network = crate::network::load(state_dir)?;
+    let provider = format!("provider:{provider_id}");
+    let scope = if network.overrides(&provider) { &provider } else { "models" };
+    network.launch(&mut cmd, scope, cli.wsl)?;
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(err) => {

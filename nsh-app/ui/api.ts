@@ -1,4 +1,5 @@
-import { searchPiMarket } from "./piMarket";
+import { searchPiMarket, type MarketResult } from "./piMarket";
+import type { NetworkApi, NetworkReply } from "./network";
 import { randomBytes } from "crypto";
 import { Core } from "pideck-core";
 import type { SessionGoal } from "./goalMode";
@@ -1099,7 +1100,8 @@ export interface PideckApi {
   gitLog(projectId: string, limit?: number, skip?: number): Promise<GitLogResponse>;
   gitCommitDetail(projectId: string, hash: string): Promise<GitCommitDetail>;
   gitCommitDiff(projectId: string, hash: string, path?: string): Promise<GitDiff>;
-  searchPiMarket: typeof searchPiMarket;
+  network: NetworkApi;
+  searchPiMarket(query: string, refresh?: boolean): Promise<MarketResult>;
   piPackage(input: PackageChange): Promise<ResourceList>;
   piResources(input: PiResourceAction): Promise<PiResourceReply>;
   piStatus(): Promise<PiStatus>;
@@ -1107,7 +1109,7 @@ export interface PideckApi {
   chatOpen(
     projectId: string,
     sessionFile?: string,
-    options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
+    options?: { backend?: string; provider?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
   chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
@@ -1271,7 +1273,13 @@ export const coreApi: PideckApi = {
     request<GitCommitDetail>("git.commitDetail", { projectId, hash }),
   gitCommitDiff: (projectId, hash, path) =>
     request<GitDiff>("git.commitDiff", { projectId, hash, ...(path ? { path } : {}) }),
-  searchPiMarket,
+  network: {
+    get: () => request("network.get"),
+    save: config => request("network.save", { config }),
+    test: (config, url, scope, direct) => request("network.test", { config, url, scope, direct }),
+    models: (url, headers, provider) => request("network.models", { url, headers, provider }),
+  },
+  searchPiMarket: (query, refresh) => searchPiMarket(url => request<NetworkReply>("network.market", { url }), query, refresh),
   piPackage: input => request<ResourceList>("pi.package", input),
   piResources: (input) => request<PiResourceReply>("pi.resources", input),
   piStatus: () => request<PiStatus>("pi.status"),
@@ -1283,6 +1291,7 @@ export const coreApi: PideckApi = {
       ...(options?.backend ? { backend: options.backend } : {}),
       ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options?.acpToolId ? { acpToolId: options.acpToolId } : {}),
+      ...(options?.provider ? { provider: options.provider } : {}),
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
       ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),

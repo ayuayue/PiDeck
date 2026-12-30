@@ -16,7 +16,6 @@ if-addrs = "0.14"
 png = "0.18"
 qrcodegen = "1.8"
 sha2 = "0.11"
-ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 url = "2"
 tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
 nsh-core = "0.12.0"

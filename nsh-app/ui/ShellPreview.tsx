@@ -1190,7 +1190,25 @@ async function fixtureInstall() {
   return { count: 1 };
 }
 
+let networkConfig: import("./network").NetworkConfig = {
+  mode: "auto", active: "", profiles: [], bypass: "", local: true, rules: {},
+};
+const networkState = () => ({ config: networkConfig, source: "未检测到代理", stale: 0 });
 const api: PideckApi = {
+  network: {
+    get: async () => networkState(),
+    save: async config => { networkConfig = config; return networkState(); },
+    test: async (config, _url, _scope, direct) => ({
+      ok: true, route: direct || config.mode !== "manual" ? "直接连接" : "手动代理",
+      message: "服务可达（HTTP 401）", ms: 23, steps: ["TCP 连接：2 ms", "TLS 握手：15 ms"],
+    }),
+    models: async (url, _headers, provider) => {
+      if (url !== "https://api.deepseek.com/v1/models" || provider !== "deepseek") throw new Error("未配置此供应商的模型列表夹具");
+      return { status: 200, text: JSON.stringify({ object: "list", data: [
+        { id: "deepseek-v4", owned_by: "deepseek" }, { id: "deepseek-r2-preview", owned_by: "deepseek" },
+      ] }) };
+    },
+  },
   commerce: {
     start: async (manual) => ({ flow: manual ? "manual" : "auto" }),
     finish: async (flow, code) => {

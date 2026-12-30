@@ -4150,6 +4150,7 @@ export function createWorkbench(
             }
           : {
               backend: "pi",
+              ...(modelChoice?.provider ? { provider: modelChoice.provider } : {}),
               ...(historyLoadedAt !== undefined ? { historyLoadedAt } : {}),
             });
         job.result = res;

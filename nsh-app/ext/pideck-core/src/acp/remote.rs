@@ -276,14 +276,21 @@ pub(crate) fn open_in(body: &Value, state_dir: &Path, desktop_root: Option<&Path
     Ok(snapshot(&engine, false))
 }
 
-pub(crate) fn tasks() -> Vec<crate::model::RuntimeTask> {
+fn live_engines() -> impl Iterator<Item = Arc<AcpEngine>> {
     let engines = {
         let pool = pool().lock().unwrap();
         pool.retained.values().chain(pool.remote.values().map(|l| &l.engine)).cloned().collect::<Vec<_>>()
     };
     let mut seen = HashSet::new();
-    engines.into_iter().filter_map(|e| {
-        if !seen.insert(e.id) || !e.alive() { return None; }
+    engines.into_iter().filter(move |e| seen.insert(e.id) && e.alive())
+}
+
+pub(crate) fn network_stale(dir: &Path, cfg: &crate::network::Config) -> usize {
+    live_engines().filter(|e| e.state_dir == dir && e.network.stale(cfg, &format!("acp:{}", e.tool.id))).count()
+}
+
+pub(crate) fn tasks() -> Vec<crate::model::RuntimeTask> {
+    live_engines().filter_map(|e| {
         let state = e.shared.lock().unwrap();
         let session = state.session_id.as_ref().filter(|s| !s.is_empty())?.clone();
         let status = if state.streaming {
@@ -337,6 +344,7 @@ mod engine {
         state.acp_session_id = format!("native-{id}");
         state.push(json!({"kind":"agent_start"}));
         Arc::new(AcpEngine {
+            network: Default::default(),
             id,
             project_id: "p".into(),
             cwd: "/repo".into(),

@@ -1149,6 +1149,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         serde_json::from_str(body).map_err(|e| format!("请求体不是合法 JSON: {e}"))?
     };
 
+    if let Some(action) = route.strip_prefix("network.") {
+        return crate::network::dispatch(state_dir, action, &payload).map(|v| v.to_string());
+    }
     if let Some(action) = route.strip_prefix("commerce.") {
         return crate::commerce::dispatch(action, &payload, &pi_agent_dir(), state_dir).map(|v| v.to_string());
     }

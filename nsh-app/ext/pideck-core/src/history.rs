@@ -656,6 +656,10 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
     Ok(SessionBranch { session_id, cwd, messages, todos, branch_model })
 }
 
+pub(crate) fn branch_provider(file: &str) -> Option<String> {
+    read_branch(file, None).ok()?.branch_model?["provider"].as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
 fn image_blocks(content: &Value) -> impl Iterator<Item = &Value> {
     content.as_array().into_iter().flatten().filter(|block| block["type"] == "image")
 }

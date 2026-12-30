@@ -1,3 +1,5 @@
+import type { NetworkReply } from "./network";
+
 export interface MarketPackage {
   name: string;
   source: string;
@@ -48,16 +50,17 @@ export function marketPage(data: NpmPage): MarketPackage[] {
   return packages;
 }
 
-async function page(q: string, size: number, from = 0) {
+type MarketGet = (url: string) => Promise<NetworkReply>;
+async function page(get: MarketGet, q: string, size: number, from = 0) {
   const text = encodeURIComponent(`keywords:pi-package ${q}`.trim());
-  const response = await fetch(`https://registry.npmjs.org/-/v1/search?text=${text}&size=${size}&from=${from}`);
-  if (!response.ok) throw new Error(`npm HTTP ${response.status}`);
-  const data: NpmPage = await response.json();
+  const response = await get(`https://registry.npmjs.org/-/v1/search?text=${text}&size=${size}&from=${from}`);
+  if (response.status !== 200) throw new Error(`npm HTTP ${response.status}`);
+  const data: NpmPage = JSON.parse(response.text);
   return { packages: marketPage(data), total: data.total };
 }
 
 let popular: { at: number; packages: MarketPackage[] } | undefined;
-export async function searchPiMarket(query: string, refresh = false): Promise<MarketResult> {
+export async function searchPiMarket(get: MarketGet, query: string, refresh = false): Promise<MarketResult> {
   const q = query.trim().toLowerCase();
   const direct = directPackage(query);
   // Never pass Git URLs, npm specs or pasted credentials to registry search.
@@ -67,10 +70,10 @@ export async function searchPiMarket(query: string, refresh = false): Promise<Ma
   let found: MarketPackage[] = [];
   try {
     if (!q && (refresh || !popular || Date.now() - popular.at > 6 * 3600000)) {
-      const first = await page("", 250);
+      const first = await page(get, "", 250);
       popular = { at: Date.now(), packages: first.packages };
-      if (first.total > 250) popular.packages = first.packages.concat((await page("", 250, 250)).packages);
-    } else if (q) found = (await page(q, 100)).packages;
+      if (first.total > 250) popular.packages = first.packages.concat((await page(get, "", 250, 250)).packages);
+    } else if (q) found = (await page(get, q, 100)).packages;
   } catch {
     warning = "无法完整读取 npm，请检查网络后重试。";
   }
