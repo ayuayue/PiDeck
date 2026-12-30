@@ -1,0 +1,9 @@
+<resources>
+    <dimen name="gap_tight">4dp</dimen>
+    <dimen name="gap_related">8dp</dimen>
+    <dimen name="gap_group">12dp</dimen>
+    <dimen name="gap_block">16dp</dimen>
+    <dimen name="gap_section">24dp</dimen>
+    <dimen name="page_edge">24dp</dimen>
+    <dimen name="touch_target">48dp</dimen>
+</resources>

@@ -232,8 +232,9 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
     if (addr) void run({ op: "start", mode: "lan", address: addr });
   }
 
-  async function copy() {
-    const value = url();
+  async function copy(kind: "address" | "code") {
+    const state = status();
+    const value = kind === "address" ? url() : (state?.expiresAt ?? 0) > Date.now() && !activeRequest().length ? state?.code : "";
     if (!running() || !value) return;
     failure.set("");
     try {
@@ -401,7 +402,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
             <View style={row}>
               <Text style={title}>{t.pair}</Text>
               <Text style={{ ...text, fontFamily: FONT_MONO, flex: 1, minWidth: 0 }}>{url()}</Text>
-              <Action p={p} label={copied() && copied() === url() ? t.copied : t.copy} disabled={!url()} onPress={() => void copy()} />
+              <Action p={p} label={copied() && copied() === url() ? t.copied : t.copy} disabled={!url()} onPress={() => void copy("address")} />
             </View>
             <View style={{ ...row, gap: GAP.block }}>
               <If when={!!seconds(status()?.expiresAt) && validQr()}>
@@ -417,6 +418,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
                   <If when={!!seconds(status()?.expiresAt) && !!status()?.code}>
                     <Text style={number}>{status()?.code ?? ""}</Text>
                     <Text style={text}>{t.expires(seconds(status()?.expiresAt))}</Text>
+                    <Action p={p} label={copied() === status()?.code ? t.copiedCode : t.copyCode} disabled={!!busy()} onPress={() => void copy("code")} />
                   </If>
                   <Action p={p} label={t.refresh} disabled={!!busy()} onPress={() => void run({ op: "refresh" })} />
                 </View>

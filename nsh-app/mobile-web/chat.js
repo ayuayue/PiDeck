@@ -222,6 +222,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const key = task ? `task:${task.id}` : permission ? `permission:${permission.id}` : "";
 		if (prompt.key !== key) {
 			prompt.key = key;
+			prompt.status = task?.kind === "ask" ? "等待回答" : key ? "等待确认" : "";
 			prompt.replaceChildren();
 			if (task) prompt.append(promptCard(task, answer => command("answer", { id: task.id, answer }, () => { answered = task.id; })));
 			else if (permission) {
@@ -261,7 +262,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		send.disabled = preparing || locked || (!text.value.trim() && !picked.length) || picked.length && add.disabled;
 		changed();
 		status.textContent = preparing ? "正在处理图片…" : opening ? "正在连接…" : offline ? "连接中断，正在恢复…" : stopping ? "正在停止…" : retry ? `正在重试 ${retry.attempt}/${retry.maxAttempts}` :
-			prompt.key ? "等待确认" : running ? state.planning ? "正在规划…" : "正在回复…" : display(state.error || "");
+			prompt.status || (running ? state.planning ? "正在规划…" : "正在回复…" : display(state.error || ""));
 	}
 	function historyPage(beforeIndex) { return api("history", { projectId, sessionId: id, beforeIndex }); }
 	async function loadEarlier() {
@@ -323,7 +324,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			uncertainPrompt.message.remove();
 			uncertainPrompt = null;
 		}
-		if (prompt.key && prompt.key !== lastPrompt) notify("等待确认");
+		if (prompt.key && prompt.key !== lastPrompt) notify(prompt.status);
 		else if (ended || exited) {
 			const failed = exited || state.error || events.some(ev => ev.kind === "stream_error" || ev.errorMessage);
 			notify(settled?.aborted ? "已停止生成" : failed ? "回复中断" : "回复已完成");
@@ -508,7 +509,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			return title.textContent;
 		},
 		get draft() { return !!(text.value || picked.length || preparing); },
-		get activity() { return prompt.key ? "等待确认" : active() ? "正在回复" : opening ? "正在连接" : busy ? "处理中" : ""; },
+		get waiting() { return !!prompt.key; },
+		get activity() { return prompt.status || (active() ? "正在回复" : opening ? "正在连接" : busy ? "处理中" : ""); },
 		get offline() { return offline; },
 		hide() {
 			tools.reset();

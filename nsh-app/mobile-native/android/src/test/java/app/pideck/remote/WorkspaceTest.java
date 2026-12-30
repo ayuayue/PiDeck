@@ -57,8 +57,12 @@ public class WorkspaceTest {
     }
 
     private void download(boolean main, boolean gesture, boolean redirect) {
+        navigate("pideck-download://save?projectId=p&path=a%2Fb.txt", main, gesture, redirect);
+    }
+
+    private void navigate(String url, boolean main, boolean gesture, boolean redirect) {
         assertTrue(web.getWebViewClient().shouldOverrideUrlLoading(web, new android.webkit.WebResourceRequest() {
-            @Override public Uri getUrl() { return Uri.parse("pideck-download://save?projectId=p&path=a%2Fb.txt"); }
+            @Override public Uri getUrl() { return Uri.parse(url); }
             @Override public boolean isForMainFrame() { return main; }
             @Override public boolean isRedirect() { return redirect; }
             @Override public boolean hasGesture() { return gesture; }
@@ -168,6 +172,53 @@ public class WorkspaceTest {
         open();
         controller.pause().stop();
         title("等待确认 · PiDeck");
+        assertEquals(0, manager.getActiveNotifications().length);
+    }
+
+    @Test public void settingsKeepTheWebViewAndDoNotExposeComputerControlsInChat() {
+        open();
+        assertTrue(web.getSettings().getUserAgentString().contains(" PiDeckSettings/1 "));
+        String settings = "pideck-settings://open";
+        navigate(settings, false, true, false);
+        navigate(settings, true, true, true);
+        navigate(settings, true, false, false);
+        navigate(settings + "?x=1", true, true, false);
+        web.loadUrl("https://other.lab.ts.net:18443/");
+        navigate(settings, true, true, false);
+        web.loadUrl(ORIGIN);
+        assertTrue(web.isShown());
+        assertFalse(activity.findViewById(R.id.switch_pc).isShown());
+        navigate(settings, true, true, false);
+        assertFalse(web.isShown());
+        assertTrue(activity.findViewById(R.id.switch_pc).isShown());
+        assertTrue(activity.findViewById(R.id.reminders).isShown());
+        activity.findViewById(R.id.back).performClick();
+        assertSame(web, MainActivityTest.findWebView(activity.findViewById(android.R.id.content)));
+        assertTrue(web.isShown());
+    }
+
+    @Test public void backgroundTransitionKeepsAskAndCompletionButNotCancelledOrStaleTitles() {
+        shadowOf(activity.getApplication()).grantPermissions(POST);
+        activity.findViewById(R.id.settings).performClick();
+        toggle.performClick();
+        activity.findViewById(R.id.back).performClick();
+        open();
+        controller.pause();
+        title("等待回答 · PiDeck");
+        assertEquals(0, manager.getActiveNotifications().length);
+        controller.stop();
+        assertEquals(1, manager.getActiveNotifications().length);
+        assertEquals("等待回答", manager.getActiveNotifications()[0].getNotification().extras.getCharSequence(Notification.EXTRA_TEXT));
+        title("回复已完成 · PiDeck");
+        assertEquals("回复已完成", manager.getActiveNotifications()[0].getNotification().extras.getCharSequence(Notification.EXTRA_TEXT));
+        controller.restart().start().resume().pause();
+        title("等待回答 · PiDeck");
+        title("PiDeck");
+        controller.stop();
+        assertEquals(0, manager.getActiveNotifications().length);
+        controller.restart().start().resume().pause();
+        title("回复已完成 · PiDeck");
+        controller.resume().pause().stop();
         assertEquals(0, manager.getActiveNotifications().length);
     }
 

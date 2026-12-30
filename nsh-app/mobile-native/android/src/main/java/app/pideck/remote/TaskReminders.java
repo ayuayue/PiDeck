@@ -51,9 +51,11 @@ final class TaskReminders {
         });
     }
 
+    boolean enabled() { return prefs.getBoolean(CHANNEL, false) && allowed(); }
+
     void refresh() {
         Switch toggle = activity.findViewById(R.id.reminders);
-        if (toggle != null) toggle.setChecked(prefs.getBoolean(CHANNEL, false) && allowed());
+        if (toggle != null) toggle.setChecked(enabled());
     }
 
     void permissionResult(boolean granted) {
@@ -68,16 +70,19 @@ final class TaskReminders {
         if (!enabled) Toast.makeText(activity, R.string.reminders_disabled, Toast.LENGTH_SHORT).show();
     }
 
-    void show(String title) {
-        if (!prefs.getBoolean(CHANNEL, false) || !allowed()) return;
-        int status = switch (title == null ? "" : title) {
+    static int status(String title) {
+        return switch (title == null ? "" : title) {
+            case "等待回答 · PiDeck" -> R.string.ask;
             case "等待确认 · PiDeck" -> R.string.waiting;
             case "回复已完成 · PiDeck" -> R.string.completed;
             case "回复中断 · PiDeck" -> R.string.interrupted;
             case "已停止生成 · PiDeck" -> R.string.stopped;
             default -> 0;
         };
-        if (status == posted) return;
+    }
+
+    void show(int status) {
+        if (status == posted || !enabled()) return;
         if (status == 0) { clear(); return; }
         Intent open = new Intent(activity, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap = PendingIntent.getActivity(activity, 0, open, PendingIntent.FLAG_IMMUTABLE);

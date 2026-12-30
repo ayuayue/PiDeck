@@ -62,8 +62,13 @@ test("远程连接：默认 Tailscale，手动检测，刷新配对码，复制�
   expect(app.texts().some(t => t.includes("核对") && t.includes("6 位"))).toBe(true);
   await app.press("label:复制地址");
   expect(app.clipboard()).toBe("https://desk.example.test/");
+  await app.press("label:复制配对码");
+  await app.waitFor("label:已复制配对码");
+  expect(app.clipboard()).toBe("01234567");
   await app.press("label:刷新配对码");
   await app.waitFor("67890123");
+  await app.press("label:复制配对码");
+  expect(app.clipboard()).toBe("67890123");
   expect(app.texts()).not.toContain("01234567");
   expect(app.texts().some(t => t.includes("扫码"))).toBe(false);
   await app.press("label:停用远程连接");
@@ -303,6 +308,7 @@ test("远程连接：过期后隐藏二维码、配对码和授权按钮", async
   await app.waitFor("配对码已失效，请刷新。");
   expect(app.texts()).not.toContain("01234567");
   expect(app.shows("label:配对二维码")).toBe(false);
+  expect(app.shows("label:复制配对码")).toBe(false);
   await app.press("label:刷新配对码");
   await app.keyboard.press("mod+p");
   await app.waitFor("047256");

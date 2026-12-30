@@ -200,7 +200,7 @@ test("手机置顶跨页项目，重载优先打开且与新配对隔离", async
 	const saved = await page.evaluate(() => JSON.parse(localStorage["pideck.sessions"]));
 	assert.deepEqual(saved.pins, ["57".padStart(43, "p")]);
 	await page.reload();
-	await expect(button("切换项目")).toHaveText("Workshop 57");
+	await expect(button("切换项目").locator(".clip")).toHaveText("Workshop 57");
 	await expect(button("更多会话")).toBeAttached();
 	assert.equal(calls("sessions").at(-1).projectId, "p57");
 	await click("切换项目");
@@ -210,7 +210,7 @@ test("手机置顶跨页项目，重载优先打开且与新配对隔离", async
 	const projects = api.projects;
 	api.projects = () => ({ ...projects(), scope: "another" });
 	await page.reload();
-	await expect(button("切换项目")).toHaveText("Field Notes");
+	await expect(button("切换项目").locator(".clip")).toHaveText("Field Notes");
 	assert.equal(await page.evaluate(() => localStorage.getItem("pideck.sessions")), null);
 });
 
@@ -323,6 +323,38 @@ test("续聊、响应式、图片发送、模型和思考、流式审批及停�
 	await click("停止生成");
 	await expect(page.getByText("已停止生成")).toBeVisible();
 	assert.equal(calls("abort").length, 1);
+});
+
+test("切换项目后在目标项目新建，只有 pi 时直达输入框", async t => {
+	const { page, api, button, click, shot, calls } = await fixture(t);
+	await expect(button("切换项目")).toContainText("切换项目");
+	for (const width of [320, 390, 760, 761]) {
+		await page.emulateMedia({ colorScheme: width === 390 ? "dark" : "light" });
+		await shot("projects-" + width, width, width === 390 ? 844 : 640);
+		await expect(button("切换项目")).toBeInViewport({ ratio: 1 });
+		await expect(button("新建会话")).toBeInViewport({ ratio: 1 });
+		await click("切换项目");
+		await expect(button("Field Notes")).toHaveAttribute("aria-current", "true");
+		await shot("switch-" + width, width, width === 390 ? 355 : 640);
+		await click("Workshop 2");
+		await click("新建会话");
+		await expect(page.getByRole("dialog")).toContainText("Workshop 2");
+		await shot("create-" + width, width, width === 390 ? 844 : 640);
+		await expect(button("pi")).toBeInViewport({ ratio: 1 });
+		await click("关闭");
+		await click("切换项目");
+		await click("Field Notes");
+	}
+	assert.equal(calls("open").length, 0);
+	const projects = api.projects;
+	api.projects = () => ({ ...projects(), acp: false });
+	await page.reload();
+	await click("切换项目");
+	await click("Workshop 2");
+	await click("新建会话");
+	await expect(page.getByRole("textbox", { name: "消息", exact: true })).toBeEnabled();
+	assert.equal(calls("open")[0].projectId, "p2");
+	assert.equal(calls("open")[0].backend, "pi");
 });
 
 test("新建 ACP、断线保持请求 ID、410 恢复、401 清空工作台", async t => {
@@ -550,6 +582,33 @@ test("并发轮询留出心跳通道，取消排队和在途轮询均释放名�
 	assert.deepEqual(await page.evaluate(async () => (await window.done).map(r => r.status)),
 		["rejected", "fulfilled", "fulfilled", "rejected", "fulfilled", "fulfilled"]);
 	assert.equal(calls("poll").at(-1).handle, 5);
+});
+
+test("Android 使用原生提醒，后台 Ask 和完成只显示固定状态", async t => {
+	const { api, page, button, click, shot } = await fixture(t);
+	await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Android PiDeckSettings/1 PiDeckRemote/2" }));
+	await page.reload();
+	await click("管理电脑");
+	await expect(page.getByRole("link", { name: "应用设置" })).toHaveAttribute("href", "pideck-settings://open");
+	await expect(button("开启系统提醒")).toHaveCount(0);
+	await shot("remote-settings", 320, 640);
+	await click("关闭");
+	const running = { ...state, streaming: true, status: "streaming" };
+	const dialog = { kind: "ask", id: "ask", questions: [{ question: "私密问题", options: ["是", "否"] }] };
+	let answered = false;
+	api.open = () => ({ state: running, handle: "ask", cursor: 0 });
+	api.poll = () => answered ? { state, cursor: 2, events: [{ kind: "settled" }] } : { state: { ...running, dialog }, cursor: 1 };
+	api.answer = () => { answered = true; return { ok: true }; };
+	await click("列表页的加载逻辑");
+	await expect(button("停止生成")).toBeVisible();
+	await page.evaluate(() => Object.defineProperty(document, "hidden", { value: true, configurable: true }));
+	await expect(page).toHaveTitle("等待回答 · PiDeck");
+	await page.evaluate(() => delete document.hidden);
+	await page.getByText("是", { exact: true }).click();
+	await click("提交回答");
+	await expect(button("提交回答")).toHaveCount(0);
+	await page.evaluate(() => Object.defineProperty(document, "hidden", { value: true, configurable: true }));
+	await expect(page).toHaveTitle("回复已完成 · PiDeck");
 });
 
 test("后台确认只提醒一次，完成后可从会话列表返回，不泄露会话正文", async t => {
@@ -981,7 +1040,8 @@ test("通知 worker 只接受同源隐藏窗口的固定状态，点击聚焦原
 	send("等待确认", { ...client, url: "https://elsewhere.invalid/" });
 	send("等待确认", { ...client, visibilityState: "visible" });
 	send("等待确认");
-	assert.deepEqual(shown, [["PiDeck", "等待确认", "pideck-demo", "demo"]]);
+	send("等待回答");
+	assert.deepEqual(shown, ["等待确认", "等待回答"].map(body => ["PiDeck", body, "pideck-demo", "demo"]));
 	handlers.notificationclick({ notification: { data: client.id, close() {} }, waitUntil });
 	await promise;
 	assert.deepEqual(focus, ["focus", "show-task"]);

@@ -11,7 +11,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.text.Editable;
-import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
@@ -40,6 +39,7 @@ public final class MainActivity extends Activity {
     private final HashMap<String, Boolean> lastLoad = new HashMap<>();
     private SharedPreferences prefs;
     private FrameLayout shell, content;
+    private View settings;
     private Button unlock;
     private CancellationSignal challenge;
     private boolean foreground;
@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
     private Workspace workspace;
     private TaskReminders reminders;
     private boolean stopped;
+    private int pendingStatus;
     private AlertDialog dialog;
     private int saveRequest = DocumentSave.FIRST_REQUEST;
 
@@ -84,25 +85,33 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private int size(int id) { return getResources().getDimensionPixelSize(id); }
+
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
     private Button button(int label, View.OnClickListener action) {
         Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
         button.setText(label);
         button.setTextColor(getColor(R.color.ink));
-        button.setMinHeight(dp(48));
+        button.setMinHeight(size(R.dimen.touch_target));
         button.setOnClickListener(action);
         return button;
     }
 
-    private void home() {
-        clear();
-        View home = getLayoutInflater().inflate(R.layout.home, content, false);
-        content.addView(home);
-        home.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+    private View page(int layout) {
+        View page = getLayoutInflater().inflate(layout, content, false);
+        content.addView(page);
+        page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int margin = Math.max(0, (r - l - dp(520)) / 2);
             if (margin != v.getPaddingLeft()) v.setPadding(margin, 0, margin, 0);
         });
+        return page;
+    }
+
+    private void home() {
+        clear();
+        View home = page(R.layout.home);
+        home.findViewById(R.id.settings).setOnClickListener(v -> showSettings(true));
         home.findViewById(R.id.connection_help).setOnClickListener(v -> showConnectionHelp());
         EditText address = home.findViewById(R.id.address);
         home.findViewById(R.id.connect).setOnClickListener(v -> {
@@ -116,20 +125,69 @@ public final class MainActivity extends Activity {
                     .setOrientationLocked(false).setBeepEnabled(false).setPrompt(getString(R.string.scan));
             startActivityForResult(options.createScanIntent(this), SCAN);
         });
-        LinearLayout history = home.findViewById(R.id.history);
-        // History records attempts, not authorizations. Help stays available even after a failed attempt.
         if (recent.isEmpty()) {
-            history.setVisibility(View.GONE);
             home.findViewById(R.id.guide).setVisibility(View.VISIBLE);
             home.findViewById(R.id.manual).setVisibility(View.VISIBLE);
+        } else {
+            String origin = recent.get(0);
+            home.findViewById(R.id.last_pc).setVisibility(View.VISIBLE);
+            Button go = home.findViewById(R.id.reconnect);
+            go.setVisibility(View.VISIBLE);
+            go.setOnClickListener(v -> connect(Endpoint.parse(origin)));
+            updateRecent();
+        }
+        installSettings();
+    }
+
+    private void updateRecent() {
+        String origin = recent.get(0);
+        String name = prefs.getString("name:" + origin, "");
+        ((Button) content.findViewById(R.id.reconnect)).setText(name.isEmpty() ? origin : name + "\n" + origin);
+    }
+
+    void showSettings(boolean show) {
+        if (!unlocked()) return;
+        if (show) shell.getWindowInsetsController().hide(WindowInsets.Type.ime());
+        content.getChildAt(0).setVisibility(show ? View.GONE : View.VISIBLE);
+        settings.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private void installSettings() {
+        settings = page(R.layout.settings);
+        settings.setVisibility(View.GONE);
+        settings.findViewById(R.id.back).setOnClickListener(v -> showSettings(false));
+        if (workspace != null) {
+            String origin = workspace.endpoint.origin;
+            settings.findViewById(R.id.current_pc).setVisibility(View.VISIBLE);
+            ((TextView) settings.findViewById(R.id.origin)).setText(origin);
+            settings.findViewById(R.id.switch_pc).setOnClickListener(v ->
+                    confirm(R.string.leave, getString(R.string.discard), R.string.switch_pc, this::home));
+            settings.findViewById(R.id.reload).setOnClickListener(v -> confirm(R.string.reload,
+                    getString(R.string.discard), R.string.reload, () -> open(Endpoint.parse(origin))));
+        }
+        Switch lock = settings.findViewById(R.id.lock);
+        lock.setChecked(prefs.getBoolean("lock", false));
+        lock.setOnClickListener(v -> {
+            if (lock.isChecked() && getSystemService(BiometricManager.class).canAuthenticate(AUTH) != BiometricManager.BIOMETRIC_SUCCESS) {
+                lock.setChecked(false);
+                toast(R.string.no_lock);
+            }
+            prefs.edit().putBoolean("lock", lock.isChecked()).apply();
+        });
+        reminders.bind(settings.findViewById(R.id.reminders));
+        LinearLayout history = settings.findViewById(R.id.history);
+        if (workspace != null || recent.isEmpty()) {
+            history.setVisibility(View.GONE);
+            return;
         }
         for (String origin : recent) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             RecentButton go = new RecentButton(this, origin, lastLoad.get(origin), prefs.getString("name:" + origin, ""));
             go.setOnClickListener(v -> connect(Endpoint.parse(origin)));
-            go.setMinHeight(dp(48));
-            go.setPadding(dp(12), dp(8), dp(12), dp(8));
+            go.setMinHeight(size(R.dimen.touch_target));
+            int gap = size(R.dimen.gap_related);
+            go.setPadding(0, gap, gap, gap);
             row.addView(go, new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.VERTICAL);
@@ -146,17 +204,7 @@ public final class MainActivity extends Activity {
             row.addView(actions);
             history.addView(row);
         }
-        if (!recent.isEmpty()) ComputerCheck.install(this, history, recent);
-        Switch lock = home.findViewById(R.id.lock);
-        lock.setChecked(prefs.getBoolean("lock", false));
-        lock.setOnClickListener(v -> {
-            if (lock.isChecked() && getSystemService(BiometricManager.class).canAuthenticate(AUTH) != BiometricManager.BIOMETRIC_SUCCESS) {
-                lock.setChecked(false);
-                error(R.string.no_lock);
-            }
-            prefs.edit().putBoolean("lock", lock.isChecked()).apply();
-        });
-        reminders.bind(home.findViewById(R.id.reminders));
+        ComputerCheck.install(this, history, recent);
     }
 
     private void showConnectionHelp() {
@@ -214,6 +262,7 @@ public final class MainActivity extends Activity {
         if (name == null || !unlocked() || !entry.isAttachedToWindow() || !recent.contains(entry.origin)) return;
         prefs.edit().putString("name:" + entry.origin, name.isEmpty() ? null : name).apply();
         entry.setName(name);
+        updateRecent();
     }
 
     private void save(String dropped) {
@@ -272,24 +321,9 @@ public final class MainActivity extends Activity {
         recent.add(0, target.origin);
         save(recent.size() > 10 ? recent.remove(10) : null);
         shell.getWindowInsetsController().hide(WindowInsets.Type.ime());
-        LinearLayout screen = new LinearLayout(this);
-        screen.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(button(R.string.switch_pc, v -> back()));
-        TextView title = new TextView(this);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        title.setGravity(Gravity.CENTER);
-        title.setTextColor(getColor(R.color.muted));
-        title.setText(target.origin);
-        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        bar.addView(button(R.string.reload, v -> confirm(R.string.reload, getString(R.string.discard), R.string.reload,
-                () -> open(Endpoint.parse(target.origin)))));
-        screen.addView(bar);
-        content.addView(screen);
         workspace = new Workspace(this, target);
-        screen.addView(workspace.view, new LinearLayout.LayoutParams(-1, 0, 1));
+        content.addView(workspace.view);
+        installSettings();
         workspace.resume();
         workspace.view.loadUrl(target.link);
     }
@@ -308,7 +342,10 @@ public final class MainActivity extends Activity {
     }
 
     void taskTitle(Workspace source, String title) {
-        if (workspace == source && stopped && !isFinishing()) reminders.show(title);
+        if (workspace != source || foreground || isFinishing()) return;
+        // A visibility change can reach WebChromeClient between onPause and onStop.
+        pendingStatus = TaskReminders.status(title);
+        if (stopped) reminders.show(pendingStatus);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
@@ -324,19 +361,21 @@ public final class MainActivity extends Activity {
 
     private void clear() {
         reminders.clear();
+        pendingStatus = 0;
         afterUnlock = null;
         if (dialog != null) dialog.dismiss();
         content.removeAllViews();
         if (workspace != null) {
-            ((LinearLayout) workspace.view.getParent()).removeView(workspace.view);
             workspace.close();
             workspace = null;
         }
     }
 
     private void back() {
-        if (workspace == null || !unlocked()) finish();
-        else confirm(R.string.leave, getString(R.string.discard), R.string.switch_pc, this::home);
+        if (!unlocked()) finish();
+        else if (settings.getVisibility() == View.VISIBLE) showSettings(false);
+        else if (workspace != null) showSettings(true);
+        else finish();
     }
 
     @Override public void onBackPressed() { back(); }
@@ -404,6 +443,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
+        pendingStatus = 0;
         reminders.refresh();
         if (!unlocked()) authenticate();
         else {
@@ -421,7 +461,10 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() {
         foreground = false;
         stopped = true;
-        if (workspace != null) workspace.view.onPause();
+        if (workspace != null) {
+            if (!reminders.enabled()) workspace.view.onPause();
+            else if (!isFinishing()) reminders.show(pendingStatus);
+        }
         if (prefs.getBoolean("lock", false)) {
             if (dialog != null) dialog.dismiss();
             setLocked(true);

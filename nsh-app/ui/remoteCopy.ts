@@ -35,6 +35,8 @@ export const remoteCopy = {
   noAddress: "未找到可用的私网 IPv4 地址，请检查网络连接。",
   copy: "复制地址",
   copied: "已复制地址",
+  copyCode: "复制配对码",
+  copiedCode: "已复制配对码",
   copyFailed: "复制失败，请重试。",
   openFailed: "无法打开浏览器，请访问：",
   pair: "配对手机",

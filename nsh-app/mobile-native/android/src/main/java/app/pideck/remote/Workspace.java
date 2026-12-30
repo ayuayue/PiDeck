@@ -67,7 +67,7 @@ final class Workspace {
         view.setBackgroundColor(activity.getColor(R.color.paper));
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         WebSettings settings = view.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " PiDeckRemote/2");
+        settings.setUserAgentString(settings.getUserAgentString() + " PiDeckSettings/1 PiDeckRemote/2");
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -78,6 +78,11 @@ final class Workspace {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 String url = request.getUrl().toString();
                 if (!request.isForMainFrame() || request.isRedirect() || !"GET".equals(request.getMethod())) return true;
+                if ("pideck-settings".equals(request.getUrl().getScheme())) {
+                    if ("pideck-settings://open".equals(url) && v == view && request.hasGesture() && view.isShown()
+                            && canDownload() && save == null) activity.showSettings(true);
+                    return true;
+                }
                 if ("pideck-download".equals(request.getUrl().getScheme())) {
                     if (v == view && request.hasGesture() && canDownload() && save == null) {
                         FileDownload file = FileDownload.parse(url);

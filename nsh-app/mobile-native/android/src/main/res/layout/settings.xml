@@ -1,0 +1,30 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:clipToPadding="false">
+    <LinearLayout android:orientation="vertical" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="@dimen/page_edge">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView style="@style/Heading" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_marginTop="0dp" android:textSize="18sp" android:accessibilityHeading="true" android:text="@string/settings" />
+            <Button android:id="@+id/back" style="@style/TextAction" android:text="@string/back" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/current_pc" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:visibility="gone">
+            <TextView style="@style/Heading" android:text="@string/current_pc" />
+            <TextView android:id="@+id/origin" style="@style/Hint" android:layout_marginTop="@dimen/gap_tight" />
+            <Button android:id="@+id/switch_pc" style="@style/Action" android:layout_marginTop="@dimen/gap_group" android:text="@string/switch_pc" />
+            <Button android:id="@+id/reload" style="@style/Action" android:layout_marginTop="@dimen/gap_related" android:text="@string/reload" />
+        </LinearLayout>
+        <TextView style="@style/Heading" android:text="@string/alerts" />
+        <Switch android:id="@+id/reminders" style="@style/Preference" android:text="@string/reminders" />
+        <TextView style="@style/Hint" android:text="@string/reminders_hint" />
+        <TextView style="@style/Heading" android:text="@string/privacy" />
+        <Switch android:id="@+id/lock" style="@style/Preference" android:text="@string/device_lock" />
+        <TextView style="@style/Hint" android:text="@string/secure_hint" />
+        <LinearLayout android:id="@+id/history" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView style="@style/Heading" android:text="@string/recent" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>
