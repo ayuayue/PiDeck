@@ -223,7 +223,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       <Icon icon={MessageSquarePlus} size={15} style={{ color: p.paper }} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                      <Text style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
+                      <Text testID="overview-new-session-title" style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
                         新建会话
                       </Text>
                       <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite }}>

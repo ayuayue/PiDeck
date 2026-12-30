@@ -43,14 +43,15 @@ import {
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
 import { createProjectList, projectDropTarget } from "./projectOrder";
 import { AcpToolLogo } from "./BackendPicker";
-import { ScheduleEntry } from "./ScheduleDialog";
+import { ScheduleDialog } from "./ScheduleDialog";
+import { copy as scheduleCopy } from "./schedules";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
+import { CONTROL, GAP, RADIUS, SPACE, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import { AddProjectDialog, GroupDialog, ProjectDialog } from "./WorkspaceDialogs";
 import { type SessionIndicatorState, type WorkspaceScope } from "./workbench";
 import type { Workbench } from "./workbench";
-import { Dot, IconButton, Pill, Spinner, tip } from "./widgets";
+import { Dot, IconButton, Kbd, Pill, Spinner, tip } from "./widgets";
 
 function indicatorColor(p: Palette, state: SessionIndicatorState): string | null {
   if (state === "running") return p.statusRunning;
@@ -1870,12 +1871,39 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
   );
 }
 
+function SidebarAction(props: {
+  p: Palette;
+  icon: typeof Clock;
+  label: string;
+  accessibilityLabel?: string;
+  shortcut?: string;
+  onPress: () => void;
+}) {
+  const p = props.p;
+  return (
+    <View
+      accessible
+      focusable
+      role="button"
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={props.onPress}
+      style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, height: CONTROL.md, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}
+      hoverStyle={{ backgroundColor: p.ashHover }}
+      activeStyle={{ backgroundColor: p.ashActive }}
+    >
+      <Icon icon={props.icon} size={15} style={{ color: p.slate }} />
+      <Text style={{ flex: 1, fontSize: TYPE.control, fontFamily: FONT_SANS, fontWeight: 500, color: p.charcoal }}>{props.label}</Text>
+      {props.shortcut ? <Kbd p={p}>{props.shortcut}</Kbd> : <Icon icon={ChevronRight} size={14} style={{ color: p.graphite }} />}
+    </View>
+  );
+}
+
 export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
   const wb = props.wb;
   const p = props.p;
   const scheme = props.scheme;
   const now = Date.now();
-  const dialog = signal<"add" | "group" | null>(null);
+  const dialog = signal<"add" | "group" | "schedule" | null>(null);
   const editingGroup = signal<ProjectGroup | null>(null);
   const expandedSubagentIds = signal<Record<string, boolean>>({});
   const searchActive = () => wb.searchQuery().trim().length > 0;
@@ -1969,7 +1997,17 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
         </If>
       </View>
 
-      <ScheduleEntry wb={wb} p={p} />
+      <View style={{ paddingHorizontal: SPACE.md }}>
+        <SidebarAction
+          p={p}
+          icon={MessageSquarePlus}
+          label="新建会话"
+          accessibilityLabel="侧栏新建会话"
+          shortcut="Ctrl N"
+          onPress={() => void wb.startNewSession()}
+        />
+        <SidebarAction p={p} icon={Clock} label={scheduleCopy.title} onPress={() => dialog.set("schedule")} />
+      </View>
       {/* 统一工作区切换：活动 / 聊天 / 项目 */}
       <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm, paddingBottom: GAP.related }}>
         <ToggleGroup
@@ -2126,6 +2164,9 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
         </View>
       </View>
 
+      <If when={dialog() === "schedule"}>
+        {() => <ScheduleDialog wb={wb} p={p} close={closeDialog} />}
+      </If>
       <If when={dialog() === "add"}>
         {() => <AddProjectDialog wb={wb} p={p} onClose={closeDialog} />}
       </If>

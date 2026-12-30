@@ -156,8 +156,11 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("提交");
   await app.waitUntil(() => app.texts().includes("干净"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().some((text) => text.includes("fixture: commit all")), { timeout: 4000 });
+});
 
-  // 项目设置：重命名 → 固定到顶部 → 取消固定 → 两步确认移除（不删磁盘目录）
+test("项目设置：重命名、固定、取消固定及两步确认移除", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:项目设置 Alpha");
   await app.press("label:项目设置 Alpha");
   await app.waitUntil(() => app.shows("label:保存名称"), { timeout: 4000 });
   await app.type("text:输入新的项目名称", "Alpha 改版");
@@ -169,6 +172,14 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.waitUntil(() => app.texts().includes("已固定项目到顶部"), { timeout: 4000 });
   await app.press("label:取消固定");
   await app.waitUntil(() => app.shows("label:固定到顶部"), { timeout: 4000 });
+  const pin = app.layout("label:固定到顶部");
+  const remove = app.layout("label:从工作区移除");
+  if (!pin || !remove) throw new Error("缺少项目操作按钮");
+  expect(remove.x + remove.width).toBe(pin.x + pin.width);
+  await app.press("label:从工作区移除");
+  await app.waitFor("label:取消移除");
+  await app.press("label:取消移除");
+  await app.waitFor("label:从工作区移除");
   await app.press("label:从工作区移除");
   await app.waitUntil(() => app.shows("label:确认移除"), { timeout: 4000 });
   await app.press("label:确认移除");

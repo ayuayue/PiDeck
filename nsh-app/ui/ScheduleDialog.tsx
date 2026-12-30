@@ -1,34 +1,18 @@
 import { cleanup, Scroll, signal, Text, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { dialogAnimation } from "./plugins/motion";
-import { ChevronRight, Clock, History, Pencil, Play, Plus, Trash2, X } from "nsh-icon-lucide";
+import { Clock, History, Pencil, Play, Plus, Trash2, X } from "nsh-icon-lucide";
 import { Icon } from "./icon";
 import { Action, ScheduleEditor } from "./ScheduleEditor";
 import { copy as c, frequency, stamp, type ScheduleAction, type ScheduledTask } from "./schedules";
-import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
+import { FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, tip } from "./widgets";
 
 type Props = { wb: Workbench; p: Palette };
 const row = { flexDirection: "row" as const, alignItems: "center" as const, gap: GAP.related };
 
-export function ScheduleEntry(props: Props) {
-  const { wb, p } = props;
-  const open = signal(false);
-  return (
-    <View style={{ paddingHorizontal: SPACE.md }}>
-      <View accessible focusable role="button" accessibilityLabel={c.title} onPress={() => open.set(true)}
-        style={{ ...row, height: CONTROL.md, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }} hoverStyle={{ backgroundColor: p.ashHover }}>
-        <Icon icon={Clock} size={15} style={{ color: p.slate }} />
-        <Text style={{ flex: 1, fontSize: TYPE.control, fontFamily: FONT_SANS, fontWeight: 500, color: p.charcoal }}>{c.title}</Text>
-        <Icon icon={ChevronRight} size={14} style={{ color: p.graphite }} />
-      </View>
-      <If when={open()}>{() => <ScheduleDialog wb={wb} p={p} close={() => open.set(false)} />}</If>
-    </View>
-  );
-}
-
-function ScheduleDialog(props: Props & { close: () => void }) {
+export function ScheduleDialog(props: Props & { close: () => void }) {
   const { wb, p } = props;
   const tasks = signal<ScheduledTask[]>([]);
   const editing = signal<ScheduledTask | "new" | null>(null);

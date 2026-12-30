@@ -16,7 +16,7 @@ import {
 import type { Project, ProjectGroup, Session } from "./api";
 import { orderedProjects } from "./projectOrder";
 import type { Palette } from "./theme";
-import { GAP, SPACE, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, SPACE, FONT_MONO, FONT_SANS, RADIUS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 
 function dialogStyle(p: Palette, width: number) {
@@ -717,6 +717,9 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
   };
 
   const isLocal = () => (current()?.origin ?? "local") === "local";
+  const actionRow = { flexDirection: "row" as const, alignItems: "center" as const, gap: GAP.group, paddingVertical: SPACE.md };
+  const actionTitle = { fontSize: TYPE.control, lineHeight: 18, fontWeight: 600 as const, color: p.inkStrong, fontFamily: FONT_SANS };
+  const actionHint = { fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS };
 
   return (
     <Dialog
@@ -733,11 +736,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
         p={p}
         icon={FolderKanban}
         title="项目设置"
-        subtitle={
-          isLocal()
-            ? "只修改 NSH 工作区的本地项目登记，不修改旧版 PiDeck 数据或磁盘目录"
-            : "旧版 PiDeck 项目只写 NSH 覆盖，不修改旧版 projects.json 或磁盘目录"
-        }
+        subtitle="更改仅在当前工作区生效，不影响原始目录。"
       />
       <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.block }}>
         <View
@@ -808,74 +807,40 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
           </If>
         </View>
 
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: GAP.group,
-            borderRadius: 9,
-            borderWidth: 1,
-            borderColor: p.hairline,
-            paddingHorizontal: SPACE.md,
-            paddingVertical: SPACE.sm,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
-              固定到顶部
-            </Text>
-            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-              固定后排在项目列表前面，可随时取消。
-            </Text>
+        <View style={{ paddingHorizontal: SPACE.md, borderRadius: RADIUS.control, borderWidth: 1, borderColor: p.hairline }}>
+          <View style={actionRow}>
+            <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+              <Text style={actionTitle}>项目排序</Text>
+              <Text style={actionHint}>{current()?.pinned ? "已固定在项目列表顶部。" : "固定后，项目会排在列表顶部。"}</Text>
+            </View>
+            <DialogAction
+              p={p}
+              label={current()?.pinned ? "取消固定" : "固定项目"}
+              accessibilityLabel={current()?.pinned ? "取消固定" : "固定到顶部"}
+              disabled={busy()}
+              onPress={() => void togglePin()}
+            />
           </View>
-          <DialogAction
-            p={p}
-            label={current()?.pinned ? "取消固定" : "固定到顶部"}
-            accessibilityLabel={current()?.pinned ? "取消固定" : "固定到顶部"}
-            disabled={busy()}
-            onPress={() => void togglePin()}
-          />
-        </View>
-
-        <View
-          style={{
-            borderRadius: 9,
-            borderWidth: 1,
-            borderColor: p.hairline,
-            paddingHorizontal: SPACE.md,
-            paddingVertical: SPACE.sm,
-            gap: GAP.group,
-          }}
-        >
-          <View style={{ gap: GAP.tight }}>
-            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.danger, fontFamily: FONT_SANS }}>
-              从工作区移除
-            </Text>
-            <Text style={{ fontSize: 10.5, lineHeight: 15, color: p.graphite, fontFamily: FONT_SANS }}>
-              {isLocal()
-                ? "只移除 NSH 工作区中的项目登记，不删除磁盘目录与会话文件。"
-                : "只在 NSH 中隐藏这个旧版 PiDeck 项目，不修改旧版 projects.json 或磁盘目录。"}
-            </Text>
-          </View>
-          <If when={!confirming()}>
-            <View style={{ flexDirection: "row", justifyContent: "flex-start" }}>
+          <View style={{ ...actionRow, borderTopWidth: 1, borderTopColor: p.hairline }}>
+            <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+              <Text style={actionTitle}>{confirming() ? "确认从工作区移除？" : "从工作区移除"}</Text>
+              <Text style={actionHint}>
+                {isLocal() ? "保留项目目录和会话文件，可重新添加。" : "仅在此处隐藏，旧版 PiDeck 和本地文件不受影响。"}
+              </Text>
+            </View>
+            <If when={!confirming()}>
               <DialogAction
                 p={p}
-                label="从工作区移除"
+                label="移除项目"
                 accessibilityLabel="从工作区移除"
                 danger
                 disabled={busy()}
                 onPress={() => confirming.set(true)}
               />
-            </View>
-          </If>
-          <If when={confirming()}>
-            <View style={{ gap: GAP.related }}>
-              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.charcoal, fontFamily: FONT_SANS }}>
-                确认移除「{current()?.name ?? "该项目"}」？会话文件仍保留在磁盘上，重新添加同一目录可恢复。
-              </Text>
-              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: GAP.related }}>
-                <DialogAction p={p} label="取消" onPress={() => confirming.set(false)} />
+            </If>
+            <If when={confirming()}>
+              <View style={{ flexDirection: "row", gap: GAP.related }}>
+                <DialogAction p={p} label="取消" accessibilityLabel="取消移除" disabled={busy()} onPress={() => confirming.set(false)} />
                 <DialogAction
                   p={p}
                   label={busy() ? "移除中…" : "确认移除"}
@@ -885,8 +850,8 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
                   onPress={() => void remove()}
                 />
               </View>
-            </View>
-          </If>
+            </If>
+          </View>
         </View>
       </View>
       <View

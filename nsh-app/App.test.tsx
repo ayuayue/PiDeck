@@ -35,7 +35,12 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
     const create = app.layout("label:新建会话");
     const resume = app.layout("label:继续最近会话");
     if (!create || !resume) throw new Error("缺少总览入口");
-    const title = app.layout("text:新建会话");
+    const title = app.layout("id:overview-new-session-title");
+    const quick = app.layout("label:侧栏新建会话");
+    const schedule = app.layout("label:定时任务");
+    if (!quick || !schedule) throw new Error("缺少侧栏操作入口");
+    expect(quick.x).toBe(schedule.x);
+    expect(quick.y + quick.height).toBe(schedule.y);
     const hint = app.layout("text:在当前项目使用 pi");
     const recent = app.layout("text:最近会话");
     if (!title || !hint || !recent) throw new Error("缺少入口文案或最近会话分区");
