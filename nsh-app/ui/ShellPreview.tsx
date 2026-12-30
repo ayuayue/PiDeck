@@ -1165,13 +1165,29 @@ const resources: Record<import("./api").PiResourceKind, import("./api").PiResour
   mcp: ["browser", "docs", "local-files"].map((id, i) => ({ id, name: id, detail: i === 1 ? "HTTP" : "stdio", enabled: i !== 2 })),
   extensions: [
     { id: "extensions/review/index.ts", name: "review", detail: "extensions/review/index.ts", enabled: true },
-    { id: "package:npm:pi-tools", name: "npm:pi-tools", detail: "Pi 包 · settings.json", package: true },
+    { id: "package:npm:pi-tools", name: "npm:pi-tools", detail: "Pi 包 · 已安装 · v1.0.0", identity: "npm:pi-tools", installed: true, updatable: true, enabled: true, package: true },
   ],
   skills: ["code-review", "project-conventions-for-a-very-long-local-workspace-name", "testing"].map(name => ({ id: "skills/" + name + "/SKILL.md", name, detail: "skills/" + name + "/SKILL.md", enabled: true })),
   prompts: [{ id: "prompts/review.md", name: "review", detail: "prompts/review.md", enabled: true }],
 };
 const resourceBodies = new Map<string, string>();
 const api: PideckApi = {
+  searchPiMarket: async q => ({ packages: [
+    ["pi-mcp-adapter", "nicoperme", "7.0.1", "MCP (Model Context Protocol) adapter extension for Pi coding agent"],
+    ["pi-tools", "example", "1.1.0", "File search, navigation and workspace tools for Pi"],
+    ["pi-web-access", "nicoperme", "0.9.0", "Search the web, fetch URLs and inspect GitHub repositories."],
+    ["@example/long-package-name-for-review-and-workflow-automation", "example", "0.2.0", "Code review and project automation"],
+  ].filter(entry => entry.join(" ").includes(q)).map(([name, publisher, version, description], i) => ({
+    name, publisher, version, description, downloads: 3280000 / (i + 1), source: "npm:" + name,
+  })) }),
+  piPackage: async ({ source, action }) => {
+    const rows = resources.extensions;
+    const index = rows.findIndex(row => row.name === source);
+    if (action === "install") rows.push({ id: "package:" + source, name: source, identity: source, detail: "Pi 包 · 已安装", enabled: true, package: true, installed: true, updatable: true });
+    if (action === "remove") rows.splice(index, 1);
+    if (action === "update") rows[index] = { ...rows[index], detail: "Pi 包 · 已安装 · v1.1.0" };
+    return { items: [...rows], version: "1" };
+  },
   piResources: async ({ kind, action, id = "", enabled, content = "" }) => {
     const rows = resources[kind];
     const index = rows.findIndex(row => row.id === id);

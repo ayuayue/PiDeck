@@ -1519,6 +1519,13 @@ fn resolve_custom_native_pi(config: &PiRuntimeConfig, path_var: Option<&std::ffi
 }
 
 fn resolve_pi_for_config(config: &PiRuntimeConfig, verify_wsl_path: bool) -> Result<PiCli, String> {
+    resolve_pi(config, verify_wsl_path, true)
+}
+
+fn resolve_pi(config: &PiRuntimeConfig, verify_wsl_path: bool, allow_wsl: bool) -> Result<PiCli, String> {
+    if !allow_wsl && config.mode == "wsl" {
+        return Err("Pi 包管理只操作本机，请先切换到本机 Pi。".into());
+    }
     let path_var = std::env::var_os("PATH");
     if config.mode == "wsl" {
         #[cfg(windows)]
@@ -1555,7 +1562,7 @@ fn resolve_pi_for_config(config: &PiRuntimeConfig, verify_wsl_path: bool) -> Res
         if let Some(first) = discover_windows_pi_candidates().into_iter().next() {
             return Ok(first.cli);
         }
-        if wsl_exe_available() {
+        if allow_wsl && wsl_exe_available() {
             if let Ok(resolved) = probe_wsl_pi_command("", "") {
                 return Ok(make_wsl_cli(String::new(), resolved));
             }
@@ -1580,6 +1587,20 @@ fn resolve_pi_for_config(config: &PiRuntimeConfig, verify_wsl_path: bool) -> Res
 pub(crate) fn locate_pi_for(settings: &crate::settings::SettingsFile) -> Result<PiCli, String> {
     let config = PiRuntimeConfig::from_settings(settings);
     resolve_pi_for_config(&config, false)
+}
+
+pub(crate) fn run_package_command(settings: &crate::settings::SettingsFile, root: &Path, verb: &str, source: &str) -> Result<(), String> {
+    let cli = resolve_pi(&PiRuntimeConfig::from_settings(settings), false, false)?;
+    let mut cmd = build_pi_command(&cli, Some(root), None, &[verb, source], true);
+    cmd.env_remove("PI_OFFLINE").env("PI_CODING_AGENT_DIR", root).env("GIT_TERMINAL_PROMPT", "0");
+    let out = run_command_with_timeout(cmd, Duration::from_secs(120))
+        .map_err(|_| "无法启动本机 Pi，请检查运行方式和 CLI 路径。")?;
+    if out.timed_out { return Err("Pi 操作超时，请刷新检查安装状态。".into()); }
+    if !out.success {
+        // npm/git 输出可能包含私有仓库凭证，不转发原始日志。
+        return Err(format!("pi {verb} 失败（退出码 {}），请检查来源、网络和本机 npm / Git 后刷新。", out.code.unwrap_or(-1)));
+    }
+    Ok(())
 }
 
 fn run_pi_version(cli: &PiCli) -> Result<String, String> {

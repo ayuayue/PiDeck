@@ -1,6 +1,51 @@
 import { expect, test } from "nsh/test";
 import { buildServer, presets } from "./ui/mcpPresets";
 import { e2eTest } from "./testing/e2e";
+import { directPackage, marketPage } from "./ui/piMarket";
+
+test("Pi 包 · 仅展示 pi-package，限制直接来源与外链", () => {
+  const pkg = { name: "@demo/test", keywords: ["pi-package"], description: "<b>Test</b>", links: { repository: "git+https://github.com/demo/test.git" } };
+  const results = marketPage({ total: 4, objects: [
+    { package: pkg, downloads: { monthly: 123 } },
+    { package: { ...pkg, keywords: ["pi"] } },
+    { package: { ...pkg, name: "--help" } },
+    { package: { ...pkg, name: "pi-example", links: { repository: "file:///local" } } },
+  ] });
+  expect(results.length).toBe(2);
+  expect(results[0].downloads).toBe(123);
+  expect(results[0].repo).toBe("https://github.com/demo/test");
+  expect(results[0].description).toBe("Test");
+  expect(results[1].repo).toBe(undefined);
+  expect(directPackage("https://github.com/demo/test.git")?.source).toBe("git:github.com/demo/test");
+  expect(directPackage("@demo/test@1.0.0")?.source).toBe("npm:@demo/test@1.0.0");
+  expect(directPackage("npm:../bad")).toBe(undefined);
+});
+
+e2eTest("设置 · Pi 包发现、搜索、安装确认、禁用、更新和卸载", async d => {
+  await d.openSettings();
+  await d.tap("设置分类 MCP 与扩展");
+  await d.tap("Pi 扩展");
+  await d.tap("发现 Pi 包");
+  await d.waitText("已安装");
+  await d.app.paste("label:搜索 Pi 包", { text: "adapter" });
+  await d.tap("搜索");
+  await d.waitText("发现 Pi 包 · 1");
+  await d.waitNoLabel("安装 pi-web-access");
+  await d.tap("安装 pi-mcp-adapter");
+  await d.tap("取消");
+  await d.tap("安装 pi-mcp-adapter");
+  await d.tap("确认安装");
+  await d.waitNoLabel("安装 pi-mcp-adapter");
+  await d.tap("返回已配置");
+  await d.tap("切换 npm:pi-mcp-adapter");
+  await d.waitText("已禁用");
+  await d.tap("更新 npm:pi-tools");
+  await d.tap("确认更新");
+  await d.waitIncludes("v1.1.0");
+  await d.tap("卸载 npm:pi-mcp-adapter");
+  await d.tap("确认卸载");
+  await d.waitNoLabel("卸载 npm:pi-mcp-adapter");
+});
 
 e2eTest("设置 · 内置 MCP 服务按需添加，保留已有配置", async d => {
   await d.openSettings();

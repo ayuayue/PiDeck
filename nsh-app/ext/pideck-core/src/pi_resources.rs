@@ -1,4 +1,5 @@
-//! Desktop-only editor for Pi's user resources. Never load code or connect to a server.
+//! Desktop-only editor. Only explicit package commands invoke the local Pi CLI.
+pub(crate) mod packages;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -244,7 +245,7 @@ fn items(root: &Path, kind: &str, doc: &Value) -> Result<Vec<Value>, String> {
     if kind == "extensions" {
         for entry in array(doc, "packages")? {
             if let Some(source) = entry.as_str().or_else(|| entry["source"].as_str()) {
-                rows.push(json!({"id":format!("package:{source}"),"name":source,"detail":"Pi 包 · settings.json","package":true}));
+                rows.push(packages::row(root, source, entry));
             }
         }
         for path in patterns.iter().filter(|s| !s.starts_with(['+', '-', '!'])) {
@@ -399,15 +400,8 @@ pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
             true
         }
         ("extensions", "add") => {
-            let key = if let Some(package) = id.strip_prefix("npm:") {
-                if package.is_empty()
-                    || !package
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"@/_-.".contains(&c))
-                    || package.contains("..")
-                {
-                    return Err("请输入 npm:包名 或 npm:@组织/包名".into());
-                }
+            let key = if id.starts_with("npm:") {
+                packages::check_new(&doc, id)?;
                 "packages"
             } else {
                 let path = Path::new(id);
@@ -443,6 +437,10 @@ pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
                 .ok_or("未找到来源")?;
             entries.remove(index);
             doc[key] = json!(entries);
+            true
+        }
+        ("extensions", "toggle") if id.starts_with("package:") => {
+            packages::toggle(&mut doc, &id[8..], payload["enabled"].as_bool().ok_or("缺少启用状态")?)?;
             true
         }
         (_, "toggle") if !id.starts_with("package:") && !id.starts_with("path:") => {

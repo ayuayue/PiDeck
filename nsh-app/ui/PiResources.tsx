@@ -2,8 +2,9 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input, Tab, Tabs } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { FolderOpen, PackageCheck, Plus, RefreshCw } from "nsh-icon-lucide";
+import { PiMarket } from "./PiPackageCatalog";
 import { McpCatalog } from "./McpCatalog";
-import type { PideckApi, PiResource, PiResourceAction, PiResourceKind } from "./api";
+import type { PackageChange, PideckApi, PiResource, PiResourceAction, PiResourceKind } from "./api";
 import { Btn, Card, inputStyle } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
 import { CONTROL, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
@@ -25,6 +26,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
   const items = signal<PiResource[]>([]);
   const query = signal("");
   const catalog = signal(false);
+  const updating = signal(false);
   const busy = signal(false);
   const error = signal("");
   const version = signal("");
@@ -43,6 +45,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
   function clear() {
     editing.set(null);
     removing.set(null);
+    updating.set(false);
     error.set("");
     content.set("");
     description.set("");
@@ -66,6 +69,21 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
         items.set(reply.items);
         if (input.action === "add") query.set("");
       }
+      return true;
+    } catch (e) {
+      error.set(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally { busy.set(false); }
+  }
+  async function changePackage(action: PackageChange["action"], source: string) {
+    if (busy()) return false;
+    busy.set(true);
+    error.set("");
+    try {
+      const reply = await api.piPackage({ action, source, version: version() });
+      clear();
+      version.set(reply.version);
+      items.set(reply.items);
       return true;
     } catch (e) {
       error.set(e instanceof Error ? e.message : String(e));
@@ -145,7 +163,12 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
           </Scroll>
         )}
       </If>
-      <If when={catalog()}>
+      <If when={catalog() && kind() === "extensions"}>
+        {() => <PiMarket p={p} api={api} items={items()} busy={busy() || !version()}
+          onBack={() => { clear(); query.set(""); catalog.set(false); }}
+          onInstall={source => changePackage("install", source)} />}
+      </If>
+      <If when={catalog() && kind() === "mcp"}>
         {() => <McpCatalog p={p} items={items()} busy={busy() || !version()}
           onBack={() => { clear(); catalog.set(false); }}
           onAdd={(id, content) => run({ action: "add", id, content })} />}
@@ -157,7 +180,10 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
           <If when={kind() === "mcp"}>
             <Btn p={p} icon={PackageCheck} label="内置服务" disabled={busy() || !version()} onPress={() => { clear(); catalog.set(true); }} />
           </If>
-          <Btn p={p} label={section().add} icon={Plus} tone="primary" disabled={busy() || !version()} onPress={() => { clear(); editing.set("add"); }} />
+          <If when={kind() === "extensions"}>
+            <Btn p={p} icon={PackageCheck} label="发现 Pi 包" tone="primary" disabled={busy() || !version()} onPress={() => { clear(); catalog.set(true); }} />
+          </If>
+          <Btn p={p} label={section().add} icon={Plus} tone={kind() === "extensions" ? "outline" : "primary"} disabled={busy() || !version()} onPress={() => { clear(); editing.set("add"); }} />
         </View>
         <View style={row}>
           <Text style={{ ...hint, flex: 1 }}>{section().hint}</Text>
@@ -174,18 +200,22 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
                   <View style={{ ...row, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
                     <View tooltip={tip(p, `${item().name} · ${item().detail}`)} style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                       <Text style={{ ...label, numberOfLines: 1 }}>{kind() === "prompts" ? `/${item().name}` : item().name}</Text>
-                      <Text style={{ ...hint, numberOfLines: 1 }}>{removing() === item().id ? (item().package ? "将移除整个包及其资源筛选设置" : "确认从用户配置中移除？") : item().detail}</Text>
+                      <Text style={{ ...hint, numberOfLines: 1 }}>{removing() === item().id ? (updating() ? "更新可能执行第三方代码，请确认信任此包。" : item().installed ? "将卸载此包并移除资源筛选设置" : item().package ? "将移除整个包及其资源筛选设置" : "确认从用户配置中移除？") : item().detail}</Text>
                     </View>
                     <If when={removing() === item().id}>
                       <Btn p={p} small label="取消" disabled={busy()} onPress={() => removing.set(null)} />
-                      <Btn p={p} small label="确认移除" tone="danger" disabled={busy()} onPress={() => void run({ action: "remove", id: item().id })} />
+                      <Btn p={p} small label={busy() ? "处理中…" : updating() ? "确认更新" : item().installed ? "确认卸载" : "确认移除"} tone={updating() ? "primary" : "danger"} disabled={busy()}
+                        onPress={() => item().installed ? void changePackage(updating() ? "update" : "remove", item().name) : void run({ action: "remove", id: item().id })} />
                     </If>
                     <If when={removing() !== item().id}>
                       <If when={kind() !== "extensions"}>
                         <Btn p={p} small label="编辑" accessibilityLabel={`编辑 ${item().name}`} disabled={busy()} onPress={() => void run({ action: "read", id: item().id })} />
                       </If>
+                      <If when={!!item().updatable}>
+                        <Btn p={p} small label="更新" accessibilityLabel={`更新 ${item().name}`} disabled={busy()} onPress={() => { updating.set(true); removing.set(item().id); }} />
+                      </If>
                       <If when={kind() === "mcp" || isSource(item())}>
-                        <Btn p={p} small label="移除" tone="ghost" accessibilityLabel={`移除 ${item().name}`} disabled={busy()} onPress={() => removing.set(item().id)} />
+                        <Btn p={p} small label={item().installed ? "卸载" : "移除"} tone="ghost" accessibilityLabel={`${item().installed ? "卸载" : "移除"} ${item().name}`} disabled={busy()} onPress={() => { updating.set(false); removing.set(item().id); }} />
                       </If>
                       <If when={!isSource(item()) && item().enabled == null}>
                         <Text style={hint}>按规则加载</Text>

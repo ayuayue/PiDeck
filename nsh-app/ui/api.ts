@@ -1,3 +1,4 @@
+import { searchPiMarket } from "./piMarket";
 import { randomBytes } from "crypto";
 import { Core } from "pideck-core";
 import type { SessionGoal } from "./goalMode";
@@ -980,12 +981,14 @@ export interface TerminalPollResponse {
 }
 
 export type PiResourceKind = "mcp" | "extensions" | "skills" | "prompts";
-export interface PiResource { id: string; name: string; detail: string; enabled?: boolean | null; package?: boolean; reference?: boolean }
+export interface PiResource { id: string; name: string; detail: string; enabled?: boolean | null; package?: boolean; reference?: boolean; identity?: string; installed?: boolean; updatable?: boolean }
+export type PackageChange = { source: string; action: "install" | "update" | "remove"; version: string };
+export type ResourceList = { items: PiResource[]; version: string };
 export type PiResourceAction = {
   kind: PiResourceKind; action: "list" | "toggle" | "add" | "read" | "edit" | "remove";
   version?: string; id?: string; enabled?: boolean; content?: string; description?: string; revision?: string;
 };
-export type PiResourceReply = { items: PiResource[]; version: string } | { content: string; revision?: string };
+export type PiResourceReply = ResourceList | { content: string; revision?: string };
 
 export type MemoryAction =
   | { action: "list" }
@@ -1066,6 +1069,8 @@ export interface PideckApi {
   gitLog(projectId: string, limit?: number, skip?: number): Promise<GitLogResponse>;
   gitCommitDetail(projectId: string, hash: string): Promise<GitCommitDetail>;
   gitCommitDiff(projectId: string, hash: string, path?: string): Promise<GitDiff>;
+  searchPiMarket: typeof searchPiMarket;
+  piPackage(input: PackageChange): Promise<ResourceList>;
   piResources(input: PiResourceAction): Promise<PiResourceReply>;
   piStatus(): Promise<PiStatus>;
   piDetect?(input?: PiDetectInput): Promise<PiStatus>;
@@ -1222,6 +1227,8 @@ export const coreApi: PideckApi = {
     request<GitCommitDetail>("git.commitDetail", { projectId, hash }),
   gitCommitDiff: (projectId, hash, path) =>
     request<GitDiff>("git.commitDiff", { projectId, hash, ...(path ? { path } : {}) }),
+  searchPiMarket,
+  piPackage: input => request<ResourceList>("pi.package", input),
   piResources: (input) => request<PiResourceReply>("pi.resources", input),
   piStatus: () => request<PiStatus>("pi.status"),
   piDetect: (input = {}) => request<PiStatus>("pi.detect", input as Record<string, unknown>),

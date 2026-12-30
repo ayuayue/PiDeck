@@ -13,6 +13,126 @@ fn request(root: &Path, kind: &str, mut data: Value) -> Result<Value, String> {
 }
 
 #[test]
+fn package_filters_identity_and_source_guards() {
+    let root = fixture();
+    let path = root.join("settings.json");
+    let original = json!({"packages":[{"source":"npm:@scope/demo@1.0.0","extra":true},{"source":"npm:other","skills":[]}]});
+    fs::write(&path, original.to_string()).unwrap();
+    let toggle = |id: &str, enabled: bool| {
+        request(
+            &root,
+            "extensions",
+            json!({"action":"toggle","id":id,"enabled":enabled}),
+        )
+    };
+    let id = "package:npm:@scope/demo@1.0.0";
+    let reply = toggle(id, false).unwrap();
+    assert_eq!(reply["items"][0]["installed"], false);
+    assert_eq!(reply["items"][0]["identity"], "npm:@scope/demo");
+    assert_eq!(reply["items"][0]["enabled"], false);
+    assert_eq!(reply["items"][1]["enabled"], Value::Null);
+    assert!(toggle("package:npm:other", false).is_err());
+    toggle(id, true).unwrap();
+    assert_eq!(config(&path).unwrap(), original);
+    for invalid in [
+        "npm:@scope/demo",
+        "npm:--global",
+        "npm:a/b",
+        "npm:../outside",
+        "npm:x&y",
+        "git:github.com/../foo",
+        "git:github.com/org/a@--flag",
+        "file:demo",
+    ] {
+        assert!(
+            packages::check_new(&original, invalid).is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(packages::check_new(&original, "git:github.com/org/review@main").is_ok());
+    let mut settings = crate::settings::SettingsFile::default();
+    settings.pi_runtime_mode = "wsl".into();
+    let mut payload = json!({"action":"install","source":"npm:demo","version":"stale"});
+    assert!(
+        packages::change(&root, &payload, &settings)
+            .unwrap_err()
+            .contains("刷新")
+    );
+    payload["version"] = json!(revision(&read(&path).unwrap().unwrap()));
+    assert!(
+        packages::change(&root, &payload, &settings)
+            .unwrap_err()
+            .contains("本机")
+    );
+    assert_eq!(config(&path).unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires PIDECK_TEST_PI_CLI pointing to a real Pi cli.js; npm is a local fixture"]
+fn real_pi_package_lifecycle() {
+    let mut settings = crate::settings::SettingsFile::default();
+    settings.pi_runtime_mode = "native".into();
+    settings.pi_cli_path = std::env::var("PIDECK_TEST_PI_CLI").unwrap();
+    let root = fixture();
+    let npm = root.join("npm.cjs");
+    fs::write(&npm,r#"
+        const fs = require('node:fs'), path = require('node:path');
+        const root = process.env.PI_CODING_AGENT_DIR;
+        if(path.resolve(root) !== __dirname || process.env.PI_OFFLINE) process.exit(2);
+        const dest = path.join(root,'npm','node_modules','pi-fixture');
+        const file = path.join(dest,'package.json');
+        switch (process.argv[2]) {
+          case 'view': console.log(JSON.stringify('1.1.0')); break;
+          case 'install':
+            fs.mkdirSync(dest,{recursive:true});
+            fs.writeFileSync(file,JSON.stringify({name:'pi-fixture',version:fs.existsSync(file)?'1.1.0':'1.0.0'})); break;
+          case 'uninstall': fs.rmSync(dest,{recursive:true}); break;
+          default: process.exit(3);
+        }
+    "#).unwrap();
+    fs::write(
+        root.join("settings.json"),
+        json!({"npmCommand":["node",npm]}).to_string(),
+    )
+    .unwrap();
+    let change = |action: &str| {
+        let version =
+            manage(&root, &json!({"action":"list","kind":"extensions"})).unwrap()["version"]
+                .clone();
+        packages::change(
+            &root,
+            &json!({"action":action,"version":version,"source":"npm:pi-fixture"}),
+            &settings,
+        )
+        .unwrap()
+    };
+    assert!(
+        change("install")["items"][0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("1.0.0")
+    );
+    request(
+        &root,
+        "extensions",
+        json!({"action":"toggle","id":"package:npm:pi-fixture","enabled":false}),
+    )
+    .unwrap();
+    let after = change("update");
+    assert!(
+        after["items"][0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("1.1.0")
+    );
+    assert_eq!(after["items"][0]["enabled"], false);
+    assert_eq!(change("remove")["items"], json!([]));
+    assert!(!root.join("npm/node_modules/pi-fixture").exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn mcp_summary_and_mutations_preserve_private_fields() {
     let root = fixture();
     let path = root.join("mcp.json");
