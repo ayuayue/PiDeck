@@ -410,3 +410,20 @@ test("模型下拉打开时聚焦并滚动到当前模型", async () => {
   await app.waitUntil(() => app.texts("id:focus-model-name").includes("Alpha 0"), { timeout: 3000 });
   expect(app.texts()).toContain("Alpha 0");
 });
+
+for (const backend of ["pi", "ACP"]) {
+  test(`${backend} 长模型列表打开后完整显示当前行`, async () => {
+    const app = await open("./testing/ModelFocusPreview.tsx", {
+      width: 1040, height: 640, platform: "windows", colorScheme: "light",
+    });
+    await app.press(`label:长列表 ${backend}`);
+    await app.press("label:切换模型");
+    await app.waitFor("label:搜索模型");
+    expect(app.layout("label:Model 251")?.clipped).toBe(false);
+    if (backend === "ACP") {
+      await app.keyboard.press("f6");
+      expect(app.texts("id:focus-model-name")).toContain("Model 412");
+      expect(app.layout("label:Model 412")?.clipped).toBe(false);
+    }
+  });
+}

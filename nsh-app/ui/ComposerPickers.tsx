@@ -1,4 +1,4 @@
-import { cleanup, computed, Image, keymap, List, Scroll, signal, Text, View, type ImageAsset, type InputRef } from "nsh";
+import { cleanup, computed, effect, Image, keymap, List, Scroll, signal, Text, View, type ImageAsset, type InputRef, type ListRef } from "nsh";
 import { Input, Popover, Slider, Switch } from "nsh/base";
 import { Icon } from "./icon";
 import { Check, ChevronDown, ChevronUp, Layers, Lightbulb, Search, Settings, Star, X } from "nsh-icon-lucide";
@@ -398,21 +398,16 @@ export function ModelPickerPanel(props: {
   const flatModels = computed(() => sections().flatMap((section) => section.items));
   const favoriteSet = computed(() => new Set(wb.favoriteModels()));
 
-  const selectedKey = () => {
+  const isCurrent = (model: ModelInfo) => {
     const current = wb.chat.model();
-    return current ? modelFavoriteKey(current.provider, current.id) : "";
+    return current?.provider === model.provider && current.id === model.id;
   };
-  const selectedIndex = () => {
-    const key = selectedKey();
-    if (!key) return 0;
-    const index = flatModels().findIndex((model) => modelFavoriteKey(model.provider, model.id) === key);
-    return Math.max(0, index);
-  };
+  const selectedIndex = computed(() => flatModels().findIndex(isCurrent));
   const resolvedActiveIndex = () => {
     const list = flatModels();
     if (list.length === 0) return 0;
     const index = activeIndex();
-    if (index === null) return Math.min(selectedIndex(), list.length - 1);
+    if (index === null) return Math.max(0, selectedIndex());
     return Math.min(Math.max(0, index), list.length - 1);
   };
 
@@ -621,8 +616,15 @@ export function ModelPickerPanel(props: {
             <Scroll style={{ maxHeight: props.maxListHeight ?? 300 }}>
               <View style={{ padding: SPACE.xs, gap: GAP.group }}>
                 <Each of={sections()} key={(section) => section.id}>
-                  {(section) => (
-                    <View style={{ gap: GAP.tight }}>
+                  {(section) => {
+                    let list: ListRef | undefined;
+                    // 各组共用外层滚动区，只有命中的组能定位；ACP 的当前模型可能晚于列表到达。
+                    const target = computed(() => activeIndex() === null ? section().items.findIndex(isCurrent) : -1);
+                    effect(() => {
+                      const index = target();
+                      if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+                    });
+                    return <View style={{ gap: GAP.tight }}>
                       <View
                         style={{
                           flexDirection: "row",
@@ -668,24 +670,13 @@ export function ModelPickerPanel(props: {
                         keyExtractor={(model) => modelFavoriteKey(model.provider, model.id)}
                         viewport="parent"
                         estimatedItemSize={43}
-                        initialScrollIndex={(() => {
-                          if (query().trim()) return 0;
-                          const key = selectedKey();
-                          if (!key) return 0;
-                          const index = section().items.findIndex(
-                            (model) => modelFavoriteKey(model.provider, model.id) === key,
-                          );
-                          return Math.max(0, index);
-                        })()}
+                        ref={(ref) => { list = ref; }}
                         contentStyle={{ gap: GAP.tight }}
                       >
                         {(model) => {
                           const key = () => modelFavoriteKey(model().provider, model().id);
                           const isFav = () => favoriteSet().has(key());
-                          const isSelected = () =>
-                            !!wb.chat.model() &&
-                            wb.chat.model()?.provider === model().provider &&
-                            wb.chat.model()?.id === model().id;
+                          const isSelected = () => isCurrent(model());
                           const isActive = () => {
                             const list = flatModels();
                             const cur = list[Math.min(resolvedActiveIndex(), Math.max(0, list.length - 1))];
@@ -801,8 +792,8 @@ export function ModelPickerPanel(props: {
                           );
                         }}
                       </List>
-                    </View>
-                  )}
+                    </View>;
+                  }}
                 </Each>
               </View>
             </Scroll>
