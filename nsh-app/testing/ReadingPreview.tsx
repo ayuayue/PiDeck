@@ -31,6 +31,7 @@ function think(text: string, done = false) {
 }
 
 const readOnly = signal(false);
+const composerExtraHeight = signal(0);
 let previewSendSeq = 0;
 let lastPreviewSendKey = "";
 function fail(notice: boolean) {
@@ -89,6 +90,52 @@ const actions = {
     wb.chat.sending.set(false);
     wb.chat.streaming.set(false);
     wb.timeline.set([{ id: "short-1", kind: "user", text: "短会话首条消息" }]);
+  },
+  switchLong: () => {
+    wb.selectedSessionId.set("switch-long");
+    wb.chat.lastSend.set(null);
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(false);
+    wb.timeline.set([]);
+    wb.historyStatus.set("loading");
+    setTimeout(() => {
+      wb.timeline.set(rows(1, 60));
+      wb.historyStatus.set("ready");
+    }, 5);
+  },
+  switchShort: () => {
+    wb.selectedSessionId.set("switch-short");
+    wb.chat.lastSend.set(null);
+    wb.chat.sending.set(false);
+    wb.chat.streaming.set(false);
+    wb.timeline.set([]);
+    wb.historyStatus.set("loading");
+    setTimeout(() => {
+      wb.timeline.set(rows(101, 16));
+      wb.historyStatus.set("ready");
+    }, 5);
+  },
+  tallComposer: () => {
+    composerExtraHeight.set(120);
+  },
+  sendShrink: () => {
+    composerExtraHeight.set(0);
+    actions.send();
+  },
+  newSessionLong: () => {
+    wb.projects.set([{
+      id: "p1", name: "p1", kind: "local", path: "p1", environment: "local", exists: true, pinned: false,
+      sortOrder: 0, lastOpenedAt: null, sessionCount: 0, activeSessionCount: 0,
+    }]);
+    void wb.startNewSessionFor("p1").then(() => {
+      wb.chat.lastSend.set(null);
+      wb.chat.sending.set(false);
+      wb.chat.streaming.set(false);
+      wb.timeline.set(rows(1, 16));
+    });
+  },
+  adoptNew: () => {
+    wb.selectedSessionId.set("adopted-1");
   },
   send: () => {
     previewSendSeq += 1;
@@ -514,6 +561,7 @@ function Preview() {
       <View testID="reader" style={{ flex: 1 }}>
         <Timeline wb={wb} p={LIGHT} activeMatchId={match} readOnly={readOnly()} />
       </View>
+      <View style={{ height: composerExtraHeight() }} />
       <Text testID="draft">{wb.draft()}</Text>
       <Text testID="images">{String(wb.images().length)}</Text>
     </View>

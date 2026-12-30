@@ -50,6 +50,18 @@ test("上翻后打开历史会话，消息加载、换行和视口变矮后仍�
   await app.waitUntil(() => visible(app, 36) && !app.shows("回到最新"));
 });
 
+test("从长会话切到较短溢出会话时，不会因原生夹紧误判上翻，仍落在最新消息", async () => {
+  const app = await preview();
+  await app.press("label:switchLong");
+  await app.waitUntil(() => visible(app, 60) && !app.shows("回到最新"));
+
+  await app.press("label:switchShort");
+  await app.waitUntil(() => visible(app, 116) && !app.shows("回到最新"));
+  await app.wait(80);
+  expect(visible(app, 116)).toBe(true);
+  expect(app.shows("回到最新")).toBe(false);
+});
+
 test("上翻后追加消息不打断阅读，回到最新后继续跟随", async () => {
   const app = await preview();
   await app.waitUntil(() => visible(app, 18));
@@ -390,6 +402,48 @@ test("上翻阅读历史时发送新消息，自动回到最新并将新消息�
     const sent = app.layout("新发消息 1");
     return !!sent && !app.shows("回到最新") && Math.abs(sent.y - viewport.y - SEND_PIN_TOP_GAP) <= 18;
   });
+});
+
+test("多行输入框发送收缩撑大视口时，新消息仍稳定顶到视口顶部且不误显回到最新", async () => {
+  const app = await preview();
+  await app.waitUntil(() => visible(app, 18));
+  await app.press("label:tallComposer");
+  await app.waitUntil(() => visible(app, 18));
+
+  await app.press("label:sendShrink");
+  await app.waitUntil(() => {
+    const viewport = app.layout("id:reader")!;
+    const sent = app.layout("新发消息 1");
+    const spacer = app.layout("id:send-scroll-spacer");
+    return !!sent && !!spacer && spacer.height > 80 && !app.shows("回到最新") && Math.abs(sent.y - viewport.y - SEND_PIN_TOP_GAP) <= 18;
+  });
+  await app.wait(120);
+  const viewport = app.layout("id:reader")!;
+  const sent = app.layout("新发消息 1")!;
+  expect(app.shows("回到最新")).toBe(false);
+  expect(Math.abs(sent.y - viewport.y - SEND_PIN_TOP_GAP)).toBeLessThanOrEqual(18);
+});
+
+test("新会话就地落盘改名（new -> session）时保留发送置顶状态与留白", async () => {
+  const app = await preview();
+  await app.press("label:newSessionLong");
+  await app.waitUntil(() => visible(app, 16));
+
+  await app.press("label:send");
+  await app.waitUntil(() => {
+    const viewport = app.layout("id:reader")!;
+    const sent = app.layout("新发消息 1");
+    const spacer = app.layout("id:send-scroll-spacer");
+    return !!sent && !!spacer && spacer.height > 80 && Math.abs(sent.y - viewport.y - SEND_PIN_TOP_GAP) <= 18;
+  });
+  const spacerBefore = app.layout("id:send-scroll-spacer")!.height;
+
+  await app.press("label:adoptNew");
+  await app.wait(100);
+  const viewport = app.layout("id:reader")!;
+  const sent = app.layout("新发消息 1")!;
+  expect(app.layout("id:send-scroll-spacer")!.height).toBe(spacerBefore);
+  expect(Math.abs(sent.y - viewport.y - SEND_PIN_TOP_GAP)).toBeLessThanOrEqual(18);
 });
 
 test("短会话发送新消息不撑出多余空白，后续长回复不突然插入空白跳动", async () => {

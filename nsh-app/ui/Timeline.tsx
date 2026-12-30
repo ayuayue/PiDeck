@@ -3196,10 +3196,52 @@ export function Timeline(props: {
   const p = props.p;
   let scrollRef: ScrollRef | undefined;
   let followFrame: number | undefined;
-  cleanup(() => cancelAnimationFrame(followFrame));
+  let shortPinFrame: number | undefined;
+  const clearShortPinCheck = () => {
+    if (shortPinFrame !== undefined) {
+      cancelAnimationFrame(shortPinFrame);
+      shortPinFrame = undefined;
+    }
+  };
+  cleanup(() => {
+    cancelAnimationFrame(followFrame);
+    clearShortPinCheck();
+  });
   // 是否跟随最新消息：用户向上翻历史时暂停自动滚动，回到底部、点「回到最新」或发送新消息后恢复。
   // 会话切换与新发送通过 linkedSignal 自动恢复跟随，避免在 effect 里写信号。
-  const contextKey = computed(() => `${wb.selectedSessionId() ?? ""}|${wb.view()}`);
+  // 新会话首轮落盘（new → session）属于同一会话就地改名，保持上下文纪元不变，避免清空已测量行高与发送置顶。
+  let prevSessionRaw = "";
+  let prevSessionProject = "";
+  let prevSessionView = "";
+  let prevHistoryLoading = false;
+  let prevFirstRowKey: string | undefined;
+  let contextEpoch = 0;
+  const contextKey = computed(() => {
+    const projectId = wb.selectedProjectId?.() ?? "";
+    const sessionId = wb.selectedSessionId() ?? "";
+    const view = wb.view();
+    const historyLoading = wb.historyStatus() === "loading";
+    const raw = `${projectId}|${sessionId}|${view}`;
+    const list = wb.timeline();
+    const firstKey = list[0] ? (list[0].renderKey ?? list[0].id) : undefined;
+    if (raw !== prevSessionRaw) {
+      const adoptedNewSession =
+        prevSessionProject === projectId &&
+        prevSessionView === "new" &&
+        view === "session" &&
+        !!firstKey &&
+        firstKey === prevFirstRowKey;
+      prevSessionRaw = raw;
+      prevSessionProject = projectId;
+      prevSessionView = view;
+      if (!adoptedNewSession) contextEpoch += 1;
+    } else if (historyLoading && !prevHistoryLoading) {
+      contextEpoch += 1;
+    }
+    prevHistoryLoading = historyLoading;
+    prevFirstRowKey = firstKey;
+    return `${contextEpoch}`;
+  });
   const sendSeqSig = computed(() => wb.chat.lastSend?.()?.seq ?? 0);
   const follow = linkedSignal(() => {
     void contextKey();
@@ -3214,8 +3256,18 @@ export function Timeline(props: {
     void contextKey();
     return null;
   });
-  const scrollOffset = signal(0);
-  const contentHeight = signal(0);
+  const scrollOffset = linkedSignal(() => {
+    void contextKey();
+    return 0;
+  });
+  const contentHeight = linkedSignal(() => {
+    void contextKey();
+    return 0;
+  });
+  const scrollContentHeight = linkedSignal(() => {
+    void contextKey();
+    return 0;
+  });
   const naturalContentHeight = linkedSignal(() => {
     void contextKey();
     return 0;
@@ -3225,13 +3277,15 @@ export function Timeline(props: {
   const viewportWidth = signal(0);
   const listTopOffset = signal(30);
   const layoutTick = signal(0);
+  const scrollReady = signal(0);
+  const sendSettleTick = signal(0);
   const manualActiveId = linkedSignal<string | null>(() => {
     void contextKey();
     void sendSeqSig();
     return null;
   });
   // 记录每次新发送是否允许撑开底部留白：切会话或初次挂载时忽略旧 seq，仅当前会话内新发送激活；
-  // 短会话在布局测量确认未溢出后由 onLayout 监听器关闭，避免流式回复越过一屏时突然跳动。
+  // 短会话在完整布局帧确认未溢出后关闭，避免流式回复越过一屏时突然跳动。
   let seenPinSeq = sendSeqSig();
   const sendPinAllowed = linkedSignal(() => {
     void contextKey();
@@ -3248,9 +3302,11 @@ export function Timeline(props: {
   let handledSendSeq = sendSeqSig();
   let pendingSendPinSeq: number | null = null;
   let sendAnimating = false;
+  let sendAnimTargetY: number | null = null;
   let sendAnimTimer: ReturnType<typeof setTimeout> | undefined;
   const clearSendAnim = () => {
     sendAnimating = false;
+    sendAnimTargetY = null;
     if (sendAnimTimer !== undefined) {
       clearTimeout(sendAnimTimer);
       sendAnimTimer = undefined;
@@ -3261,6 +3317,10 @@ export function Timeline(props: {
     clearSendAnim();
   });
   let lastContext = "";
+  let lastScrollContext = "";
+  let lastScrollOffset = 0;
+  let lastScrollContent = 0;
+  let lastScrollViewport = 0;
 
   const pinnedSend = computed(() => {
     if (!sendPinAllowed()) return null;
@@ -3345,6 +3405,10 @@ export function Timeline(props: {
     if (!follow()) return true;
     if (activity.hiddenAboveTail) return true;
     const ch = containerHeight();
+    const pin = pinnedSend();
+    void layoutTick();
+    // 新发送首帧尚未完成行测量时暂缓弹出运行条，避免视口高度先缩后扩引发抖动与置顶偏差。
+    if (pin && !pinRects.has(pin.key)) return false;
     return ch > 0 && naturalContentHeight() > ch + 24 && sendSpacerHeight() === 0;
   });
 
@@ -3403,10 +3467,18 @@ export function Timeline(props: {
     const context = contextKey();
     if (context !== lastContext) {
       lastContext = context;
+      lastScrollOffset = 0;
+      lastScrollContent = 0;
+      lastScrollViewport = 0;
       navigation++;
       pendingAnchor = null;
       pendingSendPinSeq = null;
+      clearShortPinCheck();
       clearSendAnim();
+      if (followFrame !== undefined) {
+        cancelAnimationFrame(followFrame);
+        followFrame = undefined;
+      }
       rowOffsets.clear();
       rowRefs.clear();
       pinRects.clear();
@@ -3414,12 +3486,14 @@ export function Timeline(props: {
     const lastSend = wb.chat.lastSend?.() ?? null;
     if (!lastSend) {
       pendingSendPinSeq = null;
+      clearShortPinCheck();
       clearSendAnim();
     } else if (lastSend.seq !== handledSendSeq) {
       handledSendSeq = lastSend.seq;
       navigation++;
       pendingAnchor = null;
       pendingSendPinSeq = lastSend.seq;
+      clearShortPinCheck();
     }
 
     void wb.timeline();
@@ -3430,6 +3504,9 @@ export function Timeline(props: {
     void wb.historyStart();
     void showLiveBar();
     void layoutTick();
+    void scrollReady();
+    void scrollContentHeight();
+    void sendSettleTick();
     const natural = naturalContentHeight();
     const spacer = sendSpacerHeight();
     const total = contentHeight();
@@ -3439,23 +3516,47 @@ export function Timeline(props: {
       const pin = pinnedSend();
       if (!pin || pin.seq !== pendingSendPinSeq) {
         pendingSendPinSeq = null;
+        clearShortPinCheck();
       } else {
         const rect = pinRects.get(pin.key);
         const rowTop = rect ? listTopOffset() + rect.y : undefined;
         if (!rect || rowTop === undefined || vp <= 0 || natural < rowTop + rect.height - 1) return;
         if (natural <= vp + SEND_PIN_OVERFLOW_EPSILON) {
-          // 短会话无需垫片撑高；sendPinAllowed 由布局回调关闭，避免后续流式回复突然跳动。
-          pendingSendPinSeq = null;
+          // 延迟到完整布局帧后再确认短会话，避免父容器高度尚未更新时误杀刚越过一屏的发送置顶。
+          if (shortPinFrame === undefined) {
+            const checkSeq = pin.seq;
+            shortPinFrame = requestAnimationFrame(() => {
+              shortPinFrame = undefined;
+              if (pendingSendPinSeq !== checkSeq || !sendPinAllowed()) return;
+              const currentPin = pinnedSend();
+              if (!currentPin || currentPin.seq !== checkSeq) return;
+              const currentRect = pinRects.get(currentPin.key);
+              const currentVp = viewportHeight();
+              const currentNatural = naturalContentHeight();
+              if (!currentRect || currentVp <= 0) return;
+              const currentRowTop = listTopOffset() + currentRect.y;
+              if (currentNatural < currentRowTop + currentRect.height - 1) return;
+              if (currentNatural <= currentVp + SEND_PIN_OVERFLOW_EPSILON) {
+                pendingSendPinSeq = null;
+                sendPinAllowed.set(false);
+              }
+            });
+          }
         } else {
-          // 等待底部留白垫片完成布局后再滚，避免目标位置被旧高度截断。
+          clearShortPinCheck();
+          // 等待底部留白垫片与外层容器高度精确对齐后再滚，避免旧高度截断目标位置。
           const expectedHeight = natural + spacer;
-          if (total < expectedHeight - 2) return;
+          if (Math.abs(total - expectedHeight) > 2) return;
           pendingSendPinSeq = null;
           const targetY = Math.min(Math.max(0, expectedHeight - vp), Math.max(0, rowTop - SEND_PIN_TOP_GAP));
           if (Math.abs(targetY - scrollOffset()) > 4) {
             clearSendAnim();
             sendAnimating = true;
-            sendAnimTimer = setTimeout(clearSendAnim, 420);
+            sendAnimTargetY = targetY;
+            sendAnimTimer = setTimeout(() => {
+              clearSendAnim();
+              sendSettleTick.update((n) => n + 1);
+            }, 420);
             if (followFrame !== undefined) {
               cancelAnimationFrame(followFrame);
               followFrame = undefined;
@@ -3475,8 +3576,32 @@ export function Timeline(props: {
     }
 
     if (sendAnimating) {
-      // 留白仍在消耗阶段时 maxScroll 不变，不打断平滑顶起动画；一旦回复超出一屏立即恢复跟底。
-      if (spacer > 0) return;
+      // 留白仍在消耗阶段时 maxScroll 不变，不打断平滑顶起动画；
+      // 若动画期间因输入框收缩或上方布局变化导致目标坐标偏移，同步修正终点；回复超出一屏立即恢复跟底。
+      if (spacer > 0) {
+        const pin = pinnedSend();
+        const rect = pin ? pinRects.get(pin.key) : undefined;
+        if (rect && vp > 0 && Math.abs(total - (natural + spacer)) <= 2) {
+          const rowTop = listTopOffset() + rect.y;
+          const targetY = Math.min(Math.max(0, natural + spacer - vp), Math.max(0, rowTop - SEND_PIN_TOP_GAP));
+          if (sendAnimTargetY !== null && Math.abs(targetY - sendAnimTargetY) > 4) {
+            sendAnimTargetY = targetY;
+            if (followFrame !== undefined) {
+              cancelAnimationFrame(followFrame);
+              followFrame = undefined;
+            }
+            followFrame = requestAnimationFrame(() => {
+              followFrame = undefined;
+              if (!pendingAnchor && follow() && !props.activeMatchId?.()) {
+                scrollRef?.scrollTo({ y: targetY, animated: true });
+              } else {
+                clearSendAnim();
+              }
+            });
+          }
+        }
+        return;
+      }
       clearSendAnim();
     }
 
@@ -3487,7 +3612,26 @@ export function Timeline(props: {
     if (pendingAnchor || !follow() || props.activeMatchId?.() || followFrame !== undefined) return;
     followFrame = requestAnimationFrame(() => {
       followFrame = undefined;
-      if (!pendingAnchor && follow() && !props.activeMatchId?.()) scrollRef?.scrollToEnd({ animated: false });
+      if (pendingAnchor || !follow() || props.activeMatchId?.()) return;
+      const activeSpacer = sendSpacerHeight();
+      if (activeSpacer > 0) {
+        const pin = pinnedSend();
+        const rect = pin ? pinRects.get(pin.key) : undefined;
+        const currentVp = viewportHeight();
+        const currentNatural = naturalContentHeight();
+        if (rect && currentVp > 0) {
+          const rowTop = listTopOffset() + rect.y;
+          const targetY = Math.min(
+            Math.max(0, currentNatural + activeSpacer - currentVp),
+            Math.max(0, rowTop - SEND_PIN_TOP_GAP),
+          );
+          if (Math.abs(scrollOffset() - targetY) > 2) {
+            scrollRef?.scrollTo({ y: targetY, animated: false });
+          }
+          return;
+        }
+      }
+      scrollRef?.scrollToEnd({ animated: false });
     });
   });
 
@@ -3620,20 +3764,6 @@ export function Timeline(props: {
     if (prevY !== undefined) rowOffsets.set(nextId, prevY);
   };
 
-  const settleShortSendPin = (natural: number, vp: number) => {
-    if (!sendPinAllowed()) return;
-    const pin = pinnedSend();
-    if (!pin || pin.seq !== pendingSendPinSeq) return;
-    const rect = pinRects.get(pin.key);
-    if (!rect || vp <= 0) return;
-    const rowTop = listTopOffset() + rect.y;
-    if (natural < rowTop + rect.height - 1) return;
-    if (natural <= vp + SEND_PIN_OVERFLOW_EPSILON) {
-      pendingSendPinSeq = null;
-      sendPinAllowed.set(false);
-    }
-  };
-
   const recordRowLayout = (id: string | undefined, key: string | undefined, y: number, height: number) => {
     let changed = false;
     if (id) {
@@ -3651,7 +3781,6 @@ export function Timeline(props: {
       }
     }
     if (changed) layoutTick.update((n) => n + 1);
-    settleShortSendPin(naturalContentHeight(), viewportHeight());
   };
 
   const unregisterRowKey = (key: string) => {
@@ -3668,22 +3797,41 @@ export function Timeline(props: {
       <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll
         ref={(ref) => {
+          const prev = scrollRef;
           scrollRef = ref;
+          if (ref && ref !== prev) scrollReady.update((n) => n + 1);
         }}
         onLayout={(e) => {
           viewportHeight.set(e.bounds.size.height);
           viewportWidth.set(e.bounds.size.width);
         }}
         onScroll={(e) => {
-          const prevOffset = scrollOffset();
-          const prevContent = contentHeight();
-          // 过程卡片自动折叠等导致的高度收缩会夹紧 offset.y，不属于用户主动上翻。
-          const contentShrank = prevContent > 0 && e.contentSize.height < prevContent - 2;
-          const movedUp = !contentShrank && e.offset.y < prevOffset - 0.5;
-          const movedDown = e.offset.y > prevOffset + 0.5;
-          if (Math.abs(e.offset.y - prevOffset) > 2) manualActiveId.set(null);
+          const currentContext = contextKey();
+          const prevOffset = lastScrollOffset;
+          const prevContent = lastScrollContent;
+          const prevViewport = lastScrollViewport;
+          lastScrollOffset = e.offset.y;
+          lastScrollContent = e.contentSize.height;
+          lastScrollViewport = e.size.height;
           scrollOffset.set(e.offset.y);
           contentHeight.set(e.contentSize.height);
+          scrollContentHeight.set(e.contentSize.height);
+
+          // 会话切换或历史加载期间的原生夹紧事件属于上下文重置，不能误判为用户主动上翻。
+          if (currentContext !== lastScrollContext || wb.historyStatus() === "loading") {
+            lastScrollContext = currentContext;
+            return;
+          }
+
+          // 内容收缩（过程卡片折叠、切到较短内容、窗口前移）或视口增高（输入框清空、底部栏收起）
+          // 都会让 maxScroll 变小并夹紧 offset.y，不属于用户主动上翻。
+          const prevMaxScroll = Math.max(0, prevContent - prevViewport);
+          const nextMaxScroll = Math.max(0, e.contentSize.height - e.size.height);
+          const clampShrank = prevContent > 0 && nextMaxScroll < prevMaxScroll - 0.5;
+          const viewportGrew = prevViewport > 0 && e.size.height > prevViewport + 0.5;
+          const movedUp = !clampShrank && !viewportGrew && e.offset.y < prevOffset - 0.5;
+          const movedDown = e.offset.y > prevOffset + 0.5;
+          if (Math.abs(e.offset.y - prevOffset) > 2) manualActiveId.set(null);
           const distance = e.contentSize.height - (e.offset.y + e.size.height);
           // 尺寸变化也会触发 onScroll，离底变远不等于用户主动上翻；
           // 从底部启动动画跳转时首帧仍在底阈内，上移过程不能反手重新开启自动跟随。
@@ -3714,7 +3862,6 @@ export function Timeline(props: {
             onLayout={(e) => {
               if (e.bounds.size.height > 0) {
                 naturalContentHeight.set(e.bounds.size.height);
-                settleShortSendPin(e.bounds.size.height, viewportHeight());
               }
             }}
             style={{
