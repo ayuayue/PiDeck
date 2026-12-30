@@ -12,7 +12,26 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
  * 覆盖六件事：取页的参数形状、id 空间剥离、只取一次、超限不 prepend、
  * 切会话后到达的页作废、失败不抛。
  */
-const { useJumpPageFetch, jumpEntryIdOf } = loadTsCommonJs("src/renderer/src/components/session/timeline/useJumpPageFetch.ts");
+const { useJumpPageFetch, jumpEntryIdOf, readTimelineJumpPage } = loadTsCommonJs("src/renderer/src/components/session/timeline/useJumpPageFetch.ts");
+
+test("outline jump and viewport restore use the same read and commit contract", async () => {
+	const outline = makePorts({ deferPlainToolBodies: true });
+	const restore = makePorts({ deferPlainToolBodies: true });
+	assert.equal(useJumpPageFetch(outline.ports)(pending("entry"), "owner-A"), true);
+	assert.equal(await readTimelineJumpPage({ ...restore.ports, entryId: "entry", isCurrent: () => true }), "applied");
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.deepEqual(outline.calls.read, restore.calls.read);
+	assert.deepEqual(outline.calls.prepend, restore.calls.prepend);
+	assert.equal(restore.calls.read[0].options.deferPlainToolBodies, true);
+});
+
+test("a page without the requested entry never replaces the reading window", async () => {
+	const missing = makePorts({ readRecordMessagePage: async () => ({ messages: [{ id: "other", meta: { entryId: "other" } }] }) });
+	assert.equal(useJumpPageFetch(missing.ports)(pending("entry"), "owner-A"), true);
+	assert.equal(await readTimelineJumpPage({ ...missing.ports, entryId: "entry", isCurrent: () => true }), "unavailable");
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(missing.calls.prepend.length, 0);
+});
 
 const LIMIT = 8000;
 
@@ -25,7 +44,7 @@ function makePorts(overrides = {}) {
 		revision: 7,
 		readRecordMessagePage: async (sessionId, before, pageSize, options) => {
 			calls.read.push({ sessionId, before, pageSize, options });
-			return { messages: [{ id: "m-c", meta: { entryId: "e-c" } }], nextBefore: 100, indexVersion: "v1" };
+			return { messages: [{ id: "projected", meta: { entryId: options.beforeEntryId } }], nextBefore: 100, indexVersion: "v1" };
 		},
 		prependHistoryPage: (input) => {
 			calls.prepend.push(input);
@@ -88,7 +107,7 @@ test("先落标记再发请求：effect 重跑不会打出第二串 IPC", () => 
 
 test("a full bounded jump page is prepended without a renderer retention cutoff", async () => {
 	const { ports, calls } = makePorts({
-		readRecordMessagePage: async () => ({ messages: Array.from({ length: LIMIT }, (_, i) => ({ id: "m" + i })), nextBefore: 0 }),
+		readRecordMessagePage: async (_sessionId, _before, _size, options) => ({ messages: Array.from({ length: LIMIT }, (_, i) => ({ id: "m" + i, meta: i === 0 ? { entryId: options.beforeEntryId } : undefined })), nextBefore: 0 }),
 	});
 	useJumpPageFetch(ports)(pending("e-target"), "owner-A");
 	await new Promise((resolve) => setTimeout(resolve, 10));

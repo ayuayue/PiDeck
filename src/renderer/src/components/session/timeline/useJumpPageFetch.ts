@@ -19,6 +19,7 @@ export interface JumpPageFetchPorts {
 	sessionId: string | undefined;
 	revision: number | undefined;
 	isRequestCurrent: (request: TaggedTimelineJumpRequest) => boolean;
+	deferPlainToolBodies?: boolean;
 	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; deferPlainToolBodies?: boolean }) => Promise<SessionMessagePage>;
 	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; page: SessionMessagePage; replace?: boolean; targetEntryId?: string }) => boolean;
 	setPendingJump: Dispatch<SetStateAction<TaggedTimelineJumpRequest | undefined>>;
@@ -29,11 +30,20 @@ export function firstPageHistoryOptions(record?: { filePath?: string; backend?: 
 }
 
 /** Only choose a source page. Geometry belongs to the flat viewport. */
-export async function readTimelineJumpPage({ sessionId, entryId, revision, isCurrent, readRecordMessagePage, prependHistoryPage }: Pick<JumpPageFetchPorts, "revision" | "readRecordMessagePage" | "prependHistoryPage"> & { sessionId: string; entryId: string; isCurrent: () => boolean }) {
+export async function readTimelineJumpPage({
+	sessionId,
+	entryId,
+	revision,
+	isCurrent,
+	readRecordMessagePage,
+	prependHistoryPage,
+	deferPlainToolBodies,
+}: Pick<JumpPageFetchPorts, "revision" | "readRecordMessagePage" | "prependHistoryPage" | "deferPlainToolBodies"> & { sessionId: string; entryId: string; isCurrent: () => boolean }) {
 	try {
-		const page = await readRecordMessagePage(sessionId, undefined, JUMP_PAGE_TURN_SIZE, { beforeEntryId: entryId, includeBeforeEntry: true, deferPlainToolBodies: true });
 		if (!isCurrent()) return "superseded";
-		if (!page.messages.some((message) => message.meta?.entryId === entryId)) return "unavailable";
+		const page = await readRecordMessagePage(sessionId, undefined, JUMP_PAGE_TURN_SIZE, { beforeEntryId: entryId, includeBeforeEntry: true, ...(deferPlainToolBodies ? { deferPlainToolBodies: true } : {}) });
+		if (!isCurrent()) return "superseded";
+		if (sessionHistoryUnavailableState(page) || !page.messages.some((message) => message.meta?.entryId === entryId)) return "unavailable";
 		return prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, replace: true, page, targetEntryId: entryId }) ? "applied" : "superseded";
 	} catch {
 		return isCurrent() ? "unavailable" : "superseded";
@@ -43,7 +53,7 @@ export async function readTimelineJumpPage({ sessionId, entryId, revision, isCur
 /** 精确条目读取持有请求期间返回 true，包含 effect 重跑。 */
 export function useJumpPageFetch(ports: JumpPageFetchPorts) {
 	return (pendingJump: TaggedTimelineJumpRequest, currentOwnerKey: string, targetInLoadedData: boolean): boolean => {
-		const { sessionId, revision, readRecordMessagePage, prependHistoryPage, setPendingJump, isRequestCurrent } = ports;
+		const { sessionId, revision, readRecordMessagePage, prependHistoryPage, setPendingJump, isRequestCurrent, deferPlainToolBodies } = ports;
 		if (!sessionId || currentOwnerKey !== pendingJump.ownerKey) return false;
 		// 请求发出后仍未完成；并发补页会改变 revision，
 		// 导致精确条目响应被拒，使阅读位置偏到无关轮次。
@@ -53,16 +63,9 @@ export function useJumpPageFetch(ports: JumpPageFetchPorts) {
 		if (plan.kind !== "fetch-page") return false;
 		const request = { ownerKey: pendingJump.ownerKey, value: { ...pendingJump.value, pageFetched: true, pageFetching: true, nonce: pendingJump.value.nonce + 1 } };
 		setPendingJump(request);
-		void readRecordMessagePage(sessionId, undefined, JUMP_PAGE_TURN_SIZE, { beforeEntryId: plan.beforeEntryId, includeBeforeEntry: true })
-			.then((page) => {
-				if (!isRequestCurrent(request) || sessionHistoryUnavailableState(page)) return;
-				prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, before: undefined, page, replace: true, targetEntryId: plan.beforeEntryId });
-			})
-			// 挂起跳转已有有界失败路径，此处不启动重试循环。
-			.catch(() => {})
-			.finally(() => {
-				setPendingJump((current) => (current === request ? { ...current, value: { ...current.value, pageFetching: false, nonce: current.value.nonce + 1 } } : current));
-			});
+		void readTimelineJumpPage({ sessionId, entryId: plan.beforeEntryId, revision, isCurrent: () => isRequestCurrent(request), readRecordMessagePage, prependHistoryPage, deferPlainToolBodies }).finally(() => {
+			setPendingJump((current) => (current === request ? { ...current, value: { ...current.value, pageFetching: false, nonce: current.value.nonce + 1 } } : current));
+		});
 		return true;
 	};
 }

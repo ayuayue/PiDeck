@@ -680,9 +680,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			setLoadMoreError(null);
 			const generation = historyBrowseGenerationRef.current;
 			const isCurrent = () => !signal.aborted && ownerKeyRef.current === ownerKey && generation === historyBrowseGenerationRef.current;
-			return readTimelineJumpPage({ sessionId, entryId, revision: store.get(sessionMessagesCacheAtom)[sessionId]?.revision, isCurrent, readRecordMessagePage: desktopApi.sessions.readRecordMessagePage, prependHistoryPage });
+			return readTimelineJumpPage({ sessionId, entryId, revision: store.get(sessionMessagesCacheAtom)[sessionId]?.revision, isCurrent, readRecordMessagePage: desktopApi.sessions.readRecordMessagePage, prependHistoryPage, deferPlainToolBodies: firstPageHistoryOptions(sessionRecord ?? undefined)?.deferPlainToolBodies });
 		},
-		[store, invalidateHistoryBrowsing, options.sessionId, ownerKey, prependHistoryPage, setIsLoadingMessagePage, setLoadMoreError],
+		[store, invalidateHistoryBrowsing, options.sessionId, ownerKey, prependHistoryPage, sessionRecord, setIsLoadingMessagePage, setLoadMoreError],
 	);
 
 	const setAutoScrollFromScroller = useCallback(
@@ -842,6 +842,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, [controllerEnabled, ownerKey, pinBrowseRow]);
 	const jumpRequestGeneration = historyBrowseGenerationRef.current;
 	const fetchJumpPageOnce = useJumpPageFetch({
+		deferPlainToolBodies: firstPageHistoryOptions(sessionRecord ?? undefined)?.deferPlainToolBodies,
 		sessionId: options.sessionId,
 		revision: cachedEntry?.revision,
 		isRequestCurrent: (request) => ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === jumpRequestGeneration && (pendingJumpRef.current === request || (pendingJump !== undefined && pendingJumpRef.current === pendingJump)),
