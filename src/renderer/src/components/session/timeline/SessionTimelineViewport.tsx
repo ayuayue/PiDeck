@@ -26,7 +26,7 @@ import { historyPagePins, readStoredHistoryClampedWheel, readStoredHistoryPageIn
 import { findTimelineRevealRow, type TimelineRevealTarget } from "../../../hooks/timeline/timelineRevealChannel";
 import { readTimelineLayoutAnchor, storedReadingCandidates, type TimelinePaintWindow } from "./timelineRowGeometry";
 import { historyPageLead } from "../../../hooks/timeline/autoExpandThreshold";
-import { findTimelineRoot, findVisibleTimelineTarget, type TimelineNodeLocator } from "./timelineTreeNavigation";
+import { findTimelineRoot, timelineRevealAncestors, type TimelineNodeLocator } from "./timelineTreeNavigation";
 import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
 import { ToolCard } from "../ToolCallComponents";
 import { ProcessGroupBodyScrollContext } from "../turn/processGroupScrollContext";
@@ -418,11 +418,29 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 				// 目标在树内但不在投影内，不代表缺页，更不应切换到旧列表。
 				const row = findTimelineRevealRow(address, byEntry, byMessage);
 				if (row === undefined) return false;
-				const target = findVisibleTimelineTarget(row, tree, expanded);
-				return target !== undefined && (viewport.current?.scrollToRow(target, "start", true) ?? false);
+				const parents = timelineRevealAncestors(row, tree);
+				if (!parents) return false;
+				const opening = parents.some((parent) => !expanded.has(parent));
+				if (!viewport.current?.scrollToRow(row, "start", true, opening)) return false;
+				if (opening) {
+					// Commit the exact target and its visible path together in the shared viewport.
+					const liveIndex = liveExecution ? parents.indexOf(liveExecution) : -1;
+					const liveParents = parents.slice(0, liveIndex + 1);
+					const savedParents = parents.slice(liveIndex + 1);
+					if (savedParents.length) setManual((previous) => new Set([...previous, ...savedParents]));
+					if (liveParents.length) {
+						setLiveOpen((previous) => new Set([...previous, ...liveParents]));
+						setClosed((previous) => {
+							const next = new Set(previous);
+							for (const parent of liveParents) next.delete(parent);
+							return next;
+						});
+					}
+				}
+				return true;
 			},
 		}),
-		[branchKey, byEntry, byMessage, cancelRestoration, expanded, page.latest, readingStore, tree, tryPositionSubmission],
+		[branchKey, byEntry, byMessage, cancelRestoration, expanded, liveExecution, page.latest, readingStore, setClosed, setLiveOpen, setManual, tree, tryPositionSubmission],
 	);
 
 	return (

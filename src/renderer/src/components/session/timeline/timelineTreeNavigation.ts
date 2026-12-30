@@ -5,20 +5,28 @@ export interface TimelineNodeLocator {
 	parentOf(id: RowId): RowId | null | undefined;
 }
 
-/** Resolve a reveal without unfolding nodes. Unknown ancestry must take the paging path. */
-export function findVisibleTimelineTarget(row: RowId, locator: TimelineNodeLocator, expanded?: ReadonlySet<RowId>): RowId | undefined {
-	const seen = new Set<RowId>();
+/** Unknown or cyclic ancestry cannot be opened without resolving a source node page. */
+export function timelineRevealAncestors(row: RowId, locator: TimelineNodeLocator): readonly RowId[] | undefined {
+	const visited = new Set<RowId>();
+	const parents: RowId[] = [];
 	let current = row;
-	let target = row;
-	while (!seen.has(current)) {
-		seen.add(current);
+	while (!visited.has(current)) {
+		visited.add(current);
 		const parent = locator.parentOf(current);
 		if (parent === undefined) return undefined;
-		if (parent === null) return target;
-		if (!expanded?.has(parent)) target = parent;
+		if (parent === null) return parents;
+		parents.push(parent);
 		current = parent;
 	}
 	return undefined;
+}
+/** Resolve a reveal without unfolding nodes. Unknown ancestry must take the paging path. */
+export function findVisibleTimelineTarget(row: RowId, locator: TimelineNodeLocator, expanded?: ReadonlySet<RowId>): RowId | undefined {
+	const parents = timelineRevealAncestors(row, locator);
+	if (!parents) return undefined;
+	let target = row;
+	for (const parent of parents) if (!expanded?.has(parent)) target = parent;
+	return target;
 }
 
 /** Find the reading fallback from the same tree that produced the painted row. */

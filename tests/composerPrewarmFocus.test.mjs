@@ -39,7 +39,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	"jotai/utils": {},
 	"../atoms": {},
 	// 轨道揭示（2026-10 新增）：控制器只存/取标量 atom，stub 成稳定占位即可。
-	"../atoms/timeline-reveal-atoms": { clearTimelineRevealAtom: {}, requestTimelineRevealAtom: {} },
 	"../lib/pinTurnScroll": { animateScrollTop: () => () => undefined, pinScrollDurationMs: () => 320 },
 	"../desktopApi": {},
 	// 合并 origin/dev 后 controller 直接引用首屏分页函数；测试不驱动磁盘分页，给最小 stub。
@@ -72,9 +71,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 		TIMELINE_SCROLLED_TURN_LIMIT: 3,
 		TIMELINE_WINDOW_EXPAND_STEP: 3,
 	},
-	// useSessionTimelineController 引入 jumpWindowPolicy（策略函数），loader 缺此 stub 时
-	// 回落到 nodeRequire 解析 .ts 失败。其自身依赖 ./turnRenderWindow，用同名 mock 即可。
-	"../components/session/timeline/jumpWindowPolicy": compile("src/renderer/src/components/session/timeline/jumpWindowPolicy.ts", { "./turnRenderWindow": { TIMELINE_WINDOW_EXPAND_STEP: 3 } }),
 	// 会话内查找落位归一（1055e794b 引入）：纯函数 + DOM 兜底，无内部 import。
 	"../components/session/timeline/jumpTarget": compile("src/renderer/src/components/session/timeline/jumpTarget.ts"),
 	// 子代理首屏分页读取（dev 引入）：控制器只调用 readSessionFirstScreenPage，stub 成空实现。
@@ -83,10 +79,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// 拆分出的两个域子 hook（2026-12）：本测试只用控制器导出的纯函数（surface 派生 / 锚点选择），
 	// 不驱动 hook 本体；缺这两条时 loader 会回落到以 tests/ 为基准的 nodeRequire 解析 .ts 失败。
 	"./session/timeline/useTimelineHistoryPaging": {},
-	// 跳转落位/收敛与滚动所有权（2026-12 从控制器提出）：本测试不驱动 hook 本体，给空实现即可。
-	"./session/timeline/useTimelineJumpNavigation": {},
-	// 跳转状态已从控制器拆出；本测试只调用控制器纯函数，不驱动该 hook。
-	"./session/timeline/useTimelineJumpState": { JUMP_DOM_WAIT_MAX_FRAMES: 60, useTimelineJumpState: () => ({}) },
 	"./session/timeline/useTimelineScrollOwnership": {},
 	// 纯策略模块（2026-12 从控制器提出：贴底判定 / 顶部补偿 / 浏览钉选择 / 首屏读盘跳过）。
 	// 里面有纯函数行为用例（assert 直接打控制器导出的这些函数），编译真模块而不是 stub。
@@ -111,7 +103,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	}),
 	// 跳转收敛判据（2026-11 新增）：纯函数、无内部 import，编译真模块而不是 stub ——
 	// 它自己有 tests/jumpSettle.test.mjs，stub 掉会让控制器测试跑在假实现上。
-	"../components/session/timeline/jumpSettle": compile("src/renderer/src/components/session/timeline/jumpSettle.ts"),
 	"../components/session/timeline/restoreAnchorPolicy": compile("src/renderer/src/components/session/timeline/restoreAnchorPolicy.ts"),
 	// #400：控制器改为经 useVisibleTimelineRows 读视口内行，并用它导出的轮根选择器。
 	// 两样都必须给：只给 hook 不给 ROOT_ROW_SELECTOR 时，控制器里两处

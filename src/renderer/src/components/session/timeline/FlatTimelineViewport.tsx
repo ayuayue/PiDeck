@@ -24,7 +24,7 @@ import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
 import { TimelineViewportGeometryContext, useTimelineViewportGeometry } from "../../agents/timeline-viewport-geometry";
 
 export interface FlatTimelineViewportHandle {
-	scrollToRow(id: RowId, align?: TimelineRowAlignment, highlight?: boolean): boolean;
+	scrollToRow(id: RowId, align?: TimelineRowAlignment, highlight?: boolean, awaitingProjection?: boolean): boolean;
 	restoreAt(top: number): void;
 	readVisibleRowIds(): readonly RowId[];
 	followEnd(): void;
@@ -327,9 +327,9 @@ export function FlatTimelineViewport({
 				setNavigation(null);
 				setFollowingEnd(true);
 			},
-			scrollToRow(id, align = "nearest", highlight = false) {
+			scrollToRow(id, align = "nearest", highlight = false, awaitingProjection = false) {
 				const size = viewport.current?.clientHeight ?? 0;
-				if (size <= 0 || lastPaint.current?.layout.topOf(id) === undefined) return false;
+				if (size <= 0 || (!awaitingProjection && lastPaint.current?.layout.topOf(id) === undefined)) return false;
 				clearSubmission();
 				initialReadingApplied.current = true;
 				restoredReadingAnchor.current = null;
