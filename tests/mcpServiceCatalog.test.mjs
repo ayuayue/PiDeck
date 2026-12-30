@@ -18,6 +18,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"sentry",
 		"supabase",
 		"battle-training",
+		"anubis",
 		"linear",
 		"notion",
 		"taskade",
@@ -119,6 +120,10 @@ test("auth kind, credential fields, and requiredness are declared consistently",
 	assert.deepEqual(plain(byId.qcc.credentials[0].credential), { kind: "header", header: "Authorization", scheme: "Bearer" });
 	assert.equal(catalogNeedsCredential(byId.qcc), true);
 	assert.equal(byId.qcc.category, "data");
+	// Anubis Router：Bearer 头必填，模型调用从账户余额扣费，因此没有免密钥模式。
+	assert.deepEqual(plain(byId.anubis.credentials[0].credential), { kind: "header", header: "Authorization", scheme: "Bearer" });
+	assert.equal(catalogNeedsCredential(byId.anubis), true);
+	assert.equal(byId.anubis.category, "dev");
 	assert.deepEqual(plain(byId["baidu-netdisk"].credentials[0].credential), { kind: "env", envKey: "BAIDU_NETDISK_ACCESS_TOKEN" });
 });
 
@@ -155,6 +160,8 @@ test("buildCatalogDefinition writes each credential into its declared target", (
 	assert.deepEqual(plain(buildCatalogDefinition(byId.exa, [""])), { url: "https://mcp.exa.ai/mcp" });
 	// 企查查：Bearer 头。
 	assert.deepEqual(plain(buildCatalogDefinition(byId.qcc, ["qcc-key"])), { url: "https://agent.qcc.com/mcp/company/stream", headers: { Authorization: "Bearer qcc-key" } });
+	// Anubis Router：Bearer 头，首尾空格被去掉。
+	assert.deepEqual(plain(buildCatalogDefinition(byId.anubis, ["  anubis_test  "])), { url: "https://api.anubisrouter.com/mcp", headers: { Authorization: "Bearer anubis_test" } });
 	// 钉钉：双 env 同时写入。
 	const dingtalk = plain(buildCatalogDefinition(byId.dingtalk, ["id-1", "secret-2"]));
 	assert.deepEqual(dingtalk.env, { DINGTALK_Client_ID: "id-1", DINGTALK_Client_Secret: "secret-2" });
@@ -173,7 +180,7 @@ test("brand icons cover every catalog entry except the documented fallbacks", ()
 	for (const id of branded) assert.ok(ids.has(id), `orphan brand icon: ${id}`);
 	// simple-icons 未收录的服务回退 lucide（官方未收录则不硬造 logo）；钉钉/飞书用 ant-design / 飞书官方 CDN 图形。
 	const fallbacks = [...ids].filter((id) => !branded.has(id)).sort();
-	assert.deepEqual(fallbacks, ["amap", "battle-training", "context7", "firecrawl", "healthvietnam", "martllm", "openagentforum", "rail12306", "roam", "taskade", "tencent-map"]);
+	assert.deepEqual(fallbacks, ["amap", "anubis", "battle-training", "context7", "firecrawl", "healthvietnam", "martllm", "openagentforum", "rail12306", "roam", "taskade", "tencent-map"]);
 	// 新增条目必须带官方图形：tavily/exa 用官方 SVG（各自声明原始画板），
 	// 腾讯文档/企查查/百度网盘官方只发位图 → 内联官方 app 图标（data URI）；
 	// piDeck 的 π 标归一到 24 网格，与其它品牌图标同为 14px 满格。

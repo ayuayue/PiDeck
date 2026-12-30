@@ -75,6 +75,9 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.alipayHint"
 	| "config.mcp.catalog.context7Key"
 	| "config.mcp.catalog.battleTrainingKey"
+	| "config.mcp.catalog.anubis"
+	| "config.mcp.catalog.anubisHint"
+	| "config.mcp.catalog.anubisKey"
 	| "config.mcp.catalog.githubKey"
 	| "config.mcp.catalog.braveSearchKey"
 	| "config.mcp.catalog.firecrawlKey"
@@ -251,6 +254,18 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		auth: "header-key",
 		credentials: [{ labelKey: "config.mcp.catalog.battleTrainingKey", optional: true, credential: { kind: "header", header: "Authorization", scheme: "Bearer" } }],
 		base: { url: "https://api.battle.training/mcp" },
+	},
+	{
+		id: "anubis",
+		defaultName: "anubis",
+		titleKey: "config.mcp.catalog.anubis",
+		hintKey: "config.mcp.catalog.anubisHint",
+		category: "dev",
+		endpointDisplay: "https://api.anubisrouter.com/mcp",
+		docsUrl: "https://anubisrouter.com/muse",
+		auth: "header-key",
+		credentials: [{ labelKey: "config.mcp.catalog.anubisKey", credential: { kind: "header", header: "Authorization", scheme: "Bearer" } }],
+		base: { url: "https://api.anubisrouter.com/mcp" },
 	},
 	{
 		id: "linear",
