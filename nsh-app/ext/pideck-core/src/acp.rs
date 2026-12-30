@@ -397,6 +397,7 @@ struct AcpEngine {
     tool: AcpToolConfig,
     state_dir: PathBuf,
     stdin: Arc<Mutex<Option<ChildStdin>>>,
+    prompt_order: Mutex<()>,
     child: Mutex<Child>,
     pending: Arc<Mutex<HashMap<u64, Sender<Value>>>>,
     shared: Arc<Mutex<AcpShared>>,
@@ -407,6 +408,7 @@ struct AcpEngine {
 
 impl AcpEngine {
     fn alive(&self) -> bool {
+        if self.closed.load(Ordering::SeqCst) { return false; }
         let mut child = self.child.lock().unwrap();
         matches!(child.try_wait(), Ok(None))
     }
@@ -452,10 +454,20 @@ impl AcpEngine {
 
     fn stop(&self) {
         if self.closed.swap(true, Ordering::SeqCst) { return; }
+        let _prompt = self.prompt_order.lock().unwrap();
         {
             let mut shared = self.shared.lock().unwrap();
             shared.permissions.clear();
-            if shared.streaming && !shared.messages.is_empty() {
+            if shared.streaming || !shared.turn_blocks.is_empty() {
+                let mut blocks = std::mem::take(&mut shared.turn_blocks);
+                for block in &mut blocks {
+                    if block["type"] == "tool" && block["done"] != true {
+                        block["done"] = json!(true);
+                        block["isError"] = json!(true);
+                    }
+                }
+                let messages = archive_messages_from_blocks(&blocks, &shared.assistant_id, now_ms(), "cancelled");
+                shared.messages.extend(messages);
                 let _ = persist_archive(self, &shared);
             }
         }
@@ -1666,6 +1678,7 @@ fn spawn_engine(
         tool: tool.clone(),
         state_dir: state_dir.to_path_buf(),
         stdin,
+        prompt_order: Mutex::new(()),
         child: Mutex::new(child),
         pending,
         shared: shared.clone(),
@@ -1962,6 +1975,10 @@ pub fn send(body: &Value) -> Result<Value, String> {
 }
 
 fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
+    send_for_with_timeout(engine, body, PROMPT_TIMEOUT)
+}
+
+fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration) -> Result<Value, String> {
     if body.get("images").is_some_and(|v| !v.as_array().is_some_and(Vec::is_empty)) {
         return Err("当前 ACP 会话暂不支持图片".into());
     }
@@ -1971,8 +1988,13 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
     }
     if engine.shared.lock().unwrap().streaming { return Err("当前回复尚未结束".into()); }
     sync_permission(&engine)?;
+    // 独立锁约束 prompt/cancel 线序；管道写入不能持有 reader 处理通知所需的 shared 锁。
+    let _prompt = engine.prompt_order.lock().unwrap();
+    let mut shared = engine.shared.lock().unwrap();
+    if engine.closed.load(Ordering::SeqCst) {
+        return Err("ACP 会话已关闭，请重新打开".to_owned());
+    }
     let acp_session_id = {
-        let mut shared = engine.shared.lock().unwrap();
         if shared.streaming {
             return Err("当前回复尚未结束".to_owned());
         }
@@ -2012,6 +2034,7 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
             "prompt": [{ "type": "text", "text": message }],
         }
     });
+    drop(shared);
     if let Err(err) = write_line(&engine.stdin, &payload) {
         engine.pending.lock().unwrap().remove(&id);
         let mut shared = engine.shared.lock().unwrap();
@@ -2019,6 +2042,7 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
         shared.status = "ready".to_owned();
         return Err(err);
     }
+    drop(_prompt);
     {
         // 首轮就可能等待审批；重连先按目录查历史，此时还没有 settled。
         let shared = engine.shared.lock().unwrap();
@@ -2028,7 +2052,7 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
     }
     let waiter_engine = engine.clone();
     std::thread::spawn(move || {
-        let response = match rx.recv_timeout(PROMPT_TIMEOUT) {
+        let response = match rx.recv_timeout(timeout) {
             Ok(value) => {
                 if let Some(error) = value.get("error") {
                     Err(error
@@ -2040,17 +2064,22 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
                     Ok(value.get("result").cloned().unwrap_or_else(|| json!({})))
                 }
             }
-            Err(_) => {
+            Err(err) => {
                 waiter_engine.pending.lock().unwrap().remove(&id);
-                let _ = write_line(
-                    &waiter_engine.stdin,
-                    &json!({
-                        "jsonrpc": "2.0",
-                        "method": "session/cancel",
-                        "params": { "sessionId": waiter_engine.shared.lock().unwrap().acp_session_id, "reason": "turn_timeout" }
-                    }),
-                );
-                Err("ACP 回合响应超时".to_owned())
+                {
+                    let mut shared = waiter_engine.shared.lock().unwrap();
+                    if waiter_engine.closed.load(Ordering::SeqCst) { return; }
+                    shared.cancelling = true;
+                    shared.status = "error".to_owned();
+                    if matches!(err, mpsc::RecvTimeoutError::Timeout) {
+                        shared.error = Some("ACP 回合响应超时".to_owned());
+                    } else if shared.error.is_none() {
+                        shared.error = Some("ACP 进程已意外退出".to_owned());
+                    }
+                }
+                // 尚未确认取消的进程不能复用：旧轮尾部通知没有回合 ID，可能混入下一轮。
+                waiter_engine.stop();
+                return;
             }
         };
         finish_prompt(&waiter_engine, response);
@@ -2104,6 +2133,7 @@ pub fn abort() -> Result<Value, String> {
 }
 
 fn abort_for(engine: &AcpEngine) -> Result<Value, String> {
+    let _prompt = engine.prompt_order.lock().unwrap();
     let (acp_session_id, requests) = {
         let mut shared = engine.shared.lock().unwrap();
         shared.cancelling = true;
@@ -2842,6 +2872,10 @@ pub fn import_sessions(
     Ok(json!({ "ok": true, "imported": imported, "skipped": skipped, "failed": failed, "errors": errors }))
 }
 
+
+#[cfg(test)]
+#[path = "acp/lifecycle_tests.rs"]
+mod lifecycle_tests;
 
 #[cfg(test)]
 mod tests {

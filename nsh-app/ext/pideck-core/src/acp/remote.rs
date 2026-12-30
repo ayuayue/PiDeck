@@ -262,6 +262,7 @@ mod engine {
             .unwrap(),
             state_dir: PathBuf::new(),
             stdin: Arc::new(Mutex::new(child.stdin.take())),
+            prompt_order: Mutex::new(()),
             child: Mutex::new(child),
             shared: Arc::new(Mutex::new(state)),
             pending: Arc::default(),

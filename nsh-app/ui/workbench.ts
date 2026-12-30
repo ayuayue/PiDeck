@@ -1761,6 +1761,7 @@ export function createWorkbench(
   let updaterAutoCheckStarted = false;
   let noticeSeq = 0;
   const pendingToolNames = new Map<string, string>();
+  const pendingPermissions: PermissionRequest[] = [];
   let assistantSeq = 0;
   const nextAssistantId = () => `assistant-${Date.now()}-${++assistantSeq}`;
 
@@ -4045,6 +4046,7 @@ export function createWorkbench(
       previewThinking(chat.model());
     }
     chat.commands.set([]);
+    pendingPermissions.length = 0;
     chat.permission.set(null);
     chat.permissionSending.set(false);
     chat.lastSend.set(null);
@@ -4525,7 +4527,7 @@ export function createWorkbench(
       case "permission_request": {
         const rawOptions = Array.isArray(ev.options) ? (ev.options as Array<Record<string, unknown>>) : [];
         const toolCall = (ev.toolCall ?? {}) as Record<string, unknown>;
-        chat.permission.set({
+        const request: PermissionRequest = {
           id: String(ev.id ?? ""),
           title: String(ev.title || toolCall.title || "工具调用"),
           toolName: typeof toolCall.kind === "string" ? toolCall.kind : undefined,
@@ -4536,15 +4538,17 @@ export function createWorkbench(
               kind: typeof opt.kind === "string" ? opt.kind : undefined,
             }))
             .filter((opt) => opt.optionId),
-        });
+        };
+        const index = pendingPermissions.findIndex((item) => item.id === request.id);
+        if (index < 0) pendingPermissions.push(request);
+        else pendingPermissions[index] = request;
+        chat.permission.set(pendingPermissions[0]);
         chat.sending.set(false);
         chat.stopping.set(false);
         break;
       }
       case "permission_resolved": {
-        const current = chat.permission();
-        if (!current || current.id === String(ev.id ?? "")) chat.permission.set(null);
-        chat.permissionSending.set(false);
+        resolvePermission(String(ev.id ?? ""));
         break;
       }
       case "retry": {
@@ -4611,6 +4615,7 @@ export function createWorkbench(
     chat.stopping.set(false);
     chat.sending.set(false);
     chat.retry.set(null);
+    pendingPermissions.length = 0;
     chat.permission.set(null);
     chat.permissionSending.set(false);
     chat.dialog.set(null);
@@ -6549,6 +6554,14 @@ export function createWorkbench(
     }
   }
 
+  function resolvePermission(id: string) {
+    const index = pendingPermissions.findIndex((item) => item.id === id);
+    if (index >= 0) pendingPermissions.splice(index, 1);
+    if (chat.permission()?.id !== id) return;
+    chat.permission.set(pendingPermissions[0] ?? null);
+    chat.permissionSending.set(false);
+  }
+
   async function respondPermission(optionId: string) {
     const current = chat.permission();
     if (!current || chat.permissionSending()) return;
@@ -6556,11 +6569,12 @@ export function createWorkbench(
     chat.permissionSending.set(true);
     try {
       await api.chatPermission(current.id, optionId);
-      if (seq === openSeq && chat.permission() === current) chat.permission.set(null);
+      if (seq === openSeq) resolvePermission(current.id);
     } catch (e) {
       if (seq === openSeq) showToast(errorMessage(e), "danger");
     } finally {
-      if (seq === openSeq) chat.permissionSending.set(false);
+      // resolved 事件可能已放行下一条审批，旧 RPC 不能解除它的提交锁。
+      if (seq === openSeq && chat.permission()?.id === current.id) chat.permissionSending.set(false);
     }
   }
 
