@@ -12,6 +12,9 @@ use std::sync::{
 use std::time::Duration;
 
 mod hotkey;
+mod overlay;
+mod overlay_state;
+use overlay_state::{OverlayPalette, disable_runtime, overlay_snapshot};
 
 // Never hold the registry lock while cancelling jobs or releasing the last hotkey lease.
 fn emergency_stop() {
@@ -37,6 +40,7 @@ static DESKTOP: Mutex<()> = Mutex::new(());
 
 struct Job {
     id: String,
+    highlight: Option<overlay::Target>,
     call: String,
     prompt: Value,
     decision: Option<mpsc::Sender<bool>>,
@@ -56,12 +60,15 @@ impl Drop for Job {
 pub(super) struct Session {
     pub(super) enabled: bool,
     epoch: u64,
+    generation: u64,
     local_turn: bool,
     job: Option<Job>,
     driver: Option<Driver>,
     apps: Value,
     preview: Option<(String, String)>,
     hotkey: Option<hotkey::Lease>,
+    overlay: Option<overlay::Lease>,
+    palette: OverlayPalette,
     grant: Option<Value>,
     recent: std::collections::VecDeque<Value>,
 }
@@ -115,12 +122,19 @@ impl Session {
             return json!({"enabled":false});
         }
         json!({"enabled":self.enabled, "hotkey":self.hotkey.is_some(), "recent":self.recent,
+            "overlay":self.overlay.is_some(),
             "grant":self.grant.as_ref().map(window_label),
             "operation": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["title"]),
             "progress": self.job.as_ref().and_then(|j| j.progress.as_ref()),
             "running":self.job.as_ref().is_some_and(|j| j.decision.is_none()),
             "pending":self.job.as_ref().filter(|j| j.decision.is_some()).map(|j| &j.prompt),
             "previewId":self.preview.as_ref().map(|(id,_)|id)})
+    }
+
+    fn detach(&mut self) -> Self {
+        // Cancel before handing the (potentially blocking) driver cleanup to the caller.
+        self.job = None;
+        std::mem::take(self)
     }
 
     fn control(&mut self, body: &Value) -> Result<Value, String> {
@@ -132,11 +146,16 @@ impl Session {
             Some("enable") => {
                 if !self.enabled {
                     self.epoch = EMERGENCY_EPOCH.load(Ordering::Acquire);
+                    self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
                 }
                 if self.hotkey.is_none() {
                     self.hotkey = hotkey::Lease::acquire().ok();
                 }
                 self.enabled = true;
+                if self.overlay.is_none() {
+                    self.palette = OverlayPalette::parse(&body["palette"]).unwrap_or_default();
+                    self.overlay = overlay::acquire().ok();
+                }
             }
             Some("revoke") => {
                 let grant = self.grant.take();
@@ -151,11 +170,7 @@ impl Session {
                 }
             }
             Some("disable") => {
-                self.stop();
-                self.enabled = false;
-                self.hotkey = None;
-                self.recent.clear();
-                self.preview = None;
+                self.detach();
             }
             Some("allow" | "allowTree" | "deny") => {
                 let job = self
@@ -204,11 +219,14 @@ pub fn computer(body: &Value) -> Result<Value, String> {
         .ok_or("未指定电脑操作所属运行时")?;
     let engine = resolve_target(body)?.ok_or("运行时已关闭")?;
     let mut shared = engine.shared.lock().unwrap();
-    shared
-        .computer
-        .as_mut()
-        .ok_or("当前运行时不支持电脑操作")?
-        .control(body)
+    let session = shared.computer.as_mut().ok_or("当前运行时不支持电脑操作")?;
+    if body["action"] == "disable" {
+        let retired = session.detach();
+        drop(shared);
+        drop(retired);
+        return Ok(json!({"ok":true}));
+    }
+    session.control(body)
 }
 
 // Do not let a title, app name or partial match redirect an approved operation.
@@ -258,6 +276,26 @@ struct Action {
 }
 
 impl Action {
+    fn highlight(&self) -> Option<overlay::Target> {
+        let identity = self.identity.as_ref()?;
+        let title = identity["title"].as_str()?;
+        // The Windows driver reads at most 511 UTF-16 units. Never match a truncated caption.
+        if title.trim().is_empty() || title.encode_utf16().count() >= 511 {
+            return None;
+        }
+        let point = if self.command["do"] == "click" {
+            Some((self.command["x"].as_f64()?, self.command["y"].as_f64()?))
+        } else {
+            None
+        };
+        Some(overlay::Target {
+            hwnd: identity["window"].as_u64()?.try_into().ok()?,
+            pid: identity["pid"].as_u64()?.try_into().ok()?,
+            title: title.into(),
+            point,
+        })
+    }
+
     // A filtered query must never silently become consent to read the entire window.
     fn read_target(&self) -> Option<Value> {
         if self.command["do"] == "tree"
@@ -449,6 +487,7 @@ pub(super) fn handle(
         };
         session.job = Some(Job {
             id: token.clone(),
+            highlight: (!automatic).then(|| action.highlight()).flatten(),
             call: request["call"].as_str().ok_or("缺少调用编号")?.into(),
             prompt: action.prompt.take(),
             decision,
@@ -626,6 +665,7 @@ mod tests {
             grant: Some(target_a.clone()),
             job: Some(Job {
                 id: "single-b".into(),
+                highlight: None,
                 call: "call".into(),
                 prompt: json!({"title":"读取控件树","target":"A · same"}),
                 decision: None,
@@ -648,6 +688,7 @@ mod tests {
         session.grant = Some(target_a.clone());
         session.job = Some(Job {
             id: "auto-a".into(),
+            highlight: None,
             call: "call".into(),
             prompt: json!({"title":"读取控件树","target":"A · same"}),
             decision: None,

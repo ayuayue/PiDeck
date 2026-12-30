@@ -37,7 +37,9 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                 <View style={{ ...row, justifyContent: "flex-end" }}>
                   <Btn p={p} label="取消" tone="ghost" disabled={!!busy()} onPress={props.cancel} />
                   <Btn p={p} label="启用电脑操作" tone="primary" disabled={!!busy()} onPress={async () => {
-                    await wb.controlComputer({ action: "enable" });
+                    await wb.controlComputer({ action: "enable", palette: {
+                      paper: p.paper, ink: p.ink, danger: p.danger, info: p.info, running: p.statusRunning, line: p.inkSoft,
+                    } });
                     if (state()?.enabled) props.cancel();
                   }} />
                 </View>
@@ -53,6 +55,9 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                 <Text style={{ ...body, flex: 1, fontWeight: 500 }}>
                   {state()?.running ? state()?.operation || "正在操作电脑" : state()?.pending ? "电脑操作待批准" : "电脑操作已启用"}
                 </Text>
+                <If when={!!state()?.overlay}>
+                  {() => <Text style={caption}>会话 #{wb.chat.runtimeId()}</Text>}
+                </If>
                 <If when={!!state()?.previewId}>
                   {() => <Btn p={p} label="查看截图" accessibilityLabel="查看最新窗口截图" small icon={ImageIcon} disabled={!!busy()} onPress={preview} />}
                 </If>
@@ -65,6 +70,9 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
             {() => <Text style={{ ...caption, color: state()?.hotkey ? p.graphite : p.warning }}>
               {state()?.hotkey ? "Ctrl + Alt + Shift + F10 停止所有会话的电脑操作" : "全局快捷键不可用，请使用「停止并关闭」"}
             </Text>}
+          </If>
+          <If when={!!state()?.enabled && state()?.overlay === false}>
+            {() => <Text style={{ ...caption, color: p.warning }}>悬浮条不可用，请在这里停止电脑操作。</Text>}
           </If>
           <If when={!!state()?.progress}>
             {() => <Text style={body}>{state()?.progress}</Text>}

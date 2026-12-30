@@ -2333,7 +2333,8 @@ const api: PideckApi = {
     }
     const events = chatEvents.slice(since);
     return {
-      computer: runtimeId === fixtureActiveRuntimeId && fixtureActiveProjectId === "p1" ? fixtureComputer : undefined,
+      computer: runtimeId === fixtureActiveRuntimeId && fixtureActiveProjectId === "p1"
+        ? { ...fixtureComputer, overlay: fixtureComputer.enabled } : undefined,
       cursor: chatEvents.length,
       events,
       skipped: false,

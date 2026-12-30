@@ -76,6 +76,14 @@ fn pi_approval_and_image_roundtrip() {
         let state = wait(true);
         let request = &state["pending"];
         assert!(request["title"].as_str().unwrap().contains(title));
+        let (rows, mark) = super::overlay_snapshot().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].runtime_id, runtime.as_u64().unwrap());
+        assert_eq!(rows[0].status, "待批准");
+        assert_eq!(
+            mark.map(|m| m.hwnd),
+            matches!(title, "读取控件" | "截取窗口").then_some(7)
+        );
         assert!(chat::poll(&target).unwrap().get("computer").is_none());
         assert!(chat::answer(&json!({"runtimeId":runtime,"id":request["id"]})).is_err());
         if title == "截取窗口" {
@@ -105,6 +113,13 @@ fn pi_approval_and_image_roundtrip() {
     assert!(control("preview", &preview).is_err());
     assert_eq!(wait(false)["enabled"], false);
     send("disabled again");
+    assert_eq!(wait(false)["enabled"], false);
+    control("enable", &Value::Null).unwrap();
+    let (rows, _) = super::overlay_snapshot().unwrap();
+    let row = &rows[0];
+    super::disable_runtime(row.runtime_id, row.generation.wrapping_sub(1));
+    assert_eq!(wait(false)["enabled"], true);
+    super::disable_runtime(row.runtime_id, row.generation);
     assert_eq!(wait(false)["enabled"], false);
 
     let report: Vec<Value> =

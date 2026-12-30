@@ -925,6 +925,7 @@ export interface ComputerState {
   pending?: { id: string; title: string; detail: string; disturb: boolean; canAllowTree?: boolean } | null;
   running?: boolean;
   hotkey?: boolean;
+  overlay?: boolean;
   operation?: string | null;
   progress?: string | null;
   grant?: string | null;
@@ -933,7 +934,8 @@ export interface ComputerState {
 }
 
 export type ComputerCommand =
-  | { action: "enable" | "disable" | "revoke" }
+  | { action: "enable"; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }
+  | { action: "disable" | "revoke" }
   | { action: "allow" | "allowTree" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {

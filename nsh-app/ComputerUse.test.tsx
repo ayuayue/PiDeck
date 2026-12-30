@@ -51,6 +51,7 @@ e2eTest("本轮可读单个窗口，显示自动读取记录并能撤销", async
   await d.tap("电脑操作");
   await d.tap("启用电脑操作");
   await d.waitIncludes("Ctrl + Alt + Shift + F10");
+  await d.waitIncludes("会话 #");
   await d.tap("发送消息");
   await d.tap("本轮可读此窗口");
   await d.waitIncludes("本轮可读取：记事本");
@@ -59,6 +60,7 @@ e2eTest("本轮可读单个窗口，显示自动读取记录并能撤销", async
   await d.waitNoLabel("撤销读取");
   await d.tap("停止并关闭");
   await d.waitLabel("电脑操作");
+  await d.waitNoIncludes("会话 #");
 }, { width: 1040, height: 640 });
 
 const png = "data:image/png;base64,AAAA";
