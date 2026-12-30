@@ -788,6 +788,17 @@ fn project_session(file_path: &str, with_items: bool) -> Result<History, String>
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
 /// 归档消息是扁平结构：assistant 带 `thinking`/`text`，工具调用单独占一条 `role: "tool"`，
 /// 这里把它折成与 pi JSONL 相同的 Timeline `items` 形状，供第一版只读浏览。
+pub fn read_acp_message_images(archive_path: &str, message_id: &str) -> Result<Vec<Value>, String> {
+    let raw = std::fs::read_to_string(archive_path).map_err(|e| format!("读取会话归档失败：{e}"))?;
+    let payload: Value = serde_json::from_str(&raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
+    let messages = payload["messages"].as_array().ok_or("会话归档缺少消息")?;
+    let message = messages.iter().enumerate().find_map(|(idx, message)| {
+        let id = message["id"].as_str().map(str::to_owned).unwrap_or_else(|| format!("acp-{idx}"));
+        (id == message_id && message["role"] == "user").then_some(message)
+    }).ok_or("当前会话未找到该用户消息")?;
+    crate::chat::checked_images(message["images"].as_array().into_iter().flatten())
+}
+
 pub fn read_acp_archive(
     archive_path: &str,
     max_items: Option<usize>,
@@ -821,17 +832,13 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
             .saturating_add(estimate_message_tokens(message));
         match role {
             "user" => {
-                let mut text = message.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+                let text = message.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
                 let image_count = message.get("images").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
-                if image_count > 0 {
-                    let marker = format!("[图片 ×{image_count}]");
-                    text = if text.is_empty() { marker } else { format!("{text}\n{marker}") };
-                }
-                if text.is_empty() {
+                if text.is_empty() && image_count == 0 {
                     continue;
                 }
                 stats.turns += 1;
-                items.push(json!({ "kind": "user", "id": id, "text": text, "timestamp": timestamp }));
+                items.push(json!({ "kind": "user", "id": id, "text": text, "imageCount": image_count, "timestamp": timestamp }));
             }
             "assistant" => {
                 stats.model_calls += 1;
@@ -1264,7 +1271,9 @@ mod tests {
         assert_eq!(value["sessionId"], json!("acp-1"));
         let items = value["items"].as_array().unwrap();
         assert_eq!(items.len(), 4);
-        assert_eq!(items[0]["text"], json!("改一下样式\n[图片 ×1]"));
+        assert_eq!(items[0]["text"], json!("改一下样式"));
+        assert_eq!(items[0]["imageCount"], 1);
+        assert!(items[0].get("images").is_none());
         assert_eq!(items[1]["blocks"][0]["type"], json!("thinking"));
         assert_eq!(items[1]["blocks"][1]["type"], json!("tool"));
         assert_eq!(items[1]["blocks"][1]["name"], json!("search"));

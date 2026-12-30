@@ -153,7 +153,8 @@ fn snapshot(engine: &AcpEngine, reused: bool) -> Value {
     let mut live = Vec::new();
     if shared.streaming {
         if let Some(user) = shared.messages.last().filter(|item| item["role"] == "user") {
-            live.push(json!({"kind":"user", "id":user["id"], "text":user["text"], "timestamp":user["timestamp"]}));
+            live.push(json!({"kind":"user", "id":user["id"], "text":user["text"],
+                "imageCount":user["images"].as_array().map_or(0, Vec::len), "timestamp":user["timestamp"]}));
         }
         if !shared.assistant_id.is_empty() {
             live.push(
@@ -465,12 +466,14 @@ mod engine {
             state.events.clear();
             state
                 .messages
-                .push(json!({"id":"user-1", "role":"user", "text":"test"}));
+                .push(json!({"id":"user-1", "role":"user", "text":"test", "images":[{"type":"image"}]}));
             state.assistant_id = "reply-1".into();
             state.turn_blocks.push(json!({"type":"text", "text":"part"}));
         }
         let reopened = snapshot(&a, true);
         assert_eq!(reopened["liveMessages"][0]["kind"], "user");
+        assert_eq!(reopened["liveMessages"][0]["imageCount"], 1);
+        assert!(reopened["liveMessages"][0].get("images").is_none());
         assert_eq!(reopened["liveMessages"][1]["blocks"][0]["text"], "part");
         let id = &reopened["events"][0]["id"];
         assert!(id.is_string());

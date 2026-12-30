@@ -423,6 +423,7 @@ export interface Workbench {
     commands: Signal<ChatCommandInfo[]>;
     thinkingLevel: Signal<string>;
     configOptions: Signal<AcpConfigOption[]>;
+    supportsImages: Signal<boolean | undefined>;
     retry: Signal<ChatRetryState | null>;
     sessionFile: Signal<string | null>;
     sessionId: Signal<string | null>;
@@ -981,6 +982,7 @@ export function createWorkbench(
     commands: signal<ChatCommandInfo[]>([]),
     thinkingLevel: signal("high"),
     configOptions: signal<AcpConfigOption[]>([]),
+    supportsImages: signal<boolean | undefined>(undefined),
     retry: signal<ChatRetryState | null>(null),
     sessionFile: signal<string | null>(null),
     sessionId: signal<string | null>(null),
@@ -3795,6 +3797,7 @@ export function createWorkbench(
   // 旧轮询可能在回答成功后返回，不能重新展示已答的卡片。
   let answeredId = "";
   function applyChatState(state: ChatState) {
+    if (state.supportsImages !== undefined) chat.supportsImages.set(state.supportsImages);
     chat.planning.set(!!state.planning);
     runtimeCompacting.set(!!state.compacting);
     const dialog = state.streaming && state.dialog?.id !== answeredId ? state.dialog ?? null : null;
@@ -4092,6 +4095,7 @@ export function createWorkbench(
     chat.sessionFile.set(null);
     chat.sessionId.set(null);
     chat.configOptions.set([]);
+    chat.supportsImages.set(undefined);
     if (nextIsAcp) {
       chat.model.set(null);
       chat.models.set([]);
@@ -6067,8 +6071,9 @@ export function createWorkbench(
   }
 
   // ---------- chat actions ----------
-  function imageError(model = chat.model(), models = chat.models(), acp = usesAcp()) {
-    if (acp) return "当前 ACP 会话暂不支持图片";
+  function imageError(model = chat.model(), models = chat.models(), acp = usesAcp(), supportsImages = chat.supportsImages()) {
+    // 未启动时先保留附件，握手后与发送前再检查能力。
+    if (acp) return supportsImages === false ? "当前 ACP 工具未声明支持图片，请切换支持图片的工具" : "";
     const supports = model?.supportsImages ?? models.find((m) => m.id === model?.id && m.provider === model.provider)?.supportsImages;
     return supports === false ? "当前模型不支持图片，请切换模型" : "";
   }
@@ -6535,7 +6540,7 @@ export function createWorkbench(
         if (!queuePaused() && queued().length) void resumeQueue();
         return true;
       } else {
-        const error = attached.length && (detached ? imageError(detached.state.model ?? null, detached.models, acp) : imageError());
+        const error = attached.length && (detached ? imageError(detached.state.model ?? null, detached.models, acp, detached.state.supportsImages) : imageError());
         if (error) throw new Error(error);
         const targetRuntime = detached ? detached.runtimeId ?? detached.engineId : chat.runtimeId() ?? chat.engineId();
         if (targetRuntime == null) throw new Error("未找到原会话运行时");

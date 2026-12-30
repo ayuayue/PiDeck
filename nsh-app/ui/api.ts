@@ -537,6 +537,8 @@ export interface ChatState {
   model?: ModelInfo | null;
   thinkingLevel?: string | null;
   configOptions?: AcpConfigOption[];
+  /** ACP initialize 协商的图片输入能力；pi 仍使用模型能力。 */
+  supportsImages?: boolean;
   retry?: ChatRetryState | null;
   updatedAt?: number;
   stats?: SessionStats | null;

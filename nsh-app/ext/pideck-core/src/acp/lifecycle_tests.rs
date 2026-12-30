@@ -6,7 +6,9 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self {
+    fn new() -> Self { Self::with_images(false) }
+
+    fn with_images(images: bool) -> Self {
         let dir = std::env::temp_dir().join(format!("pideck-acp-lifecycle-{}-{}", std::process::id(), NEXT_RID.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("agent.cjs");
@@ -16,9 +18,10 @@ const send = value => process.stdout.write(JSON.stringify(value) + '\n');
 let promptId;
 rl.on('line', line => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: process.env.FIXTURE_IMAGES === 'true' } } } });
   if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 'fixture-session' } });
   if (m.method === 'session/prompt') {
+    require('fs').writeFileSync(process.env.FIXTURE_PROMPT, JSON.stringify(m.params.prompt));
     promptId = m.id;
     const update = update => send({ method: 'session/update', params: { sessionId: 'fixture-session', update } });
     update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'partial thought' } });
@@ -32,7 +35,8 @@ rl.on('line', line => {
         let tool = AcpToolConfig {
             id: "lifecycle-fixture".into(), name: "Fixture".into(), command: "node".into(),
             args: vec![script.to_string_lossy().into_owned()], protocol: "acp".into(),
-            env: Default::default(), permission_level: "ask".into(), enabled: true,
+            env: [("FIXTURE_IMAGES".into(), images.to_string()), ("FIXTURE_PROMPT".into(), dir.join("prompt.json").to_string_lossy().into_owned())].into_iter().collect(),
+            permission_level: "ask".into(), enabled: true,
             preset_id: None, homepage: None, created_at: 0.0,
         };
         let engine = spawn_engine("fixture", &dir.to_string_lossy(), tool, None, &dir.join("state"), false).unwrap();
@@ -54,6 +58,67 @@ impl Drop for Fixture {
         self.engine.stop();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+fn screenshot() -> Value {
+    json!({ "type": "image", "mimeType": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=" })
+}
+
+#[test]
+fn acp_image_prompts_follow_negotiated_capability_and_survive_history_reload() {
+    for text in ["看图", ""] {
+        let fixture = Fixture::with_images(true);
+        assert_eq!(fixture.engine.state_json()["supportsImages"], true);
+        send_for(fixture.engine.clone(), &json!({ "message": text, "images": [screenshot()] })).unwrap();
+        fixture.wait_for(|s| s.turn_blocks.len() == 3);
+        let prompt: Value = serde_json::from_str(&std::fs::read_to_string(fixture.dir.join("prompt.json")).unwrap()).unwrap();
+        let blocks = prompt.as_array().unwrap();
+        assert_eq!(blocks.last(), Some(&screenshot()));
+        assert_eq!(blocks.len(), if text.is_empty() { 1 } else { 2 });
+        if !text.is_empty() { assert_eq!(blocks[0], json!({ "type": "text", "text": text })); }
+        fixture.engine.stop();
+        let id = fixture.engine.shared.lock().unwrap().session_id.clone().unwrap();
+        let path = archive_path_for(&fixture.engine.state_dir, &id);
+        let history = crate::history::read_acp_archive(path.to_str().unwrap(), None, None).unwrap();
+        let user = &history["items"][0];
+        assert_eq!(user["text"], text);
+        assert_eq!(user["imageCount"], 1);
+        assert!(user.get("images").is_none(), "timeline must load images lazily");
+        assert_eq!(crate::history::read_acp_message_images(path.to_str().unwrap(), user["id"].as_str().unwrap()).unwrap(), vec![screenshot()]);
+        assert!(crate::history::read_acp_message_images(path.to_str().unwrap(), "missing").is_err());
+    }
+}
+
+#[test]
+fn unsupported_or_invalid_acp_images_do_not_publish_or_change_the_turn() {
+    for supported in [false, true] {
+        let fixture = Fixture::with_images(supported);
+        assert_eq!(fixture.engine.state_json()["supportsImages"], supported);
+        let mut cases = vec![
+            json!({ "message": "看图", "images": [{ "type": "image", "mimeType": "image/png", "data": "bad" }] }),
+            json!({ "message": "看图", "images": "invalid" }),
+            json!({ "message": "/help", "images": [screenshot()] }),
+            json!({ "message": "", "images": [] }),
+        ];
+        if !supported { cases.push(json!({ "message": "看图", "images": [screenshot()] })); }
+        for body in cases { assert!(send_for(fixture.engine.clone(), &body).is_err()); }
+        assert!(!fixture.dir.join("prompt.json").exists());
+        let shared = fixture.engine.shared.lock().unwrap();
+        assert_eq!(shared.status, "ready");
+        assert!(!shared.streaming);
+        assert!(shared.messages.is_empty());
+    }
+}
+
+#[test]
+fn acp_load_replay_preserves_image_only_user_messages() {
+    let mut shared = AcpShared::new();
+    handle_replay_update(&mut shared, &json!({ "sessionUpdate": "user_message_chunk", "content": screenshot() }));
+    handle_replay_update(&mut shared, &json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "图片回复" } }));
+    assert_eq!(shared.replay.messages.len(), 1);
+    assert_eq!(shared.replay.messages[0]["role"], "user");
+    assert_eq!(shared.replay.messages[0]["text"], "");
+    assert_eq!(shared.replay.messages[0]["images"], json!([screenshot()]));
 }
 
 #[test]

@@ -1505,8 +1505,11 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let session_id = payload["sessionId"].as_str().unwrap_or_default();
             let message_id = payload["messageId"].as_str().unwrap_or_default();
             let session = find_session_any(root, state_dir, session_id)?;
+            if session.backend == "acp" && !session.archive_path.trim().is_empty() {
+                return Ok(Value::Array(history::read_acp_message_images(&session.archive_path, message_id)?).to_string());
+            }
             if session.backend != "pi" || session.file_path.trim().is_empty() {
-                return Err("仅支持查看本地 pi 会话图片".into());
+                return Err("仅支持查看本地 pi 或 ACP 会话图片".into());
             }
             Ok(Value::Array(history::read_message_images(&session.file_path, message_id)?).to_string())
         }

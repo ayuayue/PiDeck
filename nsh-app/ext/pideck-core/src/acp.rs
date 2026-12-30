@@ -255,6 +255,7 @@ fn build_process(tool: &AcpToolConfig, cwd: &Path) -> Command {
 struct ReplayState {
     active: bool,
     user: String,
+    images: Vec<Value>,
     blocks: Vec<Value>,
     messages: Vec<Value>,
     counter: usize,
@@ -263,6 +264,7 @@ struct ReplayState {
 #[derive(Clone)]
 struct AcpShared {
     notice: crate::turn_notice::TurnNotice,
+    supports_images: bool,
     tool_name: String,
     permissions: Vec<PendingPermission>,
     cancelling: bool,
@@ -303,6 +305,7 @@ impl AcpShared {
     fn new() -> Self {
         Self {
             notice: Default::default(),
+            supports_images: false,
             tool_name: String::new(),
             permissions: Vec::new(),
             cancelling: false,
@@ -377,6 +380,7 @@ impl AcpShared {
             "sessionId": self.session_id,
             "model": self.model,
             "thinkingLevel": self.thinking_level,
+            "supportsImages": self.supports_images,
             "configOptions": self.config_options,
             "retry": Value::Null,
             "updatedAt": self.updated_at,
@@ -771,8 +775,9 @@ fn update_content_text(update: &Value) -> &str {
 
 fn flush_replay_user(shared: &mut AcpShared, ts: f64) {
     let text = crate::memory::original(shared.replay.user.trim()).to_owned();
+    let images = std::mem::take(&mut shared.replay.images);
     shared.replay.user.clear();
-    if text.is_empty() {
+    if text.is_empty() && images.is_empty() {
         return;
     }
     shared.replay.counter += 1;
@@ -781,6 +786,7 @@ fn flush_replay_user(shared: &mut AcpShared, ts: f64) {
         "id": format!("acp-replay-user-{idx}"),
         "role": "user",
         "text": text,
+        "images": images,
         "timestamp": ts,
     }));
 }
@@ -814,13 +820,23 @@ fn handle_replay_update(shared: &mut AcpShared, update: &Value) {
     match kind {
         "user_message_chunk" => {
             let text = update_content_text(update);
-            if text.is_empty() {
+            let image = &update["content"];
+            let is_image = image["type"] == "image";
+            if text.is_empty() && !is_image {
                 return;
             }
             if !shared.replay.blocks.is_empty() {
                 flush_replay_assistant(shared, ts);
             }
-            shared.replay.user.push_str(text);
+            if is_image {
+                let mut images = shared.replay.images.clone();
+                images.push(image.clone());
+                if let Ok(images) = crate::chat::checked_images(images.iter()) {
+                    shared.replay.images = images;
+                }
+            } else {
+                shared.replay.user.push_str(text);
+            }
         }
         "agent_thought_chunk" | "agent_message_chunk" => {
             let text = update_content_text(update);
@@ -1723,6 +1739,7 @@ fn spawn_engine(
         return Err(format!("不支持的 ACP 协议版本：{protocol}"));
     }
     let caps = init.get("agentCapabilities").cloned().unwrap_or_else(|| json!({}));
+    shared.lock().unwrap().supports_images = caps["promptCapabilities"]["image"] == true;
     let load_supported = caps.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
 
     let mut resumed = false;
@@ -2007,11 +2024,21 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
 }
 
 fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration) -> Result<Value, String> {
-    if body.get("images").is_some_and(|v| !v.as_array().is_some_and(Vec::is_empty)) {
-        return Err("当前 ACP 会话暂不支持图片".into());
+    let images = match body.get("images") {
+        None => Vec::new(),
+        Some(Value::Array(images)) => crate::chat::checked_images(images.iter())?,
+        _ => return Err("每条消息最多添加 4 张图片".into()),
+    };
+    if !images.is_empty() {
+        if !engine.shared.lock().unwrap().supports_images {
+            return Err("当前 ACP 工具未声明支持图片，请切换支持图片的工具".into());
+        }
+        if body["message"].as_str().unwrap_or_default().trim().starts_with('/') {
+            return Err("斜杠命令不能携带图片".into());
+        }
     }
     let message = body.get("message").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-    if message.is_empty() {
+    if message.is_empty() && images.is_empty() {
         return Err("消息不能为空".to_owned());
     }
     if engine.shared.lock().unwrap().streaming { return Err("当前回复尚未结束".into()); }
@@ -2044,10 +2071,11 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
             "id": format!("acp-user-{}", NEXT_RID.fetch_add(1, Ordering::Relaxed)),
             "role": "user",
             "text": message,
+            "images": images,
             "timestamp": now_ms(),
         }));
         if shared.title.is_none() {
-            shared.title = Some(compact_title(&message));
+            shared.title = Some(if message.is_empty() { "图片消息".to_owned() } else { compact_title(&message) });
         }
         shared.acp_session_id.clone()
     };
@@ -2055,13 +2083,17 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
     let id = NEXT_RID.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::channel::<Value>();
     engine.pending.lock().unwrap().insert(id, tx);
+    let mut prompt = Vec::new();
+    let text = wire.unwrap_or(message);
+    if !text.is_empty() { prompt.push(json!({ "type": "text", "text": text })); }
+    prompt.extend(images);
     let payload = json!({
         "jsonrpc": "2.0",
         "id": id,
         "method": "session/prompt",
         "params": {
             "sessionId": acp_session_id,
-            "prompt": [{ "type": "text", "text": wire.unwrap_or(message) }],
+            "prompt": prompt,
         }
     });
     drop(shared);

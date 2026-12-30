@@ -517,6 +517,7 @@ const commands: ChatCommandInfo[] = [
 let engineId = 0;
 let chatEvents: ChatEvent[] = [];
 let liveState: ChatState = {
+  supportsImages: true,
   status: "ready",
   streaming: false,
   error: null,
