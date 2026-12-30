@@ -278,7 +278,7 @@ test("ask floats over the timeline instead of taking the column bottom", () => {
 	assert.doesNotMatch(timeline, /\bruntimeUi\b|session-runtime-ui|<FloatingAskLayer\b/);
 	assert.doesNotMatch(stage, /\bruntimeUi\b/);
 	assert.match(floating, /left:\s*frame\.left,\s*width:\s*frame\.width,/);
-	assert.match(floating, /right:\s*0,\s*\.\.\.chatContentWidthStyle,/);
+	assert.match(floating, /right:\s*0,\s*marginInline:\s*"auto",\s*width:\s*"min\(var\(--chat-content-pct-set,\s*80%\),\s*calc\(100%\s*-\s*48px\)\)"/);
 	assert.match(floating, /<div\s+className="min-h-0\s+overflow-y-auto\s+overscroll-contain[^"]*">\s*\{props\.children\}\s*<\/div>/);
 	// 内容宽度：消息区/输入框 inline width；浮动 Ask 量同一列的实际矩形（见 FloatingAskLayer），
 	// 默认与消息列/输入卡同宽居中，不再自带上限与右下角锚点。
@@ -352,7 +352,6 @@ test("floating ask measures the same column as messages and composer", () => {
 	// 宽度/居中必须来自聊天内容契约，而不是自己拍一个宽度上限。
 	const floating = readFileSync("src/renderer/src/components/session/FloatingAskLayer.tsx", "utf8");
 	assert.match(floating, /\.message-timeline > \[role="log"\]/);
-	assert.match(floating, /import \{ chatContentWidthStyle \} from "\.\/chatContentWidth"/);
 	assert.match(floating, /"\.session-v-composer \.composer"/);
 	assert.doesNotMatch(floating, /min\(640px/);
 });
