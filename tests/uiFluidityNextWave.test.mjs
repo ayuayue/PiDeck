@@ -91,14 +91,19 @@ test("SessionOutlinePanel runtime virtual rows preserve identity and avoid trans
 test("AutomationWorkspace runtime tabs render the shared entry motion without changing tab route values", () => {
 	const load = createTsSandbox({
 		stubs: {
-			jotai: { useAtomValue: () => [] },
+			jotai: { atom: (init, write) => ({ init, write }), useAtomValue: () => [] },
 			"../../atoms/automation-atoms": { automationActiveRunsAtom: {}, automationTasksAtom: {} },
 			"../../atoms/project-atoms": { projectInventoryAtom: {} },
 			"../../i18n": { t: (key) => key },
 			"../common/PageHeader": { PageHeader: component("header") },
 			"../ui-shadcn/badge": { Badge: component("span") },
 			"../ui-shadcn/button": { Button: component("button") },
-			"../ui-shadcn/tabs": { Tabs: component("div"), TabsContent: component("section"), TabsList: component("div"), TabsTrigger: component("button") },
+			"../ui-shadcn/tabs": {
+				Tabs: component("div"),
+				TabsContent: ({ value, className, children }) => React.createElement("section", { "data-tab-value": value, className }, children),
+				TabsList: component("div"),
+				TabsTrigger: component("button"),
+			},
 			"./AutomationHistoryList": { AutomationHistoryList: component("div") },
 			"./AutomationSettingsTab": { AutomationSettingsTab: component("div") },
 			"./AutomationTaskEditor": { AutomationTaskEditor: component("div") },
@@ -107,9 +112,13 @@ test("AutomationWorkspace runtime tabs render the shared entry motion without ch
 	});
 	const { AutomationWorkspace } = load("src/renderer/src/components/automation/AutomationWorkspace.tsx");
 	const html = renderToStaticMarkup(React.createElement(AutomationWorkspace, { route: { kind: "tasks" }, onRouteChange: noop, onViewSession: noop }));
-	assert.equal((html.match(/animate-pideck-surface-in/g) ?? []).length, 4);
+	// 重构后 editor 改为右侧抽屉，常驻 Tab 路由为 history / tasks / settings，各自保留共享入场动画。
+	for (const value of ["history", "tasks", "settings"]) {
+		assert.match(html, new RegExp(`<section data-tab-value="${value}" class="[^"]*animate-pideck-surface-in`), `Tab ${value} 缺少共享入场动画`);
+	}
+	assert.equal((html.match(/data-tab-value=/g) ?? []).length, 3);
 	assert.match(html, /automation\.tasksTab/);
-	assert.match(html, /automation\.historyTab/);
+	assert.match(html, /automation\.inboxTab/);
 });
 
 test("SessionBranchBar runtime controls expose tactile states while preserving disabled navigation", () => {

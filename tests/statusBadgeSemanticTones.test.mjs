@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 // UI 走查 P0.4：「状态」必须靠语义 token 表达，而不是 Tailwind 字面色。
 // 背景：foundation.css 里 --color-success/-warning/-danger/-info 已经有浅色与暗色两套值、
@@ -56,19 +57,42 @@ test("AnimatedBadge 的状态色与 badge 语义档同源", () => {
 });
 
 test("自动化历史的状态列使用 badge 语义档而不是裸染色", () => {
-	assert.match(automationHistory, /<Badge variant="info" size="sm" className="animate-pulse">/);
-	for (const variant of ["success", "danger", "warning", "neutral"]) {
-		assert.match(automationHistory, new RegExp(`<Badge variant="${variant}" size="sm">`), `状态列缺少 ${variant} 档`);
+	assert.match(automationHistory, /<Badge variant=\{meta\.variant\} size="sm" className=\{meta\.pulse \? "animate-pulse" : undefined\}>/);
+	assert.match(automationHistory, /<Badge variant=\{activeMeta\.variant\} size="sm"/);
+	const { runBadgeMeta } = loadTsCommonJs("src/renderer/src/components/automation/automationPresentation.ts", {
+		stubs: { "../../i18n": { getI18nLocale: () => "zh-CN", t: (key) => key } },
+	});
+	const allowed = new Set(["success", "danger", "warning", "info", "neutral"]);
+	const samples = [
+		{ status: "queued" },
+		{ status: "starting" },
+		{ status: "running" },
+		{ status: "succeeded", outcome: "clean" },
+		{ status: "succeeded", outcome: "finding" },
+		{ status: "succeeded" },
+		{ status: "aborted" },
+		{ status: "skipped" },
+		{ status: "timed-out" },
+		{ status: "interrupted" },
+		{ status: "budget-exhausted" },
+		{ status: "failed" },
+	];
+	const seenVariants = new Set();
+	for (const sample of samples) {
+		const meta = runBadgeMeta(sample);
+		assert.ok(allowed.has(meta.variant), `runBadgeMeta(${sample.status}) 返回非语义档 ${meta.variant}`);
+		seenVariants.add(meta.variant);
 	}
+	assert.deepEqual([...seenVariants].sort(), [...allowed].sort(), "runBadgeMeta 应覆盖全部五个语义档");
 	assert.doesNotMatch(automationHistory, LITERAL_STATUS_COLOR, "状态列不得使用 Tailwind 字面色");
 	assert.doesNotMatch(automationHistory, /text-micro font-normal/, "字号/字重由 size 档承担，不在调用点重复");
 });
 
 test("任务列表的运行状态只做角色映射，色值不重复实现第二份", () => {
-	assert.match(automationTasks, /function runStatusVariant\(status: AutomationRun\["status"\]\)/);
+	assert.match(automationTasks, /<Badge variant=\{latestMeta\.variant\} size="sm" className=\{latestMeta\.pulse \? "animate-pulse" : undefined\}>/);
 	assert.doesNotMatch(automationTasks, LITERAL_STATUS_COLOR, "状态不得使用 Tailwind 字面色");
 	// 语义档已经带 border/bg/text/尺寸，调用点再写就是第二份实现。
 	assert.doesNotMatch(automationTasks, /<Badge[^>]*className=\{`h-5/);
 	assert.doesNotMatch(automationTasks, /text-\[10px\]/);
-	assert.match(automationTasks, /<Badge variant=\{isRunning \? "info" : task\.enabled \? "success" : "neutral"\} size="sm"/);
+	assert.doesNotMatch(automationTasks, /function runStatusVariant\(/, "状态角色映射统一收口到 runBadgeMeta，不在列表内另写一份");
 });

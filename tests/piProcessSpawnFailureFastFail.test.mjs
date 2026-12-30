@@ -25,6 +25,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { PiRpcClient } = loadTsCommonJs("src/main/pi/PiRpcClient.ts");
 const { describeSpawnFailure } = loadTsCommonJs("src/main/pi/piSpawnFailure.ts");
+const sessionProxyPolicy = loadTsCommonJs("src/main/sessions/sessionProxyPolicy.ts");
 const { decideExtensionFallback, describeExtensionFallbackSkip } = loadTsCommonJs("src/main/pi/extensionStartupFallback.ts");
 
 /** spawn 失败形态的子进程：pid 永远是 undefined（Node 判定「从未起来」的依据）。 */
@@ -65,7 +66,7 @@ function loadPiProcess(child) {
 			},
 			"../extensions/builtInExtensions": { appendBuiltInExtensionArgs: (args) => [...args] },
 			"../logging/sharedLogger": { getAppLogger: () => null },
-			"../sessions/sessionProxyPolicy": { applyPiProxyMode: (env) => env },
+			"../sessions/sessionProxyPolicy": { ...sessionProxyPolicy, applyPiProxyMode: (env) => env },
 		},
 		globals: { console: { log() {}, warn() {}, error() {} } },
 	});

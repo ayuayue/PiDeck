@@ -15,7 +15,8 @@ function harness(sendPrompt) {
 	const { useSessionPromptDispatch } = createTsSandbox({
 		globals: { crypto, Error },
 		stubs: {
-			react: { useCallback: (fn) => fn, useRef: (value) => ({ current: value }) },
+			// useEffect 只挂载 composer-review-annotations 事件监听，与 dispatch / busy 判定无关，沙箱内不挂 DOM 监听。
+			react: { useCallback: (fn) => fn, useRef: (value) => ({ current: value }), useEffect: () => undefined },
 			jotai: {},
 			"../../atoms": atoms,
 			"../../i18n": { t: (key) => key, translateI18nDescriptor: (descriptor) => descriptor.i18nKey },

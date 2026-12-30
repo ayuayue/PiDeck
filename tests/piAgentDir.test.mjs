@@ -8,7 +8,8 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const envKey = "PI_CODING_AGENT_DIR";
 
 function setup(t, envPath) {
-	const home = mkdtempSync(join(os.tmpdir(), "pideck-pi-agent-dir-"));
+	// Windows 下 TEMP 可能是 8.3 短路径（ADMINI~1），与生产侧 native realpath 长路径对齐后再比较。
+	const home = realpathSync.native(mkdtempSync(join(os.tmpdir(), "pideck-pi-agent-dir-")));
 	const defaultDir = join(home, ".pi", "agent");
 	const customDir = join(home, "custom Pi profile");
 	const previous = process.env[envKey];
