@@ -88,12 +88,31 @@ fn pi_approval_and_image_roundtrip() {
         assert!(chat::answer(&json!({"runtimeId":runtime,"id":request["id"]})).is_err());
         if title == "截取窗口" {
             assert_eq!(state["grant"], "Fixture · Example");
+            assert_eq!(
+                state["grantedWindows"],
+                json!([{"window":7,"title":"Example"},{"window":8,"title":"Notes"}])
+            );
+            assert_eq!(state["recent"][0]["target"], "Fixture · Notes");
             assert_eq!(state["recent"][0]["outcome"], "自动读取");
             assert!(!state.to_string().contains("Private sample"));
             assert!(control("allowTree", &request["id"]).is_err());
             control("revoke", &Value::Null).unwrap();
         }
-        control(decision, &request["id"]).unwrap();
+        if decision == "allowTree" {
+            assert_eq!(
+                request["otherWindows"],
+                json!([{"window":8,"title":"Notes"},{"window":9,"title":"Other"}])
+            );
+            let select = |window: u64| {
+                chat::computer(
+                    &json!({"runtimeId":runtime,"action":decision,"id":request["id"],"extraWindows":[window]}),
+                )
+            };
+            assert!(select(10).is_err());
+            select(8).unwrap();
+        } else {
+            control(decision, &request["id"]).unwrap();
+        }
         assert!(control("allow", &request["id"]).is_err());
     }
     let preview = wait(false)["previewId"].clone();

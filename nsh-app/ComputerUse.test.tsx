@@ -63,6 +63,31 @@ e2eTest("本轮可读单个窗口，显示自动读取记录并能撤销", async
   await d.waitNoIncludes("会话 #");
 }, { width: 1040, height: 640 });
 
+e2eTest("勾选同一应用的其他窗口，仅授权选中项并能整体撤销", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "检查记事本窗口");
+  await d.tap("电脑操作");
+  await d.tap("启用电脑操作");
+  await d.tap("发送消息");
+  await d.waitLabel("本轮可读此窗口");
+  await d.tap("同时读取窗口 8 更新日志.txt");
+  await d.waitLabel("本轮可读 2 个窗口");
+  await d.tap("同时读取窗口 9 内部备忘录.txt");
+  await d.waitLabel("本轮可读 3 个窗口");
+  await d.tap("同时读取窗口 9 内部备忘录.txt");
+  await d.tap("切换主题");
+  await d.tap("本轮可读 2 个窗口");
+  await d.waitIncludes("本轮可读取 2 个窗口");
+  await d.waitIncludes("#7 · 发布清单.txt");
+  await d.waitIncludes("#8 · 更新日志.txt");
+  await d.waitNoIncludes("内部备忘录.txt");
+  await d.tap("撤销读取");
+  await d.waitNoIncludes("更新日志.txt");
+  await d.tap("停止并关闭");
+  await d.waitLabel("电脑操作");
+}, { width: 1040, height: 640 });
+
 const png = "data:image/png;base64,AAAA";
 const pending = { id: "request", title: "输入文本", detail: "文本", disturb: false };
 
@@ -92,7 +117,9 @@ test("无能力不调用，过期审批不提交，窗口截图按 ID 懒加载�
   await wb.controlComputer({ action: "preview", id: "window" });
   expect(calls.length).toBe(1);
   expect(wb.lightbox.images()[0].src).toBe(png);
+  wb.chat.computerSelection.set({ id: pending.id, windows: [8] });
   wb.goHome();
+  expect(wb.chat.computerSelection()).toBe(null);
   expect(wb.chat.computer()).toBe(null);
   expect(wb.lightbox.images().length).toBe(0);
 });

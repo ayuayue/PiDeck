@@ -1,5 +1,5 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
-import { CircleAlert, Image as ImageIcon, Monitor, Square } from "nsh-icon-lucide";
+import { Check, CircleAlert, Image as ImageIcon, Monitor, Square } from "nsh-icon-lucide";
 import { Icon } from "./icon";
 import { Btn } from "./SettingsControls";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
@@ -12,6 +12,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
   const busy = wb.chat.computerBusy;
   const caption = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite } as const;
   const recent = computed(() => state()?.recent ?? []);
+  const granted = computed(() => state()?.grantedWindows ?? []);
   const requests = computed(() => {
     const req = state()?.enabled ? state()?.pending : null;
     return req ? [req] : [];
@@ -79,9 +80,20 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
           </If>
           <If when={!!state()?.grant}>
             {() => (
-              <View style={row}>
-                <Text style={{ ...body, flex: 1, numberOfLines: 1 }}>本轮可读取：{state()?.grant}</Text>
-                <Btn p={p} label="撤销读取" small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revoke" })} />
+              <View style={{ gap: GAP.tight }}>
+                <View style={row}>
+                  <Text style={{ ...body, flex: 1, numberOfLines: 1 }}>
+                    {granted().length > 1 ? `本轮可读取 ${granted().length} 个窗口` : `本轮可读取：${state()?.grant}`}
+                  </Text>
+                  <Btn p={p} label="撤销读取" small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revoke" })} />
+                </View>
+                <If when={granted().length > 1}>
+                  {() => <Scroll style={{ maxHeight: caption.lineHeight * 2 }}>
+                    <Each of={granted()} key={(w) => w.window}>
+                      {(w) => <Text style={caption}>#{w().window} · {w().title}</Text>}
+                    </Each>
+                  </Scroll>}
+                </If>
               </View>
             )}
           </If>
@@ -110,6 +122,12 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
               const id = req().id;
               const detailHeight = body.lineHeight * 5;
               const overflow = signal(false);
+              const selection = wb.chat.computerSelection;
+              const extras = computed(() => {
+                const saved = selection();
+                return saved?.id === id ? saved.windows : [];
+              });
+              const options = computed(() => req().otherWindows ?? []);
               return (
                 <View style={{ gap: GAP.related }}>
                   <View style={row}>
@@ -123,6 +141,37 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                       <Text style={body}>{req().detail}</Text>
                     </View>
                   </Scroll>
+                  <If when={!!req().canAllowTree && options().length > 0}>
+                    {() => (
+                      <View style={{ gap: GAP.tight }}>
+                        <Text style={caption}>本轮也可读取同一应用的其他窗口（可选）</Text>
+                        <Scroll testID="computer-windows" style={{ maxHeight: CONTROL.sm * 3 }}>
+                          <Each of={options()} key={(w) => w.window}>
+                            {(w) => {
+                              const n = w().window;
+                              const checked = () => extras().includes(n);
+                              return (
+                                <View role="checkbox" focusable accessible accessibilityLabel={`同时读取窗口 ${n} ${w().title}`}
+                                  onPress={() => {
+                                    if (busy() || state()?.pending?.id !== id) return;
+                                    selection.set({ id, windows: checked() ? extras().filter(v => v !== n) : [...extras(), n] });
+                                  }}
+                                  hoverStyle={{ backgroundColor: p.ashHover }}
+                                  style={{ ...row, minHeight: CONTROL.sm, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.xs,
+                                    backgroundColor: checked() ? p.accentSoft : p.canvas }}>
+                                  <View style={{ width: 16, height: 16, borderRadius: RADIUS.xs, alignItems: "center", justifyContent: "center",
+                                    borderWidth: 1, borderColor: checked() ? p.ink : p.hairlineBold, backgroundColor: checked() ? p.ink : p.paper }}>
+                                    <If when={checked()}><Icon icon={Check} size={11} style={{ color: p.paper }} /></If>
+                                  </View>
+                                  <Text style={{ ...body, flex: 1, minWidth: 0 }}>#{n} · {w().title}</Text>
+                                </View>
+                              );
+                            }}
+                          </Each>
+                        </Scroll>
+                      </View>
+                    )}
+                  </If>
                   <View style={{ ...row, flexWrap: "wrap", justifyContent: "flex-end" }}>
                     <If when={req().disturb}>
                       {() => (
@@ -134,7 +183,8 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                     </If>
                     <Btn p={p} label="拒绝" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "deny", id })} />
                     <If when={!!req().canAllowTree}>
-                      {() => <Btn p={p} label="本轮可读此窗口" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allowTree", id })} />}
+                      {() => <Btn p={p} label={extras().length ? `本轮可读 ${extras().length + 1} 个窗口` : "本轮可读此窗口"}
+                        disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allowTree", id, extraWindows: extras() })} />}
                     </If>
                     <Btn p={p} label="仅允许一次" tone="primary" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allow", id })} />
                   </View>

@@ -69,7 +69,7 @@ pub(super) struct Session {
     hotkey: Option<hotkey::Lease>,
     overlay: Option<overlay::Lease>,
     palette: OverlayPalette,
-    grant: Option<Value>,
+    grant: Vec<Value>,
     recent: std::collections::VecDeque<Value>,
 }
 
@@ -95,7 +95,7 @@ impl Session {
 
     pub(super) fn stop(&mut self) {
         self.local_turn = false;
-        self.grant = None;
+        self.grant.clear();
         self.job = None;
         self.apps = Value::Null;
         self.driver = None;
@@ -123,7 +123,8 @@ impl Session {
         }
         json!({"enabled":self.enabled, "hotkey":self.hotkey.is_some(), "recent":self.recent,
             "overlay":self.overlay.is_some(),
-            "grant":self.grant.as_ref().map(window_label),
+            "grant":self.grant.first().map(window_label),
+            "grantedWindows":self.grant.iter().map(window_option).collect::<Vec<_>>(),
             "operation": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["title"]),
             "progress": self.job.as_ref().and_then(|j| j.progress.as_ref()),
             "running":self.job.as_ref().is_some_and(|j| j.decision.is_none()),
@@ -158,12 +159,13 @@ impl Session {
                 }
             }
             Some("revoke") => {
-                let grant = self.grant.take();
+                let grant = std::mem::take(&mut self.grant);
                 let cancelled = self.job.as_ref().is_some_and(|job| {
                     job.decision.is_none()
-                        && grant
+                        && job
+                            .read_target
                             .as_ref()
-                            .is_some_and(|target| job.read_target.as_ref() == Some(target))
+                            .is_some_and(|target| grant.contains(target))
                 });
                 if cancelled && let Some(job) = self.job.take() {
                     self.record(&job, "已取消", None);
@@ -182,11 +184,11 @@ impl Session {
                     if self.hotkey.is_none() {
                         return Err("紧急停止快捷键不可用".into());
                     }
-                    Some(
-                        job.read_target
-                            .clone()
-                            .ok_or("只能持续读取指定窗口的控件")?,
-                    )
+                    let current = job
+                        .read_target
+                        .as_ref()
+                        .ok_or("只能持续读取指定窗口的控件")?;
+                    Some(read_grant(current, &self.apps, body.get("extraWindows"))?)
                 } else {
                     None
                 };
@@ -195,7 +197,7 @@ impl Session {
                     .ok_or("操作已处理")?
                     .send(body["action"] != "deny")
                     .map_err(|_| "操作已取消")?;
-                if grant.is_some() {
+                if let Some(grant) = grant {
                     self.grant = grant;
                 }
             }
@@ -269,6 +271,70 @@ fn window_label(identity: &Value) -> String {
         .collect()
 }
 
+fn window_option(identity: &Value) -> Value {
+    json!({"window":identity["window"], "title":identity["title"]})
+}
+
+// The approved apps snapshot is immutable while a job is pending. Never accept an
+// identity from the UI, or extend the selection to windows discovered later.
+fn siblings(current: &Value, apps: &Value) -> Vec<Value> {
+    let Some(app) = apps["apps"].as_array().and_then(|list| {
+        list.iter().find(|a| {
+            eligible(a)
+                && ["pid", "app", "bundle"]
+                    .iter()
+                    .all(|key| a[key] == current[key])
+        })
+    }) else {
+        return Vec::new();
+    };
+    let mut options = Vec::new();
+    for w in app["windows"].as_array().into_iter().flatten() {
+        let Some(id) = w["window"]
+            .as_u64()
+            .filter(|&id| id > 0 && id <= 9_007_199_254_740_991)
+        else {
+            continue;
+        };
+        if current["window"] == id
+            || !valid_caption(w)
+            || options.iter().any(|v: &Value| v["window"] == id)
+        {
+            continue;
+        }
+        let mut identity = current.clone();
+        identity["window"] = json!(id);
+        identity["title"] = w["title"].clone();
+        options.push(identity);
+        if options.len() == 32 {
+            break;
+        }
+    }
+    options
+}
+
+fn read_grant(current: &Value, apps: &Value, extra: Option<&Value>) -> Result<Vec<Value>, String> {
+    let mut grant = vec![current.clone()];
+    let Some(extra) = extra else { return Ok(grant) };
+    let mut offered = siblings(current, apps);
+    let invalid = "请选择列表中的同一应用窗口";
+    for id in extra.as_array().ok_or(invalid)? {
+        let index = offered
+            .iter()
+            .position(|w| w["window"] == *id)
+            .ok_or(invalid)?;
+        grant.push(offered.swap_remove(index));
+    }
+    Ok(grant)
+}
+
+fn valid_caption(identity: &Value) -> bool {
+    // Windows driver captions may be truncated at 511 UTF-16 units.
+    identity["title"]
+        .as_str()
+        .is_some_and(|title| !title.trim().is_empty() && title.encode_utf16().count() < 511)
+}
+
 struct Action {
     command: Value,
     prompt: Value,
@@ -277,12 +343,8 @@ struct Action {
 
 impl Action {
     fn highlight(&self) -> Option<overlay::Target> {
-        let identity = self.identity.as_ref()?;
+        let identity = self.identity.as_ref().filter(|w| valid_caption(w))?;
         let title = identity["title"].as_str()?;
-        // The Windows driver reads at most 511 UTF-16 units. Never match a truncated caption.
-        if title.trim().is_empty() || title.encode_utf16().count() >= 511 {
-            return None;
-        }
         let point = if self.command["do"] == "click" {
             Some((self.command["x"].as_f64()?, self.command["y"].as_f64()?))
         } else {
@@ -302,7 +364,7 @@ impl Action {
             && self.command.get("role").is_none()
             && self.command.get("label").is_none()
         {
-            self.identity.clone()
+            self.identity.clone().filter(valid_caption)
         } else {
             None
         }
@@ -476,7 +538,17 @@ pub(super) fn handle(
         }
         let mut action = prepare(&request, &session.apps)?;
         let read_target = action.read_target().filter(|_| session.hotkey.is_some());
-        let automatic = read_target.is_some() && session.grant == read_target;
+        let automatic = read_target
+            .as_ref()
+            .is_some_and(|w| session.grant.contains(w));
+        if !automatic && let Some(current) = &read_target {
+            action.prompt["otherWindows"] = json!(
+                siblings(current, &session.apps)
+                    .iter()
+                    .map(window_option)
+                    .collect::<Vec<_>>()
+            );
+        }
         action.prompt["id"] = json!(token);
         action.prompt["canAllowTree"] = json!(read_target.is_some());
         let decision = if automatic {
@@ -555,7 +627,7 @@ pub(super) fn handle(
             match result {
                 Ok((value, bytes)) => {
                     if apps {
-                        session.grant = None;
+                        session.grant.clear();
                         session.apps = value.clone();
                     }
                     session.driver = driver;
@@ -631,11 +703,50 @@ mod tests {
         assert!(scope("screenshot", json!({"window":1})).is_none());
         assert!(scope("key", json!({"window":1,"key":"Enter"})).is_none());
         let mut session = Session {
-            grant,
+            grant: vec![grant.unwrap()],
             ..Session::default()
         };
         session.observe(&json!({"kind":"settled"}));
-        assert!(session.grant.is_none());
+        assert!(session.grant.is_empty());
+    }
+
+    #[test]
+    fn only_offered_siblings_can_join_a_read_grant() {
+        let apps = json!({"apps":[
+            {"pid":999999999,"app":"Demo","bundle":"demo.exe","windows":[
+                {"window":1,"title":"Same"},{"window":2,"title":"Same"},
+                {"window":3,"title":"Other"},{"window":4,"title":" "},
+                {"window":5,"title":"x".repeat(511)}]},
+            {"pid":999999998,"app":"Demo","bundle":"demo.exe","windows":[{"window":6,"title":"Same"}]}
+        ]});
+        let current = target(&apps, 1).unwrap();
+        assert_eq!(
+            read_grant(&current, &apps, None).unwrap(),
+            vec![current.clone()]
+        );
+        let grant = read_grant(&current, &apps, Some(&json!([2]))).unwrap();
+        assert_eq!(grant, vec![current.clone(), target(&apps, 2).unwrap()]);
+        for invalid in [
+            json!([1]),
+            json!([2, 2]),
+            json!([4]),
+            json!([5]),
+            json!([2, 6]),
+            json!([7]),
+            json!(["2"]),
+            json!(2),
+        ] {
+            assert!(read_grant(&current, &apps, Some(&invalid)).is_err());
+        }
+        let mut changed = apps.clone();
+        changed["apps"][0]["windows"][1]["title"] = json!("Changed");
+        assert!(!grant.contains(&target(&changed, 2).unwrap()));
+        let mut session = Session {
+            grant,
+            ..Session::default()
+        };
+        session.begin(true);
+        assert!(session.grant.is_empty());
     }
 
     #[test]
@@ -662,7 +773,7 @@ mod tests {
         let target_b = json!({"window":2,"pid":10,"app":"A","title":"same"});
         let cancelled = Arc::new(AtomicBool::new(false));
         let mut session = Session {
-            grant: Some(target_a.clone()),
+            grant: vec![target_a.clone()],
             job: Some(Job {
                 id: "single-b".into(),
                 highlight: None,
@@ -685,7 +796,7 @@ mod tests {
         assert!(!cancelled.load(Ordering::Acquire));
 
         let cancelled = Arc::new(AtomicBool::new(false));
-        session.grant = Some(target_a.clone());
+        session.grant = vec![json!({"window":3}), target_a.clone()];
         session.job = Some(Job {
             id: "auto-a".into(),
             highlight: None,

@@ -430,6 +430,7 @@ export interface Workbench {
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
     computer: Signal<ComputerState | null>;
+    computerSelection: Signal<{ id: string; windows: number[] } | null>;
     computerBusy: Signal<ComputerCommand["action"] | null>;
     lastSend: Signal<{ seq: number; key: string } | null>;
     stats: Signal<SessionStats | null>;
@@ -984,6 +985,7 @@ export function createWorkbench(
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
     computer: signal<ComputerState | null>(null),
+    computerSelection: signal<{ id: string; windows: number[] } | null>(null),
     computerBusy: signal<ComputerCommand["action"] | null>(null),
     lastSend: signal<{ seq: number; key: string } | null>(null),
     stats: signal<SessionStats | null>(null),
@@ -4883,6 +4885,7 @@ export function createWorkbench(
         if (next) {
           if (next.previewId !== computerPreview?.id) computerPreview = null;
           if (!next.enabled && chat.computer()?.enabled) resetComputer();
+          if (next.pending?.id !== chat.computerSelection()?.id) chat.computerSelection.set(null);
           chat.computer.set(next);
         } else if (chat.computer()) resetComputer();
       }
@@ -6750,6 +6753,7 @@ export function createWorkbench(
   function resetComputer() {
     computerRevision++;
     chat.computer.set(null);
+    chat.computerSelection.set(null);
     chat.computerBusy.set(null);
     computerPreview = null;
     if (computerLightbox && lightboxImages().includes(computerLightbox)) closeImageLightbox();
@@ -6794,12 +6798,14 @@ export function createWorkbench(
       } else if (action === "disable") {
         computerPreview = null;
         if (computerLightbox && lightboxImages().includes(computerLightbox)) closeImageLightbox();
+        chat.computerSelection.set(null);
         chat.computer.set({ enabled: false });
       } else if (action === "revoke") {
-        chat.computer.set({ ...current, grant: null });
+        chat.computer.set({ ...current, grant: null, grantedWindows: [] });
       } else if (action === "enable") {
         chat.computer.set({ ...current, enabled: true });
       } else if ("id" in command && current.pending?.id === command.id) {
+        chat.computerSelection.set(null);
         chat.computer.set({ ...current, pending: null });
       }
     } catch (e) {

@@ -920,15 +920,18 @@ export interface AcpImportReport {
   errors: Array<{ sessionId: string; error: string }>;
 }
 
+type ComputerWindow = { window: number; title: string };
+
 export interface ComputerState {
   enabled: boolean;
-  pending?: { id: string; title: string; detail: string; disturb: boolean; canAllowTree?: boolean } | null;
+  pending?: { id: string; title: string; detail: string; disturb: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
   running?: boolean;
   hotkey?: boolean;
   overlay?: boolean;
   operation?: string | null;
   progress?: string | null;
   grant?: string | null;
+  grantedWindows?: ComputerWindow[];
   recent?: { id: string; title: string; target?: string | null; outcome: string; hint?: string | null }[];
   previewId?: string | null;
 }
@@ -936,7 +939,8 @@ export interface ComputerState {
 export type ComputerCommand =
   | { action: "enable"; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }
   | { action: "disable" | "revoke" }
-  | { action: "allow" | "allowTree" | "deny" | "preview"; id: string };
+  | { action: "allowTree"; id: string; extraWindows?: number[] }
+  | { action: "allow" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {
   computer?: ComputerState;
