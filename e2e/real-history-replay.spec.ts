@@ -173,7 +173,22 @@ test.describe("isolated real history", () => {
 			expect(paint.overlap, JSON.stringify(paint.geometry)).toBeLessThan(TIMELINE_LAYOUT_ERROR_LIMIT_PX);
 		};
 
-		await expect.poll(async () => (await sample()).anchor).toBeTruthy();
+		const openedAt = Date.now();
+		const startupSamples: object[] = [];
+		try {
+			await expect
+				.poll(
+					async () => {
+						const paint = await sample();
+						startupSamples.push({ ms: Date.now() - openedAt, visible: paint.geometry.visible, height: paint.geometry.scrollHeight, following: paint.geometry.following });
+						return paint.anchor;
+					},
+					{ timeout: process.env.PIDECK_REAL_HISTORY_DIAGNOSTIC === "1" ? 30_000 : 10_000 },
+				)
+				.toBeTruthy();
+		} finally {
+			console.log("REAL_HISTORY_MOUNT", JSON.stringify({ fixture, startupSamples }));
+		}
 		const readFirstSourceWindow = () =>
 			window
 				.evaluate(async (id) => {

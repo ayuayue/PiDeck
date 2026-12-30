@@ -120,6 +120,42 @@ test("停止后尾部快照向前多覆盖一轮，只消除接缝重复，不�
 	assert.equal(result.recoveryBeforeEntryId, undefined);
 	assert.equal(reconcileHistoryPrefix(history, segment, "2:400"), undefined);
 });
+test("同代历史按方向只接受第一个有效提交，流式追加和重复投递不改变顺序", () => {
+	function* permutations(remaining) {
+		if (!remaining.length) yield [];
+		for (const event of remaining) {
+			for (const rest of permutations(remaining.filter((other) => other !== event))) yield [event, ...rest];
+		}
+	}
+	for (const events of permutations(["older", "newer", "duplicate", "stream"])) {
+		const { get, store, send, prepend } = streamingHistory();
+		const version = { total: 12, indexVersion: "1:500" };
+		const initial = get().revision;
+		assert.equal(prepend(initial, { replace: true, targetEntryId: "entry-5", page: { ...version, messages: [row(5), row(6)], nextBefore: 5, nextAfterEntryId: "entry-6" } }), true);
+		const revision = get().revision;
+		let winner;
+		let tail = "sample";
+		for (const event of events) {
+			if (event === "stream") {
+				tail = "streamed";
+				send({ upsertFrom: 11, messages: [{ ...row(11), text: tail }] });
+			} else {
+				const accepted =
+					event === "older"
+						? prepend(revision, { before: 5, page: { ...version, messages: [row(4), row(4), row(5)], nextBefore: 4 } })
+						: store.set(atoms.appendSessionMessagePageAtom, { sessionId, expectedRevision: revision, afterEntryId: "entry-6", page: { ...version, messages: [row(6), row(7), row(7)], nextBefore: 6, nextAfterEntryId: "entry-7" } });
+				assert.equal(accepted, !winner, events.join(","));
+				winner ??= event === "older" ? "older" : "newer";
+			}
+			const expected = winner === "older" ? [4, 5, 6] : winner === "newer" ? [5, 6, 7] : [5, 6];
+			assert.deepEqual(
+				Array.from(get().history.messages, (message) => message.meta.entryId),
+				expected.map((n) => row(n).meta.entryId),
+			);
+			assert.equal(get().messages.at(-1).text, tail);
+		}
+	}
+});
 
 test("连续输出只改末尾，不能让在途的历史页、定位和向后翻页一直失效", () => {
 	const { store, get, send, prepend } = streamingHistory();
