@@ -41,9 +41,9 @@ export type SessionTimelineController = {
 	pinBrowseRow: () => void;
 	jumpToMessage: (messageId: string) => void;
 	loadTimelineEntryPage: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "superseded">;
-	loadTimelinePilotPage: (direction: "older" | "newer", readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void;
-	loadLatestTimelinePilotPage: () => void;
-	notePilotScrollDirection: (direction?: "older" | "newer") => void;
+	loadTimelinePage: (direction: "older" | "newer", readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void;
+	loadLatestTimelinePage: () => void;
+	noteScrollDirection: (direction?: "older" | "newer") => void;
 	isPagePending: () => boolean;
 	/** 保存会话共享视口的阅读锚点。 */
 	handleTimelineScroll: () => void;

@@ -12,6 +12,7 @@ import { TimelineViewportGeometryContext, useTimelineViewportGeometry } from "..
 
 export interface FlatTimelineViewportHandle {
 	scrollToRow(id: RowId, align?: TimelineRowAlignment): boolean;
+	restoreAt(top: number): void;
 	readVisibleRowIds(): readonly RowId[];
 	followEnd(): void;
 	positionSubmission(rowId: RowId): boolean;
@@ -159,7 +160,11 @@ export function FlatTimelineViewport({
 		(top: number) => {
 			stopFollowing();
 			const node = viewport.current;
-			if (node && Math.abs(node.scrollTop - top) > 0.01) node.scrollTop = top;
+			if (!node || !Number.isFinite(top) || Math.abs(node.scrollTop - top) <= 0.01) return;
+			node.scrollTop = Math.max(0, top);
+			// Classify the browser's resulting event as a committed move, not user input.
+			latestPhysicalTop.current = node.scrollTop;
+			setSampledTop(node.scrollTop);
 		},
 		[stopFollowing],
 	);
@@ -232,6 +237,7 @@ export function FlatTimelineViewport({
 	useImperativeHandle(
 		ref,
 		() => ({
+			restoreAt,
 			readVisibleRowIds() {
 				const panel = viewport.current;
 				if (!panel) return [];
@@ -318,7 +324,7 @@ export function FlatTimelineViewport({
 				return true;
 			},
 		}),
-		[stopFollowing, clearSubmission, interruptSubmissionMotion, suspended],
+		[restoreAt, stopFollowing, clearSubmission, interruptSubmissionMotion, suspended],
 	);
 
 	const registerRow = useCallback<RegisterRow>((id, node) => {

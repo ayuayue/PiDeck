@@ -7,6 +7,21 @@ const renderer = new URL("../src/renderer/src/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, renderer), "utf8");
 const { supportsTimelineNewerPage } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelinePageCapabilities.ts");
 
+test("desktop timeline hooks route programmatic scrolling to the viewport", () => {
+	const hooks = ["useTimelineJumpNavigation", "useTimelineScrollAnchor", "useTimelineScrollOwnership"];
+	for (const name of hooks) {
+		assert.doesNotMatch(read("hooks/session/timeline/" + name + ".ts"), /\.scrollTop\s*=(?!=)/, name + " must not write to the timeline DOM");
+	}
+	const viewport = read("components/session/timeline/FlatTimelineViewport.tsx");
+	assert.match(viewport, /node\.scrollTop = Math\.max\(0, top\);\s*(?:\/\/[^\n]*\n\s*)?latestPhysicalTop\.current = node\.scrollTop/);
+});
+
+test("viewport paging uses the warmed history paths without pilot branching", () => {
+	const paging = read("hooks/session/timeline/useTimelineHistoryPaging.ts");
+	assert.doesNotMatch(paging, /\bpilot\b|noteLegacyScrollDirection|notePilotScrollDirection/);
+	assert.match(paging, /const page = [^;\n]*readOlderDiskScrollPage\(/);
+	assert.match(paging, /const read = getNewerPage\(/);
+});
 test("the session timeline has one mounted viewport and no legacy route", () => {
 	const surface = read("components/session/SessionMessageTimeline.tsx");
 	const capabilities = read("components/session/timeline/useJumpPageFetch.ts");

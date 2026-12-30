@@ -23,13 +23,13 @@ export interface JumpPageFetchPorts {
 	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; page: SessionMessagePage; replace?: boolean; targetEntryId?: string }) => boolean;
 	setPendingJump: Dispatch<SetStateAction<TaggedTimelineJumpRequest | undefined>>;
 }
-export function firstPagePilotOptions(record?: { filePath?: string; backend?: string; locator?: { kind: string } }) {
+export function firstPageHistoryOptions(record?: { filePath?: string; backend?: string; locator?: { kind: string } }) {
 	if (!record?.filePath || (record.backend && record.backend !== "pi") || record.locator?.kind === "ssh" || typeof location === "undefined") return undefined;
 	return { deferPlainToolBodies: true };
 }
 
 /** Only choose a source page. Geometry belongs to the flat viewport. */
-export async function readPilotJumpPage({ sessionId, entryId, revision, isCurrent, readRecordMessagePage, prependHistoryPage }: Pick<JumpPageFetchPorts, "revision" | "readRecordMessagePage" | "prependHistoryPage"> & { sessionId: string; entryId: string; isCurrent: () => boolean }) {
+export async function readTimelineJumpPage({ sessionId, entryId, revision, isCurrent, readRecordMessagePage, prependHistoryPage }: Pick<JumpPageFetchPorts, "revision" | "readRecordMessagePage" | "prependHistoryPage"> & { sessionId: string; entryId: string; isCurrent: () => boolean }) {
 	try {
 		const page = await readRecordMessagePage(sessionId, undefined, JUMP_PAGE_TURN_SIZE, { beforeEntryId: entryId, includeBeforeEntry: true, deferPlainToolBodies: true });
 		if (!isCurrent()) return "superseded";

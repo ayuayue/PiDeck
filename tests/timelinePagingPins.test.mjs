@@ -40,6 +40,8 @@ function setupPins() {
 		measurePinnedRowTop: () => rowTop,
 		markProgrammaticScroll() {},
 	});
+	// Mount the shared viewport port; the controller no longer writes to the scroll element.
+	hooks.flatTimelineRef.current = { restoreAt: (top) => (timeline.scrollTop = Math.max(0, top)) };
 	return { hooks, writes, browsePinRef, browsePinFrozenRef, timeline, reserve, setTop: (top) => (rowTop = top), setPhysicalTop: (top) => (physicalTop = top) };
 }
 

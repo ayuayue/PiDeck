@@ -59,6 +59,7 @@ function rememberReadingScope(key: string, reading: ScopedTimelineReading) {
 
 export interface SessionTimelineViewportHandle {
 	reveal(target: TimelineRevealTarget): boolean;
+	restoreAt(top: number): void;
 	wheelBy(deltaY: number): void;
 	followLatest(): void;
 	positionSubmission(messageId: string): void;
@@ -379,6 +380,9 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 	useImperativeHandle(
 		ref,
 		() => ({
+			restoreAt(top) {
+				viewport.current?.restoreAt(top);
+			},
 			wheelBy(deltaY) {
 				if (deltaY !== 0) pendingSubmission.current = null;
 				viewport.current?.wheelBy(deltaY);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const webCss = readFileSync("src/renderer/src/web/web.css", "utf8");
 const webSidebar = readFileSync("src/renderer/src/web/WebSidebar.tsx", "utf8");
@@ -193,11 +194,19 @@ test("Web stream recovery wires runtimeBusy into every decision site", () => {
 // 回归：「加载更多」前插的是更早历史，入口必须在消息流顶部（往上滚到顶才碰得到），
 // 曾经渲染在列表底部（最新消息处），语义反了。
 test("Web load-more-history entry stays at the top of the message flow", () => {
-	const loadMoreIndex = webTimeline.indexOf("{/* 分页加载更多");
-	// 消息行现在由 <VirtualStack items={timelineEntries}> 渲染（虚拟化）；判据是「入口位置」，不是具体写法。
-	const entriesIndex = webTimeline.indexOf("items={timelineEntries}");
-	assert.ok(loadMoreIndex >= 0 && entriesIndex >= 0, "load-more block and entries render must exist");
-	assert.ok(loadMoreIndex < entriesIndex, "load-more must render BEFORE the message entries (top of flow)");
+	const { projectWebTimelineRows } = loadTsCommonJs("src/renderer/src/web/webTimelineRows.ts");
+	const entries = [
+		{ kind: "user", id: "older", text: "question" },
+		{ kind: "turn", id: "newer", turn: { messageIds: ["answer"] } },
+	];
+	const { rows } = projectWebTimelineRows(entries, { hasEarlier: true, empty: false, busyTail: false });
+	assert.deepEqual(
+		Array.from(rows, (row) => row.kind),
+		["leading", "entry", "entry", "tail"],
+		"load-more slot must precede message entries",
+	);
+	assert.match(webTimeline, /if \(row\.kind === "leading"\) \{[\s\S]*?onClick=\{onLoadMore\}/);
+	assert.match(webTimeline, /<FlatTimelineViewport[^>]*rows=\{projection\.rows\}[^>]*renderRow=\{renderRow\}/);
 	// 底部不再残留第二份加载更多入口。
 	assert.equal((webTimeline.match(/hasMoreHistory && \(/g) ?? []).length, 1);
 });

@@ -28,6 +28,7 @@ export interface TimelineJumpNavigationOptions {
 	ownerKey: string;
 	ownerKeyRef: RefObject<string>;
 	timelineRef: RefObject<HTMLElement | null>;
+	applyScrollTransaction: (top: number) => void;
 	combinedMessages: ChatMessage[];
 	browsePinRef: RefObject<BrowsePin | null>;
 	browsePinFrozenRef: RefObject<boolean>;
@@ -70,6 +71,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		ownerKey,
 		ownerKeyRef,
 		timelineRef,
+		applyScrollTransaction,
 		combinedMessages,
 		browsePinRef,
 		browsePinFrozenRef,
@@ -164,13 +166,13 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				}
 				frames += 1;
 				markProgrammaticScroll();
-				timeline.scrollTop = Math.max(0, timeline.scrollTop + decision.delta);
+				applyScrollTransaction(Math.max(0, timeline.scrollTop + decision.delta));
 				frame = requestAnimationFrame(step);
 			};
 			jumpSettleCancelRef.current = stop;
 			frame = requestAnimationFrame(step);
 		},
-		[cancelJumpSettle, markProgrammaticScroll],
+		[applyScrollTransaction, cancelJumpSettle, markProgrammaticScroll],
 	);
 	// 切会话/卸载时别让上一段收敛循环继续改写新会话的滚动位置。
 	useEffect(() => cancelJumpSettle, [ownerKey, cancelJumpSettle]);
@@ -196,10 +198,10 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			const atStart = !hasEarlierPages && combinedMessages[0]?.id === messageId;
 			const top = atStart ? 0 : Math.max(0, elementTop);
 			markProgrammaticScroll();
-			timeline.scrollTop = top;
+			applyScrollTransaction(top);
 			settleJumpTarget(timeline, messageId, atStart ? elementTop : 0);
 		},
-		[combinedMessages, hasEarlierPages, markProgrammaticScroll, settleJumpTarget],
+		[applyScrollTransaction, combinedMessages, hasEarlierPages, markProgrammaticScroll, settleJumpTarget],
 	);
 
 	const jumpToMessage = useCallback(

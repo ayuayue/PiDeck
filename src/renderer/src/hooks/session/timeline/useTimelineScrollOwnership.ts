@@ -122,8 +122,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	const pinViewportAfterPrepend = useCallback(
 		(nextTop: number) => {
 			markProgrammaticScroll(120);
-			const timeline = timelineRef.current;
-			if (timeline) timeline.scrollTop = nextTop;
+			flatTimelineRef.current?.restoreAt(nextTop);
 		},
 		[markProgrammaticScroll],
 	);

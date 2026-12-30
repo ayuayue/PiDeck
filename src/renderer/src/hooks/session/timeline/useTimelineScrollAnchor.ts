@@ -20,12 +20,13 @@ const BOTTOM_RESTORE_STABLE_FRAMES = 3;
 export interface TimelineScrollAnchorOptions {
 	messages: ChatMessage[];
 	ownerKey: string;
-	legacyOwnerKey: string;
+	emptyOwnerKey: string;
 	controllerEnabled: boolean;
 	effectiveWindowTurns: number;
 	/** 主 hook 渲染期同步写入：锚点保存必须与 DOM 实际渲染的窗口一致。 */
 	renderedWindowTurnsRef: RefObject<number>;
 	timelineRef: RefObject<HTMLElement | null>;
+	applyScrollTransaction: (top: number) => void;
 	ownerKeyRef: RefObject<string>;
 	autoScrollRef: RefObject<boolean>;
 	setAutoScroll: (following: boolean) => void;
@@ -72,11 +73,12 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 	const {
 		messages,
 		ownerKey,
-		legacyOwnerKey,
+		emptyOwnerKey,
 		controllerEnabled,
 		effectiveWindowTurns,
 		renderedWindowTurnsRef,
 		timelineRef,
+		applyScrollTransaction,
 		ownerKeyRef,
 		autoScrollRef,
 		setAutoScroll,
@@ -220,7 +222,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 	 *  250ms 持久化，避免将性能节流错误地用在跨会话正确性边界上。 */
 	const handleTimelineScroll = useCallback(() => {
 		const sessionId = ownerKeyRef.current;
-		if (!sessionId || sessionId === legacyOwnerKey) return;
+		if (!sessionId || sessionId === emptyOwnerKey) return;
 		// 事件内共用一份几何快照；同帧切走时也能保存旧会话位置。
 		// 贴底跟流时 computeCurrentAnchor 直接返回 null，此时不读缓存——流式输出的
 		// 每个 scroll 都不能为一份用不上的快照付 O(视口) 的布局读取。
@@ -249,7 +251,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 				persistCurrentAnchor(sessionId);
 			}, 250);
 		});
-	}, [autoScrollRef, browsePinFrozenRef, browsePinRef, computeCurrentAnchor, findBrowsePin, isTimelineAtBottom, legacyOwnerKey, ownerKeyRef, persistCurrentAnchor, programmaticScrollGuardRef, readVisibleRowsRef, timelineRef]);
+	}, [autoScrollRef, browsePinFrozenRef, browsePinRef, computeCurrentAnchor, findBrowsePin, isTimelineAtBottom, emptyOwnerKey, ownerKeyRef, persistCurrentAnchor, programmaticScrollGuardRef, readVisibleRowsRef, timelineRef]);
 
 	useEffect(
 		() => () => {
@@ -259,9 +261,9 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 	);
 
 	useLayoutEffect(() => {
-		if (ownerKey === legacyOwnerKey) return;
+		if (ownerKey === emptyOwnerKey) return;
 		ownerWindowTurnsRef.current.set(ownerKey, effectiveWindowTurns);
-	}, [effectiveWindowTurns, legacyOwnerKey, ownerKey]);
+	}, [effectiveWindowTurns, emptyOwnerKey, ownerKey]);
 
 	// 切走落盘：cleanup 把滚动时已算好的 ref 锚点写入 atom，不读 DOM
 	// （会话切换复用同一组件实例，cleanup 时 timeline children 可能已是新会话）。
@@ -277,7 +279,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 				window.clearTimeout(scrollSaveTimerRef.current);
 				scrollSaveTimerRef.current = undefined;
 			}
-			if (sessionId && sessionId !== legacyOwnerKey) {
+			if (sessionId && sessionId !== emptyOwnerKey) {
 				const anchor = currentAnchorRef.current;
 				const windowTurns = ownerWindowTurnsRef.current.get(sessionId);
 				// 锚点自带「滚动那一刻」的窗口（computeCurrentAnchor 写入）。切走瞬间，回底 effect
@@ -292,7 +294,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			}
 			currentAnchorRef.current = null;
 		};
-	}, [legacyOwnerKey, ownerKey, saveScrollAnchor]);
+	}, [emptyOwnerKey, ownerKey, saveScrollAnchor]);
 
 	useEffect(() => {
 		if (!controllerEnabled || restorePhase !== "pending") return;
@@ -402,7 +404,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 				const elTop = el.getBoundingClientRect().top - timeline.getBoundingClientRect().top + timeline.scrollTop;
 				markProgrammaticScroll();
 				const targetTop = Math.max(0, elTop - anchor.offsetTop);
-				timeline.scrollTop = targetTop;
+				applyScrollTransaction(targetTop);
 				// 恢复后的位置即当前锚点：即使恢复后用户未滚动就切走，cleanup
 				// 落盘的也是这份锚点（而不是误判为底部/空）。恢复前后的渲染窗口都
 				// 由 anchor.windowTurns 决定，因此 complete 不会再收缩 DOM 并截断 targetTop。
@@ -456,6 +458,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		isTimelineAtBottom,
 		loadMoreMessages,
 		markProgrammaticScroll,
+		applyScrollTransaction,
 		ownerKey,
 		ownerKeyRef,
 		pinFallbackHeightRef,

@@ -839,13 +839,13 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		</>
 	);
 	const page = {
-		older: controller.hasMoreMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePilotPage("older", readVisibleMessageIds, onApplied) : undefined,
-		newer: controller.hasNewerMessages && supportsTimelineNewerPage({ backend: session?.backend, sshLocator: session?.locator?.kind === "ssh" }) ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePilotPage("newer", readVisibleMessageIds, onApplied) : undefined,
-		noteDirection: controller.notePilotScrollDirection,
+		older: controller.hasMoreMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("older", readVisibleMessageIds, onApplied) : undefined,
+		newer: controller.hasNewerMessages && supportsTimelineNewerPage({ backend: session?.backend, sshLocator: session?.locator?.kind === "ssh" }) ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("newer", readVisibleMessageIds, onApplied) : undefined,
+		noteDirection: controller.noteScrollDirection,
 		isPagePending: controller.isPagePending,
 		navigationPending: loadingPilotSearch,
 		restoreEntry: controller.loadTimelineEntryPage,
-		latest: controller.hasNewerMessages ? controller.loadLatestTimelinePilotPage : undefined,
+		latest: controller.hasNewerMessages ? controller.loadLatestTimelinePage : undefined,
 		pending: isLoadingMoreMessages || loadingPilotSearch,
 		failure: controller.loadMoreError ?? undefined,
 	};

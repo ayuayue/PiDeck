@@ -5,7 +5,7 @@ import { desktopApi } from "../../../desktopApi";
 
 type DeferredText = { key: string; value: { status: "ready"; text: string } | { status: "unavailable" } };
 
-/** Unmigrated rows or a closed pilot may share the same cached page. Fetch
+/** Unmigrated rows or a closed session may share the same cached page. Fetch
  * deferred text only when that legacy result is mounted and disclosed. */
 export function useDeferredHistoryToolText(sessionId: string | undefined, message: ChatMessage, expanded: boolean) {
 	const queue = useContext(TimelineDemandContext);
