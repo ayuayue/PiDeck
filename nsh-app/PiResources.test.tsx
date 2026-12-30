@@ -1,0 +1,101 @@
+import { expect, test } from "nsh/test";
+import { buildServer, presets } from "./ui/mcpPresets";
+import { e2eTest } from "./testing/e2e";
+
+e2eTest("设置 · 内置 MCP 服务按需添加，保留已有配置", async d => {
+  await d.openSettings();
+  await d.tap("设置分类 MCP 与扩展");
+  await d.tap("内置服务");
+  await d.waitText("12306 购票查询");
+  await d.waitText("25 项");
+  await d.tap("添加 Context7");
+  await d.waitNoLabel("添加 Context7");
+  await d.waitText("已添加，重启 Agent 后生效");
+  await d.app.paste("label:搜索内置服务", { text: "测试网页" });
+  await d.waitNoLabel("添加 Exa Search");
+  await d.waitText("1 项");
+  await d.tap("添加 Playwright");
+  await d.tap("返回已配置");
+  await d.waitLabel("切换 browser");
+  await d.tap("编辑 playwright");
+  await d.waitLabel("资源内容");
+  const server = JSON.parse(d.app.value("label:资源内容") ?? "{}");
+  expect(server.command).toBe("npx");
+  expect(server.args).toEqual(["-y", "@playwright/mcp@latest"]);
+  await d.tap("取消");
+  await d.tap("编辑 context7");
+  await d.waitLabel("资源内容");
+  expect(JSON.parse(d.app.value("label:资源内容") ?? "{}").url).toBe("https://mcp.context7.com/mcp");
+  await d.tap("取消");
+  await d.tap("移除 context7");
+  await d.tap("确认移除");
+  await d.tap("内置服务");
+  await d.waitLabel("添加 Context7");
+  await d.waitNoLabel("添加 Playwright");
+  await d.waitText("已配置同名服务");
+});
+
+test("内置 MCP 凭证映射和必填校验", () => {
+  const server = (id: string, ...values: string[]) => buildServer(presets.find(s => s.id === id)!, values);
+  expect(new Set(presets.map(s => s.id.replace(/-/g, "_"))).size).toBe(25);
+  expect(server("github", "fixture").headers).toEqual({ Authorization: "Bearer fixture" });
+  expect(server("tencent-docs", "fixture").headers).toEqual({ Authorization: "fixture" });
+  expect(server("exa", "fixture").headers).toEqual({ "x-api-key": "fixture" });
+  expect(server("amap-maps", "a&b").url).toBe("https://mcp.amap.com/mcp?key=a%26b");
+  expect(server("dingtalk-mcp", "a", "b").env).toEqual({ DINGTALK_Client_ID: "a", DINGTALK_Client_Secret: "b" });
+  expect(server("lark-mcp", "a", "b").args?.slice(-4)).toEqual(["-a", "a", "-s", "b"]);
+  for (const input of ["", "!fixture", "a\nb"]) {
+    let rejected = false;
+    try { server("github", input); } catch { rejected = true; }
+    expect(rejected).toBe(true);
+  }
+});
+
+e2eTest("设置 · MCP 分类筛选、凭证保存与 OAuth 提示", async d => {
+  await d.openSettings();
+  await d.tap("设置分类 MCP 与扩展");
+  await d.tap("内置服务");
+  await d.tap("服务分类 协作");
+  await d.tap("配置 飞书 (Lark)");
+  await d.app.paste("label:飞书 App ID", { text: "demo" });
+  await d.tap("保存并添加");
+  await d.waitLabel("飞书 App Secret");
+  await d.app.paste("label:飞书 App Secret", { text: "fixture" });
+  await d.tap("保存并添加");
+  await d.waitText("已添加，重启 Agent 后生效");
+  await d.tap("配置 Notion");
+  await d.waitIncludes("pi mcp login notion");
+  await d.tap("取消");
+  await d.tap("返回已配置");
+  await d.tap("编辑 lark-mcp");
+  await d.waitLabel("资源内容");
+  expect(JSON.parse(d.app.value("label:资源内容") ?? "{}").args.slice(-4)).toEqual(["-a", "demo", "-s", "fixture"]);
+});
+
+e2eTest("设置 · MCP 与扩展：禁用、移除确认、扩展来源、技能与模板", async d => {
+  await d.openSettings();
+  await d.tap("设置分类 MCP 与扩展");
+  await d.tap("切换 browser");
+  await d.tap("刷新 Pi 资源");
+  await d.tap("移除 docs");
+  await d.tap("取消");
+  await d.tap("移除 docs");
+  await d.tap("确认移除");
+  await d.waitNoLabel("移除 docs");
+  await d.tap("Pi 扩展");
+  await d.waitText("npm:pi-tools");
+  await d.tap("技能");
+  await d.tap("切换 code-review");
+  await d.waitText("已禁用");
+  await d.tap("提示词");
+  await d.tap("新建提示词");
+  await d.app.paste("label:命令名称", { text: "audit" });
+  await d.app.paste("label:资源内容", { text: "检查 $ARGUMENTS" });
+  await d.tap("保存");
+  await d.waitText("/audit");
+  await d.tap("编辑 audit");
+  await d.waitLabel("资源内容");
+  if (d.app.value("label:资源内容") !== "检查 $ARGUMENTS") throw new Error("重新打开的提示词内容不一致");
+  await d.tap("取消");
+  await d.closeSettings();
+});

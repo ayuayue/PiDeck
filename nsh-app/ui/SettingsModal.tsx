@@ -54,6 +54,7 @@ import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 import { ModelSettingsSection } from "./ModelSettingsSection";
 import { Btn, Card, inputStyle, Row } from "./SettingsControls";
+import { PiResources } from "./PiResources";
 import { MemorySettings } from "./MemorySettings";
 import { RemoteSettings } from "./RemoteSettings";
 import { PluginSettings, pluginCopy } from "./plugins/PluginSettings";
@@ -61,10 +62,11 @@ import { remoteCopy } from "./remoteCopy";
 import type { remoteApi } from "./remoteApi";
 
 const SETTINGS_PAGE = { padding: SPACE.xl, gap: GAP.region } as const;
-const CATEGORIES: { id: Category | "remote" | "memory"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
+const CATEGORIES: { id: Category | "remote" | "memory" | "resources"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
   { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
   { id: "plugins", icon: Sparkles, ...pluginCopy.category },
   { id: "models", label: "模型与供应商", icon: Cpu, hint: "配置模型供应商、API 密钥、模型参数与默认模型", title: "模型与供应商", subtitle: "管理 pi 供应商、API 密钥、自定义模型与默认偏好" },
+  { id: "resources", icon: PackageCheck, label: "MCP 与扩展", title: "MCP 与扩展", hint: "配置 MCP 服务、Pi 扩展、技能和提示词", subtitle: "本机 Pi 用户配置 · 重新启动 Agent 后生效，项目配置可能覆盖这些设置" },
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
   { id: "memory", icon: Bookmark, label: "记忆", hint: "跨后端共享偏好与项目约定", title: "记忆", subtitle: "管理 Pi 与所有 ACP 工具共享的本地记忆" },
   { id: "remote", icon: MonitorSmartphone, ...remoteCopy.category },
@@ -227,7 +229,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const api = wb.api;
   const close = () => wb.settingsOpen.set(false);
 
-  const extraCategory = signal<"remote" | "memory" | null>(null);
+  const extraCategory = signal<"remote" | "memory" | "resources" | null>(null);
   const category = () => extraCategory() ?? wb.settingsCategory();
   const categoryOpacity = tabTransition(wb, category);
   const acpTab = signal<"tools" | "presets">("tools");
@@ -937,7 +939,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   accessibilityLabel={`设置分类 ${item.label}`}
                   tooltip={tip(p, item.hint)}
                   onPress={() => {
-                    if (item.id === "remote" || item.id === "memory") extraCategory.set(item.id);
+                    if (item.id === "remote" || item.id === "memory" || item.id === "resources") extraCategory.set(item.id);
                     else {
                       wb.settingsCategory.set(item.id);
                       extraCategory.set(null);
@@ -1027,6 +1029,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 </View>
               </View>
             )}
+          </If>
+
+          <If when={category() === "resources"}>
+            {() => <PiResources p={p} api={api} />}
           </If>
 
           <If when={category() === "memory"}>

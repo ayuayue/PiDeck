@@ -20,6 +20,7 @@ mod model;
 mod model_config;
 mod paste;
 mod paths;
+mod pi_resources;
 mod settings;
 mod store;
 mod terminal;

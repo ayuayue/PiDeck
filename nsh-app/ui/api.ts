@@ -979,6 +979,14 @@ export interface TerminalPollResponse {
   dropped: boolean;
 }
 
+export type PiResourceKind = "mcp" | "extensions" | "skills" | "prompts";
+export interface PiResource { id: string; name: string; detail: string; enabled?: boolean | null; package?: boolean; reference?: boolean }
+export type PiResourceAction = {
+  kind: PiResourceKind; action: "list" | "toggle" | "add" | "read" | "edit" | "remove";
+  version?: string; id?: string; enabled?: boolean; content?: string; description?: string; revision?: string;
+};
+export type PiResourceReply = { items: PiResource[]; version: string } | { content: string; revision?: string };
+
 export type MemoryAction =
   | { action: "list" }
   | { action: "configure"; enabled: boolean; learn: boolean }
@@ -1058,6 +1066,7 @@ export interface PideckApi {
   gitLog(projectId: string, limit?: number, skip?: number): Promise<GitLogResponse>;
   gitCommitDetail(projectId: string, hash: string): Promise<GitCommitDetail>;
   gitCommitDiff(projectId: string, hash: string, path?: string): Promise<GitDiff>;
+  piResources(input: PiResourceAction): Promise<PiResourceReply>;
   piStatus(): Promise<PiStatus>;
   piDetect?(input?: PiDetectInput): Promise<PiStatus>;
   chatOpen(
@@ -1213,6 +1222,7 @@ export const coreApi: PideckApi = {
     request<GitCommitDetail>("git.commitDetail", { projectId, hash }),
   gitCommitDiff: (projectId, hash, path) =>
     request<GitDiff>("git.commitDiff", { projectId, hash, ...(path ? { path } : {}) }),
+  piResources: (input) => request<PiResourceReply>("pi.resources", input),
   piStatus: () => request<PiStatus>("pi.status"),
   piDetect: (input = {}) => request<PiStatus>("pi.detect", input as Record<string, unknown>),
   chatOpen: (projectId, sessionFile, options) =>

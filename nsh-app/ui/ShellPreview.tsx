@@ -1161,7 +1161,36 @@ function fixtureExternalWrite(projectId: string, rawFile: string, content: strin
   };
 }
 
+const resources: Record<import("./api").PiResourceKind, import("./api").PiResource[]> = {
+  mcp: ["browser", "docs", "local-files"].map((id, i) => ({ id, name: id, detail: i === 1 ? "HTTP" : "stdio", enabled: i !== 2 })),
+  extensions: [
+    { id: "extensions/review/index.ts", name: "review", detail: "extensions/review/index.ts", enabled: true },
+    { id: "package:npm:pi-tools", name: "npm:pi-tools", detail: "Pi 包 · settings.json", package: true },
+  ],
+  skills: ["code-review", "project-conventions-for-a-very-long-local-workspace-name", "testing"].map(name => ({ id: "skills/" + name + "/SKILL.md", name, detail: "skills/" + name + "/SKILL.md", enabled: true })),
+  prompts: [{ id: "prompts/review.md", name: "review", detail: "prompts/review.md", enabled: true }],
+};
+const resourceBodies = new Map<string, string>();
 const api: PideckApi = {
+  piResources: async ({ kind, action, id = "", enabled, content = "" }) => {
+    const rows = resources[kind];
+    const index = rows.findIndex(row => row.id === id);
+    if (action === "read") return { content: resourceBodies.get(id) ?? (kind === "mcp" ? '{"url":"https://example.com/mcp"}' : "Review $ARGUMENTS"), revision: "1" };
+    if (action === "toggle") rows[index] = { ...rows[index], enabled };
+    if (action === "remove") rows.splice(index, 1);
+    if (action === "add" || action === "edit") {
+      if (kind === "mcp") {
+        const server = JSON.parse(content);
+        if (!server.url && !server.command) throw new Error("请填写 command 或 HTTP(S) url");
+      }
+      if (action === "add") {
+        if (index >= 0) throw new Error("名称已存在");
+        rows.push({ id, name: id, detail: kind === "mcp" ? (JSON.parse(content).url ? "HTTP" : "stdio") : kind, ...(kind === "extensions" ? { reference: true } : { enabled: true }) });
+      }
+      resourceBodies.set(id, content);
+    }
+    return { items: [...rows], version: "1" };
+  },
   memory: fixtureMemory,
   schedules: fixtureSchedules,
   projectWatch: async () => ({ ...fixtureWatch }),
