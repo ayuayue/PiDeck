@@ -7037,6 +7037,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.mobile.offline": "Reconnect this computer to Tailscale, then turn this on again.",
 	"settings.mobile.occupied": "Another service is using the connection port. Existing services are unchanged.",
 	"settings.mobile.serve": "Could not start a private connection. Check that your network allows Tailscale Serve and HTTPS, then retry.",
+	"settings.mobile.serveDisabled": "Serve / HTTPS certificates are not enabled for this Tailscale network (tailnet). Use “Open Tailscale setup page” below to enable them (or turn on Enable HTTPS under DNS in the admin console), then turn the switch on again.",
+	"settings.mobile.openServeSetup": "Open Tailscale setup page",
 	"settings.mobile.create": "Generate a new QR",
 	"settings.mobile.add": "Add a phone",
 	"settings.mobile.scan": "Scan with PiDeck Mobile, then match the number and approve on this computer",

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as nodeChildProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -240,4 +241,89 @@ test("startup error and early Serve exit clear the listener and do not poison la
 	assert.equal((await host.manage({ action: "status" })).issue, "serve");
 	assert.equal(host.listener.server, null);
 	await host.dispose();
+});
+
+function loadMobileServeWithChild(spawnImpl, commandImpl) {
+	const realTailscaleAccess = loadTsCommonJs("src/main/web/remoteAccess/tailscaleAccess.ts");
+	return loadTsCommonJs("src/main/web/remoteAccess/mobileServe.ts", {
+		stubs: {
+			"./tailscaleAccess": {
+				...realTailscaleAccess,
+				detectTailscaleBinary: () => join(tmpdir(), process.platform === "win32" ? "tailscale.exe" : "tailscale"),
+				defaultCommandFn: () => commandImpl,
+			},
+			"node:child_process": { ...nodeChildProcess, spawn: spawnImpl },
+		},
+	});
+}
+
+test("recognizes tailnet Serve/HTTPS disabled output and only keeps official Tailscale setup URLs", () => {
+	const { parseServeDisabledUrl } = mobileServe;
+	const official = "https://login.tailscale.com/f/serve?node=nRvaqssUch11CNTRL";
+	assert.equal(parseServeDisabledUrl(`Serve is not enabled on your tailnet.\nTo enable, visit:\n\n         ${official}\n`), official);
+	assert.equal(parseServeDisabledUrl(`https://evil.example/phish\nServe is not enabled on your tailnet. See ${official}`), official);
+	assert.equal(parseServeDisabledUrl("Serve is not enabled on your tailnet."), "https://login.tailscale.com/admin/dns");
+	assert.equal(parseServeDisabledUrl("serve: https not enabled on your tailnet"), "https://login.tailscale.com/admin/dns");
+	assert.equal(parseServeDisabledUrl(""), undefined);
+	assert.equal(parseServeDisabledUrl("permission denied: access to tailscaled socket denied"), undefined);
+	assert.equal(parseServeDisabledUrl("serve: port 18443 is already in use"), undefined);
+});
+
+test("openMobileServe fails fast on tailnet Serve disabled while the CLI stays alive and kills the child", async () => {
+	const official = "https://login.tailscale.com/f/serve?node=nRvaqssUch11CNTRL";
+	const banner = `Serve is not enabled on your tailnet.\nTo enable, visit:\n\n         ${official}\n`;
+	let killed = 0;
+	const open = loadMobileServeWithChild(
+		() => {
+			const child = Object.assign(new EventEmitter(), {
+				stdout: new EventEmitter(),
+				stderr: new EventEmitter(),
+				kill() {
+					killed++;
+					queueMicrotask(() => child.emit("close", null, "SIGTERM"));
+				},
+			});
+			queueMicrotask(() => {
+				// 跨 chunk 拆开输出，且进程像真实 tailscale 一样挂住不退出。
+				child.stdout.emit("data", banner.slice(0, 35));
+				child.stdout.emit("data", banner.slice(35));
+			});
+			return child;
+		},
+		async (args) => ({ stdout: args[0] === "status" ? JSON.stringify({ BackendState: "Running", Self: { ID: "node-1", Online: true, DNSName: dns + "." } }) : "{}", stderr: "" }),
+	).openMobileServe;
+	const started = Date.now();
+	await assert.rejects(
+		open(34567, () => {}, { warn() {} }),
+		(error) => error.issue === "serveDisabled" && error.setupUrl === official,
+	);
+	assert.ok(Date.now() - started < 4000, "must not wait for the 12s readiness timeout when tailnet Serve is disabled");
+	assert.equal(killed, 1);
+});
+
+test("MobileHost exposes serveSetupUrl only while serveDisabled is active and clears it on retry/disable", async (context) => {
+	let nextError = new MobileServeError("serveDisabled", "https://login.tailscale.com/f/serve?node=nRvaqssUch11CNTRL");
+	const host = new MobileHost(
+		{},
+		join(tmpdir(), "unused-serve-disabled-" + process.pid),
+		async () => assert.fail("unexpected public tunnel"),
+		async () => true,
+		async () => {
+			throw nextError;
+		},
+	);
+	context.after(() => host.dispose());
+	const failed = await host.manage({ action: "enable", channel: "tailscale" });
+	assert.equal(failed.issue, "serveDisabled");
+	assert.equal(failed.serveSetupUrl, "https://login.tailscale.com/f/serve?node=nRvaqssUch11CNTRL");
+	assert.equal((await host.manage({ action: "status" })).serveSetupUrl, failed.serveSetupUrl);
+	nextError = new MobileServeError("serve");
+	const generic = await host.manage({ action: "enable", channel: "tailscale" });
+	assert.equal(generic.issue, "serve");
+	assert.equal(generic.serveSetupUrl, undefined);
+	nextError = new MobileServeError("serveDisabled", "https://login.tailscale.com/admin/dns");
+	await host.manage({ action: "enable", channel: "tailscale" });
+	const disabled = await host.manage({ action: "disable" });
+	assert.equal(disabled.issue, undefined);
+	assert.equal(disabled.serveSetupUrl, undefined);
 });

@@ -72,7 +72,28 @@ export type MobileApkInfo = {
 export type MobileStatus = {
 	state: "disabled" | "unavailable" | "unconfigured" | "ready";
 	channel?: MobileChannel;
-	issue?: "missing" | "offline" | "occupied" | "serve" | "cloudMissing" | "cloudFailed" | "cloudLimited" | "cloudLimitedLocal" | "cloudProxyFailed" | "relayUnconfigured" | "relayInvalid" | "relayTokenRequired" | "relayMissing" | "relayAuth" | "relayFailed" | "relayPortBusy" | "publicRelayFailed" | "publicRelayAuth";
+	issue?:
+		| "missing"
+		| "offline"
+		| "occupied"
+		| "serve"
+		| "serveDisabled"
+		| "cloudMissing"
+		| "cloudFailed"
+		| "cloudLimited"
+		| "cloudLimitedLocal"
+		| "cloudProxyFailed"
+		| "relayUnconfigured"
+		| "relayInvalid"
+		| "relayTokenRequired"
+		| "relayMissing"
+		| "relayAuth"
+		| "relayFailed"
+		| "relayPortBusy"
+		| "publicRelayFailed"
+		| "publicRelayAuth";
+	/** `issue === "serveDisabled"` 时返回 tailnet 的 Tailscale 开启入口（仅 https://login.tailscale.com）。 */
+	serveSetupUrl?: string;
 	baseURL?: string;
 	devices: MobileDevice[];
 	invite?: MobileInvite;

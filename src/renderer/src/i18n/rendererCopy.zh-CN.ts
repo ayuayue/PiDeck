@@ -7004,6 +7004,8 @@ export const zhCN = {
 	"settings.mobile.offline": "电脑未连接到 Tailscale。连接后请重新开启。",
 	"settings.mobile.occupied": "连接端口已被其他服务占用。现有服务未改动。",
 	"settings.mobile.serve": "无法启用私有连接。请确认所在网络允许 Tailscale Serve 和 HTTPS 后重试。",
+	"settings.mobile.serveDisabled": "当前 Tailscale 网络（tailnet）尚未启用 Serve / HTTPS 证书。点下方「打开 Tailscale 开启页面」确认启用（或在管理后台 DNS 页开启 Enable HTTPS），再重新打开开关。",
+	"settings.mobile.openServeSetup": "打开 Tailscale 开启页面",
 	"settings.mobile.create": "重新生成二维码",
 	"settings.mobile.add": "添加手机",
 	"settings.mobile.scan": "用 PiDeck 手机端扫码，再在电脑上核对编号并允许连接",

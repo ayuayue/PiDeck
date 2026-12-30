@@ -8,10 +8,30 @@ import type { MobileStatus } from "../../../shared/types/mobilePairing";
 
 // A stable origin lets paired phones reconnect even when the loopback port changes.
 const port = "18443";
+const SERVE_SETUP_FALLBACK_URL = "https://login.tailscale.com/admin/dns";
+// `tailscale serve` prints this on stdout and keeps running when the tailnet has not enabled Serve/HTTPS.
+const SERVE_DISABLED_PATTERN = /serve is not enabled on your tailnet|https not enabled on (?:your )?tailnet|https certificates? (?:is |are )?not enabled/i;
 export class MobileServeError extends Error {
-	constructor(readonly issue: NonNullable<MobileStatus["issue"]>) {
+	constructor(
+		readonly issue: NonNullable<MobileStatus["issue"]>,
+		readonly setupUrl?: string,
+	) {
 		super(issue);
 	}
+}
+
+/** Recognize tailnet-level Serve/HTTPS disabled output; only keep https URLs on login.tailscale.com. */
+export function parseServeDisabledUrl(text: string): string | undefined {
+	if (!SERVE_DISABLED_PATTERN.test(text)) return undefined;
+	for (const match of text.matchAll(/https:\/\/login\.tailscale\.com\/[^\s"'<>]+/g)) {
+		try {
+			const url = new URL(match[0]);
+			if (url.protocol === "https:" && url.hostname === "login.tailscale.com" && !url.username && !url.password) return url.toString();
+		} catch {
+			// 尝试下一个候选链接
+		}
+	}
+	return SERVE_SETUP_FALLBACK_URL;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -77,7 +97,7 @@ export function mobileCloudflare(logger: AppLogger, resolveProxy: () => Promise<
 	};
 }
 
-export async function openMobileServe(localPort: number, disconnected: () => void) {
+export async function openMobileServe(localPort: number, disconnected: () => void, logger?: Pick<AppLogger, "warn">) {
 	const binary = detectTailscaleBinary();
 	if (!binary) throw new MobileServeError("missing");
 	const command = defaultCommandFn(binary);
@@ -94,18 +114,29 @@ export async function openMobileServe(localPort: number, disconnected: () => voi
 	inspectMobilePort(await status(), node.dnsName);
 	const target = "http://127.0.0.1:" + localPort;
 	// Foreground Serve is leased to this process. Closing it cannot delete another app's rule.
-	const child = spawn(binary, ["serve", "--https=" + port, target], { windowsHide: true, env: buildTailscaleChildEnv(process.env), stdio: "ignore" });
+	const child = spawn(binary, ["serve", "--https=" + port, target], { windowsHide: true, env: buildTailscaleChildEnv(process.env), stdio: ["ignore", "pipe", "pipe"] });
+	// 持续消费 stdout/stderr 防止管道写满卡住子进程；只保留尾部供诊断和识别。
+	let output = "";
+	let disabledUrl: string | undefined;
+	const collect = (chunk: Buffer | string) => {
+		output = (output + String(chunk)).slice(-8192);
+		if (!disabledUrl) disabledUrl = parseServeDisabledUrl(output);
+	};
+	child.stdout?.on("data", collect);
+	child.stderr?.on("data", collect);
 	let closed = false;
 	let stopping = false;
+	let exitCode: number | null = null;
 	const done = new Promise<void>((resolve) => {
-		const finish = () => {
+		const finish = (code: number | null = null) => {
+			exitCode = code ?? exitCode;
 			if (closed) return;
 			closed = true;
 			resolve();
 			if (!stopping) disconnected();
 		};
-		child.once("error", finish);
-		child.once("close", finish);
+		child.once("error", () => finish());
+		child.once("close", (code) => finish(typeof code === "number" ? code : null));
 	});
 	const stop = async () => {
 		stopping = true;
@@ -116,11 +147,15 @@ export async function openMobileServe(localPort: number, disconnected: () => voi
 		const deadline = Date.now() + 12000;
 		while (!closed && Date.now() < deadline) {
 			await delay(300);
+			if (disabledUrl) throw new MobileServeError("serveDisabled", disabledUrl);
+			if (closed) break;
 			if (!inspectMobilePort(await status(), node.dnsName, target)) continue;
 			const verified = await probe();
 			if (closed || verified.id !== node.id || verified.dnsName !== node.dnsName) break;
 			return { origin: "https://" + node.dnsName + ":" + port, stop };
 		}
+		if (disabledUrl) throw new MobileServeError("serveDisabled", disabledUrl);
+		logger?.warn("mobile-serve", "tailscale serve did not become ready", { exitCode, output: output.trim().slice(-2000) });
 		throw new MobileServeError("serve");
 	} catch (error) {
 		await stop();

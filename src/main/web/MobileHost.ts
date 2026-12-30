@@ -25,6 +25,7 @@ export class MobileHost {
 	private lease?: PublicRelayLease;
 	private channel: MobileChannel = "cloudflare";
 	private issue?: MobileStatus["issue"];
+	private serveSetupUrl?: string;
 	private pending = Promise.resolve();
 	private disposed = false;
 
@@ -63,6 +64,7 @@ export class MobileHost {
 	private async apply(input: MobileAction): Promise<MobileStatus> {
 		if (this.disposed || input.action === "disable") {
 			this.issue = undefined;
+			this.serveSetupUrl = undefined;
 			await this.close();
 		} else if (input.action === "relay-save") {
 			await this.saveRelay(input.relay);
@@ -73,9 +75,9 @@ export class MobileHost {
 			const cloud = this.channel === "cloudflare";
 			const relay = this.channel === "cloudflareRelay";
 			const official = this.channel === "publicRelay";
-			const open = cloud ? this.cloudflare : this.tailscale;
 			const failure = cloud ? "cloudFailed" : relay ? "relayFailed" : official ? "publicRelayFailed" : "serve";
 			this.issue = undefined;
+			this.serveSetupUrl = undefined;
 			const config = relay ? await this.relay?.config() : undefined;
 			if (relay && !config) {
 				this.issue = "relayUnconfigured";
@@ -97,13 +99,15 @@ export class MobileHost {
 						.then(async () => {
 							if (!lease || this.lease !== lease) return;
 							this.issue = cloud ? failure : relay || official ? failure : "offline";
+							this.serveSetupUrl = undefined;
 							await this.close();
 						})
 						.catch(() => {
 							this.issue = failure;
+							this.serveSetupUrl = undefined;
 						});
 				};
-				lease = official ? await this.publicRelay!(port, disconnected) : relay ? await this.relay!.open(config!, disconnected) : await open(port, disconnected, retryLocalProxy);
+				lease = official ? await this.publicRelay!(port, disconnected) : relay ? await this.relay!.open(config!, disconnected) : cloud ? await this.cloudflare(port, disconnected, retryLocalProxy) : await this.tailscale(port, disconnected);
 				this.lease = lease;
 				await this.pairing.selectChannel(cloud, relay ? config?.origin : official ? lease.origin : undefined);
 				if (this.disposed) await this.close();
@@ -116,9 +120,10 @@ export class MobileHost {
 				if (relay || official) this.pairing.endActivation();
 				await this.close();
 				this.issue = relayIssue(error) ?? publicRelayIssue(error) ?? (error instanceof MobileServeError ? error.issue : failure);
+				this.serveSetupUrl = error instanceof MobileServeError && this.issue === "serveDisabled" ? error.setupUrl : undefined;
 			}
 		}
-		return { ...(await this.listener.manageMobile(input)), issue: this.issue, channel: this.channel, ...(await this.relayInfo()) };
+		return { ...(await this.listener.manageMobile(input)), issue: this.issue, channel: this.channel, ...(this.issue === "serveDisabled" && this.serveSetupUrl ? { serveSetupUrl: this.serveSetupUrl } : {}), ...(await this.relayInfo()) };
 	}
 
 	private async startRelayPort(port: number) {
