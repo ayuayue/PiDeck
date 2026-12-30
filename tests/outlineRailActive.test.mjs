@@ -82,7 +82,7 @@ test("unknown active checkpoints do not highlight an unrelated rail tick", () =>
 	assert.equal(railActive.resolveVisibleRailActiveId("missing", createIndex(source), source), undefined);
 });
 
-const activeHookSource = readFileSync("src/renderer/src/components/session/timeline/useTimelineOutlineActiveId.ts", "utf8");
+const sharedViewportSource = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 const stageSource = readFileSync("src/renderer/src/components/session/SessionSurfaceStage.tsx", "utf8");
 const flatSource = readFileSync("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", "utf8");
 
@@ -94,11 +94,10 @@ test("equivalent outline values do not force a rail recomputation", () => {
 	assert.equal(railActive.areOutlineRailItemsEqual(previous, equivalent), true);
 	assert.equal(railActive.areOutlineRailItemsEqual(previous, changed), false);
 });
-test("outline hook caches content positions and rate-limits remeasurement", () => {
-	assert.match(activeHookSource, /const positionsRef = useRef/);
-	assert.match(activeHookSource, /CONTENT_MEASURE_INTERVAL_MS = 120/);
-	assert.match(activeHookSource, /resolveActiveOutlineItemId\(\s*positionsRef\.current/);
-	assert.match(activeHookSource, /contentResizeObserver\?\.observe\(content\)/);
+test("outline consumes the shared committed layout without its own DOM measurement", () => {
+	assert.match(sharedViewportSource, /publishOutline\(paint\)/);
+	assert.match(sharedViewportSource, /projectOutlineRailPositions\(layout/);
+	assert.doesNotMatch(sharedViewportSource, /measureOutlineItemPositions|CONTENT_MEASURE_INTERVAL_MS/);
 });
 
 test("rail wheel input goes directly to the single viewport handle", () => {

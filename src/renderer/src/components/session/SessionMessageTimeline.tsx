@@ -112,6 +112,8 @@ export type SessionMessageTimelineProps = TimelineInteractionProps & {
 	readingViewport?: RefObject<HTMLElement | null>;
 	flatRef?: RefObject<SessionTimelineViewportHandle | null>;
 	onFlatViewport?: (node: HTMLDivElement | null) => void;
+	outlineItems?: import("./timeline/outlineRailActive").OutlineRailItem[];
+	onOutlineActiveId?: (id: string | undefined) => void;
 	onFlatFollowing?: (following: boolean) => void;
 };
 
@@ -855,6 +857,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					ref={viewportHandleRef}
 					className={cn("message-timeline-host relative h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
 					onViewport={props.onFlatViewport}
+					outlineItems={props.outlineItems}
+					onOutlineActiveId={props.onOutlineActiveId}
 					onFollowing={props.onFlatFollowing}
 					liveRunId={isTurnRunning ? latestAgentRunId : undefined}
 					openAtEnd={!controller.hasNewerMessages}

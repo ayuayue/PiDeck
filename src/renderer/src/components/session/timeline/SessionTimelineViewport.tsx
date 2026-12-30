@@ -25,6 +25,7 @@ import type { FlatTimelineViewportHandle } from "./FlatTimelineViewport";
 import { historyPagePins, readStoredHistoryClampedWheel, readStoredHistoryPageIntent, advanceStoredHistoryPageTicket, resolveInitialStoredHistoryPageIntent, type StoredHistoryPageDirection } from "./storedHistoryPageIntent";
 import { findTimelineRevealRow, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, type TimelineRevealTarget } from "../../../hooks/timeline/timelineRevealChannel";
 import { readTimelineLayoutAnchor, storedReadingCandidates, type TimelinePaintWindow } from "./timelineRowGeometry";
+import { projectOutlineRailPositions, resolveActiveOutlineItemId, type OutlineRailItem } from "./outlineRailActive";
 import { historyPageLead } from "../../../hooks/timeline/autoExpandThreshold";
 import { findTimelineRoot, timelineRevealAncestors, type TimelineNodeLocator } from "./timelineTreeNavigation";
 import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
@@ -48,7 +49,6 @@ function traceScopedTimeline(detail: object) {
 
 export interface SessionTimelineViewportHandle {
 	reveal(target: TimelineRevealTarget): boolean;
-	isReadingPositionPending(): boolean;
 	hasSavedReadingPosition(): boolean;
 	wheelBy(deltaY: number): void;
 	followLatest(): void;
@@ -70,6 +70,8 @@ interface SessionTimelineViewportProps {
 	liveRunId?: string;
 	openAtEnd?: boolean;
 	onViewport?: (node: HTMLDivElement | null) => void;
+	outlineItems?: readonly OutlineRailItem[];
+	onOutlineActiveId?: (id: string | undefined) => void;
 	onRevealTimeout?: () => void;
 	onFollowing?: (following: boolean) => void;
 	items: readonly RenderMessage[];
@@ -105,6 +107,8 @@ export function SessionTimelineViewport({
 	liveRunId,
 	openAtEnd,
 	onViewport,
+	outlineItems,
+	onOutlineActiveId,
 	onRevealTimeout,
 	onFollowing,
 	items,
@@ -252,6 +256,7 @@ export function SessionTimelineViewport({
 			if (page[direction] && !page.failure && !page.navigationPending && distance <= historyPageLead(paint.viewportHeight, paint.layout.height, direction)) page.warm(direction);
 		}
 		previousPaint.current = paint;
+		publishOutline(paint);
 		const initialIntent = resolveInitialStoredHistoryPageIntent(requestedDirection, {
 			movement,
 			initialFollow: following.current && !initialShortFillAttempted.current,
@@ -320,6 +325,33 @@ export function SessionTimelineViewport({
 	const project = useMemo(createHistoryProjector, []);
 	const liveTextActive = useAtomValue(liveTextActiveBySessionAtom(sessionId));
 	const { tree, material, replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
+	const outlinePositions = useMemo(() => {
+		const byLayout = new WeakMap<TimelinePaintWindow["layout"], ReturnType<typeof projectOutlineRailPositions>>();
+		return (layout: TimelinePaintWindow["layout"]) => {
+			let positions = byLayout.get(layout);
+			if (!positions) {
+				positions = projectOutlineRailPositions(layout, outlineItems ?? [], byEntry, byMessage);
+				byLayout.set(layout, positions);
+			}
+			return positions;
+		};
+	}, [byEntry, byMessage, outlineItems]);
+	const publishOutline = useCallback(
+		(paint: TimelinePaintWindow) => {
+			if (!onOutlineActiveId || page.navigationPending || restoreRequest.current || paint.viewportHeight <= 0) return;
+			onOutlineActiveId(
+				resolveActiveOutlineItemId(outlinePositions(paint.layout), paint.scrollTop + 28, {
+					scrollTop: paint.scrollTop,
+					clientHeight: paint.viewportHeight,
+					scrollHeight: paint.layout.height + (paint.trailingSpacePx ?? 0),
+				}),
+			);
+		},
+		[onOutlineActiveId, outlinePositions, page.navigationPending],
+	);
+	useLayoutEffect(() => {
+		if (previousPaint.current) publishOutline(previousPaint.current);
+	}, [publishOutline]);
 	const tryPositionSubmission = useCallback(() => {
 		const messageId = pendingSubmission.current;
 		if (!messageId || page.latest) return;
@@ -400,7 +432,6 @@ export function SessionTimelineViewport({
 	useImperativeHandle(
 		ref,
 		() => ({
-			isReadingPositionPending: () => Boolean(restoreRequest.current || carry.current),
 			hasSavedReadingPosition: () => readingStore.get(timelineReadingByBranchAtom).has(branchKey),
 			wheelBy(deltaY) {
 				if (deltaY !== 0) pendingSubmission.current = null;

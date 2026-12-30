@@ -13,7 +13,6 @@ import { TurnScrollbar } from "./timeline/TurnScrollbar";
 import { OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
 import { areOutlineRailItemsEqual, createOutlineItemIndex, resolveVisibleRailActiveId } from "./timeline/outlineRailActive";
-import { useTimelineOutlineActiveId } from "./timeline/useTimelineOutlineActiveId";
 import { useLazyValue } from "../../lib/hooks/use-render-reuse";
 import { useAtomValue } from "jotai";
 import type { TpsDisplayMode } from "../../../../shared/types/settings";
@@ -1125,7 +1124,8 @@ type ConversationOutlineProps = {
 	newer?: boolean;
 	className?: string;
 	directoryKey?: string;
-	isReadingRowFrozen?: () => boolean;
+	activeOutlineId?: string;
+	onActiveOutlineId: (id: string | undefined) => void;
 	timelineRef?: RefObject<HTMLElement | null>;
 	onTimelineWheel?: (deltaY: number, precise?: boolean) => void;
 	items: Array<{ id: string; role: string; title: string; time: string; pending?: boolean }>;
@@ -1134,7 +1134,8 @@ type ConversationOutlineProps = {
 
 function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, next: ConversationOutlineProps): boolean {
 	return (
-		previous.isReadingRowFrozen === next.isReadingRowFrozen &&
+		previous.activeOutlineId === next.activeOutlineId &&
+		previous.onActiveOutlineId === next.onActiveOutlineId &&
 		previous.directoryKey === next.directoryKey &&
 		previous.older === next.older &&
 		previous.newer === next.newer &&
@@ -1148,7 +1149,7 @@ function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, ne
 
 function ConversationOutlineView(props: ConversationOutlineProps) {
 	// The visible timeline checkpoint owns rail feedback; clicking a tick updates it immediately.
-	const [railActiveId, setRailActiveId] = useTimelineOutlineActiveId(props.timelineRef, props.items, props.isReadingRowFrozen);
+	const { activeOutlineId: railActiveId, onActiveOutlineId: setRailActiveId } = props;
 	// 展开态是临时查看行为，不做持久化：每次开应用都弹一个 288px 面板挡正文，
 	// 用户第一反应是「我没点它」。收起即回到刻度条。
 	const [expanded, setExpanded] = useState(false);

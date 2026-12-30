@@ -369,7 +369,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		[hasNewerPages, reportFollow],
 	);
 
-	const isReadingRowFrozen = useCallback(() => flatTimelineRef.current?.isReadingPositionPending() === true, [flatTimelineRef]);
 	return {
 		timelineRef,
 		messages,
@@ -401,7 +400,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			else void warmNewerPage();
 		},
 		isSurfaceLoading,
-		isReadingRowFrozen,
 		knownEmpty,
 		reloadFromDisk,
 		startDshHostAndReload,

@@ -15,7 +15,6 @@ import { replaceExpandedRefBlocksWithLabels } from "../../../../shared/expandedR
 import { Button } from "../ui-shadcn/button";
 import { chatContentWidthStyle } from "./chatContentWidth";
 import { getI18nLocale, t, type TranslationKey } from "../../i18n";
-import type { AgentRunItem } from "./timeline/types";
 import { ConversationOutline } from "./SurfaceComponents";
 import { areOutlineRailItemsEqual } from "./timeline/outlineRailActive";
 
@@ -73,6 +72,13 @@ export function SessionSurfaceStage(props: {
 		[directory, getI18nLocale()],
 	);
 	const railItems = useMemo(() => mergeOutlineRailItems(outlineItems, directoryRailItems), [outlineItems, directoryRailItems]);
+	const [outlineActive, setOutlineActive] = useState<{ sessionId: string; id: string | undefined }>();
+	const reportOutlineActive = useCallback(
+		(id: string | undefined) => {
+			setOutlineActive((prior) => (prior?.sessionId === sessionId && prior.id === id ? prior : { sessionId, id }));
+		},
+		[sessionId],
+	);
 	// 由同一控制器处理双向精确条目读取，导轨仅解析目标身份。
 	const pendingRailJump = useCallback(
 		(id: string) => {
@@ -124,7 +130,8 @@ export function SessionSurfaceStage(props: {
 			<ConversationOutline
 				older={sessionTimeline.hasMoreMessages}
 				newer={sessionTimeline.hasNewerMessages}
-				isReadingRowFrozen={sessionTimeline.isReadingRowFrozen}
+				activeOutlineId={outlineActive?.sessionId === sessionId ? outlineActive.id : undefined}
+				onActiveOutlineId={reportOutlineActive}
 				directoryKey={directory.length ? sessionId : undefined}
 				className="session-outline-pane"
 				timelineRef={outlineViewport}
@@ -133,7 +140,7 @@ export function SessionSurfaceStage(props: {
 				onJump={pendingRailJump}
 			/>
 			<ReadingSession value={sessionId}>
-				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} readingViewport={outlineViewport} flatRef={flat} onFlatViewport={attachFlatViewport} onFlatFollowing={reportFlatFollow} />
+				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} readingViewport={outlineViewport} flatRef={flat} onFlatViewport={attachFlatViewport} onFlatFollowing={reportFlatFollow} outlineItems={railItems} onOutlineActiveId={reportOutlineActive} />
 			</ReadingSession>
 
 			{showScrollToBottom && (

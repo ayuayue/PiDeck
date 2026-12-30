@@ -25,9 +25,7 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	"./timeline/autoExpandThreshold": { TURN_WINDOW_AUTO_EXPAND_THRESHOLD: 120, resolveAutoExpandThreshold: (h) => Math.max(120, Math.round(h * 0.4)) },
 	// 纯策略模块（2026-12 从控制器提出）：贴底判定 / owner 判据 / runtime 忙碌都在这里，
 	// 本文件直接断言它们，编译真模块（stub 成 {} 会让断言打在 undefined 上）。
-	"./session/timeline/timelineSurfacePolicy": compile("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts", {
-		"../../timeline/useVisibleTimelineRows": compile("src/renderer/src/hooks/timeline/useVisibleTimelineRows.ts", { react: {} }),
-	}),
+	"./session/timeline/timelineSurfacePolicy": compile("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts", {}),
 });
 
 test("A to B owner switch renders B's initial page without A visibleCount or loading", () => {

@@ -4,6 +4,17 @@
  * Positions are measured in timeline content coordinates, so scroll handling can
  * locate the active checkpoint without reading message DOM geometry every frame.
  */
+import type { TimelineRowLayout } from "./timelineRowGeometry";
+
+export function projectOutlineRailPositions(layout: Pick<TimelineRowLayout, "topOf">, items: readonly { id: string; entryId?: string }[], byEntry: Pick<ReadonlyMap<string, string>, "get">, byMessage: Pick<ReadonlyMap<string, string>, "get">): OutlineItemPosition[] {
+	const positions: OutlineItemPosition[] = [];
+	for (const item of items) {
+		const row = (item.entryId ? byEntry.get(item.entryId) : undefined) ?? byMessage.get(item.id);
+		const top = row === undefined ? undefined : layout.topOf(row);
+		if (top !== undefined && Number.isFinite(top)) positions.push({ id: item.id, top });
+	}
+	return positions.sort((left, right) => left.top - right.top);
+}
 export type OutlineItemWithId = {
 	id: string;
 };

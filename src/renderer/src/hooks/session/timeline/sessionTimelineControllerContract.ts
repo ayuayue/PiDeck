@@ -49,7 +49,6 @@ export type SessionTimelineController = {
 	 * SessionView 用它在历史会话加载期仍挂底部 composer，避免 1 面板 Group 吃到 2 值布局缓存。
 	 */
 	isSurfaceLoading: boolean;
-	isReadingRowFrozen: () => boolean;
 	/** 跳转锚点（state）：窗口依它切到目标轮，ref 变化不会触发渲染。 */
 	/** 本栏粘住的空会话：预热写 filePath/dshSessionId 后仍不闪历史骨架。 */
 	knownEmpty: boolean;
