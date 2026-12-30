@@ -413,5 +413,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 	ipcMain.handle(ipcChannels.sessionsCatalogReadMessagePage, (_event, rawSessionId: unknown, rawBefore?: unknown, rawPageSize?: unknown, rawOptions?: unknown) =>
 		readMessagePage(rawSessionId, rawBefore, rawPageSize, rawOptions),
 	);
-	registerSessionTimelineNodeIpc(deps, (sessionId, entryId) => readMessagePage(sessionId, undefined, 1, { beforeEntryId: entryId, entryOnly: true }));
+	registerSessionTimelineNodeIpc(deps, (sessionId, entryId, role) =>
+		readMessagePage(sessionId, undefined, 1, role === "tool" ? { beforeEntryId: entryId, entryOnly: true } : { beforeEntryId: entryId, includeBeforeEntry: true }),
+	);
 }
