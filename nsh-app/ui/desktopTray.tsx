@@ -13,7 +13,9 @@ import {
   type TrayTitleRun,
   type WindowRef,
 } from "nsh/desktop";
-import trayColorIcon from "../assets/pideck-app-icon.svg";
+// Windows 的 nsh 运行时会把 SVG 托盘图标按单色模板（依据 SystemUsesLightTheme）染色；
+// 带不透明圆角底的 SVG 会被整块染成纯黑/纯白方块，因此非 macOS 平台必须使用彩色位图 PNG。
+import trayColorIcon from "../assets/pideck-app-icon.png";
 import trayTemplateIcon from "../assets/pideck-tray-template.svg";
 import { SPACE, THEME_OPTIONS, themeOption } from "./theme";
 import {
@@ -28,6 +30,10 @@ import {
 import type { Workbench } from "./workbench";
 
 export const TRAY_POPOVER_WINDOW_ID = "tray-popover";
+
+export function selectTrayIcon(os: string) {
+  return os === "macos" ? trayTemplateIcon : trayColorIcon;
+}
 
 type TrayApplicationApi = Pick<typeof Application, "quit" | "setQuitMode" | "on">;
 type TrayWindowApi = Pick<typeof Window, "open" | "get">;
@@ -415,7 +421,7 @@ export function installDesktopTray(wb: Workbench, deps: DesktopTrayDeps = {}): D
   function buildOptions(): TrayOptions {
     const summary = buildTraySummary(wb, os);
     return {
-      icon: os === "macos" ? trayTemplateIcon : trayColorIcon,
+      icon: selectTrayIcon(os),
       tooltip: summary.tooltip,
       title: summary.title,
       menu: buildTrayMenu(wb, actions),

@@ -1,7 +1,13 @@
 import { expect, open, test } from "nsh/test";
 import type { Display } from "nsh/desktop";
 import type { ChatRuntime, Project, Session } from "./ui/api";
-import { buildTrayMenu, buildTraySummary, computeTrayPopoverOrigin, TRAY_POPOVER_WINDOW_ID } from "./ui/desktopTray";
+import {
+  buildTrayMenu,
+  buildTraySummary,
+  computeTrayPopoverOrigin,
+  selectTrayIcon,
+  TRAY_POPOVER_WINDOW_ID,
+} from "./ui/desktopTray";
 import { GAP, SPACE } from "./ui/spacing";
 import {
   estimateTrayPopoverHeight,
@@ -57,6 +63,12 @@ test("托盘间距令牌遵循 4 点网格，且严格满足格式塔组内小�
   expect(TRAY_SPACING.rowPadY < TRAY_SPACING.rowPadX).toBe(true);
   expect(TRAY_SPACING.rowPadX < TRAY_SPACING.shellPadX).toBe(true);
   expect(estimateTrayPopoverHeight(3, 4) % 4).toBe(0);
+});
+
+test("Windows 托盘图标使用彩色 PNG（避免 SVG 被当模板染黑），macOS 使用单色模板 SVG", () => {
+  expect(selectTrayIcon("windows").url.endsWith("pideck-app-icon.png")).toBe(true);
+  expect(selectTrayIcon("linux").url.endsWith("pideck-app-icon.png")).toBe(true);
+  expect(selectTrayIcon("macos").url.endsWith("pideck-tray-template.svg")).toBe(true);
 });
 
 test("托盘浮窗定位贴靠图标边缘、适配多屏并严守可见安全区", () => {
