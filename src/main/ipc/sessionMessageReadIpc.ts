@@ -14,6 +14,7 @@ import { missingSessionFilePage } from "../sessions/sessionFileMissingPage";
 import { downgradeRunningStartedBefore, downgradeStaleRunning } from "../pi/derivedSubagents";
 import { isRecord, parseSessionId } from "./sessionIpcInputGuards";
 import { materializedTimelinePage } from "../sessions/materializedTimelinePage";
+import { indexMaterializedTimelineProcesses } from "../sessions/materializedTimelineProcesses";
 import type { SessionIpcDeps, DshBackendIpcDeps } from "./sessionIpc";
 import { registerSessionTimelineNodeIpc } from "./sessionTimelineNodeIpc";
 
@@ -318,7 +319,11 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 				throw error;
 			}
 		}
-		if (entry?.backend === "acp") return materializedTimelinePage((await readAcpMessages?.(entry.acpSessionId ?? "")) ?? [], before, pageSize, options);
+		if (entry?.backend === "acp") {
+			const messages = (await readAcpMessages?.(entry.acpSessionId ?? "")) ?? [];
+			const source = options?.entryOnly ? messages : indexMaterializedTimelineProcesses(messages).messages;
+			return materializedTimelinePage(source, before, pageSize, options);
+		}
 		// 顺序要求（2026-10 修复）：本机路径解析必须在远端分流之后 —— ssh 条目的 filePath 在规范化时
 		// 已被清空，一旦远端分支被挪到它后面就会变成不可达的死代码。合并后本机路径就是 dev 的
 		// `entry.filePath`（不再额外调 localSessionFilePath：它对 ssh 抛稳定码，且夹具无需提供该端口）。
@@ -410,10 +415,13 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			throw error;
 		}
 	}
-	ipcMain.handle(ipcChannels.sessionsCatalogReadMessagePage, (_event, rawSessionId: unknown, rawBefore?: unknown, rawPageSize?: unknown, rawOptions?: unknown) =>
-		readMessagePage(rawSessionId, rawBefore, rawPageSize, rawOptions),
-	);
-	registerSessionTimelineNodeIpc(deps, (sessionId, entryId, role) =>
-		readMessagePage(sessionId, undefined, 1, role === "tool" ? { beforeEntryId: entryId, entryOnly: true } : { beforeEntryId: entryId, includeBeforeEntry: true }),
+	ipcMain.handle(ipcChannels.sessionsCatalogReadMessagePage, (_event, rawSessionId: unknown, rawBefore?: unknown, rawPageSize?: unknown, rawOptions?: unknown) => readMessagePage(rawSessionId, rawBefore, rawPageSize, rawOptions));
+	registerSessionTimelineNodeIpc(
+		deps,
+		(sessionId, entryId, role) => readMessagePage(sessionId, undefined, 1, role === "tool" ? { beforeEntryId: entryId, entryOnly: true } : { beforeEntryId: entryId, includeBeforeEntry: true }),
+		async (entry) => {
+			if (entry.backend !== "acp" || !entry.acpSessionId || !readAcpMessages) return undefined;
+			return indexMaterializedTimelineProcesses(await readAcpMessages(entry.acpSessionId)).index;
+		},
 	);
 }

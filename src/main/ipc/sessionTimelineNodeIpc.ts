@@ -1,6 +1,7 @@
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import type { TimelineNodeReply, TimelineNodeRequest } from "../../shared/timelineNodeReads";
+import type { TimelineProcessIndex } from "../sessions/timelineProcessIndex";
 import type { SessionMessagePage } from "../../shared/types";
 import { isRecord, parseSessionId } from "./sessionIpcInputGuards";
 import type { SessionMessageReadIpcDeps } from "./sessionMessageReadIpc";
@@ -39,20 +40,38 @@ function sameTimelineSource(before: CatalogEntry, after: CatalogEntry | undefine
 export function registerSessionTimelineNodeIpc(
 	{ sessionCatalog, agentManager }: Pick<SessionMessageReadIpcDeps, "sessionCatalog" | "agentManager">,
 	readBodyPage: (sessionId: string, entryId: string, role: "tool" | "assistant") => Promise<SessionMessagePage>,
+	readProcessIndex?: (entry: CatalogEntry) => Promise<TimelineProcessIndex | undefined>,
 ) {
 	ipcMain.handle(ipcChannels.sessionsCatalogReadTimelineNode, async (_event, rawSessionId: unknown, rawRequest: unknown): Promise<TimelineNodeReply> => {
 		const sessionId = parseSessionId(rawSessionId);
 		const request = parseTimelineNodeRequest(rawRequest);
 		const entry = sessionCatalog.get(sessionId);
 		if (!entry?.filePath || entry.locator?.kind === "ssh" || (entry.backend !== undefined && entry.backend !== "pi")) {
-			if (!entry || (request.kind !== "tool-result" && request.kind !== "assistant-body")) return { kind: "unsupported" };
+			if (!entry) return { kind: "unsupported" };
+			if (request.kind !== "tool-result" && request.kind !== "assistant-body") {
+				const index = await readProcessIndex?.(entry);
+				if (!index) return { kind: "unsupported" };
+				const { kind } = request;
+				if (!sameTimelineSource(entry, sessionCatalog.get(sessionId))) {
+					return kind === "groups" ? { kind, value: [] } : { kind, value: { status: "stale" } };
+				}
+				if (kind === "groups") return { kind, value: index.groupsForReply(request.replyId) };
+				if (kind === "children") return { kind, value: index.children(request, request.start, request.count) };
+				const head = index.toolHead(request);
+				if (kind === "tool-header") return { kind, value: head };
+				if (head.status !== "ok") return { kind, value: head };
+				const message = head.value.message;
+				if (!message) return { kind, value: { status: "not-found" } };
+				const fullText = message.meta?.fullText;
+				return { kind, value: { status: "ok", value: { text: typeof fullText === "string" ? fullText : message.text } } };
+			}
 			const role = request.kind === "tool-result" ? "tool" : "assistant";
 			const page = await readBodyPage(sessionId, request.entryId, role);
 			if (!sameTimelineSource(entry, sessionCatalog.get(sessionId))) return { kind: request.kind, value: { status: "stale" } };
 			const message = page.messages.find((item) => item.role === role && item.meta?.entryId === request.entryId);
 			if (!message) return { kind: request.kind, value: { status: "not-found" } };
 			const fullText = message.meta?.fullText;
-			const text = request.kind === "assistant-body" ? (request.part === "thinking" ? message.thinking ?? "" : message.text) : typeof fullText === "string" ? fullText : message.text;
+			const text = request.kind === "assistant-body" ? (request.part === "thinking" ? (message.thinking ?? "") : message.text) : typeof fullText === "string" ? fullText : message.text;
 			return { kind: request.kind, value: { status: "ok", value: { text } } };
 		}
 		const reader = agentManager.timelineNodes;

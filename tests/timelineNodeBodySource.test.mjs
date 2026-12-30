@@ -2,30 +2,28 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function harness(entry, readBodyPage) {
+function harness(entry, readBodyPage, readProcessIndex) {
 	let source = entry;
 	let handle;
 	const { registerSessionTimelineNodeIpc } = loadTsCommonJs("src/main/ipc/sessionTimelineNodeIpc.ts", {
 		stubs: { electron: { ipcMain: { handle: (_channel, callback) => (handle = callback) } } },
 	});
-	registerSessionTimelineNodeIpc({ sessionCatalog: { get: () => ({ ...source }) }, agentManager: {} }, readBodyPage);
+	registerSessionTimelineNodeIpc({ sessionCatalog: { get: () => ({ ...source }) }, agentManager: {} }, readBodyPage, readProcessIndex);
 	return { read: (request) => handle(null, "session", request), switchSource: (next) => (source = next) };
 }
 
 test("assistant body requests use the same addressed history for SSH, ACP and DSH", async () => {
-	for (const source of [
-		{ locator: { kind: "ssh", hostId: "test", remotePath: "/session" } },
-		{ backend: "acp", acpSessionId: "external" },
-		{ backend: "dsh", dshSessionId: "external" },
-	]) {
+	for (const source of [{ locator: { kind: "ssh", hostId: "test", remotePath: "/session" } }, { backend: "acp", acpSessionId: "external" }, { backend: "dsh", dshSessionId: "external" }]) {
 		const session = harness({ id: "session", ...source }, async (id, entryId, role) => {
 			assert.equal(id, "session");
 			assert.equal(entryId, "answer");
 			assert.equal(role, "assistant");
-			return { messages: [
-				{ role: "tool", meta: { entryId: "answer" }, text: "unrelated" },
-				{ role: "assistant", meta: { entryId: "answer" }, text: "final", thinking: "thought" },
-			] };
+			return {
+				messages: [
+					{ role: "tool", meta: { entryId: "answer" }, text: "unrelated" },
+					{ role: "assistant", meta: { entryId: "answer" }, text: "final", thinking: "thought" },
+				],
+			};
 		});
 		const answer = await session.read({ kind: "assistant-body", entryId: "answer", part: "text" });
 		const thought = await session.read({ kind: "assistant-body", entryId: "answer", part: "thinking" });
@@ -34,9 +32,42 @@ test("assistant body requests use the same addressed history for SSH, ACP and DS
 	}
 });
 
+test("ACP process nodes use the same revision for group, children, header and body IPC", async () => {
+	const { indexMaterializedTimelineProcesses } = loadTsCommonJs("src/main/sessions/materializedTimelineProcesses.ts");
+	const make = (text) =>
+		indexMaterializedTimelineProcesses([
+			{ id: "u", role: "user", text: "go", timestamp: 1 },
+			{ id: "tool", role: "tool", text: "summary", timestamp: 2, meta: { toolName: "read", fullText: text } },
+			{ id: "done", role: "assistant", text: "done", timestamp: 3, stopReason: "stop" },
+		]).index;
+	let index = make("body");
+	const session = harness(
+		{ id: "session", backend: "acp", acpSessionId: "source" },
+		() => assert.fail("process requests do not open another page"),
+		async () => index,
+	);
+	const {
+		value: [group],
+	} = await session.read({ kind: "groups", replyId: "tool" });
+	const ref = { groupId: group.groupId, revision: group.revision };
+	const children = await session.read({ kind: "children", ...ref, start: 0, count: 2 });
+	assert.equal(children.value.value.slots[0].entryId, "tool");
+	const header = await session.read({ kind: "tool-header", ...ref, entryId: "tool" });
+	assert.equal(header.value.value.toolName, "read");
+	const body = await session.read({ kind: "tool-body", ...ref, entryId: "tool" });
+	assert.equal(body.value.value.text, "body");
+	index = make("revised");
+	assert.equal((await session.read({ kind: "tool-header", ...ref, entryId: "tool" })).value.status, "stale");
+});
 test("a body from the previous source cannot be applied after a catalog rebind", async () => {
 	let respond;
-	const session = harness({ id: "session", backend: "dsh", dshSessionId: "original" }, () => new Promise((resolve) => { respond = resolve; }));
+	const session = harness(
+		{ id: "session", backend: "dsh", dshSessionId: "original" },
+		() =>
+			new Promise((resolve) => {
+				respond = resolve;
+			}),
+	);
 	const pending = session.read({ kind: "tool-result", entryId: "tool" });
 	session.switchSource({ id: "session", backend: "dsh", dshSessionId: "changed" });
 	respond({ messages: [{ role: "tool", meta: { entryId: "tool" }, text: "old" }] });

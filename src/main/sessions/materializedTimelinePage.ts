@@ -5,13 +5,13 @@ import { findTurnPageEnd, findTurnPageStart } from "../pi/sessionReader/sessionT
 export type MaterializedTimelinePageTarget = { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; entryOnly?: boolean };
 
 /** Materialized backends without file entry IDs use their stable message IDs. */
-function entryIdOf(message: ChatMessage): string {
+export function timelineEntryId(message: ChatMessage): string {
 	const id = message.meta?.entryId;
 	return typeof id === "string" && id.length > 0 ? id : message.id;
 }
 
 export function withTimelineEntryId(message: ChatMessage): ChatMessage {
-	const entryId = entryIdOf(message);
+	const entryId = timelineEntryId(message);
 	return message.meta?.entryId === entryId ? message : { ...message, meta: { ...message.meta, entryId } };
 }
 function positionOf(messages: readonly ChatMessage[], key: string): number | undefined {
@@ -19,7 +19,7 @@ function positionOf(messages: readonly ChatMessage[], key: string): number | und
 	let alias: number | undefined;
 	let ambiguousAlias = false;
 	for (const [i, message] of messages.entries()) {
-		if (entryIdOf(message) === key) {
+		if (timelineEntryId(message) === key) {
 			if (entry !== undefined) throw new Error("TIMELINE_AMBIGUOUS_MESSAGE_ID");
 			entry = i;
 		} else if (message.id === key) {
@@ -64,7 +64,7 @@ export function materializedTimelinePage(messages: readonly ChatMessage[], befor
 		messages: messages.slice(start, end).map(withTimelineEntryId),
 		total,
 		nextBefore: start > 0 ? start : null,
-		...(start > 0 ? { nextBeforeEntryId: entryIdOf(messages[start]) } : {}),
-		...(end > start && end < total ? { nextAfterEntryId: entryIdOf(messages[end - 1]) } : {}),
+		...(start > 0 ? { nextBeforeEntryId: timelineEntryId(messages[start]) } : {}),
+		...(end > start && end < total ? { nextAfterEntryId: timelineEntryId(messages[end - 1]) } : {}),
 	};
 }
