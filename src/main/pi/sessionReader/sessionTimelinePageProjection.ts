@@ -37,7 +37,7 @@ export interface TimelinePageMessageSource {
 
 type ReadRanges = (entries: SessionDisplayEntry[]) => Promise<unknown[]>;
 
-function summarizeIndexedTool(entry: SessionDisplayEntry) {
+export function summarizeIndexedTool(entry: SessionDisplayEntry) {
 	if (entry.role !== "toolResult" || !entry.plainToolCallId || !entry.toolName || entry.oversized) return undefined;
 	return {
 		role: "toolResult",

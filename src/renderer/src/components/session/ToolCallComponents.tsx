@@ -13,6 +13,7 @@ import { detectSubagentFailure } from "./subagentStatus";
 import { Button } from "../ui-shadcn/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui-shadcn/context-menu";
 import type { ChatMessage } from "../../../../shared/types";
+import type { TimelineToolReadRef } from "../../../../shared/timelineNodeReads";
 import { DeferredToolImages, ToolResultImages } from "./ToolResultImages";
 import { TimelineMarker } from "./TimelineMarker";
 import { RowText } from "./RowText";
@@ -126,6 +127,7 @@ const TOOL_RESULT_MAX_HEIGHT_OUTSIDE_GROUP = 320;
 export const ToolCard = memo(function ToolCard(props: {
 	message: ChatMessage;
 	defaultOpen?: boolean;
+	timelineReadRef?: TimelineToolReadRef;
 	/** 停止时 tool end 可能永远不会到达，避免遗留 running 状态继续播放动画。 */
 	stopped?: boolean;
 	/** 所属会话 id：运行期绑定不可用时（历史会话 _viewer 投影）回退会话文件定位 */
@@ -158,7 +160,7 @@ export const ToolCard = memo(function ToolCard(props: {
 	const [fullText, setFullText] = useState<string | null>(null);
 	const [fullLoading, setFullLoading] = useState(false);
 	const [fullError, setFullError] = useState(false);
-	const deferred = useDeferredHistoryToolText(props.sessionId, props.message, expanded);
+	const deferred = useDeferredHistoryToolText(props.sessionId, props.message, expanded, props.timelineReadRef);
 	const displayText = deferred ? (deferred.status === "ready" ? deferred.text : "") : (fullText ?? detailText);
 	const loadFullText = async () => {
 		if (fullLoading) return;

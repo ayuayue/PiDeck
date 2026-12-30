@@ -83,7 +83,7 @@ export class TimelineNodeDemand {
 
 	/** Hooks own their cancellation signal. Settling the consumer early must
 	 * not return the concurrency slot until the issued IPC actually settles. */
-	readBody(request: Extract<TimelineNodeRequest, { kind: "assistant-body" | "tool-result" }>, signal: AbortSignal): Promise<TimelineNodeReply | undefined> {
+	readBody(request: Extract<TimelineNodeRequest, { kind: "assistant-body" | "tool-result" | "tool-body" }>, signal: AbortSignal): Promise<TimelineNodeReply | undefined> {
 		if (signal.aborted) return Promise.resolve(undefined);
 		return new Promise((resolve, reject) => {
 			const detach = () => {

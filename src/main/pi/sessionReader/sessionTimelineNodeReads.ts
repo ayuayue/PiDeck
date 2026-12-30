@@ -7,6 +7,7 @@ import { extractMessageText, extractThinkingRaw } from "../messageContent";
 import { isRecord } from "./sessionEntryParsing";
 import { extractEntryResultText } from "./sessionToolText";
 import { indexHistoryProcessNodeHeaders, type HistoryProcessNodeHeader } from "./sessionDisplayPaging";
+import { summarizeIndexedTool } from "./sessionTimelinePageProjection";
 
 const MAX_CHILD_SLOTS = 128;
 let nextRevision = 0;
@@ -19,7 +20,6 @@ function groupRevision(index: SessionDisplayIndex, group: HistoryProcessNodeHead
 	const root = index.activeMessageEntries[group.order];
 	if (!root || !group.finished) return String(++nextRevision);
 	const old = settled.get(root);
-	if (old?.group === group && old.context === index.contextEdits) return old.revision;
 	if (old && old.context === index.contextEdits && old.group.replyId === group.replyId && old.group.order === group.order && old.members.length === group.tools.length && group.tools.every((tool, i) => old.group.tools[i].order === tool.order && old.members[i] === index.activeMessageEntries[tool.order]))
 		return old.revision;
 	const revision = String(++nextRevision);
@@ -102,6 +102,7 @@ export function readTimelineToolHead(index: SessionDisplayIndex, ref: TimelineTo
 }
 
 type TimelineNodeHistory = Pick<SessionHistoryReader, "readSessionFactLines"> & {
+	convertMessages: import("./sessionDisplayPaging").SessionDisplayPagingHost["convertMessages"];
 	getSessionDisplayIndex: (sessionPath: string) => Promise<SessionDisplayIndex>;
 };
 
@@ -119,7 +120,38 @@ export class SessionTimelineNodeReader {
 	}
 
 	async readTimelineToolHeader(sessionPath: string, ref: TimelineToolReadRef) {
-		return readTimelineToolHead(await this.history.getSessionDisplayIndex(sessionPath), ref);
+		const index = await this.history.getSessionDisplayIndex(sessionPath);
+		const header = readTimelineToolHead(index, ref);
+		if (header.status !== "ok") return header;
+		const entry = index.activeMessageEntries[header.value.order];
+		if (!entry || entry.id !== ref.entryId) return { status: "stale" } as const;
+		const summary = summarizeIndexedTool(entry);
+		const result = summary ? ({ status: "ok", value: summary } as const) : await this.readActiveBody(sessionPath, ref.entryId, "toolResult", index, ref);
+		if (result.status !== "ok") return result;
+		const callId = result.value.toolCallId;
+		const source = [];
+		const ids = [];
+		// Pair the result with its nearest preceding indexed call, without loading the full turn.
+		for (let i = header.value.order - 1; typeof callId === "string" && i >= 0; i--) {
+			const candidate = index.activeMessageEntries[i];
+			if (candidate.role === "user") break;
+			if (!candidate.assistantTopology?.calls.some((call) => call.id === callId)) continue;
+			const assistant = await this.readActiveBody(sessionPath, candidate.id, "assistant", index, ref);
+			if (assistant.status === "stale") return assistant;
+			if (assistant.status === "ok") {
+				source.push(assistant.value);
+				ids.push(candidate.id);
+			}
+			break;
+		}
+		const latest = await this.history.getSessionDisplayIndex(sessionPath);
+		if (latest !== index && readTimelineToolHead(latest, ref).status !== "ok") return { status: "stale" } as const;
+		source.push(result.value);
+		ids.push(ref.entryId);
+		const projected = this.history.convertMessages("_viewer", source, ids).find((message) => message.role === "tool" && message.meta?.entryId === ref.entryId);
+		if (!projected) return { status: "not-found" } as const;
+		const message = summary ? { ...projected, meta: { ...projected.meta, timelineBodyDeferred: true } } : projected;
+		return { status: "ok", value: { ...header.value, message } } as const;
 	}
 
 	private async readActiveBody(sessionPath: string, entryId: string, role: "assistant" | "toolResult", index: SessionDisplayIndex, toolRef?: TimelineToolReadRef): Promise<TimelineNodeRead<Record<string, unknown>>> {

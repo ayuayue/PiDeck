@@ -1,3 +1,7 @@
+import type { ChatMessage } from "../../../../../shared/types";
+import { ToolCard } from "../ToolCallComponents";
+import { getToolName } from "../TimelineFormat";
+import { LINKED_SESSION_TOOL_NAMES, LinkedSessionToolCard } from "../LinkedSessionToolCard";
 import { ProcessGroupHead } from "../turn/ProcessGroupHead";
 import { TimelineDemandContext } from "./timelineDemandContext";
 import { useCallback, useMemo, type ReactNode } from "react";
@@ -14,26 +18,23 @@ import { useStoredTimelineTools } from "./useStoredTimelineTools";
 interface StoredToolTimelineProps extends Omit<FlatTimelineTreeProps, "estimateRow" | "nodeDemand" | "renderRow" | "onWindow"> {
 	onWindow?: (locator: TimelineNodeLocator, ...window: Parameters<NonNullable<FlatTimelineTreeProps["onWindow"]>>) => void;
 	sessionId: string;
+	projectedTools: Pick<ReadonlyMap<string, ChatMessage>, "get" | "has">;
+	onOpenFile?: (path: string) => void;
 	replies: ReadonlyMap<RowId, string>;
 	companions?: ReadonlyMap<RowId, readonly TimelineToolCompanion[]>;
 	toggle: (id: RowId, tree: FlatTimelineTreeProps["tree"]) => void;
 	renderHistoryRow: (row: VisibleTimelineRow, onToggle: () => void, toggleBranch: (id: RowId) => void) => ReactNode;
 }
 
-const estimateRow = ({ kind, depth }: VisibleTimelineRow) => (kind === "body" ? 100 : depth === 0 ? 56 : 36);
+const estimateRow = ({ kind, depth }: VisibleTimelineRow) => (kind === "header" && depth > 0 ? 48 : 56);
 
-function StoredNode({ content, open, onToggle }: { content: StoredToolRow; open: boolean; onToggle: () => void }) {
+function StoredNode({ content, open, onToggle, message, sessionId, onOpenFile }: { content: StoredToolRow; open: boolean; onToggle: () => void; message?: ChatMessage; sessionId: string; onOpenFile?: (path: string) => void }) {
 	if (content.kind === "group") {
 		return <ProcessGroupHead group={{ counts: content.group.activityCounts ?? [], extensionCount: 0, members: [] }} running={false} open={open} onToggle={onToggle} />;
 	}
-	if (content.kind === "header" && content.header) {
-		return (
-			<button className="min-h-9 w-full text-left font-mono text-sm" type="button" aria-expanded={open} onClick={onToggle}>
-				{content.header.toolName ?? t("common.unknown")}
-			</button>
-		);
+	if (content.kind === "header" && message) {
+		return LINKED_SESSION_TOOL_NAMES.has(getToolName(message)) ? <LinkedSessionToolCard message={message} /> : <ToolCard sessionId={sessionId} message={message} onOpenFile={onOpenFile} timelineReadRef={content.readRef} />;
 	}
-	if (content.kind === "body" && content.text !== undefined) return <pre className="min-w-0 wrap-anywhere whitespace-pre-wrap py-2 text-xs">{content.text || t("timeline.toolResultEmpty")}</pre>;
 	return (
 		<div role={content.failed ? "alert" : "status"} className="flex min-h-9 items-center text-xs text-muted-foreground">
 			{t(content.failed ? "timeline.loadFailed" : "timeline.loadingMore")}
@@ -43,9 +44,9 @@ function StoredNode({ content, open, onToggle }: { content: StoredToolRow; open:
 
 /** The caller keys this view by the session and branch and supplies only the
  * history roots that are represented by the same branch/index snapshot. */
-export function StoredToolTimeline({ sessionId, replies, companions, tree, expanded, toggle, renderHistoryRow, onWindow, ...viewport }: StoredToolTimelineProps) {
+export function StoredToolTimeline({ sessionId, projectedTools, onOpenFile, replies, companions, tree, expanded, toggle, renderHistoryRow, onWindow, ...viewport }: StoredToolTimelineProps) {
 	const read = useCallback((request: TimelineNodeRequest) => desktopApi.sessions.readTimelineNode(sessionId, request), [sessionId]);
-	const { structure, rows, demand } = useStoredTimelineTools(replies, read, companions);
+	const { structure, rows, demand } = useStoredTimelineTools(replies, read, companions, projectedTools);
 	const composed = useMemo<FlatTimelineTreeProps["tree"]>(
 		() => ({
 			children(id) {
@@ -72,7 +73,7 @@ export function StoredToolTimeline({ sessionId, replies, companions, tree, expan
 					if (content === undefined) return renderHistoryRow(row, onToggle, (id) => toggle(id, composed));
 					return (
 						<div className={content.kind === "group" ? "min-w-0" : "min-w-0 ml-5 border-l-2 border-border-subtle pl-3"} data-process-group-id={content.kind === "group" ? content.group.groupId : undefined} data-stored-timeline-row={content.kind}>
-							<StoredNode content={content} open={expanded.has(row.id)} onToggle={onToggle} />
+							<StoredNode content={content} open={expanded.has(row.id)} onToggle={onToggle} message={content.kind === "header" ? (projectedTools.get(content.entryId) ?? content.header?.message) : undefined} sessionId={sessionId} onOpenFile={onOpenFile} />
 						</div>
 					);
 				}}

@@ -1,4 +1,5 @@
 import type { ActivityCount } from "./toolActivityCategory";
+import type { ChatMessage } from "./types/session";
 
 /** Opaque identity of a stored display projection, not the user-visible row key. */
 export type TimelineReadRevision = string;
@@ -32,6 +33,7 @@ export interface TimelineProcessChildPage extends TimelineProcessGroupRef {
 
 export interface TimelineToolHead extends TimelineToolSlot {
 	readonly toolName?: string;
+	readonly message?: ChatMessage;
 }
 
 export interface TimelineToolReadRef extends TimelineProcessGroupRef {
@@ -47,7 +49,8 @@ export type TimelineNodeRequest =
 	| { readonly kind: "tool-result"; readonly entryId: string }
 	| { readonly kind: "groups"; readonly replyId: string }
 	| ({ readonly kind: "children"; readonly start: number; readonly count: number } & TimelineProcessGroupRef)
-	| ({ readonly kind: "tool-header" | "tool-body" } & TimelineToolReadRef);
+	| ({ readonly kind: "tool-header" } & TimelineToolReadRef)
+	| ({ readonly kind: "tool-body" } & TimelineToolReadRef);
 
 export type TimelineNodeReply =
 	| { readonly kind: "groups"; readonly value: readonly TimelineProcessGroupHead[] }

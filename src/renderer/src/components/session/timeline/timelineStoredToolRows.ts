@@ -1,18 +1,17 @@
-import type { TimelineProcessGroupHead, TimelineNodeRequest, TimelineToolHead } from "../../../../../shared/timelineNodeReads";
+import type { TimelineProcessGroupHead, TimelineNodeRequest, TimelineToolHead, TimelineToolReadRef } from "../../../../../shared/timelineNodeReads";
 import { timelineNodeDemandKey, type TimelineNodeDemandResult } from "./timelineNodeDemand";
-import { createTimelineToolBranch, mergeTimelineToolPage, projectTimelineToolBranch, timelineProcessGroupRowId, timelineToolBodySlot, type TimelineToolCompanion, type TimelineToolBranch } from "./timelineToolBranch";
+import { createTimelineToolBranch, mergeTimelineToolPage, projectTimelineToolBranch, timelineProcessGroupRowId, type TimelineToolCompanion, type TimelineToolBranch } from "./timelineToolBranch";
 import type { TimelineNodeLocator } from "./timelineTreeNavigation";
 import type { RowId, TimelineRowSlot, TimelineTreeSlots } from "./timelineVisibleRows";
 
 export interface StoredToolRowsState {
 	readonly groups: ReadonlyMap<string, readonly TimelineToolBranch[]>;
 	readonly headers: ReadonlyMap<string, TimelineToolHead>;
-	readonly bodies: ReadonlyMap<string, string>;
 	readonly failures: ReadonlySet<string>;
 }
 
 export function emptyStoredToolRows(): StoredToolRowsState {
-	return { groups: new Map(), headers: new Map(), bodies: new Map(), failures: new Set() };
+	return { groups: new Map(), headers: new Map(), failures: new Set() };
 }
 
 /** Structural pages live as long as their loaded reply. Failures and payloads belong to one mount. */
@@ -23,9 +22,8 @@ export function retainStoredToolPayloads(state: StoredToolRowsState, mounted: Re
 	}
 	const groups = loadedReplies ? retain(state.groups, loadedReplies) : state.groups;
 	const headers = retain(state.headers, mounted);
-	const bodies = retain(state.bodies, mounted);
 	const failures = [...state.failures].every((key) => mounted.has(key)) ? state.failures : new Set([...state.failures].filter((key) => mounted.has(key)));
-	return groups === state.groups && headers === state.headers && bodies === state.bodies && failures === state.failures ? state : { groups, headers, bodies, failures };
+	return groups === state.groups && headers === state.headers && failures === state.failures ? state : { groups, headers, failures };
 }
 function replaceValue<K, V>(values: ReadonlyMap<K, V>, key: K, value: V): ReadonlyMap<K, V> {
 	return new Map(values).set(key, value);
@@ -51,7 +49,6 @@ export function applyStoredToolRead(state: StoredToolRowsState, result: Timeline
 	if (response.kind === "groups" || request.kind === "groups") return fail();
 	if (response.value.status !== "ok") return fail();
 	if (request.kind === "tool-header" && response.kind === "tool-header") return { ...state, headers: replaceValue(state.headers, key, response.value.value) };
-	if (request.kind === "tool-body" && response.kind === "tool-body") return { ...state, bodies: replaceValue(state.bodies, key, response.value.value.text) };
 	if (request.kind !== "children" || response.kind !== "children") return fail();
 	const page = response.value.value;
 	for (const [replyId, branches] of state.groups) {
@@ -69,8 +66,7 @@ export function applyStoredToolRead(state: StoredToolRowsState, result: Timeline
 export type StoredToolRow =
 	| { readonly kind: "groups-loading" | "children-loading"; readonly failed: boolean }
 	| { readonly kind: "group"; readonly group: TimelineProcessGroupHead }
-	| { readonly kind: "header"; readonly header: TimelineToolHead | undefined; readonly failed: boolean }
-	| { readonly kind: "body"; readonly text: string | undefined; readonly failed: boolean };
+	| { readonly kind: "header"; readonly entryId: string; readonly readRef: TimelineToolReadRef; readonly header: TimelineToolHead | undefined; readonly failed: boolean };
 
 export interface StoredToolRows extends TimelineTreeSlots, TimelineNodeLocator {
 	content(id: RowId): StoredToolRow | undefined;
@@ -89,9 +85,9 @@ export function planStoredToolDemand(rows: Pick<StoredToolRows, "request" | "res
 		const key = rows.resourceKey(id);
 		if (key === undefined || keep.has(key)) continue;
 		const request = rows.request(id);
-		const body = state.bodies.get(key);
-		const bytes = body === undefined ? 0 : 2 * (body.length + key.length);
-		if (index >= visible && (request?.kind === "tool-body" || bytes > Math.max(0, remaining))) continue;
+		const header = state.headers.get(key);
+		const bytes = header === undefined ? 0 : 2 * (key.length + (header.message?.text.length ?? 0) + String(header.message?.meta?.result ?? "").length);
+		if (index >= visible && (request?.kind === "tool-header" || bytes > Math.max(0, remaining))) continue;
 		remaining -= bytes;
 		keep.add(key);
 		if (request) requests.push(request);
@@ -142,12 +138,7 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 			if (entryId === undefined) continue;
 			const request: TimelineNodeRequest = { kind: "tool-header", groupId, revision, entryId };
 			const key = timelineNodeDemandKey(request);
-			bind(slot, (state) => ({ kind: "header", header: state.headers.get(key), failed: state.failures.has(key) }), request);
-			nodes.set(slot.id, () => {
-				const request: TimelineNodeRequest = { kind: "tool-body", groupId, revision, entryId };
-				const key = timelineNodeDemandKey(request);
-				return [bind(timelineToolBodySlot(entryId), (state) => ({ kind: "body", text: state.bodies.get(key), failed: state.failures.has(key) }), request)];
-			});
+			bind(slot, (state) => ({ kind: "header", entryId, readRef: request, header: state.headers.get(key), failed: state.failures.has(key) }), request);
 		}
 		return rows;
 	};
@@ -180,7 +171,7 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 	};
 	return {
 		...structure,
-		withPayloads(state: StoredToolRowsState): StoredToolRows {
+		withPayloads(state: StoredToolRowsState, projectedTools?: Pick<ReadonlyMap<string, unknown>, "has">): StoredToolRows {
 			if (state.groups !== groups) throw new Error("Mismatched timeline structure");
 			return {
 				...structure,
@@ -189,7 +180,8 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 					const request = requests.get(id);
 					if (!request) return undefined;
 					const key = resources.get(id) ?? timelineNodeDemandKey(request);
-					if (state.failures.has(key) || state.headers.has(key) || state.bodies.has(key)) return undefined;
+					if (state.failures.has(key) || state.headers.has(key)) return undefined;
+					if (request.kind === "tool-header" && projectedTools?.has(request.entryId)) return undefined;
 					return request;
 				},
 				resourceKey: (id) => resources.get(id),

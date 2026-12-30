@@ -60,7 +60,7 @@ test("shared viewport reuses the reasoning, tool and diagnostic cards", () => {
 
 test("manual run disclosure is owned by the shared history viewport", () => {
 	assert.match(foldSource, /const \[manual, setManual\] = useAtom\(readScope\(branchKey\)\)/);
-	assert.match(foldSource, /setManual\(\(previous\) => previous\.size \? new Set<RowId>\(\) : previous\)/);
+	assert.match(foldSource, /setManual\(\(previous\) => \(previous\.size \? new Set<RowId>\(\) : previous\)\)/);
 	assert.match(foldSource, /setOpen\(\(before\) =>/);
 });
 

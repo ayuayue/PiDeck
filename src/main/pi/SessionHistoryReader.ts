@@ -321,6 +321,7 @@ export class SessionHistoryReader {
 	readonly timelineNodes = new SessionTimelineNodeReader({
 		getSessionDisplayIndex: (path) => this.getSessionDisplayIndex(path),
 		readSessionFactLines: (path, entries) => this.readSessionFactLines(path, entries),
+		convertMessages: (agentId, rawMessages, entryIds) => this.deps.convertMessages(agentId, rawMessages, entryIds),
 	});
 
 	constructor(private readonly deps: SessionHistoryReaderDeps) {

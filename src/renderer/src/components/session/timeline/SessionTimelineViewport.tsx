@@ -291,7 +291,7 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 	};
 	const project = useMemo(createHistoryProjector, []);
 	const liveTextActive = useAtomValue(liveTextActiveBySessionAtom(sessionId));
-	const { tree, material, replies, companions, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
+	const { tree, material, replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
 	const tryPositionSubmission = useCallback(() => {
 		const messageId = pendingSubmission.current;
 		if (!messageId || page.latest) return;
@@ -453,6 +453,8 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 				sessionId={sessionId}
 				replies={replies}
 				companions={companions}
+				projectedTools={projectedTools}
+				onOpenFile={onOpenFile}
 				tree={tree}
 				expanded={expanded}
 				toggle={toggle}

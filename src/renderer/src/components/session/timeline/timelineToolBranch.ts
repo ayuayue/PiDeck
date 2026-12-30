@@ -1,4 +1,4 @@
-import type { TimelineProcessChildPage, TimelineProcessGroupHead, TimelineToolSlot, TimelineNodeRequest } from "../../../../../shared/timelineNodeReads";
+import type { TimelineProcessChildPage, TimelineProcessGroupHead, TimelineToolSlot } from "../../../../../shared/timelineNodeReads";
 import type { RowId, TimelineRowSlot } from "./timelineVisibleRows";
 
 export interface TimelineToolBranch {
@@ -24,10 +24,6 @@ export function createTimelineToolBranch(group: TimelineProcessGroupHead): Timel
 
 export function timelineToolRowId(entryId: string): RowId {
 	return "tool:" + entryId;
-}
-
-export function timelineToolBodyRowId(entryId: string): RowId {
-	return "tool-body:" + entryId;
 }
 
 export function timelineProcessGroupRowId(groupId: string): RowId {
@@ -96,37 +92,9 @@ export function projectTimelineToolBranch(branch: TimelineToolBranch, companions
 		advance(offset);
 		const id = timelineToolRowId(slot.entryId);
 		toolIds.set(id, slot.entryId);
-		append({ id, parentId, kind: "header", order: offset, expandable: true });
+		append({ id, parentId, kind: "header", order: offset });
 		cursor = offset + 1;
 	}
 	advance(branch.group.childCount);
 	return { rows, toolIds, gaps };
-}
-
-export function timelineToolBodySlot(entryId: string): TimelineRowSlot {
-	return { id: timelineToolBodyRowId(entryId), parentId: timelineToolRowId(entryId), order: 0, kind: "body" };
-}
-
-/** Only the projection/viewport intersection may start a resource request.
- * A saved open child outside this range is not a reason to request it. */
-export function planTimelineToolRequests(branch: TimelineToolBranch, projection: TimelineToolBranchProjection, mountedWindow: readonly TimelineRowSlot[], expanded: ReadonlySet<RowId>, childPageSize = 48, towardOlder = false): TimelineNodeRequest[] {
-	const { groupId, revision } = branch.group;
-	if (!expanded.has(timelineProcessGroupRowId(groupId))) return [];
-	const size = Number.isSafeInteger(childPageSize) ? Math.max(1, Math.min(childPageSize, 128)) : 48;
-	const requests: TimelineNodeRequest[] = [];
-	for (const row of mountedWindow) {
-		const gap = row.kind === "continuation" ? projection.gaps.get(row.id) : undefined;
-		if (gap) {
-			const count = Math.min(size, gap.end - gap.start);
-			const start = towardOlder ? gap.end - count : gap.start;
-			requests.push({ kind: "children", groupId, revision, start, count });
-		} else if (row.kind === "header") {
-			const entryId = projection.toolIds.get(row.id);
-			if (entryId !== undefined) requests.push({ kind: "tool-header", groupId, revision, entryId });
-		} else if (row.kind === "body" && row.parentId !== null && expanded.has(row.parentId)) {
-			const entryId = projection.toolIds.get(row.parentId);
-			if (entryId !== undefined && row.id === timelineToolBodyRowId(entryId)) requests.push({ kind: "tool-body", groupId, revision, entryId });
-		}
-	}
-	return requests;
 }

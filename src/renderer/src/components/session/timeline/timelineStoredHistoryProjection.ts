@@ -6,7 +6,7 @@ import type { TurnDisplayItem, TurnProcessEntry } from "./types";
 import { buildProcessSummary, type ProcessSummary } from "./segmentSummary";
 import { buildTurnDisplay, hasFoldableContent, shouldShowReplyLoading } from "./buildTurnDisplay";
 import { cleanAnswerText } from "./answerText.ts";
-import { timelineProcessGroupRowId, timelineToolBodyRowId, timelineToolRowId, type TimelineToolCompanion } from "./timelineToolBranch";
+import { timelineProcessGroupRowId, timelineToolRowId, type TimelineToolCompanion } from "./timelineToolBranch";
 import type { RowId, TimelineRowSlot, TimelineTreeSlots } from "./timelineVisibleRows";
 
 type Run = Extract<RenderMessage, { kind: "agent-run" }>;
@@ -116,6 +116,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 	const children = new Map<RowId | null, TimelineRowSlot[]>();
 	const parents = new Map<RowId, RowId | null>();
 	const replies = new Map<RowId, string>();
+	const projectedTools = new Map<string, ChatMessage>();
 	const companions = new Map<RowId, TimelineToolCompanion[]>();
 	const byEntry = new Map<string, RowId>();
 	// Persisted fact IDs and view-model message IDs can have identical strings.
@@ -294,9 +295,8 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 			indexMessage(message, execution);
 			if (typeof message.meta?.entryId === "string") {
 				sourceByRow.set(timelineToolRowId(message.meta.entryId), message.id);
-				sourceByRow.set(timelineToolBodyRowId(message.meta.entryId), message.id);
+				projectedTools.set(message.meta.entryId, message);
 				entryByRow.set(timelineToolRowId(message.meta.entryId), message.meta.entryId);
-				entryByRow.set(timelineToolBodyRowId(message.meta.entryId), message.meta.entryId);
 				const heading = JSON.stringify(["author", plan.replyId]);
 				if (!entryByRow.has(heading)) entryByRow.set(heading, message.meta.entryId);
 			}
@@ -325,7 +325,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		children: (id) => children.get(id) ?? [],
 		parentOf: (id) => parents.get(id),
 	};
-	return { tree, liveExecution, liveGroup, material: rows, replies, companions, byEntry, byMessage, sourceByRow, entryByRow };
+	return { tree, liveExecution, liveGroup, material: rows, replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow };
 }
 
 type Projection = ReturnType<typeof projectStoredHistory>;
@@ -417,6 +417,7 @@ export function createHistoryProjector() {
 			entryByRow: overlay(head.entryByRow, tail.entryByRow),
 			replies: head.replies,
 			companions: head.companions,
+			projectedTools: overlay(head.projectedTools, tail.projectedTools),
 			liveExecution: tail.liveExecution,
 			liveGroup: tail.liveGroup,
 		};

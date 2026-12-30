@@ -15,12 +15,12 @@ function reduceStoredToolRows(state: StoredToolRowsState, action: StoredToolRows
 /** The enclosing session/branch owns this hook's lifetime. A change to that
  * identity should key the enclosing component, rather than resetting in a
  * passive effect after another session has already been painted. */
-export function useStoredTimelineTools(replies: ReadonlyMap<RowId, string>, read: ReadStoredNode, companions?: ReadonlyMap<RowId, readonly TimelineToolCompanion[]>) {
+export function useStoredTimelineTools(replies: ReadonlyMap<RowId, string>, read: ReadStoredNode, companions?: ReadonlyMap<RowId, readonly TimelineToolCompanion[]>, projectedTools?: Pick<ReadonlyMap<string, unknown>, "has">) {
 	const [state, dispatch] = useReducer(reduceStoredToolRows, undefined, emptyStoredToolRows);
 	const queue = useMemo(() => new TimelineNodeDemand(read, dispatch), [read]);
 	const loadedReplies = useMemo(() => new Set(replies.values()), [replies]);
 	const structure = useMemo(() => createStoredToolStructure(state.groups, replies, companions), [state.groups, replies, companions]);
-	const rows = useMemo(() => structure.withPayloads(state), [structure, state]);
+	const rows = useMemo(() => structure.withPayloads(state, projectedTools), [structure, state, projectedTools]);
 	const demand = useMemo(
 		() => ({
 			queue,
