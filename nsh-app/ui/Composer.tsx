@@ -5,7 +5,7 @@ import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fi
 import { ChatImages } from "./ImageStrip";
 import { addImages, IMAGE_LIMIT, imageReadMessage, pickImages, type ImageSource } from "./chatImages";
 import { Icon } from "./icon";
-import { typingFeedback } from "./plugins/motion";
+import { smoothCaret, typingFeedback } from "./plugins/motion";
 import { FileIcon } from "./FileIcon";
 import {
   ArrowUp,
@@ -346,7 +346,7 @@ export function Composer(props: {
   const focused = signal(false);
   const feedback = typingFeedback(wb);
   const height = () => Math.min(168, Math.max(40, contentHeight() + SPACE.md + SPACE.xs));
-  // 光标直接跟随原生位置，仅在停顿时淡入淡出，避免逐键弹簧、缩放和拖影。
+  // 默认直接跟随原生光标位置；界面动效切到「极致」时启用原生 Spring 平滑滑行与拖影。
   const caretBox = signal<{ x: number; y: number; h: number } | null>(null);
   const hasSelection = signal(false);
   const composing = signal(false);
@@ -356,6 +356,7 @@ export function Composer(props: {
     () => caretVisible() && !typing() && !composing(),
   );
   const caretAnimOpacity = createAnimatedValue(0);
+  const caretMotion = smoothCaret(wb, caretVisible, { x: SPACE.lg, y: SPACE.md });
 
   let typingTimer: ReturnType<typeof setTimeout> | null = null;
   let blinkAnim: ReturnType<typeof Animated.loop> | null = null;
@@ -1053,7 +1054,10 @@ export function Composer(props: {
                 focused.set(true);
                 markTyping();
               }}
-              onBlur={() => focused.set(false)}
+              onBlur={() => {
+                focused.set(false);
+                caretMotion.reset();
+              }}
               onChange={({ value }) => {
                 recall.set(null);
                 wb.draft.set(value);
@@ -1089,7 +1093,10 @@ export function Composer(props: {
                 hasSelection.set(start !== end);
               }}
               onCaretMove={({ bounds }) => {
-                if (nativeCaret()) return;
+                if (nativeCaret()) {
+                  caretMotion.reset();
+                  return;
+                }
                 const { x, y } = bounds.origin;
                 const h = bounds.size.height;
                 if (
@@ -1105,6 +1112,7 @@ export function Composer(props: {
                 }
                 markTyping();
                 caretBox.set({ x, y, h });
+                caretMotion.move(x, y, h);
               }}
               onSubmit={submit}
               onContentSizeChange={({ size }) => {
@@ -1128,20 +1136,58 @@ export function Composer(props: {
                 caretColor: p.brand,
               }}
             />
-            <View
-              testID="composer-caret"
-              style={{
-                pointerEvents: "none",
-                position: "absolute",
-                left: caretBox()?.x ?? SPACE.lg,
-                top: (caretBox()?.y ?? SPACE.md) + 1,
-                width: 2,
-                height: Math.max(1, (caretBox()?.h ?? INPUT_LINE_HEIGHT) - 2),
-                borderRadius: 1,
-                backgroundColor: p.brand,
-                opacity: nativeCaret() ? 0 : caretAnimOpacity,
-              }}
-            />
+            <If when={caretMotion.active()}>
+              <View
+                testID="composer-caret-trail"
+                style={{
+                  pointerEvents: "none",
+                  position: "absolute",
+                  left: -2,
+                  top: 0,
+                  width: 6,
+                  height: 20,
+                  borderRadius: 3,
+                  backgroundColor: p.brand,
+                  opacity: nativeCaret() ? 0 : caretMotion.trailOpacity,
+                  transform: caretMotion.trailTransform,
+                }}
+              />
+            </If>
+            <If
+              when={caretMotion.active()}
+              else={
+                <View
+                  testID="composer-caret"
+                  style={{
+                    pointerEvents: "none",
+                    position: "absolute",
+                    left: caretBox()?.x ?? SPACE.lg,
+                    top: (caretBox()?.y ?? SPACE.md) + 1,
+                    width: 2,
+                    height: Math.max(1, (caretBox()?.h ?? INPUT_LINE_HEIGHT) - 2),
+                    borderRadius: 1,
+                    backgroundColor: p.brand,
+                    opacity: nativeCaret() ? 0 : caretAnimOpacity,
+                  }}
+                />
+              }
+            >
+              <View
+                testID="composer-caret"
+                style={{
+                  pointerEvents: "none",
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 2,
+                  height: 20,
+                  borderRadius: 1,
+                  backgroundColor: p.brand,
+                  opacity: nativeCaret() ? 0 : caretAnimOpacity,
+                  transform: caretMotion.caretTransform,
+                }}
+              />
+            </If>
           </View>
 
           <View

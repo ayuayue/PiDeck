@@ -36,7 +36,7 @@ const builtins: Plugin[] = [
   },
   {
     id: MOTION_PLUGIN, builtin: true, name: "界面动效",
-    description: "输入时点亮边框，打开和关闭窗口、切换标签时平滑过渡。",
+    description: "输入时点亮边框（极致档启用平滑光标与拖影），打开和关闭窗口、切换标签时平滑过渡。",
     choices: (["off", "normal", "ultimate"] as const).map((level) => ({
       id: level, label: { normal: "一般", off: "关闭", ultimate: "极致" }[level],
       motion: { typing: level, window: level, tab: level },
