@@ -1,0 +1,33 @@
+// Synthetic protocol-2 peer. No desktop APIs, downloads or user data.
+import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
+
+function frame(kind, id, value) {
+  const body = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
+  const header = Buffer.alloc(9);
+  header.writeUInt32LE(body.length + 5);
+  header[4] = kind;
+  header.writeUInt32LE(id, 5);
+  process.stdout.write(Buffer.concat([header, body]));
+}
+
+frame(1, 0, { protocol: 2, system: 'windows', version: 'driver-windows-v3' });
+let buffer = Buffer.alloc(0);
+for await (const chunk of process.stdin) {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (buffer.length >= 9 && buffer.length >= buffer.readUInt32LE() + 4) {
+    const end = buffer.readUInt32LE() + 4;
+    assert.equal(buffer[4], 2);
+    const id = buffer.readUInt32LE(5);
+    const command = JSON.parse(buffer.subarray(9, end));
+    buffer = buffer.subarray(end);
+    appendFileSync('commands.txt', command.do + '\n');
+    if (command.do === 'apps') {
+      frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', windows: [{ window: 7, title: 'Example' }] }] });
+    } else {
+      assert.deepEqual(command, { do: 'screenshot', app: '999999999', window: 7, size: 960 });
+      frame(5, id, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+      frame(3, id, { mimeType: 'image/png', width: 1, height: 1 });
+    }
+  }
+}

@@ -242,6 +242,9 @@ pub(super) fn handle(msg: &Value, state: &Arc<Mutex<SharedState>>, pipe: &Arc<Mu
     true
 }
 
+#[cfg(all(test, windows, target_arch = "x86_64"))]
+mod smoke;
+
 #[cfg(test)]
 mod tests {
     use super::*;
