@@ -4,14 +4,28 @@ import { findTurnPageEnd, findTurnPageStart } from "../pi/sessionReader/sessionT
 
 type MessagePageTarget = { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string };
 
+/** Materialized backends without file entry IDs use their stable message IDs. */
+function entryIdOf(message: ChatMessage): string {
+	const id = message.meta?.entryId;
+	return typeof id === "string" && id.length > 0 ? id : message.id;
+}
+
 function positionOf(messages: readonly ChatMessage[], key: string): number | undefined {
-	let position: number | undefined;
+	let entry: number | undefined;
+	let alias: number | undefined;
+	let ambiguousAlias = false;
 	for (const [i, message] of messages.entries()) {
-		if (message.id !== key && message.meta?.entryId !== key) continue;
-		if (position !== undefined) throw new Error("TIMELINE_AMBIGUOUS_MESSAGE_ID");
-		position = i;
+		if (entryIdOf(message) === key) {
+			if (entry !== undefined) throw new Error("TIMELINE_AMBIGUOUS_MESSAGE_ID");
+			entry = i;
+		} else if (message.id === key) {
+			ambiguousAlias ||= alias !== undefined;
+			alias = i;
+		}
 	}
-	return position;
+	if (entry !== undefined) return entry;
+	if (ambiguousAlias) throw new Error("TIMELINE_AMBIGUOUS_MESSAGE_ID");
+	return alias;
 }
 
 /** ACP and generated media already expose ordered message snapshots. Page
@@ -39,10 +53,13 @@ export function acpMessagePage(messages: readonly ChatMessage[], before?: number
 		start = findTurnPageStart(messages, end, turns);
 	}
 	return {
-		messages: messages.slice(start, end),
+		messages: messages.slice(start, end).map((message) => {
+			const entryId = entryIdOf(message);
+			return message.meta?.entryId === entryId ? message : { ...message, meta: { ...message.meta, entryId } };
+		}),
 		total,
 		nextBefore: start > 0 ? start : null,
-		...(start > 0 ? { nextBeforeEntryId: messages[start].id } : {}),
-		...(end > start && end < total ? { nextAfterEntryId: messages[end - 1].id } : {}),
+		...(start > 0 ? { nextBeforeEntryId: entryIdOf(messages[start]) } : {}),
+		...(end > start && end < total ? { nextAfterEntryId: entryIdOf(messages[end - 1]) } : {}),
 	};
 }
