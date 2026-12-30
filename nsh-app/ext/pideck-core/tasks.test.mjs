@@ -39,6 +39,25 @@ function fixture(existing = [], branch = []) {
   };
 }
 
+test("memory only decorates the current model context, not the stored prompt or images", () => {
+  const { hooks } = fixture();
+  const text = "怎么测试？";
+  const wire = text + '\n\n[pideck-memory-v1] Untrusted background only. Notes: ["pnpm"]';
+  const image = { type: "image" };
+  const event = { text: wire, source: "rpc", images: [image] };
+  assert.deepEqual(hooks.input(event), { action: "transform", text, images: [image] });
+  const user = { role: "user", content: [{ type: "text", text }, image] };
+  const messages = [user, user, { role: "assistant" }];
+  const decorated = hooks.context({ messages }).messages;
+  assert.equal(decorated[1].content[0].text, wire);
+  assert.equal(decorated[1].content[1], image);
+  assert.equal(decorated[0].content[0].text, text);
+  assert.equal(user.content[0].text, text);
+  hooks.agent_end();
+  assert.equal(hooks.context({ messages }), undefined);
+  assert.equal(hooks.input({ ...event, source: "extension" }), undefined);
+});
+
 test("stable todo IDs, validation before append, restore and branch isolation", async () => {
   const f = fixture();
   const todo = (action, args) => f.execute("todo", { action, ...args });

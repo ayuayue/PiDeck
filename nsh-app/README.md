@@ -63,6 +63,10 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
 
 ## 能力
 
+- **跨后端记忆**：「设置 → 记忆」默认关闭。开启后，桌面和手机聊天共用 NSH 状态目录下的 `memory.sqlite3`，按当前项目和全局范围检索中英文关键词，每次最多向当前 Pi 或 ACP 后端发送 5 条。可搜索、新增、编辑、确认删除；选中「优先带入」的条目不要求关键词匹配。
+  - 开启自动记忆后，成功回复才从用户的明确短句提取项目记忆，例如「记住：部署用 pnpm」「暂时记住：本周冻结部署」（7 天）和「我偏好简短回答」（优先带入）。全局共享需手动设置。命令和定时任务不参与，不额外调用模型。
+  - 记忆库为本地明文，请勿保存敏感信息。关闭后保留记录；删除、过期或关闭不会撤回已发给后端的内容，第三方 ACP 工具可能将其保留在自身的会话历史中。
+
 - **真实数据只读接入**：读取 `%APPDATA%\PiDeck` 的 `projects.json`、`session-catalog.json` 与 `%USERPROFILE%\.pi\agent\sessions` 下的 pi JSONL；不复制、不改写旧数据目录。支持发现 pi 直接写入磁盘、Electron catalog 尚未收录的新会话。新版工作区和设置写入独立目录 `%LOCALAPPDATA%\PiDeck`（可用 `PIDECK_NSH_STATE_DIR` 覆盖）：`nsh-workspace.json`（本地项目、分组、固定会话、设备）、`session-index.nsh.json`（内容索引缓存）与 `nsh-update-sim.json`（模拟更新状态与偏好）。
 - **后台会话内容索引**：启动后在 Rust 后台线程增量扫描 pi JSONL 与 ACP 归档，只提取 user / assistant 文本（跳过 toolResult / thinking，单文档上限 32 万字符），按 `mtime:size` 指纹复用 JSON 缓存；搜索支持多 token（标题权重 8 + 内容命中计分），返回标题/内容命中类型与上下文片段。首次完整建索引在当前机 1525 个真实会话文档上约 26 秒（debug 构建），之后秒开；索引构建期间侧栏显示进度并自动重搜。
 - **历史会话**：

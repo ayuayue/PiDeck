@@ -1,5 +1,6 @@
 // 只给 `nsh test` 用的固定数据外壳：不依赖本机 PiDeck 用户目录，也不拉起真实 pi。
 import { mount } from "nsh";
+import { fixtureMemory } from "../testing/fixtureMemory";
 import { AppShell } from "./AppShell";
 import type {
   AcpPresetInfo,
@@ -1150,6 +1151,7 @@ function fixtureExternalWrite(projectId: string, rawFile: string, content: strin
 }
 
 const api: PideckApi = {
+  memory: fixtureMemory,
   projectWatch: async () => ({ ...fixtureWatch }),
   terminalShells: async () => ({ shells: FIXTURE_SHELLS, default: "pwsh" }),
   terminalList: async (projectId) => ({

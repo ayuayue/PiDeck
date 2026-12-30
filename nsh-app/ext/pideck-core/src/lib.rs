@@ -15,6 +15,7 @@ mod git;
 mod history;
 mod imports;
 mod index;
+mod memory;
 mod model;
 mod model_config;
 mod paste;

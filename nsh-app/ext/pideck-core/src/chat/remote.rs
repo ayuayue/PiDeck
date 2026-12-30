@@ -215,6 +215,7 @@ mod engine {
         let mut state = SharedState::new();
         state.status = "ready".into();
         let engine = Arc::new(Engine {
+            state_dir: PathBuf::new(),
             id: 11,
             key: String::new(),
             session_key: String::new(),
