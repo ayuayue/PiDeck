@@ -105,6 +105,7 @@
     "dist:linux:dev": "node scripts/dist-dev.js --linux AppImage deb tar.gz --x64",
     "dist:linux:dev:arm64": "node scripts/dist-dev.js --linux AppImage deb tar.gz --arm64",
     "dist:fast": "node scripts/dist-fast.js",
+    "apk:nsh": "node nsh-app/scripts/apk.mjs",
     "apk:debug": "node mobile-capacitor/scripts/build-apk.mjs debug",
     "apk:release": "node mobile-capacitor/scripts/build-apk.mjs release",
     "dist:mac": "npm run build && electron-builder --mac dmg zip --config scripts/electron-builder.config.js",

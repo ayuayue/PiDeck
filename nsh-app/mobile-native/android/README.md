@@ -37,13 +37,21 @@
 
 ## 构建和测试
 
-需要 JDK 17+（本地验证用 JDK 21）、Android SDK 36、`ANDROID_HOME`。从此目录运行，复用仓库内的 Gradle Wrapper，不构建旧客户端。首次运行需可用的 Google Maven、Maven Central 及 Robolectric SDK 缓存或下载权限。
+需要 JDK 17+（本地验证用 JDK 21）、Android SDK 36、`ANDROID_HOME`。在仓库根目录或 `nsh-app/` 执行：
 
 ```sh
-../../../mobile-capacitor/android/gradlew -p . --project-cache-dir ../../.nsh/android-cache :assembleDebug :testDebugUnitTest
+npm run apk:nsh
 ```
 
-Windows PowerShell 使用 `..\..\..\mobile-capacitor\android\gradlew.bat`，其余参数相同。调试 APK 在 `../../.nsh/android-build/outputs/apk/debug/PiDeckRemote-debug.apk`，仅用于测试。Robolectric 截图在 `../../.nsh/android-preview/`。单测覆盖地址、同源边界、扫码页启动与权限请求、扫码结果、前台加载超时及重试、锁屏、局域网确认、拍照授权与清理、通知开关与标题过滤、下载手势与选择器取消、旧回调、登录切换、重定向、撤权和 8 MiB 边界。最近电脑测试覆盖重命名、取消、重启保留、清除、端口隔离、配对数据拒绝、状态更新、移除和淘汰。`*-settings.png` 覆盖 320×640、390×844 深色及 760/761×640 的最近列表和设置，`compact-rename.png` 与 `dark-rename.png` 覆盖预留 240 点键盘高度后的长名称弹窗。
+只打包原生 Android Debug 客户端，成功后打印 APK 绝对路径。依赖已缓存时可用 `npm run apk:nsh -- --offline`。首次构建需要下载 Gradle 和 Google Maven、Maven Central 依赖。默认使用 `nsh-app/.nsh/android-user` 保存调试签名，也可指定 `ANDROID_USER_HOME`；覆盖安装需要使用同一签名。`apk:debug`、`apk:release` 仍是旧版 Capacitor 客户端。修改 `mobile-web/` 需更新电脑端 base，单独重打 APK 不会更新工作台。
+
+如需同时跑 Android 单测，从 `nsh-app/mobile-native/android/` 执行以下命令（需 Robolectric SDK 缓存或下载权限，使用与快捷命令相同的 `ANDROID_USER_HOME`）：
+
+```sh
+sh ../../../mobile-capacitor/android/gradlew -p . --project-cache-dir ../../.nsh/android-cache :assembleDebug :testDebugUnitTest
+```
+
+Windows PowerShell 将 `sh ../../../mobile-capacitor/android/gradlew` 替换为 `..\..\..\mobile-capacitor\android\gradlew.bat`，其余参数相同。调试 APK 在 `../../.nsh/android-build/outputs/apk/debug/PiDeckRemote-debug.apk`，仅用于测试。Robolectric 截图在 `../../.nsh/android-preview/`。单测覆盖地址、同源边界、扫码页启动与权限请求、扫码结果、前台加载超时及重试、锁屏、局域网确认、拍照授权与清理、通知开关与标题过滤、下载手势与选择器取消、旧回调、登录切换、重定向、撤权和 8 MiB 边界。最近电脑测试覆盖重命名、取消、重启保留、清除、端口隔离、配对数据拒绝、状态更新、移除和淘汰。`*-settings.png` 覆盖 320×640、390×844 深色及 760/761×640 的最近列表和设置，`compact-rename.png` 与 `dark-rename.png` 覆盖预留 240 点键盘高度后的长名称弹窗。
 
 首次连接截图 `*-first.png` 覆盖 320×640、390×844 深色及 760/761×640。`compact-help.png`、`compact-help-end.png` 和 `dark-help.png` 展示连接帮助与滚动末尾。`compact-manual.png`、`dark-manual.png` 展示预留 240 点键盘高度后滚到手动连接按钮的状态。
 
