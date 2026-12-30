@@ -270,9 +270,21 @@ test("输入框模型与思考强度改为普通下拉，支持搜索、收藏�
   // 5. 打开思考强度滑块并点选高强度
   await app.press("label:切换思考强度");
   await app.waitUntil(() => app.texts().includes("平衡速度与质量"));
+  const checkThumb = (level: string) => {
+    // NSH 返回绘制变换前的布局：滑块 x 是档位锚点，绘制时向左平移半个滑块。
+    const thumb = app.layout("label:思考强度");
+    const label = app.layout("label:" + level);
+    if (!thumb || !label) throw new Error("缺少思考滑块或档位：" + level);
+    expect(Math.abs(thumb.x - label.x - label.width / 2)).toBeLessThan(1);
+  };
+  checkThumb("中（medium）");
   await app.press("label:高（high）");
   await app.waitUntil(() => app.texts().includes("更充分的推理"));
   expect(app.texts()).toContain("高 · high");
+  checkThumb("高（high）");
+  await app.press("label:关闭（off）");
+  await app.waitUntil(() => app.texts().includes("不做显式推理"));
+  checkThumb("关闭（off）");
 });
 
 test("ACP configOptions 辅助函数正确区分 model、thought_level 与额外预设", () => {
