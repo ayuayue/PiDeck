@@ -1,0 +1,46 @@
+// Launch stock pi against a loopback-only, scripted OpenAI-compatible provider.
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+
+const calls = [null, ['apps'], ['screenshot', { window: 7 }], ['status'], null, ['apps'], null, null];
+const report = [];
+const server = createServer(async (req, res) => {
+  let data = '';
+  for await (const part of req) data += part;
+  const { messages, tools = [] } = JSON.parse(data);
+  const call = calls[report.length];
+  const latest = JSON.stringify(messages.slice(-2));
+  report.push({
+    active: tools.filter(tool => tool.function.name.startsWith('cua_')).length,
+    listed: latest.includes('Fixture'),
+    image: latest.match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)?.[0],
+    denied: latest.includes('用户拒绝'),
+    stopped: latest.includes('操作已停止'),
+  });
+  writeFileSync('report.json', JSON.stringify(report));
+  const delta = call ? { tool_calls: [{
+    index: 0, type: 'function', id: `test${report.length}`,
+    function: { name: `cua_${call[0]}`, arguments: JSON.stringify(call[1] ?? {}) },
+  }] } : { content: 'ok' };
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  for (const [chunk, reason] of [[{ role: 'assistant', ...delta }, null], [{}, call ? 'tool_calls' : 'stop']]) {
+    const choices = [{ index: 0, delta: chunk, finish_reason: reason }];
+    res.write(`data: ${JSON.stringify({ id: 'test', model: 'fake', object: 'chat.completion.chunk', choices })}\n\n`);
+  }
+  res.end('data: [DONE]\n\n');
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const provider = {
+  baseUrl: `http://127.0.0.1:${server.address().port}/v1`, api: 'openai-completions', apiKey: 'dummy',
+  models: [{ id: 'fake', name: 'Fake', input: ['text', 'image'], contextWindow: 64000, maxTokens: 4000 }],
+};
+writeFileSync('models.json', JSON.stringify({ providers: { localtest: provider } }));
+const dir = process.cwd();
+const { PATH, SystemRoot, TEMP, TMP } = process.env;
+const child = spawn(process.execPath, [process.env.PIDECK_CUA_TEST_CLI, ...process.argv.slice(2),
+  '--no-session', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files', '--model', 'localtest/fake'], {
+  env: { PATH, SystemRoot, TEMP, TMP, HOME: dir, USERPROFILE: dir, PI_CODING_AGENT_DIR: dir },
+  stdio: 'inherit',
+});
+child.once('exit', code => process.exit(code ?? 1));

@@ -42,6 +42,24 @@ pub(super) fn start(state_dir: &Path, stopped: &dyn Fn() -> bool) -> Result<Driv
     if stopped() {
         return Err(STOPPED.into());
     }
+    // 单测绝不能下载驱动或访问真实桌面。仍通过完整的协议 2 管道通信。
+    #[cfg(test)]
+    let process = {
+        use std::process::{Command, Stdio};
+        let child = Command::new("node")
+            .args([
+                "--input-type=module",
+                "-e",
+                include_str!("cua/driver-fixture.mjs"),
+            ])
+            .current_dir(state_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Process(child)
+    };
+    #[cfg(not(test))]
     let process = windows::launch(state_dir, stopped).map_err(|e| e.to_string())?;
     Driver::connect(process, stopped)
 }
@@ -238,6 +256,7 @@ mod wire {
 }
 
 #[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))] // 单测替换下载和启动路径，仅直接测试文件校验。
 mod windows {
     use super::*;
     use sha2::{Digest, Sha256};

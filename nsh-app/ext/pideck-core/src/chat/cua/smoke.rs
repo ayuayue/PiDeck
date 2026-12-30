@@ -1,0 +1,117 @@
+//! Windows x64: set PIDECK_CUA_TEST_CLI to an absolute pi cli.js path and run
+//! cargo test --offline --manifest-path ext/pideck-core/Cargo.toml --lib cua::smoke -- --ignored --test-threads=1
+use crate::{chat, settings::SettingsFile};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+struct Fixture {
+    dir: PathBuf,
+    runtime: Value,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if self.runtime.is_u64() {
+            let _ = chat::close(&json!({"runtimeId": self.runtime}));
+        }
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+#[ignore = "requires Node and a local pi CLI; uses synthetic screenshots and a loopback model"]
+fn pi_approval_and_image_roundtrip() {
+    let cli =
+        PathBuf::from(std::env::var_os("PIDECK_CUA_TEST_CLI").expect("set PIDECK_CUA_TEST_CLI"));
+    assert!(cli.is_absolute() && cli.is_file());
+    let dir = std::env::temp_dir().join(format!("pideck-cua-{}", getrandom::u64().unwrap()));
+    fs::create_dir(&dir).unwrap();
+    let mut fixture = Fixture {
+        dir,
+        runtime: Value::Null,
+    };
+    let dir = &fixture.dir;
+    let entry = dir.join("pi-fixture.mjs");
+    fs::write(&entry, include_str!("pi-fixture.mjs")).unwrap();
+    let mut settings = SettingsFile::default();
+    settings.pi_runtime_mode = "native".into();
+    settings.pi_cli_path = entry.to_string_lossy().into_owned();
+    let opened =
+        chat::open_with_settings(&json!({"cwd":dir,"projectId":"cua-test"}), &settings, dir)
+            .unwrap();
+    fixture.runtime = opened["runtimeId"].clone();
+    let runtime = &fixture.runtime;
+    let target = json!({"runtimeId":runtime});
+    let control = |action: &str, id: &Value| {
+        chat::computer(&json!({"runtimeId":runtime,"action":action,"id":id}))
+    };
+    let send = |message: &str| chat::send(&json!({"runtimeId":runtime,"message":message})).unwrap();
+    let wait = |pending: bool| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let poll = chat::desktop_poll(&target).unwrap();
+            let state = &poll["computer"];
+            if state["pending"].is_object() || poll["state"]["streaming"] == false {
+                assert_eq!(state["pending"].is_object(), pending, "{}", poll["events"]);
+                return state.clone();
+            }
+            assert!(Instant::now() < deadline, "timeout: {}", poll["events"]);
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+
+    send("disabled");
+    assert_eq!(wait(false)["enabled"], false);
+    control("enable", &Value::Null).unwrap();
+    send("read fixture");
+    for (title, decision) in [
+        ("应用列表", "allow"),
+        ("截取窗口", "allow"),
+        ("锁屏", "deny"),
+    ] {
+        let state = wait(true);
+        let request = &state["pending"];
+        assert!(request["title"].as_str().unwrap().contains(title));
+        assert!(chat::poll(&target).unwrap().get("computer").is_none());
+        assert!(chat::answer(&json!({"runtimeId":runtime,"id":request["id"]})).is_err());
+        control(decision, &request["id"]).unwrap();
+        assert!(control("allow", &request["id"]).is_err());
+    }
+    let preview = wait(false)["previewId"].clone();
+    assert!(preview.is_string());
+    let image = control("preview", &preview).unwrap()["image"].clone();
+    assert!(
+        image
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,iVBOR")
+    );
+    send("cancel pending approval");
+    let pending = wait(true)["pending"]["id"].clone();
+    assert!(pending.is_string());
+    control("disable", &Value::Null).unwrap();
+    assert!(control("allow", &pending).is_err());
+    assert!(control("preview", &preview).is_err());
+    assert_eq!(wait(false)["enabled"], false);
+    send("disabled again");
+    assert_eq!(wait(false)["enabled"], false);
+
+    let report: Vec<Value> =
+        serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
+    let counts: Vec<_> = report
+        .iter()
+        .map(|v| v["active"].as_u64().unwrap())
+        .collect();
+    assert_eq!(counts, [0, 10, 10, 10, 10, 10, 10, 0]);
+    assert_eq!(report[2]["listed"], true);
+    assert_eq!(report[3]["image"], image);
+    assert_eq!(report[4]["denied"], true);
+    assert_eq!(report[6]["stopped"], true);
+    // The second apps call revalidates identity. Rejected status never reaches the driver.
+    assert_eq!(
+        fs::read_to_string(dir.join("commands.txt")).unwrap(),
+        "apps\napps\nscreenshot\n"
+    );
+}
