@@ -2732,6 +2732,9 @@ export const enUS: Record<TranslationKey, string> = {
 	"config.mcp.catalog.notionHint": "Notion's official remote server: semantic workspace search and Markdown page editing. OAuth keeps your account permissions.",
 	"config.mcp.catalog.taskade": "Taskade",
 	"config.mcp.catalog.taskadeHint": "Taskade's official remote server: read and write projects, tasks, AI agents and automations. After saving, click Sign in above to authorize.",
+	"config.mcp.catalog.supabird": "SupaBird",
+	"config.mcp.catalog.supabirdHint":
+		"SupaBird's hosted server: write, schedule and cross-post to X, LinkedIn, Threads, Bluesky, Instagram, TikTok and Facebook Pages, and check post performance. Needs a SupaBird account (paid, with a free trial); posts can be published for real. After saving, click Sign in above to authorize.",
 	"config.mcp.catalog.roam": "Roam Virtual Office",
 	"config.mcp.catalog.roamHint": "Roam's official remote server: search and read meetings, transcripts and chats, check calendars and post messages. After saving, click Sign in above to authorize. A Roam admin may have to approve the connection.",
 	"config.mcp.catalog.questionpunk": "QuestionPunk",

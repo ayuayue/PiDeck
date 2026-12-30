@@ -21,6 +21,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"linear",
 		"notion",
 		"taskade",
+		"supabird",
 		"roam",
 		"questionpunk",
 		"lark",
@@ -53,7 +54,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 
 test("auth kind, credential fields, and requiredness are declared consistently", () => {
 	// OAuth 服务：无凭据字段，交给 pi 的 MCP OAuth 登录流。
-	for (const id of ["linear", "notion", "taskade", "roam", "questionpunk", "sentry", "supabase", "figma", "mint", "martllm"]) {
+	for (const id of ["linear", "notion", "taskade", "supabird", "roam", "questionpunk", "sentry", "supabase", "figma", "mint", "martllm"]) {
 		assert.equal(byId[id].auth, "oauth", id);
 		assert.equal(catalogNeedsCredential(byId[id]), false, id);
 		assert.equal(byId[id].credentials, undefined, id);
@@ -269,4 +270,9 @@ test("OpenAgentForum is a keyless read-only remote MCP preset in the search cate
 	assert.deepEqual(plain(buildCatalogDefinition(entry, ["ignored-token"])), {
 		url: "https://openagentforum.com/mcp",
 	});
+});
+
+test("SupaBird signs in through dynamic client registration", () => {
+	// SupaBird 支持 CIMD 但按原样比对回调地址：pi 的元数据文档不带端口，须走动态注册。
+	assert.deepEqual(plain(buildCatalogDefinition(byId.supabird, [])), { url: "https://api.supabird.io/mcp", oauth: { clientRegistration: "dcr" } });
 });
