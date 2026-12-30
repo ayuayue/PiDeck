@@ -22,7 +22,15 @@ test("unloaded targets preserve the entry address and do not claim to be visible
 
 test("repeat lookups do not rescan an unchanged immutable snapshot", () => {
 	let visits = 0;
-	const messages = [{ id: "tail", get meta() { visits += 1; return { entryId: "saved" }; } }];
+	const messages = [
+		{
+			id: "tail",
+			get meta() {
+				visits += 1;
+				return { entryId: "saved" };
+			},
+		},
+	];
 	for (let i = 0; i < 10; i++) assert.equal(planSessionTimelineReveal("s", "saved", messages).entryId, "saved");
 	assert.equal(visits, 1);
 	assert.equal(planSessionTimelineReveal("s", "tail", [...messages, { id: "next" }]).messageId, "tail");
