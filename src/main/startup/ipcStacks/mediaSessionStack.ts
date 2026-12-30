@@ -8,7 +8,6 @@ import { registerRemotePiMcpIpc } from "../../ipc/remotePiMcpIpc";
 import { SessionShareExportService } from "../../sessions/SessionShareExportService";
 import { createSessionShareSourceLoader } from "../../sessions/sessionShareSource";
 import { createPiSessionShareReader } from "../../pi/piSessionShareReader";
-import type { SshSessionLocator } from "../../../shared/projectLocation";
 import { isRemoteProject } from "../../../shared/projectLocation";
 import { ipcChannels } from "../../../shared/ipc";
 import type { MainProcessTranslationKey } from "../../../shared/i18n/mainProcessCopy";
@@ -68,6 +67,7 @@ export interface MediaSessionStackContext {
 
 export interface MediaSessionStackResult {
 	readonly readRemoteSessionHistoryPage: ((input: import("../../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<SessionMessagePage>) | undefined;
+	readonly readRemoteTimelineProcessIndex: import("../../remote/RemoteSessionHistoryReader").RemoteSessionHistoryReader["readProcessIndex"] | undefined;
 	readonly remotePiModelCatalog: RemoteModelCatalog | undefined;
 	readonly remoteModelCatalogForProject: ((projectId: string, sessionId: string, force: boolean) => Promise<import("../../../shared/types").ModelListReport | null>) | undefined;
 	readonly exportRemoteCatalogSessionHtml: ((sessionId: string) => Promise<Record<string, unknown> & { path: string }>) | undefined;
@@ -102,19 +102,17 @@ export function registerMediaSessionStack(ctx: MediaSessionStackContext): MediaS
 	 * pi 的 user-level `settings.json` 可以把会话根换掉，这里再拼一次 `<home>/.pi/agent/sessions` 就会在
 	 * 那些机器上读错文件。
 	 */
-	const readRemoteSessionHistoryPage = remoteFeatureEnabled
-		? async (input: import("../../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => {
-				const reader = createRemoteSessionHistoryReader({
-					// 一页 1 MiB，必须把传输层的输出缓冲从缺省 256 KiB 放宽到窗口上界之上；
-					// 其余远端短命令（扫描/Git/目录）仍用缺省。
-					transport: { readRemoteWindow: (input) => runPinnedRemoteCommand({ ...input, maxBuffer: REMOTE_SESSION_HISTORY_TRANSPORT_BYTES }) },
-					resolveSessionRoot: resolveRemoteSessionRoot,
-					project: (rawMessages, activeEntryIds) => agentManager.projectRemoteHistoryMessages(rawMessages, activeEntryIds),
-					logger: { warn: (message, details) => appLogger.warn("session", message, details) },
-				});
-				return await reader.readPage(input);
-			}
+	const remoteTimelineReader = remoteFeatureEnabled
+		? createRemoteSessionHistoryReader({
+				// Bounded transcript windows have their own output limit.
+				transport: { readRemoteWindow: (input) => runPinnedRemoteCommand({ ...input, maxBuffer: REMOTE_SESSION_HISTORY_TRANSPORT_BYTES }) },
+				resolveSessionRoot: resolveRemoteSessionRoot,
+				project: (rawMessages, activeEntryIds) => agentManager.projectRemoteHistoryMessages(rawMessages, activeEntryIds),
+				logger: { warn: (message, details) => appLogger.warn("session", message, details) },
+			})
 		: undefined;
+	const readRemoteSessionHistoryPage = remoteTimelineReader?.readPage;
+	const readRemoteTimelineProcessIndex = remoteTimelineReader?.readProcessIndex;
 
 	/**
 	 * 远端主机上的 pi 模型目录（与本机 `pi --list-models` 逐字对称）。
@@ -356,5 +354,5 @@ export function registerMediaSessionStack(ctx: MediaSessionStackContext): MediaS
 			copy: () => ({ footer: mainCopy("sessionShare.footer"), partialNotice: mainCopy("sessionShare.partialNotice"), warning: mainCopy("sessionShare.warning") }),
 		}),
 	);
-	return { readRemoteSessionHistoryPage, remotePiModelCatalog, remoteModelCatalogForProject, exportRemoteCatalogSessionHtml, remoteSessionArchive, remoteSessionDelete, videoSessionStore };
+	return { readRemoteSessionHistoryPage, readRemoteTimelineProcessIndex, remotePiModelCatalog, remoteModelCatalogForProject, exportRemoteCatalogSessionHtml, remoteSessionArchive, remoteSessionDelete, videoSessionStore };
 }

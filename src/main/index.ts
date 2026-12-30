@@ -3109,7 +3109,7 @@ function registerIpc() {
 		sessionCatalog,
 	});
 	const remotePiConfig = remoteFeatureEnabled ? createRemotePiConfigBackend(createRemotePiConfigTransport(remoteHostServiceIfEnabled)) : undefined;
-	const { readRemoteSessionHistoryPage, remotePiModelCatalog, remoteModelCatalogForProject, exportRemoteCatalogSessionHtml, remoteSessionArchive, remoteSessionDelete, videoSessionStore } = registerMediaSessionStack({
+	const { readRemoteSessionHistoryPage, readRemoteTimelineProcessIndex, remotePiModelCatalog, remoteModelCatalogForProject, exportRemoteCatalogSessionHtml, remoteSessionArchive, remoteSessionDelete, videoSessionStore } = registerMediaSessionStack({
 		agentManager,
 		appLogger,
 		dshAgentManager,
@@ -3179,6 +3179,7 @@ function registerIpc() {
 		qoderSessionImporter,
 		readCatalogSessionReferenceMessages,
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		remoteSessionArchive,
 		remoteSessionDelete,
 		replaceAgentSession,

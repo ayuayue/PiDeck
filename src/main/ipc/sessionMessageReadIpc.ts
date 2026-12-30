@@ -57,13 +57,13 @@ function parseSessionPageOptions(value: unknown):
 	};
 }
 
-export type SessionMessageReadIpcDeps = Pick<SessionIpcDeps, "sessionCatalog" | "sessionRuntimeCoordinator" | "agentManager" | "appLogger" | "getMainWindow" | "readImageSessionMessages" | "readRemoteSessionHistoryPage" | "readVideoSessionMessages"> & {
+export type SessionMessageReadIpcDeps = Pick<SessionIpcDeps, "sessionCatalog" | "sessionRuntimeCoordinator" | "agentManager" | "appLogger" | "getMainWindow" | "readImageSessionMessages" | "readRemoteSessionHistoryPage" | "readRemoteTimelineProcessIndex" | "readVideoSessionMessages"> & {
 	/** 本组用到的 DSH 后端读口（未装配 = 无 DSH 后端）。 */
 	dshBackend?: Pick<DshBackendIpcDeps, "readDshHistoryPage" | "readDshTimelineProcessIndex" | "readAcpMessages" | "readDshSessionModel">;
 };
 
 export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): void {
-	const { sessionCatalog, sessionRuntimeCoordinator, agentManager, appLogger, getMainWindow, readImageSessionMessages, readRemoteSessionHistoryPage, readVideoSessionMessages, dshBackend } = deps;
+	const { sessionCatalog, sessionRuntimeCoordinator, agentManager, appLogger, getMainWindow, readImageSessionMessages, readRemoteSessionHistoryPage, readRemoteTimelineProcessIndex, readVideoSessionMessages, dshBackend } = deps;
 	const { readDshHistoryPage, readDshTimelineProcessIndex, readAcpMessages, readDshSessionModel } = dshBackend ?? {};
 	const localSessionFilePath = (sessionId: string) => sessionCatalog.getLocalFilePath(sessionId);
 	/**
@@ -420,7 +420,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		deps,
 		(sessionId, entryId, role) => readMessagePage(sessionId, undefined, 1, role === "tool" ? { beforeEntryId: entryId, entryOnly: true } : { beforeEntryId: entryId, includeBeforeEntry: true }),
 		async (entry) => {
-			if (entry.locator?.kind === "ssh") return undefined;
+			if (entry.locator?.kind === "ssh") return readRemoteTimelineProcessIndex?.({ hostId: entry.locator.hostId, locator: entry.locator });
 			if (entry.backend === "dsh" && entry.dshSessionId) return readDshTimelineProcessIndex?.(entry.dshSessionId);
 			if (entry.backend !== "acp" || !entry.acpSessionId || !readAcpMessages) return undefined;
 			return indexMaterializedTimelineProcesses(await readAcpMessages(entry.acpSessionId)).index;

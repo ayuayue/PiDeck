@@ -106,6 +106,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 		qoderSessionImporter,
 		readCatalogSessionReferenceMessages,
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		remoteSessionArchive,
 		remoteSessionDelete,
 		replaceAgentSession,
@@ -180,6 +181,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 		// 无 pi 会话文件（纯生图草稿）历史读取回退：ImageSession 独立存储
 		readImageSessionMessages: (sessionId) => imageSessionStore.readMessages(sessionId),
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		// videogen 后端会话历史回退：VideoSession 独立存储（同生图策略）
 		readVideoSessionMessages: (sessionId) => videoSessionStore.readMessages(sessionId),
 		copyCatalogSession,

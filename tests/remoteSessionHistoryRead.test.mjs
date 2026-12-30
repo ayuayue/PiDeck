@@ -192,6 +192,33 @@ test("SSH forward cursor cannot read a rewound branch", async () => {
 	const exact = await service.readPage({ ...address, beforeEntryId: "a1", includeBeforeEntry: true });
 	assert.deepEqual(texts(exact), []);
 });
+test("SSH addressed pages and node reads use one checked active-branch snapshot", async () => {
+	const original = line("u", null, "user", "start") + line("tool", "u", "toolResult", "old output") + line("a", "tool", "assistant", "done");
+	let remote = fakeRemote(original);
+	const request = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/history.jsonl") };
+	const service = createRemoteSessionHistoryReader({
+		transport: { readRemoteWindow: (input) => remote.transport.readRemoteWindow(input) },
+		windowBytes: 210,
+		project: (raw, ids) =>
+			fakeProject(raw, ids).map((message) => {
+				if (message.role === "toolResult") return { ...message, role: "tool", meta: { ...message.meta, toolName: "read" } };
+				return message.role === "assistant" ? { ...message, stopReason: "stop" } : message;
+			}),
+	});
+	const page = await service.readPage({ ...request, beforeEntryId: "tool", includeBeforeEntry: true, turnCount: 1 });
+	assert.ok(page.messages.some((message) => message.meta?.historyReplyId === "tool"));
+	const before = remote.commands.length;
+	const index = await service.readProcessIndex(request);
+	assert.equal(remote.commands.length, before + 1, "cache still revalidates the remote tail");
+	const [group] = index.groupsForReply("tool");
+	assert.equal(index.children(group, 0, 1).value.slots[0].entryId, "tool");
+	assert.equal(index.toolHead({ ...group, entryId: "tool" }).value.message.text, "old output");
+
+	remote = fakeRemote(original + line("rewrite", "u", "assistant", "rewound"));
+	const replacement = await service.readProcessIndex(request);
+	assert.deepEqual(plain(replacement.groupsForReply("tool")), []);
+	assert.equal(replacement.children(group, 0, 1).status, "not-found");
+});
 test("the tail page reaches EOF and reports an earlier cursor", async () => {
 	const remote = fakeRemote(conversation(40));
 	const page = await reader(remote, { windowBytes: 400 }).readPage({ hostId: HOST_ID, locator: sshLocator("/s/a.jsonl") });

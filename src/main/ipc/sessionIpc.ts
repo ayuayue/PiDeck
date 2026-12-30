@@ -330,6 +330,7 @@ export type SessionIpcDeps = {
 	 * 再被渲染层 force 写进缓存（重启后点开远端会话看不到历史）。
 	 */
 	readRemoteSessionHistoryPage?: (input: import("../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<import("../../shared/types").SessionMessagePage>;
+	readRemoteTimelineProcessIndex?: import("../remote/RemoteSessionHistoryReader").RemoteSessionHistoryReader["readProcessIndex"];
 	copyCatalogSession: (sessionId: string) => Promise<{ cancelled: boolean; targetSessionId?: string }>;
 	exportCatalogSessionHtml: (sessionId: string) => Promise<Record<string, unknown> & { path: string }>;
 	/**
@@ -427,6 +428,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		resolveSessionAgentInstruction,
 		dshBackend,
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		archiveRemoteSession,
 		unarchiveRemoteSession,
 		deleteArchivedRemoteSession,
@@ -496,6 +498,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		getMainWindow,
 		readImageSessionMessages,
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		readVideoSessionMessages,
 		dshBackend,
 	});
