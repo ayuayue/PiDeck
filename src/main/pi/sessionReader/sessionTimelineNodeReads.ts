@@ -1,4 +1,4 @@
-import { activityCountsFromToolNames } from "../../../shared/toolActivityCategory";
+import { createTimelineProcessIndex, type TimelineProcessIndex } from "../../sessions/timelineProcessIndex";
 import type { TimelineAssistantPart, TimelineNodeRead, TimelineProcessChildPage, TimelineProcessGroupHead, TimelineProcessGroupRef, TimelineToolHead, TimelineToolReadRef } from "../../../shared/timelineNodeReads";
 import type { SessionDisplayIndex, SessionHistoryReader } from "../SessionHistoryReader";
 import { stripAnsiCsi } from "../../../shared/ansiText";
@@ -9,9 +9,8 @@ import { extractEntryResultText } from "./sessionToolText";
 import { indexHistoryProcessNodeHeaders, type HistoryProcessNodeHeader } from "./sessionDisplayPaging";
 import { summarizeIndexedTool } from "./sessionTimelinePageProjection";
 
-const MAX_CHILD_SLOTS = 128;
 let nextRevision = 0;
-const snapshots = new WeakMap<SessionDisplayIndex, TimelineNodeIndex>();
+const snapshots = new WeakMap<SessionDisplayIndex, TimelineProcessIndex>();
 
 // An appended tail is not a new revision of every settled group. Only reuse
 // a generation for the exact same immutable entries in the same branch order.
@@ -27,78 +26,24 @@ function groupRevision(index: SessionDisplayIndex, group: HistoryProcessNodeHead
 	return revision;
 }
 
-interface TimelineNodeIndex {
-	revisions: ReadonlyMap<string, string>;
-	replies: ReadonlyMap<string, readonly TimelineProcessGroupHead[]>;
-	groups: ReadonlyMap<string, HistoryProcessNodeHeader>;
-	tools: ReadonlyMap<string, { groupId: string; head: TimelineToolHead }>;
-}
-
-function snapshot(index: SessionDisplayIndex): TimelineNodeIndex {
+function snapshot(index: SessionDisplayIndex): TimelineProcessIndex {
 	const previous = snapshots.get(index);
 	if (previous) return previous;
-	const revisions = new Map<string, string>();
-	const replies = new Map<string, TimelineProcessGroupHead[]>();
-	const groups = new Map<string, HistoryProcessNodeHeader>();
-	const tools = new Map<string, { groupId: string; head: TimelineToolHead }>();
-	for (const group of indexHistoryProcessNodeHeaders(index)) {
-		groups.set(group.groupId, group);
-		revisions.set(group.groupId, groupRevision(index, group));
-		const reply = replies.get(group.replyId) ?? [];
-		if (reply.length === 0) replies.set(group.replyId, reply);
-		reply.push({
-			groupId: group.groupId,
-			replyId: group.replyId,
-			order: group.order,
-			revision: revisions.get(group.groupId)!,
-			childCount: group.tools.length,
-			activityCounts: activityCountsFromToolNames(group.tools.map((tool) => tool.toolName ?? "")),
-		});
-		for (const head of group.tools) tools.set(head.entryId, { groupId: group.groupId, head });
-	}
-	const created = { revisions, replies, groups, tools };
+	const created = createTimelineProcessIndex(indexHistoryProcessNodeHeaders(index).map((group) => ({ ...group, revision: groupRevision(index, group) })));
 	snapshots.set(index, created);
 	return created;
 }
 
-/** Index-only reads; a group heading before expansion carries a count, not its child payload. */
 export function readTimelineProcessGroupHeads(index: SessionDisplayIndex, replyId: string): readonly TimelineProcessGroupHead[] {
-	const current = snapshot(index);
-	return current.replies.get(replyId) ?? [];
+	return snapshot(index).groupsForReply(replyId);
 }
 
 export function readTimelineProcessChildPage(index: SessionDisplayIndex, ref: TimelineProcessGroupRef, start: number, count: number): TimelineNodeRead<TimelineProcessChildPage> {
-	const { revisions, groups } = snapshot(index);
-	const revision = revisions.get(ref.groupId);
-	if (revision === undefined) return { status: "not-found" };
-	if (ref.revision !== revision) return { status: "stale" };
-	const group = groups.get(ref.groupId);
-	if (!group || !Number.isSafeInteger(start) || start < 0 || start >= group.tools.length || !Number.isSafeInteger(count) || count <= 0) {
-		return { status: "not-found" };
-	}
-	const size = Math.min(count, MAX_CHILD_SLOTS);
-	const stop = Math.min(group.tools.length, start + size);
-	return {
-		status: "ok",
-		value: {
-			groupId: group.groupId,
-			revision,
-			start,
-			total: group.tools.length,
-			slots: group.tools.slice(start, stop).map(({ entryId, order }) => ({ entryId, order })),
-			...(start > 0 ? { before: Math.max(0, start - size) } : {}),
-			...(stop < group.tools.length ? { after: stop } : {}),
-		},
-	};
+	return snapshot(index).children(ref, start, count);
 }
 
 export function readTimelineToolHead(index: SessionDisplayIndex, ref: TimelineToolReadRef): TimelineNodeRead<TimelineToolHead> {
-	const { revisions, tools } = snapshot(index);
-	const revision = revisions.get(ref.groupId);
-	if (revision === undefined) return { status: "not-found" };
-	if (ref.revision !== revision) return { status: "stale" };
-	const found = tools.get(ref.entryId);
-	return found?.groupId === ref.groupId ? { status: "ok", value: found.head } : { status: "not-found" };
+	return snapshot(index).toolHead(ref);
 }
 
 type TimelineNodeHistory = Pick<SessionHistoryReader, "readSessionFactLines"> & {
