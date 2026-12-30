@@ -27,6 +27,14 @@ test("an ACP page and the shared renderer refer to the same process and tool add
 	assert.equal(snapshot[1].meta.historyReplyId, undefined);
 });
 
+test("DSH addressed pages use the indexed message IDs, not the host sequence as an array position", () => {
+	const facts = [message("dsh:105", "user"), message("dsh:312", "tool", { meta: { toolName: "read" } }), message("dsh:721", "assistant", { stopReason: "stop" }), message("dsh:1035", "user")];
+	const snapshot = indexMaterializedTimelineProcesses(facts);
+	const page = materializedTimelinePage(snapshot.messages, undefined, 1, { beforeEntryId: "dsh:312", includeBeforeEntry: true });
+	assert.ok(page.messages.some((item) => item.id === "dsh:312" && item.meta.historyReplyId === "dsh:312"));
+	const [head] = snapshot.index.groupsForReply("dsh:312");
+	assert.equal(snapshot.index.children(head, 0, 1).value.slots[0].entryId, "dsh:312");
+});
 test("ambiguous, pending, and hidden-tool runs do not receive a claimed complete process address", () => {
 	const sameId = history();
 	sameId[2] = { ...sameId[2], id: "tool-1" };

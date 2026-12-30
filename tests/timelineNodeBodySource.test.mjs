@@ -32,33 +32,38 @@ test("assistant body requests use the same addressed history for SSH, ACP and DS
 	}
 });
 
-test("ACP process nodes use the same revision for group, children, header and body IPC", async () => {
-	const { indexMaterializedTimelineProcesses } = loadTsCommonJs("src/main/sessions/materializedTimelineProcesses.ts");
-	const make = (text) =>
-		indexMaterializedTimelineProcesses([
-			{ id: "u", role: "user", text: "go", timestamp: 1 },
-			{ id: "tool", role: "tool", text: "summary", timestamp: 2, meta: { toolName: "read", fullText: text } },
-			{ id: "done", role: "assistant", text: "done", timestamp: 3, stopReason: "stop" },
-		]).index;
-	let index = make("body");
-	const session = harness(
-		{ id: "session", backend: "acp", acpSessionId: "source" },
-		() => assert.fail("process requests do not open another page"),
-		async () => index,
-	);
-	const {
-		value: [group],
-	} = await session.read({ kind: "groups", replyId: "tool" });
-	const ref = { groupId: group.groupId, revision: group.revision };
-	const children = await session.read({ kind: "children", ...ref, start: 0, count: 2 });
-	assert.equal(children.value.value.slots[0].entryId, "tool");
-	const header = await session.read({ kind: "tool-header", ...ref, entryId: "tool" });
-	assert.equal(header.value.value.toolName, "read");
-	const body = await session.read({ kind: "tool-body", ...ref, entryId: "tool" });
-	assert.equal(body.value.value.text, "body");
-	index = make("revised");
-	assert.equal((await session.read({ kind: "tool-header", ...ref, entryId: "tool" })).value.status, "stale");
-});
+for (const source of [
+	{ backend: "acp", acpSessionId: "source" },
+	{ backend: "dsh", dshSessionId: "source" },
+]) {
+	test(`${source.backend} process nodes share one revision across groups, children, headers and bodies`, async () => {
+		const { indexMaterializedTimelineProcesses } = loadTsCommonJs("src/main/sessions/materializedTimelineProcesses.ts");
+		const make = (text) =>
+			indexMaterializedTimelineProcesses([
+				{ id: "u", role: "user", text: "go", timestamp: 1 },
+				{ id: "tool", role: "tool", text: "summary", timestamp: 2, meta: { toolName: "read", fullText: text } },
+				{ id: "done", role: "assistant", text: "done", timestamp: 3, stopReason: "stop" },
+			]).index;
+		let index = make("body");
+		const session = harness(
+			{ id: "session", ...source },
+			() => assert.fail("process requests do not open another page"),
+			async () => index,
+		);
+		const {
+			value: [group],
+		} = await session.read({ kind: "groups", replyId: "tool" });
+		const ref = { groupId: group.groupId, revision: group.revision };
+		const children = await session.read({ kind: "children", ...ref, start: 0, count: 2 });
+		assert.equal(children.value.value.slots[0].entryId, "tool");
+		const header = await session.read({ kind: "tool-header", ...ref, entryId: "tool" });
+		assert.equal(header.value.value.toolName, "read");
+		const body = await session.read({ kind: "tool-body", ...ref, entryId: "tool" });
+		assert.equal(body.value.value.text, "body");
+		index = make("revised");
+		assert.equal((await session.read({ kind: "tool-header", ...ref, entryId: "tool" })).value.status, "stale");
+	});
+}
 test("a body from the previous source cannot be applied after a catalog rebind", async () => {
 	let respond;
 	const session = harness(

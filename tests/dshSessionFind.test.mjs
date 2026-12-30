@@ -104,7 +104,8 @@ test("接线：DSH 后端在 manager/IPC/装配层各有一处，避免只修一
 	const manager = readFileSync("src/main/dsh/DshAgentManager.ts", "utf8");
 	assert.match(manager, /async\s+searchSessionMessages\(\s*dshSessionId: string,\s*query: string/);
 	assert.match(manager, /findDshSessionMatches\(messages,\s*trimmed,\s*limit\)/);
-	assert.match(manager, /collectAllDshSessionMessages\(dshSessionId\)/);
+	assert.match(manager, /const \{ messages \} = await this\.readSharedHistorySnapshot\(dshSessionId\)/);
+	assert.match(manager, /readSessionExportMessages\(dshSessionId, \{ includeImages: false \}\)\.finally/);
 	assert.match(manager, /readSessionCursor\(dshSessionId\)/);
 	const wiring = mainIpcSource;
 	assert.match(wiring, /searchDshSessionMessages:\s*\(\s*dshSessionId,\s*query\s*\)\s*=>\s*dshAgentManager\.searchSessionMessages/);

@@ -163,6 +163,7 @@ export type DshBackendIpcDeps = {
 	 * 按 24 条/轮换算成 host 的消息预算）；`maxMessages` = 显式消息窗口（Web/工具结果回读）。
 	 */
 	readDshHistoryPage?: (dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number; target?: import("../sessions/materializedTimelinePage").MaterializedTimelinePageTarget }) => Promise<import("../../shared/types").SessionMessagePage>;
+	readDshTimelineProcessIndex?: (dshSessionId: string) => Promise<import("../sessions/timelineProcessIndex").TimelineProcessIndex>;
 	/**
 	 * DSH 会话 host 投影里的当前模型选择（session/projections 的 modelSelection.next ?? lastUsed）。
 	 * 冷读、不激活会话；未装配 / host 未就绪 / 会话无选择时 undefined。
