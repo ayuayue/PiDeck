@@ -12,6 +12,8 @@ import {
   WrapText,
   X,
 } from "nsh-icon-lucide";
+import { EditorPaneActions } from "./EditorPaneActions";
+import { isEditorTabDirty as isDirty } from "./editorPaneState";
 import { FileIcon } from "./FileIcon";
 import { isLocalImageSrc } from "./fileLinks";
 import { Icon } from "./icon";
@@ -202,8 +204,6 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
   );
   cleanup(() => unbind());
 
-  const isDirty = (tab: EditorPaneTab) => tab.writable && !tab.loading && tab.content !== tab.savedContent;
-
   return (
     <View
       testID="split-editor-pane"
@@ -319,15 +319,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
           </View>
         </Scroll>
 
-        <IconButton
-          p={p}
-          icon={X}
-          size={24}
-          iconSize={13}
-          tooltip="收起分屏编辑器"
-          accessibilityLabel="收起分屏编辑器"
-          onPress={() => wb.closeEditorPane()}
-        />
+        <EditorPaneActions wb={wb} p={p} />
       </View>
 
       <If

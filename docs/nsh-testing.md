@@ -85,6 +85,13 @@ e2eTest("用户旅程名称", async (d) => {
 - Windows 原生布局回归：`node scripts/win-isolated-nsh.mjs test --offline --target windows --headless ImageLightbox.test.tsx ImageSave.test.tsx FileLinksAndEditors.test.tsx MessageImages.test.tsx`。
 - 跨平台模拟回归：`node scripts/win-isolated-nsh.mjs test --offline FilePreview.test.tsx`。不要加 `--target windows`：原生 target 会覆盖用例的模拟平台，导致 macOS/Linux 文件管理器标签断言失败。
 
+## 分屏编辑器标签回归
+
+- 标签栏的「关闭全部」清空标签、活动项和数量，并收起分屏；原有「收起」只隐藏面板，保留标签。
+- 有未保存修改时先确认，取消或 Esc 保留全部标签与编辑内容；选择「放弃修改并关闭全部」才丢弃草稿，不删除磁盘文件。保存进行中禁用批量关闭。
+- `EditorPane.test.tsx` 覆盖状态清空、重复关闭、未保存与保存中保护，以及浅/暗主题的真实组件操作；夹具 `testing/EditorPanePreview.tsx` 使用内存文件和真实分栏、编辑器，不读写用户数据。
+- Windows 针对性回归：`node scripts/win-isolated-nsh.mjs test --offline --target windows --headless EditorPane.test.tsx`。
+
 ## 新增 Rust 路由操作测试
 
 `ext/pideck-core/src/store.rs` 的测试模块已提供 `fixture()` / `state_for()` / `write_fixture()` / `dispatch_in(root, state, route, body)`：

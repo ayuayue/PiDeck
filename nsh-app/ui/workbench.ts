@@ -2,6 +2,7 @@ import { Clipboard, computed, openUrl, platform, signal, type Signal } from "nsh
 import { createNotifications, type Destination, type NotificationCenter } from "./notifications";
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
 import { isExternalWebUrl, isImageFilePath, parseFileLinkTarget } from "./fileLinks";
+import { createEditorPaneState } from "./editorPaneState";
 import type { GitViewMode } from "./gitTree";
 import {
   defaultNativeUpdaterDriver,
@@ -612,13 +613,7 @@ export interface Workbench {
   openFileInDrawer: (relativePath: string) => void;
   closeEditorPicker: () => void;
 
-  editorPane: {
-    open: Signal<boolean>;
-    tabs: Signal<EditorPaneTab[]>;
-    activeId: Signal<string | null>;
-    activeTab: () => EditorPaneTab | null;
-    wordWrap: Signal<boolean>;
-  };
+  editorPane: ReturnType<typeof createEditorPaneState>;
   openInEditorPane: (target: EditorPaneOpenTarget) => Promise<boolean>;
   selectEditorTab: (id: string) => void;
   closeEditorTab: (id: string) => void;
@@ -1019,23 +1014,13 @@ export function createWorkbench(
   const lightboxImages = signal<LightboxImageItem[]>([]);
   const lightboxIndex = signal(0);
   const localImageCache = new Map<string, LocalImageData>();
-  const editorPaneOpen = signal(false);
-  const editorPaneTabs = signal<EditorPaneTab[]>([]);
-  const editorPaneActiveId = signal<string | null>(null);
-  const editorPaneWordWrap = signal(true);
-  const editorPaneActiveTab = (): EditorPaneTab | null => {
-    const id = editorPaneActiveId();
-    const tabs = editorPaneTabs();
-    if (!tabs.length) return null;
-    return tabs.find((tab) => tab.id === id) ?? tabs[0] ?? null;
-  };
-  const editorPane = {
+  const editorPane = createEditorPaneState();
+  const {
     open: editorPaneOpen,
     tabs: editorPaneTabs,
     activeId: editorPaneActiveId,
     activeTab: editorPaneActiveTab,
-    wordWrap: editorPaneWordWrap,
-  };
+  } = editorPane;
 
   const preferredEditor = () => {
     const list = editorsList();
