@@ -8,6 +8,8 @@ use nsh_core::prelude::*;
 mod acp;
 mod catalog;
 mod chat;
+mod codes;
+mod commerce;
 mod editors;
 mod export;
 mod files;

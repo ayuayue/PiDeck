@@ -17,6 +17,7 @@ import {
   Cpu,
   FolderOpen,
   History,
+  Heart,
   Info,
   MonitorSmartphone,
   Moon,
@@ -52,6 +53,7 @@ import type { Palette } from "./theme";
 import { CONTROL, GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
+import { SupportAuthor } from "./Commerce";
 import { ModelSettingsSection } from "./ModelSettingsSection";
 import { Btn, Card, inputStyle, Row } from "./SettingsControls";
 import { PiResources } from "./PiResources";
@@ -62,7 +64,7 @@ import { remoteCopy } from "./remoteCopy";
 import type { remoteApi } from "./remoteApi";
 
 const SETTINGS_PAGE = { padding: SPACE.xl, gap: GAP.region } as const;
-const CATEGORIES: { id: Category | "remote" | "memory" | "resources"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
+const CATEGORIES: { id: Category | "remote" | "memory" | "resources" | "support"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
   { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
   { id: "plugins", icon: Sparkles, ...pluginCopy.category },
   { id: "models", label: "模型与供应商", icon: Cpu, hint: "配置模型供应商、API 密钥、模型参数与默认模型", title: "模型与供应商", subtitle: "管理 pi 供应商、API 密钥、自定义模型与默认偏好" },
@@ -74,6 +76,7 @@ const CATEGORIES: { id: Category | "remote" | "memory" | "resources"; label: str
   { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
   { id: "update", label: "软件更新", icon: CloudDownload, hint: "检查更新与管理发布通道", title: "软件更新", subtitle: "检查 PiDeck 更新，管理发布通道和自动更新偏好" },
   { id: "about", label: "关于", icon: Info, hint: "版本与工作台信息", title: "关于", subtitle: "版本信息、运行环境与字体许可" },
+  { id: "support", label: "支持作者", icon: Heart, hint: "请作者喝杯咖啡", title: "支持作者", subtitle: "自愿打赏，不影响功能使用，也不会增加模型余额" },
 ];
 
 const PERMISSION_OPTIONS: { value: string; label: string; short: string; hint: string }[] = [
@@ -229,7 +232,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const api = wb.api;
   const close = () => wb.settingsOpen.set(false);
 
-  const extraCategory = signal<"remote" | "memory" | "resources" | null>(null);
+  const extraCategory = signal<"remote" | "memory" | "resources" | "support" | null>(null);
   const category = () => extraCategory() ?? wb.settingsCategory();
   const categoryOpacity = tabTransition(wb, category);
   const acpTab = signal<"tools" | "presets">("tools");
@@ -896,7 +899,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             flexDirection: "column",
           }}
         >
-          <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: SPACE.xl, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+          <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: SPACE.md, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <View
               style={{
                 width: 28,
@@ -917,6 +920,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck</Text>
             </View>
           </View>
+          <Scroll style={{ flex: 1, minHeight: 0 }}>
           <Tabs
             orientation="vertical"
             accessibilityLabel="设置分类"
@@ -939,7 +943,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   accessibilityLabel={`设置分类 ${item.label}`}
                   tooltip={tip(p, item.hint)}
                   onPress={() => {
-                    if (item.id === "remote" || item.id === "memory" || item.id === "resources") extraCategory.set(item.id);
+                    if (item.id === "remote" || item.id === "memory" || item.id === "resources" || item.id === "support") extraCategory.set(item.id);
                     else {
                       wb.settingsCategory.set(item.id);
                       extraCategory.set(null);
@@ -968,7 +972,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               );
             })}
           </Tabs>
-          <View style={{ flex: 1 }} />
+          </Scroll>
           <View style={{ paddingHorizontal: SPACE.sm, gap: GAP.tight }}>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
               v{wb.info()?.version ?? "0.1.0"} · 旧版数据只读
@@ -1029,6 +1033,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 </View>
               </View>
             )}
+          </If>
+
+          <If when={category() === "support"}>
+            {() => <SupportAuthor p={p} api={api.commerce} />}
           </If>
 
           <If when={category() === "resources"}>

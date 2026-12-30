@@ -1002,7 +1002,31 @@ export interface MemoryItem {
 }
 export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[] }
 
+export interface PaymentTicket {
+  ticket: string;
+  status: string;
+  qr: string;
+  canOpen: boolean;
+  expiresAt?: number;
+}
+
+export interface CommerceApi {
+  start(manual: boolean): Promise<{ flow: string; manual?: boolean }>;
+  cancel(flow: string): Promise<void>;
+  finish(flow: string, code?: string): Promise<{ pending: true } | { count: number }>;
+  install(apiKey: string): Promise<{ count: number }>;
+  sync(): Promise<{ count: number }>;
+  balance(): Promise<{ balance: number }>;
+  account(): Promise<{ account: string; mask: string }>;
+  create(account: string, amount: number): Promise<PaymentTicket>;
+  watcha(): Promise<PaymentTicket>;
+  status(ticket: string): Promise<{ status: string }>;
+  open(ticket: string): Promise<void>;
+  close(ticket: string): Promise<void>;
+}
+
 export interface PideckApi {
+  commerce?: CommerceApi;
   memory(action: MemoryAction): Promise<MemoryState>;
   schedules(action: ScheduleAction): Promise<ScheduledTask[]>;
   info(): Promise<AppInfo>;
@@ -1165,6 +1189,20 @@ export const coreApi: PideckApi = {
   saveSidebarState: (patch) => request<{ ok: boolean }>("workspace.sidebarState", patch),
   modelCatalog: () => request<ModelCatalogResponse>("models.catalog"),
   modelCatalogSync: () => request<ModelCatalogResponse>("models.sync"),
+  commerce: {
+    start: (manual) => request("commerce.start", { manual }),
+    cancel: (flow) => request("commerce.cancel", { flow }),
+    finish: (flow, code) => request("commerce.finish", { flow, code }),
+    install: (apiKey) => request("commerce.install", { apiKey }),
+    sync: () => request("commerce.sync"),
+    balance: () => request("commerce.balance"),
+    account: () => request("commerce.account"),
+    create: (account, amount) => request("commerce.create", { account, amount }),
+    watcha: () => request("commerce.watcha"),
+    status: (ticket) => request("commerce.status", { ticket }),
+    open: (ticket) => request("commerce.open", { ticket }),
+    close: (ticket) => request("commerce.close", { ticket }),
+  },
   modelConfigGet: () => request<ModelConfigResponse>("models.config.get"),
   modelConfigSaveProvider: (input) =>
     request<ModelConfigMutationResponse>("models.config.saveProvider", input as unknown as Record<string, unknown>),

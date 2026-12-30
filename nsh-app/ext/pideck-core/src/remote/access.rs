@@ -1,6 +1,6 @@
 //! One-use invitations → local confirmation → opaque device cookies. No browser can approve itself.
-use base64::prelude::*;
-use qrcodegen::{QrCode, QrCodeEcc};
+pub(super) use crate::codes::nonce as secret;
+use crate::codes::qr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -20,39 +20,9 @@ pub(super) fn now() -> u64 {
         .as_millis() as u64
 }
 
-pub(super) fn secret() -> Result<String, String> {
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).map_err(|_| "系统随机数不可用")?;
-    Ok(BASE64_URL_SAFE_NO_PAD.encode(bytes))
-}
-
 fn digits(width: usize) -> Result<String, String> {
     let n = getrandom::u64().map_err(|_| "系统随机数不可用")? % 10u64.pow(width as u32);
     Ok(format!("{n:0width$}"))
-}
-
-fn qr(url: &str) -> Result<String, String> {
-    let code = QrCode::encode_text(url, QrCodeEcc::Medium).map_err(|_| "地址过长")?;
-    let side = (code.size() + 8) * 6;
-    let mut pixels = Vec::with_capacity((side * side) as usize);
-    for y in 0..side {
-        for x in 0..side {
-            pixels.push(if code.get_module(x / 6 - 4, y / 6 - 4) {
-                0
-            } else {
-                255
-            });
-        }
-    }
-    let mut bytes = Vec::new();
-    png::Encoder::new(&mut bytes, side as u32, side as u32)
-        .write_header()
-        .and_then(|mut out| out.write_image_data(&pixels))
-        .map_err(|_| "二维码生成失败")?;
-    Ok(format!(
-        "data:image/png;base64,{}",
-        BASE64_STANDARD.encode(bytes)
-    ))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]

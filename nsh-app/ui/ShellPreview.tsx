@@ -1173,7 +1173,41 @@ const resources: Record<import("./api").PiResourceKind, import("./api").PiResour
   prompts: [{ id: "prompts/review.md", name: "review", detail: "prompts/review.md", enabled: true }],
 };
 const resourceBodies = new Map<string, string>();
+let fixtureBalance = 12.5;
+const fixtureOrders = new Map<string, { amount: number; paid: boolean }>();
+let fixtureTicket = 0;
+function fixturePayment(amount = 0) {
+  const ticket = String(++fixtureTicket);
+  fixtureOrders.set(ticket, { amount, paid: false });
+  return { ticket, status: "pending", qr: FIXTURE_PNG_DATA_URL, canOpen: true };
+}
+async function fixtureInstall() {
+  if (!fixtureModelProviders.some((item) => item.id === "tokendance")) {
+    fixtureModelProviders.push({ id: "tokendance", source: "both", apiKeySource: "auth", apiKeyMode: "key",
+      apiKey: "", api: "openai-completions", authType: "api_key", baseUrl: "https://tokendance.space/gateway/v1",
+      headers: {}, models: [{ ...fixtureModelProviders[0].models[0], id: "td-demo", name: "TokenDance Demo" }], discoveredModels: [] });
+  }
+  return { count: 1 };
+}
+
 const api: PideckApi = {
+  commerce: {
+    start: async (manual) => ({ flow: manual ? "manual" : "auto" }),
+    finish: async (flow, code) => {
+      if (flow === "manual" && code !== "demo") throw new Error("授权码无效");
+      return fixtureInstall();
+    },
+    cancel: async () => {}, install: fixtureInstall, sync: fixtureInstall,
+    balance: async () => ({ balance: fixtureBalance }),
+    account: async () => ({ mask: "••••1234", account: "fixture" }),
+    create: async (_, amount) => fixturePayment(amount), watcha: async () => fixturePayment(),
+    status: async (ticket) => ({ status: fixtureOrders.get(ticket)?.paid ? "paid" : "pending" }),
+    open: async (ticket) => {
+      const payment = fixtureOrders.get(ticket);
+      if (payment && !payment.paid) { payment.paid = true; fixtureBalance += payment.amount; }
+    },
+    close: async (ticket) => { fixtureOrders.delete(ticket); },
+  },
   searchPiMarket: async q => ({ packages: [
     ["pi-mcp-adapter", "nicoperme", "7.0.1", "MCP (Model Context Protocol) adapter extension for Pi coding agent"],
     ["pi-tools", "example", "1.1.0", "File search, navigation and workspace tools for Pi"],
