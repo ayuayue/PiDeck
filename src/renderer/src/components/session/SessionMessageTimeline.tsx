@@ -866,6 +866,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					acpToolId={session?.acpToolId}
 					branchKey={branchKey}
 					page={page}
+					onRevealTimeout={() => props.onToast(t("timeline.loadFailed"))}
 					showThinking={props.showThinking}
 					items={renderableRuns}
 					emptyContent={emptyContent}

@@ -48,6 +48,49 @@ test("exact search opens only the target's ancestor path; normal reading can sti
 	assert.equal(findVisibleTimelineTarget("other", locator, new Set(["turn"])), "other");
 });
 
+test("a saved process step retains its logical ancestors before its group page has been read", () => {
+	const { groupToolMessages } = loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts");
+	const { projectStoredHistory } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts");
+	const withPosition = (id, role, source, fields = {}) => ({
+		id,
+		role,
+		timestamp: 1,
+		text: id,
+		...fields,
+		meta: {
+			...fields.meta,
+			entryId: id + "-entry",
+			historyReplyId: "reply",
+			historyReplyFinished: true,
+			historyReplyHasTools: true,
+			historyGroupId: "group",
+			historyOrder: { source, toolsBefore: 0, hasTools: true },
+		},
+	});
+	const facts = groupToolMessages([{ id: "user", role: "user", timestamp: 1, text: "Review" }, withPosition("checkpoint", "assistant", 0, { stopReason: "toolUse" }), withPosition("tool", "tool", 1, { meta: { toolName: "read", status: "done" } }), withPosition("final", "assistant", 2)]);
+	const projection = projectStoredHistory(facts, true);
+	const target = projection.byEntry.get("checkpoint-entry");
+	assert.ok(target, "entry is indexed even without the group payload");
+	const execution = [...projection.replies.keys()][0];
+	assert.ok(execution, "exercise indexed history, not the in-memory fact projection");
+	const group = projection.tree.parentOf(target);
+	assert.notEqual(group, execution, "exercise the step nested inside the stored group");
+	assert.equal(projection.tree.parentOf(group), execution);
+	assert.deepEqual([...timelineRevealAncestors(target, projection.tree)], [group, execution]);
+
+	const { buildTimelineRowLayout, planTimelineRowNavigation } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const parents = timelineRevealAncestors(target, projection.tree);
+	const layout = (...ids) =>
+		buildTimelineRowLayout(
+			ids.map((id) => ({ id, estimatedHeight: 140 })),
+			() => undefined,
+		);
+	const waiting = planTimelineRowNavigation(layout("intro", execution, "groups-loading", "tail"), target, parents, 0, 100, "start");
+	assert.deepEqual({ ...waiting }, { top: 140, reached: false }, "position the demand row without presenting success");
+	const committed = planTimelineRowNavigation(layout("intro", execution, group, target, "tail"), target, parents, 140, 100, "start");
+	assert.deepEqual({ ...committed }, { top: 420, reached: true });
+	assert.equal(planTimelineRowNavigation(layout("intro", "unrelated", "tail"), target, parents, 0, 100, "start"), undefined);
+});
 test("unknown and cyclic paths must not report a successful jump to the wrong row", () => {
 	const parents = new Map([
 		["missing-child", "unloaded"],
@@ -64,7 +107,7 @@ test("the shared viewport owns both expanding the target path and positioning th
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	const request = viewport.slice(viewport.indexOf("reveal(address) {"), viewport.indexOf("[branchKey, byEntry"));
 	assert.match(request, /timelineRevealAncestors\(row, tree\)/);
-	assert.match(request, /scrollToRow\(row, "start", true, opening\)/);
+	assert.match(request, /scrollToRow\(row, "start", true, wait\)/);
 	assert.match(request, /setManual\(/);
 	assert.match(request, /setLiveOpen\(/);
 	assert.doesNotMatch(request, /querySelector|scrollTop|findVisibleTimelineTarget|revealRequestsAtom/);

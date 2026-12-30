@@ -23,7 +23,7 @@ import { createHistoryProjector, timelineMessageRowId, visibleHistoryPins } from
 import { StoredToolTimeline } from "./StoredToolTimeline";
 import type { FlatTimelineViewportHandle } from "./FlatTimelineViewport";
 import { historyPagePins, readStoredHistoryClampedWheel, readStoredHistoryPageIntent, advanceStoredHistoryPageTicket, resolveInitialStoredHistoryPageIntent, type StoredHistoryPageDirection } from "./storedHistoryPageIntent";
-import { findTimelineRevealRow, type TimelineRevealTarget } from "../../../hooks/timeline/timelineRevealChannel";
+import { findTimelineRevealRow, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, type TimelineRevealTarget } from "../../../hooks/timeline/timelineRevealChannel";
 import { readTimelineLayoutAnchor, storedReadingCandidates, type TimelinePaintWindow } from "./timelineRowGeometry";
 import { historyPageLead } from "../../../hooks/timeline/autoExpandThreshold";
 import { findTimelineRoot, timelineRevealAncestors, type TimelineNodeLocator } from "./timelineTreeNavigation";
@@ -71,6 +71,7 @@ interface SessionTimelineViewportProps {
 	liveRunId?: string;
 	openAtEnd?: boolean;
 	onViewport?: (node: HTMLDivElement | null) => void;
+	onRevealTimeout?: () => void;
 	onFollowing?: (following: boolean) => void;
 	items: readonly RenderMessage[];
 	showThinking: boolean;
@@ -92,7 +93,29 @@ interface SessionTimelineViewportProps {
 	};
 }
 
-export function SessionTimelineViewport({ ref, endAdornment, emptyContent, unconstrainedContent, className, sessionId, backend, acpToolId, branchKey, liveRunId, openAtEnd, onViewport, onFollowing, items, showThinking, renderMessage, renderOutcome, onOpenExternal, onOpenFile, page }: SessionTimelineViewportProps) {
+export function SessionTimelineViewport({
+	ref,
+	endAdornment,
+	emptyContent,
+	unconstrainedContent,
+	className,
+	sessionId,
+	backend,
+	acpToolId,
+	branchKey,
+	liveRunId,
+	openAtEnd,
+	onViewport,
+	onRevealTimeout,
+	onFollowing,
+	items,
+	showThinking,
+	renderMessage,
+	renderOutcome,
+	onOpenExternal,
+	onOpenFile,
+	page,
+}: SessionTimelineViewportProps) {
 	const [manual, setManual] = useAtom(readScope(branchKey));
 	const collapseTick = useAtomValue(newTurnCollapseTickBySessionIdAtomFamily(sessionId));
 	const handledCollapseTick = useRef(collapseTick);
@@ -421,7 +444,8 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 				const parents = timelineRevealAncestors(row, tree);
 				if (!parents) return false;
 				const opening = parents.some((parent) => !expanded.has(parent));
-				if (!viewport.current?.scrollToRow(row, "start", true, opening)) return false;
+				const wait = parents.length ? { ancestors: parents, timeoutMs: REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, onTimeout: onRevealTimeout } : undefined;
+				if (!viewport.current?.scrollToRow(row, "start", true, wait)) return false;
 				if (opening) {
 					// Commit the exact target and its visible path together in the shared viewport.
 					const liveIndex = liveExecution ? parents.indexOf(liveExecution) : -1;
@@ -440,7 +464,7 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 				return true;
 			},
 		}),
-		[branchKey, byEntry, byMessage, cancelRestoration, expanded, liveExecution, page.latest, readingStore, setClosed, setLiveOpen, setManual, tree, tryPositionSubmission],
+		[branchKey, byEntry, byMessage, cancelRestoration, expanded, liveExecution, onRevealTimeout, page.latest, readingStore, setClosed, setLiveOpen, setManual, tree, tryPositionSubmission],
 	);
 
 	return (

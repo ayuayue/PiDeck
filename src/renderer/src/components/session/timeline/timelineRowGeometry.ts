@@ -217,6 +217,16 @@ export function timelineScrollTopForRow(layout: TimelineRowLayout, id: RowId, sc
 	return Math.max(0, Math.min(Math.max(0, layout.height - viewportHeight), target));
 }
 
+/** An ancestor can expose the demand for an unloaded page; only the exact row completes navigation. */
+export function planTimelineRowNavigation(layout: TimelineRowLayout, id: RowId, ancestors: readonly RowId[] | undefined, scrollTop: number, viewportHeight: number, align: TimelineRowAlignment) {
+	const exact = timelineScrollTopForRow(layout, id, scrollTop, viewportHeight, align);
+	if (exact !== undefined) return { top: exact, reached: true };
+	for (const ancestor of ancestors ?? []) {
+		const via = timelineScrollTopForRow(layout, ancestor, scrollTop, viewportHeight, "start");
+		if (via !== undefined) return { top: via, reached: false };
+	}
+	return undefined;
+}
 export type TimelineLayoutCommit = ({ readonly kind: "anchored"; readonly residual: number } & TimelinePaintWindow) | ({ readonly kind: "collapsed-anchor"; readonly rowId: RowId; readonly residual: number } & TimelinePaintWindow) | { readonly kind: "missing-anchor"; readonly rowId: RowId };
 
 /** Resolve both scroll coordinates and the mounted range against the SAME

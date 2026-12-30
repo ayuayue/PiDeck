@@ -11,7 +11,7 @@ import {
 	readTimelineLayoutAnchor,
 	timelineNewerControlSpace,
 	timelinePaintWindow,
-	timelineScrollTopForRow,
+	planTimelineRowNavigation,
 	type TimelineLayoutRow,
 	type TimelinePaintWindow,
 	type TimelineRowAlignment,
@@ -23,8 +23,13 @@ import { t } from "../../../i18n";
 import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
 import { TimelineViewportGeometryContext, useTimelineViewportGeometry } from "../../agents/timeline-viewport-geometry";
 
+interface TimelineNavigationWait {
+	readonly ancestors: readonly RowId[];
+	readonly timeoutMs: number;
+	readonly onTimeout?: () => void;
+}
 export interface FlatTimelineViewportHandle {
-	scrollToRow(id: RowId, align?: TimelineRowAlignment, highlight?: boolean, awaitingProjection?: boolean): boolean;
+	scrollToRow(id: RowId, align?: TimelineRowAlignment, highlight?: boolean, wait?: TimelineNavigationWait): boolean;
 	restoreAt(top: number): void;
 	readVisibleRowIds(): readonly RowId[];
 	followEnd(): void;
@@ -118,7 +123,16 @@ export function FlatTimelineViewport({
 	const [samples, setMeasurements] = useState(createTimelineMeasurements);
 	const [sampledTop, setSampledTop] = useState(0);
 	const initialReadingApplied = useRef(false);
-	const [navigation, setNavigation] = useState<{ id: RowId; align: TimelineRowAlignment; highlight?: boolean } | null>(null);
+	const [navigation, setNavigation] = useState<{ id: RowId; align: TimelineRowAlignment; highlight?: boolean; wait?: TimelineNavigationWait } | null>(null);
+	useLayoutEffect(() => {
+		const wait = navigation?.wait;
+		if (!wait) return;
+		const timer = window.setTimeout(() => {
+			setNavigation(null);
+			wait.onTimeout?.();
+		}, wait.timeoutMs);
+		return () => window.clearTimeout(timer);
+	}, [navigation]);
 	// Rows ahead of a cold search hit may measure after the first jump.
 	// Keep the explicit target until a new physical scroll takes ownership.
 	const navigationAnchor = useRef<typeof navigation>(null);
@@ -232,7 +246,8 @@ export function FlatTimelineViewport({
 	const naturalTail = Math.max(0, layout.height - metrics.height);
 	const submissionPlacement = submission && planTimelineSubmission(layout, submission.rowId, metrics.height);
 	const submissionTop = submission && submissionPlacement && (submission.progress < 1 || submissionPlacement.reserve > 0) ? submission.from + (submissionPlacement.top - submission.from) * submission.progress : undefined;
-	const jump = submissionTop ?? (followingEnd && followEndIntent.current ? naturalTail : navigationTarget ? timelineScrollTopForRow(layout, navigationTarget.id, physicalTop, metrics.height, navigationTarget.align) : undefined);
+	const rowNavigation = navigationTarget ? planTimelineRowNavigation(layout, navigationTarget.id, navigationTarget.wait?.ancestors, physicalTop, metrics.height, navigationTarget.align) : undefined;
+	const jump = submissionTop ?? (followingEnd && followEndIntent.current ? naturalTail : rowNavigation?.top);
 	const allowTailReserve = Boolean(renderUnloadedTail && !suppressTailReserve);
 	const rebase = jump === undefined && anchor ? planTimelineLayoutCommit(layout, anchor, metrics.height, overscanPx, resolveCollapsedAnchor, allowTailReserve) : undefined;
 	const submissionReserve = submissionTop !== undefined && submissionPlacement ? Math.max(submissionPlacement.reserve, Math.ceil(submissionTop - naturalTail)) : 0;
@@ -313,6 +328,7 @@ export function FlatTimelineViewport({
 				interruptSubmissionMotion(true);
 				if (deltaY < 0) stopFollowing();
 				navigationAnchor.current = null;
+				setNavigation(null);
 				restoredReadingAnchor.current = null;
 				reflowAnchor.current = null;
 				node.scrollBy({ top: deltaY });
@@ -327,15 +343,15 @@ export function FlatTimelineViewport({
 				setNavigation(null);
 				setFollowingEnd(true);
 			},
-			scrollToRow(id, align = "nearest", highlight = false, awaitingProjection = false) {
+			scrollToRow(id, align = "nearest", highlight = false, wait) {
 				const size = viewport.current?.clientHeight ?? 0;
-				if (size <= 0 || (!awaitingProjection && lastPaint.current?.layout.topOf(id) === undefined)) return false;
+				if (size <= 0 || (!wait && lastPaint.current?.layout.topOf(id) === undefined)) return false;
 				clearSubmission();
 				initialReadingApplied.current = true;
 				restoredReadingAnchor.current = null;
 				reflowAnchor.current = null;
 				stopFollowing();
-				setNavigation({ id, align, highlight });
+				setNavigation({ id, align, highlight, wait });
 				return true;
 			},
 		}),
@@ -473,8 +489,8 @@ export function FlatTimelineViewport({
 		pendingScroll.current = false;
 		lastPaint.current = paint;
 		if (shouldApplyScroll) setSampledTop(element.scrollTop);
-		if (navigation) {
-			if (navigation.highlight && jump !== undefined) {
+		if (navigation && (rowNavigation?.reached || !navigation.wait)) {
+			if (navigation.highlight && rowNavigation?.reached) {
 				clearJumpHighlight.current?.();
 				const row = rowElements.current.get(navigation.id);
 				const target = row?.querySelector<HTMLElement>("[data-message-id]") ?? row;
@@ -488,9 +504,9 @@ export function FlatTimelineViewport({
 					};
 				}
 			}
-			navigationAnchor.current = jump !== undefined && navigation.align !== "nearest" ? navigation : null;
+			navigationAnchor.current = rowNavigation?.reached && navigation.align !== "nearest" ? { ...navigation, wait: undefined } : null;
 			setNavigation(null);
-		} else if (navigationTarget && jump === undefined) {
+		} else if (!navigation && navigationTarget && jump === undefined) {
 			navigationAnchor.current = null;
 		}
 		if (missingAnchorId !== undefined) onAnchorMissing?.(missingAnchorId);
@@ -506,7 +522,7 @@ export function FlatTimelineViewport({
 			onWindow?.(paint, jump !== undefined || initialAnchor !== undefined ? "navigation" : moved && !committedLayoutChanged && old ? "scroll" : "layout", selection);
 		}
 		onCommittedPaint?.(paint, metrics.height, scrollDirection.current);
-	}, [suspended, scrolledBeforeEvent, anchor, initialAnchor, metrics.height, committedLayoutChanged, shouldApplyScroll, paint, navigation, navigationTarget, jump, missingAnchorId, onAnchorMissing, onWindow, onCommittedPaint, rebase]);
+	}, [suspended, scrolledBeforeEvent, anchor, initialAnchor, metrics.height, committedLayoutChanged, shouldApplyScroll, paint, navigation, navigationTarget, jump, missingAnchorId, onAnchorMissing, onWindow, onCommittedPaint, rebase, rowNavigation]);
 
 	const handleScroll = useCallback(
 		(event: UIEvent<HTMLDivElement>) => {
@@ -521,6 +537,7 @@ export function FlatTimelineViewport({
 				pendingScroll.current = true;
 				initialReadingApplied.current = true;
 				navigationAnchor.current = null;
+				setNavigation(null);
 				restoredReadingAnchor.current = null;
 				reflowAnchor.current = null;
 				const remaining = event.currentTarget.scrollHeight - event.currentTarget.clientHeight - top;
@@ -546,6 +563,7 @@ export function FlatTimelineViewport({
 		if (event.deltaY !== 0 && !event.ctrlKey && !event.shiftKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) {
 			interruptSubmissionMotion(true);
 			navigationAnchor.current = null;
+			setNavigation(null);
 			restoredReadingAnchor.current = null;
 			reflowAnchor.current = null;
 			initialReadingApplied.current = true;

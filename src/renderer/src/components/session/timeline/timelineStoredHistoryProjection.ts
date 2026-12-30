@@ -304,6 +304,8 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		for (const step of plan.steps) {
 			const { groupId, source, toolsBefore, hasTools: inGroup } = step.position;
 			const parent = inGroup ? timelineProcessGroupRowId(groupId) : execution;
+			// Keep the indexed parent address even before its group payload is painted.
+			if (inGroup) parents.set(parent, execution);
 			const order = { order: source, ...(inGroup ? { beforeTool: toolsBefore } : {}) };
 			const id = JSON.stringify(["stored-step", step.kind, step.id]);
 			// The shared reasoning card owns its disclosure, so its header and content are measured as one row.
