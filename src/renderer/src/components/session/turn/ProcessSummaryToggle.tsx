@@ -21,7 +21,7 @@ function activityLabel(activity: ProcessSummary["activity"]) {
 }
 
 /** 摘要固定从正文左缘开始。窄栏按整项折行，状态和计数不被截断。 */
-export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { summary: ProcessSummary; expanded: boolean; onToggle: () => void }) {
+export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { flat?: boolean; turnId?: string; summary: ProcessSummary; expanded: boolean; onToggle: () => void }) {
 	const { summary } = props;
 	if (isEmptySummary(summary)) return null;
 
@@ -44,12 +44,14 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 	return (
 		<button
 			type="button"
+			data-stored-execution={props.flat ? "" : undefined}
 			className="execution-summary-toggle group flex min-h-7 w-full cursor-pointer items-start gap-1.5 border-0 bg-transparent px-0 py-1 text-left text-chat-detail leading-5 text-text-secondary transition-colors focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-[var(--focus-ring)]"
 			onClick={() => {
-				// 展开/收起的跟底暂停与落点动画统一由 TurnRow.setExecutionOpen 处理（避免先解锁导致读不到点开前是否跟底）。
+				// TurnRow owns follow and reveal for the legacy presentation.
 				props.onToggle();
 			}}
 			aria-expanded={props.expanded}
+			data-timeline-turn-id={props.turnId}
 			aria-label={label}
 			title={label}
 		>

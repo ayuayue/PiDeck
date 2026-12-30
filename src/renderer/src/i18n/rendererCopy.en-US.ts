@@ -7556,6 +7556,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"timeline.showEarlierSteps": "Show {count} earlier steps",
 	"timeline.loadMoreHistory": "Load more history messages ({count})",
 	"timeline.loadMoreTurns": "Load more conversations",
+	"timeline.toolResultEmpty": "No text output",
 	"timeline.loadMoreFailed": "Failed to load earlier history",
 	"timeline.loadMoreFailedHint": "The session file or DSH host may be temporarily unavailable. Click the button to retry.",
 	"timeline.loadMoreRetryable": "New messages arrived while loading. Click the button again.",

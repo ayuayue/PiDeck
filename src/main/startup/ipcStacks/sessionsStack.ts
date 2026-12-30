@@ -4,6 +4,7 @@ import type { VideoSessionStore } from "../../videogen/VideoSessionStore";
 import type { AcpAgentManager } from "../../acp/AcpAgentManager";
 import type { AgentProfileStore } from "../../agents/AgentProfileStore";
 import type { DshAgentManager } from "../../dsh/DshAgentManager";
+import { shouldStartInstalledDshHost } from "../../dsh/startDshHostInBackground";
 import type { DshHost } from "../../dsh/DshHost";
 import type { DshPluginInstallService } from "../../dsh/DshPluginInstallService";
 import type { DshRuntimeInstaller } from "../../dsh/runtime/DshRuntimeInstaller";
@@ -244,7 +245,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 				const wasRunning = await stopDshHostForRuntimeDiskOperation();
 				const result = await getDshRuntimeInstaller().installFromIndex();
 				getDshRuntimeStatus().refresh();
-				if (result.ok) await startDshHostAfterRuntimeDiskOperation(wasRunning);
+				if (result.ok && shouldStartInstalledDshHost(wasRunning, settingsStore.get(), getDshRuntimeStatus().canCreateDshSession())) await startDshHostAfterRuntimeDiskOperation(true);
 				// 与手动导入同一套文案映射：在线安装的失败原因（尤其是「发布源没有
 				// 配套版本」）必须可读，否则用户只会看到「点了安装没反应」。
 				if (!result.ok) return { ok: false, error: dshRuntimeErrorCopy(result.error) };
@@ -254,7 +255,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 				const wasRunning = await stopDshHostForRuntimeDiskOperation();
 				const result = await getDshRuntimeInstaller().installFromLocalFile(filePath);
 				getDshRuntimeStatus().refresh();
-				if (result.ok) await startDshHostAfterRuntimeDiskOperation(wasRunning);
+				if (result.ok && shouldStartInstalledDshHost(wasRunning, settingsStore.get(), getDshRuntimeStatus().canCreateDshSession())) await startDshHostAfterRuntimeDiskOperation(true);
 				// 失败时把内部错误码映射为用户可读文案（配置页直接展示 error 字段）。
 				// 只映射已知校验码；未知错误（如磁盘满、权限）保留原始信息以便排查。
 				if (!result.ok) return { ok: false, error: dshRuntimeErrorCopy(result.error) };

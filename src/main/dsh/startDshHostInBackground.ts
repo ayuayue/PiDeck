@@ -19,6 +19,12 @@ export type DshHostWarmupOptions = {
 	enabled?: boolean;
 };
 
+/** 首次安装后若用户选了 DSH，就像重装前已在运行一样，等同一个启动门就绪。
+ * 手动停止优先；卸载走原恢复逻辑，不借机启动。 */
+export function shouldStartInstalledDshHost(wasRunning: boolean, settings: { dshManualStopped?: boolean; defaultAgentBackend?: string }, available: boolean): boolean {
+	return available && !settings.dshManualStopped && (wasRunning || settings.defaultAgentBackend === "dsh");
+}
+
 /**
  * 在应用首帧之后按需预热 DSH host。
  * 不等待 boot 完成，避免 host 初始化、配置加载或异常影响主窗口可用性；发送链路仍由

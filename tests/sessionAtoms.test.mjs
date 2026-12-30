@@ -17,6 +17,7 @@ function loadAtoms() {
 	const load = createTsSandbox({ stubs: { "../utils/perfProbe": { perfSpan: () => () => undefined } } });
 	return {
 		...load("src/renderer/src/atoms/session-atoms.ts"),
+		patchSessionLocalMessagesAtom: load("src/renderer/src/atoms/session-message-cache-atoms.ts").patchSessionLocalMessagesAtom,
 		...load("src/renderer/src/atoms/composer-atoms.ts"),
 		outlineProjectionCache: load("src/renderer/src/atoms/outlineProjectionCache.ts"),
 		...load("src/renderer/src/atoms/sessionActivityAtoms.ts"),
@@ -42,6 +43,30 @@ function session(id, projectId = "project-1", overrides = {}) {
 function chatMessage(id, role, text, timestamp = 1) {
 	return { id, agentId: "agent", role, text, timestamp };
 }
+
+test("a local send keeps the disk page intact until a versioned runtime snapshot takes over", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const oldest = { ...chatMessage("old", "user", "earlier question"), meta: { entryId: "earlier" } };
+	const seam = { ...chatMessage("seam", "assistant", "existing response"), meta: { entryId: "seam" } };
+	const page = { messages: [oldest, seam], total: 17, nextBefore: 3, nextBeforeEntryId: "earlier", indexVersion: "10:100" };
+	const read = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", source: "disk", messages: page.messages, page });
+	const loaded = read();
+	const pending = { ...chatMessage("req", "user", "next prompt"), meta: { pendingUserMessage: true, requestId: "req" } };
+	store.set(atoms.patchSessionLocalMessagesAtom, { sessionId: "session-a", update: (messages) => [...messages, pending] });
+	assert.equal(read().source, "disk");
+	assert.equal(read().page, loaded.page);
+	assert.equal(read().messages[0], oldest);
+	store.set(atoms.applySessionRuntimeEventAtom, {
+		sessionId: "session-a", agentId: "agent-a", runtimeGeneration: 1, sourceChannel: "agents:message",
+		payload: { agentId: "agent-a", fileVersion: "11:200", windowStart: 15, totalLength: 17, messages: [seam, chatMessage("new", "user", "next prompt")] },
+	});
+	assert.equal(read().source, "runtime");
+	assert.equal(read().history.nextBeforeEntryId, "earlier");
+	assert.equal(read().history.messages.length, 1);
+	assert.equal(read().history.messages[0], oldest);
+});
 
 test("stores catalog records and selection by stable session ID", () => {
 	const atoms = loadAtoms();

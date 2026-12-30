@@ -68,16 +68,12 @@ test("search haystack is cached per entry instead of re-stringifying every batch
 	assert.doesNotMatch(viewer, /formatRpcLogForCopy\(log\)\.toLowerCase\(\)\.includes/);
 });
 
-test("log list follows the bottom with instant scroll, not a spring", () => {
-	// smooth 弹簧逐帧写 scrollTop，每帧强制整个列表（最多 WINDOW_UNFILTERED 行）重排；
-	// 日志这种高频小增量容器用 instant。
-	assert.match(viewer, /<MessageScroller[\s\S]{0,400}smooth=\{false\}/);
-});
 
-test("viewer uses MessageScroller auto-scroll and cleans up the live subscription", () => {
-	assert.match(viewer, /<MessageScroller/);
-	assert.match(viewer, /followOutput=\{autoScroll\}/);
+test("viewer uses flat viewport auto-scroll and cleans up the live subscription", () => {
+	assert.match(viewer, /<FlatTimelineViewport/);
+	assert.match(viewer, /openAtEnd=\{autoScroll\}/);
 	assert.match(viewer, /onFollowChange=\{setFollowing\}/);
+	assert.match(viewer, /viewportRef\.current\?\.followEnd\(\)/);
 	assert.match(viewer, /window\.piDesktop\.rpcLogs\.onLog/);
 	// 卸载必须退订，防止向已销毁组件持续推送
 	assert.match(viewer, /unsubscribe\(\);/);
@@ -85,11 +81,9 @@ test("viewer uses MessageScroller auto-scroll and cleans up the live subscriptio
 	assert.match(viewer, /!following && entries\.length > 0/);
 });
 
-test("viewer gives MessageScroller a full-height chain so the list can scroll", () => {
-	// 回归：视口高度链断裂会导致列表被 DialogContent 裁成一屏、无法滚动。
-	// MessageScroller 的 className 落在外层 div（min-h-0 之上补 h-full），
-	// viewport（h-full overflow-y-auto）才能获得确定高度。
-	assert.match(viewer, /<MessageScroller\s+className="h-full"/);
+test("viewer gives the flat viewport a full-height chain so the list can scroll", () => {
+	assert.match(viewer, /rpc-log-panel flex h-full min-h-0/);
+	assert.match(viewer, /<FlatTimelineViewport[\s\S]*?className="rpc-log-list h-full"/);
 });
 
 test("viewer gives toast feedback for save/copy/enable-logging operations", () => {

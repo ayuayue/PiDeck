@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
-import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
 import { resolveMissingAnchorNextStep } from "../../../components/session/timeline/restoreAnchorPolicy";
 import { TIMELINE_WINDOW_EXPAND_STEP } from "../../../components/session/timeline/turnRenderWindow";
 import type { ChatMessage } from "../../../../../shared/types";
@@ -7,7 +6,6 @@ import type { SessionScrollAnchor } from "../../../atoms";
 import { ROOT_ROW_SELECTOR, type VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
 import { canCaptureBrowsePin, pickVisibleRootRow, type BrowsePin } from "../../timeline/browsePin";
 import { isProgrammaticScrollActive, type ProgrammaticScrollGuard } from "../../timeline/programmaticScrollGuard";
-import type { SendScrollPositioner } from "../../timeline/sendScroll";
 
 /**
  * 回底结算窗口：底部是「持续成立的不变量」，不是一次性位置。
@@ -43,13 +41,10 @@ export interface TimelineScrollAnchorOptions {
 	isLoadingMessagePage: boolean;
 	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
 	markProgrammaticScroll: (durationMs?: number) => void;
-	scrollerScrollApiRef: RefObject<MessageScrollerScrollApi | null>;
 	browsePinRef: RefObject<BrowsePin | null>;
 	browsePinFrozenRef: RefObject<boolean>;
 	pinFallbackHeightRef: RefObject<number>;
 	programmaticScrollGuardRef: RefObject<ProgrammaticScrollGuard>;
-	sendScrollRef: RefObject<SendScrollPositioner>;
-	settleScrollCancelRef: RefObject<(() => void) | undefined>;
 	windowExpandableRef: RefObject<boolean>;
 	/** 视口内行快照的读取器（主 hook 与浏览钉共用同一份）。 */
 	readVisibleRowsRef: RefObject<() => VisibleTimelineRow[]>;
@@ -65,8 +60,6 @@ export interface TimelineScrollAnchorOptions {
 
 export interface TimelineScrollAnchorState {
 	handleTimelineScroll: () => void;
-	cancelSettledRepositionForNewRun: () => void;
-	scrollFinalAnswerToUpperMiddle: (runId: string) => void;
 }
 
 /**
@@ -99,13 +92,10 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		isLoadingMessagePage,
 		loadMoreMessages,
 		markProgrammaticScroll,
-		scrollerScrollApiRef,
 		browsePinRef,
 		browsePinFrozenRef,
 		pinFallbackHeightRef,
 		programmaticScrollGuardRef,
-		sendScrollRef,
-		settleScrollCancelRef,
 		windowExpandableRef,
 		readVisibleRowsRef,
 		findBrowsePin,
@@ -165,7 +155,6 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			const timeline = timelineRef.current;
 			if (!timeline) return null;
 			// 发送定位动画期间视口是被程序挪走的，不是阅读位置。
-			if (sendScrollRef.current.isAnimating) return null;
 			const distanceFromBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
 			if (distanceFromBottom < bottomThreshold) return null;
 			// 跟流中的动画滞后（几十 px）不是阅读位置；真实上滚阅读的距离远大于此。
@@ -214,7 +203,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			// 诊断卡等没有稳定轮根节点时仍可恢复，避免空会话/特殊事件完全失去锚点。
 			return findAnchor(timeline.querySelectorAll<HTMLElement>("[data-message-id]"));
 		},
-		[autoScrollRef, bottomThreshold, followingAnchorSkipPx, readVisibleRowsRef, renderedWindowTurnsRef, sendScrollRef, timelineRef, timelineViewportTop],
+		[autoScrollRef, bottomThreshold, followingAnchorSkipPx, readVisibleRowsRef, renderedWindowTurnsRef, timelineRef, timelineViewportTop],
 	);
 
 	/** 把当前锚点写入 atom（节流）。内容未变化由 atom 侧跳过，引用保持稳定。 */
@@ -226,7 +215,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		[saveScrollAnchor],
 	);
 
-	/** 透传给 MessageScroller viewport 的滚动回调（SessionMessageTimeline 接线）。
+	/** 透传给 共享视口 的滚动回调（SessionMessageTimeline 接线）。
 	 *  同步快照保证同一事件帧切走时仍有旧 DOM 的锚点；rAF 只合并后续重算与
 	 *  250ms 持久化，避免将性能节流错误地用在跨会话正确性边界上。 */
 	const handleTimelineScroll = useCallback(() => {
@@ -261,30 +250,6 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			}, 250);
 		});
 	}, [autoScrollRef, browsePinFrozenRef, browsePinRef, computeCurrentAnchor, findBrowsePin, isTimelineAtBottom, legacyOwnerKey, ownerKeyRef, persistCurrentAnchor, programmaticScrollGuardRef, readVisibleRowsRef, timelineRef]);
-
-	/** 旧实现中新增 run 开始的「取消完结动画并立即跟随」逻辑已随服务完结定位一起删除。
-	 *  保留同名为 no-op，防调用处崩溃；所有自动滚动只在发送那一刻。 */
-	const cancelSettledRepositionForNewRun = useCallback(() => {
-		settleScrollCancelRef.current?.();
-		settleScrollCancelRef.current = undefined;
-	}, [settleScrollCancelRef]);
-
-	/**
-	 * 最新轮结束 1.5s 且用户无操作、执行过程自动收起后，把该轮最终回答开头放到视口中上方。
-	 * - 仅用户仍在跟随时执行；已上滚阅读历史不拽回；
-	 * - 先解锁 stick-to-bottom 再滚动，避免引擎把视口钉回底部；
-	 * - 用户 wheel/pointerdown/touch/keydown 会取消在途动画（不抢用户操作）；
-	 * - 回底按钮仍走 MessageScroller 弹簧，这里只负责这次「安静收起」定位。
-	 */
-	const scrollFinalAnswerToUpperMiddle = useCallback(
-		(_runId: string) => {
-			// 旧实现的完结定位动画已被项目决策移除。保留同名 API 为 no-op，
-			// 防既有调用处崩溃；所有自动滚动都只在「发送那一刻」触发。
-			settleScrollCancelRef.current?.();
-			settleScrollCancelRef.current = undefined;
-		},
-		[settleScrollCancelRef],
-	);
 
 	useEffect(
 		() => () => {
@@ -357,11 +322,6 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 				if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
 				const pinToBottom = () => {
 					markProgrammaticScroll();
-					const api = scrollerScrollApiRef.current;
-					if (api?.scrollToBottom) {
-						void api.scrollToBottom({ animation: "instant" });
-						return;
-					}
 					const current = timelineRef.current;
 					current?.scrollTo({ top: current.scrollHeight, behavior: "instant" });
 				};
@@ -441,16 +401,8 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			if (el) {
 				const elTop = el.getBoundingClientRect().top - timeline.getBoundingClientRect().top + timeline.scrollTop;
 				markProgrammaticScroll();
-				// 原子恢复：定位 + 解锁锁底 + 取消在途动画一次完成。
-				// busy 会话的 ResizeObserver（instant 贴底）看到 isAtBottom=false 不再拽回。
-				const api = scrollerScrollApiRef.current;
 				const targetTop = Math.max(0, elTop - anchor.offsetTop);
-				if (api?.restoreAt) {
-					api.restoreAt(targetTop);
-				} else {
-					// 引擎未挂上（会话切换首帧等）时回退原生定位
-					timeline.scrollTop = targetTop;
-				}
+				timeline.scrollTop = targetTop;
 				// 恢复后的位置即当前锚点：即使恢复后用户未滚动就切走，cleanup
 				// 落盘的也是这份锚点（而不是误判为底部/空）。恢复前后的渲染窗口都
 				// 由 anchor.windowTurns 决定，因此 complete 不会再收缩 DOM 并截断 targetTop。
@@ -509,7 +461,6 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		pinFallbackHeightRef,
 		restoreAnchor,
 		restorePhase,
-		scrollerScrollApiRef,
 		scrolledWindowTurns,
 		setAutoScroll,
 		setRestoreAnchor,
@@ -522,7 +473,5 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 
 	return {
 		handleTimelineScroll,
-		cancelSettledRepositionForNewRun,
-		scrollFinalAnswerToUpperMiddle,
 	};
 }

@@ -31,10 +31,10 @@ export async function armStartupOverlayDismissal(window: Page): Promise<boolean>
 		// 用轮询而不是 MutationObserver：引导的弹出时机跟「项目激活」挂钩（activeProjectId 变真
 		// 后 2.5s 才弹），可能落在用例中途；事件驱动会在“弹窗已在、后续无变更”时漏拍，
 		// 轮询（100ms，只查一个选择器）不会。
-		const timer = window.setInterval(() => {
-			if (dismiss()) window.clearInterval(timer);
+		const timer = globalThis.window.setInterval(() => {
+			if (dismiss()) globalThis.window.clearInterval(timer);
 		}, 100);
-		window.setTimeout(() => window.clearInterval(timer), 120_000);
+		globalThis.window.setTimeout(() => globalThis.window.clearInterval(timer), 120_000);
 		return dismiss();
 	});
 }

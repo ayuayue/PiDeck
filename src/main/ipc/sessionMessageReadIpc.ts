@@ -15,6 +15,7 @@ import { downgradeRunningStartedBefore, downgradeStaleRunning } from "../pi/deri
 import { isRecord, parseSessionId } from "./sessionIpcInputGuards";
 import { acpMessagePage } from "../acp/acpMessagePage";
 import type { SessionIpcDeps, DshBackendIpcDeps } from "./sessionIpc";
+import { registerSessionTimelineNodeIpc } from "./sessionTimelineNodeIpc";
 
 function parseSessionPageCursor(value: unknown): number | undefined {
 	if (value === undefined) return undefined;
@@ -33,18 +34,25 @@ function parseSessionPageOptions(value: unknown):
 			beforeEntryId?: string;
 			includeBeforeEntry?: boolean;
 			afterEntryId?: string;
+			deferPlainToolBodies?: boolean;
+			entryOnly?: boolean;
 	  }
 	| undefined {
 	if (value === undefined) return undefined;
-	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId" && key !== "deferPlainToolBodies" && key !== "entryOnly")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.beforeEntryId !== undefined && (typeof value.beforeEntryId !== "string" || !value.beforeEntryId.trim() || value.beforeEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterEntryId !== undefined && (typeof value.afterEntryId !== "string" || !value.afterEntryId.trim() || value.afterEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.includeBeforeEntry !== undefined && typeof value.includeBeforeEntry !== "boolean") throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (value.deferPlainToolBodies !== undefined && typeof value.deferPlainToolBodies !== "boolean") throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (value.entryOnly !== undefined && typeof value.entryOnly !== "boolean") throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (value.entryOnly === true && (typeof value.beforeEntryId !== "string" || value.afterEntryId !== undefined || value.deferPlainToolBodies === true)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterEntryId !== undefined && (value.beforeEntryId !== undefined || value.includeBeforeEntry === true)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	return {
 		...(typeof value.beforeEntryId === "string" ? { beforeEntryId: value.beforeEntryId } : {}),
 		...(value.includeBeforeEntry === true ? { includeBeforeEntry: true } : {}),
 		...(typeof value.afterEntryId === "string" ? { afterEntryId: value.afterEntryId } : {}),
+		...(value.deferPlainToolBodies === true ? { deferPlainToolBodies: true } : {}),
+		...(value.entryOnly === true ? { entryOnly: true } : {}),
 	};
 }
 
@@ -54,6 +62,7 @@ export type SessionMessageReadIpcDeps = Pick<SessionIpcDeps, "sessionCatalog" | 
 };
 
 export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): void {
+	registerSessionTimelineNodeIpc(deps);
 	const { sessionCatalog, sessionRuntimeCoordinator, agentManager, appLogger, getMainWindow, readImageSessionMessages, readRemoteSessionHistoryPage, readVideoSessionMessages, dshBackend } = deps;
 	const { readDshHistoryPage, readAcpMessages, readDshSessionModel } = dshBackend ?? {};
 	const localSessionFilePath = (sessionId: string) => sessionCatalog.getLocalFilePath(sessionId);
@@ -268,6 +277,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		const before = parseSessionPageCursor(rawBefore);
 		const pageSize = parseSessionPageSize(rawPageSize);
 		const options = parseSessionPageOptions(rawOptions);
+		if (options?.entryOnly && before !== undefined) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 		const entry = sessionCatalog.get(sessionId);
 		// 顺序要求（2026-10 修复）：远端分流必须在 `localSessionFilePath(sessionId)` **之前**——那一步对 ssh locator
 		// 抛稳定码，放在前面会让整个远端分支变成不可达的死代码（重启后打开远端会话读不到历史的真因；运行中会话走
@@ -276,6 +286,11 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		// 永远不存在，落到下面的「无会话文件」分支会把远端历史读成空页并被 force 写进缓存。这里按 locator
 		// 路由到远端有界读取（同一个 SessionMessagePage 契约，渲染层无需分叉）。
 		const remoteLocator = entry?.locator?.kind === "ssh" ? entry.locator : undefined;
+		// Exact disclosure is available for indexed local Pi history. Other adapters
+		// keep the existing around-entry lookup rather than exposing a new source capability.
+		if (options?.entryOnly && !remoteLocator && entry?.filePath && (entry.backend ?? "pi") === "pi") {
+			return agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, undefined, 1, options.beforeEntryId, { projectId: entry.projectId, entryOnly: true });
+		}
 		if (remoteLocator) {
 			if (options?.afterEntryId) throw new Error("REMOTE_SESSION_NEWER_PAGE_UNSUPPORTED");
 			// 游标含义：本地页是「活动分支消息下标」，这里是**远端文件字节偏移**（上一个窗口首行的偏移）；
@@ -301,8 +316,8 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 				throw error;
 			}
 		}
-		if (options?.afterEntryId && (entry?.backend === "acp" || entry?.backend === "dsh")) throw new Error("SESSION_NEWER_PAGE_UNSUPPORTED");
-		if (entry?.backend === "acp") return acpMessagePage((await readAcpMessages?.(entry.acpSessionId ?? "")) ?? [], before, pageSize);
+		if (options?.afterEntryId && entry?.backend === "dsh") throw new Error("SESSION_NEWER_PAGE_UNSUPPORTED");
+		if (entry?.backend === "acp") return acpMessagePage((await readAcpMessages?.(entry.acpSessionId ?? "")) ?? [], before, pageSize, options);
 		// 顺序要求（2026-10 修复）：本机路径解析必须在远端分流之后 —— ssh 条目的 filePath 在规范化时
 		// 已被清空，一旦远端分支被挪到它后面就会变成不可达的死代码。合并后本机路径就是 dev 的
 		// `entry.filePath`（不再额外调 localSessionFilePath：它对 ssh 抛稳定码，且夹具无需提供该端口）。
@@ -335,7 +350,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 走独立存储恢复历史（生图 ImageSession / 生视频 VideoSession），避免落到不存在的 pi 文件
 			const independentMessages = entry?.backend === "videogen" ? ((await readVideoSessionMessages?.(sessionId)) ?? []) : ((await readImageSessionMessages?.(sessionId)) ?? []);
 			// 游标是这条独立时间线的消息数组下标；必须与首屏及上翻按完整轮次对齐。
-			return acpMessagePage(independentMessages, before, pageSize);
+			return acpMessagePage(independentMessages, before, pageSize, options);
 		}
 		// 读盘失败（文件被删/路径失效/解析异常）不能静默：渲染层靠 reject 显示明确错误态，
 		// 否则「正在加载历史」骨架无限滞留（2026-08 生图会话文件缺失反馈）。
@@ -347,7 +362,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 未命中（缓存未覆盖/非活跃会话）回退 SessionHistoryReader 读文件。
 			// 注意：缓存按 transient agentId 键控，必须经 coordinator 把稳定 sessionId
 			// 解析成当前运行时 agentId；解析不到（非活跃/终端绑定）直接走文件路径。
-			if ((options?.beforeEntryId || typeof before === "number") && !options?.includeBeforeEntry && !options?.afterEntryId) {
+			if ((options?.beforeEntryId || typeof before === "number") && !options?.includeBeforeEntry && !options?.afterEntryId && !options?.deferPlainToolBodies) {
 				const target = sessionRuntimeCoordinator.getTarget(sessionId);
 				if (target) {
 					const cached = await agentManager
@@ -364,6 +379,8 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 				projectId: entry.projectId,
 				includeBeforeEntry: options?.includeBeforeEntry,
 				afterEntryId: options?.afterEntryId,
+				deferPlainToolBodies: options?.deferPlainToolBodies,
+				// The original turn renderer and text export consume materialized assistant messages.
 			});
 			await backfillHistoricalSessionMetadata(sessionId, page);
 			return page;
@@ -380,7 +397,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 都无记录才按失败处理（渲染层显示明确错误态 + 日志）。
 			const imageSessionMessages = (await readImageSessionMessages?.(sessionId)) ?? [];
 			if (imageSessionMessages.length > 0) {
-				return acpMessagePage(imageSessionMessages, before, pageSize);
+				return acpMessagePage(imageSessionMessages, before, pageSize, options);
 			}
 			appLogger.warn("session", "Read message page failed", {
 				sessionId,

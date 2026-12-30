@@ -45,145 +45,95 @@ function reactHost() {
 	return { ...host, react: { ...host.react, useLayoutEffect: host.react.useEffect, useMemo: (factory, deps) => host.react.useCallback(factory(), deps) } };
 }
 
-/** 几何与滚动引擎均为替身；重点断言 hook 订阅、恢复与卸载的公开效果。 */
-function entryHarness(options = {}) {
+/** 只提供一份共享时间线几何：过程行没有自己的滚动引擎。 */
+function entryHarness() {
 	const host = reactHost();
 	const focusCalls = [];
-	let belongsToGroup = true;
-	const scroll = { clientTop: 0, clientHeight: 200, scrollTop: 400, getBoundingClientRect: () => ({ top: 100 }), contains: () => belongsToGroup };
-	const makeControl = (sink) => ({
+	const restored = [];
+	const subscribers = new Set();
+	let insideGroup = true;
+	let attached = true;
+	const scroll = { clientTop: 0, clientHeight: 200, scrollTop: 400, getBoundingClientRect: () => ({ top: 100 }), contains: () => attached };
+	const controls = {
 		scrollRef: { current: scroll },
-		restoreAt: (offset) => sink.restored.push(offset),
+		restoreAt: (offset) => restored.push(offset),
 		subscribeGeometry: (listener) => {
-			sink.subscribers.add(listener);
-			return () => sink.subscribers.delete(listener);
+			subscribers.add(listener);
+			return () => subscribers.delete(listener);
 		},
-	});
-	const groupSink = { subscribers: new Set(), restored: [] };
-	const sessionSink = { subscribers: new Set(), restored: [] };
-	const groupControl = makeControl(groupSink);
-	const sessionControl = makeControl(sessionSink);
-	// hasGroupControls=false 模拟「组外 / 组体不提供几何」：此时才退回会话几何。
-	const state = { insideGroup: true, hasGroupControls: options.hasGroupControls ?? true };
+	};
 	const load = createTsSandbox({
 		stubs: {
-			react: { ...host.react, useContext: () => sessionControl },
-			// 生产实现读会话几何后 restoreAt(当前位移) 解锁锁底；这里用同一个替身上报。
-			"../../agents/message-scroller-context": { MessageScrollerGeometryContext: {}, usePauseSessionFollow: () => () => sessionControl.restoreAt(scroll.scrollTop) },
-			"./processGroupScrollContext": { useInsideProcessGroupBody: () => state.insideGroup, useProcessGroupScrollControls: () => (state.hasGroupControls ? groupControl : null) },
+			react: { ...host.react, useContext: () => controls },
+			"../../agents/timeline-viewport-geometry": { TimelineViewportGeometryContext: {}, usePauseTimelineFollow: () => () => controls.restoreAt(scroll.scrollTop) },
+			"./processGroupScrollContext": { useInsideProcessGroupBody: () => insideGroup },
 		},
 	});
 	const { useProcessEntryStickyHeader } = load(`${TURN_PATH}useProcessEntryStickyHeader.ts`);
 	const render = (expanded = true) => host.render(() => useProcessEntryStickyHeader(expanded));
-	const initial = render();
-	initial.entryRef.current = { offsetHeight: 800, getBoundingClientRect: () => ({ top: 40, bottom: 840 }) };
-	initial.headerRef.current = { offsetHeight: 28, querySelector: () => ({ focus: (options) => focusCalls.push(options) }) };
-	const notify = () => {
-		for (const listener of [...groupSink.subscribers, ...sessionSink.subscribers]) listener();
-	};
+	const row = render();
+	row.entryRef.current = { offsetHeight: 800, getBoundingClientRect: () => ({ top: 40, bottom: 840 }) };
+	row.headerRef.current = { offsetHeight: 28, querySelector: () => ({ focus: (options) => focusCalls.push(options) }) };
+	const notify = () => { for (const listener of subscribers) listener(); };
 	notify();
-	return {
-		render,
-		notify,
-		focusCalls,
-		unmount: host.unmount,
-		groupSubscribers: groupSink.subscribers,
-		sessionSubscribers: sessionSink.subscribers,
-		groupRestored: groupSink.restored,
-		sessionRestored: sessionSink.restored,
-		leaveGroup: () => {
-			state.insideGroup = false;
-			state.hasGroupControls = false;
-		},
-		detachEntry: () => {
-			belongsToGroup = false;
-		},
-	};
+	return { render, notify, focusCalls, subscribers, restored, unmount: host.unmount, leaveGroup: () => { insideGroup = false; }, detachEntry: () => { attached = false; } };
 }
 
-test("组内行订阅组体视口的几何变化（不是会话视口），滚动不直接驱动整个过程组重渲染", () => {
+test("展开的过程行只订阅共享视口，脱离过程后解除订阅", () => {
 	const h = entryHarness();
-	assert.equal(h.groupSubscribers.size, 1);
-	assert.equal(h.sessionSubscribers.size, 0, "组体有几何时不得再订会话视口");
+	assert.equal(h.subscribers.size, 1);
 	assert.equal(h.render().pinned, true);
-	assert.equal(h.render().sticky, true);
-	h.unmount();
-	assert.equal(h.groupSubscribers.size, 0);
-});
-
-test("组体不提供几何时退回会话视口", () => {
-	const h = entryHarness({ hasGroupControls: false });
-	assert.equal(h.sessionSubscribers.size, 1);
-	assert.equal(h.groupSubscribers.size, 0);
-	assert.equal(h.render().pinned, true);
-	h.unmount();
-});
-
-test("回到开头经 restoreAt 解锁跟底，并把键盘焦点留在原标题", () => {
-	const h = entryHarness();
-	h.render().returnToStart();
-	assert.deepEqual(h.groupRestored, [340]);
-	assert.deepEqual(h.sessionRestored, [], "组内定位只能改组体滚动，不得动会话视口");
-	assert.deepEqual(normalize(h.focusCalls), [{ preventScroll: true }]);
-});
-
-test("在标题已滚走时收起，先恢复本项锚点", () => {
-	const h = entryHarness();
-	h.render().prepareCollapse();
-	assert.deepEqual(h.groupRestored, [340]);
-});
-
-test("未展开时没有几何订阅，也不改变滚动位置", () => {
-	const h = entryHarness();
-	const row = h.render(false);
-	row.prepareCollapse();
-	assert.equal(h.groupSubscribers.size, 0);
-	assert.deepEqual(h.groupRestored, []);
-	assert.equal(h.render(false).sticky, false);
-});
-
-test("开合成员：只在变大时停跟底，且组体与会话两层都停", () => {
-	const h = entryHarness();
-	const api = h.render();
-	// 本用例只看「暂停跟底」这一层：把标题挪到视口下方，免得 prepareCollapse 顺手回到本项开头。
-	api.entryRef.current = { offsetHeight: 800, getBoundingClientRect: () => ({ top: 120, bottom: 920 }) };
-	api.prepareToggle(true);
-	assert.deepEqual(h.groupRestored, [400]);
-	assert.deepEqual(h.sessionRestored, [400], "组体还没到限高时，成员展开会把会话也一起撑高");
-	api.prepareToggle(false);
-	assert.deepEqual(h.groupRestored, [400], "收起不会把读者拽走，不得再停一次");
-	assert.deepEqual(h.sessionRestored, [400]);
-	h.unmount();
-});
-
-test("组外开合成员不动任何滚动位置（扁平路径保持既有行为）", () => {
-	const h = entryHarness({ hasGroupControls: false });
-	h.leaveGroup();
-	h.render().prepareToggle(true);
-	assert.deepEqual(h.groupRestored, []);
-	assert.deepEqual(h.sessionRestored, []);
-	h.unmount();
-});
-
-test("移出过程组后不残留吸顶状态和订阅", () => {
-	const h = entryHarness();
 	h.leaveGroup();
 	h.render();
-	assert.equal(h.groupSubscribers.size, 0);
-	assert.equal(h.sessionSubscribers.size, 0);
+	assert.equal(h.subscribers.size, 0);
 	assert.equal(h.render().sticky, false);
-	h.render().returnToStart();
-	assert.deepEqual(h.groupRestored, []);
-	assert.deepEqual(h.sessionRestored, []);
+	h.render().prepareToggle(true);
+	assert.deepEqual(h.restored, []);
+	h.unmount();
 });
 
-test("已经脱离当前组体的迟到几何通知不得显示吸顶或恢复位置", () => {
+test("回到开头经共享 restoreAt 解锁跟底，并把键盘焦点留在原标题", () => {
+	const h = entryHarness();
+	h.render().returnToStart();
+	assert.deepEqual(h.restored, [340]);
+	assert.deepEqual(normalize(h.focusCalls), [{ preventScroll: true }]);
+	h.unmount();
+});
+
+test("标题滚出视口时收起，先恢复本项锚点", () => {
+	const h = entryHarness();
+	h.render().prepareCollapse();
+	assert.deepEqual(h.restored, [340]);
+	h.unmount();
+});
+
+test("未展开时不订阅共享几何，也不改变滚动位置", () => {
+	const h = entryHarness();
+	h.render(false).prepareCollapse();
+	assert.equal(h.subscribers.size, 0);
+	assert.deepEqual(h.restored, []);
+	assert.equal(h.render(false).sticky, false);
+	h.unmount();
+});
+
+test("只有展开增高时暂停共享跟底；标题仍在视口下方不复位", () => {
+	const h = entryHarness();
+	const row = h.render();
+	row.entryRef.current.getBoundingClientRect = () => ({ top: 120, bottom: 920 });
+	row.prepareToggle(true);
+	row.prepareToggle(false);
+	assert.deepEqual(h.restored, [400]);
+	h.unmount();
+});
+
+test("迟到的几何通知不能让已经脱离视口的行定位", () => {
 	const h = entryHarness();
 	h.detachEntry();
 	h.notify();
 	assert.equal(h.render().pinned, false);
 	h.render().returnToStart();
-	assert.deepEqual(h.groupRestored, []);
+	assert.deepEqual(h.restored, []);
+	h.unmount();
 });
 
 /** 一个会话只有一组监听和 ResizeObserver；多个组的行共享一帧通知。 */
@@ -227,9 +177,9 @@ function geometryHarness() {
 			},
 		},
 	});
-	const { useMessageScrollerGeometry } = load("src/renderer/src/components/agents/message-scroller-context.ts");
+	const { useTimelineViewportGeometry } = load("src/renderer/src/components/agents/timeline-viewport-geometry.ts");
 	const restoreAt = () => {};
-	const render = () => host.render(() => useMessageScrollerGeometry(scrollRef, contentRef, restoreAt));
+	const render = () => host.render(() => useTimelineViewportGeometry(scrollRef, contentRef, restoreAt));
 	const controls = render();
 	return {
 		render,
@@ -293,7 +243,7 @@ test("思考项保留回到开头入口", () => {
 	const button = trigger.props.children;
 	assert.equal(button.props["aria-label"], tooltip.props.children);
 	button.props.onClick();
-	assert.deepEqual(h.groupRestored, [340]);
+	assert.deepEqual(h.restored, [340]);
 	h.unmount();
 	const thinking = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8");
 	assert.match(thinking, /useProcessEntryStickyHeader[(]expanded[)]/);
@@ -320,22 +270,20 @@ test("父级先关闭后，子项退订不得重新排入未清理的动画帧",
 	assert.equal(h.listeners.size, 0);
 });
 
-test("展开工具只暂停两层跟底，不订阅标题定位", () => {
+test("展开工具只暂停共享跟底，不订阅标题定位", () => {
 	const host = reactHost();
 	const events = [];
-	const controls = { scrollRef: { current: { scrollTop: 320 } }, restoreAt: (y) => events.push(y), subscribeGeometry: () => assert.fail("工具不应订阅吸顶") };
 	const load = createTsSandbox({
 		stubs: {
 			react: host.react,
-			"../../agents/message-scroller-context": { usePauseSessionFollow: () => () => events.push("pause") },
-			"./processGroupScrollContext": { useInsideProcessGroupBody: () => true, useProcessGroupScrollControls: () => controls },
+			"../../agents/timeline-viewport-geometry": { usePauseTimelineFollow: () => () => events.push("pause") },
 		},
 	});
 	const { usePauseProcessFollow } = load(TURN_PATH + "useProcessEntryStickyHeader.ts");
 	const pause = host.render(() => usePauseProcessFollow());
 	assert.deepEqual(events, []);
 	pause();
-	assert.deepEqual(events, [320, "pause"]);
+	assert.deepEqual(events, ["pause"]);
 	host.unmount();
 });
 

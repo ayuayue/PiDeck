@@ -9,7 +9,7 @@ async function geometry(window: Page, turn: number) {
 		const view = timeline.getBoundingClientRect();
 		const row = Array.from(timeline.querySelectorAll<HTMLElement>("article.user-turn")).find((node) => node.textContent?.includes("checkpoint-" + index + ":"));
 		const rect = row?.getBoundingClientRect();
-		const mounted = Array.from(timeline.querySelectorAll<HTMLElement>("[data-virtual-run-id], [data-solid-run-id]"));
+		const mounted = Array.from(timeline.querySelectorAll<HTMLElement>("[data-flat-timeline-rows] [data-timeline-row-id]"));
 		return {
 			offset: rect ? rect.top - view.top : null,
 			height: rect?.height ?? 0,
@@ -64,7 +64,7 @@ for (const turns of [36])
 			const bar = window.locator(".turn-scrollbar");
 			await expect(bar).toBeVisible();
 			const { measure, run } = await checkLocalSlider(window);
-			await timeline.evaluate((el) => {
+			await timeline.evaluate((el, fixtureTurns) => {
 				const frames: number[][] = [];
 				const virtualFrames: number[] = [];
 				Object.assign(window, { motion: frames, virtualFrames });
@@ -79,12 +79,12 @@ for (const turns of [36])
 						.map((row) => Number(row.dataset.messageId?.split("-").at(-1)))
 						.filter(Boolean);
 					frames.push([rows.length, ...ranks]);
-					if (ranks.some((rank) => rank > 9 && rank < 27) && el.querySelector("[data-virtual-run-id]") && !el.querySelector("[data-solid-run-id]")) virtualFrames.push(rows.length);
+					if (ranks.some((rank) => rank > 9 && rank < 27) && el.querySelector("[data-flat-timeline-rows] [data-timeline-row-id]") && el.querySelectorAll("[data-flat-timeline-rows] [data-timeline-row-id] article.user-turn").length < fixtureTurns) virtualFrames.push(rows.length);
 
 					requestAnimationFrame(sample);
 				}
 				sample();
-			});
+			}, turns);
 			for (const mode of ["wheel", "middle", "drag"]) {
 				await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
 				const input = window.locator(".session-outline-panel input");

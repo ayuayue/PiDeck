@@ -1,5 +1,5 @@
 import { getToolName, getToolStatus } from "../TimelineFormat.ts";
-import { cleanAnswerText } from "./answerText.ts";
+import { hasTimelineAnswerBody } from "./answerText.ts";
 import { toolActivityCategory, type ToolActivityCategory } from "./toolCategory.ts";
 import type { TurnDisplayItem } from "./types";
 
@@ -24,7 +24,7 @@ export function buildProcessSummary(items: readonly TurnDisplayItem[], running =
 	for (const item of items) {
 		if (item.kind === "interim-answer") {
 			// 空骨架不截断前面的思考或工具；有正文才是一段可展开的中间回复。
-			if (cleanAnswerText(item.message.text)) {
+			if (hasTimelineAnswerBody(item.message)) {
 				summary.interimCount++;
 				activity = item.message.stopReason === "pending" ? { kind: "responding" } : undefined;
 			}

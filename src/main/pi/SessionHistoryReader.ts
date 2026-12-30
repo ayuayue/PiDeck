@@ -11,14 +11,20 @@ import type { RpcResponse } from "./PiRpcClient";
 import type { AppLogger } from "../logging/AppLogger";
 import { stoppedMessageFingerprint, type StoppedMessageIdentity } from "./stoppedMessageIdentity";
 import { isRoleMessageRole } from "./sessionEntryIds";
-import { applySessionContextEdits, collectSessionContextEdits, deriveSessionHistoryMetadata, extractResendContent, messageIndexFromEntryOffset, type SessionContextEditsDetail, type SessionContextEditsSummary, syntheticHistoryEntryId } from "./sessionReader/sessionMessageProjection";
+import { applySessionContextEdits, collectSessionContextEdits, extendSessionHistoryMetadata, extractResendContent, messageIndexFromEntryOffset, type SessionContextEditsDetail, type SessionContextEditsSummary, type SessionHistoryMetadataState, syntheticHistoryEntryId } from "./sessionReader/sessionMessageProjection";
 import { OUTLINE_DIRECTORY_LIMIT, OUTLINE_SEARCH_MAX_LINE_BYTES, hydrateOutlineText } from "./sessionReader/sessionOutlineText";
 import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extractMessagePreviewFromLine, indexPreviewOf, isDisplayableCustomEntryType, isRecord, parseIndexTableRows, processBoundaryOf, readString, type SessionDisplayReadOptions, stripLeadingRefBlocks } from "./sessionReader/sessionEntryParsing";
+import { type BuiltIndex, SessionIndexBuilds, traceActiveBranch } from "./sessionReader/sessionIndexBuild";
+import { indexTimelineBodyFieldsOf, type IndexedTimelineBodyFields } from "./sessionReader/sessionTimelinePageProjection";
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveTurnPageBefore } from "./sessionReader/sessionTurnWindow";
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
 import { readIndexedLineBatch } from "./sessionReader/readIndexedLineBatch";
-import { SessionDisplayPaging, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
+import { indexedArchives, recentHistoryResponse } from "./sessionReader/recentHistorySnapshot";
+import { SessionDisplayPaging, appendActiveMessages, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
+import { appendSnapshot, type AppendTable } from "./sessionReader/appendSnapshot";
+import { extractEntryResultText } from "./sessionReader/sessionToolText";
+import { SessionTimelineNodeReader } from "./sessionReader/sessionTimelineNodeReads";
 
 export {
 	applySessionContextEdits,
@@ -49,7 +55,7 @@ export type SessionHistoryMetadata = {
 	thinkingLevel?: string;
 };
 
-export type SessionDisplayEntry = {
+export type SessionDisplayEntry = IndexedTimelineBodyFields & {
 	id: string;
 	parentId: string | null;
 	type: string;
@@ -70,8 +76,6 @@ export type SessionDisplayEntry = {
 	role?: string;
 	/** 回复或过程组的分界，独立于当前页。 */
 	processBoundary?: "text" | "stop";
-	/** 消息条目的 message.toolName：文件汇总按「是否文件类工具」预判前先过滤掉大体量非文件工具结果 */
-	toolName?: string;
 	/** 子代理推导候选行：保留消息体定向读取，不按 activeBranch 过滤。 */
 	subagentCandidate?: boolean;
 	/** 消息条目的 message.id：编辑/删除/重发缓存未命中时按 messageId 定位文件条目 */
@@ -109,20 +113,19 @@ export type SessionDisplayEntry = {
 	contextEditText?: string;
 };
 
-export type SessionDisplayIndex = {
+export type SessionDisplayIndex = SessionHistoryMetadataState & {
 	hostPath: string;
 	size: number;
 	mtimeMs: number;
 	hasCompaction: boolean;
 	/** 全量条目表（含非活跃分支）：增量追加与 fork/rewind 回溯用 */
-	entries: Map<string, SessionDisplayEntry>;
+	entries: AppendTable<SessionDisplayEntry>;
 	/** 活动分支（含 compaction 等非消息条目）：从最后 entry 沿 parentId 回溯 */
 	activeBranch: SessionDisplayEntry[];
 	/** 活动分支中的消息条目（分页/轮次计算用，派生自 activeBranch） */
 	activeMessageEntries: SessionDisplayEntry[];
-	activeMessagePositionById: Map<string, number>;
+	activeMessagePositionById: AppendTable<number>;
 	/** 活动分支模型与思考档位；与索引一起生成，避免历史页读取后再次扫描摘要 */
-	metadata: SessionHistoryMetadata;
 	/** 活动分支上生效的 context_edit（pi 原生移除/改写记录）汇总（含改写文本，供展示替换正文）。 */
 	contextEdits: SessionContextEditsDetail;
 	/** 构建时文件是否以完整行（\n）结尾：false 时禁止增量追加（旧最后一行可能被拼接污染） */
@@ -239,6 +242,8 @@ export type SessionFactIndexSnapshot = {
 
 export class SessionHistoryReader {
 	private readonly sessionDisplayIndexes = new Map<string, SessionDisplayIndex>();
+	private readonly pendingIndexes = new Map<string | this, symbol>();
+	private readonly coldBuilds = new SessionIndexBuilds();
 	/** 宿主插件读取的单槽索引缓存：预算截断后的专用投影，与桌面 LRU 隔离，避免无总量上限的堆积。 */
 	private pluginIndex: { hostPath: string; index: SessionDisplayIndex } | undefined;
 	private static readonly SESSION_DISPLAY_INDEX_LIMIT = 32;
@@ -274,7 +279,7 @@ export class SessionHistoryReader {
 	 *
 	 * 取值 200 的来历（可复算）：本机一份 156 轮会话 = 5156 条消息条目，即每轮约 33 条；
 	 * 200 轮 ≈ 6600 条 ≈ 13-26MB 单页负载；这是单次读取上限，后续页通过源游标继续读取。
-	 * 累计历史不再因 renderer 驻留阈值丢弃；渲染 DOM 仍由 VirtualRunList 限定在可视范围。
+	 * 累计历史不再因 renderer 驻留阈值丢弃；渲染 DOM 仍由 统一时间线视口 限定在可视范围。
 	 * 更大的会话通过连续有界页覆盖，不把整份历史塞进一次 IPC。
 	 */
 	private static readonly MAX_TURN_PAGE_SIZE = 200;
@@ -313,6 +318,10 @@ export class SessionHistoryReader {
 	private readonly cards: SessionCardProjector;
 	/** 三个显示读入口（整分支/窗口/轮次页）与轮次页预取。 */
 	private readonly paging: SessionDisplayPaging;
+	readonly timelineNodes = new SessionTimelineNodeReader({
+		getSessionDisplayIndex: (path) => this.getSessionDisplayIndex(path),
+		readSessionFactLines: (path, entries) => this.readSessionFactLines(path, entries),
+	});
 
 	constructor(private readonly deps: SessionHistoryReaderDeps) {
 		this.cards = new SessionCardProjector({
@@ -702,37 +711,50 @@ export class SessionHistoryReader {
 
 	private async getSessionDisplayIndexInner(sessionPath: string, depth: number, visited: Set<string>, guard?: PluginHistoryGuard, source?: { value: DisplayIndexSource }): Promise<SessionDisplayIndex> {
 		const hostPath = this.deps.toHostPath(sessionPath);
+		// 每个文件仅最后一次读取可以更新缓存。其他调用者仍可拿到自己请求的快照。
+		// 插件只有一个槽；递归读取的祖先只参与合并，不能抢占子会话的发布权。
+		if (guard && depth > 0) return this.readDisplayIndex(hostPath, depth, visited, (index) => index, guard, source);
+		const key = guard ? this : hostPath;
+		const read = Symbol();
+		this.pendingIndexes.set(key, read);
+		try {
+			const publish = (index: SessionDisplayIndex) => (this.pendingIndexes.get(key) === read ? this.storeDisplayIndex(hostPath, guard, index) : index);
+			return await this.readDisplayIndex(hostPath, depth, visited, publish, guard, source);
+		} finally {
+			if (this.pendingIndexes.get(key) === read) this.pendingIndexes.delete(key);
+		}
+	}
+
+	private async readDisplayIndex(hostPath: string, depth: number, visited: Set<string>, publish: (index: SessionDisplayIndex) => SessionDisplayIndex, guard?: PluginHistoryGuard, source?: { value: DisplayIndexSource }): Promise<SessionDisplayIndex> {
 		const version = await stat(hostPath);
 		// 插件读取走单槽缓存：不进桌面 LRU（32 文件无总量上限），内存只随最后一个会话 bounded。
 		const cached = guard ? (this.pluginIndex?.hostPath === hostPath ? this.pluginIndex.index : undefined) : this.sessionDisplayIndexes.get(hostPath);
 		if (cached && cached.size === version.size && cached.mtimeMs === version.mtimeMs && (await this.chainSourcesUnchanged(cached))) {
-			if (!guard) {
-				this.sessionDisplayIndexes.delete(hostPath);
-				this.sessionDisplayIndexes.set(hostPath, cached);
-			}
 			if (source) source.value = "cache";
-			return cached;
+			return publish(cached);
 		}
 
 		// 增量路径：文件变大且旧索引以完整行结尾 → 只读尾部新增字节并追加条目。
 		// pi 运行中持续往 JSONL 追加行，运行中翻历史/看分页会反复触发索引失效；
 		// 全量重建成本随文件线性增长，大会话（几十 MB 以上）会造成可感知卡顿。
 		// 前置条件 endsWithNewline：旧最后一行以 \n 结尾，追加内容与旧内容边界干净。
-		if (cached && version.size > cached.size && cached.endsWithNewline) {
+		if (cached && version.size > cached.size && cached.endsWithNewline && (await this.chainSourcesUnchanged(cached))) {
 			const updated = await this.appendIndexFromTail(cached, hostPath, version, guard);
 			if (updated) {
-				if (guard) this.pluginIndex = { hostPath, index: updated };
-				else {
-					this.sessionDisplayIndexes.delete(hostPath);
-					this.sessionDisplayIndexes.set(hostPath, updated);
-					this.trimDisplayIndexCache();
-				}
 				if (source) source.value = "append";
-				return updated;
+				return publish(updated);
 			}
 			// 增量失败（IO 异常/无新增完整行）：回退全量重建
 		}
 
+		const build = () => this.buildOwnIndex(hostPath, version, guard);
+		const built = await (guard ? build() : this.coldBuilds.read(hostPath, version, build));
+		const index = await this.mergeForkChain(hostPath, version, built.index, depth, visited, guard);
+		if (source) source.value = built.source;
+		return publish(index);
+	}
+
+	private async buildOwnIndex(hostPath: string, version: { size: number; mtimeMs: number }, guard?: PluginHistoryGuard): Promise<BuiltIndex> {
 		// Wave 2：TS 缓存未命中时先问 session-store sidecar（Go 侧 get-index）：同一份 JSONL 的
 		// 条目表在 Go 侧解析一次即落快照，重复打开不必再逐行 JSON.parse（大会话实测全量重建
 		// 87–165ms，快照命中降到个位数 ms）。行数据来自外部进程，形状不符即整体弃用，下面照旧
@@ -746,10 +768,8 @@ export class SessionHistoryReader {
 				sidecarEntries.set(entry.id, entry);
 				sidecarLastEntryId = entry.id;
 			}
-			const sidecarBranch = this.traceActiveBranch(sidecarEntries, sidecarLastEntryId);
-			const sidecarIndex = await this.mergeForkChain(hostPath, version, this.finishIndex(hostPath, version, sidecarEntries, sidecarBranch, sidecarTable.endsWithNewline), depth, visited, guard);
-			if (source) source.value = "sidecar";
-			return this.storeDisplayIndex(hostPath, guard, sidecarIndex);
+			const sidecarBranch = traceActiveBranch(sidecarEntries, sidecarLastEntryId);
+			return { source: "sidecar", index: this.finishIndex(hostPath, version, sidecarEntries, sidecarBranch, sidecarTable.endsWithNewline) };
 		}
 
 		// 全量重建必须流式逐行：整文件 `readFile + split` 在大会话上要么撞 V8 单字符串
@@ -769,6 +789,8 @@ export class SessionHistoryReader {
 				}
 			},
 			{
+				// stat 之后仍可能追加；扫描不得把下一版的行装进这一版索引。
+				end: version.size,
 				yieldEveryLines: SessionHistoryReader.INDEX_PARSE_YIELD_EVERY,
 				onOversizedLine: (info) => {
 					// 单行超过 64MiB（巨型内联 base64 附件等）：不 parse 正文，只从行首前缀
@@ -790,10 +812,8 @@ export class SessionHistoryReader {
 			},
 		);
 		const endsWithNewline = scan.endsWithNewline;
-		const activeBranch = this.traceActiveBranch(entries, lastEntryId);
-		const index = await this.mergeForkChain(hostPath, version, this.finishIndex(hostPath, version, entries, activeBranch, endsWithNewline), depth, visited, guard);
-		if (source) source.value = "rebuild";
-		return this.storeDisplayIndex(hostPath, guard, index);
+		const activeBranch = traceActiveBranch(entries, lastEntryId);
+		return { source: "rebuild", index: this.finishIndex(hostPath, version, entries, activeBranch, endsWithNewline) };
 	}
 
 	/** 索引落位：插件读取走独立槽位（预算口径），普通读取进 LRU 缓存。 */
@@ -902,7 +922,7 @@ export class SessionHistoryReader {
 			activeBranch,
 			activeMessageEntries,
 			activeMessagePositionById,
-			metadata: deriveSessionHistoryMetadata(activeBranch),
+			...extendSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline: own.endsWithNewline,
 			chainSources: [...(parent.chainSources ?? []), { hostPath: parent.hostPath, size: parent.size, mtimeMs: parent.mtimeMs }],
@@ -1009,7 +1029,7 @@ export class SessionHistoryReader {
 				thinkingLevel,
 				role: typeof message?.role === "string" ? message.role : undefined,
 				processBoundary: processBoundaryOf(message),
-				toolName: readString(message, "toolName"),
+				...indexTimelineBodyFieldsOf(message),
 				messageId: typeof message?.id === "string" ? message.id : undefined,
 				messageTimestamp: typeof message?.timestamp === "number" ? message.timestamp : typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : undefined,
 				// 预览只取用户消息：助手/工具正文可能几十 KB，导轨也用不到。
@@ -1029,22 +1049,8 @@ export class SessionHistoryReader {
 		}
 	}
 
-	/** 从最后 entry 沿 parentId 回溯活动分支（与 JSONL 语义一致：leaf 沿父链到 root）。 */
-	private traceActiveBranch(entries: Map<string, SessionDisplayEntry>, lastEntryId: string | undefined): SessionDisplayEntry[] {
-		const activeBranch: SessionDisplayEntry[] = [];
-		const seen = new Set<string>();
-		let current = lastEntryId ? entries.get(lastEntryId) : undefined;
-		while (current && !seen.has(current.id)) {
-			seen.add(current.id);
-			activeBranch.push(current);
-			current = current.parentId ? entries.get(current.parentId) : undefined;
-		}
-		activeBranch.reverse();
-		return activeBranch;
-	}
-
 	/** 由分支 + 全量条目表组装最终索引（消息条目派生 + 压缩标记）。 */
-	private finishIndex(hostPath: string, version: { size: number; mtimeMs: number }, entries: Map<string, SessionDisplayEntry>, activeBranch: SessionDisplayEntry[], endsWithNewline: boolean): SessionDisplayIndex {
+	private finishIndex(hostPath: string, version: { size: number; mtimeMs: number }, entries: AppendTable<SessionDisplayEntry>, activeBranch: SessionDisplayEntry[], endsWithNewline: boolean): SessionDisplayIndex {
 		const { activeMessageEntries, activeMessagePositionById } = indexActiveMessages(activeBranch);
 		return {
 			hostPath,
@@ -1057,7 +1063,7 @@ export class SessionHistoryReader {
 			activeBranch,
 			activeMessageEntries,
 			activeMessagePositionById,
-			metadata: deriveSessionHistoryMetadata(activeBranch),
+			...extendSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline,
 		};
@@ -1111,7 +1117,7 @@ export class SessionHistoryReader {
 		}
 		// 新增区间同样流式扫描：pi 长时间运行后一次性追加也可能很大（几十 MB 工具输出），
 		// 整段 Buffer + toString 与全量重建是同一类堆风险。
-		const entries = new Map(cached.entries);
+		const entries = new Map<string, SessionDisplayEntry>();
 		const newEntries: SessionDisplayEntry[] = [];
 		const scan = await scanJsonlLines(
 			hostPath,
@@ -1141,22 +1147,39 @@ export class SessionHistoryReader {
 		);
 		// 无新增完整行（文件还在写）：保持旧索引，下次 mtime 变化再试
 		if (newEntries.length === 0) return null;
+		if (entries.size !== newEntries.length || newEntries.some((entry) => cached.entries.has(entry.id))) return null;
+		const mergedEntries = appendSnapshot(cached.entries, entries);
 
 		// 从最后一个新条目沿 parentId 回溯到旧分支内的锚点；新链挂到锚点之后。
-		const branchSet = new Set(cached.activeBranch.map((entry) => entry.id));
+		// A normal append touches only the tail. Build a reverse lookup only
+		// when a rewind/fork needs a pivot deeper in the old branch.
+		const tail = cached.activeBranch.at(-1);
+		let branchPositions: Map<string, number> | undefined;
+		const appended = new Set(newEntries.map((entry) => entry.id));
+		const seen = new Set<string>();
 		const chain: SessionDisplayEntry[] = [];
 		let current: SessionDisplayEntry | undefined = newEntries[newEntries.length - 1];
-		while (current && !branchSet.has(current.id) && !chain.some((entry) => entry.id === current?.id)) {
+		while (current && appended.has(current.id)) {
+			if (seen.has(current.id) || cached.entries.has(current.id)) return null;
+			seen.add(current.id);
 			chain.push(current);
-			current = current.parentId ? entries.get(current.parentId) : undefined;
+			current = current.parentId ? (entries.get(current.parentId) ?? cached.entries.get(current.parentId)) : undefined;
 		}
 		chain.reverse();
-		const pivotIndex = current ? cached.activeBranch.findIndex((entry) => entry.id === current.id) : -1;
-		const baseBranch = pivotIndex >= 0 ? cached.activeBranch.slice(0, pivotIndex + 1) : cached.activeBranch;
-		const nextBranch = [...baseBranch, ...chain];
+		if (current && current !== tail) branchPositions = new Map(cached.activeBranch.map((entry, index) => [entry.id, index]));
+		const pivotIndex = current && current !== tail ? branchPositions?.get(current.id) : undefined;
+		if (current && current !== tail && pivotIndex === undefined) return null;
+		const baseBranch = pivotIndex === undefined ? cached.activeBranch : cached.activeBranch.slice(0, pivotIndex + 1);
+		const nextBranch = baseBranch.concat(chain);
 		// finishIndex 不感知 fork 链：增量追加不改变祖先集，保留合并索引的链指纹，
 		// 否则缓存命中路径会跳过祖先文件变化校验。
-		return { ...this.finishIndex(hostPath, version, entries, nextBranch, scan.endsWithNewline), chainSources: cached.chainSources };
+		// 只在原分支尾追加普通记录时延续投影代际。老压缩/编辑不随每次写入失效，
+		// 新的压缩、编辑、换枝、重建仍产生独立快照，拒绝在途旧正文。
+		const sameContext = current === tail && !chain.some((entry) => entry.type === "compaction" || entry.type === "context_edit");
+		if (sameContext) {
+			return { ...cached, size: version.size, mtimeMs: version.mtimeMs, entries: mergedEntries, activeBranch: nextBranch, ...appendActiveMessages(cached, chain), ...extendSessionHistoryMetadata(chain, cached), endsWithNewline: scan.endsWithNewline };
+		}
+		return { ...this.finishIndex(hostPath, version, mergedEntries, nextBranch, scan.endsWithNewline), chainSources: cached.chainSources };
 	}
 
 	/** 索引 LRU 上限裁剪：超出上限丢最旧（Map 迭代序 = 插入序）。 */
@@ -1246,8 +1269,11 @@ export class SessionHistoryReader {
 		return this.readIndexedValues(hostPath, entries, (line) => (JSON.parse(line) as { message?: unknown }).message);
 	}
 
-	private readIndexedRawLines(hostPath: string, entries: SessionDisplayEntry[]): Promise<unknown[]> {
-		return this.readIndexedValues(hostPath, entries, (line): unknown => JSON.parse(line));
+	private readIndexedRawLines(hostPath: string, entries: SessionDisplayEntry[]): Promise<(Record<string, unknown> | undefined)[]> {
+		return this.readIndexedValues(hostPath, entries, (line) => {
+			const entry: unknown = JSON.parse(line);
+			return isRecord(entry) ? entry : undefined;
+		});
 	}
 
 	/**
@@ -1284,12 +1310,7 @@ export class SessionHistoryReader {
 					void this.deps.logger?.info("agent", "Session file not created yet; treating recent history as empty", {
 						sessionPath,
 					});
-					return {
-						type: "response" as const,
-						command: "get_messages",
-						success: true,
-						data: { messages: [] },
-					};
+					return recentHistoryResponse(sessionPath, []);
 				}
 				void this.deps.logger?.warn("agent", "Session path is unreachable; not faking empty history", {
 					sessionPath,
@@ -1326,12 +1347,7 @@ export class SessionHistoryReader {
 			readMs: t1 - t0,
 		});
 
-		return {
-			type: "response" as const,
-			command: "get_messages",
-			success: true,
-			data: { messages: trimmed },
-		};
+		return recentHistoryResponse(sessionPath, trimmed, index);
 	}
 
 	/**
@@ -1355,17 +1371,7 @@ export class SessionHistoryReader {
 		}
 		try {
 			const index = await this.getSessionDisplayIndex(sessionPath);
-			return {
-				compactions: index.activeBranch
-					.filter((entry) => entry.type === "compaction")
-					.map((entry) => ({
-						id: entry.id,
-						summary: entry.summary ?? "",
-						timestamp: entry.timestamp ?? "",
-						firstKeptEntryId: entry.firstKeptEntryId,
-						tokensBefore: entry.tokensBefore,
-					})),
-			};
+			return indexedArchives(index);
 		} catch (error) {
 			void this.deps.logger?.warn("agent", "Failed to read session file for archive parsing", {
 				sessionPath,
@@ -1444,24 +1450,6 @@ function collectCompactionsFromJsonl(content: string): Array<{
 		}
 	}
 	return compactions;
-}
-
-/**
- * 从 JSONL message entry 提取展示文本（「查看完整输出」用）。
- * 与 AgentMessageProjector.extractToolResultText 同格式约定（content 数组的 text 拼接），
- * 额外兼容 content 为字符串的旧格式；改动时两边保持同步。
- */
-function extractEntryResultText(message: unknown): string {
-	if (!message || typeof message !== "object") return "";
-	const content = (message as { content?: unknown }).content;
-	if (typeof content === "string") return content;
-	if (Array.isArray(content)) {
-		return content
-			.map((item) => (typeof item?.text === "string" ? item.text : ""))
-			.filter(Boolean)
-			.join("\n");
-	}
-	return "";
 }
 
 /** 索引预览 → 导轨卡片文本：压空白 + 截 80 字（卡片只有一行，全文留在账本/时间线里）。 */

@@ -2,9 +2,9 @@ import { type Atom } from "jotai";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import { type SessionScrollAnchor, type SessionSendState } from "../../../atoms";
-import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
+import type { SessionTimelineViewportHandle } from "../../../components/session/timeline/SessionTimelineViewport";
 import { browsePinScrollTop, browsePinTarget, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
-import { latestConfirmedUserMessageId, latestUserMessage, resolveSendBaselineTransition, type SendMessageBaseline, type SendScrollPositioner } from "../../timeline/sendScroll";
+import { latestConfirmedUserMessageId, latestUserMessage, resolveSendBaselineTransition, type SendMessageBaseline } from "../../timeline/sendScroll";
 import { shouldIgnoreFollowReport } from "../../timelineJumpGuard";
 import { ROOT_ROW_SELECTOR, type VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
 import { findBrowsePin, timelineViewportTop } from "./timelineSurfacePolicy";
@@ -14,10 +14,8 @@ export type TimelineAtomStore = { get: <Value>(atom: Atom<Value>) => Value };
 
 export interface TimelineScrollOwnershipOptions {
 	ownerKey: string;
-	ownerKeyRef: RefObject<string>;
 	timelineRef: RefObject<HTMLElement | null>;
 	messages: ChatMessage[];
-	scrollerScrollApiRef: RefObject<MessageScrollerScrollApi | null>;
 	autoScrollRef: RefObject<boolean>;
 	setAutoScroll: (following: boolean) => void;
 	setShowScrollToBottom: (show: boolean) => void;
@@ -30,8 +28,6 @@ export interface TimelineScrollOwnershipOptions {
 	readVisibleRowsRef: RefObject<() => VisibleTimelineRow[]>;
 	measurePinnedRowTop: (timeline: HTMLElement, messageId: string) => number | null;
 	pendingJumpRef: RefObject<unknown>;
-	settleScrollCancelRef: RefObject<(() => void) | undefined>;
-	sendScrollRef: RefObject<SendScrollPositioner>;
 	sendMessageBaselineRef: RefObject<SendMessageBaseline | undefined>;
 	pendingSendScrollRef: RefObject<{ ownerKey: string; messageId: string } | undefined>;
 	positionedSendMessageRef: RefObject<string | undefined>;
@@ -41,7 +37,6 @@ export interface TimelineScrollOwnershipOptions {
 	sessionId: string | undefined;
 	invalidateHistoryBrowsing: () => void;
 	markProgrammaticScroll: (durationMs?: number) => void;
-	clearProgrammaticTimelineScroll: () => void;
 	/**
 	 * jotai store 与两个 atom 由主 hook 传入，子 hook 不直接 import 它们：单测按 specifier
 	 * stub 掉 ../atoms，子 hook 自己 import 会变成「真实 atom 对替身 store」，
@@ -50,13 +45,10 @@ export interface TimelineScrollOwnershipOptions {
 	store: TimelineAtomStore;
 	scrollToLatestOnSendAtom: Atom<boolean> | undefined;
 	sessionSendStateByIdAtom: Atom<Record<string, SessionSendState>> | undefined;
-	/** 发送置顶动画进行中标记（session 级 atom），TurnRow 的折叠延迟读它。 */
-	setSendPinAnimating: (active: boolean) => void;
 }
 
 export interface TimelineScrollOwnership {
-	scrollToBottom: () => void;
-	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
+	flatTimelineRef: RefObject<SessionTimelineViewportHandle | null>;
 	pinViewportAfterPrepend: (nextTop: number) => void;
 	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }, direction?: "newer") => void;
 	pinBrowseRow: (direction?: "older" | "newer") => void;
@@ -68,7 +60,6 @@ export interface TimelineScrollOwnership {
  * 滚动所有权：谁在写视口位置（2026-12 从 useSessionTimelineController 提出）。
  *
  * 三组入口共用同一套「浏览钉 / 程序化滚动标记 / 跟底状态」：
- *   - 回底与回底引擎（scrollToBottom / scrollTimelineBy）；
  *   - 顶部插入后的钉行补偿（pinViewportAfterPrepend / captureBrowsePin / pinBrowseRow）；
  *   - 引擎跟底上报（setAutoScrollFromScroller）与发送那一刻的置顶定位（useLayoutEffect）。
  * 判据仍是纯函数（browsePin / timelineJumpGuard / sendScroll），这里只做编排；
@@ -77,10 +68,8 @@ export interface TimelineScrollOwnership {
 export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptions): TimelineScrollOwnership {
 	const {
 		ownerKey,
-		ownerKeyRef,
 		timelineRef,
 		messages,
-		scrollerScrollApiRef,
 		autoScrollRef,
 		setAutoScroll,
 		setShowScrollToBottom,
@@ -92,8 +81,6 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		readVisibleRowsRef,
 		measurePinnedRowTop,
 		pendingJumpRef,
-		settleScrollCancelRef,
-		sendScrollRef,
 		sendMessageBaselineRef,
 		pendingSendScrollRef,
 		positionedSendMessageRef,
@@ -102,13 +89,12 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		sessionId,
 		invalidateHistoryBrowsing,
 		markProgrammaticScroll,
-		clearProgrammaticTimelineScroll,
 		store,
 		scrollToLatestOnSendAtom,
 		sessionSendStateByIdAtom,
-		setSendPinAnimating,
 	} = options;
 
+	const flatTimelineRef = useRef<SessionTimelineViewportHandle>(null);
 	const reserveRef = useRef({ start: 0, end: 0 });
 	const setPageReserve = useCallback(
 		(end: number | null, start: number | null = end === 0 ? 0 : null) => {
@@ -130,83 +116,12 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	useLayoutEffect(() => {
 		setPageReserve(0);
 	}, [ownerKey, setPageReserve]);
-	const scrollToBottom = useCallback(() => {
-		const requestOwnerKey = ownerKey;
-		if (ownerKeyRef.current !== requestOwnerKey) return;
-		// 原子回底事务：旧历史浏览周期的扩窗批次、锚点与迟到分页的呈现动作全部作废。
-		// 必须同步完成，不能依赖下一帧的 state effect——回底收回 6→3 轮窗口会立刻
-		// 触发一次大幅 scrollTop clamp 并派发 scroll；若此刻仍有在途 rAF 扩窗或
-		// 待消费批次，会把刚收回的窗口又扩回去（「回底按钮连点无效」的直接根因）。
-		invalidateHistoryBrowsing();
-		setPageReserve(0);
-		// 显式点击「回到底部」必须清掉发送定位残留垫片（cancel() 为防上滚 clamp 会保留留白，
-		// 但点回底按钮就是要看对话真实末尾，不该滚进一片空白垫片里）。
-		sendScrollRef.current.reset();
-		settleScrollCancelRef.current?.();
-		settleScrollCancelRef.current = undefined;
-		markProgrammaticScroll();
-		autoScrollRef.current = true;
-		setAutoScroll(true);
-		setShowScrollToBottom(false);
-		const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-		const animation = reduceMotion ? "instant" : "smooth";
-		const api = scrollerScrollApiRef.current;
-		if (api) {
-			// 走 stick-to-bottom 弹簧（mergeAnimations 修好后 "smooth" = 默认弹簧）
-			void api.scrollToBottom({ animation });
-			return;
-		}
-		// 引擎尚未挂上时的兜底（会话切换首帧等）
-		const timeline = timelineRef.current;
-		if (!timeline) return;
-		timeline.scrollTo({
-			top: timeline.scrollHeight,
-			behavior: reduceMotion ? "instant" : "smooth",
-		});
-	}, [invalidateHistoryBrowsing, markProgrammaticScroll, ownerKey, setPageReserve]);
-
-	/**
-	 * The outline rail is a sibling of the scroll viewport, so its wheel event
-	 * needs to be forwarded here for the existing scroll lifecycle to observe it.
-	 */
-	const remainder = useRef<{ owner: string; pixels: number; request?: object } | null>(null);
-	const pendingOlder = useRef<object | undefined>(undefined);
 	const pagePins = useRef<BrowsePin[]>([]);
 	const collapsedPagePins = useRef<Array<{ replyId: string; edge: number }>>([]);
-	const scrollTimelineBy = useCallback(
-		(deltaY: number, precise?: boolean) => {
-			const requestOwnerKey = ownerKey;
-			if (!Number.isFinite(deltaY) || deltaY === 0 || ownerKeyRef.current !== requestOwnerKey) return;
-			const api = scrollerScrollApiRef.current;
-			if (api) {
-				const el = timelineRef.current;
-				// 只累计浏览器无法消费的位移，最多保留一次 Home 的距离。
-				const overflow = el && deltaY < 0 ? Math.min(0, Math.max(0, el.scrollTop) + deltaY) : 0;
-				const previous = remainder.current?.owner === requestOwnerKey && remainder.current.request === pendingOlder.current ? remainder.current.pixels : 0;
-				remainder.current = el && overflow < -1 ? { owner: requestOwnerKey, request: pendingOlder.current, pixels: Math.max(-3 * el.clientHeight, previous + overflow) } : null;
-				api.scrollByWheel(deltaY, precise);
-				return;
-			}
-			const timeline = timelineRef.current;
-			if (!timeline) return;
-			timeline.scrollBy({ top: deltaY });
-		},
-		[ownerKey],
-	);
-
-	/**
-	 * 顶部插入内容后钉住当前视口。必须走 restoreAt：原生 scrollTop 赋值不会解锁引擎，
-	 * ResizeObserver 在 isAtBottom 时会把视口钉回底部（上滑扩窗跳到最新一轮的根因）。
-	 */
+	/** Pin the mounted viewport after the data window prepends a page. */
 	const pinViewportAfterPrepend = useCallback(
 		(nextTop: number) => {
 			markProgrammaticScroll(120);
-			const api = scrollerScrollApiRef.current;
-			if (api?.restoreAt) {
-				(globalThis as typeof globalThis & { __pideckPinTrace?: (top: number) => void }).__pideckPinTrace?.(nextTop);
-				api.restoreAt(nextTop);
-				return;
-			}
 			const timeline = timelineRef.current;
 			if (timeline) timeline.scrollTop = nextTop;
 		},
@@ -214,24 +129,13 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	);
 
 	const captureBrowsePin: TimelineScrollOwnership["captureBrowsePin"] = useCallback((freeze, older, direction) => {
-		if (older?.phase === "begin") {
-			pendingOlder.current = older.request;
-			if (remainder.current && !remainder.current.request) remainder.current.request = older.request;
-			return;
-		}
-		const carry = older && remainder.current?.request === older.request ? remainder.current : null;
-		if (carry) remainder.current = null;
-		if (older?.phase === "finish") {
-			if (pendingOlder.current === older.request) pendingOlder.current = undefined;
-			return;
-		}
+		if (older?.phase === "begin" || older?.phase === "finish") return;
 		pagePins.current = [];
 		collapsedPagePins.current = [];
 		if (skipBrowsePinRef.current || autoScrollRef.current) return;
 		const timeline = timelineRef.current;
 		let next = findBrowsePin(timeline, freeze ? undefined : readVisibleRowsRef.current());
 		if (!next) return;
-		const wheelDelta = carry && carry.owner === ownerKeyRef.current && (timeline?.scrollTop ?? Infinity) <= 1 ? carry.pixels : 0;
 		if ((direction === "newer" || older?.phase === "apply") && timeline) {
 			// Keep alternatives from the same frame; clipping can change which row owns
 			// the start of the window. A fractured first row can keep its ID but lose
@@ -249,7 +153,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				else candidates.push({ messageId, expectedViewportTop: top - viewportTop });
 				if (collapsedHistoryReplyId) {
 					const edge = direction === "newer" ? top : bottom;
-					collapsedPagePins.current.push({ replyId: collapsedHistoryReplyId, edge: edge - viewportTop - wheelDelta });
+					collapsedPagePins.current.push({ replyId: collapsedHistoryReplyId, edge: edge - viewportTop });
 				}
 			}
 			const successor = candidates[0];
@@ -258,9 +162,8 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				candidates.push(next);
 				next = successor;
 			}
-			pagePins.current = candidates.map((candidate) => ({ ...candidate, expectedViewportTop: candidate.expectedViewportTop - wheelDelta }));
+			pagePins.current = candidates;
 		}
-		next.expectedViewportTop -= wheelDelta;
 		if (!freeze && timeline) next.contentTop = timeline.scrollTop + next.expectedViewportTop;
 		browsePinRef.current = next;
 		if (freeze) browsePinFrozenRef.current = true;
@@ -268,7 +171,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 
 	/**
 	 * 浏览态钉行：上方长高后把冻住的那一轮拉回 expectedViewportTop。
-	 * 必须走 restoreAt。人手滚动不走这里（只更新 expected，见 handleTimelineScroll）。
+	 * 人手滚动不走这里（只更新 expected，见 handleTimelineScroll）。
 	 */
 	const pinBrowseRow = useCallback(
 		(direction?: "older" | "newer") => {
@@ -281,7 +184,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			// 贴底（autoScroll）与 skip 本来就不该补偿，清标记正是结算这件事的写法。
 			const expanding = expandInsertedRef.current;
 			expandInsertedRef.current = false;
-			if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
+			if (skipBrowsePinRef.current || autoScrollRef.current) return;
 			let pin = browsePinRef.current;
 			const timeline = timelineRef.current;
 			if (!timeline || !timeline.getClientRects().length) return;
@@ -373,7 +276,6 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			// 普通跟随快照不能覆盖跳转或浏览钉。引擎确认读者主动回底后，才允许结束这些事务。
 			if (!userRelock && shouldIgnoreFollowReport(following, Boolean(pendingJumpRef.current), browsePinRef.current !== null)) return;
 			// stopScroll 的迟到 onFollowChange(false) 不得覆盖发送动画的恢复跟随。
-			if (sendScrollRef.current.isAnimating) return;
 			// 从历史浏览回到跟随时，先同步关闭旧浏览事务；不能等 autoScroll effect，
 			// 否则同一帧内的扩窗 rAF 或迟到分页仍可覆盖这次重锁。
 			if (following && !autoScrollRef.current) {
@@ -422,23 +324,24 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			nextMessageId: sendMessageId,
 			nextEntryId: sendMessage?.entryId,
 			nextPending: isCurrentPending,
-			isTrackingBaseline: sendScrollRef.current.isTracking(baseline.messageId),
 			baselineStillInMessages: Boolean(baseline.messageId) && messages.some((message) => message.id === baseline.messageId),
 		});
 		if (transition.kind === "rebind") {
+			flatTimelineRef.current?.rebindSubmission(transition.previousId, transition.nextId);
 			if (positionedSendMessageRef.current === transition.previousId) positionedSendMessageRef.current = transition.nextId;
 			const pending = pendingSendScrollRef.current;
 			if (pending?.ownerKey === ownerKey && pending.messageId === transition.previousId) pending.messageId = transition.nextId;
-			sendScrollRef.current.rebindMessage(transition.previousId, transition.nextId);
 			return;
 		}
 		if (transition.kind === "reset") {
+			flatTimelineRef.current?.resetSubmission(transition.previousId);
 			if (positionedSendMessageRef.current === transition.previousId) positionedSendMessageRef.current = undefined;
 			const pending = pendingSendScrollRef.current;
 			if (pending?.ownerKey === ownerKey && pending.messageId === transition.previousId) pendingSendScrollRef.current = undefined;
-			if (sendScrollRef.current.isTracking(transition.previousId)) sendScrollRef.current.reset();
 		}
-		if (restorePhase !== "complete") {
+		// During initial mount keep the submission queued until the one viewport is available.
+		const viewport = flatTimelineRef.current;
+		if (!viewport) {
 			// 恢复/激活期间的用户提交暂存，恢复完成后补定位（DSH 新会话首发就走这条窗口）。
 			// 仅在发送态 in-flight 时登记：读盘/投影填充历史也会改变末条 user id，
 			// 没有在途提交时不能误判为一次发送（否则会重播历史定位）。
@@ -471,47 +374,17 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			return;
 		}
 		pendingSendScrollRef.current = undefined;
-		const timeline = timelineRef.current;
-		if (!timeline) return;
 		positionedSendMessageRef.current = sendMessageId;
-		sendScrollRef.current.pin(timeline, sendMessageId, {
-			onStart: () => {
-				// 先立标记再滚：TurnRow 的折叠 effect 与本动画跑在同一帧窗口里，
-				// 标记晚一步就会漏掉这次折叠。
-				setSendPinAnimating(true);
-				invalidateHistoryBrowsing();
-				scrollerScrollApiRef.current?.restoreAt(timeline.scrollTop);
-				autoScrollRef.current = false;
-				setAutoScroll(false);
-				setShowScrollToBottom(false);
-			},
-			onComplete: () => {
-				setSendPinAnimating(false);
-				if (ownerKeyRef.current !== ownerKey) return;
-				autoScrollRef.current = true;
-				setAutoScroll(true);
-				setShowScrollToBottom(false);
-				void scrollerScrollApiRef.current?.scrollToBottom({ animation: "instant" });
-			},
-			// 用户滚动 / 切会话 / 下一次 pin 打断：不留标记，否则折叠会被无限期推迟。
-			onCancel: () => setSendPinAnimating(false),
-			isFollowing: () => autoScrollRef.current,
-			markProgrammaticScroll,
-			clearProgrammaticScroll: clearProgrammaticTimelineScroll,
-		});
-		// 短会话 / 行未挂载 / 距离为 0 时 pin 可能一次都不动画就返回（不触发 onStart）：
-		// 同步结算标记，避免残留 true。
-		if (!sendScrollRef.current.isAnimating) setSendPinAnimating(false);
-	}, [clearProgrammaticTimelineScroll, invalidateHistoryBrowsing, markProgrammaticScroll, sessionId, ownerKey, restoreAnchor, restorePhase, sendMessageId, setSendPinAnimating]);
+		viewport.positionSubmission(sendMessageId);
+	}, [sessionId, ownerKey, restoreAnchor, restorePhase, sendMessageId]);
 	useEffect(
 		() => () => {
 			pendingSendScrollRef.current = undefined;
 			positionedSendMessageRef.current = undefined;
-			sendScrollRef.current.reset();
 		},
 		[],
 	);
 
 	const readPinnedMessageIds = () => [browsePinRef.current?.messageId, ...pagePins.current.map((pin) => pin.messageId)].filter((id): id is string => Boolean(id));
-	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, readPinnedMessageIds, setAutoScrollFromScroller };
+	return { flatTimelineRef, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, readPinnedMessageIds, setAutoScrollFromScroller };
 }

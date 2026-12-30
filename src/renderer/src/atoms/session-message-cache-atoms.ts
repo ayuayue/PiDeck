@@ -9,7 +9,8 @@
  */
 import { atom } from "jotai";
 import { boundHistoryWindow } from "./session-history-window";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai/utils";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import { findLastUserMessageIndex } from "./outlineRevision";
 import { releaseSessionOutlineProjection } from "./outlineProjectionCache";
@@ -170,6 +171,41 @@ export const cacheSessionMessagesAtom = atom(
 		return true;
 	},
 );
+/** A local composer edit does not hand ownership of the history window to the runtime. */
+export const patchSessionLocalMessagesAtom = atom(null, (get, set, input: { sessionId: string; update: (previous: ChatMessage[]) => ChatMessage[] }) => {
+	const cache = get(sessionMessagesCacheAtom);
+	const current = cache[input.sessionId];
+	const previous = current?.messages ?? [];
+	const messages = input.update(previous);
+	if (messages === previous) return;
+	if (!current || current.source === "runtime") {
+		set(cacheSessionMessagesAtom, {
+			sessionId: input.sessionId,
+			messages,
+			source: "runtime",
+			windowStart: current?.windowStart,
+			windowStartFilePos: current?.windowStartFilePos,
+			cardCount: current?.cardCount,
+			history: current?.history,
+			historyBoundary: current?.historyBoundary,
+		});
+		return;
+	}
+	releaseSessionOutlineProjection(input.sessionId);
+	set(sessionMessagesCacheAtom, {
+		...cache,
+		[input.sessionId]: {
+			...current,
+			messages,
+			revision: current.revision + 1,
+			updatedAt: Date.now(),
+			outlineRevision: allocateSessionMessageOutlineRevision(),
+			outlineLastUserIndex: findLastUserMessageIndex(messages),
+			bytes: estimateSessionCacheEntryBytes(messages, current.history?.messages),
+		},
+	});
+});
+
 export const touchSessionMessagesAtom = atom(null, (get, set, sessionId: string) => {
 	if (!get(sessionMessagesCacheAtom)[sessionId]) return;
 	set(sessionMessageLruAtom, [sessionId, ...get(sessionMessageLruAtom).filter((id) => id !== sessionId)].slice(0, SESSION_MESSAGE_CACHE_LIMIT));

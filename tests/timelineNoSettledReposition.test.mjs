@@ -47,8 +47,7 @@ function timelineHarness(options = {}) {
 		scrolledWindowTurns: 3,
 		timelineRef: { current: null },
 		windowExpandableRef: { current: false },
-		scrollFinalAnswerToUpperMiddle: (id) => calls.push(id),
-		cancelSettledRepositionForNewRun: () => {},
+		flatTimelineRef: { current: { positionSubmission: (id) => calls.push(["positionSubmission", id]), followEnd: () => calls.push(["followEnd"]), reveal: (target) => (calls.push(["reveal", target]), false) } },
 		markProgrammaticScroll: () => {},
 		pinBrowseRow: () => {},
 	};
@@ -56,6 +55,7 @@ function timelineHarness(options = {}) {
 		stubs: {
 			react,
 			"react/jsx-runtime": { jsx, jsxs: jsx },
+			"./timeline/SessionTimelineViewport": { SessionTimelineViewport: () => null },
 			jotai: {
 				useAtomValue: (key) => {
 					if (key === "record") return record;
@@ -184,7 +184,7 @@ function timelineHarness(options = {}) {
 function nodes(tree, predicate) {
 	if (!tree || typeof tree !== "object") return [];
 	if (Array.isArray(tree)) return tree.flatMap((item) => nodes(item, predicate));
-	return [...(predicate(tree) ? [tree] : []), ...nodes(tree.props?.children, predicate)];
+	return [...(predicate(tree) ? [tree] : []), ...nodes(tree.props?.children, predicate), ...nodes(tree.props?.emptyContent, predicate)];
 }
 
 for (const backend of ["acp", "pi", "dsh"])

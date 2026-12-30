@@ -12,6 +12,19 @@ export const REVEAL_TIMELINE_ENTRY_POLL_MS = 120;
 /** 重派间隔（ms）：首次派发时监听方可能还没挂载（会话正在切换），只发一次会让事件永久丢失。 */
 export const REVEAL_TIMELINE_ENTRY_REDISPATCH_MS = 900;
 
+export type TimelineRevealDetail = { sessionId?: string; entryId?: string; messageId?: string };
+export type TimelineRevealTarget = { kind: "entry" | "message"; id: string };
+
+export function timelineRevealTarget(detail: TimelineRevealDetail | undefined): TimelineRevealTarget | undefined {
+	if (!detail || Boolean(detail.entryId) === Boolean(detail.messageId)) return undefined;
+	if (detail.entryId) return { kind: "entry", id: detail.entryId };
+	if (detail.messageId) return { kind: "message", id: detail.messageId };
+}
+
+export function findTimelineRevealRow<T>(target: TimelineRevealTarget, byEntry: Pick<ReadonlyMap<string, T>, "get">, byMessage: Pick<ReadonlyMap<string, T>, "get">): T | undefined {
+	return (target.kind === "entry" ? byEntry : byMessage).get(target.id);
+}
+
 export type RevealAttemptPlan = {
 	action: "scroll" | "dispatch" | "wait" | "give-up";
 	keepPolling: boolean;

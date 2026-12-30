@@ -105,7 +105,7 @@ export function findBrowsePin(timeline: HTMLElement | null, visibleRows?: readon
 /**
  * Session switching reuses the same controller instance in the solo pane. The
  * restored anchor therefore has to initialize both follow mode and the DOM
- * window before MessageScroller commits its layout effects.
+ * window before the shared viewport commits its layout effects.
  */
 export function resolveSessionTimelineRestoreState(anchor: SessionScrollAnchor | undefined): {
 	autoScroll: boolean;
@@ -117,22 +117,6 @@ export function resolveSessionTimelineRestoreState(anchor: SessionScrollAnchor |
 		showScrollToBottom: anchor !== undefined,
 		scrolledWindowTurns: Math.max(TIMELINE_SCROLLED_TURN_LIMIT, anchor?.windowTurns ?? TIMELINE_SCROLLED_TURN_LIMIT),
 	};
-}
-
-/**
- * 恢复期是否必须放弃虚拟化、整表真实挂载（`VirtualRunList` 的 solid 档位）。
- *
- * solid 的唯一职责是「让按 id 查 DOM 的恢复路径找得到目标行」：锚点恢复用
- * `querySelector('[data-message-id=…]')` 定位（useTimelineScrollAnchor 的 anchor 分支），
- * 虚拟区外的行不在 DOM 里。所以只有**带锚点**的恢复需要它。
- *
- * 无锚点恢复（切走时在底部 / 从未阅读）只调 scrollToBottom、读 scrollHeight，不查行；
- * 贴底保持由 useTimelineScrollAnchor 的 settle 循环负责（估值换实测后继续钉底）。
- * 这条路径若也进 solid，每次切会话都会把整个会话（本次基准 40 轮）挂一遍再随
- * restorePhase=complete 整棵卸载——纯 O(会话轮数) 的无谓分配（2026-12 内存排查）。
- */
-export function timelineRestoreNeedsSolidMount(restorePhase: "pending" | "complete", anchor: SessionScrollAnchor | undefined): boolean {
-	return restorePhase !== "complete" && anchor !== undefined;
 }
 
 /** 顶部补偿决策（数据 prepend / turn 窗口扩大共用，2026-02 修复）：

@@ -7,7 +7,7 @@ const CONTENT_MEASURE_INTERVAL_MS = 120;
 /**
  * `.message-list` 的 childList 观察选项：必须带 subtree。
  *
- * 历史轮虚拟化后，行在 VirtualRunList 的虚拟容器内部挂载/回收（比 `.message-list` 深两层），
+ * 历史轮虚拟化后，行在 共享视口的绘制窗口内部挂载/回收（比 `.message-list` 深两层），
  * 只观察直接子节点（childList 无 subtree）收不到这些变化：positions 会一直停留在上一次
  * 全量测量时的行上，rail 高亮在虚拟区滚动时不跟随（#401 复审）。
  */

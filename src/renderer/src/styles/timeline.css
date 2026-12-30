@@ -139,7 +139,7 @@
    此处只保留折叠容器本身；勿再为 .execution-summary-toggle 恢复卡片/胶囊样式。 */
 /*
  * 外层「执行过程」一次撑开的内容量级远大于普通折叠：展开/收起动画走 Tailwind @theme token
- * （--animate-pideck-execution-expand / -collapse，见 tailwind.css），落点与是否保留跟底由 executionReveal.ts 决定。
+ * （--animate-pideck-execution-expand / -collapse，见 tailwind.css）。
  * 虚拟区行仍由下面的 animation:none !important 压成瞬时落定，行高实测不抖。
  */
 .execution-summary-details {
@@ -192,32 +192,6 @@
  */
 .execution-summary-details > * {
   contain: layout;
-}
-/*
- * 虚拟行里的折叠内容不做逐帧高度动画（2026-10 接入虚拟化时定的，不是漏改）。
- *
- * 理由：Radix CollapsibleContent、CollapseMotion（grid-template-rows 0fr↔1fr）与长消息
- * line-clamp 高度过渡（clamp-height-motion-*）在开合期都会逐帧改变高度，而虚拟栈的行高来自
- * VirtualRunList 的 measureElement + ResizeObserver。同一条行在 240–280ms 内连续变高时，
- * 虚拟器每帧都在重算 totalSize 与后续行起点，滚动位置、跟底引擎、行集合重算三者互相追——
- * 手指在滚、内容在跳。将动画/过渡压到 0.001ms 后行高一次落定（测一次即稳定），同时保留
- * transitionend 触发，让 CollapseMotion / useClampedHeightTransition 立即完成卸载与状态收尾。
- *
- * 代价（已知且接受）：动画只在「非虚拟渲染的轮」里保留，虚拟轮没有。真实分界不是行数，
- * 而是 timeline/virtualTimelinePolicy.ts 的两条策略：VIRTUAL_MIN_TURNS（轮数 ≤ 它时整段真实
- * 渲染）与 VIRTUAL_SOLID_TAIL_TURNS（尾部若干轮刻意保留真实渲染）。数具体轮次请看那两个常量。
- * 这条不一致是刻意的取舍，不是两条代码路径走偏。删本节之前先证明虚拟行的高度动画
- * 不再进入 measure 回路。
- */
-.message-list [data-virtual-run-id] [data-slot="collapsible-content"] {
-  animation: none !important;
-}
-.message-list [data-virtual-run-id] .collapse-motion,
-.message-list [data-virtual-run-id] .collapse-motion-inner,
-.message-list [data-virtual-run-id] .clamp-height-motion-open,
-.message-list [data-virtual-run-id] .clamp-height-motion-close {
-  transition-duration: 0.001ms !important;
-  transition-delay: 0s !important;
 }
 .execution-summary-details > .timeline-marker-row:last-child .timeline-marker-content {
   padding-bottom: 0;
@@ -1196,7 +1170,7 @@
   contain: size layout;
 }
 .message-list,
-.message-list [data-solid-run-id],
+.message-list [data-export-item-id],
 .message-list .answer-section {
   contain: layout inline-size;
 }
@@ -2390,7 +2364,7 @@
 /* ── 会话内容就绪淡入（Task：切会话过渡）──
  * 切会话历史加载完成、骨架屏消失瞬间，消息列表整体淡入一次，
  * 避免整块内容“砸”出来；与骨架屏淡出衔接。只动 opacity，
- * 不影响 MessageScroller 的滚动/rail 逻辑。 */
+ * 不影响 共享视口 的滚动/rail 逻辑。 */
 .timeline-content-enter {
   animation: timeline-content-enter 160ms var(--ease-out-quint);
 }

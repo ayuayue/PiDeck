@@ -1,6 +1,5 @@
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
-import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
 import { resolveJumpFallbackEntry } from "../../../components/session/timeline/jumpWindowPolicy";
 import { planJumpSettleStep } from "../../../components/session/timeline/jumpSettle";
 import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../../../components/session/timeline/jumpTarget";
@@ -30,7 +29,6 @@ export interface TimelineJumpNavigationOptions {
 	ownerKeyRef: RefObject<string>;
 	timelineRef: RefObject<HTMLElement | null>;
 	combinedMessages: ChatMessage[];
-	scrollerScrollApiRef: RefObject<MessageScrollerScrollApi | null>;
 	browsePinRef: RefObject<BrowsePin | null>;
 	browsePinFrozenRef: RefObject<boolean>;
 	skipBrowsePinRef: RefObject<boolean>;
@@ -73,7 +71,6 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		ownerKeyRef,
 		timelineRef,
 		combinedMessages,
-		scrollerScrollApiRef,
 		browsePinRef,
 		browsePinFrozenRef,
 		skipBrowsePinRef,
@@ -121,9 +118,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			// 而且分不清「用户滚了」与「浏览器为锚定自行修正了 scrollTop」——后者恰恰是本循环
 			// 要补的那种漂移，误判成用户动手就等于这次跳转不修了。
 			jumpSettleInterruptedRef.current = false;
-			// 先把浏览钉钉在目标行：钉行会被 VirtualRunList 的 pinnedRunKeys 强制挂载
-			// （rangeExtractor），收敛期间目标行不会因为视口重算被卸载 —— 卸载就等于
-			// 再也测不到漂移，这次跳转半途而废。浏览钉和收敛循环共用落位时的目标偏移。
+			// 用浏览钉记录目标行和落位偏移，供视口变化后的跳转收敛使用。
 			browsePinRef.current = { messageId, expectedViewportTop };
 			browsePinFrozenRef.current = true;
 			const stop = () => {
@@ -169,10 +164,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				}
 				frames += 1;
 				markProgrammaticScroll();
-				const apiAfter = scrollerScrollApiRef.current;
-				const next = Math.max(0, timeline.scrollTop + decision.delta);
-				if (apiAfter?.restoreAt) apiAfter.restoreAt(next);
-				else timeline.scrollTop = next;
+				timeline.scrollTop = Math.max(0, timeline.scrollTop + decision.delta);
 				frame = requestAnimationFrame(step);
 			};
 			jumpSettleCancelRef.current = stop;
@@ -204,13 +196,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			const atStart = !hasEarlierPages && combinedMessages[0]?.id === messageId;
 			const top = atStart ? 0 : Math.max(0, elementTop);
 			markProgrammaticScroll();
-			const api = scrollerScrollApiRef.current;
-			if (api?.restoreAt) {
-				api.restoreAt(top);
-			} else {
-				// 引擎尚未挂上（会话切换首帧等）时回退原生定位
-				timeline.scrollTop = top;
-			}
+			timeline.scrollTop = top;
 			settleJumpTarget(timeline, messageId, atStart ? elementTop : 0);
 		},
 		[combinedMessages, hasEarlierPages, markProgrammaticScroll, settleJumpTarget],

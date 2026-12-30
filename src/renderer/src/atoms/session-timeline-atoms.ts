@@ -7,7 +7,8 @@
  * 入口 `session-atoms.ts` 用 `export *` 转出，所有既有 import 不变。
  */
 import { atom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai/utils";
 import { cleanAnswerText } from "../components/session/timeline/answerText";
 import type { StreamingThinkingEntry } from "./session-atoms-types";
 
@@ -192,18 +193,6 @@ export const bumpNewTurnCollapseTickAtom = atom(null, (_get, set, sessionId: str
 /** 单会话 tick 订阅（selectAtom 隔离：其它会话 bump 不触发本订阅者）。 */
 export const newTurnCollapseTickBySessionIdAtomFamily = atomFamily((sessionId: string) => selectAtom(newTurnCollapseTickByIdAtom, (map) => map[sessionId] ?? 0, Object.is));
 
-/**
- * 「发送置顶动画进行中」信号（sessionId 键）。
- *
- * 发送那一刻时间线会把刚发出的消息平滑滚到视口顶部（SendScrollPositioner）。同一窗口内
- * 若「新一轮折叠」把上一轮执行过程收掉，上方内容会整体骤缩数百到上千 px；动画中的视口
- * 补偿只能把 scrollTop 瞬间往回带，于是用户看到的是「先向上再向下」的来回滚动（2026-10
- * 反馈）。折叠信号因此等动画结束再消费（见 useTurnExecution），两者分属 controller 与
- * TurnRow 两棵子树，用 atom 传递而不是互相 import。
- */
-export const sendPinAnimatingByIdAtom = atom<Record<string, boolean>>({});
-
-export const sendPinAnimatingBySessionIdAtomFamily = atomFamily((sessionId: string) => selectAtom(sendPinAnimatingByIdAtom, (map) => map[sessionId] === true, Object.is));
 
 /**
  * run 级「执行过程展开状态」的跨挂载记忆条目。
@@ -222,39 +211,5 @@ export type RunStepsVisibleMemoryEntry = {
 /** 每轮只记最近一次手动开合。切换标签或虚拟列表卸载后恢复，重启后按历史状态显示。 */
 export const runStepsVisibleMemoryBySessionIdAtomFamily = atomFamily((sessionId: string) => atom<Record<string, RunStepsVisibleMemoryEntry>>({}));
 
-export type ReadingState = { expanded?: boolean; steps?: { anchor: number; batches: number } };
+export type ReadingState = { expanded?: boolean; atTail?: boolean; steps?: { anchor: number; batches: number } };
 export const readingStateBySessionAtomFamily = atomFamily((sessionId: string) => atom<Record<string, ReadingState>>({}));
-
-/**
- * 过程组手风琴状态（契约 §3）。
- *
- * 定义在 atoms 而不是 hook 里，是为了保持依赖方向：**atom 拥有这个值**，hook 从 atoms 取类型，
- * 而不是 atoms 反向 import components（那会形成 atoms → components 的层级倒置）。
- * 归属与相邻的 `RunStepsVisibleMemoryEntry` 一致。
- *
- * 两条互不干扰的通道 + 一个抑制位：
- * - `autoGroupId`：自动通道，只有一个槽位，永远指向「最新的过程组」；新组出现时推进，旧自动组因此关闭；
- * - `manualGroupIds`：手动通道，用户亲手点开的组集合，新内容不影响它们；
- * - `suppressedAutoGroupId`：用户主动点关的那个自动组，「我就是要它关着」优先于自动展开。
- */
-export interface ProcessGroupOpenState {
-	/** 自动通道：只有一个槽位，永远指向「最新的组」。新组出现时推进到新组，旧自动组因此关闭。 */
-	readonly autoGroupId: string | undefined;
-	/** 手动通道：用户亲手点开的组，互不干扰；新内容不影响它们。 */
-	readonly manualGroupIds: readonly string[];
-	/**
-	 * 抑制位：用户**主动点关**的那个自动组 id。
-	 *
-	 * 为什么必须进状态、不能放组件 ref：ref 不会被「大折叠栏关闭（reset）」清掉，
-	 * 于是重开折叠栏时最新组的同步会被同值短路吃掉，**最新组不再自动展开**（已复现的缺陷）。
-	 * 放进状态后「关闭 → 清空」天然解除抑制，整条行为也能用纯函数验证。
-	 */
-	readonly suppressedAutoGroupId: string | undefined;
-}
-
-/**
- * 过程组手风琴状态，按 sessionId → runId 两级记忆（内存级，不持久化，与 runStepsVisibleMemory 同规约）。
- *
- * 只记「展开意愿」（自动槽 + 手动集合）；组内卡片的展开态随 Radix 子树卸载自然销毁（契约 §3）。
- */
-export const processGroupOpenBySessionIdAtomFamily = atomFamily((sessionId: string) => atom<Record<string, ProcessGroupOpenState>>({}));

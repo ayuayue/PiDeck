@@ -158,6 +158,10 @@ test("welcome and real empty sessions keep quiet typography and usable controls 
 		.click();
 	await expect(window.locator('.session-tabs-bar [role="tab"]')).toHaveCount(1);
 	const newSessionGeometry = await assertStartSurface(surface);
+	const viewport = window.locator("[data-session-timeline] [data-flat-timeline-viewport]:visible");
+	await expect(viewport).toHaveCount(1);
+	await expect(viewport.locator(':scope > [role="log"] .session-start-surface')).toBeVisible();
+	await expect.poll(() => viewport.locator(':scope > [role="log"]').evaluate((column) => Math.abs(column.getBoundingClientRect().width - (column.parentElement?.clientWidth ?? 0)))).toBeLessThan(1);
 	await testInfo.attach("new-session-layout-measurements", { body: JSON.stringify(newSessionGeometry), contentType: "application/json" });
 	await writeFile(testInfo.outputPath("new-session-layout-measurements.json"), JSON.stringify(newSessionGeometry, null, 2));
 	await surface.getByTestId("composer-add-menu").click();
@@ -172,7 +176,7 @@ test("welcome and real empty sessions keep quiet typography and usable controls 
 		main.setContentSize(1640, 950);
 		return main.getContentBounds().width;
 	});
-	await expect.poll(() => window.evaluate(() => window.innerWidth)).toBe(referenceWidth);
+	await expect.poll(() => window.evaluate(() => globalThis.innerWidth)).toBe(referenceWidth);
 	await surface.screenshot({ path: testInfo.outputPath("reference-surface.png"), animations: "disabled" });
 	const reference = await assertStartSurface(surface);
 	expect(reference.gap).toBeGreaterThan(reference.cardBox.height * 0.75);
@@ -196,7 +200,7 @@ test("welcome and real empty sessions keep quiet typography and usable controls 
 	await testInfo.attach("compact-window-geometry", { body: JSON.stringify(compactBounds), contentType: "application/json" });
 	expect(compactBounds.content.width).toBeGreaterThanOrEqual(780);
 	expect(compactBounds.content.width).toBeLessThanOrEqual(840);
-	await expect.poll(() => window.evaluate(() => window.innerWidth)).toBe(compactBounds.content.width);
+	await expect.poll(() => window.evaluate(() => globalThis.innerWidth)).toBe(compactBounds.content.width);
 	const compactGeometry = await assertStartSurface(surface);
 	await testInfo.attach("compact-layout-measurements", { body: JSON.stringify({ compactBounds, ...compactGeometry }), contentType: "application/json" });
 	await writeFile(testInfo.outputPath("compact-layout-measurements.json"), JSON.stringify({ compactBounds, ...compactGeometry }, null, 2));

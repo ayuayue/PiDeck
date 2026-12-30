@@ -19,7 +19,7 @@ import type { ChatMessage } from "../../../../../shared/types";
 import { getToolName, getToolStatus } from "../TimelineFormat.ts";
 import { activityCountsFromToolNames, type ActivityCount } from "./toolCategory";
 import type { TurnDisplayItem, TurnProcessEntry } from "./types";
-import { cleanAnswerText } from "./answerText.ts";
+import { hasTimelineAnswerBody } from "./answerText.ts";
 
 /**
  * 一级过程行只可能是「重试 / 错误诊断」两种（`isStandaloneEntry` 保证）。
@@ -106,7 +106,7 @@ export function groupTurnProcess(items: readonly TurnDisplayItem[]): TurnProcess
 		if (item.kind === "final-answer") continue;
 		if (item.kind === "interim-answer") {
 			// 原文非空不代表有正文；不可见消息不能切断相邻过程组。
-			if (!cleanAnswerText(item.message.text)) continue;
+			if (!hasTimelineAnswerBody(item.message)) continue;
 			flushGroup(current, nodes);
 			current = [];
 			nodes.push({ kind: "interim", id: item.id, message: item.message });

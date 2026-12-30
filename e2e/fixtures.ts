@@ -21,6 +21,17 @@ export type AppFixture = {
 	userDataRoot: string;
 };
 
+/** 用于只加载本地测试页面的独立 Electron 入口。调用方使用 userDataRoot fixture 管理生命周期。 */
+export async function launchFixtureElectron(main: string, userDataRoot: string) {
+	if (process.platform === "win32") ensureWindowsProfileSkeleton(userDataRoot);
+	const profile = join(userDataRoot, "profile");
+	mkdirSync(profile, { recursive: true });
+	const env = { ...process.env, HOME: userDataRoot, USERPROFILE: userDataRoot, APPDATA: userDataRoot, LOCALAPPDATA: userDataRoot, XDG_CONFIG_HOME: userDataRoot, XDG_DATA_HOME: userDataRoot, XDG_CACHE_HOME: userDataRoot, PIDECK_E2E_USER_DATA_DIR: profile };
+	delete env.ELECTRON_RENDERER_URL;
+	delete env.ELECTRON_RUN_AS_NODE;
+	return electron.launch({ args: [main, `--user-data-dir=${profile}`], env });
+}
+
 /** E2E 窗口摆放：默认 quiet（屏幕外，不遮挡用户桌面）；需要真实几何的用例切 visible。 */
 export type E2EWindowMode = "quiet" | "visible";
 
@@ -124,6 +135,10 @@ export const test = base.extend<AppFixture & { seedProjects: SeedProject[] | und
 		delete env.ELECTRON_RENDERER_URL;
 		delete env.ELECTRON_RUN_AS_NODE;
 		const packagedExecutablePath = process.env.PIDEK_E2E_EXECUTABLE_PATH ? resolve(process.env.PIDEK_E2E_EXECUTABLE_PATH) : undefined;
+		const isolatedBuiltRoot = process.env.PIDECK_E2E_BUILT_APP_DIR ? resolve(process.env.PIDECK_E2E_BUILT_APP_DIR) : undefined;
+		if (isolatedBuiltRoot && (packagedExecutablePath || !existsSync(join(isolatedBuiltRoot, "out", "main", "index.js")))) {
+			throw new Error("Isolated built app requires a built main entry and cannot be combined with packaged mode");
+		}
 		if (packagedExecutablePath && !existsSync(packagedExecutablePath)) {
 			throw new Error(`Packaged E2E executable does not exist: ${packagedExecutablePath}`);
 		}
@@ -132,7 +147,7 @@ export const test = base.extend<AppFixture & { seedProjects: SeedProject[] | und
 			// 未打包运行时应用名解析为 "Electron"，userData 默认落到真实
 			// %APPDATA%/Electron-dev（跨 E2E 运行共享、污染本机）。必须显式
 			// --user-data-dir 指向临时目录（Electron 尊重该 Chromium 开关）。
-			args: packagedExecutablePath ? [`--user-data-dir=${profileDir}`] : [repoRoot, `--user-data-dir=${profileDir}`],
+			args: packagedExecutablePath ? [`--user-data-dir=${profileDir}`] : [isolatedBuiltRoot ?? repoRoot, `--user-data-dir=${profileDir}`],
 			env,
 		});
 		await use(app);

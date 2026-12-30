@@ -36,8 +36,11 @@ async function launchApp(userDataRoot: string): Promise<ElectronApplication> {
 	};
 	delete env.ELECTRON_RENDERER_URL;
 	delete env.ELECTRON_RUN_AS_NODE;
+	const packagedExecutable = process.env.PIDEK_E2E_EXECUTABLE_PATH;
+	const profileArg = `--user-data-dir=${join(userDataRoot, "profile")}`;
 	return electron.launch({
-		args: [repoRoot, `--user-data-dir=${join(userDataRoot, "profile")}`],
+		...(packagedExecutable ? { executablePath: resolve(packagedExecutable) } : {}),
+		args: packagedExecutable ? [profileArg] : [repoRoot, profileArg],
 		env,
 	});
 }
@@ -88,9 +91,11 @@ test("history restore: close app and reopen recovers prior session", async () =>
 		await expect(historyRow).toBeVisible({ timeout: 30_000 });
 		await historyRow.click();
 
-		// 点开后时间线恢复原文（不依赖再 spawn agent 也能读历史 JSONL）
-		await expect(window2.locator(".message-timeline")).toContainText("历史恢复锚点", { timeout: 20_000 });
-		await expect(window2.locator(".message-timeline")).toContainText("Mock 回复：「历史恢复锚点」流式渲染验证完成", { timeout: 20_000 });
+		// 点开后，真实磁盘历史应只在一个共享视口内恢复。
+		const viewport = window2.locator("[data-flat-timeline-viewport]");
+		await expect(viewport).toHaveCount(1);
+		await expect(viewport).toContainText("历史恢复锚点", { timeout: 20_000 });
+		await expect(viewport).toContainText("Mock 回复：「历史恢复锚点」流式渲染验证完成", { timeout: 20_000 });
 	} finally {
 		try {
 			await app1?.close();

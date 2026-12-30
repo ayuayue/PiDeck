@@ -28,11 +28,8 @@ import {
 	liveThinkingIdBySessionIdAtomFamily,
 	liveThinkingStreamingBySessionAtom,
 	newTurnCollapseTickBySessionIdAtomFamily,
-	processGroupOpenBySessionIdAtomFamily,
 	readingStateBySessionAtomFamily,
 	runStepsVisibleMemoryBySessionIdAtomFamily,
-	sendPinAnimatingByIdAtom,
-	sendPinAnimatingBySessionIdAtomFamily,
 	sessionScrollAnchorByIdAtom,
 	streamingTextByIdAtom,
 	streamingTextBySessionIdAtomFamily,
@@ -614,7 +611,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 				const slideOut = Array.isArray(payload.slideOut) ? stabilizeRuntimeMessageIds(current, payload.slideOut as ChatMessage[]) : undefined;
 				// disk → runtime 交接：窗口段替换 messages 之前，先把磁盘页转成历史前缀
 				// （见 historyPrefixFromDiskPage 注释）。已是 runtime 前缀的照旧走 reconcile。
-				const history = reconcileHistoryPrefix(current?.history ?? historyPrefixFromDiskPage(current), segment, fileVersion, slideOut);
+				const history = reconcileHistoryPrefix(current?.history ?? historyPrefixFromDiskPage(current, isPendingUserMessage), segment, fileVersion, slideOut);
 				set(cacheSessionMessagesAtom, {
 					sessionId: event.sessionId,
 					// 全量替换同样可能丢掉尚未被宿主记录的乐观用户消息（DSH 模型解析失败
@@ -768,19 +765,11 @@ export const removeSessionStateAtom = atom(null, (get, set, sessionId: string) =
 	}
 	liveThinkingIdBySessionIdAtomFamily.remove(sessionId);
 	newTurnCollapseTickBySessionIdAtomFamily.remove(sessionId);
-	sendPinAnimatingBySessionIdAtomFamily.remove(sessionId);
 	runStepsVisibleMemoryBySessionIdAtomFamily.remove(sessionId);
 	readingStateBySessionAtomFamily.remove(sessionId);
-	processGroupOpenBySessionIdAtomFamily.remove(sessionId);
 	streamingTextBySessionIdAtomFamily.remove(sessionId);
 	sessionMessageCacheBySessionIdAtomFamily.remove(sessionId);
 	set(streamingTextByIdAtom, (prevMap) => {
-		if (!(sessionId in prevMap)) return prevMap;
-		const nextMap = { ...prevMap };
-		delete nextMap[sessionId];
-		return nextMap;
-	});
-	set(sendPinAnimatingByIdAtom, (prevMap) => {
 		if (!(sessionId in prevMap)) return prevMap;
 		const nextMap = { ...prevMap };
 		delete nextMap[sessionId];

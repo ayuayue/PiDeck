@@ -1,7 +1,6 @@
 import type { RefObject } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
-import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
-import type { ScrollIntentSource, ScrollUserIntent } from "../../../lib/stick-to-bottom";
+import type { SessionTimelineViewportHandle } from "../../../components/session/timeline/SessionTimelineViewport";
 
 export type PageFailure = { direction: "older" | "newer" | "latest"; reason: string };
 /**
@@ -41,32 +40,24 @@ export type SessionTimelineController = {
 	 */
 	pinBrowseRow: () => void;
 	jumpToMessage: (messageId: string) => void;
-	scrollToBottom: () => void;
-	/** Receives wheel input from the sibling outline rail without bypassing timeline scroll ownership. */
-	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
-	/** 最新轮自动收起后，不再自动调整滚动位置——历史滚动只发生在「发送那一刻」，
-	 *   保持这个 API 只是为兼容旧调用处；实现为空操作。 */
-	scrollFinalAnswerToUpperMiddle: (runId: string) => void;
-	/** 滚动回调（MessageScroller viewport 接线）：维护会话切换的滚动锚点。 */
+	loadTimelineEntryPage: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "superseded">;
+	loadTimelinePilotPage: (direction: "older" | "newer", readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void;
+	loadLatestTimelinePilotPage: () => void;
+	notePilotScrollDirection: (direction?: "older" | "newer") => void;
+	isPagePending: () => boolean;
+	/** 保存会话共享视口的阅读锚点。 */
 	handleTimelineScroll: () => void;
 	autoScroll: boolean;
 	showScrollToBottom: boolean;
-	/** 由 MessageScroller 汇报用户是否仍在实时尾部，避免两套滚动监听互相抢占。 */
+	/** 接收共享视口的实时跟随状态。 */
 	setAutoScrollFromScroller: (following: boolean) => void;
 	/**
 	 * 引擎上报的用户滚动意图（wheel/触摸/滚动条真实输入）：
 	 * 近顶部自动扩窗/预取只消费该意图，布局 resize/clamp 不算用户上滑。
 	 * 真实输入可终止在途定位动画，引擎确认回到尾部时还会结束历史浏览。
 	 */
-	setUserScrollIntent: (intent: ScrollUserIntent, source?: ScrollIntentSource) => void;
-	/** 新 run 开始（busy 边沿）：旧实现用来取消完结定位动画；现已删除该动画，
-	 *  保留同签名避免外部调用处崩溃。 */
-	cancelSettledRepositionForNewRun: () => void;
-	/**
-	 * 挂到 MessageScroller 的 stick-to-bottom 引擎 API（回底弹簧）。
-	 * 未挂上时 scrollToBottom 退化为原生 scrollTo。
-	 */
-	scrollerScrollApiRef: RefObject<MessageScrollerScrollApi | null>;
+	setUserScrollIntent: (intent: "up" | "down" | "relock", source?: "scroll" | "input") => void;
+	flatTimelineRef: RefObject<SessionTimelineViewportHandle | null>;
 	/** 上滚查看历史时的渲染窗口轮数（贴底时渲染层用 TIMELINE_MOUNTED_TURN_LIMIT，忽略此值）。
 	 *  2026-08 黑屏治理：历史不再全量放开挂载，窗口随「显示更早」逐步扩大。 */
 	scrolledWindowTurns: number;
@@ -82,8 +73,6 @@ export type SessionTimelineController = {
 	 * SessionView 用它在历史会话加载期仍挂底部 composer，避免 1 面板 Group 吃到 2 值布局缓存。
 	 */
 	isSurfaceLoading: boolean;
-	/** 有界磁盘页与初次恢复使用真实行高；长实时列表仍启用虚拟化。 */
-	navBlockingVirtualization: boolean;
 	/** 当前浏览锚；无钉行时为 null。读 ref，不触发渲染。 */
 	readPinnedMessageId: () => string | null;
 	/** 同一分页提交内仍可能存活的其他锚。 */

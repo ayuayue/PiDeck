@@ -125,6 +125,9 @@ test("web history: a stale pre-send snapshot must not wipe the turn just sent", 
 	await page.keyboard.press("Enter");
 	await expect(page.locator(".assistant-text").last()).toContainText("third", { timeout: 30_000 });
 	await expect(page.locator(".user-bubble", { hasText: "third" })).toHaveCount(1);
+	const viewport = page.locator("[data-flat-timeline-viewport]");
+	await expect(viewport).toHaveCount(1);
+	await expect(viewport.locator(".user-bubble", { hasText: "third" })).toHaveCount(1);
 });
 
 test("web history: sending before the history request returns still renders the turn", async ({ app }) => {

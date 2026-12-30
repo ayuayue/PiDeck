@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 const answerOutputSource = readFileSync("src/renderer/src/components/session/AnswerOutput.tsx", "utf8");
 const interimAnswerSource = readFileSync("src/renderer/src/components/session/turn/InterimAnswer.tsx", "utf8");
 const turnRowSource = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
-const processFoldSource = readFileSync("src/renderer/src/components/session/turn/ProcessFold.tsx", "utf8");
+const timelineSource = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+const historyBodySource = readFileSync("src/renderer/src/components/session/timeline/StoredHistoryBody.tsx", "utf8");
 const timelineEventCardsSource = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8");
 const policySource = readFileSync("src/renderer/src/components/session/timeline/selectionToolbarPolicy.ts", "utf8");
 // 只取选择器定义行（注释里会提及被放开的旧选择器名，不能参与断言）。
@@ -38,10 +39,9 @@ test("InterimAnswer forwards messageId to AnswerOutput", () => {
 	assert.match(interimAnswerSource, /messageId=\{props\.messageId\}/);
 });
 
-test("ProcessFold passes node id to settled interim answers", () => {
-	const interimCase = processFoldSource.slice(processFoldSource.indexOf('case "interim"'), processFoldSource.indexOf('case "entry"'));
-	assert.ok(interimCase.length > 0, "interim case must exist");
-	assert.match(interimCase, /messageId=\{node\.id\}/);
+test("the shared viewport forwards row identity into a settled interim answer", () => {
+	assert.match(timelineSource, /<StoredHistoryBody[^>]*messageId=\{row\.messageId\}/);
+	assert.match(historyBodySource, /<InterimAnswer mode="settled"[^>]*\{\.\.\.props\}/);
 });
 
 test("ThinkingBlock marks its card so expanded reasoning text stays excluded from quoting", () => {

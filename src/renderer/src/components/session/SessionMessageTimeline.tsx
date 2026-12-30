@@ -1,7 +1,7 @@
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { ComponentProps, ReactNode, Ref, RefObject } from "react";
 import type { ChatMessage, ImageContent } from "../../../../shared/types";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
@@ -19,28 +19,27 @@ import { deriveTimelineRunActivity } from "./timeline/timelineRunActivity";
 import { deriveSessionSurfaceRuntime, type SessionTimelineController } from "../../hooks/useSessionTimelineController";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { Loader2, LoaderCircle, Power } from "lucide-react";
+import { LoaderCircle, Power } from "lucide-react";
 import { showNotice } from "../../utils/notice";
 import { composeFailureNotice, isRetryStatusMessage, reduceFailureNoticePass, type FailureNoticePassState } from "./timelineFailureNotice";
 import { SessionStartSurface } from "./SessionStartSurface";
 import { SessionAcpRestoreLoading, SessionTimelineOpeningState } from "./SessionTimelineOpeningState";
 import { NotifyMessageCard, shouldRenderNotifyCard } from "./NotifyMessageCard";
 import { ExtensionEntryCard } from "./ExtensionEntryCard";
-import { MessageScroller } from "../agents/message-scroller";
 import { askEchoBySessionIdAtomFamily } from "../../atoms/ask-echo-atoms";
 import { injectAskEchoMessage } from "../../utils/askUi";
 import { resolveFreshTailIds } from "../../lib/pinTurnScroll";
-import { chatContentWidthStyle } from "./chatContentWidth";
 import { useSessionVisionBridgeExpected } from "../../hooks/useSessionVisionBridgeExpected";
 import { useAcpRestoreHint } from "../../hooks/useAcpRestoreHint";
-import { findAgentRunIndexByItemId } from "./timeline/turnRenderWindow";
 import { buildNextUserMessageByRunId } from "./timeline/nextUserByRun";
-import { VirtualRunList } from "./timeline/VirtualRunList";
-import { isRenderableRunItem } from "./timeline/virtualTimelinePolicy";
+import { SessionTimelineViewport, type SessionTimelineViewportHandle } from "./timeline/SessionTimelineViewport";
+import { supportsTimelineNewerPage } from "./timeline/timelinePageCapabilities";
+import { isRenderableTimelineItem } from "./timeline/timelineRenderingPolicy";
 import { resolvePendingAssistantRun } from "./timeline/pendingAssistantRun";
-import { REVEAL_TIMELINE_ENTRY_EVENT, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS } from "../../hooks/timeline/timelineRevealChannel";
+import { REVEAL_TIMELINE_ENTRY_EVENT, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, timelineRevealTarget, type TimelineRevealDetail, type TimelineRevealTarget } from "../../hooks/timeline/timelineRevealChannel";
 
 type TurnRowProps = ComponentProps<typeof TurnRow>;
+
 type UserBubbleProps = ComponentProps<typeof UserBubble>;
 
 // 失败/重试 toast 去重必须放模块级：分屏多栏、切走再切回都会重挂 effect。
@@ -110,7 +109,11 @@ export type SessionMessageTimelineProps = TimelineInteractionProps & {
 	/** The only controller that may own this timeline's scroll and lifecycle state. */
 	controller: SessionTimelineController;
 	timelineRef?: RefObject<HTMLElement | null>;
-	viewportRef?: Ref<HTMLElement>;
+	/** Read-only DOM binding, never a competing scroll command target. */
+	readingViewport?: RefObject<HTMLElement | null>;
+	flatRef?: RefObject<SessionTimelineViewportHandle | null>;
+	onFlatViewport?: (node: HTMLDivElement | null) => void;
+	onFlatFollowing?: (following: boolean) => void;
 };
 
 export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
@@ -122,6 +125,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const messageLoadState = useAtomValue(messageLoadStateSelector);
 	const sendState = useAtomValue(sendStateSelector);
 	const controller = props.controller;
+	const localViewportRef = useRef<SessionTimelineViewportHandle>(null);
+	const viewportHandleRef = props.flatRef ?? localViewportRef;
 	// DSH host 被用户手动停止：历史暂时读不了（main 侧降级成带原因的空页）。
 	// 与普通读盘失败分开渲染——DSH 会话没有 pi 会话文件，重试也永远不会自愈。
 	const dshHostStopped = messageLoadState?.status === "error" && messageLoadState.reason === "dsh-host-stopped";
@@ -176,7 +181,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// 居中控制，去掉约束后与引导页完全一致。有消息时保持原约束（消息列与输入框对齐契约）。
 	const showSurfaceEmptyState = !hasActiveConversation || (!isConversationLoading && paginatedMessages.length === 0);
 	// 划选引用：选区落在同一条消息内时在选区上方提供「引用并提问」按钮
-	const { quote: selectionQuote, clear: clearSelectionQuote, toolbarRef: selectionToolbarRef } = useTimelineSelection(timelineRef);
+	const { quote: selectionQuote, clear: clearSelectionQuote, toolbarRef: selectionToolbarRef } = useTimelineSelection(props.readingViewport ?? timelineRef);
 	// 消息右键菜单：复制来源（选区快照 / 命中消息 / live 正文回退）由 hook 解析，
 	// 这里只持有控制器并挂到消息列表容器上（消息、用户气泡、工具卡都在容器内）。
 	const { favoritedMessageKeys, toggleMessageFavorite } = useFavorites();
@@ -200,11 +205,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const sessionRuntimeBusy = modernSurfaceState.isBusy;
 	// Pi can compact immediately after agent_end. Keep the session busy during that
 	// file rewrite, but finalize the just-completed model turn in the timeline.
-	const {
-		isCompacting,
-		isRuntimeBusy,
-		isTurnRunning: activeTurn,
-	} = deriveTimelineRunActivity({
+	const { isRuntimeBusy, isTurnRunning: activeTurn } = deriveTimelineRunActivity({
 		isRuntimeBusy: sessionRuntimeBusy,
 		isCompacting: activeRuntimeState?.isCompacting,
 		isTurnActive: activeRuntimeState?.isTurnActive,
@@ -220,20 +221,12 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// 只对「时间线尾部新增」的消息播放一次入场动画：历史加载/分页前插不算，
 	// 避免整屏消息同时闪烁。乐观上屏的用户消息与流式替换后的权威消息都会触发。
 	const [multiSelectOpen, setMultiSelectOpen] = useState(false);
-	// 多选期间 VirtualRunList 用全量 reconciledRuns 渲染（导出需要窗口外的 DOM）。关闭后若立刻
-	// 缩回 turn 窗口，用户在多选时滚到的「窗口外那一轮」会从 DOM 消失，锚点补偿找不到行，
-	// 视口被 clamp 回尾部（#401 复审实测的 P1）。所以关闭后保留全量渲染，直到回到底部
-	// （此时锚点必然落在尾部窗口内）；虚拟化仍生效，常驻 DOM 不涨。
-	const [retainFullRuns, setRetainFullRuns] = useState(false);
-	// 导出图片需要「窗口外选中的行也在 DOM」：只在点「复制为图片」时临时整表真实渲染，
-	// 导出后立刻恢复虚拟化。多选打开期间保持虚拟化——否则长历史点开多选就是一次全量挂载
-	// （#213 形态，终审 P1）。
-	const [multiSelectExporting, setMultiSelectExporting] = useState(false);
+	const [imageCapture, setImageCapture] = useState<{ sessionId: string; items: readonly RenderMessage[]; width: number } | null>(null);
+	const imageCaptureRef = useRef<HTMLDivElement>(null);
 	// 2026-08 perf：TurnRow 的 memo 浅比较依赖 props 引用稳定。内联箭头会在每次
 	// 时间线渲染创建新函数 → 所有 TurnRow 的 memo 失效 → 滚动/流式时全量重渲染
 	// （longtask 归因：index.js::check/anon 在每个长任务里占 50ms+）。
 	const handleEnterMultiSelect = useCallback(() => {
-		setRetainFullRuns(true);
 		setMultiSelectOpen(true);
 	}, []);
 	const [freshMessageIds, setFreshMessageIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -241,7 +234,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const freshTimersRef = useRef<Map<string, number>>(new Map());
 	const lastSessionIdRef = useRef(sessionId);
 	// 会话内容就绪淡入：isConversationLoading true→false（切会话历史加载完成）时，
-	// 给 MessageScroller 挂一次 160ms 淡入动画类，与骨架屏消失衔接，避免整块瞬间出现。
+	// 给 共享视口 挂一次 160ms 淡入动画类，与骨架屏消失衔接，避免整块瞬间出现。
 	// 触发必须用 useLayoutEffect（paint 前同步）：若用 useEffect，内容会先以正常透明度
 	// 绘制一帧，再被动画类重置到 opacity:0 重新淡入——视觉上就是「闪一下再淡入」。
 	const [contentEntering, setContentEntering] = useState(false);
@@ -265,13 +258,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		lastSessionIdRef.current = sessionId;
 		seenTailMessageIdRef.current = undefined;
 		setFreshMessageIds(new Set());
-		// retain 是「关闭多选后不缩窗」的会话内状态：切会话必须复位，否则新会话的窗口裁剪
-		// 会对整个会话永久失效（#401 终审 P1）。
-		setRetainFullRuns(false);
-		// 多选状态同样是「本会话」的：不复位时新会话的 runs 会直接吃全量 reconciledRuns
-		// （跳过 turn 窗口裁剪），旧多选面板还会把候选换成新会话消息（#401 复审 P1）。
 		setMultiSelectOpen(false);
-		setMultiSelectExporting(false);
+		setImageCapture(null);
 		for (const timer of freshTimersRef.current.values()) window.clearTimeout(timer);
 		freshTimersRef.current.clear();
 	}, [sessionId]);
@@ -406,9 +394,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		prevRenderedRunsRef.current = { sessionId, runs: next };
 		return next;
 	}, [renderedRuns, sessionId]);
-	// 将完整已加载历史交给 VirtualRunList，仅挂载可见行，保持滚动几何稳定。
-	// 载荷已有预算限制；保留 TanStack 坐标空间，通过 pinnedRunKeys 挂载屏外目标。
-	const followingForTurnWindow = controller.autoScroll && !controller.jumpPending;
 	// 刚发送、assistant 骨架尚未入列：补一个只带行头的占位 run，别让回复区整段空白等到首字。
 	const pendingAssistantSource = activeMessages.at(-1);
 	const pendingAssistantRun = useMemo(
@@ -425,10 +410,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const displayRuns = useMemo(() => (pendingAssistantRun ? [...reconciledRuns, pendingAssistantRun] : reconciledRuns), [reconciledRuns, pendingAssistantRun]);
 	// 每轮 AI 回复的「下一条用户消息」锚点：预计算一次，供 AI 栏「分叉」使用（最后一轮不在表中 → clone）。
 	const nextUserByRunId = useMemo(() => buildNextUserMessageByRunId(reconciledRuns), [reconciledRuns]);
-	useEffect(() => {
-		// 恢复跟随时释放多选临时保留的完整轮次。
-		if (!multiSelectOpen && followingForTurnWindow) setRetainFullRuns(false);
-	}, [followingForTurnWindow, multiSelectOpen]);
 	// 身份判定（2026-08 perf）：位置判定（index / displayRuns.length）随滚动窗口切片
 	// 变化会让窗口内所有 TurnRow 的位置相关 props 一起翻转 → memo 全部失效 →
 	// 滚动 + 流式推送叠加时全量重渲染，单帧超 50ms 形成 longtask（实测归因）。
@@ -519,9 +500,13 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	async function copySelectedMessages(selectedIds: Set<string>, kind: "text" | "markdown" | "image") {
 		if (kind === "image") {
 			try {
-				// flushSync 同步提交 solid 全量渲染：createRoot 的渲染可被切片，rAF 两帧不保证已提交
-				// （终审 P2）。提交后再等一帧让浏览器完成布局；timer 兜底「窗口最小化时 rAF 暂停」。
-				flushSync(() => setMultiSelectExporting(true));
+				const viewport = props.readingViewport?.current ?? timelineRef.current;
+				const width = viewport?.querySelector(".message-list")?.getBoundingClientRect().width;
+				const captureIds = getMultiSelectImageCaptureIds(reconciledRuns, selectedIds);
+				if (!width || captureIds.size === 0) throw new Error("Timeline capture target is missing");
+				// Commit only selected cards in an isolated surface; do not swap the reading viewport.
+				const items = reconciledRuns.filter((item) => captureIds.has(virtualRunId(item)) && isRenderableItem(item));
+				flushSync(() => setImageCapture({ sessionId, items, width }));
 				await new Promise<void>((resolve) => {
 					const timer = window.setTimeout(resolve, 32);
 					requestAnimationFrame(() => {
@@ -529,10 +514,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						resolve();
 					});
 				});
-				const source = timelineRef.current?.querySelector(".message-list") as HTMLElement | null;
-				if (!source) throw new Error("Timeline capture target is missing");
-
-				const captureIds = getMultiSelectImageCaptureIds(reconciledRuns, selectedIds);
+				const source = imageCaptureRef.current;
+				if (!source) throw new Error("Timeline capture target was closed");
 				// 克隆/摘除折叠栏/固化字号/出图全部在 utils/exportImageCopy（与单轮复制同一套，#601）。
 				await copySelectedMessagesAsPng(source, captureIds);
 				props.onToast(t("copy.asImageCopied"));
@@ -540,7 +523,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				props.onToast(t("copy.failed"));
 				void window.piDesktop?.app.rendererLog("warn", "clipboard", "copy selected messages as image failed", error).catch(() => undefined);
 			} finally {
-				setMultiSelectExporting(false);
+				setImageCapture(null);
 			}
 			setMultiSelectOpen(false);
 			return;
@@ -571,46 +554,75 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		setMultiSelectOpen(false);
 	}
 
-	// 虚拟化的两个判定函数必须是稳定引用：内联箭头每帧换引用，VirtualRunList 里 split 的
-	// useMemo 会恒失效（每帧 O(n) 重算）。
 	const virtualRunId = useCallback((item: RenderMessage) => renderMessageId(item) ?? "", []);
-	const isAgentRunItem = useCallback((item: RenderMessage) => item.kind === "agent-run", []);
-	// 与 renderRunItem 首行、VirtualRunList 的 entries 共用同一份「是否产出 DOM」判据：
-	// 判定放宽会为空行多吃一条行距，收紧会把卡片从虚拟区静默丢掉（#401 评审）。
-	const isRenderableItem = useCallback((item: RenderMessage) => isRenderableRunItem(item), []);
-	// 锚点索引与窗口选择共用同一份 reconciledRuns；不存在时返回 -1，不猜轮次。
-	const readPinnedIndex = useCallback((messageId: string) => findAgentRunIndexByItemId(displayRuns, messageId), [displayRuns]);
-	// 恢复锚点 / 挂起跳转在途：这两条路径按 [data-message-id] 查 DOM，虚拟区外的行不在 DOM 里。
-	// 交给 VirtualRunList 的 solid 模式（同一组件内整表真实渲染），不换组件类型 ——
-	// 换类型会整棵卸载，heightsRef 的高度缓存丢失，恢复完成后按估值重排会跳位。
-	const navBlocked = props.controller.navBlockingVirtualization;
-	// 布局提交前挂载仍在新窗口内的浏览锚，避免虚拟区裁掉了可用的备选轮。
-	const pinnedRunKeys: string[] = [];
-	for (const id of props.controller.readPinnedMessageIds?.() ?? []) {
-		const hit = displayRuns[readPinnedIndex(id)];
-		if (!hit) continue;
-		const key = virtualRunId(hit);
-		if (!pinnedRunKeys.includes(key)) pinnedRunKeys.push(key);
-	}
+	// 统一视口只接收能产出展示行的条目，避免空包装占据行距。
+	const isRenderableItem = useCallback((item: RenderMessage) => isRenderableTimelineItem(item), []);
+	const renderableRuns = useMemo(() => displayRuns.filter(isRenderableItem), [displayRuns, isRenderableItem]);
 	// 宿主插件按 entryId 导航：目标轮可能在虚拟区外（没有 DOM）。hook 派发渲染层事件，
 	// 这里转给 controller.jumpToMessage——它会挂起 pendingJump 并整表真实渲染后精确落位。
 	// 事件带 sessionId：插件刚 selectSession 时本组件可能还挂在旧会话，先存下来等切到位再跳。
-	const revealRequestRef = useRef<{ entryId: string; sessionId: string; at: number } | null>(null);
+	const revealRequestRef = useRef<{ target: TimelineRevealTarget; sessionId: string; at: number } | null>(null);
 	const controllerRef = useRef(props.controller);
 	controllerRef.current = props.controller;
+	const pilotSearch = useRef<AbortController>(null);
+	const [queuedPilotReveal, setQueuedPilotReveal] = useState<{ sessionId: string; entryId: string; loaded: boolean }>();
+	const [loadingPilotSearch, setLoadingPilotSearch] = useState(false);
+	useLayoutEffect(() => {
+		setLoadingPilotSearch(false);
+		return () => {
+			pilotSearch.current?.abort();
+			pilotSearch.current = null;
+		};
+	}, [sessionId]);
+	const revealEntry = useCallback(
+		(target: TimelineRevealTarget) => {
+			pilotSearch.current?.abort();
+			pilotSearch.current = null;
+			setQueuedPilotReveal(undefined);
+			setLoadingPilotSearch(false);
+			const viewport = viewportHandleRef.current;
+			if (!viewport || !sessionId) return;
+			if (!viewport.reveal(target)) {
+				const entryId = target.id;
+				if (target.kind === "message") {
+					// A render-model ID is not a disk cursor. Only source entry IDs can page unloaded history.
+					setQueuedPilotReveal({ sessionId, entryId, loaded: false });
+					return;
+				}
+				const request = new AbortController();
+				pilotSearch.current = request;
+				setLoadingPilotSearch(true);
+				void controllerRef.current.loadTimelineEntryPage(entryId, request.signal).then((result) => {
+					if (request.signal.aborted || pilotSearch.current !== request) return;
+					pilotSearch.current = null;
+					setLoadingPilotSearch(false);
+					if (result !== "superseded") setQueuedPilotReveal({ sessionId, entryId, loaded: result === "applied" });
+				});
+			}
+		},
+		[sessionId],
+	);
+	useLayoutEffect(() => {
+		if (!queuedPilotReveal) return;
+		setQueuedPilotReveal(undefined);
+		const { sessionId: owner, entryId, loaded } = queuedPilotReveal;
+		if (owner !== sessionId) return;
+		if (!loaded || !viewportHandleRef.current?.reveal({ kind: "entry", id: entryId })) props.onToast(t("timeline.loadFailed"));
+	}, [queuedPilotReveal, sessionId, props.onToast]);
 	useEffect(() => {
 		// 单测的极简 window 只有定时器（没有 addEventListener）：没有监听能力时直接跳过。
 		// 生产（Electron 渲染进程）一定有；不要在测试沙箱里造事件系统来迁就一个 effect。
 		if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
 		const handleReveal = (event: Event) => {
-			const detail = (event as CustomEvent<{ entryId?: string; sessionId?: string }>).detail;
-			if (!detail?.entryId) return;
+			const detail = (event as CustomEvent<TimelineRevealDetail | undefined>).detail;
+			const target = timelineRevealTarget(detail);
+			if (!target || !detail) return;
 			if (detail.sessionId && detail.sessionId !== sessionId) {
-				revealRequestRef.current = { entryId: detail.entryId, sessionId: detail.sessionId ?? "", at: Date.now() };
+				revealRequestRef.current = { target, sessionId: detail.sessionId ?? "", at: Date.now() };
 				return;
 			}
 			revealRequestRef.current = null;
-			controllerRef.current.jumpToMessage(detail.entryId);
+			revealEntry(target);
 		};
 		window.addEventListener(REVEAL_TIMELINE_ENTRY_EVENT, handleReveal);
 		// 事件只派发一次，不会自己追到新会话：切到位后重放一次。
@@ -618,18 +630,14 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		if (pending) {
 			revealRequestRef.current = null;
 			// 过期请求丢弃：用户之后手动切到目标会话时，不该被几秒前的插件导航拽走并高亮。
-			if (pending.sessionId === sessionId && Date.now() - pending.at <= REVEAL_TIMELINE_ENTRY_TIMEOUT_MS) controllerRef.current.jumpToMessage(pending.entryId);
+			if (pending.sessionId === sessionId && Date.now() - pending.at <= REVEAL_TIMELINE_ENTRY_TIMEOUT_MS) revealEntry(pending.target);
 		}
 		return () => window.removeEventListener(REVEAL_TIMELINE_ENTRY_EVENT, handleReveal);
-	}, [sessionId]);
+	}, [revealEntry, sessionId]);
 
 	// 历史进行中跨会话隔离：遮罩已按 sessionId 接到新会话，消息 spinner 只留在发起会话里。
 	const pendingForSession = props.pendingHistoryMutation?.sessionId === sessionId ? props.pendingHistoryMutation : null;
-	const renderRunItem = (item: RenderMessage): ReactNode => {
-		// 判定与 VirtualRunList 的 entries 同源（virtualTimelinePolicy.isRenderableRunItem）：
-		// 虚拟区只为可渲染条目建包装 div，两边口径必须一致。
-		if (!isRenderableItem(item)) return null;
-		if (item.kind === "agent-run") {
+	const renderTurnOutcome = (item: Extract<RenderMessage, { kind: "agent-run" }>, includeAuthor = false): ReactNode => {
 			// Only an active model turn keeps its latest run live. Context
 			// compaction happens after agent_end, so it must not fold the answer.
 			// 2026-08 perf：身份判定（run id），不用 index/length——滚动窗口切片变化
@@ -639,6 +647,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			const isRunStreaming = isTurnRunning && item.id === lastDisplayedItemId;
 			return (
 				<TurnRow
+					includeAuthor={includeAuthor}
 					key={item.id}
 					run={item}
 					sessionId={sessionId}
@@ -669,8 +678,9 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					pendingHistoryMutation={pendingForSession}
 				/>
 			);
-		}
-		if (item.kind !== "message") return null;
+	};
+	const renderMessageItem = (item: Extract<RenderMessage, { kind: "message" }>): ReactNode => {
+		if (!isRenderableItem(item)) return null;
 		const message = item.message;
 		if (message.role === "user") {
 			return (
@@ -736,43 +746,29 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		return null;
 	};
 
-	return (
-		<MessageScroller
-			className={cn("message-timeline-host relative h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
-			viewportClassName="message-timeline"
-			// 宽度约束落在内层 [role=log] 而非 scroller 宿主：视口撑满整个面板，
-			// 原生滚动条贴面板最右侧；内容列仍与 composer 同宽居中（见 chatContentWidth）。
-			contentProps={showSurfaceEmptyState ? undefined : { style: chatContentWidthStyle }}
-			viewportRef={props.viewportRef ?? timelineRef}
-			scrollApiRef={controller.scrollerScrollApiRef}
-			followOutput={controller.autoScroll}
-			allowRelock={!controller.hasNewerMessages}
-			followThreshold={56}
-			// 历史页测量修正需要同步贴底，只有流式增高使用弹簧动画。
-			smooth={isRuntimeBusy || isAwaitingAssistant}
-			busy={isRuntimeBusy || isAwaitingAssistant}
-			onFollowChange={controller.setAutoScrollFromScroller}
-			onUserScrollIntent={controller.setUserScrollIntent}
-			viewportProps={{
-				// 会话切换滚动位置保持：滚动时维护 per-session 锚点（rAF 合并，不触发渲染）
-				onScroll: controller.handleTimelineScroll,
-			}}
-			viewportOverlay={
-				isLoadingMoreMessages ? (
-					<div role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center gap-2 bg-bg-panel/90 py-3 text-xs text-muted-foreground">
-						<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
-						{t("timeline.loadingMore")}
-					</div>
-				) : controller.loadMoreError ? (
-					<div role="alert" className="absolute top-1 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-bg-panel px-3 py-1 shadow-sm" title={controller.loadMoreError.reason}>
-						<span className="text-xs text-destructive">{t(controller.loadMoreError.direction === "older" ? "timeline.loadMoreFailed" : "timeline.loadFailed")}</span>
-						<Button type="button" size="sm" variant="outline" onClick={controller.loadMoreError.direction === "older" ? () => controller.loadMoreMessages("button") : controller.loadMoreError.direction === "newer" ? controller.loadNewerMessages : controller.scrollToBottom}>
-							{t("common.retry")}
-						</Button>
-					</div>
-				) : null
-			}
-		>
+	const multiSelectDialog = multiSelectOpen && <MultiSelectModal renderedRuns={reconciledRuns} onClose={() => setMultiSelectOpen(false)} onCopy={copySelectedMessages} />;
+	const imageCaptureSurface =
+		imageCapture?.sessionId === sessionId &&
+		createPortal(
+			<MessageMenuBoundary messages={activeMessages} scopeKey={sessionId} favoriteContext={favoriteContext} favoritedMessageKeys={favoritedMessageKeys}>
+				<div ref={imageCaptureRef} className="message-list min-w-0 multi-select-image-export" style={{ width: imageCapture.width }} aria-hidden="true" inert>
+					{imageCapture.items.map((item) => {
+						const id = virtualRunId(item);
+						return (
+							<div key={id} className="min-w-0" data-export-item-id={id} style={{ display: "flow-root", marginTop: 0 }}>
+								{item.kind === "agent-run" ? renderTurnOutcome(item, true) : item.kind === "message" ? renderMessageItem(item) : null}
+							</div>
+						);
+					})}
+				</div>
+			</MessageMenuBoundary>,
+			document.body,
+		);
+	const selectionToolbar = !showSurfaceEmptyState && sessionId && <SelectionToolbar quote={selectionQuote} sessionId={sessionId} onConsume={clearSelectionQuote} toolbarRef={selectionToolbarRef} />;
+	const replyTarget = props.replyActionsRef ? <div key={sessionId} ref={props.replyActionsRef} data-session-id={sessionId} data-testid="session-reply-actions-target" className="min-w-0 empty:hidden" /> : null;
+	const branchKey = JSON.stringify([sessionId, session?.parentSessionPath ?? null]);
+	const emptyContent = (
+		<>
 			{isConversationLoading && <SessionTimelineOpeningState loading />}
 			{acpRestoreHint?.kind === "restore" && acpRestoreHint.activating && !isConversationLoading && hasActiveConversation && paginatedMessages.length === 0 && <SessionAcpRestoreLoading toolName={acpRestoreHint.toolName} />}
 
@@ -840,47 +836,53 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			{/* ACP 激活重放窗口期不挂居中起始页：输入框已经钉在列底（见 shouldMountBottomComposer 的
 			    isHistoryRestorePending），这里再挂一个会在重放落地时换宿主、丢焦点。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length === 0 && !sessionFileMissing && !acpRestorePending && (props.emptyStateOverride ?? <SessionStartSurface sessionId={sessionId} sessionTimeline={controller} />)}
-			<div aria-hidden="true" data-history-start-reserve className="shrink-0" />
-			{/* 浏览时保留当前阅读行，跟底时由滚动器控制位置。 */}
-			{hasActiveConversation && !isConversationLoading && paginatedMessages.length > 0 && (
-				<MessageMenuBoundary messages={activeMessages} scopeKey={sessionId} favoriteContext={favoriteContext} favoritedMessageKeys={favoritedMessageKeys}>
-					{/* 磁盘历史本身已按轮裁剪，使用真实行高；实时长列表再由 VirtualRunList 虚拟化。 */}
-					{/* 多选导出按 DOM 克隆整表，而 MultiSelectModal 的候选是全量 reconciledRuns：
-					    期间必须把「窗口裁剪后的 displayRuns」换成全量，否则窗口外选中的消息没有 DOM，
-					    clone 过滤会把它当未选中删掉（导出缺内容）。关闭后保留全量渲染，直到回底或重新开多选。 */}
-					<VirtualRunList
-						runs={multiSelectOpen || retainFullRuns ? reconciledRuns : displayRuns}
-						scrollRef={timelineRef}
-						following={controller.autoScroll}
-						cacheKey={sessionId}
-						renderRun={renderRunItem}
-						getRunId={virtualRunId}
-						isAgentRun={isAgentRunItem}
-						isRenderable={isRenderableItem}
-						solidTailCount={controller.hasNewerMessages ? 0 : undefined}
-						solid={navBlocked || multiSelectExporting || surfaceCachedEntry?.source === "disk"}
-						pinnedRunKeys={pinnedRunKeys}
-						onBeforeScrollCorrection={controller.markProgrammaticScroll}
-						onLayout={controller.settleFrozenRow}
-					/>
-
-					{props.replyActionsRef ? <div key={sessionId} ref={props.replyActionsRef} data-session-id={sessionId} data-testid="session-reply-actions-target" className="min-w-0 empty:hidden" /> : null}
-				</MessageMenuBoundary>
-			)}
-
-			{/* 发送定位垫片：让长历史下的新消息即使尚未有足够自然内容，也能平滑到视口顶部。 */}
-			<div aria-hidden="true" data-send-scroll-spacer="true" className="shrink-0" />
-			<div aria-hidden="true" data-history-scroll-reserve className="shrink-0" />
-			{controller.hasNewerMessages && (
-				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
-					{t("timeline.loadNewer")}
-				</Button>
-			)}
-
-			{multiSelectOpen && <MultiSelectModal renderedRuns={reconciledRuns} onClose={() => setMultiSelectOpen(false)} onCopy={copySelectedMessages} />}
-
-			{/* 划选引用浮层：portal 到 body，fixed 定位；空会话起始页无消息不出现 */}
-			{!showSurfaceEmptyState && sessionId && <SelectionToolbar quote={selectionQuote} sessionId={sessionId} onConsume={clearSelectionQuote} toolbarRef={selectionToolbarRef} />}
-		</MessageScroller>
+		</>
+	);
+	const page = {
+		older: controller.hasMoreMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePilotPage("older", readVisibleMessageIds, onApplied) : undefined,
+		newer:
+			controller.hasNewerMessages &&
+			supportsTimelineNewerPage({ backend: session?.backend, sshLocator: session?.locator?.kind === "ssh" })
+				? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePilotPage("newer", readVisibleMessageIds, onApplied)
+				: undefined,
+		noteDirection: controller.notePilotScrollDirection,
+		isPagePending: controller.isPagePending,
+		navigationPending: loadingPilotSearch,
+		restoreEntry: controller.loadTimelineEntryPage,
+		latest: controller.hasNewerMessages ? controller.loadLatestTimelinePilotPage : undefined,
+		pending: isLoadingMoreMessages || loadingPilotSearch,
+		failure: controller.loadMoreError ?? undefined,
+	};
+	return (
+		<>
+			<MessageMenuBoundary flat messages={activeMessages} scopeKey={sessionId} favoriteContext={favoriteContext} favoritedMessageKeys={favoritedMessageKeys}>
+				<SessionTimelineViewport
+					key={branchKey}
+					ref={viewportHandleRef}
+					className={cn("message-timeline-host relative h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
+					onViewport={props.onFlatViewport}
+					onFollowing={props.onFlatFollowing}
+					liveRunId={isTurnRunning ? latestAgentRunId : undefined}
+					openAtEnd={!controller.hasNewerMessages}
+					sessionId={sessionId}
+					backend={session?.backend}
+					acpToolId={session?.acpToolId}
+					branchKey={branchKey}
+					page={page}
+					showThinking={props.showThinking}
+					items={renderableRuns}
+					emptyContent={emptyContent}
+					unconstrainedContent={showSurfaceEmptyState}
+					renderMessage={renderMessageItem}
+					renderOutcome={renderTurnOutcome}
+					onOpenExternal={props.onOpenExternal}
+					onOpenFile={props.onOpenFile}
+					endAdornment={page.newer || page.latest ? undefined : replyTarget}
+				/>
+			</MessageMenuBoundary>
+			{multiSelectDialog}
+			{imageCaptureSurface}
+			{selectionToolbar}
+		</>
 	);
 }

@@ -1,3 +1,4 @@
+import { parseToolArgs } from "../../../../shared/toolArgs.ts";
 import type { ChatMessage } from "../../../../shared/types";
 // 文件修改/工具名解析已迁往 shared/fileChanges（main 的 AgentManager 与渲染层共用同一份聚合口径）；
 // 此处 import 供本文件保留函数使用，并 re-export 保持既有 import 路径兼容。
@@ -103,6 +104,65 @@ export function fileChangeDelta(entry: { originalContent: string; content: strin
 		added: countLines(entry.content),
 		removed: countLines(entry.originalContent),
 	};
+}
+
+/** 从工具消息 meta 中提取副标题（文件路径或命令），不做去重（见 getToolSubtitle）。 */
+function pickToolSubtitle(message: ChatMessage): string {
+	const meta = message.meta;
+	if (!meta) return "";
+	// 优先从 args 取参数（pi 工具事件的标准结构）
+	const args = parseToolArgs(meta.args);
+	if (args) {
+		for (const key of [
+			// 文件操作类
+			"filePath",
+			"file_path",
+			"path",
+			"file",
+			// bash/shell 命令
+			"command",
+			// 搜索/查询类（grep、web_search 等）
+			"pattern",
+			"query",
+			"queries",
+			// 网络获取类（fetch_content 等）
+			"url",
+			"urls",
+			// 待办事项类（todo 等）
+			"action",
+			"text",
+		]) {
+			const v = args[key];
+			if (typeof v === "string" && v) return v;
+			// queries 和 urls 是数组，取第一条
+			if (Array.isArray(v) && v.length > 0 && typeof v[0] === "string") return v[0];
+		}
+	}
+	// 兼容历史平铺写法
+	const path = meta.path;
+	if (typeof path === "string" && path) return path;
+	const command = meta.command;
+	if (typeof command === "string" && command) return command;
+	const file = meta.file;
+	if (typeof file === "string" && file) return file;
+	// 兜底：取 args 中第一个非空字符串值
+	if (args && typeof args === "object") {
+		for (const val of Object.values(args as Record<string, unknown>)) {
+			if (typeof val === "string" && val) return val;
+		}
+	}
+	return "";
+}
+
+/** trigger 行的副标题：工具作用对象（文件路径或命令）。
+ *  pi 的工具参数可能是对象，也可能已被主进程截断/序列化为 JSON 字符串；两种格式都要兼容，否则 bash 命令摘要会丢失。
+ *  副标题不得与主标签重复：ACP 的 meta.toolName 是 agent 给的人类标题（`` `ls -la` ``、`Read <路径>`），
+ *  标题里已经带着同一个参数，再当副标题回填就会把命令在同一行印两遍（2026-10 用户反馈）。 */
+export function getToolSubtitle(message: ChatMessage): string {
+	const value = pickToolSubtitle(message);
+	if (!value) return value;
+	const title = getToolName(message);
+	return title.includes(value) ? "" : value;
 }
 
 export function getToolDetailText(message: ChatMessage): string {

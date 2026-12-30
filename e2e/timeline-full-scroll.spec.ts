@@ -14,7 +14,7 @@ function installBoundaryProbe(el: Element, probeKey: { key: string; verbose: boo
 			__pideckPinTrace: (target: number) => {
 				if (pins.length >= 100) return;
 				const top = el.getBoundingClientRect().top;
-				const rows = Array.from(el.querySelectorAll<HTMLElement>("[data-virtual-run-id]"), (row): [string, number, number] => [row.dataset.virtualRunId!.slice(-8), Math.round(row.getBoundingClientRect().top - top), row.offsetHeight]);
+				const rows = Array.from(el.querySelectorAll<HTMLElement>("[data-flat-timeline-rows] [data-timeline-row-id]"), (row): [string, number, number] => [row.dataset.timelineRowId?.slice(-8) ?? "", Math.round(row.getBoundingClientRect().top - top), row.offsetHeight]);
 				const pin = { at: performance.now(), target, before: el.scrollTop, actual: -1, rows };
 				pins.push(pin);
 				queueMicrotask(() => {
@@ -78,10 +78,12 @@ function installBoundaryProbe(el: Element, probeKey: { key: string; verbose: boo
 			if (id === probeKey.expectedId) anchorY = node.getBoundingClientRect().top - root.top;
 		}
 		const answerVisible = !visibleIds.length && Array.from(el.querySelectorAll<HTMLElement>("[data-final-answer]")).some(readable);
-		const origin = probeKey.originId ? el.querySelector<HTMLElement>('[data-virtual-run-id$="-history-' + CSS.escape(probeKey.originId) + '"]') : null;
-		// Before Home the first virtual row can already be unmounted. Its position
-		// is the top of the virtual list. After the prepend require the actual row.
-		const boundary = probeKey.originId && trace.inputAt < 0 ? el.querySelector("[data-virtual-run-id]")?.parentElement : origin;
+		const origin = probeKey.originId
+			? el.querySelector('article.user-turn[data-message-id$="-history-' + CSS.escape(probeKey.originId) + '"]')?.closest("[data-timeline-row-id]")
+			: null;
+		// Before Home the old page's first row may be outside the paint window.
+		// After the prepend only that exact row can witness the new position.
+		const boundary = probeKey.originId && trace.inputAt < 0 ? el.querySelector("[data-flat-timeline-rows]") : origin;
 		const originY = boundary ? boundary.getBoundingClientRect().top - root.top : undefined;
 		trace.frames.push({ at, observedAt, visibleIds, answerVisible, anchorY, originY, atPhysicalEdge: el.scrollTop <= 2 });
 		if (trace.inputAt >= 0 && observedAt >= trace.inputAt + 450) {
@@ -159,6 +161,39 @@ test("boundary sampling excludes hidden rows and waits for a visible answer", as
 		});
 	await expect.poll(sample).toMatchObject({ visibleIds: ["ready"] });
 });
+test("Home boundary sampling tracks the original shared row after prepend", async ({ window }) => {
+	const root = window.locator("body");
+	await root.evaluate((body) => {
+		const panel = document.createElement("section");
+		panel.id = "home-probe";
+		panel.style.cssText = "position:fixed;inset:0 auto auto 0;width:200px;height:200px;overflow:auto;z-index:999999";
+		const rows = document.createElement("div");
+		rows.dataset.flatTimelineRows = "";
+		rows.style.cssText = "position:relative;height:400px;top:12px";
+		panel.append(rows);
+		body.append(panel);
+	});
+	const panel = window.locator("#home-probe");
+	await panel.evaluate(installBoundaryProbe, { key: "Home", originId: "origin", verbose: false });
+	const sample = () => window.evaluate(() => (globalThis as typeof globalThis & { boundaryTrace?: { frames: BoundaryFrame[] } }).boundaryTrace?.frames.at(-1));
+	await expect.poll(sample).toMatchObject({ originY: 12 });
+	await panel.evaluate((el) => {
+		const rows = el.querySelector("[data-flat-timeline-rows]")!;
+		const row = document.createElement("div");
+		row.dataset.timelineRowId = "opaque-row-key";
+		row.style.cssText = "position:absolute;top:60px;height:28px";
+		const article = document.createElement("article");
+		article.className = "user-turn";
+		article.dataset.messageId = "test-history-origin";
+		row.append(article);
+		rows.append(row);
+		el.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+	});
+	await expect.poll(sample).toMatchObject({ originY: 72 });
+	await panel.locator("[data-timeline-row-id]").evaluate((row) => row.remove());
+	await expect.poll(async () => (await sample())?.originY).toBeUndefined();
+});
+
 const file = process.env.PIDECK_FULL_SCROLL_FILE;
 if (file) {
 	const project = makeSeedProject("drag-real");

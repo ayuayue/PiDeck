@@ -1,5 +1,6 @@
 import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject } from "./open-session";
+import type { PiDesktopApi } from "../src/preload";
 
 const project = makeSeedProject("Dense History");
 const title = "Two turns across the history budget";
@@ -10,6 +11,12 @@ function addMessage(id: string, message: object) {
 	parentId = id;
 }
 
+// The disk tail is limited by turns, not by deferred tool-output bytes. Keep
+// the two dense turns at the tail, but give backward and forward paging room.
+for (let turn = 1; turn <= 34; turn += 1) {
+	addMessage(`earlier-question-${turn}`, { role: "user", content: [{ type: "text", text: `Earlier question ${turn}` }] });
+	addMessage(`earlier-answer-${turn}`, { role: "assistant", content: [{ type: "text", text: `Earlier answer ${turn}` }], stopReason: "stop" });
+}
 const toolOutput = "sample output ".repeat(11_250);
 const denseAssistantText = "Context line.\n\n".repeat(2_500);
 for (const turn of [1, 2]) {
@@ -25,7 +32,7 @@ for (const turn of [1, 2]) {
 
 test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { standbyRuntimeEnabled: false, expandLatestProcessGroup: false } });
 
-test("a 35 MB two-turn session pages forward without jumping to the latest turn", async ({ window }) => {
+test("a stored session with two dense tail turns pages forward without jumping to the latest turn", async ({ window }) => {
 	test.setTimeout(120_000);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
@@ -37,38 +44,58 @@ test("a 35 MB two-turn session pages forward without jumping to the latest turn"
 		.getByRole("button", { name: new RegExp(title) })
 		.first()
 		.click();
-	const timeline = window.locator(".message-timeline");
+	const timeline = window.locator("[data-flat-timeline-viewport]");
 	const newer = timeline.getByTestId("timeline-load-newer");
 	const tail = "end-of-dense-turn-2";
 	await expect(timeline).toContainText(tail, { timeout: 30_000 });
 	await expect(newer).toHaveCount(0);
-	await timeline
-		.getByRole("button", { name: /执行过程/ })
-		.last()
-		.click();
-	await expect(timeline.locator(".execution-summary-details").last()).toHaveAttribute("data-state", "open");
+	const execution = timeline.getByRole("button", { name: /执行过程/ }).last();
+	await execution.click();
+	await expect(execution).toHaveAttribute("aria-expanded", "true");
 	const bounds = await timeline.boundingBox();
 	if (!bounds) throw new Error("Timeline viewport is missing");
-	await window.mouse.move(bounds.x + 8, bounds.y + bounds.height / 2);
-	await window.mouse.wheel(0, -100_000);
-	await expect(newer).toBeAttached({ timeout: 20_000 });
-	// A viewport-preserving prepend can retain a suffix almost at the file tail.
-	// Move the window farther back so one forward page cannot already end at EOF.
-	for (let step = 0; step < 4; step += 1) {
-		await window.mouse.wheel(0, -100_000);
-		await window.waitForTimeout(250);
+	await window.mouse.move(bounds.x + bounds.width * 0.28, bounds.y + bounds.height * 0.48);
+	const disk = await timeline.evaluate(async (node) => {
+		const sessionId = node.closest<HTMLElement>("[data-session-timeline]")?.dataset.sessionId;
+		if (!sessionId) throw new Error("Expected the timeline’s session ID");
+		const { piDesktop } = globalThis as typeof globalThis & { piDesktop: PiDesktopApi };
+		const page = await piDesktop.sessions.readRecordMessagePage(sessionId, undefined, undefined, { deferPlainToolBodies: true });
+		return { total: page.total, count: page.messages.length, nextBefore: page.nextBefore, hasAfter: Boolean(page.nextAfterEntryId) };
+	});
+	await test.info().attach("disk-tail-window", { body: JSON.stringify(disk), contentType: "application/json" });
+	expect(disk.nextBefore, "the fixture must leave a real older disk page").toBeGreaterThan(0);
+	expect(disk.hasAfter).toBe(false);
+	const readTrace = await window.evaluateHandle(() => {
+		const phases: string[] = [];
+		(globalThis as typeof globalThis & { __pideckHistoryPageTrace?: (point: { direction: string; phase: string }) => void }).__pideckHistoryPageTrace = (point) => {
+			phases.push(point.direction + ":" + point.phase);
+		};
+		return phases;
+	});
+	const olderApplied = () => readTrace.evaluate((phases) => phases.filter((phase) => phase === "older:applied").length);
+	try {
+		// Wait for committed pages, not an arbitrary timeout or the presence of virtual rows.
+		// With three older pages a single forward page cannot already reach EOF.
+		for (let step = 0; step < 3; step += 1) {
+			const before = await olderApplied();
+			await window.mouse.wheel(0, -100_000);
+			await expect.poll(olderApplied, { timeout: 15_000 }).toBeGreaterThan(before);
+		}
+		await expect(newer).toBeAttached();
+		await expect(timeline).not.toContainText(tail);
+		await expect(timeline.locator("[data-flat-timeline-rows]")).toHaveCount(1);
+		const cursorFollowsMessages = await newer.evaluate((cursor) => {
+			const rows = cursor.closest("[data-flat-timeline-viewport]")?.querySelector("[data-flat-timeline-rows]");
+			return rows !== null && rows !== undefined && Boolean(rows.compareDocumentPosition(cursor) & Node.DOCUMENT_POSITION_FOLLOWING);
+		});
+		expect(cursorFollowsMessages).toBe(true);
+		await newer.click();
+		await expect.poll(() => readTrace.jsonValue(), { timeout: 20_000 }).toContain("newer:applied");
+		await expect(newer).toBeEnabled();
+		// A committed forward page must not jump to EOF.
+		await expect(timeline).not.toContainText(tail);
+	} finally {
+		await test.info().attach("boundary-paging-phases", { body: JSON.stringify(await readTrace.jsonValue()), contentType: "application/json" });
+		await readTrace.dispose();
 	}
-	await expect(timeline).not.toContainText(tail);
-	const latestRenderedMessage = () => timeline.locator(".message-list").evaluate((list) => Array.from(list.querySelectorAll<HTMLElement>("[data-message-id]"), (node) => node.dataset.messageId).at(-1));
-	const previousMessage = await latestRenderedMessage();
-	expect(previousMessage).toBeDefined();
-	expect(await timeline.locator(".message-list").evaluate((list) => Boolean(list.nextElementSibling?.matches('[data-testid="timeline-load-newer"]') || list.parentElement?.lastElementChild?.matches('[data-testid="timeline-load-newer"]')))).toBe(true);
-	await newer.click();
-	await expect.poll(latestRenderedMessage, { timeout: 20_000 }).not.toBe(previousMessage);
-	await expect(newer).toBeEnabled();
-	await expect(timeline).not.toContainText(tail);
-	// The latest turn must remain unloaded after a forward page. This is the
-	// regression guard; virtualization may legitimately report no residual
-	// scroll range when the newly retained window is shorter than the viewport.
-	expect(await timeline.locator(".message-list").textContent()).not.toContain(tail);
 });

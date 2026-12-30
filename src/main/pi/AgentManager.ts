@@ -1535,8 +1535,16 @@ export class AgentManager {
 		if (!project) return null;
 		// standby 池服务的是一次本机 spawn 的 pi 进程：远端项目没有本机 cwd，也从不入池。
 		if (!isLocalProject(project)) return null;
-		const entry = this.standbyPool.peek(projectId);
-		if (!entry || entry.fingerprint !== this.computeStandbyFingerprintFor(project)) return null;
+		const fingerprint = this.computeStandbyFingerprintFor(project);
+		let entry = this.standbyPool.peek(projectId);
+		// 首条模板命令可能早于握手。只等已在进行的同项目预热，不触发预热或认领。
+		if (entry?.fingerprint !== fingerprint && this.standbyWarmup.matches(projectId, fingerprint)) {
+			const ready = await this.standbyWarmup.waitForClaim(projectId, fingerprint, 10_000);
+			const latest = this.getProject(projectId);
+			if (!ready?.ok || ready.cancelled || !this.settingsStore.get().standbyRuntimeEnabled || !latest || !isLocalProject(latest) || this.computeStandbyFingerprintFor(latest) !== fingerprint) return null;
+			entry = this.standbyPool.peek(projectId);
+		}
+		if (!entry || entry.fingerprint !== fingerprint) return null;
 		const runtime = this.agents.get(entry.agentId);
 		if (!runtime || runtime.tab.status !== "idle") return null;
 		try {
@@ -1728,20 +1736,16 @@ export class AgentManager {
 		return this.sessionHistoryReader.readMessageFullText(sessionPath, messageId, entryId);
 	}
 
-	/**
-	 * The reader owns persisted JSONL parsing and paging. This facade keeps the
-	 * Session-first public contract on AgentManager while runtime remains inactive.
-	 */
+	get timelineNodes() {
+		return this.sessionHistoryReader.timelineNodes;
+	}
 	async readSessionDisplayMessages(sessionPath: string, agentId = "_viewer", sessionContent?: string, options?: { projectId?: string }): Promise<ChatMessage[]> {
 		return stripToolResultForDelivery(await this.sessionHistoryReader.readSessionDisplayMessages(sessionPath, agentId, sessionContent, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) }));
 	}
 
 	/**
-	 * 「加载窗口」内的历史消息（有界）+ total/windowStart。
-	 *
-	 * 供 Web 的整量读入口使用：与桌面启动/重载时的窗口口径一致（9 轮 + 条目预算），
-	 * 而不是把整份历史一次吐出——大会话全量下发会同时顶爆主进程与渲染层（#213）。
-	 * 需要更早历史走轮次分页（readSessionDisplayTurnPage / Web 的 /messages/page）。
+	 * Web 与桌面统一按 9 轮及条目预算加载，避免长会话全量下发（#213）。
+	 * 更早历史走 readSessionDisplayTurnPage / Web 的 /messages/page。
 	 */
 	async readSessionLoadWindow(sessionPath: string, agentId = "_viewer", options?: { projectId?: string }): Promise<{ messages: ChatMessage[]; total: number; windowStart: number }> {
 		const window = await this.sessionHistoryReader.readLoadWindow(sessionPath, agentId, AgentManager.DISPLAY_WINDOW_TURNS, AgentManager.MAX_DISPLAY_WINDOW_ENTRIES, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) });
@@ -1782,8 +1786,15 @@ export class AgentManager {
 	}
 
 	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */
-	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount?: number, beforeEntryId?: string, options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }): Promise<SessionMessagePage> {
-		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId), includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
+	async readSessionDisplayTurnPage(
+		sessionPath: string,
+		agentId = "_viewer",
+		before?: number,
+		turnCount?: number,
+		beforeEntryId?: string,
+		options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; entryOnly?: boolean; deferPlainToolBodies?: boolean; deferAssistantBodies?: boolean },
+	): Promise<SessionMessagePage> {
+		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { ...options, entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) });
 		return { ...page, messages: stripToolResultForDelivery(page.messages) };
 	}
 

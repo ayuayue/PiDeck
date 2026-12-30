@@ -113,7 +113,7 @@ async function expectSharedTextBaseline(row: import("@playwright/test").Locator,
 test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true）", () => {
 	test.use({ seedSettings: { expandLatestProcessGroup: true } });
 
-	test("组头与内容列同宽，组体限高且滚动条隐藏", async ({ window }) => {
+	test("组头与内容列同宽，工具行使用会话视口", async ({ window }) => {
 		test.setTimeout(90_000);
 		await runProcessTurn(window);
 
@@ -134,31 +134,17 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		expect(headMetrics.parentWidth).toBeGreaterThan(0);
 		expect(headMetrics.selfWidth).toBeGreaterThan(headMetrics.parentWidth - 2);
 
-		// ② 组体是限高视口：≈ min(640px,60vh)（行高 28px ≈ 22 行）、滚动条隐藏、到边不切断滚动链。
-		//    限高只在这一层，内容盒必须保持自然高度（否则就是双层滚动条）。
-		const scroller = window.locator("[data-process-group-scroller]").first();
-		await expect(scroller).toBeVisible({ timeout: 10_000 });
-		const scrollerStyle = await scroller.evaluate((el) => {
-			const style = getComputedStyle(el);
-			return { maxHeight: Number.parseFloat(style.maxHeight), overflowY: style.overflowY, scrollbarWidth: style.scrollbarWidth, overscrollY: style.overscrollBehaviorY };
-		});
-		expect(scrollerStyle.overflowY).toBe("auto");
-		expect(scrollerStyle.scrollbarWidth).toBe("none");
-		expect(scrollerStyle.maxHeight).toBeGreaterThan(200);
-		expect(scrollerStyle.maxHeight).toBeLessThanOrEqual(640);
-		expect(scrollerStyle.overscrollY).toBe("auto");
-		const contentStyle = await window
-			.locator("[data-process-group-content]")
-			.first()
-			.evaluate((el) => {
-				const style = getComputedStyle(el);
-				return { maxHeight: style.maxHeight, overflowY: style.overflowY };
-			});
-		expect(contentStyle.overflowY).toBe("visible");
-		expect(contentStyle.maxHeight).toBe("none");
-
-		// ③ 组体里必须是**既有的**工具行（复用 ToolCard，不新造行样）
-		await expect(window.locator("[data-process-group-body] .tool-card").first()).toBeVisible({ timeout: 15_000 });
+		const viewport = window.locator("[data-flat-timeline-viewport]:visible");
+		await expect(viewport).toHaveCount(1);
+		const tool = viewport.locator(".tool-card").first();
+		await expect(tool).toBeVisible({ timeout: 15_000 });
+		expect(await tool.evaluate((node) => {
+			const scroll = node.closest("[data-flat-timeline-viewport]");
+			for (let parent = node.parentElement; parent && parent !== scroll; parent = parent.parentElement) {
+				if (/auto|scroll/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight + 2) return false;
+			}
+			return Boolean(scroll);
+		})).toBe(true);
 	});
 
 	test("同行文本共基线：等宽详情不得比主文本高", async ({ window }) => {
@@ -171,7 +157,7 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		// 实时详情只在运行中且组体收起时显示；持续工具流为两次开合留出真实运行窗口。
 		const head = window.locator("[data-process-group-head]").first();
 		await expect(head).toBeVisible({ timeout: 20_000 });
-		const toolRow = window.locator("[data-process-group-body] .tool-card").first();
+		const toolRow = window.locator("[data-flat-timeline-viewport]:visible .tool-card").first();
 		await expect(toolRow).toBeVisible({ timeout: 20_000 });
 		await head.click();
 		await expect(head).toHaveAttribute("aria-expanded", "false");
@@ -185,70 +171,25 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		await expectSharedTextBaseline(toolRow, 3);
 	});
 
-	test("组内先滚组体，到顶后上滚交给会话，回底入口恢复最新内容", async ({ app, window }) => {
+	test("运行中滚动由共享视口接收，回底按钮恢复最新工具", async ({ window }) => {
 		test.setTimeout(90_000);
-		await app.evaluate(({ BrowserWindow }) => {
-			const win = BrowserWindow.getAllWindows()[0];
-			if (win?.isMaximized()) win.unmaximize();
-			win?.setBounds({ width: 1000, height: 560 });
-		});
 		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 		const composer = await startAgent(window);
 		await composer.fill("SLOW TOOLMANY 45 unified-scroll");
 		await window.keyboard.press("Enter");
-		const timeline = window.locator(".message-timeline").first();
-		const body = window.locator("[data-process-group-scroller]").first();
-		await expect(body).toContainText("step-29", { timeout: 45_000 });
-
-		await expect(body.locator("[data-virtual-stack]")).toHaveCount(1);
-		expect(await body.locator(".tool-card").count()).toBeLessThan(24);
-		const bottomGap = () => timeline.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
-		const innerGap = () => body.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
-		// 运行中的最新组自动展开并贴底（外层时间线收不到增高通知，跟底在组体内部）。
-		await expect.poll(innerGap, { timeout: 20_000 }).toBeLessThanOrEqual(4);
-
-		// 不用 locator.hover：组体比视口高时 Playwright 会先把组体顶滚进视口，那一下就把
-		// 会话位置改掉了，测的就不是「滚轮归属」。这里只把鼠标移到组体可见区域内。
-		const pointInsideBody = () =>
-			body.evaluate((element) => {
-				const rect = element.getBoundingClientRect();
-				const top = Math.max(rect.top, 0);
-				const bottom = Math.min(rect.bottom, window.innerHeight);
-				return { x: rect.left + 60, y: (top + bottom) / 2 };
-			});
-
-		// ① 组内还有余量：上滚只动组体，会话一像素不动，跟随态不变（没有“幽灵解锁”）。
-		const inside = await pointInsideBody();
-		await window.mouse.move(inside.x, inside.y);
-		await expect.poll(bottomGap).toBeLessThan(3);
-		const timelineBefore = await timeline.evaluate((element) => element.scrollTop);
-		await window.mouse.wheel(0, -180);
-		await expect.poll(innerGap).toBeGreaterThan(80);
-		expect(await timeline.evaluate((element) => element.scrollTop)).toBe(timelineBefore);
-		expect(await bottomGap()).toBeLessThanOrEqual(28);
-
-		// ② 组体到顶后继续上滚：手势交还会话，回底入口出现。
-		await window.mouse.wheel(0, -1250);
-		await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeLessThan(1);
-		await expect(body).toContainText("step-0");
-		await expect(body.getByText("echo step-29", { exact: true })).toHaveCount(0);
-		await body.hover({ position: { x: 60, y: 60 }, force: true });
-		await window.mouse.wheel(0, -200);
-		await expect.poll(bottomGap).toBeGreaterThan(80);
-		await expect(window.locator("[data-scroll-to-bottom]")).toBeVisible();
-		await window.locator("[data-scroll-to-bottom]").click();
-		await expect.poll(bottomGap).toBeLessThanOrEqual(28);
-		const first = body.locator(".tool-card").filter({ hasText: "echo step-0" }).locator("button[aria-expanded]").first();
-		await first.click();
-		await expect(first).toHaveAttribute("aria-expanded", "true");
-		await body.focus();
-		await window.keyboard.press("End");
-		await expect(body).toContainText("step-44", { timeout: 15000 });
-		await expect(first).toHaveAttribute("aria-expanded", "true");
-		await window.keyboard.press("Home");
-		await expect(first).toBeInViewport();
-		await first.click();
-		await expect(first).toHaveAttribute("aria-expanded", "false");
+		const viewport = window.locator("[data-flat-timeline-viewport]:visible");
+		await expect(viewport).toHaveCount(1);
+		await expect(viewport).toContainText("step-29", { timeout: 45_000 });
+		const gap = () => viewport.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
+		await expect.poll(gap).toBeLessThanOrEqual(4);
+		await viewport.hover();
+		await window.mouse.wheel(0, -400);
+		await expect.poll(gap).toBeGreaterThan(80);
+		const backToLatest = window.locator("[data-scroll-to-bottom]:visible");
+		await expect(backToLatest).toBeVisible();
+		await backToLatest.click();
+		await expect.poll(gap).toBeLessThanOrEqual(4);
+		await expect(viewport).toContainText("step-44", { timeout: 15_000 });
 	});
 });
 
@@ -263,10 +204,10 @@ test.describe("默认（不自动展开最新过程组）", () => {
 		const head = window.locator("[data-process-group-head]").first();
 		await expect(head).toBeVisible({ timeout: 30_000 });
 		await expect(head).toHaveAttribute("aria-expanded", "false");
-		await expect(window.locator("[data-process-group-body]")).toHaveCount(0);
+		await expect(window.locator("[data-flat-timeline-viewport]:visible .tool-card")).toHaveCount(0);
 
 		await head.click();
 		await expect(head).toHaveAttribute("aria-expanded", "true");
-		await expect(window.locator("[data-process-group-body] .tool-card").first()).toBeVisible({ timeout: 15_000 });
+		await expect(window.locator("[data-flat-timeline-viewport]:visible .tool-card").first()).toBeVisible({ timeout: 15_000 });
 	});
 });

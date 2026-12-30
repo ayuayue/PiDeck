@@ -30,7 +30,7 @@ export type TaggedTimelinePrependAnchor = { ownerKey: string; value: TimelinePre
  */
 export interface TimelineHistoryPagingPorts {
 	getRevision: (sessionId: string) => number | undefined;
-	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }) => Promise<SessionMessagePage>;
+	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; deferPlainToolBodies?: boolean }) => Promise<SessionMessagePage>;
 	startDshHost: () => Promise<boolean>;
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
@@ -45,7 +45,7 @@ export interface TimelineHistoryPagingPorts {
 		traceCapture?: { commit?: HistoryPageCommitTrace };
 		remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } };
 	}) => boolean;
-	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; replace?: boolean; before?: number | null; page: SessionMessagePage }) => boolean;
+	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; replace?: boolean; visibleMessageIds?: readonly string[]; before?: number | null; page: SessionMessagePage }) => boolean;
 	clearHistory: (sessionId: string) => boolean;
 	translate: (key: TranslationKey) => string;
 }
@@ -89,10 +89,14 @@ export interface TimelineHistoryPagingState {
 	setIsLoadingMessagePage: (loading: boolean) => void;
 	loadMoreError: PageFailure | null;
 	setLoadMoreError: (error: PageFailure | null) => void;
-	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
-	loadNewerMessages: () => void;
+	loadMoreMessages: (source?: "scroll" | "button" | "backfill", pilot?: boolean, readVisibleMessageIds?: () => readonly string[], onApplied?: () => void) => void;
+	loadNewerMessages: (source?: "button" | "scroll" | "pilot", readVisibleMessageIds?: () => readonly string[], onApplied?: () => void) => void;
+	noteLegacyScrollDirection: (direction: "older" | "newer") => void;
+	notePilotScrollDirection: (direction?: "older" | "newer") => void;
+	isPagePending: () => boolean;
+	warmOlderPage: () => void;
 	checkForwardBoundary: (early: boolean) => void;
-	returnToLatest: () => void;
+	returnToLatest: (pilot?: boolean) => void;
 	reloadFromDisk: () => Promise<void>;
 	startDshHostAndReload: () => Promise<boolean>;
 }
@@ -206,27 +210,33 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	const [isLoadingMessagePage, setIsLoadingMessagePage] = useState(false);
 	const [loadMoreError, setLoadMoreError] = useState<PageFailure | null>(null);
 
-	const pendingPage = useRef<(() => boolean) | undefined>(undefined);
+	const pendingPage = useRef<{ current: () => boolean; direction: PageFailure["direction"]; pilot: boolean; cancelOnLegacyReverse: boolean; cancel: () => void }>(undefined);
+	const isPagePending = useCallback(() => pendingPage.current?.current() === true, []);
 	// 翻页只对发起它的会话和浏览操作有效。迟到的结果也不能覆盖新操作的错误或加载状态。
 	const beginPage = useCallback(
-		(id: string, direction: PageFailure["direction"], scrolling = false) => {
+		(id: string, direction: PageFailure["direction"], scrolling = false, pilot = false, cancelOnLegacyReverse = scrolling && !pilot) => {
 			const generation = historyBrowseGenerationRef.current;
 			const sequence = allocateLoadSequence();
 			trackLatestLoad(id, sequence);
 			setLoadMoreError(null);
-			const current = () => getLatestLoad(id) === sequence && ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === generation;
-			// 同步锁负责去重。缓存命中不闪加载条，也不为它重绘整棵会话树。
-			pendingPage.current = current;
+			let canceled = false;
+			const current = () => !canceled && getLatestLoad(id) === sequence && ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === generation;
 			const show = () => {
-				if (pendingPage.current === current && current()) setIsLoadingMessagePage(true);
+				if (pendingPage.current?.current === current && current()) setIsLoadingMessagePage(true);
 			};
 			const timer = scrolling ? window.setTimeout(show, 160) : undefined;
-			if (!scrolling) show();
 			const finish = () => {
 				if (timer !== undefined) window.clearTimeout(timer);
-				if (pendingPage.current === current) pendingPage.current = undefined;
+				if (pendingPage.current?.current === current) pendingPage.current = undefined;
 				if (getLatestLoad(id) === sequence && ownerKeyRef.current === ownerKey) setIsLoadingMessagePage(false);
 			};
+			const cancel = () => {
+				canceled = true;
+				finish();
+			};
+			// 缓存命中不闪加载条；同步锁为未提交的请求去重。
+			pendingPage.current = { current, direction, pilot, cancelOnLegacyReverse, cancel };
+			if (!scrolling) show();
 			const fail = (error: unknown) => {
 				if (!current()) return;
 				if (direction === "older") loadMoreAnchorRef.current = undefined;
@@ -237,9 +247,42 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		[allocateLoadSequence, getLatestLoad, loadMoreAnchorRef, historyBrowseGenerationRef, ownerKey, ownerKeyRef, trackLatestLoad],
 	);
 
+	const noteLegacyScrollDirection = useCallback((direction: "older" | "newer") => {
+		const active = pendingPage.current;
+		if (active?.cancelOnLegacyReverse && active.direction !== direction && active.current()) active.cancel();
+	}, []);
+
+	const notePilotScrollDirection = useCallback((direction?: "older" | "newer") => {
+		const active = pendingPage.current;
+		if (active?.pilot && active.direction !== direction && active.current()) active.cancel();
+	}, []);
+
+	// Prefetch is data-only; the edge still owns the page request and the commit.
+	const warmedOlder = useRef<{ owner: string; generation: number; revision: number; before: number; entryId?: string; page: Promise<SessionMessagePage> }>(undefined);
+	const readOlderDiskScrollPage = useCallback(
+		(id: string, before: number, entryId: string | undefined, revision: number) => {
+			const generation = historyBrowseGenerationRef.current;
+			const current = warmedOlder.current;
+			if (current?.owner === ownerKey && current.generation === generation && current.revision === revision && current.before === before && current.entryId === entryId) return current.page;
+			const page = readRecordMessagePage(id, before, resolveHistoryPageSize("scroll"), entryId === undefined ? undefined : { beforeEntryId: entryId });
+			warmedOlder.current = { owner: ownerKey, generation, revision, before, entryId, page };
+			void page.catch(() => {
+				if (warmedOlder.current?.page === page) warmedOlder.current = undefined;
+			});
+			return page;
+		},
+		[historyBrowseGenerationRef, ownerKey, readRecordMessagePage],
+	);
+	const warmOlderPage = useCallback(() => {
+		const revision = cachedEntry?.revision;
+		const before = diskPage?.nextBefore;
+		if (!sessionId || ownerKeyRef.current !== ownerKey || !hasEarlierPages || isPagePending() || revision === undefined || typeof before !== "number" || ports.getRevision(sessionId) !== revision) return;
+		void readOlderDiskScrollPage(sessionId, before, diskPage?.nextBeforeEntryId, revision);
+	}, [cachedEntry?.revision, diskPage, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, ports.getRevision, readOlderDiskScrollPage, sessionId]);
+
 	const loadMoreMessages = useCallback(
-		(source: "scroll" | "button" | "backfill" = "scroll") => {
-			if (!sessionId || isLoadingMessagePage || pendingPage.current?.() || !hasEarlierPages) return;
+		(source: "scroll" | "button" | "backfill" = "scroll", pilot = false, readVisibleMessageIds?: () => readonly string[], onApplied?: () => void) => {
+			if (!sessionId || isPagePending() || !hasEarlierPages) return;
 			const before = diskPage ? diskPage.nextBefore : earlierHistoryCursor?.before;
 			const beforeEntryId = diskPage ? diskPage.nextBeforeEntryId : earlierHistoryCursor?.beforeEntryId;
 			if (ownerKeyRef.current !== ownerKey) return;
@@ -254,7 +297,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			// 先脱离跟随再抓钉行，否则贴底点按钮一个钉行都抓不到。
 			for (const step of planLoadMorePinSteps(source)) {
 				if (step === "escapeFollow") escapeAutoScroll();
-				else captureBrowsePin(true);
+				else if (!pilot) captureBrowsePin(true);
 			}
 			// 手动加载沿用按钮点击位置；滚动加载只在提交时设置补偿。
 			if (source !== "scroll" && timeline && ownerKeyRef.current === requestOwnerKey) {
@@ -267,12 +310,14 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					},
 				};
 			}
-			const request = beginPage(sessionId, "older", source === "scroll");
-			if (source === "scroll") captureBrowsePin(false, { request, phase: "begin" });
-			const pageOptions = beforeEntryId === undefined && diskPage ? undefined : { beforeEntryId };
+			const request = beginPage(sessionId, "older", source === "scroll", pilot);
+			if (!pilot && source === "scroll") captureBrowsePin(false, { request, phase: "begin" });
+			const pageOptions = pilot ? { beforeEntryId, deferPlainToolBodies: true } : beforeEntryId === undefined && diskPage ? undefined : { beforeEntryId };
 			const trace = diskPage && typeof before === "number" ? beginHistoryPageTrace({ direction: "older", cursor: beforeEntryId ?? before, beforeOffset: before, revision: expectedRevision, ownerKey: requestOwnerKey }) : undefined;
 			const traceCapture: { commit?: HistoryPageCommitTrace } | undefined = trace ? {} : undefined;
-			void readRecordMessagePage(sessionId, before ?? undefined, pageSize, pageOptions)
+			const page = source === "scroll" && !pilot && diskPage && typeof before === "number" ? readOlderDiskScrollPage(sessionId, before, beforeEntryId, expectedRevision) : readRecordMessagePage(sessionId, before ?? undefined, pageSize, pageOptions);
+			if (warmedOlder.current?.page === page) warmedOlder.current = undefined;
+			void page
 				.then((page) => {
 					trace?.("returned");
 					if (!request.current()) return;
@@ -284,9 +329,9 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					trace?.("committing");
 					const applied = flushSync(() => {
 						const accepted = diskPage
-							? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", visibleMessageIds: source === "scroll" ? readHistoryViewportMessageIds(timelineRef.current) : undefined, expectedRevision, page, traceCapture })
-							: prependHistoryPage({ sessionId, before, expectedRevision, page });
-						if (accepted && source === "scroll") {
+							? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", visibleMessageIds: source === "scroll" ? (readVisibleMessageIds?.() ?? readHistoryViewportMessageIds(timelineRef.current)) : undefined, expectedRevision, page, traceCapture })
+							: prependHistoryPage({ sessionId, before, expectedRevision, visibleMessageIds: source === "scroll" ? readVisibleMessageIds?.() : undefined, page });
+						if (!pilot && accepted && source === "scroll") {
 							captureBrowsePin(true, { request, phase: "apply" });
 							loadMoreAnchorRef.current = { ownerKey: requestOwnerKey, value: { direction: "older", generation: request.generation } };
 						}
@@ -300,8 +345,9 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 						return;
 					}
 					trace?.("applied", traceCapture?.commit);
+					if (pilot) onApplied?.();
 					// 已提交的磁盘页直接渲染完整窗口；再排扩窗帧会重复钉住旧位置并重绘。
-					if (source === "scroll" && !windowExpandableRef.current) return;
+					if (pilot || (source === "scroll" && !windowExpandableRef.current)) return;
 					if (!shouldApplyDelayedHistoryResult({ following: autoScrollRef.current, generationAtRequest: request.generation, currentGeneration: historyBrowseGenerationRef.current, explicit: source !== "scroll" })) return;
 					const growth = resolvePageWindowGrowth(page.messages, pageSize);
 					if (growth > 0) expandWindowBatched(growth);
@@ -309,7 +355,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				})
 				.catch(request.fail)
 				.finally(() => {
-					if (source === "scroll") captureBrowsePin(false, { request, phase: "finish" });
+					if (!pilot && source === "scroll") captureBrowsePin(false, { request, phase: "finish" });
 					request.finish();
 				});
 		},
@@ -325,12 +371,13 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			expandWindowBatched,
 			hasEarlierPages,
 			historyBrowseGenerationRef,
-			isLoadingMessagePage,
+			isPagePending,
 			loadMoreAnchorRef,
 			ownerKey,
 			ownerKeyRef,
 			prependHistoryPage,
 			prependMessagePage,
+			readOlderDiskScrollPage,
 			readRecordMessagePage,
 			sessionId,
 			t,
@@ -354,6 +401,11 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				cache.set(nextCursor, { ownerKey, revision, page });
 				void page.then(
 					(result) => {
+						if (cache.get(nextCursor)?.page !== page) return;
+						if (ownerKeyRef.current !== ownerKey || ports.getRevision(id) !== revision) {
+							cache.delete(nextCursor);
+							return;
+						}
 						if (sessionHistoryUnavailableState(result) || result.nextAfterEntryId === nextCursor) {
 							cache.delete(nextCursor);
 							return;
@@ -364,13 +416,15 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 							startPage(result.nextAfterEntryId);
 						}
 					},
-					() => cache.delete(nextCursor),
+					() => {
+						if (cache.get(nextCursor)?.page === page) cache.delete(nextCursor);
+					},
 				);
 				return page;
 			};
 			return startPage(cursor);
 		},
-		[ownerKey, readRecordMessagePage],
+		[ownerKey, ownerKeyRef, ports.getRevision, readRecordMessagePage],
 	);
 	useEffect(() => {
 		return () => {
@@ -381,66 +435,69 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		if (!sessionId || !newerEntryId || cachedEntry?.revision === undefined || ports.getRevision(sessionId) !== cachedEntry.revision) return undefined;
 		return getNewerPage(sessionId, newerEntryId, cachedEntry.revision);
 	}, [cachedEntry?.revision, getNewerPage, newerEntryId, ports.getRevision, sessionId]);
-	const loadNewerMessages = useCallback(() => {
-		if (!sessionId || !newerEntryId || isLoadingMessagePage || pendingPage.current?.()) return;
-		if (ports.getRevision(sessionId) !== cachedEntry?.revision) return;
-		const request = beginPage(sessionId, "newer", true);
-		const { generation } = request;
-		const expectedRevision = cachedEntry?.revision ?? 0;
+	const loadNewerMessages = useCallback(
+		(source: "button" | "scroll" | "pilot" = "button", readVisibleMessageIds?: () => readonly string[], onApplied?: () => void) => {
+			if (!sessionId || !newerEntryId || isPagePending()) return;
+			if (ports.getRevision(sessionId) !== cachedEntry?.revision) return;
+			const pilot = source === "pilot";
+			// Keep the delayed indicator, but a wheel event cannot revoke an explicit button request.
+			const request = beginPage(sessionId, "newer", true, pilot, source === "scroll");
+			const { generation } = request;
+			const expectedRevision = cachedEntry?.revision ?? 0;
 
-		const trace = beginHistoryPageTrace({ direction: "newer", cursor: newerEntryId, revision: expectedRevision, ownerKey });
-		const traceCapture: { commit?: HistoryPageCommitTrace } | undefined = trace ? {} : undefined;
-		void getNewerPage(sessionId, newerEntryId, expectedRevision)
-			.then((page) => {
-				trace?.("returned");
-				if (!request.current()) return;
-				if (sessionHistoryUnavailableState(page) || page.nextAfterEntryId === newerEntryId) {
-					request.fail(t("timeline.loadMoreFailed"));
-					return;
-				}
-				const previousAnchor = loadMoreAnchorRef.current;
-				if (page.messages.length > 0) {
-					escapeAutoScroll();
-					captureBrowsePin(true, undefined, "newer");
-					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
-				}
-				const remainder: { value?: { cursor: string; revision: number; page: SessionMessagePage } } = {};
-				trace?.("committing");
-				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, visibleMessageIds: diskPage ? readHistoryViewportMessageIds(timelineRef.current) : undefined, afterEntryId: newerEntryId, expectedRevision, page, traceCapture, remainder }))) {
-					loadMoreAnchorRef.current = previousAnchor;
-					if (ports.getRevision(sessionId) !== expectedRevision) return;
-					request.fail(t("timeline.loadMoreRetryable"));
-				} else {
-					const suffix = remainder.value;
-					if (suffix && ownerKeyRef.current === ownerKey) {
-						warmedNewer.current.set(suffix.cursor, { ownerKey, revision: suffix.revision, page: Promise.resolve(suffix.page) });
+			const trace = beginHistoryPageTrace({ direction: "newer", cursor: newerEntryId, revision: expectedRevision, ownerKey });
+			const traceCapture: { commit?: HistoryPageCommitTrace } | undefined = trace ? {} : undefined;
+			const read = pilot === true ? readRecordMessagePage(sessionId, undefined, HISTORY_FORWARD_SCROLL_TURN_PAGE_SIZE, { afterEntryId: newerEntryId, deferPlainToolBodies: true }) : getNewerPage(sessionId, newerEntryId, expectedRevision);
+			void read
+				.then((page) => {
+					trace?.("returned");
+					if (!request.current()) return;
+					if (sessionHistoryUnavailableState(page) || page.nextAfterEntryId === newerEntryId) {
+						request.fail(t("timeline.loadMoreFailed"));
+						return;
 					}
-					trace?.("applied", traceCapture?.commit);
-				}
-			})
-			.catch(request.fail)
-			.finally(request.finish);
-	}, [ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, isLoadingMessagePage, loadMoreAnchorRef, newerEntryId, ownerKey, getNewerPage, sessionId, t, diskPage, timelineRef]);
-
+					const previousAnchor = loadMoreAnchorRef.current;
+					if (page.messages.length > 0) {
+						escapeAutoScroll();
+						if (pilot !== true) {
+							captureBrowsePin(true, undefined, "newer");
+							loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
+						}
+					}
+					const remainder: { value?: { cursor: string; revision: number; page: SessionMessagePage } } = {};
+					trace?.("committing");
+					if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, visibleMessageIds: readVisibleMessageIds?.() ?? (diskPage ? readHistoryViewportMessageIds(timelineRef.current) : undefined), afterEntryId: newerEntryId, expectedRevision, page, traceCapture, remainder }))) {
+						loadMoreAnchorRef.current = previousAnchor;
+						if (ports.getRevision(sessionId) !== expectedRevision) return;
+						request.fail(t("timeline.loadMoreRetryable"));
+					} else {
+						const suffix = remainder.value;
+						if (suffix && ownerKeyRef.current === ownerKey) {
+							warmedNewer.current.set(suffix.cursor, { ownerKey, revision: suffix.revision, page: Promise.resolve(suffix.page) });
+						}
+						trace?.("applied", traceCapture?.commit);
+						if (pilot) onApplied?.();
+					}
+				})
+				.catch(request.fail)
+				.finally(request.finish);
+		},
+		[ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, isPagePending, loadMoreAnchorRef, newerEntryId, ownerKey, getNewerPage, readRecordMessagePage, sessionId, t, diskPage, timelineRef],
+	);
 	const checkForwardBoundary = useCallback(
 		(early: boolean) => {
 			const timeline = timelineRef.current;
 			if (!timeline || ownerKeyRef.current !== ownerKey || !controllerEnabled || !newerEntryId || loadMoreError) return;
 			const { clientHeight, scrollHeight, scrollTop } = timeline;
 			const distance = scrollHeight - scrollTop - clientHeight;
-			if (distance <= historyPageLead(clientHeight, scrollHeight, "newer")) {
-				const warmed = warmNewerPage();
-				if (warmed) {
-					void warmed.then(() => {
-						const current = timelineRef.current;
-						if (!current || ownerKeyRef.current !== ownerKey || isLoadingMessagePage || loadMoreError) return;
-						if (current.scrollHeight - current.scrollTop - current.clientHeight <= historyPageLead(current.clientHeight, current.scrollHeight, "newer")) loadNewerMessages();
-					});
-				}
+			if (distance <= (early && !diskPage ? Math.max(240, clientHeight / 2) : 3)) {
+				loadNewerMessages("scroll");
+			} else if (distance <= historyPageLead(clientHeight, scrollHeight, "newer")) {
+				// Cache only. Settling speculative I/O cannot move the reading window.
+				void warmNewerPage();
 			}
-			if (distance <= (early && !diskPage ? Math.max(240, clientHeight / 2) : 3)) loadNewerMessages();
 		},
-		[controllerEnabled, diskPage, isLoadingMessagePage, loadMoreError, loadNewerMessages, newerEntryId, ownerKey, ownerKeyRef, timelineRef, warmNewerPage],
+		[controllerEnabled, diskPage, loadMoreError, loadNewerMessages, newerEntryId, ownerKey, ownerKeyRef, timelineRef, warmNewerPage],
 	);
 
 	// Tool-only pages can advance the cursor without increasing rendered height.
@@ -450,22 +507,25 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	}, [cachedEntry?.revision, checkForwardBoundary, forwardIntentRef, historyBrowseGenerationRef, isLoadingMessagePage, ownerKey]);
 
 	// 旧页的末尾不是会话末尾。运行中的会话已有尾窗，磁盘会话只读一次最新页。
-	const returnToLatest = useCallback(() => {
-		if (!sessionId || !newerEntryId) return;
-		setLoadMoreError(null);
-		if (runtimeHistory && messages.length > 0) {
-			clearHistory(sessionId);
-			return;
-		}
-		const request = beginPage(sessionId, "latest");
-		void readSessionFirstScreenPage((id, before, size) => readRecordMessagePage(id, before, size), sessionId, parentSessionPath)
-			.then((page) => {
-				if (!request.current() || !autoScrollRef.current) return;
-				if (sessionHistoryUnavailableState(page) || !prependHistoryPage({ sessionId, expectedRevision: cachedEntry?.revision ?? 0, page, replace: true })) request.fail(t("timeline.loadMoreRetryable"));
-			})
-			.catch(request.fail)
-			.finally(request.finish);
-	}, [autoScrollRef, beginPage, cachedEntry?.revision, clearHistory, messages.length, newerEntryId, parentSessionPath, prependHistoryPage, readRecordMessagePage, runtimeHistory, sessionId, t]);
+	const returnToLatest = useCallback(
+		(pilot = false) => {
+			if (!sessionId || !newerEntryId) return;
+			setLoadMoreError(null);
+			if (runtimeHistory && messages.length > 0) {
+				clearHistory(sessionId);
+				return;
+			}
+			const request = beginPage(sessionId, "latest");
+			void readSessionFirstScreenPage((id, before, size) => readRecordMessagePage(id, before, size, pilot === true ? { deferPlainToolBodies: true } : undefined), sessionId, parentSessionPath)
+				.then((page) => {
+					if (!request.current() || !autoScrollRef.current) return;
+					if (sessionHistoryUnavailableState(page) || !prependHistoryPage({ sessionId, expectedRevision: cachedEntry?.revision ?? 0, page, replace: true })) request.fail(t("timeline.loadMoreRetryable"));
+				})
+				.catch(request.fail)
+				.finally(request.finish);
+		},
+		[autoScrollRef, beginPage, cachedEntry?.revision, clearHistory, messages.length, newerEntryId, parentSessionPath, prependHistoryPage, readRecordMessagePage, runtimeHistory, sessionId, t],
+	);
 
 	// 跟随动画尚未到达物理底部时，保留正在阅读的历史并在下一次重新测量。
 	useEffect(() => {
@@ -498,6 +558,10 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		loadMoreError: loadMoreError && (loadMoreError.direction === "older" ? hasEarlierPages : newerEntryId) ? loadMoreError : null,
 		setLoadMoreError,
 		loadMoreMessages,
+		noteLegacyScrollDirection,
+		notePilotScrollDirection,
+		isPagePending,
+		warmOlderPage,
 		loadNewerMessages,
 		checkForwardBoundary,
 		returnToLatest,

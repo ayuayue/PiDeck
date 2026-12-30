@@ -52,7 +52,7 @@ test("非法几何值不写入滚动位置", () => {
  * 一棵最小 DOM 树：timeline（边界，本身可滚） ← scroller（限高窗） ← row。
  * `row` 在内容里的偏移是 200；随 scroller.scrollTop 移动。
  */
-function harness({ overflowY = "auto", registered = true } = {}) {
+function harness({ overflowY = "auto" } = {}) {
 	const ROLE_OFFSET = 200;
 	const ROW_HEIGHT = 40;
 	const timeline = { overflowY: "auto", parentElement: null, scrollTop: 500, scrollHeight: 5000, clientHeight: 400, clientTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 400 }) };
@@ -65,28 +65,14 @@ function harness({ overflowY = "auto", registered = true } = {}) {
 			return { top, bottom: top + ROW_HEIGHT };
 		},
 	};
-	const restored = [];
-	if (registered)
-		reveal.registerNestedScrollerRestore(scroller, (scrollTop) => {
-			restored.push(scrollTop);
-			scroller.scrollTop = scrollTop;
-		});
-	return { timeline, scroller, row, restored };
+	return { timeline, scroller, row };
 }
 
-test("内层窗口把目标裁在下方时：经注册的 restoreAt 露出目标（不是裸写 scrollTop）", () => {
+test("reveals clipped nested content without moving an already visible target", () => {
 	const h = harness();
 	h.scroller.scrollTop = 0; // 目标在 200..240，窗口 0..300 —— 可见
 	assert.equal(reveal.revealInNestedScrollers(h.row, h.timeline), false);
 	// 先把窗口滚到目标之下（模拟用户把组体滚到别处）：目标跑到 -700..-660
-	h.scroller.scrollTop = 900;
-	assert.equal(reveal.revealInNestedScrollers(h.row, h.timeline), true);
-	assert.deepEqual(h.restored, [200], "必须走组体注册的引擎定位入口");
-	assert.equal(h.scroller.scrollTop, 200);
-});
-
-test("裸容器没有注册定位入口时退化为直接赋值", () => {
-	const h = harness({ registered: false });
 	h.scroller.scrollTop = 900;
 	assert.equal(reveal.revealInNestedScrollers(h.row, h.timeline), true);
 	assert.equal(h.scroller.scrollTop, 200);

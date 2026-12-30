@@ -475,12 +475,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 	/** 归档 / 远端归档删除（含一步式确认 broker）在独立模块注册，位置保持原位。 */
 	const archiveActions = registerSessionCatalogArchiveIpc({
 		sessionCatalog,
+		getMainWindow,
 		sessionRuntimeCoordinator,
 		projectStore,
 		sessionScanner,
 		mainCopy,
 		appLogger,
-		getMainWindow,
 		archiveRemoteSession,
 		unarchiveRemoteSession,
 		deleteArchivedRemoteSession,

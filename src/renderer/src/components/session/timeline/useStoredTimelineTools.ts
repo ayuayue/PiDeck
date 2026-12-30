@@ -1,0 +1,36 @@
+import { useMemo, useReducer } from "react";
+import type { TimelineNodeReply, TimelineNodeRequest } from "../../../../../shared/timelineNodeReads";
+import { TimelineNodeDemand, type TimelineNodeDemandResult } from "./timelineNodeDemand";
+import { applyStoredToolRead, createStoredToolStructure, emptyStoredToolRows, planStoredToolDemand, retainStoredToolPayloads, type StoredToolRowsState } from "./timelineStoredToolRows";
+import type { TimelineToolCompanion } from "./timelineToolBranch";
+import type { RowId, VisibleTimelineRow } from "./timelineVisibleRows";
+
+type ReadStoredNode = (request: TimelineNodeRequest) => Promise<TimelineNodeReply>;
+
+type StoredToolRowsAction = TimelineNodeDemandResult | { kind: "retain"; mounted: ReadonlySet<string>; loadedReplies: ReadonlySet<string> };
+function reduceStoredToolRows(state: StoredToolRowsState, action: StoredToolRowsAction): StoredToolRowsState {
+	return action.kind === "retain" ? retainStoredToolPayloads(state, action.mounted, action.loadedReplies) : applyStoredToolRead(state, action);
+}
+
+/** The enclosing session/branch owns this hook's lifetime. A change to that
+ * identity should key the enclosing component, rather than resetting in a
+ * passive effect after another session has already been painted. */
+export function useStoredTimelineTools(replies: ReadonlyMap<RowId, string>, read: ReadStoredNode, companions?: ReadonlyMap<RowId, readonly TimelineToolCompanion[]>) {
+	const [state, dispatch] = useReducer(reduceStoredToolRows, undefined, emptyStoredToolRows);
+	const queue = useMemo(() => new TimelineNodeDemand(read, dispatch), [read]);
+	const loadedReplies = useMemo(() => new Set(replies.values()), [replies]);
+	const structure = useMemo(() => createStoredToolStructure(state.groups, replies, companions), [state.groups, replies, companions]);
+	const rows = useMemo(() => structure.withPayloads(state), [structure, state]);
+	const demand = useMemo(
+		() => ({
+			queue,
+			plan(mounted: readonly VisibleTimelineRow[], liteMode: boolean, visible: number) {
+				const { requests, keep } = planStoredToolDemand(rows, state, mounted, visible, liteMode ? 256 * 1024 : 2 * 1024 * 1024);
+				if (retainStoredToolPayloads(state, keep, loadedReplies) !== state) dispatch({ kind: "retain", mounted: keep, loadedReplies });
+				return requests;
+			},
+		}),
+		[queue, rows, state, loadedReplies],
+	);
+	return { structure, rows, demand };
+}

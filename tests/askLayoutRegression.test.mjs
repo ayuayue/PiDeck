@@ -5,6 +5,8 @@ import test from "node:test";
 const composerArea = readFileSync("src/renderer/src/components/session/ComposerArea.tsx", "utf8");
 const sessionView = readFileSync("src/renderer/src/components/session/SessionView.tsx", "utf8");
 const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+const desktopViewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+const flatViewport = readFileSync("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", "utf8");
 const timelineCards = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8");
 const chatContentWidth = readFileSync("src/renderer/src/components/session/chatContentWidth.ts", "utf8");
 const overlay = readFileSync("src/renderer/src/components/overlays/SessionRuntimeUiOverlay.tsx", "utf8");
@@ -276,14 +278,14 @@ test("ask floats over the timeline instead of taking the column bottom", () => {
 	assert.doesNotMatch(timeline, /\bruntimeUi\b|session-runtime-ui|<FloatingAskLayer\b/);
 	assert.doesNotMatch(stage, /\bruntimeUi\b/);
 	assert.match(floating, /left:\s*frame\.left,\s*width:\s*frame\.width,/);
-	assert.match(floating, /marginInline:\s*"auto",\s*width:\s*"min\(var\(--chat-content-pct-set,\s*80%\),\s*calc\(100%\s*-\s*48px\)\)"/);
+	assert.match(floating, /right:\s*0,\s*\.\.\.chatContentWidthStyle,/);
 	assert.match(floating, /<div\s+className="min-h-0\s+overflow-y-auto\s+overscroll-contain[^"]*">\s*\{props\.children\}\s*<\/div>/);
 	// 内容宽度：消息区/输入框 inline width；浮动 Ask 量同一列的实际矩形（见 FloatingAskLayer），
 	// 默认与消息列/输入卡同宽居中，不再自带上限与右下角锚点。
-	// 时间线侧挂在 MessageScroller 的 contentProps（内层 [role=log]）上，
-	// 视口铺满面板、滚动条贴面板最右，内容列仍与 composer 同宽居中。
-	// 空态例外：showSurfaceEmptyState 时去掉约束（起始页自控宽度，与引导页一致）。
-	assert.match(timeline, /contentProps=\{showSurfaceEmptyState \? undefined : \{ style: chatContentWidthStyle \}\}/);
+	// The shared viewport applies the chat column width; the desktop start surface opts out.
+	assert.match(timeline, /unconstrainedContent=\{showSurfaceEmptyState\}/);
+	assert.match(desktopViewport, /unconstrainedContent=\{unconstrainedContent\}/);
+	assert.match(flatViewport, /role="log"[^>]*style=\{plainContent \|\| unconstrainedContent \? undefined : chatContentWidthStyle\}/);
 	assert.doesNotMatch(timeline, /style=\{chatContentWidthStyle\}/);
 	assert.doesNotMatch(timeline, /--chat-inline-pad/);
 	assert.doesNotMatch(foundation, /--chat-inline-pad|--chat-side-gap/);
@@ -310,7 +312,8 @@ test("composer panel reserves the same scrollbar gutter as the timeline", () => 
 	assert.doesNotMatch(sessionView, /paddingRight/);
 	// 时间线侧：宽度约束挂在滚动内容上（视口自带 scrollbar-gutter:stable 预留槽位）；
 	// 空态例外：showSurfaceEmptyState 时去掉约束（起始页自控宽度，与引导页一致）。
-	assert.match(timeline, /contentProps=\{showSurfaceEmptyState \? undefined : \{ style: chatContentWidthStyle \}\}/);
+	assert.match(timeline, /unconstrainedContent=\{showSurfaceEmptyState\}/);
+	assert.match(flatViewport, /className=\{\x60message-timeline [^\x60]*\[scrollbar-gutter:stable\]/);
 	assert.match(chatContentWidth, /scrollbar-gutter:stable/);
 });
 
@@ -349,7 +352,8 @@ test("floating ask measures the same column as messages and composer", () => {
 	// 宽度/居中必须来自聊天内容契约，而不是自己拍一个宽度上限。
 	const floating = readFileSync("src/renderer/src/components/session/FloatingAskLayer.tsx", "utf8");
 	assert.match(floating, /\.message-timeline > \[role="log"\]/);
-	assert.match(floating, /--chat-content-pct-set/);
+	assert.match(floating, /import \{ chatContentWidthStyle \} from "\.\/chatContentWidth"/);
+	assert.match(floating, /"\.session-v-composer \.composer"/);
 	assert.doesNotMatch(floating, /min\(640px/);
 });
 

@@ -1,5 +1,7 @@
+import assert from "node:assert/strict";
 import { test, expect } from "./mock-pi-fixture";
 import type { Page } from "@playwright/test";
+import type { PiDesktopApi } from "../src/preload";
 
 /**
  * 历史消息编辑/删除/重发 E2E（回归：2026-11 用户反馈「删除后消息没有删除、还重复了」）。
@@ -100,6 +102,7 @@ test("fork reply: includes this AI reply in the new branch, omits later turns, p
 	const reply2 = await sendTurn(window, "分叉后续第二问");
 	await waitIdle(window);
 	const originSessionId = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
+	assert.ok(originSessionId, "Expected the active composer to expose its session ID");
 
 	// 点第一轮 AI 回复左下角的「分叉」（非最后一轮 → fork 到下一条 user 的父节点 = 本轮回复末尾）
 	const firstTurn = timeline.locator(".turn-row").filter({ hasText: reply1 });
@@ -116,7 +119,7 @@ test("fork reply: includes this AI reply in the new branch, omits later turns, p
 
 	// 独立分叉（非换绑）：原会话记录与文件完整保留（原第 2 轮仍在原会话里），新会话是另一条独立会话。
 	const originDiskTexts: string[] = await window.evaluate(async (sid) => {
-		const page = await window.piDesktop.sessions.readRecordMessagePage(sid, undefined, 50);
+		const page = await (globalThis as typeof globalThis & { piDesktop: PiDesktopApi }).piDesktop.sessions.readRecordMessagePage(sid, undefined, 50);
 		return page.messages.map((m) => m.text ?? "");
 	}, originSessionId);
 	expect(originDiskTexts.some((t) => t.includes("分叉后续第二问"))).toBe(true);
@@ -198,7 +201,9 @@ test("in-place undo: rewinds current session without forking, keeps sessionId, d
 	await waitIdle(window);
 
 	const originSessionId = await window.locator(".composer[data-session-id]:visible").getAttribute("data-session-id");
-	const sidebarCountBefore = await window.locator(".conversation").count();
+	assert.ok(originSessionId, "Expected the active composer to expose its session ID");
+	const sessionIds = () => window.evaluate(async () => (await (globalThis as typeof globalThis & { piDesktop: PiDesktopApi }).piDesktop.sessions.list()).map(({ id }) => id).sort());
+	const sessionIdsBefore = await sessionIds();
 
 	const userBubble = timeline.locator(".user-turn").filter({ hasText: "原地撤销测试问题" }).last();
 	await userBubble.hover();
@@ -220,13 +225,13 @@ test("in-place undo: rewinds current session without forking, keeps sessionId, d
 	// 更早的基线轮保留
 	await expect(timeline).toContainText("Mock 回复：「更早的基线轮」流式渲染验证完成。", { timeout: 10_000 });
 
-	// 2) 不分叉：sessionId 不变、侧栏会话行数不增加
+	// 2) 不分叉：当前会话和实际会话列表都不变，不计侧栏重复展示。
 	await expect(window.locator(".composer[data-session-id]:visible")).toHaveAttribute("data-session-id", originSessionId ?? "", { timeout: 10_000 });
-	expect(await window.locator(".conversation").count()).toBe(sidebarCountBefore);
+	expect(await sessionIds()).toEqual(sessionIdsBefore);
 
 	// 3) 持久化不回弹：直接调只读磁盘投影接口重读会话，被撤销的轮次也不会复活
 	const diskTexts: string[] = await window.evaluate(async (sid) => {
-		const page = await window.piDesktop.sessions.readRecordMessagePage(sid, undefined, 50);
+		const page = await (globalThis as typeof globalThis & { piDesktop: PiDesktopApi }).piDesktop.sessions.readRecordMessagePage(sid, undefined, 50);
 		return page.messages.map((m) => m.text ?? "");
 	}, originSessionId);
 	expect(diskTexts.some((t) => t.includes("原地撤销测试问题"))).toBe(false);

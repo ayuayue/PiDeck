@@ -146,6 +146,7 @@ export function createSessionsPreview(): Pick<PiDesktopApi, "sessions" | "usageS
 			releaseShareExport: async () => undefined,
 			readRecordMessages: async () => [],
 			readRecordMessagePage: async () => ({ messages: [], total: 0, nextBefore: null }),
+			readTimelineNode: async () => ({ kind: "unsupported" }),
 			editCatalogMessage: async () => ({ ok: true as const, value: undefined }),
 			removeCatalogMessageImage: async () => ({ ok: false as const, error: { code: "SESSION_COMMAND_FAILED" as const } }),
 			deleteCatalogMessage: async () => ({ ok: true as const, value: undefined }),

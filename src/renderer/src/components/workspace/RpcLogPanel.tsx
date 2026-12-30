@@ -5,7 +5,7 @@ import { Button } from "../ui-shadcn/button";
 import { Input } from "../ui-shadcn/input";
 import { cn } from "../../lib/utils";
 import { showNotice } from "../../utils/notice";
-import { MessageScroller, type MessageScrollerScrollApi } from "../agents/message-scroller";
+import { FlatTimelineViewport, type FlatTimelineViewportHandle } from "../session/timeline/FlatTimelineViewport";
 import { isModelTraceLogData, type RpcLogBatch, type RpcLogEntry } from "../../../../shared/types/rpcLog";
 import { ModelTraceDetail } from "./ModelTraceDetail";
 
@@ -23,7 +23,7 @@ import { ModelTraceDetail } from "./ModelTraceDetail";
  * - 渲染：无筛选时只渲染最近 WINDOW_UNFILTERED 条（窗口化）；行组件 React.memo 且回调引用稳定
  *   （行内自己绑定 log），追加重渲染只落在新增行；追底用 instant 而非弹簧，避免逐帧强制重排；
  * - 搜索：命中判定用按条目缓存的全文（WeakMap），不每批重新 stringify；
- * - 自动滚动：复用 MessageScroller 的 stick-to-bottom 引擎（用户上翻即脱离，回底按钮归位）。
+ * - 自动滚动：面板自行管理尾部跟随（用户上翻即脱离，回底按钮归位）。
  */
 const MAX_ENTRIES = 3000;
 /** 无筛选时最多渲染的条数：日常查看只看最近一段，超出部分靠搜索/筛选/保存到文件取回 */
@@ -202,11 +202,11 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 	const traceRequestedRef = useRef(new Set<string>());
 	/** 自动滚动开关：关掉后新日志不再追底，方便上翻排查 */
 	const [autoScroll, setAutoScroll] = useState(true);
-	/** 用户是否仍在实时尾部（MessageScroller 引擎上报） */
+	/** 用户是否仍在实时尾部 */
 	const [following, setFollowing] = useState(true);
 	const [loggingOn, setLoggingOn] = useState<boolean | null>(null);
 	const [saving, setSaving] = useState(false);
-	const scrollApiRef = useRef<MessageScrollerScrollApi | null>(null);
+	const viewportRef = useRef<FlatTimelineViewportHandle>(null);
 
 	// ── 数据流：初始历史 + 实时订阅 ──
 	// 载入器 props 每次 App 渲染都会换新引用（sidebarActions 未 memo）：若进 effect 依赖，
@@ -265,6 +265,9 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 	}, [entries, keyword, directionFilter]);
 	// 无筛选时只渲染最近一段，避免大块渲染拖垮流式场景；筛选态放开到全部命中（总量已被 MAX_ENTRIES 封顶）
 	const renderedEntries = hasActiveFilter ? visibleEntries : visibleEntries.slice(-WINDOW_UNFILTERED);
+	const logsById = useMemo(() => new Map(renderedEntries.map((log) => [log.id, log])), [renderedEntries]);
+	const logRows = useMemo(() => renderedEntries.map(({ id }) => ({ id, estimatedHeight: 32 })), [renderedEntries]);
+	useEffect(() => { if (autoScroll) viewportRef.current?.followEnd(); }, [autoScroll]);
 
 	const copyLogs = useCallback((logs: RpcLogEntry[]) => {
 		void navigator.clipboard.writeText(logs.map(formatRpcLogForCopy).join("\n"));
@@ -342,7 +345,7 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 	}, [agentId, props.setLogging]);
 
 	const handleScrollToBottom = useCallback(() => {
-		scrollApiRef.current?.scrollToBottom({ animation: "smooth" });
+		viewportRef.current?.followEnd();
 		setAutoScroll(true);
 	}, []);
 
@@ -351,7 +354,7 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 	 * 面板按开关状态补一次解锁：跟随与否只由用户点开关 / 回底按钮决定，滚动位置不改变它。
 	 */
 	useEffect(() => {
-		if (!autoScroll && following) scrollApiRef.current?.stopScroll();
+		if (!autoScroll && following) viewportRef.current?.pauseFollow();
 	}, [autoScroll, following]);
 
 	const title = t("rpc.title", { visible: renderedEntries.length, total: entries.length });
@@ -430,12 +433,20 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 			{/* smooth={false}：日志追底用 instant。弹簧动画逐帧写 scrollTop，每帧都会强制这个
 			    容器（最多 WINDOW_UNFILTERED 行）重排，高频日志下持续掉帧。 */}
 			<div className="relative min-h-0 flex-1">
-				<MessageScroller className="h-full" followOutput={autoScroll} followThreshold={56} onFollowChange={setFollowing} scrollApiRef={scrollApiRef} label={title} viewportClassName="rpc-log-list" smooth={false}>
-					{renderedEntries.map((log) => (
-						<RpcLogRow key={log.id} log={log} expanded={expandedId === log.id} onToggle={handleToggleEntry} traceView={expandedId === log.id ? traceViews[log.id] : undefined} />
-					))}
-					{renderedEntries.length === 0 && <div className="rpc-log-empty">{t("rpc.empty")}</div>}
-				</MessageScroller>
+				<FlatTimelineViewport
+					ref={viewportRef}
+					className="rpc-log-list h-full"
+					plainContent
+					accessibleLabel={title}
+					rows={logRows}
+					openAtEnd={autoScroll}
+					onFollowChange={setFollowing}
+					emptyContent={<div className="rpc-log-empty">{t("rpc.empty")}</div>}
+					renderRow={(id) => {
+						const log = logsById.get(id);
+						return log ? <RpcLogRow log={log} expanded={expandedId === id} onToggle={handleToggleEntry} traceView={expandedId === id ? traceViews[id] : undefined} /> : null;
+					}}
+				/>
 				{!following && entries.length > 0 && (
 					<button className="scroll-to-bottom-btn" onClick={handleScrollToBottom} title={t("app.scrollToBottom")} aria-label={t("app.scrollToBottom")}>
 						<ChevronDown size={18} />

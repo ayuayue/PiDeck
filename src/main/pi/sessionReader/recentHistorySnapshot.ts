@@ -1,0 +1,61 @@
+import type { RpcResponse } from "../PiRpcClient";
+import type { SessionArchiveData, SessionDisplayIndex } from "../SessionHistoryReader";
+import { isRoleMessageRole } from "../sessionEntryIds";
+
+/** 随同一次文件尾读取传递；不把索引、路径或编辑表暴露到 RPC / IPC。 */
+type HistorySnapshot = {
+	sessionPath: string;
+	entryIds: string[];
+	entryCount: number;
+	fileVersion?: string;
+	contextEdits?: SessionDisplayIndex["contextEdits"];
+	archives: SessionArchiveData;
+};
+
+const snapshots = new WeakMap<RpcResponse, HistorySnapshot>();
+
+export function indexedArchives(index: SessionDisplayIndex): SessionArchiveData {
+	if (!index.hasCompaction) return { compactions: [] };
+	return {
+		compactions: index.activeBranch
+			.filter((entry) => entry.type === "compaction")
+			.map((entry) => ({
+				id: entry.id,
+				summary: entry.summary ?? "",
+				timestamp: entry.timestamp ?? "",
+				firstKeptEntryId: entry.firstKeptEntryId,
+				tokensBefore: entry.tokensBefore,
+			})),
+	};
+}
+
+/** trimMessages 保留连续后缀。先按所有消息定位，再筛选消费身份槽位的角色。 */
+export function recentHistoryResponse(sessionPath: string, messages: unknown[], index?: SessionDisplayIndex): RpcResponse {
+	const response: RpcResponse = { type: "response", command: "get_messages", success: true, data: { messages } };
+	const entries = index?.activeMessageEntries ?? [];
+	const start = Math.max(0, entries.length - messages.length);
+	snapshots.set(response, {
+		sessionPath,
+		entryIds: entries
+			.slice(start)
+			.filter((entry) => isRoleMessageRole(entry.role))
+			.map((entry) => entry.id),
+		entryCount: entries.length,
+		fileVersion: index ? `${index.mtimeMs}:${index.size}` : undefined,
+		contextEdits: index?.contextEdits,
+		archives: index ? indexedArchives(index) : { compactions: [] },
+	});
+	return response;
+}
+
+export class HistoryLoadCancelled extends Error {
+	constructor(reason: string) {
+		super(`History load cancelled: ${reason}`);
+	}
+}
+
+export function recentHistorySnapshot(response: RpcResponse, sessionPath: string | undefined): HistorySnapshot | undefined {
+	const snapshot = snapshots.get(response);
+	if (snapshot && snapshot.sessionPath !== sessionPath) throw new HistoryLoadCancelled("session path changed");
+	return snapshot;
+}

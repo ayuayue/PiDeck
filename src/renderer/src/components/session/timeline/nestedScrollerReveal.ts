@@ -1,30 +1,4 @@
-/**
- * 「落位前先把目标从嵌套滚动窗口里露出来」。
- *
- * 背景（2026-11）：过程组组体是限高视口（`data-process-group-scroller`），组内成员可能
- * 被滚出可视区。会话跳转（刻度 / 会话内查找 / 宿主插件导航）只移动会话这一层的 scrollTop，
- * 目标行**布局是有的**（rect 正常、`getClientRects()` 非空，所以 `resolveJumpScrollTarget`
- * 不会退到轮次行），却被组体裁掉：Chromium 实测可见高度 0px，用户看到的是「跳到一条空白」。
- * 因此算会话偏移之前，必须先把每一层嵌套窗口滚到位。
- *
- * 为什么不在这里直接写 `scrollTop`：组体那条滚轮由跟底引擎（`lib/stick-to-bottom`）持有
- * 锁底态，裸赋值不会解锁，下一次成员增长又会把视口拽回底部，与跳转互相拉扯。所以组体展开时
- * 把自己的 `restoreAt` 注册进来；本模块优先走注册的回调，未注册的普通滚动容器才退化到赋值。
- */
-
-/** 组体注册进来的定位入口（引擎的 restoreAt：定位 + 解锁锁底 + 取消在途动画）。 */
-type NestedScrollerRestore = (scrollTop: number) => void;
-
-const restores = new WeakMap<HTMLElement, NestedScrollerRestore>();
-
-/** 组体展开时注册自己的定位入口；返回注销函数（收起/卸载时调用）。 */
-export function registerNestedScrollerRestore(element: HTMLElement, restore: NestedScrollerRestore): () => void {
-	restores.set(element, restore);
-	return () => {
-		if (restores.get(element) === restore) restores.delete(element);
-	};
-}
-
+/** Reveal a target clipped by a nested content scroller without moving the timeline boundary. */
 /** 亚像素容差：125%/150% 缩放下边缘会留不到 1px 的余量。 */
 const EDGE_TOLERANCE_PX = 0.5;
 
@@ -76,9 +50,7 @@ export function revealInNestedScrollers(element: HTMLElement, boundary: HTMLElem
 				clientHeight: node.clientHeight,
 			});
 			if (next !== null) {
-				const restore = restores.get(node);
-				if (restore) restore(next);
-				else node.scrollTop = next;
+				node.scrollTop = next;
 				moved = true;
 			}
 		}

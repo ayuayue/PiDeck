@@ -1,5 +1,38 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test, expect, openIsolatedDshSession, LOCAL_MODEL_TITLE } from "./dsh-runtime-fixture";
 
+test.afterEach(async ({ app, window }, testInfo) => {
+	if (testInfo.status === testInfo.expectedStatus || process.env.PIDECK_E2E_DSH_LOG_SUMMARY !== "1") return;
+	const root = await app.evaluate(({ app }) => app.getPath("userData"));
+	const logs = join(root, "logs");
+	const files = (await readdir(logs).catch(() => [])).filter((file) => /^app-\d{4}-\d{2}-\d{2}\.log$/.test(file));
+	const entries = (await Promise.all(files.map((file) => readFile(join(logs, file), "utf8")))).join("\n").split("\n").flatMap((line) => {
+		try { return [JSON.parse(line) as { scope?: string; level?: string; message?: string; detail?: unknown }]; }
+		catch { return []; }
+	});
+	const host = entries.filter((entry) => entry.scope && /dsh/i.test(entry.scope));
+	const diagnostics = host.map((entry) => `${entry.message} ${JSON.stringify(entry.detail)}`).join("\n");
+	const signals = diagnostics.match(/MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|ENOENT|EACCES|EPERM|EAI_AGAIN|ECONNREFUSED|EADDRINUSE|ETIMEDOUT|host exited before ready|host-error|boot OK|timed out|spawn failed|forking host entry|host ready|boot start|host did not become ready|before ready|DSH_HOME 使用用户配置目录|dsh-bill 回填补丁/gi) ?? [];
+	console.log("DSH_E2E_BOOT_SUMMARY", JSON.stringify({ hostEvents: host.length, warnings: host.filter((entry) => entry.level === "warn" || entry.level === "error").length, signals: [...new Set(signals)] }));
+	if (!window.isClosed()) {
+		const state = await window.evaluate(async (expectedTitle) => {
+			const sessions = window.piDesktop.sessions;
+			const [records, runtimes] = await Promise.all([sessions.listCatalog("builtin-chat", { scan: false }), sessions.listRuntimes()]);
+			const dsh = records.filter((row) => row.backend === "dsh");
+			const runtime = runtimes.find((item) => item.agentId.startsWith("dsh:"));
+			const active = runtime && await sessions.getRuntimeState(runtime);
+			return {
+				catalogRows: dsh.length,
+				hostBinding: dsh.some((row) => Boolean(row.dshSessionId)),
+				catalogHasExpectedTitle: dsh.some((row) => row.title.includes(expectedTitle)),
+				renderedTimelineCount: document.querySelectorAll("[data-session-timeline]").length,
+				streaming: active?.ok ? active.value.value?.isStreaming ?? null : null,
+			};
+		}, LOCAL_MODEL_TITLE).catch(() => null);
+		console.log("DSH_E2E_FAILED_VIEW", JSON.stringify(state ?? { unavailable: true }));
+	}
+});
 /**
  * DSH 重启会话回归：重启后原会话消息不能丢（用户 bug：「重启会话之后，
  * 原来的会话消息都没了」）。
@@ -22,7 +55,7 @@ test("DSH 重启会话保留原消息并可续聊", async ({ window }) => {
 	await composer.fill(FIRST);
 	await expect(composer).toHaveText(FIRST);
 	await window.keyboard.press("Enter");
-	await expect.poll(async () => await window.evaluate(async () => (await window.piDesktop.sessions.listRuntimes()).some((runtime) => runtime.agentId.startsWith("dsh:"))), { timeout: 30_000 }).toBe(true);
+	await expect.poll(async () => await window.evaluate(async () => (await window.piDesktop.sessions.listRuntimes()).some((runtime) => runtime.agentId.startsWith("dsh:"))), { timeout: 135_000 }).toBe(true);
 	// 本地确定性宿主按生成的模型标题同步侧栏，而不是固定占位标题。
 	await expect(window.locator(".chat-list-pane")).toContainText(LOCAL_MODEL_TITLE, { timeout: 30_000 });
 	await expect(timeline).toContainText(FIRST, { timeout: 15_000 });
@@ -97,4 +130,10 @@ test("DSH 重启会话保留原消息并可续聊", async ({ window }) => {
 	expect(finalList.length).toBe(1);
 	expect(finalList[0]?.dsh).toBe(hostSessionBefore);
 	expect(finalList[0]?.title).toBe(LOCAL_MODEL_TITLE);
+	const viewport = window.locator("[data-flat-timeline-viewport]:visible");
+	await expect(viewport).toHaveCount(1);
+	await expect(viewport.locator(".user-turn")).toHaveCount(2);
+	await expect(viewport.locator(".user-turn").first()).toContainText(FIRST);
+	await expect(viewport.locator(".user-turn").last()).toContainText(SECOND);
+	console.log("DSH_SHARED_TIMELINE", JSON.stringify({ runtime: "installed-dsh", ownHostSessionRetained: true, viewportCount: 1, turnsAfterRestart: 2, modelEndpoint: "loopback" }));
 });

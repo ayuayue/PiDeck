@@ -51,8 +51,13 @@ async function openGroup(window: Page) {
 		await expect(toggle).toBeVisible();
 		if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
 	}
-	const group = timeline.locator("[data-process-group-scroller]").first();
-	return { source, timeline, group };
+	const viewport = window.locator("[data-flat-timeline-viewport]");
+	await expect(viewport).toHaveCount(1);
+	return { source, timeline, viewport };
+}
+
+function toolDetail(viewport: ReturnType<Page["locator"]>, command: string) {
+	return viewport.locator(".tool-card", { hasText: command }).first().locator("button[aria-expanded]").first();
 }
 
 test("opening the outer fold keeps the latest inner group collapsed", async ({ window }) => {
@@ -64,254 +69,128 @@ test("opening the outer fold keeps the latest inner group collapsed", async ({ w
 	await outer.click();
 	await expect(outer).toHaveAttribute("aria-expanded", "true");
 	await expect(groupHead).toHaveAttribute("aria-expanded", "false");
+	const viewport = window.locator("[data-flat-timeline-viewport]");
+	await expect(viewport).toHaveCount(1);
+	const tools = viewport.getByRole("button", { name: "bash", exact: true });
+	await expect(tools).toHaveCount(0);
+	await groupHead.click();
+	await expect(tools.first()).toBeVisible();
+	await groupHead.click();
+	await expect(tools).toHaveCount(0);
 });
 
-test("closing and reopening a middle process group resets its inner tool details", async ({ window }) => {
-	const { timeline, group } = await openGroup(window);
-	const groupHead = timeline.locator("[data-process-group-head]").first();
-	const member = group.locator(".tool-card button[aria-expanded]").first();
-	await expect(groupHead).toHaveAttribute("aria-expanded", "true");
-	if ((await member.getAttribute("aria-expanded")) === "false") await member.click();
-	await expect(member).toHaveAttribute("aria-expanded", "true");
-	await groupHead.click();
-	await expect(groupHead).toHaveAttribute("aria-expanded", "false");
-	await groupHead.click();
-	await expect(groupHead).toHaveAttribute("aria-expanded", "true");
-	await expect(member).toHaveAttribute("aria-expanded", "false");
+test("keyboard disclosure keeps the history anchor in the mounted session viewport", async ({ window }) => {
+	const { timeline } = await openTimeline(window);
+	const viewport = window.locator("[data-flat-timeline-viewport]");
+	await expect(viewport).toHaveCount(1);
+	const toggle = timeline.locator("[data-timeline-row-id] .execution-summary-toggle").first();
+	await toggle.focus();
+	if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.press("Enter");
+	const initial = await toggle.boundingBox();
+	expect(initial).not.toBeNull();
+	await toggle.press("Enter");
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	await expect(timeline.locator("[data-process-group-head]").first()).toBeVisible();
+	await expect
+		.poll(async () => {
+			const opened = await toggle.boundingBox();
+			return opened && initial ? Math.abs(opened.y - initial.y) : Infinity;
+		})
+		.toBeLessThan(1);
+	await expect(timeline).toContainText("process end");
+});
+test("closing and reopening disclosures resets the contained tool details", async ({ window }) => {
+	const { timeline, viewport } = await openGroup(window);
+	const outer = timeline.locator(".execution-summary-toggle").first();
+	const head = viewport.locator("[data-process-group-head]").first();
+	const tool = toolDetail(viewport, "echo step-0");
+	for (const toggle of [head, outer]) {
+		await tool.scrollIntoViewIfNeeded();
+		if ((await tool.getAttribute("aria-expanded")) === "false") await tool.click();
+		await expect(tool).toHaveAttribute("aria-expanded", "true");
+		await toggle.click();
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await expect(tool).toHaveCount(0);
+		await toggle.click();
+		if (toggle === outer) {
+			await expect(head).toHaveAttribute("aria-expanded", "false");
+			await head.click();
+		}
+		await expect(tool).toHaveAttribute("aria-expanded", "false");
+	}
 });
 
 test.describe("sibling process groups", () => {
 	test.use({ seedSessionFiles: history(2, true) });
-
-	test("reopening one group leaves its offscreen sibling and tool details open", async ({ window }) => {
-		const { timeline } = await openTimeline(window);
-		const outer = timeline.locator(".execution-summary-toggle");
-		await expect(outer).toHaveCount(2);
-		for (const toggle of await outer.all()) {
-			if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+	test("toggling one shared branch does not reset another branch", async ({ window }) => {
+		const { timeline, viewport } = await openGroup(window);
+		for (const summary of await timeline.locator(".execution-summary-toggle").all()) {
+			if ((await summary.getAttribute("aria-expanded")) !== "true") await summary.click();
 		}
-		const groups = timeline.locator("[data-process-group-id]");
+		const groups = viewport.locator("[data-process-group-head]");
+		const first = groups.first();
+		const last = groups.last();
 		await expect(groups).toHaveCount(2);
-		const openFirstTool = async (index: number) => {
-			const group = groups.nth(index);
-			const head = group.locator("[data-process-group-head]");
-			if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
-			const tool = group.locator(".tool-card button[aria-expanded]").first();
-			if ((await tool.getAttribute("aria-expanded")) !== "true") await tool.click();
-			await expect(tool).toHaveAttribute("aria-expanded", "true");
-			return { head, tool };
-		};
-		const sibling = await openFirstTool(1);
-		const target = await openFirstTool(0);
-		await expect(sibling.head).not.toBeInViewport();
-		await target.head.click();
-		await target.head.click();
-		await expect(target.tool).toHaveAttribute("aria-expanded", "false");
-
-		await sibling.head.scrollIntoViewIfNeeded();
-		await expect(sibling.head).toBeInViewport();
-		await expect(sibling.head).toHaveAttribute("aria-expanded", "true");
-		await expect(sibling.tool).toHaveAttribute("aria-expanded", "true");
+		if ((await last.getAttribute("aria-expanded")) !== "true") await last.click();
+		const peer = toolDetail(viewport, "echo adjacent");
+		if ((await peer.getAttribute("aria-expanded")) !== "true") await peer.click();
+		await first.click();
+		await first.click();
+		await last.scrollIntoViewIfNeeded();
+		await expect(last).toHaveAttribute("aria-expanded", "true");
+		await expect(peer).toHaveAttribute("aria-expanded", "true");
 	});
 });
 
-test("closing and reopening the execution fold resets its nested groups and tool details", async ({ window }) => {
-	const { timeline, group } = await openGroup(window);
-	const outer = timeline.locator(".execution-summary-toggle").first();
-	const groupHead = timeline.locator("[data-process-group-head]").first();
-	const member = group.locator(".tool-card button[aria-expanded]").first();
-	await expect(outer).toHaveAttribute("aria-expanded", "true");
-	await expect(groupHead).toHaveAttribute("aria-expanded", "true");
-	if ((await member.getAttribute("aria-expanded")) === "false") await member.click();
-	await expect(member).toHaveAttribute("aria-expanded", "true");
-	await outer.click();
-	await expect(outer).toHaveAttribute("aria-expanded", "false");
-	await outer.click();
-	await expect(outer).toHaveAttribute("aria-expanded", "true");
-	await expect(groupHead).toHaveAttribute("aria-expanded", "false");
-	await groupHead.click();
-	await expect(member).toHaveAttribute("aria-expanded", "false");
+test("reading expanded reasoning uses the shared viewport and returns to its heading", async ({ window }) => {
+	const { viewport } = await openGroup(window);
+	const thinking = viewport.locator("[data-thinking-step]").first();
+	const header = thinking.locator("[data-process-entry-header] button[aria-expanded]").first();
+	await header.scrollIntoViewIfNeeded();
+	if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
+	const markdown = thinking.locator(".markdown-body");
+	await expect(markdown).toBeVisible();
+	// Wait for indexed Markdown to arrive, not just for its loading container.
+	await expect(markdown).toContainText("Long reasoning for scrolling.");
+	const footer = thinking.getByRole("button", { name: "收起思考", exact: true });
+	await footer.scrollIntoViewIfNeeded();
+	await expect(footer).toBeInViewport();
+	await expect(header).not.toBeInViewport();
+	const back = thinking.locator("[data-process-entry-return-to-start]");
+	await expect(back).toBeInViewport();
+	await back.click();
+	await expect(header).toBeInViewport();
+	await expect(header).toBeFocused();
 });
 
-test("switch back to an open group and scroll through long reasoning", async ({ window }) => {
-	const { source, timeline, group } = await openGroup(window);
-	const thinking = group.locator("[data-thinking-step]").first();
-	await expect(thinking).toBeVisible();
-	await expect(group.locator(".tool-card")).toHaveCount(shortCount);
-	await window.getByRole("button", { name: "新建会话", exact: true }).first().click();
-	await expect(timeline.getByText("process end")).toHaveCount(0);
-	// 记录切回后首批有高度的帧。不能只检查外框，估高空盒也能有正确的高度。
-	const firstFrames = await window.evaluateHandle(() => {
-		const frames: number[] = [];
-		const deadline = performance.now() + 10000;
-		const sample = () => {
-			const body = document.querySelector("[data-process-group-scroller]");
-			if (body && body.clientHeight > 0) {
-				const first = body.querySelector("[data-process-entry-header]");
-				frames.push(first ? first.getBoundingClientRect().top - body.getBoundingClientRect().top : body.clientHeight);
-			}
-			if (frames.length < 15 && performance.now() < deadline) requestAnimationFrame(sample);
-		};
-		requestAnimationFrame(sample);
-		return frames;
-	});
-	await source.click();
-	await expect(timeline).toContainText("process end");
-	await expect.poll(() => firstFrames.evaluate((v) => v.length)).toBe(15);
-	const gaps = await firstFrames.jsonValue();
-	await firstFrames.dispose();
-	expect(Math.max(...gaps.map(Math.abs))).toBeLessThanOrEqual(8);
-	await expect(group.locator(".tool-card")).toHaveCount(shortCount);
-	await expect(thinking).toBeVisible();
-	const header = thinking.locator("[data-process-entry-header]");
-	await header.locator("button").first().click();
-	await expect(thinking.locator(".markdown-body")).toBeVisible();
-	await group.hover();
-	await window.mouse.wheel(0, 240);
-	await expect.poll(() => group.evaluate((el) => el.scrollTop)).toBeGreaterThan(80);
-	await expect.poll(() => header.evaluate((el) => el.getBoundingClientRect().bottom - el.closest("[data-process-group-scroller]")!.getBoundingClientRect().top)).toBeLessThanOrEqual(0);
-	await group.evaluate((el) => {
-		el.scrollTop = el.scrollHeight;
-	});
-	await thinking.locator("[data-process-entry-return-to-start]").click({ timeout: 4000 });
-	await expect.poll(() => group.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(2);
-});
-
-test.describe("virtualized process history", () => {
+test.describe("retained long process history", () => {
 	test.use({ seedSessionFiles: history(120) });
-	test("切回自动展开的长工具组时，首次跟底不能留下空窗", async ({ window }) => {
-		const { source, timeline, group } = await openGroup(window);
-		await expect(group).toContainText("step-119");
+	test("following and reopening retain a covered single timeline viewport", async ({ window }) => {
+		const { source, timeline, viewport } = await openGroup(window);
+		await expect(viewport).toHaveCount(1);
+		await viewport.hover();
+		await window.mouse.wheel(0, 9600);
+		const outcome = viewport.getByText("process end", { exact: true });
+		await expect(outcome).toBeInViewport();
 		await window.getByRole("button", { name: "新建会话", exact: true }).first().click();
 		await expect(timeline.getByText("process end")).toHaveCount(0);
-
-		// 跟底在 ResizeObserver 内同步发生。只在 rAF 采样会恰好跳过写入 scrollTop 到 scroll 事件之间的空窗。
-		const firstLayout = await window.evaluateHandle(() => {
-			const result: { gap: number; scrollTop: number; atEnd: boolean }[] = [];
-			const watch = () => {
-				const body = document.querySelector("[data-process-group-scroller]");
-				if (!body) return;
-				mount.disconnect();
-				const layout = new ResizeObserver(() => {
-					if (!body.clientHeight) return;
-					layout.disconnect();
-					const top = body.getBoundingClientRect().top;
-					const rows = Array.from(body.querySelectorAll("[data-process-entry-header]"), (row) => row.getBoundingClientRect());
-					const first = rows.find((row) => row.bottom > top);
-					result.push({ gap: first ? first.top - top : body.clientHeight, scrollTop: body.scrollTop, atEnd: body.scrollHeight - body.scrollTop - body.clientHeight <= 2 });
-				});
-				layout.observe(body);
-			};
-			const mount = new MutationObserver(watch);
-			mount.observe(document.body, { childList: true, subtree: true });
-			return result;
-		});
 		await source.click();
-		await expect.poll(() => firstLayout.evaluate((value) => value.length)).toBe(1);
-		const [frame] = await firstLayout.jsonValue();
-		await firstLayout.dispose();
-		expect(frame.scrollTop).toBeGreaterThan(0);
-		expect(frame.atEnd).toBe(true);
-		expect(frame.gap).toBeLessThanOrEqual(8);
-		await expect(group).toContainText("step-119");
-
-		// 同样的数据，手动重开也直接落底到最新内容，不能退回顶部。
-		const toggle = timeline.locator("[data-process-group-head]").first();
-		await toggle.click();
-		await expect(group).toHaveCount(0);
-		await toggle.click();
-		await expect(group).toContainText("step-119");
-		await expect.poll(() => group.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(2);
+		await expect(viewport).toHaveCount(1);
+		await expect(outcome).toBeInViewport();
 	});
 });
 
-// 与新建空会话不同，两个已打开的标签会保留同一个 DOM；隐藏时没有布局盒，但不是行高变成了零。
-for (const count of [22, 320]) {
-	test.describe(`retained session with ${count} tools`, () => {
-		test.use({
-			seedSessionFiles: async ({}, use) => {
-				const second = { type: "session", version: 3, id: "second", name: "Other history", cwd: project.path, timestamp: "2026-11-02T00:00:00.000Z" };
-				const user = { type: "message", id: "other-user", parentId: second.id, timestamp: "2026-11-02T00:00:01.000Z", message: { role: "user", content: [{ type: "text", text: "other" }] } };
-				await use([...history(count), { projectPath: project.path, fileName: "second.jsonl", entries: [second, user] }]);
-			},
-		});
-		test("保留标签切回首帧覆盖视口，跟底与上滚阅读互不干扰", async ({ window }) => {
-			const { group } = await openGroup(window);
-			const active = window.locator("[role=tab][data-session-id][aria-selected=true]");
-			const source = window.locator(`[role=tab][data-session-id="${await active.getAttribute("data-session-id")}"]`);
-			await source.dblclick(); // 固定预览标签，防止第二个会话直接替换第一个。
-			await expect(group).toContainText(`step-${count - 1}`);
-			const body = await group.elementHandle();
-			if (!body) throw new Error("missing process group");
-			const frames = () => window.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-			const other = window.locator(".conversation", { hasText: "Other history" }).first();
-			for (const readHistory of [false, true]) {
-				if (readHistory) {
-					await group.hover();
-					await window.mouse.wheel(0, -300);
-					await expect.poll(() => group.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(80);
-				}
-				await frames();
-				const before = await body.evaluate((el) => ({ top: el.scrollTop, height: el.clientHeight }));
-				await other.click();
-				await expect(source).toHaveAttribute("aria-selected", "false");
-				await frames();
-				expect(await body.evaluate((el) => el.isConnected && !el.getClientRects().length)).toBe(true);
-				// 首次有盒即采样，不能等到有高度或滚动后才检查：空栈可能一直是 0px。
-				const first = await body.evaluateHandle((el) => {
-					const samples: { top: number; height: number; gap: number }[] = [];
-					const observer = new ResizeObserver(() => {
-						if (!el.getClientRects().length) return;
-						observer.disconnect();
-						const y = el.getBoundingClientRect().top;
-						const row = Array.from(el.querySelectorAll("[data-process-entry-header]"), (h) => h.getBoundingClientRect()).find((r) => r.bottom > y);
-						samples.push({ top: el.scrollTop, height: el.clientHeight, gap: row ? row.top - y : Infinity });
-					});
-					observer.observe(el);
-					return samples;
-				});
-				await source.click();
-				await expect.poll(() => first.evaluate((samples) => samples.length)).toBe(1);
-				const [frame] = await first.jsonValue();
-				await first.dispose();
-				expect(frame.height).toBe(before.height);
-				expect(frame.gap).toBeLessThanOrEqual(8);
-				expect(Math.abs(frame.top - before.top)).toBeLessThanOrEqual(2);
-				await frames();
-				expect(Math.abs((await body.evaluate((el) => el.scrollTop)) - before.top)).toBeLessThanOrEqual(2);
-				await expect(group.locator("[data-process-entry-header]").first()).toBeVisible();
-			}
-		});
-	});
-}
-
-test.describe("manual process group expand reveals bottom", () => {
+test.describe("manual process group expansion from the timeline tail", () => {
 	test.use({ seedSettings: { standbyRuntimeEnabled: false, showThinking: true, expandLatestProcessGroup: false } });
-
-	test("点开过程组后最新条目直接露在输入框上方，不需要再滚一次", async ({ window }) => {
+	test("the newest entry is visible above the composer without a second wheel gesture", async ({ window }) => {
 		const { timeline } = await openTimeline(window);
-		const outer = timeline.locator(".execution-summary-toggle").first();
-		if ((await outer.getAttribute("aria-expanded")) !== "true") await outer.click();
-		const head = timeline.locator("[data-process-group-head]").first();
+		const viewport = window.locator("[data-flat-timeline-viewport]");
+		const summary = timeline.locator(".execution-summary-toggle").first();
+		if ((await summary.getAttribute("aria-expanded")) !== "true") await summary.click();
+		const head = viewport.locator("[data-process-group-head]").first();
 		await expect(head).toHaveAttribute("aria-expanded", "false");
-		// 模拟用户把会话滚到最底部（与截图一致：组头可见、输入框在下方）。
-		await timeline.hover({ position: { x: 260, y: 260 } });
-		await window.mouse.wheel(0, 2400);
-		await expect(head).toBeVisible();
 		await head.click();
 		await expect(head).toHaveAttribute("aria-expanded", "true");
-		const lastTool = timeline.locator(".tool-card", { hasText: `echo step-${shortCount - 1}` }).first();
-		await expect(lastTool).toBeVisible();
-		await expect
-			.poll(() =>
-				timeline.evaluate((element) => {
-					const viewport = element.getBoundingClientRect();
-					const cards = Array.from(element.querySelectorAll(".tool-card"));
-					const last = cards.at(-1)?.getBoundingClientRect();
-					const composer = document.querySelector(".session-v-composer")?.getBoundingClientRect();
-					return Boolean(last && last.bottom <= viewport.bottom + 1 && last.bottom <= (composer?.top ?? Number.POSITIVE_INFINITY) + 1 && last.top >= viewport.top - 1);
-				}),
-			)
-			.toBe(true);
+		await expect(toolDetail(viewport, `echo step-${shortCount - 1}`)).toBeInViewport();
 	});
 });

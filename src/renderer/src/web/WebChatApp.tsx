@@ -257,21 +257,16 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 
 	const timelineJumpRef = useRef<WebTimelineJumpApi | null>(null);
 
-	// 虚拟化后离屏消息没有 DOM（锚点 getElementById 会静默返回 null）：
-	// 先让时间线按行索引把目标行拉进视口，短列表（未虚拟化）才退回锚点跳转。
-	const scrollToMessage = (messageId: string) => {
-		if (timelineJumpRef.current?.jumpTo(messageId)) return;
-		document.getElementById(`web-msg-${messageId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-	};
 
 	/**
-	 * 搜索命中跳转：全会话检索的命中可能落在「还没加载的历史页」里，直接 scrollIntoView
+	 * 搜索命中可能在还没加载的历史页；共享视口只接收已知行 ID。
 	 * 会静默失败（用户以为点了没反应）。这里按需向前翻页——最多补拉 MAX_SEARCH_JUMP_PAGES
 	 * 页，每页之间等一帧让 React 提交，命中出现即滚动；仍找不到就停在已加载的最早一条。
 	 */
 	const jumpToSearchHit = async (messageId: string) => {
 		if (!activeSessionId) return;
 		for (let page = 0; page <= MAX_SEARCH_JUMP_PAGES; page += 1) {
+			if (activeSessionIdRef.current !== activeSessionId) return;
 			// 虚拟化后离屏行没有 DOM：先问时间线「这条在不在已加载条目里」，再决定要不要继续翻页。
 			if (timelineJumpRef.current?.jumpTo(messageId)) return;
 			const meta = historyMetaRef.current[activeSessionId];
@@ -1283,6 +1278,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				{/* 编辑/重发/删除走 fork 化写入：pi 恒可，DSH 需要活跃 runtime（历史会话没有运行时命令），
 					ACP 一律不给——投影/归档由 agent CLI 主导，运行时没有 fork 命令，摆出入口只会报错。 */}
 				<WebTimeline
+							key={activeSessionId || "home"}
 					messages={timelineMessages}
 					hasActiveSession={Boolean(activeSession)}
 					historyPhase={activeHistoryPhase}

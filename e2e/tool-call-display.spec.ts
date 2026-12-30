@@ -10,7 +10,7 @@ test("工具完成后保留 bash 身份与语义动词", async ({ window }) => {
 	await window.keyboard.type("SLOW TOOLMANY 1 工具身份");
 	await window.keyboard.press("Enter");
 
-	const row = window.locator("[data-process-group-body] .tool-card").first();
+	const row = window.locator("[data-flat-timeline-viewport]:visible .tool-card").first();
 	await expect(row).toBeVisible({ timeout: 30_000 });
 	await expect(row).toHaveAttribute("data-tool-kind", "builtin");
 	await expect(row.locator("[data-row-text] > span").first()).toHaveText("执行");

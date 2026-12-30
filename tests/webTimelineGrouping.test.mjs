@@ -64,6 +64,81 @@ test("前缀缓存的 suffix 重分组与全量分组结果一致（含 liveText
 const user = (id, text) => ({ id, role: "user", parts: [{ type: "text", text }] });
 const assistant = (id, parts) => ({ id, role: "assistant", parts });
 const text = (t) => ({ type: "text", text: t });
+
+test("Web prepends older pages without changing the shared geometry anchor", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const { buildTimelineRowLayout, readTimelineLayoutAnchor, planTimelineLayoutCommit, timelineScrollTopForRow } = load(
+		"src/renderer/src/components/session/timeline/timelineRowGeometry.ts",
+	);
+	const options = { hasEarlier: true, empty: false, busyTail: false };
+	const current = [user("active-u", "read this"), assistant("active-a", [text("active")]), assistant("detail-a", [text("continued")])];
+	const earlier = [user("older-u", "before"), assistant("older-a", [text("older")])];
+	const first = projectWebTimelineRows(groupTimelineEntries(current, { isStreaming: false }), options);
+	const next = projectWebTimelineRows(groupTimelineEntries([...earlier, ...current], { isStreaming: false }), options);
+	const row = next.rowByMessage.get("detail-a");
+	assert.ok(row);
+	assert.equal(row, next.rowByMessage.get("active-a"));
+	assert.equal(row, first.rowByMessage.get("detail-a"));
+	assert.equal(next.rows[0].kind, "leading");
+	assert.equal(next.rows.at(-1).kind, "tail");
+	const previousLayout = buildTimelineRowLayout(first.rows, () => undefined);
+	const newLayout = buildTimelineRowLayout(next.rows, () => undefined);
+	const anchor = readTimelineLayoutAnchor(previousLayout, previousLayout.topOf(row) + 17);
+	assert.equal(anchor.rowId, row);
+	const committed = planTimelineLayoutCommit(newLayout, anchor, 100);
+	assert.equal(committed.scrollTop, newLayout.topOf(row) + 17);
+	assert.equal(timelineScrollTopForRow(newLayout, row, 0, 100, "start"), newLayout.topOf(row));
+});
+
+test("Web empty state and the ask/status tail use the same row plan", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const empty = projectWebTimelineRows([], { hasEarlier: false, empty: true, busyTail: true });
+	assert.equal(Array.from(empty.rows, (row) => row.kind).join(","), "leading,empty,tail");
+	assert.equal(empty.rowByMessage.size, 0);
+	assert.equal(empty.rowById.get("web:tail").kind, "tail");
+});
+
+test("the newer-page control stays after the rows without requiring an anchor reserve", () => {
+	const { buildTimelineRowLayout, timelineNewerControlSpace, timelinePaintWindow, TIMELINE_NEWER_CONTROL_PX } = load("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const { FlatTimelineRows } = load("src/renderer/src/components/session/timeline/FlatTimelineRows.tsx");
+	const viewportHeight = 400;
+	const unloadedTail = "Load newer";
+	for (const height of [180, 780]) {
+		const layout = buildTimelineRowLayout([{ id: "message", estimatedHeight: height }], () => height);
+		assert.equal(layout.height, height);
+		const direct = timelinePaintWindow(layout, 0, viewportHeight);
+		assert.equal(direct.trailingSpacePx, undefined);
+		assert.equal(FlatTimelineRows({ window: direct, renderRow: () => null }).props.children[1], null);
+		const reserve = timelineNewerControlSpace(layout, viewportHeight);
+		const tailScrollTop = Math.max(0, layout.height + reserve - viewportHeight);
+		const paint = timelinePaintWindow(layout, tailScrollTop, viewportHeight, 0, reserve);
+		const rendered = FlatTimelineRows({ window: paint, renderRow: () => null, unloadedTail });
+		const tail = rendered.props.children[1];
+		assert.equal(paint.scrollTop, tailScrollTop);
+		assert.equal(rendered.props.style.height, height + reserve);
+		assert.equal(tail.props.children, unloadedTail);
+		assert.equal(tail.props.style.top, height);
+		assert.equal(tail.props.style.paddingTop, Math.max(0, viewportHeight - height - TIMELINE_NEWER_CONTROL_PX));
+		assert.equal(tail.props.style.height - tail.props.style.paddingTop, TIMELINE_NEWER_CONTROL_PX);
+	}
+});
+
+test("a pending Web ask form retains its row offscreen without widening the viewport paint range", () => {
+	const { projectWebTimelineRows, WEB_TIMELINE_TAIL_ROW } = load("src/renderer/src/web/webTimelineRows.ts");
+	const { buildTimelineRowLayout, timelinePaintWindow } = load("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const { FlatTimelineRows } = load("src/renderer/src/components/session/timeline/FlatTimelineRows.tsx");
+	const messages = Array.from({ length: 30 }, (_, i) => user(`u${i}`, "History"));
+	const projection = projectWebTimelineRows(groupTimelineEntries(messages, { isStreaming: false }), { hasEarlier: false, empty: false, busyTail: true });
+	const layout = buildTimelineRowLayout(projection.rows, () => undefined);
+	const paint = timelinePaintWindow(layout, 20, 110, 0);
+	assert.ok(paint.range.end < projection.rows.length - 1);
+	const renderRow = () => null;
+	const normal = FlatTimelineRows({ window: paint, renderRow }).props.children[0];
+	const retained = FlatTimelineRows({ window: paint, renderRow, retainedRows: [WEB_TIMELINE_TAIL_ROW, "missing", WEB_TIMELINE_TAIL_ROW] }).props.children[0];
+	assert.equal(retained.length, normal.length + 1);
+	assert.equal(retained.at(-1).props.id, WEB_TIMELINE_TAIL_ROW);
+	assert.equal(retained.at(-1).props.top, layout.topOf(WEB_TIMELINE_TAIL_ROW));
+});
 const reasoning = (t, state = "done") => ({ type: "reasoning", text: t, state });
 const tool = (callId, state = "output") => ({ type: "tool-bash", toolCallId: callId, toolName: "bash", state, input: {} });
 
