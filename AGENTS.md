@@ -1,49 +1,47 @@
 # AGENTS.md
 
-PiDeck 每次会话注入本文，仅放铁律与路由，限 **120 行 / 8KB**。场景规则写进 docs 并加路由，注明触发、动作与验证，及时删除失效引用。
+PiDeck（NSH 原生桌面版）每次会话注入本文，仅放铁律与路由，限 **120 行 / 8KB**。场景规则写进 docs 并加路由，注明触发、动作与验证，及时删除失效引用。
 本项目只维护根这一份 `AGENTS.md`，不在子目录生成规则文件；`~/.pi/agent/AGENTS.md` 的通用规则（中文、先读后改、最小改动、专用工具优先）仍然生效，冲突时以本文件为准；与代码实际类型/API 冲突时以代码为准。
 
 ## 项目
 
-PiDeck 是 Electron 桌面应用：在多个项目目录间管理和运行 AI Agent——多项目工作区、会话时间线、历史恢复、文件抽屉、Git 面板、终端、内置浏览器、提示词/技能/扩展商店、宿主插件、打包发布。
+PiDeck NSH 是基于 [Native Shell](https://nsh.dev)（NSH 0.11）的原生桌面工作台，应用代码位于 `nsh-app/`（旧 Electron 版本在 `dev` 分支维护，本 worktree 通过 `sparse-checkout` 聚焦 NSH）。
 
-- 栈：Electron + React 19 + TypeScript + Vite（版本以 `package.json` 为准）。
-- 会话后端 `AgentBackend = pi | dsh | acp | imagegen | videogen`：pi 走 stdio JSON-RPC，DSH 是内置 host，ACP 是外部 CLI 的 stdio JSON-RPC，生图/生视频是 PiDeck 自有链路。后端矩阵见 `docs/architecture.md`。
-- **pi 负责 Agent 行为、工具调用、会话读写、模型调用；PiDeck 负责窗口、进程生命周期、会话浏览、Git/终端/设置。** 两边只经既有通道通信，每条通道的用途与禁止项见 `docs/host-boundaries.md`。
+- 栈：QuickJS TSX（signal 驱动原生视图，`nsh/base`、`nsh/desktop`、`nsh-icon-lucide`）+ Rust nshm（`nsh-app/ext/pideck-core`）+ 内嵌移动 Web（`nsh-app/mobile-web/`）。
+- 会话后端：`pi`（`pi --mode rpc` stdio JSON-RPC，主路径）与原生 ACP（外部 CLI stdio JSON-RPC，18 个预设 + 自定义 CLI）；支持从 13 类外部工具与 ACP `session/list` 只读导入历史会话。
+- **职责边界**：Agent 行为、工具调用、会话读写、模型调用归后端；PiDeck 负责窗口、进程生命周期、工作区与会话浏览、文件/Git/终端/设置与移动 Web。TSX 不直接碰 Node 系统 API，长生命周期任务与系统能力统一走 Rust `pideck-core` 路由。
 
 ## 命令
 
+以下命令均在 `nsh-app/` 目录下执行（Windows 需确保 `PATH` 包含 `%LOCALAPPDATA%\nsh\bin` 与 Rust `cargo`）：
+
 | 场景 | 命令 |
 |------|------|
-| 类型检查（每次改动后） | `npm run typecheck` |
-| 针对性单测（日常必跑） | `node --test tests/<相关>.test.mjs` |
-| 全量单测（仅跨域大改 / 合并前） | `npm test` |
-| 单测串行（排查并发干扰） | `npm run test:serial` |
-| 格式化 | `npm run format`（CI 用 `npm run check:format`） |
-| 本地启动 | `npm run dev` |
-| 构建 | 只跑改动涉及的子构建；**禁止全量 `npm run build`**（含 4 个 Go sidecar、packages/catalog/SDK、runtime 打包、vite），除非用户明确要求 |
-| E2E（窗口默认屏幕外、不打扰；需要看窗口设 `PIDECK_E2E_WINDOW_MODE=visible`） | `npx playwright test e2e/<相关>.spec.ts` |
+| 类型与 Rust 编译检查（每次改动后） | `nsh check`（离线加 `--offline`；纯 TS 检查 `npx tsc --noEmit`） |
+| 针对性 UI / E2E 无头测试（日常必跑） | `nsh test <相关>.test.tsx` 或 `node scripts/test.mjs --only ui --filter "<关键字>"` |
+| Rust 核心单测 / 路由测试 | `node scripts/test.mjs --only rust`（或 `cargo test --manifest-path ext/pideck-core/Cargo.toml`） |
+| 全量门禁（check → rust → 全部 UI/E2E） | `node scripts/test.mjs` |
+| Windows 原生布局 / 截图验收（独立隐藏桌面） | `node scripts/win-isolated-nsh.mjs test --offline --target windows --headless <目标>` |
+| 本地启动桌面窗口 | `nsh run` |
+| 本地热更新服务（Windows） | `node scripts/local-updater.mjs`（首次或改 Rust / 权限先跑 `base`） |
+| 打包安装包 | `node scripts/package.mjs`（**非用户明确要求禁止全量打包**） |
 
-- **门禁**：合并前 `typecheck` + 改动涉及的针对性测试全绿；纯 UI 样式微调至少 typecheck。禁止「先合再修」。
-- **退出码**：门禁命令禁止用管道吞 rc（`npm run typecheck | tail` 返回的是 tail 的 0）。用 `set -o pipefail` 或重定向后查 `$?`——测试经沙箱 TS 转译对语法错误容错，可能假绿。
-- **bash 禁用管道**（`| tail` / `| grep` / `| head`）：rtk 包装下管道无 EOF 会挂死（已复现 7 次）。要截取就直出：`grep -n` / `grep -c` / `tail -n 20 <file>`。
+- **门禁**：合并/交付前 `nsh check` + 改动涉及的针对性测试全绿；涉及 UI 改动按 `pideck-design` Skill 实际渲染、看截图并修复复验。禁止「先合再修」。
+- **退出码**：门禁命令禁止用管道吞 rc（如 `nsh check | tail` 返回 tail 的 0）；需要时用 `set -o pipefail` 或重定向后查 `$?`。
+- **bash 禁用管道**（`| tail` / `| grep` / `| head`）：rtk 包装下管道无 EOF 会挂死。要截取就直出或改用专用工具。
 
 ## 铁律
 
-1. **不加第二条 pi↔PiDeck 通道。** 六类宿主通道（认证、模型快照、standby 池、一次性补全、`/reload` 扩展、`pideck-cua` MCP）各只允许一种用途，**禁止扩成通用桥**；新增工具/通道先改 `docs/host-boundaries.md` 再改代码。
-2. **不改写 pi 正在使用的会话文件。** 编辑/删除走 `context_edit`，重发用 `deleted` 墓碑；导入/迁移走专用写入路径，不直接改 pi 活着的 JSONL。
-3. **新 IPC 三处同步**：`src/shared/ipc.ts` 通道常量 → `src/main/ipc/*Ipc.ts` handler → `src/preload/index.ts` 转发，漏一处运行时 undefined。
-4. **`shared/` 是纯契约层**：只被依赖，不反向 import 任何运行时层；类型按域放 `shared/types/`，IPC 名只在 `shared/ipc.ts`。
-5. **原生模块禁止顶层静态 import**（koffi / node-pty）：必须在专属模块内 `createRequire` 惰性加载 + try/catch 降级，否则跨 arch 打包后缺二进制启动即崩。
-6. **破坏性动作先确认**：删除/覆盖用户数据、连接外部系统、merge、发布、部署，先说明影响并取得授权。数据迁移 / schema / 服务重启 / 公共契约变更先给实施计划。
-7. **不自动提交**：只有用户明确说「提交 / commit / push」才执行 `git add`/`commit`/`push`；完成后总结并问一句。本项目规则覆盖全局 `~/.pi/agent/AGENTS.md` 的「自动提交并推送」默认。
-8. **不破坏并行 agent 的未提交工作**：只 `git add <本任务文件>`；禁止 `add -A/.`、`restore`/`checkout --` 非本任务文件、`git clean`、`reset --hard`、`stash`；并行期间不 `npm install`、不杀不认识的进程。
-9. **改任何 zh-CN 词典后必须重跑 `node scripts/genZhTwCopy.mjs`**：四份 `*.zh-TW.ts` 是生成物，禁止手改；JSX 不硬编码中英文。
-10. **测试随需求和契约演进**：任务内可更新、替换或删除过时测试，无需仅因涉及旧测试另行确认；交付说明行为与覆盖变化，验证新契约并保留仍有效的回归/安全边界。禁止仅为消红而弱化断言、跳过有效用例或迁就错误实现。
+1. **严格遵守 TSX ↔ Rust 边界**：TSX 层禁止依赖 `node:fs` / `node:child_process` / `node:pty`；pi/ACP 进程、文件、Git、终端、索引与持久化全部经 `ext/pideck-core` 路由（`store.rs` ↔ `ui/api.ts`），协议与通道不扩成通用后门。
+2. **只读兼容旧版数据与 pi 活跃会话**：不改写旧版 Electron `%APPDATA%\PiDeck`（`projects.json`、`session-catalog.json` 等）及 pi 正在使用的活跃 JSONL；NSH 自身写路径落在独立状态目录（`PIDECK_NSH_STATE_DIR`，默认 Windows `%LOCALAPPDATA%\PiDeck`），编辑/归档/删除走覆盖层与墓碑。
+3. **遵守 NSH 响应式模型**：组件函数只执行一次，动态数据一律写 accessor（`() => wb.xxx()`），禁止在组件顶层缓存 signal 快照；`Each` 行内动态显示读取 signal 或将变化字段纳入 key；NSH 无 Fragment 支持。
+4. **视觉与布局走共享令牌**：颜色、字号、间距、圆角、控件尺寸统一取自 `nsh-app/ui/theme.ts` 与 `nsh-app/ui/spacing.ts`（并同步 `nsh.json`），禁止散落硬编码色值或用窗口宽度推断中栏宽度。
+5. **破坏性动作先确认**：删除/覆盖用户数据、连接外部系统、merge、发布、部署，先说明影响并取得授权；数据迁移 / schema / 公共契约变更先给实施计划。
+6. **不自动提交**：只有用户明确说「提交 / commit / push」才执行 `git add`/`commit`/`push`；完成后总结并问一句。本条覆盖全局 `~/.pi/agent/AGENTS.md` 默认。
+7. **不破坏并行 agent 的未提交工作**：只 `git add <本任务文件>`；禁止 `add -A/.`、`restore`/`checkout --` 非本任务文件、`git clean`、`reset --hard`、`stash`；并行期间不杀不认识的进程。
+8. **测试随需求和契约演进**：任务内可更新、替换或删除过时测试；后端路由契约变化时同步更新 `nsh-app/ui/ShellPreview.tsx` 夹具；禁止仅为消红而弱化断言、跳过有效用例或迁就错误实现。
 
 ## 改动方法
-
-内化自 `unclebob/ub-mode`，只留铁律未覆盖且可判定的（取舍见 `docs/engineering-standards.md` §改动方法）：
 
 - **先减后加**：动手前先找能删的复杂度；新增块与已有块结构相同（只差名字、字面量）时合并，不复制。
 - **攻击前提**：同一前提下的两次修复挂在同一道门禁上，用一句话写下该前提、指出谁在承担不对称，然后删掉那段实现——不写第三次修复。
@@ -55,20 +53,14 @@ PiDeck 是 Electron 桌面应用：在多个项目目录间管理和运行 AI Ag
 
 | 改动涉及 | 先读 |
 |---|---|
-| `resources/*.mjs`、`resources/extensions/**`、`src/main/pi/**`、MCP host、spawn 侧车 | `docs/host-boundaries.md` |
-| 窗口 / webview / preload / 打包 / 原生模块 / 跨平台路径 / git 子进程 / 终端（node-pty） | `docs/electron-playbook.md` |
-| `src/main/index.ts`、`src/main/ipc/**`、`src/shared/**`、会话链路（`SessionRuntimeCoordinator`/`SessionScanner`）、renderer 组件逻辑与状态、新增领域模块、文件拆分 | `docs/architecture.md` |
-| 写代码/写测试/补注释、改错误处理、动安全边界、改持久化/设置、i18n | `docs/engineering-standards.md` |
-| 任何前端页面或组件（含 NSH） | 先读 `DESIGN.md` 与 `.claude/skills/pideck-design/SKILL.md`，改后按 Skill 渲染、看截图、修复复验 |
-| CSS / Tailwind / shadcn / beUI / 布局 | `docs/ui-and-css.md` |
-| Go sidecar、商店、搜索、会话存储、插件、公告、发版 | `docs/maintenance-domains.md`（先看顶部速查表） |
-| 大文件域迁移 / 文件拆分 | `docs/mega-file-split-plan.md`（波次排期 + `check:file-size` 门禁；前三份 `main-index/app-tsx/agent-manager-split-plan.md` 已转历史勘界图） |
-| pi 发新版 / 上游语义对齐 / pi-ai 目录升级 | `docs/pi-compatibility.md`（兼容账本：当前基线 + 逐版审计矩阵 + 本机实测记录） |
-| 社区 PR 审查 / 合并门禁 / 回归复盘 | `docs/pr-merge-gate.md`（首筛 `node scripts/prGate.mjs --pr <n>`） |
+| NSH 总体架构、目录结构、边界规则、里程碑状态与踩坑 | `docs/nsh-rewrite-plan.md` 与 `nsh-app/README.md` |
+| 任何 UI 页面、组件、主题、布局、动效 | `DESIGN.md`、`nsh-app/DESIGN.md` 与 `.claude/skills/pideck-design/SKILL.md`（改后按 Skill 渲染截图复验） |
+| 产品定位、用户场景、设计边界与核心原则 | `PRODUCT.md` |
+| 测试分层、E2E 驱动（`testing/e2e.ts`）、夹具契约、Rust 路由测试 | `docs/nsh-testing.md` |
+| CI 门禁与跨平台发布 / 热更新流水线 | `.github/workflows/ci-nsh.yml` 与 `.github/workflows/release-nsh.yml` |
 
 ## 协作
 
-- **Issue 修复**：直接在当前开发分支（通常 `dev`）改，不为单个 issue 另拉分支；先定位根因再改，`fix:` 前缀关联 issue，PR 写 `Closes #<n>`、原因、修复摘要、验证命令。
-- **多 agent 并行**：两个以上 agent 同时改 `src/` 优先各用 `git worktree`；否则按目录划 ownership，公共汇聚文件（`AGENTS.md`、`main/index.ts`、`shared/types/settings.ts`、i18n copy、`package*.json`）同一时刻只许一个写者。只读任务不受限。
+- **日常开发与修复**：直接在当前 `nsh` 分支改动，先定位根因再修；验证通过后列出本任务改动与验证命令。
+- **多 agent 并行**：按模块划 ownership，公共汇聚文件（`AGENTS.md`、`nsh-app/nsh.json`、`nsh-app/ui/api.ts`、`nsh-app/ui/workbench.ts`、`nsh-app/ext/pideck-core/src/store.rs`）避免并发写冲突。只读任务不受限。
 - **收尾**：列出本任务产生的未提交文件与验证结果，停下等用户决定是否提交；不清理、不暂存、不评判他人的改动。
-- **大重构**：先写对照计划（能力 parity 表 + 合并门禁）放 `docs/` 并注明状态；行为零变化，目标文件行数单调下降才算一个 wave。冲突禁止 `-X theirs` / `-X ours` 静默吞掉对方改动。
