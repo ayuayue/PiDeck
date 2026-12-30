@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 719ce9afc92007c4bd7d313e753b40e39f6a1325e1dd142613674d9df4a9d400（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: d729405c5968e2886070d99697d74a31917ac48d0b7e3176b35ba2f99363b898（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -955,6 +955,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"git.commitPlaceholder": "訊息（Ctrl+Enter 提交到“{branch}”）",
 	"editor.fileChangedOnDisk": "檔案已在磁碟上被修改，這次儲存沒有覆蓋它。請重新載入後再改。",
 	"git.noPendingChanges": "沒有待提交的更改。",
+	"git.statusTruncated": "更改過多，僅顯示 {count} 項。提交、暫存等操作仍作用於全部檔案。",
 	"git.stage": "暫存",
 	"git.stageAll": "全部暫存",
 	"git.stageDirectory": "暫存目錄",

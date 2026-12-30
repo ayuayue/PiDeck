@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { BranchDiffResult, CommitDetail, CommitEntry, GitAheadBehind, GitBranchInfo, GitChangedFile, GitDiscardResource, GitGenerateCommitMessageResult, GitRecoveryListing, GitRepoInfo, GitResourceGroups, GitResourceGroupType, ProjectFileTarget } from "../../../../shared/types";
 import { GitPanel } from "../app/GitPanel";
 import { LocalGitRecoverySection } from "./LocalGitRecoverySection";
@@ -209,6 +209,15 @@ export function GitDrawerHost(props: GitDrawerHostProps) {
 	const [historyRepoPath, setHistoryRepoPath] = useState<string | undefined>(undefined);
 	const historyRepoPathRef = useRef(historyRepoPath);
 	historyRepoPathRef.current = historyRepoPath;
+	/**
+	 * 多仓仓库列表的滚动容器。
+	 *
+	 * changesOnly 面板自己的变更容器刻意无高度约束（好让滚轮一路穿透到外层），但虚拟器拿它
+	 * 当视口会得到 clientHeight === scrollHeight、判定「全部可见」，把上万行一次性挂进 DOM
+	 * （单仓 2 万条变更实测挂 4.3 万行 DOM、卡 21.7s）。把它交给各 changesOnly 面板，
+	 * 虚拟器就改拿这个外层容器当视口，并按实测偏移对齐各仓自己的内容盒。
+	 */
+	const repositoriesScrollRef = useRef<HTMLDivElement | null>(null);
 
 	useEffect(() => {
 		if (!scope.hasMultipleRepos) {
@@ -238,7 +247,7 @@ export function GitDrawerHost(props: GitDrawerHostProps) {
 		[projectId],
 	);
 
-	const renderPanel = (repo: GitRepoInfo | undefined, repositoryLabel?: string, layout: "full" | "changesOnly" | "historyOnly" = "full") => {
+	const renderPanel = (repo: GitRepoInfo | undefined, repositoryLabel?: string, layout: "full" | "changesOnly" | "historyOnly" = "full", outerScrollRef?: RefObject<HTMLElement | null>) => {
 		const repoTarget = repo?.target;
 		const repoKey = repo?.relativePath;
 		const scopedApi = createScopedGitApi(gitApi, repoTarget, scope.refreshRepos);
@@ -251,6 +260,7 @@ export function GitDrawerHost(props: GitDrawerHostProps) {
 				repoScopeKey={repoKey ?? ""}
 				repositoryLabel={repositoryLabel}
 				layout={layout}
+				outerScrollRef={outerScrollRef}
 				gitCapabilities={gitCapabilities}
 				historyRepoPath={layout === "historyOnly" ? historyRepoPath : undefined}
 				historyRepoOptions={layout === "historyOnly" ? scope.repos.map((item) => ({ value: item.relativePath, label: repoLabel(item) })) : undefined}
@@ -314,10 +324,10 @@ export function GitDrawerHost(props: GitDrawerHostProps) {
 		return (
 			<div className="git-panel flex h-full min-h-0 flex-col overflow-hidden">
 				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
-				<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+				<div ref={repositoriesScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
 					{scope.repos.map((repo) => (
 						<section key={repo.relativePath} className="shrink-0 border-b border-[var(--git-panel-border)] last:border-b-0">
-							{renderPanel(repo, repoLabel(repo), "changesOnly")}
+							{renderPanel(repo, repoLabel(repo), "changesOnly", repositoriesScrollRef)}
 						</section>
 					))}
 				</div>

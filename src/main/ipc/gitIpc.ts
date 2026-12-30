@@ -36,6 +36,7 @@ import type { LocalGitChangedFile, LocalGitCommitDetail, LocalGitCommitFileDiff,
 import type { GitService } from "../git/GitService";
 import type { GitRefsWatcher } from "../git/GitRefsWatcher";
 import { detectGitExecutable } from "../git/gitExecutable";
+import { GIT_STATUS_DISPLAY_LIMIT } from "../git/GitService";
 import { listGitRepos, resolveGitCwd } from "../git/gitRepoScope";
 import type { AppLogger } from "../logging/AppLogger";
 import type { PiLocator } from "../pi/PiLocator";
@@ -159,11 +160,13 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 			...(oldTarget ? { oldPath: oldTarget.relativePath, oldTarget } : {}),
 		};
 	};
-	const decorateResourceGroups = (context: GitRepositoryContext, groups: LocalGitResourceGroups): GitResourceGroups => ({
+	/** `truncated` 是展示上限的真实元数据：只有真的截断了才写 `true`（与远端仓库列表同口径），不恒填 false。 */
+	const decorateResourceGroups = (context: GitRepositoryContext, groups: LocalGitResourceGroups & { truncated?: boolean }): GitResourceGroups => ({
 		merge: groups.merge.map((resource) => decorateResource(context, resource)),
 		index: groups.index.map((resource) => decorateResource(context, resource)),
 		workingTree: groups.workingTree.map((resource) => decorateResource(context, resource)),
 		untracked: groups.untracked.map((resource) => decorateResource(context, resource)),
+		...(groups.truncated === true ? { truncated: true } : {}),
 	});
 	const projectTargetFromRepoPath = (context: GitRepositoryContext, repoPath: string): ProjectFileTarget => parseProjectFileTarget({ projectId: context.projectId, relativePath: [context.repoTarget.relativePath, repoPath].filter(Boolean).join("/") });
 	const decorateChangedFile = (context: GitRepositoryContext, file: LocalGitChangedFile): GitChangedFile => {
@@ -550,7 +553,8 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 		}
 		const context = await findGitRepository(projectId, repoPath);
 		if (!context) return { merge: [], index: [], workingTree: [], untracked: [] };
-		return decorateResourceGroups(context, await gitService.getStatus(context.repoRoot));
+		// 展示上限只加在这里：这是面板与文件树着色的唯一入口，写校验路径不经过本 handler。
+		return decorateResourceGroups(context, await gitService.getStatus(context.repoRoot, GIT_STATUS_DISPLAY_LIMIT));
 	});
 
 	handleProjectGit(ipcChannels.gitWorkspaceFileDiff, async (event, projectId: string, group: unknown, rawFileTarget: unknown, repoPath?: unknown): Promise<GitWorkspaceFileDiff | null> => {
