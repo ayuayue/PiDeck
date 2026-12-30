@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atom, useAtomValue, useSetAtom, useStore } from "jotai";
-import { showNotice } from "../utils/notice";
 import type { SendMessageBaseline } from "./timeline/sendScroll";
 import { useVisibleTimelineRows, type VisibleTimelineRow } from "./timeline/useVisibleTimelineRows";
 import { capWindowTurns, planWindowExpandBatch } from "../components/session/timeline/windowExpandPlan";
@@ -27,20 +26,14 @@ import {
 	touchSessionMessagesAtom,
 } from "../atoms";
 
-import { shouldAutoExpandRenderWindow } from "./timeline/scrollHistoryPolicy";
-import { beginProgrammaticScroll, clearProgrammaticScroll, createProgrammaticScrollGuard, finishProgrammaticScrollFrame, isProgrammaticScrollActive } from "./timeline/programmaticScrollGuard";
+import { beginProgrammaticScroll, clearProgrammaticScroll, createProgrammaticScrollGuard, finishProgrammaticScrollFrame } from "./timeline/programmaticScrollGuard";
 import type { BrowsePin } from "./timeline/browsePin";
 import { TIMELINE_MOUNTED_TURN_LIMIT, TIMELINE_SCROLLED_TURN_LIMIT, TIMELINE_WINDOW_EXPAND_STEP } from "../components/session/timeline/turnRenderWindow";
 import { readSessionFirstScreenPage } from "../components/session/sessionSubagentTranscript";
-import { resolveJumpPendingAction } from "../components/session/timeline/jumpWindowPolicy";
-import { firstPageHistoryOptions, readTimelineJumpPage, useJumpPageFetch } from "../components/session/timeline/useJumpPageFetch";
-import { shouldDeferJumpUntilLoaded } from "./timeline/timelineRevealChannel";
-import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../components/session/timeline/jumpTarget";
-import { shouldResetExpandBudget } from "./timelineJumpGuard";
+import { firstPageHistoryOptions, readTimelineJumpPage } from "../components/session/timeline/useJumpPageFetch";
+import { planSessionTimelineReveal, REVEAL_TIMELINE_ENTRY_EVENT } from "./timeline/timelineRevealChannel";
 import { deriveSessionSurfaceRuntime, findBrowsePin, isKnownEmptySessionRecord, isTimelineAtBottom, matchesTimelineOwner, resolveTimelineTopCompensation, shouldSkipInitialDiskRead } from "./session/timeline/timelineSurfacePolicy";
 import type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
-import { useTimelineJumpNavigation } from "./session/timeline/useTimelineJumpNavigation";
-import { JUMP_DOM_WAIT_MAX_FRAMES, useTimelineJumpState } from "./session/timeline/useTimelineJumpState";
 import { useTimelineScrollOwnership } from "./session/timeline/useTimelineScrollOwnership";
 
 /**
@@ -71,7 +64,6 @@ export {
 export type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
 /** 合并同帧的重复输入，连续滚动不必在页边等待 300ms。 */
 /** 自动扩窗口冷却（ms）：防惯性滚动接近顶部时连扩多轮（与翻页冷却同量级）。 */
-const TURN_WINDOW_AUTO_EXPAND_COOLDOWN_MS = 300;
 /** 分批扩窗的轮数预算与封顶算法在 windowExpandPlan（纯函数，便于行为测试）。 */
 
 let nextLoadSequence = 0;
@@ -288,8 +280,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	const skipBrowsePinRef = useRef(false);
 	/**
 	/** 跳转事务状态、DOM 等待与折叠揭示的唯一 owner。 */
-	const { pendingJump, setPendingJump, pendingJumpRef, jumpAnchorMessageId, setJumpAnchorMessageId, jumpNonceRef, cancelJumpDomWait, scheduleJumpDomWait, requestTimelineReveal, clearTimelineReveal } = useTimelineJumpState({ ownerKeyRef, sessionId: options.sessionId });
-	const highlightTimersRef = useRef(new Map<number, number>());
 	// ── 上滚渲染窗口（2026-08 黑屏治理）──
 	// 贴底和上滚初始都只挂 3 轮；每次接近顶部最多扩一个 3 轮 cohort，
 	// 先消费 atom 已有的尾部 9 轮，再进入主进程缓存/文件分页。回底开始新的浏览周期。
@@ -302,7 +292,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	 * 锚点保存的窗口必须与当前 DOM 使用的窗口完全一致：跟随态始终是尾部 3 轮，
 	 * 即使 scrolledWindowTurns 尚未被回底 effect 复位，也不能把过期的大窗口写进锚点。
 	 */
-	const effectiveWindowTurns = autoScroll ? TIMELINE_MOUNTED_TURN_LIMIT : scrolledWindowTurns;
 	// owner 切换的 render 里 DOM 还是旧会话；此时把 ref 改成新会话的窗口，
 	// cleanup 保存旧会话锚点就会带错窗口（实测 9 → 3，切回只挂 3 轮，虚拟区锚点行不在 DOM）。
 	// 只在 owner 已同步时更新：ref 的语义是「当前 DOM 会话实际渲染的窗口」。
@@ -347,7 +336,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		// 已回底（回底按钮/手动滚回底部）：批次作废。回底会触发窗口 6→3 轮收回，
 		// 是一次大幅内容收缩；若此时继续消费批次，会把刚收回的窗口又扩回去
 		// （回底后按钮反复出现、滚到底跟着就掉开的根因之一）。
-		if (autoScrollRef.current && !pendingJumpRef.current) {
+		if (autoScrollRef.current) {
 			pendingExpandTurnsRef.current = 0;
 			// 不再在这里收整表渲染：扩窗不再打开它（begin 只在 loadMoreMessages 的
 			// needsSolid 分支里）。这里若调 end，会 ++token 排一帧 setPrependSolid(false)，
@@ -388,11 +377,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			window.cancelAnimationFrame(expandBatchFrameRef.current);
 			expandBatchFrameRef.current = undefined;
 		}
-		cancelJumpDomWait();
 		loadMoreAnchorRef.current = undefined;
-		setJumpAnchorMessageId(null);
-		setPendingJump(undefined);
-		pendingJumpRef.current = undefined;
 		lastWindowExpandAtRef.current = 0;
 	}, []);
 	const escapeAutoScroll = useCallback(() => {
@@ -450,7 +435,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	// 把刚排上的扩窗清空、窗口压回 3 轮，目标轮永远挂不上——「吐 token 时点刻度没反应」。
 	useEffect(() => {
 		// pendingJump 存在时不清预算：跳转靠分批扩窗把目标轮挂出来，清了就永远挂不出来。
-		if (shouldResetExpandBudget(autoScroll, Boolean(pendingJumpRef.current))) {
+		if (autoScroll) {
 			pendingExpandTurnsRef.current = 0;
 			browsePinRef.current = null;
 			pinnedRowElRef.current = null;
@@ -474,27 +459,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		},
 		[],
 	);
-
-	const clearHighlightTimers = useCallback(() => {
-		for (const timer of highlightTimersRef.current.values()) {
-			window.clearTimeout(timer);
-		}
-		highlightTimersRef.current.clear();
-	}, []);
-
-	const highlightMessage = useCallback((element: HTMLElement, expectedOwnerKey: string) => {
-		if (ownerKeyRef.current !== expectedOwnerKey) return;
-		element.classList.remove("message-jump-highlight");
-		void element.offsetWidth;
-		element.classList.add("message-jump-highlight");
-		const timer = window.setTimeout(() => {
-			highlightTimersRef.current.delete(timer);
-			if (ownerKeyRef.current === expectedOwnerKey) {
-				element.classList.remove("message-jump-highlight");
-			}
-		}, 2000);
-		highlightTimersRef.current.set(timer, timer);
-	}, []);
 
 	const clearProgrammaticTimelineScroll = useCallback(() => {
 		clearProgrammaticScroll(programmaticScrollGuardRef.current);
@@ -535,7 +499,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		pinFallbackHeightRef,
 		readVisibleRowsRef,
 		measurePinnedRowTop,
-		pendingJumpRef,
 		sendMessageBaselineRef,
 		pendingSendScrollRef,
 		positionedSendMessageRef,
@@ -546,8 +509,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		scrollToLatestOnSendAtom,
 		sessionSendStateByIdAtom,
 	});
-
-	const applyScrollTransaction = useCallback((top: number) => flatTimelineRef.current?.restoreAt(top), [flatTimelineRef]);
 
 	// ── 历史窗口加载与分页（子 hook：请求编排 + 游标 + 失败文案）──
 	const {
@@ -612,46 +573,16 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		[loadMoreMessages, loadNewerMessages],
 	);
 
-	/** 用户在跳转收敛期间真动手了（引擎上报的真实输入），循环下一帧就收手。 */
-	const jumpSettleInterruptedRef = useRef(false);
-	// ── 跳转落位与收敛（子 hook：定位 → 逐帧纠偏 → 兜底落点）──
-	const {
-		jumpToMessage: navigateToMessage,
-		scrollJumpTargetIntoView,
-		findFallbackJumpRow,
-	} = useTimelineJumpNavigation({
-		ownerKey,
-		ownerKeyRef,
-		timelineRef,
-		applyScrollTransaction,
-		combinedMessages,
-		browsePinRef,
-		browsePinFrozenRef,
-		skipBrowsePinRef,
-		jumpSettleInterruptedRef,
-		jumpNonceRef,
-		hasEarlierPages,
-		hasNewerPages,
-		isSurfaceLoading,
-		escapeAutoScroll,
-		markProgrammaticScroll,
-		highlightMessage,
-		requestTimelineReveal,
-		clearTimelineReveal,
-		setShowScrollToBottom,
-		setPendingJump,
-		setJumpAnchorMessageId,
-	});
-
 	const jumpToMessage = useCallback(
 		(messageId: string) => {
-			if (!timelineRef.current || ownerKeyRef.current !== ownerKey) return;
+			if (!options.sessionId || !messageId || ownerKeyRef.current !== ownerKey) return;
 			invalidateHistoryBrowsing();
 			setIsLoadingMessagePage(false);
 			setLoadMoreError(null);
-			navigateToMessage(messageId);
+			const detail = planSessionTimelineReveal(options.sessionId, messageId, combinedMessages);
+			window.dispatchEvent(new CustomEvent(REVEAL_TIMELINE_ENTRY_EVENT, { detail }));
 		},
-		[invalidateHistoryBrowsing, navigateToMessage, ownerKey, setIsLoadingMessagePage, setLoadMoreError],
+		[combinedMessages, invalidateHistoryBrowsing, options.sessionId, ownerKey, setIsLoadingMessagePage, setLoadMoreError],
 	);
 
 	const loadTimelineEntryPage = useCallback(
@@ -683,16 +614,10 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		skipBrowsePinRef.current = false;
 		// 切会话：取消旧会话遗留的挂起跳转与动画状态（揭示请求也一并清掉，
 		// 否则切回来的第一帧会把上一轮的折叠自动撑开）。
-		setJumpAnchorMessageId(null);
-		setPendingJump(undefined);
-		cancelJumpDomWait();
-		clearTimelineReveal();
 		clearProgrammaticTimelineScroll();
 		// 会话切换：清掉上一会话的置顶垫片与动画标记
-		clearHighlightTimers();
 		// owner 的 generation 已在 render 快照切换时递增；这里仅清理上一会话的帧。
-		return clearHighlightTimers;
-	}, [clearHighlightTimers, clearProgrammaticTimelineScroll, clearTimelineReveal, ownerKey]);
+	}, [clearProgrammaticTimelineScroll, ownerKey]);
 
 	useLayoutEffect(() => {
 		if (!controllerEnabled) return;
@@ -737,119 +662,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		observer.observe(target);
 		return () => observer.disconnect();
 	}, [controllerEnabled, ownerKey, pinBrowseRow]);
-	const jumpRequestGeneration = historyBrowseGenerationRef.current;
-	const fetchJumpPageOnce = useJumpPageFetch({
-		deferPlainToolBodies: firstPageHistoryOptions(sessionRecord ?? undefined)?.deferPlainToolBodies,
-		sessionId: options.sessionId,
-		revision: cachedEntry?.revision,
-		isRequestCurrent: (request) => ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === jumpRequestGeneration && (pendingJumpRef.current === request || (pendingJump !== undefined && pendingJumpRef.current === pendingJump)),
-		readRecordMessagePage: desktopApi.sessions.readRecordMessagePage,
-		prependHistoryPage,
-		setPendingJump,
-	});
-	useEffect(() => {
-		if (!controllerEnabled || !pendingJump) return;
-		if (!matchesTimelineOwner(pendingJump.ownerKey, ownerKey)) return;
-		const timeline = timelineRef.current;
-		if (!timeline) return;
-		// 挂起期间每轮重新归一：目标可能是文件条目 id（会话内查找命中），补页把它
-		// 载入 combinedMessages 之后投影 id 才确定。
-		const targetIndex = resolveJumpMessageIndex(combinedMessages, { kind: "unknown", id: pendingJump.value.messageId });
-		const targetNodeId = targetIndex >= 0 ? combinedMessages[targetIndex].id : pendingJump.value.messageId;
-		if (targetIndex >= 0) {
-			setJumpAnchorMessageId(targetNodeId);
-			browsePinRef.current = { messageId: targetNodeId, expectedViewportTop: 0 };
-			browsePinFrozenRef.current = true;
-		} else {
-			setJumpAnchorMessageId(null);
-		}
-		const element = timeline.querySelector(`[data-message-id="${CSS.escape(targetNodeId)}"]`) as HTMLElement | null;
-		if (element) {
-			skipBrowsePinRef.current = false;
-			setPendingJump(undefined);
-			// 折叠区里的命中节点不可见：落位退到所属轮次行（见 timeline/jumpTarget）
-			const target = resolveJumpScrollTarget(element);
-			scrollJumpTargetIntoView(timeline, target, targetNodeId);
-			highlightMessage(target, ownerKey);
-			clearTimelineReveal();
-			// 浏览钉交给 settleJumpTarget（收敛后钉到目标行）：这里的可见行快照
-			// 还是落位前那一帧的，据此建钉会把视口钉回跳转前的位置。
-			return;
-		}
-		// 目标还没挂上：批次在途（跳远时一次排满几十轮）就等它继续消费。
-		// 反过来的顺序很重要——**目标一旦挂载就先落位，不等整段历史挂完**：跳远时
-		// 一次推开几十轮，DOM 与布局要几百毫秒到几秒，先落位能让用户立刻到那儿；
-		// 后续批次在上方插入时，ResizeObserver 的 pinBrowseRow 维持这一行不动。
-		// 已加载目标但 DOM 尚未出现：先请求一次折叠揭示，再用有界 rAF 等提交完成。
-		// 不再把固定锚点窗口扩成“目标到尾部”的线性窗口。
-		const stillInData = targetIndex >= 0;
-		if (stillInData) {
-			if (!pendingJump.value.revealRequested) {
-				requestTimelineReveal(targetNodeId);
-				setPendingJump((current) => (current ? { ...current, value: { ...current.value, revealRequested: true, domWaitFrames: 0, nonce: current.value.nonce + 1 } } : current));
-				return;
-			}
-			const domWaitFrames = pendingJump.value.domWaitFrames ?? 0;
-			if (domWaitFrames < JUMP_DOM_WAIT_MAX_FRAMES) {
-				scheduleJumpDomWait(ownerKey, pendingJump.value.messageId);
-				return;
-			}
-		}
-		// 目标未挂载：按策略兜底扩窗（指数步长）/ 跳转驱动补页 / 放弃（防呆上限）。
-		// give-up 保留旧行为兜底：目标已不在数据（压缩清理/删除）时不无限扩窗（2026-08 黑屏治理）。
-		// 精确页已写入缓存时等待 React 订阅提交，不能拿旧游标再发一次大范围补页。
-		if (pendingJump.value.pageFetched && options.sessionId && store.get(sessionMessagesCacheAtom)[options.sessionId] !== cachedEntry) return;
-		const hasMorePages = hasEarlierPages;
-		// 冷会话等待：目标还没进数据、消息尚未上屏时 give-up 会误报「跳转失败」并丢掉插件导航（#401 复审 P0）；effect 依赖 combinedMessages，数据到达后自动重跑并落位。
-		if (!stillInData && shouldDeferJumpUntilLoaded({ targetIndex, messageCount: combinedMessages.length, surfaceLoading: isSurfaceLoading })) return;
-		// 补页失败：不推进预算、不自动重发。错误行已由 loadMoreMessages 弹给用户，
-		// 他点「加载更多」重试成功后 loadMoreError 清空，本 effect 重跑并继续落位。
-		// 放在 resolveJumpPendingAction 之前：失败要吃掉一次 loadAttempts 的话，
-		// 保险丝会被空转烧断，用户连点几次之后彻底跳不动。
-		if (!stillInData && loadMoreError) return;
-		if (fetchJumpPageOnce(pendingJump, ownerKeyRef.current, stillInData)) return;
-		const action = resolveJumpPendingAction({
-			targetInLoadedData: stillInData,
-			hasMorePages,
-			isLoadingPage: isLoadingMessagePage,
-			expandAttempts: pendingJump.value.expandAttempts,
-			loadAttempts: pendingJump.value.loadAttempts,
-		});
-		if (action.kind === "give-up") {
-			skipBrowsePinRef.current = false;
-			setPendingJump(undefined);
-			clearTimelineReveal();
-			// 目标在已加载数据里、只是折叠区没挂出来（超出单轮挂载预算/特殊条目）：
-			// 退到包含它的那一轮，而不是报「跳不到」——用户至少落在正确的位置。
-			const fallbackRow = findFallbackJumpRow(pendingJump.value.messageId);
-			if (fallbackRow) {
-				scrollJumpTargetIntoView(timeline, fallbackRow, pendingJump.value.messageId);
-				highlightMessage(fallbackRow, ownerKey);
-				return;
-			}
-			// 静默放弃会被当成「点了没反应」（本次 bug 的原始反馈）：补页/扩窗都到上限时
-			// 必须给一句反馈，要么历史太远加载不到，要么这条已被 context_edit 移出展示。
-			showNotice(t("sessionFind.jumpFailed"));
-			return;
-		}
-		if (action.kind === "wait") return;
-		setPendingJump({
-			ownerKey: pendingJump.ownerKey,
-			value: {
-				...pendingJump.value,
-				messageId: pendingJump.value.messageId,
-				expandAttempts: action.kind === "expand" ? pendingJump.value.expandAttempts + 1 : pendingJump.value.expandAttempts,
-				loadAttempts: action.kind === "load-page" ? pendingJump.value.loadAttempts + 1 : pendingJump.value.loadAttempts,
-				nonce: pendingJump.value.nonce + 1,
-			},
-		});
-		if (action.kind === "load-page") {
-			loadMoreMessages("backfill");
-			return;
-		}
-		expandWindow(action.turns);
-	}, [cachedEntry, options.sessionId, store, clearTimelineReveal, combinedMessages, controllerEnabled, expandWindow, findFallbackJumpRow, hasEarlierPages, highlightMessage, isLoadingMessagePage, isSurfaceLoading, loadMoreError, loadMoreMessages, ownerKey, pendingJump, scrollJumpTargetIntoView, scrolledWindowTurns]);
-
 	const isReadingRowFrozen = useCallback(() => flatTimelineRef.current?.isReadingPositionPending() === true, [flatTimelineRef]);
 	return {
 		timelineRef,
@@ -861,10 +673,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		loadNewerMessages: loadNewerByButton,
 		loadTimelinePage,
 		loadLatestTimelinePage: () => returnToLatest(),
-		noteScrollDirection: (direction) => {
-			jumpSettleInterruptedRef.current = true;
-			noteScrollDirection(direction);
-		},
+		noteScrollDirection,
 		isPagePending,
 		// 下一次「加载更多」是否触发 disk 轮次分页（窗口前还有历史）：
 		// 2026-11 轮次模型：runtime 会话一律按轮补页（无内存扩窗阶段），文案恒为「加载更多对话」
@@ -896,11 +705,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		readPinnedMessageIds,
 		isReadingRowFrozen,
 		settleFrozenRow: () => {
-			if (browsePinFrozenRef.current && !pendingJumpRef.current && !loadMoreAnchorRef.current) pinBrowseRow();
+			if (browsePinFrozenRef.current && !loadMoreAnchorRef.current) pinBrowseRow();
 		},
-		jumpAnchorMessageId,
-		/** 跳转在途：渲染层据此暂停贴底窗口压缩（流式期间点刻度时目标轮必须能挂上）。 */
-		jumpPending: pendingJump !== undefined,
 		knownEmpty,
 		reloadFromDisk,
 		startDshHostAndReload,

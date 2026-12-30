@@ -27,7 +27,6 @@ export interface TimelineScrollOwnershipOptions {
 	pinFallbackHeightRef: RefObject<number>;
 	readVisibleRowsRef: RefObject<() => VisibleTimelineRow[]>;
 	measurePinnedRowTop: (timeline: HTMLElement, messageId: string) => number | null;
-	pendingJumpRef: RefObject<unknown>;
 	sendMessageBaselineRef: RefObject<SendMessageBaseline | undefined>;
 	pendingSendScrollRef: RefObject<{ ownerKey: string; messageId: string } | undefined>;
 	positionedSendMessageRef: RefObject<string | undefined>;
@@ -78,7 +77,6 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		pinFallbackHeightRef,
 		readVisibleRowsRef,
 		measurePinnedRowTop,
-		pendingJumpRef,
 		sendMessageBaselineRef,
 		pendingSendScrollRef,
 		positionedSendMessageRef,
@@ -269,7 +267,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	const setAutoScrollFromScroller = useCallback(
 		(following: boolean, userRelock = false) => {
 			// 普通跟随快照不能覆盖跳转或浏览钉。引擎确认读者主动回底后，才允许结束这些事务。
-			if (!userRelock && shouldIgnoreFollowReport(following, Boolean(pendingJumpRef.current), browsePinRef.current !== null)) return;
+			if (!userRelock && shouldIgnoreFollowReport(following, false, browsePinRef.current !== null)) return;
 			// stopScroll 的迟到 onFollowChange(false) 不得覆盖发送动画的恢复跟随。
 			// 从历史浏览回到跟随时，先同步关闭旧浏览事务；不能等 autoScroll effect，
 			// 否则同一帧内的扩窗 rAF 或迟到分页仍可覆盖这次重锁。

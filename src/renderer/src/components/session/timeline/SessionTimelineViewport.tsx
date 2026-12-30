@@ -419,7 +419,7 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 				const row = findTimelineRevealRow(address, byEntry, byMessage);
 				if (row === undefined) return false;
 				const target = findVisibleTimelineTarget(row, tree, expanded);
-				return target !== undefined && (viewport.current?.scrollToRow(target, "start") ?? false);
+				return target !== undefined && (viewport.current?.scrollToRow(target, "start", true) ?? false);
 			},
 		}),
 		[branchKey, byEntry, byMessage, cancelRestoration, expanded, page.latest, readingStore, tree, tryPositionSubmission],

@@ -559,56 +559,56 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const isRenderableItem = useCallback((item: RenderMessage) => isRenderableTimelineItem(item), []);
 	const renderableRuns = useMemo(() => displayRuns.filter(isRenderableItem), [displayRuns, isRenderableItem]);
 	// 宿主插件按 entryId 导航：目标轮可能在虚拟区外（没有 DOM）。hook 派发渲染层事件，
-	// 这里转给 controller.jumpToMessage——它会挂起 pendingJump 并整表真实渲染后精确落位。
+	// 所有跳转经共享视口定位；已加载的目标不读盘，未加载的条目只读一页。
 	// 事件带 sessionId：插件刚 selectSession 时本组件可能还挂在旧会话，先存下来等切到位再跳。
 	const revealRequestRef = useRef<{ target: TimelineRevealTarget; sessionId: string; at: number } | null>(null);
 	const controllerRef = useRef(props.controller);
 	controllerRef.current = props.controller;
-	const pilotSearch = useRef<AbortController>(null);
-	const [queuedPilotReveal, setQueuedPilotReveal] = useState<{ sessionId: string; entryId: string; loaded: boolean }>();
-	const [loadingPilotSearch, setLoadingPilotSearch] = useState(false);
+	const entryRevealRequest = useRef<AbortController>(null);
+	const [queuedEntryReveal, setQueuedEntryReveal] = useState<{ sessionId: string; entryId: string; loaded: boolean }>();
+	const [loadingEntryReveal, setLoadingEntryReveal] = useState(false);
 	useLayoutEffect(() => {
-		setLoadingPilotSearch(false);
+		setLoadingEntryReveal(false);
 		return () => {
-			pilotSearch.current?.abort();
-			pilotSearch.current = null;
+			entryRevealRequest.current?.abort();
+			entryRevealRequest.current = null;
 		};
 	}, [sessionId]);
 	const revealEntry = useCallback(
 		(target: TimelineRevealTarget) => {
-			pilotSearch.current?.abort();
-			pilotSearch.current = null;
-			setQueuedPilotReveal(undefined);
-			setLoadingPilotSearch(false);
+			entryRevealRequest.current?.abort();
+			entryRevealRequest.current = null;
+			setQueuedEntryReveal(undefined);
+			setLoadingEntryReveal(false);
 			const viewport = viewportHandleRef.current;
 			if (!viewport || !sessionId) return;
 			if (!viewport.reveal(target)) {
 				const entryId = target.id;
 				if (target.kind === "message") {
 					// A render-model ID is not a disk cursor. Only source entry IDs can page unloaded history.
-					setQueuedPilotReveal({ sessionId, entryId, loaded: false });
+					setQueuedEntryReveal({ sessionId, entryId, loaded: false });
 					return;
 				}
 				const request = new AbortController();
-				pilotSearch.current = request;
-				setLoadingPilotSearch(true);
+				entryRevealRequest.current = request;
+				setLoadingEntryReveal(true);
 				void controllerRef.current.loadTimelineEntryPage(entryId, request.signal).then((result) => {
-					if (request.signal.aborted || pilotSearch.current !== request) return;
-					pilotSearch.current = null;
-					setLoadingPilotSearch(false);
-					if (result !== "superseded") setQueuedPilotReveal({ sessionId, entryId, loaded: result === "applied" });
+					if (request.signal.aborted || entryRevealRequest.current !== request) return;
+					entryRevealRequest.current = null;
+					setLoadingEntryReveal(false);
+					if (result !== "superseded") setQueuedEntryReveal({ sessionId, entryId, loaded: result === "applied" });
 				});
 			}
 		},
 		[sessionId],
 	);
 	useLayoutEffect(() => {
-		if (!queuedPilotReveal) return;
-		setQueuedPilotReveal(undefined);
-		const { sessionId: owner, entryId, loaded } = queuedPilotReveal;
+		if (!queuedEntryReveal) return;
+		setQueuedEntryReveal(undefined);
+		const { sessionId: owner, entryId, loaded } = queuedEntryReveal;
 		if (owner !== sessionId) return;
 		if (!loaded || !viewportHandleRef.current?.reveal({ kind: "entry", id: entryId })) props.onToast(t("timeline.loadFailed"));
-	}, [queuedPilotReveal, sessionId, props.onToast]);
+	}, [queuedEntryReveal, sessionId, props.onToast]);
 	useEffect(() => {
 		// 单测的极简 window 只有定时器（没有 addEventListener）：没有监听能力时直接跳过。
 		// 生产（Electron 渲染进程）一定有；不要在测试沙箱里造事件系统来迁就一个 effect。
@@ -844,10 +844,10 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		noteDirection: controller.noteScrollDirection,
 		warm: controller.warmTimelinePage,
 		isPagePending: controller.isPagePending,
-		navigationPending: loadingPilotSearch,
+		navigationPending: loadingEntryReveal,
 		restoreEntry: controller.loadTimelineEntryPage,
 		latest: controller.hasNewerMessages ? controller.loadLatestTimelinePage : undefined,
-		pending: isLoadingMoreMessages || loadingPilotSearch,
+		pending: isLoadingMoreMessages || loadingEntryReveal,
 		failure: controller.loadMoreError ?? undefined,
 	};
 	return (

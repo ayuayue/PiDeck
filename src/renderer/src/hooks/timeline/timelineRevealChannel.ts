@@ -15,6 +15,15 @@ export const REVEAL_TIMELINE_ENTRY_REDISPATCH_MS = 900;
 export type TimelineRevealDetail = { sessionId?: string; entryId?: string; messageId?: string };
 export type TimelineRevealTarget = { kind: "entry" | "message"; id: string };
 
+/** Search returns persisted entry IDs, while the in-session finder returns message IDs. */
+export function planSessionTimelineReveal(sessionId: string, id: string, messages: readonly { id: string; meta?: Readonly<Record<string, unknown>> }[]): TimelineRevealDetail {
+	if (messages.some((message) => message.meta?.entryId === id)) return { sessionId, entryId: id };
+	if (messages.some((message) => message.id === id)) return { sessionId, messageId: id };
+	const marker = "-history-";
+	const separator = id.indexOf(marker);
+	return { sessionId, entryId: separator >= 0 ? id.slice(separator + marker.length) : id };
+}
+
 export function timelineRevealTarget(detail: TimelineRevealDetail | undefined): TimelineRevealTarget | undefined {
 	if (!detail || Boolean(detail.entryId) === Boolean(detail.messageId)) return undefined;
 	if (detail.entryId) return { kind: "entry", id: detail.entryId };

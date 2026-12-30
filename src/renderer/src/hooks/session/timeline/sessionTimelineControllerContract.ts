@@ -79,9 +79,6 @@ export type SessionTimelineController = {
 	settleFrozenRow: () => void;
 	isReadingRowFrozen: () => boolean;
 	/** 跳转锚点（state）：窗口依它切到目标轮，ref 变化不会触发渲染。 */
-	jumpAnchorMessageId: string | null;
-	/** 跳转在途：贴底跟随的窗口压缩要让位，否则流式期间目标轮挂不上。 */
-	jumpPending: boolean;
 	/** 本栏粘住的空会话：预热写 filePath/dshSessionId 后仍不闪历史骨架。 */
 	knownEmpty: boolean;
 	/**

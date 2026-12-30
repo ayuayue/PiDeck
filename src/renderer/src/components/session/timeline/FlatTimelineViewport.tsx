@@ -24,7 +24,7 @@ import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
 import { TimelineViewportGeometryContext, useTimelineViewportGeometry } from "../../agents/timeline-viewport-geometry";
 
 export interface FlatTimelineViewportHandle {
-	scrollToRow(id: RowId, align?: TimelineRowAlignment): boolean;
+	scrollToRow(id: RowId, align?: TimelineRowAlignment, highlight?: boolean): boolean;
 	restoreAt(top: number): void;
 	readVisibleRowIds(): readonly RowId[];
 	followEnd(): void;
@@ -108,6 +108,8 @@ export function FlatTimelineViewport({
 	const column = useRef<HTMLDivElement>(null);
 	const observer = useRef<ResizeObserver | null>(null);
 	const rowElements = useRef(new Map<RowId, HTMLDivElement>());
+	const clearJumpHighlight = useRef<(() => void) | null>(null);
+	useLayoutEffect(() => () => clearJumpHighlight.current?.(), []);
 	const mountedSinceCommit = useRef(new Set<RowId>());
 	const rowIds = useRef(new WeakMap<Element, RowId>());
 	const [metrics, setMetrics] = useState({ height: 0, width: 0 });
@@ -116,7 +118,7 @@ export function FlatTimelineViewport({
 	const [samples, setMeasurements] = useState(createTimelineMeasurements);
 	const [sampledTop, setSampledTop] = useState(0);
 	const initialReadingApplied = useRef(false);
-	const [navigation, setNavigation] = useState<{ id: RowId; align: TimelineRowAlignment } | null>(null);
+	const [navigation, setNavigation] = useState<{ id: RowId; align: TimelineRowAlignment; highlight?: boolean } | null>(null);
 	// Rows ahead of a cold search hit may measure after the first jump.
 	// Keep the explicit target until a new physical scroll takes ownership.
 	const navigationAnchor = useRef<typeof navigation>(null);
@@ -325,7 +327,7 @@ export function FlatTimelineViewport({
 				setNavigation(null);
 				setFollowingEnd(true);
 			},
-			scrollToRow(id, align = "nearest") {
+			scrollToRow(id, align = "nearest", highlight = false) {
 				const size = viewport.current?.clientHeight ?? 0;
 				if (size <= 0 || lastPaint.current?.layout.topOf(id) === undefined) return false;
 				clearSubmission();
@@ -333,7 +335,7 @@ export function FlatTimelineViewport({
 				restoredReadingAnchor.current = null;
 				reflowAnchor.current = null;
 				stopFollowing();
-				setNavigation({ id, align });
+				setNavigation({ id, align, highlight });
 				return true;
 			},
 		}),
@@ -472,6 +474,20 @@ export function FlatTimelineViewport({
 		lastPaint.current = paint;
 		if (shouldApplyScroll) setSampledTop(element.scrollTop);
 		if (navigation) {
+			if (navigation.highlight && jump !== undefined) {
+				clearJumpHighlight.current?.();
+				const row = rowElements.current.get(navigation.id);
+				const target = row?.querySelector<HTMLElement>("[data-message-id]") ?? row;
+				if (target) {
+					target.classList.add("message-jump-highlight");
+					const finish = () => target.classList.remove("message-jump-highlight");
+					const timer = window.setTimeout(finish, 2000);
+					clearJumpHighlight.current = () => {
+						window.clearTimeout(timer);
+						finish();
+					};
+				}
+			}
 			navigationAnchor.current = jump !== undefined && navigation.align !== "nearest" ? navigation : null;
 			setNavigation(null);
 		} else if (navigationTarget && jump === undefined) {
