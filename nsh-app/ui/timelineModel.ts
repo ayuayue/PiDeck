@@ -401,6 +401,22 @@ function userPreview(message: UiMessage): string {
   return "空消息";
 }
 
+/** 仅用于各轮独立、结果按顺序拼接的计算。末轮的工具和通知可随正文一起变化。 */
+export function createTurnProjection<T extends UiMessage | TimelineEntry, R>(project: (rows: readonly T[]) => R[]) {
+  let history: readonly T[] = [];
+  let result: R[] = [];
+  return (rows: readonly T[]) => {
+    let start = Math.max(0, rows.length - 1);
+    while (start > 0 && rows[start].kind !== "user") start -= 1;
+    // 同 ID 的消息也会被修订；只有整个前缀引用未变才可复用。
+    if (start !== history.length || !history.every((row, i) => row === rows[i])) {
+      history = rows.slice(0, start);
+      result = project(history);
+    }
+    return start === 0 ? project(rows) : result.concat(project(rows.slice(start)));
+  };
+}
+
 /** 提取右侧会话刻度的每一轮次锚点（每个用户发言开启一轮）。 */
 export function extractTurnAnchors(entries: readonly TimelineEntry[]): TurnAnchor[] {
   const anchors: TurnAnchor[] = [];
@@ -437,6 +453,7 @@ export function extractTurnAnchors(entries: readonly TimelineEntry[]): TurnAncho
 export function sameTurnAnchors(previous: TurnAnchor[], next: TurnAnchor[]): boolean {
   return previous.length === next.length && previous.every((a, i) => {
     const b = next[i];
+    if (a === b) return true;
     return a.id === b.id && a.renderKey === b.renderKey && a.preview === b.preview &&
       a.timestamp === b.timestamp && a.streaming === b.streaming && a.hasError === b.hasError;
   });

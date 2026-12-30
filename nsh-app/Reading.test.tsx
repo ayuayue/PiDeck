@@ -1,11 +1,13 @@
 import { expect, open, test } from "nsh/test";
 import { coreApi } from "./ui/api";
+import { progressEvents } from "./ui/sessionProgress";
 import {
   buildTimelineEntries,
   buildTurnFileDiffLines,
   collectTurnFileChanges,
   computeRulerTickVisual,
   computeSendPinSpacer,
+  createTurnProjection,
   deriveLiveActivity,
   extractTurnAnchors,
   fitOneRow,
@@ -266,6 +268,42 @@ test("流式更新复用未变轮次，历史修订与活跃尾轮变化仍重�
   const revised = messages.map((m) => m.id === "b" ? { ...m, blocks: [{ type: "text" as const, text: "修订" }] } : m);
   expect(buildTimelineEntries(revised, { previous: next })).toEqual(buildTimelineEntries(revised));
   expect(buildTimelineEntries(messages.slice(1), { previous: next })).toEqual(buildTimelineEntries(messages.slice(1)));
+});
+
+test("流式追加复用历史刻度和进度，修订、前插和截断后仍与全量一致", () => {
+  const anchors = createTurnProjection(extractTurnAnchors);
+  const scanned: number[] = [];
+  const events = createTurnProjection((rows: readonly UiMessage[]) => {
+    scanned.push(rows.length);
+    return progressEvents(rows);
+  });
+  const history: UiMessage[] = [
+    { kind: "user", id: "u", text: "第一问" },
+    { kind: "assistant", id: "a", blocks: [{ type: "tool", id: "t", name: "todo", done: true }] },
+    { kind: "user", id: "v", text: "继续" },
+  ];
+  let previous = buildTimelineEntries(history);
+  const first = anchors(previous);
+  const verify = (messages: UiMessage[]) => {
+    previous = buildTimelineEntries(messages, { previous });
+    const next = anchors(previous);
+    expect(next).toEqual(extractTurnAnchors(previous));
+    expect(events(messages)).toEqual(progressEvents(messages));
+    return next;
+  };
+  const live: UiMessage = { kind: "assistant", id: "b", streaming: true, blocks: [{ type: "text", text: "回复" }] };
+  expect(verify([...history, live])[0]).toBe(first[0]);
+  const done: UiMessage = { ...live, streaming: false, blocks: [{ type: "tool", id: "b1", name: "Agent", done: true }] };
+  const rows: UiMessage[] = [...history, done, { kind: "notice", id: "n", tone: "danger", text: "失败" }];
+  scanned.length = 0;
+  expect(verify(rows)[1].hasError).toBe(true);
+  expect(scanned).toEqual([3]);
+  const revised = [{ ...history[0], text: "修订问题" }, { ...history[1], blocks: [] }, ...rows.slice(2)];
+  verify(revised);
+  verify([{ kind: "user", id: "older", text: "更早" }, ...revised]);
+  verify(history);
+  verify([done]);
+  verify([]);
 });
 
 test("长会话只挂载相邻两页，前后翻页保留交界消息", async () => {

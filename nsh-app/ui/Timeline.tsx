@@ -62,6 +62,7 @@ import {
   computeRulerTickVisual,
   computeSendPinSpacer,
   computeTimelinePaddingRight,
+  createTurnProjection,
   deriveLiveActivity,
   estimateFileChipWidth,
   extractTurnAnchors,
@@ -3282,8 +3283,8 @@ export function Timeline(props: {
     cleanup(() => cancelAnimationFrame(frame));
   });
 
-  // 流式正文变化时只检查已加载的轮次，刻度信息变化后才重建完整目录。
-  const anchors = computed(() => extractTurnAnchors(entries()), { equals: sameTurnAnchors });
+  const readAnchors = createTurnProjection(extractTurnAnchors);
+  const anchors = computed(() => readAnchors(entries()), { equals: sameTurnAnchors });
   const turns = computed(() => mergeTurnAnchors(anchors(), wb.historyTurns()));
   const turnIndex = computed(() => new Map(turns().map((turn) => [turn.id, turn.index])));
   const contentPaddingRight = computed(() =>
@@ -3317,7 +3318,8 @@ export function Timeline(props: {
     return ch > 0 && naturalContentHeight() > ch + 24 && sendSpacerHeight() === 0;
   });
 
-  const progressEventList = computed(() => progressEvents(wb.timeline()), {
+  const readProgress = createTurnProjection(progressEvents);
+  const progressEventList = computed(() => readProgress(wb.timeline()), {
     equals: (a, b) => a.length === b.length && a.every((event, i) => event === b[i]),
   });
   const sessionProgress = computed(() => deriveSessionProgress(progressEventList(), wb.todos()));
