@@ -12,7 +12,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "nsh-icon-lucide";
-import { GAP, SPACE, DARK, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, RADIUS, type Palette } from "./theme";
+import { GAP, LAYOUT, SPACE, DARK, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, RADIUS, type Palette } from "./theme";
 import type { LightboxImageItem, Workbench } from "./workbench";
 import { saveLightboxImage } from "./imageSave";
 import { tip } from "./widgets";
@@ -190,7 +190,7 @@ export function ImageLightboxView(props: {
       onCancel={props.onClose}
       onPressOutside={props.onClose}
       // 系统标题栏即使被 Overlay 遮住仍参与非客户区命中，工具栏必须在其下方。
-      style={{ top: currentWindow().titleBar().height, bottom: 0, left: 0, right: 0 }}
+      style={{ top: Math.max(LAYOUT.titleBarHeight, currentWindow().titleBar().height), bottom: 0, left: 0, right: 0 }}
     >
       <View
         style={{

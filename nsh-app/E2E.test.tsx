@@ -320,7 +320,8 @@ e2eTest("Composer @ 文件引用建议可筛选并插入路径", async (d) => {
   await d.tap("引用文件 README.md");
   await d.waitNoText("引用文件");
   await d.key("enter");
-  await d.waitIncludes("已收到：看看 @README.md");
+  // 带选择器读取时间线，NSH 会把内联文件链接还原到正文中的原位置。
+  await d.app.waitUntil(() => d.app.texts("id:timeline-column").some(text => text.includes("已收到：看看 @README.md。")));
 });
 
 e2eTest("后台会话在活动面板可见，重新挂载后结算并刷新完整历史", async (d) => {

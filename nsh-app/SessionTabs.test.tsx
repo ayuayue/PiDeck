@@ -145,6 +145,7 @@ test("会话标题栏收起管理操作，重启运行中的 Agent 须确认，�
   expect(app.shows("label:允许本次")).toBe(false);
   expect(app.texts()).toContain("继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。");
 
+  await app.press("label:关闭通知");
   await app.press("label:会话 修复登录");
   await app.waitUntil(() => app.texts().includes("只读"));
   await app.press("label:更多会话操作");

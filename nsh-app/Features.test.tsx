@@ -1,4 +1,11 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
+
+// 多次操作可叠放通知；断言反馈后再关闭，避免挡住右上角的下一次点击。
+async function dismissNotifications(app: App) {
+  while (app.shows("label:关闭通知")) {
+    await app.press("label:关闭通知 >> nth=0");
+  }
+}
 
 test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows", colorScheme: "light" });
@@ -54,6 +61,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("label:保存标题");
   await app.waitUntil(() => !app.shows("label:保存标题"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().includes("NSH 外壳改版"), { timeout: 4000 });
+  await dismissNotifications(app);
 
   await app.press("label:更多会话操作");
   await app.press("归档会话");
@@ -63,6 +71,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.waitUntil(() => app.shows("label:恢复已归档会话 NSH 外壳改版"), { timeout: 4000 });
   await app.press("label:恢复已归档会话 NSH 外壳改版");
   await app.waitUntil(() => !app.shows("label:恢复已归档会话 NSH 外壳改版"), { timeout: 4000 });
+  await dismissNotifications(app);
 
   await app.press("label:打开会话 NSH 外壳改版");
   await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
@@ -130,6 +139,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   // 关闭设置，打开 Git 面板：切换分支 → 两步确认丢弃单个文件 → 全部暂存 → 提交 → 干净
   await app.press("关闭设置");
   await app.waitUntil(() => !app.shows("label:关闭设置"));
+  await dismissNotifications(app);
   await app.press("Git");
   await app.waitUntil(() => app.texts().includes("全部暂存"), { timeout: 4000 });
 
@@ -138,16 +148,19 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("label:切换到分支 main");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已切换到分支 main")), { timeout: 4000 });
   await app.waitUntil(() => !app.shows("label:切换到分支 main"));
+  await dismissNotifications(app);
 
   await app.press("label:切换分支");
   await app.waitUntil(() => app.shows("label:切换到分支 nsh"), { timeout: 4000 });
   await app.press("label:切换到分支 nsh");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已切换到分支 nsh")), { timeout: 4000 });
+  await dismissNotifications(app);
 
   await app.press("label:丢弃 ui/AppShell.tsx");
   await app.waitUntil(() => app.shows("label:确认丢弃"), { timeout: 4000 });
   await app.press("label:确认丢弃");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已丢弃工作区改动")), { timeout: 4000 });
+  await dismissNotifications(app);
 
   await app.waitUntil(() => app.texts().includes("全部暂存"), { timeout: 4000 });
   await app.press("全部暂存");
@@ -231,6 +244,7 @@ test("git branch creation and discard all changes work end to end", async () => 
   await app.waitUntil(() => app.texts().some((text) => text.includes("已创建并切换到分支 feature/demo")), { timeout: 4000 });
   await app.waitUntil(() => !app.shows("label:创建并切换分支"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().includes("feature/demo"), { timeout: 4000 });
+  await dismissNotifications(app);
 
   // 全部丢弃：两步确认 → 清空暂存与工作区并删除未跟踪文件
   await app.press("label:全部丢弃");
@@ -388,6 +402,7 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await menuClosed();
   await app.waitUntil(() => app.texts().some((text) => text.includes("已复制会话：重构 PiDeck 副本")), { timeout: 4000 });
   await app.waitUntil(() => app.shows("label:会话 重构 PiDeck 副本"), { timeout: 4000 });
+  await dismissNotifications(app);
   await app.press("label:会话 重构 PiDeck 副本");
   await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
   await app.press("label:更多会话操作");
@@ -413,6 +428,7 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await app.waitUntil(() => app.texts().includes("已复制回复"), { timeout: 4000 });
   expect(app.clipboard()).toContain("已读取 `ui/AppShell.tsx`，三栏结构确认完毕。");
   expect(app.clipboard()).not.toContain("nsh check");
+  await dismissNotifications(app);
 
   // 会话内搜索：Ctrl+F 打开，统计命中并在匹配消息间循环切换
   await app.keyboard.press("mod+f");
@@ -438,7 +454,7 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await app.waitUntil(() => app.texts().some((text) => text.includes("已从此处分叉：重构 PiDeck · 分叉")), { timeout: 4000 });
   await app.waitUntil(() => app.shows("label:会话 重构 PiDeck · 分叉"), { timeout: 4000 });
   await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已读取 ui/AppShell.tsx，三栏结构确认完毕。")),
+    () => app.texts("id:timeline-column").some((text) => text.includes("已读取 ui/AppShell.tsx，三栏结构确认完毕。")),
     { timeout: 4000 },
   );
   expect(app.texts()).toContain("重构 PiDeck · 分叉");
@@ -541,10 +557,12 @@ test("terminal drawer runs commands, manages tabs, and file watcher refreshes ch
   await app.paste("label:终端命令输入", { text: "" });
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已退出，请重启终端")), { timeout: 4000 });
+  await dismissNotifications(app);
 
   // 重启终端：清空旧输出并可继续执行
   await app.press("label:重启终端");
   await app.waitUntil(() => app.shows("label:停止终端进程"), { timeout: 4000 });
+  await dismissNotifications(app);
   expect(app.texts().some((text) => text.includes("PiDeck Terminal Fixture 1.0"))).toBe(false);
   await app.paste("label:终端命令输入", { text: "version" });
   await app.keyboard.press("enter");

@@ -21,4 +21,4 @@ export const GAP = {
   region: SPACE.xxl, // 独立区域
 } as const;
 
-export const LAYOUT = { contentMax: 720, gutter: SPACE.gutter, actionMin: 288 } as const;
+export const LAYOUT = { titleBarHeight: 42, contentMax: 720, gutter: SPACE.gutter, actionMin: 288 } as const;
