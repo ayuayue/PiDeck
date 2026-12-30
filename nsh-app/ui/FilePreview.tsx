@@ -1,7 +1,8 @@
-import { effect, Image, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, Image, Scroll, signal, Text, View } from "nsh";
 import { Editor, Tab, Tabs, TextView } from "nsh/base";
 import type { FileContent, LocalImageData } from "./api";
 import { isImageFilePath, isLocalImageSrc } from "./fileLinks";
+import { parseManagedDocument } from "./markdownTable";
 import { documentUrl, fileUrl, linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { MarkdownImageNode, textViewStyles } from "./Timeline";
 import { SPACE, FONT_MONO, type Palette } from "./theme";
@@ -14,15 +15,19 @@ function DocumentPreview(props: PreviewProps) {
   const { wb, p, file } = props;
   const source = () => file().path;
   const html = () => /\.html?$/i.test(file().name);
-  const links = linkActions(wb, source);
+  const links = linkActions(wb, p, source);
+  const doc = computed(() => parseManagedDocument(file().content, { html: html() }));
   const styles = textViewStyles(p);
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
       <View style={{ paddingHorizontal: SPACE.lg, paddingBottom: SPACE.xl, paddingTop: SPACE.sm, minWidth: 0 }}>
         <TextView
           selectable
-          html={html() ? file().content : undefined}
-          markdown={html() ? undefined : file().content}
+          html={!doc() && html() ? file().content : undefined}
+          markdown={!doc() && !html() ? file().content : undefined}
+          document={doc()}
+          renderCustom={links.render}
+          onSelectionChange={links.selection}
           styles={{ ...styles, root: { ...styles.root, fontSize: 13, lineHeight: 21 } }}
           contextMenu={linkMenu}
           onLinkPress={links.press}

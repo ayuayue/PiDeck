@@ -3,7 +3,7 @@ import { TextView, type TextViewTable } from "nsh/base";
 import {
   computeTableLayout,
   MARKDOWN_TABLE_NODE,
-  parseMarkdownWithManagedTables,
+  parseManagedDocument,
 } from "./ui/markdownTable";
 
 const preview = () => open("./testing/MarkdownTablePreview.tsx", { width: 900, height: 820, platform: "windows" });
@@ -33,17 +33,27 @@ function collectMarkdownTables(nodes: any[], out: any[] = []): any[] {
   return out;
 }
 
-test("parseMarkdownWithManagedTables 仅在包含真实表格时转换，避免非表格正文开销", () => {
-  expect(parseMarkdownWithManagedTables("普通段落，没有表格", false)).toBeNull();
-  expect(parseMarkdownWithManagedTables("行内竖线 `a | b` 不是表格", false)).toBeNull();
+test("parseManagedDocument 只接管真实表格和文字链接，普通正文仍走原生路径", () => {
+  expect(parseManagedDocument("普通段落，没有表格", { tables: true })).toBeNull();
+  expect(parseManagedDocument("行内竖线 `a | b` 不是表格", { tables: true })).toBeNull();
 
   const md = `前文\n\n| 层次 | 适用改动 |\n| --- | --- |\n| 热更新 | 仅改前端 |\n\n> | 嵌套列 | 值 |\n> | --- | --- |\n> | A | B |`;
-  const doc = parseMarkdownWithManagedTables(md, false);
+  const doc = parseManagedDocument(md, { tables: true });
   expect(doc).not.toBeNull();
   const tableBlock = doc!.blocks.find((b) => b.type === "custom" && b.name === MARKDOWN_TABLE_NODE);
   expect(tableBlock).toBeDefined();
   const quote = doc!.blocks.find((b) => b.type === "blockquote");
   expect(quote && quote.type === "blockquote" && quote.children[0]?.type === "custom").toBe(true);
+});
+
+test("链接菜单保留嵌套路径和表格内联代码的复制文本，锚点和图片由 TextView 处理", () => {
+  const md = "> - [项目入口](src/main.ts:12)\n\n| 文件 |\n| --- |\n| [`README.md`](README.md) |";
+  const doc = parseManagedDocument(md);
+  expect(doc).not.toBeNull();
+  expect(TextView.plainText(doc!)).toBe(TextView.plainText(TextView.parse(md)));
+  const table = doc!.blocks[1];
+  expect(table.type === "table" && table.rows?.[0][0].content[0].type).toBe("custom");
+  expect(parseManagedDocument("[目录](#toc) ![示意图](logo.png)")).toBeNull();
 });
 
 test("computeTableLayout 按列内容分配比例并在超宽多列时切换到横滚方案", () => {

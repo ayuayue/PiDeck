@@ -1,4 +1,4 @@
-import { cleanup, effect, Image, keymap, Scroll, Text, View } from "nsh";
+import { computed, cleanup, effect, Image, keymap, Scroll, Text, View } from "nsh";
 import { Editor, TextView, type EditorRef } from "nsh/base";
 import {
   CircleAlert,
@@ -18,6 +18,7 @@ import { isEditorTabDirty as isDirty } from "./editorPaneState";
 import { FileIcon } from "./FileIcon";
 import { isLocalImageSrc } from "./fileLinks";
 import { Icon } from "./icon";
+import { parseManagedDocument } from "./markdownTable";
 import { documentUrl, fileUrl, linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { GitDiffView } from "./GitPanel";
 import { MarkdownImageNode, textViewStyles, TurnFileDiffView } from "./Timeline";
@@ -94,7 +95,8 @@ function EditorDocumentPreview(props: {
   const { wb, p, tab } = props;
   const source = () => tab().relativePath || tab().absolutePath || tab().displayPath;
   const html = () => /\.html?$/i.test(tab().name);
-  const links = linkActions(wb, source);
+  const links = linkActions(wb, p, source);
+  const doc = computed(() => parseManagedDocument(tab().content, { html: html() }));
   const styles = textViewStyles(p);
 
   return (
@@ -102,8 +104,11 @@ function EditorDocumentPreview(props: {
       <View style={{ paddingHorizontal: SPACE.xl, paddingVertical: SPACE.lg, minWidth: 0 }}>
         <TextView
           selectable
-          html={html() ? tab().content : undefined}
-          markdown={html() ? undefined : tab().content}
+          html={!doc() && html() ? tab().content : undefined}
+          markdown={!doc() && !html() ? tab().content : undefined}
+          document={doc()}
+          renderCustom={links.render}
+          onSelectionChange={links.selection}
           styles={{ ...styles, root: { ...styles.root, fontSize: 13.5, lineHeight: 22 } }}
           contextMenu={linkMenu}
           onLinkPress={links.press}

@@ -16,7 +16,7 @@ import {
 import {
   computeTableLayout,
   MARKDOWN_TABLE_NODE,
-  parseMarkdownWithManagedTables,
+  parseManagedDocument,
 } from "./markdownTable";
 import { Icon } from "./icon";
 import { FileIcon } from "./FileIcon";
@@ -691,6 +691,8 @@ function MarkdownTableNode(props: {
             renderImage={props.renderImage}
             onImagePress={props.onImagePress}
             contextMenu={linkMenu}
+            renderCustom={props.links.render}
+            onSelectionChange={props.links.selection}
             onContextMenuSelect={props.links.select}
             onLinkPress={props.links.press}
           />
@@ -713,6 +715,8 @@ function MarkdownTableNode(props: {
                   renderImage={props.renderImage}
                   onImagePress={props.onImagePress}
                   contextMenu={linkMenu}
+                  renderCustom={props.links.render}
+                  onSelectionChange={props.links.selection}
                   onContextMenuSelect={props.links.select}
                   onLinkPress={props.links.press}
                 />
@@ -751,7 +755,7 @@ function MarkdownSegmentView(props: {
 }) {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
   const linked = computed(() => linkifyLocalFilePaths(props.segment().block.text));
-  const managedDoc = computed(() => parseMarkdownWithManagedTables(linked(), props.segment().live));
+  const managedDoc = computed(() => parseManagedDocument(linked(), { streaming: props.segment().live, tables: true }));
 
   const renderImage = (image: TextViewImage, context: TextViewImageContext) => (
     <MarkdownImageNode
@@ -767,7 +771,7 @@ function MarkdownSegmentView(props: {
     props.onOpenImage(image, props.segment().block.text);
   };
 
-  const links = linkActions(props.wb);
+  const links = linkActions(props.wb, props.p);
 
   return (
     <View
@@ -811,8 +815,9 @@ function MarkdownSegmentView(props: {
               />
             );
           }
-          return <View />;
+          return links.render(node);
         }}
+        onSelectionChange={links.selection}
         renderImage={renderImage}
         onImagePress={onImagePress}
         contextMenu={linkMenu}
@@ -3813,7 +3818,9 @@ export function Timeline(props: {
                             {() => {
                               const userEntry = () => entry() as Extract<ReturnType<typeof entry>, { kind: "user" }>;
                               const message = () => userEntry().message;
-                              const userLinks = linkActions(wb);
+                              const userLinks = linkActions(wb, p);
+                              const linked = computed(() => linkifyLocalFilePaths(message().text ?? ""));
+                              const doc = computed(() => parseManagedDocument(linked()));
                               const userTextStyles = () => {
                                 const base = textViewStyles(p);
                                 return {
@@ -3863,7 +3870,10 @@ export function Timeline(props: {
                                     <If when={!!message().text}>
                                       <TextView
                                         selectable
-                                        markdown={linkifyLocalFilePaths(message().text ?? "")}
+                                        markdown={doc() ? undefined : linked()}
+                                        document={doc()}
+                                        renderCustom={userLinks.render}
+                                        onSelectionChange={userLinks.selection}
                                         styles={userTextStyles()}
                                         contextMenu={linkMenu}
                                         onLinkPress={userLinks.press}
