@@ -145,6 +145,26 @@ pub(crate) struct UsageSample {
     pub cost: Option<f64>,
 }
 
+impl UsageSample {
+    pub fn prompt_tokens(&self) -> Option<u64> {
+        self.input.map(|input| input.saturating_add(self.cache_read.unwrap_or(0))
+            .saturating_add(self.cache_write.unwrap_or(0)))
+            .or_else(|| self.total_tokens?.checked_sub(self.output?))
+            .filter(|&n| n > 0)
+    }
+
+    pub fn cache_hit_percent(&self) -> Option<f64> {
+        let read = self.cache_read?;
+        let prompt = self.prompt_tokens()?;
+        (read <= prompt).then(|| read as f64 / prompt as f64 * 100.0)
+    }
+
+    pub fn context_tokens(&self) -> Option<u64> {
+        self.total_tokens.filter(|&n| n > 0)
+            .or_else(|| Some(self.prompt_tokens()?.saturating_add(self.output.unwrap_or(0))))
+    }
+}
+
 pub(crate) fn extract_usage_sample(usage: &Value) -> Option<UsageSample> {
     let obj = usage.as_object()?;
     let cache = obj.get("cache").and_then(Value::as_object);
@@ -171,6 +191,14 @@ pub(crate) fn extract_usage_sample(usage: &Value) -> Option<UsageSample> {
         obj.get("cache_read_input_tokens"),
         cache.and_then(|c| c.get("read")),
     ]);
+    // OpenAI 的嵌套 cached_tokens 已包含在输入中，pi / Anthropic 的独立字段则不包含。
+    let (input, cache_read) = match (cache_read, pick_u64(&[
+        usage["prompt_tokens_details"].get("cached_tokens"),
+        usage["input_tokens_details"].get("cached_tokens"),
+    ])) {
+        (None, Some(read)) if input.is_some_and(|n| n >= read) => (input.map(|n| n - read), Some(read)),
+        _ => (input, cache_read),
+    };
     let cache_write = pick_u64(&[
         obj.get("cacheWrite"),
         obj.get("cache_write"),
@@ -226,12 +254,23 @@ struct SessionStats {
     context_tokens: Option<u64>,
     context_message_tokens: u64,
     cache_hit_latest: Option<f64>,
+    total_ms: Option<f64>,
     cache_hit_sum: f64,
     cache_hit_samples: usize,
 }
 
 impl SessionStats {
-    fn record_usage(&mut self, sample: &UsageSample, aborted_or_error: bool) {
+    fn record_call(&mut self, message: &Value) {
+        self.model_calls += 1;
+        let succeeded = !matches!(message["stopReason"].as_str(), Some("aborted" | "error"));
+        let sample = message.get("usage").and_then(extract_usage_sample);
+        if succeeded {
+            self.total_ms = pick_f64(&[message.get("durationMs")]);
+            self.cache_hit_latest = sample.as_ref().and_then(UsageSample::cache_hit_percent);
+            self.request_tokens = sample.as_ref().and_then(UsageSample::prompt_tokens);
+            self.context_tokens = sample.as_ref().and_then(UsageSample::context_tokens);
+        }
+        let Some(sample) = sample else { return };
         if let Some(n) = sample.input {
             self.has_input = true;
             self.input_tokens = self.input_tokens.saturating_add(n);
@@ -252,28 +291,9 @@ impl SessionStats {
             self.has_cost = true;
             self.cost += c;
         }
-        let prompt = sample.input.unwrap_or(0)
-            .saturating_add(sample.cache_read.unwrap_or(0))
-            .saturating_add(sample.cache_write.unwrap_or(0));
-        if prompt > 0 {
-            let hit = ((sample.cache_read.unwrap_or(0) as f64) / (prompt as f64) * 100.0).clamp(0.0, 100.0);
-            self.cache_hit_latest = Some(hit);
+        if let Some(hit) = sample.cache_hit_percent() {
             self.cache_hit_sum += hit;
             self.cache_hit_samples += 1;
-            if !aborted_or_error {
-                self.request_tokens = Some(prompt);
-                self.context_tokens = Some(prompt);
-            } else if self.request_tokens.is_none() {
-                self.request_tokens = Some(prompt);
-            }
-        } else if !aborted_or_error {
-            if let Some(total) = sample.total_tokens.filter(|&n| n > 0) {
-                let req = total.saturating_sub(sample.output.unwrap_or(0));
-                if req > 0 {
-                    self.request_tokens = Some(req);
-                    self.context_tokens = Some(req);
-                }
-            }
         }
     }
 
@@ -315,6 +335,7 @@ impl SessionStats {
             "contextTokens": self.context_tokens,
             "contextMessageTokens": context_msg,
             "cacheHitPercent": self.cache_hit_latest,
+            "totalMs": self.total_ms,
             "cacheHitAveragePercent": cache_hit_avg,
             "cacheHitSampleCount": self.cache_hit_samples,
             "cost": self.has_cost.then_some(self.cost),
@@ -706,12 +727,7 @@ fn project_session(file_path: &str, with_items: bool) -> Result<History, String>
                         }));
                     }
                     "assistant" => {
-                        stats.model_calls += 1;
-                        let stop_reason = message.get("stopReason").and_then(Value::as_str).unwrap_or_default();
-                        let aborted_or_error = matches!(stop_reason, "aborted" | "error");
-                        if let Some(usage) = message.get("usage").and_then(extract_usage_sample) {
-                            stats.record_usage(&usage, aborted_or_error);
-                        }
+                        stats.record_call(message);
                         if !with_items { continue; }
                         let blocks = normalize_assistant_blocks(message);
                         let index = items.len();
@@ -834,10 +850,7 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
                 items.push(json!({ "kind": "user", "id": id, "text": text, "timestamp": timestamp }));
             }
             "assistant" => {
-                stats.model_calls += 1;
-                if let Some(usage) = message.get("usage").and_then(extract_usage_sample) {
-                    stats.record_usage(&usage, false);
-                }
+                stats.record_call(message);
                 let mut blocks: Vec<Value> = Vec::new();
                 let thinking = message.get("thinking").and_then(Value::as_str).unwrap_or_default();
                 if !thinking.trim().is_empty() {
@@ -1143,6 +1156,28 @@ mod tests {
     }
 
     #[test]
+    fn usage_metrics_distinguish_nested_cache_misses_and_missing_samples() {
+        for usage in [
+            json!({"input": 10, "cacheRead": 80, "cacheWrite": 10}),
+            json!({"input_tokens": 20, "cache_read_input_tokens": 80}),
+            json!({"prompt_tokens": 100, "prompt_tokens_details":{"cached_tokens":80}}),
+            json!({"input_tokens": 100, "input_tokens_details":{"cached_tokens":80}}),
+        ] {
+            let sample = extract_usage_sample(&usage).unwrap();
+            assert_eq!(sample.prompt_tokens(), Some(100));
+            assert_eq!(sample.cache_hit_percent(), Some(80.0));
+        }
+        let mut stats = SessionStats::default();
+        stats.record_call(&json!({"durationMs": 300, "usage":{"input":20,"cacheRead":0}}));
+        assert_eq!(stats.cache_hit_latest, Some(0.0));
+        assert_eq!(stats.total_ms, Some(300.0));
+        stats.record_call(&json!({"usage":{"input":20}}));
+        assert_eq!(stats.cache_hit_latest, None);
+        assert_eq!(stats.total_ms, None);
+        assert_eq!(stats.cache_hit_samples, 1);
+    }
+
+    #[test]
     fn aggregates_session_stats_usage_cache_and_compaction() {
         let file = temp_file("stats");
         let path = file.to_str().unwrap();
@@ -1167,7 +1202,8 @@ mod tests {
         assert_eq!(stats["cacheTotal"], json!(8500));
         assert_eq!(stats["totalTokens"], json!(10620));
         assert_eq!(stats["requestTokens"], json!(5000));
-        assert_eq!(stats["contextTokens"], json!(5000));
+        assert_eq!(stats["contextTokens"], json!(5300));
+        assert_eq!(stats["cacheHitPercent"], json!(90.0));
         assert_eq!(stats["cacheHitSampleCount"], json!(3));
         assert!((stats["cost"].as_f64().unwrap() - 0.02).abs() < 1e-9);
         assert!(stats["contextMessageTokens"].as_u64().unwrap() > 0);

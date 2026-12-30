@@ -104,6 +104,8 @@ pub struct SettingsFile {
     /// 用户收藏的模型键列表（格式：`provider/modelId`，保留收藏顺序）。
     #[serde(default)]
     pub favorite_models: Vec<String>,
+    #[serde(default)]
+    pub composer_metric: Option<String>,
     /// 默认外部编辑器 ID（空字符串表示自动使用检测到的首个编辑器）。
     #[serde(default)]
     pub default_editor_id: String,
@@ -236,6 +238,7 @@ impl Default for SettingsFile {
             theme: default_theme(),
             ui_plugin_prefs: BTreeMap::new(),
             favorite_models: Vec::new(),
+            composer_metric: None,
             default_editor_id: String::new(),
             editor_open_mode: default_editor_open_mode(),
             idle_runtime_auto_release: true,
@@ -676,6 +679,12 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
             .collect();
         settings.favorite_models = normalize_favorite_models(raw);
     }
+    if let Some(metric) = payload.get("composerMetric").and_then(Value::as_str) {
+        if !matches!(metric, "context" | "used" | "total" | "cache" | "speed" | "ttft" | "cost" | "ring") {
+            return Err("未知常驻用量指标".to_owned());
+        }
+        settings.composer_metric = Some(metric.to_owned());
+    }
     if let Some(editor_id) = payload.get("defaultEditorId").and_then(Value::as_str) {
         settings.default_editor_id = editor_id.trim().to_owned();
     }
@@ -774,6 +783,7 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "theme": settings.theme,
             "uiPluginPrefs": settings.ui_plugin_prefs,
             "favoriteModels": settings.favorite_models,
+            "composerMetric": settings.composer_metric.as_deref().unwrap_or("context"),
             "defaultEditorId": settings.default_editor_id,
             "editorOpenMode": settings.editor_open_mode,
             "idleRuntimeAutoRelease": settings.idle_runtime_auto_release,
@@ -870,6 +880,17 @@ mod tests {
         let reloaded = load(&dir);
         assert_eq!(reloaded.default_backend, "pi");
         assert!(reloaded.default_acp_tool_id.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn composer_metric_is_global_and_validated() {
+        let dir = temp_state();
+        let read = || settings_payload(&dir, &dir)["settings"]["composerMetric"].clone();
+        assert_eq!(read(), "context");
+        update_prefs(&dir, &json!({ "composerMetric": "ttft" })).unwrap();
+        assert!(update_prefs(&dir, &json!({ "composerMetric": "invalid" })).is_err());
+        assert_eq!(read(), "ttft");
         let _ = fs::remove_dir_all(&dir);
     }
 

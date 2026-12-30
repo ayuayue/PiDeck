@@ -81,15 +81,15 @@ export function mergeSessionStats(
       : finiteNonNeg(history.contextPercent),
     contextMessageTokens:
       finitePos(live.contextMessageTokens) ?? finitePos(history.contextMessageTokens),
-    cacheHitPercent: finiteNonNeg(live.cacheHitPercent) ?? finiteNonNeg(history.cacheHitPercent),
+    cacheHitPercent: finiteNonNeg(live.cacheHitPercent === undefined ? history.cacheHitPercent : live.cacheHitPercent),
     cacheHitAveragePercent:
       finiteNonNeg(live.cacheHitAveragePercent) ?? finiteNonNeg(history.cacheHitAveragePercent),
     cacheHitSampleCount: pickMax(history.cacheHitSampleCount, live.cacheHitSampleCount),
     cost: finiteNonNeg(live.cost) ?? finiteNonNeg(history.cost),
-    ttftMs: finiteNonNeg(live.ttftMs) ?? finiteNonNeg(history.ttftMs),
-    totalMs: finiteNonNeg(live.totalMs) ?? finiteNonNeg(history.totalMs),
-    tps: finitePos(live.tps) ?? finitePos(history.tps),
-    endToEndTps: finitePos(live.endToEndTps) ?? finitePos(history.endToEndTps),
+    ttftMs: finiteNonNeg(live.ttftMs === undefined ? history.ttftMs : live.ttftMs),
+    totalMs: finiteNonNeg(live.totalMs === undefined ? history.totalMs : live.totalMs),
+    tps: finitePos(live.tps === undefined ? history.tps : live.tps),
+    endToEndTps: finitePos(live.endToEndTps === undefined ? history.endToEndTps : live.endToEndTps),
     sessionTps: finitePos(live.sessionTps) ?? finitePos(history.sessionTps),
   };
 }
@@ -119,7 +119,7 @@ export function computeMetricsSnapshot(
       ? (inputTokens ?? 0) + (outputTokens ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0)
       : null);
   const requestTokens = finitePos(s?.requestTokens);
-  const contextTokens = finitePos(s?.contextTokens);
+  const contextTokens = finiteNonNeg(s?.contextTokens);
   const contextWindow = finitePos(s?.contextWindow) ?? finitePos(model?.contextWindow);
   const contextMessageTokens = finitePos(s?.contextMessageTokens);
 

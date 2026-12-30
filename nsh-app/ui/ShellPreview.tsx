@@ -193,6 +193,8 @@ const sessionContent: Record<string, string> = {
 const historyByFile: Record<string, HistoryResponse> = {
   "C:\\sessions\\s1.jsonl": {
     sessionId: "s1",
+    stats: { contextTokens: 40960, contextWindow: 128000, inputTokens: 8000, outputTokens: 2000,
+      cacheRead: 92000, cacheWrite: 0, cacheHitPercent: 92, cost: 0.36, ttftMs: 420, totalMs: 4420, tps: 86.5 },
     todos: [
       { id: "1", status: "completed", text: "补齐会话时间线" },
       { id: "2", status: "running", text: "接入文件抽屉" },
@@ -1389,6 +1391,7 @@ const api: PideckApi = {
     if (typeof patch.piWslDistro === "string") fixturePrefs.piWslDistro = patch.piWslDistro.trim();
     if (typeof patch.piWslExecutablePath === "string") fixturePrefs.piWslExecutablePath = patch.piWslExecutablePath.trim();
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
+    if (typeof patch.composerMetric === "string") fixturePrefs.composerMetric = patch.composerMetric as AppSettings["composerMetric"];
     if (patch.uiPluginPrefs) fixturePrefs.uiPluginPrefs = patch.uiPluginPrefs as AppSettings["uiPluginPrefs"];
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
     if (typeof patch.editorOpenMode === "string") {

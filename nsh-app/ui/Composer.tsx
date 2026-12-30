@@ -19,7 +19,6 @@ import {
   Monitor,
   Pencil,
   Square,
-  Target,
   Terminal,
   X,
 } from "nsh-icon-lucide";
@@ -34,9 +33,10 @@ import {
   ThinkingDropdown,
   thinkingOptions,
 } from "./ComposerPickers";
-import { GoalBanner, goalStatusTone } from "./GoalPanel";
+import { GoalBanner } from "./GoalPanel";
+import { ComposerMode } from "./ComposerMode";
+import { ComposerUsage } from "./ComposerUsage";
 import { ComputerPanel } from "./ComputerUse";
-import { computeGoalProgress, goalStatusLabel } from "./goalMode";
 import type { Palette } from "./theme";
 import { CONTROL, GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, TABULAR_NUMS, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
@@ -436,7 +436,7 @@ export function Composer(props: {
   const savingPaste = sessionTask();
   let disposed = false;
   cleanup(() => { disposed = true; });
-  const ready = () => !savingPaste() && !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
+  const ready = () => !wb.switchingMode() && !savingPaste() && !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
   const running = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.compacting();
   const canQueue = () => running() && !wb.chat.stopping() && !wb.chat.permission();
   const interruptLabel = () => wb.usesAcp() ? "打断并发送" : "下次调用";
@@ -1362,6 +1362,7 @@ export function Composer(props: {
               )}
             </If>
 
+            <ComposerMode wb={wb} p={p} compact={toolbarWidth() < LAYOUT.actionMin + CONTROL.lg * 4} disabled={props.disabled} />
             <View style={{ flex: 1, minWidth: 0 }} />
 
             {/* 发送 / 停止 */}
@@ -1466,7 +1467,7 @@ export function Composer(props: {
         </View>
         </View>
 
-        {/* 输入框底部上下文条：Git 分支（快捷切换）、项目目录与目标模式，释放输入卡内空间 */}
+        {/* 输入框底部上下文条：Git 分支（快捷切换）、项目目录与会话用量 */}
         <View
           testID="composer-context-bar"
           style={{
@@ -1537,67 +1538,7 @@ export function Composer(props: {
             )}
           </If>
 
-          {/* 目标模式触发器 */}
-          {(() => {
-            const goal = () => wb.currentGoal();
-            const tone = () => (goal() ? goalStatusTone(p, goal()!.status) : null);
-            const label = () => {
-              const g = goal();
-              if (!g) return "目标模式";
-              const prog = computeGoalProgress(g);
-              if (g.status === "active") {
-                return prog.totalSteps > 0 ? `目标 ${prog.doneSteps}/${prog.totalSteps}` : `目标 · ${prog.turnLabel}`;
-              }
-              return goalStatusLabel(g.status);
-            };
-            const tipText = () => {
-              const g = goal();
-              if (!g) return "开启目标模式（Ctrl+Shift+G · 或输入 /goal）";
-              return `编辑目标：${g.goal}（${goalStatusLabel(g.status)}）`;
-            };
-            return (
-              <View
-                testID="composer-goal-trigger"
-                role="button"
-                accessible
-                accessibilityLabel={goal() ? "编辑当前目标" : "开启目标模式"}
-                tooltip={tip(p, tipText())}
-                onPress={() => {
-                  if (!props.disabled) wb.openGoalDialog(goal() ? "edit" : "create");
-                }}
-                style={{
-                  height: 24,
-                  paddingHorizontal: SPACE.sm,
-                  borderRadius: 7,
-                  borderCurve: "continuous",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: GAP.tight,
-                  backgroundColor: tone() ? tone()!.bg : "transparent",
-                  borderWidth: 1,
-                  borderColor: tone() ? tone()!.border : "transparent",
-                  opacity: props.disabled ? 0.5 : 1,
-                  flexShrink: 0,
-                  ...EASE_OUT,
-                }}
-                hoverStyle={{ backgroundColor: props.disabled ? "transparent" : tone() ? tone()!.bg : p.ashHover }}
-                activeStyle={{ backgroundColor: props.disabled ? "transparent" : p.ashActive }}
-              >
-                <Icon icon={Target} size={12} style={{ color: tone() ? tone()!.fg : p.graphite, flexShrink: 0 }} />
-                <Text
-                  style={{
-                    fontSize: TYPE.micro,
-                    lineHeight: 15,
-                    fontWeight: goal() ? 600 : 500,
-                    color: tone() ? tone()!.fg : p.slate,
-                    fontFamily: FONT_SANS,
-                  }}
-                >
-                  {label()}
-                </Text>
-              </View>
-            );
-          })()}
+          <ComposerUsage wb={wb} p={p} compact={toolbarWidth() < LAYOUT.actionMin + CONTROL.lg * 5} disabled={props.disabled} />
         </View>
       </View>
     </View>

@@ -462,6 +462,9 @@ export interface Workbench {
   applyModelCatalog: (res: ModelCatalogResponse) => void;
 
   goals: Signal<Record<string, SessionGoal>>;
+  switchingMode: () => boolean;
+  switchMode: (mode: "normal" | "plan" | "goal") => Promise<void>;
+  planCommand: () => string | undefined;
   currentGoal: () => SessionGoal | null;
   goalForSession: (sessionId: string) => SessionGoal | null;
   goalDialog: Signal<{ mode: "create" | "edit" } | null>;
@@ -1842,6 +1845,53 @@ export function createWorkbench(
       // 目标状态恢复失败不阻塞工作台启动。
     }
   }
+  const switchingMode = signal(false);
+  const planCommand = () => chat.commands().find(cmd => cmd.description?.startsWith("进入只读规划模式"))?.name;
+  let modeRevision = 0;
+  async function switchMode(mode: "normal" | "plan" | "goal") {
+    if (switchingMode() || (mode === "plan" && usesAcp())) return;
+    const goal = currentGoal();
+    if (mode === "goal" && !chat.planning()) return openGoalDialog();
+    if (mode !== "goal" && (goal?.status === "active" || goal?.status === "blocked")) {
+      if (chat.streaming() || chat.sending()) {
+        showToast("请先暂停当前目标再切换模式", "info");
+        return;
+      }
+      await pauseGoal();
+    }
+    const enabled = mode === "plan";
+    if (enabled === chat.planning()) return;
+    if (sendBlocked() || chat.dialog() || chat.retry() || queued().length) {
+      showToast("请先结束当前回复并处理排队消息", "info");
+      return;
+    }
+    switchingMode.set(true);
+    warmupEngine(true);
+    const seq = openSeq;
+    try {
+      if (openPromise && !await openPromise) return;
+      if (seq !== openSeq) return;
+      const runtime = chat.runtimeId();
+      const command = planCommand();
+      if (!command || runtime === null || chat.status() !== "ready" || sendBlocked()) {
+        throw new Error("当前 pi 未就绪或不支持只读计划，请稍后重试");
+      }
+      // 只发给当前运行时注册的只读命令，不占用输入草稿，也不把切换写进聊天记录。
+      const result = await api.chatSend(`/${command} ${enabled ? "on" : "off"}`, undefined, runtime, "pi");
+      if (seq !== openSeq) return;
+      if (!result.ok || result.disposition !== "handled") throw new Error("pi 未处理模式切换");
+      const { state } = await api.chatPoll(chat.cursor(), runtime);
+      if (seq !== openSeq) return;
+      if (state.planning !== enabled) throw new Error("pi 未确认模式切换，请重试");
+      modeRevision++;
+      chat.planning.set(enabled);
+      if (mode === "goal") openGoalDialog();
+    } catch (error) {
+      if (seq === openSeq) showToast(errorMessage(error), "danger");
+    } finally {
+      if (seq === openSeq) switchingMode.set(false);
+    }
+  }
   function openGoalDialog(mode?: "create" | "edit") {
     const resolved = mode ?? (currentGoal() ? "edit" : "create");
     goalDialog.set({ mode: resolved });
@@ -1874,7 +1924,11 @@ export function createWorkbench(
   async function dispatchGoalPrompt(goal: SessionGoal, mode: "start" | "continue" | "restart") {
     const key = goalOwnerKey();
     if (!key || currentGoal()?.id !== goal.id || goal.status !== "active") return;
-    if (busy() || chat.retry() || (view() === "session" && historyStatus() === "loading")) {
+    if (chat.planning()) {
+      pauseGoalWithReason(key, "只读规划中，请退出计划模式后继续目标");
+      return;
+    }
+    if (switchingMode() || busy() || chat.retry() || (view() === "session" && historyStatus() === "loading")) {
       scheduleGoalContinue(goal, mode);
       return;
     }
@@ -3674,8 +3728,12 @@ export function createWorkbench(
 
   // 旧轮询可能在回答成功后返回，不能重新展示已答的卡片。
   let answeredId = "";
-  function applyChatState(state: ChatState) {
-    chat.planning.set(!!state.planning);
+  function applyChatState(state: ChatState, revision = modeRevision) {
+    if (revision === modeRevision) {
+      chat.planning.set(!!state.planning);
+      const key = goalOwnerKey();
+      if (state.planning && key) pauseGoalWithReason(key, "已进入只读计划模式");
+    }
     runtimeCompacting.set(!!state.compacting);
     const dialog = state.streaming && state.dialog?.id !== answeredId ? state.dialog ?? null : null;
     if (chat.dialog()?.id !== dialog?.id) chat.dialog.set(dialog);
@@ -3958,6 +4016,7 @@ export function createWorkbench(
     chat.dialog.set(null);
     chat.answering.set(false);
     chat.planning.set(false);
+    switchingMode.set(false);
     chat.engineId.set(null);
     chat.runtimeId.set(null);
     chat.cursor.set(0);
@@ -4706,9 +4765,10 @@ export function createWorkbench(
     const turn = sendSeq;
     void refreshRuntimes();
     try {
+      const modeAtSync = modeRevision;
       const res = await api.chatSync(chat.runtimeId() ?? undefined);
       if (seq !== openSeq) return;
-      if (turn === sendSeq) applyChatState(res.state);
+      if (turn === sendSeq) applyChatState(res.state, modeAtSync);
       else applyChatIdentity(res.state);
     } catch {
       // pi 可能刚好退出；保留当前界面状态。
@@ -4799,6 +4859,7 @@ export function createWorkbench(
     try {
       const targetRuntime = chat.runtimeId() ?? undefined;
       const revision = computerRevision;
+      const modeAtPoll = modeRevision;
       const res = targetRuntime !== undefined ? await api.chatPoll(chat.cursor(), targetRuntime) : await api.chatPoll(chat.cursor());
       if (seq !== openSeq) return;
       // 指令完成之前发出的 poll 仍可推进聊天，但不能恢复已经处理的审批。
@@ -4858,7 +4919,7 @@ export function createWorkbench(
           applyEvent(ev);
         }
       }
-      applyChatState(res.state);
+      applyChatState(res.state, modeAtPoll);
       if (pollTimer !== undefined) {
         const idle = !res.events.length && res.state.status === "ready" && !busy() && !pendingSend && !chat.retry();
         ensurePolling(idle ? 500 : activePollMs);
@@ -6048,6 +6109,7 @@ export function createWorkbench(
     recalled?: string,
     options?: { internalGoal?: boolean },
   ) {
+    if (switchingMode()) return;
     const rejectDestination = (reason: string) => {
       const key = goalOwnerKey();
       if (options?.internalGoal && key) pauseGoalWithReason(key, reason);
@@ -7766,6 +7828,9 @@ export function createWorkbench(
     syncModelCatalog,
     applyModelCatalog,
     goals,
+    switchingMode,
+    switchMode,
+    planCommand,
     currentGoal,
     goalForSession,
     goalDialog,

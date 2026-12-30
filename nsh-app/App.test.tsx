@@ -58,7 +58,7 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
   expect(wide.resume.x - (wide.create.x + wide.create.width)).toBe(GAP.group);
 });
 
-test("输入工具栏与底部上下文条在窄宽往返时保持控件分组，发送按钮、Git 分支与目标模式不被挤出", async () => {
+test("输入工具栏与底部上下文条在窄宽往返时保持控件分组，发送按钮、模式、Git 分支与用量不被挤出", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitFor("label:切换模型");
   await app.waitFor("id:composer-git-branch");
@@ -72,22 +72,25 @@ test("输入工具栏与底部上下文条在窄宽往返时保持控件分组�
     const send = app.layout("label:输入消息后可发送");
     const contextBar = app.layout("id:composer-context-bar");
     const gitBranch = app.layout("id:composer-git-branch");
-    const goal = app.layout("id:composer-goal-trigger");
-    if (!card || !image || !model || !thinking || !send || !contextBar || !gitBranch || !goal) {
+    const mode = app.layout("id:composer-mode");
+    const usage = app.layout("id:composer-usage");
+    if (!card || !image || !model || !thinking || !send || !contextBar || !gitBranch || !mode || !usage) {
       throw new Error("缺少输入工具栏或底部上下文条控件");
     }
     // 默认短模型名在窄窗口也要显示完整，不能靠截字给分组腾空间。
     modelWidth ??= model.width;
     expect(model.width).toBe(modelWidth);
     expect(model.x - image.x - image.width).toBe(GAP.group);
-    expect(thinking.x - model.x - model.width).toBe(GAP.related);
-    expect(send.x - thinking.x - thinking.width).toBeGreaterThanOrEqual(GAP.group);
+    // 原生缩放后坐标有浮点尾差（如 8.000015）。
+    expect(Math.abs(thinking.x - model.x - model.width - GAP.related)).toBeLessThan(0.001);
+    expect(mode.x - thinking.x - thinking.width).toBeGreaterThanOrEqual(GAP.related);
+    expect(send.x - mode.x - mode.width).toBeGreaterThanOrEqual(GAP.group);
     expect(send.x + send.width).toBeLessThanOrEqual(card.x + card.width - SPACE.sm);
-    // 底部上下文条紧贴输入框下方，左放 Git 分支、右放目标模式，不超出输入卡左右边界。
+    // 底部上下文条紧贴输入框下方，左放 Git 分支、右放用量，不超出输入卡左右边界。
     expect(contextBar.y).toBeGreaterThanOrEqual(card.y + card.height);
     expect(gitBranch.x).toBeGreaterThanOrEqual(card.x);
-    expect(goal.x).toBeGreaterThan(gitBranch.x + gitBranch.width);
-    expect(goal.x + goal.width).toBeLessThanOrEqual(card.x + card.width);
+    expect(usage.x).toBeGreaterThan(gitBranch.x + gitBranch.width);
+    expect(usage.x + usage.width).toBeLessThanOrEqual(card.x + card.width);
   }
 
   // 点击输入框旁的 Git 分支弹出切换列表，可直接切换分支。

@@ -2012,6 +2012,7 @@ fn normalize_event(msg: &Value) -> Option<Value> {
                 "stopReason": message.get("stopReason").cloned().unwrap_or(Value::Null),
                 "errorMessage": message.get("errorMessage").cloned().unwrap_or(Value::Null),
                 "usage": message.get("usage").cloned().unwrap_or(Value::Null),
+                "durationMs": message["durationMs"].as_f64(),
             }))
         }
         "tool_execution_start" => {
@@ -2526,6 +2527,30 @@ impl LiveTurn {
     }
 }
 
+// turn_start 早于网络请求；message_start 可能已收到首包，不能拿它作为计时起点。
+#[derive(Default)]
+struct CallClock {
+    started: Option<Instant>,
+    first: Option<Instant>,
+    last: Option<Instant>,
+}
+
+impl CallClock {
+    fn observe(&mut self, msg: &Value, at: Instant) {
+        if msg["type"] == "turn_start" {
+            *self = Self { started: Some(at), ..Default::default() };
+            return;
+        }
+        let ev = &msg["assistantMessageEvent"];
+        if matches!(ev["type"].as_str(), Some("text_delta" | "thinking_delta" | "toolcall_delta"))
+            && ev["delta"].as_str().is_some_and(|delta| !delta.is_empty())
+        {
+            self.first.get_or_insert(at);
+            self.last = Some(at);
+        }
+    }
+}
+
 #[derive(Default)]
 struct LiveStats {
     turns: usize,
@@ -2551,8 +2576,7 @@ struct LiveStats {
     tps: Option<f64>,
     end_to_end_tps: Option<f64>,
     session_tps: Option<f64>,
-    turn_started_at: Option<f64>,
-    first_token_at: Option<f64>,
+    clock: CallClock,
     session_output_tokens: u64,
     session_stream_ms: f64,
 }
@@ -2579,120 +2603,93 @@ impl LiveStats {
 
     fn on_user_send(&mut self) {
         self.turns += 1;
-        self.turn_started_at = Some(now_ms());
-        self.first_token_at = None;
-    }
-
-    fn on_turn_start(&mut self) {
-        if self.turn_started_at.is_none() {
-            self.turn_started_at = Some(now_ms());
-        }
-        self.first_token_at = None;
-    }
-
-    fn on_first_token(&mut self) {
-        if self.turn_started_at.is_some() && self.first_token_at.is_none() {
-            self.first_token_at = Some(now_ms());
-        }
+        self.clock = CallClock::default();
     }
 
     fn on_assistant_end(&mut self, event: &Value, model: Option<&Value>) {
         self.set_context_window_from_model(model);
-        let now = now_ms();
-        let started = self.turn_started_at.take();
-        let first_tok = self.first_token_at.take();
-        let stop_reason = event.get("stopReason").and_then(Value::as_str).unwrap_or_default();
-        let aborted_or_error = matches!(stop_reason, "aborted" | "error");
-        let mut reply_output: Option<u64> = None;
-
-        if let Some(usage_val) = event.get("usage").filter(|v| v.is_object()) {
-            if let Some(sample) = crate::history::extract_usage_sample(usage_val) {
-                self.model_calls += 1;
-                if let Some(n) = sample.input {
-                    self.input_tokens = Some(self.input_tokens.unwrap_or(0).saturating_add(n));
-                }
-                if let Some(n) = sample.output {
-                    reply_output = Some(n);
-                    self.output_tokens = Some(self.output_tokens.unwrap_or(0).saturating_add(n));
-                }
-                if let Some(n) = sample.cache_read {
-                    self.cache_read = Some(self.cache_read.unwrap_or(0).saturating_add(n));
-                }
-                if let Some(n) = sample.cache_write {
-                    self.cache_write = Some(self.cache_write.unwrap_or(0).saturating_add(n));
-                }
-                if self.cache_read.is_some() || self.cache_write.is_some() {
-                    self.cache_total = Some(self.cache_read.unwrap_or(0).saturating_add(self.cache_write.unwrap_or(0)));
-                }
-                if self.input_tokens.is_some()
-                    || self.output_tokens.is_some()
-                    || self.cache_read.is_some()
-                    || self.cache_write.is_some()
-                {
-                    self.total_tokens = Some(
-                        self.input_tokens
-                            .unwrap_or(0)
-                            .saturating_add(self.output_tokens.unwrap_or(0))
-                            .saturating_add(self.cache_read.unwrap_or(0))
-                            .saturating_add(self.cache_write.unwrap_or(0)),
-                    );
-                }
-                if let Some(c) = sample.cost {
-                    self.cost = Some(self.cost.unwrap_or(0.0) + c);
-                }
-                let prompt = sample
-                    .input
-                    .unwrap_or(0)
-                    .saturating_add(sample.cache_read.unwrap_or(0))
-                    .saturating_add(sample.cache_write.unwrap_or(0));
-                if prompt > 0 {
-                    let hit = ((sample.cache_read.unwrap_or(0) as f64) / (prompt as f64) * 100.0).clamp(0.0, 100.0);
-                    self.cache_hit_percent = Some(hit);
-                    self.cache_hit_sum += hit;
-                    self.cache_hit_sample_count += 1;
-                    self.cache_hit_average_percent =
-                        Some((self.cache_hit_sum / (self.cache_hit_sample_count as f64)).clamp(0.0, 100.0));
-                    if !aborted_or_error {
-                        self.request_tokens = Some(prompt);
-                        self.context_tokens = Some(prompt);
-                        self.recompute_context_percent();
-                    }
-                }
+        let clock = std::mem::take(&mut self.clock);
+        let failed = matches!(event["stopReason"].as_str(), Some("aborted" | "error"));
+        let sample = event.get("usage").and_then(crate::history::extract_usage_sample);
+        self.model_calls += 1;
+        if let Some(sample) = &sample {
+            if let Some(n) = sample.input {
+                self.input_tokens = Some(self.input_tokens.unwrap_or(0).saturating_add(n));
+            }
+            if let Some(n) = sample.output {
+                self.output_tokens = Some(self.output_tokens.unwrap_or(0).saturating_add(n));
+            }
+            if let Some(n) = sample.cache_read {
+                self.cache_read = Some(self.cache_read.unwrap_or(0).saturating_add(n));
+            }
+            if let Some(n) = sample.cache_write {
+                self.cache_write = Some(self.cache_write.unwrap_or(0).saturating_add(n));
+            }
+            if self.cache_read.is_some() || self.cache_write.is_some() {
+                self.cache_total = Some(self.cache_read.unwrap_or(0).saturating_add(self.cache_write.unwrap_or(0)));
+            }
+            if self.input_tokens.is_some()
+                || self.output_tokens.is_some()
+                || self.cache_read.is_some()
+                || self.cache_write.is_some()
+            {
+                self.total_tokens = Some(
+                    self.input_tokens
+                        .unwrap_or(0)
+                        .saturating_add(self.output_tokens.unwrap_or(0))
+                        .saturating_add(self.cache_read.unwrap_or(0))
+                        .saturating_add(self.cache_write.unwrap_or(0)),
+                );
+            }
+            if let Some(c) = sample.cost {
+                self.cost = Some(self.cost.unwrap_or(0.0) + c);
+            }
+            if let Some(hit) = sample.cache_hit_percent() {
+                self.cache_hit_sum += hit;
+                self.cache_hit_sample_count += 1;
+                self.cache_hit_average_percent = Some(self.cache_hit_sum / self.cache_hit_sample_count as f64);
             }
         }
-
-        if let Some(start) = started {
-            let total_ms = (now - start).max(0.0);
-            if total_ms > 0.0 {
-                self.total_ms = Some(total_ms);
-            }
-            if let Some(ft) = first_tok {
-                let ttft = (ft - start).max(0.0);
-                self.ttft_ms = Some(ttft);
-                if let Some(out) = reply_output.filter(|&n| n > 0) {
-                    let stream_ms = (now - ft).max(1.0);
-                    self.tps = Some((out as f64) / (stream_ms / 1000.0));
-                    self.session_output_tokens = self.session_output_tokens.saturating_add(out);
-                    self.session_stream_ms += stream_ms;
-                    if self.session_stream_ms > 0.0 {
-                        self.session_tps = Some((self.session_output_tokens as f64) / (self.session_stream_ms / 1000.0));
-                    }
-                }
-            }
-            if let Some(out) = reply_output.filter(|&n| n > 0) {
-                if total_ms > 0.0 {
-                    self.end_to_end_tps = Some((out as f64) / (total_ms / 1000.0));
-                }
-            }
-        }
+        // 失败仍计入累计消耗，但不能让重试、取消或缺字段拼出跨轮指标。
+        if failed { return; }
+        self.cache_hit_percent = sample.as_ref().and_then(|s| s.cache_hit_percent());
+        self.request_tokens = sample.as_ref().and_then(|s| s.prompt_tokens());
+        self.context_tokens = sample.as_ref().and_then(|s| s.context_tokens());
+        self.context_percent = None;
+        self.recompute_context_percent();
+        self.total_ms = event["durationMs"].as_f64().filter(|&ms| ms >= 0.0)
+            .or_else(|| clock.started.map(|start| start.elapsed().as_secs_f64() * 1000.0));
+        self.ttft_ms = clock.first.zip(clock.started)
+            .map(|(first, start)| first.duration_since(start).as_secs_f64() * 1000.0);
+        let output = sample.and_then(|s| s.output).filter(|&n| n > 0);
+        self.end_to_end_tps = output.zip(self.total_ms.filter(|&ms| ms > 0.0))
+            .map(|(out, ms)| out as f64 * 1000.0 / ms);
+        // 单包或同一毫秒内成批到达时无法测量流速，不能用 1ms 兜底制造尖峰。
+        let stream = clock.last.zip(clock.first).map(|(last, first)| last.duration_since(first))
+            .filter(|dt| dt.as_millis() > 0);
+        self.tps = output.zip(stream).map(|(out, dt)| {
+            self.session_output_tokens = self.session_output_tokens.saturating_add(out);
+            self.session_stream_ms += dt.as_secs_f64() * 1000.0;
+            self.session_tps = Some(self.session_output_tokens as f64 * 1000.0 / self.session_stream_ms);
+            out as f64 / dt.as_secs_f64()
+        });
     }
 
     fn apply_file_stats(&mut self, file_stats: &Value) {
+        if let Some(c) = file_stats.get("modelCalls").and_then(Value::as_u64) {
+            let calls = c as usize;
+            if calls < self.model_calls { return; }
+            if calls > self.model_calls {
+                // 磁盘上更新的调用没有本进程采集的流式时序。
+                self.ttft_ms = None;
+                self.tps = None;
+                self.end_to_end_tps = None;
+                self.total_ms = None;
+            }
+            self.model_calls = calls;
+        }
         if let Some(t) = file_stats.get("turns").and_then(Value::as_u64) {
             self.turns = self.turns.max(t as usize);
-        }
-        if let Some(c) = file_stats.get("modelCalls").and_then(Value::as_u64) {
-            self.model_calls = self.model_calls.max(c as usize);
         }
         if let Some(v) = file_stats.get("inputTokens").and_then(Value::as_u64) {
             self.input_tokens = Some(v);
@@ -2721,8 +2718,9 @@ impl LiveStats {
         if let Some(v) = file_stats.get("contextMessageTokens").and_then(Value::as_u64) {
             self.context_message_tokens = Some(v);
         }
-        if let Some(v) = file_stats.get("cacheHitPercent").and_then(Value::as_f64) {
-            self.cache_hit_percent = Some(v);
+        self.cache_hit_percent = file_stats["cacheHitPercent"].as_f64();
+        if self.total_ms.is_none() {
+            self.total_ms = file_stats["totalMs"].as_f64();
         }
         if let Some(v) = file_stats.get("cacheHitAveragePercent").and_then(Value::as_f64) {
             self.cache_hit_average_percent = Some(v);
@@ -2832,7 +2830,10 @@ impl LiveStats {
             }
         }
         if let Some(ctx) = obj.get("contextUsage").and_then(Value::as_object) {
-            if let Some(tok) = pick_u(&[ctx.get("tokens")]) {
+            if ctx.get("tokens").is_some_and(Value::is_null) {
+                self.context_tokens = None;
+                self.context_percent = None;
+            } else if let Some(tok) = pick_u(&[ctx.get("tokens")]) {
                 self.context_tokens = Some(tok);
                 if self.request_tokens.is_none() && tok > 0 {
                     self.request_tokens = Some(tok);
@@ -2846,15 +2847,6 @@ impl LiveStats {
             } else {
                 self.recompute_context_percent();
             }
-        }
-        let direct_hit = tokens
-            .and_then(|t| t.get("cacheHitPercent"))
-            .and_then(Value::as_f64)
-            .or_else(|| tokens.and_then(|t| t.get("cacheHitRate")).and_then(Value::as_f64).map(|r| r * 100.0))
-            .or_else(|| obj.get("cacheHitPercent").and_then(Value::as_f64))
-            .or_else(|| obj.get("cacheHitRate").and_then(Value::as_f64).map(|r| r * 100.0));
-        if let Some(hit) = direct_hit.filter(|v| v.is_finite()) {
-            self.cache_hit_percent = Some(hit.clamp(0.0, 100.0));
         }
     }
 
@@ -2994,7 +2986,6 @@ impl SharedState {
                 self.streaming = true;
                 self.status = "streaming".to_owned();
                 self.error = None;
-                self.stats.on_turn_start();
                 if let Some(retry) = self.retry.as_mut().and_then(Value::as_object_mut) {
                     retry.insert("inFlight".to_owned(), json!(true));
                 }
@@ -3018,7 +3009,6 @@ impl SharedState {
             }
             Some("text_delta") | Some("thinking_delta") | Some("toolcall_start") => {
                 self.retry = None;
-                self.stats.on_first_token();
             }
             Some("retry_end")
             | Some("toolcall")
@@ -3082,8 +3072,7 @@ impl SharedState {
         self.streaming = false;
         self.live_turn.clear();
         self.stats.turns = self.stats.turns.saturating_sub(1);
-        self.stats.turn_started_at = None;
-        self.stats.first_token_at = None;
+        self.stats.clock = CallClock::default();
         if self.status == "streaming" { self.status = "ready".to_owned(); }
     }
 
@@ -3347,6 +3336,7 @@ fn spawn_engine(
                 if line.is_empty() {
                     continue;
                 }
+                let received = Instant::now();
                 let Ok(message) = serde_json::from_str::<Value>(line) else {
                     continue;
                 };
@@ -3359,8 +3349,12 @@ fn spawn_engine(
                     }
                 }
                 if computer && cua::handle(&message, &shared, &stdin, &state_dir) { continue; }
-                if let Some(event) = normalize_event(&message) {
-                    shared.lock().unwrap().push(event);
+                let event = normalize_event(&message);
+                let measure = matches!(message["type"].as_str(), Some("turn_start" | "message_update"));
+                if measure || event.is_some() {
+                    let mut state = shared.lock().unwrap();
+                    if measure { state.stats.clock.observe(&message, received); }
+                    if let Some(event) = event { state.push(event); }
                 }
             }
             shared.lock().unwrap().computer = None;
@@ -3484,6 +3478,7 @@ fn spawn_engine(
 }
 
 fn refresh_engine_stats(engine: &Engine) {
+    let calls = engine.shared.lock().unwrap().stats.model_calls;
     let rpc_stats = engine
         .request(json!({ "type": "get_session_stats" }), Duration::from_secs(6))
         .ok();
@@ -3496,6 +3491,8 @@ fn refresh_engine_stats(engine: &Engine) {
         .filter(|p| !p.trim().is_empty())
         .and_then(crate::history::read_session_stats);
     let mut s = engine.shared.lock().unwrap();
+    // 读盘和 RPC 期间新一轮已结束时，不用旧快照覆盖刚收到的用量。
+    if s.stats.model_calls != calls { return; }
     if let Some(fs) = file_stats.as_ref() {
         s.stats.apply_file_stats(fs);
     }
@@ -4312,6 +4309,62 @@ mod tests {
     use super::*;
 
     use std::fs;
+
+    #[test]
+    fn usage_metrics_measure_each_turn_and_never_mix_samples() {
+        let mut state = SharedState::new();
+        let start = Instant::now();
+        let turn = json!({"type":"turn_start"});
+        let delta = |kind: &str, text: &str| json!({"type":"message_update", "assistantMessageEvent":{"type":kind, "delta":text}});
+        let at = |ms| start + Duration::from_millis(ms);
+        state.stats.clock.observe(&turn, start);
+        state.stats.clock.observe(&delta("text_delta", ""), at(1));
+        state.stats.clock.observe(&delta("toolcall_start", ""), at(2));
+        state.push(json!({"kind":"assistant_start"}));
+        state.stats.clock.observe(&delta("thinking_delta", "a"), at(420));
+        state.stats.clock.observe(&delta("text_delta", "b"), at(4420));
+        let end = normalize_event(&json!({"type":"message_end", "message":{
+            "role":"assistant", "stopReason":"stop", "durationMs":4500,
+            "usage":{"input":5,"cacheRead":92,"cacheWrite":3,"output":346}
+        }})).unwrap();
+        state.push(end.clone());
+        assert_eq!(state.stats.ttft_ms, Some(420.0));
+        assert_eq!(state.stats.tps, Some(86.5));
+        assert_eq!(state.stats.total_ms, Some(4500.0));
+        assert_eq!(state.stats.cache_hit_percent, Some(92.0));
+        assert_eq!(state.stats.context_tokens, Some(446));
+        // 同步可能读到尚未追加最新一轮的 JSONL。
+        state.stats.apply_file_stats(&json!({"modelCalls":0,"cacheHitPercent":25,"totalMs":100}));
+        assert_eq!(state.stats.cache_hit_percent, Some(92.0));
+        assert_eq!(state.stats.total_ms, Some(4500.0));
+        for reason in ["error", "aborted"] {
+            state.stats.clock.observe(&turn, at(5000));
+            state.stats.clock.observe(&delta("text_delta", "x"), at(5010));
+            state.push(json!({"kind":"assistant_end", "stopReason":reason,"usage":{"input":10,"cacheRead":0}}));
+            assert_eq!(state.stats.tps, Some(86.5));
+            assert_eq!(state.stats.ttft_ms, Some(420.0));
+            assert_eq!(state.stats.cache_hit_percent, Some(92.0));
+        }
+        state.stats.clock.observe(&turn, at(10000));
+        state.stats.clock.observe(&delta("toolcall_delta", "{}"), at(10250));
+        state.push(end);
+        assert_eq!(state.stats.ttft_ms, Some(250.0));
+        assert_eq!(state.stats.tps, None);
+        assert_eq!(state.stats.session_tps, Some(86.5));
+        state.stats.apply_file_stats(&json!({"modelCalls":5,"cacheHitPercent":0,"totalMs":500}));
+        assert_eq!(state.stats.ttft_ms, None);
+        assert_eq!(state.stats.cache_hit_percent, Some(0.0));
+        assert_eq!(state.stats.total_ms, Some(500.0));
+        state.push(json!({"kind":"assistant_end", "usage":{"input":20}}));
+        assert_eq!(state.stats.ttft_ms, None);
+        assert_eq!(state.stats.total_ms, None);
+        assert_eq!(state.stats.cache_hit_percent, None);
+        state.stats.apply_rpc_stats(&json!({"tokens":{"cacheHitPercent":70},
+            "contextUsage":{"tokens":null,"percent":null,"contextWindow":1000}}), None);
+        assert_eq!(state.stats.cache_hit_percent, None);
+        assert_eq!(state.stats.context_tokens, None);
+        assert_eq!(state.stats.context_percent, None);
+    }
 
     #[test]
     fn notification_tracks_real_results_and_pending_questions() {

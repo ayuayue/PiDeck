@@ -159,13 +159,12 @@ export function TaskPanel(props: { wb: Workbench; p: Palette }) {
     const req = wb.chat.dialog();
     return req ? [req] : [];
   });
-  const planCommand = () => wb.chat.commands().find((cmd) => cmd.description?.startsWith("进入只读规划模式"))?.name ?? "plan";
   return (
     <View style={{ flexShrink: 0, paddingHorizontal: LAYOUT.gutter }}>
       <If when={wb.chat.planning() && !current().length}>
         {() => (
           <Text style={{ alignSelf: "center", fontSize: TYPE.caption, lineHeight: 20, color: p.graphite }}>
-            只读规划中 · 发送 /{planCommand()} off 退出
+            只读规划中 · 发送 /{wb.planCommand() ?? "plan"} off 退出
           </Text>
         )}
       </If>

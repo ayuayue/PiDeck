@@ -792,6 +792,7 @@ export interface AppSettings {
   piWslExecutablePath?: string;
   theme?: string;
   favoriteModels?: string[];
+  composerMetric?: "context" | "used" | "total" | "cache" | "speed" | "ttft" | "cost" | "ring";
   defaultEditorId?: string;
   editorOpenMode?: EditorOpenMode;
   idleRuntimeAutoRelease?: boolean;
