@@ -44,15 +44,33 @@ export function isInvitationCode(value: string) {
 	return /^(?:[0-9]{8}|[A-Za-z0-9_-]{43})$/.test(value);
 }
 
-export function parseMobileInvitation(input: string) {
-	const invite = new URL(input);
-	const params = invite.searchParams;
-	const code = params.get("code") ?? "";
-	// Older Android WebViews implement keys() but not URLSearchParams.size.
-	if (invite.protocol !== "pideck:" || invite.host !== "pair" || invite.username || invite.password || invite.pathname || invite.hash || Array.from(params.keys()).length !== 2 || !params.get("url") || !isInvitationCode(code)) {
+function decodeInvitationQueryPart(value: string): string {
+	try {
+		return decodeURIComponent(value.replace(/\+/g, " "));
+	} catch {
 		throw new Error("Invalid mobile invitation");
 	}
-	return { origin: normalizeMobileServer(params.get("url") ?? ""), code };
+}
+
+export function parseMobileInvitation(input: string) {
+	// Some Android WebViews parse non-special schemes (`pideck:`) inconsistently (empty host,
+	// pathname "//pair", or throw on `new URL`), so parse the fixed deep-link shell with strings only.
+	const match = /^pideck:\/\/pair\?([^#\u0000-\u0020]+)$/i.exec(input.trim());
+	if (!match) throw new Error("Invalid mobile invitation: expected pideck://pair? query");
+	let url: string | undefined;
+	let code: string | undefined;
+	for (const entry of match[1].split("&")) {
+		const eq = entry.indexOf("=");
+		if (eq <= 0) throw new Error("Invalid mobile invitation: malformed query entry");
+		const key = decodeInvitationQueryPart(entry.slice(0, eq));
+		const value = decodeInvitationQueryPart(entry.slice(eq + 1));
+		if (key === "url" && url === undefined) url = value;
+		else if (key === "code" && code === undefined) code = value;
+		else throw new Error("Invalid mobile invitation: unexpected or duplicate parameter " + key.slice(0, 16));
+	}
+	if (!url) throw new Error("Invalid mobile invitation: missing url parameter");
+	if (code === undefined || !isInvitationCode(code)) throw new Error("Invalid mobile invitation: code length " + (code?.length ?? 0));
+	return { origin: normalizeMobileServer(url), code };
 }
 
 export function validateMobileCredential(input: MobileDeviceCredential): MobileDeviceCredential {

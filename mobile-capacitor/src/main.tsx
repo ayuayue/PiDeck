@@ -141,8 +141,8 @@ function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => 
       if (!invitation) return;
       try {
         setCandidate(scannedInvitation(invitation));
-      } catch {
-        setError(t(/^https?:\/\//i.test(invitation) ? "mobile.pairing.web" : "mobile.pairing.invalid"));
+      } catch (reason) {
+        setError(/^https?:\/\//i.test(invitation) ? t("mobile.pairing.web") : visibleFailure(t("mobile.pairing.invalid"), reason));
       }
     } catch (reason) {
       if (reason instanceof PairingScanError) setCameraBlocked(reason.failure === "permission-blocked");
