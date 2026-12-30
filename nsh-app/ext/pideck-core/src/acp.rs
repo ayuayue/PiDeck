@@ -27,6 +27,7 @@ const REGISTRY_FILE: &str = "nsh-acp-sessions.json";
 const ARCHIVE_DIR: &str = "acp-sessions";
 
 pub(crate) mod remote;
+mod rates;
 use remote::desktop;
 
 static REGISTRY_WRITE: Mutex<()> = Mutex::new(());
@@ -1330,6 +1331,9 @@ fn normalize_config_option(raw: &Value) -> Option<Value> {
         .or_else(|| raw["lockedReason"].as_str()).map(str::trim).filter(|s| !s.is_empty()) {
         obj["lockedReason"] = json!(reason);
     }
+    if is_model_option(&obj) {
+        rates::annotate_model_option(&mut obj);
+    }
     Some(obj)
 }
 
@@ -1357,6 +1361,7 @@ fn extract_legacy_models(session_result: &Value, tool_name: &str, reasoning: boo
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
     if let Some(list) = models_obj.get("availableModels").and_then(Value::as_array) {
+        let catalogue = rates::catalogue();
         for item in list {
             let id = item
                 .get("modelId")
@@ -1373,12 +1378,19 @@ fn extract_legacy_models(session_result: &Value, tool_name: &str, reasoning: boo
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .unwrap_or(id);
-            models.push(json!({
+            let mut entry = json!({
                 "provider": tool_name,
                 "id": id,
                 "name": name,
                 "reasoning": reasoning,
-            }));
+            });
+            if let Some(desc) = item.get("description").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                entry["description"] = json!(desc);
+            }
+            if let Some(rate) = rates::rate_json_for(id, &catalogue) {
+                entry["rate"] = rate;
+            }
+            models.push(entry);
         }
     }
     (models, current_id)
@@ -1390,12 +1402,16 @@ fn find_model_entry(models: &[Value], tool_name: &str, model_id: &str, reasoning
         .find(|m| m.get("id").and_then(Value::as_str) == Some(model_id))
         .cloned()
         .unwrap_or_else(|| {
-            json!({
+            let mut entry = json!({
                 "provider": tool_name,
                 "id": model_id,
                 "name": model_id,
                 "reasoning": reasoning,
-            })
+            });
+            if let Some(rate) = rates::rate_for(model_id) {
+                entry["rate"] = rate;
+            }
+            entry
         })
 }
 
@@ -1430,12 +1446,19 @@ fn sync_derived_from_config(shared: &mut AcpShared) {
                     continue;
                 }
                 let name = v.get("name").and_then(Value::as_str).unwrap_or(id);
-                models.push(json!({
+                let mut entry = json!({
                     "provider": shared.tool_name,
                     "id": id,
                     "name": name,
                     "reasoning": has_reasoning,
-                }));
+                });
+                if let Some(desc) = v.get("description").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                    entry["description"] = json!(desc);
+                }
+                if let Some(rate) = v.get("rate").filter(|rate| rate.is_object()) {
+                    entry["rate"] = rate.clone();
+                }
+                models.push(entry);
             }
         }
         if !models.is_empty() {
@@ -3460,6 +3483,7 @@ rl.on('line', (line) => {
         assert_eq!(shared.models.len(), 2);
         assert_eq!(shared.models[0]["id"], "gpt-5.4");
         assert_eq!(shared.models[0]["reasoning"], true);
+        assert_eq!(shared.models[1]["description"], "Deep reasoning");
         assert_eq!(shared.model.as_ref().and_then(|m| m["id"].as_str()), Some("gpt-5.4"));
         assert!(shared.mode_uses_legacy);
         assert_eq!(shared.config_options.len(), 5);

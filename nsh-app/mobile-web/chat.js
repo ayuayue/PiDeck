@@ -177,17 +177,23 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		}));
 		update();
 	}
+	function modelRate(m) {
+		if (!m.rate) return "";
+		if (m.rate.free) return "免费";
+		return typeof m.rate.rate === "number" ? `${m.rate.rate}×` : "";
+	}
 	function modelsPanel() {
 		const list = el("div", "scroll rows");
 		function filter(query) {
 			list.replaceChildren();
 			for (const m of models) {
-				if (!`${m.provider} ${m.name} ${m.id}`.toLowerCase().includes(query.toLowerCase())) continue;
+				const rate = modelRate(m);
+				if (!`${m.provider} ${m.name} ${m.id} ${m.description || ""} ${rate}`.toLowerCase().includes(query.toLowerCase())) continue;
 				const active = m.id === state.model?.id && m.provider === state.model.provider;
 				list.append(button(m.name || m.id, () => {
 					close();
 					command("model", { provider: m.provider, modelId: m.id }, result => { state.model = result.state?.model || m; });
-				}, "row wide", clip(m.name || m.id), el("span", "meta", m.provider), active ? icon("check") : null));
+				}, "row wide", clip(m.name || m.id), el("span", "meta", [m.provider, rate].filter(Boolean).join(" · ")), active ? icon("check") : null));
 			}
 			if (!list.childElementCount) list.append(el("p", "empty", "没有匹配模型"));
 		}

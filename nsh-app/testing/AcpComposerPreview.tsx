@@ -6,8 +6,8 @@ import { createWorkbench } from "../ui/workbench";
 
 const acpModels: ModelInfo[] = [
   { provider: "Claude Agent", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", reasoning: true },
-  { provider: "Claude Agent", id: "claude-opus-4-6", name: "Claude Opus 4.6", reasoning: true },
-  { provider: "Claude Agent", id: "claude-haiku-4-5", name: "Claude Haiku 4.5", reasoning: false },
+  { provider: "Claude Agent", id: "claude-opus-4-6", name: "Claude Opus 4.6", reasoning: true, description: "x0.69 credits", rate: { rate: 0.69, was: 0.99 } },
+  { provider: "Claude Agent", id: "claude-haiku-4-5", name: "Claude Haiku 4.5", reasoning: false, rate: { rate: 0, free: true } },
 ];
 
 const piOnlyModels: ModelInfo[] = [

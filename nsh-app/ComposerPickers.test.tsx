@@ -6,6 +6,7 @@ import {
   findAcpModelOption,
   findAcpThoughtOption,
   formatAcpConfigOptionValue,
+  formatModelRate,
   modelFavoriteKey,
   providerMark,
   shortAcpOptionLabel,
@@ -48,6 +49,17 @@ test("buildModelSections 置顶已收藏模型并保持收藏顺序，支持搜�
   expect(shortModelName("provider/very-long-model-name-that-exceeds-limit")).toBe(
     "very-long-model-name-that…",
   );
+
+  const rich: ModelInfo[] = [
+    { provider: "CodeBuddy", id: "glm-5.3", name: "GLM-5.3", description: "x0.69 credits", rate: { rate: 0.69, was: 0.99 } },
+    { provider: "CodeBuddy", id: "hy3", name: "Hy3", rate: { rate: 0, free: true } },
+  ];
+  expect(buildModelSections(rich, [], "credits", false)[0].items.map((m) => m.id)).toEqual(["glm-5.3"]);
+  expect(buildModelSections(rich, [], "免费", false)[0].items.map((m) => m.id)).toEqual(["hy3"]);
+  expect(buildModelSections(rich, [], "0.99", false)[0].items.map((m) => m.id)).toEqual(["glm-5.3"]);
+  expect(formatModelRate({ rate: 0.69, was: 0.99 })).toBe("0.69×");
+  expect(formatModelRate({ rate: 0, free: true })).toBe("免费");
+  expect(formatModelRate(null)).toBeNull();
 });
 
 test("providerMark 识别厂商与 ACP 通道，未知名称用首字母", () => {
@@ -321,6 +333,7 @@ test("ACP 输入框加载原模型、思考强度与额外预设，不混入 pi 
   expect(app.texts()).not.toContain("公益gpt · routing group");
   await app.press("label:Claude Opus 4.6");
   await app.waitUntil(() => app.texts("id:acp-model-id").includes("claude-opus-4-6"), { timeout: 3000 });
+  expect(app.texts()).toContain("0.69×");
 
   // 2. 打开思考强度下拉：仅展示 ACP 定义的档位（off / medium / max），不含 pi 的 xhigh
   await app.press("label:切换思考强度");
@@ -348,4 +361,36 @@ test("ACP 输入框加载原模型、思考强度与额外预设，不混入 pi 
   expect(app.shows("label:工具调用模式 全部")).toBe(false);
   await app.press("label:自动放行只读工具");
   await app.waitUntil(() => app.texts("id:acp-bool").includes("false"), { timeout: 3000 });
+});
+
+test("ACP 模型搜索匹配描述与折扣，并展示倍率与免费标记", async () => {
+  const app = await open("./testing/AcpComposerPreview.tsx", {
+    width: 1120,
+    height: 700,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.texts("id:acp-model-id").includes("claude-sonnet-4-6"), { timeout: 4000 });
+  await app.press("label:切换模型");
+  await app.waitUntil(() => app.texts().includes("Claude Opus 4.6"), { timeout: 3000 });
+  expect(app.texts()).toContain("x0.69 credits");
+  expect(app.texts()).toContain("0.69×");
+  expect(app.texts()).toContain("0.99×");
+  expect(app.texts()).toContain("免费");
+
+  await app.type("label:搜索模型", "credits");
+  await app.waitUntil(() => !app.texts().includes("Claude Haiku 4.5"), { timeout: 2000 });
+  expect(app.texts()).toContain("Claude Opus 4.6");
+
+  await app.press("label:清空模型搜索");
+  await app.waitUntil(() => app.texts().includes("Claude Haiku 4.5"), { timeout: 2000 });
+  await app.type("label:搜索模型", "免费");
+  await app.waitUntil(() => !app.texts().includes("Claude Opus 4.6"), { timeout: 2000 });
+  expect(app.texts()).toContain("Claude Haiku 4.5");
+
+  await app.press("label:清空模型搜索");
+  await app.waitUntil(() => app.texts().includes("Claude Opus 4.6"), { timeout: 2000 });
+  await app.type("label:搜索模型", "no-such-model");
+  await app.waitUntil(() => app.texts().includes("没有匹配的模型"), { timeout: 2000 });
+  expect(app.shows("label:立即加载 ACP 模型与预设")).toBe(false);
 });

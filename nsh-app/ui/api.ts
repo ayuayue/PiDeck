@@ -287,11 +287,19 @@ export interface TodoItem {
   status: "pending" | "running" | "completed";
 }
 
+export interface AcpModelRate {
+  rate: number;
+  was?: number;
+  free?: boolean;
+}
+
 export interface AcpConfigOptionValue {
   value: string;
   name: string;
   description?: string;
   group?: string;
+  /** magpie 本地倍率（pideck-core 注解，非 ACP wire 字段）。 */
+  rate?: AcpModelRate;
 }
 
 export interface AcpConfigOption {
@@ -491,6 +499,8 @@ export interface ModelInfo {
   provider: string;
   id: string;
   name: string;
+  description?: string | null;
+  rate?: AcpModelRate | null;
   reasoning?: boolean;
   contextWindow?: number | null;
   maxTokens?: number | null;

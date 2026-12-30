@@ -26,7 +26,7 @@ import opencodeLogo from "../assets/brands/opencode.svg";
 import cursorLogo from "../assets/brands/cursor.svg";
 import piLogo from "../assets/brands/pi.svg";
 import qwenLogo from "../assets/brands/qwen.svg";
-import type { AcpConfigOption, AcpConfigOptionValue, ModelInfo } from "./api";
+import type { AcpConfigOption, AcpConfigOptionValue, AcpModelRate, ModelInfo } from "./api";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
 import { GAP, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
@@ -235,6 +235,22 @@ interface ModelSection {
   items: ModelInfo[];
 }
 
+export function formatModelRate(rate?: AcpModelRate | null): string | null {
+  if (!rate) return null;
+  if (rate.free) return "免费";
+  if (typeof rate.rate !== "number" || !Number.isFinite(rate.rate)) return null;
+  return `${rate.rate}×`;
+}
+
+function modelRateSearchText(rate?: AcpModelRate | null): string {
+  const label = formatModelRate(rate);
+  if (!label) return "";
+  const parts = [label, "折扣"];
+  if (!rate?.free) parts.push(`${rate?.rate}x`);
+  if (rate?.was !== undefined) parts.push(`${rate.was}×`, `${rate.was}x`);
+  return parts.join(" ");
+}
+
 function matchesModel(model: ModelInfo, needle: string): boolean {
   if (!needle) return true;
   const key = modelFavoriteKey(model.provider, model.id);
@@ -242,6 +258,8 @@ function matchesModel(model: ModelInfo, needle: string): boolean {
     model.name || "",
     model.id,
     model.provider,
+    model.description || "",
+    modelRateSearchText(model.rate),
     key,
     model.reasoning ? "reasoning thinking 推理" : "fast",
   ]
@@ -293,6 +311,61 @@ export function buildModelSections(
     }
   }
   return sections;
+}
+
+export function ModelRateBadge(props: { p: Palette; rate: () => AcpModelRate | null | undefined }) {
+  const p = props.p;
+  const label = () => formatModelRate(props.rate());
+  const was = () => {
+    const rate = props.rate();
+    if (!rate || rate.free || rate.was === undefined || !Number.isFinite(rate.was)) return "";
+    return `${rate.was}×`;
+  };
+  return (
+    <If when={!!label()}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 0 }}>
+        <If when={!!was()}>
+          <Text
+            style={{
+              fontSize: 10,
+              lineHeight: 14,
+              color: p.mist,
+              fontFamily: FONT_SANS,
+              fontVariant: ["tabular-nums"],
+              textDecorationLine: "line-through",
+            }}
+          >
+            {was()}
+          </Text>
+        </If>
+        <View
+          style={{
+            height: 16,
+            paddingHorizontal: 4,
+            borderRadius: 4,
+            borderWidth: 1,
+            borderColor: p.hairline,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: p.paper,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 10,
+              lineHeight: 13,
+              fontWeight: 600,
+              color: props.rate()?.free ? p.success : p.graphite,
+              fontFamily: FONT_SANS,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {label()}
+          </Text>
+        </View>
+      </View>
+    </If>
+  );
 }
 
 export function ModelPickerPanel(props: {
@@ -484,18 +557,20 @@ export function ModelPickerPanel(props: {
               </If>
               <Text style={{ fontSize: 12, lineHeight: 17, color: p.mist, fontFamily: FONT_SANS }}>
                 {isAcp()
-                  ? wb.chat.preparing()
-                    ? "正在连接 ACP 并读取模型…"
-                    : wb.chat.status() === "idle" || wb.chat.status() === "error"
-                      ? "尚未连接 ACP 运行时，点击下方加载预设"
-                      : "当前 ACP 工具未提供可切换模型"
+                  ? wb.chat.models().length === 0
+                    ? wb.chat.preparing()
+                      ? "正在连接 ACP 并读取模型…"
+                      : wb.chat.status() === "idle" || wb.chat.status() === "error"
+                        ? "尚未连接 ACP 运行时，点击下方加载预设"
+                        : "当前 ACP 工具未提供可切换模型"
+                    : "没有匹配的模型"
                   : wb.catalogSyncing() && wb.chat.models().length === 0
                     ? "正在同步模型列表…"
                     : favoritesOnly() && wb.favoriteModels().length === 0
                       ? "暂无收藏模型，点击星标即可收藏"
                       : "没有匹配的模型"}
               </Text>
-              <If when={isAcp() && (wb.chat.status() === "idle" || wb.chat.status() === "error") && !wb.chat.preparing()}>
+              <If when={isAcp() && wb.chat.models().length === 0 && (wb.chat.status() === "idle" || wb.chat.status() === "error") && !wb.chat.preparing()}>
                 <View
                   role="button"
                   accessible
@@ -646,7 +721,21 @@ export function ModelPickerPanel(props: {
                                   >
                                     {`${section().isFavorites ? `${model().provider} · ` : ""}${model().id}${model().reasoning ? " · 推理" : ""}`}
                                   </Text>
+                                  <If when={!!model().description}>
+                                    <Text
+                                      style={{
+                                        fontSize: 11,
+                                        lineHeight: 14,
+                                        color: p.graphite,
+                                        fontFamily: FONT_SANS,
+                                        numberOfLines: 1,
+                                      }}
+                                    >
+                                      {model().description}
+                                    </Text>
+                                  </If>
                                 </View>
+                                <ModelRateBadge p={p} rate={() => model().rate} />
                                 <If when={isSelected()}>
                                   <Icon icon={Check} size={13.5} style={{ color: p.brand, flexShrink: 0 }} />
                                 </If>
@@ -818,6 +907,7 @@ export function ModelDropdown(props: {
           >
             {shortModelName(props.displayName())}
           </Text>
+          <ModelRateBadge p={p} rate={() => wb.chat.model()?.rate} />
           <Icon
             icon={open() ? ChevronUp : ChevronDown}
             size={11}
@@ -1281,6 +1371,7 @@ export function AcpConfigOptionDropdown(props: {
                                   </Text>
                                 </If>
                               </View>
+                              <ModelRateBadge p={p} rate={() => item().rate} />
                               <If when={selected()}>
                                 <Icon icon={Check} size={13.5} style={{ color: p.brand, flexShrink: 0 }} />
                               </If>
