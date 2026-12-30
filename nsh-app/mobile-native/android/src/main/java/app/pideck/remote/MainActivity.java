@@ -22,6 +22,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioGroup;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -71,6 +72,10 @@ public final class MainActivity extends Activity {
         shell.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            if (workspace != null) {
+                View settingsButton = content.findViewById(R.id.settings);
+                if (settingsButton != null) settingsButton.setVisibility(insets.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
+            }
             return WindowInsets.CONSUMED;
         });
         content = new FrameLayout(this);
@@ -150,6 +155,7 @@ public final class MainActivity extends Activity {
         if (show) shell.getWindowInsetsController().hide(WindowInsets.Type.ime());
         content.getChildAt(0).setVisibility(show ? View.GONE : View.VISIBLE);
         settings.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show && workspace != null) workspace.bindAppearance(settings);
     }
 
     private void installSettings() {
@@ -322,7 +328,10 @@ public final class MainActivity extends Activity {
         save(recent.size() > 10 ? recent.remove(10) : null);
         shell.getWindowInsetsController().hide(WindowInsets.Type.ime());
         workspace = new Workspace(this, target);
-        content.addView(workspace.view);
+        View frame = getLayoutInflater().inflate(R.layout.workspace, content, false);
+        frame.findViewById(R.id.settings).setOnClickListener(v -> showSettings(true));
+        ((FrameLayout) frame.findViewById(R.id.workbench)).addView(workspace.view);
+        content.addView(frame);
         installSettings();
         workspace.resume();
         workspace.view.loadUrl(target.link);
@@ -331,6 +340,7 @@ public final class MainActivity extends Activity {
     void pageResult(Workspace source, boolean loaded) {
         if (workspace != source) return;
         lastLoad.put(source.endpoint.origin, loaded);
+        if (loaded && settings.isShown()) source.bindAppearance(settings);
         if (!loaded) {
             home();
             error(R.string.open_failed);
@@ -342,10 +352,10 @@ public final class MainActivity extends Activity {
     }
 
     void taskTitle(Workspace source, String title) {
-        if (workspace != source || foreground || isFinishing()) return;
-        // A visibility change can reach WebChromeClient between onPause and onStop.
+        if (workspace != source || isFinishing()) return;
+        // The page already suppresses notices for the visible chat, not for the session list.
         pendingStatus = TaskReminders.status(title);
-        if (stopped) reminders.show(pendingStatus);
+        if (foreground || stopped) reminders.show(pendingStatus);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
@@ -366,15 +376,21 @@ public final class MainActivity extends Activity {
         if (dialog != null) dialog.dismiss();
         content.removeAllViews();
         if (workspace != null) {
+            ((FrameLayout) workspace.view.getParent()).removeView(workspace.view);
             workspace.close();
             workspace = null;
         }
     }
 
+    void confirmBackground() {
+        confirm(R.string.background_app, getString(R.string.background_hint), R.string.background_app,
+                () -> moveTaskToBack(true));
+    }
+
     private void back() {
         if (!unlocked()) finish();
         else if (settings.getVisibility() == View.VISIBLE) showSettings(false);
-        else if (workspace != null) showSettings(true);
+        else if (workspace != null) workspace.back();
         else finish();
     }
 
@@ -437,6 +453,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         stopped = false;
+        if (workspace != null) workspace.stopSync();
         reminders.clear();
     }
 
@@ -454,17 +471,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         foreground = false;
-        if (workspace != null) workspace.pause();
+        if (workspace != null) workspace.pause(reminders.enabled() && !isFinishing());
         super.onPause();
     }
 
     @Override protected void onStop() {
         foreground = false;
         stopped = true;
-        if (workspace != null) {
-            if (!reminders.enabled()) workspace.view.onPause();
-            else if (!isFinishing()) reminders.show(pendingStatus);
-        }
+        if (workspace != null && !isFinishing()) reminders.show(pendingStatus);
         if (prefs.getBoolean("lock", false)) {
             if (dialog != null) dialog.dismiss();
             setLocked(true);

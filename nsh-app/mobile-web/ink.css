@@ -248,7 +248,10 @@ dialog::backdrop { background: rgb(9 9 11 / 38%); }
 dialog:has(.browser) { width: min(100%, 900px); }
 .browser { height: calc(var(--view) * .88); }
 .tabs { margin: var(--gap-group) var(--edge) var(--gap-tight); padding: var(--gap-tight); border-radius: var(--r); background: var(--ash); }
-.tabs .active { background: var(--paper); }
+.tabs .active, .theme-options [aria-pressed=true] { background: var(--paper); }
+.theme-options { margin: 0; }
+.theme-options button { min-height: var(--hit); padding: 0 var(--gap-tight); }
+.theme-options [aria-pressed=true] { font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
 .crumbs { margin: 0 var(--gap-related); color: var(--muted); font-size: var(--control); }
 .crumbs > .clip:first-child { padding-left: var(--gap-related); }
 .branch { color: var(--muted); padding: var(--gap-related); }

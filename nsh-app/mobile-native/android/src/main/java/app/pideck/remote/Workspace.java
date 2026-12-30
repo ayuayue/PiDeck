@@ -8,6 +8,7 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -18,6 +19,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.RadioGroup;
 import android.widget.Toast;
 
 import java.io.IOException;
@@ -44,12 +46,129 @@ final class Workspace {
         return !closed && loaded && activity.unlocked() && !activity.isFinishing() && picker == null && endpoint.allowsPage(view.getUrl());
     }
 
-    void pause() {
+    // New pages consume the event. Older desktops expose only the existing on-screen controls.
+    private static final String BACK = """
+            (() => {
+                if (!window.dispatchEvent(new Event('pideck-back', {cancelable:true}))) return false;
+                const modal = document.querySelector('dialog[open]');
+                if (modal) {
+                    modal.querySelector('.panel > .bar button[aria-label="关闭"]')?.click();
+                    return false;
+                }
+                const chat = document.querySelector('#app.in-chat .stage');
+                if (!chat) return true;
+                const control = chat.querySelector('.message-find:not([hidden]) button[aria-label="关闭查找"]')
+                    || chat.querySelector('.chat-head button[aria-label="返回会话"]');
+                control?.click();
+                return !control;
+            })()
+            """;
+
+    private static final String APPLY_THEME = """
+            value => {
+                const root = document.documentElement;
+                if (value === 'light' || value === 'dark') root.dataset.theme = value;
+                else delete root.dataset.theme;
+                root.classList.toggle('auto-dark', !root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+                try {
+                    if (root.dataset.theme) localStorage.setItem('pideck.theme', root.dataset.theme);
+                    else localStorage.removeItem('pideck.theme');
+                } catch {}
+            }
+            """;
+
+    void bindAppearance(View settings) {
+        RadioGroup choices = settings.findViewById(R.id.appearance);
+        View label = settings.findViewById(R.id.appearance_label);
+        choices.setVisibility(View.GONE);
+        label.setVisibility(View.GONE);
+        if (!loaded || closed || !endpoint.allowsPage(view.getUrl())) return;
+        view.evaluateJavascript("document.documentElement.dataset.theme || ''", value -> {
+            if (closed || !loaded || !activity.unlocked() || !endpoint.allowsPage(view.getUrl())) return;
+            choices.setOnCheckedChangeListener(null);
+            choices.check("\"light\"".equals(value) ? R.id.light : "\"dark\"".equals(value) ? R.id.dark : R.id.automatic);
+            label.setVisibility(View.VISIBLE);
+            choices.setVisibility(View.VISIBLE);
+            choices.setOnCheckedChangeListener((group, id) -> {
+                if (closed || !loaded || !activity.unlocked() || !group.isShown() || !endpoint.allowsPage(view.getUrl())) return;
+                String theme = id == R.id.light ? "light" : id == R.id.dark ? "dark" : "";
+                view.evaluateJavascript("(" + APPLY_THEME + ")('" + theme + "')", null);
+            });
+        });
+    }
+
+    void back() {
+        if (closed || !activity.unlocked() || !view.isShown()) return;
+        if (!loaded || !endpoint.allowsPage(view.getUrl())) {
+            activity.confirmBackground();
+            return;
+        }
+        view.evaluateJavascript(BACK, unhandled -> {
+            if ("true".equals(unhandled) && !closed && loaded && activity.unlocked() && view.isShown()) {
+                activity.confirmBackground();
+            }
+        });
+    }
+
+    // Old desktop pages expose only the composer and the single-task status in the rail.
+    private static final String NEEDS_SYNC = """
+            (() => {
+                const rail = document.querySelector('#app .rail');
+                if (!rail) return false;
+                if (rail.dataset.sync != null) return rail.dataset.sync === 'true';
+                return !!document.querySelector('.dock button[aria-label="停止生成"]:not([hidden]), .composer textarea:disabled')
+                    || /正在回复|处理中/.test(rail.querySelector('footer button[aria-label="返回当前对话"]')?.textContent || '');
+            })()
+            """;
+    private Runnable watch;
+    private boolean syncing;
+    private final Runnable pausePage = this::pauseWebView;
+
+    private void pauseWebView() {
+        stopSync();
+        view.onPause();
+    }
+
+    void stopSync() {
+        view.removeCallbacks(pausePage);
+        if (watch != null) view.removeCallbacks(watch);
+        watch = null;
+        if (syncing) activity.stopService(new Intent(activity, TaskSync.class));
+        syncing = false;
+    }
+
+    void pause(boolean reminders) {
         view.removeCallbacks(deadline);
         if (save != null) save.paused();
+        // Allow an in-flight POST to finish even without notification permission.
+        view.postDelayed(pausePage, reminders ? TaskSync.LIMIT_MS : 35_000);
+        if (!reminders || !loaded || closed) return;
+        watch = new Runnable() {
+            @Override public void run() {
+                if (watch != this || closed || !loaded || !endpoint.allowsPage(view.getUrl())) return;
+                view.evaluateJavascript(NEEDS_SYNC, result -> {
+                    if (watch != this || closed || !loaded || !endpoint.allowsPage(view.getUrl())) return;
+                    if (!"true".equals(result)) {
+                        if (syncing) pauseWebView();
+                        return;
+                    }
+                    if (!syncing) {
+                        try {
+                            activity.startForegroundService(new Intent(activity, TaskSync.class));
+                            syncing = true;
+                        } catch (IllegalStateException | SecurityException denied) {
+                            return; // The OS can deny promotion after the activity loses visibility.
+                        }
+                    }
+                    view.postDelayed(this, 5000);
+                });
+            }
+        };
+        watch.run();
     }
 
     void resume() {
+        stopSync();
         view.onResume();
         view.removeCallbacks(deadline);
         if (!loaded) view.postDelayed(deadline, 30000);
@@ -106,6 +225,7 @@ final class Workspace {
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
                 if (!closed) {
                     loaded = false;
+                    stopSync();
                     if (save != null) save.finish(0);
                     if (activity.unlocked()) resume();
                     clearImages();
@@ -121,6 +241,10 @@ final class Workspace {
                 if (!closed && target.allowsPage(url)) {
                     loaded = true;
                     v.removeCallbacks(deadline);
+                    if (target.allowsPage(v.getUrl())) {
+                        v.evaluateJavascript("try { const saved = localStorage.getItem('pideck.theme'); "
+                                + "if (saved === 'dark' || saved === 'light') (" + APPLY_THEME + ")(saved); } catch {}", null);
+                    }
                     v.clearHistory();
                     activity.pageResult(Workspace.this, true);
                 }
@@ -145,7 +269,7 @@ final class Workspace {
         });
         view.setWebChromeClient(new WebChromeClient() {
             @Override public void onReceivedTitle(WebView v, String title) {
-                if (!closed && v == view && target.allowsPage(v.getUrl())) activity.taskTitle(Workspace.this, title);
+                if (!closed && loaded && v == view && target.allowsPage(v.getUrl())) activity.taskTitle(Workspace.this, title);
             }
 
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> result, FileChooserParams params) {
@@ -262,6 +386,7 @@ final class Workspace {
 
     void close() {
         closed = true;
+        stopSync();
         view.removeCallbacks(deadline);
         if (save != null) save.finish(0);
         clearImages();

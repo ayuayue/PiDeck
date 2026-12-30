@@ -1,4 +1,12 @@
 <resources>
+    <style name="ThemeChoice">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:saveEnabled">false</item>
+    </style>
     <style name="Preference">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

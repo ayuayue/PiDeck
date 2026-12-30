@@ -9,13 +9,29 @@ const root = document.documentElement;
 const theme = matchMedia("(prefers-color-scheme: dark)");
 const systemTheme = () => root.classList.toggle("auto-dark", !root.dataset.theme && theme.matches);
 theme.addEventListener("change", systemTheme);
+const themeKey = "pideck.theme";
+try {
+	const saved = localStorage.getItem(themeKey);
+	if (saved === "light" || saved === "dark") root.dataset.theme = saved;
+} catch { /* Private browsing. */ }
 systemTheme();
-function toggleTheme() {
-	const dark = root.dataset.theme ? root.dataset.theme === "dark" : theme.matches;
-	root.dataset.theme = dark ? "light" : "dark";
-	systemTheme();
+function appearance() {
+	const options = el("div", "tabs row tight theme-options");
+	for (const [value, label] of [["", "跟随系统"], ["light", "亮色"], ["dark", "暗色"]]) {
+		const choice = button(label, () => {
+			if (value) root.dataset.theme = value; else delete root.dataset.theme;
+			systemTheme();
+			for (const item of options.children) item.setAttribute("aria-pressed", String(item === choice));
+			try {
+				if (value) localStorage.setItem(themeKey, value); else localStorage.removeItem(themeKey);
+			} catch { /* Keep the choice for this page. */ }
+		}, "grow");
+		choice.setAttribute("aria-pressed", String(value === (root.dataset.theme || "")));
+		options.append(choice);
+	}
+	return el("div", "stack tight", el("h3", "", "工作台外观"), options);
 }
-const appearance = () => action("theme", "切换主题", toggleTheme);
+const settingsButton = open => button("设置", open, "row", icon("settings"), "设置");
 const brand = () => el("strong", "brand", Object.assign(el("img"), { src: "/icon.svg", alt: "" }), "PiDeck");
 
 // Bookmarks contain only opaque, pairing-specific references. Never persist titles, paths or tokens.
@@ -112,7 +128,7 @@ function guide() {
 		el("p", "meta", "入口只保存电脑地址。若新窗口提示配对，请在电脑上刷新配对码。局域网重新启用后端口可能变化。"));
 	panel("连接与安装指南", steps);
 }
-function computers(connected, settings, health, diagnostics) {
+function settingsPanel(health, diagnostics, access, notices) {
 	const box = el("div", "stack");
 	const warning = el("p", "danger");
 	const field = input("电脑地址", "url");
@@ -143,24 +159,24 @@ function computers(connected, settings, health, diagnostics) {
 		save([...new Set([url, ...saved])]);
 		field.value = "";
 	}, "outline");
-	const content = el("div", "stack scroll inset", el("div", "row meta", el("span", "grow", "当前电脑"), health), el("strong", "wrap", location.origin), diagnostics);
+	const content = el("div", "stack scroll inset", appearance(), el("div", "stack tight",
+		el("div", "row", el("h3", "grow", "当前电脑"), health), el("strong", "wrap", location.origin), access, diagnostics));
 	if (nativeSettings) {
-		const link = el("a", "native-settings outline", icon("computer"), "应用设置");
+		const link = el("a", "native-settings outline", icon("settings"), "原生通知与设备设置");
 		link.href = "pideck-settings://open";
-		link.onclick = () => setTimeout(() => { if (link.isConnected) close(); }, 0);
-		content.append(el("div", "stack tight", link, el("p", "meta", "切换电脑、刷新页面、后台任务提醒与设备锁")), warning);
+		content.append(el("div", "stack tight", link, el("p", "meta", "在应用内开启后台任务提醒、切换电脑或设置设备锁。")), warning);
 	}
 	else content.append(button("收藏当前电脑", () => save([...new Set([location.origin, ...saved])]), "outline"),
 		el("h3", "", "切换电脑"), el("div", "row", field, add), warning, box,
 		el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。"), button("连接与安装指南", guide, "outline"));
-	if (connected) content.append(settings || "", button("退出登录", async event => {
+	if (health) content.append(notices?.settings || "", button("退出登录", async event => {
 		const control = event.currentTarget;
 		control.disabled = true;
 		try { await api("logout"); pairing(); }
 		catch (error) { warning.textContent = error.message; control.disabled = false; }
 	}, "danger outline"));
 	draw();
-	panel(connected ? "设置" : "电脑", content);
+	panel("设置", content);
 }
 
 let dispose;
@@ -187,8 +203,7 @@ function pairing(scanned = "", issue = "") {
 	const form = el("form", "stack", el("h1", "", "连接电脑"), el("p", "meta", "用手机相机扫描电脑端二维码，或输入配对码。"),
 		el("label", "stack tight", "设备名称", name), el("label", "stack tight", "配对码", code), error, submit, button("连接与安装指南", guide, "muted"));
 	const content = el("section", "pair", form);
-	const shell = el("section", "welcome scroll", el("header", "bar", brand(), appearance()), content,
-		button("管理电脑", () => computers(false), "muted", icon("computer"), "切换电脑"));
+	const shell = el("section", "welcome scroll", el("header", "bar", brand(), settingsButton(() => settingsPanel())), content);
 	app.append(shell);
 	async function send(value) {
 		if (submit.disabled || !/^\d{8}$/.test(value)) return;
@@ -283,8 +298,8 @@ function workbench(host) {
 	resultLine.role = "status";
 	const testConnection = button("检测连接", check, "outline");
 	const diagnostics = el("div", "row", el("div", "grow", el("p", "", via), resultLine), testConnection);
-	const manager = button("管理电脑", () => computers(true, el("div", "stack", access, notices?.settings, button("切换主题", toggleTheme, "outline", icon("theme"), "切换主题")), health, diagnostics), "row", icon("computer"), "设置");
-	const top = el("header", "bar", brand(), button("跨项目任务", monitor, "row", icon("tasks"), "任务"), manager);
+	const openSettings = () => settingsPanel(health, diagnostics, access, notices);
+	const top = el("header", "bar", brand(), button("跨项目任务", monitor, "row", icon("tasks"), "任务"), settingsButton(openSettings));
 	const projects = button("切换项目", () => chooseProject(host.projects, project, saved, select), "row grow");
 	const shell = action("tool", "项目终端", () => terminal(project));
 	shell.hidden = true;
@@ -533,6 +548,7 @@ function workbench(host) {
 			notices?.send("");
 			lastAlert = null;
 		}
+		if (nativeSettings) rail.dataset.sync = String(pending.some(t => t.chat.syncing));
 		const unseen = pending.find(t => t.notice);
 		const other = pending.find(t => t !== current && (t.notice || t.chat.waiting));
 		otherTask.hidden = !other;
@@ -618,7 +634,8 @@ function workbench(host) {
 			}));
 		}
 		rows.append(button("跨项目任务", monitor, "row wide", icon("tasks"), clip("跨项目任务")),
-			button("查看会话列表", () => { close(); app.classList.remove("in-chat"); sessions(); }, "row wide", icon("chat"), clip("查看会话列表")));
+			button("查看会话列表", () => { close(); app.classList.remove("in-chat"); sessions(); }, "row wide", icon("chat"), clip("查看会话列表")),
+			button("设置", openSettings, "row wide", icon("settings"), clip("设置")));
 		panel("切换对话", rows);
 	}
 	function showTask(task) {
@@ -646,7 +663,11 @@ function workbench(host) {
 		for (const task of tasks) task.chat.resume();
 	}
 	function resume() {
-		if (document.hidden) return;
+		// A frozen WebView can thaw before it is visible. Revalidate before resuming polls.
+		if (document.hidden) {
+			if (syncing) check();
+			return;
+		}
 		failures = 0;
 		if (syncing && checking) return;
 		if (checking) cancelCheck();
@@ -671,6 +692,11 @@ function workbench(host) {
 	}
 	const listeners = new AbortController();
 	const options = { signal: listeners.signal };
+	window.addEventListener("pideck-back", event => {
+		if (event.defaultPrevented || !current || !app.classList.contains("in-chat")) return;
+		event.preventDefault();
+		current.chat.back();
+	}, options);
 	window.addEventListener("pagehide", hideSnapshot, options);
 	window.addEventListener("pageshow", event => {
 		if (!event.persisted) return;
@@ -830,7 +856,7 @@ async function connect(attempt = 0) {
 		workbench(host);
 	} catch (error) {
 		if (!pending.isConnected) return;
-		pending.replaceWith(el("div", "pair", failure(error, () => connect()), button("连接与安装指南", guide, "outline"), button("切换电脑", () => computers(false), "outline")));
+		pending.replaceWith(el("div", "pair", failure(error, () => connect()), button("连接与安装指南", guide, "outline"), settingsButton(() => settingsPanel())));
 		if (error.disconnected) {
 			const retry = () => { if (!document.hidden && !document.querySelector("dialog").open) connect(attempt + 1); };
 			const timer = setTimeout(retry, Math.min(15000, 2000 * 2 ** attempt));

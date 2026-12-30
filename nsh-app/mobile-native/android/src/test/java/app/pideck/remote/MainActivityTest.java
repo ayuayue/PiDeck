@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.ScrollView;
@@ -125,7 +126,7 @@ public class MainActivityTest {
             View root = activity.findViewById(android.R.id.content);
             assertEquals(link, shadowOf(findWebView(root)).getLastLoadedUrl());
             assertEquals(origin, activity.getSharedPreferences("remote", 0).getString("recent", ""));
-            activity.onBackPressed();
+            activity.showSettings(true);
             activity.findViewById(R.id.switch_pc).performClick();
             ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             shadowOf(android.os.Looper.getMainLooper()).idle();
@@ -168,7 +169,7 @@ public class MainActivityTest {
             assertEquals(url, shadowOf(web).getLastLoadedUrl());
             assertFalse(web.getSettings().getAllowFileAccess());
             assertFalse(web.getSettings().getAllowContentAccess());
-            activity.onBackPressed();
+            activity.showSettings(true);
             activity.findViewById(R.id.switch_pc).performClick();
             ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             shadowOf(android.os.Looper.getMainLooper()).idle();
@@ -271,7 +272,7 @@ public class MainActivityTest {
             assertNull(findWebView(root));
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
             assertEquals(SAMPLE + "/", shadowOf(findWebView(root)).getLastLoadedUrl());
-            activity.onBackPressed();
+            activity.showSettings(true);
             activity.findViewById(R.id.switch_pc).performClick();
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
             controller.recreate();
@@ -326,7 +327,7 @@ public class MainActivityTest {
             assertFalse(prefs.getAll().toString().contains("12345678"));
             assertFalse(prefs.getAll().containsValue("Home"));
             assertTrue(prefs.getAll().containsValue("Office"));
-            activity.onBackPressed();
+            activity.showSettings(true);
             activity.findViewById(R.id.switch_pc).performClick();
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
             activity.findViewById(R.id.settings).performClick();
@@ -435,7 +436,35 @@ public class MainActivityTest {
             var client = web.getWebViewClient();
             String url = shadowOf(web).getLastLoadedUrl();
             client.onPageFinished(web, url);
-            activity.onBackPressed();
+            View settings = activity.findViewById(R.id.settings);
+            layoutHome(root, settings, width, height);
+            assertTrue(settings.isShown());
+            screenshot(root, name + "-connected");
+            // ShadowWebView does not lay out a renderer. Check its actual native viewport.
+            View viewport = activity.findViewById(R.id.workbench);
+            assertSame(viewport, web.getParent());
+            assertEquals(0, viewport.getTop());
+            assertTrue(settings.getTop() >= viewport.getBottom());
+            assertTrue(settings.getHeight() >= 48);
+            assertEquals(activity.getString(R.string.settings), ((TextView) settings).getText().toString());
+            assertTrue(viewport.getHeight() > height / 2);
+            if (width < 760) {
+                View shell = ((ViewGroup) root).getChildAt(0);
+                var ime = new WindowInsets.Builder().setVisible(WindowInsets.Type.ime(), true)
+                        .setInsets(WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, 240));
+                shell.dispatchApplyWindowInsets(ime.build());
+                layoutHome(root, viewport, width, height);
+                assertFalse(settings.isShown());
+                assertEquals(height - 240, viewport.getHeight());
+                shell.dispatchApplyWindowInsets(new WindowInsets.Builder().setVisible(WindowInsets.Type.ime(), false).build());
+                layoutHome(root, viewport, width, height);
+                assertTrue(settings.isShown());
+            }
+            settings.performClick();
+            shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("\"\"");
+            layoutHome(root, activity.findViewById(R.id.current_pc), width, height);
+            assertTrue(activity.findViewById(R.id.automatic).isShown());
+            screenshot(root, name + "-connected-settings");
             activity.findViewById(R.id.switch_pc).performClick();
             ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             shadowOf(android.os.Looper.getMainLooper()).idle();

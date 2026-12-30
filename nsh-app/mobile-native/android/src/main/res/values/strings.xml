@@ -2,6 +2,12 @@
     <string name="app_name">PiDeck Remote</string>
     <string name="connect">连接电脑</string>
     <string name="settings">设置</string>
+    <string name="appearance">工作台外观</string>
+    <string name="automatic">跟随系统</string>
+    <string name="light">亮色</string>
+    <string name="dark">暗色</string>
+    <string name="background_app">退到后台</string>
+    <string name="background_hint">将 PiDeck 退到后台？不会停止电脑上的任务。</string>
     <string name="back">返回</string>
     <string name="current_pc">当前电脑</string>
     <string name="last_pc">上次连接</string>
@@ -53,7 +59,11 @@
     <string name="choose_failed">无法选取文件，请重新选择。聊天图片支持 PNG、JPEG 或 WebP。</string>
     <string name="capture_failed">无法拍照，请检查相机权限或从相册选择图片。</string>
     <string name="reminders">后台任务提醒</string>
-    <string name="reminders_hint">退到后台时，提醒你回答提问、确认操作和查看任务结果。页面被系统挂起或关闭后无法提醒。</string>
+    <string name="reminders_hint">离开对话后，提醒你回答提问、确认操作和查看结果。退到后台时，已打开的任务最多同步 15 分钟。</string>
+    <string name="syncing">正在同步任务进度</string>
+    <string name="test_notification">发送测试通知</string>
+    <string name="test_message">测试通知 · 任务提醒已开启</string>
+    <string name="notification_settings">系统通知设置</string>
     <string name="reminders_disabled">请在系统设置中允许 PiDeck 发送任务提醒。</string>
     <string name="ask">等待回答</string>
     <string name="waiting">等待确认</string>

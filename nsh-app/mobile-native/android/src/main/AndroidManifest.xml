@@ -3,9 +3,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <application android:label="@string/app_name" android:icon="@drawable/icon"
         android:allowBackup="false" android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
+        <service android:name=".TaskSync" android:exported="false" android:stopWithTask="true"
+            android:foregroundServiceType="dataSync" />
         <provider android:name=".CameraPhoto" android:authorities="${applicationId}.photos"
             android:exported="false" android:grantUriPermissions="true" />
         <!-- HTTP is only allowed by the WebView client on the selected private LAN origin. -->

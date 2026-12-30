@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.provider.Settings;
 import android.widget.Switch;
 import android.widget.Toast;
 
@@ -39,11 +40,26 @@ final class TaskReminders {
     }
 
     void bind(Switch toggle) {
+        activity.findViewById(R.id.test_notification).setOnClickListener(v -> {
+            if (!activity.unlocked()) return;
+            if (enabled()) post(R.string.test_message);
+            else refresh();
+        });
+        activity.findViewById(R.id.notification_settings).setOnClickListener(v -> {
+            if (!activity.unlocked()) return;
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
+            try { activity.startActivity(intent); }
+            catch (android.content.ActivityNotFoundException ignored) {
+                Toast.makeText(activity, R.string.reminders_disabled, Toast.LENGTH_LONG).show();
+            }
+        });
         refresh();
         toggle.setOnClickListener(v -> {
             if (!toggle.isChecked()) {
                 prefs.edit().putBoolean(CHANNEL, false).apply();
                 clear();
+                refresh();
             } else if (needsPermission()) {
                 toggle.setChecked(false);
                 activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERMISSION);
@@ -55,7 +71,12 @@ final class TaskReminders {
 
     void refresh() {
         Switch toggle = activity.findViewById(R.id.reminders);
-        if (toggle != null) toggle.setChecked(enabled());
+        if (toggle == null) return;
+        boolean on = enabled();
+        toggle.setChecked(on);
+        android.widget.Button test = activity.findViewById(R.id.test_notification);
+        test.setEnabled(on);
+        test.setTextColor(activity.getColor(on ? R.color.ink : R.color.muted));
     }
 
     void permissionResult(boolean granted) {
@@ -84,14 +105,23 @@ final class TaskReminders {
     void show(int status) {
         if (status == posted || !enabled()) return;
         if (status == 0) { clear(); return; }
-        Intent open = new Intent(activity, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent tap = PendingIntent.getActivity(activity, 0, open, PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(activity, CHANNEL).setSmallIcon(R.drawable.notification)
-                .setContentTitle(activity.getString(R.string.app_name)).setContentText(activity.getString(status))
-                .setVisibility(Notification.VISIBILITY_SECRET).setLocalOnly(true).setAutoCancel(true).setContentIntent(tap).build();
+        post(status);
+    }
+
+    static Notification.Builder notification(android.content.Context context, int status) {
+        Intent open = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent tap = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.notification)
+                .setContentTitle(context.getString(R.string.app_name)).setContentText(context.getString(status))
+                .setVisibility(Notification.VISIBILITY_SECRET).setLocalOnly(true).setContentIntent(tap);
+    }
+
+    private void post(int status) {
+        Notification.Builder builder = notification(activity, status).setAutoCancel(true);
+        if (status == R.string.test_message) builder.setTimeoutAfter(15000);
         try {
-            manager.notify(ID, notification);
-            posted = status;
+            manager.notify(ID, builder.build());
+            if (status != R.string.test_message) posted = status;
         } catch (SecurityException ignored) { /* Permission can change while in the background. */ }
     }
 

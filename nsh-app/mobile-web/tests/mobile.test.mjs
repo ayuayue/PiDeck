@@ -119,7 +119,7 @@ test("扫码清除片段、核对、退出、手动配对，收藏只存 origin"
 	assert.equal(page.url(), base + "/");
 	assert.equal(calls("pair")[0].code, "00112233");
 	await expect(page.getByText("列表页的加载逻辑")).toBeVisible();
-	await click("管理电脑");
+	await click("设置");
 	await page.getByLabel("电脑地址").fill("https://studio.invalid/path?key=test#secret");
 	await click("收藏");
 	assert.equal(await page.getByText("https://studio.invalid", { exact: true }).count(), 1);
@@ -157,7 +157,7 @@ test("收藏和最近访问可跨页筛选，只保存配对内引用并在退�
 	assert.deepEqual(saved, { scope: "one", pins: [], stars: [sessions[52].ref], recent: [sessions[1].ref, sessions[52].ref] });
 	await click("取消收藏 · 记录 52");
 	await expect(page.getByText(/星标即可收藏/)).toBeVisible();
-	await click("管理电脑");
+	await click("设置");
 	await click("退出登录");
 	await expect(button("请求配对")).toBeVisible();
 	assert.equal(await page.evaluate(() => localStorage.length), 0);
@@ -514,7 +514,7 @@ test("断线重连只补失败的分页，手动检测复用心跳并响应撤�
 	await click("更多会话");
 	await expect(button("重试")).toBeVisible();
 	await expect(page.locator(".session")).toHaveCount(50);
-	await click("管理电脑");
+	await click("设置");
 	const dialog = page.getByRole("dialog");
 	api.ping = () => 503;
 	await click("检测连接");
@@ -531,7 +531,7 @@ test("断线重连只补失败的分页，手动检测复用心跳并响应撤�
 	await expect(button("重试")).toHaveCount(0);
 	assert.deepEqual(calls("sessions").map(c => c.offset), [0, 50, 50]);
 	api.ping = () => 401;
-	await click("管理电脑");
+	await click("设置");
 	await click("检测连接");
 	await expect(button("请求配对")).toBeVisible();
 	await expect(dialog).toHaveCount(0);
@@ -571,7 +571,7 @@ test("并发轮询留出心跳通道，取消排队和在途轮询均释放名�
 		window.done = Promise.allSettled(controllers.map((c, i) => api("poll", { handle: i }, c.signal)));
 	});
 	await expect.poll(() => calls("poll").length).toBe(3);
-	await click("管理电脑");
+	await click("设置");
 	await click("检测连接");
 	await expect(page.getByRole("dialog")).toContainText("往返");
 	assert.equal(calls("poll").length, 3);
@@ -584,14 +584,114 @@ test("并发轮询留出心跳通道，取消排队和在途轮询均释放名�
 	assert.equal(calls("poll").at(-1).handle, 5);
 });
 
+test("Android 返回逐层收起设置和聊天，不丢草稿；主题独立于系统并可恢复", async t => {
+	const { page, click, button, shot } = await fixture(t);
+	const back = () => page.evaluate(() => window.dispatchEvent(new Event("pideck-back", { cancelable: true })));
+	await click("设置");
+	await expect(button("跟随系统")).toHaveAttribute("aria-pressed", "true");
+	assert.ok((await button("跟随系统").boundingBox()).height >= 44);
+	await click("暗色");
+	assert.equal(await back(), false);
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await page.reload();
+	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+	await click("列表页的加载逻辑");
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("保留草稿");
+	await click("查找消息");
+	assert.equal(await back(), false);
+	await expect(button("关闭查找")).toBeHidden();
+	await click("切换对话");
+	await click("设置");
+	await click("亮色");
+	await page.emulateMedia({ colorScheme: "dark" });
+	await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+	await click("跟随系统");
+	await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+	await shot("settings-keyboard", 390, 355);
+	assert.equal(await back(), false);
+	await expect(field).toHaveValue("保留草稿");
+	assert.equal(await back(), false);
+	await expect(button("新建会话")).toBeVisible();
+	assert.equal(await back(), true);
+	await click("返回当前对话");
+	await expect(field).toHaveValue("保留草稿");
+});
+
+test("Android ACP 点发送即 Home，冻结后在后台补回执，列表显示完成且不重发", async t => {
+	const { api, page, calls, click, button } = await fixture(t);
+	await page.addInitScript(() => {
+		Object.defineProperty(navigator, "userAgent", { value: "Android PiDeckSettings/1 PiDeckRemote/2" });
+		const send = window.fetch;
+		window.fetch = (url, options) => {
+			if (url === "/api/send") window.survivesHide = !!options.keepalive;
+			return send(url, options);
+		};
+	});
+	await page.reload();
+	const ack = Promise.withResolvers();
+	api.send = () => ack.promise;
+	api.poll = () => ({ cursor: 3, state, events: [{ kind: "agent_start" }, { kind: "assistant_start", id: "a" }, { kind: "settled" }] });
+	await click(sessions[1].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await page.getByRole("textbox", { name: "消息", exact: true }).fill("测试后台发送");
+	await expect(page.locator(".rail")).toHaveAttribute("data-sync", "false");
+	await click("发送");
+	await expect(page.locator(".rail")).toHaveAttribute("data-sync", "true");
+	await click("返回会话");
+	await page.evaluate(() => {
+		Object.defineProperty(document, "hidden", { value: true, configurable: true });
+		document.dispatchEvent(new Event("visibilitychange"));
+		document.dispatchEvent(new Event("freeze"));
+	});
+	ack.resolve({ ok: true });
+	await expect(button("返回当前对话")).toContainText("正在回复");
+	await page.evaluate(() => document.dispatchEvent(new Event("resume")));
+	await expect(page).toHaveTitle("回复已完成 · PiDeck");
+	await expect(button("返回当前对话")).toContainText("回复已完成");
+	await expect(page.locator(".rail")).toHaveAttribute("data-sync", "false");
+	assert.equal(await page.evaluate(() => window.survivesHide), true);
+	assert.equal(calls("send").length, 1);
+	assert.equal(calls("poll")[0].since, 0);
+});
+
+test("后台保活按 UTF-8 合计限额，超额消息正常发送且回执后释放配额", async t => {
+	const { page, api } = await fixture(t);
+	const first = Promise.withResolvers();
+	api.send = body => body.requestId === "first" ? first.promise : { ok: true };
+	await page.evaluate(async () => {
+		const { api } = await import("/ui.js");
+		const fetch = window.fetch;
+		window.flags = [];
+		window.fetch = (url, options) => {
+			if (url === "/api/send") flags.push(options.keepalive);
+			return fetch(url, options);
+		};
+		window.send = (requestId, size) => api("send", { requestId, message: "文".repeat(size) });
+		window.pending = send("first", 15000);
+		await send("concurrent", 10000);
+	});
+	first.resolve({ ok: true });
+	await page.evaluate(async () => {
+		await window.pending;
+		await send("large", 23000);
+		await send("next", 10000);
+	});
+	assert.deepEqual(await page.evaluate(() => flags), [true, false, false, true]);
+});
+
 test("Android 使用原生提醒，后台 Ask 和完成只显示固定状态", async t => {
 	const { api, page, button, click, shot } = await fixture(t);
 	await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Android PiDeckSettings/1 PiDeckRemote/2" }));
 	await page.reload();
-	await click("管理电脑");
-	await expect(page.getByRole("link", { name: "应用设置" })).toHaveAttribute("href", "pideck-settings://open");
+	await click("设置");
+	await expect(page.getByRole("link", { name: "原生通知与设备设置" })).toHaveAttribute("href", "pideck-settings://open");
 	await expect(button("开启系统提醒")).toHaveCount(0);
 	await shot("remote-settings", 320, 640);
+	await shot("settings-760", 760, 640);
+	await click("暗色");
+	await shot("settings-761", 761, 640);
+	await shot("settings-dark");
 	await click("关闭");
 	const running = { ...state, streaming: true, status: "streaming" };
 	const dialog = { kind: "ask", id: "ask", questions: [{ question: "私密问题", options: ["是", "否"] }] };
@@ -613,7 +713,7 @@ test("Android 使用原生提醒，后台 Ask 和完成只显示固定状态", a
 
 test("后台确认只提醒一次，完成后可从会话列表返回，不泄露会话正文", async t => {
 	const { api, page, button, click, shot, calls } = await fixture(t, { notifications: true });
-	await click("管理电脑");
+	await click("设置");
 	assert.deepEqual(await page.evaluate(() => alertLog), []);
 	await click("开启系统提醒");
 	await expect(button("关闭系统提醒")).toBeVisible();
@@ -643,14 +743,14 @@ test("后台确认只提醒一次，完成后可从会话列表返回，不泄�
 	await expect(page).toHaveTitle("PiDeck");
 	assert.equal(calls("open").length, 1);
 	await click("返回会话");
-	await click("管理电脑");
+	await click("设置");
 	await click("关闭系统提醒");
 	assert.equal(await page.evaluate(() => localStorage.getItem("pideck.alerts")), null);
 });
 
 test("后台断线后恢复轮询，另一任务完成不会覆盖待审批通知或改变点击目标", async t => {
 	const { api, page, click, button, calls } = await fixture(t, { notifications: true });
-	await click("管理电脑");
+	await click("设置");
 	await click("开启系统提醒");
 	await expect(button("关闭系统提醒")).toBeVisible();
 	await click("关闭");
@@ -695,7 +795,7 @@ test("首次连接中断后联网自动恢复，拒绝系统提醒不注册 work
 	await expect(button("重试")).toBeVisible();
 	api.projects = projects;
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
-	await click("管理电脑");
+	await click("设置");
 	await page.evaluate(() => { Notification.requestPermission = async () => "denied"; });
 	await click("开启系统提醒");
 	await expect(page.getByText(/未获通知权限/)).toBeVisible();
@@ -731,7 +831,7 @@ test("跨项目保留独立文字和图片，重新编辑不覆盖草稿，退�
 	assert.equal(calls("open").length, 2);
 	assert.equal(calls("send").length, 0);
 	await click("返回会话");
-	await click("管理电脑");
+	await click("设置");
 	await click("退出登录");
 	await page.getByLabel("配对码", { exact: true }).fill("12345678");
 	await click("请求配对");

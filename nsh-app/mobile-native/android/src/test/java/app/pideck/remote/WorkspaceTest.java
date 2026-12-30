@@ -175,6 +175,57 @@ public class WorkspaceTest {
         assertEquals(0, manager.getActiveNotifications().length);
     }
 
+    @Test public void notificationTestRequiresOptInAndSystemSettingsTargetThisApp() {
+        activity.findViewById(R.id.settings).performClick();
+        var test = activity.findViewById(R.id.test_notification);
+        assertFalse(test.isEnabled());
+        activity.findViewById(R.id.notification_settings).performClick();
+        Intent settings = shadowOf(activity).getNextStartedActivity();
+        assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, settings.getAction());
+        assertEquals(activity.getPackageName(), settings.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE));
+        shadowOf(activity.getApplication()).grantPermissions(POST);
+        toggle.performClick();
+        assertTrue(test.isEnabled());
+        test.performClick();
+        Notification notice = manager.getActiveNotifications()[0].getNotification();
+        assertEquals(activity.getString(R.string.test_message), notice.extras.getCharSequence(Notification.EXTRA_TEXT));
+        assertEquals(Notification.VISIBILITY_SECRET, notice.visibility);
+        assertEquals(15000, notice.getTimeoutAfter());
+        toggle.performClick();
+        assertFalse(test.isEnabled());
+        assertEquals(0, manager.getActiveNotifications().length);
+    }
+
+    @Test public void connectedSettingsDoNotRequireDesktopPageSupport() {
+        open();
+        var button = activity.findViewById(R.id.settings);
+        assertNotNull("Connected workspaces need a native settings button", button);
+        assertTrue(button.isShown());
+        button.performClick();
+        shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("\"dark\"");
+        assertTrue(((android.widget.RadioButton) activity.findViewById(R.id.dark)).isChecked());
+        activity.findViewById(R.id.light).performClick();
+        assertTrue(shadowOf(web).getLastEvaluatedJavascript().endsWith("('light')"));
+        assertTrue(activity.findViewById(R.id.reminders).isShown());
+        assertFalse(web.isShown());
+        activity.onBackPressed();
+        assertTrue(web.isShown());
+        assertSame(web, MainActivityTest.findWebView(activity.findViewById(android.R.id.content)));
+        activity.onBackPressed();
+        String back = shadowOf(web).getLastEvaluatedJavascript();
+        assertTrue(back.contains("返回会话"));
+        assertTrue(back.contains("关闭查找"));
+        shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("false");
+        assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
+        activity.onBackPressed();
+        shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("true");
+        var confirm = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(confirm.isShowing());
+        confirm.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick();
+        assertTrue(web.isShown());
+        assertFalse(activity.isFinishing());
+    }
+
     @Test public void settingsKeepTheWebViewAndDoNotExposeComputerControlsInChat() {
         open();
         assertTrue(web.getSettings().getUserAgentString().contains(" PiDeckSettings/1 "));
@@ -192,9 +243,64 @@ public class WorkspaceTest {
         assertFalse(web.isShown());
         assertTrue(activity.findViewById(R.id.switch_pc).isShown());
         assertTrue(activity.findViewById(R.id.reminders).isShown());
-        activity.findViewById(R.id.back).performClick();
+        activity.onBackPressed();
+        assertTrue(web.isShown());
+        activity.onBackPressed();
+        assertTrue(shadowOf(web).getLastEvaluatedJavascript().contains("pideck-back"));
+        assertFalse(activity.findViewById(R.id.switch_pc).isShown());
+        assertFalse(activity.isFinishing());
         assertSame(web, MainActivityTest.findWebView(activity.findViewById(android.R.id.content)));
         assertTrue(web.isShown());
+    }
+
+    @Test public void syncRequiresOptInAndLiveWorkAndStopsAfterSettlingOrReturning() {
+        shadowOf(activity.getApplication()).grantPermissions(POST);
+        open();
+        controller.pause().stop();
+        assertNull(shadowOf(activity).getNextStartedService());
+        controller.restart().start().resume();
+        activity.findViewById(R.id.settings).performClick();
+        activity.findViewById(R.id.reminders).performClick();
+        activity.findViewById(R.id.back).performClick();
+        controller.pause();
+        assertTrue(shadowOf(web).getLastEvaluatedJavascript().contains("dataset.sync"));
+        shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("false");
+        assertNull(shadowOf(activity).getNextStartedService());
+        controller.resume().pause();
+        var late = shadowOf(web).getLastEvaluatedJavascriptCallback();
+        controller.resume();
+        late.onReceiveValue("true");
+        assertNull(shadowOf(activity).getNextStartedService());
+        for (boolean settled : new boolean[]{true, false}) {
+            controller.pause();
+            shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("true");
+            Intent sync = shadowOf(activity).getNextStartedService();
+            assertEquals(TaskSync.class.getName(), sync.getComponent().getClassName());
+            assertNull(sync.getExtras());
+            controller.stop();
+            if (settled) {
+                title("回复已完成 · PiDeck");
+                shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5));
+                shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("false");
+            }
+            controller.restart().start().resume();
+            assertEquals(sync.getComponent(), shadowOf(activity).getNextStoppedService().getComponent());
+            assertNull(shadowOf(activity).getNextStoppedService());
+        }
+    }
+
+    @Test public void syncUsesSeparateSilentPrivateNotificationAndDoesNotRestart() {
+        var service = Robolectric.buildService(TaskSync.class).create();
+        try {
+            TaskSync sync = service.get();
+            assertEquals(android.app.Service.START_NOT_STICKY, sync.onStartCommand(new Intent(), 0, 1));
+            Notification notice = shadowOf(sync).getLastForegroundNotification();
+            assertEquals(Notification.VISIBILITY_SECRET, notice.visibility);
+            assertEquals(NotificationManager.IMPORTANCE_LOW, manager.getNotificationChannel(notice.getChannelId()).getImportance());
+            assertEquals(activity.getString(R.string.syncing), notice.extras.getCharSequence(Notification.EXTRA_TEXT));
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(TaskSync.LIMIT_MS));
+            assertTrue(shadowOf(sync).isStoppedBySelf());
+        } finally { service.destroy(); }
     }
 
     @Test public void backgroundTransitionKeepsAskAndCompletionButNotCancelledOrStaleTitles() {
@@ -222,14 +328,18 @@ public class WorkspaceTest {
         assertEquals(0, manager.getActiveNotifications().length);
     }
 
-    @Test public void onlyExactBackgroundTitlesPostPrivateLocalStatusAndResumeClears() {
+    @Test public void onlyUnseenTaskTitlesPostPrivateLocalStatusAndResumeClears() {
         toggle.performClick();
         var request = shadowOf(activity).getLastRequestedPermission();
         shadowOf(activity.getApplication()).grantPermissions(POST);
         activity.onRequestPermissionsResult(request.requestCode, new String[]{POST}, new int[]{PackageManager.PERMISSION_GRANTED});
         assertTrue(toggle.isChecked());
         open();
-        title("等待确认 · PiDeck");
+        // The page emits a status only for unseen tasks, including on the session list.
+        title("回复已完成 · PiDeck");
+        assertEquals(1, manager.getActiveNotifications().length);
+        assertEquals("回复已完成", manager.getActiveNotifications()[0].getNotification().extras.getCharSequence(Notification.EXTRA_TEXT));
+        title("PiDeck");
         assertEquals(0, manager.getActiveNotifications().length);
         controller.pause().stop();
         title("等待确认 · PiDeck private");

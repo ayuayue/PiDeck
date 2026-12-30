@@ -56,7 +56,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	const latest = action("up", "回到最新", () => { log.finder.close(false); bottom(); });
 	latest.classList.add("latest-message");
 	latest.hidden = true;
-	const header = el("header", "bar chat-head", action("back", "返回会话", () => { tools.reset(); log.finder.close(false); back(); }),
+	function goBack() { tools.reset(); log.finder.close(false); back(); }
+	const header = el("header", "bar chat-head", action("back", "返回会话", goBack),
 		button("切换对话", switchChat, "grow", el("span", "grow", title, subtitle), icon("chevrons")), latest, log.finder.toggle,
 		action("git", "Git 变更", () => files(project, "git")), action("folder", "项目文件", () => files(project)));
 	function reuse(value) {
@@ -503,6 +504,10 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	function active() { return !!(state.streaming || sending || permissions.size || retry || stopping || pendingSend); }
 	attach();
 	return {
+		back() {
+			if (!log.finder.bar.hidden) log.finder.close();
+			else goBack();
+		},
 		get id() { return id; },
 		get title() {
 			if (!id && text.value.trim()) return display(text.value.trim().split("\n")[0].slice(0, 48));
@@ -510,6 +515,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		},
 		get draft() { return !!(text.value || picked.length || preparing); },
 		get waiting() { return !!prompt.key; },
+		get syncing() { return busy || !prompt.key && active(); },
 		get activity() { return prompt.status || (active() ? "正在回复" : opening ? "正在连接" : busy ? "处理中" : ""); },
 		get offline() { return offline; },
 		hide() {
