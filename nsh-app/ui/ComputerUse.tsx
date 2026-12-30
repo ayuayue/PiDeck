@@ -2,7 +2,7 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 import { CircleAlert, Image as ImageIcon, Monitor, Square } from "nsh-icon-lucide";
 import { Icon } from "./icon";
 import { Btn } from "./SettingsControls";
-import { FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
+import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { Spinner } from "./widgets";
 import type { Workbench } from "./workbench";
 
@@ -10,6 +10,8 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
   const { wb, p } = props;
   const state = wb.chat.computer;
   const busy = wb.chat.computerBusy;
+  const caption = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite } as const;
+  const recent = computed(() => state()?.recent ?? []);
   const requests = computed(() => {
     const req = state()?.enabled ? state()?.pending : null;
     return req ? [req] : [];
@@ -24,14 +26,14 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
     if (id) void wb.controlComputer({ action: "preview", id });
   };
   return (
-    <If when={state()?.enabled ? !!(state()?.pending || state()?.running || state()?.previewId) : props.confirming()}>
+    <If when={!!state()?.enabled || props.confirming()}>
       {() => (
         <View style={panel}>
           <If when={props.confirming() && !state()?.enabled}>
             {() => (
               <View style={{ gap: GAP.related }}>
                 <Text style={heading}>在当前会话启用电脑操作？</Text>
-                <Text style={body}>每次操作都需要你批准。首次批准时会下载驱动。窗口内容会发送给模型，并保存在会话中。</Text>
+                <Text style={body}>默认逐次批准。首次批准时会下载驱动。窗口内容会发送给模型，并保存在会话中。</Text>
                 <View style={{ ...row, justifyContent: "flex-end" }}>
                   <Btn p={p} label="取消" tone="ghost" disabled={!!busy()} onPress={props.cancel} />
                   <Btn p={p} label="启用电脑操作" tone="primary" disabled={!!busy()} onPress={async () => {
@@ -49,16 +51,49 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                   {() => <Spinner p={p} size={14} color={p.charcoal} />}
                 </If>
                 <Text style={{ ...body, flex: 1, fontWeight: 500 }}>
-                  {state()?.running ? "正在操作电脑" : state()?.pending ? "电脑操作待批准" : "电脑操作已启用"}
+                  {state()?.running ? state()?.operation || "正在操作电脑" : state()?.pending ? "电脑操作待批准" : "电脑操作已启用"}
                 </Text>
                 <If when={!!state()?.previewId}>
                   {() => <Btn p={p} label="查看截图" accessibilityLabel="查看最新窗口截图" small icon={ImageIcon} disabled={!!busy()} onPress={preview} />}
                 </If>
-                <If when={!!state()?.running}>
-                  {() => <Btn p={p} label="停止并关闭" small icon={Square} tone="danger" disabled={busy() === "disable"}
-                    onPress={() => void wb.controlComputer({ action: "disable" })} />}
-                </If>
+                <Btn p={p} label="停止并关闭" small icon={Square} tone="danger" disabled={busy() === "disable"}
+                  onPress={() => void wb.controlComputer({ action: "disable" })} />
               </View>
+            )}
+          </If>
+          <If when={!!state()?.enabled && state()?.hotkey !== undefined}>
+            {() => <Text style={{ ...caption, color: state()?.hotkey ? p.graphite : p.warning }}>
+              {state()?.hotkey ? "Ctrl + Alt + Shift + F10 停止所有会话的电脑操作" : "全局快捷键不可用，请使用「停止并关闭」"}
+            </Text>}
+          </If>
+          <If when={!!state()?.progress}>
+            {() => <Text style={body}>{state()?.progress}</Text>}
+          </If>
+          <If when={!!state()?.grant}>
+            {() => (
+              <View style={row}>
+                <Text style={{ ...body, flex: 1, numberOfLines: 1 }}>本轮可读取：{state()?.grant}</Text>
+                <Btn p={p} label="撤销读取" small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revoke" })} />
+              </View>
+            )}
+          </If>
+          <If when={!state()?.pending && recent().length > 0}>
+            {() => (
+              <Scroll testID="computer-recent" style={{ maxHeight: CONTROL.sm * 3 }}>
+                <Each of={recent()} key={(step) => step.id}>
+                  {(step) => (
+                    <View style={{ gap: GAP.tight }}>
+                      <View style={{ ...row, height: CONTROL.sm }}>
+                        <Text style={{ ...body, flex: 1, numberOfLines: 1 }}>
+                          {step().title}{step().target ? ` · ${step().target}` : ""}
+                        </Text>
+                        <Text style={{ ...caption, color: step().outcome === "失败" ? p.danger : p.graphite }}>{step().outcome}</Text>
+                      </View>
+                      <If when={!!step().hint}>{() => <Text style={body}>{step().hint}</Text>}</If>
+                    </View>
+                  )}
+                </Each>
+              </Scroll>
             )}
           </If>
           <Each of={requests()} key={(req) => req.id}>
@@ -90,6 +125,9 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                       )}
                     </If>
                     <Btn p={p} label="拒绝" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "deny", id })} />
+                    <If when={!!req().canAllowTree}>
+                      {() => <Btn p={p} label="本轮可读此窗口" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allowTree", id })} />}
+                    </If>
                     <Btn p={p} label="仅允许一次" tone="primary" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allow", id })} />
                   </View>
                 </View>

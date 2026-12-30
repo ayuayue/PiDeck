@@ -921,14 +921,19 @@ export interface AcpImportReport {
 
 export interface ComputerState {
   enabled: boolean;
-  pending?: { id: string; title: string; detail: string; disturb: boolean } | null;
+  pending?: { id: string; title: string; detail: string; disturb: boolean; canAllowTree?: boolean } | null;
   running?: boolean;
+  hotkey?: boolean;
+  operation?: string | null;
+  progress?: string | null;
+  grant?: string | null;
+  recent?: { id: string; title: string; target?: string | null; outcome: string; hint?: string | null }[];
   previewId?: string | null;
 }
 
 export type ComputerCommand =
-  | { action: "enable" | "disable" }
-  | { action: "allow" | "deny" | "preview"; id: string };
+  | { action: "enable" | "disable" | "revoke" }
+  | { action: "allow" | "allowTree" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {
   computer?: ComputerState;

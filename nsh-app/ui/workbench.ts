@@ -4881,6 +4881,7 @@ export function createWorkbench(
         const next = targetRuntime !== undefined && !usesAcp() ? res.computer : undefined;
         if (next) {
           if (next.previewId !== computerPreview?.id) computerPreview = null;
+          if (!next.enabled && chat.computer()?.enabled) resetComputer();
           chat.computer.set(next);
         } else if (chat.computer()) resetComputer();
       }
@@ -6763,8 +6764,10 @@ export function createWorkbench(
     // 停止不排队等待截图或批准请求。
     if (busy && (action !== "disable" || busy === "disable")) return;
     if (action === "enable" && state.enabled) return;
-    if (action === "allow" || action === "deny") {
+    if (action === "revoke" && !state.grant) return;
+    if (action === "allow" || action === "allowTree" || action === "deny") {
       if (!state.enabled || !command.id || state.pending?.id !== command.id) return;
+      if (action === "allowTree" && !state.pending.canAllowTree) return;
     }
     if (action === "preview") {
       if (!command.id || state.previewId !== command.id) return;
@@ -6789,7 +6792,10 @@ export function createWorkbench(
         openImageLightbox([computerLightbox]);
       } else if (action === "disable") {
         computerPreview = null;
+        if (computerLightbox && lightboxImages().includes(computerLightbox)) closeImageLightbox();
         chat.computer.set({ enabled: false });
+      } else if (action === "revoke") {
+        chat.computer.set({ ...current, grant: null });
       } else if (action === "enable") {
         chat.computer.set({ ...current, enabled: true });
       } else if ("id" in command && current.pending?.id === command.id) {

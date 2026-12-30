@@ -24,6 +24,9 @@ for await (const chunk of process.stdin) {
     appendFileSync('commands.txt', command.do + '\n');
     if (command.do === 'apps') {
       frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', windows: [{ window: 7, title: 'Example' }] }] });
+    } else if (command.do === 'tree') {
+      assert.deepEqual(command, { do: 'tree', app: '999999999', window: 7 });
+      frame(3, id, { elements: [{ role: 'TextField', ref: 'e1', value: 'Private sample' }] });
     } else {
       assert.deepEqual(command, { do: 'screenshot', app: '999999999', window: 7, size: 960 });
       frame(5, id, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));

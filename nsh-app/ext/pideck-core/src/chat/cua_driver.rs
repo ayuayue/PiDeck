@@ -33,12 +33,16 @@ struct Client {
 pub(super) struct Driver(Option<Client>);
 
 #[cfg(not(windows))]
-pub(super) fn start(_: &Path, _: &dyn Fn() -> bool) -> Result<Driver, String> {
+pub(super) fn start(_: &Path, _: &dyn Fn() -> bool, _: &dyn Fn(String)) -> Result<Driver, String> {
     Err("电脑操作目前仅支持 Windows".into())
 }
 
 #[cfg(windows)]
-pub(super) fn start(state_dir: &Path, stopped: &dyn Fn() -> bool) -> Result<Driver, String> {
+pub(super) fn start(
+    state_dir: &Path,
+    stopped: &dyn Fn() -> bool,
+    progress: &dyn Fn(String),
+) -> Result<Driver, String> {
     if stopped() {
         return Err(STOPPED.into());
     }
@@ -46,6 +50,7 @@ pub(super) fn start(state_dir: &Path, stopped: &dyn Fn() -> bool) -> Result<Driv
     #[cfg(test)]
     let process = {
         use std::process::{Command, Stdio};
+        progress("正在启动驱动".into());
         let child = Command::new("node")
             .args([
                 "--input-type=module",
@@ -60,7 +65,13 @@ pub(super) fn start(state_dir: &Path, stopped: &dyn Fn() -> bool) -> Result<Driv
         Process(child)
     };
     #[cfg(not(test))]
-    let process = windows::launch(state_dir, stopped).map_err(|e| e.to_string())?;
+    let process = windows::launch(state_dir, stopped, progress).map_err(|error| {
+        if error == STOPPED {
+            error
+        } else {
+            format!("电脑操作驱动：{error}")
+        }
+    })?;
     Driver::connect(process, stopped)
 }
 
@@ -87,7 +98,7 @@ impl Driver {
                         .and_then(|()| wire::receive(&mut output, id));
                 }
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("无法启动驱动通信线程：{e}"))?;
         let mut driver = Self(Some(Client {
             _process: process,
             requests,
@@ -255,22 +266,29 @@ mod wire {
     }
 }
 
+#[cfg(any(windows, test))]
+#[cfg_attr(test, allow(dead_code))]
+mod download;
+
 #[cfg(windows)]
-#[cfg_attr(test, allow(dead_code))] // 单测替换下载和启动路径，仅直接测试文件校验。
+#[cfg_attr(test, allow(dead_code))] // 单测使用本地协议夹具。
 mod windows {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::fs::{self, File};
     use std::io::Read;
-    use std::os::windows::{fs::OpenOptionsExt, process::CommandExt};
+    use std::os::windows::{
+        fs::{MetadataExt, OpenOptionsExt},
+        process::CommandExt,
+    };
     use std::path::PathBuf;
     use std::process::{Command, Stdio};
 
+    use super::download::ASSET;
+
     // badlogic/pi-roam-computer-use 的 driver.json；不从网络读取版本或摘要。
-    const RELEASES: &str = "https://github.com/badlogic/pi-roam-computer-use/releases/download";
-    const ASSET: &str = "computer-use-driver-windows.exe";
     const SHA256: &str = "04ecd2e46af23dbd26e74e1f71f446eab932858c3a2153de890087b8d070e273";
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    pub(super) const CREATE_NO_WINDOW: u32 = 0x08000000;
     const FILE_SHARE_READ: u32 = 1;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x00200000;
 
@@ -287,8 +305,15 @@ mod windows {
             Err(e) => return Err(e),
         };
         let meta = file.metadata()?;
-        if !meta.is_file() || meta.len() > 8 << 20 {
-            return Ok(None);
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if !meta.is_file()
+            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || meta.len() > download::MAX_BYTES
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "驱动须为不超过 8 MiB 的普通文件",
+            ));
         }
         let mut bytes = Vec::with_capacity(meta.len() as usize);
         file.read_to_end(&mut bytes)?;
@@ -296,7 +321,13 @@ mod windows {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        Ok((digest == SHA256).then_some(file))
+        if digest != SHA256 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "驱动 SHA-256 校验失败",
+            ));
+        }
+        Ok(Some(file))
     }
 
     pub(super) fn system_dir() -> io::Result<PathBuf> {
@@ -308,77 +339,83 @@ mod windows {
         Ok(system)
     }
 
-    fn download(output: File, stopped: &dyn Fn() -> bool) -> io::Result<()> {
-        let system = system_dir()?;
-        let mut curl = Process(
-            Command::new(system.join("curl.exe"))
-                .current_dir(&system)
-                .creation_flags(CREATE_NO_WINDOW)
-                .args([
-                    "-q",
-                    "-fsSL",
-                    "--proto",
-                    "=https",
-                    "--connect-timeout",
-                    "15",
-                    "--max-time",
-                    "90",
-                    "--max-filesize",
-                    "8388608",
-                ])
-                .arg(format!("{RELEASES}/{}/{ASSET}", wire::VERSION))
-                .stdin(Stdio::null())
-                .stdout(output)
-                .stderr(Stdio::null())
-                .spawn()?,
-        );
-        let deadline = Instant::now() + Duration::from_secs(95);
-        loop {
+    fn install(
+        exe: &Path,
+        stopped: &dyn Fn() -> bool,
+        progress: &dyn Fn(String),
+    ) -> Result<File, String> {
+        let id = getrandom::u64().map_err(|_| "无法生成驱动临时文件名")?;
+        let tmp = exe.with_file_name(format!("{id:016x}.part"));
+        let output = File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&tmp)
+            .map_err(|_| "无法创建驱动临时文件，请检查目录写入权限")?;
+        let check = |path: &Path| {
+            verified(path)
+                .map_err(|e| format!("无法安装驱动：{e}"))?
+                .ok_or_else(|| "找不到驱动文件，请检查安全软件拦截记录".to_owned())
+        };
+        let result = (|| {
+            download::run(output, stopped, progress)?;
+            progress("正在校验驱动".into());
+            drop(check(&tmp)?);
             if stopped() {
-                return Err(io::Error::other(STOPPED));
+                return Err(STOPPED.into());
             }
-            if Instant::now() >= deadline {
-                return Err(io::Error::other("电脑操作驱动下载超时"));
-            }
-            if let Some(status) = curl.0.try_wait()? {
-                if !status.success() {
-                    return Err(io::Error::other(format!(
-                        "电脑操作驱动下载失败（curl {status}）"
-                    )));
-                }
-                return Ok(());
-            }
-            std::thread::sleep(POLL);
+            fs::rename(&tmp, exe).map_err(|_| "无法安装驱动，请检查目录权限和文件占用")?;
+            check(exe)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
         }
+        result
     }
 
-    pub(super) fn launch(state_dir: &Path, stopped: &dyn Fn() -> bool) -> io::Result<Process> {
-        let dir = state_dir.join("computer-use").join(wire::VERSION);
-        fs::create_dir_all(&dir)?;
-        let dir = dir.canonicalize()?;
+    pub(super) fn launch(
+        state_dir: &Path,
+        stopped: &dyn Fn() -> bool,
+        progress: &dyn Fn(String),
+    ) -> Result<Process, String> {
+        let folder = Path::new("computer-use").join(wire::VERSION);
+        let relative = folder.join(ASSET);
+        let dir = state_dir.join(folder);
+        let dir = fs::create_dir_all(&dir)
+            .and_then(|()| dir.canonicalize())
+            .map_err(|_| "无法打开驱动目录，请检查状态目录权限")?;
         let exe = dir.join(ASSET);
-        let mismatch = || io::Error::other("电脑操作驱动 SHA-256 校验失败");
-        let _verified = match verified(&exe)? {
-            Some(file) => file,
-            None => {
-                let tmp = dir.join(format!(
-                    "{:016x}.part",
-                    getrandom::u64().map_err(io::Error::other)?
-                ));
-                let output = File::create_new(&tmp)?;
-                let installed = download(output, stopped).and_then(|()| {
-                    drop(verified(&tmp)?.ok_or_else(mismatch)?);
-                    fs::rename(&tmp, &exe)
-                });
-                if let Err(e) = installed {
-                    let _ = fs::remove_file(&tmp);
-                    return Err(e);
+        progress("正在检查驱动".into());
+        if stopped() {
+            return Err(STOPPED.into());
+        }
+        // 缓存也是离线安装入口；仅缺失时联网，不覆盖手动放置的错误版本。
+        let _verified = match verified(&exe) {
+            Ok(Some(file)) => file,
+            Ok(None) => install(&exe, stopped, progress).map_err(|e| {
+                if e == STOPPED {
+                    e
+                } else {
+                    format!("{e}；可将官方驱动放到状态目录下的 {}", relative.display())
                 }
-                verified(&exe)?.ok_or_else(mismatch)?
+            })?,
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                return Err(format!(
+                    "{e}，请替换状态目录下的 {} 或删除后重试",
+                    relative.display()
+                ));
+            }
+            Err(_) => {
+                return Err(format!(
+                    "无法读取状态目录下的 {}，请检查文件权限和占用",
+                    relative.display()
+                ));
             }
         };
+        progress("正在启动驱动".into());
         if stopped() {
-            return Err(io::Error::other(STOPPED));
+            return Err(STOPPED.into());
         }
         Command::new(exe)
             .current_dir(dir)
@@ -388,6 +425,7 @@ mod windows {
             .stderr(Stdio::null())
             .spawn()
             .map(Process)
+            .map_err(|e| format!("驱动启动失败，请检查执行权限或安全软件：{e}"))
     }
 }
 
@@ -482,10 +520,19 @@ mod tests {
     #[test]
     fn cache_rejects_bad_digest() {
         let path = std::env::temp_dir().join(format!("pideck-{}.part", getrandom::u64().unwrap()));
+        assert!(windows::verified(&path).unwrap().is_none());
         std::fs::File::create_new(&path).unwrap();
         let checked = windows::verified(&path);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(download::MAX_BYTES + 1)
+            .unwrap();
+        let oversized = windows::verified(&path);
         std::fs::remove_file(path).unwrap();
-        assert!(checked.unwrap().is_none());
+        assert_eq!(checked.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(oversized.unwrap_err().to_string().contains("8 MiB"));
     }
 
     #[cfg(windows)]

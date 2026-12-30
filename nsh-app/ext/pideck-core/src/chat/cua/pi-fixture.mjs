@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
-const calls = [null, ['apps'], ['screenshot', { window: 7 }], ['status'], null, ['apps'], null, null];
+const read = ['tree', { window: 7 }];
+const calls = [null, ['apps'], read, read, ['screenshot', { window: 7 }], read, ['status'], null, ['apps'], null, null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';

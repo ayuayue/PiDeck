@@ -68,7 +68,9 @@ fn pi_approval_and_image_roundtrip() {
     send("read fixture");
     for (title, decision) in [
         ("应用列表", "allow"),
+        ("读取控件", "allowTree"),
         ("截取窗口", "allow"),
+        ("读取控件", "allow"),
         ("锁屏", "deny"),
     ] {
         let state = wait(true);
@@ -76,6 +78,13 @@ fn pi_approval_and_image_roundtrip() {
         assert!(request["title"].as_str().unwrap().contains(title));
         assert!(chat::poll(&target).unwrap().get("computer").is_none());
         assert!(chat::answer(&json!({"runtimeId":runtime,"id":request["id"]})).is_err());
+        if title == "截取窗口" {
+            assert_eq!(state["grant"], "Fixture · Example");
+            assert_eq!(state["recent"][0]["outcome"], "自动读取");
+            assert!(!state.to_string().contains("Private sample"));
+            assert!(control("allowTree", &request["id"]).is_err());
+            control("revoke", &Value::Null).unwrap();
+        }
         control(decision, &request["id"]).unwrap();
         assert!(control("allow", &request["id"]).is_err());
     }
@@ -91,7 +100,7 @@ fn pi_approval_and_image_roundtrip() {
     send("cancel pending approval");
     let pending = wait(true)["pending"]["id"].clone();
     assert!(pending.is_string());
-    control("disable", &Value::Null).unwrap();
+    super::emergency_stop();
     assert!(control("allow", &pending).is_err());
     assert!(control("preview", &preview).is_err());
     assert_eq!(wait(false)["enabled"], false);
@@ -104,14 +113,14 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    assert_eq!(counts, [0, 10, 10, 10, 10, 10, 10, 0]);
+    assert_eq!(counts, [0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 0]);
     assert_eq!(report[2]["listed"], true);
-    assert_eq!(report[3]["image"], image);
-    assert_eq!(report[4]["denied"], true);
-    assert_eq!(report[6]["stopped"], true);
-    // The second apps call revalidates identity. Rejected status never reaches the driver.
+    assert_eq!(report[5]["image"], image);
+    assert_eq!(report[7]["denied"], true);
+    assert_eq!(report[9]["stopped"], true);
+    // Each read, including the automatic one, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
-        "apps\napps\nscreenshot\n"
+        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\n"
     );
 }

@@ -4,10 +4,35 @@ use base64::{Engine as _, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::ChildStdin;
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    mpsc,
+};
 use std::time::Duration;
 
+mod hotkey;
+
+// Never hold the registry lock while cancelling jobs or releasing the last hotkey lease.
+fn emergency_stop() {
+    // Publish cancellation before touching any session lock; cleanup may wait for a driver.
+    EMERGENCY_EPOCH.fetch_add(1, Ordering::AcqRel);
+    let engines = super::runtime_slot().lock().unwrap().runtimes.clone();
+    let mut retired = Vec::new();
+    for engine in engines {
+        if let Ok(mut shared) = engine.shared.lock()
+            && let Some(session) = shared.computer.as_mut()
+            && session.expired()
+        {
+            retired.push(std::mem::take(session));
+        }
+    }
+    // Reap idle drivers only after detaching all sessions, outside their locks.
+    drop(retired);
+}
+
 static NEXT: AtomicU64 = AtomicU64::new(1);
+static EMERGENCY_EPOCH: AtomicU64 = AtomicU64::new(0);
 static DESKTOP: Mutex<()> = Mutex::new(());
 
 struct Job {
@@ -15,24 +40,47 @@ struct Job {
     call: String,
     prompt: Value,
     decision: Option<mpsc::Sender<bool>>,
+    read_target: Option<Value>,
+    automatic: bool,
+    progress: Option<String>,
     cancelled: Arc<AtomicBool>,
 }
 
 impl Drop for Job {
-    fn drop(&mut self) { self.cancelled.store(true, Ordering::Release); }
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
 }
 
 #[derive(Default)]
 pub(super) struct Session {
     pub(super) enabled: bool,
+    epoch: u64,
     local_turn: bool,
     job: Option<Job>,
     driver: Option<Driver>,
     apps: Value,
     preview: Option<(String, String)>,
+    hotkey: Option<hotkey::Lease>,
+    grant: Option<Value>,
+    recent: std::collections::VecDeque<Value>,
 }
 
 impl Session {
+    // Bind permission to enable time, not request time: a queued request must not
+    // inherit a new epoch while emergency_stop is waiting for another session.
+    fn expired(&self) -> bool {
+        self.enabled && self.epoch != EMERGENCY_EPOCH.load(Ordering::Acquire)
+    }
+
+    fn record(&mut self, job: &Job, outcome: &str, hint: Option<&String>) {
+        // Never retain request parameters, returned text or images in the activity list.
+        self.recent
+            .push_front(json!({"id":job.id, "title":job.prompt["title"],
+            "target":job.prompt["target"], "outcome":outcome, "hint":hint}));
+        self.recent.truncate(6);
+    }
+
     pub(super) fn begin(&mut self, desktop: bool) {
         self.stop();
         self.local_turn = desktop && self.enabled;
@@ -40,6 +88,7 @@ impl Session {
 
     pub(super) fn stop(&mut self) {
         self.local_turn = false;
+        self.grant = None;
         self.job = None;
         self.apps = Value::Null;
         self.driver = None;
@@ -49,28 +98,98 @@ impl Session {
         match event["kind"].as_str() {
             Some("settled") => self.stop(),
             Some("planning") if event["enabled"] == true => self.stop(),
-            Some("tool_end") if self.job.as_ref().is_some_and(|j| j.call == event["toolCallId"]) => self.stop(),
+            Some("tool_end")
+                if self
+                    .job
+                    .as_ref()
+                    .is_some_and(|j| j.call == event["toolCallId"]) =>
+            {
+                self.stop()
+            }
             _ => {}
         }
     }
 
     pub(super) fn snapshot(&self) -> Value {
-        json!({"enabled":self.enabled,
+        if self.expired() {
+            return json!({"enabled":false});
+        }
+        json!({"enabled":self.enabled, "hotkey":self.hotkey.is_some(), "recent":self.recent,
+            "grant":self.grant.as_ref().map(window_label),
+            "operation": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["title"]),
+            "progress": self.job.as_ref().and_then(|j| j.progress.as_ref()),
             "running":self.job.as_ref().is_some_and(|j| j.decision.is_none()),
             "pending":self.job.as_ref().filter(|j| j.decision.is_some()).map(|j| &j.prompt),
             "previewId":self.preview.as_ref().map(|(id,_)|id)})
     }
 
     fn control(&mut self, body: &Value) -> Result<Value, String> {
+        if self.expired() {
+            *self = Self::default();
+            return Err("电脑操作已紧急停止".into());
+        }
         match body["action"].as_str() {
-            Some("enable") => self.enabled = true,
-            Some("disable") => *self = Self::default(),
-            Some("allow" | "deny") => {
-                let job = self.job.as_mut().filter(|j| j.id == body["id"]).ok_or("操作已过期")?;
-                job.decision.take().ok_or("操作已处理")?.send(body["action"] == "allow").map_err(|_| "操作已取消")?;
+            Some("enable") => {
+                if !self.enabled {
+                    self.epoch = EMERGENCY_EPOCH.load(Ordering::Acquire);
+                }
+                if self.hotkey.is_none() {
+                    self.hotkey = hotkey::Lease::acquire().ok();
+                }
+                self.enabled = true;
+            }
+            Some("revoke") => {
+                let grant = self.grant.take();
+                let cancelled = self.job.as_ref().is_some_and(|job| {
+                    job.decision.is_none()
+                        && grant
+                            .as_ref()
+                            .is_some_and(|target| job.read_target.as_ref() == Some(target))
+                });
+                if cancelled && let Some(job) = self.job.take() {
+                    self.record(&job, "已取消", None);
+                }
+            }
+            Some("disable") => {
+                self.stop();
+                self.enabled = false;
+                self.hotkey = None;
+                self.recent.clear();
+                self.preview = None;
+            }
+            Some("allow" | "allowTree" | "deny") => {
+                let job = self
+                    .job
+                    .as_mut()
+                    .filter(|j| j.id == body["id"])
+                    .ok_or("操作已过期")?;
+                let grant = if body["action"] == "allowTree" {
+                    if self.hotkey.is_none() {
+                        return Err("紧急停止快捷键不可用".into());
+                    }
+                    Some(
+                        job.read_target
+                            .clone()
+                            .ok_or("只能持续读取指定窗口的控件")?,
+                    )
+                } else {
+                    None
+                };
+                job.decision
+                    .take()
+                    .ok_or("操作已处理")?
+                    .send(body["action"] != "deny")
+                    .map_err(|_| "操作已取消")?;
+                if grant.is_some() {
+                    self.grant = grant;
+                }
             }
             Some("preview") => {
-                let (_, png) = self.preview.as_ref().filter(|(id,_)| body["id"] == *id).ok_or("截图已过期")?;
+                let (_, png) = self
+                    .preview
+                    .as_ref()
+                    .filter(|(id, _)| body["id"] == *id)
+                    .ok_or("截图已过期")?;
                 return Ok(json!({"ok":true,"image":format!("data:image/png;base64,{png}")}));
             }
             _ => return Err("不支持的电脑操作".into()),
@@ -80,29 +199,77 @@ impl Session {
 }
 
 pub fn computer(body: &Value) -> Result<Value, String> {
-    body["runtimeId"].as_u64().ok_or("未指定电脑操作所属运行时")?;
+    body["runtimeId"]
+        .as_u64()
+        .ok_or("未指定电脑操作所属运行时")?;
     let engine = resolve_target(body)?.ok_or("运行时已关闭")?;
     let mut shared = engine.shared.lock().unwrap();
-    shared.computer.as_mut().ok_or("当前运行时不支持电脑操作")?.control(body)
+    shared
+        .computer
+        .as_mut()
+        .ok_or("当前运行时不支持电脑操作")?
+        .control(body)
 }
 
 // Do not let a title, app name or partial match redirect an approved operation.
 fn eligible(app: &Value) -> bool {
-    app["pid"].as_u64().is_some_and(|pid| pid > 0 && pid != u64::from(std::process::id()))
+    app["pid"]
+        .as_u64()
+        .is_some_and(|pid| pid > 0 && pid != u64::from(std::process::id()))
         && app["administrator"] != true
-        && ["app", "bundle"].iter().all(|key| !app[key].as_str().unwrap_or("").to_lowercase().contains("pideck"))
+        && ["app", "bundle"].iter().all(|key| {
+            !app[key]
+                .as_str()
+                .unwrap_or("")
+                .to_lowercase()
+                .contains("pideck")
+        })
 }
 
 fn target(apps: &Value, window: u64) -> Option<Value> {
     for app in apps["apps"].as_array()?.iter().filter(|app| eligible(app)) {
-        if let Some(w) = app["windows"].as_array()?.iter().find(|w| w["window"] == window) {
-            return Some(json!({"pid":app["pid"],"app":app["app"],"bundle":app["bundle"],"title":w["title"]}));
+        if let Some(w) = app["windows"]
+            .as_array()?
+            .iter()
+            .find(|w| w["window"] == window)
+        {
+            return Some(
+                json!({"window":window,"pid":app["pid"],"app":app["app"],"bundle":app["bundle"],"title":w["title"]}),
+            );
         }
     }
     None
 }
 
-struct Action { command: Value, prompt: Value, identity: Option<Value> }
+fn window_label(identity: &Value) -> String {
+    let app = identity["app"].as_str().unwrap_or("应用");
+    let title = identity["title"].as_str().unwrap_or("无标题");
+    format!("{app} · {title}")
+        .replace(['\r', '\n'], " ")
+        .chars()
+        .take(120)
+        .collect()
+}
+
+struct Action {
+    command: Value,
+    prompt: Value,
+    identity: Option<Value>,
+}
+
+impl Action {
+    // A filtered query must never silently become consent to read the entire window.
+    fn read_target(&self) -> Option<Value> {
+        if self.command["do"] == "tree"
+            && self.command.get("role").is_none()
+            && self.command.get("label").is_none()
+        {
+            self.identity.clone()
+        } else {
+            None
+        }
+    }
+}
 
 fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
     let verb = request["verb"].as_str().ok_or("缺少操作")?;
@@ -121,41 +288,78 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
     };
     let args = request["args"].as_object().ok_or("缺少操作参数")?;
     for (key, val) in args {
-        if !fields.split_ascii_whitespace().any(|field| field == key) || !match key.as_str() {
-            "window" => val.as_u64().is_some_and(|n| n > 0),
-            "replace" | "mayDisturb" => val.is_boolean(),
-            "x" | "y" => val.as_f64().is_some_and(|n| (0.0..=100000.0).contains(&n)),
-            "dx" | "dy" => val.as_f64().is_some_and(|n| n.abs() <= 10000.0),
-            _ => val.as_str().is_some_and(|s| !s.is_empty() && !s.contains('\0') && s.chars().count() <= if key == "text" {2000} else {256}),
-        } { return Err("无效的电脑操作参数".into()); }
+        if !fields.split_ascii_whitespace().any(|field| field == key)
+            || !match key.as_str() {
+                "window" => val.as_u64().is_some_and(|n| n > 0),
+                "replace" | "mayDisturb" => val.is_boolean(),
+                "x" | "y" => val.as_f64().is_some_and(|n| (0.0..=100000.0).contains(&n)),
+                "dx" | "dy" => val.as_f64().is_some_and(|n| n.abs() <= 10000.0),
+                _ => val.as_str().is_some_and(|s| {
+                    !s.is_empty()
+                        && !s.contains('\0')
+                        && s.chars().count() <= if key == "text" { 2000 } else { 256 }
+                }),
+            }
+        {
+            return Err("无效的电脑操作参数".into());
+        }
     }
     let has = |key: &str| args.contains_key(key);
     let element = has("ref") || has("role") || has("label");
     if !match verb {
-        "press" => element || has("menu"), "type" => element && has("text"),
-        "key" => has("key"), "click" => has("x") && has("y"), "scroll" => has("dx") || has("dy"),
+        "press" => element || has("menu"),
+        "type" => element && has("text"),
+        "key" => has("key"),
+        "click" => has("x") && has("y"),
+        "scroll" => has("dx") || has("dy"),
         _ => true,
-    } { return Err("操作参数不完整，请先读取控件树".into()); }
+    } {
+        return Err("操作参数不完整，请先读取控件树".into());
+    }
     let mut command = request["args"].clone();
     command["do"] = json!(verb);
-    if verb == "screenshot" { command["size"] = json!(960); }
+    if verb == "screenshot" {
+        command["size"] = json!(960);
+    }
     let (identity, detail) = if fields.is_empty() {
         (None, "结果将发送给模型并保留在对话中。".to_string())
     } else {
         let window = command["window"].as_u64().ok_or("请指定窗口编号")?;
-        let identity = target(apps, window).ok_or("请先调用 cua_apps 确认目标，不能操作 PiDeck 或管理员窗口")?;
+        let identity = target(apps, window)
+            .ok_or("请先调用 cua_apps 确认目标，不能操作 PiDeck 或管理员窗口")?;
         command["app"] = json!(identity["pid"].to_string());
-        let detail = format!("{} · {} (PID {})\n{}", identity["app"], identity["title"], identity["pid"], request["args"]);
+        let detail = format!(
+            "{} · {} (PID {})\n{}",
+            identity["app"], identity["title"], identity["pid"], request["args"]
+        );
         (Some(identity), detail)
     };
-    let prompt = json!({"title":title, "detail":detail,"disturb":command["mayDisturb"]==true || verb=="click"});
-    Ok(Action {command, prompt, identity})
+    let prompt = json!({"title":title, "detail":detail, "target":identity.as_ref().map(window_label),
+        "disturb":command["mayDisturb"]==true || verb=="click"});
+    Ok(Action {
+        command,
+        prompt,
+        identity,
+    })
 }
 
-fn run(driver: &mut Option<Driver>, dir: &Path, action: Action, stopped: &dyn Fn()->bool) -> Result<(Value, Option<Vec<u8>>), String> {
-    let _guard = DESKTOP.try_lock().map_err(|_| "其他会话正在操作电脑，请稍后重试")?;
-    if stopped() { return Err("操作已停止".into()); }
-    if driver.is_none() { *driver = Some(super::cua_driver::start(dir, stopped)?); }
+fn run(
+    driver: &mut Option<Driver>,
+    dir: &Path,
+    action: Action,
+    stopped: &dyn Fn() -> bool,
+    progress: &dyn Fn(String),
+) -> Result<(Value, Option<Vec<u8>>), String> {
+    let _guard = DESKTOP
+        .try_lock()
+        .map_err(|_| "其他会话正在操作电脑，请稍后重试")?;
+    if stopped() {
+        return Err("操作已停止".into());
+    }
+    if driver.is_none() {
+        *driver = Some(super::cua_driver::start(dir, stopped, progress)?);
+        progress(String::new());
+    }
     let driver = driver.as_mut().unwrap();
     if let Some(identity) = action.identity {
         let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
@@ -163,24 +367,47 @@ fn run(driver: &mut Option<Driver>, dir: &Path, action: Action, stopped: &dyn Fn
             return Err("目标窗口已变化，请重新获取应用列表".into());
         }
     }
-    if stopped() { return Err("操作已停止".into()); }
+    if stopped() {
+        return Err("操作已停止".into());
+    }
     let (mut result, bytes) = driver.call(&action.command, stopped)?;
     if action.command["do"] == "apps" {
-        result["apps"].as_array_mut().ok_or("驱动没有返回窗口列表")?.retain(eligible);
+        result["apps"]
+            .as_array_mut()
+            .ok_or("驱动没有返回窗口列表")?
+            .retain(eligible);
     }
     Ok((result, bytes))
 }
 
 fn reply(pipe: &Mutex<Option<ChildStdin>>, id: &Value, value: String) {
-    let _ = Engine::write_to(pipe, &json!({"type":"extension_ui_response","id":id,"value":value}));
+    let _ = Engine::write_to(
+        pipe,
+        &json!({"type":"extension_ui_response","id":id,"value":value}),
+    );
 }
 
-pub(super) fn handle(msg: &Value, state: &Arc<Mutex<SharedState>>, pipe: &Arc<Mutex<Option<ChildStdin>>>, dir: &Path) -> bool {
-    if msg["type"] != "extension_ui_request" || msg["method"] != "input" || msg["title"] != "nsh.computer.v1" { return false; }
+pub(super) fn handle(
+    msg: &Value,
+    state: &Arc<Mutex<SharedState>>,
+    pipe: &Arc<Mutex<Option<ChildStdin>>>,
+    dir: &Path,
+) -> bool {
+    if msg["type"] != "extension_ui_request"
+        || msg["method"] != "input"
+        || msg["title"] != "nsh.computer.v1"
+    {
+        return false;
+    }
     let id = msg["id"].clone();
     let raw = msg["placeholder"].as_str().unwrap_or_default();
     let mut shared = state.lock().unwrap();
-    let allowed = shared.streaming && !shared.planning && shared.computer.as_ref().is_some_and(|s| s.local_turn && s.enabled);
+    let allowed = shared.streaming
+        && !shared.planning
+        && shared
+            .computer
+            .as_ref()
+            .is_some_and(|s| s.local_turn && s.enabled && !s.expired());
     if raw == "enabled" {
         drop(shared);
         reply(pipe, &id, if allowed { "yes" } else { "no" }.into());
@@ -190,54 +417,125 @@ pub(super) fn handle(msg: &Value, state: &Arc<Mutex<SharedState>>, pipe: &Arc<Mu
     let token = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
     let cancelled = Arc::new(AtomicBool::new(false));
     let setup = (|| -> Result<_, String> {
-        if !allowed { return Err("请在桌面开启电脑操作后重新发送消息".into()); }
-        if raw.len() > 16384 { return Err("请求过长".into()); }
+        if !allowed {
+            return Err("请在桌面开启电脑操作后重新发送消息".into());
+        }
+        if raw.len() > 16384 {
+            return Err("请求过长".into());
+        }
         let request: Value = serde_json::from_str(raw).map_err(|_| "无效操作")?;
-        if request["verb"] == "screenshot" && shared.model.as_ref().is_some_and(|m| m["supportsImages"] == false) {
+        if request["verb"] == "screenshot"
+            && shared
+                .model
+                .as_ref()
+                .is_some_and(|m| m["supportsImages"] == false)
+        {
             return Err("当前模型不支持截图，请使用控件树".into());
         }
         let session = shared.computer.as_mut().unwrap();
-        if session.job.is_some() { return Err("请等待上一项电脑操作结束".into()); }
+        if session.job.is_some() {
+            return Err("请等待上一项电脑操作结束".into());
+        }
         let mut action = prepare(&request, &session.apps)?;
+        let read_target = action.read_target().filter(|_| session.hotkey.is_some());
+        let automatic = read_target.is_some() && session.grant == read_target;
         action.prompt["id"] = json!(token);
-        session.job = Some(Job {id:token.clone(), call:request["call"].as_str().ok_or("缺少调用编号")?.into(),
-            prompt:action.prompt.take(), decision:Some(tx), cancelled:cancelled.clone()});
-        Ok((action, session.driver.take()))
+        action.prompt["canAllowTree"] = json!(read_target.is_some());
+        let decision = if automatic {
+            let _ = tx.send(true);
+            None
+        } else {
+            Some(tx)
+        };
+        session.job = Some(Job {
+            id: token.clone(),
+            call: request["call"].as_str().ok_or("缺少调用编号")?.into(),
+            prompt: action.prompt.take(),
+            decision,
+            read_target,
+            automatic,
+            progress: None,
+            cancelled: cancelled.clone(),
+        });
+        Ok((action, session.driver.take(), session.epoch))
     })();
     drop(shared);
-    let (action, mut driver) = match setup {
+    let (action, mut driver, emergency_epoch) = match setup {
         Ok(pair) => pair,
-        Err(error) => { reply(pipe,&id,json!({"error":error}).to_string()); return true; }
+        Err(error) => {
+            reply(pipe, &id, json!({"error":error}).to_string());
+            return true;
+        }
     };
     let (state, pipe, dir) = (state.clone(), pipe.clone(), dir.to_owned());
     // Waiting for approval must never block pi's stdout reader or hold a session lock.
     std::thread::spawn(move || {
-        let stopped = || cancelled.load(Ordering::Acquire);
+        let stopped = || {
+            cancelled.load(Ordering::Acquire)
+                || EMERGENCY_EPOCH.load(Ordering::Acquire) != emergency_epoch
+        };
         let apps = action.command["do"] == "apps";
         let decision = rx.recv_timeout(Duration::from_secs(90));
         let result = match decision {
-            Ok(true) => run(&mut driver, &dir, action, &stopped),
+            Ok(true) => run(&mut driver, &dir, action, &stopped, &|message| {
+                if let Some(job) = state
+                    .lock()
+                    .unwrap()
+                    .computer
+                    .as_mut()
+                    .and_then(|s| s.job.as_mut())
+                    .filter(|j| j.id == token)
+                {
+                    job.progress = (!message.is_empty()).then_some(message);
+                }
+            }),
             Ok(false) => Err("用户拒绝了操作，请停止，不要重试".into()),
-            Err(_) => Err("操作已取消或审批超时".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err("操作已取消或审批超时".into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err("操作已取消".into()),
         };
         let mut shared = state.lock().unwrap();
-        let session = shared.computer.as_mut().filter(|s| s.job.as_ref().is_some_and(|j| j.id == token));
+        let session = shared
+            .computer
+            .as_mut()
+            .filter(|s| !s.expired() && s.job.as_ref().is_some_and(|j| j.id == token));
         let response = if let Some(session) = session {
-            session.job = None;
-            if decision != Ok(true) { session.stop(); }
+            let job = session.job.take().unwrap();
+            let outcome = match decision {
+                Ok(false) => "已拒绝",
+                Err(mpsc::RecvTimeoutError::Timeout) => "已超时",
+                Err(mpsc::RecvTimeoutError::Disconnected) => "已取消",
+                Ok(true) if result.is_err() => "失败",
+                Ok(true) if job.automatic => "自动读取",
+                Ok(true) => "已完成",
+            };
+            let hint = result
+                .as_ref()
+                .err()
+                .filter(|e| e.starts_with("电脑操作驱动"));
+            session.record(&job, outcome, hint);
             match result {
                 Ok((value, bytes)) => {
-                    if apps { session.apps = value.clone(); }
+                    if apps {
+                        session.grant = None;
+                        session.apps = value.clone();
+                    }
                     session.driver = driver;
                     let png = bytes.map(|data| BASE64_STANDARD.encode(data));
-                    if let Some(image) = &png { session.preview = Some((token,image.clone())); }
+                    if let Some(image) = &png {
+                        session.preview = Some((token, image.clone()));
+                    }
                     json!({"result":value, "png":png})
                 }
-                Err(error) => json!({"error":error}),
+                Err(error) => {
+                    session.stop();
+                    json!({"error":error})
+                }
             }
-        } else { json!({"error":"操作已停止"}) };
+        } else {
+            json!({"error":"操作已停止"})
+        };
         drop(shared);
-        reply(&pipe,&id,response.to_string());
+        reply(&pipe, &id, response.to_string());
     });
     true
 }
@@ -256,17 +554,115 @@ mod tests {
             {"pid":2,"app":"PiDeck", "windows":[{"window":2}]},
             {"pid":3,"administrator":true,"windows":[{"window":3}]}
         ]});
-        let check = |verb:&str, args:Value| prepare(&json!({"verb":verb,"args":args}), &apps);
-        for n in [0,2,3,4] { assert!(check("tree",json!({"window":n})).is_err()); }
+        let check = |verb: &str, args: Value| prepare(&json!({"verb":verb,"args":args}), &apps);
+        for n in [0, 2, 3, 4] {
+            assert!(check("tree", json!({"window":n})).is_err());
+        }
         assert!(check("view", json!({})).is_err());
         assert!(check("tree", json!({"window":1,"see":"screenshot"})).is_err());
         assert!(check("click", json!({"window":1,"x":0})).is_err());
         assert!(check("type", json!({"window":1,"text":"秘密"})).is_err());
-        let action = check("type",json!({"window":1,"text":"测试","ref":"e1","mayDisturb":true})).unwrap();
-        assert_eq!(action.command["app"],"999999999");
+        let action = check(
+            "type",
+            json!({"window":1,"text":"测试","ref":"e1","mayDisturb":true}),
+        )
+        .unwrap();
+        assert_eq!(action.command["app"], "999999999");
         assert!(action.prompt["detail"].as_str().unwrap().contains("测试"));
-        assert_eq!(action.prompt["disturb"],true);
-        assert_eq!(check("screenshot",json!({"window":1})).unwrap().command["size"],960);
+        assert_eq!(action.prompt["disturb"], true);
+        assert_eq!(
+            check("screenshot", json!({"window":1})).unwrap().command["size"],
+            960
+        );
+    }
+
+    #[test]
+    fn read_scope_is_one_exact_window_for_one_turn() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","windows":[
+            {"window":1,"title":"Same"},{"window":2,"title":"Same"}]}]});
+        let scope = |verb: &str, args: Value| {
+            prepare(&json!({"verb":verb,"args":args}), &apps)
+                .unwrap()
+                .read_target()
+        };
+        let grant = scope("tree", json!({"window":1}));
+        assert!(grant.is_some());
+        assert_ne!(grant, scope("tree", json!({"window":2})));
+        assert!(scope("tree", json!({"window":1,"label":"Name"})).is_none());
+        assert!(scope("screenshot", json!({"window":1})).is_none());
+        assert!(scope("key", json!({"window":1,"key":"Enter"})).is_none());
+        let mut session = Session {
+            grant,
+            ..Session::default()
+        };
+        session.observe(&json!({"kind":"settled"}));
+        assert!(session.grant.is_none());
+    }
+
+    #[test]
+    fn emergency_invalidates_old_permissions_before_session_cleanup() {
+        let mut session = Session::default();
+        session.control(&json!({"action":"enable"})).unwrap();
+        session.begin(true);
+        session.preview = Some(("old".into(), "private".into()));
+        // Simulate a session still waiting for cleanup without stopping parallel tests.
+        session.epoch = session.epoch.wrapping_sub(1);
+        assert_eq!(session.snapshot(), json!({"enabled": false}));
+        assert!(
+            session
+                .control(&json!({"action":"preview","id":"old"}))
+                .is_err()
+        );
+        session.control(&json!({"action":"enable"})).unwrap();
+        assert!(!session.expired() && !session.local_turn && session.preview.is_none());
+    }
+
+    #[test]
+    fn revoke_only_cancels_the_matching_automatic_read_and_records_it() {
+        let target_a = json!({"window":1,"pid":10,"app":"A","title":"same"});
+        let target_b = json!({"window":2,"pid":10,"app":"A","title":"same"});
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let mut session = Session {
+            grant: Some(target_a.clone()),
+            job: Some(Job {
+                id: "single-b".into(),
+                call: "call".into(),
+                prompt: json!({"title":"读取控件树","target":"A · same"}),
+                decision: None,
+                read_target: Some(target_b),
+                automatic: false,
+                progress: None,
+                cancelled: cancelled.clone(),
+            }),
+            ..Session::default()
+        };
+        session.control(&json!({"action":"revoke"})).unwrap();
+        assert!(
+            session.job.is_some(),
+            "unrelated one-shot read must continue"
+        );
+        assert!(session.recent.is_empty());
+        assert!(!cancelled.load(Ordering::Acquire));
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        session.grant = Some(target_a.clone());
+        session.job = Some(Job {
+            id: "auto-a".into(),
+            call: "call".into(),
+            prompt: json!({"title":"读取控件树","target":"A · same"}),
+            decision: None,
+            read_target: Some(target_a),
+            automatic: true,
+            progress: None,
+            cancelled: cancelled.clone(),
+        });
+        session.control(&json!({"action":"revoke"})).unwrap();
+        assert!(session.job.is_none());
+        assert!(cancelled.load(Ordering::Acquire));
+        session.control(&json!({"action":"revoke"})).unwrap();
+        assert_eq!(session.recent.len(), 1);
+        assert_eq!(session.recent[0]["id"], "auto-a");
+        assert_eq!(session.recent[0]["outcome"], "已取消");
     }
 
     #[test]
@@ -278,7 +674,7 @@ mod tests {
         let pipe = Arc::default();
         let request = json!({"type":"extension_ui_request","title":"nsh.computer.v1","method":"input","id":"rpc",
             "placeholder":json!({"call":"c","verb":"apps","args":{}}).to_string()});
-        let offer = || assert!(handle(&request,&state,&pipe,Path::new("")));
+        let offer = || assert!(handle(&request, &state, &pipe, Path::new("")));
         drop(s);
         offer();
         let mut s = state.lock().unwrap();
@@ -305,15 +701,23 @@ mod tests {
         let session = s.computer.as_mut().unwrap();
         let id = session.snapshot()["pending"]["id"].clone();
         assert!(id.is_string());
-        assert!(session.control(&json!({"action":"allow","id":"rpc"})).is_err());
+        assert!(
+            session
+                .control(&json!({"action":"allow","id":"rpc"}))
+                .is_err()
+        );
         session.control(&json!({"action":"deny","id":id})).unwrap();
         assert!(session.control(&json!({"action":"allow","id":id})).is_err());
         let cancel = session.job.as_ref().unwrap().cancelled.clone();
-        session.preview = Some(("image".into(),"data".into()));
+        session.preview = Some(("image".into(), "data".into()));
         assert!(!session.snapshot().to_string().contains("data"));
-        assert!(session.control(&json!({"action":"preview","id":"stale"})).is_err());
+        assert!(
+            session
+                .control(&json!({"action":"preview","id":"stale"}))
+                .is_err()
+        );
         session.control(&json!({"action":"disable"})).unwrap();
         assert!(cancel.load(Ordering::Acquire));
-        assert!(session.preview.is_none() && !session.enabled);
+        assert!(session.preview.is_none() && session.recent.is_empty() && !session.enabled);
     }
 }
