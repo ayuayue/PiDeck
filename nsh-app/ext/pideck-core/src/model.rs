@@ -5,6 +5,7 @@ pub(crate) struct RuntimeTask {
     pub project: String,
     pub cwd: String,
     pub session: String,
+    pub title: String,
     pub backend: &'static str,
     pub status: &'static str,
     pub updated: f64,

@@ -201,16 +201,16 @@ fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String>
 }
 
 fn archive_title(shared: &AcpShared) -> String {
-    if let Some(title) = shared.title.as_deref().filter(|t| !t.trim().is_empty()) {
+    if let Some(title) = shared.title.as_deref().filter(|t| !crate::store::placeholder_title(t)) {
         return title.to_owned();
     }
     shared
         .messages
         .iter()
-        .find(|m| m.get("role").and_then(Value::as_str) == Some("user"))
-        .and_then(|m| m.get("text").and_then(Value::as_str))
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["text"].as_str())
         .map(compact_title)
-        .filter(|t| !t.is_empty())
+        .find(|t| !crate::store::placeholder_title(t))
         .unwrap_or_else(|| "新 ACP 会话".to_owned())
 }
 
@@ -2927,6 +2927,21 @@ mod lifecycle_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_title_skips_restored_placeholders_and_empty_messages() {
+        let mut state = AcpShared::new();
+        state.title = Some("新 ACP 会话".into());
+        state.messages = vec![
+            json!({"role":"user", "text":""}),
+            json!({"role":"assistant", "text":"不是标题"}),
+            json!({"role":"user", "text":"检查  构建"}),
+            json!({"role":"user", "text":"后续问题"}),
+        ];
+        assert_eq!(archive_title(&state), "检查 构建");
+        state.title = Some("已有标题".into());
+        assert_eq!(archive_title(&state), "已有标题");
+    }
 
     #[test]
     fn memory_pi_to_acp_replay_preserves_input() {

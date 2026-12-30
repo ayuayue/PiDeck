@@ -203,6 +203,22 @@ fn reference(device: &str, project: &str, session: &str) -> String {
     }
     BASE64_URL_SAFE_NO_PAD.encode(hash.finalize())
 }
+fn task_title<'a>(catalog: &'a str, runtime: &'a str, renamed: bool) -> &'a str {
+    if !renamed && store::placeholder_title(catalog) && !store::placeholder_title(runtime) {
+        runtime
+    } else {
+        catalog
+    }
+}
+
+#[test]
+fn task_title_only_fills_catalog_placeholders() {
+    assert_eq!(task_title("新会话", "首问", false), "首问");
+    assert_eq!(task_title("未命名会话", "新 ACP 会话", false), "未命名会话");
+    assert_eq!(task_title("目录名称", "首问", false), "目录名称");
+    assert_eq!(task_title("新会话", "首问", true), "新会话");
+}
+
 fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
     let ws = workspace_for(host)?;
     let projects = visible(host, &ws)?;
@@ -232,7 +248,8 @@ fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
         else {
             continue;
         };
-        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":s.title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated,"elapsedMs":t.elapsed_ms}));
+        let title = task_title(&s.title, &t.title, ws.session_titles.contains_key(&s.id));
+        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated,"elapsedMs":t.elapsed_ms}));
     }
     Ok(json!({"tasks":result}))
 }

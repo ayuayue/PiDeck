@@ -2914,6 +2914,7 @@ struct SharedState {
     error: Option<String>,
     session_file: Option<String>,
     session_id: Option<String>,
+    task_title: String,
     model: Option<Value>,
     thinking_level: Option<String>,
     retry: Option<Value>,
@@ -2947,6 +2948,7 @@ impl SharedState {
             error: None,
             session_file: None,
             session_id: None,
+            task_title: String::new(),
             model: None,
             thinking_level: None,
             retry: None,
@@ -2981,6 +2983,11 @@ impl SharedState {
                 if self.todos.as_ref() == Some(&event["todos"]) { return; }
                 // 事件只留变更标记，轮询批次最多返回一次最新清单。
                 self.todos = event.as_object_mut().and_then(|obj| obj.remove("todos"));
+            }
+            Some("session_renamed") => {
+                if let Some(name) = event["name"].as_str().filter(|s| !crate::store::placeholder_title(s)) {
+                    self.task_title = name.trim().to_owned();
+                }
             }
             Some("user_message") => {
                 self.has_user_activity = true;
@@ -4066,6 +4073,12 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
     // /todo 等扩展命令就地处理，不会收到 agent_settled。
     if response.as_ref().map_or(true, |data| data["disposition"] == "handled") {
         engine.shared.lock().unwrap().finish_local_prompt();
+    } else {
+        // 只缓存已接受的原始首问摘要，避免记忆注入内容进入标题，也不随 live_turn 结算清空。
+        let mut shared = engine.shared.lock().unwrap();
+        if crate::store::placeholder_title(&shared.task_title) {
+            shared.task_title = crate::store::compact_title(&prompt_text);
+        }
     }
     response.map(|data| json!({ "ok": true, "disposition": data["disposition"] }))
 }
@@ -4194,6 +4207,9 @@ pub fn sync(body: &Value) -> Result<Value, String> {
             shared.session_file = Some(file.to_owned());
         }
         if let Some(id) = data.get("sessionId").and_then(Value::as_str) {
+            if shared.session_id.as_deref().is_some_and(|old| old != id) {
+                shared.task_title.clear();
+            }
             shared.session_id = Some(id.to_owned());
         }
         if let Some(model) = normalize_model(data.get("model")) {
@@ -4973,6 +4989,9 @@ rl.on("line", (line) => {
         }))
         .expect("reopen settled A");
         assert!(reopen_a_settled["liveMessages"].as_array().unwrap().is_empty());
+        let tasks = remote::tasks();
+        let task = tasks.iter().find(|t| t.cwd == a_cwd).unwrap();
+        assert_eq!(task.title, "slow task A");
         let reopen_a_fresh = open(&json!({
             "projectId": "p", "cwd": a_cwd, "sessionFile": file_a, "historyLoadedAt": now_ms() + 1000.0
         }))

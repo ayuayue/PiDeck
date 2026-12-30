@@ -143,6 +143,7 @@ pub(crate) fn tasks() -> Vec<crate::model::RuntimeTask> {
         };
         Some(crate::model::RuntimeTask {
             project: e.project_id.clone(), cwd: e.cwd.clone(), session, backend: "pi", status, updated: state.updated_at,
+            title: state.task_title.clone(),
             elapsed_ms: state.task_clock.elapsed_ms(),
         })
     }).collect()

@@ -290,7 +290,7 @@ pub(crate) fn compact_title(text: &str) -> String {
     out
 }
 
-fn placeholder_title(title: &str) -> bool {
+pub(crate) fn placeholder_title(title: &str) -> bool {
     matches!(title.trim(), "" | "新会话" | "新 ACP 会话" | "未命名会话")
 }
 
