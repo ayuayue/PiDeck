@@ -842,6 +842,8 @@ const fixturePrefs: AppSettings = {
   idleRuntimeAutoRelease: true,
   idleRuntimeKeepCount: 4,
   idleRuntimeTimeoutMin: 30,
+  trayEnabled: true,
+  closeToTray: true,
   acpToolCount: 0,
 };
 const fixtureEditors: DetectedEditor[] = [
@@ -1354,6 +1356,12 @@ const api: PideckApi = {
     }
     if (typeof patch.idleRuntimeTimeoutMin === "number" && Number.isFinite(patch.idleRuntimeTimeoutMin)) {
       fixturePrefs.idleRuntimeTimeoutMin = Math.max(1, Math.min(240, Math.trunc(patch.idleRuntimeTimeoutMin)));
+    }
+    if (typeof patch.trayEnabled === "boolean") {
+      fixturePrefs.trayEnabled = patch.trayEnabled;
+    }
+    if (typeof patch.closeToTray === "boolean") {
+      fixturePrefs.closeToTray = patch.closeToTray;
     }
     if (Array.isArray(patch.favoriteModels)) {
       const seen = new Set<string>();

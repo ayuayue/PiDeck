@@ -119,6 +119,12 @@ pub struct SettingsFile {
     /// 后台闲置 pi 运行时自动释放的超时时间（分钟）。
     #[serde(default = "default_idle_runtime_timeout_min")]
     pub idle_runtime_timeout_min: u32,
+    /// 是否在系统托盘常驻图标。
+    #[serde(default = "default_true")]
+    pub tray_enabled: bool,
+    /// 点击关闭主窗口时是否隐藏到系统托盘而非退出应用。
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
 }
 
 fn default_version() -> u32 {
@@ -235,6 +241,8 @@ impl Default for SettingsFile {
             idle_runtime_auto_release: true,
             idle_runtime_keep_count: default_idle_runtime_keep_count(),
             idle_runtime_timeout_min: default_idle_runtime_timeout_min(),
+            tray_enabled: true,
+            close_to_tray: true,
         }
     }
 }
@@ -687,6 +695,12 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     if let Some(timeout_min) = payload.get("idleRuntimeTimeoutMin").and_then(Value::as_u64) {
         settings.idle_runtime_timeout_min = normalize_idle_runtime_timeout_min(timeout_min.min(u32::MAX as u64) as u32);
     }
+    if let Some(tray_enabled) = payload.get("trayEnabled").and_then(Value::as_bool) {
+        settings.tray_enabled = tray_enabled;
+    }
+    if let Some(close_to_tray) = payload.get("closeToTray").and_then(Value::as_bool) {
+        settings.close_to_tray = close_to_tray;
+    }
     save(state_dir, &settings)?;
     Ok(json!({ "ok": true, "settings": settings }))
 }
@@ -765,6 +779,8 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "idleRuntimeAutoRelease": settings.idle_runtime_auto_release,
             "idleRuntimeKeepCount": settings.idle_runtime_keep_count,
             "idleRuntimeTimeoutMin": settings.idle_runtime_timeout_min,
+            "trayEnabled": settings.tray_enabled,
+            "closeToTray": settings.close_to_tray,
             "acpToolCount": settings.acp_tools.len(),
         },
         "paths": {
@@ -982,6 +998,35 @@ mod tests {
         let reloaded = load(&dir);
         assert_eq!(reloaded.pi_runtime_mode, "native");
         assert_eq!(reloaded.pi_wsl_distro, "Ubuntu-24.04");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tray_preferences_default_and_persist() {
+        let dir = temp_state();
+        let initial = load(&dir);
+        assert!(initial.tray_enabled);
+        assert!(initial.close_to_tray);
+
+        let missing: SettingsFile = serde_json::from_value(json!({})).unwrap();
+        assert!(missing.tray_enabled);
+        assert!(missing.close_to_tray);
+
+        let updated = update_prefs(&dir, &json!({ "trayEnabled": false, "closeToTray": false })).unwrap();
+        assert_eq!(updated["settings"]["trayEnabled"], json!(false));
+        assert_eq!(updated["settings"]["closeToTray"], json!(false));
+
+        let reloaded = load(&dir);
+        assert!(!reloaded.tray_enabled);
+        assert!(!reloaded.close_to_tray);
+
+        let view = settings_payload(&dir, &dir);
+        assert_eq!(view["settings"]["trayEnabled"], json!(false));
+        assert_eq!(view["settings"]["closeToTray"], json!(false));
+
+        let restored = update_prefs(&dir, &json!({ "trayEnabled": true, "closeToTray": true })).unwrap();
+        assert_eq!(restored["settings"]["trayEnabled"], json!(true));
+        assert_eq!(restored["settings"]["closeToTray"], json!(true));
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -2,12 +2,17 @@ import { mount, View } from "nsh";
 import { windowTransition } from "./ui/plugins/motion";
 import { currentWindow, Window } from "nsh/desktop";
 import { installDesktopNotifications } from "./ui/desktopNotifications";
+import { installDesktopTray } from "./ui/desktopTray";
 import { AppShell } from "./ui/AppShell";
 import { createWorkbench } from "./ui/workbench";
 
 function App() {
   const wb = createWorkbench();
-  const opacity = windowTransition(wb);
+  const tray = installDesktopTray(wb);
+  const opacity = windowTransition(wb, {
+    shouldHideOnClose: () => tray.shouldHideOnClose(),
+    onHide: () => tray.hideMainWindow(),
+  });
   installDesktopNotifications(wb);
   wb.refresh();
   // 启动刷新已包含发现；只在回到窗口时更新 ACP，避免重置其他偏好或编辑中的草稿。

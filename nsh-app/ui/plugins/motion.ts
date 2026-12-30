@@ -42,8 +42,15 @@ export function dialogAnimation(wb: Workbench) {
   return level === "off" ? "none" : level === "ultimate" ? "slide" : "fade";
 }
 
+export interface WindowTransitionOptions {
+  /** 返回 true 时拦截普通关闭按钮，改为隐藏窗口到托盘（系统退出不受影响）。 */
+  shouldHideOnClose?: () => boolean;
+  /** 拦截关闭后执行的隐藏回调，默认隐藏当前窗口。 */
+  onHide?: () => void;
+}
+
 /** Never depend on animation completion to exit: a minimized window may stop drawing. */
-export function windowTransition(wb: Workbench) {
+export function windowTransition(wb: Workbench, options?: WindowTransitionOptions) {
   const win = currentWindow();
   const opacity = createAnimatedValue(1);
   let opened = false;
@@ -65,6 +72,11 @@ export function windowTransition(wb: Workbench) {
   });
   cleanup(() => { if (timer !== undefined) clearTimeout(timer); });
   function requestClose(system: boolean) {
+    if (!system && options?.shouldHideOnClose?.()) {
+      if (options.onHide) options.onHide();
+      else win.hide();
+      return;
+    }
     if (closing && !system) return;
     closing = true;
     const level: MotionLevel = system || !opened ? "off" : wb.plugins.level("window");

@@ -2,7 +2,7 @@ import { dialogAnimation, tabTransition } from "./plugins/motion";
 import { computed, effect, Image, List, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Tab, Tabs } from "nsh/base";
 import { Toggle } from "./SettingsToggle";
-import { FileDialog } from "nsh/desktop";
+import { Application, FileDialog } from "nsh/desktop";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
 import { Icon } from "./icon";
@@ -389,6 +389,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const idleAutoRelease = () => prefs()?.idleRuntimeAutoRelease ?? true;
   const idleKeepCount = () => prefs()?.idleRuntimeKeepCount ?? 4;
   const idleTimeoutMin = () => prefs()?.idleRuntimeTimeoutMin ?? 30;
+  const trayEnabled = () => prefs()?.trayEnabled ?? true;
+  const closeToTray = () => prefs()?.closeToTray ?? true;
+  const launchAtLoginState = signal<"unknown" | "unsupported" | "on" | "off">("unknown");
   const idleRuntimeCount = () => wb.runtimes().filter((rt) => !rt.streaming).length;
   const streamingRuntimeCount = () => wb.runtimes().filter((rt) => rt.streaming).length;
   const acp = () => data()?.acp;
@@ -424,6 +427,28 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       busy.set("");
     }
   }
+
+  async function toggleLaunchAtLogin(next: boolean) {
+    if (busy()) return;
+    busy.set("launchAtLogin");
+    notice.set(null);
+    try {
+      await Application.setLaunchAtLogin(next);
+      launchAtLoginState.set(next ? "on" : "off");
+      flash(next ? "已开启开机自动启动" : "已关闭开机自动启动", "success");
+    } catch (e) {
+      flash(`开机自启设置失败：${errText(e)}`, "danger");
+    } finally {
+      busy.set("");
+    }
+  }
+
+  effect(() => {
+    if (!wb.settingsOpen() || category() !== "general" || launchAtLoginState() !== "unknown") return;
+    void Application.launchAtLogin()
+      .then((enabled) => launchAtLoginState.set(enabled ? "on" : "off"))
+      .catch(() => launchAtLoginState.set("unsupported"));
+  });
 
   function normalizePiMode(value?: string | null): PiRuntimeMode {
     return value === "native" || value === "wsl" ? value : "auto";
@@ -2048,6 +2073,72 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             );
                           })}
                         </View>
+                      </Row>
+                    </If>
+                  </Card>
+                </View>
+
+                <View>
+                  <SectionTitle
+                    p={p}
+                    title="系统托盘"
+                    desc="在系统任务栏或菜单栏常驻 PiDeck，快速唤起主窗口、查看与控制后台会话、一键释放空闲进程"
+                  />
+                  <Card p={p}>
+                    <Row
+                      p={p}
+                      title="启用系统托盘图标"
+                      desc="左键打开托盘速控面板，右键打开快捷菜单"
+                      last
+                    >
+                      <Toggle
+                        p={p}
+                        checked={trayEnabled()}
+                        label="启用系统托盘图标"
+                        disabled={busy() === "trayPolicy"}
+                        onChange={(next) =>
+                          void act(
+                            "trayPolicy",
+                            () => api.settingsUpdate({ trayEnabled: next }),
+                            next ? "已开启系统托盘图标" : "已关闭系统托盘图标",
+                          )
+                        }
+                      />
+                    </Row>
+                    <If when={trayEnabled()}>
+                      <Row
+                        p={p}
+                        title="关闭主窗口时最小化到托盘"
+                        desc="点击关闭按钮时隐藏窗口并保持后台 Agent 运行，可从托盘随时恢复或彻底退出"
+                      >
+                        <Toggle
+                          p={p}
+                          checked={closeToTray()}
+                          label="关闭主窗口时最小化到托盘"
+                          disabled={busy() === "trayPolicy"}
+                          onChange={(next) =>
+                            void act(
+                              "trayPolicy",
+                              () => api.settingsUpdate({ closeToTray: next }),
+                              next ? "关闭主窗口时将最小化到托盘" : "关闭主窗口时将直接退出应用",
+                            )
+                          }
+                        />
+                      </Row>
+                    </If>
+                    <If when={launchAtLoginState() === "on" || launchAtLoginState() === "off"}>
+                      <Row
+                        p={p}
+                        title="开机自动启动"
+                        desc="登录系统后自动启动 PiDeck 以便随时从托盘唤起工作台"
+                      >
+                        <Toggle
+                          p={p}
+                          checked={launchAtLoginState() === "on"}
+                          label="开机自动启动"
+                          disabled={busy() === "launchAtLogin"}
+                          onChange={(next) => void toggleLaunchAtLogin(next)}
+                        />
                       </Row>
                     </If>
                   </Card>

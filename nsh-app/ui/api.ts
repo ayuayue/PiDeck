@@ -782,6 +782,8 @@ export interface AppSettings {
   idleRuntimeAutoRelease?: boolean;
   idleRuntimeKeepCount?: number;
   idleRuntimeTimeoutMin?: number;
+  trayEnabled?: boolean;
+  closeToTray?: boolean;
   acpToolCount: number;
 }
 
