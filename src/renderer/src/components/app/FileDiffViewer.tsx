@@ -690,14 +690,16 @@ export function FileDiffViewer(props: {
 							</div>
 						)}
 						{/* Markdown 预览：仅 view 模式且 preview 启用（静态渲染，与会话正文同一 Streamdown 引擎）。
-						   排版复用会话正文的 .markdown-body 体系，预览专属增量（阅读宽度/任务列表/kbd 等）
-						   由 markdown-preview-chrome utility 提供（tailwind.css @utility，不再自建 parallel 样式）。 */}
+						   排版复用会话正文的 .markdown-body 体系，预览专属增量（任务列表/kbd/斑马纹等）
+						   由 markdown-preview-chrome utility 提供；内容列窄面板铺满、超宽面板按 1200px 居中限宽。 */}
 						{!isDiffMode && preview && isMarkdown && (
 							// scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。
 							<div className="markdown-body markdown-preview-chrome h-full overflow-y-auto px-6 py-6 text-body text-text-primary font-sans">
-								<FileLinkBaseProvider baseDir={markdownPreviewBaseDir} projectId={props.fileTarget?.projectId ?? fileLinkContext.scope?.projectId} projectRoot={markdownPreviewProjectRoot} remoteRoot={fileLinkContext.remoteRoot} sessionId={fileLinkContext.sessionId}>
-									<MarkdownStream text={content} onOpenExternal={openPreviewExternal} preset="file-preview" urlTransform={defaultUrlTransform} />
-								</FileLinkBaseProvider>
+								<div className="markdown-preview-column">
+									<FileLinkBaseProvider baseDir={markdownPreviewBaseDir} projectId={props.fileTarget?.projectId ?? fileLinkContext.scope?.projectId} projectRoot={markdownPreviewProjectRoot} remoteRoot={fileLinkContext.remoteRoot} sessionId={fileLinkContext.sessionId}>
+										<MarkdownStream text={content} onOpenExternal={openPreviewExternal} preset="file-preview" urlTransform={defaultUrlTransform} />
+									</FileLinkBaseProvider>
+								</div>
 							</div>
 						)}
 						{!isDiffMode && preview && isHtml && <HtmlPreview content={content} onOpenExternal={openPreviewExternal} />}
