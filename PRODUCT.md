@@ -31,7 +31,7 @@ desktop
 ## Capabilities and Constraints
 
 - 后端矩阵：`pi`（`pi --mode rpc`，主路径）与原生 `acp`（18 个官方/社区预设 + 自定义 CLI，支持交互式权限审批与 `session/load` 历史重放）。
-- 技术栈：NSH 0.11（Rust `ext/pideck-core` + QuickJS TSX，`nsh/base`、`nsh/desktop`、`nsh-icon-lucide`）+ 内嵌 `mobile-web/`。
+- 技术栈：NSH 0.12（Rust `ext/pideck-core` + QuickJS TSX，`nsh/base`、`nsh/desktop`、`nsh-icon-lucide`）+ 内嵌 `mobile-web/`。
 - 视觉与交互：遵循 Ink Workbench 设计系统（`DESIGN.md`、`nsh-app/DESIGN.md`），提供「界面插件」（亮白色/亮色/羊毛纸/暗色主题；关闭/一般/极致三档动效，尊重系统减少动态效果设置）。
 - 边界与数据安全：TSX 不直接访问 Node 系统 API，全部经 `pideck-core` 路由；只读复用旧版 Electron `%APPDATA%\PiDeck` 与 pi 活跃 JSONL，不改写原文件；NSH 独立状态写入 `%LOCALAPPDATA%\PiDeck`（macOS/Linux 为对应应用数据目录），重命名/归档/删除采用覆盖层与墓碑机制。
 - 当前状态：NSH 重构版（`nsh-app/nsh.json` v0.1.0），核心工作台、Git、终端、ACP、导入、托盘、通知、界面插件与本地热更新链路已可用。

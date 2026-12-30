@@ -1,6 +1,6 @@
 # PiDeck · NSH 重构版（第一版）
 
-用 [Native Shell](https://nsh.dev)（nsh 0.11，Rust 宿主 + QuickJS TSX）重写 PiDeck 的桌面应用。
+用 [Native Shell](https://nsh.dev)（NSH 0.12.0，Rust 宿主 + QuickJS TSX）重写 PiDeck 的桌面应用。
 总体方案、能力对照与分期 parity 表见仓库 `docs/nsh-rewrite-plan.md`。
 
 当前是核心功能完整可用的第一版（M0 + M1/M1.5/M1.6/M1.7，含 M2 的只读文件/Git 面板、核心对话工作台、工作区导航、原生 ACP 运行时、全量外部会话导入、ACP 历史重放与会话重命名/归档/删除、项目重命名/固定/移除、Git 新建分支与全部丢弃、Git 远程同步（显示上游/领先/落后，推送与拉取）、单页桌面设置、模拟应用更新、内置终端与工作区自动刷新、会话右键菜单与会话复制/HTML 与 Markdown 导出、消息级复制与按消息分叉、会话内查找（Ctrl+F 匹配已加载消息、上下跳转并高亮定位）、组件与动效升级（品牌靛蓝强调色、官方 ToggleGroup/Tabs/Switch/Progress/Toast、Lucide 图标补全与 Hero/Toast 入场动效）、右侧抽屉视觉升级（文件/Git/上下文图标瓦片、品牌焦点与分支/同步卡片，文件预览与 Git diff 支持复制文件路径））：**可以直接打开真实 PiDeck 项目和会话干活**——活动 / 聊天 / 项目三区统一切换、跨项目按标题与**会话内容**搜索、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 或原生 ACP 代理新建/续聊会话、交互式审批 ACP 工具调用、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff 并直接暂存/取消暂存/提交、新建本地分支并切换、丢弃单个文件或全部改动、查看远程同步状态并推送/拉取；支持本地目录、项目分组与固定聊天；可在设置中管理 18 个 ACP 预设与自定义工具、从 13 类外部工具只读扫描并导入历史会话、维护内容索引与本地存储目录、在本地模拟发布通道里检测/下载/取消/安装更新；会话列表支持右键重命名、复制会话、导出 HTML/Markdown、固定、停止回答、关闭 Agent、复制路径、归档/恢复与删除，会话头部也提供复制/导出快捷按钮；每条消息下方支持复制正文，助手回复还支持「从此处分叉」出只保留截至该消息历史的新会话；会话内可用 Ctrl+F 或头部搜索按钮按关键词查找消息、循环跳转并高亮当前命中。
@@ -229,7 +229,7 @@ Rust 端 `ext/pideck-core/src/settings/ui_plugins.rs` 只读取非链接普通 `
 普通 `nsh run` 不自动隔离正式版数据；与正式版并行开发时，只给开发进程设置 `PIDECK_NSH_STATE_DIR` 指向独立目录，例如 Windows `%LOCALAPPDATA%\PiDeck-NSH-Dev`。不要让两个进程同时修改同一份工作区或会话。真实更新验收使用下文的本地基座，修改 Rust、编译时嵌入的 `mobile-web/` 或宿主权限后需要重打基座。
 
 ```powershell
-# 本机需先有 nsh 0.11 与 Rust 工具链；NSH 会调用 cargo
+# 本机需先有 NSH 0.12.0 与 Rust 工具链；NSH 会调用 cargo
 $env:PATH = "$env:LOCALAPPDATA\nsh\bin;D:\Rust\cargo\bin;$env:PATH"
 
 nsh check            # TSX 类型检查 + Rust check
@@ -253,7 +253,7 @@ pi 可执行文件定位：`PIDECK_PI_NODE` + `PIDECK_PI_CLI` 环境变量优先
 
 ## 本地热更新服务（Windows）
 
-在 `nsh-app` 目录执行，使用 Node 22+、NSH 0.11 和 Rust。首次使用或从没有 `base-runtime.json` 的旧基座升级时，先执行 `base`。之后日常开发只需运行第一条命令。
+在 `nsh-app` 目录执行，使用 Node 22+、NSH 0.12.0 和 Rust。首次使用、升级 NSH 运行时或从没有 `base-runtime.json` 的旧基座升级时，先执行 `base`。之后日常开发只需运行第一条命令。
 
 ```powershell
 node scripts/local-updater.mjs         # 启动本机更新源，立即发一版，之后监听保存。Ctrl+C 停止
@@ -291,7 +291,7 @@ node scripts/local-updater.mjs base --retry  # 只重试切换已打好的基座
 
 ### 本机打包
 
-前置：NSH 0.11、Rust 工具链、Node 22+；Windows 另需 Inno Setup 6（`winget install JRSoftware.InnoSetup`），Linux 需 `libgtk-4-dev`、`clang`、`pkg-config`（以及可选 WebView 依赖 `libwebkitgtk-6.0-dev`）和 `appimagetool`（或通过 `NSH_APPIMAGETOOL` 指定路径，需设 `APPIMAGE_EXTRACT_AND_RUN=1`）。
+前置：NSH 0.12.0、Rust 工具链、Node 22+；Windows 另需 Inno Setup 6（`winget install JRSoftware.InnoSetup`），Linux 需 `libgtk-4-dev`、`clang`、`pkg-config`（以及可选 WebView 依赖 `libwebkitgtk-6.0-dev`）和 `appimagetool`（或通过 `NSH_APPIMAGETOOL` 指定路径，需设 `APPIMAGE_EXTRACT_AND_RUN=1`）。
 
 ```powershell
 # Windows（输出到 nsh-app/dist）

@@ -202,9 +202,12 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.waitUntil(() => app.texts().includes("开始一个新会话"));
 
   // 新会话里选模型：模型列表已由 pi 引擎就绪
-  await app.press("label:切换模型");
+  await app.press("id:composer-card >> label:切换模型");
   await app.waitUntil(() => app.texts().includes("GPT-5.4"), { timeout: 3000 });
   await app.press("GPT-5.4");
+  await app.waitFor("label:关闭通知");
+  await app.press("label:关闭通知");
+  expect(app.texts()).toContain("GPT-5.4");
   await app.waitUntil(() => app.texts().includes("开始一个新会话"));
 
   // 右侧抽屉默认选中「上下文」，切换到「文件」读取 fixture 文件树并预览 README.md
@@ -216,6 +219,7 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.press("label:复制文件路径");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已复制文件路径")), { timeout: 3000 });
   expect(app.clipboard()).toBe("C:\\work\\alpha\\README.md");
+  await app.press("label:关闭通知");
   await app.press("返回文件树");
   await app.waitUntil(() => app.texts().includes("src"));
 
@@ -229,9 +233,9 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   const copy = app.layout("label:复制回复 4");
   const quickReply = app.layout("label:快捷回复：看预览");
   if (!reply || !copy || !quickReply) throw new Error("缺少第二轮回复或操作栏");
-  // 快捷回复撑起整行，复制按钮在行内居中；正文间距从操作栏上沿测量。
-  expect(quickReply.y - reply.y - reply.height).toBe(GAP.related);
-  expect(copy.y + copy.height / 2).toBe(quickReply.y + quickReply.height / 2);
+  // 正文、复制操作栏、快捷回复分三行，相邻两行均使用同一间距。
+  expect(copy.y - reply.y - reply.height).toBe(GAP.related);
+  expect(quickReply.y - copy.y - copy.height).toBe(GAP.related);
   await app.press("label:执行过程 已思考 · 读取文件 1 · 运行命令 1");
   await app.waitUntil(() => app.shows("读取文件"));
   await app.press("读取文件");
