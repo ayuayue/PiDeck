@@ -11,6 +11,8 @@ import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
  */
 
 const load = createTsSandbox();
+const { projectTimelineRows } = load("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+const visibleRows = (projection) => projectTimelineRows(projection.tree, new Set()).map(({ id }) => projection.rowById.get(id));
 const { groupTimelineEntries } = load("src/renderer/src/web/webTimelineGrouping.ts");
 // ── 回合前缀缓存（2027-02 性能治理）：流式期每帧只重分组当前回合 ──────────────
 const { validTurnPrefix, turnPrefixBoundary, sliceEntriesToBoundary } = load("src/renderer/src/web/webTimelineGrouping.ts");
@@ -77,10 +79,10 @@ test("Web prepends older pages without changing the shared geometry anchor", () 
 	assert.ok(row);
 	assert.equal(row, next.rowByMessage.get("active-a"));
 	assert.equal(row, first.rowByMessage.get("detail-a"));
-	assert.equal(next.rows[0].kind, "leading");
-	assert.equal(next.rows.at(-1).kind, "tail");
-	const previousLayout = buildTimelineRowLayout(first.rows, () => undefined);
-	const newLayout = buildTimelineRowLayout(next.rows, () => undefined);
+	assert.equal(visibleRows(next)[0].kind, "leading");
+	assert.equal(visibleRows(next).at(-1).kind, "tail");
+	const previousLayout = buildTimelineRowLayout(visibleRows(first), () => undefined);
+	const newLayout = buildTimelineRowLayout(visibleRows(next), () => undefined);
 	const anchor = readTimelineLayoutAnchor(previousLayout, previousLayout.topOf(row) + 17);
 	assert.equal(anchor.rowId, row);
 	const committed = planTimelineLayoutCommit(newLayout, anchor, 100);
@@ -91,7 +93,7 @@ test("Web prepends older pages without changing the shared geometry anchor", () 
 test("Web empty state and the ask/status tail use the same row plan", () => {
 	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
 	const empty = projectWebTimelineRows([], { hasEarlier: false, empty: true, busyTail: true });
-	assert.equal(Array.from(empty.rows, (row) => row.kind).join(","), "leading,empty,tail");
+	assert.equal(Array.from(visibleRows(empty), (row) => row.kind).join(","), "leading,empty,tail");
 	assert.equal(empty.rowByMessage.size, 0);
 	assert.equal(empty.rowById.get("web:tail").kind, "tail");
 });
@@ -127,9 +129,9 @@ test("a pending Web ask form retains its row offscreen without widening the view
 	const { FlatTimelineRows } = load("src/renderer/src/components/session/timeline/FlatTimelineRows.tsx");
 	const messages = Array.from({ length: 30 }, (_, i) => user(`u${i}`, "History"));
 	const projection = projectWebTimelineRows(groupTimelineEntries(messages, { isStreaming: false }), { hasEarlier: false, empty: false, busyTail: true });
-	const layout = buildTimelineRowLayout(projection.rows, () => undefined);
+	const layout = buildTimelineRowLayout(visibleRows(projection), () => undefined);
 	const paint = timelinePaintWindow(layout, 20, 110, 0);
-	assert.ok(paint.range.end < projection.rows.length - 1);
+	assert.ok(paint.range.end < visibleRows(projection).length - 1);
 	const renderRow = () => null;
 	const normal = FlatTimelineRows({ window: paint, renderRow }).props.children[0];
 	const retained = FlatTimelineRows({ window: paint, renderRow, retainedRows: [WEB_TIMELINE_TAIL_ROW, "missing", WEB_TIMELINE_TAIL_ROW] }).props.children[0];

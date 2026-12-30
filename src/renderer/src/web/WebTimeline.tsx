@@ -18,7 +18,9 @@ import { cn } from "@/lib/utils";
 import { batchValueOf, splitAskOption, formatAskTitle, serializeBatchAnswers } from "../utils/askUi";
 import { WebAssistantText } from "./WebAssistantText";
 import type { WebPendingUiRequest } from "./webTypes";
-import { FlatTimelineViewport, type FlatTimelineViewportHandle, type FlatTimelineViewportProps } from "@/components/session/timeline/FlatTimelineViewport";
+import type { FlatTimelineViewportHandle } from "@/components/session/timeline/FlatTimelineViewport";
+import { FlatTimelineTree, type FlatTimelineTreeProps } from "@/components/session/timeline/FlatTimelineTree";
+import type { RowId } from "@/components/session/timeline/timelineVisibleRows";
 import type { AgentUiResponse } from "../../../shared/types";
 import { MarkdownStream } from "@/components/session/MarkdownStream";
 import { SingleLinePreview } from "@/components/session/SingleLinePreview";
@@ -696,6 +698,7 @@ function WebHistoryError(props: { onRetry?: () => void }) {
 }
 
 const WEB_ACTIVE_FORM_ROWS = [WEB_TIMELINE_TAIL_ROW] as const;
+const WEB_EXPANDED_ROWS: ReadonlySet<RowId> = new Set();
 export function WebTimeline(props: {
 	messages: UIMessage[];
 	hasActiveSession: boolean;
@@ -747,7 +750,7 @@ export function WebTimeline(props: {
 		lastScrollTop.current = null;
 		nearBottomRef.current = null;
 	}, []);
-	const reportWindow = useCallback<NonNullable<FlatTimelineViewportProps["onWindow"]>>(
+	const reportWindow = useCallback<NonNullable<FlatTimelineTreeProps["onWindow"]>>(
 		(_paint, movement) => {
 			const element = timelineRef.current;
 			if (!element) return;
@@ -799,6 +802,7 @@ export function WebTimeline(props: {
 
 	const hasTailContent = Boolean(streaming || error || props.pendingUiRequest);
 	const projection = useMemo(() => projectWebTimelineRows(timelineEntries, { hasEarlier: hasMoreHistory, empty: messages.length === 0, busyTail: hasTailContent }), [timelineEntries, hasMoreHistory, messages.length, hasTailContent]);
+	const estimateRow = useCallback<FlatTimelineTreeProps["estimateRow"]>(({ id }) => projection.rowById.get(id)?.estimatedHeight ?? 0, [projection.rowById]);
 	useImperativeHandle(
 		props.jumpApiRef,
 		() => ({
@@ -811,7 +815,7 @@ export function WebTimeline(props: {
 		[projection.rowByMessage],
 	);
 
-	const renderRow: FlatTimelineViewportProps["renderRow"] = (id) => {
+	const renderRow: FlatTimelineTreeProps["renderRow"] = ({ id }) => {
 		const row = projection.rowById.get(id);
 		if (!row) return null;
 		if (row.kind === "leading") {
@@ -891,7 +895,20 @@ export function WebTimeline(props: {
 
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
-			<FlatTimelineViewport ref={viewport} rows={projection.rows} renderRow={renderRow} className="h-full flex-1" contentClassName="message-list" plainContent openAtEnd onViewport={attachViewport} onWindow={reportWindow} retainedRows={props.pendingUiRequest ? WEB_ACTIVE_FORM_ROWS : undefined} />
+			<FlatTimelineTree
+				ref={viewport}
+				tree={projection.tree}
+				expanded={WEB_EXPANDED_ROWS}
+				estimateRow={estimateRow}
+				renderRow={renderRow}
+				className="h-full flex-1"
+				contentClassName="message-list"
+				plainContent
+				openAtEnd
+				onViewport={attachViewport}
+				onWindow={reportWindow}
+				retainedRows={props.pendingUiRequest ? WEB_ACTIVE_FORM_ROWS : undefined}
+			/>
 			{!nearBottom && messages.length > 0 && (
 				<Button variant="secondary" size="icon" className="absolute right-4 bottom-4 z-10 size-9 rounded-full border border-border bg-background/95 shadow-md" onClick={() => viewport.current?.followEnd()} aria-label={t("web.scrollToBottom")} title={t("web.scrollToBottom")}>
 					<ArrowDown className="size-4" aria-hidden="true" />

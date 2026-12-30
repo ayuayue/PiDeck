@@ -1,4 +1,6 @@
 import type { TimelineLayoutRow } from "../components/session/timeline/timelineRowGeometry";
+import type { TimelineNodeLocator } from "../components/session/timeline/timelineTreeNavigation";
+import type { TimelineRowSlot, TimelineTreeSlots } from "../components/session/timeline/timelineVisibleRows";
 import type { TimelineEntry } from "./webTimelineGrouping";
 
 export type WebTimelineRow = TimelineLayoutRow & ({ kind: "leading" | "empty" | "tail" } | { kind: "entry"; entry: TimelineEntry });
@@ -21,5 +23,11 @@ export function projectWebTimelineRows(entries: readonly TimelineEntry[], option
 		}
 	}
 	rows.push({ id: WEB_TIMELINE_TAIL_ROW, kind: "tail", estimatedHeight: options.busyTail ? 84 : 20 });
-	return { rows, rowByMessage, rowById: new Map(rows.map((row) => [row.id, row])) };
+	const rowById = new Map(rows.map((row) => [row.id, row]));
+	const roots = rows.map((row, order): TimelineRowSlot => ({ id: row.id, parentId: null, order, kind: "header" }));
+	const tree: TimelineTreeSlots & TimelineNodeLocator = {
+		children: (parent) => (parent === null ? roots : []),
+		parentOf: (id) => (rowById.has(id) ? null : undefined),
+	};
+	return { rowByMessage, rowById, tree };
 }

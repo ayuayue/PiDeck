@@ -199,14 +199,17 @@ test("Web load-more-history entry stays at the top of the message flow", () => {
 		{ kind: "user", id: "older", text: "question" },
 		{ kind: "turn", id: "newer", turn: { messageIds: ["answer"] } },
 	];
-	const { rows } = projectWebTimelineRows(entries, { hasEarlier: true, empty: false, busyTail: false });
+	const { projectTimelineRows } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+	const projection = projectWebTimelineRows(entries, { hasEarlier: true, empty: false, busyTail: false });
+	const rows = projectTimelineRows(projection.tree, new Set()).map(({ id }) => projection.rowById.get(id));
 	assert.deepEqual(
 		Array.from(rows, (row) => row.kind),
 		["leading", "entry", "entry", "tail"],
 		"load-more slot must precede message entries",
 	);
 	assert.match(webTimeline, /if \(row\.kind === "leading"\) \{[\s\S]*?onClick=\{onLoadMore\}/);
-	assert.match(webTimeline, /<FlatTimelineViewport[^>]*rows=\{projection\.rows\}[^>]*renderRow=\{renderRow\}/);
+	assert.match(webTimeline, /<FlatTimelineTree[^>]*tree=\{projection\.tree\}[^>]*renderRow=\{renderRow\}/);
+	assert.doesNotMatch(webTimeline, /<FlatTimelineViewport\b/);
 	// 底部不再残留第二份加载更多入口。
 	assert.equal((webTimeline.match(/hasMoreHistory && \(/g) ?? []).length, 1);
 });

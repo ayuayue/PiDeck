@@ -49,10 +49,10 @@ test("Web and desktop use the same viewport without alternate DOM scrolling", ()
 	const web = read("web/WebTimeline.tsx");
 	const tree = read("components/session/timeline/FlatTimelineTree.tsx");
 	assert.equal([...webApp.matchAll(/<WebTimeline\b/g)].length, 1);
-	for (const source of [web, tree]) {
-		assert.equal([...source.matchAll(/<FlatTimelineViewport\b/g)].length, 1);
-		assert.match(source, /from ["'][^"']*\/FlatTimelineViewport["']/);
-	}
+	assert.equal([...web.matchAll(/<FlatTimelineTree\b/g)].length, 1);
+	assert.doesNotMatch(web, /<FlatTimelineViewport\b/);
+	assert.equal([...tree.matchAll(/<FlatTimelineViewport\b/g)].length, 1);
+	assert.match(tree, /from ["'][^"']*\/FlatTimelineViewport["']/);
 	assert.doesNotMatch(web, /<VirtualStack\b|\.scrollTo\(|\.scrollIntoView\(|useWebTimelineViewport/);
 	assert.doesNotMatch(webApp, /getElementById\(\x60web-msg-/);
 	assert.equal(existsSync(new URL("web/webTimelineViewport.ts", renderer)), false);
