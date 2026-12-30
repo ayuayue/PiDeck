@@ -1,7 +1,11 @@
-import { DEFAULT_THEME, MOTION, THEME_OPTIONS, paletteFor, type Palette, type ThemeId } from "../theme";
+import { DEFAULT_THEME, LAYOUT, MOTION, THEME_OPTIONS, paletteFor, type Palette, type ThemeId } from "../theme";
 
 export const THEME_PLUGIN = "pideck.theme";
 export const MOTION_PLUGIN = "pideck.motion";
+export const TABS_PLUGIN = "pideck.tabs";
+export const TAB_WIDTH_PLUGIN = "pideck.tab-width";
+export const CONTENT_WIDTH_PLUGIN = "pideck.content-width";
+export type TabOpenMode = "fixed" | "preview";
 export type PluginPrefs = Record<string, { enabled: boolean; choice: string }>;
 export interface PluginFiles { manifests: unknown[]; errors: string[] }
 export type MotionLevel = "off" | "normal" | "ultimate";
@@ -41,6 +45,21 @@ const builtins: Plugin[] = [
       id: level, label: { normal: "一般", off: "关闭", ultimate: "极致" }[level],
       motion: { typing: level, window: level, tab: level },
     })),
+  },
+  {
+    id: TABS_PLUGIN, builtin: true, name: "标签打开方式",
+    description: "固定打开保留每个会话；预览打开复用临时标签，双击标签或开始输入后保留。停用后恢复固定打开。",
+    choices: [{ id: "fixed", label: "固定" }, { id: "preview", label: "预览" }],
+  },
+  {
+    id: TAB_WIDTH_PLUGIN, builtin: true, name: "标签宽度",
+    description: "调整单个会话标签的最大宽度，长标题自动省略；固定标签更紧凑。停用后恢复标准宽度。",
+    choices: [{ id: "standard", label: "标准" }, { id: "compact", label: "紧凑" }, { id: "wide", label: "宽松" }],
+  },
+  {
+    id: CONTENT_WIDTH_PLUGIN, builtin: true, name: "会话宽度",
+    description: "正文、输入框与交互卡片共用宽度上限；铺满当前中栏，保留边距。左右分栏仍可拖拽。停用后恢复标准。",
+    choices: [{ id: "standard", label: "标准 720" }, { id: "wide", label: "宽屏 960" }, { id: "full", label: "铺满" }],
   },
 ];
 
@@ -115,16 +134,27 @@ export function resolvePlugins(plugins: Plugin[], prefs: PluginPrefs) {
   let theme = DEFAULT_THEME;
   const colors: Partial<Palette> = {};
   let titleBadge = "";
+  let tabOpenMode: TabOpenMode = "fixed";
+  let tabWidths: { regular: number; pinned: number } = LAYOUT.sessionTabWidths.standard;
+  let contentMax: number | undefined = LAYOUT.contentMax;
   const motion: Record<Channel, MotionLevel> = { typing: "off", window: "off", tab: "off" };
   let motionEnabled = false;
   for (const plugin of plugins) {
     const { enabled, choice } = preference(plugin, prefs);
     if (!enabled) continue;
+    if (plugin.id === TABS_PLUGIN) tabOpenMode = choice.id === "preview" ? "preview" : "fixed";
+    if (plugin.id === TAB_WIDTH_PLUGIN) {
+      tabWidths = LAYOUT.sessionTabWidths[choice.id === "compact" || choice.id === "wide" ? choice.id : "standard"];
+    }
+    if (plugin.id === CONTENT_WIDTH_PLUGIN) {
+      contentMax = choice.id === "full" ? undefined : choice.id === "wide" ? LAYOUT.contentWide : LAYOUT.contentMax;
+    }
     if (choice.theme) theme = choice.theme;
     if (choice.titleBadge) titleBadge = choice.titleBadge;
     if (choice.colors) Object.assign(colors, choice.colors);
     if (plugin.id === MOTION_PLUGIN) motionEnabled = choice.id !== "off";
     if (motionEnabled && choice.motion) Object.assign(motion, choice.motion);
   }
-  return { theme, palette: { ...paletteFor(theme), ...colors }, key: theme + JSON.stringify(colors), titleBadge, motion };
+  return { theme, palette: { ...paletteFor(theme), ...colors }, key: theme + JSON.stringify(colors), titleBadge, motion, tabOpenMode,
+    layout: { tabMaxWidth: tabWidths.regular, pinnedTabMaxWidth: tabWidths.pinned, contentMax } };
 }

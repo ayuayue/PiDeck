@@ -12,6 +12,7 @@ import {
 } from "./nativeUpdater";
 import type { ThemeId } from "./theme";
 import { createPluginHost } from "./plugins/host";
+import { TABS_PLUGIN, type PluginPrefs } from "./plugins/registry";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import {
   buildSessionTabEntries,
@@ -363,6 +364,10 @@ export interface Workbench {
   sessionById: (id: string) => Session | null;
   sessionTabIds: Signal<string[]>;
   pinnedSessionTabIds: Signal<string[]>;
+  previewSessionTabId: () => string | null;
+  keepSessionTab: (sessionId: string) => void;
+  closableSessionTabIds: (kind: "idle" | "unstarted") => string[];
+  closeSessionTabsByState: (kind: "idle" | "unstarted") => void;
   sessionTabEntries: () => SessionTabEntry[];
   sessionTabDisplayOrder: () => string[];
   hasSessionDraft: (sessionId: string) => boolean;
@@ -898,6 +903,8 @@ export function createWorkbench(
   const selectedSessionId = signal<string | null>(null);
   const sessionTabIds = signal<string[]>([]);
   const pinnedSessionTabIds = signal<string[]>([]);
+  // Changing this plugin's preference promotes an old preview rather than reviving it on re-enable.
+  const previewSessionTab = signal<{ id: string; preference: PluginPrefs[string] | undefined } | null>(null);
   const newSessionMode = signal(false);
   const liveSessionId = signal<string | null>(null);
   const sessionById = (id: string): Session | null =>
@@ -1773,7 +1780,7 @@ export function createWorkbench(
   const sessionSends = signal(new Map<string, SessionSend>());
   const connectedAcpSessions = signal(new Map<string, number>());
   // 仅兼容未返回实时快照的后端；新运行时重挂直接使用快照及其游标。
-  let acpTurn: { sessionId: string; engineId: number; cursor: number; messages: UiMessage[] } | null = null;
+  let acpTurn: { sessionId: string; engineId: number; cursor: number; startedAt: number; messages: UiMessage[] } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
   const activePollMs = 65;
@@ -2099,6 +2106,13 @@ export function createWorkbench(
     buildSessionTabEntries(sessionTabIds(), pinnedSessionTabIds(), tabProject),
   );
   const sessionTabDisplayOrder = computed(() => flattenSessionTabEntries(sessionTabEntries()));
+  const previewSessionTabId = computed(() => {
+    const preview = previewSessionTab();
+    return preview && plugins.active().tabOpenMode === "preview" &&
+      preview.preference === plugins.prefs()[TABS_PLUGIN] && sessionTabIds().includes(preview.id) &&
+      !pinnedSessionTabIds().includes(preview.id) && !drafts.hasDraft(preview.id) && !hasLiveAgent(preview.id)
+      ? preview.id : null;
+  });
   const pinnedSessions = computed(() => {
     const map = knownSessions();
     return pinnedSessionIds()
@@ -4158,6 +4172,7 @@ export function createWorkbench(
     selectionChange = null;
     runtimeModel = null;
     const targetSessionId = acpSession?.id ?? (view() === "session" ? selectedSessionId() : null);
+    if (targetSessionId) keepSessionTab(targetSessionId);
     if (targetSessionId && failedSessionIds()[targetSessionId]) {
       clearSessionStatus(targetSessionId);
     }
@@ -5551,7 +5566,24 @@ export function createWorkbench(
     if (next !== current) sessionTabIds.set(next);
   }
 
+  function keepSessionTab(sessionId: string) {
+    if (previewSessionTab()?.id === sessionId) previewSessionTab.set(null);
+  }
+
+  function openBrowsingSessionTab(sessionId: string) {
+    if (sessionTabIds().includes(sessionId) || plugins.active().tabOpenMode !== "preview" ||
+        hasLiveAgent(sessionId) || drafts.hasDraft(sessionId)) {
+      ensureSessionTab(sessionId);
+      return;
+    }
+    const previous = previewSessionTabId();
+    if (previous) sessionTabIds.set(sessionTabIds().filter((id) => id !== previous));
+    ensureSessionTab(sessionId);
+    previewSessionTab.set({ id: sessionId, preference: plugins.prefs()[TABS_PLUGIN] });
+  }
+
   function removeSessionTab(sessionId: string) {
+    keepSessionTab(sessionId);
     const wasSelected = activeTab() === sessionId;
     const order = sessionTabDisplayOrder();
     if (sessionTabIds().includes(sessionId)) {
@@ -5580,6 +5612,16 @@ export function createWorkbench(
     openSession(target);
   }
 
+  function runtimeForDraft(projectId: string): ChatRuntime | null {
+    const pi = runtimes().find((rt) => rt.projectId === projectId && rt.alive !== false && rt.status !== "stopped" &&
+      (rt.key?.startsWith(`pi:${projectId}:__new__:`) || (!rt.sessionId && !rt.sessionFile)) &&
+      (!rt.sessionId || !sessionById(rt.sessionId)));
+    if (pi) return pi;
+    const acp = acpRuntime();
+    return acp?.projectId === projectId && acp.alive !== false && acp.status !== "stopped" &&
+      (!acp.sessionId || !sessionById(acp.sessionId)) ? acp : null;
+  }
+
   function collectIdleRuntimeTargets(tabIds: string[]): ChatCloseTarget[] {
     const targets: ChatCloseTarget[] = [];
     const seen = new Set<number>();
@@ -5592,6 +5634,8 @@ export function createWorkbench(
       const draftProject = draftTabProject(tabId);
       if (draftProject) {
         clearDraftTool(draftProject);
+        const runtime = runtimeForDraft(draftProject);
+        if (runtime?.backend === "pi" && !runtime.streaming) pushRuntime(runtime.runtimeId);
         if (
           view() === "new" &&
           activeTab() === tabId &&
@@ -5637,6 +5681,7 @@ export function createWorkbench(
     const prevTabs = sessionTabIds();
     const next = closeOtherTabsState(prevTabs, pinnedSessionTabIds(), sessionId);
     const removedIds = prevTabs.filter((id) => !next.tabs.includes(id));
+    if (removedIds.includes(previewSessionTab()?.id ?? "")) previewSessionTab.set(null);
     const targets = collectIdleRuntimeTargets(removedIds);
     sessionTabIds.set(next.tabs);
     pinnedSessionTabIds.set(next.pinned);
@@ -5650,11 +5695,65 @@ export function createWorkbench(
     releaseIdleTabRuntimes(targets);
   }
 
+  function tabIsRunning(id: string): boolean {
+    const projectId = draftTabProject(id);
+    const acp = acpRuntime();
+    const runtime = projectId ? runtimeForDraft(projectId) : runtimeForSession(id);
+    const requiresAnswer = (rt: ChatRuntime | null) =>
+      !!rt?.attention && ["ask", "plan", "permission"].includes(rt.attention.kind);
+    const acpRunning = acp?.sessionId === id && acp.alive !== false &&
+      (acp.streaming || acp.status === "starting" || acp.status === "streaming" || requiresAnswer(acp));
+    // A pre-send ready snapshot cannot disprove a locally submitted ACP turn.
+    const turn = acpTurn?.sessionId === id ? acpTurn : null;
+    const turnSettled = turn && acp?.sessionId === id && (acp.updatedAt ?? 0) > turn.startedAt &&
+      !acp.streaming && ["ready", "error", "stopped"].includes(acp.status) && !requiresAnswer(acp);
+    const draftRunning = runtime && (runtime.streaming || runtime.status === "starting" || requiresAnswer(runtime));
+    return projectId
+      ? startupSends.has(`new:${projectId}`) || (activeTab() === id && busy()) || !!draftRunning
+      : sessionIndicator(id) === "running" || acpRunning || requiresAnswer(runtime) ||
+        (!!turn && !turnSettled) || (connectedAcpSessions().has(id) && acp?.sessionId !== id);
+  }
+
+  function tabIsStarted(id: string): boolean {
+    if (tabIsRunning(id)) return true;
+    const projectId = draftTabProject(id);
+    if (projectId) return (activeTab() === id && chat.engineId() !== null) || !!runtimeForDraft(projectId);
+    const runtime = runtimeForSession(id);
+    return (runtime !== null && runtime.alive !== false && runtime.status !== "stopped") ||
+      connectedAcpSessions().has(id) ||
+      (activeTab() === id && chat.engineId() !== null && chat.status() !== "stopped");
+  }
+
+  function closableSessionTabIds(kind: "idle" | "unstarted"): string[] {
+    const pinned = new Set(pinnedSessionTabIds());
+    return sessionTabIds().filter((id) => !pinned.has(id) && !tabIsRunning(id) &&
+      (kind === "idle" || !tabIsStarted(id)));
+  }
+
+  function closeSessionTabsByState(kind: "idle" | "unstarted") {
+    // Re-evaluate on selection: a tab may have started while its menu was open.
+    const ids = closableSessionTabIds(kind);
+    if (!ids.length) return;
+    const active = activeTab();
+    const fallback = pickFallbackTabAfterClose(sessionTabDisplayOrder(), ids, active);
+    const targets = collectIdleRuntimeTargets(ids);
+    const next = closeTabsState(sessionTabIds(), pinnedSessionTabIds(), ids);
+    if (ids.includes(previewSessionTab()?.id ?? "")) previewSessionTab.set(null);
+    sessionTabIds.set(next.tabs);
+    pinnedSessionTabIds.set(next.pinned);
+    if (active && ids.includes(active)) {
+      if (fallback) activateSessionTab(fallback);
+      else goHome();
+    }
+    releaseIdleTabRuntimes(targets);
+  }
+
   function closeAllSessionTabs() {
     const ids = [...sessionTabIds()];
     const active = activeTab();
     if (active && !ids.includes(active)) ids.push(active);
     const targets = collectIdleRuntimeTargets(ids);
+    previewSessionTab.set(null);
     sessionTabIds.set([]);
     pinnedSessionTabIds.set([]);
     if (view() !== "home") goHome();
@@ -5671,6 +5770,7 @@ export function createWorkbench(
   }
 
   function togglePinSessionTab(sessionId: string) {
+    keepSessionTab(sessionId);
     const next = togglePinTabState(sessionTabIds(), pinnedSessionTabIds(), sessionId);
     sessionTabIds.set(next.tabs);
     pinnedSessionTabIds.set(next.pinned);
@@ -5686,6 +5786,7 @@ export function createWorkbench(
       position,
     );
     if (!next) return;
+    keepSessionTab(sourceId);
     sessionTabIds.set(next.tabs);
     pinnedSessionTabIds.set(next.pinned);
   }
@@ -5725,7 +5826,7 @@ export function createWorkbench(
     const session = sessions().find((s) => s.id === id) ?? knownSessions()[id];
     if (!session) return;
     rememberSessions([session]);
-    ensureSessionTab(id);
+    openBrowsingSessionTab(id);
     // 先解除前端旧挂载（停止旧轮询并清空旧引擎标识），但不关闭后端进程，后台可继续生成。
     detachEngine(session.backend === "acp");
     liveSessionId.set(null);
@@ -5981,6 +6082,8 @@ export function createWorkbench(
 
   /** 用户开始在输入框键入内容或粘贴图片时触发热加载预启动（同一会话/草稿默认只自动预热一次；显式点击可传 force=true 重试）。 */
   function warmupEngine(force = false) {
+    const sessionId = selectedSessionId();
+    if (sessionId) keepSessionTab(sessionId);
     if (chat.engineId() !== null || chat.preparing() || startupSends.has(drafts.key())) return;
     const projectId = selectedProjectId();
     if (!projectId || !selectedProjectReady()) return;
@@ -6039,6 +6142,8 @@ export function createWorkbench(
   }
 
   async function send(recalled?: string) {
+    const keepId = selectedSessionId();
+    if (keepId) keepSessionTab(keepId);
     // 普通消息在第一次 await 前就要接管草稿和发送锁，避免重读下一条输入。
     const goalCmd = parseGoalSlashCommand(recalled ?? draft());
     if (goalCmd) {
@@ -6441,7 +6546,7 @@ export function createWorkbench(
           first.runtimeId = acp ? null : targetRuntime;
         }
         const acpId = targetAcp?.id ?? (first?.runtimeId === null ? first.id : null);
-        const turn = acpId ? { sessionId: acpId, engineId: targetRuntime, cursor: detached?.cursor ?? chat.cursor(), messages } : null;
+        const turn = acpId ? { sessionId: acpId, engineId: targetRuntime, cursor: detached?.cursor ?? chat.cursor(), startedAt: Date.now(), messages } : null;
         submitted = true;
         if (sessionSend) sessionSend.cancel = null;
         const result = await api.chatSend(text, attached.length ? attached : undefined, targetRuntime, backend);
@@ -6576,6 +6681,7 @@ export function createWorkbench(
         showToast("该会话为只读归档，不支持重启 Agent", "info");
         return false;
       }
+      keepSessionTab(explicit.id);
       const runtime = runtimeForSession(explicit.id);
       if (runtime?.streaming) {
         await api.chatAbort(runtime.runtimeId).catch(() => undefined);
@@ -7725,6 +7831,10 @@ export function createWorkbench(
     sessionById,
     sessionTabIds,
     pinnedSessionTabIds,
+    previewSessionTabId,
+    keepSessionTab,
+    closableSessionTabIds,
+    closeSessionTabsByState,
     sessionTabEntries,
     sessionTabDisplayOrder,
     hasSessionDraft: drafts.hasDraft,

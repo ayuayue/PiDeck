@@ -220,7 +220,7 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
   const code = { fontFamily: FONT_MONO, fontSize: TYPE.caption, lineHeight: 18, color: p.codeInk } as const;
   const surface = { padding: SPACE.md, borderRadius: RADIUS.control, borderWidth: 1, borderColor: p.hairline, backgroundColor: p.codeSurface } as const;
   return (
-    <Scroll style={{ flex: 1, minHeight: 0 }}>
+    <Scroll testID="plugin-settings-scroll" style={{ flex: 1, minHeight: 0 }}>
       <View style={{ padding: SPACE.xl, gap: GAP.region }}>
         <If when={!!host.error() || reduceMotion()}>
           <Text style={{ ...detail, color: host.error() ? p.danger : p.warning }}>{host.error() || pluginCopy.reduced}</Text>

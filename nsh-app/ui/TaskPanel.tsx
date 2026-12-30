@@ -42,7 +42,7 @@ function Request(props: { wb: Workbench; p: Palette; request: TaskDialog }) {
   const heading = { fontSize: TYPE.body, fontWeight: 600, lineHeight: 20, color: p.inkStrong, fontFamily: FONT_SANS } as const;
   const caption = { fontSize: TYPE.caption, lineHeight: 16, color: p.graphite } as const;
   return (
-    <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", padding: SPACE.md,
+    <View style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, alignSelf: "center", padding: SPACE.md,
       gap: GAP.related, borderRadius: RADIUS.panel, borderWidth: 1, borderColor: p.hairlineStrong, backgroundColor: p.paper }}>
       <Text style={caption}>{request.kind === "plan" ? "计划确认 · 批准后将替换当前待办并开始执行" : "等待回答 · 请选择或填写答案"}</Text>
       <Scroll style={{ maxHeight: 200 }}>

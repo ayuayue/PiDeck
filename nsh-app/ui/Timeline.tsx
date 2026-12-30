@@ -3383,7 +3383,7 @@ export function Timeline(props: {
   const turns = computed(() => mergeTurnAnchors(anchors(), wb.historyTurns()));
   const turnIndex = computed(() => new Map(turns().map((turn) => [turn.id, turn.index])));
   const contentPaddingRight = computed(() =>
-    computeTimelinePaddingRight(viewportWidth(), turns().length > 0, LAYOUT.contentMax, LAYOUT.gutter),
+    computeTimelinePaddingRight(viewportWidth(), turns().length > 0, wb.plugins.active().layout.contentMax ?? Infinity, LAYOUT.gutter),
   );
   const liveActivity = computed(() =>
     props.readOnly || wb.chat.compacting()
@@ -3879,7 +3879,7 @@ export function Timeline(props: {
               onLayout={(e) => {
                 if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
               }}
-              style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.section }}
+              style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, gap: GAP.section }}
             >
             <If when={windowStart() > 0 || wb.historyStart() > 0}>
               <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => windowStart() > 0 ? shiftWindow(-1) : void loadEarlier()} />
@@ -4126,7 +4126,7 @@ export function Timeline(props: {
       <If when={wb.chat.compacting()}>
         {() => (
           <View style={{ flexShrink: 0, paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.sm, paddingBottom: SPACE.sm }}>
-            <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+            <View style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: GAP.related }}>
               <Spinner p={p} color={p.graphite} size={TYPE.control} pendingSend />
               <Text style={{ fontSize: TYPE.control, lineHeight: 18, color: p.graphite, fontFamily: FONT_SANS }}>
                 {wb.chat.stopping() ? "正在取消压缩…" : wb.chat.preparing() ? "正在启动 Agent，准备压缩上下文…" : "正在压缩上下文…"}
@@ -4139,7 +4139,7 @@ export function Timeline(props: {
         {() => (
           <View style={{ flexShrink: 0, paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xs }}>
             <View testID="timeline-status-dock" style={{
-                width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center",
+                width: "100%", maxWidth: wb.plugins.active().layout.contentMax, alignSelf: "center",
                 borderRadius: RADIUS.card, borderCurve: "continuous", borderWidth: 1,
                 borderColor: statusDockWarning() ? p.warningBorder : p.hairlineStrong,
                 backgroundColor: p.canvasRaised, overflow: "hidden",

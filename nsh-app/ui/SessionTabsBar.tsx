@@ -241,6 +241,7 @@ function SessionTabPill(props: {
   const session = () => wb.sessionById(sessionId);
   const active = () => wb.view() === "session" && wb.selectedSessionId() === sessionId;
   const pinned = () => wb.pinnedSessionTabIds().includes(sessionId);
+  const preview = () => wb.previewSessionTabId() === sessionId;
   const hasDraft = () => wb.hasSessionDraft(sessionId);
   const statusIndicator = () => wb.sessionIndicator(sessionId);
   const dotColor = () =>
@@ -267,6 +268,7 @@ function SessionTabPill(props: {
     const projectName = owner()?.name;
     if (projectName) parts.push(projectName);
     if (pinned()) parts.push("已固定");
+    if (preview()) parts.push("预览 · 双击保留标签");
     if (hasDraft()) parts.push("有未发送草稿");
     return parts.join(" · ");
   };
@@ -277,6 +279,7 @@ function SessionTabPill(props: {
 
   const pill = (
     <View
+      testID={`session-tab-${sessionId}`}
       dragValue={{ kind: "session-tab", sessionId }}
       canDrop={(value) => {
         const sourceId = parseTabDrag(value);
@@ -313,7 +316,7 @@ function SessionTabPill(props: {
         flexDirection: "row",
         alignItems: "center",
         height: 30,
-        maxWidth: pinned() ? 140 : 196,
+        maxWidth: pinned() ? wb.plugins.active().layout.pinnedTabMaxWidth : wb.plugins.active().layout.tabMaxWidth,
         flexShrink: 0,
         borderRadius: 7,
         borderCurve: "continuous",
@@ -348,8 +351,12 @@ function SessionTabPill(props: {
         focusable
         accessible
         accessibilityLabel={`标签 ${title()}`}
+        accessibilityHint={preview() ? "预览标签，双击或右键选择保留标签" : undefined}
         tooltip={tip(p, tooltipText())}
-        onPress={() => wb.activateSessionTab(sessionId)}
+        onPress={(event) => {
+          if (event.clickCount >= 2) wb.keepSessionTab(sessionId);
+          wb.activateSessionTab(sessionId);
+        }}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -394,6 +401,7 @@ function SessionTabPill(props: {
             fontSize: 12.5,
             lineHeight: 16,
             fontWeight: active() ? 600 : 500,
+            fontStyle: preview() ? "italic" : "normal",
             letterSpacing: -0.1,
             color: active() ? p.inkStrong : p.slate,
             fontFamily: FONT_SANS,
@@ -447,6 +455,9 @@ function SessionTabPill(props: {
         boxShadow: p.shadowModal,
       }}
     >
+      <If when={preview()}>
+        {() => <TabMenuItem p={p} icon={Pin} label="保留标签" onSelect={() => wb.keepSessionTab(sessionId)} />}
+      </If>
       <TabMenuItem
         p={p}
         icon={pinned() ? PinOff : Pin}
@@ -470,6 +481,20 @@ function SessionTabPill(props: {
         danger
         disabled={wb.sessionTabIds().length <= 1}
         onSelect={() => wb.closeOtherSessionTabs(sessionId)}
+      />
+      <TabMenuItem
+        p={p}
+        icon={X}
+        label="关闭非运行中标签"
+        disabled={wb.closableSessionTabIds("idle").length === 0}
+        onSelect={() => wb.closeSessionTabsByState("idle")}
+      />
+      <TabMenuItem
+        p={p}
+        icon={X}
+        label="关闭未启动标签"
+        disabled={wb.closableSessionTabIds("unstarted").length === 0}
+        onSelect={() => wb.closeSessionTabsByState("unstarted")}
       />
       <TabMenuItem
         p={p}

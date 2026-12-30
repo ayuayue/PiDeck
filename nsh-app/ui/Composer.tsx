@@ -753,7 +753,7 @@ export function Composer(props: {
 
   return (
     <View style={{ paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xs, paddingBottom: SPACE.md }}>
-      <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", gap: GAP.related }}>
+      <View testID="composer-column" style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, alignSelf: "center", gap: GAP.related }}>
         <If when={!!wb.chat.error()}>
           {() => (
             <View
