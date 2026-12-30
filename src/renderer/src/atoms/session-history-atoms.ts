@@ -64,8 +64,7 @@ export const prependSessionMessagePageAtom = atom(
 		if (remotePage && current.page?.indexVersion && input.page.indexVersion && !isSameSessionFileGeneration(current.page.indexVersion, input.page.indexVersion)) return false;
 		// 重叠防御：游标回退/并发翻页返回的页与已驻留段重复时按 entryId 滤掉页尾重叠部分
 		// （正常路径无重叠，过滤是幂等保险）。
-		const existingKeys = new Set(current.messages.map(messageEntryKey));
-		const freshMessages = input.page.messages.filter((message) => !existingKeys.has(messageEntryKey(message)));
+		const freshMessages = unseenHistoryMessages(input.page.messages, current.messages);
 		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
 		const merged = [...incoming.messages, ...current.messages];
 		// Do not rebuild the first visible reply from an older prefix on the commit frame.
@@ -149,13 +148,7 @@ export const appendSessionMessagePageAtom = atom(
 		if (version && input.page.indexVersion && !isSameSessionFileGeneration(version, input.page.indexVersion)) return false;
 		if (input.page.nextAfterEntryId === input.afterEntryId) return false;
 		const base = history?.messages ?? current.messages;
-		const seen = new Set(base.map(messageEntryKey));
-		const freshMessages = input.page.messages.filter((message) => {
-			const key = messageEntryKey(message);
-			if (seen.has(key)) return false;
-			seen.add(key);
-			return true;
-		});
+		const freshMessages = unseenHistoryMessages(input.page.messages, base);
 		const nextPage = boundHistoryWindow(freshMessages, input.page, "older", undefined, base.length > 0, Infinity);
 		const bounded = boundHistoryWindow(
 			[...base, ...nextPage.messages],
@@ -200,6 +193,18 @@ function describeHistoryPageCommit(current: SessionMessageCacheEntry, before: Ch
 function messageEntryKey(message: ChatMessage): string {
 	const entryId = message.meta?.entryId;
 	return typeof entryId === "string" && entryId ? `e:${entryId}` : `m:${message.id}`;
+}
+
+/** Keep source order and reject duplicates both across and within page deliveries. */
+function unseenHistoryMessages(incoming: readonly ChatMessage[], ...resident: (readonly ChatMessage[])[]): ChatMessage[] {
+	const seen = new Set<string>();
+	for (const rows of resident) for (const message of rows) seen.add(messageEntryKey(message));
+	return incoming.filter((message) => {
+		const key = messageEntryKey(message);
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
 }
 
 /**
@@ -257,13 +262,9 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 	}
 	// 独立历史窗口不能跨越未加载区间合入实时 slideOut。
 	if (history?.nextAfterEntryId) return history;
-	const segmentKeys = new Set(segment.map(messageEntryKey));
-	// 滑出轮与窗口段去重（防御：理论上不重叠），再与既有前缀去重，避免接缝重复
-	const slideMessages = (slideOut ?? []).filter((message) => !segmentKeys.has(messageEntryKey(message)));
-	const slideKeys = new Set(slideMessages.map(messageEntryKey));
-	// 前缀同时按「窗口段」与「滑出轮」去重：窗口右移时前缀尾部与新段首部重叠，
-	// 重叠部分以运行时窗口段为权威；滑出轮同理（不重叠时无操作）
-	const dropKeys = new Set([...segmentKeys, ...slideKeys]);
+	// The runtime segment wins over a slide, and a slide over an older prefix.
+	const slideMessages = unseenHistoryMessages(slideOut ?? [], segment);
+	const dropKeys = new Set([...segment.map(messageEntryKey), ...slideMessages.map(messageEntryKey)]);
 	const prefixMessages = (history?.messages ?? []).filter((message) => !dropKeys.has(messageEntryKey(message)));
 	const messages = [...prefixMessages, ...slideMessages];
 	// 空页已经证明窗口前只有不投影的文件条目时，保留「已到头」游标；否则下次 flush
@@ -387,12 +388,9 @@ export const prependSessionHistoryPageAtom = atom(
 		// 数值游标与读取方同源：文件位置优先；没有会话文件的 ACP 使用数组窗口下标。
 		if (!current.history && input.before !== undefined && input.before !== (current.windowStartFilePos ?? current.windowStart)) return false;
 
-		const segmentKeys = new Set(current.messages.map(messageEntryKey));
-		const pageMessages = input.page.messages.filter((message) => !segmentKeys.has(messageEntryKey(message)));
 		const stalePrefix = Boolean(current.history?.version && input.page.indexVersion && !isSameSessionFileGeneration(current.history.version, input.page.indexVersion));
 		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);
-		const baseKeys = new Set(baseMessages.map(messageEntryKey));
-		const freshMessages = pageMessages.filter((message) => !baseKeys.has(messageEntryKey(message)));
+		const freshMessages = unseenHistoryMessages(input.page.messages, current.messages, baseMessages);
 		// 续读更早历史必须保留请求页的起点；仅定位替换从目标行向后取窗。
 		// 滚动时从接缝一侧取连续页，避免超大来页切断仍在屏幕上的历史。
 		const overlap = baseMessages.length && input.visibleMessageIds?.length ? input.visibleMessageIds : undefined;

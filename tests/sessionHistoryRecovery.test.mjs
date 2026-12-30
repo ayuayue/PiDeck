@@ -91,6 +91,21 @@ function streamingHistory() {
 	return { store, get, send, prepend };
 }
 
+test("重复页和乱序到达的旧页不能重复插入同一事件，也不能覆盖迟到的尾部更新", () => {
+	const { get, send, prepend } = streamingHistory();
+	const first = get().revision;
+	const page = { messages: [row(8), row(9), { ...row(9), id: "alias" }, row(10)], nextBefore: 8, total: 12, indexVersion: "1:500" };
+	send({ upsertFrom: 11, messages: [{ ...row(11), text: "new" }] });
+	assert.equal(prepend(first, { before: 9, page }), false);
+	assert.equal(prepend(first, { before: 10, page }), true);
+	assert.equal(prepend(first, { before: 10, page }), false);
+	assert.deepEqual(
+		Array.from(get().history.messages, (message) => message.id),
+		["message-8", "message-9"],
+	);
+	assert.equal(get().messages.at(-1).text, "new");
+});
+
 test("停止后尾部快照向前多覆盖一轮，只消除接缝重复，不裁掉已经读到的开头", () => {
 	const { reconcileHistoryPrefix } = load("src/renderer/src/atoms/session-history-atoms.ts");
 	const messages = Array.from({ length: 72 }, (_, i) => ({ ...row(i), role: i % 2 ? "assistant" : "user" }));

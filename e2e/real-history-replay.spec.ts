@@ -228,7 +228,7 @@ test.describe("isolated real history", () => {
 				}),
 			);
 		}
-		if (fixture === "math") {
+		if (fixture === "math" || fixture === "world") {
 			// The real fixture spans two bounded source windows. Same-file cursor and
 			// version evidence is separate from the renderer's first-paint assertion below.
 			const pages = await window
@@ -244,8 +244,44 @@ test.describe("isolated real history", () => {
 					const older = await globalThis.window.piDesktop.sessions.readRecordMessagePage(id, boundary, 100, options);
 					const olderAuthors = count(older.messages);
 					const uniqueAuthors = new Set([...olderAuthors, ...newerAuthors]).size === olderAuthors.length + newerAuthors.length;
+					const addressed = await globalThis.window.piDesktop.sessions.readRecordMessagePage(id, undefined, 100, { ...options, beforeEntryId: newest.nextBeforeEntryId });
+					const all = [...older.messages, ...newest.messages];
+					const target = all.find((message) => message.role === "tool" && message.meta?.historyGroupId && message.meta.entryId)?.meta?.entryId;
+					if (typeof target !== "string" || !newest.nextBeforeEntryId || addressed.unavailable) throw new Error("Missing process address or seam");
+					const jump = await globalThis.window.piDesktop.sessions.readRecordMessagePage(id, undefined, 3, { ...options, beforeEntryId: target, includeBeforeEntry: true });
+					const key = (message: (typeof all)[number]) => message.meta?.entryId ?? message.id;
+					// An exact jump may include context before the oldest sequential page.
+					// Extend that same generation until the first returned node is covered.
+					let cursor = older.nextBefore;
+					while (cursor !== null && jump.messages.length && !all.some((message) => key(message) === key(jump.messages[0]))) {
+						const prefix = await globalThis.window.piDesktop.sessions.readRecordMessagePage(id, cursor, 100, options);
+						if (prefix.unavailable || prefix.indexVersion !== newest.indexVersion || (prefix.nextBefore !== null && prefix.nextBefore >= cursor)) throw new Error("Sequential context did not advance on the same branch");
+						all.unshift(...prefix.messages);
+						cursor = prefix.nextBefore;
+					}
+					const jumpStart = all.findIndex((message) => jump.messages.length && key(message) === key(jump.messages[0]));
+					const jumpEnd = all.findIndex((message) => jump.messages.length && key(message) === key(jump.messages[jump.messages.length - 1]));
+					const fact = (message: (typeof all)[number]) => {
+						const { historyReplyId, historyGroupId, historyOrder, toolName } = message.meta ?? {};
+						return JSON.stringify([key(message), message.role, message.stopReason, historyReplyId, historyGroupId, historyOrder, toolName, message.text, message.thinking]);
+					};
+					const difference = (expected: typeof all, actual: typeof all) => {
+						const shared = Math.min(expected.length, actual.length);
+						for (let i = 0; i < shared; i++) if (fact(expected[i]) !== fact(actual[i])) return i;
+						return expected.length === actual.length ? -1 : shared;
+					};
 					return {
 						status: "two-windows-returned",
+						oldCount: older.messages.length,
+						addressedCount: addressed.messages.length,
+						jumpCount: jump.messages.length,
+						jumpStart,
+						jumpEnd,
+						sameBranch: addressed.indexVersion === newest.indexVersion && jump.indexVersion === newest.indexVersion,
+						firstAddressMismatch: difference(older.messages, addressed.messages),
+						firstJumpMismatch: difference(all.slice(jumpStart, jumpEnd + 1), jump.messages),
+						targetFound: jumpStart >= 0 && jumpEnd >= jumpStart && jump.messages.some((message) => message.meta?.entryId === target),
+						groupsCompared: new Set(jump.messages.map((message) => message.meta?.historyGroupId).filter(Boolean)).size,
 						boundary,
 						total: newest.total,
 						olderBoundary: older.nextBefore,
@@ -262,10 +298,15 @@ test.describe("isolated real history", () => {
 			console.log("REAL_MATH_PAGED_SOURCE", JSON.stringify(pages));
 			if (pages.status !== "two-windows-returned") throw new Error("math must return two bounded windows from the selected file");
 			expect(pages.olderAvailable && pages.sameVersion && pages.sameTotal && pages.hasCursorSeam && pages.uniqueAuthors).toBe(true);
-			expect(pages.olderBoundary).toBeNull();
+			expect(pages.sameBranch && pages.targetFound && pages.groupsCompared > 0).toBe(true);
+			expect(pages.firstAddressMismatch).toBe(-1);
+			expect(pages.firstJumpMismatch).toBe(-1);
+			if (fixture === "math") expect(pages.olderBoundary).toBeNull();
 			expect(Math.min(pages.olderAuthors, pages.newerAuthors)).toBeGreaterThan(0);
 		}
 		check(firstPaint);
+		console.log("REAL_HISTORY_FIRST_PAINT", JSON.stringify({ fixture, ...firstPaint.geometry }));
+		expect(firstPaint.geometry.trailing, "first loaded viewport must end on a painted row").toBeLessThan(1);
 		await expect(window.locator("[data-timeline-pages]")).toHaveCount(0);
 		if (fixture === "math" && process.env.PIDECK_REAL_HISTORY_REFLOW === "1") {
 			type ReadingCommit = { kind: string; expectedOffsetPx: number; actualOffsetPx: number | null; residualPx: number | null };
@@ -481,7 +522,8 @@ test.describe("isolated real history", () => {
 			const counts: object[] = [];
 			host.__pideckReplayRuntimeCounts = counts;
 			globalThis.window.piDesktop.sessions.onRuntimeEvent((event) => {
-				if (event.sessionId !== id || counts.length >= 160 || !["sessions:messages", "agents:message"].includes(event.sourceChannel)) return;
+				if (event.sessionId !== id || !["sessions:messages", "agents:message"].includes(event.sourceChannel)) return;
+				if (counts.length === 64) counts.shift();
 				const payload = event.payload as { messages?: { role?: string; text?: string; stopReason?: string; meta?: { entryId?: string; historyViewportSeam?: boolean } }[]; windowStart?: number; upsertFrom?: number; totalLength?: number; fileVersion?: string } | undefined;
 				if (payload)
 					counts.push({
@@ -560,7 +602,10 @@ test.describe("isolated real history", () => {
 				const questionRows = byText(expected.question);
 				const answerRows = byText(expected.answer);
 				const indices = (matches: HTMLElement[]) => matches.map((row) => Number(row.getAttribute("data-timeline-row-index") ?? "NaN"));
-				return { questions: indices(questionRows), answers: indices(answerRows), summaries: indices(summaries) };
+				const answerRun = answerRows[0]?.querySelector<HTMLElement>("[data-timeline-selection-run]")?.dataset.timelineSelectionRun;
+				const summaryRun = summaries[0]?.querySelector<HTMLElement>("button[data-stored-execution]")?.dataset.timelineTurnId;
+				const sameTurn = Boolean(answerRun && summaryRun === answerRun);
+				return { sameTurn, questions: indices(questionRows), answers: indices(answerRows), summaries: indices(summaries) };
 			},
 			{ question: turn.question.text, answer: turn.answer.text, toolCount },
 		);
@@ -569,6 +614,7 @@ test.describe("isolated real history", () => {
 		expect(order.questions).toHaveLength(1);
 		expect(order.answers).toHaveLength(1);
 		expect(order.summaries).toHaveLength(1);
+		expect(order.sameTurn, "the process summary must belong to this reply").toBe(true);
 		const [from] = order.questions,
 			[to] = order.answers,
 			[summaryIndex] = order.summaries;
