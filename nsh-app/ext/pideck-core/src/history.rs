@@ -427,7 +427,7 @@ struct BranchEntry {
 }
 
 impl BranchEntry {
-    fn new(mut value: Value) -> Self {
+    fn new(mut value: Value, keep_images: bool) -> Self {
         let mut metadata_tokens = 0;
         let mut content_tokens = 0;
         if value["type"] == "message" && value["message"].is_object() {
@@ -435,7 +435,7 @@ impl BranchEntry {
             metadata_tokens = estimate_metadata_tokens(message);
             content_tokens = estimate_content_tokens(&message["content"]);
             if message["role"] == "toolResult" {
-                message["content"] = Value::String(tool_preview(&message["content"]));
+                if !keep_images { message["content"] = Value::String(tool_preview(&message["content"])); }
                 if let Some(details) = message.get_mut("details") { *details = Value::Null; }
             }
         }
@@ -553,8 +553,24 @@ pub fn read_timeline(path: &str, archive: bool, limit: Option<usize>, before: Op
     Ok(page)
 }
 
+#[derive(Clone, Copy)]
+pub enum ImageTarget<'a> {
+    User(&'a str),
+    Tool(&'a str),
+}
+
+impl ImageTarget<'_> {
+    fn matches(self, entry: &Value) -> bool {
+        let msg = &entry["message"];
+        entry["type"] == "message" && match self {
+            Self::User(id) => msg["role"] == "user" && entry["id"] == id,
+            Self::Tool(id) => msg["role"] == "toolResult" && msg["toolCallId"] == id,
+        }
+    }
+}
+
 // 普通分页只留图片块类型；显式点开才为指定消息保留数据。两条路径共用分支和编辑投影。
-fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBranch, String> {
+fn read_branch(file_path: &str, image_target: Option<ImageTarget<'_>>) -> Result<SessionBranch, String> {
     let path = Path::new(file_path);
     if file_path.trim().is_empty() || !path.is_file() {
         return Err(format!("会话文件不存在：{file_path}"));
@@ -563,7 +579,7 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
     let mut reader = BufReader::new(file);
     let mut session_id = String::new();
     let mut cwd = String::new();
-    let mut entries = HashMap::new();
+    let mut entries = HashMap::<String, BranchEntry>::new();
     let mut leaf = None;
     let mut line = Vec::new();
     const LINE_LIMIT: u64 = 64 * 1024 * 1024;
@@ -581,8 +597,15 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
             continue;
         }
         let edit = value["type"] == "context_edit";
-        let target = if edit { value["targetId"].as_str() } else { Some(id.as_str()) };
-        if image_target.is_none() || target != image_target {
+        let keep_images = image_target.is_some_and(|target| {
+            if edit {
+                value["targetId"].as_str().and_then(|id| entries.get(id))
+                    .is_some_and(|record| target.matches(&record.value))
+            } else {
+                target.matches(&value)
+            }
+        });
+        if !keep_images {
             let field = if edit { "replacement" } else { "message" };
             if let Some(blocks) = value.get_mut(field).and_then(|v| v.get_mut("content")).and_then(Value::as_array_mut) {
                 for block in blocks.iter_mut().filter(|b| b["type"] == "image") {
@@ -591,7 +614,7 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
             }
         }
         leaf = Some(id.clone());
-        entries.insert(id, BranchEntry::new(value));
+        entries.insert(id, BranchEntry::new(value, keep_images));
     }
 
     // 倒序只采纳最近一次有效编辑。逐条移出索引也避免坏文件的 parentId 环重复显示。
@@ -633,7 +656,9 @@ fn read_branch(file_path: &str, image_target: Option<&str>) -> Result<SessionBra
                     let Some(content) = edit else { continue };
                     if !entry["message"].is_object() { continue; }
                     record.content_tokens = estimate_content_tokens(&content);
-                    entry["message"]["content"] = if entry["message"]["role"] == "toolResult" {
+                    entry["message"]["content"] = if entry["message"]["role"] == "toolResult"
+                        && !image_target.is_some_and(|target| target.matches(entry))
+                    {
                         Value::String(tool_preview(&content))
                     } else { content };
                 }
@@ -664,12 +689,13 @@ fn image_blocks(content: &Value) -> impl Iterator<Item = &Value> {
     content.as_array().into_iter().flatten().filter(|block| block["type"] == "image")
 }
 
-pub fn read_message_images(file_path: &str, message_id: &str) -> Result<Vec<Value>, String> {
-    if message_id.trim().is_empty() { return Err("缺少 messageId".into()); }
-    let branch = read_branch(file_path, Some(message_id))?;
-    let entry = branch.messages.iter().map(|record| &record.value).find(|entry| {
-        entry["id"] == message_id && entry["type"] == "message" && entry["message"]["role"] == "user"
-    }).ok_or("当前分支未找到该用户消息")?;
+pub fn read_message_images(file_path: &str, target: ImageTarget<'_>) -> Result<Vec<Value>, String> {
+    let (ImageTarget::User(id) | ImageTarget::Tool(id)) = target;
+    if id.trim().is_empty() { return Err("缺少图片所在消息或工具调用的标识".into()); }
+    let branch = read_branch(file_path, Some(target))?;
+    let mut matches = branch.messages.iter().map(|record| &record.value).filter(|entry| target.matches(entry));
+    let entry = matches.next().ok_or("当前分支未找到该消息")?;
+    if matches.next().is_some() { return Err("图片所在消息标识重复".into()); }
     let images = crate::chat::checked_images(image_blocks(&entry["message"]["content"]))?;
     if images.is_empty() { return Err("消息中没有可读取的图片".into()); }
     Ok(images)
@@ -1071,10 +1097,39 @@ mod tests {
         assert_eq!(page["items"][0]["imageCount"], 1);
         assert_eq!(page["items"][1]["text"], "保留 [图片]");
         assert_eq!(page["items"][1]["imageCount"], 2);
-        assert_eq!(read_message_images(path, "edited").unwrap(), vec![image.clone(), image]);
+        assert_eq!(read_message_images(path, ImageTarget::User("edited")).unwrap(), vec![image.clone(), image]);
         for id in ["side", "removed", "bad", "missing", ""] {
-            assert!(read_message_images(path, id).is_err());
+            assert!(read_message_images(path, ImageTarget::User(id)).is_err());
         }
+    }
+
+    #[test]
+    fn tool_images_are_lazy_and_follow_the_visible_result() {
+        let file = temp_file("tool-images");
+        let path = file.to_str().unwrap();
+        let image = json!({"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="});
+        let result = |id: &str, parent: &str| json!({"type":"message","id":id,"parentId":parent,
+            "message":{"role":"toolResult","toolCallId":id,"toolName":"read","content":[image]}});
+        let lines = [
+            json!({"type":"message","id":"a","message":{"role":"assistant","content":[
+                {"type":"toolCall","id":"t","name":"read","arguments":{"path":"gone.png"}}]}}),
+            result("side", "a"), result("t", "a"), result("removed", "t"),
+            json!({"type":"context_edit","id":"delete","parentId":"removed","targetId":"removed","replacement":null}),
+            json!({"type":"context_edit","id":"edit","parentId":"delete","targetId":"t",
+                "replacement":{"content":[{"type":"text","text":"Read image file gone.png [image/png]"},image,image]}}),
+            result("last", "edit"),
+        ];
+        fs::write(&file, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+        let page = read_session_history(path, None, None).unwrap();
+        assert!(!page.to_string().contains("iVBOR"));
+        assert_eq!(page["items"][0]["blocks"][0]["result"], "Read image file gone.png [image/png]\n[图片]\n[图片]");
+        assert_eq!(read_message_images(path, ImageTarget::Tool("t")).unwrap(), vec![image.clone(), image.clone()]);
+        assert_eq!(read_message_images(path, ImageTarget::Tool("last")).unwrap(), vec![image]);
+        assert!(read_message_images(path, ImageTarget::User("t")).is_err());
+        for id in ["side", "removed", "missing", ""] {
+            assert!(read_message_images(path, ImageTarget::Tool(id)).is_err());
+        }
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]

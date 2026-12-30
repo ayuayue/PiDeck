@@ -1069,6 +1069,7 @@ export interface PideckApi {
   exportSessionMarkdown(sessionId: string): Promise<SessionExportResponse>;
   forkSession(sessionId: string, messageId: string): Promise<SessionForkResponse>;
   messageImages(sessionId: string, messageId: string): Promise<ChatImage[]>;
+  toolImages?(sessionId: string, toolCallId: string): Promise<ChatImage[]>;
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number, turnLimit?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
@@ -1228,6 +1229,7 @@ export const coreApi: PideckApi = {
   exportSessionMarkdown: (sessionId) => request<SessionExportResponse>("sessions.exportMarkdown", { sessionId }),
   forkSession: (sessionId, messageId) => request<SessionForkResponse>("sessions.fork", { sessionId, messageId }),
   messageImages: (sessionId, messageId) => request<ChatImage[]>("sessions.messageImages", { sessionId, messageId }),
+  toolImages: (sessionId, toolCallId) => request<ChatImage[]>("sessions.messageImages", { sessionId, toolCallId }),
   history: (filePath, limit, archivePath, beforeIndex, turnLimit) =>
     request<HistoryResponse>("sessions.history", {
       filePath,

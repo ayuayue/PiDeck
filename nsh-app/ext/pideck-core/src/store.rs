@@ -1509,12 +1509,15 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "sessions.messageImages" => {
             let session_id = payload["sessionId"].as_str().unwrap_or_default();
-            let message_id = payload["messageId"].as_str().unwrap_or_default();
+            let target = match payload["toolCallId"].as_str() {
+                Some(id) => history::ImageTarget::Tool(id),
+                None => history::ImageTarget::User(payload["messageId"].as_str().unwrap_or_default()),
+            };
             let session = find_session_any(root, state_dir, session_id)?;
             if session.backend != "pi" || session.file_path.trim().is_empty() {
                 return Err("仅支持查看本地 pi 会话图片".into());
             }
-            Ok(Value::Array(history::read_message_images(&session.file_path, message_id)?).to_string())
+            Ok(Value::Array(history::read_message_images(&session.file_path, target)?).to_string())
         }
         "sessions.history" => {
             let limit = payload.get("limit").and_then(Value::as_u64).map(|n| n as usize);

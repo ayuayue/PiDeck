@@ -138,8 +138,27 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   const expanded = signal(false);
   const showAll = signal(false);
   const output = () => block().result ?? "";
-  const lines = computed(() => output().split(/\r?\n/));
-  const preview = () => showAll() || lines().length <= 12 ? output() : `${lines().slice(0, 12).join("\n")}\n…`;
+  const imageSession = computed(() => expanded() && block().done !== false && !block().isError
+    && block().name === "read" && /(?:^|\n)\[图片\](?:\r?\n|$)/.test(output())
+    ? props.wb.selectedSessionId() : null);
+  const callId = computed(() => block().id);
+  const images = linkedSignal<ChatImage[]>(() => {
+    void imageSession();
+    void callId();
+    return [];
+  });
+  effect(() => {
+    const session = imageSession();
+    const id = callId();
+    if (!session || !id || !props.wb.api.toolImages) return;
+    // 只取会话中实际返回的图片，绝不根据工具输出里的路径重新打开本地文件。
+    void props.wb.api.toolImages(session, id).then((items) => {
+      if (session === imageSession() && id === callId()) images.set(items);
+    }).catch(() => { /* 无可用图片时保留原始工具输出。 */ });
+  });
+  const displayed = computed(() => images().length ? output().replace(/(?:^|\r?\n)\[图片\](?=\r?\n|$)/g, "").trim() : output());
+  const lines = computed(() => displayed().split(/\r?\n/));
+  const preview = () => showAll() || lines().length <= 12 ? displayed() : `${lines().slice(0, 12).join("\n")}\n…`;
   const meta = () => toolMeta(block().name);
   const done = () => block().done ?? true;
   const failed = () => !!block().isError;
@@ -317,18 +336,17 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                   borderRadius: 6,
                   paddingHorizontal: SPACE.sm,
                   paddingVertical: SPACE.xs,
+                  gap: GAP.related,
                 }}
               >
-                <Text
-                  style={{
-                    fontSize: 11.5,
-                    lineHeight: 17,
-                    fontFamily: FONT_MONO,
-                    color: p.slate,
-                  }}
-                >
-                  {output().trim() ? preview() : running() ? "等待工具返回…" : "（无输出）"}
-                </Text>
+                <If when={!!displayed().trim() || !images().length}>
+                  <Text style={{ fontSize: 11.5, lineHeight: 17, fontFamily: FONT_MONO, color: p.slate }}>
+                    {displayed().trim() ? preview() : running() ? "等待工具返回…" : "（无输出）"}
+                  </Text>
+                </If>
+                <If when={images().length > 0}>
+                  {() => <ChatImages wb={props.wb} p={p} images={images()} toolPreview onError={() => images.set([])} />}
+                </If>
               </View>
             </View>
           </View>
