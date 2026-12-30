@@ -12,6 +12,7 @@ import type {
   ChatEvent,
   ChatOpenResponse,
   ChatPollResponse,
+  ComputerState,
   ChatRuntime,
   ChatRuntimesResponse,
   ChatState,
@@ -531,6 +532,7 @@ let liveState: ChatState = {
 // 夹具里的后台运行时：用于验证切换会话后 Agent 继续运行、活动面板与定向关闭。
 let fixtureActiveRuntimeId: number | null = null;
 let fixtureActiveProjectId = "";
+let fixtureComputer: ComputerState = { enabled: false };
 let fixtureBackgroundRuntime: ChatRuntime | null = null;
 let fixtureBackgroundPollTicks = 0;
 let fixtureBackgroundSettled = false;
@@ -2073,6 +2075,7 @@ const api: PideckApi = {
     return evaluateFixturePi(input);
   },
   chatOpen: async (projectId, sessionFile): Promise<ChatOpenResponse> => {
+    fixtureComputer = { enabled: false };
     if (
       fixtureBackgroundRuntime &&
       sessionFile &&
@@ -2155,7 +2158,30 @@ const api: PideckApi = {
     };
   },
   chatRuntimes: async (): Promise<ChatRuntimesResponse> => fixtureRuntimesResponse(),
-  chatPoll: async (since): Promise<ChatPollResponse> => {
+  chatComputer: async (runtimeId, command) => {
+    if (runtimeId !== fixtureActiveRuntimeId || fixtureActiveProjectId !== "p1") throw new Error("当前会话不支持电脑操作");
+    if (command.action === "preview") {
+      if (command.id !== fixtureComputer.previewId) throw new Error("截图已过期");
+      return { ok: true, image: FIXTURE_PNG_DATA_URL };
+    }
+    if (command.action === "enable") fixtureComputer = { enabled: true };
+    else {
+      if (command.action === "allow" || command.action === "deny") {
+        if (command.id !== fixtureComputer.pending?.id) throw new Error("审批已过期");
+        if (command.action === "allow") {
+          fixtureComputer = { enabled: true, running: true, previewId: `window-${command.id}` };
+          return { ok: true };
+        }
+      }
+      if (fixtureComputer.pending || fixtureComputer.running) {
+        liveState = { ...liveState, streaming: false, status: "ready" };
+        chatEvents.push({ kind: "settled", aborted: false });
+      }
+      fixtureComputer = { enabled: command.action !== "disable" };
+    }
+    return { ok: true };
+  },
+  chatPoll: async (since, runtimeId): Promise<ChatPollResponse> => {
     if (
       fixtureBackgroundRuntime &&
       fixtureActiveRuntimeId === fixtureBackgroundRuntime.runtimeId &&
@@ -2195,6 +2221,7 @@ const api: PideckApi = {
     }
     const events = chatEvents.slice(since);
     return {
+      computer: runtimeId === fixtureActiveRuntimeId && fixtureActiveProjectId === "p1" ? fixtureComputer : undefined,
       cursor: chatEvents.length,
       events,
       skipped: false,
@@ -2212,6 +2239,14 @@ const api: PideckApi = {
     if (message === "/plan" || message === "/plan on" || message === "/plan off") {
       liveState = { ...liveState, planning: message !== "/plan off" };
       return { ok: true, disposition: "handled" };
+    }
+    if (fixtureComputer.enabled && message === "在记事本中填写发布清单") {
+      const id = `computer-${chatEvents.length}`;
+      fixtureComputer = { enabled: true, pending: { id, title: "在记事本中输入文本", disturb: true,
+        detail: "窗口：发布清单.txt · 记事本\n切换到该窗口，在光标处输入以下内容：\n\n发布前检查\n1. 核对版本号和变更记录\n2. 验证全新安装和旧版本升级\n3. 检查深色主题与窄窗口布局\n4. 确认回滚步骤并归档测试报告" } };
+      liveState = { ...liveState, status: "streaming", streaming: true };
+      chatEvents.push({ kind: "user_message", id, text: message });
+      return { ok: true };
     }
     if (message === "预览提问" || message === "预览计划") {
       const id = "question-" + chatEvents.length;

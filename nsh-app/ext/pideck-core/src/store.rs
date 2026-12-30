@@ -1865,7 +1865,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             if current_chat_backend() == "acp" {
                 Ok(acp::poll(&payload)?.to_string())
             } else {
-                let mut poll = chat::poll(&payload)?;
+                let mut poll = chat::desktop_poll(&payload)?;
                 // 仅收到改名时检查持久化的手动覆盖，不在每次轮询读取工作区。
                 if let Some(id) = poll["state"]["sessionId"].as_str().map(str::to_owned)
                     && let Some(events) = poll["events"].as_array_mut()
@@ -1914,6 +1914,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::abort(&payload)?.to_string())
             }
         }
+        "chat.computer" => Ok(chat::computer(&payload)?.to_string()),
         "chat.answer" => Ok(chat::answer(&payload)?.to_string()),
         "chat.permission" => Ok(acp::respond_permission(&payload)?.to_string()),
         "chat.compact" => {

@@ -917,7 +917,19 @@ export interface AcpImportReport {
   errors: Array<{ sessionId: string; error: string }>;
 }
 
+export interface ComputerState {
+  enabled: boolean;
+  pending?: { id: string; title: string; detail: string; disturb: boolean } | null;
+  running?: boolean;
+  previewId?: string | null;
+}
+
+export type ComputerCommand =
+  | { action: "enable" | "disable" }
+  | { action: "allow" | "deny" | "preview"; id: string };
+
 export interface ChatPollResponse {
+  computer?: ComputerState;
   cursor: number;
   events: ChatEvent[];
   skipped: boolean;
@@ -1054,6 +1066,7 @@ export interface PideckApi {
     options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
+  chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp", streamingBehavior?: "steer"): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(runtimeId?: number, acpEngineId?: number): Promise<{ ok: boolean }>;
   chatAnswer(runtimeId: number, id: string, answer: TaskAnswer): Promise<{ ok: boolean }>;
@@ -1212,6 +1225,7 @@ export const coreApi: PideckApi = {
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
       ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),
+  chatComputer: (runtimeId, command) => request<{ ok: true; image?: string }>("chat.computer", { runtimeId, ...command }),
   chatPoll: (since, runtimeId) =>
     request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),
   chatSend: (message, images, runtimeId, backend, streamingBehavior) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {

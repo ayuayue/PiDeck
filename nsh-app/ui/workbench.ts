@@ -63,6 +63,8 @@ import {
   type ChatEvent,
   type ChatImage,
   type ChatOpenResponse,
+  type ComputerCommand,
+  type ComputerState,
   type ChatRetryState,
   type ChatRuntime,
   type ChatState,
@@ -426,6 +428,8 @@ export interface Workbench {
     planning: Signal<boolean>;
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
+    computer: Signal<ComputerState | null>;
+    computerBusy: Signal<ComputerCommand["action"] | null>;
     lastSend: Signal<{ seq: number; key: string } | null>;
     stats: Signal<SessionStats | null>;
   };
@@ -444,6 +448,7 @@ export interface Workbench {
   stop: () => Promise<void>;
   answerDialog: (id: string, answer: TaskAnswer) => Promise<void>;
   respondPermission: (optionId: string) => Promise<void>;
+  controlComputer: (command: ComputerCommand) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
   setThinking: (level: string) => Promise<void>;
   setConfigOption: (configId: string, value: string | boolean) => Promise<void>;
@@ -982,6 +987,8 @@ export function createWorkbench(
     planning: signal(false),
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
+    computer: signal<ComputerState | null>(null),
+    computerBusy: signal<ComputerCommand["action"] | null>(null),
     lastSend: signal<{ seq: number; key: string } | null>(null),
     stats: signal<SessionStats | null>(null),
   };
@@ -4036,6 +4043,7 @@ export function createWorkbench(
     goalTurnError = "";
     cancelPreparingSend = null;
     openSeq++;
+    resetComputer();
     draftName.set("");
     if (openPromise && !engineOpening?.committed) {
       const previous = openPromise;
@@ -4153,6 +4161,7 @@ export function createWorkbench(
       return Promise.resolve(true);
     }
     const seq = ++openSeq;
+    resetComputer();
     const job: EngineOpening = {};
     engineOpening = job;
     selectionChange = null;
@@ -4902,8 +4911,17 @@ export function createWorkbench(
     pollingSeq = seq;
     try {
       const targetRuntime = chat.runtimeId() ?? undefined;
+      const revision = computerRevision;
       const res = targetRuntime !== undefined ? await api.chatPoll(chat.cursor(), targetRuntime) : await api.chatPoll(chat.cursor());
       if (seq !== openSeq) return;
+      // 指令完成之前发出的 poll 仍可推进聊天，但不能恢复已经处理的审批。
+      if (revision === computerRevision) {
+        const next = targetRuntime !== undefined && !usesAcp() ? res.computer : undefined;
+        if (next) {
+          if (next.previewId !== computerPreview?.id) computerPreview = null;
+          chat.computer.set(next);
+        } else if (chat.computer()) resetComputer();
+      }
       if (res.cursor !== chat.cursor()) chat.cursor.set(res.cursor);
       if (usesAcp()) {
         if (Array.isArray(res.models) && (res.models.length > 0 || (res.state.configOptions?.length ?? 0) > 0)) {
@@ -6757,6 +6775,73 @@ export function createWorkbench(
     }
   }
 
+  let computerRevision = 0;
+  let computerPreview: { id: string; item: LightboxImageItem } | null = null;
+  let computerLightbox: LightboxImageItem | null = null;
+
+  function resetComputer() {
+    computerRevision++;
+    chat.computer.set(null);
+    chat.computerBusy.set(null);
+    computerPreview = null;
+    if (computerLightbox && lightboxImages().includes(computerLightbox)) closeImageLightbox();
+    computerLightbox = null;
+  }
+
+  async function controlComputer(command: ComputerCommand) {
+    const runtime = chat.runtimeId();
+    const state = chat.computer();
+    const busy = chat.computerBusy();
+    const { action } = command;
+    if (runtime === null || !state || usesAcp()) return;
+    // 停止不排队等待截图或批准请求。
+    if (busy && (action !== "disable" || busy === "disable")) return;
+    if (action === "enable" && state.enabled) return;
+    if (action === "allow" || action === "deny") {
+      if (!state.enabled || !command.id || state.pending?.id !== command.id) return;
+    }
+    if (action === "preview") {
+      if (!command.id || state.previewId !== command.id) return;
+      if (computerPreview?.id === command.id) {
+        computerLightbox = computerPreview.item;
+        openImageLightbox([computerLightbox]);
+        return;
+      }
+    }
+    const revision = ++computerRevision;
+    chat.computerBusy.set(action);
+    try {
+      const result = await api.chatComputer(runtime, command);
+      if (revision !== computerRevision || runtime !== chat.runtimeId()) return;
+      const current = chat.computer();
+      if (!current) return;
+      if (action === "preview") {
+        if (command.id !== current.previewId) return;
+        if (!result.image?.startsWith("data:image/png;base64,")) throw new Error("窗口截图不可用，请重试");
+        computerLightbox = { src: result.image, name: "最新窗口截图" };
+        computerPreview = { id: command.id, item: computerLightbox };
+        openImageLightbox([computerLightbox]);
+      } else if (action === "disable") {
+        computerPreview = null;
+        chat.computer.set({ enabled: false });
+      } else if (action === "enable") {
+        chat.computer.set({ ...current, enabled: true });
+      } else if ("id" in command && current.pending?.id === command.id) {
+        chat.computer.set({ ...current, pending: null });
+      }
+    } catch (e) {
+      if (revision === computerRevision) showToast(errorMessage(e), "danger");
+    } finally {
+      if (revision === computerRevision) {
+        chat.computerBusy.set(null);
+        if (action !== "preview") {
+          computerRevision++;
+          void pollOnce();
+        }
+      }
+    }
+  }
+
   function resolvePermission(id: string) {
     const index = pendingPermissions.findIndex((item) => item.id === id);
     if (index >= 0) pendingPermissions.splice(index, 1);
@@ -7543,6 +7628,7 @@ export function createWorkbench(
   }
 
   function closeImageLightbox() {
+    computerLightbox = null;
     lightboxImages.set([]);
     lightboxIndex.set(0);
   }
@@ -7780,6 +7866,7 @@ export function createWorkbench(
     stop,
     answerDialog,
     respondPermission,
+    controlComputer,
     setModel,
     setThinking,
     setConfigOption,

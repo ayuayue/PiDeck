@@ -10,6 +10,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 mod content;
+mod cua;
+mod cua_driver;
+pub use cua::computer;
 use content::content_text;
 pub(crate) mod remote;
 pub(crate) mod scheduled;
@@ -2903,6 +2906,7 @@ struct SharedState {
     todos: Option<Value>,
     planning: bool,
     dialogs: VecDeque<Value>,
+    computer: Option<cua::Session>,
     stats: LiveStats,
     task_clock: crate::model::TaskClock,
 }
@@ -2935,6 +2939,7 @@ impl SharedState {
             todos: None,
             planning: false,
             dialogs: VecDeque::new(),
+            computer: None,
             stats: LiveStats::default(),
             task_clock: Default::default(),
         }
@@ -2945,6 +2950,7 @@ impl SharedState {
     }
 
     fn push(&mut self, mut event: Value) {
+        if let Some(computer) = &mut self.computer { computer.observe(&event); }
         match event.get("kind").and_then(Value::as_str) {
             Some("planning") => {
                 if event["enabled"] == self.planning { return; }
@@ -3049,6 +3055,7 @@ impl SharedState {
     }
 
     fn finish_local_prompt(&mut self) {
+        if let Some(session) = &mut self.computer { session.stop(); }
         self.learning = None;
         self.task_clock = Default::default();
         self.streaming = false;
@@ -3096,7 +3103,7 @@ struct Engine {
     project_id: String,
     cwd: String,
     session_key: String,
-    stdin: Mutex<Option<ChildStdin>>,
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
     child: Mutex<Child>,
     #[cfg(windows)]
     job: Mutex<Option<win_job::JobHandle>>,
@@ -3114,9 +3121,13 @@ impl Engine {
     }
 
     fn write_command(&self, command: &Value) -> Result<(), String> {
+        Self::write_to(&self.stdin, command)
+    }
+
+    fn write_to(pipe: &Mutex<Option<ChildStdin>>, command: &Value) -> Result<(), String> {
         let mut line = serde_json::to_string(command).map_err(|e| format!("序列化 RPC 命令失败：{e}"))?;
         line.push('\n');
-        let mut guard = self.stdin.lock().unwrap();
+        let mut guard = pipe.lock().unwrap();
         let Some(stdin) = guard.as_mut() else {
             return Err("pi 进程已关闭".to_owned());
         };
@@ -3187,6 +3198,7 @@ impl Engine {
 
     fn stop(&self) {
         self.closed.store(true, Ordering::SeqCst);
+        self.shared.lock().unwrap().computer = None;
         let mut stdin_guard = self.stdin.lock().unwrap();
         stdin_guard.take();
         drop(stdin_guard);
@@ -3249,6 +3261,7 @@ fn spawn_engine(
     session_file: Option<&str>,
     settings: &crate::settings::SettingsFile,
     state_dir: &Path,
+    desktop: bool,
 ) -> Result<Engine, String> {
     let cwd_path = Path::new(cwd);
     if !cwd_path.is_dir() {
@@ -3273,6 +3286,12 @@ fn spawn_engine(
         .map_err(|e| format!("无法准备 NSH 会话工具：{e}"))?;
     let path = extension.to_string_lossy();
     cmd.arg("-e").arg(if cli.wsl { windows_path_to_wsl(&path) } else { path.into_owned() });
+    let computer = desktop && cfg!(all(windows, target_arch = "x86_64")) && !cli.wsl;
+    if computer {
+        let entry = crate::todo::extension(state_dir, "computer", include_str!("../computer.mjs"))
+            .map_err(|e| format!("无法准备电脑操作工具：{e}"))?;
+        cmd.arg("-e").arg(entry);
+    }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -3284,7 +3303,10 @@ fn spawn_engine(
     let stdout = child.stdout.take().ok_or_else(|| "无法连接 pi stdout".to_owned())?;
     let stderr = child.stderr.take().ok_or_else(|| "无法连接 pi stderr".to_owned())?;
 
-    let shared = Arc::new(Mutex::new(SharedState::new()));
+    let mut state = SharedState::new();
+    state.computer = computer.then(cua::Session::default);
+    let shared = Arc::new(Mutex::new(state));
+    let stdin = Arc::new(Mutex::new(Some(stdin)));
     let pending: Arc<Mutex<HashMap<String, Sender<Value>>>> = Arc::new(Mutex::new(HashMap::new()));
     let stderr_tail: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
     let closed = Arc::new(AtomicBool::new(false));
@@ -3294,6 +3316,8 @@ fn spawn_engine(
         let pending = pending.clone();
         let stderr_tail = stderr_tail.clone();
         let closed = closed.clone();
+        let stdin = stdin.clone();
+        let state_dir = state_dir.to_owned();
         std::thread::spawn(move || {
             let reader = BufReader::new(stdout);
             for line in reader.lines() {
@@ -3313,10 +3337,12 @@ fn spawn_engine(
                         }
                     }
                 }
+                if computer && cua::handle(&message, &shared, &stdin, &state_dir) { continue; }
                 if let Some(event) = normalize_event(&message) {
                     shared.lock().unwrap().push(event);
                 }
             }
+            shared.lock().unwrap().computer = None;
             if !closed.load(Ordering::SeqCst) {
                 let tail = stderr_tail_text(&stderr_tail);
                 let mut s = shared.lock().unwrap();
@@ -3361,7 +3387,7 @@ fn spawn_engine(
         project_id: project_id.to_owned(),
         cwd: cwd.to_owned(),
         session_key,
-        stdin: Mutex::new(Some(stdin)),
+        stdin,
         child: Mutex::new(child),
         #[cfg(windows)]
         job: Mutex::new(job),
@@ -3737,7 +3763,7 @@ pub fn open_with_settings(
         }));
     }
 
-    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings, state_dir)?;
+    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings, state_dir, true)?;
     let (cursor, state) = {
         let shared = engine.shared.lock().unwrap();
         (shared.cursor, shared.to_json())
@@ -3797,7 +3823,15 @@ pub fn open_with_settings(
     }))
 }
 
-pub fn poll(body: &Value) -> Result<Value, String> {
+pub fn desktop_poll(body: &Value) -> Result<Value, String> {
+    poll_for(body, true)
+}
+
+fn poll(body: &Value) -> Result<Value, String> {
+    poll_for(body, false)
+}
+
+fn poll_for(body: &Value, desktop: bool) -> Result<Value, String> {
     let since = body.get("since").and_then(Value::as_u64).unwrap_or(0);
     let engine = resolve_target(body).ok().flatten();
     let Some(engine) = engine else {
@@ -3811,14 +3845,18 @@ pub fn poll(body: &Value) -> Result<Value, String> {
     };
     let shared = engine.shared.lock().unwrap();
     let (skipped, events_filtered) = shared.events_since(since);
-    Ok(json!({
+    let mut result = json!({
         "cursor": shared.cursor,
         "events": events_filtered,
         "skipped": skipped,
         "state": shared.state_json(skipped || events_filtered.iter().any(|ev| ev["kind"] == "todo_widget")),
         "models": engine.models,
         "commands": engine.commands,
-    }))
+    });
+    if desktop && let Some(session) = &shared.computer {
+        result["computer"] = session.snapshot();
+    }
+    Ok(result)
 }
 
 pub fn state(body: &Value) -> Result<Value, String> {
@@ -3931,6 +3969,10 @@ pub(crate) fn checked_images<'a>(images: impl Iterator<Item = &'a Value>) -> Res
 }
 
 pub fn send(body: &Value) -> Result<Value, String> {
+    send_from(body, true)
+}
+
+fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
     let Some(engine) = resolve_target(body)? else {
         return Err("还没有打开会话".to_owned());
     };
@@ -3943,6 +3985,9 @@ pub fn send(body: &Value) -> Result<Value, String> {
     if prompt["streamingBehavior"] == "steer" {
         {
             let shared = engine.shared.lock().unwrap();
+            if !desktop && shared.computer.as_ref().is_some_and(|c| c.enabled) {
+                return Err("电脑操作开启时无法远程插话".into());
+            }
             if !shared.streaming || shared.compaction != Compaction::Idle || !shared.dialogs.is_empty() {
                 return Err("当前无法插入消息，请检查队列".into());
             }
@@ -3967,6 +4012,7 @@ pub fn send(body: &Value) -> Result<Value, String> {
         shared.has_user_activity = true;
         shared.streaming = true;
         shared.status = "streaming".to_owned();
+        if let Some(session) = &mut shared.computer { session.begin(desktop); }
         shared.learning = learning;
         shared.assistant_succeeded = false;
         shared.live_turn.begin_user(&prompt_text, prompt_images);
@@ -4000,7 +4046,11 @@ pub fn abort(body: &Value) -> Result<Value, String> {
     if !engine.alive() {
         return Err("pi 进程已退出".to_owned());
     }
-    engine.shared.lock().unwrap().learning = None;
+    {
+        let mut shared = engine.shared.lock().unwrap();
+        shared.learning = None;
+        if let Some(session) = &mut shared.computer { session.stop(); }
+    }
     engine.request(json!({ "type": "abort" }), Duration::from_secs(20))?;
     engine.shared.lock().unwrap().updated_at = now_ms();
     Ok(json!({ "ok": true }))
@@ -5045,7 +5095,7 @@ rl.on("line", (line) => {
             project_id: project_id.to_owned(),
             cwd: cwd.to_owned(),
             session_key: session_key.to_owned(),
-            stdin: Mutex::new(None),
+            stdin: Arc::default(),
             child: Mutex::new(child),
             #[cfg(windows)]
             job: Mutex::new(job),
