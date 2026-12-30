@@ -299,6 +299,7 @@ struct AcpShared {
     title: Option<String>,
     created_at: f64,
     replay: ReplayState,
+    task_clock: crate::model::TaskClock,
 }
 
 impl AcpShared {
@@ -338,6 +339,7 @@ impl AcpShared {
             title: None,
             created_at: now_ms(),
             replay: ReplayState::default(),
+            task_clock: Default::default(),
         }
     }
 
@@ -350,6 +352,7 @@ impl AcpShared {
                 self.error = None;
             }
             Some("settled") => {
+                self.task_clock.finish();
                 self.permissions.clear();
                 self.streaming = false;
                 self.status = "ready".to_owned();
@@ -2011,6 +2014,7 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
         shared.error = None;
         shared.streaming = true;
         shared.status = "streaming".to_owned();
+        shared.task_clock.begin();
         shared.turn_blocks.clear();
         shared.assistant_id = format!("acp-assistant-{}", NEXT_RID.fetch_add(1, Ordering::Relaxed));
         shared.push(json!({ "kind": "agent_start" }));
@@ -2045,6 +2049,7 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
         engine.pending.lock().unwrap().remove(&id);
         let mut shared = engine.shared.lock().unwrap();
         shared.streaming = false;
+        shared.task_clock = Default::default();
         shared.status = "ready".to_owned();
         return Err(err);
     }

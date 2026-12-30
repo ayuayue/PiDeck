@@ -1,7 +1,7 @@
 //! 只租用 Tailscale 前台 Serve。释放子进程即退租，不对共享配置执行 off 或 reset。
 
 mod cli;
-mod guard;
+pub(super) mod guard;
 #[cfg(test)]
 mod tests;
 
@@ -28,9 +28,16 @@ struct Node {
 }
 
 fn node(status: &Value) -> Result<Node, String> {
+    if status["Self"]["Online"] != true {
+        return Err(OFFLINE.into());
+    }
+    identity(status)
+}
+
+fn identity(status: &Value) -> Result<Node, String> {
     let me = &status["Self"];
     let id = me["ID"].as_str().unwrap_or_default();
-    if status["BackendState"] != "Running" || me["Online"] != true || id.trim().is_empty() {
+    if status["BackendState"] != "Running" || !me["Online"].is_boolean() || id.trim().is_empty() {
         return Err(OFFLINE.into());
     }
     let raw = me["DNSName"].as_str().ok_or(DNS_ERROR)?;
@@ -149,6 +156,7 @@ pub(super) struct Serve {
     target: String,
     origin: String,
     session: String,
+    offline_checks: u8,
 }
 
 impl Serve {
@@ -171,6 +179,7 @@ impl Serve {
             target,
             origin,
             session: String::new(),
+            offline_checks: 0,
         };
         let deadline = Instant::now() + timeout;
         loop {
@@ -207,7 +216,7 @@ impl Serve {
     }
 
     /// 失败时立即释放租约，即使上层暂时保留 Serve 也不会继续提供入口。
-    pub(super) fn check(&mut self) -> Result<(), String> {
+    pub(super) fn check(&mut self) -> Result<bool, String> {
         let result = self.revalidate();
         if result.is_err() {
             self.child = None;
@@ -215,7 +224,7 @@ impl Serve {
         result
     }
 
-    fn revalidate(&mut self) -> Result<(), String> {
+    fn revalidate(&mut self) -> Result<bool, String> {
         if self.exited()? {
             return Err(STOPPED.into());
         }
@@ -223,6 +232,19 @@ impl Serve {
         if mapping(&status, &self.device.dns, Some(&self.target))? != Some(self.session.as_str()) {
             return Err(CHANGED.into());
         }
-        self.verify(STATUS_TIMEOUT)
+        let status = self.cli.query(&["status", "--json"], STATUS_TIMEOUT)?;
+        if identity(&status)? != self.device || self.exited()? {
+            return Err(CHANGED.into());
+        }
+        // After sleep the original node and lease can still be valid while the link reconnects.
+        if status["Self"]["Online"] == false {
+            self.offline_checks += 1;
+            if self.offline_checks > 3 {
+                return Err(OFFLINE.into());
+            }
+            return Ok(false);
+        }
+        self.offline_checks = 0;
+        Ok(true)
     }
 }

@@ -1,0 +1,37 @@
+.message-find { flex: none; padding: 4px 8px 4px var(--edge); gap: 0; border-bottom: 1px solid var(--line); }
+.message-find input { flex: 1; background: var(--paper); }
+.message-find .meta { margin-inline: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chat-head .square[aria-expanded=true] { display: none; }
+.messages .find-current { scroll-margin-top: 8px; }
+.messages .find-current.assistant, .messages .find-current .bubble { outline: 1px solid var(--muted); outline-offset: 4px; border-radius: var(--r); }
+.messages ::highlight(message-hit) { color: var(--inverse); background-color: var(--ink); }
+.find-previous svg, .latest-message svg { transform: rotate(180deg); }
+.messages .user { flex-direction: column; align-items: flex-end; }
+.messages .bubble > span {
+	display: block; max-width: 100%; aspect-ratio: var(--image-ratio);
+	width: min(var(--image-width), calc(200px * var(--image-ratio)));
+}
+/* Only skip rows of predictable height. Pagination uses the thread's exact scrollHeight. */
+@supports (contain-intrinsic-block-size: auto 1px) {
+	.messages .assistant .message-actions, .messages .snippet .row {
+		content-visibility: auto;
+		contain-intrinsic-block-size: auto var(--hit);
+	}
+}
+.messages article:has(> .message-actions) + article { margin-top: 8px; }
+.messages .message-actions { flex-wrap: wrap; color: var(--muted); }
+.messages .user .message-actions { justify-content: flex-end; }
+.messages .message-actions button, .snippet .row button { padding-inline: 8px; min-width: var(--hit); }
+.messages .message-actions button { font-size: var(--caption); }
+.messages .message-actions .copied { color: var(--success); }
+.messages .message-actions .copy-failed { color: var(--danger); }
+.messages .message-preview {
+	white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden;
+}
+.messages .snippet pre { white-space: pre; }
+.messages .snippet pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.messages .snippet button:focus-visible { outline-color: currentColor; }
+.messages .snippet button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+@media (hover: hover) {
+	.messages .snippet button:hover:not(:disabled) { background-color: color-mix(in srgb, var(--code-ink) 12%, transparent); }
+}

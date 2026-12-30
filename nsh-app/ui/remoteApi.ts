@@ -2,6 +2,21 @@ import { Core } from "pideck-core";
 
 export type RemoteMode = "tailscale" | "lan";
 
+export const REMOTE_GRANTS = ["upload", "edit", "gitWrite", "gitSync", "terminal"] as const;
+export type RemoteGrants = Record<typeof REMOTE_GRANTS[number], boolean>;
+
+/** 旧设备可能缺少部分授权，保存时必须明确提交每一项。 */
+export interface RemoteDevice extends Partial<RemoteGrants> {
+  id: string;
+  name: string;
+  mode: RemoteMode;
+  online: boolean;
+  lastSeen: number;
+  readOnly: boolean;
+  note?: string;
+  expiresAt?: number;
+}
+
 export interface RemoteStatus {
   running: boolean;
   mode: RemoteMode;
@@ -13,11 +28,13 @@ export interface RemoteStatus {
   expiresAt?: number;
   qr?: string;
   pending?: { id: string; name: string; number: string; expiresAt: number };
-  devices: { id: string; name: string; readOnly: boolean; online: boolean; lastSeen: number; mode: RemoteMode }[];
+  devices: RemoteDevice[];
 }
 
 export type RemoteAction =
-  | { op: "status" | "diagnose" | "stop" | "refresh" }
+  | { op: "status" | "stop" | "refresh" }
+  | { op: "diagnose"; mode: RemoteMode; address?: string }
+  | ({ op: "update"; id: string; note: string; readOnly: boolean } & RemoteGrants)
   | { op: "start"; mode: "tailscale" }
   | { op: "start"; mode: "lan"; address: string }
   | { op: "decide"; id: string; allow: boolean; readOnly: boolean }

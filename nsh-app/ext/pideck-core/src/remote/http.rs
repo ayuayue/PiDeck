@@ -27,7 +27,11 @@ fn response(status: u16, mime: &str, bytes: Bytes) -> Reply {
         .body(Full::new(bytes)).unwrap()
 }
 fn json_reply(status: u16, v: Value) -> Reply {
-    response(status, "application/json; charset=utf-8", Bytes::from(v.to_string()))
+    response(
+        status,
+        "application/json; charset=utf-8",
+        Bytes::from(v.to_string()),
+    )
 }
 fn asset(path: &str) -> ApiResult<Reply> {
     macro_rules! bundle {
@@ -43,16 +47,33 @@ fn asset(path: &str) -> ApiResult<Reply> {
     let (mime, bytes) = match path {
         "/" | "/index.html" => ("text/html; charset=utf-8", bundle!("index.html")),
         "/app.js" => (js, bundle!("app.js")),
+        "/notify.js" => (js, bundle!("notify.js")),
         "/ui.js" => (js, bundle!("ui.js")),
         "/chat.js" => (js, bundle!("chat.js")),
         "/timeline.js" => (js, bundle!("timeline.js")),
+        "/timeline.css" => ("text/css; charset=utf-8", bundle!("timeline.css")),
+        "/images.js" => (js, bundle!("images.js")),
+        "/editor.js" => (js, bundle!("editor.js")),
+        "/git-sync.js" => (js, bundle!("git-sync.js")),
+        "/console.js" => (js, bundle!("console.js")),
+        "/editor.css" => ("text/css; charset=utf-8", bundle!("editor.css")),
+        "/git-sync.css" => ("text/css; charset=utf-8", bundle!("git-sync.css")),
         "/files.js" => (js, bundle!("files.js")),
+        "/files.css" => ("text/css; charset=utf-8", bundle!("files.css")),
+        "/composer.js" => (js, bundle!("composer.js")),
+        "/composer.css" => ("text/css; charset=utf-8", bundle!("composer.css")),
         "/ink.css" => ("text/css; charset=utf-8", bundle!("ink.css")),
         "/icon.svg" | "/favicon.ico" => ("image/svg+xml", bundle!("icon.svg")),
         "/manifest.webmanifest" => ("application/manifest+json", bundle!("manifest.webmanifest")),
         _ => return Err(ApiError(404, "页面不存在".into())),
     };
-    Ok(response(200, mime, bytes))
+    let mut reply = response(200, mime, bytes);
+    if path == "/icon.svg" {
+        reply
+            .headers_mut()
+            .insert("x-pideck-remote", header::HeaderValue::from_static("1"));
+    }
+    Ok(reply)
 }
 
 fn cookie(host: &Host) -> &'static str {
@@ -75,17 +96,21 @@ fn set_cookie(mut reply: Reply, host: &Host, token: &str) -> Reply {
     };
     reply.headers_mut().insert(
         header::SET_COOKIE,
-        format!("{}={token}; HttpOnly; SameSite=Strict; {attrs}", cookie(host))
-            .parse()
-            .unwrap(),
+        format!(
+            "{}={token}; HttpOnly; SameSite=Strict; {attrs}",
+            cookie(host)
+        )
+        .parse()
+        .unwrap(),
     );
     reply
 }
 fn execute(host: &Host, op: &str, body: Value, token: &str) -> ApiResult<Reply> {
+    host.online()?;
     if !body.is_object() {
         return Err(ApiError::bad());
     }
-    let (id, read_only) = {
+    let (id, rights) = {
         let mut auth = host.access()?;
         match op {
             "pair" => return Ok(json_reply(200, auth.pair(&body)?)),
@@ -102,18 +127,31 @@ fn execute(host: &Host, op: &str, body: Value, token: &str) -> ApiResult<Reply> 
         host.access()?.revoke(&id)?;
         return Ok(set_cookie(json_reply(200, json!({"ok":true})), host, ""));
     }
-    let value = gateway::dispatch(host, &id, read_only, op, &body, token)?;
+    let value = gateway::dispatch(host, &id, rights, op, &body, token)?;
     // A revocation while a slow history scan or agent request ran must suppress its result.
+    host.online()?;
     host.access()?.identify(token)?;
     Ok(json_reply(200, value))
 }
 
-async fn handle(host: Arc<Host>, req: Request<Incoming>, workers: Arc<Semaphore>) -> ApiResult<Reply> {
+async fn handle(
+    host: Arc<Host>,
+    req: Request<Incoming>,
+    workers: Arc<Semaphore>,
+) -> ApiResult<Reply> {
     let forbidden = || ApiError(403, "请从桌面显示的地址打开".into());
-    let get = |name: header::HeaderName| req.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
-    if get(header::HOST) != host.origin.split_once("://").unwrap().1 || req.uri().authority().is_some() {
+    let get = |name: header::HeaderName| {
+        req.headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+    };
+    if get(header::HOST) != host.origin.split_once("://").unwrap().1
+        || req.uri().authority().is_some()
+    {
         return Err(forbidden());
     }
+    host.online()?;
     if req.method() == Method::GET {
         return asset(req.uri().path());
     }
@@ -125,7 +163,12 @@ async fn handle(host: Arc<Host>, req: Request<Incoming>, workers: Arc<Semaphore>
         .to_owned();
     if req.method() != Method::POST
         || get(header::ORIGIN) != host.origin
-        || get(header::CONTENT_TYPE).split(';').next().unwrap_or("").trim() != "application/json"
+        || get(header::CONTENT_TYPE)
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            != "application/json"
     {
         return Err(forbidden());
     }
@@ -137,17 +180,29 @@ async fn handle(host: Arc<Host>, req: Request<Incoming>, workers: Arc<Semaphore>
         .unwrap_or("")
         .to_owned();
     if !matches!(op.as_str(), "pair" | "confirm") {
-        host.access()?.identify(&token)?;
+        let (_, rights) = host.access()?.identify(&token)?;
+        if matches!(op.as_str(), "upload" | "editSave") {
+            rights.check(&op)?;
+        }
     }
     let permit = workers
         .try_acquire_owned()
         .map_err(|_| ApiError(503, "电脑忙，请稍后重试".into()))?;
-    let max = if op == "send" { 12 * 1024 * 1024 } else { 64 * 1024 };
-    let bytes = timeout(Duration::from_secs(30), Limited::new(req.into_body(), max).collect())
-        .await
-        .map_err(|_| ApiError(408, "请求超时".into()))?
-        .map_err(|_| ApiError(413, "请求内容过大".into()))?
-        .to_bytes();
+    let max = if matches!(op.as_str(), "send" | "upload") {
+        12 * 1024 * 1024
+    } else if op == "editSave" {
+        4 * 1024 * 1024
+    } else {
+        64 * 1024
+    };
+    let bytes = timeout(
+        Duration::from_secs(30),
+        Limited::new(req.into_body(), max).collect(),
+    )
+    .await
+    .map_err(|_| ApiError(408, "请求超时".into()))?
+    .map_err(|_| ApiError(413, "请求内容过大".into()))?
+    .to_bytes();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let body = serde_json::from_slice(&bytes).map_err(|_| ApiError::bad())?;
@@ -177,7 +232,8 @@ pub(super) fn listen(
                 let connections = Arc::new(Semaphore::new(48));
                 let workers = Arc::new(Semaphore::new(8));
                 while matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
-                    let Ok(accepted) = timeout(Duration::from_millis(200), listener.accept()).await else {
+                    let Ok(accepted) = timeout(Duration::from_millis(200), listener.accept()).await
+                    else {
                         continue;
                     };
                     let Ok((stream, peer)) = accepted else {
@@ -185,7 +241,9 @@ pub(super) fn listen(
                         break;
                     };
                     // Serve connects over loopback. LAN requests must also originate on a private network.
-                    if !peer.ip().is_loopback() && !matches!(peer.ip(), std::net::IpAddr::V4(ip) if ip.is_private()) {
+                    if !peer.ip().is_loopback()
+                        && !matches!(peer.ip(), std::net::IpAddr::V4(ip) if ip.is_private())
+                    {
                         continue;
                     }
                     let Ok(slot) = connections.clone().try_acquire_owned() else {
@@ -197,9 +255,9 @@ pub(super) fn listen(
                         let service = service_fn(move |req| {
                             let (host, workers) = (host.clone(), workers.clone());
                             async move {
-                                let result = handle(host, req, workers)
-                                    .await
-                                    .unwrap_or_else(|ApiError(code, msg)| json_reply(code, json!({"error":msg})));
+                                let result = handle(host, req, workers).await.unwrap_or_else(
+                                    |ApiError(code, msg)| json_reply(code, json!({"error":msg})),
+                                );
                                 Ok::<_, Infallible>(result)
                             }
                         });

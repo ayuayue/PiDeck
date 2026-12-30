@@ -1,0 +1,59 @@
+name: PiDeckMobile
+options:
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  PiDeckMobile:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.pideck.mobile
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: PiDeck
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Connect to a local computer you select or check saved local addresses when you confirm a refresh.
+        NSCameraUsageDescription: Scan the pairing QR code displayed by PiDeck or take a photo to attach.
+        NSPhotoLibraryUsageDescription: Select images to attach to a message.
+        NSFaceIDUsageDescription: Unlock PiDeck when you return to the app.
+  PiDeckMobileTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.pideck.mobile.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: PiDeckMobile
+schemes:
+  PiDeckMobile:
+    build:
+      targets:
+        PiDeckMobile: all
+    test:
+      targets:
+        - PiDeckMobileTests

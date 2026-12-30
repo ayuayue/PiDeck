@@ -1,6 +1,10 @@
 //! Resolve only desktop-visible projects and catalog entries. Never forward arbitrary Core routes,
 //! client-supplied working directories, history paths, commands or runtime IDs.
-use super::{ApiError, ApiResult, Host, access::secret, engine};
+use super::{
+    ApiError, ApiResult, Host,
+    access::{Rights, secret},
+    edit, engine, git_write, transfer,
+};
 use crate::{
     chat, files, git, history,
     model::SessionView,
@@ -8,7 +12,9 @@ use crate::{
     store::{self, ProjectEntry},
     workspace,
 };
+use base64::prelude::*;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{collections::VecDeque, path::Path};
 
 #[derive(Clone)]
@@ -51,7 +57,11 @@ impl Bindings {
     }
     // A retry can arrive before the first HTTP response, even after reattaching to the runtime.
     fn begin(&mut self, id: &str, request: &str) -> ApiResult<Option<Value>> {
-        if let Some((_, _, result)) = self.sends.iter().find(|(owner, key, _)| owner == id && key == request) {
+        if let Some((_, _, result)) = self
+            .sends
+            .iter()
+            .find(|(owner, key, _)| owner == id && key == request)
+        {
             return result
                 .clone()
                 .map(Some)
@@ -107,7 +117,10 @@ fn tabs_share_a_handle_but_devices_do_not_share_handles_or_send_results() {
     assert!(bindings.begin("phone", "request").unwrap().is_none());
     assert_eq!(bindings.begin("phone", "request").unwrap_err().0, 409);
     bindings.finish("phone", "request", Some(json!({"ok":true})));
-    assert_eq!(bindings.begin("phone", "request").unwrap(), Some(json!({"ok":true})));
+    assert_eq!(
+        bindings.begin("phone", "request").unwrap(),
+        Some(json!({"ok":true}))
+    );
     assert!(bindings.begin("tablet", "request").unwrap().is_none());
 }
 
@@ -129,7 +142,9 @@ fn engine_error(msg: String) -> ApiError {
 }
 fn visible(host: &Host, ws: &workspace::WorkspaceFile) -> ApiResult<Vec<ProjectEntry>> {
     let mut list = store::visible_entries(&host.root, ws).map_err(unavailable)?;
-    list.retain(|p| !p.path.trim().is_empty() && p.kind != "ssh" && Path::new(&p.path).is_absolute());
+    list.retain(|p| {
+        !p.path.trim().is_empty() && p.kind != "ssh" && Path::new(&p.path).is_absolute()
+    });
     Ok(list)
 }
 // A corrupt workspace cannot safely be replaced by an empty hidden-project list.
@@ -146,20 +161,26 @@ fn project(host: &Host, id: &str) -> ApiResult<ProjectEntry> {
         .find(|p| p.id == id)
         .ok_or_else(ApiError::gone)
 }
-fn projects(host: &Host, read_only: bool) -> ApiResult<Value> {
+fn projects(host: &Host, read_only: bool, id: &str) -> ApiResult<Value> {
     let ws = workspace_for(host)?;
     let mut entries = visible(host, &ws)?;
     entries.sort_by_key(|p| (!p.pinned, p.sort_order));
-    let projects: Vec<_> = entries.into_iter().map(|p| json!({"id":p.id,"name":p.name})).collect();
+    let projects: Vec<_> = entries
+        .into_iter()
+        .map(|p| json!({"id":p.id,"name":p.name,"ref":reference(id, &p.id, "")}))
+        .collect();
     let mut cfg = settings::load(&host.state);
-    cfg.acp_tools.sort_by_key(|t| t.id != cfg.default_acp_tool_id);
+    cfg.acp_tools
+        .sort_by_key(|t| t.id != cfg.default_acp_tool_id);
     let tools: Vec<_> = cfg
         .acp_tools
         .iter()
         .filter(|t| cfg.acp_enabled && t.enabled && t.protocol == "acp")
         .map(|t| json!({"id":t.id,"name":t.name}))
         .collect();
-    Ok(json!({"name":ws.device.name,"projects":projects,"readOnly":read_only,"acp":!tools.is_empty(),"acpTools":tools}))
+    Ok(
+        json!({"scope":reference(id,"",""),"name":ws.device.name,"projects":projects,"readOnly":read_only,"acp":!tools.is_empty(),"acpTools":tools}),
+    )
 }
 fn writable(s: &SessionView) -> bool {
     match s.backend.as_str() {
@@ -169,14 +190,95 @@ fn writable(s: &SessionView) -> bool {
     }
 }
 fn sessions(host: &Host, p: &ProjectEntry) -> ApiResult<Vec<SessionView>> {
-    store::collect_sessions_for(&host.root, &host.state, Some(&p.id), Some(false), false).map_err(unavailable)
+    let ws = workspace_for(host)?;
+    store::collect_selected_sessions(&host.root, &host.state, &ws, Some(false), false, |id| id == p.id)
+        .map_err(unavailable)
 }
-fn list(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value> {
+// Keep bookmarks local to a pairing without storing names, paths or session IDs on the phone.
+fn reference(device: &str, project: &str, session: &str) -> String {
+    let mut hash = Sha256::new();
+    for part in [device, project, session] {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    BASE64_URL_SAFE_NO_PAD.encode(hash.finalize())
+}
+fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
+    let ws = workspace_for(host)?;
+    let projects = visible(host, &ws)?;
+    let mut live = chat::remote::tasks();
+    live.extend(crate::acp::remote::tasks());
+    live.retain(|t| {
+        projects.iter().any(|p| {
+            p.id == t.project
+                && store::normalize_path_key(&p.path) == store::normalize_path_key(&t.cwd)
+        })
+    });
+    if live.is_empty() {
+        return Ok(json!({"tasks":[]}));
+    }
+    live.sort_by(|a, b| b.updated.total_cmp(&a.updated));
+    let active: std::collections::HashSet<_> = live.iter().map(|t| t.project.as_str()).collect();
+    let catalog =
+        store::collect_selected_sessions(&host.root, &host.state, &ws, Some(false), false, |id| {
+            active.contains(id)
+        })
+        .map_err(unavailable)?;
+    let mut result = Vec::new();
+    for t in live {
+        let Some(s) = catalog
+            .iter()
+            .find(|s| s.project_id == t.project && s.backend == t.backend && s.id == t.session)
+        else {
+            continue;
+        };
+        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":s.title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated,"elapsedMs":t.elapsed_ms}));
+    }
+    Ok(json!({"tasks":result}))
+}
+fn list(host: &Host, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Value> {
     let offset = body["offset"].as_u64().unwrap_or(0) as usize;
-    let q = body["query"].as_str().unwrap_or_default().trim().to_lowercase();
+    let q = body["query"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    if q.len() > 2048 || q.split_whitespace().count() > 32 {
+        return Err(ApiError::bad());
+    }
+    let selected = body
+        .get("selected")
+        .map(|v| {
+            let keys = v
+                .as_array()
+                .filter(|a| a.len() <= 100)
+                .ok_or_else(ApiError::bad)?;
+            keys.iter()
+                .enumerate()
+                .map(|(i, key)| Ok((key.as_str().ok_or_else(ApiError::bad)?, i)))
+                .collect::<ApiResult<std::collections::HashMap<_, _>>>()
+        })
+        .transpose()?;
+    if selected.as_ref().is_some_and(|keys| keys.is_empty()) {
+        return Ok(json!({"total":0, "sessions":[]}));
+    }
     let mut list = sessions(host, p)?;
     if !q.is_empty() {
-        list.retain(|s| s.title.to_lowercase().contains(&q) || s.model.to_lowercase().contains(&q));
+        list.retain(|s| {
+            let fields = format!("{} {} {}", s.title, s.model, s.backend).to_lowercase();
+            q.split_whitespace().all(|term| fields.contains(term))
+        });
+    }
+    if let Some(ranks) = selected {
+        let mut matches: Vec<_> = list
+            .into_iter()
+            .filter_map(|s| {
+                let rank = *ranks.get(reference(id, &p.id, &s.id).as_str())?;
+                Some((rank, s))
+            })
+            .collect();
+        matches.sort_unstable_by_key(|entry| entry.0);
+        list = matches.into_iter().map(|(_, s)| s).collect();
     }
     let total = list.len();
     let page: Vec<_> = list
@@ -184,7 +286,7 @@ fn list(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value> {
         .skip(offset)
         .take(50)
         .map(|s| {
-            json!({"id":s.id,"projectId":p.id,"title":s.title,
+            json!({"id":s.id,"ref":reference(id,&p.id,&s.id),"projectId":p.id,"title":s.title,
         "updatedAt":s.updated_at,"backend":s.backend,"readOnly":!writable(s)})
         })
         .collect();
@@ -209,11 +311,18 @@ fn allowed_session(host: &Host, p: &ProjectEntry, s: &SessionView) -> ApiResult<
         return Ok(());
     }
     let archive = !s.archive_path.is_empty();
-    let file = Path::new(if archive { &s.archive_path } else { &s.file_path })
-        .canonicalize()
-        .map_err(|_| ApiError::gone())?;
+    let file = Path::new(if archive {
+        &s.archive_path
+    } else {
+        &s.file_path
+    })
+    .canonicalize()
+    .map_err(|_| ApiError::gone())?;
     let dirs = if archive {
-        vec![host.root.join("acp-sessions"), crate::acp::archive_dir(&host.state)]
+        vec![
+            host.root.join("acp-sessions"),
+            crate::acp::archive_dir(&host.state),
+        ]
     } else {
         vec![
             paths::pi_sessions_dir(),
@@ -242,7 +351,11 @@ fn history_page(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value>
     }
     let before = body["beforeIndex"].as_u64().map(|v| v as usize);
     let mut out = history::read_timeline(
-        if archive { &s.archive_path } else { &s.file_path },
+        if archive {
+            &s.archive_path
+        } else {
+            &s.file_path
+        },
         archive,
         Some(60),
         before,
@@ -253,17 +366,27 @@ fn history_page(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value>
     out["sessionId"] = json!(s.id);
     Ok(out)
 }
-fn safe_path(rel: &str) -> bool {
+pub(super) fn safe_path(rel: &str) -> bool {
     !rel.contains(['\\', ':', '\0'])
         && !rel.starts_with('/')
         && rel.trim() == rel
-        && rel.split('/').all(|c| c != ".." && !c.eq_ignore_ascii_case(".git"))
+        && (rel.is_empty()
+            || rel.split('/').all(|c| {
+                !c.is_empty()
+                    && !c.ends_with(['.', ' '])
+                    && !c.eq_ignore_ascii_case(".git")
+                    && !c.eq_ignore_ascii_case("git~1")
+                    && !c.chars().any(char::is_control)
+            }))
 }
 fn inspect(p: &ProjectEntry, op: &str, body: &Value) -> ApiResult<Value> {
     let root = Path::new(&p.path);
     let rel = body["path"].as_str().unwrap_or_default();
     if !safe_path(rel) {
         return Err(ApiError::bad());
+    }
+    if matches!(op, "tree" | "read") {
+        transfer::existing(root, rel)?;
     }
     match op {
         "tree" => {
@@ -292,8 +415,10 @@ fn inspect(p: &ProjectEntry, op: &str, body: &Value) -> ApiResult<Value> {
             }
             let path = root.join(rel);
             if path.try_exists().map_err(|_| ApiError::bad())? {
-                let file = files::resolve_inside(root, rel).map_err(unavailable)?;
-                if !file.is_file() || file.metadata().map_err(|_| ApiError::bad())?.len() > 8 * 1024 * 1024 {
+                let file = transfer::existing(root, rel)?;
+                if !file.is_file()
+                    || file.metadata().map_err(|_| ApiError::bad())?.len() > 8 * 1024 * 1024
+                {
                     return Err(ApiError(413, "文件过大或不可读取".into()));
                 }
             }
@@ -334,7 +459,10 @@ fn open(host: &Host, p: &ProjectEntry, id: &str, body: &Value, token: &str) -> A
                 .acp_tools
                 .iter()
                 .filter(|t| {
-                    cfg.acp_enabled && t.enabled && t.protocol == "acp" && (selected.is_empty() || t.id == selected)
+                    cfg.acp_enabled
+                        && t.enabled
+                        && t.protocol == "acp"
+                        && (selected.is_empty() || t.id == selected)
                 })
                 .next()
                 .ok_or_else(|| ApiError(409, "请在电脑上启用 ACP 工具".into()))?;
@@ -342,7 +470,7 @@ fn open(host: &Host, p: &ProjectEntry, id: &str, body: &Value, token: &str) -> A
         }
     }
     let key = secret()?;
-    host.access()?.identify(token)?;
+    host.authorize(token, "open")?;
     let mut out = engine::open(&request, &host.state).map_err(engine_error)?;
     if request["sessionId"].is_string() && (out["reused"] == true || request["backend"] == "acp") {
         out["staleHistory"] = json!(true);
@@ -371,8 +499,8 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
             if msg.len() > 256 * 1024 {
                 return Err(ApiError(413, "消息过长".into()));
             }
-            let images =
-                chat::checked_images(b["images"].as_array().into_iter().flatten()).map_err(|m| ApiError(400, m))?;
+            let images = chat::checked_images(b["images"].as_array().into_iter().flatten())
+                .map_err(|m| ApiError(400, m))?;
             if images.is_empty() && msg.trim().is_empty() {
                 return Err(ApiError::bad());
             }
@@ -385,8 +513,18 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
         "thinking" => json!({"level":field(b,"level")?}),
         _ => return Err(ApiError::bad()),
     };
-    host.access()?.identify(token)?;
-    let execute = || engine::action(&h.backend, h.engine, op, &request).map_err(engine_error);
+    let execute = || {
+        host.authorize(token, op)?;
+        let mut reply = engine::action(&h.backend, h.engine, op, &request).map_err(engine_error)?;
+        if op == "poll"
+            && let Some(session) = reply["state"]["sessionId"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+        {
+            reply["sessionRef"] = json!(reference(id, &h.project, session));
+        }
+        Ok(reply)
+    };
     if op != "send" {
         return execute();
     }
@@ -395,27 +533,83 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
         return Ok(previous);
     }
     let result = execute();
-    host.chat.lock().unwrap().finish(id, req, result.as_ref().ok().cloned());
+    host.chat
+        .lock()
+        .unwrap()
+        .finish(id, req, result.as_ref().ok().cloned());
     result
 }
 
-pub(super) fn dispatch(host: &Host, id: &str, read_only: bool, op: &str, b: &Value, token: &str) -> ApiResult<Value> {
+pub(super) fn dispatch(
+    host: &Host,
+    id: &str,
+    rights: Rights,
+    op: &str,
+    b: &Value,
+    token: &str,
+) -> ApiResult<Value> {
     let mut result = match op {
-        "ping" => Ok(json!({"ok":true})),
-        "projects" => projects(host, read_only),
-        "sessions" | "history" | "tree" | "read" | "git" | "diff" => {
+        "ping" => Ok(json!({"ok":true,"scope":reference(id,"","")})),
+        "projects" => projects(host, rights.read_only, id),
+        "tasks" => tasks(host, id),
+        "sessions" | "history" | "tree" | "read" | "git" | "diff" | "download" | "search"
+        | "gitInfo" | "gitLog" => {
             let p = project(host, field(b, "projectId")?)?;
             match op {
-                "sessions" => list(host, &p, b),
+                "sessions" => list(host, &p, b, id),
+                "gitInfo" | "gitLog" => git_write::sync(Path::new(&p.path), op, b, || Ok(())),
                 "history" => history_page(host, &p, b),
+                "search" | "download" => transfer::read(Path::new(&p.path), op, b),
+                "git" if rights.git_write => {
+                    let mut status = inspect(&p, op, b)?;
+                    if status["isRepo"] == true {
+                        match git_write::summary(Path::new(&p.path)) {
+                            Ok(summary) => status["write"] = summary,
+                            Err(e) => status["writeError"] = json!(e.1),
+                        }
+                    }
+                    Ok(status)
+                }
                 _ => inspect(&p, op, b),
             }
         }
-        _ if read_only => Err(ApiError(403, "此设备只有查看权限".into())),
+        "termOpen" | "termPoll" | "termInput" | "termClose" => {
+            rights.check(op)?;
+            let p = project(host, field(b, "projectId")?)?;
+            let mut auth = host.access()?;
+            host.online()?;
+            let (owner, current) = auth.identify(token)?;
+            current.check(op)?;
+            auth.consoles.run(&owner, current.expires_at, &p, op, b)
+        }
+        "upload" | "stage" | "unstage" | "commit" | "editRead" | "editSave" | "gitPull"
+        | "gitPush" => {
+            rights.check(op)?;
+            let p = project(host, field(b, "projectId")?)?;
+            let check = || {
+                if project(host, &p.id)?.path != p.path {
+                    return Err(ApiError::gone());
+                }
+                host.authorize(token, op)
+            };
+            let root = Path::new(&p.path);
+            match op {
+                "upload" => transfer::upload(root, b, check),
+                "editRead" | "editSave" => edit::run(root, op, b, check),
+                "gitPull" | "gitPush" => git_write::sync(root, op, b, check),
+                _ => git_write::run(root, op, b, check),
+            }
+        }
+        _ if rights.read_only => Err(ApiError(403, "此设备只有查看权限".into())),
         "open" => open(host, &project(host, field(b, "projectId")?)?, id, b, token),
-        "poll" | "send" | "abort" | "permission" | "answer" | "model" | "thinking" => action(host, id, op, b, token),
+        "poll" | "send" | "abort" | "permission" | "answer" | "model" | "thinking" => {
+            action(host, id, op, b, token)
+        }
         _ => Err(ApiError(404, "不支持的操作".into())),
     }?;
+    if matches!(op, "projects" | "ping") {
+        result["rights"] = json!(rights);
+    }
     if matches!(op, "open" | "poll" | "model" | "thinking") {
         if let Some(obj) = result.as_object_mut() {
             obj.remove("engineId");

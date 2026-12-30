@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:label="@string/app_name" android:icon="@drawable/icon"
+        android:allowBackup="false" android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="true">
+        <provider android:name=".CameraPhoto" android:authorities="${applicationId}.photos"
+            android:exported="false" android:grantUriPermissions="true" />
+        <!-- HTTP is only allowed by the WebView client on the selected private LAN origin. -->
+        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:exported="false" android:screenOrientation="fullSensor" tools:replace="android:screenOrientation" />
+        <activity android:name=".MainActivity" android:exported="true"
+            android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

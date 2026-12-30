@@ -1,17 +1,17 @@
 import { cleanup, Clipboard, Image, openUrl, Scroll, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Input, Switch } from "nsh/base";
 import { Check, Globe, Network, Smartphone } from "nsh-icon-lucide";
 import { Icon } from "./icon";
-import { privateIPv4, remoteAddress, remoteApi, type RemoteAction, type RemoteMode, type RemoteStatus } from "./remoteApi";
+import { privateIPv4, REMOTE_GRANTS, remoteAddress, remoteApi, type RemoteAction, type RemoteDevice, type RemoteGrants, type RemoteMode, type RemoteStatus } from "./remoteApi";
 import { remoteCopy as t } from "./remoteCopy";
-import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, relTime, type Palette } from "./theme";
+import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, formatClock, relTime, type Palette } from "./theme";
 import { tip } from "./widgets";
 
 const guides = [
   [t.install, "https://tailscale.com/download"],
   [t.login, "https://login.tailscale.com/"],
   [t.https, "https://login.tailscale.com/admin/dns"],
-];
+] as const;
 
 function Action(props: {
   p: Palette;
@@ -40,6 +40,107 @@ function Action(props: {
   );
 }
 
+const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
+
+/** 仅保留明确授予的权限。只读设备即使带有旧值也不能恢复授权。 */
+function deviceGrants(readOnly: boolean, source: Partial<RemoteGrants>): RemoteGrants {
+  return {
+    upload: !readOnly && source.upload === true,
+    edit: !readOnly && source.edit === true,
+    gitWrite: !readOnly && source.gitWrite === true,
+    gitSync: !readOnly && source.gitSync === true,
+    terminal: !readOnly && source.terminal === true,
+  };
+}
+
+function deviceDetails(device: RemoteDevice, now: number) {
+  const details = [t.mode[device.mode], device.readOnly ? t.view : t.chat];
+  const grants = deviceGrants(device.readOnly, device);
+  for (const key of REMOTE_GRANTS) if (grants[key]) details.push(t[key]);
+  details.push(t.lastSeen(relTime(device.lastSeen, now)));
+  if (device.expiresAt) details.push(t.until(new Date(device.expiresAt), formatClock(device.expiresAt)));
+  return details.join(" · ");
+}
+
+/** 只在打开编辑器时读取设备快照，轮询继续更新列表而不覆盖正在编辑的授权。 */
+function DeviceEditor(props: {
+  p: Palette;
+  device: RemoteDevice;
+  busy: string;
+  failure: string;
+  cancel: () => void;
+  save: (update: Extract<RemoteAction, { op: "update" }>) => void;
+}) {
+  const { p, device } = props;
+  const note = signal(device.note ?? "");
+  const readOnly = signal(device.readOnly);
+  const initial = deviceGrants(device.readOnly, device);
+  const grants = signal(initial);
+  const review = signal(false);
+  const invalid = () => Array.from(note().trim()).length > 64 || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(note());
+  const blocked = () => readOnly() || !!props.busy;
+  const text = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite };
+  const risks = () => REMOTE_GRANTS.map(key => key !== "terminal" && grants()[key] ? t.risks[key] : "").join("");
+
+  function setAccess(viewOnly: boolean) {
+    review.set(false);
+    readOnly.set(viewOnly);
+    if (viewOnly) grants.set(deviceGrants(true, grants()));
+  }
+
+  function save() {
+    if (invalid() || props.busy) return;
+    if (!review()) return review.set(true);
+    props.save({ op: "update", id: device.id, note: note().trim(), readOnly: readOnly(), ...deviceGrants(readOnly(), grants()) });
+  }
+
+  return (
+    <View style={{ gap: GAP.related }}>
+      <View style={row}>
+        <Text style={{ ...text, color: p.charcoal }}>{t.note}</Text>
+        <Input accessibilityLabel={t.note} placeholder={t.noteHint} value={note()} readonly={!!props.busy}
+          onChange={({ value }) => { review.set(false); note.set(value); }}
+          style={{ flex: 1, minWidth: 0, height: CONTROL.md, paddingHorizontal: SPACE.sm, fontFamily: FONT_SANS, fontSize: TYPE.control,
+            color: p.charcoal, backgroundColor: p.canvas, caretColor: p.ink, placeholderColor: p.graphite,
+            borderColor: invalid() ? p.danger : p.hairlineStrong, borderWidth: 1, borderRadius: RADIUS.control }} />
+        <Action p={p} label={t.readOnly} selected={readOnly()} disabled={!!props.busy} onPress={() => setAccess(true)} />
+        <Action p={p} label={t.chat} selected={!readOnly()} disabled={!!props.busy} onPress={() => setAccess(false)} />
+      </View>
+      <If when={invalid()}><Text style={{ ...text, color: p.danger }}>{t.noteError}</Text></If>
+      <Text style={{ ...text, color: readOnly() ? p.graphite : p.warning }}>{readOnly() ? t.viewHint : t.risk}</Text>
+      <View style={{ ...row, columnGap: GAP.block, rowGap: GAP.tight, flexWrap: "wrap" }}>
+        {REMOTE_GRANTS.map(key => (
+          <Switch accessibilityLabel={t[key]} checked={grants()[key]} disabled={blocked()}
+            onChange={({ checked }) => {
+              if (blocked()) return;
+              review.set(false);
+              grants.set({ ...grants(), [key]: checked });
+            }}
+            style={{ ...row, flexShrink: 0, height: CONTROL.md, borderRadius: RADIUS.control }}
+            disabledStyle={{ opacity: 0.5 }} focusVisibleStyle={{ borderColor: p.inkStrong, borderWidth: 1 }}
+            trackStyle={{ width: CONTROL.lg, height: SPACE.panel, padding: 2, borderRadius: RADIUS.pill,
+              backgroundColor: grants()[key] ? p.brand : p.ashActive, ...EASE_OUT }}
+            thumbStyle={{ width: SPACE.lg, height: SPACE.lg, borderRadius: RADIUS.pill, backgroundColor: grants()[key] ? p.paper : p.graphite,
+              transform: grants()[key] ? "translateX(16px)" : "translateX(0px)" }}>
+            <Text style={{ ...text, fontSize: TYPE.control, color: key === "terminal" && !readOnly() ? p.danger : p.charcoal }}>{t[key]}</Text>
+          </Switch>
+        ))}
+      </View>
+      <If when={!!risks()}><Text style={{ ...text, color: p.warning }}>{risks()}</Text></If>
+      <If when={grants().terminal || initial.terminal}>
+        <Text style={{ ...text, color: p.danger }}>{grants().terminal ? t.terminalRisk : t.terminalRevoke}</Text>
+      </If>
+      <If when={!!props.failure}><Text style={{ ...text, color: p.danger }}>{props.failure}</Text></If>
+      <View style={row}>
+        <Text style={{ ...text, flex: 1, minWidth: 0, color: p.charcoal }}>{review() ? grants().terminal && !initial.terminal ? t.reviewTerminal : t.review : ""}</Text>
+        <Action p={p} label={t.cancel} disabled={!!props.busy} onPress={props.cancel} />
+        <Action p={p} label={props.busy === "update" ? t.saving : review() ? t.confirmSave : t.save} tone="primary"
+          disabled={!!props.busy || invalid()} onPress={save} />
+      </View>
+    </View>
+  );
+}
+
 /** 每次进入分类才读状态。后台轮询不占用操作按钮，也不能用迟到的结果覆盖一次用户操作。 */
 export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
   const p = props.p;
@@ -52,6 +153,9 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
   const address = signal("");
   const copied = signal("");
   const confirm = signal("");
+  const editing = signal("");
+  const updateError = signal("");
+  const diagnostic = signal("");
   const now = signal(Date.now());
   const running = () => !!status()?.running;
   const mode = () => running() ? status()!.mode : draft();
@@ -80,19 +184,30 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
       busy.set(action.op);
       failure.set("");
       copied.set("");
+      if (action.op === "update") updateError.set("");
+      if (action.op === "start" || action.op === "stop" || action.op === "diagnose") diagnostic.set("");
     }
     try {
       const next = await request(action);
       if (disposed || current !== revision) return;
       if (next.running) draft.set(next.mode);
-      if (!next.addresses.includes(address())) address.set("");
+      if (next.running && next.mode === "lan") {
+        const host = /^http:\/\/([\d.]+)(?=[:/]|$)/.exec(remoteAddress(next.url))?.[1];
+        address.set(host && privateIPv4(host) ? host : "");
+      } else if (address() && !next.addresses.includes(address())) {
+        address.set("");
+        diagnostic.set("");
+      }
+      if (next.running !== running()) diagnostic.set("");
+      else if (action.op === "diagnose") diagnostic.set(next.diagnostic ?? "");
+      if (action.op === "update" || !next.devices.some(device => device.id === editing())) editing.set("");
       if (!next.devices.some(device => device.id === confirm())) confirm.set("");
       now.set(Date.now());
       pollFailure.set("");
       status.set(next);
     } catch (error) {
       if (disposed || current !== revision) return;
-      (poll ? pollFailure : failure).set(error instanceof Error ? error.message : String(error));
+      (poll ? pollFailure : action.op === "update" ? updateError : failure).set(error instanceof Error ? error.message : String(error));
     } finally {
       if (poll) polling = false;
       else if (!disposed) busy.set("");
@@ -146,17 +261,29 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
     if (running() && item?.id === id && item.expiresAt > Date.now()) void run({ op: "decide", id, allow, readOnly });
   }
 
-  const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
+  function diagnose() {
+    const addr = mode() === "lan" ? selected() : "";
+    void run({ op: "diagnose", mode: mode(), ...(addr ? { address: addr } : {}) });
+  }
+
   const title = { color: p.inkStrong, fontFamily: FONT_SANS, fontWeight: 600, fontSize: TYPE.control, lineHeight: 18 } as const;
   const text = { color: p.graphite, fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18 };
   const card = { padding: SPACE.lg, gap: GAP.group, borderRadius: RADIUS.panel, borderCurve: "continuous",
     borderWidth: 1, borderColor: p.hairline, backgroundColor: p.paper } as const;
   const number = { color: p.inkStrong, fontFamily: FONT_MONO, fontSize: TYPE.heading, fontWeight: 600, letterSpacing: 2 } as const;
   const modes: RemoteMode[] = ["tailscale", "lan"];
-  const feedback = () => failure() || pollFailure() || status()?.issue;
+  const setup = () => !!status() && !running() && mode() === "tailscale";
+  // 启用失败会留在后续状态里。切换网络或重新检测后，不再把旧错误当作当前结果。
+  const issue = () => {
+    if (status()?.mode !== mode()) return;
+    if (!running() && (diagnostic() || busy() === "diagnose" || busy() === "start")) return;
+    return status()?.issue;
+  };
+  const feedback = () => failure() || pollFailure() || (setup() ? "" : issue());
+  const stepText = { flex: 1, minWidth: 0, gap: GAP.tight } as const;
 
   return (
-    <Scroll style={{ flex: 1, minHeight: 0 }}>
+    <Scroll testID="remote-settings" style={{ flex: 1, minHeight: 0 }}>
       <View style={{ padding: SPACE.xl, gap: GAP.section }}>
         <If when={status() === null}>
           <View style={row}>
@@ -169,7 +296,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
             <If when={!running()}>
               {modes.map(option => (
                 <Button selected={mode() === option} accessibilityLabel={t.mode[option]} disabled={!!busy()}
-                  onPress={() => { draft.set(option); failure.set(""); }}
+                  onPress={() => { draft.set(option); failure.set(""); diagnostic.set(""); }}
                   style={{ ...row, flex: 1, padding: SPACE.md, borderColor: p.hairlineStrong, borderWidth: 1, borderRadius: RADIUS.panel, backgroundColor: p.paper }}
                   selectedStyle={{ borderColor: p.accentBorder, backgroundColor: p.accentSoft }}
                   hoverStyle={{ borderColor: p.ink }} focusVisibleStyle={{ borderWidth: 2, borderColor: p.inkStrong }}>
@@ -187,23 +314,39 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
               <View style={{ flex: 1 }} />
             </If>
             <Text style={{ ...text, color: running() ? p.success : p.graphite }}>{running() ? t.enabled : t.disabled}</Text>
-            <Action p={p} label={busy() === "start" ? t.starting : busy() === "stop" ? t.stopping : running() ? t.stop : t.start}
-              tone={running() ? "danger" : "primary"} disabled={!!busy() || (!running() && mode() === "lan" && !selected())} onPress={toggle} />
+            <If when={!setup()}>
+              <Action p={p} label={busy() === "start" ? t.starting : busy() === "stop" ? t.stopping : running() ? t.stop : t.start}
+                tone={running() ? "danger" : "primary"} disabled={!!busy() || (!running() && !selected())} onPress={toggle} />
+            </If>
           </View>
         </If>
         <If when={!!feedback()}><Text style={{ ...text, color: p.danger }}>{feedback() ?? ""}</Text></If>
-        <If when={!!status() && mode() === "tailscale" && !running()}>
-          <View style={card}>
-            <View style={{ gap: GAP.tight }}>
-              <Text style={{ ...text, color: p.charcoal }}>{t.setup}</Text>
-              <Text style={text}>{t.privacy}</Text>
+        <If when={setup()}>
+          <View style={{ ...card, paddingVertical: SPACE.md, gap: GAP.related }}>
+            {guides.map(([step, link]) => (
+              <View style={row}>
+                <View style={stepText}>
+                  <Text style={title}>{step.title}</Text>
+                  <Text style={text}>{step.hint}</Text>
+                  <If when={step === t.https}><Text style={{ ...text, color: p.warning }}>{t.privacy}</Text></If>
+                </View>
+                <Action p={p} label={step.action} disabled={!!busy()} onPress={() => void guide(link)} />
+              </View>
+            ))}
+            <View style={{ ...row, borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.sm }}>
+              <View style={stepText}>
+                <Text style={title}>{diagnostic() ? t.testResult : t.testComputer}</Text>
+                <Text style={{ ...text, color: diagnostic() ? p.charcoal : p.graphite }}>{diagnostic() || t.testHint}</Text>
+              </View>
+              <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose.tailscale} disabled={!!busy()} onPress={diagnose} />
             </View>
             <View style={row}>
-              {guides.map(([label, link]) => <Action p={p} label={label} onPress={() => void guide(link)} />)}
-              <View style={{ flex: 1 }} />
-              <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose} disabled={!!busy()} onPress={() => void run({ op: "diagnose" })} />
+              <View style={stepText}>
+                <Text style={title}>{issue() ? t.enableFailed : t.enable}</Text>
+                <Text style={{ ...text, color: issue() ? p.danger : p.graphite }}>{issue() || t.enableHint}</Text>
+              </View>
+              <Action p={p} label={busy() === "start" ? t.starting : t.start} tone="primary" disabled={!!busy()} onPress={toggle} />
             </View>
-            <If when={!!status()?.diagnostic}><Text style={{ ...text, color: p.charcoal }}>{status()?.diagnostic ?? ""}</Text></If>
           </View>
         </If>
         <If when={mode() === "lan"}>
@@ -213,10 +356,19 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
               <View style={{ ...row, flexWrap: "wrap" }}>
                 <Text style={title}>{addresses().length ? t.address : t.noAddress}</Text>
                 <Each of={addresses()} key={ip => ip}>
-                  {ip => <Action p={p} label={ip()} selected={selected() === ip()} disabled={!!busy()} onPress={() => address.set(ip())} />}
+                  {ip => <Action p={p} label={ip()} selected={selected() === ip()} disabled={!!busy()} onPress={() => { address.set(ip()); failure.set(""); diagnostic.set(""); }} />}
                 </Each>
               </View>
             </If>
+          </View>
+        </If>
+        <If when={!!status() && !setup()}>
+          <View style={row}>
+            <View style={stepText}>
+              <If when={!!diagnostic()}><Text style={{ ...text, color: p.charcoal }}>{diagnostic()}</Text></If>
+              <Text style={text}>{t.steps[mode()]}</Text>
+            </View>
+            <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose[mode()]} disabled={!!busy()} onPress={diagnose} />
           </View>
         </If>
         <If when={running()}>
@@ -257,7 +409,10 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
                   style={{ width: 148, height: 148, objectFit: "contain", flexShrink: 0 }} />
               </If>
               <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start", gap: GAP.group }}>
-                <Text style={text}>{seconds(status()?.expiresAt) && status()?.code ? validQr() ? t.scan : t.enter : t.expired}</Text>
+                <View style={{ gap: GAP.tight }}>
+                  <Text style={{ ...text, color: p.charcoal }}>{seconds(status()?.expiresAt) && status()?.code ? validQr() ? t.scan : t.enter : t.expired}</Text>
+                  <If when={!!seconds(status()?.expiresAt) && !!status()?.code}><Text style={text}>{t.afterScan}</Text></If>
+                </View>
                 <View style={row}>
                   <If when={!!seconds(status()?.expiresAt) && !!status()?.code}>
                     <Text style={number}>{status()?.code ?? ""}</Text>
@@ -278,23 +433,40 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
               <If when={!status()?.devices.length}><Text style={{ ...text, paddingVertical: SPACE.md }}>{t.empty}</Text></If>
               <Each of={status()?.devices ?? []} key={device => device.id}>
                 {(device, index) => (
-                  <View style={{ ...row, paddingVertical: SPACE.md, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
-                    <Icon icon={Smartphone} size={TYPE.title} style={{ color: p.graphite }} />
-                    <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                      <Text style={{ ...title, numberOfLines: 1 }} tooltip={tip(p, device().name)}>{device().name}</Text>
-                      <Text style={text}>{[t.mode[device().mode], device().readOnly ? t.view : t.control, t.lastSeen(relTime(device().lastSeen, now()))].join(" · ")}</Text>
+                  <View style={{ gap: GAP.group, paddingVertical: SPACE.md, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
+                    <View style={row}>
+                      <Icon icon={Smartphone} size={TYPE.title} style={{ color: p.graphite }} />
+                      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                        <View style={row}>
+                          <Text style={{ ...title, flexShrink: 1, numberOfLines: 1 }} tooltip={tip(p, device().name)}>{device().name}</Text>
+                          <If when={!!device().note}>
+                            <Text style={{ ...text, flexShrink: 1, numberOfLines: 1 }} tooltip={tip(p, device().note ?? "")}>{device().note ?? ""}</Text>
+                          </If>
+                        </View>
+                        <Text style={text}>{deviceDetails(device(), now())}</Text>
+                      </View>
+                      <Text style={{ ...text, color: device().online ? p.success : p.graphite }}>{device().online ? t.online : t.offline}</Text>
+                      <If when={!editing()}>
+                        <If when={confirm() === device().id}>
+                          <Action p={p} label={t.cancel} onPress={() => confirm.set("")} />
+                        </If>
+                        <If when={confirm() !== device().id}>
+                          <Action p={p} label={t.editDevice} name={`${t.editDevice} ${device().name}`} disabled={!!busy()}
+                            onPress={() => { confirm.set(""); updateError.set(""); editing.set(device().id); }} />
+                        </If>
+                        <Action p={p} label={confirm() === device().id ? t.confirm : t.revoke} tone="danger" disabled={!!busy()}
+                          name={`${confirm() === device().id ? t.confirm : t.revoke} ${device().name}`}
+                          onPress={() => {
+                            const id = device().id;
+                            if (confirm() !== id) confirm.set(id);
+                            else void run({ op: "revoke", id });
+                          }} />
+                      </If>
                     </View>
-                    <Text style={{ ...text, color: device().online ? p.success : p.graphite }}>{device().online ? t.online : t.offline}</Text>
-                    <If when={confirm() === device().id}>
-                      <Action p={p} label={t.cancel} onPress={() => confirm.set("")} />
+                    <If when={editing() === device().id}>
+                      {() => <DeviceEditor p={p} device={device()} busy={busy()} failure={updateError()}
+                        cancel={() => editing.set("")} save={update => void run(update)} />}
                     </If>
-                    <Action p={p} label={confirm() === device().id ? t.confirm : t.revoke} tone="danger" disabled={!!busy()}
-                      name={`${confirm() === device().id ? t.confirm : t.revoke} ${device().name}`}
-                      onPress={() => {
-                        const id = device().id;
-                        if (confirm() !== id) confirm.set(id);
-                        else void run({ op: "revoke", id });
-                      }} />
                   </View>
                 )}
               </Each>

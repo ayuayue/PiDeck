@@ -1,5 +1,6 @@
 import { action, api, button, clip, close, display, el, failure, icon, input, invalidate, panel, search, uid } from "./ui.js";
 import { chat } from "./chat.js";
+import { terminal } from "./console.js";
 import { files } from "./files.js";
 
 const app = document.querySelector("#app");
@@ -16,14 +17,100 @@ function toggleTheme() {
 const appearance = () => action("theme", "切换主题", toggleTheme);
 const brand = () => el("strong", "brand", Object.assign(el("img"), { src: "/icon.svg", alt: "" }), "PiDeck");
 
-// No tokens, project data or device names in storage. Navigation never carries an auth fragment.
+// Bookmarks contain only opaque, pairing-specific references. Never persist titles, paths or tokens.
+const libraryKey = "pideck.sessions";
+function clearLibrary() {
+	try { localStorage.removeItem(libraryKey); } catch { /* Private browsing. */ }
+}
+function library(scope) {
+	const limits = { stars: 100, recent: 30, pins: 30 };
+	const data = { scope, stars: [], recent: [], pins: [] };
+	try {
+		const saved = JSON.parse(localStorage.getItem(libraryKey));
+		if (saved && saved.scope !== scope) clearLibrary();
+		else if (saved) for (const key of Object.keys(limits)) {
+			if (Array.isArray(saved[key])) data[key] = saved[key].filter(id => typeof id === "string" && /^[\w-]{43}$/.test(id)).slice(0, limits[key]);
+		}
+	} catch { /* Use the in-memory list. */ }
+	function update(key, ref, add = true) {
+		if (!ref) return;
+		data[key] = data[key].filter(id => id !== ref);
+		if (add) data[key].unshift(ref);
+		data[key] = data[key].slice(0, limits[key]);
+		try { localStorage.setItem(libraryKey, JSON.stringify(data)); } catch { /* Private browsing. */ }
+	}
+	return { data, update };
+}
 function origin(value) {
 	try {
 		const url = new URL(value);
 		if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) return url.origin;
 	} catch { /* Show the validation message next to the field. */ }
 }
-function computers(connected) {
+// System prompts are opt-in per origin. Never pass task content, addresses or credentials to the worker.
+function alerts() {
+	let worker, closed = false;
+	const supported = window.isSecureContext && "Notification" in window && "serviceWorker" in navigator &&
+		typeof Notification.requestPermission === "function" && "ServiceWorkerRegistration" in window && "showNotification" in ServiceWorkerRegistration.prototype;
+	const hint = el("p", "meta");
+	const toggle = button("开启系统提醒", () => enable(!worker), "outline");
+	toggle.hidden = !supported;
+	function draw(error) {
+		toggle.disabled = false;
+		toggle.textContent = worker ? "关闭系统提醒" : "开启系统提醒";
+		toggle.setAttribute("aria-label", toggle.title = toggle.textContent);
+		hint.textContent = error || (supported ? "提醒本页面跟踪的确认请求和回复结果。页面被系统挂起或关闭后无法提醒。" : "当前环境仅支持页面内提醒。系统提醒需要支持通知的 HTTPS 浏览器。");
+	}
+	function send(message) {
+		try { worker?.postMessage(message || "clear"); }
+		catch { worker = null; draw("系统提醒已中断，请重新开启。"); }
+	}
+	async function enable(on) {
+		toggle.disabled = true;
+		try {
+			if (on) {
+				if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted") {
+					draw("未获通知权限，仍可在页面内查看提醒。"); return;
+				}
+				if (closed) return;
+				await navigator.serviceWorker.register("/notify.js");
+				const registration = await navigator.serviceWorker.ready;
+				if (closed) return;
+				worker = registration.active;
+			} else {
+				send("");
+				worker = null;
+			}
+			draw();
+			if (on) localStorage.setItem("pideck.alerts", "on");
+			else localStorage.removeItem("pideck.alerts");
+		} catch { draw(worker ? "已为当前页面开启，无法保存偏好。" : "无法开启系统提醒，仍可在页面内查看。"); }
+	}
+	draw();
+	if (supported && Notification.permission === "granted") {
+		try { if (localStorage.getItem("pideck.alerts") === "on") enable(true); } catch { /* Private browsing. */ }
+	}
+	return {
+		settings: el("div", "stack", el("h3", "", "任务提醒"), hint, toggle),
+		send,
+		dispose() { closed = true; send(""); },
+	};
+}
+function guide() {
+	const secure = location.protocol === "https:";
+	const steps = el("div", "stack scroll inset guide",
+		el("h3", "", "1. 在电脑上启用远程连接"),
+		el("p", "", "在 PiDeck 打开「设置 → 远程连接」，保持电脑开机和 PiDeck 运行。"),
+		el("h3", "", secure ? "2. 连接同一个 Tailscale 网络" : "2. 检查局域网"),
+		el("p", "", secure ? "两台设备都要登录并连接同一个 Tailscale 网络。首次启用时，按电脑上的提示开启 HTTPS 和 Serve。检查网络策略是否允许 TCP 18443，授权到期后需重新扫码。" : "手机和电脑需接入同一可信局域网。当前连接使用明文 HTTP，请勿在公共 Wi-Fi 上使用。检查专用网络防火墙和 Wi-Fi 设备隔离。服务重启后地址可能改变，请重新扫码。"),
+		el("h3", "", "3. 配对并核对数字"),
+		el("p", "", "用手机相机扫描电脑上的二维码，或在本页输入 8 位配对码。配对码 2 分钟内有效。核对两端 6 位数字一致后，在电脑上选择「允许」或「仅查看」。"),
+		el("h3", "", "添加到主屏幕"),
+		el("p", "", "iPhone 或 iPad 用 Safari 打开地址，点「分享 → 添加到主屏幕」。Android 用 Chrome 打开，点菜单中的「添加到主屏幕」或「安装应用」。"),
+		el("p", "meta", "入口只保存电脑地址。若新窗口提示配对，请在电脑上刷新配对码。局域网重新启用后端口可能变化。"));
+	panel("连接与安装指南", steps);
+}
+function computers(connected, settings, health, diagnostics) {
 	const box = el("div", "stack");
 	const warning = el("p", "danger");
 	const field = input("电脑地址", "url");
@@ -54,11 +141,11 @@ function computers(connected) {
 		save([...new Set([url, ...saved])]);
 		field.value = "";
 	}, "outline");
-	const content = el("div", "stack scroll inset", el("span", "meta", "当前电脑"), el("strong", "wrap", location.origin),
+	const content = el("div", "stack scroll inset", el("div", "row meta", el("span", "grow", "当前电脑"), health), el("strong", "wrap", location.origin), diagnostics,
 		button("收藏当前电脑", () => save([...new Set([location.origin, ...saved])]), "outline"),
 		el("h3", "", "切换电脑"), el("div", "row", field, add), warning, box,
-		el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。可在浏览器菜单中选择“添加到主屏幕”。"));
-	if (connected) content.append(button("退出登录", async event => {
+		el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。"), button("连接与安装指南", guide, "outline"));
+	if (connected) content.append(settings || "", button("退出登录", async event => {
 		const control = event.currentTarget;
 		control.disabled = true;
 		try { await api("logout"); pairing(); }
@@ -76,20 +163,21 @@ function reset() {
 	app.replaceChildren();
 	app.className = "";
 }
-function pairing(scanned = "") {
+function pairing(scanned = "", issue = "") {
 	reset();
+	if (!scanned) clearLibrary();
 	let timer;
 	dispose = () => clearTimeout(timer);
 	const code = input("配对码");
 	Object.assign(code, { inputMode: "numeric", maxLength: 8, pattern: "[0-9]{8}", placeholder: "8 位配对码", required: true });
 	const name = input("设备名称");
 	Object.assign(name, { maxLength: 40, value: "我的手机" });
-	const error = el("p", "danger");
+	const error = el("p", "danger", issue);
 	error.role = "alert";
 	const submit = button("请求配对", null, "primary");
 	submit.type = "submit";
 	const form = el("form", "stack", el("h1", "", "连接电脑"), el("p", "meta", "用手机相机扫描电脑端二维码，或输入配对码。"),
-		el("label", "stack tight", "设备名称", name), el("label", "stack tight", "配对码", code), error, submit);
+		el("label", "stack tight", "设备名称", name), el("label", "stack tight", "配对码", code), error, submit, button("连接与安装指南", guide, "muted"));
 	const content = el("section", "pair", form);
 	const shell = el("section", "welcome scroll", el("header", "bar", brand(), appearance()), content,
 		button("管理电脑", () => computers(false), "muted", icon("computer"), "切换电脑"));
@@ -126,17 +214,35 @@ function pairing(scanned = "") {
 	if (scanned) send(scanned);
 }
 
-function chooseProject(projects, select) {
+function orderedProjects(projects, pins) {
+	const ranks = new Map(pins.map((ref, i) => [ref, i]));
+	return projects.slice().sort((a, b) => (ranks.get(a.ref) ?? pins.length) - (ranks.get(b.ref) ?? pins.length));
+}
+function chooseProject(projects, current, saved, select) {
 	const list = el("div", "scroll rows");
 	function filter(query) {
-		const found = projects.filter(p => display(p.name).toLowerCase().includes(query.toLowerCase()));
+		const found = orderedProjects(projects, saved.data.pins).filter(p => display(p.name).toLowerCase().includes(query.toLowerCase()));
 		let count = 0;
 		list.replaceChildren();
 		const more = button("更多项目", append, "wide muted");
 		function append() {
 			more.remove();
 			for (const project of found.slice(count, count + 50)) {
-				list.append(button(project.name, () => { close(); select(project); }, "row wide", icon("folder"), clip(project.name)));
+				const selected = project === current;
+				const open = button(project.name, () => { close(); if (!selected) select(project); }, "grow", icon("folder"), clip(project.name), selected ? icon("check") : null);
+				const pinned = saved.data.pins.includes(project.ref);
+				const label = (pinned ? "取消置顶 · " : "置顶 · ") + project.name;
+				const pin = action("pin", label, () => {
+					if (!pinned && saved.data.pins.length >= 30) {
+						panel("置顶已满", el("p", "inset", "最多置顶 30 个项目，请先取消部分置顶。"));
+						return;
+					}
+					saved.update("pins", project.ref, !pinned);
+					filter(query);
+					list.scrollTop = 0;
+				});
+				pin.setAttribute("aria-pressed", String(pinned));
+				list.append(el("div", "row tight project-option", open, pin));
 				count++;
 			}
 			if (count < found.length) list.append(more);
@@ -149,54 +255,454 @@ function chooseProject(projects, select) {
 }
 
 function workbench(host) {
-	let project, current, query = "", seq = 0, debounce;
-	const manager = action("computer", "管理电脑", () => computers(true));
-	const top = el("header", "bar", brand(), appearance(), manager);
-	const projects = button("切换项目", () => chooseProject(host.projects, select), "row grow");
+	const tasks = new Set();
+	const saved = library(host.scope);
+	const recent = [];
+	const available = new Set(host.projects.map(p => p.ref));
+	saved.data.pins = saved.data.pins.filter(ref => available.has(ref));
+	let scope = "";
+	let lastAlert, taskSheet, refreshMonitor, queued = false;
+	let project, current, query = "", listing, retryPage, debounce;
+	let notices = host.readOnly ? null : alerts();
+	const access = el("p", "meta");
+	const health = el("span");
+	const via = location.protocol === "http:" ? "局域网 · HTTP 明文" : location.hostname.endsWith(".ts.net") ? "Tailscale · HTTPS" : "HTTPS";
+	const resultLine = el("span", "meta", "尚未检测");
+	resultLine.role = "status";
+	const testConnection = button("检测连接", check, "outline");
+	const diagnostics = el("div", "row", el("div", "grow", el("p", "", via), resultLine), testConnection);
+	const manager = action("computer", "管理电脑", () => computers(true, el("div", "stack", access, notices?.settings), health, diagnostics));
+	const top = el("header", "bar", brand(), action("tasks", "跨项目任务", monitor), appearance(), manager);
+	const projects = button("切换项目", () => chooseProject(host.projects, project, saved, select), "row grow");
+	const shell = action("tool", "项目终端", () => terminal(project));
+	shell.hidden = true;
 	const browse = action("folder", "项目文件", () => files(project));
 	const list = el("div", "scroll rows grow");
 	const count = el("span", "meta");
 	const filter = search("搜索会话", value => {
 		query = value;
-		seq++;
+		listing?.abort();
+		retryPage = null;
+		count.textContent = "";
 		clearTimeout(debounce);
 		list.replaceChildren(el("p", "empty", "正在搜索…"));
 		debounce = setTimeout(() => sessions(), 250);
 	});
 	const start = button("新建会话", create, "primary wide", icon("add"), "新建会话");
-	const heading = el("div", "row section", count, action("refresh", "刷新会话", () => sessions()));
-	const rail = el("aside", "rail", top, el("div", "row project", projects, browse), filter, heading, list,
-		el("footer", "stack", host.readOnly ? null : start, el("div", "row meta", el("i", "dot"), clip(host.name), host.readOnly ? "只读" : "已连接")));
-	const stage = el("section", "stage");
+	const tabs = [["", "全部"], ["stars", "收藏"], ["recent", "最近"]].map(([value, name]) => {
+		const tab = button(name + "会话", () => { scope = value; sessions(); }, "scope", name);
+		tab.value = value;
+		return tab;
+	});
+	const heading = el("div", "row section", ...tabs, count, action("refresh", "刷新会话", () => sessions()));
+	const status = el("span"), dot = el("i", "dot");
+	status.role = "status";
+	const otherTask = button("查看其他任务", () => taskCenter(), "task-alert wide");
+	otherTask.hidden = true;
+	const reminder = button("返回当前对话", () => {
+		const pending = tracked();
+		if (pending.length === 1) showTask(pending[0]); else taskCenter();
+	}, "outline wide");
+	reminder.hidden = true;
+	const rail = el("aside", "rail", top, el("div", "row project", projects, shell, browse), filter, heading, list,
+		el("footer", "stack", reminder, host.readOnly ? null : start, el("div", "row meta", dot, clip(host.name), status)));
+	function applyRights(rights) {
+		if (!rights) return;
+		const readOnly = rights.readOnly === true;
+		const labels = { upload: "上传文件", edit: "编辑文件", gitWrite: "Git 写入", gitSync: "Git 同步", terminal: "终端" };
+		const grants = Object.keys(labels).filter(k => !readOnly && rights[k] === true);
+		const expires = rights.expiresAt ? " · 授权至 " + new Date(rights.expiresAt).toLocaleString() : "";
+		access.textContent = [readOnly ? "仅查看" : "允许对话", ...grants.map(k => labels[k])].join(" · ") + expires;
+		for (const key in labels) {
+			const on = grants.includes(key);
+			if (!host.projects.some(p => !!p[key] !== on)) continue;
+			const panel = document.querySelector("dialog .browser");
+			if (panel && (panel.matches(".editor") ? key === "edit" : panel.matches(".console") ? key === "terminal" : true)) close();
+			for (const p of host.projects) p[key] = on;
+		}
+		shell.hidden = !project?.terminal;
+		if (readOnly === !!host.readOnly) return;
+		close();
+		host.readOnly = readOnly;
+		if (readOnly) { start.remove(); notices?.dispose(); notices = null; }
+		else { reminder.after(start); notices = alerts(); }
+		for (const task of tasks) task.chat.setReadOnly(readOnly || !!task.session.readOnly);
+	}
+	applyRights(host.rights);
+	let stage = el("section", "stage");
 	app.append(rail, stage);
 	app.className = "workspace";
-	// Keep idle and read-only tabs in sync with device revocation, even without a chat poll.
-	let checking = false;
-	async function check() {
-		if (checking || document.hidden) return;
-		checking = true;
-		try { await api("ping"); } catch { /* A 401 is handled by the shared request layer. */ }
-		finally { checking = false; }
+	// A browser history snapshot may belong to an expired or replaced pairing.
+	const restore = el("div", "restore");
+	let checking, heartbeat, reachable = true, syncing = false, failures = 0;
+	function finishCheck() {
+		checking = null;
+		testConnection.disabled = false;
+		testConnection.textContent = "检测连接";
 	}
-	const heartbeat = setInterval(check, 15000);
-	document.addEventListener("visibilitychange", check);
-	dispose = () => {
-		clearInterval(heartbeat);
-		document.removeEventListener("visibilitychange", check);
-		current?.dispose(); seq++; clearTimeout(debounce);
-	};
-	function select(next) {
-		current?.dispose();
+	function cancelCheck() {
+		clearTimeout(heartbeat);
+		heartbeat = null;
+		checking?.abort();
+		finishCheck();
+	}
+	function report(ok) {
+		if (!rail.isConnected) return;
+		if (ok && syncing) return;
+		const recovered = !reachable && ok;
+		if (reachable && !ok) { clearTimeout(heartbeat); heartbeat = null; }
+		reachable = ok;
+		status.textContent = health.textContent = ok ? host.readOnly ? "只读 · 已连接" : "已连接" : "连接中断，正在恢复…";
+		dot.hidden = !ok;
+		status.classList.toggle("danger", !ok);
+		// Successful chat polls must not postpone the permission and expiry check indefinitely.
+		if (recovered || !heartbeat) {
+			clearTimeout(heartbeat);
+			heartbeat = setTimeout(check, ok ? 15000 : Math.min(30000, 4000 * 2 ** failures));
+		}
+		if (recovered) retryPage?.();
+	}
+	function pauseTasks() {
+		if (!syncing) window.dispatchEvent(new Event("connectionpaused"));
+		syncing = true;
+		for (const task of tasks) task.chat.disconnect();
+	}
+	function disconnected() {
+		pauseTasks();
+		report(false);
+		resultLine.textContent = navigator.onLine ? "未连通，请检查电脑和网络" : "手机网络已断开";
+	}
+	async function check() {
+		if (!rail.isConnected || (document.hidden && (restore.isConnected || !syncing || ![...tasks].some(t => t.chat.activity)))) return;
+		if (checking) return;
+		clearTimeout(heartbeat);
+		heartbeat = null;
+		const controller = checking = new AbortController();
+		testConnection.disabled = true;
+		testConnection.textContent = "检测中…";
+		const started = performance.now();
+		try {
+			const result = await api("ping", {}, controller.signal);
+			if (!rail.isConnected || controller.signal.aborted) return;
+			if (result.scope !== host.scope) { connect(); return; }
+			failures = 0;
+			const elapsed = Math.max(1, Math.round(performance.now() - started));
+			resultLine.textContent = new Date().toTimeString().slice(0, 8) + " · 往返 " + elapsed + " ms";
+			applyRights(result.rights);
+			if (restore.isConnected) reveal();
+			if (syncing) {
+				syncing = false;
+				resumeTasks();
+				refreshMonitor?.();
+				window.dispatchEvent(new Event("connectionready"));
+			}
+			report(true);
+		} catch (error) {
+			if (!rail.isConnected || controller.signal.aborted) return;
+			if (restore.isConnected) restore.replaceChildren(failure(error, check));
+			disconnected();
+			failures++;
+		} finally {
+			if (checking === controller) finishCheck();
+		}
+	}
+	function tracked() {
+		return [...tasks].filter(t => t.notice || t.chat.activity || t.chat.draft)
+			.sort((a, b) => Number(b.chat.activity === "等待确认") - Number(a.chat.activity === "等待确认"));
+	}
+	function forget(task) {
+		tasks.delete(task);
+		task.chat.dispose();
+		if (task === current) { current = null; placeholder(); }
+		changed();
+	}
+	function summary(task) {
+		const status = task.notice || task.chat.activity;
+		return [task.chat.offline && "连接中断", status, task.chat.draft && "草稿"].filter(Boolean).join(" · ");
+	}
+	function monitor() {
+		const rows = el("div", "scroll rows monitor");
+		const info = el("p", "meta monitor-note", "正在读取…");
+		info.role = "status";
+		const refresh = action("refresh", "刷新任务", load);
+		const names = { waiting: "等待确认", running: "运行中", failed: "回复中断", stopped: "已停止", done: "已完成" };
+		const groups = { "全部": Object.keys(names), "待确认": ["waiting"], "运行中": ["running"], "已结束": ["failed", "stopped", "done"] };
+		let selected = "全部", entries = [], key, timer, previous, pending, message = "";
+		const filters = Object.keys(groups).map(label => button(label + "任务", () => {
+			selected = label;
+			rows.scrollTop = 0;
+			draw();
+		}, "scope", label));
+		panel("跨项目任务", el("div", "row section task-filters", ...filters, refresh), info, rows);
+		function elapsed(ms) {
+			if (!Number.isFinite(ms)) return "";
+			const seconds = Math.floor(ms / 1000);
+			if (!seconds) return "< 1 秒";
+			if (seconds < 60) return seconds + " 秒";
+			const two = n => String(n).padStart(2, "0");
+			const hours = Math.floor(seconds / 3600);
+			return (hours ? hours + ":" : "") + two(Math.floor(seconds / 60) % 60) + ":" + two(seconds % 60);
+		}
+		function draw() {
+			for (const [i, name] of Object.keys(groups).entries()) filters[i].setAttribute("aria-pressed", String(name === selected));
+			const shown = entries.filter(t => groups[selected].includes(t.status));
+			info.textContent = message || (previous ? "电脑保留的任务 · " + shown.length + " / " + entries.length : "正在读取…");
+			const next = JSON.stringify(shown.map(t => [t.projectId, t.id, t.title, t.status, t.backend, t.readOnly]));
+			// Keep touch targets stable when only the elapsed time changes.
+			if (key !== next || !rows.childElementCount) {
+				key = next;
+				rows.replaceChildren();
+				for (const t of shown) {
+					const target = host.projects.find(p => p.id === t.projectId);
+					const jump = () => {
+						if (!target) return;
+						close();
+						if (project !== target) select(target);
+						open(t);
+					};
+					const title = t.title || "未命名会话";
+					const row = button(title, jump, "task-link wide", clip(title),
+						el("span", "meta clip", [names[t.status], target?.name || "请刷新项目", t.backend].join(" · ")), el("time", "meta"));
+					row.dataset.status = t.status;
+					row.disabled = !target;
+					rows.append(row);
+				}
+				if (!shown.length && previous) rows.append(el("p", "empty", entries.length ? "此状态下暂无任务" : "暂无任务"));
+			}
+			rows.querySelectorAll("time").forEach((node, i) => { node.textContent = elapsed(shown[i].elapsedMs); });
+		}
+		async function load() {
+			clearTimeout(timer);
+			if (!rows.isConnected || refresh.disabled || document.hidden || syncing) return;
+			refresh.disabled = true;
+			const controller = pending = new AbortController();
+			try {
+				const result = await api("tasks", {}, controller.signal);
+				if (!rows.isConnected || controller.signal.aborted) return;
+				const rank = t => groups["全部"].indexOf(t.status);
+				entries = result.tasks.filter(t => rank(t) >= 0).sort((a,b) => rank(a) - rank(b));
+				const id = t => JSON.stringify([t.projectId, t.backend, t.id]);
+				const ended = entries.filter(t => groups["已结束"].includes(t.status) && ["waiting", "running"].includes(previous?.get(id(t))));
+				previous = new Map(entries.map(t => [id(t), t.status]));
+				message = ended.length ? ended.length + " 个任务刚刚结束 · " + [...new Set(ended.map(t => names[t.status]))].join("、") : "";
+				draw();
+			} catch (error) {
+				if (!controller.signal.aborted) info.textContent = error.message + "，正在重试…";
+			} finally {
+				if (pending === controller) {
+					pending = null;
+					refresh.disabled = false;
+					if (rows.isConnected) timer = setTimeout(load, 5000);
+				}
+			}
+		}
+		filters[0].setAttribute("aria-pressed", "true");
+		refreshMonitor = () => {
+			if (!rows.isConnected) { refreshMonitor = null; return; }
+			pending?.abort();
+			refresh.disabled = false;
+			load();
+		};
+		load();
+	}
+	function taskCenter(limit = false) {
+		taskSheet = el("div", "scroll rows");
+		panel("任务与草稿", limit ? el("p", "inset danger", "已保留 8 个对话。请先查看完成的任务或移除不需要的草稿。") : null, taskSheet);
+		drawTasks();
+	}
+	function drawTasks() {
+		const pending = tracked();
+		const count = pending.length;
+		const single = count === 1 ? pending[0] : null;
+		reminder.hidden = !count;
+		reminder.textContent = single ? summary(single) + " · 返回对话" : "任务与草稿 · " + count;
+		reminder.setAttribute("aria-label", reminder.title = single ? "返回当前对话" : "任务与草稿");
+		if (lastAlert && (!tasks.has(lastAlert) || !lastAlert.notice)) {
+			notices?.send("");
+			lastAlert = null;
+		}
+		const unseen = pending.find(t => t.notice);
+		const other = pending.find(t => t !== current && (t.notice || t.chat.activity === "等待确认"));
+		otherTask.hidden = !other;
+		if (other && current) {
+			if (otherTask.parentNode !== stage) stage.firstElementChild.after(otherTask);
+			otherTask.replaceChildren(icon("chat"), clip(other.chat.title), other.notice || other.chat.activity);
+		}
+		document.title = unseen ? unseen.notice + " · PiDeck" : "PiDeck";
+		if (!taskSheet?.isConnected) { taskSheet = null; return; }
+		// Keep focus and touch targets stable during background polling.
+		const key = JSON.stringify(pending.map(t => [t.key, t.chat.title, summary(t), !!t.chat.activity]));
+		if (taskSheet.rendered === key) return;
+		taskSheet.rendered = key;
+		const rows = pending.map(task => {
+			const label = task.chat.title;
+			const open = button(label, () => showTask(task), "task-link grow", clip(label), el("span", "meta clip", task.project.name + " · " + summary(task)));
+			const remove = !task.chat.activity && action("close", "移除任务", () => {
+				if (!task.chat.draft) { forget(task); return; }
+				panel("丢弃草稿？", el("div", "stack inset", el("p", "wrap", label), el("p", "meta", "尚未发送的文字和图片将被移除。"),
+					button("丢弃草稿", () => {
+						if (!task.chat.activity) forget(task);
+						if (tracked().length) taskCenter(); else close();
+					}, "outline danger"), button("取消", () => taskCenter(), "outline")));
+			});
+			return el("div", "row", open, remove || null);
+		});
+		taskSheet.replaceChildren(...(count ? rows : [el("p", "empty", "暂无任务和草稿")]));
+	}
+	function changed() {
+		if (queued) return;
+		queued = true;
+		queueMicrotask(() => {
+			queued = false;
+			if (!rail.isConnected) return;
+			for (const t of tasks) {
+				if (t !== current && !t.notice && !t.chat.activity && !t.chat.draft) forget(t);
+			}
+			drawTasks();
+		});
+	}
+	function visible(task) { return current === task && app.classList.contains("in-chat") && !document.hidden; }
+	function notify(task, message) {
+		if (!tasks.has(task)) return;
+		task.notice = visible(task) ? "" : message;
+		if (document.hidden && (message || lastAlert === task)) {
+			// The worker replaces one notification per window. Keep its click target in sync.
+			const target = [...tasks].find(t => t.notice === "等待确认") || (message ? task : null);
+			if (target && (target !== lastAlert || target === task)) {
+				lastAlert = target;
+				notices?.send(target.notice);
+			}
+		}
+		changed();
+	}
+	function leave() {
+		if (!current) return;
+		const task = current;
 		current = null;
+		if (task.chat.id) {
+			const index = recent.findIndex(r => r.project === task.project && r.session.id === task.chat.id);
+			if (index >= 0) recent.splice(index, 1);
+			recent.unshift({ project: task.project, session: { ...task.session, id: task.chat.id, title: task.chat.title } });
+			if (recent.length > 30) recent.pop();
+		}
+		if (task.notice || task.chat.activity || task.chat.draft) task.chat.hide();
+		else forget(task);
+	}
+	function switchChat() {
+		const rows = el("div", "scroll rows");
+		const heading = label => el("p", "meta group-label", label);
+		const row = (title, detail, go) => button(title, go, "task-link wide", clip(title), el("span", "meta clip", detail));
+		const pending = tracked().filter(t => t !== current);
+		if (pending.length) rows.append(heading("任务与草稿"));
+		for (const t of pending) rows.append(row(t.chat.title, t.project.name + " · " + summary(t), () => showTask(t)));
+		const others = recent.filter(r => ![...tasks].some(t => t.project === r.project && t.chat.id === r.session.id));
+		if (others.length) rows.append(heading("本页最近打开"));
+		for (const r of others) {
+			rows.append(row(r.session.title, r.project.name + " · " + r.session.backend, () => {
+				if (tracked().length >= 8) { taskCenter(true); return; }
+				close();
+				if (project !== r.project) select(r.project);
+				open(r.session);
+			}));
+		}
+		rows.append(button("跨项目任务", monitor, "row wide", icon("tasks"), clip("跨项目任务")),
+			button("查看会话列表", () => { close(); app.classList.remove("in-chat"); sessions(); }, "row wide", icon("chat"), clip("查看会话列表")));
+		panel("切换对话", rows);
+	}
+	function showTask(task) {
+		if (!tasks.has(task)) return;
+		close();
+		saved.update("recent", task.session.ref);
+		if (task !== current) {
+			if (task.project.id !== project.id) select(task.project);
+			else leave();
+			current = task;
+			stage.replaceWith(task.stage);
+			stage = task.stage;
+		}
+		app.classList.add("in-chat");
+		task.chat.show();
+		notify(task, "");
+		markSelected();
+	}
+	function onMessage(e) {
+		if (e.data !== "show-task") return;
+		if (lastAlert) showTask(lastAlert); else if (tracked().length) taskCenter();
+	}
+	function resumeTasks() {
+		if (current && visible(current)) notify(current, "");
+		for (const task of tasks) task.chat.resume();
+	}
+	function resume() {
+		if (document.hidden) return;
+		failures = 0;
+		if (syncing && checking) return;
+		if (checking) cancelCheck();
+		pauseTasks();
+		check();
+	}
+	function freeze() {
+		cancelCheck();
+		pauseTasks();
+	}
+	function hideSnapshot(event) {
+		if (!event.persisted) return;
+		freeze();
+		close();
+		root.classList.add("verifying");
+		restore.textContent = "正在验证连接…";
+		document.body.append(restore);
+	}
+	function reveal() {
+		restore.remove();
+		root.classList.remove("verifying");
+	}
+	const listeners = new AbortController();
+	const options = { signal: listeners.signal };
+	window.addEventListener("pagehide", hideSnapshot, options);
+	window.addEventListener("pageshow", event => {
+		if (!event.persisted) return;
+		if (!restore.isConnected) hideSnapshot(event);
+		check();
+	}, options);
+	document.addEventListener("freeze", freeze, options);
+	document.addEventListener("resume", resume, options);
+	window.addEventListener("offline", () => { cancelCheck(); disconnected(); }, options);
+	window.addEventListener("unreachable", disconnected, options);
+	window.addEventListener("online", resume, options);
+	window.addEventListener("permissionchange", check, options);
+	document.addEventListener("visibilitychange", resume, options);
+	navigator.serviceWorker?.addEventListener("message", onMessage, options);
+	report(true);
+	dispose = () => {
+		cancelCheck();
+		reveal();
+		listeners.abort();
+		notices?.dispose();
+		document.title = "PiDeck";
+		for (const task of tasks) task.chat.dispose();
+		tasks.clear(); listing?.abort(); clearTimeout(debounce);
+	};
+	function placeholder() {
+		app.classList.remove("in-chat");
+		const empty = project ? "从左侧选择会话" : "请先在电脑上添加项目";
+		const next = el("section", "stage", el("div", "empty center", icon("chat"), el("h2", "", empty)));
+		stage.replaceWith(next);
+		stage = next;
+		if (!project) list.append(el("p", "empty", empty));
+		markSelected();
+	}
+	function select(next) {
+		leave();
 		project = next;
+		shell.hidden = !next?.terminal;
+		scope = "";
 		query = "";
 		filter.querySelector("input").value = "";
 		projects.replaceChildren(clip(next?.name || "暂无项目"), icon("chevrons"));
 		start.disabled = projects.disabled = browse.disabled = !next;
-		const empty = !next ? "请先在电脑上添加项目" : "从左侧选择会话";
-		stage.replaceChildren(el("div", "empty center", icon("chat"), el("h2", "", empty)));
-		if (!next) { list.append(el("p", "empty", empty)); return; }
-		sessions();
+		placeholder();
+		if (next) sessions();
 	}
 	function create() {
 		if (host.readOnly || !project) return;
@@ -214,47 +720,89 @@ function workbench(host) {
 		panel("新建会话", choices);
 	}
 	function open(session) {
-		if (current && session.id && current.id === session.id) { app.classList.add("in-chat"); return; }
-		current?.dispose();
-		app.classList.add("in-chat");
-		current = chat(stage, project, session, host.readOnly || session.readOnly,
-			() => { app.classList.remove("in-chat"); sessions(); }, () => sessions());
-		markSelected();
+		const existing = session.id && [...tasks].find(t => t.project.id === project.id && t.chat.id === session.id);
+		if (!existing && tracked().length >= 8) { taskCenter(true); return; }
+		if (existing) { showTask(existing); return; }
+		const task = { key: uid(), project, session, stage: el("section", "stage"), notice: "" };
+		task.chat = chat(task.stage, project, session, host.readOnly || session.readOnly,
+			() => {
+				app.classList.remove("in-chat");
+				changed();
+				sessions();
+			}, ref => {
+				if (!session.ref && ref) {
+					session.ref = ref;
+					saved.update("recent", ref);
+				}
+				if (project === task.project) sessions();
+			}, report, message => notify(task, message), changed, switchChat);
+		if (syncing) task.chat.disconnect();
+		tasks.add(task);
+		showTask(task);
 	}
 	function markSelected() {
-		for (const row of list.querySelectorAll(".session")) row.classList.toggle("active", row.sessionId === current?.id);
+		for (const row of list.querySelectorAll(".session")) row.classList.toggle("active", row.sessionId === current?.chat.id);
 	}
 	async function sessions(offset = 0) {
 		if (!project) return;
 		clearTimeout(debounce);
-		const key = ++seq;
-		if (!offset) list.replaceChildren();
+		for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.value === scope));
+		listing?.abort();
+		listing = new AbortController();
+		const { signal } = listing;
+		retryPage = null;
+		if (!offset) { list.replaceChildren(); count.textContent = ""; }
 		const loading = el("p", "empty", "加载会话…");
 		list.append(loading);
 		try {
-			const data = await api("sessions", { projectId: project.id, query, offset });
-			if (key !== seq) return;
+			const data = await api("sessions", { projectId: project.id, query, offset, selected: scope ? saved.data[scope] : undefined }, signal);
+			if (signal.aborted) return;
 			loading.remove();
 			count.textContent = `会话 · ${data.total}`;
 			for (const s of data.sessions) {
 				const updated = new Date(s.updatedAt);
 				const date = updated.toDateString() === new Date().toDateString() ? updated.toTimeString().slice(0, 5) : `${updated.getMonth() + 1}/${updated.getDate()}`;
 				const title = s.title || "未命名会话";
-				const row = button(title, () => open(s), "session wide", clip(title), el("time", "meta", date),
+				const row = button(title, () => open(s), "session grow", clip(title), el("time", "meta", date),
 					el("span", "meta", `${s.backend === "acp" ? "ACP" : s.backend}${s.readOnly ? " · 只读" : ""}`));
 				row.sessionId = s.id;
-				list.append(row);
+				const star = action("star", "收藏会话", () => {
+					const add = !saved.data.stars.includes(s.ref);
+					if (add && saved.data.stars.length >= 100) {
+						panel("收藏已满", el("p", "inset", "最多收藏 100 个会话，请先取消部分收藏。"));
+						return;
+					}
+					saved.update("stars", s.ref, add);
+					if (scope === "stars") sessions(); else drawStar();
+				});
+				function drawStar() {
+					const on = saved.data.stars.includes(s.ref);
+					star.setAttribute("aria-pressed", String(on));
+					star.setAttribute("aria-label", star.title = (on ? "取消收藏 · " : "收藏 · ") + display(title));
+				}
+				drawStar();
+				list.append(el("div", "session-line", row, star));
 			}
 			markSelected();
 			const next = offset + data.sessions.length;
-			if (!next) list.append(el("p", "empty", query ? "没有匹配会话" : "暂无会话"));
+			if (!next) list.append(el("p", "empty", query ? "没有匹配会话" : scope === "stars" ? "点会话右侧的星标即可收藏" : scope === "recent" ? "还没有最近打开的会话" : "暂无会话"));
 			if (next > offset && next < data.total) list.append(button("更多会话", e => { e.currentTarget.remove(); sessions(next); }, "wide muted"));
-		} catch (e) { if (key === seq) loading.replaceWith(failure(e, () => { list.lastChild.remove(); sessions(offset); })); }
+		} catch (e) {
+			if (signal.aborted) return;
+			const retry = () => {
+				if (signal.aborted) return;
+				feedback.remove();
+				sessions(offset);
+			};
+			const feedback = failure(e, retry);
+			if (e.disconnected) retryPage = retry;
+			loading.replaceWith(feedback);
+		}
 	}
-	select(host.projects[0]);
+	select(orderedProjects(host.projects, saved.data.pins)[0]);
 }
 
-async function connect() {
+async function connect(attempt = 0) {
 	reset();
 	const pending = el("p", "empty", "正在连接电脑…");
 	app.append(pending);
@@ -264,7 +812,19 @@ async function connect() {
 		pending.remove();
 		workbench(host);
 	} catch (error) {
-		if (pending.isConnected) pending.replaceWith(el("div", "pair", failure(error, connect), button("切换电脑", () => computers(false), "outline")));
+		if (!pending.isConnected) return;
+		pending.replaceWith(el("div", "pair", failure(error, () => connect()), button("连接与安装指南", guide, "outline"), button("切换电脑", () => computers(false), "outline")));
+		if (error.disconnected) {
+			const retry = () => { if (!document.hidden && !document.querySelector("dialog").open) connect(attempt + 1); };
+			const timer = setTimeout(retry, Math.min(15000, 2000 * 2 ** attempt));
+			window.addEventListener("online", retry);
+			document.addEventListener("visibilitychange", retry);
+			dispose = () => {
+				clearTimeout(timer);
+				window.removeEventListener("online", retry);
+				document.removeEventListener("visibilitychange", retry);
+			};
+		}
 	}
 }
 function boot() {
@@ -273,9 +833,9 @@ function boot() {
 	if (code) pairing(code);
 	else connect();
 }
-window.addEventListener("unauthorized", () => pairing());
+window.addEventListener("unauthorized", () => pairing("", "当前浏览器尚未配对，或授权已到期、被撤销。请在电脑上刷新配对码。"));
 window.addEventListener("hashchange", boot);
-window.addEventListener("pageshow", e => { if (e.persisted) boot(); });
+window.addEventListener("pageshow", e => { if (e.persisted && !app.classList.contains("workspace")) boot(); });
 // visualViewport also shrinks on iOS, which ignores interactive-widget=resizes-content.
 function viewport() {
 	const v = window.visualViewport;

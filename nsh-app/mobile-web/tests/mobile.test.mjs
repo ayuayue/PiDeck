@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { chromium, expect } from "@playwright/test";
 
 const files = {
-	"/": "text/html", "/ink.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
-	...Object.fromEntries(["app", "ui", "chat", "timeline", "files"].map(key => [`/${key}.js`, "text/javascript"])),
+	"/": "text/html", "/ink.css": "text/css", "/timeline.css": "text/css", "/files.css": "text/css", "/editor.css": "text/css", "/git-sync.css": "text/css", "/composer.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
+	...Object.fromEntries(["app", "ui", "chat", "timeline", "images", "files", "composer", "editor", "git-sync", "console"].map(key => [`/${key}.js`, "text/javascript"])),
 };
 const base = "https://workbench.invalid";
 const model = { provider: "Demo", name: "Atlas", id: "atlas", reasoning: true };
 const other = { ...model, name: "Lumen", id: "lumen" };
 const state = { status: "ready", streaming: false, model, thinkingLevel: "medium" };
-const project = { id: "demo", name: "Field Notes" };
+const project = { id: "demo", ref: "F".repeat(43), name: "Field Notes" };
 const items = [
 	{ kind: "user", id: "question", text: "检查一下列表页的加载逻辑。" },
 	{ kind: "assistant", id: "answer", blocks: [
@@ -22,7 +23,7 @@ const items = [
 	] },
 ];
 const sessions = Array.from({ length: 53 }, (_, i) => ({
-	id: `s${i}`, projectId: project.id, title: ["列表页的加载逻辑", "复查界面布局和间距", "更新移动端登录状态", "兼容性检查", "非常长的会话名称".repeat(10)][i] || `记录 ${i}`,
+	ref: String(i).padStart(43, "0"), id: `s${i}`, projectId: project.id, title: ["列表页的加载逻辑", "复查界面布局和间距", "更新移动端登录状态", "兼容性检查", "非常长的会话名称".repeat(10)][i] || `记录 ${i}`,
 	updatedAt: 1765180000000 - 12000000 * i, backend: i % 2 ? "acp" : "pi", readOnly: i === 3,
 }));
 
@@ -42,13 +43,14 @@ async function fixture(t, options = {}) {
 	let current = { ...state };
 	let handle = 0;
 	const api = {
-		projects: () => authorized ? { name: "Studio", projects: [project, ...Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, name: `Workshop ${i}` }))], acp: true, acpTools: [{ id: "demo-tool", name: "Demo Tool" }], readOnly: options.readOnly } : 401,
+		projects: () => authorized ? { scope: "one", name: "Studio", projects: [project, ...Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, ref: String(i).padStart(43, "p"), name: `Workshop ${i}` }))], acp: true, acpTools: [{ id: "demo-tool", name: "Demo Tool" }], readOnly: options.readOnly } : 401,
 		pair: () => ({ ticket: "fixture", number: "012345" }),
 		confirm: () => { authorized = true; return { ok: true }; },
-		ping: () => authorized ? { ok: true } : 401,
+		ping: () => authorized ? { ok: true, scope: "one" } : 401,
 		logout: () => { authorized = false; return { ok: true }; },
-		sessions: ({ offset = 0, query = "" }) => {
-			const list = sessions.filter(s => s.title.includes(query));
+		sessions: ({ offset = 0, query = "", selected }) => {
+			const source = selected ? selected.map(ref => sessions.find(s => s.ref === ref)).filter(Boolean) : sessions;
+			const list = source.filter(s => s.title.includes(query));
 			return { sessions: list.slice(offset, offset + 50), total: list.length };
 		},
 		history: ({ beforeIndex }) => ({ items: beforeIndex ? [{ kind: "user", id: "early", text: "早期记录" }] : items, start: beforeIndex ? 0 : 1, hasMore: !beforeIndex, total: 3, cwd: "/home/private/project" }),
@@ -97,6 +99,16 @@ async function fixture(t, options = {}) {
 		await page.screenshot({ path: fileURLToPath(new URL(`../test-results/${name}.png`, import.meta.url)), animations: "disabled" });
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	};
+	if (options.notifications) await page.addInitScript(() => {
+		window.alertLog = [];
+		Object.defineProperty(window, "Notification", { value: {
+			permission: "default", async requestPermission() { alertLog.push("permission"); return this.permission = "granted"; },
+		} });
+		Object.defineProperty(navigator, "serviceWorker", { value: Object.assign(new EventTarget(), {
+			async register(path) { alertLog.push(path); },
+			ready: Promise.resolve({ active: { postMessage(value) { alertLog.push(value); } } }),
+		}) });
+	});
 	await page.goto(base + (options.hash || "/"));
 	return { page, button, click, shot, api, events, calls: op => calls.filter(c => c.op === op).map(c => c.body) };
 }
@@ -114,11 +126,124 @@ test("扫码清除片段、核对、退出、手动配对，收藏只存 origin"
 	assert.deepEqual(await page.evaluate(() => Object.values(localStorage).flatMap(JSON.parse)), ["https://studio.invalid"]);
 	await click("退出登录");
 	await shot("pair", 320, 640);
+	await click("连接与安装指南");
+	await expect(page.getByText(/同一个 Tailscale 网络/).first()).toBeVisible();
+	await shot("guide", 320, 640);
+	await click("关闭");
 	api.confirm = () => ({ pending: true });
 	await page.getByLabel("配对码").fill("00003333");
 	await click("请求配对");
 	await expect(page.getByText("012345")).toBeVisible();
 	assert.equal(calls("pair")[1].code, "00003333");
+});
+
+test("收藏和最近访问可跨页筛选，只保存配对内引用并在退出时清除", async t => {
+	const { page, click, button, calls, shot } = await fixture(t, { readOnly: true });
+	await click("更多会话");
+	await click("收藏 · 记录 52");
+	await click("记录 52");
+	await click("返回会话");
+	await click("复查界面布局和间距");
+	await click("返回会话");
+	await page.reload();
+	await click("最近会话");
+	await expect(page.locator(".session")).toHaveCount(2);
+	assert.deepEqual(calls("sessions").at(-1).selected, [sessions[1].ref, sessions[52].ref]);
+	await click("收藏会话");
+	await expect(page.locator(".session")).toHaveCount(1);
+	await expect(button("记录 52")).toBeVisible();
+	await shot("bookmarks", 320, 640);
+	const saved = await page.evaluate(() => JSON.parse(localStorage["pideck.sessions"]));
+	assert.deepEqual(saved, { scope: "one", pins: [], stars: [sessions[52].ref], recent: [sessions[1].ref, sessions[52].ref] });
+	await click("取消收藏 · 记录 52");
+	await expect(page.getByText(/星标即可收藏/)).toBeVisible();
+	await click("管理电脑");
+	await click("退出登录");
+	await expect(button("请求配对")).toBeVisible();
+	assert.equal(await page.evaluate(() => localStorage.length), 0);
+});
+
+test("从历史缓存恢复先核验权限，保留同一配对的草稿，撤销后不显示旧内容", async t => {
+	const { page, click, button, calls, api } = await fixture(t);
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("缓存返回的草稿");
+	const cycle = () => page.evaluate(() => {
+		for (const name of ["pagehide", "pageshow"]) window.dispatchEvent(new PageTransitionEvent(name, { persisted: true }));
+	});
+	const ping = api.ping;
+	api.ping = () => 503;
+	await cycle();
+	await expect(page.locator(".restore")).toContainText("无法连接");
+	await expect(field).toBeHidden();
+	api.ping = ping;
+	await click("重试");
+	await expect(field).toBeVisible();
+	await expect(field).toHaveValue("缓存返回的草稿");
+	assert.equal(calls("open").length, 1);
+	assert.equal(calls("send").length, 0);
+	api.ping = () => 401;
+	await cycle();
+	await expect(button("请求配对")).toBeVisible();
+	await expect(page.locator(".stage")).toHaveCount(0);
+});
+
+test("手机置顶跨页项目，重载优先打开且与新配对隔离", async t => {
+	const { page, api, click, button, calls, shot } = await fixture(t, { readOnly: true });
+	await click("切换项目");
+	await click("更多项目");
+	await click("置顶 · Workshop 57");
+	await expect(page.locator(".project-option").first()).toContainText("Workshop 57");
+	await expect(button("取消置顶 · Workshop 57")).toHaveAttribute("aria-pressed", "true");
+	await shot("pinned-projects", 320, 640);
+	const saved = await page.evaluate(() => JSON.parse(localStorage["pideck.sessions"]));
+	assert.deepEqual(saved.pins, ["57".padStart(43, "p")]);
+	await page.reload();
+	await expect(button("切换项目")).toHaveText("Workshop 57");
+	await expect(button("更多会话")).toBeAttached();
+	assert.equal(calls("sessions").at(-1).projectId, "p57");
+	await click("切换项目");
+	await click("取消置顶 · Workshop 57");
+	await expect(page.locator(".project-option").first()).toContainText("Field Notes");
+	await click("置顶 · Workshop 7");
+	const projects = api.projects;
+	api.projects = () => ({ ...projects(), scope: "another" });
+	await page.reload();
+	await expect(button("切换项目")).toHaveText("Field Notes");
+	assert.equal(await page.evaluate(() => localStorage.getItem("pideck.sessions")), null);
+});
+
+test("标题切换同名对话保持项目、草稿和最近访问，不重复创建任务", async t => {
+	const { page, click, button, calls, shot } = await fixture(t);
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await field.fill("尚未发送");
+	await click("返回会话");
+	await click("切换项目");
+	await click("Workshop 7");
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await click("切换对话");
+	const sheet = page.getByRole("dialog");
+	await sheet.getByText("Field Notes · 草稿").click();
+	await expect(field).toHaveValue("尚未发送");
+	await click("切换对话");
+	await expect(sheet.locator(".task-link")).toHaveCount(1);
+	await sheet.getByText("Workshop 7 · pi").click();
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	await click("返回会话");
+	await click(sessions[1].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await click("切换对话");
+	await expect(sheet.locator(".task-link")).toHaveCount(2);
+	await shot("switch-chat", 320, 640);
+	await sheet.getByText("Field Notes · 草稿").click();
+	await expect(field).toHaveValue("尚未发送");
+	assert.deepEqual(calls("open").map(c => c.projectId), ["demo", "p7", "p7", "p7"]);
+	assert.equal(calls("send").length, 0);
 });
 
 test("项目和会话搜索分页、历史、只读设备、文件与 Git", async t => {
@@ -177,7 +302,12 @@ test("续聊、响应式、图片发送、模型和思考、流式审批及停�
 	await page.getByText("Lumen", { exact: true }).click();
 	await click("思考强度");
 	await page.getByText("高", { exact: true }).click();
+	await expect(button("添加图片")).toBeEnabled();
 	await page.locator('input[type=file]').setInputFiles({ name: "pic.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
+	await click("预览图片");
+	await expect(page.locator(".image-preview img")).toBeVisible();
+	await shot("image-preview");
+	await click("关闭");
 	await page.getByRole("textbox", { name: "消息", exact: true }).fill("继续");
 	await expect(button("发送")).toBeEnabled();
 	await button("发送").evaluate(node => { node.click(); node.click(); });
@@ -279,4 +409,583 @@ test("仅会话只读、ACP 续聊、过期轮询不污染新会话、图片限�
 	release({ cursor: 1, events: [{ kind: "text_delta", delta: "旧会话迟到消息" }], state });
 	await expect.poll(() => calls("poll").at(-1)?.handle).toBe("h2");
 	await expect(page.getByText("旧会话迟到消息")).toHaveCount(0);
+});
+
+test("断线期间保留草稿，恢复时只追赶游标，迟到的发送回显和审批回执不重放", async t => {
+	const { api, page, calls, click, button, shot } = await fixture(t);
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("保留草稿");
+	const wake = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+	const running = { ...state, streaming: true, status: "streaming" };
+	let connected = false;
+	api.poll = () => connected ? { cursor: 2, state: running, events: [
+		{ kind: "user_message", id: "echo", text: "保留草稿" },
+		{ kind: "permission_request", id: "once", title: "仅一次", options: [{ optionId: "approve", name: "同意" }] },
+	] } : 0;
+	api.send = () => 0;
+	await click("发送");
+	await expect(page.locator(".dock .status")).toContainText("连接中断");
+	await expect(button("发送")).toBeDisabled();
+	await expect(field).toHaveValue("保留草稿");
+	await shot("reconnect", 320, 640);
+	connected = true;
+	await wake();
+	await expect(button("同意")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	assert.equal(calls("send").length, 1);
+	assert.equal(calls("poll").at(-1).since, 0);
+	api.permission = () => 0;
+	api.poll = () => ({ cursor: 4, state, events: [{ kind: "permission_resolved", id: "once" }, { kind: "settled" }] });
+	await click("同意");
+	await expect(page.locator(".dock .status")).toContainText("连接中断");
+	await expect(button("同意")).toBeDisabled();
+	await wake();
+	await expect(button("同意")).toHaveCount(0);
+	await expect(page.getByText(/未收到电脑确认/)).toHaveCount(0);
+	assert.equal(calls("poll").at(-1).since, 2);
+	assert.equal(calls("permission").length, 1);
+	assert.equal(calls("open").length, 1);
+});
+
+test("离线列表和首次打开失败均可恢复，切回前台重新核验只读授权", async t => {
+	const { api, page, click, shot, calls } = await fixture(t, { readOnly: true });
+	const sessions = api.sessions, history = api.history;
+	api.sessions = () => 0;
+	await click("刷新会话");
+	await expect(page.locator(".rail footer")).toContainText("连接中断");
+	await expect(page.locator(".dot")).toBeHidden();
+	await shot("offline-list");
+	api.sessions = sessions;
+	const resume = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await resume();
+	await expect(page.locator(".rail footer")).toContainText("只读 · 已连接");
+	api.history = () => 0;
+	await click("列表页的加载逻辑");
+	await expect(page.locator(".dock .status")).toContainText("连接中断");
+	api.history = history;
+	await resume();
+	await expect(page.locator("pre code")).toContainText("resetPage");
+	assert.equal(calls("open").length, 0);
+	api.ping = () => 401;
+	await resume();
+	await expect(page.getByLabel("配对码")).toBeVisible();
+	await expect(page.locator(".rail")).toHaveCount(0);
+});
+
+test("断线重连只补失败的分页，手动检测复用心跳并响应撤销", async t => {
+	const { api, page, click, button, shot, calls } = await fixture(t, { readOnly: true });
+	await expect(button("更多会话")).toBeAttached();
+	const list = api.sessions, ping = api.ping;
+	api.sessions = () => 0;
+	await click("更多会话");
+	await expect(button("重试")).toBeVisible();
+	await expect(page.locator(".session")).toHaveCount(50);
+	await click("管理电脑");
+	const dialog = page.getByRole("dialog");
+	api.ping = () => 503;
+	await click("检测连接");
+	await expect(dialog).toContainText("未连通");
+	await expect(button("检测连接")).toBeEnabled();
+	api.sessions = list;
+	api.ping = ping;
+	await click("检测连接");
+	await expect(dialog).toContainText(/往返 [0-9]+ ms/);
+	await expect(dialog).toContainText("只读 · 已连接");
+	await shot("diagnostics", 320, 640);
+	await click("关闭");
+	await expect(page.locator(".session")).toHaveCount(53);
+	await expect(button("重试")).toHaveCount(0);
+	assert.deepEqual(calls("sessions").map(c => c.offset), [0, 50, 50]);
+	api.ping = () => 401;
+	await click("管理电脑");
+	await click("检测连接");
+	await expect(button("请求配对")).toBeVisible();
+	await expect(dialog).toHaveCount(0);
+});
+
+test("连续搜索取消旧请求，迟到的失败不会触发断线", async t => {
+	const { page, api, calls, button } = await fixture(t);
+	await expect(button("更多会话")).toBeAttached();
+	const list = api.sessions, stale = Promise.withResolvers();
+	api.sessions = data => data.query === "旧" ? stale.promise : list(data);
+	const field = page.getByLabel("搜索会话");
+	await page.evaluate(() => {
+		const fetch = window.fetch;
+		window.fetch = (url, options) => {
+			if (url === "/api/sessions") options.signal.addEventListener("abort", () => window.cancelled = true);
+			return fetch(url, options);
+		};
+	});
+	await field.fill("旧");
+	await expect.poll(() => calls("sessions").at(-1)?.query).toBe("旧");
+	await field.fill("登录");
+	await expect.poll(() => page.evaluate(() => window.cancelled)).toBe(true);
+	stale.resolve(0);
+	await expect(button(sessions[2].title)).toBeVisible();
+	await expect(page.locator(".session")).toHaveCount(1);
+	await expect(page.locator(".rail footer")).toContainText("已连接");
+});
+
+test("并发轮询留出心跳通道，取消排队和在途轮询均释放名额", async t => {
+	const { page, api, calls, click } = await fixture(t);
+	const pending = Promise.withResolvers();
+	api.poll = () => pending.promise;
+	await page.evaluate(async () => {
+		const { api } = await import("./ui.js");
+		const controllers = Array.from({ length: 6 }, () => new AbortController());
+		window.abortPoll = i => controllers[i].abort();
+		window.done = Promise.allSettled(controllers.map((c, i) => api("poll", { handle: i }, c.signal)));
+	});
+	await expect.poll(() => calls("poll").length).toBe(3);
+	await click("管理电脑");
+	await click("检测连接");
+	await expect(page.getByRole("dialog")).toContainText("往返");
+	assert.equal(calls("poll").length, 3);
+	await page.evaluate(() => { abortPoll(3); abortPoll(0); });
+	await expect.poll(() => calls("poll").length).toBe(4);
+	assert.equal(calls("poll").at(-1).handle, 4);
+	pending.resolve({ state, cursor: 0 });
+	assert.deepEqual(await page.evaluate(async () => (await window.done).map(r => r.status)),
+		["rejected", "fulfilled", "fulfilled", "rejected", "fulfilled", "fulfilled"]);
+	assert.equal(calls("poll").at(-1).handle, 5);
+});
+
+test("后台确认只提醒一次，完成后可从会话列表返回，不泄露会话正文", async t => {
+	const { api, page, button, click, shot, calls } = await fixture(t, { notifications: true });
+	await click("管理电脑");
+	assert.deepEqual(await page.evaluate(() => alertLog), []);
+	await click("开启系统提醒");
+	await expect(button("关闭系统提醒")).toBeVisible();
+	await shot("alerts", 320, 640);
+	await click("关闭");
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	await page.getByRole("textbox", { name: "消息", exact: true }).fill("私人任务");
+	await click("发送");
+	await expect(button("停止生成")).toBeEnabled();
+	await click("返回会话");
+	await page.evaluate(() => Object.defineProperty(document, "hidden", { value: true, configurable: true }));
+	await expect(button("返回当前对话")).toContainText("等待确认");
+	await page.evaluate(() => delete document.hidden);
+	await page.emulateMedia({ colorScheme: "dark" });
+	await shot("task-alert");
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await expect.poll(() => calls("poll").length).toBeGreaterThanOrEqual(2);
+	assert.deepEqual(await page.evaluate(() => alertLog.filter(v => v !== "clear")), ["permission", "/notify.js", "等待确认"]);
+	await click("返回当前对话");
+	await click("仅本次允许");
+	await click("返回会话");
+	api.poll = () => ({ state, cursor: 20, events: [{ kind: "settled" }] });
+	await expect(button("返回当前对话")).toContainText("回复已完成");
+	await expect(page).toHaveTitle("回复已完成 · PiDeck");
+	await click("返回当前对话");
+	await expect(page).toHaveTitle("PiDeck");
+	assert.equal(calls("open").length, 1);
+	await click("返回会话");
+	await click("管理电脑");
+	await click("关闭系统提醒");
+	assert.equal(await page.evaluate(() => localStorage.getItem("pideck.alerts")), null);
+});
+
+test("后台断线后恢复轮询，另一任务完成不会覆盖待审批通知或改变点击目标", async t => {
+	const { api, page, click, button, calls } = await fixture(t, { notifications: true });
+	await click("管理电脑");
+	await click("开启系统提醒");
+	await expect(button("关闭系统提醒")).toBeVisible();
+	await click("关闭");
+	const running = { ...state, streaming: true, status: "streaming" };
+	api.open = ({ sessionId }) => ({ handle: sessionId, cursor: 0, state: running });
+	let ready = false;
+	const second = Promise.withResolvers();
+	api.poll = ({ handle, since }) => {
+		if (!ready) return { cursor: 0, state: running };
+		if (handle === "s2") return second.promise;
+		const approval = { kind: "permission_request", id: "a", title: "私密审批", options: [{ optionId: "yes", name: "确认第一项" }] };
+		return { cursor: 1, state: running, events: since ? [] : [approval] };
+	};
+	for (const i of [0, 2]) {
+		await click(sessions[i].title);
+		await expect(button("停止生成")).toBeEnabled();
+		await click("返回会话");
+	}
+	await page.evaluate(() => {
+		Object.defineProperty(document, "hidden", { value: true, configurable: true });
+		window.dispatchEvent(new Event("offline"));
+	});
+	ready = true;
+	await expect(page).toHaveTitle("等待确认 · PiDeck", { timeout: 8000 });
+	second.resolve({ cursor: 1, state, events: [{ kind: "settled" }] });
+	await expect.poll(() => calls("sessions").length).toBeGreaterThanOrEqual(4);
+	assert.deepEqual(await page.evaluate(() => alertLog.slice(2)), ["等待确认"]);
+	await page.evaluate(() => {
+		delete document.hidden;
+		navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: "show-task" }));
+	});
+	await expect(button("确认第一项")).toBeEnabled();
+	assert.equal(calls("permission").length, 0);
+	assert.equal(calls("open").length, 2);
+});
+
+test("首次连接中断后联网自动恢复，拒绝系统提醒不注册 worker", async t => {
+	const { api, page, click, button, calls } = await fixture(t, { notifications: true });
+	const projects = api.projects;
+	api.projects = () => 0;
+	await page.reload();
+	await expect(button("重试")).toBeVisible();
+	api.projects = projects;
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await click("管理电脑");
+	await page.evaluate(() => { Notification.requestPermission = async () => "denied"; });
+	await click("开启系统提醒");
+	await expect(page.getByText(/未获通知权限/)).toBeVisible();
+	assert.deepEqual(await page.evaluate(() => alertLog), []);
+	assert.equal(calls("pair").length, 0);
+});
+
+test("跨项目保留独立文字和图片，重新编辑不覆盖草稿，退出后清空", async t => {
+	const { page, click, button, calls, shot } = await fixture(t);
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	await field.fill("第一份草稿");
+	await click("重新编辑");
+	await expect(field).toHaveValue("第一份草稿\n检查一下列表页的加载逻辑。");
+	await page.locator('input[type=file]').setInputFiles({ name: "one.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
+	await expect(button("预览图片")).toBeVisible();
+	await click("返回会话");
+	await click("切换项目");
+	await click("Workshop 1");
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	await expect(button("预览图片")).toHaveCount(0);
+	await field.fill("第二份草稿");
+	await click("返回会话");
+	await click("任务与草稿");
+	await shot("drafts", 320, 640);
+	await page.getByText("Field Notes · 草稿").click();
+	await expect(field).toHaveValue("第一份草稿\n检查一下列表页的加载逻辑。");
+	await expect(button("预览图片")).toBeVisible();
+	await click("移除图片");
+	assert.equal(calls("open").length, 2);
+	assert.equal(calls("send").length, 0);
+	await click("返回会话");
+	await click("管理电脑");
+	await click("退出登录");
+	await page.getByLabel("配对码", { exact: true }).fill("12345678");
+	await click("请求配对");
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	assert.equal(calls("open").length, 3);
+	assert.deepEqual(await page.evaluate(() => [Object.keys(localStorage), sessionStorage.length]), [["pideck.sessions"], 0]);
+	assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage["pideck.sessions"]).recent), [sessions[0].ref]);
+});
+
+test("在另一会话写草稿时收到后台审批，选择任务后只操作原会话", async t => {
+	const { api, page, click, button, calls, shot } = await fixture(t);
+	let ready = false, approved = false;
+	const running = { ...state, streaming: true, status: "streaming" };
+	api.open = ({ sessionId }) => ({ handle: sessionId, cursor: 0, state: sessionId === "s0" ? running : state, models: [model] });
+	api.poll = ({ handle, since }) => {
+		if (handle !== "s0") return { cursor: 0, state };
+		if (approved) return { cursor: 2, state, events: since === 1 ? [{ kind: "settled" }] : [] };
+		const request = { kind: "permission_request", id: "permission-one", title: "第一项", options: [{ optionId: "once", name: "允许第一项" }] };
+		return { cursor: ready ? 1 : 0, state: running, events: ready && !since ? [request] : [] };
+	};
+	api.permission = () => { approved = true; return { ok: true }; };
+	await click("列表页的加载逻辑");
+	await expect(button("停止生成")).toBeVisible();
+	await click("返回会话");
+	await click("更新移动端登录状态");
+	await page.getByRole("textbox", { name: "消息", exact: true }).fill("不要发送");
+	ready = true;
+	await expect(page).toHaveTitle("等待确认 · PiDeck");
+	await expect(button("允许第一项")).toHaveCount(0);
+	await expect(button("查看其他任务")).toContainText("等待确认");
+	await shot("chat-task");
+	await click("返回会话");
+	await click("任务与草稿");
+	await expect(page.locator(".task-link").first()).toContainText("等待确认");
+	await shot("tasks");
+	await page.locator(".task-link").first().click();
+	await click("允许第一项");
+	await expect(button("发送")).toBeVisible();
+	assert.deepEqual(calls("permission"), [{ handle: "s0", id: "permission-one", optionId: "once" }]);
+	assert.equal(calls("send").length, 0);
+	assert.equal(calls("open").length, 2);
+});
+
+test("任务上限不会挤掉草稿，移除需确认并释放名额", async t => {
+	const { page, click, calls, button } = await fixture(t);
+	for (let i = 0; i < 8; i++) {
+		await click("新建会话");
+		await click("pi");
+		await expect(button("选择模型")).toBeEnabled();
+		await page.getByRole("textbox", { name: "消息", exact: true }).fill("草稿" + i);
+		await click("返回会话");
+	}
+	await click("列表页的加载逻辑");
+	await expect(page.getByText(/已保留 8 个/)).toBeVisible();
+	assert.equal(calls("open").length, 8);
+	await button("移除任务").first().click();
+	await click("取消");
+	await expect(page.locator(".task-link")).toHaveCount(8);
+	await button("移除任务").first().click();
+	await click("丢弃草稿");
+	await expect(page.locator(".task-link")).toHaveCount(7);
+	await expect(button("草稿0")).toHaveCount(0);
+	await click("关闭");
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	assert.equal(calls("open").length, 9);
+	assert.equal(calls("send").length, 0);
+});
+
+test("手机冻结或离线时取消旧心跳，唤醒即复核，迟到的旧响应不清空草稿", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("唤醒草稿");
+	const ping = api.ping;
+	for (const kind of ["freeze", "offline"]) {
+		const before = calls("ping").length;
+		const old = Promise.withResolvers(), fresh = Promise.withResolvers();
+		api.ping = () => old.promise;
+		await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+		await expect.poll(() => calls("ping").length).toBe(before + 1);
+		api.ping = () => fresh.promise;
+		await page.evaluate(kind => {
+			if (kind === "freeze") {
+				document.dispatchEvent(new Event("freeze"));
+				document.dispatchEvent(new Event("resume"));
+			} else {
+				window.dispatchEvent(new Event("offline"));
+				window.dispatchEvent(new Event("online"));
+			}
+			document.dispatchEvent(new Event("visibilitychange"));
+		}, kind);
+		await expect.poll(() => calls("ping").length, { timeout: 1800 }).toBe(before + 2);
+		await expect(button("发送")).toBeDisabled();
+		old.resolve(401);
+		fresh.resolve(ping());
+		await expect(button("发送")).toBeEnabled();
+		await expect(field).toHaveValue("唤醒草稿");
+		assert.equal(calls("ping").length, before + 2);
+	}
+	assert.equal(calls("open").length, 1);
+	assert.equal(calls("send").length, 0);
+});
+
+test("切网时废弃旧轮询，先核验授权再恢复游标，保留草稿", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	const pending = Promise.withResolvers(), old = Promise.withResolvers();
+	api.poll = () => old.promise;
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("未发送的草稿");
+	await expect.poll(() => calls("poll").length).toBe(1);
+	api.ping = () => pending.promise;
+	await page.evaluate(() => {
+		window.dispatchEvent(new Event("offline"));
+		window.dispatchEvent(new Event("online"));
+		document.dispatchEvent(new Event("visibilitychange"));
+	});
+	await expect.poll(() => calls("ping").length).toBe(1);
+	old.resolve({ cursor: 99, state, events: [{ kind: "user_message", text: "过期回显" }] });
+	await expect(button("发送")).toBeDisabled();
+	assert.equal(calls("poll").length, 1);
+	api.poll = () => ({ cursor: 2, state, events: [] });
+	pending.resolve({ ok: true, scope: "one" });
+	await expect(button("发送")).toBeEnabled();
+	assert.deepEqual(calls("poll")[1], { handle: "h1", since: 0 });
+	await expect(page.getByText("过期回显")).toHaveCount(0);
+	await expect(field).toHaveValue("未发送的草稿");
+	assert.equal(calls("send").length, 0);
+	api.ping = () => ({ ok: true, scope: "one", rights: { readOnly: true } });
+	const count = calls("poll").length;
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await expect(button("发送")).toHaveCount(0);
+	assert.equal(calls("poll").length, count);
+});
+
+test("跨项目任务按状态筛选、显示耗时，唤醒立即同步并提示新结束的任务", async t => {
+	const { page, api, click, button, shot, calls } = await fixture(t);
+	const jobs = [
+		{ ...sessions[4], status: "running", elapsedMs: 3661000 },
+		{ ...sessions[1], status: "waiting", elapsedMs: 62000 },
+		{ ...sessions[0], status: "done", elapsedMs: 900 },
+		{ ...sessions[2], status: "failed" },
+		{ ...sessions[3], status: "stopped", elapsedMs: 7500 },
+	];
+	api.tasks = () => ({ tasks: jobs });
+	await click("跨项目任务");
+	const rows = page.locator("dialog .task-link");
+	await expect(rows).toHaveCount(5);
+	await expect(rows.first()).toContainText("01:02");
+	await expect(rows.nth(1)).toContainText("1:01:01");
+	await expect(page.locator("dialog")).not.toContainText("刚刚结束");
+	await shot("monitor-320", 320, 640);
+	await shot("monitor-760", 760, 720);
+	await page.emulateMedia({ colorScheme: "dark" });
+	await shot("monitor-761", 761, 720);
+	await shot("monitor-dark");
+	await click("待确认任务");
+	await expect(rows).toHaveCount(1);
+	await click("运行中任务");
+	await expect(rows).toHaveCount(1);
+	const old = Promise.withResolvers();
+	api.tasks = () => old.promise;
+	await click("刷新任务");
+	await expect(button("刷新任务")).toBeDisabled();
+	await expect.poll(() => calls("tasks").length).toBeGreaterThanOrEqual(2);
+	api.tasks = () => ({ tasks: jobs });
+	jobs[0].status = "done";
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await expect(page.getByText(/1 个任务刚刚结束/)).toBeVisible({ timeout: 2500 });
+	old.resolve({ tasks: [] });
+	await expect(page.getByText("此状态下暂无任务")).toBeVisible();
+	await click("已结束任务");
+	await expect(rows).toHaveCount(4);
+	await expect(button("已结束任务")).toHaveAttribute("aria-pressed", "true");
+	await shot("monitor-finished", 390, 355);
+	await click("刷新任务");
+	await expect(page.locator("dialog")).not.toContainText("刚刚结束");
+	await click("关闭");
+	const count = calls("tasks").length;
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect.poll(() => calls("ping").length).toBeGreaterThanOrEqual(2);
+	assert.equal(calls("tasks").length, count);
+});
+
+test("跨项目任务优先待确认，切换同名会话保留原项目草稿", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await click(sessions[0].title);
+	await field.fill("项目独立草稿");
+	await click("返回会话");
+	api.tasks = () => ({ tasks: [
+		{ ...sessions[0], status: "done" },
+		{ ...sessions[0], projectId: "p7", title: "跨项目审批", status: "waiting" },
+		{ ...sessions[1], projectId: "gone", title: "已移除的项目", status: "running" },
+	] });
+	await click("跨项目任务");
+	await expect(page.locator("dialog .task-link").first()).toContainText("等待确认 · Workshop 7");
+	await expect(button("已移除的项目")).toBeDisabled();
+	await click("跨项目审批");
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(field).toHaveValue("");
+	assert.deepEqual(calls("open").at(-1), { projectId: "p7", sessionId: "s0" });
+	await click("返回会话");
+	await click("跨项目任务");
+	await page.locator("dialog .task-link").last().click();
+	await expect(field).toHaveValue("项目独立草稿");
+	assert.equal(calls("open").length, 2);
+});
+
+test("终端回执丢失后只核对序号和输出，收回权限立即关面板", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	await expect(button("新建会话")).toBeVisible();
+	await expect(button("项目终端")).toBeHidden();
+	const rights = { terminal: true };
+	api.ping = () => ({ ok: true, scope: "one", rights });
+	const wake = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+	const shell = { handle: "test", cursor: 0, shell: "Test", running: true, sequence: 0 };
+	api.termOpen = () => shell;
+	api.termInput = () => { shell.sequence++; return 0; };
+	api.termPoll = ({ since }) => ({ ...shell, cursor: shell.sequence, data: shell.sequence > since ? "fixture result" : "" });
+	await wake();
+	await click("项目终端");
+	const input = page.getByLabel("输入命令");
+	await input.fill("echo fixture");
+	await click("执行命令");
+	await expect(page.getByLabel("终端输出")).toHaveText("fixture result");
+	await expect(input).toHaveValue("");
+	await wake();
+	await expect.poll(() => calls("termPoll").at(-1)?.since).toBe(1);
+	assert.deepEqual(calls("termInput"), [{ projectId: "demo", handle: "test", line: "echo fixture", sequence: 0 }]);
+	const before = calls("termPoll").length;
+	const hold = Promise.withResolvers();
+	api.ping = () => hold.promise;
+	await wake();
+	await expect(button("执行命令")).toBeDisabled();
+	await expect(button("结束终端")).toBeDisabled();
+	assert.equal(calls("termPoll").length, before);
+	rights.terminal = false;
+	hold.resolve({ ok: true, scope: "one", rights });
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(button("项目终端")).toBeHidden();
+});
+
+test("Android 仅原生客户端标记允许在 WebView 拍照", async t => {
+	const { page, click, button } = await fixture(t);
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	const ua = "Mozilla/5.0 (Linux; Android 15; wv)";
+	const setUA = value => page.evaluate(value => Object.defineProperty(navigator, "userAgent", { configurable: true, value }), value);
+	await setUA(ua);
+	await click("添加图片");
+	await expect(button("拍照")).toHaveCount(0);
+	await click("关闭");
+	await setUA(ua + " PiDeckRemote/1");
+	await click("添加图片");
+	await expect(button("拍照")).toBeVisible();
+	await click("关闭");
+	await setUA(ua + " PiDeckRemote/2");
+	await click("添加图片");
+	const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: 3000 }), click("拍照")]);
+	assert.equal(picker.isMultiple(), false);
+	assert.equal(await picker.element().getAttribute("accept"), "image/*");
+	assert.equal(await picker.element().getAttribute("capture"), "environment");
+	await picker.setFiles([]);
+});
+
+test("拍照使用后置相机，重新选相册恢复多选并清除 capture", async t => {
+	const { page, click, button, shot } = await fixture(t);
+	await click("列表页的加载逻辑");
+	await expect(button("选择模型")).toBeEnabled();
+	const input = page.locator("input[type=file]");
+	await input.evaluate(node => { if (!("capture" in node)) node.capture = ""; });
+	for (const option of ["拍照", "从相册选择"]) {
+		await click("添加图片");
+		if (option === "拍照") await shot("photo", 320, 640);
+		const [picker] = await Promise.all([page.waitForEvent("filechooser", { timeout: 3000 }), click(option)]);
+		assert.equal(picker.isMultiple(), option !== "拍照");
+		assert.equal(await input.getAttribute("capture"), option === "拍照" ? "environment" : null);
+		await picker.setFiles([]);
+	}
+	await expect(button("发送")).toBeDisabled();
+});
+
+test("通知 worker 只接受同源隐藏窗口的固定状态，点击聚焦原窗口，不接管网络", async () => {
+	const handlers = {}, shown = [], focus = [], cleared = [];
+	const client = { type: "window", id: "demo", url: base + "/", visibilityState: "hidden", focus: () => focus.push("focus"), postMessage: v => focus.push(v) };
+	const self = {
+		location: { origin: base }, clients: { get: id => id === client.id ? client : null },
+		registration: {
+			showNotification: (title, { body, tag, data }) => shown.push([title, body, tag, data]),
+			getNotifications: async ({ tag }) => [{ close: () => cleared.push(tag) }],
+		},
+		addEventListener(name, cb) { handlers[name] = cb; },
+	};
+	runInNewContext(await readFile(new URL("../notify.js", import.meta.url), "utf8"), { self, URL });
+	assert.deepEqual(Object.keys(handlers), ["message", "notificationclick"]);
+	let promise;
+	const waitUntil = p => { promise = p; };
+	const send = (data, source = client) => handlers.message({ data, source, waitUntil });
+	send("私密内容");
+	send("等待确认", { ...client, url: "https://elsewhere.invalid/" });
+	send("等待确认", { ...client, visibilityState: "visible" });
+	send("等待确认");
+	assert.deepEqual(shown, [["PiDeck", "等待确认", "pideck-demo", "demo"]]);
+	handlers.notificationclick({ notification: { data: client.id, close() {} }, waitUntil });
+	await promise;
+	assert.deepEqual(focus, ["focus", "show-task"]);
+	send("clear");
+	await promise;
+	assert.deepEqual(cleared, ["pideck-demo"]);
 });

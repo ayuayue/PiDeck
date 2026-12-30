@@ -1,0 +1,14 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">@color/ink</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <color name="paper">#ffffff</color>
+    <color name="ink">#18181b</color>
+    <color name="muted">#666666</color>
+    <color name="ash">#f4f4f4</color>
+    <color name="danger">#b42318</color>
+</resources>

@@ -1038,12 +1038,12 @@ export interface PideckApi {
     options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
-  chatSend(message: string, images?: ChatImage[], runtimeId?: number): Promise<{ ok: boolean; disposition?: unknown }>;
+  chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp"): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(runtimeId?: number): Promise<{ ok: boolean }>;
   chatAnswer(runtimeId: number, id: string, answer: TaskAnswer): Promise<{ ok: boolean }>;
   chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
-  chatSetModel(provider: string, modelId: string): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
-  chatSetThinking(level: string): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
+  chatSetModel(provider: string, modelId: string, runtimeId?: number): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
+  chatSetThinking(level: string, runtimeId?: number): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
   chatSetConfigOption?(configId: string, value: string | boolean): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
   chatCompact(customInstructions?: string): Promise<{ ok: boolean; compaction?: unknown; state?: ChatState }>;
   chatSync(runtimeId?: number): Promise<{ state: ChatState }>;
@@ -1196,17 +1196,18 @@ export const coreApi: PideckApi = {
     }),
   chatPoll: (since, runtimeId) =>
     request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),
-  chatSend: (message, images, runtimeId) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {
+  chatSend: (message, images, runtimeId, backend) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {
     message,
+    backend,
     ...(images?.length ? { images } : {}),
     ...(runtimeId !== undefined ? { runtimeId } : {}),
   }),
   chatAbort: (runtimeId) => request<{ ok: boolean }>("chat.abort", runtimeId !== undefined ? { runtimeId } : {}),
   chatAnswer: (runtimeId, id, answer) => request<{ ok: boolean }>("chat.answer", { runtimeId, id, answer }),
   chatPermission: (id, optionId) => request<{ ok: boolean }>("chat.permission", { id, optionId }),
-  chatSetModel: (provider, modelId) =>
-    request<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>("chat.set_model", { provider, modelId }),
-  chatSetThinking: (level) => request<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>("chat.set_thinking", { level }),
+  chatSetModel: (provider, modelId, runtimeId) =>
+    request<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>("chat.set_model", { provider, modelId, runtimeId }),
+  chatSetThinking: (level, runtimeId) => request<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>("chat.set_thinking", { level, runtimeId }),
   chatSetConfigOption: (configId, value) =>
     request<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>("chat.set_config_option", { configId, value }),
   chatCompact: (customInstructions) =>

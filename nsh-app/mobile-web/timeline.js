@@ -1,4 +1,4 @@
-import { button, clip, display, el, icon, uid } from "./ui.js";
+import { action, button, clip, display, el, icon, input, uid } from "./ui.js";
 
 // Small, non-HTML Markdown dialect. Even links/images stay inert: no automatic network access.
 function inline(node, text) {
@@ -11,16 +11,44 @@ function inline(node, text) {
 	node.append(display(text.slice(start)));
 	return node;
 }
-function codeBlock(language, text) {
-	const code = el("code", "", text);
-	const copy = button("复制代码", async () => {
-		try { await navigator.clipboard.writeText(code.textContent); copy.textContent = "已复制"; }
-		catch { copy.textContent = "请手动复制"; }
+function copyButton(label, read) {
+	let timer;
+	const copy = button(label, async () => {
+		clearTimeout(timer);
+		copy.disabled = true;
+		try {
+			await navigator.clipboard.writeText(read());
+			copy.textContent = "已复制";
+			copy.className = "copied";
+		} catch {
+			copy.textContent = "请手动复制";
+			copy.className = "copy-failed";
+		}
+		copy.disabled = false;
+		timer = setTimeout(() => { copy.textContent = "复制"; copy.className = ""; }, 1800);
 	}, "", "复制");
-	return el("div", "snippet", el("div", "row", clip(language || "code"), copy), el("pre", "", code));
+	copy.setAttribute("aria-live", "polite");
+	return copy;
 }
-function markdown(source) {
+
+// Keep each fence's controls across deltas, including while the code itself is still growing.
+function codeBlock(language, text, previous) {
+	const title = language || "code";
+	if (previous && previous.querySelector(".clip").title === title) {
+		const code = previous.querySelector("code");
+		if (code.textContent !== text) code.textContent = text;
+		return previous;
+	}
+	const code = el("code", "", text);
+	const pre = el("pre", "", code);
+	const wrap = button("自动折行", () => wrap.setAttribute("aria-pressed", String(pre.classList.toggle("wrap"))), "", "折行");
+	wrap.setAttribute("aria-pressed", "false");
+	const copy = copyButton("复制代码", () => code.textContent);
+	return el("div", "snippet", el("div", "row tight", clip(title), wrap, copy), pre);
+}
+function markdown(source, snippets) {
 	const body = el("div", "markdown");
+	let snippet = 0;
 	const lines = display(source).split(/\r?\n/);
 	let group;
 	for (let i = 0; i < lines.length; i++) {
@@ -29,7 +57,7 @@ function markdown(source) {
 		if (fence) {
 			const start = ++i;
 			while (i < lines.length && !lines[i].trimStart().startsWith(fence[1])) i++;
-			body.append(codeBlock(fence[2].trim(), lines.slice(start, i).join("\n")));
+			body.append(codeBlock(fence[2].trim(), lines.slice(start, i).join("\n"), snippets?.[snippet++]));
 			group = null;
 			continue;
 		}
@@ -60,45 +88,169 @@ function markdown(source) {
 	return body;
 }
 
-function disclosure(block) {
+// A closed thought can receive hundreds of deltas before its first expansion.
+function renderThought(details, block) {
+	const content = details.lastChild;
+	if (details.open) {
+		content.replaceChildren(markdown(block.text, details.snippets || content.querySelectorAll(".snippet")));
+		details.snippets = undefined;
+	} else if (content.firstChild) {
+		details.snippets = detachSnippets(content);
+		content.replaceChildren();
+	}
+}
+
+function disclosure(block, previous) {
 	const think = block.type === "thinking";
+	if (think && previous) {
+		renderThought(previous, block);
+		return previous;
+	}
 	const title = think ? "思考过程" : block.name || "工具";
 	const status = think ? "" : block.isError ? "失败" : !block.done ? "执行中" : block.durationMs != null ? `${block.durationMs} ms` : "完成";
 	const summary = el("summary", "row", icon(think ? "think" : "tool"), el("strong", "", title),
 		clip(!think && block.summary !== title ? block.summary : ""), el("span", block.isError ? "danger" : "", status), icon("down"));
 	const content = el("div", "detail");
-	if (think) content.append(markdown(block.text));
-	else {
+	const details = el("details", think ? "thought" : "tool", summary, content);
+	if (think) {
+		details.ontoggle = () => renderThought(details, details.block);
+	} else {
 		if (block.args != null) content.append(el("pre", "", JSON.stringify(block.args, null, 2)));
 		if (block.result) content.append(el("pre", "", block.result));
 		if (!content.childElementCount) content.append(el("p", "", block.summary || title));
+		if (previous?.open) details.open = true;
 	}
-	return el("details", think ? "thought" : "tool", summary, content);
+	return details;
 }
 
-function render(item, node) {
-	if (item.kind === "user") {
-		node.replaceChildren(el("div", "bubble", item.text));
-		for (const image of item.images || []) {
-			if (!/^image\/(png|jpeg|webp)$/.test(image.mimeType)) continue;
-			node.firstChild.append(Object.assign(el("img"), { alt: "附图", src: `data:${image.mimeType};base64,${image.data}` }));
+// Live echoes encode attachments as separate lines. Keep literal mentions in the user's prose.
+function userText(item) {
+	const text = display(item.text);
+	let remaining = item.imageCount || item.images?.length;
+	if (!remaining || !text.includes("[图片]")) return text;
+	return text.split(/\r?\n/).filter(line => {
+		if (!remaining || line.trim() !== "[图片]") return true;
+		remaining--;
+		return false;
+	}).join("\n");
+}
+
+// Decide before parsing Markdown. A delta beyond the preview need not touch the DOM.
+function updateFold(item) {
+	const { fold, expanded, copyText } = item;
+	const label = expanded ? "收起" : "展开全文";
+	if (fold.title !== label || !fold.hasAttribute("aria-expanded")) {
+		fold.title = fold.textContent = label;
+		fold.setAttribute("aria-label", label);
+		fold.setAttribute("aria-expanded", String(expanded));
+	}
+	if (expanded) return;
+	const preview = item.preview ||= el("div", "message-preview");
+	const prefix = copyText.slice(0, 600);
+	if (preview.textContent !== prefix) preview.textContent = prefix;
+	return preview;
+}
+
+// Actions read the latest full text, never DOM labels, image captions or the clamped preview.
+function actions(item, text, reuse) {
+	item.copyText = text;
+	if (!text.trim()) {
+		item.actions?.remove();
+		return;
+	}
+	if (!item.actions) {
+		item.actions = el("div", "row tight message-actions", copyButton("复制消息", () => item.copyText));
+		if (typeof reuse === "function") item.actions.append(button("重新编辑", () => reuse(item.copyText)));
+	}
+	if (!item.actions.parentNode) item.node.append(item.actions);
+	if (text.length > 600 || text.split("\n", 13).length > 12) {
+		if (!item.fold) {
+			item.expanded = !!item.streaming;
+			item.fold = button("展开全文", () => {
+				item.openedByFind = false;
+				toggleFold(item);
+			});
+			item.actions.prepend(item.fold);
 		}
-		if (item.imageCount && !item.images?.length && !item.text?.includes("[图片]")) node.firstChild.append(el("p", "meta", `${item.imageCount} 张图片`));
-	} else if (item.kind === "notice") node.replaceChildren(el("p", item.tone === "danger" ? "danger" : "meta", item.text));
-	else {
-		const blocks = item.blocks?.length ? item.blocks : item.text ? [{ type: "text", text: item.text }] : [];
-		const previous = [...node.children];
-		blocks.forEach((block, index) => {
-			const old = previous[index];
-			if (old?.block === block) return;
-			const next = block.type === "text" ? markdown(block.text) : disclosure(block);
-			if (old?.open && next.localName === "details") next.open = true;
+		if (item.fold.hidden) item.fold.hidden = false;
+		return updateFold(item);
+	}
+	if (item.fold && !item.fold.hidden) item.fold.hidden = true;
+}
+
+function toggleFold(item) {
+	item.expanded = !item.expanded;
+	if (item.kind === "user") item.bubble.firstChild.replaceWith(updateFold(item) || el("div", "", item.copyText));
+	else renderAssistant(item);
+}
+
+// Keep only the fence controls while folded, not the old Markdown tree or code payload.
+function detachSnippets(part) {
+	const snippets = part.querySelectorAll(".snippet");
+	if (!snippets.length) return;
+	for (const snippet of snippets) {
+		snippet.remove();
+		snippet.querySelector("code").textContent = "";
+	}
+	return snippets;
+}
+
+function renderAssistant(item) {
+	const { node, blocks = [] } = item;
+	const text = blocks.filter(b => b.type === "text").map(b => display(b.text)).filter(value => value.trim()).join("\n\n");
+	const preview = actions(item, text);
+	// Snapshots may insert tools or thinking ahead of already interactive prose.
+	const previous = item.parts || new Map();
+	const counts = new Map();
+	item.parts = new Map();
+	let index = 0;
+	for (const block of blocks) {
+		const { type } = block;
+		const ordinal = counts.get(type) || 0;
+		counts.set(type, ordinal + 1);
+		if (preview && type === "text") {
+			if (!ordinal) {
+				if (node.children[index] !== preview) node.insertBefore(preview, node.children[index] || null);
+				index++;
+			}
+			continue;
+		}
+		const key = type === "tool" && block.id ? `tool-id:${block.id}` : `${type}:${ordinal}`;
+		const old = previous.get(key);
+		previous.delete(key);
+		let next = old;
+		if (old?.block !== block) {
+			if (type === "text") {
+				next = old && old.block.text === block.text ? old : markdown(block.text, old?.querySelectorAll(".snippet") || item.snippets?.get(key));
+			} else {
+				next = disclosure(block, old);
+			}
 			next.block = block;
-			if (old) old.replaceWith(next);
-			else node.append(next);
-		});
-		for (const old of previous.slice(blocks.length)) old.remove();
-		if (item.errorMessage) node.append(el("p", "danger", item.errorMessage));
+			if (old !== next) old?.replaceWith(next);
+		}
+		if (node.children[index] !== next) node.insertBefore(next, node.children[index] || null);
+		index++;
+		item.parts.set(key, next);
+	}
+	for (const [key, old] of previous) {
+		if (preview && old.block.type === "text") {
+			const snippets = detachSnippets(old);
+			if (snippets) (item.snippets ||= new Map()).set(key, snippets);
+		}
+		old.remove();
+	}
+	if (!preview) {
+		item.preview?.remove();
+		item.snippets = undefined;
+	}
+	if (item.errorMessage !== item.error?.message) {
+		item.error?.remove();
+		item.error = undefined;
+		if (item.errorMessage) {
+			item.error = el("p", "danger", item.errorMessage);
+			item.error.message = item.errorMessage;
+			node.insertBefore(item.error, item.actions?.parentNode ? item.actions : null);
+		}
 	}
 }
 
@@ -115,15 +267,167 @@ function mergeBlocks(previous, incoming) {
 	previous.forEach((block, index) => { if (block.type === "tool" && tools.delete(block.id)) merged.splice(index, 0, block); });
 	return merged;
 }
+// Inspect only the selected message's rendered prose. Markdown syntax may span nodes, so the row is always marked too.
+function revealMatch(item, query, jump = true) {
+	if (jump && item.fold && !item.fold.hidden && !item.expanded) {
+		item.openedByFind = true;
+		toggleFold(item);
+	}
+	item.node.classList.add("find-current");
+	const walker = document.createTreeWalker(item.node, NodeFilter.SHOW_TEXT);
+	for (let node; (node = walker.nextNode());) {
+		if (node.parentElement.closest("details, .danger, button, .snippet .row")) continue;
+		const index = node.data.toLowerCase().indexOf(query);
+		if (index < 0 || index + query.length > node.length) continue;
+		const range = new Range();
+		range.setStart(node, index);
+		range.setEnd(node, index + query.length);
+		if (CSS.highlights) CSS.highlights.set("message-hit", new Highlight(range));
+		if (!jump) return;
+		const thread = item.node.closest(".thread");
+		const target = range.getBoundingClientRect();
+		const viewport = thread.getBoundingClientRect();
+		thread.scrollTop += target.top - viewport.top - Math.max(0, (viewport.height - target.height) / 2);
+		return;
+	}
+	if (jump) item.node.scrollIntoView({ block: "start" });
+}
+
+// Keep matches as row references, never extra previews, DOM copies, or a persistent index of conversation text.
+function messageFinder(getRows) {
+	const field = input("查找已加载消息", "search");
+	Object.assign(field, { maxLength: 128, spellcheck: false, enterKeyHint: "search", autocapitalize: "off" });
+	const count = el("span", "meta");
+	count.role = "status";
+	const previous = action("down", "上一条匹配", () => move(-1));
+	previous.classList.add("find-previous");
+	const next = action("down", "下一条匹配", () => move(1));
+	const toggle = action("search", "查找消息", () => {
+		if (!bar.hidden) return close();
+		bar.hidden = false;
+		toggle.setAttribute("aria-expanded", "true");
+		field.focus();
+	});
+	const bar = el("div", "row message-find", field, count, previous, next, action("close", "关闭查找", () => close()));
+	bar.role = "search";
+	let query = "", matches = [], selected;
+	function clear(collapse) {
+		if (!selected) return;
+		selected.node.classList.remove("find-current");
+		CSS.highlights?.delete("message-hit");
+		if (collapse && selected.openedByFind && selected.expanded) toggleFold(selected);
+		selected.openedByFind = false;
+		selected = undefined;
+	}
+	function status() {
+		previous.disabled = next.disabled = matches.length < 2;
+		count.textContent = !query ? "" : matches.length ? `${matches.indexOf(selected) + 1}/${matches.length}` : "无匹配";
+	}
+	function select(item) {
+		if (item !== selected) clear(true);
+		selected = item;
+		if (selected) revealMatch(selected, query);
+		status();
+	}
+	function move(step) {
+		if (matches.length) select(matches[(matches.indexOf(selected) + step + matches.length) % matches.length]);
+	}
+	const matchesQuery = item => item.copyText?.toLowerCase().includes(query);
+	// Streaming updates should only search changed bodies, without moving the reader.
+	function refresh(changed) {
+		if (!query) return;
+		let modified = false;
+		const hits = new Set(matches);
+		for (const item of changed) {
+			if (hits.has(item) === !!matchesQuery(item)) continue;
+			modified = true;
+			if (!hits.delete(item)) hits.add(item);
+		}
+		if (modified) {
+			matches = getRows().filter(item => hits.has(item));
+			if (!hits.has(selected)) {
+				select(matches.at(-1));
+				return !!selected;
+			}
+			status();
+		}
+		if (selected && changed.has(selected)) revealMatch(selected, query, false);
+	}
+	function close(focus = true) {
+		clear(false);
+		matches = [];
+		query = field.value = "";
+		bar.hidden = true;
+		toggle.setAttribute("aria-expanded", "false");
+		status();
+		if (focus) toggle.focus();
+	}
+	field.oninput = event => {
+		if (event.isComposing) return;
+		const value = field.value.trim().toLowerCase();
+		if (query === value) return;
+		query = value;
+		matches = query ? getRows().filter(matchesQuery) : [];
+		select(matches.at(-1));
+	};
+	field.oncompositionend = field.oninput;
+	bar.onkeydown = event => {
+		if (event.isComposing) return;
+		if (event.key === "Escape") { event.preventDefault(); close(); }
+		if (event.key === "Enter" && event.target === field) { event.preventDefault(); move(event.shiftKey ? -1 : 1); }
+	};
+	close(false);
+	return { toggle, bar, close, refresh, get active() { return !!query; } };
+}
+
 const normalize = text => (text || "").replace(/\[图片\]/g, "").trim();
-export function timeline() {
+export function timeline(reuse) {
 	const feed = el("div", "messages");
 	let rows = [];
+	const finder = messageFinder(() => rows);
 	const dirty = new Set();
+	let observer;
+	function attachment(image) {
+		const img = Object.assign(el("img"), { alt: "附图", decoding: "async", loading: "lazy" });
+		const restore = () => { img.src = `data:${image.mimeType};base64,${image.data}`; };
+		restore();
+		if (typeof IntersectionObserver !== "function" || !("aspectRatio" in img.style)) return img;
+		observer ||= new IntersectionObserver(entries => {
+			for (const { target, isIntersecting } of entries) {
+				const img = target.firstChild;
+				img.hidden = !isIntersecting;
+				if (!isIntersecting) img.removeAttribute("src");
+				else if (!img.hasAttribute("src")) target.restore();
+			}
+		}, { root: feed.closest(".thread"), rootMargin: "480px 0px" });
+		// An img without src can become square. Keep the original capped box across resizes.
+		const box = el("span", "", img);
+		box.restore = restore;
+		img.onload = () => {
+			img.onload = null;
+			if (!feed.contains(box)) return;
+			box.style.setProperty("--image-width", `${img.naturalWidth}px`);
+			box.style.setProperty("--image-ratio", String(img.naturalWidth / img.naturalHeight));
+			observer.observe(box);
+		};
+		return box;
+	}
 	function row(item) {
 		const node = el("article", ["user", "assistant"].includes(item.kind) ? item.kind : "notice");
-		render(item, node);
-		return { ...item, node };
+		const message = { ...item, node };
+		if (item.kind === "assistant" && !item.blocks?.length && item.text) message.blocks = [{ type: "text", text: item.text }];
+		if (item.kind === "user") {
+			const text = userText(item);
+			const bubble = message.bubble = el("div", "bubble");
+			node.append(bubble);
+			bubble.append(actions(message, text, reuse) || el("div", "", text));
+			for (const image of item.images || []) {
+				if (/^image\/(png|jpeg|webp)$/.test(image.mimeType)) bubble.append(attachment(image));
+			}
+			if (item.imageCount && !item.images?.length) bubble.append(el("p", "meta", `${item.imageCount} 张图片`));
+		} else if (item.kind === "notice") node.append(el("p", item.tone === "danger" ? "danger" : "meta", item.text));
+		else renderAssistant(message);
+		return message;
 	}
 	function append(item) {
 		const next = row(item);
@@ -137,6 +441,8 @@ export function timeline() {
 			const cut = items.findLastIndex(item => item.id && item.id === first.id || item.kind === "user" && first.kind === "user");
 			if (cut >= 0 && (items[cut].id === first.id || normalize(items[cut].text) === normalize(first.text) && (items[cut].imageCount || 0) === (first.imageCount || 0))) items = items.slice(0, cut);
 		}
+		observer?.disconnect();
+		finder.close(false);
 		rows = [...items, ...live].map(row);
 		feed.replaceChildren(...rows.map(item => item.node));
 	}
@@ -144,6 +450,7 @@ export function timeline() {
 		const more = items.map(row);
 		feed.prepend(...more.map(item => item.node));
 		rows = more.concat(rows);
+		return finder.refresh(new Set(more));
 	}
 	function current(match) {
 		for (let i = rows.length - 1; i >= 0 && rows[i].kind !== "user"; i--) {
@@ -183,6 +490,7 @@ export function timeline() {
 		});
 	}
 	function apply(events, settled = false) {
+		const added = rows.length;
 		for (const ev of events) {
 			switch (ev.kind) {
 				case "user_message": {
@@ -206,6 +514,7 @@ export function timeline() {
 					const m = assistant(ev.id);
 					m.streaming = false;
 					m.errorMessage = ev.errorMessage;
+					m.stopReason = ev.stopReason;
 					m.blocks = mergeBlocks(m.blocks, ev.blocks);
 					break;
 				}
@@ -220,8 +529,18 @@ export function timeline() {
 			}
 		}
 		if (settled) finish();
-		for (const m of dirty) render(m, m.node);
+		for (const m of dirty) renderAssistant(m);
+		if (finder.active && (dirty.size || rows.length !== added)) {
+			for (let index = added; index < rows.length; index++) dirty.add(rows[index]);
+			finder.refresh(dirty);
+		}
 		dirty.clear();
 	}
-	return { feed, reset, prepend, append, apply };
+	function lastReply() {
+		const item = rows.at(-1);
+		if (item?.kind !== "assistant" || item.streaming || item.errorMessage || item.stopReason && !["stop", "end_turn"].includes(item.stopReason)) return;
+		const last = item.blocks?.at(-1);
+		if (last?.type === "text") return last.text;
+	}
+	return { feed, reset, prepend, append, apply, finder, lastReply };
 }

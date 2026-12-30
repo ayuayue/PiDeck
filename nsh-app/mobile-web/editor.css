@@ -1,0 +1,29 @@
+.editor .edit-path {
+	flex: none; max-height: 20%; margin: 8px var(--edge); overflow-wrap: anywhere;
+	font: var(--control)/1.7 var(--mono); white-space: pre-wrap;
+}
+.editor .edit-body { position: relative; margin: 0 var(--edge); }
+.editor .edit-source, .editor .edit-diff { position: absolute; inset: 0; border-radius: var(--r); background: var(--canvas); }
+.editor .edit-source { border: 1px solid var(--strong); }
+.editor .edit-source:focus-within { border-color: var(--ink); }
+.editor .edit-source :is(pre, textarea) {
+	position: absolute; inset: 0; margin: 0; padding: 12px; width: 100%; height: 100%; max-height: none;
+	font: var(--chat)/24px var(--mono); font-variant-ligatures: none; tab-size: 4; white-space: pre;
+	overflow: auto; overflow-wrap: normal; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.editor .edit-source pre { pointer-events: none; user-select: none; }
+.editor .edit-source textarea { color: transparent; caret-color: var(--ink); outline: none; }
+.editor .edit-source textarea::selection { color: var(--inverse); background: var(--ink); }
+.editor .edit-keyword, .editor .edit-number { color: var(--info); }
+.editor .edit-string { color: var(--success); }
+.editor .edit-comment { color: var(--muted); }
+.editor .edit-diff { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; overscroll-behavior: contain; }
+.editor .edit-diff span { display: block; padding: 4px 8px; }
+.editor .edit-message { flex: none; margin: 8px var(--edge) 0; font-size: var(--control); }
+.editor .edit-message:empty, .editor .edit-actions:empty, .editor .edit-body:empty { display: none; }
+.editor .edit-actions { flex: none; margin: 8px var(--edge); justify-content: flex-end; }
+.editor .edit-actions .meta { overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+	.editor .edit-source pre { display: none; }
+	.editor .edit-source textarea { color: CanvasText; }
+}

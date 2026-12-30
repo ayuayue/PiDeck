@@ -2904,6 +2904,7 @@ struct SharedState {
     planning: bool,
     dialogs: VecDeque<Value>,
     stats: LiveStats,
+    task_clock: crate::model::TaskClock,
 }
 
 impl SharedState {
@@ -2935,6 +2936,7 @@ impl SharedState {
             planning: false,
             dialogs: VecDeque::new(),
             stats: LiveStats::default(),
+            task_clock: Default::default(),
         }
     }
 
@@ -2961,6 +2963,7 @@ impl SharedState {
             }
             Some("agent_start") | Some("assistant_start") => {
                 self.has_user_activity = true;
+                if !self.streaming { self.task_clock.begin(); }
                 self.streaming = true;
                 self.status = "streaming".to_owned();
                 self.error = None;
@@ -2975,6 +2978,7 @@ impl SharedState {
                 {
                     let _ = learning.commit("pi", self.session_id.as_deref());
                 }
+                self.task_clock.finish();
                 self.dialogs.clear();
                 self.streaming = false;
                 self.status = "ready".to_owned();
@@ -3046,6 +3050,7 @@ impl SharedState {
 
     fn finish_local_prompt(&mut self) {
         self.learning = None;
+        self.task_clock = Default::default();
         self.streaming = false;
         self.live_turn.clear();
         self.stats.turns = self.stats.turns.saturating_sub(1);
@@ -3949,6 +3954,7 @@ pub fn send(body: &Value) -> Result<Value, String> {
         shared.assistant_succeeded = false;
         shared.live_turn.begin_user(&prompt_text, prompt_images);
         shared.stats.on_user_send();
+        shared.task_clock.begin();
         shared.updated_at = now_ms();
     }
     let response = engine.request(prompt, Duration::from_secs(30));

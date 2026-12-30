@@ -1,0 +1,386 @@
+package app.pideck.remote;
+
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.provider.MediaStore;
+import android.webkit.WebChromeClient.FileChooserParams;
+import android.webkit.WebView;
+import android.widget.EditText;
+import android.widget.Switch;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+import java.util.ArrayList;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35)
+public class WorkspaceTest {
+    private static final String ORIGIN = "https://desk.lab.ts.net:18443/";
+    private static final String POST = Manifest.permission.POST_NOTIFICATIONS;
+    private ActivityController<MainActivity> controller;
+    private MainActivity activity;
+    private NotificationManager manager;
+    private Switch toggle;
+    private WebView web;
+    private final ArrayList<Uri[]> results = new ArrayList<>();
+
+    @Before public void setup() {
+        controller = Robolectric.buildActivity(MainActivity.class).setup();
+        activity = controller.get();
+        manager = activity.getSystemService(NotificationManager.class);
+        toggle = activity.findViewById(R.id.reminders);
+    }
+
+    @After public void close() { controller.close(); }
+
+    private void open() {
+        ((EditText) activity.findViewById(R.id.address)).setText(ORIGIN);
+        activity.findViewById(R.id.connect).performClick();
+        web = MainActivityTest.findWebView(activity.findViewById(android.R.id.content));
+        web.getWebViewClient().onPageFinished(web, ORIGIN);
+    }
+
+    private void download(boolean main, boolean gesture, boolean redirect) {
+        assertTrue(web.getWebViewClient().shouldOverrideUrlLoading(web, new android.webkit.WebResourceRequest() {
+            @Override public Uri getUrl() { return Uri.parse("pideck-download://save?projectId=p&path=a%2Fb.txt"); }
+            @Override public boolean isForMainFrame() { return main; }
+            @Override public boolean isRedirect() { return redirect; }
+            @Override public boolean hasGesture() { return gesture; }
+            @Override public String getMethod() { return "GET"; }
+            @Override public java.util.Map<String, String> getRequestHeaders() { return java.util.Collections.emptyMap(); }
+        }));
+    }
+
+    private void login() {
+        android.webkit.CookieManager.getInstance().setCookie(ORIGIN, "__Host-pideck=" + "z".repeat(43) + "; Secure; HttpOnly; Path=/");
+    }
+
+    @Test public void downloadRequiresGestureAndCurrentMainPageAndCancellationFreesPicker() {
+        open();
+        login();
+        download(false, true, false);
+        download(true, false, false);
+        download(true, true, true);
+        web.loadUrl("https://other.lab.ts.net:18443/");
+        download(true, true, false);
+        web.loadUrl(ORIGIN);
+        assertNull(shadowOf(activity).getNextStartedActivityForResult());
+        download(true, true, false);
+        var pick = shadowOf(activity).getNextStartedActivityForResult();
+        assertNotNull(pick);
+        assertEquals(DocumentSave.FIRST_REQUEST, pick.requestCode);
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, pick.intent.getAction());
+        assertEquals("application/octet-stream", pick.intent.getType());
+        assertEquals("b.txt", pick.intent.getStringExtra(Intent.EXTRA_TITLE));
+        assertNull(pick.intent.getData());
+        assertFalse(choose(false));
+        download(true, true, false);
+        assertNull(shadowOf(activity).getNextStartedActivityForResult());
+        controller.pause().stop();
+        activity.onActivityResult(pick.requestCode, MainActivity.RESULT_CANCELED, null);
+        controller.restart().start().resume();
+        assertTrue(choose(false));
+    }
+
+    @Test public void lockAndNavigationDropDownloadResults() {
+        open();
+        login();
+        download(true, true, false);
+        assertNotNull(shadowOf(activity).getNextStartedActivityForResult());
+        activity.getSharedPreferences("remote", 0).edit().putBoolean("lock", true).commit();
+        controller.pause().stop();
+        activity.onActivityResult(DocumentSave.FIRST_REQUEST, MainActivity.RESULT_OK, new Intent().setData(Uri.parse("file:///local")));
+        controller.restart().start().resume();
+        assertFalse(activity.unlocked());
+        web.getWebViewClient().onPageStarted(web, ORIGIN, null);
+        web.getWebViewClient().onPageFinished(web, ORIGIN);
+        download(true, true, false);
+        assertNull(shadowOf(activity).getNextStartedActivityForResult());
+    }
+
+    @Test public void stalePickerResultCannotConsumeNewDownloadAfterNavigation() {
+        open();
+        login();
+        download(true, true, false);
+        int first = shadowOf(activity).getNextStartedActivityForResult().requestCode;
+        web.getWebViewClient().onPageStarted(web, ORIGIN, null);
+        web.getWebViewClient().onPageFinished(web, ORIGIN);
+        download(true, true, false);
+        int second = shadowOf(activity).getNextStartedActivityForResult().requestCode;
+        assertNotEquals(first, second);
+        controller.pause();
+        activity.onActivityResult(first, MainActivity.RESULT_CANCELED, null);
+        controller.resume();
+        assertFalse(choose(false));
+        controller.pause();
+        activity.onActivityResult(second, MainActivity.RESULT_CANCELED, null);
+        controller.resume();
+        assertTrue(choose(false));
+    }
+
+    @Test public void changedLoginAndInvalidSaveDestinationsNeverStartTransfer() {
+        open();
+        login();
+        for (String url : new String[]{"file:///local", "content://" + activity.getPackageName() + ".photos/x", "content://documents/x"}) {
+            download(true, true, false);
+            var pick = shadowOf(activity).getNextStartedActivityForResult();
+            assertNotNull(pick);
+            controller.pause().stop();
+            if (url.endsWith("documents/x")) android.webkit.CookieManager.getInstance().removeAllCookie();
+            activity.onActivityResult(pick.requestCode, MainActivity.RESULT_OK,
+                    new Intent().setData(Uri.parse(url)).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+            controller.restart().start().resume();
+        }
+        assertEquals(activity.getString(R.string.download_denied), org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+        assertTrue(choose(false));
+    }
+
+    private void title(String value) { web.getWebChromeClient().onReceivedTitle(web, value); }
+
+    @Test public void deniedOrDisabledNotificationsStayOff() {
+        assertFalse(toggle.isChecked());
+        assertNull(shadowOf(activity).getLastRequestedPermission());
+        toggle.performClick();
+        var request = shadowOf(activity).getLastRequestedPermission();
+        assertArrayEquals(new String[]{POST}, request.requestedPermissions);
+        activity.onRequestPermissionsResult(request.requestCode, new String[]{POST}, new int[]{PackageManager.PERMISSION_DENIED});
+        assertFalse(toggle.isChecked());
+        shadowOf(activity.getApplication()).grantPermissions(POST);
+        toggle.performClick();
+        assertTrue(toggle.isChecked());
+        toggle.performClick();
+        open();
+        controller.pause().stop();
+        title("等待确认 · PiDeck");
+        assertEquals(0, manager.getActiveNotifications().length);
+    }
+
+    @Test public void onlyExactBackgroundTitlesPostPrivateLocalStatusAndResumeClears() {
+        toggle.performClick();
+        var request = shadowOf(activity).getLastRequestedPermission();
+        shadowOf(activity.getApplication()).grantPermissions(POST);
+        activity.onRequestPermissionsResult(request.requestCode, new String[]{POST}, new int[]{PackageManager.PERMISSION_GRANTED});
+        assertTrue(toggle.isChecked());
+        open();
+        title("等待确认 · PiDeck");
+        assertEquals(0, manager.getActiveNotifications().length);
+        controller.pause().stop();
+        title("等待确认 · PiDeck private");
+        assertEquals(0, manager.getActiveNotifications().length);
+        web.loadUrl("https://other.lab.ts.net:18443/");
+        title("等待确认 · PiDeck");
+        assertEquals(0, manager.getActiveNotifications().length);
+        web.loadUrl(ORIGIN);
+        for (String text : new String[]{"等待确认", "回复已完成", "回复中断", "已停止生成"}) {
+            title(text + " · PiDeck");
+            assertEquals(1, manager.getActiveNotifications().length);
+            Notification n = manager.getActiveNotifications()[0].getNotification();
+            assertEquals(Notification.VISIBILITY_SECRET, n.visibility);
+            assertTrue((n.flags & Notification.FLAG_LOCAL_ONLY) != 0);
+            assertEquals(activity.getString(R.string.app_name), n.extras.getCharSequence(Notification.EXTRA_TITLE));
+            assertEquals(text, n.extras.getCharSequence(Notification.EXTRA_TEXT));
+            assertTrue(n.contentIntent.isImmutable());
+            Intent intent = shadowOf(n.contentIntent).getSavedIntent();
+            assertEquals(MainActivity.class.getName(), intent.getComponent().getClassName());
+            assertTrue((intent.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0);
+            assertNull(intent.getData());
+            assertNull(intent.getExtras());
+        }
+        title("PiDeck");
+        assertEquals(0, manager.getActiveNotifications().length);
+        title("等待确认 · PiDeck");
+        assertEquals(1, manager.getActiveNotifications().length);
+        controller.restart().start().resume();
+        assertEquals(0, manager.getActiveNotifications().length);
+        shadowOf(activity.getApplication()).denyPermissions(POST);
+        controller.pause().stop();
+        title("回复中断 · PiDeck");
+        assertEquals(0, manager.getActiveNotifications().length);
+    }
+
+    @Test public void notificationReturnKeepsDeviceLockAndExistingWorkspace() {
+        shadowOf(activity.getApplication()).grantPermissions(POST);
+        toggle.performClick();
+        activity.getSharedPreferences("remote", 0).edit().putBoolean("lock", true).commit();
+        open();
+        controller.pause().stop();
+        title("等待确认 · PiDeck");
+        Notification notice = manager.getActiveNotifications()[0].getNotification();
+        controller.newIntent(shadowOf(notice.contentIntent).getSavedIntent()).restart().start().resume();
+        assertFalse(activity.unlocked());
+        assertFalse(web.isShown());
+        assertSame(web, MainActivityTest.findWebView(activity.findViewById(android.R.id.content)));
+        assertEquals(0, manager.getActiveNotifications().length);
+    }
+
+    private boolean choose(boolean camera) {
+        return choose(camera, false);
+    }
+
+    private boolean choose(boolean camera, boolean document) {
+        return web.getWebChromeClient().onShowFileChooser(web, results::add, new FileChooserParams() {
+            @Override public int getMode() { return camera || document ? MODE_OPEN : MODE_OPEN_MULTIPLE; }
+            @Override public String[] getAcceptTypes() { return new String[]{document ? "" : "image/*"}; }
+            @Override public boolean isCaptureEnabled() { return camera; }
+            @Override public CharSequence getTitle() { return null; }
+            @Override public String getFilenameHint() { return null; }
+            @Override public Intent createIntent() { throw new AssertionError(); }
+        });
+    }
+
+    private void returnFile(Intent data) {
+        controller.pause().stop();
+        activity.onActivityResult(Workspace.PICK, MainActivity.RESULT_OK, data);
+        controller.restart().start().resume();
+    }
+
+    @Test public void projectUploadAllowsOneDocumentAndDoesNotChangeChatPicker() {
+        open();
+        Uri file = Uri.parse("content://documents/file.txt");
+        assertTrue(choose(false, true));
+        Intent picker = shadowOf(activity).getNextStartedActivityForResult().intent;
+        assertEquals("*/*", picker.getType());
+        assertFalse(picker.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, true));
+        assertFalse(picker.hasExtra(Intent.EXTRA_MIME_TYPES));
+        returnFile(new Intent().setData(file));
+        assertArrayEquals(new Uri[]{file}, results.get(0));
+        assertTrue(choose(false, true));
+        var clip = android.content.ClipData.newRawUri("a", file);
+        clip.addItem(new android.content.ClipData.Item(file));
+        Intent multiple = new Intent();
+        multiple.setClipData(clip);
+        returnFile(multiple);
+        assertNull(results.get(1));
+        assertTrue(choose(false));
+        returnFile(new Intent().setData(file));
+        assertNull(results.get(2));
+    }
+
+    private Uri capture() {
+        assertTrue(choose(true));
+        var started = shadowOf(activity).getNextStartedActivityForResult();
+        Intent intent = started.intent;
+        assertEquals(Workspace.CAMERA, started.requestCode);
+        assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, intent.getAction());
+        Uri uri = intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT);
+        assertEquals("content", uri.getScheme());
+        assertEquals(activity.getPackageName() + ".photos", uri.getAuthority());
+        assertEquals(1, intent.getClipData().getItemCount());
+        assertEquals(uri, intent.getClipData().getItemAt(0).getUri());
+        assertEquals(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.getFlags());
+        return uri;
+    }
+
+    private void returned(int result, Intent data) {
+        controller.pause().stop();
+        activity.onActivityResult(Workspace.CAMERA, result, data);
+        controller.restart().start().resume();
+    }
+
+    @Test public void deniedCameraDoesNotBreakDocumentPicker() {
+        open();
+        assertTrue(web.getSettings().getUserAgentString().endsWith(" PiDeckRemote/2"));
+        assertTrue(choose(true));
+        var request = shadowOf(activity).getLastRequestedPermission();
+        assertArrayEquals(new String[]{Manifest.permission.CAMERA}, request.requestedPermissions);
+        activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions, new int[]{PackageManager.PERMISSION_DENIED});
+        assertNull(results.get(0));
+        assertTrue(choose(false));
+        var intent = shadowOf(activity).getNextStartedActivityForResult().intent;
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, intent.getAction());
+        assertTrue(intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
+    }
+
+    @Test public void cancelledAndEmptyCapturesDeleteOutputAndDoNotTrustReturnedData() {
+        shadowOf(activity.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        open();
+        for (int code : new int[]{MainActivity.RESULT_CANCELED, MainActivity.RESULT_OK}) {
+            Uri output = capture();
+            assertFalse(choose(true));
+            returned(code, new Intent().setData(Uri.parse("content://other/photo")));
+            assertNull(results.get(results.size() - 1));
+            assertFalse(photo(output).exists());
+        }
+        assertEquals(2, results.size());
+    }
+
+    private java.io.File photo(Uri uri) {
+        return new java.io.File(activity.getCacheDir(), "photos/" + uri.getLastPathSegment());
+    }
+
+    @Test public void cameraGrantStartsCaptureAndNavigationDropsStaleResult() {
+        open();
+        assertTrue(choose(true));
+        var request = shadowOf(activity).getLastRequestedPermission();
+        shadowOf(activity.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions, new int[]{PackageManager.PERMISSION_GRANTED});
+        Intent intent = shadowOf(activity).getNextStartedActivityForResult().intent;
+        assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, intent.getAction());
+        Uri output = intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT);
+        assertTrue(photo(output).exists());
+        web.getWebViewClient().onPageStarted(web, ORIGIN, null);
+        assertFalse(photo(output).exists());
+        returned(MainActivity.RESULT_OK, null);
+        assertEquals(1, results.size());
+        assertNull(results.get(0));
+    }
+
+    @Test public void providerServesOnlyExactLiveOutputAndSealsBeforeUnlock() throws Exception {
+        shadowOf(activity.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        open();
+        Uri output = capture();
+        CameraPhoto provider = new CameraPhoto();
+        assertEquals("image/jpeg", provider.getType(output));
+        assertThrows(java.io.FileNotFoundException.class, () -> provider.openFile(Uri.withAppendedPath(output, "other"), "rw"));
+        assertThrows(java.io.FileNotFoundException.class, () -> provider.openFile(output.buildUpon().query("extra").build(), "r"));
+        try (var fd = provider.openFile(output, "w")) { assertNotNull(fd); }
+        controller.pause().stop();
+        activity.onActivityResult(Workspace.CAMERA, MainActivity.RESULT_OK, null);
+        assertThrows(java.io.FileNotFoundException.class, () -> provider.openFile(output, "w"));
+        assertTrue(results.isEmpty());
+        controller.restart().start().resume();
+        assertNull(results.get(0));
+        assertNull(provider.getType(output));
+        assertThrows(java.io.FileNotFoundException.class, () -> provider.openFile(output, "r"));
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void jpegSurvivesFurtherPicksButLockedResultWaitsAndCloseDeletesBoth() throws Exception {
+        shadowOf(activity.getApplication()).grantPermissions(Manifest.permission.CAMERA);
+        open();
+        Uri first = capture();
+        try (var stream = new java.io.FileOutputStream(photo(first))) {
+            assertTrue(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, stream));
+        }
+        returned(MainActivity.RESULT_OK, new Intent().setData(Uri.parse("content://other/photo")));
+        assertArrayEquals(new Uri[]{first}, results.get(0));
+        Uri second = capture();
+        java.nio.file.Files.copy(photo(first).toPath(), photo(second).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        activity.getSharedPreferences("remote", 0).edit().putBoolean("lock", true).commit();
+        returned(MainActivity.RESULT_OK, null);
+        assertFalse(activity.unlocked());
+        assertEquals(1, results.size());
+        assertTrue(photo(first).exists());
+        controller.pause().stop().destroy();
+        assertNull(results.get(1));
+        assertNull(new CameraPhoto().getType(first));
+        assertFalse(photo(first).exists());
+        assertFalse(photo(second).exists());
+    }
+}

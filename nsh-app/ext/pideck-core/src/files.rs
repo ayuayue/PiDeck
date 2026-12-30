@@ -31,7 +31,7 @@ const IGNORED_DIRS: &[&str] = &[
     ".DS_Store",
 ];
 
-fn is_ignored(name: &str) -> bool {
+pub(crate) fn is_ignored(name: &str) -> bool {
     IGNORED_DIRS.contains(&name)
 }
 
@@ -115,7 +115,7 @@ pub fn list_tree(root: &Path, rel: &str) -> Result<Value, String> {
 }
 
 /// 仅匹配文件头，不依赖扩展名；PDF 等二进制格式的开头可能完全是文本。
-fn binary_format(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn binary_format(bytes: &[u8]) -> Option<&'static str> {
     const SIGNATURES: &[(&[u8], &str)] = &[
         (b"%PDF-", "PDF"),
         (b"PK\x03\x04", "ZIP"),
