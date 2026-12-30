@@ -2158,6 +2158,11 @@ fn permission_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
     Ok(json!({ "ok": true }))
 }
 
+pub fn interrupt(id: u64) -> Result<Value, String> {
+    let engine = remote::desktop_by_id(id).ok_or("原 ACP 会话已关闭，请重新打开")?;
+    abort_for(&engine)
+}
+
 pub fn abort() -> Result<Value, String> {
     let Some(engine) = desktop() else { return Ok(json!({ "ok": true })) };
     abort_for(&engine)

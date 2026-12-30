@@ -2203,7 +2203,12 @@ const api: PideckApi = {
       commands,
     };
   },
-  chatSend: async (message) => {
+  chatSend: async (message, images, runtimeId, backend, streamingBehavior) => {
+    if (streamingBehavior === "steer") {
+      if (backend !== "pi" || runtimeId !== fixtureActiveRuntimeId || !liveState.streaming) throw new Error("当前无法插入消息");
+      chatEvents.push({ kind: "user_message", id: `steer-${chatEvents.length}`, text: message, imageCount: images?.length });
+      return { ok: true, disposition: "queued" };
+    }
     if (message === "/plan" || message === "/plan on" || message === "/plan off") {
       liveState = { ...liveState, planning: message !== "/plan off" };
       return { ok: true, disposition: "handled" };
@@ -2343,7 +2348,8 @@ const api: PideckApi = {
     }
     return { ok: true };
   },
-  chatAbort: async (runtimeId) => {
+  chatAbort: async (runtimeId, acpEngineId) => {
+    if (acpEngineId !== undefined && acpEngineId !== engineId) throw new Error("原 ACP 会话已关闭，请重新打开");
     if (
       runtimeId !== undefined &&
       fixtureBackgroundRuntime &&

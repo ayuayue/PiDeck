@@ -6,6 +6,9 @@ import { createWorkbench } from "../ui/workbench";
 
 const wb = createWorkbench({
   ...coreApi,
+  async chatSend(_text, _images, id, backend, mode) {
+    return { ok: id === 7 && backend === "pi" && mode === "steer" };
+  },
   async savePaste(text) {
     if (text.startsWith("写入失败")) throw new Error("unavailable");
     return "paste-0123456789abcdef0123.txt";
@@ -22,6 +25,7 @@ wb.projects.set([{
 }]);
 wb.selectedProjectId.set("alpha");
 wb.selectedSessionId.set("a");
+wb.chat.runtimeId.set(7);
 wb.chat.streaming.set(true);
 wb.timeline.set([
   { id: "1", kind: "user", text: "第一条" },

@@ -6,6 +6,8 @@ export interface QueuedMessage {
   images: ChatImage[];
   id: number;
   text: string;
+  editingText?: string;
+  submitting?: boolean;
 }
 
 /** 草稿只在工作台内存中保存。首页和未落盘的新会话共用项目草稿，已有会话按稳定 ID 隔离。 */
@@ -81,8 +83,20 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
     enqueue(text: string, images: ChatImage[]) {
       setQueue(key(), [...queued(), { id: ++nextId, text, images }]);
     },
+    updateQueued(id: number, patch: Partial<Pick<QueuedMessage, "text" | "editingText" | "submitting">>) {
+      setQueue(key(), queued().map((item) => item.id === id ? { ...item, ...patch } : item));
+    },
+    // pi 的确认可能晚于切换会话或首发草稿迁移。队列 ID 在工作台内唯一。
+    finishSubmission(id: number, accepted: boolean) {
+      for (const [owner, items] of queues()) {
+        if (!items.some((item) => item.id === id)) continue;
+        setQueue(owner, accepted ? items.filter((item) => item.id !== id)
+          : items.map((item) => item.id === id ? { ...item, submitting: false } : item));
+        return;
+      }
+    },
     remove(id: number) {
-      setQueue(key(), queued().filter((item) => item.id !== id));
+      setQueue(key(), queued().filter((item) => item.id !== id || item.submitting));
     },
     requeue,
     // 发送失败时按发起位置还原，不覆盖用户在等待期间新写的内容。

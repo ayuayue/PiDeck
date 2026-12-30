@@ -1900,6 +1900,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             }
         }
         "chat.abort" => {
+            if let Some(id) = payload.get("acpEngineId") {
+                return Ok(acp::interrupt(id.as_u64().ok_or("无效的 ACP 会话标识")?)?.to_string());
+            }
             // 显式指定 runtimeId 时直接定向停止后台 pi 运行时，即使当前激活的是 ACP。
             if payload.get("runtimeId").and_then(Value::as_u64).is_some()
                 || payload.get("engineId").and_then(Value::as_u64).is_some()
@@ -2075,6 +2078,8 @@ mod tests {
         let mut body = json!({"backend":"pi", "message":"queued"});
         let send = |body: &Value| dispatch_in(&root, &state, "chat.send", &body.to_string()).unwrap_err();
         assert_eq!(send(&body), "未指定消息所属运行时");
+        let abort = json!({"acpEngineId": u64::MAX});
+        assert_eq!(dispatch_in(&root, &state, "chat.abort", &abort.to_string()).unwrap_err(), "原 ACP 会话已关闭，请重新打开");
         body["runtimeId"] = json!(u64::MAX);
         assert_eq!(send(&body), format!("运行时 {} 已关闭", u64::MAX));
         fs::remove_dir_all(root).unwrap();

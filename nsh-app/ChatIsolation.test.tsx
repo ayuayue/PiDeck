@@ -455,6 +455,130 @@ test("图片发送失败只恢复到原会话，纯文本模型不会丢图发�
   } finally { wb.goHome(); }
 });
 
+test("pi 下次调用只提交所选图文，确认前不重复发送，保留其余队列与草稿", async () => {
+  const gate = deferred<{ ok: boolean }>();
+  const calls: string[] = [];
+  const { wb, start } = queueSetup({ chatSend: async (text, images, id, backend, mode) => {
+    calls.push(`${backend}:${id}:${mode}:${text}:${images?.length}`);
+    return gate.promise;
+  } });
+  try {
+    await start();
+    wb.setImages([screenshot]);
+    await wb.send();
+    wb.draft.set("草稿");
+    const id = wb.queued()[2].id;
+    wb.editQueued(id, "看图");
+    wb.saveQueued(id);
+    const sending = wb.interruptQueued(id);
+    await wb.interruptQueued(id);
+    wb.cancelQueued(id);
+    expect(wb.queued().length).toBe(3);
+    expect(calls).toEqual(["pi:1:steer:看图:1"]);
+    gate.resolve({ ok: true });
+    await sending;
+    expect(wb.queued().map(row => row.text)).toEqual(["第二条", "第三条"]);
+    expect(wb.chat.streaming()).toBe(true);
+    expect(wb.draft()).toBe("草稿");
+  } finally { wb.goHome(); }
+});
+
+test("pi 先结算后确认插话，剩余队首只放行一次", async () => {
+  const ack = deferred<{ ok: boolean }>();
+  const calls: string[] = [];
+  const { wb, start, poll } = queueSetup({ chatSend: async (text, _, __, ___, mode) => {
+    calls.push(text);
+    return mode ? ack.promise : { ok: true };
+  } });
+  try {
+    await start();
+    const sending = wb.interruptQueued(wb.queued()[1].id);
+    await poll.deliver({ events: [settled] });
+    expect(calls).toEqual(["第三条"]);
+    ack.resolve({ ok: true });
+    await sending;
+    await Promise.resolve();
+    expect(calls).toEqual(["第三条", "第二条"]);
+    expect(wb.queued().length).toBe(0);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("pi 插入失败后原位保留，编辑中的队首不自动发送", async () => {
+  const { wb, start, poll } = queueSetup({ chatSend: async () => { throw new Error("插入失败"); } });
+  try {
+    await start();
+    const id = wb.queued()[0].id;
+    wb.editQueued(id, "/new");
+    wb.saveQueued(id);
+    expect(wb.queued()[0].text).toBe("第二条");
+    wb.editQueued(id, undefined);
+    await wb.interruptQueued(id);
+    expect(wb.queuePaused()).toBe(true);
+    expect(wb.queued()[0].submitting).toBe(false);
+    wb.editQueued(id, "修改中");
+    await poll.deliver({ events: [settled] });
+    await wb.resumeQueue();
+    expect(wb.queued()[0].editingText).toBe("修改中");
+    expect(wb.draft()).toBe("写到一半");
+  } finally { wb.goHome(); }
+}, 3000);
+
+for (const scenario of ["先确认", "先结算", "漏事件", "停止失败", "切换会话"]) {
+  test("ACP 打断并发送：" + scenario, async () => {
+    const ack = deferred<{ ok: boolean }>();
+    const calls: string[] = [];
+    const a: Session = { ...session("a"), source: "acp", backend: "acp", filePath: "", acpResumable: true };
+    const { wb, poll } = queueSetup({
+      chatOpen: async () => ({ ...emptyPoll, reused: false, engineId: 8, state: { ...ready, sessionId: "a" } }),
+      chatAbort: async (pi, engine) => { calls.push(`stop:${pi}:${engine}`); return ack.promise; },
+      chatSend: async (text, _, engine, backend) => { calls.push(`${backend}:${engine}:${text}`); return { ok: true }; },
+      sessions: async () => ({ sessions: [a, session("b")], total: 2 }),
+    });
+    try {
+      wb.sessions.set([a, session("b")]);
+      wb.selectSession("a");
+      await Promise.resolve();
+      await Promise.resolve();
+      wb.warmupEngine();
+      await poll.started.promise;
+      wb.chat.streaming.set(true);
+      await wb.send("保留");
+      await wb.send("优先");
+      wb.draft.set("草稿");
+      const sending = wb.interruptQueued(wb.queued()[1].id);
+      expect(calls).toEqual(["stop:undefined:8"]);
+      if (scenario === "切换会话") wb.selectSession("b");
+      if (scenario !== "先结算") {
+        ack.resolve({ ok: scenario !== "停止失败" });
+        await sending;
+      }
+      expect(calls.length).toBe(1);
+      await poll.deliver({ skipped: scenario === "漏事件", events: [
+        { kind: "assistant_end", stopReason: "cancelled" }, { kind: "settled", aborted: true },
+      ] });
+      if (scenario === "先结算") {
+        expect(calls.length).toBe(1);
+        ack.resolve({ ok: true });
+        await sending;
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      if (scenario === "先确认" || scenario === "先结算") {
+        expect(calls).toEqual(["stop:undefined:8", "acp:8:优先"]);
+        expect(wb.queued().map(row => row.text)).toEqual(["保留"]);
+        expect(wb.draft()).toBe("草稿");
+      } else {
+        expect(calls.length).toBe(1);
+        if (scenario !== "切换会话") {
+          expect(wb.queuePaused()).toBe(true);
+          expect(wb.queued().length).toBe(2);
+          expect(wb.queued()[1].submitting).toBe(false);
+        }
+      }
+    } finally { wb.goHome(); }
+  }, 3000);
+}
+
 test("正常结算只发送队首，不覆盖输入框；允许取消剩余消息", async () => {
   const { wb, start, poll, sent } = queueSetup();
   try {

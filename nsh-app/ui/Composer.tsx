@@ -16,6 +16,7 @@ import {
   Folder,
   GitBranch,
   ImagePlus,
+  Pencil,
   Square,
   Target,
   Terminal,
@@ -436,6 +437,7 @@ export function Composer(props: {
   const ready = () => !savingPaste() && !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
   const running = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.compacting();
   const canQueue = () => running() && !wb.chat.stopping() && !wb.chat.permission();
+  const interruptLabel = () => wb.usesAcp() ? "打断并发送" : "下次调用";
   const sendBlocked = () => running() || wb.chat.stopping() || wb.chat.permission() !== null;
   const submit = () => {
     if (props.disabled || !ready() || (sendBlocked() && !canQueue())) return;
@@ -788,9 +790,9 @@ export function Composer(props: {
             <View style={{ gap: GAP.tight, paddingHorizontal: SPACE.md }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                 <Text style={{ fontSize: 12, color: p.graphite }}>
-                  {wb.queuePaused() ? "排队已暂停" : "等待发送"} · {wb.queued().length}
+                  {wb.queuePaused() ? "排队已暂停" : "下轮发送"} · {wb.queued().length}
                 </Text>
-                <If when={wb.queuePaused() && !sendBlocked() && !props.disabled}>
+                <If when={wb.queuePaused() && !sendBlocked() && !props.disabled && wb.queued()[0]?.editingText === undefined && !wb.queued().some((row) => row.submitting)}>
                   {() => (
                     <View role="button" accessible accessibilityLabel="继续发送" onPress={() => void wb.resumeQueue()}>
                       <Text style={{ fontSize: 12, color: p.brand }}>继续发送</Text>
@@ -798,16 +800,53 @@ export function Composer(props: {
                   )}
                 </If>
               </View>
-              <List each={wb.queued()} keyExtractor={(item) => String(item.id)} estimatedItemSize={26}
-                style={{ height: Math.min(wb.queued().length, 3) * 26 }}>
+              <List each={wb.queued()} keyExtractor={(item) => String(item.id)} estimatedItemSize={CONTROL.md}
+                style={{ height: Math.min(wb.queued().length, 3) * CONTROL.md }}>
                 {(item, index) => (
-                  <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                    <Text style={{ fontSize: 11, color: p.mist }}>{index() + 1}</Text>
-                    <Text style={{ flex: 1, fontSize: 12, color: p.charcoal, numberOfLines: 1 }}>
-                      {(item().images.length ? item().images.length + " 张图片" + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
-                    </Text>
-                    <IconButton p={p} icon={X} size={24} iconSize={13} tooltip="取消排队"
-                      accessibilityLabel={"取消排队 " + (index() + 1)} onPress={() => wb.cancelQueued(item().id)} />
+                  <View style={{ height: CONTROL.md, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                    <Text style={{ fontSize: TYPE.micro, color: p.graphite }}>{index() + 1}</Text>
+                    <If when={item().editingText !== undefined}>
+                      {() => (
+                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                          <Input testID={"queue-input-" + item().id} autoFocus multiline submitBehavior="submit"
+                            value={item().editingText ?? ""} onChange={({ value }) => wb.editQueued(item().id, value)}
+                            onSubmit={() => wb.saveQueued(item().id)}
+                            style={{ flex: 1, height: CONTROL.sm, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs,
+                              fontSize: TYPE.control, color: p.ink, backgroundColor: p.paper, borderRadius: RADIUS.control,
+                              borderWidth: 1, borderColor: p.hairlineStrong }} />
+                          <IconButton p={p} icon={Check} tooltip="保存修改" accessibilityLabel={"保存排队消息 " + (index() + 1)}
+                            onPress={() => wb.saveQueued(item().id)} />
+                          <IconButton p={p} icon={X} tooltip="放弃修改" accessibilityLabel={"放弃修改 " + (index() + 1)}
+                            onPress={() => wb.editQueued(item().id, undefined)} />
+                        </View>
+                      )}
+                    </If>
+                    <If when={item().editingText === undefined}>
+                      {() => (
+                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                          <Text style={{ flex: 1, fontSize: TYPE.caption, color: p.charcoal, numberOfLines: 1 }}>
+                            {(item().images.length ? item().images.length + " 张图片" + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
+                          </Text>
+                          <If when={!!item().submitting}>
+                            <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{wb.usesAcp() ? "等待停止…" : "提交中…"}</Text>
+                          </If>
+                          <If when={!props.disabled && wb.canInterruptQueue()}>
+                            {() => (
+                              <View role="button" accessible accessibilityLabel={interruptLabel() + " " + (index() + 1)}
+                                tooltip={tip(p, wb.usesAcp() ? "停止当前回复后优先发送这条消息" : "立即交给 pi，在下次模型调用前插入")}
+                                onPress={() => void wb.interruptQueued(item().id)} hoverStyle={{ backgroundColor: p.ashHover }}
+                                style={{ height: CONTROL.sm, justifyContent: "center", paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}>
+                                <Text style={{ fontSize: TYPE.caption, color: p.brand }}>{interruptLabel()}</Text>
+                              </View>
+                            )}
+                          </If>
+                          <IconButton p={p} icon={Pencil} tooltip="编辑消息" disabled={!!item().submitting}
+                            accessibilityLabel={"编辑排队消息 " + (index() + 1)} onPress={() => wb.editQueued(item().id, item().text)} />
+                          <IconButton p={p} icon={X} tooltip="撤回消息" disabled={!!item().submitting}
+                            accessibilityLabel={"取消排队 " + (index() + 1)} onPress={() => wb.cancelQueued(item().id)} />
+                        </View>
+                      )}
+                    </If>
                   </View>
                 )}
               </List>

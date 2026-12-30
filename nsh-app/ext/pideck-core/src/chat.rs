@@ -3875,6 +3875,12 @@ fn make_prompt(body: &Value, model: Option<&Value>) -> Result<Value, String> {
         _ => return Err("每条消息最多添加 4 张图片".into()),
     };
     let mut prompt = json!({"type": "prompt", "message": message});
+    if let Some(mode) = body.get("streamingBehavior") {
+        if mode != "steer" || message.starts_with('/') {
+            return Err("仅普通消息可以插入下次调用".into());
+        }
+        prompt["streamingBehavior"] = mode.clone();
+    }
     if images.is_empty() {
         if message.is_empty() {
             return Err("消息不能为空".into());
@@ -3933,6 +3939,17 @@ pub fn send(body: &Value) -> Result<Value, String> {
     }
     let model = engine.shared.lock().unwrap().model.clone();
     let mut prompt = make_prompt(body, model.as_ref())?;
+    // 轮内插话沿用当前任务，不能重置计时、学习状态或 live_turn。只在 pi 回送 user_message 时展示。
+    if prompt["streamingBehavior"] == "steer" {
+        {
+            let shared = engine.shared.lock().unwrap();
+            if !shared.streaming || shared.compaction != Compaction::Idle || !shared.dialogs.is_empty() {
+                return Err("当前无法插入消息，请检查队列".into());
+            }
+        }
+        let data = engine.request(prompt, Duration::from_secs(30))?;
+        return Ok(json!({"ok": true, "disposition": data["disposition"]}));
+    }
     let prompt_text = prompt.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
     let prompt_images = prompt.get("images").and_then(Value::as_array).map_or(0, Vec::len);
     let (wire, learning) = crate::memory::prepare(&engine.state_dir, &engine.project_id, &prompt_text);
@@ -4602,6 +4619,10 @@ rl.on("line", (line) => {
     return;
   }
   if (cmd.type === "prompt") {
+    if (cmd.streamingBehavior === "steer" && streaming) {
+      respond(id, { disposition: "steered" });
+      return;
+    }
     respond(id, { disposition: "queued" });
     streaming = true;
     aborted = false;
@@ -4721,6 +4742,10 @@ rl.on("line", (line) => {
         assert_eq!(open_a["reused"], json!(false));
         let id_a = open_a["runtimeId"].as_u64().expect("runtime A");
         send(&json!({ "runtimeId": id_a, "message": "slow task A" })).expect("send A");
+        assert!(send(&json!({"runtimeId":id_a, "message":"busy"})).is_err());
+        assert!(send(&json!({"runtimeId":id_a, "message":"/new", "streamingBehavior":"steer"})).is_err());
+        let steered = send(&json!({"runtimeId":id_a, "message":"adjust", "streamingBehavior":"steer"})).unwrap();
+        assert_eq!(steered["disposition"], "steered");
 
         let open_b = open(&json!({ "projectId": "p", "cwd": b_cwd, "sessionFile": file_b })).expect("open B");
         assert_eq!(open_b["reused"], json!(false));

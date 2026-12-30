@@ -1054,8 +1054,8 @@ export interface PideckApi {
     options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
-  chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp"): Promise<{ ok: boolean; disposition?: unknown }>;
-  chatAbort(runtimeId?: number): Promise<{ ok: boolean }>;
+  chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp", streamingBehavior?: "steer"): Promise<{ ok: boolean; disposition?: unknown }>;
+  chatAbort(runtimeId?: number, acpEngineId?: number): Promise<{ ok: boolean }>;
   chatAnswer(runtimeId: number, id: string, answer: TaskAnswer): Promise<{ ok: boolean }>;
   chatPermission(id: string, optionId: string): Promise<{ ok: boolean }>;
   chatSetModel(provider: string, modelId: string, runtimeId?: number): Promise<{ ok: boolean; state: ChatState; models?: ModelInfo[] }>;
@@ -1214,13 +1214,14 @@ export const coreApi: PideckApi = {
     }),
   chatPoll: (since, runtimeId) =>
     request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),
-  chatSend: (message, images, runtimeId, backend) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {
+  chatSend: (message, images, runtimeId, backend, streamingBehavior) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {
     message,
     backend,
+    ...(streamingBehavior ? { streamingBehavior } : {}),
     ...(images?.length ? { images } : {}),
     ...(runtimeId !== undefined ? { runtimeId } : {}),
   }),
-  chatAbort: (runtimeId) => request<{ ok: boolean }>("chat.abort", runtimeId !== undefined ? { runtimeId } : {}),
+  chatAbort: (runtimeId, acpEngineId) => request<{ ok: boolean }>("chat.abort", acpEngineId !== undefined ? { acpEngineId } : runtimeId !== undefined ? { runtimeId } : {}),
   chatAnswer: (runtimeId, id, answer) => request<{ ok: boolean }>("chat.answer", { runtimeId, id, answer }),
   chatPermission: (id, optionId) => request<{ ok: boolean }>("chat.permission", { id, optionId }),
   chatSetModel: (provider, modelId, runtimeId) =>

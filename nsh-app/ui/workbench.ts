@@ -434,6 +434,10 @@ export interface Workbench {
   queued: () => QueuedMessage[];
   queuePaused: () => boolean;
   cancelQueued: (id: number) => void;
+  editQueued: (id: number, text: string | undefined) => void;
+  saveQueued: (id: number) => void;
+  canInterruptQueue: () => boolean;
+  interruptQueued: (id: number) => Promise<void>;
   resumeQueue: () => Promise<void>;
   send: (recalled?: string) => Promise<void>;
   warmupEngine: (force?: boolean) => void;
@@ -938,7 +942,13 @@ export function createWorkbench(
   let turnBlocked = false;
   let sendSeq = 0;
   let cancelPreparingSend: (() => void) | null = null;
+  let acpInterrupt: { id: number; acknowledged: boolean; settled: boolean } | null = null;
+  function clearInterrupt() {
+    if (acpInterrupt) drafts.finishSubmission(acpInterrupt.id, false);
+    acpInterrupt = null;
+  }
   function blockQueue(reason = "") {
+    clearInterrupt();
     if (reason.trim()) goalTurnError = reason.trim();
     turnBlocked = true;
     queuePaused.set(true);
@@ -4020,6 +4030,7 @@ export function createWorkbench(
     if (goalContinueKey) pauseGoalWithReason(goalContinueKey, "已切换会话，返回后可继续目标");
     pendingGoalSettlement = false;
     clearGoalContinueTimer();
+    clearInterrupt();
     queuePaused.set(true);
     turnBlocked = false;
     goalTurnError = "";
@@ -4524,7 +4535,7 @@ export function createWorkbench(
         const errorText =
           typeof ev.errorMessage === "string" && ev.errorMessage.trim() ? ev.errorMessage : null;
         const failure = errorText || goalFailure(String(ev.stopReason));
-        if (failure) blockQueue(failure);
+        if (failure && !(acpInterrupt && ev.stopReason === "cancelled" && !errorText)) blockQueue(failure);
         if (merged.length === 0) {
           if (placeholder) {
             const copy = list.slice();
@@ -4636,7 +4647,7 @@ export function createWorkbench(
         break;
       }
       case "settled": {
-        if (ev.aborted || chat.stopping()) blockQueue(goalTurnError || "本轮生成被中止");
+        if (!acpInterrupt && (ev.aborted || chat.stopping())) blockQueue(goalTurnError || "本轮生成被中止");
         finishTurn(false);
         if (ev.aborted) pushNotice("已停止生成", "muted");
         break;
@@ -5009,7 +5020,10 @@ export function createWorkbench(
       if (settled) {
         if (busy() || chat.status() !== "ready" || chat.retry()) blockQueue();
         void onSettled();
-        if (!queuePaused() && queued().length) void resumeQueue();
+        if (acpInterrupt) {
+          acpInterrupt.settled = true;
+          sendAfterInterrupt();
+        } else if (!queuePaused() && queued().length) void resumeQueue();
       }
     } catch {
       // 轮询失败不打断界面；下一次继续。
@@ -6049,10 +6063,78 @@ export function createWorkbench(
     await dispatchMessage(undefined, recalled);
   }
 
+  function editQueued(id: number, editingText: string | undefined) {
+    const item = queued().find((row) => row.id === id);
+    if (item && !item.submitting) drafts.updateQueued(id, { editingText });
+  }
+
+  function saveQueued(id: number) {
+    const item = queued().find((row) => row.id === id);
+    if (!item || item.submitting || item.editingText === undefined) return;
+    const text = item.editingText.trim();
+    if (text.startsWith("/") || (!text && !item.images.length)) {
+      showToast(text ? "命令不能排队" : "消息不能为空", "info");
+      return;
+    }
+    drafts.updateQueued(id, { text: item.editingText, editingText: undefined });
+  }
+
+  const queueTarget = () => usesAcp() ? chat.engineId() : chat.runtimeId();
+  const canInterruptQueue = () => chat.streaming() && queueTarget() !== null && !chat.sending() &&
+    !chat.preparing() && !chat.stopping() && !chat.compacting() && !chat.permission() && !chat.dialog() &&
+    !chat.retry() && !queued().some((row) => row.submitting);
+
+  // ACP 必须同时等 session/cancel 写入成功和原 prompt 结算，二者可能乱序到达。
+  function sendAfterInterrupt() {
+    if (!acpInterrupt?.acknowledged || !acpInterrupt.settled) return;
+    const id = acpInterrupt.id;
+    clearInterrupt();
+    const item = queued().find((row) => row.id === id);
+    if (item && !busy() && chat.status() === "ready" && !chat.retry()) void dispatchMessage(item);
+  }
+
+  async function interruptQueued(id: number) {
+    const item = queued().find((row) => row.id === id);
+    const engine = queueTarget();
+    if (!item || item.editingText !== undefined || engine === null || !canInterruptQueue()) return;
+    const text = item.text.trim();
+    if (text.startsWith("/") || !canSubmit(text, item.images)) return;
+    const seq = openSeq;
+    const acp = usesAcp();
+    drafts.updateQueued(id, { submitting: true });
+    try {
+      if (acp) {
+        acpInterrupt = { id, acknowledged: false, settled: false };
+        queuePaused.set(true);
+        chat.stopping.set(true);
+        const result = await api.chatAbort(undefined, engine);
+        if (seq !== openSeq || acpInterrupt?.id !== id) return;
+        if (!result.ok) throw new Error("未能停止当前回复");
+        acpInterrupt.acknowledged = true;
+        sendAfterInterrupt();
+      } else {
+        const result = await api.chatSend(text, item.images.length ? item.images : undefined, engine, "pi", "steer");
+        if (!result.ok) throw new Error("插入消息失败");
+        drafts.finishSubmission(id, true);
+        if (seq !== openSeq) return;
+        showToast("消息已交给 pi", "info");
+        // 结算可能先于插话确认到达。原轮已正常结束时，补放行剩余队首。
+        if (!queuePaused() && !busy() && chat.status() === "ready" && !chat.retry()) void resumeQueue();
+      }
+    } catch (error) {
+      drafts.finishSubmission(id, false);
+      if (seq !== openSeq) return;
+      if (acp) chat.stopping.set(false);
+      blockQueue();
+      showToast(errorMessage(error), "danger");
+    }
+  }
+
   async function resumeQueue() {
     const item = queued()[0];
-    if (!item || sendBlocked()) return;
+    if (!item || sendBlocked() || queued().some((row) => row.submitting)) return;
     queuePaused.set(true);
+    if (item.editingText !== undefined) return;
     await dispatchMessage(item);
   }
 
@@ -7688,6 +7770,10 @@ export function createWorkbench(
     queued,
     queuePaused,
     cancelQueued: drafts.remove,
+    editQueued,
+    saveQueued,
+    canInterruptQueue,
+    interruptQueued,
     resumeQueue,
     send,
     warmupEngine,
