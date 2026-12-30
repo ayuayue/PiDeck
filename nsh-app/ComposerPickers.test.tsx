@@ -394,3 +394,19 @@ test("ACP 模型搜索匹配描述与折扣，并展示倍率与免费标记", a
   await app.waitUntil(() => app.texts().includes("没有匹配的模型"), { timeout: 2000 });
   expect(app.shows("label:立即加载 ACP 模型与预设")).toBe(false);
 });
+
+test("模型下拉打开时聚焦并滚动到当前模型", async () => {
+  const app = await open("./testing/ModelFocusPreview.tsx", {
+    width: 1120,
+    height: 700,
+    platform: "windows",
+    colorScheme: "light",
+  });
+  await app.waitUntil(() => app.shows("label:切换模型"), { timeout: 3000 });
+  await app.press("label:切换模型");
+  await app.waitUntil(() => app.shows("label:Beta 17"), { timeout: 3000 });
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts("id:focus-model-name").includes("Alpha 0"), { timeout: 3000 });
+  expect(app.texts()).toContain("Alpha 0");
+});

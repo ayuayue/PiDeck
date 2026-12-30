@@ -380,7 +380,8 @@ export function ModelPickerPanel(props: {
   const p = props.p;
   const query = signal("");
   const favoritesOnly = signal(false);
-  const activeIndex = signal(0);
+  // null 表示还没手动移动过：焦点跟随当前已选模型，避免长列表从第一项开始翻。
+  const activeIndex = signal<number | null>(null);
   let searchRef: InputRef | null = null;
 
   const isAcp = () => wb.usesAcp();
@@ -395,6 +396,24 @@ export function ModelPickerPanel(props: {
   const flatModels = computed(() => sections().flatMap((section) => section.items));
   const favoriteSet = computed(() => new Set(wb.favoriteModels()));
 
+  const selectedKey = () => {
+    const current = wb.chat.model();
+    return current ? modelFavoriteKey(current.provider, current.id) : "";
+  };
+  const selectedIndex = () => {
+    const key = selectedKey();
+    if (!key) return 0;
+    const index = flatModels().findIndex((model) => modelFavoriteKey(model.provider, model.id) === key);
+    return Math.max(0, index);
+  };
+  const resolvedActiveIndex = () => {
+    const list = flatModels();
+    if (list.length === 0) return 0;
+    const index = activeIndex();
+    if (index === null) return Math.min(selectedIndex(), list.length - 1);
+    return Math.min(Math.max(0, index), list.length - 1);
+  };
+
   const pick = (model: ModelInfo) => {
     props.onClose();
     void wb.setModel(model.provider, model.id);
@@ -403,14 +422,14 @@ export function ModelPickerPanel(props: {
   const moveActive = (delta: number) => {
     const list = flatModels();
     if (list.length === 0) return;
-    const next = (activeIndex() + delta + list.length) % list.length;
+    const next = (resolvedActiveIndex() + delta + list.length) % list.length;
     activeIndex.set(next);
   };
 
   const pickActive = () => {
     const list = flatModels();
     if (list.length === 0) return;
-    const target = list[Math.min(activeIndex(), list.length - 1)];
+    const target = list[Math.min(resolvedActiveIndex(), list.length - 1)];
     if (target) pick(target);
   };
 
@@ -647,6 +666,15 @@ export function ModelPickerPanel(props: {
                         keyExtractor={(model) => modelFavoriteKey(model.provider, model.id)}
                         viewport="parent"
                         estimatedItemSize={43}
+                        initialScrollIndex={(() => {
+                          if (query().trim()) return 0;
+                          const key = selectedKey();
+                          if (!key) return 0;
+                          const index = section().items.findIndex(
+                            (model) => modelFavoriteKey(model.provider, model.id) === key,
+                          );
+                          return Math.max(0, index);
+                        })()}
                         contentStyle={{ gap: GAP.tight }}
                       >
                         {(model) => {
@@ -658,7 +686,7 @@ export function ModelPickerPanel(props: {
                             wb.chat.model()?.id === model().id;
                           const isActive = () => {
                             const list = flatModels();
-                            const cur = list[Math.min(activeIndex(), Math.max(0, list.length - 1))];
+                            const cur = list[Math.min(resolvedActiveIndex(), Math.max(0, list.length - 1))];
                             return !!cur && cur.provider === model().provider && cur.id === model().id;
                           };
                           const label = () => model().name || model().id;

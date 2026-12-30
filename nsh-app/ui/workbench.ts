@@ -316,6 +316,7 @@ export interface Workbench {
   forkSessionAt: (session: Session, messageId: string) => Promise<Session | null>;
   copyText: (text: string, successMessage: string) => Promise<boolean>;
   runtimes: Signal<ChatRuntime[]>;
+  acpRuntime: Signal<ChatRuntime | null>;
   runtimeForSession: (sessionId: string) => ChatRuntime | null;
   sessionIndicator: (sessionId: string) => SessionIndicatorState;
   activeViewIndicator: () => SessionIndicatorState;
@@ -904,6 +905,7 @@ export function createWorkbench(
 
   // ---------- chat ----------
   const runtimes = signal<ChatRuntime[]>([]);
+  const acpRuntime = signal<ChatRuntime | null>(null);
   const completedSessionIds = signal<Record<string, boolean>>({});
   const failedSessionIds = signal<Record<string, boolean>>({});
   const newSessionCompleted = signal(false);
@@ -3897,9 +3899,17 @@ export function createWorkbench(
     return rt.sessionId || null;
   }
 
+  function acpRuntimeRunning(sessionId: string): boolean {
+    const acp = acpRuntime();
+    if (acp?.sessionId === sessionId && acp.alive !== false &&
+      (acp.streaming || acp.status === "starting" || acp.status === "streaming")) return true;
+    return acpTurn?.sessionId === sessionId && acp?.sessionId !== sessionId;
+  }
+
   /** 统一会话状态点语义：未启动无状态，运行/启动中黄色，完成/就绪蓝色，启动失败红色。 */
   function sessionIndicator(sessionId: string): SessionIndicatorState {
     if (sessionSends().has(sessionId)) return "running";
+    if (acpRuntimeRunning(sessionId)) return "running";
     const rt = runtimeForSession(sessionId);
     const isSelected = selectedSessionId() === sessionId && view() === "session";
     if (isSelected && busy()) {
@@ -3926,6 +3936,9 @@ export function createWorkbench(
     if (isSelected && chat.engineId() !== null && chat.status() === "ready") {
       return "completed";
     }
+    if (connectedAcpSessions().has(sessionId)) {
+      return "completed";
+    }
     return "none";
   }
 
@@ -3950,6 +3963,7 @@ export function createWorkbench(
       const res = await api.chatRuntimes();
       const list = Array.isArray(res.runtimes) ? res.runtimes : [];
       runtimes.set(list);
+      acpRuntime.set(res.acpRuntime ?? null);
       if (res.acpRuntime?.sessionId) {
         const next = new Map(connectedAcpSessions());
         if (res.acpRuntime.alive === false) next.delete(res.acpRuntime.sessionId);
@@ -7582,6 +7596,7 @@ export function createWorkbench(
     forkSessionAt,
     copyText,
     runtimes,
+    acpRuntime,
     runtimeForSession,
     sessionIndicator,
     activeViewIndicator,
