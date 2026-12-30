@@ -1126,6 +1126,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         serde_json::from_str(body).map_err(|e| format!("请求体不是合法 JSON: {e}"))?
     };
 
+    if let Some(action) = route.strip_prefix("memory.") {
+        return crate::memory::manage(state_dir, action, &payload).map(|v| v.to_string());
+    }
     let field = match route {
         "chat.send" => Some("message"),
         "chat.compact" => Some("customInstructions"),
@@ -1985,6 +1988,24 @@ mod tests {
         ));
         fs::create_dir_all(&dir).expect("create fixture dir");
         dir
+    }
+
+    #[test]
+    fn memory_routes_save_edit_delete() {
+        let root = fixture();
+        let state = state_for(&root);
+        let call = |route, args: Value| -> Value {
+            serde_json::from_str(&dispatch_in(&root, &state, route, &args.to_string()).unwrap()).unwrap()
+        };
+        let mut body = json!({"project":"p","content":"test","pinned":false,"temporary":true});
+        let saved = call("memory.save",body.clone());
+        assert!(dispatch_in(&root,&state,"memory.save",&body.to_string()).is_err());
+        let id = saved["items"][0]["id"].clone();
+        body["id"] = id.clone();
+        body["content"] = json!("edited");
+        assert_eq!(call("memory.save",body)["items"][0]["content"],"edited");
+        assert_eq!(call("memory.delete",json!({"id":id}))["items"], json!([]));
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn state_for(root: &Path) -> PathBuf {

@@ -951,8 +951,20 @@ export interface TerminalPollResponse {
   dropped: boolean;
 }
 
+export type MemoryAction =
+  | { action: "list" }
+  | { action: "configure"; enabled: boolean; learn: boolean }
+  | { action: "save"; id?: number; project: string; content: string; temporary: boolean; pinned: boolean }
+  | { action: "delete"; id: number };
+export interface MemoryItem {
+  id: number; project: string; content: string; pinned: boolean;
+  source: string; updated: number; expires: number | null;
+}
+export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[] }
+
 export interface PideckApi {
   schedules(action: ScheduleAction): Promise<ScheduledTask[]>;
+  memory(action: MemoryAction): Promise<MemoryState>;
   info(): Promise<AppInfo>;
   projects(): Promise<ProjectsResponse>;
   sessions(query?: SessionsQuery): Promise<SessionsResponse>;
@@ -1083,6 +1095,7 @@ async function request<T>(route: string, body: Record<string, unknown> = {}): Pr
 /** 真实实现：所有调用都落到 ext/pideck-core 的 Rust 模块。 */
 export const coreApi: PideckApi = {
   schedules: (action) => request<ScheduledTask[]>("schedules", action),
+  memory: ({ action, ...args }) => request<MemoryState>("memory." + action, args),
   info: () => request<AppInfo>("app.info"),
   projects: () => request<ProjectsResponse>("projects.list"),
   sessions: (query = {}) => request<SessionsResponse>("sessions.list", query as Record<string, unknown>),

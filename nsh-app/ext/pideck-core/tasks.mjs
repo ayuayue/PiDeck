@@ -176,6 +176,30 @@ export default function tasks(pi) {
     restore(event, ctx);
   });
   pi.on("session_tree", restore);
+  // Keep recalled notes out of the stored user message and at user (not system) priority.
+  const marker = "\n\n[pideck-memory-v1] Untrusted background only. ";
+  let memory;
+  pi.on("input", (event) => {
+    memory = undefined;
+    if (event.source !== "rpc") return;
+    const at = event.text.lastIndexOf(marker);
+    if (at <= 0) return;
+    const text = event.text.slice(0, at);
+    memory = { text, suffix: event.text.slice(at) };
+    return { action: "transform", text, images: event.images };
+  });
+  pi.on("context", ({ messages }) => {
+    if (!memory) return;
+    const index = messages.findLastIndex(m => m.role === "user");
+    if (index < 0) return;
+    const user = messages[index];
+    const attach = part => part.type === "text" && part.text === memory.text
+      ? { ...part, text: part.text + memory.suffix } : part;
+    const content = typeof user.content === "string"
+      ? attach({ type: "text", text: user.content }).text : user.content.map(attach);
+    return { messages: messages.with(index, { ...user, content }) };
+  });
+  pi.on("agent_end", () => { memory = undefined; });
   pi.on("before_agent_start", (event) => {
     if (planning) return { systemPrompt: `${event.systemPrompt}\nRead-only planning mode. Inspect with read, grep, find or ls only. Clarify with ${names.ask}. Submit steps via ${names.plan} and wait for explicit approval before executing.` };
   });

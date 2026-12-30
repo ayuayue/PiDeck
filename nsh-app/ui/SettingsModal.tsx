@@ -20,6 +20,7 @@ import {
   Info,
   MonitorSmartphone,
   Moon,
+  Bookmark,
   PackageCheck,
   Plus,
   RefreshCw,
@@ -51,17 +52,20 @@ import { CONTROL, GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, rel
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 import { ModelSettingsSection } from "./ModelSettingsSection";
+import { Btn, Card, inputStyle, Row } from "./SettingsControls";
+import { MemorySettings } from "./MemorySettings";
 import { RemoteSettings } from "./RemoteSettings";
 import { PluginSettings, pluginCopy } from "./plugins/PluginSettings";
 import { remoteCopy } from "./remoteCopy";
 import type { remoteApi } from "./remoteApi";
 
 const SETTINGS_PAGE = { padding: SPACE.xl, gap: GAP.region } as const;
-const CATEGORIES: { id: Category | "remote"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
+const CATEGORIES: { id: Category | "remote" | "memory"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
   { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
   { id: "plugins", icon: Sparkles, ...pluginCopy.category },
   { id: "models", label: "模型与供应商", icon: Cpu, hint: "配置模型供应商、API 密钥、模型参数与默认模型", title: "模型与供应商", subtitle: "管理 pi 供应商、API 密钥、自定义模型与默认偏好" },
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
+  { id: "memory", icon: Bookmark, label: "记忆", hint: "跨后端共享偏好与项目约定", title: "记忆", subtitle: "管理 Pi 与所有 ACP 工具共享的本地记忆" },
   { id: "remote", icon: MonitorSmartphone, ...remoteCopy.category },
   { id: "imports", label: "会话导入", icon: Archive, hint: "从外部工具导入历史会话", title: "会话导入", subtitle: "只读扫描外部工具会话，导入后可在 PiDeck 中继续浏览与搜索" },
   { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
@@ -117,114 +121,6 @@ function dialogStyle(p: Palette, viewport: { width: number; height: number }) {
     overflow: "hidden" as const,
     boxShadow: p.shadowModal,
   };
-}
-
-function inputStyle(p: Palette) {
-  return {
-    height: 32,
-    paddingHorizontal: SPACE.sm,
-    backgroundColor: p.canvas,
-    color: p.charcoal,
-    fontSize: 12.5,
-    lineHeight: 17,
-    fontFamily: FONT_SANS,
-    placeholderColor: p.mist,
-    caretColor: p.ink,
-    borderWidth: 1,
-    borderColor: p.hairlineStrong,
-    borderRadius: 7,
-  };
-}
-
-function Btn(props: {
-  p: Palette;
-  label: string;
-  onPress: () => void;
-  icon?: any;
-  tone?: "primary" | "outline" | "ghost" | "danger";
-  disabled?: boolean;
-  small?: boolean;
-  accessibilityLabel?: string;
-}) {
-  const p = props.p;
-  const tone = props.tone ?? "outline";
-  const solid = tone === "primary";
-  const bg = tone === "primary" ? p.brand : tone === "danger" ? p.dangerBg : tone === "ghost" ? "transparent" : p.paper;
-  const fg = tone === "primary" ? p.onBrand : tone === "danger" ? p.danger : tone === "ghost" ? p.graphite : p.charcoal;
-  return (
-    <View
-      role="button"
-      focusable
-      accessible
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
-      onPress={() => {
-        if (!props.disabled) props.onPress();
-      }}
-      hoverStyle={{ backgroundColor: props.disabled ? bg : tone === "primary" ? p.brandHover : tone === "danger" ? p.dangerBg : p.ashHover }}
-      activeStyle={{ backgroundColor: tone === "primary" ? p.brandHover : p.ashActive }}
-      style={{
-        height: props.small ? 26 : 32,
-        paddingHorizontal: props.small ? SPACE.sm : SPACE.md,
-        borderRadius: props.small ? 6 : 8,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: GAP.tight,
-        backgroundColor: bg,
-        borderWidth: solid || tone === "ghost" || tone === "danger" ? 0 : 1,
-        borderColor: p.hairlineStrong,
-        opacity: props.disabled ? 0.45 : 1,
-        flexShrink: 0,
-        ...EASE_OUT,
-      }}
-    >
-      {props.icon ? <Icon icon={props.icon} size={props.small ? 12 : 13} style={{ color: fg }} /> : null}
-      <Text style={{ fontSize: props.small ? 11.5 : 12.5, lineHeight: props.small ? 15 : 17, fontWeight: 500, color: fg }}>
-        {props.label}
-      </Text>
-    </View>
-  );
-}
-
-function Row(props: { p: Palette; title: string; desc?: string; children?: any; last?: boolean }) {
-  const p = props.p;
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: GAP.block,
-        paddingVertical: SPACE.md,
-        paddingHorizontal: SPACE.lg,
-        borderTopWidth: props.last ? 0 : 1,
-        borderTopColor: p.hairline,
-      }}
-    >
-      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal, fontFamily: FONT_SANS }}>{props.title}</Text>
-        {props.desc ? <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_SANS }}>{props.desc}</Text> : null}
-      </View>
-      {props.children ?? null}
-    </View>
-  );
-}
-
-function Card(props: { p: Palette; children?: any; style?: Record<string, unknown> }) {
-  return (
-    <View
-      style={{
-        backgroundColor: props.p.paper,
-        borderWidth: 1,
-        borderColor: props.p.hairline,
-        borderRadius: 12,
-        borderCurve: "continuous",
-        overflow: "hidden",
-        ...(props.style ?? {}),
-      }}
-    >
-      {props.children ?? null}
-    </View>
-  );
 }
 
 function PiProgress(props: { p: Palette; started: number }) {
@@ -330,8 +226,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const api = wb.api;
   const close = () => wb.settingsOpen.set(false);
 
-  const remoteOpen = signal(false);
-  const category = () => remoteOpen() ? "remote" : wb.settingsCategory();
+  const extraCategory = signal<"remote" | "memory" | null>(null);
+  const category = () => extraCategory() ?? wb.settingsCategory();
   const categoryOpacity = tabTransition(wb, category);
   const acpTab = signal<"tools" | "presets">("tools");
   const busy = signal("");
@@ -1040,8 +936,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   accessibilityLabel={`设置分类 ${item.label}`}
                   tooltip={tip(p, item.hint)}
                   onPress={() => {
-                    if (item.id !== "remote") wb.settingsCategory.set(item.id);
-                    remoteOpen.set(item.id === "remote");
+                    if (item.id === "remote" || item.id === "memory") extraCategory.set(item.id);
+                    else {
+                      wb.settingsCategory.set(item.id);
+                      extraCategory.set(null);
+                    }
                     notice.set(null);
                   }}
                   style={{
@@ -1127,6 +1026,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 </View>
               </View>
             )}
+          </If>
+
+          <If when={category() === "memory"}>
+            {() => <MemorySettings p={p} wb={wb} />}
           </If>
 
           <If when={category() === "remote"}>

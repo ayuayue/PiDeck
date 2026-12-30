@@ -1,0 +1,34 @@
+import { expect, open, test } from "nsh/test";
+
+test("记忆：切换、保存、编辑、搜索和二次确认删除", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:新建会话");
+  await app.keyboard.press("mod+,");
+  await app.press("label:设置分类 记忆");
+  await app.waitFor("label:新增记忆");
+  expect(app.enabled("label:自动记住项目偏好")).toBe(false);
+  await app.press("label:启用记忆");
+  expect(app.enabled("label:自动记住项目偏好")).toBe(true);
+  await app.press("label:新增记忆");
+  await app.type("label:记忆内容", "运行 pnpm test");
+  await app.press("label:优先带入");
+  await app.press("label:7 天后过期");
+  await app.press("label:保存记忆");
+  await app.waitFor("text:运行 pnpm test");
+  expect(app.texts().some(t => t.includes("优先带入") && t.includes("到期"))).toBe(true);
+  await app.press("label:编辑");
+  await app.press("label:7 天后过期");
+  await app.press("label:保存记忆");
+  await app.waitFor("text:运行 pnpm test");
+  expect(app.texts().some(t => t.includes("到期"))).toBe(false);
+  await app.type("label:搜索记忆", "cargo");
+  await app.waitFor("text:没有匹配的记忆");
+  await app.press("label:设置分类 通用");
+  await app.press("label:设置分类 记忆");
+  await app.waitFor("text:运行 pnpm test");
+  await app.press("label:删除");
+  await app.press("label:取消");
+  await app.press("label:删除");
+  await app.press("label:确认删除");
+  await app.waitFor("text:已保存 · 0");
+});

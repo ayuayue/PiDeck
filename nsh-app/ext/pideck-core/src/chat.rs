@@ -2898,6 +2898,8 @@ struct SharedState {
     retry: Option<Value>,
     updated_at: f64,
     live_turn: LiveTurn,
+    learning: Option<crate::memory::Learning>,
+    assistant_succeeded: bool,
     todos: Option<Value>,
     planning: bool,
     dialogs: VecDeque<Value>,
@@ -2927,6 +2929,8 @@ impl SharedState {
             retry: None,
             updated_at: now_ms(),
             live_turn: LiveTurn::new(),
+            learning: None,
+            assistant_succeeded: false,
             todos: None,
             planning: false,
             dialogs: VecDeque::new(),
@@ -2966,6 +2970,11 @@ impl SharedState {
                 }
             }
             Some("settled") => {
+                if let Some(learning) = self.learning.take()
+                    && self.assistant_succeeded && event["aborted"] != true && self.error.is_none()
+                {
+                    let _ = learning.commit("pi", self.session_id.as_deref());
+                }
                 self.dialogs.clear();
                 self.streaming = false;
                 self.status = "ready".to_owned();
@@ -2991,6 +3000,7 @@ impl SharedState {
                 self.retry = None;
             }
             Some("assistant_end") => {
+                self.assistant_succeeded = event["stopReason"] == "stop";
                 if event.get("stopReason").and_then(Value::as_str) != Some("error") {
                     self.retry = None;
                 }
@@ -3035,6 +3045,7 @@ impl SharedState {
     }
 
     fn finish_local_prompt(&mut self) {
+        self.learning = None;
         self.streaming = false;
         self.live_turn.clear();
         self.stats.turns = self.stats.turns.saturating_sub(1);
@@ -3074,6 +3085,7 @@ impl SharedState {
 }
 
 struct Engine {
+    state_dir: PathBuf,
     id: u64,
     key: String,
     project_id: String,
@@ -3338,6 +3350,7 @@ fn spawn_engine(
     }
 
     let engine = Engine {
+        state_dir: state_dir.to_owned(),
         id: engine_id,
         key,
         project_id: project_id.to_owned(),
@@ -3914,9 +3927,11 @@ pub fn send(body: &Value) -> Result<Value, String> {
         return Err("pi 进程已退出".to_owned());
     }
     let model = engine.shared.lock().unwrap().model.clone();
-    let prompt = make_prompt(body, model.as_ref())?;
+    let mut prompt = make_prompt(body, model.as_ref())?;
     let prompt_text = prompt.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
     let prompt_images = prompt.get("images").and_then(Value::as_array).map_or(0, Vec::len);
+    let (wire, learning) = crate::memory::prepare(&engine.state_dir, &engine.project_id, &prompt_text);
+    if let Some(wire) = wire { prompt["message"] = Value::String(wire); }
     {
         let mut shared = engine.shared.lock().unwrap();
         if shared.streaming {
@@ -3930,6 +3945,8 @@ pub fn send(body: &Value) -> Result<Value, String> {
         shared.has_user_activity = true;
         shared.streaming = true;
         shared.status = "streaming".to_owned();
+        shared.learning = learning;
+        shared.assistant_succeeded = false;
         shared.live_turn.begin_user(&prompt_text, prompt_images);
         shared.stats.on_user_send();
         shared.updated_at = now_ms();
@@ -3960,6 +3977,7 @@ pub fn abort(body: &Value) -> Result<Value, String> {
     if !engine.alive() {
         return Err("pi 进程已退出".to_owned());
     }
+    engine.shared.lock().unwrap().learning = None;
     engine.request(json!({ "type": "abort" }), Duration::from_secs(20))?;
     engine.shared.lock().unwrap().updated_at = now_ms();
     Ok(json!({ "ok": true }))
@@ -4227,6 +4245,21 @@ mod tests {
         s.push(json!({"kind":"agent_start"}));
         s.push(json!({"kind":"settled","aborted":true}));
         assert!(s.attention().is_null());
+    }
+
+    #[test]
+    fn memory_only_learns_after_successful_pi_settlement() {
+        let dir = crate::memory::fixture();
+        for (reason, aborted, local) in [("stop", true, false), ("error", false, false), ("stop", false, true), ("stop", false, false)] {
+            let mut state = SharedState::new();
+            state.learning = crate::memory::prepare(&dir, "p", "我偏好简短回答").1;
+            if local { state.finish_local_prompt(); }
+            state.push(json!({"kind":"assistant_end", "stopReason":reason}));
+            assert!(crate::memory::prepare(&dir, "p", "hello").0.is_none());
+            state.push(json!({"kind":"settled", "aborted":aborted}));
+            assert_eq!(crate::memory::prepare(&dir, "p", "hello").0.is_some(), reason == "stop" && !aborted && !local);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -4975,6 +5008,7 @@ rl.on("line", (line) => {
         s.has_user_activity = has_user_activity;
         s.updated_at = updated_at;
         Arc::new(Engine {
+            state_dir: PathBuf::new(),
             id,
             key: format!("pi:{project_id}:{session_key}:{id}"),
             project_id: project_id.to_owned(),

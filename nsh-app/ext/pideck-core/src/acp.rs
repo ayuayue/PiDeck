@@ -775,7 +775,7 @@ fn update_content_text(update: &Value) -> &str {
 }
 
 fn flush_replay_user(shared: &mut AcpShared, ts: f64) {
-    let text = shared.replay.user.trim().to_owned();
+    let text = crate::memory::original(shared.replay.user.trim()).to_owned();
     shared.replay.user.clear();
     if text.is_empty() {
         return;
@@ -1932,13 +1932,18 @@ pub fn state() -> Result<Value, String> {
     Ok(json!({ "cursor": shared.cursor, "state": shared.to_json(), "models": shared.models, "commands": shared.commands }))
 }
 
-fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>) {
+fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>, learning: Option<crate::memory::Learning>) {
     let mut shared = engine.shared.lock().unwrap();
     if !shared.streaming && shared.turn_blocks.is_empty() && shared.events.iter().rev().take(3).all(|e| e.get("kind").and_then(Value::as_str) != Some("assistant_start")) {
         return;
     }
     if engine.closed.load(Ordering::SeqCst) { return; }
     shared.permissions.clear();
+    if !shared.cancelling && response.as_ref().is_ok_and(|v| v["stopReason"] == "end_turn")
+        && let Some(learning) = learning
+    {
+        let _ = learning.commit(&format!("acp:{}", engine.tool.id), Some(&shared.acp_session_id));
+    }
     shared.cancelling = true;
     let assistant_id = shared.assistant_id.clone();
     let blocks = shared.turn_blocks.clone();
@@ -1988,6 +1993,7 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
     }
     if engine.shared.lock().unwrap().streaming { return Err("当前回复尚未结束".into()); }
     sync_permission(&engine)?;
+    let (wire, learning) = crate::memory::prepare(&engine.state_dir, &engine.project_id, &message);
     // 独立锁约束 prompt/cancel 线序；管道写入不能持有 reader 处理通知所需的 shared 锁。
     let _prompt = engine.prompt_order.lock().unwrap();
     let mut shared = engine.shared.lock().unwrap();
@@ -2031,7 +2037,7 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
         "method": "session/prompt",
         "params": {
             "sessionId": acp_session_id,
-            "prompt": [{ "type": "text", "text": message }],
+            "prompt": [{ "type": "text", "text": wire.unwrap_or(message) }],
         }
     });
     drop(shared);
@@ -2082,7 +2088,7 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
                 return;
             }
         };
-        finish_prompt(&waiter_engine, response);
+        finish_prompt(&waiter_engine, response, learning);
     });
     Ok(json!({ "ok": true, "disposition": Value::Null }))
 }
@@ -2880,6 +2886,18 @@ mod lifecycle_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_pi_to_acp_replay_preserves_input() {
+        let dir = crate::memory::fixture();
+        crate::memory::prepare(&dir, "p", "I prefer concise answers").1.unwrap().commit("pi", None).unwrap();
+        let mut shared = AcpShared::new();
+        shared.replay.user = crate::memory::prepare(&dir, "p", "Explain this").0.unwrap();
+        assert!(shared.replay.user.contains("concise"));
+        flush_replay_user(&mut shared, 0.0);
+        assert_eq!(shared.replay.messages[0]["text"], "Explain this");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[cfg(windows)]
     #[test]
