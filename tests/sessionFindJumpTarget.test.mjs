@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { resolveJumpMessageIndex, resolveJumpScrollTarget } = loadTsCommonJs("src/renderer/src/components/session/timeline/jumpTarget.ts");
+const { resolveJumpMessageIndex } = loadTsCommonJs("src/renderer/src/components/session/timeline/jumpTarget.ts");
 
 /**
  * 2027-02 用户反馈：会话内查找（Ctrl/Cmd+Shift+F）能搜到结果，但点击命中「没有任何
@@ -44,32 +44,6 @@ test("异常输入不抛：空 id / 没有 meta 的消息", () => {
  * 轮内中间回答（阶段正文）随「执行过程」折叠区一起 display:none：节点在 DOM 里，
  * 但几何矩形全为 0。对它算 scrollTop 等于跳到时间线顶部（用户看到的是「跳错位置」）。
  */
-function fakeElement({ visible, turnRow = null }) {
-	return {
-		getClientRects: () => ({ length: visible ? 1 : 0 }),
-		closest: (selector) => {
-			assert.equal(selector, ".turn-row, .user-turn");
-			return turnRow;
-		},
-	};
-}
-
-test("可见节点直接落位", () => {
-	const element = fakeElement({ visible: true });
-	assert.equal(resolveJumpScrollTarget(element), element);
-});
-
-test("折叠隐藏的节点（display:none）退到所属轮次行", () => {
-	const turnRow = { marker: "turn-row" };
-	const hidden = fakeElement({ visible: false, turnRow });
-	assert.equal(resolveJumpScrollTarget(hidden), turnRow);
-});
-
-test("隐藏又没有轮次行祖先时退回元素本身（不抛、不死循环）", () => {
-	const hidden = fakeElement({ visible: false, turnRow: null });
-	assert.equal(resolveJumpScrollTarget(hidden), hidden);
-});
-
 test("同一份消息数组重复跳转只建一次身份表：查找读数不随会话长度增加", () => {
 	const messages = [];
 	for (let index = 0; index < 12000; index += 1) messages.push(projectedMessage("e" + index));

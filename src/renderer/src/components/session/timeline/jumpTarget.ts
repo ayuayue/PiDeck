@@ -177,15 +177,3 @@ export function resolveJumpMessageIndex(messages: ReadonlyArray<JumpMessage>, ta
 			return index.entry.get(target.id) ?? index.message.get(target.id) ?? -1;
 	}
 }
-
-/**
- * 落位元素可能被折叠隐藏：轮内中间回答（阶段正文）随「执行过程」折叠区一起
- * `display:none`，几何矩形全为 0；对它 `scrollTop = 0` 等于跳到时间线顶部。
- * 命中不可见时退到所属轮次行（`.turn-row` / `.user-turn`），用户至少落在这一轮，
- * 折叠区就在眼前。
- */
-export function resolveJumpScrollTarget(element: HTMLElement): HTMLElement {
-	if (element.getClientRects().length > 0) return element;
-	// closest 的默认泛型返回 Element：这里限定到 HTMLElement（轮次行/用户气泡都是 HTMLElement）
-	return element.closest<HTMLElement>(".turn-row, .user-turn") ?? element;
-}
