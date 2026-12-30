@@ -377,32 +377,30 @@ export function ImageLightboxView(props: {
                   left: 0,
                 }}
               />
-              <If when={!!current()}>
-                {() => {
-                  const item = current() as LightboxImageItem;
-                  return (
-                    <View
+              <If when={current()}>
+                {(item) => (
+                  <View
+                    style={{
+                      alignItems: "center",
+                      justifyContent: "center",
+                      transform: `scale(${zoom()})`,
+                      ...EASE_OUT,
+                    }}
+                  >
+                    <Image
+                      src={item().src}
+                      accessibilityLabel={item().alt || item().name || "图片预览"}
                       style={{
-                        alignItems: "center",
-                        justifyContent: "center",
-                        transform: `scale(${zoom()})`,
-                        ...EASE_OUT,
+                        width: 720,
+                        height: 480,
+                        maxWidth: "100%",
+                        maxHeight: "100%",
+                        objectFit: "contain",
+                        borderRadius: 8,
                       }}
-                    >
-                      <Image
-                        src={item.src}
-                        style={{
-                          width: 720,
-                          height: 480,
-                          maxWidth: "100%",
-                          maxHeight: "100%",
-                          objectFit: "contain",
-                          borderRadius: 8,
-                        }}
-                      />
-                    </View>
-                  );
-                }}
+                    />
+                  </View>
+                )}
               </If>
             </View>
           </Scroll>

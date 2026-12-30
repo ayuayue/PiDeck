@@ -1,14 +1,19 @@
 import { mount, setColorScheme, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { ImageLightboxView } from "../ui/ImageLightbox";
+import type { ChatImage } from "../ui/api";
+import { ImageLightbox, ImageLightboxView } from "../ui/ImageLightbox";
+import { ChatImages } from "../ui/ImageStrip";
+import { createWorkbench } from "../ui/workbench";
 import { DARK, LIGHT } from "../ui/theme";
 
 const src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
 const images = [
   { src, name: "用于验证图片工具栏与系统窗口按钮不重叠的长文件名.png" },
-  { src, name: "第二张图片.png" },
+  { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAACVBMVEUZGBftZjD//PR+5Ut9AAAAT0lEQVR4nOXQORIAIAgDwMj/H21jgSSSGUtNy3oE4KFEigXShBMVkCCgf7JRW6kBuAEjRb4hgL2hAarFOorjHhjAgNq8AlpNATTPgIc/ZAKQ4gGRh/75sQAAAABJRU5ErkJggg==", name: "第二张图片.png" },
 ];
+const wb = createWorkbench();
+const attachments: ChatImage[] = images.map(({ src }) => ({ type: "image", mimeType: "image/png", data: src.split(",")[1] }));
 const shown = signal(false);
 const dark = signal(false);
 const index = signal(0);
@@ -24,6 +29,8 @@ mount(() => (
       <View accessibilityLabel="切换暗色" onPress={() => { dark.set(!dark()); setColorScheme(dark() ? "dark" : "light"); }}><Text>切换暗色</Text></View>
       <View accessibilityLabel="模拟保存失败" onPress={() => saveMode.set("failure")}><Text>模拟保存失败</Text></View>
       <View accessibilityLabel="模拟取消保存" onPress={() => saveMode.set("cancel")}><Text>模拟取消保存</Text></View>
+      <ChatImages wb={wb} p={dark() ? DARK : LIGHT} images={attachments} />
+      <ImageLightbox wb={wb} p={dark() ? DARK : LIGHT} />
       <Text>{notice()}</Text>
       <Text>{opened()}</Text>
       <If when={shown()}>
