@@ -48,7 +48,6 @@ function traceScopedTimeline(detail: object) {
 
 export interface SessionTimelineViewportHandle {
 	reveal(target: TimelineRevealTarget): boolean;
-	restoreAt(top: number): void;
 	isReadingPositionPending(): boolean;
 	hasSavedReadingPosition(): boolean;
 	wheelBy(deltaY: number): void;
@@ -403,9 +402,6 @@ export function SessionTimelineViewport({
 		() => ({
 			isReadingPositionPending: () => Boolean(restoreRequest.current || carry.current),
 			hasSavedReadingPosition: () => readingStore.get(timelineReadingByBranchAtom).has(branchKey),
-			restoreAt(top) {
-				viewport.current?.restoreAt(top);
-			},
 			wheelBy(deltaY) {
 				if (deltaY !== 0) pendingSubmission.current = null;
 				viewport.current?.wheelBy(deltaY);

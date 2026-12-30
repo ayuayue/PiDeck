@@ -144,6 +144,16 @@ export function readTimelineLayoutAnchor(layout: TimelineRowLayout, scrollTop: n
 	return id === undefined ? undefined : captureTimelineReadingAnchor(id, layout.topAt(index), scrollTop);
 }
 
+/** Keep the position of a visible surviving row when a page evicts the leading row.
+ * Only search the previous visible range, never its overscan or a stored anchor. */
+export function findTimelineOverlapAnchor(previous: TimelineRowLayout, next: TimelineRowLayout, scrollTop: number, viewportHeight: number): TimelineReadingAnchor | undefined {
+	const { start, end } = timelineRangeAt(previous, scrollTop, viewportHeight);
+	for (let i = start; i < end; i++) {
+		const rowId = previous.rowAt(i);
+		if (rowId !== undefined && next.indexOf(rowId) !== undefined) return { rowId, offsetPx: scrollTop - previous.topAt(i) };
+	}
+	return undefined;
+}
 export interface TimelinePaintWindow {
 	readonly viewportHeight: number;
 	readonly layout: TimelineRowLayout;

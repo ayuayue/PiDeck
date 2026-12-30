@@ -29,7 +29,6 @@ const visibleRowsModule = compile("src/renderer/src/hooks/timeline/useVisibleTim
 
 // 分批扩窗的纯函数（2026-11 从控制器提出）：控制器 import 它，测试里补真模块而不是 stub，
 // 因为这层逻辑本身有行为测试，stub 掉等于让控制器测试跑在假实现上。
-const windowExpandPlan = compile("src/renderer/src/components/session/timeline/windowExpandPlan.ts");
 // 流式跳转仲裁的纯判定（2026-11 新增）：同样编译真模块；stub 成恒 false 会让
 // 「点刻度时该忽略贴底上报」的行为测试永远绿在假实现上。
 const timelineJumpGuard = compile("src/renderer/src/hooks/timelineJumpGuard.ts");
@@ -45,7 +44,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	"../components/session/sessionSubagentTranscript": { readSessionFirstScreenPage: async () => ({ messages: [], hasMore: false }) },
 	// 分批扩窗的纯函数（2026-11 从 controller 提出）：编译真模块而不是 stub ——
 	// 这层逻辑自己有行为测试，stub 掉等于让本测试跑在假实现上。
-	"../components/session/timeline/windowExpandPlan": windowExpandPlan,
 	// 一次取页的 hook（2026-11 本片新增）：controller 在 pendingJump 分支里调它。
 	// 本测试只驱动 composer 预热焦点，不驱动跳转取页，所以给「不取页」的最小 stub；
 	// 缺失时 loader 会回落到以 tests/ 为基准的 nodeRequire，解析 .ts 必掉 —— 与上面两条同因。
@@ -63,7 +61,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// 磁盘页游标归一（dev 引入）：纯函数，无内部 import，直接编译真模块。
 	"../utils/sessionDiskPageCursor": compile("src/renderer/src/utils/sessionDiskPageCursor.ts"),
 	"./timeline/autoExpandThreshold": { TURN_WINDOW_AUTO_EXPAND_THRESHOLD: 120, resolveAutoExpandThreshold: (h) => Math.max(120, Math.round(h * 0.4)) },
-	"./timeline/scrollHistoryPolicy": {},
 	// programmaticScrollGuard 是纯模块（无内部 import），直接编译真模块；缺这一条时 loader 会
 	// 回落到以 tests/ 为基准的 nodeRequire，解析 .ts 必失败（模块已搬到 hooks/timeline）。
 	"./timeline/programmaticScrollGuard": compile("src/renderer/src/hooks/timeline/programmaticScrollGuard.ts"),

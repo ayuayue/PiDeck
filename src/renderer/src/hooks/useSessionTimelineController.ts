@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atom, useAtomValue, useSetAtom, useStore } from "jotai";
 import type { SendMessageBaseline } from "./timeline/sendScroll";
-import { useVisibleTimelineRows, type VisibleTimelineRow } from "./timeline/useVisibleTimelineRows";
-import { capWindowTurns, planWindowExpandBatch } from "../components/session/timeline/windowExpandPlan";
-import { useTimelineHistoryPaging, type TaggedTimelinePrependAnchor } from "./session/timeline/useTimelineHistoryPaging";
+import { useTimelineHistoryPaging } from "./session/timeline/useTimelineHistoryPaging";
 import { selectAtom } from "jotai/utils";
 import { desktopApi } from "../desktopApi";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
@@ -26,13 +24,10 @@ import {
 	touchSessionMessagesAtom,
 } from "../atoms";
 
-import { beginProgrammaticScroll, clearProgrammaticScroll, createProgrammaticScrollGuard, finishProgrammaticScrollFrame } from "./timeline/programmaticScrollGuard";
-import type { BrowsePin } from "./timeline/browsePin";
-import { TIMELINE_MOUNTED_TURN_LIMIT, TIMELINE_SCROLLED_TURN_LIMIT, TIMELINE_WINDOW_EXPAND_STEP } from "../components/session/timeline/turnRenderWindow";
 import { readSessionFirstScreenPage } from "../components/session/sessionSubagentTranscript";
 import { firstPageHistoryOptions, readTimelineJumpPage } from "../components/session/timeline/useJumpPageFetch";
 import { planSessionTimelineReveal, REVEAL_TIMELINE_ENTRY_EVENT } from "./timeline/timelineRevealChannel";
-import { deriveSessionSurfaceRuntime, findBrowsePin, isKnownEmptySessionRecord, isTimelineAtBottom, matchesTimelineOwner, resolveTimelineTopCompensation, shouldSkipInitialDiskRead } from "./session/timeline/timelineSurfacePolicy";
+import { deriveSessionSurfaceRuntime, isKnownEmptySessionRecord, isTimelineAtBottom, shouldSkipInitialDiskRead } from "./session/timeline/timelineSurfacePolicy";
 import type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
 import { useTimelineScrollOwnership } from "./session/timeline/useTimelineScrollOwnership";
 
@@ -64,7 +59,6 @@ export {
 export type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
 /** 合并同帧的重复输入，连续滚动不必在页边等待 300ms。 */
 /** 自动扩窗口冷却（ms）：防惯性滚动接近顶部时连扩多轮（与翻页冷却同量级）。 */
-/** 分批扩窗的轮数预算与封顶算法在 windowExpandPlan（纯函数，便于行为测试）。 */
 
 let nextLoadSequence = 0;
 /** 新建空会话的跨挂载粘性：切 Tab 时 ChatSessionPane/hook 会销毁重建，useRef 粘性会丢失导致切回闪骨架。
@@ -122,36 +116,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	const controllerEnabled = options.sessionId !== undefined && options.messages === undefined;
 
 	/** 与锚点一起保存：DOM 裁剪窗口是阅读位置的一部分，而非瞬时 UI 状态。 */
-
-	// 浏览钉行元素缓存（2027-02 性能审计）：measureBrowsePinViewportTop 走全子树
-	// 属性选择器（O(挂载子树)），而浏览态 ResizeObserver 在内容每次增高（流式正文、
-	// 图片加载、Markdown 轻量→全量）时都回调 pinBrowseRow——等于每帧一次全子树扫描。
-	// 钉行期间行元素不变，缓存后热路径只读两处 rect；行被卸载（折叠/扩窗重建/切会话）
-	// 时 isConnected 失效，自动回退一次重查。与 issue #400 的「可见行缓存」互补：
-	// 那是找新钉行（findBrowsePin），这是盯住已钉行，互不重叠。
-	const pinnedRowElRef = useRef<{ id: string; element: HTMLElement } | null>(null);
-	/** 上一次成功补偿时的容器总高：钉行查不到 DOM 时用它做高度差兜底。
-	 *  扩窗分帧（每帧 setScrolledWindowTurns）在虚拟化开启时会把钉行推出 overscan，
-	 *  measurePinnedRowTop 返回 null。此时按容器高度差补一次，精度低于按行对齐，
-	 *  但好过完全不补（不补 = 视口往下掉，用户看到内容整体上窜）。 */
-	const pinFallbackHeightRef = useRef(0);
-	const measurePinnedRowTop = useCallback((timeline: HTMLElement, messageId: string): number | null => {
-		const cached = pinnedRowElRef.current;
-		if (cached && cached.id === messageId && cached.element.isConnected) {
-			return cached.element.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
-		}
-		const element = timeline.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`) as HTMLElement | null;
-		if (!element) return null;
-		pinnedRowElRef.current = { id: messageId, element };
-		return element.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
-	}, []);
-
-	// 视口内的行（O(视口)）：滚动热路径只读这一份缓存，不再全量遍历 DOM
-	const { readVisibleRows } = useVisibleTimelineRows(timelineRef);
-	const readVisibleRowsRef = useRef<() => VisibleTimelineRow[]>(() => []);
-	useEffect(() => {
-		readVisibleRowsRef.current = readVisibleRows;
-	}, [readVisibleRows]);
 
 	// ── Load messages from disk when sessionId changes ──
 	// 预热空窗口期间历史仍在前缀；加载/空态必须看完整显示数组，不能只看 runtime 窗口。
@@ -250,13 +214,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	const [autoScroll, setAutoScroll] = useState(true);
 	const [showScrollToBottom, setShowScrollToBottom] = useState(false);
 	const autoScrollRef = useRef(autoScroll);
-	const programmaticScrollGuardRef = useRef(createProgrammaticScrollGuard());
 	/** 新跳转、回底或切换会话使之前的翻页和定位失效。 */
 	const historyBrowseGenerationRef = useRef(0);
-	/**
-	 * 已确认的向上输入在下一帧消费：wheel 回调早于浏览器默认滚动，而
-	 * scrollbar/touch 的回调晚于 scroll；统一到一帧后读取位置，避免事件顺序竞态。
-	 */
 	/** 发送定位只比较 user 身份变化；首帧/切会话取基线，不重播历史消息。
 	 * entryId 随基线记录：预热重投影把同一消息换 id 时，靠它判等避免误触发定位。 */
 	const sendMessageBaselineRef = useRef<SendMessageBaseline | undefined>(undefined);
@@ -271,114 +230,23 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	const pendingSendScrollRef = useRef<{ ownerKey: string; messageId: string } | undefined>(undefined);
 	/** 已做过发送定位的消息：in-flight 发送态会在多次 render 里持续成立，不能重复播动画。 */
 	const positionedSendMessageRef = useRef<string | undefined>(undefined);
-	const loadMoreAnchorRef = useRef<TaggedTimelinePrependAnchor | undefined>(undefined);
-	/** 浏览态钉行：扩窗/翻页前冻住正在看的那一轮，布局变高时按漂移补位置。 */
-	const browsePinRef = useRef<BrowsePin | null>(null);
-	/** 钉行的 messageId 冻结中：补偿完成前不要改钉到「当前第一可见行」（那会是刚插进来的更早轮）。 */
-	const browsePinFrozenRef = useRef(false);
-	/** 刻度跳转进行中：不要钉浏览行，否则会把刚跳到的目标拽回旧视口。 */
-	const skipBrowsePinRef = useRef(false);
-	/**
-	/** 跳转事务状态、DOM 等待与折叠揭示的唯一 owner。 */
-	// ── 上滚渲染窗口（2026-08 黑屏治理）──
-	// 贴底和上滚初始都只挂 3 轮；每次接近顶部最多扩一个 3 轮 cohort，
-	// 先消费 atom 已有的尾部 9 轮，再进入主进程缓存/文件分页。回底开始新的浏览周期。
-	/** 已加载消息条数（渲染期同步）：渲染窗口的轮数不可能超过它，超过就是无效膨胀。 */
-	const loadedMessageCountRef = useRef(0);
-	loadedMessageCountRef.current = combinedMessages.length;
-	const [scrolledWindowTurns, setScrolledWindowTurns] = useState(() => TIMELINE_SCROLLED_TURN_LIMIT);
 	const [viewStateOwnerKey, setViewStateOwnerKey] = useState(ownerKey);
-	/**
-	 * 锚点保存的窗口必须与当前 DOM 使用的窗口完全一致：跟随态始终是尾部 3 轮，
-	 * 即使 scrolledWindowTurns 尚未被回底 effect 复位，也不能把过期的大窗口写进锚点。
-	 */
-	// owner 切换的 render 里 DOM 还是旧会话；此时把 ref 改成新会话的窗口，
-	// cleanup 保存旧会话锚点就会带错窗口（实测 9 → 3，切回只挂 3 轮，虚拟区锚点行不在 DOM）。
-	// 只在 owner 已同步时更新：ref 的语义是「当前 DOM 会话实际渲染的窗口」。
-
 	// React re-renders this owner before committing children, so the target
-	// session's follow mode and turn window reach the shared viewport atomically.
+	// session's follow mode reach the shared viewport atomically.
 	if (viewStateOwnerKey !== ownerKey) {
 		// 被复用的 pane 在 passive effect 前就可能收到旧分页结果；generation 必须
 		// 与目标会话的 follow 快照一起在 render 阶段切换，旧 owner 只能继续写缓存。
 		historyBrowseGenerationRef.current += 1;
-		loadMoreAnchorRef.current = undefined;
 		setViewStateOwnerKey(ownerKey);
 		autoScrollRef.current = true;
 		setAutoScroll(true);
 		setShowScrollToBottom(false);
-		setScrolledWindowTurns(TIMELINE_SCROLLED_TURN_LIMIT);
 		// 会话切换：发送定位与任何残留动画一律作废，不得把旧会话的动画带到新会话。
 		pendingSendScrollRef.current = undefined;
 		positionedSendMessageRef.current = undefined;
 	}
-	/** 窗口是否仍可扩展（由 SessionMessageTimeline 按 turnWindowActive 同步，渲染期写入）。 */
-	const windowExpandableRef = useRef(false);
-	/** 自动扩窗口冷却时间戳（防惯性滚动接近顶部时连扩多轮）。 */
-	const lastWindowExpandAtRef = useRef(0);
-	/** 自动翻页冷却时间戳；回底开始新浏览事务时同步清零。 */
-	/** 分批扩展（2026-12 层次 1）：滚动触发的扩展拆成多帧小批挂载，避免 3 轮 cohort 同步渲染掉帧。
-	 *  pendingTurns = 待消费的扩展轮数；rAF 每帧消费一小批直到归零；
-	 *  新请求到来时累加（不丢、不重复计数）。滚动监听与刻度跳转共用：
-	 *  跳转按目标轮次一次排满批次（estimateJumpExpandTurns）分帧挂载，不卡单帧，
-	 *  批次消费完前 pendingJump effect 挂起等待；「显示更早」按钮仍走原子 expandWindow（低频操作）。 */
-	const pendingExpandTurnsRef = useRef(0);
-	/** 这一提交里刚插入过扩窗行（一次性标记，读完即清）。
-	 *
-	 * 为什么不用 pendingExpandTurnsRef > 0 判断：consumeExpandBatch 第一行就把
-	 * expandBatchFrameRef 置空，最后一帧把 pending 减到 0 且不再排帧。等比补偿跑到
-	 * pinBrowseRow 时两个条件都是假 —— **恰是最该补的那一帧**被判成「没在扩窗」。 */
-	const expandInsertedRef = useRef(false);
-	const expandBatchFrameRef = useRef<number | undefined>(undefined);
-	const consumeExpandBatch = useCallback(() => {
-		expandBatchFrameRef.current = undefined;
-		if (pendingExpandTurnsRef.current <= 0) return;
-		// 已回底（回底按钮/手动滚回底部）：批次作废。回底会触发窗口 6→3 轮收回，
-		// 是一次大幅内容收缩；若此时继续消费批次，会把刚收回的窗口又扩回去
-		// （回底后按钮反复出现、滚到底跟着就掉开的根因之一）。
-		if (autoScrollRef.current) {
-			pendingExpandTurnsRef.current = 0;
-			// 不再在这里收整表渲染：扩窗不再打开它（begin 只在 loadMoreMessages 的
-			// needsSolid 分支里）。这里若调 end，会 ++token 排一帧 setPrependSolid(false)，
-			// 把 scroll 路径刚打开、还在等锚点消费的整表渲染提前撤掉 —— 与 651701300 修的是
-			// 同一个形状，只是主角换成了扩窗。回底作废批次的收口由锚点消费点承担：
-			// autoScroll 为真时 useLayoutEffect 会走「跟底中」分支并 end。
-			return;
-		}
-		// 待扩量可能远超单帧预算：每条补页都会排一批，补到很早的历史可累计上百轮。
-		// 一律按 planWindowExpandBatch 切片（8 轮/帧）：既不卡单帧，也不会在一条 rAF
-		// 链上连发上百次 setState（旧实现在 backlog > 24 时一帧挂满整批，那一帧必掉）。
-		const batch = planWindowExpandBatch(pendingExpandTurnsRef.current);
-		pendingExpandTurnsRef.current -= batch;
-		// 轮数上限 = 已加载消息数：到顶就不再涨（封顶与不缩回的取舍见 windowExpandPlan）。
-		const windowCap = Math.max(loadedMessageCountRef.current, TIMELINE_SCROLLED_TURN_LIMIT);
-		// 一次性标记：pinBrowseRow 读到后立刻清，同一帧只补一次。
-		expandInsertedRef.current = true;
-		setScrolledWindowTurns((prev) => capWindowTurns(prev, batch, windowCap));
-		if (pendingExpandTurnsRef.current > 0) {
-			// 还有剩余：下一帧继续消费，摊平布局/渲染压力
-			expandBatchFrameRef.current = window.requestAnimationFrame(consumeExpandBatch);
-		} else {
-			// 扩窗不打开整表渲染；目标按共享视口的行索引定位。
-		}
-	}, []);
-	/**
-	 * 结束当前历史浏览事务。回底按钮和手动下滚重锁共用这条同步路径，确保
-	 * 在 React effect 前便作废迟到分页、锚点、扩窗 rAF 与待处理的上滚意图。
-	 */
 	const invalidateHistoryBrowsing = useCallback(() => {
-		browsePinRef.current = null;
-		pinnedRowElRef.current = null;
-		browsePinFrozenRef.current = false;
-		skipBrowsePinRef.current = false;
 		historyBrowseGenerationRef.current += 1;
-		pendingExpandTurnsRef.current = 0;
-		if (expandBatchFrameRef.current !== undefined) {
-			window.cancelAnimationFrame(expandBatchFrameRef.current);
-			expandBatchFrameRef.current = undefined;
-		}
-		loadMoreAnchorRef.current = undefined;
-		lastWindowExpandAtRef.current = 0;
 	}, []);
 	const escapeAutoScroll = useCallback(() => {
 		// 先解引擎：只改 React autoScroll 会留下 isAtBottom=true，扩窗增高时 RO 钉底。
@@ -390,121 +258,23 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		setAutoScroll(false);
 		setShowScrollToBottom(true);
 	}, []);
-	const prepareWindowExpansion = useCallback(() => {
-		escapeAutoScroll();
-		if (browsePinFrozenRef.current || skipBrowsePinRef.current || autoScrollRef.current) return;
-		const next = findBrowsePin(timelineRef.current, readVisibleRowsRef.current());
-		if (!next) return;
-		browsePinRef.current = next;
-		browsePinFrozenRef.current = true;
-	}, [escapeAutoScroll]);
-	const expandWindowBatched = useCallback(
-		(turns = TIMELINE_WINDOW_EXPAND_STEP) => {
-			prepareWindowExpansion();
-			if (turns <= 0) return;
-			pendingExpandTurnsRef.current += turns;
-			// 只挂载阅读行，避免扩窗时重绘整份历史。
-			if (expandBatchFrameRef.current === undefined) {
-				expandBatchFrameRef.current = window.requestAnimationFrame(consumeExpandBatch);
-			}
-		},
-		[consumeExpandBatch, prepareWindowExpansion],
-	);
-	// 单栏无 key 复用：切会话时取消上一会话未完成的扩窗任务。窗口值本身由
-	// 切换会话时由视口恢复该分支的阅读位置。
 	useEffect(() => {
 		setIsLoadingMessagePage(false);
 		// 失败提示是会话级状态：切会话不能把上一会话的加载失败带过来显示
 		setLoadMoreError(null);
-		pendingExpandTurnsRef.current = 0;
-		lastWindowExpandAtRef.current = 0;
-		if (expandBatchFrameRef.current !== undefined) {
-			window.cancelAnimationFrame(expandBatchFrameRef.current);
-			expandBatchFrameRef.current = undefined;
-		}
 	}, [ownerKey]);
-	const expandWindow = useCallback(
-		(turns = TIMELINE_WINDOW_EXPAND_STEP) => {
-			prepareWindowExpansion();
-			setScrolledWindowTurns((prev) => prev + Math.max(1, turns));
-		},
-		[prepareWindowExpansion],
-	);
-	// 回底/卸载时取消未消费的分批扩展（窗口重置回基础大小，pending 作废）。
-	// 跳转在途时**不执行**：流式输出期间贴底引擎每帧把 autoScroll 设回 true，这里一跑就
-	// 把刚排上的扩窗清空、窗口压回 3 轮，目标轮永远挂不上——「吐 token 时点刻度没反应」。
-	useEffect(() => {
-		// pendingJump 存在时不清预算：跳转靠分批扩窗把目标轮挂出来，清了就永远挂不出来。
-		if (autoScroll) {
-			pendingExpandTurnsRef.current = 0;
-			browsePinRef.current = null;
-			pinnedRowElRef.current = null;
-			browsePinFrozenRef.current = false;
-			skipBrowsePinRef.current = false;
-			if (expandBatchFrameRef.current !== undefined) {
-				window.cancelAnimationFrame(expandBatchFrameRef.current);
-				expandBatchFrameRef.current = undefined;
-			}
-			// 回底 = 新的浏览周期：冷却清零，避免「刚到底又立刻上滚」被上一次扩窗冷却吞掉。
-			lastWindowExpandAtRef.current = 0;
-			setScrolledWindowTurns(TIMELINE_SCROLLED_TURN_LIMIT);
-			loadMoreAnchorRef.current = undefined;
-		}
-	}, [autoScroll]);
-	useEffect(
-		() => () => {
-			if (expandBatchFrameRef.current !== undefined) {
-				window.cancelAnimationFrame(expandBatchFrameRef.current);
-			}
-		},
-		[],
-	);
-
-	const clearProgrammaticTimelineScroll = useCallback(() => {
-		clearProgrammaticScroll(programmaticScrollGuardRef.current);
-	}, []);
-	/**
-	 * Mark controller-owned movement so its resulting scroll events cannot be
-	 * consumed as history intent. Timed windows expire from the deadline itself;
-	 * one-frame windows use a generation token so stale rAF cleanup is harmless.
-	 */
-	const markProgrammaticScroll = useCallback((durationMs = 0) => {
-		const guard = programmaticScrollGuardRef.current;
-		const generation = beginProgrammaticScroll(guard, performance.now(), durationMs);
-		if (durationMs > 0) return;
-		window.requestAnimationFrame(() => {
-			finishProgrammaticScrollFrame(guard, generation);
-		});
-	}, []);
-
-	// ── 视口上报、分页锚点与已确认的提交 ──
-	const {
-		pinViewportAfterPrepend,
-		captureBrowsePin,
-		pinBrowseRow,
-		readPinnedMessageIds,
-		flatTimelineRef,
-		setAutoScrollFromScroller: reportFollow,
-	} = useTimelineScrollOwnership({
+	// ── 视口跟随状态与发送定位 ──
+	const { flatTimelineRef, setAutoScrollFromScroller: reportFollow } = useTimelineScrollOwnership({
 		ownerKey,
-		timelineRef,
 		messages,
 		autoScrollRef,
 		setAutoScroll,
 		setShowScrollToBottom,
-		browsePinRef,
-		browsePinFrozenRef,
-		skipBrowsePinRef,
-		expandInsertedRef,
-		pinFallbackHeightRef,
-		readVisibleRowsRef,
-		measurePinnedRowTop,
 		sendMessageBaselineRef,
 		pendingSendScrollRef,
 		positionedSendMessageRef,
 		sessionId: options.sessionId,
 		invalidateHistoryBrowsing,
-		markProgrammaticScroll,
 		store,
 		scrollToLatestOnSendAtom,
 		sessionSendStateByIdAtom,
@@ -544,11 +314,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		autoScroll,
 		autoScrollRef,
 		historyBrowseGenerationRef,
-		loadMoreAnchorRef,
-		windowExpandableRef,
 		escapeAutoScroll,
-		captureBrowsePin,
-		expandWindowBatched,
 		allocateLoadSequence,
 		trackLatestLoad,
 		getLatestLoad,
@@ -600,68 +366,13 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	);
 
 	const setAutoScrollFromScroller = useCallback(
-		(following: boolean, userRelock = false) => {
+		(following: boolean) => {
 			if (following && hasNewerPages) return;
-			reportFollow(following, userRelock);
+			reportFollow(following);
 		},
 		[hasNewerPages, reportFollow],
 	);
 
-	useEffect(() => {
-		loadMoreAnchorRef.current = undefined;
-		browsePinRef.current = null;
-		browsePinFrozenRef.current = false;
-		skipBrowsePinRef.current = false;
-		// 切会话：取消旧会话遗留的挂起跳转与动画状态（揭示请求也一并清掉，
-		// 否则切回来的第一帧会把上一轮的折叠自动撑开）。
-		clearProgrammaticTimelineScroll();
-		// 会话切换：清掉上一会话的置顶垫片与动画标记
-		// owner 的 generation 已在 render 快照切换时递增；这里仅清理上一会话的帧。
-	}, [clearProgrammaticTimelineScroll, ownerKey]);
-
-	useLayoutEffect(() => {
-		if (!controllerEnabled) return;
-		const anchor = loadMoreAnchorRef.current;
-		const timeline = timelineRef.current;
-		if (!anchor || !timeline || !matchesTimelineOwner(anchor.ownerKey, ownerKey)) return;
-		loadMoreAnchorRef.current = undefined;
-		if (autoScrollRef.current || anchor.value.generation !== historyBrowseGenerationRef.current) return;
-		if ("direction" in anchor.value) {
-			pinBrowseRow(anchor.value.direction);
-			return;
-		}
-		const heightDelta = timeline.scrollHeight - anchor.value.height;
-		const nextScrollTop = resolveTimelineTopCompensation(anchor.value.top, heightDelta);
-		if (nextScrollTop === null) {
-			markProgrammaticScroll();
-			return;
-		}
-		pinViewportAfterPrepend(nextScrollTop);
-		if ((window as { __PIDECK_PREPEND_DEBUG__?: boolean }).__PIDECK_PREPEND_DEBUG__ === true) {
-			console.info("[prepend-compensation]", {
-				delta: heightDelta,
-				prevTop: anchor.value.top,
-				nextTop: nextScrollTop,
-				afterTop: timeline.scrollTop,
-			});
-		}
-	}, [controllerEnabled, markProgrammaticScroll, ownerKey, pinBrowseRow, pinViewportAfterPrepend, visibleMessages]);
-
-	// 浏览态内容后增高（历史 Markdown 轻量→全量、图片、mermaid）：扩窗那一帧的补偿不够，
-	// 按钉住的行继续补漂移。跟随时不碰——吸底引擎负责下方增长。
-	useLayoutEffect(() => {
-		if (!controllerEnabled) return;
-		const timeline = timelineRef.current;
-		if (!timeline || typeof ResizeObserver === "undefined") return;
-		const content = timeline.querySelector('[role="log"]');
-		const target = content ?? timeline;
-		const observer = new ResizeObserver(() => {
-			if (autoScrollRef.current || skipBrowsePinRef.current) return;
-			pinBrowseRow();
-		});
-		observer.observe(target);
-		return () => observer.disconnect();
-	}, [controllerEnabled, ownerKey, pinBrowseRow]);
 	const isReadingRowFrozen = useCallback(() => flatTimelineRef.current?.isReadingPositionPending() === true, [flatTimelineRef]);
 	return {
 		timelineRef,
@@ -682,9 +393,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		/** 上一次「加载更多」失败原因（原始 IPC 文案，渲染层错误行 title）；null = 无错误。 */
 		loadMoreError,
 		loadMoreMessages,
-		markProgrammaticScroll,
-		pinViewportAfterPrepend,
-		pinBrowseRow,
 		jumpToMessage,
 		loadTimelineEntryPage,
 		/** 滚动回调：维护会话切换用的滚动锚点（rAF 合并，不触发渲染） */
@@ -696,17 +404,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			if (direction === "older") warmOlderPage();
 			else void warmNewerPage();
 		},
-		scrolledWindowTurns,
-		expandWindow,
-		windowExpandableRef,
 		isSurfaceLoading,
-		// 在虚拟区强制挂载当前浏览锚及同一次分页的备选锚。
-		readPinnedMessageId: () => browsePinRef.current?.messageId ?? null,
-		readPinnedMessageIds,
 		isReadingRowFrozen,
-		settleFrozenRow: () => {
-			if (browsePinFrozenRef.current && !loadMoreAnchorRef.current) pinBrowseRow();
-		},
 		knownEmpty,
 		reloadFromDisk,
 		startDshHostAndReload,

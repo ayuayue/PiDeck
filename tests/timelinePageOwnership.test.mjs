@@ -3,9 +3,8 @@ import { setImmediate as flush } from "node:timers/promises";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function setup(runtime = false, { reject = false, empty = false, revision = 4, expandable = true, following = true } = {}) {
-	const updates = [],
-		expansions = [];
+function setup(runtime = false, { reject = false, empty = false, revision = 4, following = true } = {}) {
+	const updates = [];
 	const writes = [],
 		reads = [],
 		timers = [];
@@ -36,11 +35,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, e
 		autoScrollRef: { current: following },
 		historyBrowseGenerationRef: generation,
 		forwardIntentRef: { current: null },
-		loadMoreAnchorRef: {},
-		windowExpandableRef: { current: expandable },
 		escapeAutoScroll() {},
-		captureBrowsePin() {},
-		expandWindowBatched: (amount) => expansions.push(amount),
 		allocateLoadSequence: () => ++seq,
 		trackLatestLoad() {},
 		getLatestLoad: () => seq,
@@ -58,7 +53,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, e
 			translate: (key) => key,
 		},
 	});
-	return { view, generation, writes, reads, timeline, timers, updates, expansions };
+	return { view, generation, writes, reads, timeline, timers, updates };
 }
 test("旧版本滚动意图不读旧游标，也不锁死后续滚动", async () => {
 	for (const newer of [false, true]) {
@@ -74,14 +69,14 @@ test("旧版本滚动意图不读旧游标，也不锁死后续滚动", async ()
 	}
 });
 
-test("完整窗口提交滚动页后不再扩窗，裁剪窗口仍按需扩展", async () => {
-	for (const expandable of [false, true]) {
-		const { view, writes, expansions } = setup(false, { expandable, following: false });
-		view.loadMoreMessages("scroll");
-		await flush();
-		assert.equal(writes.length, 1);
-		assert.equal(expansions.length, Number(expandable));
-	}
+test("older page defers the identity sample to the commit frame", async () => {
+	const { view, writes } = setup();
+	let visible = ["before"];
+	view.loadMoreMessages("scroll", () => visible);
+	visible = ["after-reversal"];
+	await flush();
+	assert.equal(writes.length, 1);
+	assert.deepEqual(writes[0].visibleMessageIds, ["after-reversal"]);
 });
 
 test("滚动读页立即去重，快速返回不闪加载条，慢请求仍有反馈", async () => {
@@ -107,18 +102,19 @@ test("更新方向失败保留原方向，不能把重试变成向前请求", as
 	assert.ok(updates.some((value) => value?.direction === "newer"));
 });
 for (const runtime of [false, true]) {
-	test((runtime ? "运行时" : "磁盘") + "翻页拒绝按当前版本提示，空页仍能扩窗", async () => {
+	test((runtime ? "运行时" : "磁盘") + "翻页拒绝按当前版本提示，空页仍能提交游标", async () => {
 		for (const revision of [4, 5]) {
 			const { view, updates } = setup(runtime, { reject: true, revision });
 			view.loadMoreMessages("button");
 			await flush();
 			assert.ok(updates.some((error) => error?.direction === "older" && error.reason === (revision === 4 ? "timeline.loadMoreFailed" : "timeline.loadMoreRetryable")));
 		}
-		const { view, expansions } = setup(runtime, { empty: true });
+		const { view, writes } = setup(runtime, { empty: true });
 		view.loadMoreMessages("button");
 		await flush();
-		assert.equal(expansions.length, 1);
-		assert.ok(expansions[0] > 0);
+		assert.equal(writes.length, 1);
+		assert.equal(writes[0].page.messages.length, 0);
+		assert.equal(writes[0].page.nextBefore, 41);
 	});
 
 	test(`新跳转使迟到的${runtime ? "运行时" : "磁盘"}翻页失效`, async () => {
@@ -139,7 +135,7 @@ test("回底直接取尾页，迟到的向后翻页不能覆盖它", async () =>
 	assert.equal(reads.length, 2);
 	assert.equal(reads[0][3].afterEntryId, "newer");
 	assert.equal(reads[1][1], undefined);
-	assert.equal(reads[1][3], undefined);
+	assert.deepEqual({ ...reads[1][3] }, { deferPlainToolBodies: true });
 	assert.equal(writes.length, 1);
 	assert.equal(writes[0].replace, true);
 	assert.equal(writes[0].expectedRevision, 4);

@@ -7,7 +7,6 @@ import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { sessionTimelineControllerSource as source } from "./helpers/sessionTimelineControllerSources.mjs";
 
-const visibleRowsSource = readFileSync("src/renderer/src/hooks/timeline/useVisibleTimelineRows.ts", "utf8");
 const scrollOwnershipSource = readFileSync("src/renderer/src/hooks/session/timeline/useTimelineScrollOwnership.ts", "utf8");
 const paging = readFileSync("src/renderer/src/hooks/session/timeline/useTimelineHistoryPaging.ts", "utf8");
 
@@ -33,7 +32,6 @@ function loadTimelineHelpers() {
 			// i18n 只用到 t()：测试不校验文案，桩成直返 key（避免加载真实词典）。
 			"../i18n": { t: (key) => key },
 			"./timeline/autoExpandThreshold": { TURN_WINDOW_AUTO_EXPAND_THRESHOLD: 120, resolveAutoExpandThreshold: (h) => Math.max(120, Math.round(h * 0.4)) },
-			"./timeline/scrollHistoryPolicy": {},
 			"../components/session/timeline/turnRenderWindow": {
 				TIMELINE_MOUNTED_TURN_LIMIT: 3,
 				TIMELINE_SCROLLED_TURN_LIMIT: 3,
@@ -148,41 +146,13 @@ test("bottom-settle history clear invalidates in-flight runtime history pages", 
 	assert.match(source, /isTimelineAtBottom\(timeline\.scrollTop/);
 });
 
-test("prepend scroll compensation is skipped while following bottom and pins the visible row", () => {
-	// 跟底中/浏览代数过期（autoScrollRef=true 或 generation 不匹配）不恢复旧锚点：
-	// 贴底引擎负责生长补偿，迟到分页也不得把刚回底的视口重新插页；
-	// 滚动翻页钉正在看的那一轮（pinBrowseRow），禁止按整页 scrollHeight 差写原生 scrollTop。
-	// 过期页可以写入缓存，但不得恢复上一会话的视口。
-	assert.match(source, /loadMoreAnchorRef\.current = undefined;\n\s*if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) return;/);
-	assert.doesNotMatch(source, /endPrependSolid/);
-	assert.match(source, /if \("direction" in anchor.value\) \{\n\s*pinBrowseRow\(anchor.value.direction\);/);
-	assert.doesNotMatch(source, /timeline\.scrollTop = nextScrollTop/);
-	// 顶部不补偿路径仍需抑制本帧 scroll；守卫由代数化 rAF 清理，不能再用会
-	// 被定时窗口永久锁住的独立 boolean。
-	assert.match(source, /if \(nextScrollTop === null\) \{[\s\S]{0,600}?markProgrammaticScroll\(\);/);
-	assert.match(source, /finishProgrammaticScrollFrame\(guard, generation\)/);
-	assert.doesNotMatch(source, /programmaticScrollRef/);
-});
-
-test("escaping follow mode and expanding the window unlock the stick-to-bottom engine", () => {
-	assert.match(source, /const escapeAutoScroll = useCallback\(\(\) => \{[\s\S]*?autoScrollRef\.current = false;/);
-	assert.doesNotMatch(source, /scrollerScrollApiRef/);
-	assert.match(source, /const expandWindow = useCallback\([\s\S]*?prepareWindowExpansion\(\);[\s\S]*?setScrolledWindowTurns/);
-	assert.match(source, /const prepareWindowExpansion = useCallback\(\(\) => \{[\s\S]*?escapeAutoScroll\(\);/);
-});
-
-test("prepend pin uses restoreAt so ResizeObserver cannot re-lock to the bottom", () => {
-	assert.match(source, /const pinViewportAfterPrepend = useCallback\(\s*\(nextTop: number\) => \{/);
-	assert.match(scrollOwnershipSource, /flatTimelineRef\.current\?\.restoreAt\(nextTop\)/);
-});
-
-test("history expand pins the visible turn row instead of container height delta", () => {
-	// 上滑跳到更早 1~2 轮的根因：整页 scrollHeight 差把后排版也算进去，且只补一次。
-	assert.match(scrollOwnershipSource, /browsePinScrollTop\(scrollTop, currentTop, expectedViewportTop\)/);
-	assert.match(scrollOwnershipSource, /const pinBrowseRow = useCallback\(\s*\(direction\?: "older" \| "newer"\) =>/);
-	assert.match(source, /new ResizeObserver\(\(\) => \{/);
-	assert.match(source, /browsePinFrozenRef/);
-	assert.doesNotMatch(source, /restoreTimelineAnchor\(timeline\.scrollTop, heightDelta\)/);
+test("paging does not create a second writer or a detached scroll anchor", () => {
+	const viewport = readFileSync("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", "utf8");
+	assert.match(viewport, /planTimelineLayoutCommit\(layout, anchor/);
+	assert.match(viewport, /findTimelineOverlapAnchor\(previous\.layout, layout, physicalTop/);
+	assert.match(viewport, /element\.scrollTop = paint\.scrollTop/);
+	assert.doesNotMatch(source, /loadMoreAnchorRef|pinViewportAfterPrepend|setScrolledWindowTurns|prepareWindowExpansion/);
+	assert.doesNotMatch(scrollOwnershipSource, /captureBrowsePin|pinBrowseRow|\.restoreAt\(/);
 });
 
 test("load-more compensation is skipped at the very top so prepended content stays visible", () => {
@@ -214,9 +184,7 @@ test("翻页过期的重试提示覆盖所有语言", () => {
 	}
 });
 
-test("top-pinned history insert keeps the current browse row stable", () => {
-	const branch = source.match(/if \("direction" in anchor.value\) \{[\s\S]*?\n\t\t\}/);
-	assert.ok(branch, "missing directional page pin branch");
-	assert.match(branch[0], /pinBrowseRow\(anchor.value.direction\)/);
-	assert.doesNotMatch(branch[0], /scrollTop\s*=/);
+test("page completion publishes data while the shared viewport owns geometry", () => {
+	assert.match(source, /loadTimelinePage/);
+	assert.doesNotMatch(source, /restoreAt\(|prepend-compensation/);
 });

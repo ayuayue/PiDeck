@@ -6,6 +6,7 @@ import {
 	buildTimelineRowLayout,
 	coversTimelineScroll,
 	isTimelineUserScroll,
+	findTimelineOverlapAnchor,
 	planTimelineLayoutCommit,
 	planTimelineSubmission,
 	readTimelineLayoutAnchor,
@@ -249,7 +250,11 @@ export function FlatTimelineViewport({
 	const rowNavigation = navigationTarget ? planTimelineRowNavigation(layout, navigationTarget.id, navigationTarget.wait?.ancestors, physicalTop, metrics.height, navigationTarget.align) : undefined;
 	const jump = submissionTop ?? (followingEnd && followEndIntent.current ? naturalTail : rowNavigation?.top);
 	const allowTailReserve = Boolean(renderUnloadedTail && !suppressTailReserve);
-	const rebase = jump === undefined && anchor ? planTimelineLayoutCommit(layout, anchor, metrics.height, overscanPx, resolveCollapsedAnchor, allowTailReserve) : undefined;
+	let rebase = jump === undefined && anchor ? planTimelineLayoutCommit(layout, anchor, metrics.height, overscanPx, resolveCollapsedAnchor, allowTailReserve) : undefined;
+	if (rebase?.kind === "missing-anchor" && previous && !initialAnchor && !restoredReadingAnchor.current) {
+		const overlap = findTimelineOverlapAnchor(previous.layout, layout, physicalTop, metrics.height);
+		if (overlap) rebase = planTimelineLayoutCommit(layout, overlap, metrics.height, overscanPx, undefined, allowTailReserve);
+	}
 	const submissionReserve = submissionTop !== undefined && submissionPlacement ? Math.max(submissionPlacement.reserve, Math.ceil(submissionTop - naturalTail)) : 0;
 	const abandonedReserve = keepSubmissionSpace.current && jump === undefined ? Math.max(0, Math.ceil(sampledTop - naturalTail)) : 0;
 	const keepTail = allowTailReserve && jump === undefined && sampledTop > naturalTail ? previous?.trailingSpacePx : undefined;
