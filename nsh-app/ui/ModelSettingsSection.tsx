@@ -3,11 +3,13 @@ import { Input, Popover } from "nsh/base";
 import { Icon } from "./icon";
 import {
   Brain,
+  Cat,
   Check,
   ChevronDown,
   ChevronRight,
   CircleAlert,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Image as ImageIcon,
@@ -51,7 +53,7 @@ import { TokenDancePanel } from "./Commerce";
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
 import { clampLevel, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -1448,6 +1450,26 @@ export function ModelSettingsSection(props: {
                         {(preset) => {
                           const configured = () =>
                             preset().id !== "custom" && existingProviderIds().has(preset().id.toLowerCase());
+                          const site = preset().recommendedSite;
+                          if (site) return (
+                            <View style={{ width: "100%", flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: GAP.group,
+                              padding: SPACE.md, borderRadius: RADIUS.panel, borderWidth: 1, borderColor: p.brandBorder, backgroundColor: p.brandSoft }}>
+                              <Icon icon={Cat} size={TYPE.heading} style={{ color: p.brand }} />
+                              <View style={{ flex: 1, minWidth: 176, gap: GAP.tight }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                                  <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.inkStrong }}>{preset().name}</Text>
+                                  <Text style={{ fontSize: TYPE.micro, fontWeight: 600, color: p.brand }}>中转站推荐</Text>
+                                </View>
+                                <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{preset().description}</Text>
+                              </View>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                                <Btn p={p} small icon={ExternalLink} label="官网" accessibilityLabel={`访问 ${preset().name} 官网`}
+                                  onPress={() => void wb.openFileLink(site)} />
+                                <Btn p={p} small label={configured() ? "查看配置" : "开始配置"} accessibilityLabel={`预设 ${preset().name}`}
+                                  onPress={() => startAddPreset(preset())} />
+                              </View>
+                            </View>
+                          );
                           return (
                             <View
                               role="button"

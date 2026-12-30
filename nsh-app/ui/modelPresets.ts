@@ -17,6 +17,7 @@ export interface ProviderPreset {
   name: string;
   category: ProviderCategory;
   description: string;
+  recommendedSite?: string;
   baseUrl: string;
   api: string;
   apiKeyPlaceholder?: string;
@@ -51,7 +52,18 @@ export const TOKEN_DANCE: ProviderPreset = {
   api: "openai-completions",
 };
 
+const MAOMAO_SITE = "https://api.caoayu.eu.org";
+
 export const PROVIDER_PRESETS: ProviderPreset[] = [
+  {
+    id: "maomao-api",
+    name: "猫猫API",
+    category: "relay",
+    description: "作者自营 · OpenAI 兼容中转站",
+    recommendedSite: MAOMAO_SITE,
+    baseUrl: MAOMAO_SITE + "/v1",
+    api: "openai-completions",
+  },
   TOKEN_DANCE,
   // 官方厂商
   {
