@@ -1,8 +1,8 @@
-import type { AgentBackend } from "../../../../../shared/types";
+import type { SessionTimelineViewportProps } from "./timelineViewportTypes";
 import { ProcessCollapseButton } from "../turn/ProcessCollapseButton";
 import { ProcessGroupHead } from "../turn/ProcessGroupHead";
 import { ProcessSummaryToggle } from "../turn/ProcessSummaryToggle";
-import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type WheelEvent } from "react";
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import { atom, useAtom, useAtomValue, useStore } from "jotai";
 import { turnFlowSettingsAtom } from "../../../atoms/app-ui-atoms";
 import { liveTextActiveBySessionAtom, newTurnCollapseTickBySessionIdAtomFamily } from "../../../atoms/session-atoms";
@@ -11,7 +11,6 @@ import { atomFamily } from "jotai/utils";
 import { t } from "../../../i18n";
 import { Button } from "../../ui-shadcn/button";
 import { Loader2 } from "lucide-react";
-import type { RenderMessage } from "../../app/AppUtils";
 import { InterimAnswer } from "../turn/InterimAnswer";
 import { useStreamSelectionPreserve } from "../../../hooks/useStreamSelectionPreserve";
 import { LINKED_SESSION_TOOL_NAMES, LinkedSessionToolCard } from "../LinkedSessionToolCard";
@@ -23,9 +22,9 @@ import { createHistoryProjector, timelineMessageRowId, visibleHistoryPins } from
 import { StoredToolTimeline } from "./StoredToolTimeline";
 import type { FlatTimelineViewportHandle } from "./FlatTimelineViewport";
 import { historyPagePins, readStoredHistoryClampedWheel, readStoredHistoryPageIntent, advanceStoredHistoryPageTicket, resolveInitialStoredHistoryPageIntent, type StoredHistoryPageDirection } from "./storedHistoryPageIntent";
-import { findTimelineRevealRow, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, type TimelineRevealTarget } from "../../../hooks/timeline/timelineRevealChannel";
+import { findTimelineRevealRow, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS } from "../../../hooks/timeline/timelineRevealChannel";
 import { readTimelineLayoutAnchor, storedReadingCandidates, type TimelinePaintWindow } from "./timelineRowGeometry";
-import { projectOutlineRailPositions, resolveActiveOutlineItemId, type OutlineRailItem } from "./outlineRailActive";
+import { projectOutlineRailPositions, resolveActiveOutlineItemId } from "./outlineRailActive";
 import { historyPageLead } from "../../../hooks/timeline/autoExpandThreshold";
 import { findTimelineRoot, timelineRevealAncestors, type TimelineNodeLocator } from "./timelineTreeNavigation";
 import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
@@ -47,52 +46,7 @@ function traceScopedTimeline(detail: object) {
 	sink?.(detail);
 }
 
-export interface SessionTimelineViewportHandle {
-	reveal(target: TimelineRevealTarget): boolean;
-	hasSavedReadingPosition(): boolean;
-	wheelBy(deltaY: number): void;
-	followLatest(): void;
-	positionSubmission(messageId: string): void;
-	rebindSubmission(previousId: string, nextId: string): void;
-	resetSubmission(messageId: string): void;
-}
-
-interface SessionTimelineViewportProps {
-	ref?: Ref<SessionTimelineViewportHandle>;
-	endAdornment?: ReactNode;
-	emptyContent?: ReactNode;
-	unconstrainedContent?: boolean;
-	className?: string;
-	sessionId: string;
-	backend?: AgentBackend;
-	acpToolId?: string;
-	branchKey: string;
-	liveRunId?: string;
-	openAtEnd?: boolean;
-	onViewport?: (node: HTMLDivElement | null) => void;
-	outlineItems?: readonly OutlineRailItem[];
-	onOutlineActiveId?: (id: string | undefined) => void;
-	onRevealTimeout?: () => void;
-	onFollowing?: (following: boolean) => void;
-	items: readonly RenderMessage[];
-	showThinking: boolean;
-	renderMessage: (item: Extract<RenderMessage, { kind: "message" }>) => ReactNode;
-	renderOutcome: (run: Extract<RenderMessage, { kind: "agent-run" }>) => ReactNode;
-	onOpenExternal: (url: string) => void;
-	onOpenFile?: (path: string) => void;
-	page: {
-		older: ((readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void) | undefined;
-		newer: ((readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void) | undefined;
-		pending: boolean;
-		isPagePending: () => boolean;
-		navigationPending: boolean;
-		noteDirection: (direction?: StoredHistoryPageDirection) => void;
-		warm: (direction: StoredHistoryPageDirection) => void;
-		restoreEntry: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "superseded">;
-		latest?: () => void;
-		failure?: { direction: StoredHistoryPageDirection | "latest"; reason: string };
-	};
-}
+export type { SessionTimelineViewportHandle } from "./timelineViewportTypes";
 
 export function SessionTimelineViewport({
 	ref,

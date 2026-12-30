@@ -208,7 +208,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, [options.sessionId, cachedEntry, knownEmpty, loadStateStatus]);
 
 	const [autoScroll, setAutoScroll] = useState(true);
-	const [showScrollToBottom, setShowScrollToBottom] = useState(false);
 	const autoScrollRef = useRef(autoScroll);
 	/** 新跳转、回底或切换会话使之前的翻页和定位失效。 */
 	const historyBrowseGenerationRef = useRef(0);
@@ -236,7 +235,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		setViewStateOwnerKey(ownerKey);
 		autoScrollRef.current = true;
 		setAutoScroll(true);
-		setShowScrollToBottom(false);
 		// 会话切换：发送定位与任何残留动画一律作废，不得把旧会话的动画带到新会话。
 		pendingSendScrollRef.current = undefined;
 		positionedSendMessageRef.current = undefined;
@@ -245,14 +243,10 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		historyBrowseGenerationRef.current += 1;
 	}, []);
 	const escapeAutoScroll = useCallback(() => {
-		// 先解引擎：只改 React autoScroll 会留下 isAtBottom=true，扩窗增高时 RO 钉底。
-		// autoScroll 已是 false 也要 stopScroll——两套状态可能已经分叉。
-		// 进入历史浏览（用户上滚/点「显示更早」）：在途的定位动画立即作废，
-		// 程序化滚动不得继续覆盖用户正在做的滚动。
+		// 仅更新浏览状态。定位和滚动由共享视口处理。
 		if (!autoScrollRef.current) return;
 		autoScrollRef.current = false;
 		setAutoScroll(false);
-		setShowScrollToBottom(true);
 	}, []);
 	useEffect(() => {
 		setIsLoadingMessagePage(false);
@@ -260,12 +254,11 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		setLoadMoreError(null);
 	}, [ownerKey]);
 	// ── 视口跟随状态与发送定位 ──
-	const { flatTimelineRef, setAutoScrollFromScroller: reportFollow } = useTimelineScrollOwnership({
+	const { flatTimelineRef, onViewportFollowChange: reportFollow } = useTimelineScrollOwnership({
 		ownerKey,
 		messages,
 		autoScrollRef,
 		setAutoScroll,
-		setShowScrollToBottom,
 		sendMessageBaselineRef,
 		pendingSendScrollRef,
 		positionedSendMessageRef,
@@ -361,7 +354,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		[store, invalidateHistoryBrowsing, options.sessionId, ownerKey, prependHistoryPage, sessionRecord, setIsLoadingMessagePage, setLoadMoreError],
 	);
 
-	const setAutoScrollFromScroller = useCallback(
+	const onViewportFollowChange = useCallback(
 		(following: boolean) => {
 			if (following && hasNewerPages) return;
 			reportFollow(following);
@@ -392,9 +385,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		loadTimelineEntryPage,
 		/** 滚动回调：维护会话切换用的滚动锚点（rAF 合并，不触发渲染） */
 		autoScroll,
-		showScrollToBottom: showScrollToBottom || hasNewerPages,
+		showScrollToBottom: !autoScroll || hasNewerPages,
 		flatTimelineRef,
-		setAutoScrollFromScroller,
+		onViewportFollowChange,
 		warmTimelinePage: (direction) => {
 			if (direction === "older") warmOlderPage();
 			else void warmNewerPage();

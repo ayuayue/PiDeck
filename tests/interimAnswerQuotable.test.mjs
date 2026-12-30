@@ -1,3 +1,5 @@
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { processDisclosureSample } from "./helpers/processDisclosureSample.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -40,6 +42,10 @@ test("InterimAnswer forwards messageId to AnswerOutput", () => {
 });
 
 test("the shared viewport forwards row identity into a settled interim answer", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const interim = model.material.get(model.byMessage.get("note"));
+	assert.equal(interim.messageId, "note");
+	assert.equal(interim.process, true);
 	assert.match(timelineSource, /<StoredHistoryBody[^>]*messageId=\{row\.messageId\}/);
 	assert.match(historyBodySource, /<InterimAnswer mode="settled"[^>]*\{\.\.\.props\}/);
 });

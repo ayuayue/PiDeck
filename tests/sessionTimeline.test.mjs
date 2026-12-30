@@ -45,8 +45,14 @@ function loadSessionAtoms() {
 	return createTsSandbox()("src/renderer/src/atoms/session-atoms.ts");
 }
 
-
 test("remount loads the owning branch snapshot before the shared viewport decides whether to follow", () => {
+	const { storedReadingCandidates } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const anchors = [
+		{ rowId: "body", offsetPx: 2 },
+		{ rowId: "turn", offsetPx: 8 },
+	];
+	assert.equal(storedReadingCandidates({ anchors, entryId: "pending" }, undefined, false).length, 1);
+	assert.equal(storedReadingCandidates({ anchors, entryId: "pending" }, undefined, true).length, 2);
 	const view = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	const surface = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 	assert.match(surface, /<SessionTimelineViewport\s+[^>]*key=\{branchKey\}/);
@@ -67,8 +73,8 @@ test("timeline owns paging, delegated scroll follow, and outline jump lifecycle"
 	assert.match(source, /prependHistoryPage/);
 	// 激活分页（2026-08）：runtime 窗口会话的显示总数 = disk 前缀 + 窗口段的组合长度
 	assert.match(source, /totalMessageCount: diskPage \? diskPage\.total : combinedMessages\.length/);
-	// 流式跟随由 beUI MessageScroller 负责；controller 只接收跟随状态，避免重复写 scrollTop。
-	assert.match(source, /setAutoScrollFromScroller/);
+	// 共享视口上报跟随状态，控制器只据此更新按钮与翻页状态。
+	assert.match(source, /onViewportFollowChange/);
 	// 2026-11：100 条分页器已删除，jump 不再扩渲染窗口（数据全量在 atom）
 	assert.doesNotMatch(source, /pagination\.loadUntilIncluded\(index\)/);
 });
@@ -99,6 +105,9 @@ test("reading restoration waits for the exact entry and only falls back after it
 });
 
 test("viewport records the visible anchor and a stable ancestor before a branch switch", () => {
+	const { findTimelineRoot } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineTreeNavigation.ts");
+	assert.equal(findTimelineRoot("tool", { parentOf: (id) => (id === "tool" ? "turn" : null) }), "turn");
+	assert.equal(findTimelineRoot("tool", { parentOf: () => undefined }), undefined);
 	const view = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	assert.match(view, /const anchor = selection \?\? readTimelineLayoutAnchor\(paint\.layout, paint\.scrollTop\)/);
 	assert.match(view, /findTimelineRoot\(anchor\.rowId, locator\)/);
@@ -136,6 +145,15 @@ test("bottom-settle history clear invalidates in-flight runtime history pages", 
 });
 
 test("paging does not create a second writer or a detached scroll anchor", () => {
+	const { buildTimelineRowLayout, findTimelineOverlapAnchor } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const layout = (ids) =>
+		buildTimelineRowLayout(
+			ids.map((id) => ({ id, estimatedHeight: 40 })),
+			() => undefined,
+		);
+	const from = layout(["old", "kept"]);
+	assert.equal(findTimelineOverlapAnchor(from, layout(["kept", "new"]), 12, 60)?.rowId, "kept");
+	assert.equal(findTimelineOverlapAnchor(from, layout(["new"]), 12, 60), undefined);
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", "utf8");
 	assert.match(viewport, /planTimelineLayoutCommit\(layout, anchor/);
 	assert.match(viewport, /findTimelineOverlapAnchor\(previous\.layout, layout, physicalTop/);
@@ -144,8 +162,11 @@ test("paging does not create a second writer or a detached scroll anchor", () =>
 	assert.doesNotMatch(scrollOwnershipSource, /captureBrowsePin|pinBrowseRow|\.restoreAt\(/);
 });
 
-
 test("only the shared viewport turns scroll intent into history paging", () => {
+	const { readStoredHistoryPageIntent } = loadTsCommonJs("src/renderer/src/components/session/timeline/storedHistoryPageIntent.ts");
+	const now = { layout: { count: 10, height: 500 }, range: { start: 0, end: 5 }, scrollTop: 0, viewportHeight: 200 };
+	assert.equal(readStoredHistoryPageIntent({ ...now, scrollTop: 80 }, now), "older");
+	assert.equal(readStoredHistoryPageIntent({ ...now, layout: { ...now.layout }, scrollTop: 80 }, now), undefined);
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	assert.match(viewport, /requestedDirection = movement === "scroll" \? readStoredHistoryPageIntent\(previous, paint\) : undefined/);
 	assert.match(viewport, /page\.noteDirection\(direction\)/);
@@ -163,6 +184,14 @@ test("翻页过期的重试提示覆盖所有语言", () => {
 });
 
 test("page completion publishes data while the shared viewport owns geometry", () => {
+	const { buildTimelineRowLayout, planTimelineLayoutCommit } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const layout = buildTimelineRowLayout(
+		["added", "kept", "end"].map((id) => ({ id, estimatedHeight: 50 })),
+		() => undefined,
+	);
+	const committed = planTimelineLayoutCommit(layout, { rowId: "kept", offsetPx: 4 }, 50);
+	assert.equal(committed.kind, "anchored");
+	assert.equal(committed.scrollTop, 54);
 	assert.match(source, /loadTimelinePage/);
 	assert.doesNotMatch(source, /restoreAt\(|prepend-compensation/);
 });

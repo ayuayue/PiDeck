@@ -36,7 +36,7 @@ export type SessionTimelineController = {
 	autoScroll: boolean;
 	showScrollToBottom: boolean;
 	/** 接收共享视口的实时跟随状态。 */
-	setAutoScrollFromScroller: (following: boolean) => void;
+	onViewportFollowChange: (following: boolean) => void;
 	/**
 	 * 引擎上报的用户滚动意图（wheel/触摸/滚动条真实输入）：
 	 * 近顶部自动扩窗/预取只消费该意图，布局 resize/clamp 不算用户上滑。

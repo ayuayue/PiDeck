@@ -6,6 +6,11 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const { planSessionTimelineReveal, timelineRevealTarget } = loadTsCommonJs("src/renderer/src/hooks/timeline/timelineRevealChannel.ts");
 
 test("all public message jumps dispatch the one scoped viewport event", () => {
+	const { planSessionTimelineReveal } = loadTsCommonJs("src/renderer/src/hooks/timeline/timelineRevealChannel.ts");
+	assert.equal(planSessionTimelineReveal("session", "_viewer-history-target", []).entryId, "target");
+	const runtime = planSessionTimelineReveal("session", "live", [{ id: "live" }]);
+	assert.equal(runtime.sessionId, "session");
+	assert.equal(runtime.messageId, "live");
 	const source = readFileSync("src/renderer/src/hooks/useSessionTimelineController.ts", "utf8");
 	assert.match(source, /planSessionTimelineReveal\(options\.sessionId, messageId, combinedMessages\)/);
 	assert.match(source, /window\.dispatchEvent\(new CustomEvent\(REVEAL_TIMELINE_ENTRY_EVENT, \{ detail \}\)\)/);

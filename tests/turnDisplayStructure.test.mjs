@@ -1,3 +1,5 @@
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { processDisclosureSample } from "./helpers/processDisclosureSample.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -12,6 +14,12 @@ const collapse = readFileSync("src/renderer/src/components/session/turn/ProcessC
 const summaryToggleSource = readFileSync("src/renderer/src/components/session/turn/ProcessSummaryToggle.tsx", "utf8");
 
 test("the shared tree owns grouped disclosure and keeps the final answer outside the collapsed branch", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const { projectTimelineRows } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+	const closed = projectTimelineRows(model.tree, new Set());
+	assert.ok(closed.some((row) => row.id === model.byMessage.get("answer")));
+	assert.ok(!closed.some((row) => row.id === toolRow || row.id === groupRow));
+	assert.ok(closed.some((row) => row.id === executionRow));
 	assert.match(projection, /groupTurnProcess\(display\)/);
 	assert.match(projection, /add\(group, execution, \{ kind: "runtime-group"/);
 	assert.match(projection, /step\.kind === "final-answer" \? null : execution/);

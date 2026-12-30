@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // 长会话渲染治理契约（2026-08 调整）：
 // 移除 content-visibility 估算高度（旧方案对屏外行用 240px 估算，展开/折叠工具卡
 // 或思考卡时浏览器按估算修正滚动位置，产生屏幕抖动）。
 // 替代方案：靠「总折叠 + 各自折叠」压缩单行 DOM 体积，
-// 分页（useMessagePagination / disk 轮次页）继续做窗口治理。
+// 历史按回合分页，展开状态决定哪些过程行进入共享视口。
 
 const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
-const turnRow = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
+const timelineRoot = "src/renderer/src/components/session/timeline/";
 
 test("message-list no longer estimates offscreen row height via content-visibility", () => {
 	// 旧估算高度是展开/折叠抖动的根源：不再对 message-list 行应用 content-visibility 工具类
@@ -29,14 +30,48 @@ test("long-session window governance stays via turn-based history loading", () =
 	assert.match(controller, /readRecordMessagePage\(sessionId, before \?\? undefined, pageSize, pageOptions\)/);
 });
 
-test("closed history does not mount the process body before its first expansion", () => {
-	assert.match(turnRow, /stepsVisible [|][|] processMounted/);
+test("closed history does not resolve or mount process children until expansion", () => {
+	const { projectTimelineRows } = loadTsCommonJs(timelineRoot + "timelineVisibleRows.ts");
+	const visits = [];
+	const tree = {
+		children(parent) {
+			visits.push(parent);
+			return parent === null ? [{ id: "summary", parentId: null, order: 0, kind: "header", expandable: true }] : [{ id: "tool", parentId: parent, order: 0, kind: "body" }];
+		},
+	};
+	const ids = (open) => Array.from(projectTimelineRows(tree, new Set(open)), (row) => row.id);
+	assert.deepEqual(ids([]), ["summary"]);
+	assert.deepEqual(visits, [null]);
+	assert.deepEqual(ids(["summary"]), ["summary", "tool"]);
+	assert.deepEqual(ids([]), ["summary"]);
+	assert.deepEqual(visits, [null, null, "summary", null]);
 });
 
-test("process group uses CollapsibleContent height transition", () => {
-	// 总折叠用 Radix CollapsibleContent（自带 height 过渡动画），替代 display:none 突变
-	assert.match(turnRow, /<Collapsible/);
-	assert.match(turnRow, /<CollapsibleContent/);
+test("the shared viewport transitions disclosure height without changing measured row positions", () => {
+	const { animateTimelineDisclosure } = loadTsCommonJs(timelineRoot + "timelineDisclosureMotion.ts");
+	const { buildTimelineRowLayout, timelinePaintWindow } = loadTsCommonJs(timelineRoot + "timelineRowGeometry.ts");
+	const paint = (ids) =>
+		timelinePaintWindow(
+			buildTimelineRowLayout(
+				ids.map((id) => ({ id, estimatedHeight: 36 })),
+				() => undefined,
+			),
+			0,
+			200,
+		);
+	const closed = paint(["summary", "answer"]);
+	const open = paint(["summary", "tool", "answer"]);
+	const motions = [];
+	const nodes = new Map(["summary", "tool", "answer"].map((id) => [id, { animate: (frames) => motions.push([id, frames[0]]) }]));
+	animateTimelineDisclosure(closed, open, nodes, false);
+	assert.equal(motions[0][0], "tool");
+	assert.equal(motions[0][1].clipPath, "inset(0 0 100% 0)");
+	assert.equal(motions[1][1].translate, "0 -36px");
+	animateTimelineDisclosure(open, closed, nodes, false);
+	assert.equal(motions[2][1].translate, "0 36px");
+	animateTimelineDisclosure(closed, open, nodes, true);
+	assert.equal(motions.length, 3);
+	assert.equal(open.layout.topOf("answer"), 72);
 });
 
 test("user messages fold long text beyond 8 lines with an expand toggle", () => {

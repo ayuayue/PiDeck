@@ -157,7 +157,7 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 			return controller;
 		},
 		browse(value = 160) {
-			controller.setAutoScrollFromScroller(false);
+			controller.onViewportFollowChange(false);
 			viewport.scrollTop = value;
 			render();
 		},

@@ -1,3 +1,4 @@
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -8,6 +9,13 @@ const turnExecution = readFileSync("src/renderer/src/components/session/turn/use
 const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 
 test("the return-to-latest action reaches the shared viewport", () => {
+	const { buildTimelineRowLayout, timelineScrollTopForRow } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const rows = buildTimelineRowLayout(
+		["first", "last"].map((id) => ({ id, estimatedHeight: 60 })),
+		() => undefined,
+	);
+	assert.equal(timelineScrollTopForRow(rows, "last", 0, 60, "nearest"), 60);
+	assert.equal(timelineScrollTopForRow(rows, "missing", 0, 60, "nearest"), undefined);
 	const stage = readFileSync("src/renderer/src/components/session/SessionSurfaceStage.tsx", "utf8");
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	assert.match(stage, /data-scroll-to-bottom=""[\s\S]*?onClick=\{\(\) => flat\.current\?\.followLatest\(\)\}/);

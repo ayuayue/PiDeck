@@ -1,7 +1,8 @@
 import { createTimelineMeasurements, type Measurement, mergeTimelineMeasurements, observeTimelineTypography, readTimelineHeightCorrections } from "./timelineMeasurements";
-import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type UIEvent, type WheelEventHandler } from "react";
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type UIEvent, type WheelEventHandler } from "react";
 import { flushSync } from "react-dom";
 import { FlatTimelineRows, type RegisterRow } from "./FlatTimelineRows";
+import { animateTimelineDisclosure } from "./timelineDisclosureMotion";
 import {
 	buildTimelineRowLayout,
 	coversTimelineScroll,
@@ -13,7 +14,6 @@ import {
 	timelineNewerControlSpace,
 	timelinePaintWindow,
 	planTimelineRowNavigation,
-	type TimelineLayoutRow,
 	type TimelinePaintWindow,
 	type TimelineRowAlignment,
 } from "./timelineRowGeometry";
@@ -24,59 +24,8 @@ import { t } from "../../../i18n";
 import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
 import { TimelineViewportGeometryContext, useTimelineViewportGeometry } from "../../agents/timeline-viewport-geometry";
 
-interface TimelineNavigationWait {
-	readonly ancestors: readonly RowId[];
-	readonly timeoutMs: number;
-	readonly onTimeout?: () => void;
-}
-export interface FlatTimelineViewportHandle {
-	scrollToRow(id: RowId, align?: TimelineRowAlignment, highlight?: boolean, wait?: TimelineNavigationWait): boolean;
-	restoreAt(top: number): void;
-	readVisibleRowIds(): readonly RowId[];
-	followEnd(): void;
-	positionSubmission(rowId: RowId): boolean;
-	rebindSubmission(previousId: RowId, nextId: RowId): void;
-	resetSubmission(rowId: RowId): void;
-	pauseFollow(): void;
-	wheelBy(deltaY: number): void;
-	discardInitialReading(): void;
-}
-
-export interface FlatTimelineViewportProps {
-	ref?: Ref<FlatTimelineViewportHandle>;
-	rows: readonly TimelineLayoutRow[];
-	renderRow: (id: RowId) => ReactNode;
-	/** Body versions invalidate cached measures without changing persistent row identity. */
-	measurementVersion?: (id: RowId) => string | number | undefined;
-	overscanPx?: number;
-	liteMode?: boolean;
-	className?: string;
-	onAnchorMissing?: (id: RowId) => void;
-	/** Only resolve rows hidden by an explicit ancestor collapse in this commit. */
-	resolveCollapsedAnchor?: (id: RowId) => RowId | undefined;
-	/** Programmatic jumps and layout correction are not scroll input. */
-	onWindow?: (paint: TimelinePaintWindow, movement: "layout" | "navigation" | "scroll", selection?: TimelineReadingAnchor | null) => void;
-	onWheel?: WheelEventHandler<HTMLDivElement>;
-	renderUnloadedTail?: ReactNode;
-	emptyContent?: ReactNode;
-	accessibleLabel?: string;
-	plainContent?: boolean;
-	/** An empty desktop surface owns its content width; scroll ownership stays here. */
-	unconstrainedContent?: boolean;
-	/** Consumer width utilities; does not change the scroll or measurement owner. */
-	contentClassName?: string;
-	/** Interactive rows that must keep local state when outside the paint window. */
-	retainedRows?: readonly RowId[];
-	suppressTailReserve?: boolean;
-	initialReadingAnchors?: readonly TimelineReadingAnchor[];
-	openAtEnd?: boolean;
-	suspended?: boolean;
-	onFollowChange?: (following: boolean) => void;
-	onSubmissionMotion?: (active: boolean) => void;
-	onViewport?: (viewport: HTMLDivElement | null) => void;
-	/** Also runs when only the committed row demand changes, not just geometry. */
-	onCommittedPaint?: (paint: TimelinePaintWindow, height: number, direction: -1 | 1) => void;
-}
+import type { FlatTimelineViewportProps, TimelineNavigationWait } from "./timelineViewportTypes";
+export type { FlatTimelineViewportHandle, FlatTimelineViewportProps } from "./timelineViewportTypes";
 
 const DEFAULT_OVERSCAN_PX = 320;
 
@@ -488,6 +437,7 @@ export function FlatTimelineViewport({
 			committedScale.current = window.devicePixelRatio;
 		}
 		const old = lastPaint.current;
+		if (old && suppressTailReserve && !navigation && !liteMode) animateTimelineDisclosure(old, paint, rowElements.current, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
 		// Echoes of a quantized scrollTop write are not new scroll input. In
 		// particular they must not page back across the seam just committed.
 		const moved = pendingScroll.current;

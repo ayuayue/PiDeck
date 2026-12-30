@@ -1,3 +1,4 @@
+import { processDisclosureSample } from "./helpers/processDisclosureSample.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -28,6 +29,10 @@ test("ThinkingStep only types an open live entry or a pending unstopped projecti
 });
 
 test("execution summary consumes the viewport's keyed expansion state", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const head = model.material.get(executionRow);
+	assert.equal(head.summary.toolCount, 1);
+	assert.equal(head.id, executionRow);
 	assert.match(viewport, /<ProcessSummaryToggle\b[^>]*expanded=\{expanded\.has\(id\)\}[^>]*onToggle=\{onToggle\}/);
 	assert.match(viewport, /const opening = !expanded\.has\(id\)/);
 });

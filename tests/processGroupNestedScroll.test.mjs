@@ -1,8 +1,13 @@
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { processDisclosureSample } from "./helpers/processDisclosureSample.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
 test("runtime tool rows inherit the process body scroll policy", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	assert.equal(model.material.get(toolRow).kind, "runtime-tool");
+	assert.equal(model.material.get(groupRow).kind, "runtime-group");
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	const runtimeTool = viewport.match(/if \(row\?\.kind === "runtime-tool"\)([\s\S]*?)(?=\n\s*if \(row\?\.kind)/);
 	assert.ok(runtimeTool, "the shared viewport must render runtime tool rows");

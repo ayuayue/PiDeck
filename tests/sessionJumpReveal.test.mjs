@@ -104,6 +104,16 @@ test("unknown and cyclic paths must not report a successful jump to the wrong ro
 });
 
 test("the shared viewport owns both expanding the target path and positioning the exact row", () => {
+	const { timelineRevealAncestors } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineTreeNavigation.ts");
+	const parents = new Map([
+		["leaf", "group"],
+		["group", "execution"],
+		["execution", null],
+	]);
+	const locator = { parentOf: (key) => parents.get(key) };
+	assert.deepEqual(Array.from(timelineRevealAncestors("leaf", locator)), ["group", "execution"]);
+	parents.set("group", "leaf");
+	assert.equal(timelineRevealAncestors("leaf", locator), undefined);
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	const request = viewport.slice(viewport.indexOf("reveal(address) {"), viewport.indexOf("[branchKey, byEntry"));
 	assert.match(request, /timelineRevealAncestors\(row, tree\)/);

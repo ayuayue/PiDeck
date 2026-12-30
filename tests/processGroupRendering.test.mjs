@@ -1,3 +1,5 @@
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { processDisclosureSample } from "./helpers/processDisclosureSample.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -36,12 +38,20 @@ test("过程组组头必须全宽：占满内容列，不许按文字宽度收�
 });
 
 test("process group heads delegate disclosure to the shared viewport", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const { projectTimelineRows } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+	const opened = projectTimelineRows(model.tree, new Set([executionRow, groupRow]));
+	assert.equal(opened.find((r) => r.id === toolRow).depth, 2);
 	assert.match(foldSource, /<StoredToolTimeline\b/);
 	assert.match(storedToolSource, /<FlatTimelineTree\b/);
 	assert.doesNotMatch(groupSource, /CollapseMotion|forceMount/);
 });
 
 test("the unified row tree owns execution disclosure and preserves final-answer placement", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const answer = model.byMessage.get("answer");
+	assert.equal(model.tree.parentOf(answer), null);
+	assert.equal(model.material.get(answer).outcome.execution, executionRow);
 	assert.match(projectionSource, /groupTurnProcess\(display\)/);
 	assert.match(foldSource, /<ProcessGroupHead/);
 	assert.match(foldSource, /<StoredToolTimeline/);
@@ -52,6 +62,10 @@ test("the unified row tree owns execution disclosure and preserves final-answer 
 });
 
 test("shared viewport reuses the reasoning, tool and diagnostic cards", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const tool = model.material.get(toolRow);
+	assert.equal(tool.message.meta.toolName, "read");
+	assert.equal(tool.message.text, "result");
 	for (const card of ["ThinkingStep", "ThinkingBlock", "ToolCard", "RetryStep", "ErrorStep"]) {
 		assert.match(foldSource, new RegExp("<" + card + "\\b"));
 	}
@@ -59,6 +73,12 @@ test("shared viewport reuses the reasoning, tool and diagnostic cards", () => {
 });
 
 test("manual run disclosure is owned by the shared history viewport", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const { projectTimelineRows } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+	const visible = (expanded) => projectTimelineRows(model.tree, new Set(expanded)).map((r) => r.id);
+	assert.ok(!visible([]).includes(groupRow));
+	assert.ok(visible([executionRow]).includes(groupRow));
+	assert.ok(!visible([executionRow]).includes(toolRow));
 	assert.match(foldSource, /const \[manual, setManual\] = useAtom\(readScope\(branchKey\)\)/);
 	assert.match(foldSource, /setManual\(\(previous\) => \(previous\.size \? new Set<RowId>\(\) : previous\)\)/);
 	assert.match(foldSource, /setOpen\(\(before\) =>/);
@@ -189,6 +209,9 @@ test("运行中组头报「正在」必须用当前工具类别，不能用整�
 });
 
 test("both source paths provide a group anchor for the shared viewport", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	assert.equal(model.material.get(groupRow).group.id.length > 0, true);
+	assert.equal(model.tree.parentOf(executionRow), null);
 	assert.match(groupSource, /data-process-group-head=""/);
 	assert.match(foldSource, /data-process-group-id=\{row\.group\.id\}/);
 	assert.match(storedToolSource, /data-process-group-id=\{content\.kind === "group" \? content\.group\.groupId/);

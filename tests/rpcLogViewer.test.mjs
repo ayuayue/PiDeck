@@ -1,3 +1,4 @@
+import { rpcPanelFixture } from "./helpers/rpcPanelFixture.mjs";
 // 契约测试：实时 RPC 日志面板（RpcLogPanel，右侧抽屉 rpcLog 临时面板）+ 主进程实时广播链路。
 // 覆盖：
 // 1) 渲染层性能红线：内存封顶 + 无筛选窗口化渲染 + 行 memo + 订阅退订 + 滚动高度链；
@@ -69,6 +70,19 @@ test("search haystack is cached per entry instead of re-stringifying every batch
 });
 
 test("viewer uses flat viewport auto-scroll and cleans up the live subscription", () => {
+	const fixture = rpcPanelFixture();
+	const { RpcLogPanel } = loadTsCommonJs("src/renderer/src/components/workspace/RpcLogPanel.tsx", fixture.options);
+	const mounted = fixture.render(RpcLogPanel);
+	assert.equal(mounted.viewport.openAtEnd, true);
+	fixture.listener()({ agentId: "other", entries: [{ id: "wrong" }] });
+	fixture.listener()({ agentId: "one", entries: [{ id: "visible", timestamp: 1 }] });
+	assert.deepEqual(
+		Array.from(fixture.render(RpcLogPanel).viewport.rows, (row) => row.id),
+		["visible"],
+	);
+	fixture.unmount();
+	assert.deepEqual(fixture.watching, [true, false]);
+	assert.equal(fixture.listener(), null);
 	assert.match(viewer, /<FlatTimelineViewport/);
 	assert.match(viewer, /openAtEnd=\{autoScroll\}/);
 	assert.match(viewer, /onFollowChange=\{setFollowing\}/);
@@ -81,6 +95,12 @@ test("viewer uses flat viewport auto-scroll and cleans up the live subscription"
 });
 
 test("viewer gives the flat viewport a full-height chain so the list can scroll", () => {
+	const fixture = rpcPanelFixture();
+	const { RpcLogPanel } = loadTsCommonJs("src/renderer/src/components/workspace/RpcLogPanel.tsx", fixture.options);
+	const mounted = fixture.render(RpcLogPanel);
+	assert.match(mounted.root.className, /h-full/);
+	assert.match(mounted.viewport.className, /h-full/);
+	fixture.unmount();
 	assert.match(viewer, /rpc-log-panel flex h-full min-h-0/);
 	assert.match(viewer, /<FlatTimelineViewport[\s\S]*?className="rpc-log-list h-full"/);
 });

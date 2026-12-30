@@ -13,7 +13,6 @@ export interface TimelineScrollOwnershipOptions {
 	messages: ChatMessage[];
 	autoScrollRef: RefObject<boolean>;
 	setAutoScroll: (following: boolean) => void;
-	setShowScrollToBottom: (show: boolean) => void;
 	sendMessageBaselineRef: RefObject<SendMessageBaseline | undefined>;
 	pendingSendScrollRef: RefObject<{ ownerKey: string; messageId: string } | undefined>;
 	positionedSendMessageRef: RefObject<string | undefined>;
@@ -32,21 +31,20 @@ export interface TimelineScrollOwnershipOptions {
 
 export interface TimelineScrollOwnership {
 	flatTimelineRef: RefObject<SessionTimelineViewportHandle | null>;
-	setAutoScrollFromScroller: (following: boolean) => void;
+	onViewportFollowChange: (following: boolean) => void;
 }
 
 export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptions): TimelineScrollOwnership {
-	const { ownerKey, messages, autoScrollRef, setAutoScroll, setShowScrollToBottom, sendMessageBaselineRef, pendingSendScrollRef, positionedSendMessageRef, sessionId, invalidateHistoryBrowsing, store, scrollToLatestOnSendAtom, sessionSendStateByIdAtom } = options;
+	const { ownerKey, messages, autoScrollRef, setAutoScroll, sendMessageBaselineRef, pendingSendScrollRef, positionedSendMessageRef, sessionId, invalidateHistoryBrowsing, store, scrollToLatestOnSendAtom, sessionSendStateByIdAtom } = options;
 
 	const flatTimelineRef = useRef<SessionTimelineViewportHandle>(null);
-	const setAutoScrollFromScroller = useCallback(
+	const onViewportFollowChange = useCallback(
 		(following: boolean) => {
 			if (following && !autoScrollRef.current) {
 				invalidateHistoryBrowsing();
 			}
 			autoScrollRef.current = following;
 			setAutoScroll(following);
-			setShowScrollToBottom(!following);
 		},
 		[invalidateHistoryBrowsing],
 	);
@@ -149,5 +147,5 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		[],
 	);
 
-	return { flatTimelineRef, setAutoScrollFromScroller };
+	return { flatTimelineRef, onViewportFollowChange };
 }

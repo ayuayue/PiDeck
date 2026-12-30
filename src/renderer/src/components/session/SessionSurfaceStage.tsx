@@ -45,7 +45,6 @@ export function SessionSurfaceStage(props: {
 	// 切换已缓存的会话时，目录可能先于正文挂载。按实际节点更新滑块与目录的订阅。
 	const flat = sessionTimeline.flatTimelineRef;
 	const [flatViewport, attachFlatViewport] = useState<HTMLDivElement | null>(null);
-	const [flatFollowing, reportFlatFollow] = useState(true);
 	const outlineViewport = useMemo(() => ({ current: flatViewport }), [flatViewport]);
 	// Assistant streaming rebuilds the derived array; equal user checkpoints should not rerender the rail.
 	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
@@ -91,7 +90,7 @@ export function SessionSurfaceStage(props: {
 		[railItems, sessionId],
 	);
 	const mutationKind = useAtomValue(sessionHistoryMutationOverlayBySessionIdAtomFamily(sessionId));
-	const showScrollToBottom = flatViewport !== null && !flatFollowing;
+	const showScrollToBottom = flatViewport !== null && sessionTimeline.showScrollToBottom;
 	// 热重载（扩展/技能）不重启进程、也不改会话文件，但它会重建扩展运行时；
 	// 只转小按钮时用户看不出会话侧有任何变化，所以同样落一层「正在重载」遮罩。
 	const liveOverlayVisible = isRestarting || isReloading || Boolean(mutationKind);
@@ -140,7 +139,7 @@ export function SessionSurfaceStage(props: {
 				onJump={pendingRailJump}
 			/>
 			<ReadingSession value={sessionId}>
-				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} readingViewport={outlineViewport} flatRef={flat} onFlatViewport={attachFlatViewport} onFlatFollowing={reportFlatFollow} outlineItems={railItems} onOutlineActiveId={reportOutlineActive} />
+				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} readingViewport={outlineViewport} flatRef={flat} onFlatViewport={attachFlatViewport} onFlatFollowing={sessionTimeline.onViewportFollowChange} outlineItems={railItems} onOutlineActiveId={reportOutlineActive} />
 			</ReadingSession>
 
 			{showScrollToBottom && (
