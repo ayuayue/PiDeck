@@ -6,7 +6,10 @@ import {
   copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   renameSync, rmSync, watch, writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { createServer } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { Worker, isMainThread, workerData } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import { buildHotManifest, cmdPublishHot, cmdServe, initSigningKeys, readFeedState, requireRestartCapability } from "./updater.mjs";
 
@@ -18,8 +21,10 @@ const feedDir = join(home, "local");
 const keysDir = join(src, ".nsh-updater-keys", "local");
 const current = join(feedDir, "current");
 const windows = join(home, "windows");
-const baseExe = join(windows, "PiDeck NSH", "PiDeck NSH.exe");
-const profile = join(windows, "base-runtime.json");
+const pending = `${windows}.pending`;
+const exePath = dir => join(dir, "PiDeck NSH", "PiDeck NSH.exe");
+const baseExe = exePath(windows);
+const retry = "新包已保留，运行 node scripts/local-updater.mjs base --retry 重试切换，无需编译。";
 const rebuild = "请运行 node scripts/local-updater.mjs base 重打基座，并使用新生成的 PiDeck NSH.exe";
 const verifyRoot = join(keysDir, "root.pub");
 const id = "com.ayuayue.pideck-nsh.local";
@@ -29,11 +34,20 @@ const url = `http://${host}:${port}/latest.json`;
 const read = (path) => readFileSync(path, "utf8").trim();
 const inputs = ["ui", "assets"];
 
+function shellInfo(dir) {
+  const path = join(dir, "PiDeck NSH", "nsh", "assets", "nsh-updater.json");
+  if (!existsSync(path)) return null;
+  const shell = JSON.parse(read(path));
+  if (shell.id !== id || shell.url !== url || shell.publicKey !== read(join(keysDir, "manifest.pub")) || !shell.packages?.roots?.includes(read(verifyRoot))) {
+    throw new Error("本机基座与签名密钥不匹配，已停止操作");
+  }
+  return shell;
+}
+
 function prepareApp(base) {
   const config = JSON.parse(read(join(src, "nsh.json")));
   requireRestartCapability(config.capabilities);
-  const metadata = join(windows, "PiDeck NSH", "nsh", "assets", "nsh-updater.json");
-  const shell = existsSync(metadata) ? JSON.parse(read(metadata)) : null;
+  const shell = shellInfo(windows);
   if (!base && !shell) {
     throw new Error("请先用 node scripts/local-updater.mjs base 生成本机基座");
   }
@@ -43,9 +57,6 @@ function prepareApp(base) {
   }
   const publicKey = read(join(keysDir, "manifest.pub"));
   const root = read(join(keysDir, "root.pub"));
-  if (shell && (shell.id !== id || shell.url !== url || shell.publicKey !== publicKey || !shell.packages?.roots?.includes(root))) {
-    throw new Error("本机基座与签名密钥不匹配，已停止发布");
-  }
   config.id = id;
   config.name = "PiDeck NSH";
   // NSH 优先加载比基座新的缓存包，重打后不能再被旧权限、旧代码的热更包覆盖。
@@ -96,11 +107,15 @@ function checkPackagedRestart(dir) {
   requireRestartCapability(existsSync(path) ? JSON.parse(read(path)) : null, rebuild);
 }
 
-async function baseParts() {
-  if (!existsSync(profile) || !existsSync(baseExe)) throw new Error(`缺少本机基座或运行时记录。${rebuild}`);
+async function baseParts(dir = windows) {
+  const profile = join(dir, "base-runtime.json");
+  const exe = exePath(dir);
+  if (!existsSync(profile) || !existsSync(exe)) throw new Error(`缺少本机基座或运行时记录。${rebuild}`);
   const { sha256, parts } = JSON.parse(read(profile));
-  if (!Array.isArray(parts) || sha256 !== await exeHash(baseExe)) throw new Error(`本机基座与运行时记录不匹配。${rebuild}`);
-  checkPackagedRestart(windows);
+  if (!Array.isArray(parts) || parts.some(part => typeof part !== "string" || !part) || sha256 !== await exeHash(exe)) {
+    throw new Error(`本机基座与运行时记录不匹配。${rebuild}`);
+  }
+  checkPackagedRestart(dir);
   return parts;
 }
 
@@ -136,9 +151,10 @@ export function createDevShortcut(exe, desktop = "") {
   });
 }
 
-export async function packageBase(outDir = windows) {
+async function packageBase() {
   const config = prepareApp(true);
   const temp = mkdtempSync(join(home, "base-check-"));
+  const outDir = join(temp, "windows");
   try {
     // 基座和探测包必须使用同一份 app 副本；不能把上一次热更的需求当作基座能力。
     const { pkg } = buildHotManifest({
@@ -147,13 +163,107 @@ export async function packageBase(outDir = windows) {
     const parts = packageParts(pkg);
     execFileSync(process.env.NSH_BIN || "nsh", ["package", "--target", "windows", "--out", outDir],
       { cwd: app, stdio: "inherit", env: { ...process.env, PIDECK_NSH_LOCAL_BASE: "1" } });
-    checkPackagedRestart(outDir);
-    const exe = join(outDir, "PiDeck NSH", "PiDeck NSH.exe");
-    writeFileSync(join(outDir, "base-runtime.json"), `${JSON.stringify({ sha256: await exeHash(exe), parts })}\n`);
-    console.log(`基座运行时模块：${parts.join(", ") || "无可选模块"}。请启动 ${exe}（不会替换已安装版本）`);
+    const sha256 = await exeHash(exePath(outDir));
+    writeFileSync(join(outDir, "base-runtime.json"), `${JSON.stringify({ sha256, parts })}\n`);
+    await validateBase(outDir, config.build);
+    // 重打失败时保留上次可重试的包，直到新产物完整落盘。
+    replaceFeed(outDir, pending);
+    rmSync(`${pending}.previous`, { recursive: true, force: true });
+    console.log(`新基座 build ${config.build} 已验证，运行时模块：${parts.join(", ") || "无可选模块"}。`);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+}
+
+async function validateBase(dir, expectedBuild) {
+  await baseParts(dir);
+  const shell = shellInfo(dir);
+  const resources = join(dir, "PiDeck NSH", "nsh");
+  if (!Number.isInteger(shell?.build) || (expectedBuild !== undefined && shell.build !== expectedBuild) ||
+      JSON.parse(read(join(resources, "app.json"))).id !== id || !existsSync(join(resources, "bundle.nshc"))) {
+    throw new Error(`开发基座产物不完整或版本不匹配。${rebuild}`);
+  }
+  const floor = Math.max(readFeedState(feedDir).lastBuild, shellInfo(windows)?.build || 0);
+  if (shell.build < floor) throw new Error(`待切换基座落后于本机 build ${floor}。${rebuild}`);
+}
+
+// 两次查询间用户可能已重启应用。关闭前同时核对路径、PID 和创建时间。
+export function windowsBaseProcess(exe, token = "") {
+  try {
+    return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+      $ErrorActionPreference = 'Stop'
+      $exe = [IO.Path]::GetFullPath($env:PIDECK_BASE_EXE)
+      $name = [IO.Path]::GetFileNameWithoutExtension($exe)
+      $targets = @([Diagnostics.Process]::GetProcessesByName($name) | Where-Object { !$_.HasExited -and $_.MainModule.FileName -eq $exe })
+      if ($targets.Count -gt 1) { throw 'Multiple instances at the target path.' }
+      if ($targets.Count -eq 0) { return }
+      $app = $targets[0]
+      $key = "$($app.Id):$($app.StartTime.ToUniversalTime().Ticks)"
+      if (!$env:PIDECK_BASE_TOKEN) { Write-Output $key; return }
+      if ($key -ne $env:PIDECK_BASE_TOKEN -or $app.MainModule.FileName -ne $exe) { throw 'Target instance changed.' }
+      if (!$app.CloseMainWindow()) { throw 'No accessible main window.' }
+      if (!$app.WaitForExit(15000)) { throw 'Timed out waiting for exit.' }
+    `], {
+      env: { ...process.env, PIDECK_BASE_EXE: exe, PIDECK_BASE_TOKEN: token },
+      encoding: "utf8", stdio: "pipe", windowsHide: true, timeout: 25_000,
+    }).trim();
+  } catch (error) {
+    const reason = error.stderr?.trim().split(/\r?\n/)[0] || error.code;
+    throw new Error(`无法确认开发版已退出（${reason}），请保存工作并从托盘退出 PiDeck Dev。`, { cause: error });
+  }
+}
+
+async function confirmSwitch() {
+  if (!process.stdin.isTTY) return false;
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await prompt.question(`即将关闭并重开 ${baseExe}，请保存工作并结束运行中的会话。确认切换？[y/N] `);
+    return /^(y|yes)$/i.test(answer.trim());
+  } finally {
+    prompt.close();
+  }
+}
+
+const desktop = {
+  running: () => process.platform === "win32" && existsSync(baseExe) && windowsBaseProcess(baseExe),
+  confirm: confirmSwitch,
+  close(token) {
+    windowsBaseProcess(baseExe, token);
+    if (windowsBaseProcess(baseExe)) throw new Error("目标路径又有开发版在运行，已停止切换。");
+  },
+  async launch() {
+    const child = spawn(baseExe, [], { cwd: dirname(baseExe), detached: true, stdio: "ignore" });
+    await once(child, "spawn");
+    child.unref();
+  },
+};
+
+export async function switchBase(actions = desktop) {
+  if (!existsSync(pending)) throw new Error(`没有待切换基座。${rebuild}`);
+  await validateBase(pending);
+  const token = actions.running();
+  if (token) {
+    if (!await actions.confirm()) throw new Error(`已取消切换，未请求退出。${retry}`);
+    // 确认可能等很久，关闭旧进程前重新验证待切换的文件。
+    await validateBase(pending);
+  }
+  try {
+    if (token) await actions.close(token);
+    replaceFeed(pending, windows);
+    if (token) {
+      try {
+        await actions.launch();
+      } catch (error) {
+        renameSync(windows, pending);
+        renameSync(`${windows}.previous`, windows);
+        throw new Error(`新版启动失败，已恢复旧目录：${error.message}`);
+      }
+    }
+  } catch (error) {
+    if (existsSync(pending)) throw new Error(`${error.message}\n${retry}`, { cause: error });
+    throw error;
+  }
+  console.log(`基座已切换。${token ? "已请求重新启动 PiDeck Dev。" : `请启动 ${baseExe}`}`);
 }
 
 export function replaceFeed(next, live) {
@@ -240,10 +350,28 @@ export function watchSources(dir, build, delay = 800) {
   };
 }
 
+// 使用系统随进程释放的管道锁，Ctrl+C 或异常退出都不会遗留 PID 文件。
+export async function lockUpdater(dir) {
+  const key = createHash("sha256").update(process.platform === "win32" ? dir.toLowerCase() : dir).digest("hex").slice(0, 24);
+  const pipe = process.platform === "win32" ? `\\\\.\\pipe\\pideck-update-${key}` : `/tmp/pideck-update-${key}.sock`;
+  const server = createServer(socket => socket.destroy());
+  try {
+    await once(server.listen(pipe), "listening");
+  } catch (error) {
+    if (error.code === "EADDRINUSE") throw new Error("已有本地更新任务运行，请先停止监听或等待打包、发包结束。");
+    throw error;
+  }
+  return server.unref();
+}
+
 async function main([command = "watch", ...notes]) {
+  if (["base", "hot", "watch"].includes(command)) await lockUpdater(src);
   switch (command) {
     case "base":
-      await packageBase();
+      if (notes.length && (notes.length !== 1 || notes[0] !== "--retry")) throw new Error("用法 node scripts/local-updater.mjs base [--retry]");
+      if (!existsSync(windows) && existsSync(`${windows}.previous`)) renameSync(`${windows}.previous`, windows);
+      if (!notes.length) await packageBase();
+      await switchBase();
       if (process.platform === "win32") {
         try {
           createDevShortcut(baseExe);
@@ -255,7 +383,7 @@ async function main([command = "watch", ...notes]) {
       }
       break;
     case "hot":
-      await publish(notes.join(" "), process.env.PIDECK_WATCH_BUILD !== "1");
+      await publish(notes.join(" "), true);
       break;
     case "serve":
       await serve();
@@ -264,20 +392,20 @@ async function main([command = "watch", ...notes]) {
       await serve();
       console.log("正在监听 App.tsx、ui/、assets/，按 Ctrl+C 停止。");
       watchSources(src, async () => {
-        // 构建在子进程中同步执行，下载和保存事件仍由父进程处理。
-        const child = spawn(process.execPath, [script, "hot"], {
-          stdio: "inherit", env: { ...process.env, PIDECK_WATCH_BUILD: "1" },
-        });
-        const [status] = await once(child, "exit");
+        // 同一进程持锁，工作线程执行同步构建，主线程继续响应下载和保存。
+        const worker = new Worker(new URL(import.meta.url), { workerData: "watch-hot" });
+        const [status] = await once(worker, "exit");
         if (status !== 0) throw new Error(`exit ${status}`);
       });
       break;
     default:
-      throw new Error("用法 node scripts/local-updater.mjs [watch | hot [说明] | serve | base]");
+      throw new Error("用法 node scripts/local-updater.mjs [watch | hot [说明] | serve | base [--retry]]");
   }
 }
 
-if (process.argv[1] === script) {
+if (!isMainThread && workerData === "watch-hot") {
+  await publish("", false);
+} else if (process.argv[1] === script) {
   main(process.argv.slice(2)).catch((error) => {
     console.error(error.message);
     process.exitCode = 1;

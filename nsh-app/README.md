@@ -215,16 +215,21 @@ pi 可执行文件定位：`PIDECK_PI_NODE` + `PIDECK_PI_CLI` 环境变量优先
 node scripts/local-updater.mjs         # 启动本机更新源，立即发一版，之后监听保存。Ctrl+C 停止
 node scripts/local-updater.mjs hot     # 单次生成并归档签名更新包
 node scripts/local-updater.mjs serve   # 只提供已生成的更新包
-node scripts/local-updater.mjs base    # 新开发机首次使用，或原生扩展、外壳变化时重打基座
+node scripts/local-updater.mjs base    # 首次使用或原生扩展、外壳变化时打包，验证后切换
+node scripts/local-updater.mjs base --retry  # 只重试切换已打好的基座，跳过编译
 ```
 
 `base` 用同一份源码生成临时签名清单，把所需的可选运行时模块（`package.parts`）和基座 EXE 的 SHA-256 记录到 `.nsh-update-feed/windows/base-runtime.json`。重打时基座 build 不低于本机已发布的最高 build，避免启动时旧缓存包覆盖新代码，不额外消耗热更 build 号。密钥保存在 `.nsh-updater-keys/local/`，打包副本、更新源和历史包放在 `.nsh-update-feed/`。这两个目录已忽略，保留它们以便后续复用签名和 build 号。正式版 `nsh.json` 保持不变。
 
-重打前只需关闭旧开发版和监听服务，正式版可以继续使用。打包成功后双击桌面的 **PiDeck Dev** 或直接运行 `.nsh-update-feed/windows/PiDeck NSH/PiDeck NSH.exe`。`base` 不启动应用或服务，不替换已安装的程序，也不覆盖指向其他目标的同名快捷方式。
+**重打前先用 Ctrl+C 停止监听，PiDeck Dev 和正式版都可以继续使用。** 同一工作区的 `base`（含 `--retry`）、`watch` 和 `hot` 互斥。`base` 复用 `target/` 编译缓存，在独立目录打包，打包或验证失败不会请求旧版退出。
+
+- 如果 `.nsh-update-feed/windows/PiDeck NSH/PiDeck NSH.exe` 正在运行，新包就绪后终端会询问是否切换。保存工作、结束运行中的会话再输入 `y`。脚本核对完整路径、进程 ID 和启动时间，请求正常关窗，最多等 15 秒。退出后替换目录，重新启动开发版。成功后上一版保存在 `.nsh-update-feed/windows.previous/`。
+- 回车、非交互终端、退出超时或文件仍被占用时，脚本不会强制结束进程。新包保存在 `.nsh-update-feed/windows.pending/`。如果开发版隐藏在托盘，先显示主窗口，或从托盘选择「退出 PiDeck」，再执行 `node scripts/local-updater.mjs base --retry`。重试会重新验证新包，若期间发布了更高 build 的热更新，请重新执行 `base`。
+- 开发版未运行时直接切换，不自动启动。双击桌面的 **PiDeck Dev** 即可打开。替换失败或新版进程创建失败时，脚本尝试恢复旧目录。`base` 不启动更新服务，不替换已安装的程序，也不覆盖指向其他目标的同名快捷方式。
 
 新版 `base` 在编译时将开发版工作区、设置和索引的默认目录设为 `%LOCALAPPDATA%\PiDeck-NSH-Dev`，正式版仍用 `%LOCALAPPDATA%\PiDeck`。旧开发版需重打一次，不迁移或复制正式版数据。显式设置的 `PIDECK_NSH_STATE_DIR` 优先于两者，不要给两个版本指定同一目录。Pi 的模型配置和历史会话仍默认共用 `~/.pi/agent`，避免两个窗口同时操作同一个会话。
 
-自动重启需要 `nsh.json` 的 `capabilities.application: true`，仅有 `windows` 不够。`base` 检查打包产物，`hot`、监听和 `serve` 也会拒绝缺少权限的旧基座。旧基座请先停止监听、退出应用，再执行 `base`。已下载的热更若 10 秒后仍未重启，请保存工作并手动退出、重新打开应用，不必再次下载。
+自动重启需要 `nsh.json` 的 `capabilities.application: true`，仅有 `windows` 不够。`base` 检查打包产物，`hot`、监听和 `serve` 也会拒绝缺少权限的旧基座。旧基座请先停止监听，再执行 `base`。已下载的热更若 10 秒后仍未重启，请保存工作并手动退出、重新打开应用，不必再次下载。
 
 `hot` 和自动监听会在归档、递增 build 和切换更新源前检查模块，`serve` 启动前也检查已有清单。例如基座只有 `editor`，新包还需要 `crypto`，脚本会列出缺项并停止本次发布，避免客户端静默跳过更新。遇到缺项时停止监听，运行 `base`，再运行 `hot` 和 `serve`。检查不覆盖原生扩展实现变化，修改 Rust 代码后仍需重打基座。
 

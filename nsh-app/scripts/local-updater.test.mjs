@@ -8,7 +8,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { cmdPublishHot, packageFileName } from "./updater.mjs";
-import { checkRuntimeParts, createDevShortcut, replaceFeed, watchSources } from "./local-updater.mjs";
+import { pathToFileURL } from "node:url";
+import { checkRuntimeParts, createDevShortcut, replaceFeed, watchSources, lockUpdater } from "./local-updater.mjs";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "pideck-local-"));
@@ -116,6 +117,110 @@ test("serve 在启动服务前拒绝旧基座、过期记录和已有的不兼�
   rejectServe(/application.*local-updater\.mjs base/);
   writeFileSync(caps, JSON.stringify({ application: true }));
   rejectServe(/build 13.*crypto/);
+});
+
+// 单独的更新目录与进程替身，避免触碰真实 PiDeck。
+async function stagedBase(t) {
+  const root = fixture(t);
+  const scripts = join(root, "scripts");
+  const home = join(root, ".nsh-update-feed");
+  const live = join(home, "windows");
+  const next = `${live}.pending`;
+  const keys = join(root, ".nsh-updater-keys/local");
+  const resources = join(next, "PiDeck NSH/nsh");
+  const exe = join("PiDeck NSH", "PiDeck NSH.exe");
+  for (const dir of [scripts, keys, join(home, "local"), join(live, "PiDeck NSH"), join(resources, "assets")]) mkdirSync(dir, { recursive: true });
+  for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(scripts, file));
+  for (const file of ["manifest.pub", "root.pub"]) writeFileSync(join(keys, file), "fixture");
+  writeFileSync(join(live, exe), "old");
+  writeFileSync(join(next, exe), "new");
+  writeFileSync(join(next, "base-runtime.json"), JSON.stringify({ sha256: createHash("sha256").update("new").digest("hex"), parts: ["editor"] }));
+  writeFileSync(join(resources, "bundle.nshc"), "bundle");
+  writeFileSync(join(resources, "app.json"), JSON.stringify({ id: "com.ayuayue.pideck-nsh.local" }));
+  writeFileSync(join(resources, "capabilities.json"), JSON.stringify({ application: true }));
+  writeFileSync(join(resources, "assets/nsh-updater.json"), JSON.stringify({
+    id: "com.ayuayue.pideck-nsh.local", build: 14, url: "http://127.0.0.1:4173/latest.json", publicKey: "fixture", packages: { roots: ["fixture"] },
+  }));
+  const { switchBase } = await import(pathToFileURL(join(scripts, "local-updater.mjs")).href);
+  const calls = [];
+  const actions = {
+    running: () => "123:456",
+    confirm: () => { calls.push("confirm"); return true; },
+    close: token => { calls.push(`close ${token}`); },
+    launch: () => { calls.push(`launch ${readFileSync(join(live, exe), "utf8")}`); },
+  };
+  return { home, live, next, exe, resources, calls, actions, switchBase };
+}
+
+test("取消或退出超时保留新包，重试切换后重开原先运行的开发版", async t => {
+  const { live, next, exe, actions, calls, switchBase } = await stagedBase(t);
+  await assert.rejects(switchBase({ ...actions, confirm: () => false }), /取消/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(switchBase({ ...actions, close: () => { throw new Error("退出超时"); } }), /退出超时/);
+  assert.equal(readFileSync(join(live, exe), "utf8"), "old");
+  assert.equal(readFileSync(join(next, exe), "utf8"), "new");
+  await switchBase(actions);
+  assert.deepEqual(calls, ["confirm", "confirm", "close 123:456", "launch new"]);
+  assert.equal(readFileSync(join(`${live}.previous`, exe), "utf8"), "old");
+  assert.equal(existsSync(next), false);
+});
+
+test("新版进程创建失败恢复旧目录，保留完整新包供重试", async t => {
+  const { live, next, exe, actions, switchBase } = await stagedBase(t);
+  await assert.rejects(switchBase({ ...actions, launch: async () => { throw new Error("spawn failed"); } }), /恢复旧目录/);
+  assert.equal(readFileSync(join(live, exe), "utf8"), "old");
+  assert.equal(readFileSync(join(next, exe), "utf8"), "new");
+  await switchBase({ ...actions, running: () => "" });
+  assert.equal(readFileSync(join(live, exe), "utf8"), "new");
+});
+
+test("等待确认期间新包被更改时不关闭旧进程", async t => {
+  const { next, exe, actions, calls, switchBase } = await stagedBase(t);
+  await assert.rejects(switchBase({ ...actions, confirm: () => {
+    writeFileSync(join(next, exe), "changed");
+    return true;
+  } }), /不匹配/);
+  assert.deepEqual(calls, []);
+});
+
+test("未运行的开发版切换后不自行启动", async t => {
+  const { live, exe, actions, calls, switchBase } = await stagedBase(t);
+  await switchBase({ ...actions, running: () => "" });
+  assert.deepEqual(calls, []);
+  assert.equal(readFileSync(join(live, exe), "utf8"), "new");
+});
+
+test("待切换包损坏、权限丢失或落后于热更时不触碰旧进程", async t => {
+  const { home, resources, next, exe, actions, calls, switchBase } = await stagedBase(t);
+  writeFileSync(join(next, exe), "modified");
+  await assert.rejects(switchBase(actions), /不匹配/);
+  writeFileSync(join(next, exe), "new");
+  writeFileSync(join(resources, "capabilities.json"), "{}");
+  await assert.rejects(switchBase(actions), /application/);
+  writeFileSync(join(resources, "capabilities.json"), '{"application":true}');
+  writeFileSync(join(home, "local/state.json"), '{"lastBuild":15}');
+  await assert.rejects(switchBase(actions), /build 15/);
+  assert.deepEqual(calls, []);
+});
+
+test("同一工作区的更新命令互斥，释放后可以重新取得锁", async t => {
+  const root = fixture(t);
+  const lock = await lockUpdater(root);
+  try {
+    await assert.rejects(lockUpdater(root), /已有.*更新/);
+    mkdirSync(join(root, "scripts"));
+    for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(root, "scripts", file));
+    for (const args of [[], ["watch"], ["hot"], ["base"], ["base", "--retry"]]) {
+      const result = childProcess.spawnSync(process.execPath, ["scripts/local-updater.mjs", ...args], {
+        cwd: root, encoding: "utf8", timeout: 4000,
+      });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /已有.*更新/);
+    }
+  } finally {
+    lock.close();
+  }
+  (await lockUpdater(root)).close();
 });
 
 test("开发版快捷方式直达本地 EXE，重打可复用且不覆盖其他目标", { skip: process.platform !== "win32" }, (t) => {

@@ -6,6 +6,7 @@ import {
   buildTraySummary,
   computeTrayPopoverOrigin,
   selectTrayIcon,
+  trayQuitMode,
   TRAY_POPOVER_WINDOW_ID,
 } from "./ui/desktopTray";
 import { GAP, SPACE } from "./ui/spacing";
@@ -63,6 +64,14 @@ test("托盘间距令牌遵循 4 点网格，且严格满足格式塔组内小�
   expect(TRAY_SPACING.rowPadY < TRAY_SPACING.rowPadX).toBe(true);
   expect(TRAY_SPACING.rowPadX < TRAY_SPACING.shellPadX).toBe(true);
   expect(estimateTrayPopoverHeight(3, 4) % 4).toBe(0);
+});
+
+test("Windows 开发基座允许系统关窗后退出，正式版和其他平台保留托盘驻留", () => {
+  const local = "com.ayuayue.pideck-nsh.local";
+  expect(trayQuitMode(true, "windows", local)).toBe("platform");
+  expect(trayQuitMode(true, "windows", "com.ayuayue.pi-desktop")).toBe("explicit");
+  expect(trayQuitMode(true, "macos", local)).toBe("explicit");
+  expect(trayQuitMode(false, "windows", null)).toBe("platform");
 });
 
 test("Windows 托盘图标使用彩色 PNG（避免 SVG 被当模板染黑），macOS 使用单色模板 SVG", () => {

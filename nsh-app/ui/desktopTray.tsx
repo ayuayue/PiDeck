@@ -1,4 +1,4 @@
-import { cleanup, effect, platform, type Bounds, type Point, type Size } from "nsh";
+import { appInfo, cleanup, effect, platform, type Bounds, type Point, type Size } from "nsh";
 import {
   Application,
   currentWindow,
@@ -33,6 +33,12 @@ export const TRAY_POPOVER_WINDOW_ID = "tray-popover";
 
 export function selectTrayIcon(os: string) {
   return os === "macos" ? trayTemplateIcon : trayColorIcon;
+}
+
+// 普通关窗会先隐藏到托盘。Windows 开发基座收到系统关闭请求时，最后一个窗口真正关闭后应退出以便替换 EXE。
+export function trayQuitMode(hideOnClose: boolean, os: string, appId: string | null) {
+  if (os === "windows" && appId === "com.ayuayue.pideck-nsh.local") return "platform";
+  return hideOnClose ? "explicit" : "platform";
 }
 
 type TrayApplicationApi = Pick<typeof Application, "quit" | "setQuitMode" | "on">;
@@ -299,6 +305,7 @@ export function installDesktopTray(wb: Workbench, deps: DesktopTrayDeps = {}): D
   const main = deps.mainWindow ?? currentWindow();
   const getDisplays = deps.getDisplays ?? displays;
   const os = deps.os ?? platform.os;
+  const appId = appInfo().id;
 
   let popoverRef: WindowRef | null = null;
   let lastPopoverClosedAt = 0;
@@ -440,9 +447,9 @@ export function installDesktopTray(wb: Workbench, deps: DesktopTrayDeps = {}): D
   // 响应式同步托盘状态、图标、菜单与退出模式。
   effect(() => {
     const enabled = trayEnabled();
-    const keepAlive = shouldHideOnClose();
+    const mode = trayQuitMode(shouldHideOnClose(), os, appId);
     try {
-      app.setQuitMode(keepAlive ? "explicit" : "platform");
+      app.setQuitMode(mode);
     } catch {
       // 非桌面环境忽略。
     }
