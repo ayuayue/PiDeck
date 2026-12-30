@@ -98,15 +98,7 @@ function lastToolDetail(message: ChatMessage | undefined): string | undefined {
 
 // 与组体 max-h-[min(640px,60vh)] 和成员标题 min-h-7（28px）对应，按最矮的行预留一屏。
 /** 单视口共享组头；已存索引提供分类统计，活动数据还提供正在运行的成员。 */
-export function ProcessGroupHead(
-	props: {
-		running: boolean;
-		open: boolean;
-		onToggle: (open: boolean) => void;
-		group: Pick<ProcessGroup, "counts" | "extensionCount" | "members">;
-		bodyId?: string;
-	},
-) {
+export function ProcessGroupHead(props: { running: boolean; open: boolean; onToggle: (open: boolean) => void; group: Pick<ProcessGroup, "counts" | "extensionCount" | "members">; bodyId?: string }) {
 	const topKind = topActivityKinds(props.group.counts, 1)[0];
 	// 运行中的「正在…」必须用**当前**工具类别，不能用 topKind（整组摘要）：
 	// 组内从搜索切到读取后，摘要仍是搜索 → 组头写「正在搜索代码」，右侧实时详情却是

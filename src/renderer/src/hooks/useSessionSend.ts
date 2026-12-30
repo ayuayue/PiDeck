@@ -158,7 +158,6 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		setSendState({ sessionId: targetSessionId, state: { status: "idle" } });
 	};
 
-
 	function updateLocalMessages(sessionId: string, update: (previous: ChatMessage[]) => ChatMessage[]) {
 		patchLocalMessages({ sessionId, update });
 	}

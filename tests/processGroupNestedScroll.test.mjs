@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-
 test("runtime tool rows inherit the process body scroll policy", () => {
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	const runtimeTool = viewport.match(/if \(row\?\.kind === "runtime-tool"\)([\s\S]*?)(?=\n\s*if \(row\?\.kind)/);

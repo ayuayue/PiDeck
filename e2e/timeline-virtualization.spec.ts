@@ -77,10 +77,12 @@ async function expandIntoVirtualRegion(window: Page) {
 	const readTop = () => timeline.evaluate((node) => node.scrollTop);
 	const initialTop = await readTop();
 	await timeline.hover();
-	await expect.poll(async () => {
-		await window.mouse.wheel(0, -600);
-		return readTop();
-	}).toBeLessThan(initialTop);
+	await expect
+		.poll(async () => {
+			await window.mouse.wheel(0, -600);
+			return readTop();
+		})
+		.toBeLessThan(initialTop);
 	return timeline.locator("[data-flat-timeline-rows] [data-timeline-row-id]").count();
 }
 async function virtualStats(window: Page) {
@@ -106,19 +108,21 @@ async function placeAtMiddle(window: Page, ratio = 0.35) {
 		node.scrollTop = Math.round((node.scrollHeight - node.clientHeight) * fraction);
 	}, ratio);
 	let pinned: { id: string; top: number } | null = null;
-	await expect.poll(async () => {
-		pinned = await timeline.evaluate((node) => {
-			const viewport = node.getBoundingClientRect();
-			const middle = viewport.top + viewport.height / 2;
-			for (const row of node.querySelectorAll<HTMLElement>("[data-flat-timeline-rows] [data-timeline-row-id]")) {
-				const rect = row.getBoundingClientRect();
-				const id = row.dataset.timelineRowId;
-				if (id && rect.top <= middle && rect.bottom > middle) return { id, top: rect.top - viewport.top };
-			}
-			return null;
-		});
-		return pinned;
-	}).not.toBeNull();
+	await expect
+		.poll(async () => {
+			pinned = await timeline.evaluate((node) => {
+				const viewport = node.getBoundingClientRect();
+				const middle = viewport.top + viewport.height / 2;
+				for (const row of node.querySelectorAll<HTMLElement>("[data-flat-timeline-rows] [data-timeline-row-id]")) {
+					const rect = row.getBoundingClientRect();
+					const id = row.dataset.timelineRowId;
+					if (id && rect.top <= middle && rect.bottom > middle) return { id, top: rect.top - viewport.top };
+				}
+				return null;
+			});
+			return pinned;
+		})
+		.not.toBeNull();
 	return pinned as { id: string; top: number } | null;
 }
 

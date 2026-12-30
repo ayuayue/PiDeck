@@ -7,29 +7,40 @@ test.afterEach(async ({ app, window }, testInfo) => {
 	const root = await app.evaluate(({ app }) => app.getPath("userData"));
 	const logs = join(root, "logs");
 	const files = (await readdir(logs).catch(() => [])).filter((file) => /^app-\d{4}-\d{2}-\d{2}\.log$/.test(file));
-	const entries = (await Promise.all(files.map((file) => readFile(join(logs, file), "utf8")))).join("\n").split("\n").flatMap((line) => {
-		try { return [JSON.parse(line) as { scope?: string; level?: string; message?: string; detail?: unknown }]; }
-		catch { return []; }
-	});
+	const entries = (await Promise.all(files.map((file) => readFile(join(logs, file), "utf8"))))
+		.join("\n")
+		.split("\n")
+		.flatMap((line) => {
+			try {
+				return [JSON.parse(line) as { scope?: string; level?: string; message?: string; detail?: unknown }];
+			} catch {
+				return [];
+			}
+		});
 	const host = entries.filter((entry) => entry.scope && /dsh/i.test(entry.scope));
 	const diagnostics = host.map((entry) => `${entry.message} ${JSON.stringify(entry.detail)}`).join("\n");
-	const signals = diagnostics.match(/MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|ENOENT|EACCES|EPERM|EAI_AGAIN|ECONNREFUSED|EADDRINUSE|ETIMEDOUT|host exited before ready|host-error|boot OK|timed out|spawn failed|forking host entry|host ready|boot start|host did not become ready|before ready|DSH_HOME 使用用户配置目录|dsh-bill 回填补丁/gi) ?? [];
+	const signals =
+		diagnostics.match(
+			/MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|ENOENT|EACCES|EPERM|EAI_AGAIN|ECONNREFUSED|EADDRINUSE|ETIMEDOUT|host exited before ready|host-error|boot OK|timed out|spawn failed|forking host entry|host ready|boot start|host did not become ready|before ready|DSH_HOME 使用用户配置目录|dsh-bill 回填补丁/gi,
+		) ?? [];
 	console.log("DSH_E2E_BOOT_SUMMARY", JSON.stringify({ hostEvents: host.length, warnings: host.filter((entry) => entry.level === "warn" || entry.level === "error").length, signals: [...new Set(signals)] }));
 	if (!window.isClosed()) {
-		const state = await window.evaluate(async (expectedTitle) => {
-			const sessions = window.piDesktop.sessions;
-			const [records, runtimes] = await Promise.all([sessions.listCatalog("builtin-chat", { scan: false }), sessions.listRuntimes()]);
-			const dsh = records.filter((row) => row.backend === "dsh");
-			const runtime = runtimes.find((item) => item.agentId.startsWith("dsh:"));
-			const active = runtime && await sessions.getRuntimeState(runtime);
-			return {
-				catalogRows: dsh.length,
-				hostBinding: dsh.some((row) => Boolean(row.dshSessionId)),
-				catalogHasExpectedTitle: dsh.some((row) => row.title.includes(expectedTitle)),
-				renderedTimelineCount: document.querySelectorAll("[data-session-timeline]").length,
-				streaming: active?.ok ? active.value.value?.isStreaming ?? null : null,
-			};
-		}, LOCAL_MODEL_TITLE).catch(() => null);
+		const state = await window
+			.evaluate(async (expectedTitle) => {
+				const sessions = window.piDesktop.sessions;
+				const [records, runtimes] = await Promise.all([sessions.listCatalog("builtin-chat", { scan: false }), sessions.listRuntimes()]);
+				const dsh = records.filter((row) => row.backend === "dsh");
+				const runtime = runtimes.find((item) => item.agentId.startsWith("dsh:"));
+				const active = runtime && (await sessions.getRuntimeState(runtime));
+				return {
+					catalogRows: dsh.length,
+					hostBinding: dsh.some((row) => Boolean(row.dshSessionId)),
+					catalogHasExpectedTitle: dsh.some((row) => row.title.includes(expectedTitle)),
+					renderedTimelineCount: document.querySelectorAll("[data-session-timeline]").length,
+					streaming: active?.ok ? (active.value.value?.isStreaming ?? null) : null,
+				};
+			}, LOCAL_MODEL_TITLE)
+			.catch(() => null);
 		console.log("DSH_E2E_FAILED_VIEW", JSON.stringify(state ?? { unavailable: true }));
 	}
 });

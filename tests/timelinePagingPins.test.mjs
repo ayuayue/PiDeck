@@ -11,8 +11,13 @@ function setupPins() {
 	let physicalTop = 0;
 	const reserve = { style: { height: "0px" } };
 	const timeline = {
-		get scrollTop() { return physicalTop; },
-		set scrollTop(top) { writes.push(top); physicalTop = top; },
+		get scrollTop() {
+			return physicalTop;
+		},
+		set scrollTop(top) {
+			writes.push(top);
+			physicalTop = top;
+		},
 		contentHeight: 6485,
 		clientHeight: 728,
 		get scrollHeight() {

@@ -140,20 +140,29 @@ export function FlatTimelineViewport({
 		keepSubmissionSpace.current = preserveSpace && (lastPaint.current?.trailingSpacePx ?? 0) > 0;
 		setSubmission(null);
 	}, []);
-	const interruptSubmissionMotion = useCallback((force = false) => {
-		if (activeSubmissionRow.current === null || (submissionFrame.current === null && !force)) return;
-		clearSubmission(true);
-		stopFollowing();
-	}, [clearSubmission, stopFollowing]);
-	useLayoutEffect(() => () => {
-		if (submissionFrame.current !== null) cancelAnimationFrame(submissionFrame.current);
-		submissionFrame.current = null;
-	}, []);
-	const restoreAt = useCallback((top: number) => {
-		stopFollowing();
-		const node = viewport.current;
-		if (node && Math.abs(node.scrollTop - top) > 0.01) node.scrollTop = top;
-	}, [stopFollowing]);
+	const interruptSubmissionMotion = useCallback(
+		(force = false) => {
+			if (activeSubmissionRow.current === null || (submissionFrame.current === null && !force)) return;
+			clearSubmission(true);
+			stopFollowing();
+		},
+		[clearSubmission, stopFollowing],
+	);
+	useLayoutEffect(
+		() => () => {
+			if (submissionFrame.current !== null) cancelAnimationFrame(submissionFrame.current);
+			submissionFrame.current = null;
+		},
+		[],
+	);
+	const restoreAt = useCallback(
+		(top: number) => {
+			stopFollowing();
+			const node = viewport.current;
+			if (node && Math.abs(node.scrollTop - top) > 0.01) node.scrollTop = top;
+		},
+		[stopFollowing],
+	);
 	const followGeometry = useMemo(() => ({ isFollowing: () => followEndIntent.current }), []);
 	const sharedGeometry = useTimelineViewportGeometry(viewport, column, restoreAt, followGeometry);
 	const reflowAnchor = useRef<TimelineReadingAnchor | null | undefined>(undefined);
@@ -202,25 +211,17 @@ export function FlatTimelineViewport({
 	const anchor = initialAnchor ?? (committedLayoutChanged ? (collapsedSelection ?? (scrolledBeforeEvent ? null : (restoredReadingAnchor.current ?? reflowAnchor.current)) ?? readTimelineLayoutAnchor(previous.layout, physicalTop)) : undefined);
 	const naturalTail = Math.max(0, layout.height - metrics.height);
 	const submissionPlacement = submission && planTimelineSubmission(layout, submission.rowId, metrics.height);
-	const submissionTop = submission && submissionPlacement && (submission.progress < 1 || submissionPlacement.reserve > 0)
-		? submission.from + (submissionPlacement.top - submission.from) * submission.progress
-		: undefined;
+	const submissionTop = submission && submissionPlacement && (submission.progress < 1 || submissionPlacement.reserve > 0) ? submission.from + (submissionPlacement.top - submission.from) * submission.progress : undefined;
 	const jump = submissionTop ?? (followingEnd && followEndIntent.current ? naturalTail : navigationTarget ? timelineScrollTopForRow(layout, navigationTarget.id, physicalTop, metrics.height, navigationTarget.align) : undefined);
 	const allowTailReserve = Boolean(renderUnloadedTail && !suppressTailReserve);
 	const rebase = jump === undefined && anchor ? planTimelineLayoutCommit(layout, anchor, metrics.height, overscanPx, resolveCollapsedAnchor, allowTailReserve) : undefined;
-	const submissionReserve = submissionTop !== undefined && submissionPlacement
-		? Math.max(submissionPlacement.reserve, Math.ceil(submissionTop - naturalTail))
-		: 0;
+	const submissionReserve = submissionTop !== undefined && submissionPlacement ? Math.max(submissionPlacement.reserve, Math.ceil(submissionTop - naturalTail)) : 0;
 	const abandonedReserve = keepSubmissionSpace.current && jump === undefined ? Math.max(0, Math.ceil(sampledTop - naturalTail)) : 0;
 	const keepTail = allowTailReserve && jump === undefined && sampledTop > naturalTail ? previous?.trailingSpacePx : undefined;
 	const controlSpace = renderUnloadedTail ? timelineNewerControlSpace(layout, metrics.height) : 0;
 	const anchoredPaint = rebase && rebase.kind !== "missing-anchor" && !abandonedReserve ? rebase : undefined;
 	const trailingSpace = Math.max(controlSpace, submissionReserve, abandonedReserve, keepTail ?? 0);
-	const paint = anchoredPaint
-		? controlSpace > (anchoredPaint.trailingSpacePx ?? 0)
-			? timelinePaintWindow(layout, anchoredPaint.scrollTop, metrics.height, overscanPx, controlSpace)
-			: anchoredPaint
-		: timelinePaintWindow(layout, jump ?? sampledTop, metrics.height, overscanPx, trailingSpace);
+	const paint = anchoredPaint ? (controlSpace > (anchoredPaint.trailingSpacePx ?? 0) ? timelinePaintWindow(layout, anchoredPaint.scrollTop, metrics.height, overscanPx, controlSpace) : anchoredPaint) : timelinePaintWindow(layout, jump ?? sampledTop, metrics.height, overscanPx, trailingSpace);
 	const missingAnchorId = rebase?.kind === "missing-anchor" ? rebase.rowId : undefined;
 	const shouldApplyScroll = initialAnchor !== undefined || committedLayoutChanged || jump !== undefined;
 
@@ -280,7 +281,7 @@ export function FlatTimelineViewport({
 			rebindSubmission(previousId, nextId) {
 				if (activeSubmissionRow.current !== previousId) return;
 				activeSubmissionRow.current = nextId;
-				setSubmission((current) => current?.rowId === previousId ? { ...current, rowId: nextId } : current);
+				setSubmission((current) => (current?.rowId === previousId ? { ...current, rowId: nextId } : current));
 			},
 			resetSubmission(rowId) {
 				if (activeSubmissionRow.current === rowId) clearSubmission();
@@ -528,26 +529,26 @@ export function FlatTimelineViewport({
 	return (
 		// scroll-ok: bounded — FlatTimelineRows mounts only the indexed paint window, not the source history.
 		<TimelineViewportGeometryContext value={sharedGeometry}>
-		<div
-			ref={viewport}
-			role="region"
-			aria-label={accessibleLabel ?? t("sessionContext.conversation")}
-			onScroll={handleScroll}
-			onPointerDownCapture={() => interruptSubmissionMotion()}
-			onTouchStartCapture={() => interruptSubmissionMotion()}
-			onKeyDownCapture={(event) => {
-				if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) interruptSubmissionMotion();
-			}}
-			onWheel={handleWheel}
-			style={{ paddingBlock: 0 }}
-			data-flat-timeline-viewport=""
-			data-timeline-following={followingEnd || undefined}
-			className={`message-timeline overflow-y-auto [scrollbar-gutter:stable] [overflow-anchor:none] [scroll-behavior:auto] ${className ?? ""}`}
-		>
-			<div ref={column} role="log" aria-live="polite" aria-relevant="additions text" className={`${plainContent ? "min-w-0" : "message-list min-w-0"} ${contentClassName ?? ""}`} style={plainContent || unconstrainedContent ? undefined : chatContentWidthStyle}>
-				{rows.length === 0 && emptyContent != null ? emptyContent : <FlatTimelineRows window={paint} renderRow={renderRow} registerRow={registerRow} unloadedTail={renderUnloadedTail} retainedRows={retainedRows} />}
+			<div
+				ref={viewport}
+				role="region"
+				aria-label={accessibleLabel ?? t("sessionContext.conversation")}
+				onScroll={handleScroll}
+				onPointerDownCapture={() => interruptSubmissionMotion()}
+				onTouchStartCapture={() => interruptSubmissionMotion()}
+				onKeyDownCapture={(event) => {
+					if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) interruptSubmissionMotion();
+				}}
+				onWheel={handleWheel}
+				style={{ paddingBlock: 0 }}
+				data-flat-timeline-viewport=""
+				data-timeline-following={followingEnd || undefined}
+				className={`message-timeline overflow-y-auto [scrollbar-gutter:stable] [overflow-anchor:none] [scroll-behavior:auto] ${className ?? ""}`}
+			>
+				<div ref={column} role="log" aria-live="polite" aria-relevant="additions text" className={`${plainContent ? "min-w-0" : "message-list min-w-0"} ${contentClassName ?? ""}`} style={plainContent || unconstrainedContent ? undefined : chatContentWidthStyle}>
+					{rows.length === 0 && emptyContent != null ? emptyContent : <FlatTimelineRows window={paint} renderRow={renderRow} registerRow={registerRow} unloadedTail={renderUnloadedTail} retainedRows={retainedRows} />}
+				</div>
 			</div>
-		</div>
 		</TimelineViewportGeometryContext>
 	);
 }

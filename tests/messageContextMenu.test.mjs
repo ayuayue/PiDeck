@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-
 test("the context menu boundary owns the shared session viewport", () => {
 	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 	const [interactive] = [...timeline.matchAll(/<MessageMenuBoundary\b([^>]+)>\s*<SessionTimelineViewport\b/g)];

@@ -11,14 +11,15 @@ const baseline = {
 	pending: true,
 	lastConfirmedId: "previous-confirmed",
 };
-const transition = (overrides) => resolveSendBaselineTransition({
-	baseline,
-	nextMessageId: "persisted-uuid",
-	nextEntryId: "entry-1",
-	nextPending: false,
-	baselineStillInMessages: false,
-	...overrides,
-});
+const transition = (overrides) =>
+	resolveSendBaselineTransition({
+		baseline,
+		nextMessageId: "persisted-uuid",
+		nextEntryId: "entry-1",
+		nextPending: false,
+		baselineStillInMessages: false,
+		...overrides,
+	});
 
 test("a tool or assistant append does not hide the pending user submission", () => {
 	const messages = [
@@ -52,31 +53,53 @@ test("persistence acknowledgement is a rebind but a rejected submission is a res
 });
 
 test("ordinary history window changes are not submission identity transitions", () => {
-	assert.equal(transition({
-		baseline: { ...baseline, pending: false },
-		nextMessageId: "unrelated-page-message",
-	}).kind, "none");
+	assert.equal(
+		transition({
+			baseline: { ...baseline, pending: false },
+			nextMessageId: "unrelated-page-message",
+		}).kind,
+		"none",
+	);
 });
 
 const { buildTimelineRowLayout, planTimelineSubmission, SUBMISSION_TOP_GAP_PX, timelinePaintWindow } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
-const paintLayout = (entries) => buildTimelineRowLayout(entries.map(([id, estimatedHeight]) => ({ id, estimatedHeight })), () => undefined);
+const paintLayout = (entries) =>
+	buildTimelineRowLayout(
+		entries.map(([id, estimatedHeight]) => ({ id, estimatedHeight })),
+		() => undefined,
+	);
 
 test("placing a submission uses the single row layout and consumes only the needed tail as the answer grows", () => {
-	const before = paintLayout([["history", 850], ["submission", 50], ["answer", 200]]);
+	const before = paintLayout([
+		["history", 850],
+		["submission", 50],
+		["answer", 200],
+	]);
 	const start = planTimelineSubmission(before, "submission", 600);
 	assert.equal(start.top, 850 - SUBMISSION_TOP_GAP_PX);
 	assert.equal(start.reserve, 326);
 	assert.equal(timelinePaintWindow(before, start.top, 600, 64, start.reserve).scrollTop, start.top);
-	const grown = paintLayout([["history", 850], ["submission", 50], ["answer", 400]]);
+	const grown = paintLayout([
+		["history", 850],
+		["submission", 50],
+		["answer", 400],
+	]);
 	const next = planTimelineSubmission(grown, "submission", 600);
 	assert.equal(next.top, start.top);
 	assert.equal(next.reserve, 126);
-	const long = paintLayout([["history", 850], ["submission", 50], ["answer", 700]]);
+	const long = paintLayout([
+		["history", 850],
+		["submission", 50],
+		["answer", 700],
+	]);
 	assert.equal(planTimelineSubmission(long, "submission", 600).reserve, 0);
 });
 
 test("a short source, absent row or suspended viewport never invents a submission tail", () => {
-	const short = paintLayout([["submission", 50], ["answer", 120]]);
+	const short = paintLayout([
+		["submission", 50],
+		["answer", 120],
+	]);
 	assert.equal(planTimelineSubmission(short, "submission", 600).reserve, 0);
 	assert.equal(planTimelineSubmission(short, "submission", 600).top, 0);
 	assert.equal(planTimelineSubmission(short, "not-yet-present", 600), undefined);

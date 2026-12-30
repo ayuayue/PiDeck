@@ -138,13 +138,15 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		await expect(viewport).toHaveCount(1);
 		const tool = viewport.locator(".tool-card").first();
 		await expect(tool).toBeVisible({ timeout: 15_000 });
-		expect(await tool.evaluate((node) => {
-			const scroll = node.closest("[data-flat-timeline-viewport]");
-			for (let parent = node.parentElement; parent && parent !== scroll; parent = parent.parentElement) {
-				if (/auto|scroll/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight + 2) return false;
-			}
-			return Boolean(scroll);
-		})).toBe(true);
+		expect(
+			await tool.evaluate((node) => {
+				const scroll = node.closest("[data-flat-timeline-viewport]");
+				for (let parent = node.parentElement; parent && parent !== scroll; parent = parent.parentElement) {
+					if (/auto|scroll/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight + 2) return false;
+				}
+				return Boolean(scroll);
+			}),
+		).toBe(true);
 	});
 
 	test("同行文本共基线：等宽详情不得比主文本高", async ({ window }) => {

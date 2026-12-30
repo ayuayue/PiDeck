@@ -59,7 +59,10 @@ test("a local send keeps the disk page intact until a versioned runtime snapshot
 	assert.equal(read().page, loaded.page);
 	assert.equal(read().messages[0], oldest);
 	store.set(atoms.applySessionRuntimeEventAtom, {
-		sessionId: "session-a", agentId: "agent-a", runtimeGeneration: 1, sourceChannel: "agents:message",
+		sessionId: "session-a",
+		agentId: "agent-a",
+		runtimeGeneration: 1,
+		sourceChannel: "agents:message",
 		payload: { agentId: "agent-a", fileVersion: "11:200", windowStart: 15, totalLength: 17, messages: [seam, chatMessage("new", "user", "next prompt")] },
 	});
 	assert.equal(read().source, "runtime");

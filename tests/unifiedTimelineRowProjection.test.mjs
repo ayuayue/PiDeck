@@ -17,7 +17,7 @@ test("plain replies, image replies and extension/tool events project into the sa
 		message("ext", "system", "Hook notice", { meta: { type: "customEntry", customType: "acp-nudge", data: { note: "x" } } }),
 		message("a2", "assistant", "", { stopReason: "stop", images: [{ type: "image", data: "AA==", mimeType: "image/png" }] }),
 		message("u2", "user", "Plain follow-up"),
-		message("a3", "assistant", "Done", { stopReason: "stop" })
+		message("a3", "assistant", "Done", { stopReason: "stop" }),
 	]);
 	const result = createHistoryProjector()(facts, true);
 	const row = (id) => result.material.get(result.byEntry.get("entry-" + id));
@@ -36,10 +36,7 @@ test("plain replies, image replies and extension/tool events project into the sa
 test("an empty source projects no rows and a streaming reply uses the same outcome renderer model", () => {
 	const project = createHistoryProjector();
 	assert.equal(project([], true).material.size, 0);
-	const facts = groupToolMessages([
-		message("u", "user", "Ask"),
-		message("a", "assistant", "", { stopReason: "pending" })
-	]);
+	const facts = groupToolMessages([message("u", "user", "Ask"), message("a", "assistant", "", { stopReason: "pending" })]);
 	const run = facts.find((item) => item.kind === "agent-run");
 	assert.ok(run);
 	const result = project(facts, true, run.id, true);

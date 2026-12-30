@@ -74,9 +74,24 @@ function entryHarness() {
 	const row = render();
 	row.entryRef.current = { offsetHeight: 800, getBoundingClientRect: () => ({ top: 40, bottom: 840 }) };
 	row.headerRef.current = { offsetHeight: 28, querySelector: () => ({ focus: (options) => focusCalls.push(options) }) };
-	const notify = () => { for (const listener of subscribers) listener(); };
+	const notify = () => {
+		for (const listener of subscribers) listener();
+	};
 	notify();
-	return { render, notify, focusCalls, subscribers, restored, unmount: host.unmount, leaveGroup: () => { insideGroup = false; }, detachEntry: () => { attached = false; } };
+	return {
+		render,
+		notify,
+		focusCalls,
+		subscribers,
+		restored,
+		unmount: host.unmount,
+		leaveGroup: () => {
+			insideGroup = false;
+		},
+		detachEntry: () => {
+			attached = false;
+		},
+	};
 }
 
 test("展开的过程行只订阅共享视口，脱离过程后解除订阅", () => {

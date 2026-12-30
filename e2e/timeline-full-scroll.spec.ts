@@ -78,9 +78,7 @@ function installBoundaryProbe(el: Element, probeKey: { key: string; verbose: boo
 			if (id === probeKey.expectedId) anchorY = node.getBoundingClientRect().top - root.top;
 		}
 		const answerVisible = !visibleIds.length && Array.from(el.querySelectorAll<HTMLElement>("[data-final-answer]")).some(readable);
-		const origin = probeKey.originId
-			? el.querySelector('article.user-turn[data-message-id$="-history-' + CSS.escape(probeKey.originId) + '"]')?.closest("[data-timeline-row-id]")
-			: null;
+		const origin = probeKey.originId ? el.querySelector('article.user-turn[data-message-id$="-history-' + CSS.escape(probeKey.originId) + '"]')?.closest("[data-timeline-row-id]") : null;
 		// Before Home the old page's first row may be outside the paint window.
 		// After the prepend only that exact row can witness the new position.
 		const boundary = probeKey.originId && trace.inputAt < 0 ? el.querySelector("[data-flat-timeline-rows]") : origin;

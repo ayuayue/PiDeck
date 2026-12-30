@@ -107,8 +107,7 @@ test.describe("isolated real history", () => {
 				const phases: object[] = [];
 				host.__mathFirstWindowOlderPhases = phases;
 				host.__pideckHistoryPageTrace = ({ direction, phase, beforeOffset, commit }) => {
-					if (direction === "older" && phases.length < 24)
-						phases.push({ phase, beforeOffset, ...(commit && { added: commit.addedEntryKeys.length, previous: commit.previousEntryKeys.length, retained: commit.retainedEntryKeys.length, nextBefore: commit.nextBefore }) });
+					if (direction === "older" && phases.length < 24) phases.push({ phase, beforeOffset, ...(commit && { added: commit.addedEntryKeys.length, previous: commit.previousEntryKeys.length, retained: commit.retainedEntryKeys.length, nextBefore: commit.nextBefore }) });
 				};
 			});
 		}
@@ -182,7 +181,9 @@ test.describe("isolated real history", () => {
 					try {
 						const page = await Promise.race([
 							globalThis.window.piDesktop.sessions.readRecordMessagePage(id, undefined, 9, { deferPlainToolBodies: true }),
-							new Promise<undefined>((resolve) => { timer = globalThis.window.setTimeout(resolve, 3_000); }),
+							new Promise<undefined>((resolve) => {
+								timer = globalThis.window.setTimeout(resolve, 3_000);
+							}),
 						]);
 						if (!page || page.unavailable) return undefined;
 						return { authors: page.messages.filter((message) => message.role === "user").map((message) => message.id), hasEarlier: page.nextBefore !== null };
@@ -272,24 +273,28 @@ test.describe("isolated real history", () => {
 			await view.hover({ position: { x: 20, y: 100 } });
 			await window.evaluate(() => {
 				const host = globalThis as typeof globalThis & { __pideckHistoryPageTrace?: (point: { direction: string; phase: string }) => void; __reflowPageApplied?: boolean };
-				host.__pideckHistoryPageTrace = ({ direction, phase }) => { if (direction === "older" && phase === "applied") host.__reflowPageApplied = true; };
+				host.__pideckHistoryPageTrace = ({ direction, phase }) => {
+					if (direction === "older" && phase === "applied") host.__reflowPageApplied = true;
+				};
 			});
 			await window.mouse.wheel(0, -5000);
 			await expect.poll(() => window.evaluate(() => Boolean((globalThis as typeof globalThis & { __reflowPageApplied?: boolean }).__reflowPageApplied))).toBe(true);
 			await window.mouse.wheel(0, 460);
-			await expect.poll(() => view.evaluate((node) => {
-				const top = node.getBoundingClientRect().top;
-				return node.getAttribute("data-timeline-following") !== "true" &&
-					Array.from(node.querySelectorAll("[data-timeline-row-id]")).some((row) => row.getBoundingClientRect().bottom <= top + 0.01);
-			})).toBe(true);
+			await expect
+				.poll(() =>
+					view.evaluate((node) => {
+						const top = node.getBoundingClientRect().top;
+						return node.getAttribute("data-timeline-following") !== "true" && Array.from(node.querySelectorAll("[data-timeline-row-id]")).some((row) => row.getBoundingClientRect().bottom <= top + 0.01);
+					}),
+				)
+				.toBe(true);
 			const growth = await view.evaluate((node) => {
 				const top = node.getBoundingClientRect().top;
 				const grow = Array.from(node.querySelectorAll<HTMLElement>("[data-timeline-row-id]")).findLast((row) => row.getBoundingClientRect().bottom <= top + 0.01);
 				if (!grow?.dataset.timelineRowId) return null;
 				const host = globalThis as typeof globalThis & { __pideckTimelineAnchorTrace?: (point: ReadingCommit) => void; __reflowTrace?: ReadingCommit[] };
 				host.__reflowTrace = [];
-				host.__pideckTimelineAnchorTrace = ({ kind, expectedOffsetPx, actualOffsetPx, residualPx }) =>
-					host.__reflowTrace!.push({ kind, expectedOffsetPx, actualOffsetPx, residualPx });
+				host.__pideckTimelineAnchorTrace = ({ kind, expectedOffsetPx, actualOffsetPx, residualPx }) => host.__reflowTrace!.push({ kind, expectedOffsetPx, actualOffsetPx, residualPx });
 				// Model asynchronously measured content growing above the user's reading position.
 				// ResizeObserver, virtualization, and scroll correction remain the application implementations.
 				const height = grow.getBoundingClientRect().height;
@@ -319,34 +324,38 @@ test.describe("isolated real history", () => {
 			});
 			const heldPath = join(project.path, ".test-timeline-page-held");
 			const resumePath = join(project.path, ".test-timeline-page-resume");
-			await app.evaluate(({ ipcMain }, { sessionId, directory, heldPath, resumePath }) => {
-				type Handler = (...args: unknown[]) => unknown;
-				const fs = process.getBuiltinModule("node:fs") as typeof import("node:fs");
-				const channel = "sessions:catalog-read-message-page";
-				const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
-				const original = handlers.get(channel);
-				if (!original) throw new Error("The real Electron page handler is not registered");
-				let released = false;
-				let resume: (() => void) | undefined;
-				const watcher = fs.watch(directory, { persistent: false }, () => {
-					if (!fs.existsSync(resumePath)) return;
-					released = true;
-					watcher.close();
-					if (handlers.get(channel) === wrapped) handlers.set(channel, original);
-					resume?.();
-				});
-				const wrapped: Handler = async (...args) => {
-					if (args[1] !== sessionId || typeof args[2] !== "number") return original(...args);
-					handlers.set(channel, original);
-					const result = await original(...args);
-					if (!released) await new Promise<void>((resolve) => {
-						resume = resolve;
-						fs.writeFileSync(heldPath, "", { flag: "wx" });
+			await app.evaluate(
+				({ ipcMain }, { sessionId, directory, heldPath, resumePath }) => {
+					type Handler = (...args: unknown[]) => unknown;
+					const fs = process.getBuiltinModule("node:fs") as typeof import("node:fs");
+					const channel = "sessions:catalog-read-message-page";
+					const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+					const original = handlers.get(channel);
+					if (!original) throw new Error("The real Electron page handler is not registered");
+					let released = false;
+					let resume: (() => void) | undefined;
+					const watcher = fs.watch(directory, { persistent: false }, () => {
+						if (!fs.existsSync(resumePath)) return;
+						released = true;
+						watcher.close();
+						if (handlers.get(channel) === wrapped) handlers.set(channel, original);
+						resume?.();
 					});
-					return result;
-				};
-				handlers.set(channel, wrapped);
-			}, { sessionId: targetSession, directory: project.path, heldPath, resumePath });
+					const wrapped: Handler = async (...args) => {
+						if (args[1] !== sessionId || typeof args[2] !== "number") return original(...args);
+						handlers.set(channel, original);
+						const result = await original(...args);
+						if (!released)
+							await new Promise<void>((resolve) => {
+								resume = resolve;
+								fs.writeFileSync(heldPath, "", { flag: "wx" });
+							});
+						return result;
+					};
+					handlers.set(channel, wrapped);
+				},
+				{ sessionId: targetSession, directory: project.path, heldPath, resumePath },
+			);
 			const readHeld = () => existsSync(heldPath);
 			const release = () => writeFileSync(resumePath, "");
 			const readScrollTop = () => view.evaluate((node) => node.scrollTop);
@@ -379,7 +388,8 @@ test.describe("isolated real history", () => {
 			return;
 		}
 		if (process.env.PIDECK_REAL_HISTORY_ARCHIVE_MULTISELECT === "1") {
-			const cards = view.locator("article.turn-row")
+			const cards = view
+				.locator("article.turn-row")
 				.filter({ has: window.locator('button[title="多选分享"]') })
 				.filter({ has: window.locator("[data-final-answer]") });
 			for (let page = 0; !(await cards.count()) && page < 5; page++) {
@@ -396,7 +406,9 @@ test.describe("isolated real history", () => {
 				const host = globalThis as typeof globalThis & { __pideckReplayClipboard?: string };
 				Object.defineProperty(navigator.clipboard, "writeText", {
 					configurable: true,
-					value: async (text: string) => { host.__pideckReplayClipboard = text; },
+					value: async (text: string) => {
+						host.__pideckReplayClipboard = text;
+					},
 				});
 			});
 			// The original historical action bar only accepts pointer input after hovering the turn.
@@ -471,15 +483,18 @@ test.describe("isolated real history", () => {
 			globalThis.window.piDesktop.sessions.onRuntimeEvent((event) => {
 				if (event.sessionId !== id || counts.length >= 160 || !["sessions:messages", "agents:message"].includes(event.sourceChannel)) return;
 				const payload = event.payload as { messages?: { role?: string; text?: string; stopReason?: string; meta?: { entryId?: string; historyViewportSeam?: boolean } }[]; windowStart?: number; upsertFrom?: number; totalLength?: number; fileVersion?: string } | undefined;
-				if (payload) counts.push({
-					channel: event.sourceChannel,
-					messages: payload.messages?.length,
-					windowStart: payload.windowStart,
-					upsertFrom: payload.upsertFrom,
-					totalLength: payload.totalLength,
-					fileVersionBytes: payload.fileVersion?.split(":").at(-1),
-					tail: payload.messages?.slice(-8).map((message) => ({ role: message.role, final: message.stopReason === "stop", replayAnswer: message.role === "assistant" && message.text?.includes("TOOLMANY 48 WRITE_EACH_TOOL"), persisted: Boolean(message.meta?.entryId), seam: Boolean(message.meta?.historyViewportSeam) })),
-				});
+				if (payload)
+					counts.push({
+						channel: event.sourceChannel,
+						messages: payload.messages?.length,
+						windowStart: payload.windowStart,
+						upsertFrom: payload.upsertFrom,
+						totalLength: payload.totalLength,
+						fileVersionBytes: payload.fileVersion?.split(":").at(-1),
+						tail: payload.messages
+							?.slice(-8)
+							.map((message) => ({ role: message.role, final: message.stopReason === "stop", replayAnswer: message.role === "assistant" && message.text?.includes("TOOLMANY 48 WRITE_EACH_TOOL"), persisted: Boolean(message.meta?.entryId), seam: Boolean(message.meta?.historyViewportSeam) })),
+					});
 			});
 		}, targetSession);
 		const prompt = `TOOLMANY ${writingCalls} WRITE_EACH_TOOL`;
@@ -500,14 +515,17 @@ test.describe("isolated real history", () => {
 			await expect.poll(currentBytes).toBeGreaterThan(before);
 			await expect(busy).toBeVisible();
 			const paint = await sample();
-			console.log("REAL_MATH_APPEND_PAINT", JSON.stringify({
-				runtimeCounts: await window.evaluate(() => (globalThis as typeof globalThis & { __pideckReplayRuntimeCounts?: object[] }).__pideckReplayRuntimeCounts ?? []),
-				tick,
-				anchorPreserved: paint.anchor === anchor.anchor,
-				offsetDelta: paint.offset - anchor.offset,
-				initial: anchor.geometry,
-				current: paint.geometry,
-			}));
+			console.log(
+				"REAL_MATH_APPEND_PAINT",
+				JSON.stringify({
+					runtimeCounts: await window.evaluate(() => (globalThis as typeof globalThis & { __pideckReplayRuntimeCounts?: object[] }).__pideckReplayRuntimeCounts ?? []),
+					tick,
+					anchorPreserved: paint.anchor === anchor.anchor,
+					offsetDelta: paint.offset - anchor.offset,
+					initial: anchor.geometry,
+					current: paint.geometry,
+				}),
+			);
 			check(paint);
 			expect(paint.anchor).toBe(anchor.anchor);
 			expect(Math.abs(paint.offset - anchor.offset)).toBeLessThan(TIMELINE_LAYOUT_ERROR_LIMIT_PX);
@@ -529,30 +547,31 @@ test.describe("isolated real history", () => {
 
 		// All three indices must come from the same DOM state. A persisted
 		// snapshot can rebase the mounted rows between Playwright calls.
-		const order = await view.evaluate((panel, expected) => {
-			const normalize = (text: string) => text.replace(/[\u200b\u00ad]/g, "").trim().replace(/\s+/g, " ");
-			const rows = Array.from(panel.querySelectorAll<HTMLElement>("[data-timeline-row-index]"));
-			const byText = (text: string) => rows.filter((row) => (
-				[row, ...row.querySelectorAll("*")].some((node) => (
-					node.closest("[data-timeline-row-index]") === row &&
-					normalize(node.textContent ?? "") === normalize(text)
-				))
-			));
-			const summaries = rows.filter((row) => Array.from(row.querySelectorAll("button[data-stored-execution]")).some((button) => (
-				button.closest("[data-timeline-row-index]") === row &&
-				[button, ...button.querySelectorAll("*")].some((node) => normalize(node.textContent ?? "") === expected.toolCount)
-			)));
-			const questionRows = byText(expected.question);
-			const answerRows = byText(expected.answer);
-			const indices = (matches: HTMLElement[]) => matches.map((row) => Number(row.getAttribute("data-timeline-row-index") ?? "NaN"));
-			return { questions: indices(questionRows), answers: indices(answerRows), summaries: indices(summaries) };
-		}, { question: turn.question.text, answer: turn.answer.text, toolCount });
+		const order = await view.evaluate(
+			(panel, expected) => {
+				const normalize = (text: string) =>
+					text
+						.replace(/[\u200b\u00ad]/g, "")
+						.trim()
+						.replace(/\s+/g, " ");
+				const rows = Array.from(panel.querySelectorAll<HTMLElement>("[data-timeline-row-index]"));
+				const byText = (text: string) => rows.filter((row) => [row, ...row.querySelectorAll("*")].some((node) => node.closest("[data-timeline-row-index]") === row && normalize(node.textContent ?? "") === normalize(text)));
+				const summaries = rows.filter((row) => Array.from(row.querySelectorAll("button[data-stored-execution]")).some((button) => button.closest("[data-timeline-row-index]") === row && [button, ...button.querySelectorAll("*")].some((node) => normalize(node.textContent ?? "") === expected.toolCount)));
+				const questionRows = byText(expected.question);
+				const answerRows = byText(expected.answer);
+				const indices = (matches: HTMLElement[]) => matches.map((row) => Number(row.getAttribute("data-timeline-row-index") ?? "NaN"));
+				return { questions: indices(questionRows), answers: indices(answerRows), summaries: indices(summaries) };
+			},
+			{ question: turn.question.text, answer: turn.answer.text, toolCount },
+		);
 		console.log("REAL_MATH_SUMMARY_SAME_FRAME", JSON.stringify(order));
 		console.log("REAL_MATH_SETTLED_MESSAGES", JSON.stringify(await window.evaluate(() => (globalThis as typeof globalThis & { __pideckReplayRuntimeCounts?: object[] }).__pideckReplayRuntimeCounts?.slice(-16))));
 		expect(order.questions).toHaveLength(1);
 		expect(order.answers).toHaveLength(1);
 		expect(order.summaries).toHaveLength(1);
-		const [from] = order.questions, [to] = order.answers, [summaryIndex] = order.summaries;
+		const [from] = order.questions,
+			[to] = order.answers,
+			[summaryIndex] = order.summaries;
 		expect(Number.isSafeInteger(from) && Number.isSafeInteger(to) && to > from && to - from <= 65).toBe(true);
 		expect(Number.isSafeInteger(summaryIndex)).toBe(true);
 		expect(summaryIndex).toBeGreaterThan(from);
@@ -571,7 +590,9 @@ test.describe("isolated real history", () => {
 				const host = globalThis as typeof globalThis & { __pideckReplayClipboard?: string };
 				Object.defineProperty(navigator.clipboard, "writeText", {
 					configurable: true,
-					value: async (text: string) => { host.__pideckReplayClipboard = text; },
+					value: async (text: string) => {
+						host.__pideckReplayClipboard = text;
+					},
 				});
 			});
 			const answerCard = answer.locator("xpath=ancestor::article[1]");
@@ -583,48 +604,54 @@ test.describe("isolated real history", () => {
 			await expect(shareText).toBeEnabled();
 			await dialog.getByRole("button", { name: "分享为文本", exact: true }).click();
 			await expect(dialog).not.toBeVisible();
-			const copied = await window.evaluate(({ prompt, answer }) => {
-				const host = globalThis as typeof globalThis & { __pideckReplayClipboard?: string };
-				const text = host.__pideckReplayClipboard ?? "";
-				delete host.__pideckReplayClipboard;
-				Reflect.deleteProperty(navigator.clipboard, "writeText");
-				return { prompt: text.includes(prompt), answer: text.includes(answer) };
-			}, { prompt: turn.question.text, answer: turn.answer.text });
+			const copied = await window.evaluate(
+				({ prompt, answer }) => {
+					const host = globalThis as typeof globalThis & { __pideckReplayClipboard?: string };
+					const text = host.__pideckReplayClipboard ?? "";
+					delete host.__pideckReplayClipboard;
+					Reflect.deleteProperty(navigator.clipboard, "writeText");
+					return { prompt: text.includes(prompt), answer: text.includes(answer) };
+				},
+				{ prompt: turn.question.text, answer: turn.answer.text },
+			);
 			expect(copied).toEqual({ prompt: true, answer: true });
 			console.log("REAL_HISTORY_MULTISELECT_ACTION", JSON.stringify({ multiSelectText: true, clipboard: "captured-at-boundary" }));
 
 			if (process.env.PIDECK_REAL_HISTORY_MULTISELECT_IMAGE === "1") {
 				const channel = "clipboard:write-image";
 				const captureKey = "__pideckRealHistoryPng";
-				await app.evaluate(({ ipcMain, nativeImage }, { channel, captureKey }) => {
-					const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => unknown>;
-					const original = handlers.get(channel);
-					if (!original) throw new Error("Native clipboard handler missing");
-					const state = { original, png: false, width: 0, height: 0, nonUniform: false, writes: 0 };
-					Reflect.set(globalThis, captureKey, state);
-					ipcMain.removeHandler(channel);
-					ipcMain.handle(channel, (_event, dataUrl: unknown) => {
-						state.writes++;
-						state.png = typeof dataUrl === "string" && dataUrl.startsWith("data:image/png;base64,");
-						if (state.png && typeof dataUrl === "string") {
-							const image = nativeImage.createFromDataURL(dataUrl);
-							if (!image.isEmpty()) {
-								({ width: state.width, height: state.height } = image.getSize());
-								const pixels = image.toBitmap();
-								if (pixels.length >= 4) {
-									const first = pixels.readUInt32LE(0);
-									for (let offset = 4; offset + 4 <= pixels.length; offset += 4) {
-										if (pixels.readUInt32LE(offset) !== first) {
-											state.nonUniform = true;
-											break;
+				await app.evaluate(
+					({ ipcMain, nativeImage }, { channel, captureKey }) => {
+						const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => unknown>;
+						const original = handlers.get(channel);
+						if (!original) throw new Error("Native clipboard handler missing");
+						const state = { original, png: false, width: 0, height: 0, nonUniform: false, writes: 0 };
+						Reflect.set(globalThis, captureKey, state);
+						ipcMain.removeHandler(channel);
+						ipcMain.handle(channel, (_event, dataUrl: unknown) => {
+							state.writes++;
+							state.png = typeof dataUrl === "string" && dataUrl.startsWith("data:image/png;base64,");
+							if (state.png && typeof dataUrl === "string") {
+								const image = nativeImage.createFromDataURL(dataUrl);
+								if (!image.isEmpty()) {
+									({ width: state.width, height: state.height } = image.getSize());
+									const pixels = image.toBitmap();
+									if (pixels.length >= 4) {
+										const first = pixels.readUInt32LE(0);
+										for (let offset = 4; offset + 4 <= pixels.length; offset += 4) {
+											if (pixels.readUInt32LE(offset) !== first) {
+												state.nonUniform = true;
+												break;
+											}
 										}
 									}
 								}
 							}
-						}
-						return true; // Acknowledge in the isolated app; never write the user's clipboard.
-					});
-				}, { channel, captureKey });
+							return true; // Acknowledge in the isolated app; never write the user's clipboard.
+						});
+					},
+					{ channel, captureKey },
+				);
 				try {
 					await answer.hover();
 					await answerCard.locator('button[title="多选分享"]').click();
@@ -635,10 +662,11 @@ test.describe("isolated real history", () => {
 					await dialog.getByRole("checkbox").first().click();
 					await expect(imageButton).toBeEnabled();
 					await imageButton.click();
-					const readCapture = () => app.evaluate((_electron, key) => {
-						const { png, width, height, nonUniform, writes } = Reflect.get(globalThis, key);
-						return { png, width, height, nonUniform, writes };
-					}, captureKey);
+					const readCapture = () =>
+						app.evaluate((_electron, key) => {
+							const { png, width, height, nonUniform, writes } = Reflect.get(globalThis, key);
+							return { png, width, height, nonUniform, writes };
+						}, captureKey);
 					await expect.poll(async () => (await readCapture()).writes, { timeout: 30_000 }).toBe(1);
 					const captured = await readCapture();
 					expect(captured.png).toBe(true);
@@ -647,12 +675,15 @@ test.describe("isolated real history", () => {
 					expect(captured.height).toBeGreaterThan(48);
 					console.log("REAL_HISTORY_MULTISELECT_PNG", JSON.stringify({ ...captured, clipboard: "captured-at-native-boundary" }));
 				} finally {
-					await app.evaluate(({ ipcMain }, { channel, captureKey }) => {
-						const state = Reflect.get(globalThis, captureKey);
-						ipcMain.removeHandler(channel);
-						ipcMain.handle(channel, state.original);
-						Reflect.deleteProperty(globalThis, captureKey);
-					}, { channel, captureKey });
+					await app.evaluate(
+						({ ipcMain }, { channel, captureKey }) => {
+							const state = Reflect.get(globalThis, captureKey);
+							ipcMain.removeHandler(channel);
+							ipcMain.handle(channel, state.original);
+							Reflect.deleteProperty(globalThis, captureKey);
+						},
+						{ channel, captureKey },
+					);
 				}
 			}
 		}

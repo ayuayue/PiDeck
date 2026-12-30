@@ -747,20 +747,23 @@ export function WebTimeline(props: {
 		lastScrollTop.current = null;
 		nearBottomRef.current = null;
 	}, []);
-	const reportWindow = useCallback<NonNullable<FlatTimelineViewportProps["onWindow"]>>((_paint, movement) => {
-		const element = timelineRef.current;
-		if (!element) return;
-		const top = element.scrollTop;
-		const previous = lastScrollTop.current;
-		lastScrollTop.current = top;
-		if (movement === "scroll" && previous !== null && Math.abs(top - previous) <= element.clientHeight) props.onScrollTopChange?.(top, top - previous);
-		const near = element.scrollHeight - element.clientHeight - top < 160;
-		if (near !== nearBottomRef.current) {
-			nearBottomRef.current = near;
-			setNearBottom(near);
-			props.onNearBottomChange?.(near);
-		}
-	}, [props.onScrollTopChange, props.onNearBottomChange]);
+	const reportWindow = useCallback<NonNullable<FlatTimelineViewportProps["onWindow"]>>(
+		(_paint, movement) => {
+			const element = timelineRef.current;
+			if (!element) return;
+			const top = element.scrollTop;
+			const previous = lastScrollTop.current;
+			lastScrollTop.current = top;
+			if (movement === "scroll" && previous !== null && Math.abs(top - previous) <= element.clientHeight) props.onScrollTopChange?.(top, top - previous);
+			const near = element.scrollHeight - element.clientHeight - top < 160;
+			if (near !== nearBottomRef.current) {
+				nearBottomRef.current = near;
+				setNearBottom(near);
+				props.onNearBottomChange?.(near);
+			}
+		},
+		[props.onScrollTopChange, props.onNearBottomChange],
+	);
 
 	useEffect(() => {
 		if (props.jumpToLatestNonce == null || props.jumpToLatestNonce === lastJumpNonce.current) return;
@@ -795,10 +798,7 @@ export function WebTimeline(props: {
 	const lastEntryId = timelineEntries.length > 0 ? timelineEntries[timelineEntries.length - 1].id : "";
 
 	const hasTailContent = Boolean(streaming || error || props.pendingUiRequest);
-	const projection = useMemo(
-		() => projectWebTimelineRows(timelineEntries, { hasEarlier: hasMoreHistory, empty: messages.length === 0, busyTail: hasTailContent }),
-		[timelineEntries, hasMoreHistory, messages.length, hasTailContent],
-	);
+	const projection = useMemo(() => projectWebTimelineRows(timelineEntries, { hasEarlier: hasMoreHistory, empty: messages.length === 0, busyTail: hasTailContent }), [timelineEntries, hasMoreHistory, messages.length, hasTailContent]);
 	useImperativeHandle(
 		props.jumpApiRef,
 		() => ({
@@ -838,7 +838,9 @@ export function WebTimeline(props: {
 					) : (
 						<div className="empty-state">
 							<div className="empty-greeting">
-								<div className="empty-logo"><LogoMark size={40} /></div>
+								<div className="empty-logo">
+									<LogoMark size={40} />
+								</div>
 								<h1>{t("web.emptyGreeting")}</h1>
 							</div>
 							{!hasActiveSession && <p className="empty-hint">{t("web.emptySelection")}</p>}
@@ -889,18 +891,7 @@ export function WebTimeline(props: {
 
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
-			<FlatTimelineViewport
-				ref={viewport}
-				rows={projection.rows}
-				renderRow={renderRow}
-				className="h-full flex-1"
-				contentClassName="message-list"
-				plainContent
-				openAtEnd
-				onViewport={attachViewport}
-				onWindow={reportWindow}
-				retainedRows={props.pendingUiRequest ? WEB_ACTIVE_FORM_ROWS : undefined}
-			/>
+			<FlatTimelineViewport ref={viewport} rows={projection.rows} renderRow={renderRow} className="h-full flex-1" contentClassName="message-list" plainContent openAtEnd onViewport={attachViewport} onWindow={reportWindow} retainedRows={props.pendingUiRequest ? WEB_ACTIVE_FORM_ROWS : undefined} />
 			{!nearBottom && messages.length > 0 && (
 				<Button variant="secondary" size="icon" className="absolute right-4 bottom-4 z-10 size-9 rounded-full border border-border bg-background/95 shadow-md" onClick={() => viewport.current?.followEnd()} aria-label={t("web.scrollToBottom")} title={t("web.scrollToBottom")}>
 					<ArrowDown className="size-4" aria-hidden="true" />

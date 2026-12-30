@@ -81,9 +81,7 @@ test("运行中过程行共用会话视口，不创建内层纵向滚轮", async
 	await expect(viewport.locator(".tool-card").first()).toBeVisible();
 	const geometry = await viewport.evaluate((element) => ({
 		scrollable: /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight,
-		nested: Array.from(element.querySelectorAll<HTMLElement>(".tool-card, .tool-card *")).filter((node) =>
-			/auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight - node.clientHeight > 2,
-		).length,
+		nested: Array.from(element.querySelectorAll<HTMLElement>(".tool-card, .tool-card *")).filter((node) => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight - node.clientHeight > 2).length,
 	}));
 	expect(geometry).toEqual({ scrollable: true, nested: 0 });
 });

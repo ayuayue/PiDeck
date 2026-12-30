@@ -638,46 +638,46 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// 历史进行中跨会话隔离：遮罩已按 sessionId 接到新会话，消息 spinner 只留在发起会话里。
 	const pendingForSession = props.pendingHistoryMutation?.sessionId === sessionId ? props.pendingHistoryMutation : null;
 	const renderTurnOutcome = (item: Extract<RenderMessage, { kind: "agent-run" }>, includeAuthor = false): ReactNode => {
-			// Only an active model turn keeps its latest run live. Context
-			// compaction happens after agent_end, so it must not fold the answer.
-			// 2026-08 perf：身份判定（run id），不用 index/length——滚动窗口切片变化
-			// 不翻转位置 props，memo 保持生效。busy 仍按「最后一条显示条目」判定
-			// （用户发送后激活等待期不把已完成回答当 live，见组件内注释）。
-			const isPendingAssistant = item.id === pendingAssistantRun?.id;
-			const isRunStreaming = isTurnRunning && item.id === lastDisplayedItemId;
-			return (
-				<TurnRow
-					includeAuthor={includeAuthor}
-					key={item.id}
-					run={item}
-					sessionId={sessionId}
-					// 行头署名与后端一致：DSH 会话的回复标 dsh，而非 pi
-					backend={session?.backend ?? "pi"}
-					// ACP 会话的回复行头用工具自己的品牌 logo（分不清是哪个 CLI 就失去署名意义）
-					acpToolId={session?.acpToolId}
-					fresh={freshMessageIds.has(item.id)}
-					onPreviewImage={props.onPreviewImage}
-					showThinking={props.showThinking}
-					isStreaming={isRunStreaming}
-					// 始终下发 live id（按 message id 命中）；勿绑 isRunStreaming，
-					// 否则流结束而 History 未到时会提前卸思考步导致 remount dump。
-					liveThinkingId={liveThinkingId}
-					isRuntimeBusy={isRuntimeBusy}
-					agentRunning={isPendingAssistant || isRunStreaming}
-					isLatestRun={item.id === lastDisplayedItemId}
-					isLastAgentRun={item.id === latestAgentRunId}
-					onOpenExternal={props.onOpenExternal}
-					onOpenFile={props.onOpenFile}
-					onDiffFile={props.onDiffFile}
-					onDeleteMessage={props.onDeleteMessage}
-					onForkAssistantTurn={props.onForkAssistantTurn}
-					forkNextUserMessage={nextUserByRunId.get(item.id)}
-					onEnterMultiSelect={handleEnterMultiSelect}
-					onFavoriteReply={handleFavoriteReply}
-					favoritedMessageKeys={favoritedMessageKeys}
-					pendingHistoryMutation={pendingForSession}
-				/>
-			);
+		// Only an active model turn keeps its latest run live. Context
+		// compaction happens after agent_end, so it must not fold the answer.
+		// 2026-08 perf：身份判定（run id），不用 index/length——滚动窗口切片变化
+		// 不翻转位置 props，memo 保持生效。busy 仍按「最后一条显示条目」判定
+		// （用户发送后激活等待期不把已完成回答当 live，见组件内注释）。
+		const isPendingAssistant = item.id === pendingAssistantRun?.id;
+		const isRunStreaming = isTurnRunning && item.id === lastDisplayedItemId;
+		return (
+			<TurnRow
+				includeAuthor={includeAuthor}
+				key={item.id}
+				run={item}
+				sessionId={sessionId}
+				// 行头署名与后端一致：DSH 会话的回复标 dsh，而非 pi
+				backend={session?.backend ?? "pi"}
+				// ACP 会话的回复行头用工具自己的品牌 logo（分不清是哪个 CLI 就失去署名意义）
+				acpToolId={session?.acpToolId}
+				fresh={freshMessageIds.has(item.id)}
+				onPreviewImage={props.onPreviewImage}
+				showThinking={props.showThinking}
+				isStreaming={isRunStreaming}
+				// 始终下发 live id（按 message id 命中）；勿绑 isRunStreaming，
+				// 否则流结束而 History 未到时会提前卸思考步导致 remount dump。
+				liveThinkingId={liveThinkingId}
+				isRuntimeBusy={isRuntimeBusy}
+				agentRunning={isPendingAssistant || isRunStreaming}
+				isLatestRun={item.id === lastDisplayedItemId}
+				isLastAgentRun={item.id === latestAgentRunId}
+				onOpenExternal={props.onOpenExternal}
+				onOpenFile={props.onOpenFile}
+				onDiffFile={props.onDiffFile}
+				onDeleteMessage={props.onDeleteMessage}
+				onForkAssistantTurn={props.onForkAssistantTurn}
+				forkNextUserMessage={nextUserByRunId.get(item.id)}
+				onEnterMultiSelect={handleEnterMultiSelect}
+				onFavoriteReply={handleFavoriteReply}
+				favoritedMessageKeys={favoritedMessageKeys}
+				pendingHistoryMutation={pendingForSession}
+			/>
+		);
 	};
 	const renderMessageItem = (item: Extract<RenderMessage, { kind: "message" }>): ReactNode => {
 		if (!isRenderableItem(item)) return null;
@@ -840,11 +840,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	);
 	const page = {
 		older: controller.hasMoreMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePilotPage("older", readVisibleMessageIds, onApplied) : undefined,
-		newer:
-			controller.hasNewerMessages &&
-			supportsTimelineNewerPage({ backend: session?.backend, sshLocator: session?.locator?.kind === "ssh" })
-				? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePilotPage("newer", readVisibleMessageIds, onApplied)
-				: undefined,
+		newer: controller.hasNewerMessages && supportsTimelineNewerPage({ backend: session?.backend, sshLocator: session?.locator?.kind === "ssh" }) ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePilotPage("newer", readVisibleMessageIds, onApplied) : undefined,
 		noteDirection: controller.notePilotScrollDirection,
 		isPagePending: controller.isPagePending,
 		navigationPending: loadingPilotSearch,

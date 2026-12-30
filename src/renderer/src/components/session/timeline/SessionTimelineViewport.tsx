@@ -107,7 +107,7 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 	useLayoutEffect(() => {
 		if (collapseTick === handledCollapseTick.current || submissionAnimating) return;
 		handledCollapseTick.current = collapseTick;
-		setManual((previous) => previous.size ? new Set<RowId>() : previous);
+		setManual((previous) => (previous.size ? new Set<RowId>() : previous));
 	}, [collapseTick, setManual, submissionAnimating]);
 	const flow = useAtomValue(turnFlowSettingsAtom);
 	const hidden = useSessionPaneRenderMode() === "hidden";
@@ -431,11 +431,16 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 			) : page.failure ? (
 				<div role="alert" className="absolute top-1 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-bg-panel px-3 py-1 shadow-sm" title={page.failure.reason}>
 					<span className="text-xs text-destructive">{t(page.failure.direction === "older" ? "timeline.loadMoreFailed" : "timeline.loadFailed")}</span>
-					<Button type="button" size="sm" variant="outline" onClick={() => {
-						const direction = page.failure?.direction;
-						if (direction === "latest") page.latest?.();
-						else if (direction) page[direction]?.(readVisibleMessageIds);
-					}}>
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						onClick={() => {
+							const direction = page.failure?.direction;
+							if (direction === "latest") page.latest?.();
+							else if (direction) page[direction]?.(readVisibleMessageIds);
+						}}
+					>
 						{t("common.retry")}
 					</Button>
 				</div>
@@ -485,9 +490,24 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 								<ProcessGroupHead group={row.group} running={id === liveGroup} open={expanded.has(id)} onToggle={onToggle} />
 							</div>
 						);
-					if (row?.kind === "runtime-tool") return <ProcessGroupBodyScrollContext.Provider value>{LINKED_SESSION_TOOL_NAMES.has(getToolName(row.message)) ? <LinkedSessionToolCard message={row.message} stopped={row.stopped} /> : <ToolCard message={row.message} stopped={row.stopped} sessionId={sessionId} onOpenFile={onOpenFile} />}</ProcessGroupBodyScrollContext.Provider>;
-					if (row?.kind === "runtime-thinking") return <ProcessGroupBodyScrollContext.Provider value><ThinkingStep group={row.group} sessionId={sessionId} stopped={row.stopped} showThinking={showThinking} hidden={false} onOpenExternal={onOpenExternal} onOpenFile={onOpenFile} /></ProcessGroupBodyScrollContext.Provider>;
-					if (row?.kind === "extension") return <ProcessGroupBodyScrollContext.Provider value><ExtensionEntryStep messages={row.messages} /></ProcessGroupBodyScrollContext.Provider>;
+					if (row?.kind === "runtime-tool")
+						return (
+							<ProcessGroupBodyScrollContext.Provider value>
+								{LINKED_SESSION_TOOL_NAMES.has(getToolName(row.message)) ? <LinkedSessionToolCard message={row.message} stopped={row.stopped} /> : <ToolCard message={row.message} stopped={row.stopped} sessionId={sessionId} onOpenFile={onOpenFile} />}
+							</ProcessGroupBodyScrollContext.Provider>
+						);
+					if (row?.kind === "runtime-thinking")
+						return (
+							<ProcessGroupBodyScrollContext.Provider value>
+								<ThinkingStep group={row.group} sessionId={sessionId} stopped={row.stopped} showThinking={showThinking} hidden={false} onOpenExternal={onOpenExternal} onOpenFile={onOpenFile} />
+							</ProcessGroupBodyScrollContext.Provider>
+						);
+					if (row?.kind === "extension")
+						return (
+							<ProcessGroupBodyScrollContext.Provider value>
+								<ExtensionEntryStep messages={row.messages} />
+							</ProcessGroupBodyScrollContext.Provider>
+						);
 					if (row?.kind === "diagnostic") {
 						const { entry } = row;
 						return entry.kind === "retry-entry" ? <RetryStep group={{ kind: "retry-group", id: entry.id, message: entry.message }} hidden={false} /> : <ErrorStep group={{ kind: "error-group", id: entry.id, message: entry.message }} hidden={false} />;
@@ -504,18 +524,7 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 					if (row?.kind === "thinking") {
 						return (
 							<ProcessGroupBodyScrollContext.Provider value>
-								<ThinkingBlock
-									text={row.text}
-									body={row.body}
-									sessionId={sessionId}
-									messageId={row.messageId}
-									startedAt={row.startedAt}
-									endedAt={row.endedAt}
-									showThinking={showThinking}
-									paused={hidden}
-									onOpenExternal={onOpenExternal}
-									onOpenFile={onOpenFile}
-								/>
+								<ThinkingBlock text={row.text} body={row.body} sessionId={sessionId} messageId={row.messageId} startedAt={row.startedAt} endedAt={row.endedAt} showThinking={showThinking} paused={hidden} onOpenExternal={onOpenExternal} onOpenFile={onOpenFile} />
 							</ProcessGroupBodyScrollContext.Provider>
 						);
 					}

@@ -16,35 +16,14 @@ export function readStoredHistoryPageIntent(previous: TimelinePaintWindow | unde
 
 /** A first paint with a complete disk window and no saved reading should preload
  * one older page when all mounted content still leaves a genuine empty tail. */
-export function shouldFillInitialStoredHistoryWindow(input: {
-	movement: "layout" | "navigation" | "scroll";
-	initialFollow: boolean;
-	paint: TimelinePaintWindow;
-	openAtEnd?: boolean;
-	hasSelection: boolean;
-	hasInitialReading: boolean;
-	hasOlder: boolean;
-	pending: boolean;
-	restoring: boolean;
-}): boolean {
+export function shouldFillInitialStoredHistoryWindow(input: { movement: "layout" | "navigation" | "scroll"; initialFollow: boolean; paint: TimelinePaintWindow; openAtEnd?: boolean; hasSelection: boolean; hasInitialReading: boolean; hasOlder: boolean; pending: boolean; restoring: boolean }): boolean {
 	const { movement, paint } = input;
 	// The first estimates can overfill the viewport before rows have been measured.
 	const initialFollowEnd = input.initialFollow && input.openAtEnd === true && movement !== "scroll" && !input.hasSelection;
-	return (
-		initialFollowEnd &&
-		!input.hasInitialReading &&
-		input.hasOlder &&
-		!input.pending &&
-		!input.restoring &&
-		paint.layout.count > 0 &&
-		paint.layout.height + (paint.trailingSpacePx ?? 0) < paint.viewportHeight - 1
-	);
+	return initialFollowEnd && !input.hasInitialReading && input.hasOlder && !input.pending && !input.restoring && paint.layout.count > 0 && paint.layout.height + (paint.trailingSpacePx ?? 0) < paint.viewportHeight - 1;
 }
 
-export function resolveInitialStoredHistoryPageIntent(
-	requested: StoredHistoryPageDirection | undefined,
-	input: Parameters<typeof shouldFillInitialStoredHistoryWindow>[0],
-): { direction: StoredHistoryPageDirection | undefined; fillInitialWindow: boolean } {
+export function resolveInitialStoredHistoryPageIntent(requested: StoredHistoryPageDirection | undefined, input: Parameters<typeof shouldFillInitialStoredHistoryWindow>[0]): { direction: StoredHistoryPageDirection | undefined; fillInitialWindow: boolean } {
 	const fillInitialWindow = shouldFillInitialStoredHistoryWindow(input);
 	return { direction: fillInitialWindow ? "older" : requested, fillInitialWindow };
 }

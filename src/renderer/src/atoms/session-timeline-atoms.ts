@@ -193,7 +193,6 @@ export const bumpNewTurnCollapseTickAtom = atom(null, (_get, set, sessionId: str
 /** 单会话 tick 订阅（selectAtom 隔离：其它会话 bump 不触发本订阅者）。 */
 export const newTurnCollapseTickBySessionIdAtomFamily = atomFamily((sessionId: string) => selectAtom(newTurnCollapseTickByIdAtom, (map) => map[sessionId] ?? 0, Object.is));
 
-
 /**
  * run 级「执行过程展开状态」的跨挂载记忆条目。
  * atTick 记录写入时的 newTurnCollapseTick：新一轮只压过早于它的旧记忆，

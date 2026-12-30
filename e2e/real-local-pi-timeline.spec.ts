@@ -19,10 +19,14 @@ const test = base.extend<{ loopbackModel: { baseUrl: string; calls: () => number
 			req.resume();
 			req.on("end", () => {
 				calls++;
-				const chunk = (delta: object, finish_reason: string | null) => `data: ${JSON.stringify({
-					id: "pi-timeline-acceptance", object: "chat.completion.chunk", created: 1, model: "timeline-probe",
-					choices: [{ index: 0, delta, finish_reason }],
-				})}\n\n`;
+				const chunk = (delta: object, finish_reason: string | null) =>
+					`data: ${JSON.stringify({
+						id: "pi-timeline-acceptance",
+						object: "chat.completion.chunk",
+						created: 1,
+						model: "timeline-probe",
+						choices: [{ index: 0, delta, finish_reason }],
+					})}\n\n`;
 				res.writeHead(200, { "content-type": "text/event-stream" });
 				res.write(chunk({ role: "assistant", content: answer }, null));
 				res.end(chunk({}, "stop") + "data: [DONE]\n\n");
@@ -51,46 +55,59 @@ const test = base.extend<{ loopbackModel: { baseUrl: string; calls: () => number
 			...(process.env.PIDECK_E2E_ACP_REMOUNT === "1" ? { sessionTabOpenMode: "permanent" } : {}),
 			agentMemoryEnabled: false,
 			checkUpdateOnStartup: false,
-			acpTools: [{
-				id: "local-opencode-acceptance",
-				name: acpName,
-				command: acpExecutable,
-				args: ["acp"],
-				enabled: true,
-				env: {
-					HOME: userDataRoot,
-					USERPROFILE: userDataRoot,
-					XDG_CONFIG_HOME: userDataRoot,
-					XDG_CACHE_HOME: userDataRoot,
-					XDG_DATA_HOME: userDataRoot,
-					XDG_STATE_HOME: userDataRoot,
-					GITHUB_TOKEN: "",
-					GH_TOKEN: "",
-					OPENCODE_DISABLE_AUTOUPDATE: "1",
-					OPENCODE_DISABLE_MODELS_FETCH: "1",
-					OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
-					OPENCODE_DISABLE_LSP_DOWNLOAD: "1",
-					OPENCODE_CONFIG_CONTENT: JSON.stringify({
-						model, small_model: model, autoupdate: false, share: "disabled", permission: "deny",
-						enabled_providers: ["timeline-probe"],
-						provider: { "timeline-probe": {
-							npm: "@ai-sdk/openai-compatible",
-							options: { baseURL: loopbackModel.baseUrl, apiKey: "local-acceptance-only" },
-							models: { "timeline-probe": { name: "Timeline Probe", limit: { context: 8192, output: 1024 } } },
-						} },
-					}),
+			acpTools: [
+				{
+					id: "local-opencode-acceptance",
+					name: acpName,
+					command: acpExecutable,
+					args: ["acp"],
+					enabled: true,
+					env: {
+						HOME: userDataRoot,
+						USERPROFILE: userDataRoot,
+						XDG_CONFIG_HOME: userDataRoot,
+						XDG_CACHE_HOME: userDataRoot,
+						XDG_DATA_HOME: userDataRoot,
+						XDG_STATE_HOME: userDataRoot,
+						GITHUB_TOKEN: "",
+						GH_TOKEN: "",
+						OPENCODE_DISABLE_AUTOUPDATE: "1",
+						OPENCODE_DISABLE_MODELS_FETCH: "1",
+						OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
+						OPENCODE_DISABLE_LSP_DOWNLOAD: "1",
+						OPENCODE_CONFIG_CONTENT: JSON.stringify({
+							model,
+							small_model: model,
+							autoupdate: false,
+							share: "disabled",
+							permission: "deny",
+							enabled_providers: ["timeline-probe"],
+							provider: {
+								"timeline-probe": {
+									npm: "@ai-sdk/openai-compatible",
+									options: { baseURL: loopbackModel.baseUrl, apiKey: "local-acceptance-only" },
+									models: { "timeline-probe": { name: "Timeline Probe", limit: { context: 8192, output: 1024 } } },
+								},
+							},
+						}),
+					},
 				},
-			}],
+			],
 		});
 	},
 	seedPiAgent: async ({ loopbackModel }, use) => {
 		await use({
 			settings: { defaultProvider: "timeline-probe", defaultModel: "timeline-probe", defaultThinkingLevel: "off" },
-			models: { providers: { "timeline-probe": {
-				baseUrl: loopbackModel.baseUrl, api: "openai-completions", apiKey: "local-acceptance-only",
-				models: [{ id: "timeline-probe", name: "Timeline Probe", reasoning: false, input: ["text"],
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 1024 }],
-			} } },
+			models: {
+				providers: {
+					"timeline-probe": {
+						baseUrl: loopbackModel.baseUrl,
+						api: "openai-completions",
+						apiKey: "local-acceptance-only",
+						models: [{ id: "timeline-probe", name: "Timeline Probe", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 1024 }],
+					},
+				},
+			},
 		});
 	},
 });
@@ -143,7 +160,10 @@ test("bundled local Pi sends and renders through the sole viewport", async ({ wi
 		await expect(viewport.locator("[data-final-answer]")).toHaveCount(2);
 		await expect(activeComposer.getByRole("button", { name: "发送", exact: true })).toBeVisible();
 		const secondTurn = viewport.locator(".user-turn").filter({ hasText: second });
-		const firstReply = viewport.locator("article.turn-row").filter({ has: window.locator("[data-final-answer]") }).first();
+		const firstReply = viewport
+			.locator("article.turn-row")
+			.filter({ has: window.locator("[data-final-answer]") })
+			.first();
 		await firstReply.hover();
 		await firstReply.getByRole("button", { name: "分叉", exact: true }).click();
 		await expect.poll(() => activeComposer.getAttribute("data-session-id"), { timeout: 30_000 }).not.toBe(source);
@@ -200,7 +220,10 @@ test("official OpenCode ACP sends two turns through the sole viewport", async ({
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 	// The previous renderer tab can disappear when an ACP session is restored
 	// from the catalog. Re-open from the same path a user can use after reload.
-	const saved = window.locator(".chat-list-pane").getByRole("button", { name: /Local ACP timeline: first turn\./ }).first();
+	const saved = window
+		.locator(".chat-list-pane")
+		.getByRole("button", { name: /Local ACP timeline: first turn\./ })
+		.first();
 	await expect(saved).toBeVisible({ timeout: 20_000 });
 	await saved.click();
 	await expect(window.locator(".composer[data-session-id]:visible")).toHaveAttribute("data-session-id", id, { timeout: 30_000 });

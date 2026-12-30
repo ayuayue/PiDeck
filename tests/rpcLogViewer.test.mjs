@@ -68,7 +68,6 @@ test("search haystack is cached per entry instead of re-stringifying every batch
 	assert.doesNotMatch(viewer, /formatRpcLogForCopy\(log\)\.toLowerCase\(\)\.includes/);
 });
 
-
 test("viewer uses flat viewport auto-scroll and cleans up the live subscription", () => {
 	assert.match(viewer, /<FlatTimelineViewport/);
 	assert.match(viewer, /openAtEnd=\{autoScroll\}/);

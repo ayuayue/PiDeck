@@ -267,7 +267,9 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 	const renderedEntries = hasActiveFilter ? visibleEntries : visibleEntries.slice(-WINDOW_UNFILTERED);
 	const logsById = useMemo(() => new Map(renderedEntries.map((log) => [log.id, log])), [renderedEntries]);
 	const logRows = useMemo(() => renderedEntries.map(({ id }) => ({ id, estimatedHeight: 32 })), [renderedEntries]);
-	useEffect(() => { if (autoScroll) viewportRef.current?.followEnd(); }, [autoScroll]);
+	useEffect(() => {
+		if (autoScroll) viewportRef.current?.followEnd();
+	}, [autoScroll]);
 
 	const copyLogs = useCallback((logs: RpcLogEntry[]) => {
 		void navigator.clipboard.writeText(logs.map(formatRpcLogForCopy).join("\n"));

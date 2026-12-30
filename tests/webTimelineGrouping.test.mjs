@@ -67,9 +67,7 @@ const text = (t) => ({ type: "text", text: t });
 
 test("Web prepends older pages without changing the shared geometry anchor", () => {
 	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
-	const { buildTimelineRowLayout, readTimelineLayoutAnchor, planTimelineLayoutCommit, timelineScrollTopForRow } = load(
-		"src/renderer/src/components/session/timeline/timelineRowGeometry.ts",
-	);
+	const { buildTimelineRowLayout, readTimelineLayoutAnchor, planTimelineLayoutCommit, timelineScrollTopForRow } = load("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
 	const options = { hasEarlier: true, empty: false, busyTail: false };
 	const current = [user("active-u", "read this"), assistant("active-a", [text("active")]), assistant("detail-a", [text("continued")])];
 	const earlier = [user("older-u", "before"), assistant("older-a", [text("older")])];
