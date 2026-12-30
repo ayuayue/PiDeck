@@ -85,7 +85,7 @@ const test = base.extend<{ loopbackModel: { baseUrl: string; calls: () => number
 							provider: {
 								"timeline-probe": {
 									npm: "@ai-sdk/openai-compatible",
-									options: { baseURL: loopbackModel.baseUrl, apiKey: "local-acceptance-only" },
+									options: { baseURL: loopbackModel.baseUrl, apiKey: "local-dummy-acceptance-only" },
 									models: { "timeline-probe": { name: "Timeline Probe", limit: { context: 8192, output: 1024 } } },
 								},
 							},
@@ -103,7 +103,7 @@ const test = base.extend<{ loopbackModel: { baseUrl: string; calls: () => number
 					"timeline-probe": {
 						baseUrl: loopbackModel.baseUrl,
 						api: "openai-completions",
-						apiKey: "local-acceptance-only",
+						apiKey: "local-dummy-acceptance-only",
 						models: [{ id: "timeline-probe", name: "Timeline Probe", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8192, maxTokens: 1024 }],
 					},
 				},
