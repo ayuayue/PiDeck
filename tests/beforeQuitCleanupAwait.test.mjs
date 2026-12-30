@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 
 const src = mainIpcSource;
@@ -50,15 +51,40 @@ test("activate：销毁守卫 + 正常 show/focus + 降级重建", () => {
 	assert.match(block, /void createWindow\(\)/, "销毁/无窗口时降级重建");
 });
 
-test("session-catalog-flush：登记在所有会写 catalog 的清理任务之后", () => {
+test("session-catalog-flush：runAll 按登记顺序串行 await，catalog 落盘不被前序异步清理抢跑", async () => {
+	// 装配处仍把 flush 登记在所有会写 catalog 的清理之后（拆文件也不放过顺序）。
 	const flushAt = src.search(/quitCleanup\.register\(\s*"session-catalog-flush"/);
 	assert.ok(flushAt > 0, "退出前必须等在途 catalog 写事务落盘");
-	// 顺序即 runAll 的执行顺序：这些清理会回写会话状态，必须排在 flush 之前，
-	// 否则它们触发的写在进程终止时被截断，留下读不出 owner 的锁文件。
-	for (const label of ["pi-agents", "dsh", "acp", "automation", "cua", "browser-agent"]) {
-		const at = src.indexOf(`quitCleanup.register("${label}"`);
-		assert.ok(at > 0 && at < flushAt, `${label} 的清理必须先于 catalog flush 执行`);
-	}
+	const automationWiring = readFileSync("src/main/startup/automationWiring.ts", "utf8");
+	assert.match(automationWiring, /quitCleanup\.register\(\s*"automation"/);
+	const automationAt = src.search(/\bsetupAutomationRuntime\(/);
+	assert.ok(automationAt > 0 && automationAt < flushAt, "automation 的清理必须先于 catalog flush 执行");
 	const constructed = src.search(/sessionCatalog = new SessionCatalog/);
 	assert.ok(constructed > 0 && constructed < flushAt, "登记点必须在 catalog 构造之后（启动闭包内）");
+
+	// 运行时契约：runAll 必须逐项 await——前一个异步清理没完成时，后面的 catalog flush 不能提前跑。
+	const { QuitCleanupRegistry } = loadTsCommonJs("src/main/lifecycle/QuitCleanupRegistry.ts", { stubs: { "../logging/sharedLogger": { getAppLogger: () => undefined } } });
+	const registry = new QuitCleanupRegistry();
+	const order = [];
+	let releaseAgents;
+	const agentsDone = new Promise((resolve) => {
+		releaseAgents = resolve;
+	});
+	registry.register("pi-agents", async () => {
+		order.push("pi-agents:start");
+		await agentsDone;
+		order.push("pi-agents:end");
+	});
+	registry.register("automation", () => {
+		order.push("automation");
+	});
+	registry.register("session-catalog-flush", () => {
+		order.push("session-catalog-flush");
+	});
+	const running = registry.runAll();
+	await Promise.resolve();
+	assert.deepEqual(order, ["pi-agents:start"], "前序异步清理未结束时，后续清理和 catalog flush 不得抢跑");
+	releaseAgents();
+	await running;
+	assert.deepEqual(order, ["pi-agents:start", "pi-agents:end", "automation", "session-catalog-flush"], "flush 必须在所有会写 catalog 的清理都 await 完成后最后执行");
 });

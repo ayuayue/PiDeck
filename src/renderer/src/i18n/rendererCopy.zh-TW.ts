@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 29aef9cfb24a26a7d6ed5d0c8c5eeb1be44768920d895758b70cde835518c5cb（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 2d3eea3b2e573731cf4acc65beb33bf6e6e44644ba09225b78bffb1326dbecf7（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -955,6 +955,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"git.commitPlaceholder": "訊息（Ctrl+Enter 提交到“{branch}”）",
 	"editor.fileChangedOnDisk": "檔案已在磁碟上被修改，這次儲存沒有覆蓋它。請重新載入後再改。",
 	"git.noPendingChanges": "沒有待提交的更改。",
+	"git.statusTruncated": "更改過多，僅顯示 {count} 項。提交、暫存等操作仍作用於全部檔案。",
 	"git.stage": "暫存",
 	"git.stageAll": "全部暫存",
 	"git.stageDirectory": "暫存目錄",
@@ -7014,6 +7015,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.offline": "電腦未連線到 Tailscale。連線後請重新開啟。",
 	"settings.mobile.occupied": "連線埠已被其他服務佔用。現有服務未改動。",
 	"settings.mobile.serve": "無法啟用私有連線。請確認所在網路允許 Tailscale Serve 和 HTTPS 後重試。",
+	"settings.mobile.serveDisabled": "當前 Tailscale 網路（tailnet）尚未啟用 Serve / HTTPS 證書。點下方「開啟 Tailscale 開啟頁面」確認啟用（或在管理後臺 DNS 頁開啟 Enable HTTPS），再重新開啟開關。",
+	"settings.mobile.openServeSetup": "開啟 Tailscale 開啟頁面",
 	"settings.mobile.create": "重新生成二維碼",
 	"settings.mobile.add": "新增手機",
 	"settings.mobile.scan": "用 PiDeck 手機端掃碼，再在電腦上核對編號並允許連線",

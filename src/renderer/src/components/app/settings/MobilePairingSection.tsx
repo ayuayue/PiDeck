@@ -102,6 +102,7 @@ export function MobilePairingSection({ mode, webSettings }: PairingProps) {
 	})();
 	const relayFailure = relay && status?.issue?.startsWith("relay");
 	const issue = !pending && (failed || relayFailure || (channel === status?.channel && status?.issue));
+	const serveSetupUrl = !pending && !failed && channel === "tailscale" && status?.issue === "serveDisabled" ? status.serveSetupUrl : undefined;
 	const saveRelay = () => {
 		const port = Number(relayPort);
 		void run({ action: "relay-save", relay: { origin: relayOrigin, port, external: relayExternal, token: relayExternal ? undefined : relayToken.trim() || undefined } });
@@ -179,6 +180,11 @@ export function MobilePairingSection({ mode, webSettings }: PairingProps) {
 			{!pending && !failed && channel === "cloudflare" && status?.issue === "cloudLimitedLocal" && (
 				<Button size="sm" className="justify-self-start" onClick={() => void run({ action: "enable", channel, retryLocalProxy: true })}>
 					{t("settings.mobile.retryLocalProxy")}
+				</Button>
+			)}
+			{serveSetupUrl && (
+				<Button size="sm" variant="outline" className="justify-self-start" onClick={() => void desktopApi.app.openExternal(serveSetupUrl, true).catch(() => undefined)}>
+					{t("settings.mobile.openServeSetup")}
 				</Button>
 			)}
 			{computer && failed && (

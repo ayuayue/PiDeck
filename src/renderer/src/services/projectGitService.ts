@@ -190,9 +190,12 @@ type RemoteGrantKey = "mutationToken" | "commitToken" | "branchToken" | "switchT
 
 type StageGroup = "merge" | "workingTree" | "untracked";
 
+/** 资源组键：排除 `truncated`（它是截断元数据，不是资源数组）。 */
+type ResourceGroupKey = StageGroup | "index";
+
 /** 服务契约的 stage 只收 targets（没有 group）：用同一份 grant 快照判定资源当前所属组，不猜“已暂存”状态。 */
 function stageGroupOf(snapshot: GitReadSnapshot, target: ProjectFileTarget): StageGroup {
-	const holds = (group: keyof GitResourceGroups) => snapshot.groups[group].some((resource) => resource.target.projectId === target.projectId && resource.target.relativePath === target.relativePath);
+	const holds = (group: ResourceGroupKey) => snapshot.groups[group].some((resource) => resource.target.projectId === target.projectId && resource.target.relativePath === target.relativePath);
 	if (holds("untracked")) return "untracked";
 	if (holds("workingTree")) return "workingTree";
 	if (holds("merge")) return "merge";

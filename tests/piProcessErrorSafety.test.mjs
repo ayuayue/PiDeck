@@ -4,6 +4,9 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+
+const sessionProxyPolicy = loadTsCommonJs("src/main/sessions/sessionProxyPolicy.ts");
 import { piLocatorSource } from "./helpers/piLocatorSources.mjs";
 
 function createChildProcess() {
@@ -41,7 +44,7 @@ function loadPiProcess(spawnImpl) {
 			"../extensions/builtInExtensions": { appendBuiltInExtensionArgs: (args) => [...args] },
 			// 日志共享实例未注册时返回 null，PiProcess 埋点静默跳过（避免测试里拉真实日志模块）。
 			"../logging/sharedLogger": { getAppLogger: () => null },
-			"../sessions/sessionProxyPolicy": { applyPiProxyMode: (env) => env },
+			"../sessions/sessionProxyPolicy": { ...sessionProxyPolicy, applyPiProxyMode: (env) => env },
 		},
 		globals: { console: { log() {}, warn() {}, error() {} } },
 	});

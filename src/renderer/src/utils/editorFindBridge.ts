@@ -48,11 +48,11 @@ export function registerEditorFind(dom: HTMLElement, open: () => void) {
 	};
 }
 
-/** 主进程已吞掉 keydown 时，必须先识别编辑器（@pierre/diffs shadowRoot 里的 contenteditable）。 */
+/** 主进程已吞掉 keydown 时，必须先识别编辑器（CodeMirror 与 @pierre/diffs shadowRoot 里的 contenteditable）。 */
 export function requestEditorFind(): boolean {
 	const target = document.activeElement;
-	const inPierreEditor = Boolean(target?.closest('.pierre-editor-host, .code-diff-view, diffs-container, [data-pierre-search-bar="true"]'));
-	if (isEditableTarget(target) && !inPierreEditor) return false;
+	const inEditorHost = Boolean(target?.closest('.cm-content, .pierre-editor-host, .code-diff-view, diffs-container, [data-pierre-search-bar="true"]'));
+	if (isEditableTarget(target) && !inEditorHost) return false;
 	for (const [dom, open] of editors) {
 		if (!dom.contains(target) || !dom.isConnected || !dom.checkVisibility()) continue;
 		open();

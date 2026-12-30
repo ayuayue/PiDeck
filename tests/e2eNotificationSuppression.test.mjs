@@ -78,8 +78,8 @@ it("声音提醒与定时任务通知走同一道门禁", () => {
 	assert.match(sound, /if \(shouldSuppressDesktopAlerts\(\)\) return;/);
 	const automation = readFileSync("src/main/notifications/automationToast.ts", "utf8");
 	assert.match(automation, /if \(shouldSuppressDesktopAlerts\(\)\) return;/);
-	const index = readFileSync("src/main/index.ts", "utf8");
-	assert.match(index, /notifyAutomationRunFinished\(/);
+	const automationWiring = readFileSync("src/main/startup/automationWiring.ts", "utf8");
+	assert.match(automationWiring, /notifyAutomationRunFinished\(/);
 });
 
 it("e2e 夹具默认关掉系统通知（双保险 + 设置页断言看到明确状态）", () => {

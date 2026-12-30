@@ -3,6 +3,9 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+
+const sessionProxyPolicy = loadTsCommonJs("src/main/sessions/sessionProxyPolicy.ts");
 
 /**
  * 沙箱加载 PiProcess：mock spawn 以捕获传入子进程的环境变量，mock locator 让 resolveCommand
@@ -97,7 +100,7 @@ function loadPiProcess(versionResult = { output: "0.82.1\n" }, options = { parke
 			},
 			// 日志共享实例未注册时 getAppLogger 返回 undefined，PiProcess 埋点静默跳过。
 			"../logging/sharedLogger": { getAppLogger: () => undefined },
-			"../sessions/sessionProxyPolicy": { applyPiProxyMode: (env) => env },
+			"../sessions/sessionProxyPolicy": { ...sessionProxyPolicy, applyPiProxyMode: (env) => env },
 		},
 		// 本文件整篇都是 Windows 场景（cmd.exe 隐藏控制台开关、盘符/UNC 转换）。
 		globals: {

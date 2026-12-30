@@ -1,6 +1,6 @@
 {
   "name": "pideck",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "dshRuntimeVersion": "0.2.1-rc.5",
   "packageManager": "npm@11.6.2",
   "engines": {
@@ -93,7 +93,6 @@
     "check:test-shape": "node scripts/check-test-shape.mjs",
     "check:file-size": "node scripts/check-file-size.mjs",
     "check:package-json": "node scripts/check-package-json.mjs",
-    "check:pierre-diffs": "node scripts/checkPierreDiffsWatch.mjs",
     "check:scroll-containers": "node tests/scrollContainerGuard.mjs",
     "find:dead-code": "node scripts/find-dead-code.mjs",
     "pack:dev": "node scripts/pack-dev.js",

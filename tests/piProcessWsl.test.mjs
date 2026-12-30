@@ -3,6 +3,9 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+
+const sessionProxyPolicy = loadTsCommonJs("src/main/sessions/sessionProxyPolicy.ts");
 
 function createChildProcess() {
 	const child = new EventEmitter();
@@ -45,7 +48,7 @@ function loadPiProcess(spawnCalls) {
 			"../extensions/builtInExtensions": { appendBuiltInExtensionArgs: (args) => [...args] },
 			// sharedLogger 未注册时 getAppLogger 返回 null，PiProcess 埋点静默跳过。
 			"../logging/sharedLogger": { getAppLogger: () => null },
-			"../sessions/sessionProxyPolicy": { applyPiProxyMode: (env) => env },
+			"../sessions/sessionProxyPolicy": { ...sessionProxyPolicy, applyPiProxyMode: (env) => env },
 		},
 		globals: { console: { log() {}, warn() {}, error() {} } },
 	});

@@ -42,6 +42,7 @@ async function mount(context, initial = page(old)) {
 	const view = {};
 	const capture = (type, props) => {
 		if (typeof type === "string") view[type] = props;
+		else if (type?.__captureInline) type(props);
 	};
 	const app = {
 		writes: [],
@@ -92,6 +93,11 @@ async function mount(context, initial = page(old)) {
 	};
 	for (const name of ["Sidebar", "Header", "Composer", "Timeline", "AgentBar", "DshToolsPanel", "BranchBar", "WorkspaceDrawer", "SessionStrips", "FilePreview", "SearchDialog", "SkillsExtensionsDialog", "AgentsDialog"]) stubs[`./Web${name}`] = { [`Web${name}`]: `Web${name}` };
 	for (const name of ["alert-dialog", "dialog", "button", "input"]) stubs[`@/components/ui-shadcn/${name}`] = {};
+	// WebChatDialogs 是拆分出的纯组装组件（无 hooks）：让它在 capture 中原样执行一次，内部真实弹窗 props 才能被捕获。
+	const { WebChatDialogs } = loadTsCommonJs("src/renderer/src/web/WebChatDialogs.tsx", { stubs, globals: { window, document, navigator: { onLine: true }, EventSource } });
+	const inlineDialogs = (props) => WebChatDialogs(props);
+	inlineDialogs.__captureInline = true;
+	stubs["./WebChatDialogs"] = { WebChatDialogs: inlineDialogs };
 	const { WebChatApp } = loadTsCommonJs("src/renderer/src/web/WebChatApp.tsx", { stubs, globals: { window, document, navigator: { onLine: true }, EventSource } });
 	context.after(host.unmount);
 	await app.render();

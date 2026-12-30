@@ -118,6 +118,14 @@ export type GitResourceGroups = {
 	index: GitResource[];
 	workingTree: GitResource[];
 	untracked: GitResource[];
+	/**
+	 * 条目数超过展示上限被截断（仅本机 status 会置位；远端 helper 超限即拒，不产生截断）。
+	 *
+	 * 缺省 = 未截断。缺省而不是恒填 `false`：多仓合并、文件树着色、远端快照等路径各自重建分组，
+	 * 强求每个构造点都填会漏一片；渲染层只认 `=== true`，漏填最坏是少一条提示，不会误报。
+	 * 展示层据此提示「仅显示前 N 项」；写校验路径读完整 status，不受此字段影响。
+	 */
+	truncated?: boolean;
 };
 
 /** Complete read-only repository snapshot; unsupported or failed reads never masquerade as empty status. */

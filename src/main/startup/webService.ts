@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { app, net, session } from "electron";
 import { installMobileApkOffer, MobileApkOffer } from "../web/mobileApkOffer";
 import { approveMobilePairing } from "../web/mobilePairingApproval";
-import { mobileCloudflare } from "../web/remoteAccess/mobileServe";
+import { mobileCloudflare, openMobileServe } from "../web/remoteAccess/mobileServe";
 import { mobileRelay, mobileRelayDefaults } from "../web/remoteAccess/mobileRelay";
 import { openOfficialMobileRelay } from "../web/remoteAccess/publicMobileRelay";
 import { MobileHost } from "../web/MobileHost";
@@ -33,7 +33,7 @@ export function startWebService(ctx: WebServiceContext): void {
 		join(app.getPath("userData"), "mobile-devices.json"),
 		cloud,
 		(device, signal) => approveMobilePairing(device, signal),
-		undefined,
+		(port, disconnected) => openMobileServe(port, disconnected, ctx.appLogger),
 		mobileRelay({ file: join(app.getPath("userData"), "mobile-relay.json"), defaults: mobileRelayDefaults(), logger: ctx.appLogger }),
 		openOfficialMobileRelay(join(app.getPath("userData"), "mobile-public-relay.json")),
 	);
