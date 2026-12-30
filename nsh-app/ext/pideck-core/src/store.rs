@@ -18,7 +18,7 @@ use crate::imports;
 use crate::index;
 use crate::model::{ProjectView, ProjectsFile, RawSession, SessionCatalogFile, SessionView};
 use crate::model_config;
-use crate::paths::{data_root, nsh_state_dir, pi_sessions_dir, session_dir_name_for_path};
+use crate::paths::{data_root, install_dir, nsh_state_dir, pi_agent_dir, pi_sessions_dir, session_dir_name_for_path};
 use crate::settings;
 use crate::terminal;
 use crate::updater;
@@ -271,7 +271,16 @@ fn content_to_text(content: &Value) -> String {
     }
 }
 
-fn compact_title(text: &str) -> String {
+pub(crate) fn compact_title(text: &str) -> String {
+    // 目标模式首行是轮次，第二行才是用户的目标。不要把后续协议写进标题。
+    let mut lines = text.trim().lines();
+    let header = lines.next().unwrap_or_default();
+    let text = if header.starts_with("[目标模式 · ") && header.ends_with(" 轮]") {
+        lines.next().and_then(|line| line.strip_prefix("目标："))
+            .filter(|goal| !goal.trim().is_empty()).unwrap_or(text)
+    } else {
+        text
+    };
     let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.chars().count() <= 48 {
         return collapsed;
@@ -1117,6 +1126,22 @@ fn export_session_markdown(state_dir: &Path, root: &Path, session_id: &str) -> R
     write_export_file(state_dir, &payload.session, &payload.items, payload.truncated, "md", &md, "markdown")
 }
 
+fn resolve_app_dir(
+    kind: &str,
+    root: &Path,
+    state_dir: &Path,
+    install_path: &Path,
+    pi_dir: &Path,
+) -> Result<(PathBuf, bool), String> {
+    match kind.trim() {
+        "data" | "state" => Ok((state_dir.to_path_buf(), true)),
+        "install" => Ok((install_path.to_path_buf(), false)),
+        "legacyData" => Ok((root.to_path_buf(), false)),
+        "piAgent" => Ok((pi_dir.to_path_buf(), false)),
+        other => Err(format!("不支持的目录类型：{other}")),
+    }
+}
+
 fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result<String, String> {
     let mut payload: Value = if body.trim().is_empty() {
         json!({})
@@ -1146,6 +1171,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             "version": env!("CARGO_PKG_VERSION"),
             "dataDir": root.to_string_lossy(),
             "stateDir": state_dir.to_string_lossy(),
+            "installDir": install_dir().to_string_lossy(),
+            "piAgentDir": pi_agent_dir().to_string_lossy(),
             "projectsFile": root.join("projects.json").to_string_lossy(),
             "catalogFile": root.join("session-catalog.json").to_string_lossy(),
             "workspaceFile": workspace::state_file(state_dir).to_string_lossy(),
@@ -1153,6 +1180,23 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             "updateFile": updater::state_file(state_dir).to_string_lossy(),
         })
         .to_string()),
+        "app.openDir" => {
+            let kind = payload.get("kind").and_then(Value::as_str).unwrap_or_default().trim();
+            let (dir, allow_create) = resolve_app_dir(kind, root, state_dir, &install_dir(), &pi_agent_dir())?;
+            if allow_create && !dir.exists() {
+                std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败：{e}"))?;
+            }
+            if !dir.exists() {
+                return Err(format!("目标目录不存在：{}", dir.display()));
+            }
+            editors::reveal_in_file_manager(&dir)?;
+            Ok(json!({
+                "ok": true,
+                "kind": kind,
+                "path": dir.to_string_lossy(),
+            })
+            .to_string())
+        }
         "projects.list" => {
             let ws = workspace::load(state_dir);
             Ok(projects_payload(root, state_dir, &ws)?.to_string())
@@ -1809,7 +1853,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                     loaded.idle_runtime_keep_count,
                     loaded.idle_runtime_timeout_min,
                 );
-                let _ = acp::close();
+                // 前台切换不释放 ACP：后续切回仍应复用原进程。
                 set_chat_backend("pi");
                 let res = chat::open_with_settings(&request, &loaded, state_dir)?;
                 catalog::merge_from_open(state_dir, &res);
@@ -1846,13 +1890,11 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 payload["runtimeId"].as_u64().ok_or("未指定消息所属运行时")?;
                 return Ok(chat::send(&payload)?.to_string());
             }
-            if current_chat_backend() == "acp" {
+            if payload["backend"] == "acp" || current_chat_backend() == "acp" {
                 if payload.get("images").is_some() {
                     return Err("当前 ACP 会话暂不支持图片".into());
                 }
                 Ok(acp::send(&payload)?.to_string())
-            } else if payload["backend"] == "acp" {
-                Err("原 ACP 会话已关闭".into())
             } else {
                 Ok(chat::send(&payload)?.to_string())
             }
@@ -1928,9 +1970,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 || payload.get("backend").and_then(Value::as_str) == Some("acp");
             if targeted {
                 if payload.get("backend").and_then(Value::as_str) == Some("acp") {
-                    let _ = acp::close();
-                    set_chat_backend("pi");
-                    return Ok(json!({ "ok": true, "closed": [] }).to_string());
+                    let result = acp::close_target(&payload)?;
+                    if acp::notification_runtime().is_none() { set_chat_backend("pi"); }
+                    return Ok(result.to_string());
                 }
                 return Ok(chat::close(&payload)?.to_string());
             }
@@ -1980,6 +2022,13 @@ pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_mode_title_uses_goal_not_prompt() {
+        assert_eq!(compact_title("[目标模式 · 第 1/3 轮]\n目标：修复 登录\n验收标准：通过测试"), "修复 登录");
+        assert_eq!(compact_title("[目标模式 · 重新开始 · 第 1 轮]\r\n目标：排查卡顿"), "排查卡顿");
+        assert_eq!(compact_title("目标：示例\n第二行"), "目标：示例 第二行");
+    }
     use std::fs;
 
     fn fixture() -> std::path::PathBuf {
@@ -2922,5 +2971,44 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             sessions["total"]
         );
         assert!(!first_id.is_empty());
+    }
+
+    #[test]
+    fn app_info_and_open_dir_whitelist() {
+        let root = fixture();
+        let state = state_for(&root);
+        let install = root.join("install");
+        let pi_dir = root.join("pi-agent");
+
+        let info_raw = dispatch_in(&root, &state, "app.info", "{}").expect("app.info");
+        let info: Value = serde_json::from_str(&info_raw).unwrap();
+        assert!(!info["installDir"].as_str().unwrap_or_default().is_empty());
+        assert!(!info["piAgentDir"].as_str().unwrap_or_default().is_empty());
+
+        assert_eq!(
+            resolve_app_dir("data", &root, &state, &install, &pi_dir).unwrap(),
+            (state.clone(), true)
+        );
+        assert_eq!(
+            resolve_app_dir("install", &root, &state, &install, &pi_dir).unwrap(),
+            (install.clone(), false)
+        );
+        assert_eq!(
+            resolve_app_dir("legacyData", &root, &state, &install, &pi_dir).unwrap(),
+            (root.clone(), false)
+        );
+        assert_eq!(
+            resolve_app_dir("piAgent", &root, &state, &install, &pi_dir).unwrap(),
+            (pi_dir.clone(), false)
+        );
+        let err = dispatch_in(&root, &state, "app.openDir", r#"{"kind":"../etc"}"#).unwrap_err();
+        assert!(err.contains("不支持的目录类型"));
+
+        let missing_legacy = root.join("missing-legacy");
+        let missing_err = dispatch_in(&missing_legacy, &state, "app.openDir", r#"{"kind":"legacyData"}"#).unwrap_err();
+        assert!(missing_err.contains("目标目录不存在"));
+        assert!(!missing_legacy.exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

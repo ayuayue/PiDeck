@@ -144,6 +144,8 @@ function createSettings(trayEnabled: boolean, closeToTray: boolean): SettingsRes
     },
     paths: {
       stateDir: "C:\\fixture",
+      installDir: "C:\\Program Files\\PiDeck NSH",
+      piAgentDir: "C:\\Users\\fixture\\.pi\\agent",
       settingsFile: "C:\\fixture\\settings.json",
       workspaceFile: "C:\\fixture\\workspace.json",
       indexFile: "C:\\fixture\\index.json",
@@ -242,6 +244,10 @@ function TrayHarness() {
   };
   wb.goHome = () => {
     actionLog.set("go-home");
+  };
+  wb.openAppDir = async (kind) => {
+    actionLog.set(`open-dir:${kind}`);
+    return true;
   };
 
   const main = currentWindow();
@@ -386,7 +392,7 @@ function TrayHarness() {
 
 Application.setQuitMode("explicit");
 mount(() => (
-  <Window id="main" closeOnPress={false} defaultSize={{ width: 760, height: 680 }}>
+  <Window id="main" closeOnPress={false} defaultSize={{ width: 760, height: 740 }}>
     <TrayHarness />
   </Window>
 ));

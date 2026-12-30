@@ -719,7 +719,7 @@ test("侧栏子代理默认折叠可展开收起，且加载更多后支持收�
   expect(app.shows("label:收起聊天会话")).toBe(false);
 });
 
-test("打开带归档快照的 ACP 会话直接恢复自身模型/思考/预设且不被 pi 目录污染，旧归档自动补拉一次", async () => {
+test("打开 ACP 归档恢复自身模型/思考/预设，不因旧归档缺少快照而启动进程", async () => {
   const acpModels = [
     { provider: "Claude Agent", id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", reasoning: true },
     { provider: "Claude Agent", id: "claude-opus-4-6", name: "Claude Opus 4.6", reasoning: true },
@@ -878,8 +878,12 @@ test("打开带归档快照的 ACP 会话直接恢复自身模型/思考/预设�
     expect(wb.chat.models().map((m) => m.id)).toEqual(["deepseek-v4", "gpt-5.4"]);
     expect(wb.chat.configOptions()).toEqual([]);
 
-    // 4. 打开缺少 acpState 的旧版 ACP 归档：自动连接一次以恢复真实模型与预设
+    // 4. 缺少 acpState 的旧归档也只读浏览；用户输入时才启动并补齐模型与预设。
     wb.selectSession("acp-legacy");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(chatOpenCalls).toEqual(["acp-hydrated"]);
+    expect(wb.chat.configOptions()).toEqual([]);
+    wb.warmupEngine();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(chatOpenCalls).toEqual(["acp-hydrated", "acp-legacy"]);
     expect(wb.chat.models().map((m) => m.id)).toEqual(["claude-sonnet-4-6", "claude-opus-4-6"]);

@@ -56,6 +56,7 @@ import {
 import {
   coreApi,
   type AcpConfigOption,
+  type AppDirectoryKind,
   type AppInfo,
   type ChatCloseTarget,
   type ChatCommandInfo,
@@ -609,6 +610,7 @@ export interface Workbench {
   setDefaultEditorId: (editorId: string) => Promise<void>;
   setEditorOpenMode: (mode: EditorOpenMode) => Promise<void>;
   openTargetInEditor: (target: EditorOpenTarget, options?: { editorId?: string; forceAsk?: boolean }) => Promise<boolean>;
+  openAppDir: (kind: AppDirectoryKind) => Promise<boolean>;
   openFileLink: (rawUrl: string) => Promise<void>;
   openFileInDrawer: (relativePath: string) => void;
   closeEditorPicker: () => void;
@@ -925,14 +927,17 @@ export function createWorkbench(
   const goals = signal<Record<string, SessionGoal>>({});
   const goalDialog = signal<{ mode: "create" | "edit" } | null>(null);
   let goalContinueTimer: ReturnType<typeof setTimeout> | undefined;
-  let pendingGoalRestart: { seq: number; key: string } | null = null;
+  let goalContinueKey: string | null = null;
+  let pendingGoalSettlement = false;
+  let goalTurnError = "";
   let goalsHydrated = false;
   // 队列内容属于会话，自动发送许可只属于当前挂载；切回来也必须手动继续。
   const queuePaused = signal(true);
   let turnBlocked = false;
   let sendSeq = 0;
   let cancelPreparingSend: (() => void) | null = null;
-  function blockQueue() {
+  function blockQueue(reason = "") {
+    if (reason.trim()) goalTurnError = reason.trim();
     turnBlocked = true;
     queuePaused.set(true);
   }
@@ -1754,7 +1759,8 @@ export function createWorkbench(
     done: Promise<boolean>;
   }
   const sessionSends = signal(new Map<string, SessionSend>());
-  // ACP 是单例，不在 pi 的运行时列表里。归档要等 settled 才有，切回时从本轮发送前的游标重放。
+  const connectedAcpSessions = signal(new Map<string, number>());
+  // 仅兼容未返回实时快照的后端；新运行时重挂直接使用快照及其游标。
   let acpTurn: { sessionId: string; engineId: number; cursor: number; messages: UiMessage[] } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
@@ -1786,12 +1792,12 @@ export function createWorkbench(
   function goalForSession(sessionId: string): SessionGoal | null {
     return goals()[`session:${sessionId}`] ?? null;
   }
-  function clearGoalContinueTimer(clearPendingRestart = true) {
+  function clearGoalContinueTimer() {
+    goalContinueKey = null;
     if (goalContinueTimer !== undefined) {
       clearTimeout(goalContinueTimer);
       goalContinueTimer = undefined;
     }
-    if (clearPendingRestart) pendingGoalRestart = null;
   }
   function setGoalForKey(key: string, next: SessionGoal | null, persist = true) {
     const map = { ...goals() };
@@ -1836,27 +1842,41 @@ export function createWorkbench(
   function closeGoalDialog() {
     goalDialog.set(null);
   }
-  function scheduleGoalContinue(
-    expectedSeq: number,
-    expectedKey: string,
-    mode: "continue" | "restart" = "continue",
-  ) {
+  function pauseGoalWithReason(key: string, reason: string) {
+    const goal = goals()[key];
+    if (goal?.status !== "active") return;
+    setGoalForKey(key, transitionGoalPause(goal, reason));
+    if (key === goalOwnerKey()) {
+      clearGoalContinueTimer();
+      showToast(`目标已暂停：${reason}`, "info");
+    }
+  }
+  // 保留一次待发送的意图。暂时忙碌时不能丢掉它，也不能把上一轮的迟到结算再算一轮。
+  function scheduleGoalContinue(goal: SessionGoal, mode: "start" | "continue" | "restart" = "continue") {
     clearGoalContinueTimer();
+    goalContinueKey = goalOwnerKey();
     goalContinueTimer = setTimeout(() => {
       goalContinueTimer = undefined;
-      if (expectedSeq !== openSeq) return;
-      const activeKey = goalOwnerKey();
-      if (!activeKey || (activeKey !== expectedKey && !activeKey.startsWith("session:"))) return;
-      const goal = goals()[activeKey];
-      if (!goal || goal.status !== "active") return;
-      if (sendBlocked() || chat.retry() || queued().length > 0) return;
-      void dispatchGoalPrompt(goal, mode);
+      goalContinueKey = null;
+      const current = currentGoal();
+      if (current?.id !== goal.id || current.status !== "active") return;
+      void dispatchGoalPrompt(current, mode);
     }, 280);
     (goalContinueTimer as { unref?: () => void } | undefined)?.unref?.();
   }
   async function dispatchGoalPrompt(goal: SessionGoal, mode: "start" | "continue" | "restart") {
-    const prompt = buildGoalPrompt(goal, mode);
-    await dispatchMessage(undefined, prompt, { internalGoal: true });
+    const key = goalOwnerKey();
+    if (!key || currentGoal()?.id !== goal.id || goal.status !== "active") return;
+    if (busy() || chat.retry() || (view() === "session" && historyStatus() === "loading")) {
+      scheduleGoalContinue(goal, mode);
+      return;
+    }
+    if (queued().length) {
+      if (queuePaused()) pauseGoalWithReason(key, "消息队列已暂停，请先处理排队消息再继续目标");
+      else await resumeQueue();
+      return;
+    }
+    await dispatchMessage(undefined, buildGoalPrompt(goal, mode), { internalGoal: true });
   }
   async function startGoal(input: GoalStartInput) {
     const trimmed = input.goal.trim();
@@ -1878,9 +1898,7 @@ export function createWorkbench(
       return;
     }
     showToast("目标模式已启动", "success");
-    if (!sendBlocked()) {
-      await dispatchGoalPrompt(created, "start");
-    }
+    await dispatchGoalPrompt(created, "start");
   }
   async function updateGoal(patch: GoalUpdatePatch) {
     const key = goalOwnerKey();
@@ -1926,9 +1944,7 @@ export function createWorkbench(
       extraTurns ? `已追加 ${extraTurns} 轮并继续执行目标` : "目标模式已恢复执行",
       "success",
     );
-    if (!sendBlocked()) {
-      await dispatchGoalPrompt(resumed, resumed.turns === 0 ? "start" : "continue");
-    }
+    await dispatchGoalPrompt(resumed, resumed.turns === 0 ? "start" : "continue");
   }
   async function restartGoal() {
     const key = goalOwnerKey();
@@ -1940,17 +1956,12 @@ export function createWorkbench(
     setGoalForKey(key, restarted);
     showToast("目标已重置并重新开始", "success");
     if (wasRunning) {
-      pendingGoalRestart = { seq: openSeq, key };
-      await stop(true);
-      if (!sendBlocked() && pendingGoalRestart?.key === key) {
-        pendingGoalRestart = null;
-        await dispatchGoalPrompt(restarted, "restart");
-      }
+      const stopping = stop(true);
+      scheduleGoalContinue(restarted, "restart");
+      await stopping;
       return;
     }
-    if (!sendBlocked()) {
-      await dispatchGoalPrompt(restarted, "restart");
-    }
+    await dispatchGoalPrompt(restarted, "restart");
   }
   async function completeGoal(summary?: string) {
     const key = goalOwnerKey();
@@ -1994,7 +2005,6 @@ export function createWorkbench(
     if (!key || !existing) return;
     setGoalForKey(key, removeGoalStepState(existing, stepId));
   }
-  // 后台结束后重新挂载会从最新游标开始，旧的 settled 不会重放。只补记明确完成，不从历史触发续发。
   function notifyGoal(key: string, goal: SessionGoal) {
     const sessionId = key.startsWith("session:") ? key.slice(8) : null;
     const session = sessionId ? sessionById(sessionId) : null;
@@ -2012,69 +2022,57 @@ export function createWorkbench(
       showToast(`已达到目标轮次上限（${goal.maxTurns} 轮），可点击「+5 轮」继续或标记完成`, "info", target, "等待处理");
     }
   }
-  function recoverGoalCompletion(key: string, messages: HistoryItem[]) {
+  function goalFailure(reason?: string | null) {
+    switch (reason) {
+      case "error": return "模型输出失败";
+      case "aborted": case "cancelled": return "本轮生成被中止";
+      case "refusal": return "模型拒绝了本轮请求";
+      case "max_tokens": case "length": return "本轮回复达到模型输出长度上限";
+      default: return "";
+    }
+  }
+  // 只认最近一条用户消息之后的最终回复。历史回放只结算，不从后台发起新请求。
+  function settleGoalTurn(key: string, messages: HistoryItem[], live = false, settled = false) {
     const goal = goals()[key];
-    if (goal?.status !== "active") return;
+    if (goal?.status !== "active" || (key === goalOwnerKey() && goalContinueTimer !== undefined)) return;
+    if (live && goalTurnError) {
+      pauseGoalWithReason(key, goalTurnError);
+      return;
+    }
     let reply: HistoryItem | undefined;
     for (let i = messages.length - 1; i >= 0; i--) {
       const row = messages[i];
       if (row.kind === "assistant") reply ??= row;
       if (row.kind !== "user") continue;
-      if (!reply || reply.streaming || reply.errorMessage || !["stop", "end_turn"].includes(reply.stopReason ?? "")) return;
-      // pi 历史是 ISO 时间，实时消息是毫秒时间戳。不要用之前的完成标记结束新建或重启的目标。
       const sentAt = new Date(row.timestamp ?? 0).getTime();
-      if (!Number.isFinite(sentAt) || sentAt < (goal.resumedAt ?? goal.startedAt)) return;
-      const { goal: next } = transitionGoalOnTurnComplete(goal, extractLastAssistantText([reply]));
-      if (next.status === "completed") {
-        if (key === goalOwnerKey()) clearGoalContinueTimer();
-        setGoalForKey(key, next);
-        notifyGoal(key, next);
+      if (!live && (!Number.isFinite(sentAt) || sentAt < (goal.resumedAt ?? goal.startedAt))) return;
+      if (!reply || reply.streaming) break;
+      const failure = reply.errorMessage || goalFailure(reply.stopReason);
+      if (failure) {
+        pauseGoalWithReason(key, failure);
+        return;
       }
+      if (!settled && !["stop", "end_turn"].includes(reply.stopReason ?? "")) return;
+      const { goal: next } = transitionGoalOnTurnComplete(goal, extractLastAssistantText([reply]));
+      const backgroundPause = !live && next.status === "active";
+      setGoalForKey(key, backgroundPause ? transitionGoalPause(next, "本轮在后台结束，回到会话后可继续目标") : next);
+      if (next.status !== "active") notifyGoal(key, next);
+      else if (live) scheduleGoalContinue(next);
       return;
     }
+    if (settled) pauseGoalWithReason(key, "本轮已结束，但未收到助手回复，请检查会话后继续");
   }
   async function recoverBackgroundGoal(sid: string, file: string) {
     const goal = goalForSession(sid);
     if (goal?.status !== "active" || selectedSessionId() === sid) return;
     try {
       const { items } = await api.history(file, HISTORY_PAGE_SIZE, undefined, undefined, 1);
-      if (goalForSession(sid) === goal && selectedSessionId() !== sid) recoverGoalCompletion(`session:${sid}`, items);
+      if (goalForSession(sid) === goal && selectedSessionId() !== sid) settleGoalTurn(`session:${sid}`, items);
     } catch {
       // 切回会话时会再次读取历史。
     }
   }
-  function handleGoalTurnSettled(seq: number, interruptedOrFailed: boolean) {
-    if (seq !== openSeq) return;
-    const key = goalOwnerKey();
-    if (!key) return;
-    const active = goals()[key];
-    if (!active || active.status !== "active") {
-      pendingGoalRestart = null;
-      return;
-    }
-    if (pendingGoalRestart && pendingGoalRestart.seq === seq && pendingGoalRestart.key === key) {
-      pendingGoalRestart = null;
-      scheduleGoalContinue(seq, key, "restart");
-      return;
-    }
-    if (interruptedOrFailed) {
-      clearGoalContinueTimer();
-      const paused = transitionGoalPause(active, "本轮生成被中止或出错，目标已自动暂停");
-      setGoalForKey(key, paused);
-      showToast("本轮执行中断，目标模式已自动暂停", "info");
-      return;
-    }
-    const assistantText = extractLastAssistantText(timeline());
-    const { goal: nextGoal } = transitionGoalOnTurnComplete(active, assistantText);
-    setGoalForKey(key, nextGoal);
-    if (nextGoal.status === "completed" || nextGoal.status === "blocked" || nextGoal.status === "limit_reached") {
-      clearGoalContinueTimer();
-      notifyGoal(key, nextGoal);
-      return;
-    }
-    if (!queuePaused() && queued().length > 0) return;
-    scheduleGoalContinue(seq, key);
-  }
+
   const selectedProjectReady = () => {
     const current = selectedProject();
     return !!current && (current.exists !== false || current.kind === "chat");
@@ -2099,7 +2097,8 @@ export function createWorkbench(
     selectedSessionId() ? "session" : newSessionMode() ? "new" : "home",
   );
   function compactTitle(text: string) {
-    const chars = Array.from(text.trim().replace(/\s+/g, " "));
+    const goal = text.trim().match(/^\[目标模式 · [^\r\n]+ 轮\]\r?\n目标：([^\r\n]+)/)?.[1];
+    const chars = Array.from((goal || text).trim().replace(/\s+/g, " "));
     return chars.length > 48 ? `${chars.slice(0, 48).join("")}…` : chars.join("");
   }
   function firstMessageTitle(items: UiMessage[]) {
@@ -3951,6 +3950,12 @@ export function createWorkbench(
       const res = await api.chatRuntimes();
       const list = Array.isArray(res.runtimes) ? res.runtimes : [];
       runtimes.set(list);
+      if (res.acpRuntime?.sessionId) {
+        const next = new Map(connectedAcpSessions());
+        if (res.acpRuntime.alive === false) next.delete(res.acpRuntime.sessionId);
+        else next.set(res.acpRuntime.sessionId, res.acpRuntime.runtimeId);
+        connectedAcpSessions.set(next);
+      }
       notifications.sync(res.acpRuntime ? [...list, res.acpRuntime] : list, rt => {
         const sessionId = resolveRuntimeSessionId(rt);
         const name = (sessionId && sessionById(sessionId)?.title) || projects().find(p => p.id === rt.projectId)?.name || "新会话";
@@ -3966,6 +3971,7 @@ export function createWorkbench(
         const sid = resolveRuntimeSessionId(rt);
         if (!sid) continue;
         if (rt.status === "error" || !!rt.error) {
+          if (wasStreaming && selectedSessionId() !== sid) pauseGoalWithReason(`session:${sid}`, rt.error || "后台会话运行失败");
           markSessionFailed(sid);
         } else if (!rt.streaming && (wasStreaming || (rt.alive !== false && rt.status === "ready"))) {
           markSessionCompleted(sid);
@@ -3997,9 +4003,12 @@ export function createWorkbench(
   }
 
   function detachEngine(nextIsAcp = usesAcp()) {
+    if (goalContinueKey) pauseGoalWithReason(goalContinueKey, "已切换会话，返回后可继续目标");
+    pendingGoalSettlement = false;
     clearGoalContinueTimer();
     queuePaused.set(true);
     turnBlocked = false;
+    goalTurnError = "";
     cancelPreparingSend = null;
     openSeq++;
     draftName.set("");
@@ -4073,7 +4082,7 @@ export function createWorkbench(
     chat.engineId.set(res.engineId);
     chat.runtimeId.set(useAcp ? null : (res.runtimeId ?? res.engineId ?? null));
     const resume = useAcp ? acpTurn : null;
-    if (resume && res.reused && res.engineId === resume.engineId && res.state.sessionId === resume.sessionId) {
+    if (resume && !Array.isArray(res.liveMessages) && res.reused && res.engineId === resume.engineId && res.state.sessionId === resume.sessionId) {
       timeline.set(resume.messages);
       chat.cursor.set(resume.cursor);
     } else {
@@ -4094,6 +4103,10 @@ export function createWorkbench(
     }
     chat.commands.set(res.commands ?? []);
     applyChatState(res.state);
+    if (useAcp) {
+      if (res.state.sessionId) connectedAcpSessions.set(new Map(connectedAcpSessions()).set(res.state.sessionId, res.engineId));
+      for (const event of res.events) applyEvent(event);
+    }
   }
 
   function attachEngine(
@@ -4101,6 +4114,7 @@ export function createWorkbench(
     sessionFile: string | null,
     acpSession: Session | null = null,
     historyLoadedAt?: number,
+    reuseOnly = false,
   ): Promise<boolean> {
     const acpToolId = acpSession ? acpSession.acpToolId : sessionFile ? undefined : draftToolId();
     const useAcp = !!acpSession || !!acpToolId;
@@ -4138,6 +4152,7 @@ export function createWorkbench(
               backend: "acp",
               ...(acpSession ? { sessionId: acpSession.id } : {}),
               ...(acpToolId ? { acpToolId } : {}),
+              ...(reuseOnly ? { reuseOnly: true } : {}),
             }
           : {
               backend: "pi",
@@ -4163,7 +4178,7 @@ export function createWorkbench(
         if (targetSessionId && !res.state.streaming && res.state.status === "ready") {
           markSessionCompleted(targetSessionId);
         }
-        if (!useAcp && res.reused) {
+        if (res.reused) {
           if (res.state.streaming) {
             if (Array.isArray(res.liveMessages)) {
               // 后端提供了本轮实时快照：直接拼接到时间线尾部，继续实时渲染后续增量。
@@ -4190,6 +4205,16 @@ export function createWorkbench(
       } catch (e) {
         job.error = errorMessage(e);
         if (seq === openSeq) {
+          if (reuseOnly && useAcp) {
+            if (acpSession) {
+              const next = new Map(connectedAcpSessions());
+              next.delete(acpSession.id);
+              connectedAcpSessions.set(next);
+              if (acpTurn?.sessionId === acpSession.id) acpTurn = null;
+            }
+            chat.status.set("idle");
+            return false;
+          }
           const message = job.error;
           chat.error.set(message);
           chat.status.set("error");
@@ -4484,7 +4509,8 @@ export function createWorkbench(
         const merged = mergeAssistantBlocks(placeholder?.blocks ?? [], rawBlocks);
         const errorText =
           typeof ev.errorMessage === "string" && ev.errorMessage.trim() ? ev.errorMessage : null;
-        if (errorText || ["error", "aborted", "cancelled", "refusal", "max_tokens", "length"].includes(String(ev.stopReason))) blockQueue();
+        const failure = errorText || goalFailure(String(ev.stopReason));
+        if (failure) blockQueue(failure);
         if (merged.length === 0) {
           if (placeholder) {
             const copy = list.slice();
@@ -4521,14 +4547,14 @@ export function createWorkbench(
         break;
       }
       case "stream_error": {
-        blockQueue();
-        pushNotice(String(ev.error ?? "模型输出失败"), "danger");
+        blockQueue(String(ev.error || "模型输出失败"));
+        pushNotice(goalTurnError, "danger");
         break;
       }
       case "notice": {
         // 开始状态只临时显示；手动命令由 RPC 结算，轮询可能晚于成功提示和历史刷新。
         if (ev.compacting === true || ev.manualCompaction === true) break;
-        if (ev.tone === "danger") blockQueue();
+        if (ev.tone === "danger") blockQueue(String(ev.text || "本轮执行出错"));
         pushNotice(String(ev.text ?? ""), String(ev.tone ?? "muted"));
         break;
       }
@@ -4572,9 +4598,10 @@ export function createWorkbench(
       }
       case "retry_end": {
         setRetryState(null);
+        if (ev.success === true) goalTurnError = "";
         if (ev.success === false) {
-          blockQueue();
           const finalError = String(ev.finalError ?? "").trim();
+          blockQueue(`重试失败：${finalError || "未知错误"}`);
           if (!chat.stopping() && finalError !== "Retry cancelled") {
             pushNotice(`重试失败：${finalError || "未知错误"}`, "danger");
           }
@@ -4595,7 +4622,7 @@ export function createWorkbench(
         break;
       }
       case "settled": {
-        if (ev.aborted || chat.stopping()) blockQueue();
+        if (ev.aborted || chat.stopping()) blockQueue(goalTurnError || "本轮生成被中止");
         finishTurn(false);
         if (ev.aborted) pushNotice("已停止生成", "muted");
         break;
@@ -4793,6 +4820,7 @@ export function createWorkbench(
     if (existing) {
       const map = { ...goals() };
       delete map[draftKey];
+      if (goalContinueKey === draftKey) goalContinueKey = `session:${id}`;
       map[`session:${id}`] = existing;
       goals.set(map);
       void api.setSessionGoal?.(id, existing).catch(() => undefined);
@@ -4865,7 +4893,7 @@ export function createWorkbench(
       const wasCompacting = runtimeCompacting();
       let settledReattached = false;
       const settled = res.events.some((ev) => ev.kind === "settled");
-      if (res.skipped || res.state.error) blockQueue();
+      if (res.skipped || res.state.error) blockQueue(res.state.error || "");
       if (res.skipped && !reattachedStreaming) reattachedLive = true;
       for (let i = 0; i < res.events.length; i++) {
         const ev = res.events[i];
@@ -4907,13 +4935,18 @@ export function createWorkbench(
       }
       const ended = !res.state.streaming && ["error", "stopped", "idle"].includes(res.state.status);
       if (ended) {
+        if (usesAcp()) {
+          const next = new Map(connectedAcpSessions());
+          next.delete(res.state.sessionId || selectedSessionId() || "");
+          connectedAcpSessions.set(next);
+          if (acpTurn?.sessionId === res.state.sessionId) acpTurn = null;
+        }
         const message = res.state.error || "会话连接已断开，请检查最后一条消息是否已送达";
         const reload = reattachedStreaming || reattachedLive || settledReattached;
         const activeKey = goalOwnerKey();
         const activeGoal = activeKey ? goals()[activeKey] : null;
         if (activeKey && activeGoal?.status === "active") {
-          clearGoalContinueTimer();
-          setGoalForKey(activeKey, transitionGoalPause(activeGoal, "会话连接断开，目标已自动暂停"));
+          pauseGoalWithReason(activeKey, message);
         }
         finishTurn(true);
         detachEngine();
@@ -4947,17 +4980,22 @@ export function createWorkbench(
         } else blockQueue();
       }
       // 消化整个批次后再放行一条；不能在 settled 回调中抢在退出/错误快照之前发送。
+      const ready = !res.state.streaming && chat.status() === "ready" && !chat.retry();
+      const key = goalOwnerKey();
+      if (key && currentGoal()?.status === "active" && goalContinueTimer === undefined) {
+        // 结算和就绪可能跨越多个轮询批次（例如模型正在重试）。
+        if (settled || settledReattached || wasStreaming || goalTurnError || res.events.some((ev) => ev.kind === "assistant_end")) {
+          pendingGoalSettlement = true;
+        }
+        if (pendingGoalSettlement && ready) {
+          pendingGoalSettlement = false;
+          settleGoalTurn(key, timeline(), true, settled);
+        }
+      }
       if (settled) {
         if (busy() || chat.status() !== "ready" || chat.retry()) blockQueue();
         void onSettled();
         if (!queuePaused() && queued().length) void resumeQueue();
-        handleGoalTurnSettled(seq, turnBlocked);
-      } else if (
-        (settledReattached || (!turnBlocked && (wasStreaming || res.events.some((ev) => ev.kind === "assistant_end")))) &&
-        !busy() && chat.status() === "ready" && !chat.error() && !chat.retry()
-      ) {
-        const key = goalOwnerKey();
-        if (key) recoverGoalCompletion(key, timeline());
       }
     } catch {
       // 轮询失败不打断界面；下一次继续。
@@ -5688,7 +5726,6 @@ export function createWorkbench(
     const submitted = sessionSends().get(id);
     // 只读会话（项目缺失/目录不存在/旧版归档/DSH）不拉起任何引擎；普通历史会话也延迟到用户输入再热启动。
     let historyLoadedAt: number | undefined;
-    let historyAcpHydrated = false;
 
     void (async () => {
       if (!hasFile && !hasArchive && !acpResumable) {
@@ -5710,10 +5747,6 @@ export function createWorkbench(
           selectedHistoryLoadedAt = historyLoadedAt;
           const res = await api.history(session.filePath, HISTORY_PAGE_SIZE, hasArchive ? session.archivePath : undefined, undefined, HISTORY_TURNS);
           if (seq !== historySeq || selectedSessionId() !== id) return;
-          historyAcpHydrated = !!(
-            res.acpState &&
-            ((res.acpState.models?.length ?? 0) > 0 || (res.acpState.configOptions?.length ?? 0) > 0)
-          );
           applyHistory(res);
         } catch (e) {
           if (seq !== historySeq || selectedSessionId() !== id) return;
@@ -5728,8 +5761,7 @@ export function createWorkbench(
         pushNotice("该 ACP 会话尚未建立本地归档，输入消息后将自动启动 ACP 运行时并恢复上下文。", "muted");
       }
       if (seq !== historySeq || selectedSessionId() !== id) return;
-      // 仅当该会话已有正在运行的后台运行时，才无感重连复用（不新起进程）；
-      // 缺少归档预设快照的旧 ACP 会话也自动连接一次以恢复原模型、思考与预设参数。
+      // 仅重挂已连接的运行时；缺少模型快照的旧归档也不能因浏览历史而启动 Agent。
       const existingRuntime = runtimeForSession(id);
       // 切回时不要再开一个进程去抢原来的冷启动。收到发送确认后再接实时快照。
       if (submitted && ownerReady && hasFile) {
@@ -5746,20 +5778,18 @@ export function createWorkbench(
         chat.preparing.set(false);
         timeline.set(timeline().filter((m) => m.id !== submitted.bubble.id));
         if (sent) await attachEngine(session.projectId, session.filePath, null, historyLoadedAt);
-      } else if (acpResumable && ownerReady && acpTurn?.sessionId === id) {
-        await attachEngine(session.projectId, null, session);
+      } else if (acpResumable && ownerReady && (connectedAcpSessions().has(id) || acpTurn?.sessionId === id)) {
+        await attachEngine(session.projectId, null, session, undefined, true);
         if (seq === historySeq) void pollOnce();
       } else if (existingRuntime && existingRuntime.alive !== false && existingRuntime.status !== "stopped") {
         if (hasFile && ownerReady) {
           await attachEngine(session.projectId, session.filePath, null, historyLoadedAt);
         } else if (acpResumable && ownerReady) {
-          await attachEngine(session.projectId, null, session);
+          await attachEngine(session.projectId, null, session, undefined, true);
         }
-      } else if (acpResumable && ownerReady && hasArchive && !historyAcpHydrated) {
-        await attachEngine(session.projectId, null, session);
       }
       if (seq === historySeq && !busy() && !chat.error() && !chat.retry()) {
-        recoverGoalCompletion(`session:${id}`, timeline());
+        settleGoalTurn(`session:${id}`, timeline());
       }
       if (seq === historySeq && drawerOpen()) {
         refreshFiles();
@@ -6017,6 +6047,11 @@ export function createWorkbench(
     recalled?: string,
     options?: { internalGoal?: boolean },
   ) {
+    const rejectDestination = (reason: string) => {
+      const key = goalOwnerKey();
+      if (options?.internalGoal && key) pauseGoalWithReason(key, reason);
+      else showToast(reason, "danger");
+    };
     const original = item?.text ?? recalled ?? draft();
     const attached = item?.images ?? (recalled === undefined ? images() : []);
     const text = original.trim();
@@ -6046,11 +6081,11 @@ export function createWorkbench(
     const projectId = selectedProjectId();
     const selectedProject = projects().find((item) => item.id === projectId);
     if (!projectId || !selectedProject) {
-      showToast(view() === "session" ? "所属项目已不在当前工作区，当前会话只读" : "请先选择项目", "danger");
+      rejectDestination(view() === "session" ? "所属项目已不在当前工作区，当前会话只读" : "请先选择项目");
       return;
     }
     if (selectedProject.exists === false && selectedProject.kind !== "chat") {
-      showToast("项目目录不存在，无法发送消息", "danger");
+      rejectDestination("项目目录不存在，无法发送消息");
       return;
     }
     if (sendBlocked()) return;
@@ -6070,7 +6105,7 @@ export function createWorkbench(
       const piOk = !!session && (session.backend === "pi" || session.source === "pi") && !!session.filePath;
       const acpOk = !!session && session.backend === "acp" && !!session.acpResumable;
       if (!piOk && !acpOk) {
-        showToast("该会话不可续聊，请新建会话", "danger");
+        rejectDestination("该会话不可续聊，请新建会话");
         return;
       }
       if (acpOk && session) targetAcp = session;
@@ -6093,6 +6128,11 @@ export function createWorkbench(
       queuePaused.set(false);
     } else if (recalled === undefined) drafts.clear();
     turnBlocked = false;
+    goalTurnError = "";
+    if (!compactMatch) {
+      clearGoalContinueTimer();
+      pendingGoalSettlement = false;
+    }
     sendSeq++;
     if (compactMatch) manualCompacting.set(true);
     else chat.sending.set(true);
@@ -6131,14 +6171,14 @@ export function createWorkbench(
       if (chat.lastSend()?.key === localId) chat.lastSend.set(null);
       timeline.set(timeline().filter((m) => m.id !== localId));
     };
-    const restore = () => {
+    const sendingGoal = currentGoal();
+    const restore = (reason = "") => {
       if (attempt.confirmed) return;
       if (cancelPreparingSend === cancelSend) cancelPreparingSend = null;
       if (options?.internalGoal) {
-        const activeKey = goalOwnerKey();
-        const activeGoal = activeKey ? goals()[activeKey] : null;
-        if (activeKey && activeGoal?.status === "active") {
-          setGoalForKey(activeKey, transitionGoalPause(activeGoal, "目标消息发送失败，已自动暂停"));
+        const key = attempt.owner.replace(/^new:/, "draft:");
+        if (sendingGoal && goals()[key]?.resumedAt === sendingGoal.resumedAt && goals()[key]?.id === sendingGoal.id) {
+          pauseGoalWithReason(key, reason || (seq === openSeq && chat.error()) || "目标消息未能发送，请检查会话后继续");
         }
       } else if (item) {
         drafts.requeue(attempt.owner, item);
@@ -6326,6 +6366,7 @@ export function createWorkbench(
         if (turn && (job || pendingSend === attempt)) {
           // ACP 成功写入后已产生 agent_start / assistant_start，不会再回送 user_message。
           acpTurn = turn;
+          connectedAcpSessions.set(new Map(connectedAcpSessions()).set(turn.sessionId, turn.engineId));
           attempt.confirmed = true;
           if (seq === openSeq) void pollOnce();
         }
@@ -6336,7 +6377,7 @@ export function createWorkbench(
       }
     } catch (e) {
       const stopped = compactMatch && seq === openSeq && chat.stopping();
-      if (!cancelled) restore();
+      if (!cancelled) restore(errorMessage(e));
       if (!cancelled && sessionId && seq !== openSeq && !attempt.confirmed) markSessionFailed(sessionId);
       if (stopped) showToast("已取消上下文压缩", "info");
       else if (!cancelled && (seq === openSeq || job) && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger", destination);
@@ -6351,7 +6392,7 @@ export function createWorkbench(
   }
 
   function hasLiveAgent(sessionId: string): boolean {
-    if (runtimeForSession(sessionId) || sessionSends().has(sessionId)) return true;
+    if (connectedAcpSessions().has(sessionId) || runtimeForSession(sessionId) || sessionSends().has(sessionId)) return true;
     if (selectedSessionId() !== sessionId || view() !== "session") return false;
     return (
       chat.preparing() ||
@@ -6364,6 +6405,14 @@ export function createWorkbench(
   /** 关闭指定会话的 Agent 运行时；只影响该会话，不波及后台其他会话。 */
   async function closeSessionRuntime(session: Session | null): Promise<void> {
     if (session) sessionSends().get(session.id)?.cancel?.();
+    if (session?.backend === "acp") {
+      await api.chatClose({ backend: "acp", sessionId: session.id });
+      const next = new Map(connectedAcpSessions());
+      next.delete(session.id);
+      connectedAcpSessions.set(next);
+      if (acpTurn?.sessionId === session.id) acpTurn = null;
+      return;
+    }
     const runtime = session ? runtimeForSession(session.id) : null;
     if (runtime) {
       await api.chatClose({ runtimeId: runtime.runtimeId }).catch(() => undefined);
@@ -6548,13 +6597,18 @@ export function createWorkbench(
       if (chat.runtimeId() !== null && closed.includes(chat.runtimeId()!)) {
         detachEngine();
       }
+      const acp = await api.chatClose({ backend: "acp", allIdle: true, keepActive: keepActive && usesAcp() });
+      const closedAcp = Array.isArray(acp.closed) ? acp.closed : [];
+      connectedAcpSessions.set(new Map([...connectedAcpSessions()].filter(([, id]) => !closedAcp.includes(id))));
+      if (usesAcp() && chat.engineId() !== null && closedAcp.includes(chat.engineId()!)) detachEngine();
       await refreshRuntimes();
-      if (closed.length > 0) {
-        showToast(`已释放 ${closed.length} 个空闲后台进程`, "success");
+      const count = closed.length + closedAcp.length;
+      if (count > 0) {
+        showToast(`已释放 ${count} 个空闲后台进程`, "success");
       } else {
         showToast("当前没有可释放的空闲后台进程", "info");
       }
-      return closed.length;
+      return count;
     } catch (e) {
       showToast(`释放空闲进程失败：${errorMessage(e)}`, "danger");
       return 0;
@@ -6562,7 +6616,7 @@ export function createWorkbench(
   }
 
   async function stop(skipGoalPause = false) {
-    clearGoalContinueTimer(!skipGoalPause);
+    clearGoalContinueTimer();
     if (!skipGoalPause) {
       const key = goalOwnerKey();
       const existing = key ? goals()[key] : null;
@@ -7235,6 +7289,47 @@ export function createWorkbench(
     await loadEditorTabData(tab.id, tab.absolutePath || tab.requestPath, tab.relativePath);
   }
 
+  async function openAppDir(kind: AppDirectoryKind): Promise<boolean> {
+    const labelMap: Record<AppDirectoryKind, string> = {
+      data: "数据目录",
+      install: "安装目录",
+      legacyData: "旧版数据目录",
+      piAgent: "pi 配置目录",
+    };
+    const label = labelMap[kind] ?? "目录";
+    const fallbackPath = (): string => {
+      if (kind === "data") return settings()?.paths.stateDir || info()?.stateDir || "";
+      if (kind === "install") return settings()?.paths.installDir || info()?.installDir || "";
+      if (kind === "legacyData") return settings()?.paths.legacyDataDir || info()?.dataDir || "";
+      if (kind === "piAgent") return settings()?.paths.piAgentDir || info()?.piAgentDir || "";
+      return "";
+    };
+    if (api.openAppDir) {
+      try {
+        await api.openAppDir(kind);
+        return true;
+      } catch (e) {
+        const msg = errorMessage(e);
+        if (!msg.includes("未知 route")) {
+          showToast(`打开${label}失败：${msg}`, "danger");
+          return false;
+        }
+      }
+    }
+    const targetPath = fallbackPath().trim();
+    if (targetPath && api.openInEditor) {
+      try {
+        await api.openInEditor({ editorId: "file-manager", path: targetPath });
+        return true;
+      } catch (e) {
+        showToast(`打开${label}失败：${errorMessage(e)}`, "danger");
+        return false;
+      }
+    }
+    showToast(`当前运行基座暂不支持打开${label}，请先更新或重建基座`, "danger");
+    return false;
+  }
+
   async function openTargetInEditor(
     target: EditorOpenTarget,
     options?: { editorId?: string; forceAsk?: boolean },
@@ -7680,6 +7775,7 @@ export function createWorkbench(
     setDefaultEditorId,
     setEditorOpenMode,
     openTargetInEditor,
+    openAppDir,
     openFileLink,
     openFileInDrawer,
     closeEditorPicker,

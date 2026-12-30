@@ -19,7 +19,7 @@ function fixture(t) {
 }
 
 test("热更包文件名不含空格，避免更新器拒绝 URI", () => {
-  assert.equal(packageFileName({ name: "PiDeck NSH" }, "0.1.0", 11), "PiDeck-NSH-0.1.0-b11.nshpkg");
+  assert.equal(packageFileName({ name: "PiDeck Dev" }, "0.1.0", 11), "PiDeck-Dev-0.1.0-b11.nshpkg");
   assert.equal(packageFileName({}, "0.1.0", 1), "PiDeck-0.1.0-b1.nshpkg");
 });
 
@@ -35,7 +35,7 @@ test("b13 新增 crypto 时阻止归档和 build 推进，重打基座后同一 
   const state = join(root, "state.json");
   const previous = JSON.stringify({ lastBuild: 12, packages: [], shells: [] });
   writeFileSync(state, previous);
-  writeFileSync(join(root, "nsh.json"), JSON.stringify({ name: "PiDeck NSH", version: "0.1.0" }));
+  writeFileSync(join(root, "nsh.json"), JSON.stringify({ name: "PiDeck Dev", version: "0.1.0" }));
   for (const name of ["manifest.secret", "release.secret", "release.cert"]) writeFileSync(join(root, name), "test");
   // 只替换 NSH 子进程，保留真实的清单读取、归档和 build 记账。
   const nsh = t.mock.method(childProcess, "spawnSync", (_, args) => {
@@ -57,7 +57,7 @@ test("b13 新增 crypto 时阻止归档和 build 推进，重打基座后同一 
     keysDir: root, feedDir: root, outDir, previousPackages: [],
     checkPackage: (pkg) => checkRuntimeParts(parts, pkg),
   }, root);
-  const archived = join(root, "history/packages/PiDeck-NSH-0.1.0-b13.nshpkg");
+  const archived = join(root, "history/packages/PiDeck-Dev-0.1.0-b13.nshpkg");
   assert.throws(() => publish(["editor"]), /build 13.*crypto.*local-updater\.mjs base/);
   assert.equal(readFileSync(state, "utf8"), previous);
   assert.equal(existsSync(archived), false);
@@ -69,6 +69,8 @@ test("b13 新增 crypto 时阻止归档和 build 推进，重打基座后同一 
 test("基座和热更必须明确授权应用重启，windows 不能替代 application", () => {
   const config = JSON.parse(readFileSync(join(import.meta.dirname, "../nsh.json"), "utf8"));
   assert.equal(config.capabilities.application, true);
+  assert.equal(config.name, "PiDeck");
+  assert.equal(config.window.title, "PiDeck");
 });
 
 test("基座打包副本包含 Rust 编译时嵌入的 mobile-web", (t) => {
@@ -86,6 +88,11 @@ test("基座打包副本包含 Rust 编译时嵌入的 mobile-web", (t) => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /缺少更新签名密钥/);
   assert.equal(readFileSync(join(root, ".nsh-update-feed/app/mobile-web/index.html"), "utf8"), "fixture");
+  const config = JSON.parse(readFileSync(join(root, ".nsh-update-feed/app/nsh.json"), "utf8"));
+  assert.equal(config.name, "PiDeck Dev");
+  assert.equal(config.window.title, "PiDeck Dev");
+  assert.equal(config.id, "com.ayuayue.pideck-nsh.local");
+  assert.equal(config.updater.url, "http://127.0.0.1:4173/latest.json");
 });
 
 test("serve 在启动服务前拒绝旧基座、过期记录和已有的不兼容清单", (t) => {
@@ -120,19 +127,20 @@ test("serve 在启动服务前拒绝旧基座、过期记录和已有的不兼�
 });
 
 // 单独的更新目录与进程替身，避免触碰真实 PiDeck。
-async function stagedBase(t) {
+async function stagedBase(t, oldName = "PiDeck Dev", newName = "PiDeck Dev") {
   const root = fixture(t);
   const scripts = join(root, "scripts");
   const home = join(root, ".nsh-update-feed");
   const live = join(home, "windows");
   const next = `${live}.pending`;
   const keys = join(root, ".nsh-updater-keys/local");
-  const resources = join(next, "PiDeck NSH/nsh");
-  const exe = join("PiDeck NSH", "PiDeck NSH.exe");
-  for (const dir of [scripts, keys, join(home, "local"), join(live, "PiDeck NSH"), join(resources, "assets")]) mkdirSync(dir, { recursive: true });
+  const resources = join(next, newName, "nsh");
+  const exe = join(newName, `${newName}.exe`);
+  const oldExe = join(oldName, `${oldName}.exe`);
+  for (const dir of [scripts, keys, join(home, "local"), join(live, oldName), join(resources, "assets")]) mkdirSync(dir, { recursive: true });
   for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(scripts, file));
   for (const file of ["manifest.pub", "root.pub"]) writeFileSync(join(keys, file), "fixture");
-  writeFileSync(join(live, exe), "old");
+  writeFileSync(join(live, oldExe), "old");
   writeFileSync(join(next, exe), "new");
   writeFileSync(join(next, "base-runtime.json"), JSON.stringify({ sha256: createHash("sha256").update("new").digest("hex"), parts: ["editor"] }));
   writeFileSync(join(resources, "bundle.nshc"), "bundle");
@@ -149,8 +157,23 @@ async function stagedBase(t) {
     close: token => { calls.push(`close ${token}`); },
     launch: () => { calls.push(`launch ${readFileSync(join(live, exe), "utf8")}`); },
   };
-  return { home, live, next, exe, resources, calls, actions, switchBase };
+  return { home, live, next, exe, oldExe, resources, calls, actions, switchBase };
 }
+
+test("旧名称基座可切换到 PiDeck Dev，并保留旧版用于回退", async t => {
+  const { live, exe, oldExe, actions, calls, switchBase } = await stagedBase(t, "PiDeck NSH");
+  await switchBase(actions);
+  assert.deepEqual(calls, ["confirm", "close 123:456", "launch new"]);
+  assert.equal(readFileSync(join(live, exe), "utf8"), "new");
+  assert.equal(readFileSync(join(`${live}.previous`, oldExe), "utf8"), "old");
+  assert.equal(existsSync(join(live, oldExe)), false);
+});
+
+test("更名前已打好的待切换包仍可重试，不要求重新编译", async t => {
+  const { live, exe, actions, switchBase } = await stagedBase(t, "PiDeck NSH", "PiDeck NSH");
+  await switchBase({ ...actions, running: () => "" });
+  assert.equal(readFileSync(join(live, exe), "utf8"), "new");
+});
 
 test("取消或退出超时保留新包，重试切换后重开原先运行的开发版", async t => {
   const { live, next, exe, actions, calls, switchBase } = await stagedBase(t);
@@ -165,10 +188,10 @@ test("取消或退出超时保留新包，重试切换后重开原先运行的�
   assert.equal(existsSync(next), false);
 });
 
-test("新版进程创建失败恢复旧目录，保留完整新包供重试", async t => {
-  const { live, next, exe, actions, switchBase } = await stagedBase(t);
+test("更名后新版进程创建失败恢复旧名称目录，保留完整新包供重试", async t => {
+  const { live, next, exe, oldExe, actions, switchBase } = await stagedBase(t, "PiDeck NSH");
   await assert.rejects(switchBase({ ...actions, launch: async () => { throw new Error("spawn failed"); } }), /恢复旧目录/);
-  assert.equal(readFileSync(join(live, exe), "utf8"), "old");
+  assert.equal(readFileSync(join(live, oldExe), "utf8"), "old");
   assert.equal(readFileSync(join(next, exe), "utf8"), "new");
   await switchBase({ ...actions, running: () => "" });
   assert.equal(readFileSync(join(live, exe), "utf8"), "new");
@@ -234,6 +257,24 @@ test("开发版快捷方式直达本地 EXE，重打可复用且不覆盖其他�
   assert.deepEqual(readFileSync(path), original);
   assert.throws(() => createDevShortcut(join(desktop, "other.exe"), desktop), /different target/);
   assert.deepEqual(readFileSync(path), original);
+});
+
+test("更名时只更新本次替换基座的受管快捷方式", { skip: process.platform !== "win32" }, t => {
+  const desktop = fixture(t);
+  const oldExe = join(desktop, "PiDeck NSH", "PiDeck NSH.exe");
+  const exe = join(desktop, "PiDeck Dev", "PiDeck Dev.exe");
+  for (const name of ["PiDeck NSH", "PiDeck Dev"]) mkdirSync(join(desktop, name));
+  writeFileSync(oldExe, "old");
+  writeFileSync(exe, "new");
+  const link = join(desktop, "PiDeck Dev.lnk");
+  createDevShortcut(oldExe, desktop);
+  assert.throws(() => createDevShortcut(exe, desktop), /different target/);
+  createDevShortcut(exe, desktop, oldExe);
+  const updated = readFileSync(link);
+  createDevShortcut(exe, desktop);
+  assert.deepEqual(readFileSync(link), updated);
+  assert.throws(() => createDevShortcut(join(desktop, "other.exe"), desktop, oldExe), /different target/);
+  assert.deepEqual(readFileSync(link), updated);
 });
 
 test("更新源切换失败会恢复旧清单，成功后使用新清单", (t) => {

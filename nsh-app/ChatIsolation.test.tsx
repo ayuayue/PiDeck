@@ -2076,7 +2076,7 @@ test("关闭空闲标签页释放对应运行时，流式运行中标签关闭�
     }),
     chatClose: async (target) => {
       closedTargets.push((target ?? {}) as Record<string, unknown>);
-      return { ok: true, closed: target?.allIdle ? [11] : target?.runtimeId ? [target.runtimeId] : [] };
+      return { ok: true, closed: target?.allIdle && target.backend !== "acp" ? [11] : target?.runtimeId ? [target.runtimeId] : [] };
     },
   });
   try {
@@ -2098,5 +2098,6 @@ test("关闭空闲标签页释放对应运行时，流式运行中标签关闭�
     const count = await wb.releaseIdleAgents(false);
     expect(count).toBe(1);
     expect(closedTargets[1]).toEqual({ allIdle: true, keepActive: false });
+    expect(closedTargets[2]).toEqual({ backend: "acp", allIdle: true, keepActive: false });
   } finally { wb.goHome(); }
 });

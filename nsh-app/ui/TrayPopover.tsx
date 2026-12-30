@@ -4,17 +4,20 @@ import {
   ChevronRight,
   CircleStop,
   Folder,
+  FolderOpen,
   MessageSquarePlus,
   Moon,
+  PackageCheck,
   Power,
   RefreshCw,
   Search,
   Settings,
   Sun,
+  Terminal,
 } from "nsh-icon-lucide";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
-import type { Project, Session } from "./api";
+import type { AppDirectoryKind, Project, Session } from "./api";
 import { Icon } from "./icon";
 import {
   CONTROL,
@@ -162,8 +165,10 @@ export function estimateTrayPopoverHeight(sessionCount: number, projectCount: nu
   const sessionsBody = sessionCount > 0 ? sessionCount * 56 + (sessionCount - 1) * TRAY_SPACING.atom : 48;
   const sessionsSection = sessionsHeader + TRAY_SPACING.cluster + sessionsBody;
   const projectsSection = projectCount > 0 ? 20 + TRAY_SPACING.cluster + (projectCount > 2 ? 64 : 28) : 0;
-  const bodySectionsGap = projectsSection > 0 ? TRAY_SPACING.section * 2 : TRAY_SPACING.section;
-  const body = TRAY_SPACING.shellPadY * 2 + quickActions + sessionsSection + projectsSection + bodySectionsGap;
+  const dirsSection = 20 + TRAY_SPACING.cluster + CONTROL.sm;
+  const bodySectionsGap = projectsSection > 0 ? TRAY_SPACING.section * 3 : TRAY_SPACING.section * 2;
+  const body =
+    TRAY_SPACING.shellPadY * 2 + quickActions + sessionsSection + projectsSection + dirsSection + bodySectionsGap;
   const footer = 48;
   return Math.ceil((header + body + footer) / 4) * 4;
 }
@@ -249,6 +254,65 @@ function QuickActionTile(props: {
         }}
       >
         {props.subtitle}
+      </Text>
+    </View>
+  );
+}
+
+function DirectoryChip(props: {
+  p: Palette;
+  testID: string;
+  icon: typeof FolderOpen;
+  label: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  return (
+    <View
+      testID={props.testID}
+      role="button"
+      focusable
+      accessible
+      accessibilityLabel={props.accessibilityLabel}
+      onPress={props.onPress}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        height: CONTROL.sm,
+        paddingHorizontal: SPACE.sm,
+        borderRadius: RADIUS.control,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        borderColor: props.p.hairlineStrong,
+        backgroundColor: props.p.canvas,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: TRAY_SPACING.atom,
+        cursor: "pointer",
+        ...EASE_OUT,
+      }}
+      hoverStyle={{
+        backgroundColor: props.p.ash,
+        borderColor: props.p.hairlineBold,
+      }}
+      focusVisibleStyle={{
+        borderColor: props.p.brand,
+        backgroundColor: props.p.ashHover,
+      }}
+    >
+      <Icon icon={props.icon} size={12} style={{ color: props.p.graphite }} />
+      <Text
+        style={{
+          fontFamily: FONT_SANS,
+          fontSize: TYPE.caption,
+          lineHeight: 16,
+          fontWeight: 500,
+          color: props.p.charcoal,
+          numberOfLines: 1,
+        }}
+      >
+        {props.label}
       </Text>
     </View>
   );
@@ -402,6 +466,12 @@ export function TrayPopover(props: {
     runAndDismiss(() => {
       actions.showMainWindow();
       wb.startNewSessionFor(project.id);
+    });
+  }
+
+  function handleOpenAppDir(kind: AppDirectoryKind) {
+    runAndDismiss(() => {
+      void wb.openAppDir(kind);
     });
   }
 
@@ -930,6 +1000,52 @@ export function TrayPopover(props: {
             </View>
           )}
         </If>
+
+        {/* Section D: 本地目录快捷入口 */}
+        <View testID="tray-dirs-section" style={{ gap: TRAY_SPACING.cluster }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: TRAY_SPACING.cluster }}>
+            <Text
+              style={{
+                fontFamily: FONT_SANS,
+                fontSize: TYPE.micro,
+                lineHeight: 16,
+                fontWeight: 600,
+                color: p().graphite,
+              }}
+            >
+              本地目录
+            </Text>
+            <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.micro, lineHeight: 16, color: p().mist }}>
+              文件管理器打开
+            </Text>
+          </View>
+          <View testID="tray-dirs-list" style={{ flexDirection: "row", gap: TRAY_SPACING.cluster }}>
+            <DirectoryChip
+              p={p()}
+              testID="tray-dir-data"
+              icon={FolderOpen}
+              label="数据目录"
+              accessibilityLabel="打开数据目录"
+              onPress={() => handleOpenAppDir("data")}
+            />
+            <DirectoryChip
+              p={p()}
+              testID="tray-dir-install"
+              icon={PackageCheck}
+              label="安装目录"
+              accessibilityLabel="打开安装目录"
+              onPress={() => handleOpenAppDir("install")}
+            />
+            <DirectoryChip
+              p={p()}
+              testID="tray-dir-pi"
+              icon={Terminal}
+              label="pi 配置"
+              accessibilityLabel="打开 pi 配置目录"
+              onPress={() => handleOpenAppDir("piAgent")}
+            />
+          </View>
+        </View>
       </View>
 
       {/* Zone 3: 底部实用工具栏 */}

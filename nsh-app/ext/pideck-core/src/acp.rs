@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::settings::{self, AcpToolConfig};
+use crate::store::compact_title;
 
 const MAX_EVENT_BUFFER: usize = 4000;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -44,16 +45,6 @@ fn now_ms() -> f64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as f64)
         .unwrap_or(0.0)
-}
-
-fn compact_title(text: &str) -> String {
-    let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.chars().count() <= 48 {
-        return collapsed;
-    }
-    let mut out: String = collapsed.chars().take(48).collect();
-    out.push('…');
-    out
 }
 
 fn truncate_chars(text: &str, max: usize) -> String {
@@ -1887,9 +1878,10 @@ fn prepare(body: &Value, state_dir: &Path, session_id: Option<&str>, catalog: Op
 /// ACP 桌面引擎独立于 pi 的运行时池，不能参与 pi 的回收或定向操作。
 pub(super) fn notification_runtime() -> Option<Value> {
     let engine = desktop()?;
+    let alive = engine.alive();
     let s = engine.shared.lock().unwrap();
     Some(json!({
-        "runtimeId": engine.id, "backend": "acp", "projectId": engine.project_id,
+        "runtimeId": engine.id, "backend": "acp", "projectId": engine.project_id, "alive": alive,
         "sessionId": s.session_id, "status": s.status, "streaming": s.streaming,
         "attention": s.attention(),
     }))
@@ -1979,7 +1971,12 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>, learning: 
 }
 
 pub fn send(body: &Value) -> Result<Value, String> {
-    send_for(desktop().ok_or("还没有打开 ACP 会话")?, body)
+    let engine = if let Some(id) = body["runtimeId"].as_u64().filter(|_| body["backend"] == "acp") {
+        remote::desktop_by_id(id)
+    } else {
+        desktop()
+    };
+    send_for(engine.ok_or("原 ACP 会话已关闭，请重新打开")?, body)
 }
 
 fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
@@ -2416,6 +2413,10 @@ pub fn sync() -> Result<Value, String> {
 pub fn close() -> Result<Value, String> {
     shutdown_current();
     Ok(json!({ "ok": true }))
+}
+
+pub fn close_target(body: &Value) -> Result<Value, String> {
+    Ok(json!({ "ok": true, "closed": remote::close_desktop(body) }))
 }
 
 // ---------------------------------------------------------------------------

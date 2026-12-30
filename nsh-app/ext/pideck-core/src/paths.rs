@@ -30,6 +30,63 @@ pub fn pi_sessions_dir() -> PathBuf {
     pi_agent_dir().join("sessions")
 }
 
+/// 解析应用安装目录（纯函数，供运行时与单元测试复用）。
+/// - Linux AppImage 优先取 `APPIMAGE` 所在目录；
+/// - macOS `.app/Contents/MacOS/<bin>` 取 `.app` 所在的父目录（如 `/Applications`），避免打开时误启动应用包；
+/// - 其他平台取当前可执行文件所在目录。
+pub fn install_dir_from_exe(exe: &std::path::Path, appimage: Option<&str>) -> PathBuf {
+    if let Some(raw) = appimage.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(parent) = std::path::Path::new(raw).parent() {
+            if !parent.as_os_str().is_empty() {
+                return parent.to_path_buf();
+            }
+        }
+    }
+
+    if let Some(bin_dir) = exe.parent() {
+        let is_macos_bundle_bin = bin_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("MacOS"))
+            && bin_dir
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case("Contents"))
+            && bin_dir
+                .parent()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.extension())
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("app"));
+        if is_macos_bundle_bin {
+            if let Some(apps_dir) = bin_dir
+                .parent()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.parent())
+            {
+                if !apps_dir.as_os_str().is_empty() {
+                    return apps_dir.to_path_buf();
+                }
+            }
+        }
+        if !bin_dir.as_os_str().is_empty() {
+            return bin_dir.to_path_buf();
+        }
+    }
+
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+/// 当前应用的安装目录。
+pub fn install_dir() -> PathBuf {
+    let appimage = std::env::var("APPIMAGE").ok();
+    match std::env::current_exe() {
+        Ok(exe) => install_dir_from_exe(&exe, appimage.as_deref()),
+        Err(_) => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    }
+}
+
 /// 与 pi 的 getDefaultSessionDirPath 一致：只替换路径分隔符和冒号，保留项目名本身。
 pub fn session_dir_name_for_path(path: &str) -> String {
     let trimmed = path.trim_end_matches(['\\', '/']);
@@ -157,6 +214,27 @@ mod tests {
     fn state_dir_respects_explicit_override() {
         let path = state_dir_with(|key| (key == "PIDECK_NSH_STATE_DIR").then(|| "portable".into()));
         assert_eq!(path, PathBuf::from("portable"));
+    }
+
+    #[test]
+    fn install_dir_handles_windows_macos_bundle_and_appimage() {
+        let win = install_dir_from_exe(
+            std::path::Path::new(r"C:\Program Files\PiDeck NSH\PiDeck NSH.exe"),
+            None,
+        );
+        assert_eq!(win, PathBuf::from(r"C:\Program Files\PiDeck NSH"));
+
+        let mac = install_dir_from_exe(
+            std::path::Path::new("/Applications/PiDeck.app/Contents/MacOS/PiDeck"),
+            None,
+        );
+        assert_eq!(mac, PathBuf::from("/Applications"));
+
+        let appimage = install_dir_from_exe(
+            std::path::Path::new("/tmp/.mount_PiDeck123/usr/bin/pideck"),
+            Some("/home/alice/Apps/PiDeck-0.1.0.AppImage"),
+        );
+        assert_eq!(appimage, PathBuf::from("/home/alice/Apps"));
     }
 
     #[cfg(target_os = "windows")]

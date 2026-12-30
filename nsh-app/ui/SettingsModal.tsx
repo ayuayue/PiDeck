@@ -38,6 +38,7 @@ import type {
   AcpImportReport,
   AcpPresetInfo,
   AcpToolInfo,
+  AppDirectoryKind,
   ImportReport,
   ImportScanResponse,
   ImportSessionSummary,
@@ -2765,16 +2766,20 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 <View>
                   <SectionTitle p={p} title="本地存储位置" desc="本地数据单独存储，不会修改旧版 PiDeck 的数据" />
                   <Card p={p}>
-                    {[
-                      ["状态目录", data()?.paths.stateDir ?? "—"],
-                      ["设置文件", data()?.paths.settingsFile ?? "—"],
-                      ["工作区数据", data()?.paths.workspaceFile ?? "—"],
-                      ["内容索引", data()?.paths.indexFile ?? "—"],
-                      ["ACP 会话归档", data()?.paths.acpArchiveDir ?? "—"],
-                      ["导入登记表", data()?.paths.importCatalogFile ?? "—"],
-                      ["导入副本目录", data()?.paths.importsDir ?? "—"],
-                      ["旧版 PiDeck 数据（只读）", data()?.paths.legacyDataDir ?? "—"],
-                    ].map(([label, value], index, list) => (
+                    {(
+                      [
+                        ["状态目录", data()?.paths.stateDir ?? "—", "data"],
+                        ["安装目录", data()?.paths.installDir ?? wb.info()?.installDir ?? "—", "install"],
+                        ["pi 配置目录", data()?.paths.piAgentDir ?? wb.info()?.piAgentDir ?? "—", "piAgent"],
+                        ["设置文件", data()?.paths.settingsFile ?? "—", null],
+                        ["工作区数据", data()?.paths.workspaceFile ?? "—", null],
+                        ["内容索引", data()?.paths.indexFile ?? "—", null],
+                        ["ACP 会话归档", data()?.paths.acpArchiveDir ?? "—", null],
+                        ["导入登记表", data()?.paths.importCatalogFile ?? "—", null],
+                        ["导入副本目录", data()?.paths.importsDir ?? "—", null],
+                        ["旧版 PiDeck 数据（只读）", data()?.paths.legacyDataDir ?? "—", "legacyData"],
+                      ] as Array<[string, string, AppDirectoryKind | null]>
+                    ).map(([label, value, dirKind], index) => (
                       <View
                         style={{
                           flexDirection: "row",
@@ -2788,6 +2793,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       >
                         <Text style={{ width: 150, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{label}</Text>
                         <Text style={{ flex: 1, minWidth: 0, fontSize: 11, lineHeight: 15, color: p.charcoal, fontFamily: FONT_MONO, numberOfLines: 1 }}>{value}</Text>
+                        {dirKind ? (
+                          <Btn
+                            p={p}
+                            small
+                            tone="ghost"
+                            icon={FolderOpen}
+                            label="打开"
+                            accessibilityLabel={`打开${label}`}
+                            onPress={() => void wb.openAppDir(dirKind)}
+                          />
+                        ) : null}
                       </View>
                     ))}
                   </Card>
@@ -3346,8 +3362,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 <View>
                   <SectionTitle p={p} title="运行环境" />
                   <Card p={p}>
-                    <Row p={p} title="状态目录" desc={wb.info()?.stateDir ?? data()?.paths.stateDir ?? "—"} />
-                    <Row p={p} title="旧版 PiDeck 数据（只读复用）" desc={data()?.paths.legacyDataDir ?? wb.info()?.dataDir ?? "—"} last />
+                    <Row p={p} title="状态目录" desc={wb.info()?.stateDir ?? data()?.paths.stateDir ?? "—"}>
+                      <Btn p={p} small tone="outline" icon={FolderOpen} label="打开" accessibilityLabel="打开状态目录" onPress={() => void wb.openAppDir("data")} />
+                    </Row>
+                    <Row p={p} title="安装目录" desc={wb.info()?.installDir ?? data()?.paths.installDir ?? "—"}>
+                      <Btn p={p} small tone="outline" icon={FolderOpen} label="打开" accessibilityLabel="打开安装目录" onPress={() => void wb.openAppDir("install")} />
+                    </Row>
+                    <Row p={p} title="旧版 PiDeck 数据（只读复用）" desc={data()?.paths.legacyDataDir ?? wb.info()?.dataDir ?? "—"} last>
+                      <Btn p={p} small tone="outline" icon={FolderOpen} label="打开" accessibilityLabel="打开旧版数据目录" onPress={() => void wb.openAppDir("legacyData")} />
+                    </Row>
                   </Card>
                 </View>
 

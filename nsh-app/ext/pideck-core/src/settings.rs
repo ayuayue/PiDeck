@@ -785,6 +785,8 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
         },
         "paths": {
             "stateDir": state_dir.to_string_lossy(),
+            "installDir": crate::paths::install_dir().to_string_lossy(),
+            "piAgentDir": crate::paths::pi_agent_dir().to_string_lossy(),
             "settingsFile": state_file(state_dir).to_string_lossy(),
             "workspaceFile": state_dir.join("nsh-workspace.json").to_string_lossy(),
             "indexFile": state_dir.join("session-index.nsh.json").to_string_lossy(),

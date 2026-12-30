@@ -6,6 +6,7 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use crate::store::compact_title;
 
 const CACHE_FILE: &str = "session-index.nsh.json";
 const MAX_CONTENT_CHARS: usize = 320_000;
@@ -154,16 +155,6 @@ fn modified_ms(meta: &std::fs::Metadata) -> f64 {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as f64)
         .unwrap_or(0.0)
-}
-
-fn compact_title(text: &str) -> String {
-    let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.chars().count() <= 48 {
-        return collapsed;
-    }
-    let mut out: String = collapsed.chars().take(48).collect();
-    out.push('…');
-    out
 }
 
 fn collect_jsonl(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {

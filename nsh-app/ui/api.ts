@@ -5,12 +5,16 @@ import type { ScheduleAction, ScheduledTask } from "./schedules";
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
+export type AppDirectoryKind = "data" | "install" | "legacyData" | "piAgent";
+
 export interface AppInfo {
   name: string;
   mode: string;
   version: string;
   dataDir: string;
   stateDir?: string;
+  installDir?: string;
+  piAgentDir?: string;
   projectsFile: string;
   catalogFile: string;
   workspaceFile?: string;
@@ -814,6 +818,8 @@ export interface LocalImageData {
 
 export interface SettingsPaths {
   stateDir: string;
+  installDir?: string;
+  piAgentDir?: string;
   settingsFile: string;
   workspaceFile: string;
   indexFile: string;
@@ -963,8 +969,8 @@ export interface MemoryItem {
 export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[] }
 
 export interface PideckApi {
-  schedules(action: ScheduleAction): Promise<ScheduledTask[]>;
   memory(action: MemoryAction): Promise<MemoryState>;
+  schedules(action: ScheduleAction): Promise<ScheduledTask[]>;
   info(): Promise<AppInfo>;
   projects(): Promise<ProjectsResponse>;
   sessions(query?: SessionsQuery): Promise<SessionsResponse>;
@@ -1035,7 +1041,7 @@ export interface PideckApi {
   chatOpen(
     projectId: string,
     sessionFile?: string,
-    options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number },
+    options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp"): Promise<{ ok: boolean; disposition?: unknown }>;
@@ -1080,6 +1086,7 @@ export interface PideckApi {
   }): Promise<AcpImportReport>;
   detectEditors?(): Promise<{ editors: DetectedEditor[] }>;
   openInEditor?(input: OpenInEditorInput): Promise<{ ok: boolean; editorId: string; editorName: string; path: string }>;
+  openAppDir?(kind: AppDirectoryKind): Promise<{ ok: boolean; kind: string; path: string }>;
   openImageData?(input: { dataUrl: string; name?: string }): Promise<{ ok: boolean; path: string }>;
   readLocalImage?(input: { projectId?: string; path: string; projectOnly?: boolean }): Promise<LocalImageData>;
   sessionGoals?(): Promise<{ goals: Record<string, SessionGoal> }>;
@@ -1094,8 +1101,8 @@ async function request<T>(route: string, body: Record<string, unknown> = {}): Pr
 
 /** 真实实现：所有调用都落到 ext/pideck-core 的 Rust 模块。 */
 export const coreApi: PideckApi = {
-  schedules: (action) => request<ScheduledTask[]>("schedules", action),
   memory: ({ action, ...args }) => request<MemoryState>("memory." + action, args),
+  schedules: (action) => request<ScheduledTask[]>("schedules", action),
   info: () => request<AppInfo>("app.info"),
   projects: () => request<ProjectsResponse>("projects.list"),
   sessions: (query = {}) => request<SessionsResponse>("sessions.list", query as Record<string, unknown>),
@@ -1193,6 +1200,7 @@ export const coreApi: PideckApi = {
       ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options?.acpToolId ? { acpToolId: options.acpToolId } : {}),
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
+      ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),
   chatPoll: (since, runtimeId) =>
     request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),
@@ -1244,6 +1252,7 @@ export const coreApi: PideckApi = {
       "editors.open",
       { ...input },
     ),
+  openAppDir: (kind) => request<{ ok: boolean; kind: string; path: string }>("app.openDir", { kind }),
   openImageData: (input) => request<{ ok: boolean; path: string }>("images.openData", input),
   readLocalImage: (input) => request<LocalImageData>("images.readLocal", input),
   sessionGoals: () => request<{ goals: Record<string, SessionGoal> }>("sessions.goals"),

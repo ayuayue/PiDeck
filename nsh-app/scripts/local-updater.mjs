@@ -22,10 +22,17 @@ const keysDir = join(src, ".nsh-updater-keys", "local");
 const current = join(feedDir, "current");
 const windows = join(home, "windows");
 const pending = `${windows}.pending`;
-const exePath = dir => join(dir, "PiDeck NSH", "PiDeck NSH.exe");
-const baseExe = exePath(windows);
+const devName = "PiDeck Dev";
+// 已打好的旧基座和待切换包仍可使用；只为新包改名，不改写现有产物。
+function baseName(dir) {
+  if (existsSync(join(dir, devName))) return devName;
+  return existsSync(join(dir, "PiDeck NSH")) ? "PiDeck NSH" : devName;
+}
+const baseDir = dir => join(dir, baseName(dir));
+const exePath = dir => join(baseDir(dir), `${baseName(dir)}.exe`);
+const baseExe = () => exePath(windows);
 const retry = "新包已保留，运行 node scripts/local-updater.mjs base --retry 重试切换，无需编译。";
-const rebuild = "请运行 node scripts/local-updater.mjs base 重打基座，并使用新生成的 PiDeck NSH.exe";
+const rebuild = "请运行 node scripts/local-updater.mjs base 重打基座，并使用新生成的 PiDeck Dev.exe";
 const verifyRoot = join(keysDir, "root.pub");
 const id = "com.ayuayue.pideck-nsh.local";
 const host = "127.0.0.1";
@@ -35,7 +42,7 @@ const read = (path) => readFileSync(path, "utf8").trim();
 const inputs = ["ui", "assets"];
 
 function shellInfo(dir) {
-  const path = join(dir, "PiDeck NSH", "nsh", "assets", "nsh-updater.json");
+  const path = join(baseDir(dir), "nsh", "assets", "nsh-updater.json");
   if (!existsSync(path)) return null;
   const shell = JSON.parse(read(path));
   if (shell.id !== id || shell.url !== url || shell.publicKey !== read(join(keysDir, "manifest.pub")) || !shell.packages?.roots?.includes(read(verifyRoot))) {
@@ -58,7 +65,8 @@ function prepareApp(base) {
   const publicKey = read(join(keysDir, "manifest.pub"));
   const root = read(join(keysDir, "root.pub"));
   config.id = id;
-  config.name = "PiDeck NSH";
+  config.name = devName;
+  config.window = { ...config.window, title: devName };
   // NSH 优先加载比基座新的缓存包，重打后不能再被旧权限、旧代码的热更包覆盖。
   config.build = Math.max(config.build || 1, shell?.build || 0, base ? readFeedState(feedDir).lastBuild : 0);
   config.updater = {
@@ -103,7 +111,7 @@ async function exeHash(exe) {
 }
 
 function checkPackagedRestart(dir) {
-  const path = join(dir, "PiDeck NSH", "nsh", "capabilities.json");
+  const path = join(baseDir(dir), "nsh", "capabilities.json");
   requireRestartCapability(existsSync(path) ? JSON.parse(read(path)) : null, rebuild);
 }
 
@@ -119,7 +127,7 @@ async function baseParts(dir = windows) {
   return parts;
 }
 
-export function createDevShortcut(exe, desktop = "") {
+export function createDevShortcut(exe, desktop = "", previousExe = "") {
   // 路径作为数据传入，避免空格、引号和 PowerShell 元字符参与命令解析。
   execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
     $ErrorActionPreference = 'Stop'
@@ -131,6 +139,12 @@ export function createDevShortcut(exe, desktop = "") {
     if (Test-Path -LiteralPath $path) {
       $existing = $shell.CreateShortcut($path)
       if ($existing.TargetPath -eq $exe -and !$existing.Arguments) { return }
+      if ($env:PIDECK_SHORTCUT_PREVIOUS -and $existing.TargetPath -eq $env:PIDECK_SHORTCUT_PREVIOUS -and !$existing.Arguments -and $existing.WorkingDirectory -eq [IO.Path]::GetDirectoryName($env:PIDECK_SHORTCUT_PREVIOUS)) {
+        $existing.TargetPath = $exe
+        $existing.WorkingDirectory = [IO.Path]::GetDirectoryName($exe)
+        $existing.Save()
+        return
+      }
       throw 'PiDeck Dev.lnk already exists with a different target or arguments.'
     }
     $tmp = Join-Path $dir ([guid]::NewGuid().ToString() + '.lnk')
@@ -144,7 +158,7 @@ export function createDevShortcut(exe, desktop = "") {
       if (Test-Path -LiteralPath $tmp) { [IO.File]::Delete($tmp) }
     }
   `], {
-    env: { ...process.env, PIDECK_SHORTCUT_EXE: exe, PIDECK_SHORTCUT_DIR: desktop },
+    env: { ...process.env, PIDECK_SHORTCUT_EXE: exe, PIDECK_SHORTCUT_DIR: desktop, PIDECK_SHORTCUT_PREVIOUS: previousExe },
     stdio: "pipe",
     windowsHide: true,
     timeout: 15_000,
@@ -178,7 +192,7 @@ async function packageBase() {
 async function validateBase(dir, expectedBuild) {
   await baseParts(dir);
   const shell = shellInfo(dir);
-  const resources = join(dir, "PiDeck NSH", "nsh");
+  const resources = join(baseDir(dir), "nsh");
   if (!Number.isInteger(shell?.build) || (expectedBuild !== undefined && shell.build !== expectedBuild) ||
       JSON.parse(read(join(resources, "app.json"))).id !== id || !existsSync(join(resources, "bundle.nshc"))) {
     throw new Error(`开发基座产物不完整或版本不匹配。${rebuild}`);
@@ -217,7 +231,7 @@ async function confirmSwitch() {
   if (!process.stdin.isTTY) return false;
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    const answer = await prompt.question(`即将关闭并重开 ${baseExe}，请保存工作并结束运行中的会话。确认切换？[y/N] `);
+    const answer = await prompt.question(`即将关闭并重开 ${baseExe()}，请保存工作并结束运行中的会话。确认切换？[y/N] `);
     return /^(y|yes)$/i.test(answer.trim());
   } finally {
     prompt.close();
@@ -225,14 +239,15 @@ async function confirmSwitch() {
 }
 
 const desktop = {
-  running: () => process.platform === "win32" && existsSync(baseExe) && windowsBaseProcess(baseExe),
+  running: () => process.platform === "win32" && existsSync(baseExe()) && windowsBaseProcess(baseExe()),
   confirm: confirmSwitch,
   close(token) {
-    windowsBaseProcess(baseExe, token);
-    if (windowsBaseProcess(baseExe)) throw new Error("目标路径又有开发版在运行，已停止切换。");
+    windowsBaseProcess(baseExe(), token);
+    if (windowsBaseProcess(baseExe())) throw new Error("目标路径又有开发版在运行，已停止切换。");
   },
   async launch() {
-    const child = spawn(baseExe, [], { cwd: dirname(baseExe), detached: true, stdio: "ignore" });
+    const exe = baseExe();
+    const child = spawn(exe, [], { cwd: dirname(exe), detached: true, stdio: "ignore" });
     await once(child, "spawn");
     child.unref();
   },
@@ -263,7 +278,7 @@ export async function switchBase(actions = desktop) {
     if (existsSync(pending)) throw new Error(`${error.message}\n${retry}`, { cause: error });
     throw error;
   }
-  console.log(`基座已切换。${token ? "已请求重新启动 PiDeck Dev。" : `请启动 ${baseExe}`}`);
+  console.log(`基座已切换。${token ? "已请求重新启动 PiDeck Dev。" : `请启动 ${baseExe()}`}`);
 }
 
 export function replaceFeed(next, live) {
@@ -300,7 +315,7 @@ async function serve() {
   const parts = await baseParts();
   const manifest = join(current, "latest.json");
   if (existsSync(manifest)) checkRuntimeParts(parts, JSON.parse(read(manifest)).package);
-  console.log(`兼容性检查针对 ${baseExe}，已安装的旧基座不会自动替换。`);
+  console.log(`兼容性检查针对 ${baseExe()}，已安装的旧基座不会自动替换。`);
   const server = cmdServe({ host, port, feedDir });
   try {
     await once(server, "listening");
@@ -367,21 +382,23 @@ export async function lockUpdater(dir) {
 async function main([command = "watch", ...notes]) {
   if (["base", "hot", "watch"].includes(command)) await lockUpdater(src);
   switch (command) {
-    case "base":
+    case "base": {
       if (notes.length && (notes.length !== 1 || notes[0] !== "--retry")) throw new Error("用法 node scripts/local-updater.mjs base [--retry]");
       if (!existsSync(windows) && existsSync(`${windows}.previous`)) renameSync(`${windows}.previous`, windows);
+      const previousExe = baseExe();
       if (!notes.length) await packageBase();
       await switchBase();
       if (process.platform === "win32") {
         try {
-          createDevShortcut(baseExe);
+          createDevShortcut(baseExe(), "", previousExe);
           console.log("桌面快捷方式 PiDeck Dev 已就绪。");
         } catch (error) {
           const reason = error.stderr?.toString().trim().split(/\r?\n/)[0] || error.message;
-          console.warn(`基座已生成，但未创建桌面快捷方式 PiDeck Dev：${reason}。可直接运行 ${baseExe}。`);
+          console.warn(`基座已生成，但未创建桌面快捷方式 PiDeck Dev：${reason}。可直接运行 ${baseExe()}。`);
         }
       }
       break;
+    }
     case "hot":
       await publish(notes.join(" "), true);
       break;

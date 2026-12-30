@@ -195,10 +195,27 @@ test("托盘会话与项目排序、状态摘要及右键原生菜单契约正�
   expect(quitItem && "onSelect" in quitItem).toBe(true);
   if (quitItem && "onSelect" in quitItem) quitItem.onSelect?.();
   expect(calls).toEqual(["close-pop", "hide", "quit"]);
+
+  // 「打开目录」子菜单覆盖数据目录、安装目录、pi 配置目录与旧版数据目录。
+  const openedDirs: string[] = [];
+  wb.openAppDir = async (kind) => {
+    openedDirs.push(kind);
+    return true;
+  };
+  const dirMenu = menu.find((item) => "label" in item && item.label === "打开目录");
+  expect(dirMenu && "submenu" in dirMenu && Array.isArray(dirMenu.submenu)).toBe(true);
+  if (dirMenu && "submenu" in dirMenu && dirMenu.submenu) {
+    const labels = dirMenu.submenu.map((sub) => (sub && "label" in sub ? sub.label : ""));
+    expect(labels).toEqual(["打开数据目录", "打开安装目录", "打开 pi 配置目录", "打开旧版数据目录"]);
+    for (const sub of dirMenu.submenu) {
+      if (sub && "onSelect" in sub) sub.onSelect?.();
+    }
+  }
+  expect(openedDirs).toEqual(["data", "install", "piAgent", "legacyData"]);
 });
 
 test("托盘速控浮窗布局严格满足 4pt 格式塔组内小于组间，且零裁切", async () => {
-  const app = await open("./testing/TrayPreview.tsx", { width: 760, height: 680, platform: "windows" });
+  const app = await open("./testing/TrayPreview.tsx", { width: 760, height: 740, platform: "windows" });
   await app.waitFor("label:模拟切换托盘内联预览");
   await app.press("label:模拟切换托盘内联预览");
   await app.waitFor("id:tray-popover");
@@ -213,6 +230,10 @@ test("托盘速控浮窗布局严格满足 4pt 格式塔组内小于组间，且
   const sessionRun = app.layout("id:tray-session-s-run")!;
   const sessionRecent = app.layout("id:tray-session-s-recent")!;
   const projectsSection = app.layout("id:tray-projects-section")!;
+  const dirsSection = app.layout("id:tray-dirs-section")!;
+  const dirData = app.layout("id:tray-dir-data")!;
+  const dirInstall = app.layout("id:tray-dir-install")!;
+  const dirPi = app.layout("id:tray-dir-pi")!;
   const footer = app.layout("id:tray-footer")!;
 
   expect(popover.width).toBe(TRAY_POPOVER_WIDTH);
@@ -220,31 +241,42 @@ test("托盘速控浮窗布局严格满足 4pt 格式塔组内小于组间，且
   expect(newChat.clipped).toBe(false);
   expect(palette.clipped).toBe(false);
   expect(sessionRun.clipped).toBe(false);
+  expect(dirData.clipped).toBe(false);
+  expect(dirInstall.clipped).toBe(false);
+  expect(dirPi.clipped).toBe(false);
   expect(footer.clipped).toBe(false);
 
   // 同组横向/纵向间距 = GAP.related (8)
   const tileHorizontalGap = palette.x - (newChat.x + newChat.width);
   const tileVerticalGap = releaseIdle.y - (newChat.y + newChat.height);
+  const dirGap1 = dirInstall.x - (dirData.x + dirData.width);
+  const dirGap2 = dirPi.x - (dirInstall.x + dirInstall.width);
   expect(tileHorizontalGap).toBe(GAP.related);
   expect(tileVerticalGap).toBe(GAP.related);
+  expect(dirGap1).toBe(GAP.related);
+  expect(dirGap2).toBe(GAP.related);
 
   // 列表行间距 = GAP.tight (4) < 同组间距 (8) < 区块间距 = GAP.block (16)
   const sessionRowGap = sessionRecent.y - (sessionRun.y + sessionRun.height);
   const quickToSessionsGap = sessionsSection.y - (quickActions.y + quickActions.height);
   const sessionsToProjectsGap = projectsSection.y - (sessionsSection.y + sessionsSection.height);
+  const projectsToDirsGap = dirsSection.y - (projectsSection.y + projectsSection.height);
   expect(sessionRowGap).toBe(GAP.tight);
   expect(quickToSessionsGap).toBe(GAP.block);
   expect(sessionsToProjectsGap).toBe(GAP.block);
+  expect(projectsToDirsGap).toBe(GAP.block);
   expect(sessionRowGap < tileVerticalGap).toBe(true);
   expect(tileVerticalGap < quickToSessionsGap).toBe(true);
 
   // 面板左右内边距对称（SPACE.lg = 16，含 1pt 外框）
   expect(quickActions.x - body.x).toBe(SPACE.lg);
   expect(body.x + body.width - (palette.x + palette.width)).toBe(SPACE.lg);
+  expect(dirData.x - body.x).toBe(SPACE.lg);
+  expect(body.x + body.width - (dirPi.x + dirPi.width)).toBe(SPACE.lg);
 });
 
 test("托盘交互闭环：左键弹浮窗、快捷操作、关闭隐藏到托盘与重唤起、彻底退出", async () => {
-  const app = await open("./testing/TrayPreview.tsx", { width: 760, height: 680, platform: "windows" });
+  const app = await open("./testing/TrayPreview.tsx", { width: 760, height: 740, platform: "windows" });
   await app.waitFor("text:tray:on");
   expect(app.shows("text:quitMode:explicit")).toBe(true);
 
@@ -296,6 +328,20 @@ test("托盘交互闭环：左键弹浮窗、快捷操作、关闭隐藏到托�
   await app.press("id:tray-project-kernel");
   await app.waitFor("text:new-session:kernel");
   await app.waitUntil(() => popWin.state() === null, { timeout: 1500 });
+
+  // 7.5 快捷打开本地目录：数据目录、安装目录、pi 配置目录（点击后自动收起浮窗）。
+  for (const [id, kind] of [
+    ["tray-dir-data", "data"],
+    ["tray-dir-install", "install"],
+    ["tray-dir-pi", "piAgent"],
+  ] as const) {
+    await app.wait(220);
+    await app.press("label:模拟左键点击托盘");
+    await app.waitUntil(() => !!popWin.state()?.visible, { timeout: 2500 });
+    await app.press(`id:${id}`);
+    await app.waitFor(`text:open-dir:${kind}`);
+    await app.waitUntil(() => popWin.state() === null, { timeout: 1500 });
+  }
 
   // 8. 再次打开托盘浮窗并点击「退出」，关闭浮窗并触发 app.quit。
   await app.wait(220);

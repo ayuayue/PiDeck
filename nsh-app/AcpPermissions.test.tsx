@@ -41,6 +41,8 @@ async function setup(overrides: Partial<PideckApi> = {}) {
   wb.selectedProjectId.set("p");
   wb.sessions.set([session]);
   wb.selectSession(session.id);
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  wb.warmupEngine();
   await started.promise;
   return {
     wb,

@@ -585,6 +585,119 @@ test("后台运行时转为就绪时直接结束对应目标，不用切回或�
   }
 });
 
+test("缺少 settled 时按最终回复续跑，迟到的结算不重复计轮，阻塞原因仍可见", async () => {
+  const h = createGoalTestHarness({ turnPlans: [
+    { reply: "GOAL_PROGRESS: 已定位", omitSettled: true },
+    { reply: "GOAL_BLOCKED: 请确认发布渠道", omitSettled: true },
+  ] });
+  try {
+    await bootWorkbench(h.wb);
+    h.wb.selectSession("s1");
+    await waitUntil(() => h.wb.historyStatus() === "ready");
+    await h.wb.startGoal({ goal: "发布新版", maxTurns: 2 });
+    await waitUntil(() => h.wb.currentGoal()?.turns === 1, 1500, "first reply");
+    const poll = h.wb.api.chatPoll;
+    h.wb.api.chatPoll = async (...args) => {
+      h.wb.api.chatPoll = poll;
+      const res = await poll(...args);
+      res.events.push({ kind: "settled", aborted: false });
+      return res;
+    };
+    await waitUntil(() => h.wb.currentGoal()?.status === "blocked", 2000, "second reply");
+    expect(h.persisted.s1.blockedReason).toBe("请确认发布渠道");
+    expect(h.persisted.s1.turns).toBe(2);
+    expect(h.sentMessages.length).toBe(2);
+  } finally {
+    h.wb.goHome();
+  }
+});
+
+test("结算时仍在压缩，恢复就绪后只续发一次", async () => {
+  const h = createGoalTestHarness({ turnPlans: [{ reply: "已检查" }, { reply: "GOAL_COMPLETE: 已修复" }] });
+  try {
+    await bootWorkbench(h.wb);
+    h.wb.selectSession("s1");
+    await waitUntil(() => h.wb.historyStatus() === "ready");
+    let compacting = true;
+    const poll = h.wb.api.chatPoll;
+    h.wb.api.chatPoll = async (...args) => {
+      const res = await poll(...args);
+      res.state.compacting = compacting;
+      return res;
+    };
+    await h.wb.startGoal({ goal: "修复登录" });
+    await waitUntil(() => h.wb.chat.compacting());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(h.sentMessages.length).toBe(1);
+    compacting = false;
+    await waitUntil(() => h.wb.currentGoal()?.status === "completed", 2200, "continue after compact");
+    expect(h.sentMessages.length).toBe(2);
+  } finally {
+    h.wb.goHome();
+  }
+});
+
+test("结算与重试状态重叠，下一次就绪快照仍会续跑", async () => {
+  const h = createGoalTestHarness({ turnPlans: [{ reply: "已检查" }, { reply: "GOAL_COMPLETE: 已修复" }] });
+  try {
+    await bootWorkbench(h.wb);
+    h.wb.selectSession("s1");
+    await waitUntil(() => h.wb.historyStatus() === "ready");
+    const poll = h.wb.api.chatPoll;
+    h.wb.api.chatPoll = async (...args) => {
+      const res = await poll(...args);
+      if (res.events.length && h.sentMessages.length === 1) {
+        res.state.retry = { attempt: 1, maxAttempts: 2, delayMs: 50, errorMessage: "稍后重试" };
+      }
+      return res;
+    };
+    await h.wb.startGoal({ goal: "修复登录" });
+    await waitUntil(() => h.wb.currentGoal()?.status === "completed", 2400, "ready after retry");
+    expect(h.sentMessages.length).toBe(2);
+  } finally {
+    h.wb.goHome();
+  }
+});
+
+test("续发前切走，原目标保留暂停原因且不向其他会话发送", async () => {
+  const h = createGoalTestHarness();
+  try {
+    await bootWorkbench(h.wb);
+    h.wb.selectSession("s1");
+    await waitUntil(() => h.wb.historyStatus() === "ready");
+    await h.wb.startGoal({ goal: "修复登录" });
+    await waitUntil(() => h.wb.currentGoal()?.turns === 1);
+    h.wb.goHome();
+    expect(h.persisted.s1.status).toBe("paused");
+    expect(h.persisted.s1.progressNote).toContain("切换会话");
+    expect(h.sentMessages.length).toBe(1);
+  } finally {
+    h.wb.goHome();
+  }
+});
+
+test("流式错误的具体原因保留在暂停提示与目标历史", async () => {
+  const h = createGoalTestHarness();
+  try {
+    await bootWorkbench(h.wb);
+    h.wb.selectSession("s1");
+    await waitUntil(() => h.wb.historyStatus() === "ready");
+    const poll = h.wb.api.chatPoll;
+    h.wb.api.chatPoll = async (...args) => {
+      const res = await poll(...args);
+      if (res.events.length) res.events = [{ kind: "stream_error", error: "模型额度不足" }, { kind: "settled", aborted: true }];
+      return res;
+    };
+    await h.wb.startGoal({ goal: "修复登录" });
+    await waitUntil(() => h.wb.currentGoal()?.status === "paused");
+    expect(h.persisted.s1.progressNote).toContain("模型额度不足");
+    expect(h.persisted.s1.history.slice(-1)[0].note).toContain("模型额度不足");
+    expect(h.sentMessages.length).toBe(1);
+  } finally {
+    h.wb.goHome();
+  }
+});
+
 test("收到最终回复且运行时已就绪，缺少 settled 也停止目标，不续发", async () => {
   const h = createGoalTestHarness({ turnPlans: [{ reply: "GOAL_COMPLETE: 快捷回复已实现", omitSettled: true }] });
   try {
@@ -736,6 +849,7 @@ test("新会话草稿阶段启动目标时，自动从 draft 迁移持久化到�
     await waitUntil(() => h.wb.currentGoal()?.status === "completed", 4000, "new session goal completed");
 
     expect(h.wb.selectedSessionId()).toBe("s-brand-new");
+    expect(h.wb.newSessionTitle()).toBe("在新会话里直接设置目标");
     expect(h.persisted["s-brand-new"]?.status).toBe("completed");
     expect(h.persisted["__draft__"]).toBe(undefined);
   } finally {

@@ -1,7 +1,8 @@
-//! ACP 进程可以同时有一个桌面引用和一个远端租约。仅最后一个引用释放时停止。
+//! 桌面 ACP 按会话保留进程，切换只更换前台引用；远端租约独立释放。
 use super::*;
 
 const MAX_REMOTE: usize = 4;
+const MAX_DESKTOP: usize = 8;
 const IDLE_TTL: Duration = Duration::from_secs(15 * 60);
 static POOL: OnceLock<Mutex<Pool>> = OnceLock::new();
 static REAPER: OnceLock<()> = OnceLock::new();
@@ -16,6 +17,7 @@ struct Lease {
 #[derive(Default)]
 struct Pool {
     desktop: Option<Arc<AcpEngine>>,
+    retained: HashMap<u64, Arc<AcpEngine>>,
     remote: HashMap<u64, Lease>,
     opening: HashSet<String>,
 }
@@ -35,10 +37,67 @@ pub(super) fn set_desktop(engine: Option<Arc<AcpEngine>>) {
     }
 }
 
+pub(super) fn desktop_by_id(id: u64) -> Option<Arc<AcpEngine>> {
+    pool().lock().unwrap().retained.get(&id).filter(|e| e.alive()).cloned()
+}
+
+pub(super) fn close_desktop(body: &Value) -> Vec<u64> {
+    let (engines, leased) = {
+        let mut guard = pool().lock().unwrap();
+        let engines = guard.remove_desktop(body);
+        (engines, guard.remote.keys().copied().collect::<HashSet<_>>())
+    };
+    let ids = engines.iter().map(|e| e.id).collect();
+    for engine in engines {
+        if !leased.contains(&engine.id) { engine.stop(); }
+    }
+    ids
+}
+
 impl Pool {
     fn replace_desktop(&mut self, new: Option<Arc<AcpEngine>>) -> Option<Arc<AcpEngine>> {
-        std::mem::replace(&mut self.desktop, new)
-            .filter(|old| !self.remote.contains_key(&old.id) && self.desktop.as_ref().is_none_or(|e| e.id != old.id))
+        if let Some(engine) = &new {
+            self.retained.insert(engine.id, engine.clone());
+            self.desktop = new;
+            return None;
+        }
+        let old = self.desktop.take()?;
+        self.retained.remove(&old.id);
+        (!self.remote.contains_key(&old.id)).then_some(old)
+    }
+
+    fn find(&self, project: &str, cwd: &str, session: Option<&str>, draft: Option<&str>, desktop_tool: Option<&str>) -> Option<Arc<AcpEngine>> {
+        self.retained.values().chain(self.remote.values().map(|l| &l.engine)).find(|e| {
+            if e.project_id != project || path_form(&e.cwd) != path_form(cwd) || !e.alive() { return false; }
+            if let Some(id) = session {
+                e.shared.lock().unwrap().session_id.as_deref() == Some(id)
+            } else if let Some(tool) = desktop_tool {
+                self.retained.contains_key(&e.id) && e.tool.id == tool && e.shared.lock().unwrap().messages.is_empty()
+            } else {
+                draft.is_some() && self.remote.get(&e.id).and_then(|l| l.draft.as_deref()) == draft
+            }
+        }).cloned()
+    }
+
+    fn remove_desktop(&mut self, body: &Value) -> Vec<Arc<AcpEngine>> {
+        let session = body["sessionId"].as_str().filter(|s| !s.is_empty());
+        let project = body["projectId"].as_str().filter(|s| !s.is_empty());
+        let id = body["runtimeId"].as_u64().or_else(|| body["engineId"].as_u64());
+        let all_idle = body["allIdle"] == true;
+        let active = self.desktop.as_ref().map(|e| e.id);
+        let mut stop = Vec::new();
+        self.retained.retain(|key, engine| {
+            let shared = engine.shared.lock().unwrap();
+            let matches = session.is_none_or(|s| shared.session_id.as_deref() == Some(s))
+                && project.is_none_or(|p| engine.project_id == p) && id.is_none_or(|id| *key == id)
+                && (session.is_some() || project.is_some() || id.is_some() || all_idle || active == Some(*key))
+                && (!(all_idle || body["onlyIfIdle"] == true) || !shared.streaming)
+                && !(body["keepActive"] == true && active == Some(*key));
+            if matches { stop.push(engine.clone()); }
+            !matches
+        });
+        if active.is_some_and(|id| !self.retained.contains_key(&id)) { self.desktop = None; }
+        stop
     }
 
     fn reap(&mut self) -> Vec<Arc<AcpEngine>> {
@@ -48,7 +107,7 @@ impl Pool {
             if engine.alive() && (lease.touched.elapsed() < IDLE_TTL || engine.shared.lock().unwrap().streaming) {
                 return true;
             }
-            if self.desktop.as_ref().is_none_or(|active| active.id != *id) {
+            if !self.retained.contains_key(id) {
                 stop.push(engine.clone());
             }
             false
@@ -63,6 +122,10 @@ impl Pool {
         draft: Option<&str>,
     ) -> Result<Option<Arc<AcpEngine>>, String> {
         if !remote {
+            self.retained.retain(|_, e| e.alive());
+            if self.retained.len() >= MAX_DESKTOP && !self.retained.contains_key(&engine.id) {
+                return Err("ACP 后台会话已达上限，请先关闭不用的 Agent".into());
+            }
             return Ok(self.replace_desktop(Some(engine.clone())));
         }
         if self.remote.len() >= MAX_REMOTE && !self.remote.contains_key(&engine.id) {
@@ -101,6 +164,7 @@ fn snapshot(engine: &AcpEngine, reused: bool) -> Value {
     }
     json!({
         "backend":"acp", "engineId":engine.id, "reused":reused,
+        "staleHistory":reused && !shared.streaming,
         "cursor":shared.cursor, "events":shared.permissions.iter().map(|p| &p.event).collect::<Vec<_>>(),
         "liveMessages":live, "state":shared.to_json(), "models":shared.models, "commands":shared.commands,
     })
@@ -131,22 +195,11 @@ pub(crate) fn open_in(body: &Value, state_dir: &Path, desktop_root: Option<&Path
             });
         });
     }
+    let desktop_tool = (!remote && session.is_none()).then(|| {
+        field("acpToolId").map(str::to_owned).unwrap_or_else(|| settings::load(state_dir).default_acp_tool_id)
+    });
     let mut guard = pool().lock().unwrap();
-    let existing = guard
-        .desktop
-        .iter()
-        .chain(guard.remote.values().map(|l| &l.engine))
-        .find(|e| {
-            if e.project_id != project || path_form(&e.cwd) != path_form(cwd) || !e.alive() {
-                return false;
-            }
-            if let Some(id) = session {
-                e.shared.lock().unwrap().session_id.as_deref() == Some(id)
-            } else {
-                draft.is_some() && guard.remote.get(&e.id).and_then(|l| l.draft.as_deref()) == draft
-            }
-        })
-        .cloned();
+    let existing = guard.find(project, cwd, session, draft, desktop_tool.as_deref());
     if let Some(engine) = existing {
         if field("acpToolId").is_some_and(|tool| tool != engine.tool.id) {
             return Err("ACP 会话工具不匹配".into());
@@ -157,6 +210,15 @@ pub(crate) fn open_in(body: &Value, state_dir: &Path, desktop_root: Option<&Path
             old.stop();
         }
         return Ok(snapshot(&engine, true));
+    }
+    if body["reuseOnly"] == true {
+        return Err("原 ACP 会话已关闭".into());
+    }
+    if !remote {
+        guard.retained.retain(|_, e| e.alive());
+        if guard.retained.len() >= MAX_DESKTOP {
+            return Err("ACP 后台会话已达上限，请先关闭不用的 Agent".into());
+        }
     }
     let _opening = if remote {
         if guard.remote.len() >= MAX_REMOTE {
@@ -217,7 +279,7 @@ pub(crate) fn open_in(body: &Value, state_dir: &Path, desktop_root: Option<&Path
 pub(crate) fn tasks() -> Vec<crate::model::RuntimeTask> {
     let engines = {
         let pool = pool().lock().unwrap();
-        pool.desktop.iter().chain(pool.remote.values().map(|l| &l.engine)).cloned().collect::<Vec<_>>()
+        pool.retained.values().chain(pool.remote.values().map(|l| &l.engine)).cloned().collect::<Vec<_>>()
     };
     let mut seen = HashSet::new();
     engines.into_iter().filter_map(|e| {
@@ -283,7 +345,7 @@ mod engine {
                 json!({"id":"mock", "name":"mock", "command":"unused", "permissionLevel":"ask"}),
             )
             .unwrap(),
-            state_dir: PathBuf::new(),
+            state_dir: std::env::temp_dir().join(format!("pideck-acp-pool-{}-{id}", std::process::id())),
             stdin: Arc::new(Mutex::new(child.stdin.take())),
             prompt_order: Mutex::new(()),
             child: Mutex::new(child),
@@ -293,6 +355,75 @@ mod engine {
             capabilities: Mutex::default(),
             synced_permission: Mutex::default(),
         })
+    }
+
+    #[test]
+    fn desktop_switch_preserves_the_previous_agent() {
+        let a = fake(31);
+        let b = fake(32);
+        let mut pool = Pool::default();
+        pool.attach(&a, false, None).unwrap();
+        if let Some(old) = pool.attach(&b, false, None).unwrap() { old.stop(); }
+        let alive = a.alive();
+        assert_eq!(pool.find("p", "/repo", Some("s31"), None, None).unwrap().id, a.id);
+        assert!(pool.find("other", "/repo", Some("s31"), None, None).is_none());
+        assert!(pool.find("p", "/elsewhere", Some("s31"), None, None).is_none());
+        assert!(pool.attach(&a, false, None).unwrap().is_none());
+        assert_eq!(pool.desktop.as_ref().unwrap().id, a.id);
+        a.stop();
+        b.stop();
+        let _ = std::fs::remove_dir_all(&a.state_dir);
+        let _ = std::fs::remove_dir_all(&b.state_dir);
+        assert!(alive, "switching desktop must not close the previous ACP agent");
+    }
+
+    #[test]
+    fn background_close_and_remote_lease_preserve_other_agents() {
+        let a = fake(41);
+        let b = fake(42);
+        let mut pool = Pool::default();
+        pool.attach(&a, false, None).unwrap();
+        pool.attach(&b, false, None).unwrap();
+        pool.attach(&a, true, None).unwrap();
+        assert_eq!(pool.remove_desktop(&json!({"sessionId":"s41"}))[0].id, a.id);
+        assert!(a.alive());
+        assert_eq!(pool.desktop.as_ref().unwrap().id, b.id);
+        assert!(!pool.retained.contains_key(&a.id));
+        a.shared.lock().unwrap().push(json!({"kind":"settled"}));
+        pool.remote.get_mut(&a.id).unwrap().touched -= IDLE_TTL;
+        assert_eq!(pool.reap()[0].id, a.id);
+        assert!(b.alive());
+        assert!(pool.remove_desktop(&json!({"allIdle":true})).is_empty(), "running agents cannot be released as idle");
+        b.shared.lock().unwrap().push(json!({"kind":"settled"}));
+        assert!(pool.remove_desktop(&json!({"allIdle":true,"keepActive":true})).is_empty());
+        assert_eq!(pool.remove_desktop(&json!({"sessionId":"s42"}))[0].id, b.id);
+        assert!(pool.desktop.is_none());
+        a.stop(); b.stop();
+        let _ = std::fs::remove_dir_all(&a.state_dir);
+        let _ = std::fs::remove_dir_all(&b.state_dir);
+    }
+
+    #[test]
+    fn unused_desktop_draft_reuses_only_its_project_and_tool() {
+        let a = fake(51);
+        let mut pool = Pool::default();
+        pool.attach(&a, true, Some("remote-draft")).unwrap();
+        assert!(pool.find("p", "/repo", None, None, Some("mock")).is_none());
+        assert_eq!(pool.find("p", "/repo", None, Some("remote-draft"), None).unwrap().id, a.id);
+        pool.attach(&a, false, None).unwrap();
+        assert_eq!(pool.find("p", "/repo", None, None, Some("mock")).unwrap().id, a.id);
+        assert!(pool.find("p", "/repo", None, None, Some("other")).is_none());
+        a.shared.lock().unwrap().messages.push(json!({"role":"user","text":"used"}));
+        assert!(pool.find("p", "/repo", None, None, Some("mock")).is_none());
+        a.stop();
+        let _ = std::fs::remove_dir_all(&a.state_dir);
+    }
+
+    #[test]
+    fn reuse_only_does_not_launch_missing_sessions() {
+        let err = open_in(&json!({"projectId":"absent", "cwd":"/missing", "sessionId":"missing", "reuseOnly":true}),
+            Path::new("/missing"), Some(Path::new("/missing"))).unwrap_err();
+        assert_eq!(err, "原 ACP 会话已关闭");
     }
 
     #[test]
@@ -314,6 +445,8 @@ mod engine {
         assert!(pool.remote.contains_key(&11));
         a.stop();
         b.stop();
+        let _ = std::fs::remove_dir_all(&a.state_dir);
+        let _ = std::fs::remove_dir_all(&b.state_dir);
     }
 
     #[test]
@@ -355,5 +488,7 @@ mod engine {
         a.shared.lock().unwrap().push(json!({"kind":"settled"}));
         a.stop();
         b.stop();
+        let _ = std::fs::remove_dir_all(&a.state_dir);
+        let _ = std::fs::remove_dir_all(&b.state_dir);
     }
 }

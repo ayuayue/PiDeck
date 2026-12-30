@@ -151,7 +151,7 @@
     "nsh-icon-lucide": "^0.2.5"
   },
   "window": {
-    "title": "PiDeck · NSH"
+    "title": "PiDeck"
   },
   "updater": {
     "url": "https://github.com/ayuayue/PiDeck/releases/download/nsh-latest/latest.json",

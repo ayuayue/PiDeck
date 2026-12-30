@@ -17,6 +17,7 @@ import {
 // 带不透明圆角底的 SVG 会被整块染成纯黑/纯白方块，因此非 macOS 平台必须使用彩色位图 PNG。
 import trayColorIcon from "../assets/pideck-app-icon.png";
 import trayTemplateIcon from "../assets/pideck-tray-template.svg";
+import type { AppDirectoryKind } from "./api";
 import { SPACE, THEME_OPTIONS, themeOption } from "./theme";
 import {
   estimateTrayPopoverHeight,
@@ -197,6 +198,18 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
     },
   }));
 
+  const openDir = (kind: AppDirectoryKind) => () => {
+    actions.closePopover();
+    void wb.openAppDir(kind);
+  };
+
+  const directorySubmenu: MenuItem[] = [
+    { label: "打开数据目录", onSelect: openDir("data") },
+    { label: "打开安装目录", onSelect: openDir("install") },
+    { label: "打开 pi 配置目录", onSelect: openDir("piAgent") },
+    { label: "打开旧版数据目录", onSelect: openDir("legacyData") },
+  ];
+
   return [
     {
       label: visible ? "隐藏 PiDeck 窗口" : "显示 PiDeck 主窗口",
@@ -243,6 +256,10 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
     {
       label: `外观主题（${themeOption(currentTheme).label}）`,
       submenu: themeSubmenu,
+    },
+    {
+      label: "打开目录",
+      submenu: directorySubmenu,
     },
     { type: "separator" },
     {

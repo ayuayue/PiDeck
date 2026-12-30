@@ -1,7 +1,7 @@
 // 只给 `nsh test` 用的固定数据外壳：不依赖本机 PiDeck 用户目录，也不拉起真实 pi。
 import { mount } from "nsh";
-import { fixtureSchedules } from "../testing/fixtureSchedules";
 import { fixtureMemory } from "../testing/fixtureMemory";
+import { fixtureSchedules } from "../testing/fixtureSchedules";
 import { AppShell } from "./AppShell";
 import type {
   AcpPresetInfo,
@@ -980,6 +980,8 @@ function fixtureSettings(): SettingsResponse {
     settings: { ...fixturePrefs, acpToolCount: fixtureTools.length },
     paths: {
       stateDir: "C:\\fixture\\nsh-state",
+      installDir: "C:\\Program Files\\PiDeck NSH",
+      piAgentDir: "C:\\Users\\fixture\\.pi\\agent",
       settingsFile: "C:\\fixture\\nsh-state\\nsh-settings.json",
       workspaceFile: "C:\\fixture\\nsh-state\\nsh-workspace.json",
       indexFile: "C:\\fixture\\nsh-state\\session-index.nsh.json",
@@ -1158,8 +1160,8 @@ function fixtureExternalWrite(projectId: string, rawFile: string, content: strin
 }
 
 const api: PideckApi = {
-  schedules: fixtureSchedules,
   memory: fixtureMemory,
+  schedules: fixtureSchedules,
   projectWatch: async () => ({ ...fixtureWatch }),
   terminalShells: async () => ({ shells: FIXTURE_SHELLS, default: "pwsh" }),
   terminalList: async (projectId) => ({
@@ -1495,6 +1497,9 @@ const api: PideckApi = {
     mode: "nsh",
     version: "0.1.0",
     dataDir: "C:\\fixture",
+    stateDir: "C:\\fixture\\nsh-state",
+    installDir: "C:\\Program Files\\PiDeck NSH",
+    piAgentDir: "C:\\Users\\fixture\\.pi\\agent",
     projectsFile: "C:\\fixture\\projects.json",
     catalogFile: "C:\\fixture\\session-catalog.json",
     workspaceFile: "C:\\fixture\\nsh-state\\nsh-workspace.json",
@@ -2469,6 +2474,15 @@ const api: PideckApi = {
       editorName: editor.name,
       path: input.path,
     };
+  },
+  openAppDir: async (kind) => {
+    const map = {
+      data: "C:\\fixture\\nsh-state",
+      install: "C:\\Program Files\\PiDeck NSH",
+      legacyData: "C:\\fixture\\legacy",
+      piAgent: "C:\\Users\\fixture\\.pi\\agent",
+    };
+    return { ok: true, kind, path: map[kind] };
   },
   openImageData: async (input) => ({
     ok: true,
