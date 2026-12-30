@@ -58,32 +58,13 @@ test("timeline pagination restores the load-more anchor instead of jumping the v
 	assert.equal(restoreTimelineAnchor(0, 0), 0);
 });
 
-test("session switch restores anchored history view state including its turn window", () => {
-	const { resolveSessionTimelineRestoreState } = loadTimelineHelpers();
-
-	const bottom = resolveSessionTimelineRestoreState(undefined);
-	assert.equal(bottom.autoScroll, true);
-	assert.equal(bottom.showScrollToBottom, false);
-	assert.equal(bottom.scrolledWindowTurns, 12);
-
-	const history = resolveSessionTimelineRestoreState({
-		messageId: "run-4",
-		offsetTop: -24,
-		windowTurns: 9,
-		savedAt: 100,
-	});
-	assert.equal(history.autoScroll, false);
-	assert.equal(history.showScrollToBottom, true);
-	assert.equal(history.scrolledWindowTurns, 12);
-
-	// Hot-reload may leave a pre-window anchor in memory; it must safely fall
-	// back to the small base window rather than treating the anchor as invalid.
-	const legacy = resolveSessionTimelineRestoreState({
-		messageId: "run-4",
-		offsetTop: -24,
-		savedAt: 100,
-	});
-	assert.equal(legacy.scrolledWindowTurns, 12);
+test("remount loads the owning branch snapshot before the shared viewport decides whether to follow", () => {
+	const view = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+	const surface = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+	assert.match(surface, /<SessionTimelineViewport\s+[^>]*key=\{branchKey\}/);
+	assert.match(view, /useRef\(readingStore\.get\(timelineReadingByBranchAtom\)\.get\(branchKey\)\?\.snapshot\)/);
+	assert.match(view, /Boolean\(openAtEnd && !initialReading\)/);
+	assert.doesNotMatch(source, /resolveSessionTimelineRestoreState|sessionScrollAnchorByIdAtom/);
 });
 
 test("timeline auto-scroll only sticks while the reader remains near the bottom", () => {
@@ -105,48 +86,38 @@ test("timeline owns paging, delegated scroll follow, and outline jump lifecycle"
 	assert.match(source, /restoreTimelineAnchor\(/);
 });
 
-test("anchor restoration preserves its effective tail window and expands only when needed", () => {
-	assert.match(source, /windowTurns: renderedWindowTurnsRef\.current/);
-	// 跟随态的 DOM 固定为 3 轮，即使回底 effect 尚未来得及重置 scrolledWindowTurns；
-	// 保存必须使用实际窗口，避免切回时恢复到不同高度的文档。
-	assert.match(source, /const effectiveWindowTurns = autoScroll\s*\? TIMELINE_MOUNTED_TURN_LIMIT\s*:\s*scrolledWindowTurns;/);
-	assert.match(source, /renderedWindowTurnsRef\.current = effectiveWindowTurns;/);
-	assert.match(source, /resolveMissingAnchorNextStep\(\{/);
-	assert.match(source, /if \(nextStep === "expand"\) \{\s*setScrolledWindowTurns\(\(turns\) => turns \+ TIMELINE_WINDOW_EXPAND_STEP\);/);
-	// 首屏只读 9 轮：锚点在已加载数据之外时补历史页，而不是直接判死（#477）。
-	assert.match(source, /if \(nextStep === "load"\) \{[\s\S]*?loadMoreMessages\("backfill"\);/);
-	// 不可物化时交回无锚点路径回实时尾部；不再回顶部（#477 的「切回落历史开头」）。
-	assert.match(source, /setRestoreAnchor\(undefined\)/);
-	assert.doesNotMatch(source, /api\.restoreAt\(0\)/);
+test("reading restoration waits for the exact entry and only falls back after it is unavailable", () => {
+	const { storedReadingCandidates } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const anchors = [
+		{ rowId: "old-row", offsetPx: 14 },
+		{ rowId: "stable-root", offsetPx: 0 },
+	];
+	const snapshot = { anchors, entryId: "file-entry", entryOffsetPx: 14 };
+	assert.equal(storedReadingCandidates(undefined, undefined, false), undefined);
+	assert.deepEqual(
+		Array.from(storedReadingCandidates(snapshot, undefined, false), (anchor) => anchor.rowId),
+		["old-row"],
+	);
+	assert.equal(storedReadingCandidates(snapshot, undefined, true), anchors);
+	const retargeted = storedReadingCandidates(snapshot, "projected-row", false);
+	assert.deepEqual(
+		Array.from(retargeted, ({ rowId, offsetPx }) => [rowId, offsetPx]),
+		[
+			["old-row", 14],
+			["projected-row", 14],
+			["stable-root", 0],
+		],
+	);
+	assert.equal(storedReadingCandidates(snapshot, "old-row", false), anchors);
 });
 
-test("scroll events synchronously retain an anchor before a same-task session switch", () => {
-	// rAF remains the coalesced persistence path, but the last DOM snapshot must
-	// exist before React can commit a tab change and cancel the pending frame.
-	assert.match(source, /currentAnchorRef\.current = computeCurrentAnchor\(visibleRows\);[\s\S]*?if \(scrollAnchorFrameRef\.current != null\) return;\s*scrollAnchorFrameRef\.current = requestAnimationFrame/);
-	// 事件用同一快照，下一帧按新几何重算，不能把旧坐标写回。
-	assert.match(source, /findBrowsePin\(timeline,\s*visibleRows\)/);
-	assert.match(source, /scrollAnchorFrameRef\.current\s*=\s*requestAnimationFrame[\s\S]+?currentAnchorRef\.current\s*=\s*computeCurrentAnchor\(\)/);
-});
-
-test("scroll anchors stay restorable across pi reprojection (entryId normalization)", () => {
-	// pi 预热重投影把投影 id 前缀 `_viewer-history-X` 改写为 `<agentId>-history-X`（entryId
-	// 不变）：锚点保存必须附带 entryId，恢复 miss 时按它反查当前 id，而不是扩窗后降级跳顶。
-	assert.match(source, /entryId: anchorEntryIdMapsRef\.current\.byId\.get\(anchorRow\.id\)/);
-	assert.match(source, /entryId: anchorEntryIdMapsRef\.current\.byId\.get\(messageId\)/);
-	assert.match(source, /const remapped = anchorEntryIdMapsRef\.current\.byEntryId\.get\(anchor\.entryId\);/);
-	assert.match(source, /currentAnchorRef\.current = anchorRowId === anchor\.messageId \? anchor : \{ \.\.\.anchor, messageId: anchorRowId \};/);
-});
-
-test("scroll anchors prefer stable turn roots over collapsible execution children", () => {
-	// 工具卡/思考步骤会随执行过程自动收起卸载；优先 user / run 根节点才能在
-	// 切回时仍找到同一 messageId，而非退化到顶部。
-	// 选择器真值收敛在 useVisibleTimelineRows 的 ROOT_ROW_SELECTOR；控制器全量扫描直接引用它，
-	// 不再各抄一份字面量（快路径与回落路径漂移会让同一会话内两次锚点计算选中不同的行）。
-	assert.match(visibleRowsSource, /export const ROOT_ROW_SELECTOR = "article\.user-turn\[data-message-id\], \.turn-row\[data-message-id\]";/);
-	assert.match(source, /querySelectorAll<HTMLElement>\(\s*ROOT_ROW_SELECTOR\s*\)/);
-	assert.match(source, /if \(stableAnchor\) return stableAnchor;/);
-	assert.match(source, /return findAnchor\(timeline\.querySelectorAll<HTMLElement>\("\[data-message-id\]"\)\);/);
+test("viewport records the visible anchor and a stable ancestor before a branch switch", () => {
+	const view = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+	assert.match(view, /const anchor = selection \?\? readTimelineLayoutAnchor\(paint\.layout, paint\.scrollTop\)/);
+	assert.match(view, /findTimelineRoot\(anchor\.rowId, locator\)/);
+	assert.match(view, /if \(!following\.current && !restoreRequest\.current && !waitingForSavedPage\) readingStore\.set\(rememberTimelineReadingAtom/);
+	assert.match(view, /entryOffsetPx: entryAnchor\?\.offsetPx/);
+	assert.match(view, /if \(next\) readingStore\.set\(rememberTimelineReadingAtom, \{ sessionId, branchKey, snapshot: null \}\)/);
 });
 
 test("background Session cache changes retain the selected timeline slice", () => {
@@ -194,15 +165,15 @@ test("prepend scroll compensation is skipped while following bottom and pins the
 });
 
 test("escaping follow mode and expanding the window unlock the stick-to-bottom engine", () => {
-	// 只改 React autoScroll、不 stopScroll 时，扩窗增高会被 RO 在 isAtBottom 下钉回底部。
-	assert.match(source, /const escapeAutoScroll = useCallback\(\(\) => \{[\s\S]*?scrollerScrollApiRef\.current\?\.stopScroll\(\);/);
-	assert.match(source, /const expandWindow = useCallback\([\s\S]*?escapeAutoScroll\(\);[\s\S]*?setScrolledWindowTurns/);
+	assert.match(source, /const escapeAutoScroll = useCallback\(\(\) => \{[\s\S]*?autoScrollRef\.current = false;/);
+	assert.doesNotMatch(source, /scrollerScrollApiRef/);
+	assert.match(source, /const expandWindow = useCallback\([\s\S]*?prepareWindowExpansion\(\);[\s\S]*?setScrolledWindowTurns/);
+	assert.match(source, /const prepareWindowExpansion = useCallback\(\(\) => \{[\s\S]*?escapeAutoScroll\(\);/);
 });
 
 test("prepend pin uses restoreAt so ResizeObserver cannot re-lock to the bottom", () => {
 	assert.match(source, /const pinViewportAfterPrepend = useCallback\(\s*\(nextTop: number\) => \{/);
-	assert.match(source, /api\?\.restoreAt/);
-	assert.match(source, /api\.restoreAt\(nextTop\)/);
+	assert.match(scrollOwnershipSource, /flatTimelineRef\.current\?\.restoreAt\(nextTop\)/);
 });
 
 test("history expand pins the visible turn row instead of container height delta", () => {
@@ -233,8 +204,8 @@ test("auto history load consumes engine intent without a competing scroll listen
 	assert.match(source, /if \(intent !== "up"\) return checkForwardBoundary\(true\)/);
 	assert.match(paging, /!newerEntryId \|\| loadMoreError/);
 	assert.match(paging, /if \(distance <= historyPageLead\(clientHeight, scrollHeight, "newer"\)\)[\s\S]*warmNewerPage\(\)/);
-	assert.match(paging, /if \(distance <= \(early && !diskPage \? Math.max\(240, clientHeight \/ 2\) : 3\)\) loadNewerMessages\(\)/);
-	assert.match(source, /isEarlierHistoryCommitEdge\(timeline\.scrollTop, expandThreshold, Boolean\(diskPage\)\) && hasMore/);
+	assert.match(paging, /if \(distance <= \(early && !diskPage \? Math.max\(240, clientHeight \/ 2\) : 3\)\) \{\s*loadNewerMessages\("scroll"\);/);
+	assert.match(source, /if \(!isEarlierHistoryCommitEdge\(timeline\.scrollTop, expandThreshold, Boolean\(diskPage\)\)\) \{/);
 	const { isEarlierHistoryCommitEdge } = loadTsCommonJs("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");
 	assert.equal(isEarlierHistoryCommitEdge(381, 384, true), false);
 	assert.equal(isEarlierHistoryCommitEdge(1, 384, true), true);

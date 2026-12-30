@@ -8,7 +8,8 @@ const read = (name) => readFileSync(new URL(name, renderer), "utf8");
 const { supportsTimelineNewerPage } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelinePageCapabilities.ts");
 
 test("desktop timeline hooks route programmatic scrolling to the viewport", () => {
-	const hooks = ["useTimelineJumpNavigation", "useTimelineScrollAnchor", "useTimelineScrollOwnership"];
+	const hooks = ["useTimelineJumpNavigation", "useTimelineScrollOwnership"];
+	assert.equal(existsSync(new URL("hooks/session/timeline/useTimelineScrollAnchor.ts", renderer)), false);
 	for (const name of hooks) {
 		assert.doesNotMatch(read("hooks/session/timeline/" + name + ".ts"), /\.scrollTop\s*=(?!=)/, name + " must not write to the timeline DOM");
 	}
@@ -56,14 +57,7 @@ test("Web and desktop use the same viewport without alternate DOM scrolling", ()
 });
 
 test("positioning cannot reconnect the deleted scroller or send animator", () => {
-	const rendererPaths = [
-		"hooks/useSessionTimelineController.ts",
-		"hooks/session/timeline/useTimelineScrollOwnership.ts",
-		"hooks/session/timeline/useTimelineJumpNavigation.ts",
-		"hooks/session/timeline/useTimelineScrollAnchor.ts",
-		"hooks/session/timeline/sessionTimelineControllerContract.ts",
-		"hooks/timeline/sendScroll.ts",
-	];
+	const rendererPaths = ["hooks/useSessionTimelineController.ts", "hooks/session/timeline/useTimelineScrollOwnership.ts", "hooks/session/timeline/useTimelineJumpNavigation.ts", "hooks/session/timeline/sessionTimelineControllerContract.ts", "hooks/timeline/sendScroll.ts"];
 	for (const path of rendererPaths) {
 		assert.doesNotMatch(read(path), /\b(?:scrollerScrollApiRef|TimelineScrollPort|SendScrollPositioner)\b/, path);
 	}

@@ -30,7 +30,7 @@ import {
 	newTurnCollapseTickBySessionIdAtomFamily,
 	readingStateBySessionAtomFamily,
 	runStepsVisibleMemoryBySessionIdAtomFamily,
-	sessionScrollAnchorByIdAtom,
+	removeSessionTimelineReadingAtom,
 	streamingTextByIdAtom,
 	streamingTextBySessionIdAtomFamily,
 	streamingThinkingByIdAtom,
@@ -775,12 +775,7 @@ export const removeSessionStateAtom = atom(null, (get, set, sessionId: string) =
 		delete nextMap[sessionId];
 		return nextMap;
 	});
-	set(sessionScrollAnchorByIdAtom, (prevMap) => {
-		if (!(sessionId in prevMap)) return prevMap;
-		const nextMap = { ...prevMap };
-		delete nextMap[sessionId];
-		return nextMap;
-	});
+	set(removeSessionTimelineReadingAtom, sessionId);
 	set(
 		sessionMessageLruAtom,
 		get(sessionMessageLruAtom).filter((id) => id !== sessionId),

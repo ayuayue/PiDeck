@@ -3,9 +3,10 @@ import { ProcessCollapseButton } from "../turn/ProcessCollapseButton";
 import { ProcessGroupHead } from "../turn/ProcessGroupHead";
 import { ProcessSummaryToggle } from "../turn/ProcessSummaryToggle";
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type WheelEvent } from "react";
-import { atom, useAtom, useAtomValue } from "jotai";
+import { atom, useAtom, useAtomValue, useStore } from "jotai";
 import { turnFlowSettingsAtom } from "../../../atoms/app-ui-atoms";
 import { liveTextActiveBySessionAtom, newTurnCollapseTickBySessionIdAtomFamily } from "../../../atoms/session-atoms";
+import { rememberTimelineReadingAtom, timelineReadingByBranchAtom } from "../../../atoms/session-timeline-atoms";
 import { atomFamily } from "jotai/utils";
 import { t } from "../../../i18n";
 import { Button } from "../../ui-shadcn/button";
@@ -43,23 +44,12 @@ function traceScopedTimeline(detail: object) {
 	const sink = (globalThis as typeof globalThis & { __pideckTimelineScopeTrace?: (detail: object) => void }).__pideckTimelineScopeTrace;
 	sink?.(detail);
 }
-interface ScopedTimelineReading {
-	anchors: readonly TimelineReadingAnchor[];
-	entryId?: string;
-}
-const readingScopes = new Map<string, ScopedTimelineReading>();
-function rememberReadingScope(key: string, reading: ScopedTimelineReading) {
-	readingScopes.delete(key);
-	readingScopes.set(key, reading);
-	if (readingScopes.size > 32) {
-		const oldest = readingScopes.keys().next().value;
-		if (oldest !== undefined) readingScopes.delete(oldest);
-	}
-}
 
 export interface SessionTimelineViewportHandle {
 	reveal(target: TimelineRevealTarget): boolean;
 	restoreAt(top: number): void;
+	isReadingPositionPending(): boolean;
+	hasSavedReadingPosition(): boolean;
 	wheelBy(deltaY: number): void;
 	followLatest(): void;
 	positionSubmission(messageId: string): void;
@@ -117,16 +107,17 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 	const selectionRoot = useRef<HTMLDivElement>(null);
 	useStreamSelectionPreserve(selectionRoot, branchKey);
 	const pendingSubmission = useRef<string | null>(null);
-	const initialReading = useRef(readingScopes.get(branchKey)).current;
+	const readingStore = useStore();
+	const initialReading = useRef(readingStore.get(timelineReadingByBranchAtom).get(branchKey)?.snapshot).current;
 	const following = useRef(Boolean(openAtEnd && !initialReading));
 	const initialShortFillAttempted = useRef(false);
 	const onFollowChange = useCallback(
 		(next: boolean) => {
 			following.current = next;
-			if (next) readingScopes.delete(branchKey);
+			if (next) readingStore.set(rememberTimelineReadingAtom, { sessionId, branchKey, snapshot: null });
 			onFollowing?.(next);
 		},
-		[branchKey, onFollowing],
+		[branchKey, onFollowing, readingStore, sessionId],
 	);
 	const restoreStarted = useRef(false);
 	const restoreRequest = useRef<AbortController>(null);
@@ -259,10 +250,11 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 			const candidates = [anchor];
 			const root = findTimelineRoot(anchor.rowId, locator);
 			if (root !== undefined && root !== anchor.rowId) candidates.push({ rowId: root, offsetPx: 0 });
-			const entryId = candidates.map(({ rowId }) => entryByRow.get(rowId)).find((id) => id !== undefined);
+			const entryAnchor = candidates.find(({ rowId }) => entryByRow.has(rowId));
+			const entryId = entryAnchor && entryByRow.get(entryAnchor.rowId);
 			const waitingForSavedPage = !restoreStarted.current && initialReading?.entryId && !byEntry.has(initialReading.entryId);
 			traceScopedTimeline({ sessionId, phase: "window", movement, anchor, entryId, restoring: Boolean(restoreRequest.current), initialReading });
-			if (!following.current && !restoreRequest.current && !waitingForSavedPage) rememberReadingScope(branchKey, { anchors: candidates, entryId });
+			if (!following.current && !restoreRequest.current && !waitingForSavedPage) readingStore.set(rememberTimelineReadingAtom, { sessionId, branchKey, snapshot: { anchors: candidates, entryId, entryOffsetPx: entryAnchor?.offsetPx } });
 		}
 		schedulePage(direction);
 	};
@@ -380,6 +372,8 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 	useImperativeHandle(
 		ref,
 		() => ({
+			isReadingPositionPending: () => Boolean(restoreRequest.current || carry.current),
+			hasSavedReadingPosition: () => readingStore.get(timelineReadingByBranchAtom).has(branchKey),
 			restoreAt(top) {
 				viewport.current?.restoreAt(top);
 			},
@@ -422,7 +416,7 @@ export function SessionTimelineViewport({ ref, endAdornment, emptyContent, uncon
 				return target !== undefined && (viewport.current?.scrollToRow(target, "start") ?? false);
 			},
 		}),
-		[byEntry, byMessage, cancelRestoration, expanded, page.latest, tree, tryPositionSubmission],
+		[branchKey, byEntry, byMessage, cancelRestoration, expanded, page.latest, readingStore, tree, tryPositionSubmission],
 	);
 
 	return (

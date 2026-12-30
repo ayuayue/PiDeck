@@ -62,6 +62,7 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 		},
 	};
 	const api = {
+		hasSavedReadingPosition: () => startWithAnchor,
 		positionSubmission: (id) => calls.push(["position", id]),
 		rebindSubmission: (previous, next) => calls.push(["rebind", previous, next]),
 		resetSubmission: (id) => calls.push(["reset", id]),
@@ -74,7 +75,6 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 		sessionRecordByIdAtomFamily: () => "record",
 		sessionMessageLoadStateAtom: "load",
 		sessionSendStateByIdAtom: "send",
-		sessionScrollAnchorByIdAtom: "anchors",
 	};
 	const store = {
 		set() {},
@@ -84,7 +84,6 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 			if (key === "load") return { [sessionId]: { status: loadStatus } };
 			if (key === "send") return { [sessionId]: sendStatus };
 			if (key === "record") return { id: sessionId, projectId: "p1", status: "active", filePath: "/tmp/s1.jsonl", messageCount: messages.length };
-			if (key === "anchors") return startWithAnchor && sessionId === "s1" ? { s1: { messageId: "optimistic-uuid", offsetTop: 96, windowTurns: 3 } } : {};
 			return {};
 		},
 	};

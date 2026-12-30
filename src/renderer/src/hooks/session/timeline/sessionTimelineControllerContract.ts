@@ -46,7 +46,6 @@ export type SessionTimelineController = {
 	noteScrollDirection: (direction?: "older" | "newer") => void;
 	isPagePending: () => boolean;
 	/** 保存会话共享视口的阅读锚点。 */
-	handleTimelineScroll: () => void;
 	autoScroll: boolean;
 	showScrollToBottom: boolean;
 	/** 接收共享视口的实时跟随状态。 */

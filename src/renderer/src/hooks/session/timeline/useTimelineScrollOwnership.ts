@@ -1,7 +1,7 @@
 import { type Atom } from "jotai";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
-import { type SessionScrollAnchor, type SessionSendState } from "../../../atoms";
+import { type SessionSendState } from "../../../atoms";
 import type { SessionTimelineViewportHandle } from "../../../components/session/timeline/SessionTimelineViewport";
 import { browsePinScrollTop, browsePinTarget, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
 import { latestConfirmedUserMessageId, latestUserMessage, resolveSendBaselineTransition, type SendMessageBaseline } from "../../timeline/sendScroll";
@@ -31,8 +31,6 @@ export interface TimelineScrollOwnershipOptions {
 	sendMessageBaselineRef: RefObject<SendMessageBaseline | undefined>;
 	pendingSendScrollRef: RefObject<{ ownerKey: string; messageId: string } | undefined>;
 	positionedSendMessageRef: RefObject<string | undefined>;
-	restoreAnchor: SessionScrollAnchor | undefined;
-	restorePhase: "pending" | "complete";
 	/** 发送态快照按会话归属：恢复完成后用它判「这条 user 消息就是本次提交」。 */
 	sessionId: string | undefined;
 	invalidateHistoryBrowsing: () => void;
@@ -84,8 +82,6 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		sendMessageBaselineRef,
 		pendingSendScrollRef,
 		positionedSendMessageRef,
-		restoreAnchor,
-		restorePhase,
 		sessionId,
 		invalidateHistoryBrowsing,
 		markProgrammaticScroll,
@@ -170,7 +166,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 
 	/**
 	 * 浏览态钉行：上方长高后把冻住的那一轮拉回 expectedViewportTop。
-	 * 人手滚动不走这里（只更新 expected，见 handleTimelineScroll）。
+	 * 人手滚动不走这里（由共享视口报告实际位置）。
 	 */
 	const pinBrowseRow = useCallback(
 		(direction?: "older" | "newer") => {
@@ -305,7 +301,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			pending: isCurrentPending,
 			lastConfirmedId: nextLastConfirmedId,
 		};
-		if (!baseline || baseline.ownerKey !== ownerKey) return;
+		const ownedBaseline = baseline?.ownerKey === ownerKey ? baseline : undefined;
 		// 用户关掉「发送消息后自动滚动到最新」：发送不动视口，也不登记挂起定位。
 		// baseline 仍照常推进（上面已写），否则重新打开开关后会把这条旧发送误判成新消息再拽一次。
 		// 停在底部时仍由跟底引擎按内容增长跟随新回复——这里只禁止「发送那一刻的强制定位」。
@@ -315,24 +311,26 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			positionedSendMessageRef.current = sendMessageId;
 			return;
 		}
-		const changed = Boolean(sendMessageId) && baseline.messageId !== sendMessageId;
+		const changed = Boolean(sendMessageId && ownedBaseline && ownedBaseline.messageId !== sendMessageId);
 		// 重投影同 entryId / 乐观气泡被后端确认换 id：只迁移追踪目标，避免垫片失联冻结；
 		// 乐观气泡被回滚或追踪目标消失：清掉孤儿垫片（纯策略见 sendScroll.ts）。
-		const transition = resolveSendBaselineTransition({
-			baseline,
-			nextMessageId: sendMessageId,
-			nextEntryId: sendMessage?.entryId,
-			nextPending: isCurrentPending,
-			baselineStillInMessages: Boolean(baseline.messageId) && messages.some((message) => message.id === baseline.messageId),
-		});
-		if (transition.kind === "rebind") {
+		const transition =
+			ownedBaseline &&
+			resolveSendBaselineTransition({
+				baseline: ownedBaseline,
+				nextMessageId: sendMessageId,
+				nextEntryId: sendMessage?.entryId,
+				nextPending: isCurrentPending,
+				baselineStillInMessages: Boolean(ownedBaseline.messageId) && messages.some((message) => message.id === ownedBaseline.messageId),
+			});
+		if (transition?.kind === "rebind") {
 			flatTimelineRef.current?.rebindSubmission(transition.previousId, transition.nextId);
 			if (positionedSendMessageRef.current === transition.previousId) positionedSendMessageRef.current = transition.nextId;
 			const pending = pendingSendScrollRef.current;
 			if (pending?.ownerKey === ownerKey && pending.messageId === transition.previousId) pending.messageId = transition.nextId;
 			return;
 		}
-		if (transition.kind === "reset") {
+		if (transition?.kind === "reset") {
 			flatTimelineRef.current?.resetSubmission(transition.previousId);
 			if (positionedSendMessageRef.current === transition.previousId) positionedSendMessageRef.current = undefined;
 			const pending = pendingSendScrollRef.current;
@@ -364,7 +362,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		const pendingMatches = Boolean(pending && pending.ownerKey === ownerKey && pending.messageId === sendMessageId);
 		// 无历史锚点的面板挂载时乐观气泡已在缓存（如引导页首发）：此前的 id 变化没人观察到，
 		// 但发送态仍 in-flight 且 requestId 就是这条 user 消息，恢复完成后补一次定位。
-		const submissionMatches = !restoreAnchor && sendingRequestId === sendMessageId && !changed;
+		const submissionMatches = !viewport.hasSavedReadingPosition?.() && sendingRequestId === sendMessageId && !changed;
 		// 替换文件页也会改变最后一条 user id；
 		// 仅匹配的提交可启动发送动画并重新取得跟随所有权。
 		const submittedChange = changed && sendingRequestId === sendMessageId;
@@ -375,7 +373,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		pendingSendScrollRef.current = undefined;
 		positionedSendMessageRef.current = sendMessageId;
 		viewport.positionSubmission(sendMessageId);
-	}, [sessionId, ownerKey, restoreAnchor, restorePhase, sendMessageId]);
+	}, [sessionId, ownerKey, sendMessageId]);
 	useEffect(
 		() => () => {
 			pendingSendScrollRef.current = undefined;

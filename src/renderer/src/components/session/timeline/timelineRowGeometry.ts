@@ -7,12 +7,12 @@ export function isTimelineUserScroll(top: number, committedTop: number, deviceSc
 }
 
 /** An ancestor is only a fallback; while an exact address is loading it must not consume restoration. */
-export function storedReadingCandidates(reading: { anchors: readonly TimelineReadingAnchor[]; entryId?: string } | undefined, sourceRow: RowId | undefined, unavailable: boolean): readonly TimelineReadingAnchor[] | undefined {
+export function storedReadingCandidates(reading: { anchors: readonly TimelineReadingAnchor[]; entryId?: string; entryOffsetPx?: number } | undefined, sourceRow: RowId | undefined, unavailable: boolean): readonly TimelineReadingAnchor[] | undefined {
 	if (!reading) return undefined;
 	const { anchors, entryId } = reading;
 	if (entryId && sourceRow === undefined && !unavailable) return anchors.slice(0, 1);
 	if (sourceRow === undefined || anchors.some(({ rowId }) => rowId === sourceRow)) return anchors;
-	return [anchors[0], { rowId: sourceRow, offsetPx: 0 }, ...anchors.slice(1)].filter((anchor): anchor is TimelineReadingAnchor => anchor !== undefined);
+	return [anchors[0], { rowId: sourceRow, offsetPx: reading.entryOffsetPx ?? 0 }, ...anchors.slice(1)].filter((anchor): anchor is TimelineReadingAnchor => anchor !== undefined);
 }
 
 export interface TimelineLayoutRow {

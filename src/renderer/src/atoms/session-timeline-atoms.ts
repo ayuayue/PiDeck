@@ -36,66 +36,39 @@ export const setSessionHistoryMutationOverlayAtom = atom(null, (get, set, input:
 		[input.sessionId]: input.kind,
 	});
 });
-/**
- * 会话切换时的滚动位置锚点（per-session，切走保存、切回恢复）。
- * 只保存「非跟底」状态：用户正在查看历史时切走，回来时停留在原位置；
- * 在底部跟流切走的会话不存锚点，切回继续跟底。
- */
-export type SessionScrollAnchor = {
-	/** 锚点行 id（timeline 内 [data-message-id] 的值：可能是 run id 或消息 id） */
-	messageId: string;
-	/** 锚点行的 meta.entryId：pi 预热重投影/pi 重启会改写投影 id 前缀，恢复时按它反查当前 id */
+/** A branch-scoped snapshot of the shared viewport's reading position. */
+export type TimelineReadingSnapshot = {
+	anchors: readonly { rowId: string; offsetPx: number }[];
 	entryId?: string;
-	/** 锚点行顶边相对视口顶部的偏移（px），恢复时按此对齐 */
-	offsetTop: number;
-	/**
-	 * 切走时实际用于裁剪 DOM 的尾部 agent-run 窗口轮数。恢复必须先采用相同窗口，
-	 * 否则锚点行上方的文档高度会变化，按 offsetTop 恢复的位置会被截断或漂移。
-	 * undefined 兼容热更新期间仍在内存中的旧锚点，恢复时退回基础窗口并按需扩窗。
-	 */
-	windowTurns?: number;
-	/**
-	 * 锚定窗口的锚点 run id（跳转后窗口不再贴尾，起点由它决定）。
-	 *
-	 * 为什么存 id 不存下标：历史 prepend 是「新页插在头部」，所有 run 的下标整体后移，
-	 * 存下标会在下一次数据变多时错位（点「显示更早」会往回跳）。id 不漂移，
-	 * startRun 由它派生。
-	 */
-	anchoredRunId?: string;
-	/** 保存时间戳，防止乱序事件用陈旧状态覆盖新状态 */
-	savedAt: number;
+	entryOffsetPx?: number;
 };
 
-export const sessionScrollAnchorByIdAtom = atom<Record<string, SessionScrollAnchor>>({});
+type TimelineReadingEntry = { sessionId: string; snapshot: TimelineReadingSnapshot };
+export const timelineReadingByBranchAtom = atom<ReadonlyMap<string, TimelineReadingEntry>>(new Map());
+const TIMELINE_READING_LIMIT = 32;
 
-/** 锚点内容比较：messageId/offsetTop/windowTurns 相同视为未变化（savedAt 不计入）。
- *  滚动节流写入时，内容不变则跳过——引用稳定，订阅者不会因无效写入重渲染。 */
-export function sameSessionScrollAnchor(a: SessionScrollAnchor | undefined, b: SessionScrollAnchor | undefined): boolean {
-	if (a === b) return true;
-	if (!a || !b) return false;
-	// anchoredRunId 必须参与比较：否则「只有锚点 run 变了」被判成未变化 -> 跳过写入 ->
-	// 新锚点不落盘，回到该会话才发现恢复成旧起点。不报错、不写盘、看不出。
-	return a.messageId === b.messageId && a.entryId === b.entryId && a.offsetTop === b.offsetTop && a.windowTurns === b.windowTurns && a.anchoredRunId === b.anchoredRunId;
-}
+export const rememberTimelineReadingAtom = atom(null, (get, set, input: { sessionId: string; branchKey: string; snapshot: TimelineReadingSnapshot | null }) => {
+	const current = get(timelineReadingByBranchAtom);
+	const previous = current.get(input.branchKey);
+	if (!input.snapshot && !previous) return;
+	if (previous && previous.sessionId !== input.sessionId) return;
+	const before = previous?.snapshot;
+	const after = input.snapshot;
+	if (before && after && before.entryId === after.entryId && before.entryOffsetPx === after.entryOffsetPx && before.anchors.length === after.anchors.length && before.anchors.every((anchor, index) => anchor.rowId === after.anchors[index].rowId && anchor.offsetPx === after.anchors[index].offsetPx)) return;
+	const next = new Map(current);
+	next.delete(input.branchKey);
+	if (input.snapshot) {
+		next.set(input.branchKey, { sessionId: input.sessionId, snapshot: input.snapshot });
+		const oldest = next.keys().next().value;
+		if (next.size > TIMELINE_READING_LIMIT && oldest !== undefined) next.delete(oldest);
+	}
+	set(timelineReadingByBranchAtom, next);
+});
 
-/** 保存/清除某会话的滚动锚点。anchor 为 null 时清除（如回到底部或会话关闭）。
- *  内容未变化时不写（保持引用稳定，避免订阅者无谓重渲染）；savedAt 乱序保护防陈旧覆盖。 */
-export const saveSessionScrollAnchorAtom = atom(null, (get, set, input: { sessionId: string; anchor: SessionScrollAnchor | null }) => {
-	const { sessionId, anchor } = input;
-	set(sessionScrollAnchorByIdAtom, (prevMap) => {
-		if (anchor === null) {
-			if (!(sessionId in prevMap)) return prevMap;
-			const nextMap = { ...prevMap };
-			delete nextMap[sessionId];
-			return nextMap;
-		}
-		const prev = prevMap[sessionId];
-		// 内容未变化：跳过写入（引用稳定，订阅者零重渲染）
-		if (prev && sameSessionScrollAnchor(prev, anchor)) return prevMap;
-		// 乱序写入保护：只有更新（时间戳更新）才覆盖，防止陈旧滚动事件覆盖新保存。
-		if (prev && prev.savedAt > anchor.savedAt) return prevMap;
-		return { ...prevMap, [sessionId]: anchor };
-	});
+export const removeSessionTimelineReadingAtom = atom(null, (get, set, sessionId: string) => {
+	const current = get(timelineReadingByBranchAtom);
+	const next = new Map([...current].filter(([, entry]) => entry.sessionId !== sessionId));
+	if (next.size !== current.size) set(timelineReadingByBranchAtom, next);
 });
 /**
  * 会话级独立流式正文（阶段1：独立存储）。

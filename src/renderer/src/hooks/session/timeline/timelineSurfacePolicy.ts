@@ -1,6 +1,5 @@
 import type { AgentRuntimeState, SessionRecord } from "../../../../../shared/types";
-import type { SessionLoadState, SessionScrollAnchor } from "../../../atoms";
-import { TIMELINE_SCROLLED_TURN_LIMIT } from "../../../components/session/timeline/turnRenderWindow";
+import type { SessionLoadState } from "../../../atoms";
 import { pickVisibleRootRow, type BrowsePin } from "../../timeline/browsePin";
 import { ROOT_ROW_SELECTOR, type VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
 
@@ -100,23 +99,6 @@ export function findBrowsePin(timeline: HTMLElement | null, visibleRows?: readon
 		};
 	}
 	return null;
-}
-
-/**
- * Session switching reuses the same controller instance in the solo pane. The
- * restored anchor therefore has to initialize both follow mode and the DOM
- * window before the shared viewport commits its layout effects.
- */
-export function resolveSessionTimelineRestoreState(anchor: SessionScrollAnchor | undefined): {
-	autoScroll: boolean;
-	showScrollToBottom: boolean;
-	scrolledWindowTurns: number;
-} {
-	return {
-		autoScroll: anchor === undefined,
-		showScrollToBottom: anchor !== undefined,
-		scrolledWindowTurns: Math.max(TIMELINE_SCROLLED_TURN_LIMIT, anchor?.windowTurns ?? TIMELINE_SCROLLED_TURN_LIMIT),
-	};
 }
 
 /** 顶部补偿决策（数据 prepend / turn 窗口扩大共用，2026-02 修复）：

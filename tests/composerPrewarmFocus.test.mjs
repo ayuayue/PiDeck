@@ -83,7 +83,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// 拆分出的两个域子 hook（2026-12）：本测试只用控制器导出的纯函数（surface 派生 / 锚点选择），
 	// 不驱动 hook 本体；缺这两条时 loader 会回落到以 tests/ 为基准的 nodeRequire 解析 .ts 失败。
 	"./session/timeline/useTimelineHistoryPaging": {},
-	"./session/timeline/useTimelineScrollAnchor": {},
 	// 跳转落位/收敛与滚动所有权（2026-12 从控制器提出）：本测试不驱动 hook 本体，给空实现即可。
 	"./session/timeline/useTimelineJumpNavigation": {},
 	// 跳转状态已从控制器拆出；本测试只调用控制器纯函数，不驱动该 hook。

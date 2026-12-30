@@ -1678,100 +1678,50 @@ test("prependSessionHistoryPageAtom guards revision and cursor continuity, dedup
 	assert.equal(entry().history.nextBefore, null);
 });
 
-test("saveSessionScrollAnchorAtom: per-session anchor save/clear with out-of-order protection", () => {
-	const store = createStore();
+test("timeline reading isolates branches and ignores a different session clearing the branch", () => {
 	const atoms = loadAtoms();
-	const anchor = (savedAt, messageId = "m1") => ({
-		messageId,
-		offsetTop: 120,
-		windowTurns: 9,
-		savedAt,
-	});
-
-	// 初始无锚点
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"], undefined);
-
-	// 保存锚点
-	store.set(atoms.saveSessionScrollAnchorAtom, { sessionId: "session-a", anchor: anchor(100) });
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"].messageId, "m1");
-
-	// 更早的保存（savedAt 更小）不得覆盖更新的锚点（乱序滚动事件保护）
-	store.set(atoms.saveSessionScrollAnchorAtom, { sessionId: "session-a", anchor: anchor(50, "m-stale") });
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"].messageId, "m1");
-
-	// 更新的保存正常覆盖
-	store.set(atoms.saveSessionScrollAnchorAtom, { sessionId: "session-a", anchor: anchor(150, "m2") });
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"].messageId, "m2");
-
-	// 不同会话互不干扰
-	store.set(atoms.saveSessionScrollAnchorAtom, { sessionId: "session-b", anchor: anchor(80, "mb") });
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"].messageId, "m2");
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-b"].messageId, "mb");
-
-	// 传 null 清除（在底部跟流切走 → 切回继续跟底）
-	store.set(atoms.saveSessionScrollAnchorAtom, { sessionId: "session-a", anchor: null });
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"], undefined);
-	// 清除不误伤其他会话
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-b"].messageId, "mb");
+	const store = createStore();
+	const a = { anchors: [{ rowId: "a-1", offsetPx: 17 }], entryId: "a-entry" };
+	const b = { anchors: [{ rowId: "b-1", offsetPx: -4 }], entryId: "b-entry" };
+	const remember = (sessionId, branchKey, snapshot) => store.set(atoms.rememberTimelineReadingAtom, { sessionId, branchKey, snapshot });
+	remember("same-session", "branch-a", a);
+	remember("same-session", "branch-b", b);
+	remember("different-session", "branch-a", null);
+	assert.equal(store.get(atoms.timelineReadingByBranchAtom).get("branch-a")?.snapshot, a);
+	remember("same-session", "branch-a", null);
+	assert.equal(store.get(atoms.timelineReadingByBranchAtom).has("branch-a"), false);
+	assert.equal(store.get(atoms.timelineReadingByBranchAtom).get("branch-b")?.snapshot, b);
 });
 
-test("saveSessionScrollAnchorAtom: identical content skips write (stable reference for subscribers)", () => {
-	const store = createStore();
+test("timeline reading keeps an unchanged snapshot but updates a reprojected row for the same entry", () => {
 	const atoms = loadAtoms();
-	const anchor = (savedAt) => ({
-		messageId: "m1",
-		offsetTop: 120,
-		windowTurns: 9,
-		savedAt,
-	});
-
-	store.set(atoms.saveSessionScrollAnchorAtom, { sessionId: "session-a", anchor: anchor(100) });
-	const first = store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"];
-	assert.equal(first.messageId, "m1");
-
-	// 内容相同（仅 savedAt 不同）：引用必须保持稳定，订阅者零重渲染
-	store.set(atoms.saveSessionScrollAnchorAtom, { sessionId: "session-a", anchor: anchor(200) });
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"], first);
-
-	// 窗口轮数变化同样必须覆盖：否则切回时会继续使用旧窗口，锚点仍可能被裁掉。
-	store.set(atoms.saveSessionScrollAnchorAtom, {
-		sessionId: "session-a",
-		anchor: { messageId: "m1", offsetTop: 120, windowTurns: 12, savedAt: 300 },
-	});
-	assert.notEqual(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"], first);
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"].windowTurns, 12);
-
-	// 偏移变化仍会覆盖。
-	store.set(atoms.saveSessionScrollAnchorAtom, {
-		sessionId: "session-a",
-		anchor: { messageId: "m1", offsetTop: 300, windowTurns: 12, savedAt: 400 },
-	});
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"].offsetTop, 300);
+	const store = createStore();
+	const remember = (rowId, offsetPx) => store.set(atoms.rememberTimelineReadingAtom, { sessionId: "s", branchKey: "b", snapshot: { anchors: [{ rowId, offsetPx }], entryId: "e" } });
+	remember("old", 2);
+	const before = store.get(atoms.timelineReadingByBranchAtom);
+	remember("old", 2);
+	assert.equal(store.get(atoms.timelineReadingByBranchAtom), before);
+	remember("new", -4);
+	const snapshot = store.get(atoms.timelineReadingByBranchAtom).get("b")?.snapshot;
+	assert.equal(snapshot?.anchors[0].rowId, "new");
+	assert.equal(snapshot?.anchors[0].offsetPx, -4);
+	assert.equal(snapshot?.entryId, "e");
 });
 
-test("saveSessionScrollAnchorAtom: reprojected same-entryId anchor overwrites so restore finds the current id", () => {
-	const store = createStore();
+test("timeline reading caps branch memory and removing a session clears only its own branches", () => {
 	const atoms = loadAtoms();
-
-	// pi 预热重投影：同一消息（entryId 不变）投影 id 前缀被改写。锚点必须覆盖写入，
-	// 否则切回时恢复路径按旧 id 查不到，降级跳顶丢阅读位置。
-	store.set(atoms.saveSessionScrollAnchorAtom, {
-		sessionId: "session-a",
-		anchor: { messageId: "_viewer-history-9", entryId: "e9", offsetTop: 120, windowTurns: 9, savedAt: 100 },
-	});
-	store.set(atoms.saveSessionScrollAnchorAtom, {
-		sessionId: "session-a",
-		anchor: { messageId: "agent-history-9", entryId: "e9", offsetTop: 120, windowTurns: 9, savedAt: 200 },
-	});
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"].messageId, "agent-history-9");
-
-	// 同 id 同 entryId（仅 savedAt 变化）仍跳过：引用稳定语义不变。
-	const current = store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"];
-	store.set(atoms.saveSessionScrollAnchorAtom, {
-		sessionId: "session-a",
-		anchor: { messageId: "agent-history-9", entryId: "e9", offsetTop: 120, windowTurns: 9, savedAt: 300 },
-	});
-	assert.equal(store.get(atoms.sessionScrollAnchorByIdAtom)["session-a"], current);
+	const store = createStore();
+	for (let i = 0; i < 33; i++) {
+		store.set(atoms.rememberTimelineReadingAtom, { sessionId: i % 2 ? "removed" : "kept", branchKey: `branch-${i}`, snapshot: { anchors: [{ rowId: `row-${i}`, offsetPx: i }] } });
+	}
+	const before = store.get(atoms.timelineReadingByBranchAtom);
+	assert.equal(before.size, 32);
+	assert.equal(before.has("branch-0"), false);
+	store.set(atoms.removeSessionStateAtom, "removed");
+	const after = store.get(atoms.timelineReadingByBranchAtom);
+	assert.equal(after.size, 16);
+	assert.equal(after.has("branch-31"), false);
+	assert.equal(after.get("branch-32")?.snapshot.anchors[0].offsetPx, 32);
 });
 
 test("opened tabs survive cache LRU eviction (switch-back must not re-read disk)", () => {
