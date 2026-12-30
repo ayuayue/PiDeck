@@ -73,12 +73,12 @@ test("基座和热更必须明确授权应用重启，windows 不能替代 appli
   assert.equal(config.window.title, "PiDeck");
 });
 
-test("基座打包副本包含 Rust 编译时嵌入的 mobile-web", (t) => {
+test("基座打包副本包含 mobile-web 和 UI 依赖的测试夹具，不复制测试缓存", (t) => {
   const root = fixture(t);
   const keys = join(root, ".nsh-updater-keys/local");
-  for (const dir of ["scripts", "ext", "mobile-web", ".nsh-updater-keys/local"]) mkdirSync(join(root, dir), { recursive: true });
+  for (const dir of ["scripts", "ext", "mobile-web", "testing/.nsh", ".nsh-updater-keys/local"]) mkdirSync(join(root, dir), { recursive: true });
   for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(root, "scripts", file));
-  for (const file of ["App.tsx", "nsh.lock", "tsconfig.json", "mobile-web/index.html"]) writeFileSync(join(root, file), "fixture");
+  for (const file of ["App.tsx", "nsh.lock", "tsconfig.json", "mobile-web/index.html", "testing/fixtureMemory.ts", "testing/fixtureSchedules.ts", "testing/.nsh/cache"]) writeFileSync(join(root, file), "fixture");
   writeFileSync(join(root, "nsh.json"), JSON.stringify({ capabilities: { application: true } }));
   for (const file of ["manifest.pub", "root.pub"]) writeFileSync(join(keys, file), "fixture");
   // 在复制后、调用 NSH 前停于缺失签名材料，不做真正的打包。
@@ -88,6 +88,10 @@ test("基座打包副本包含 Rust 编译时嵌入的 mobile-web", (t) => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /缺少更新签名密钥/);
   assert.equal(readFileSync(join(root, ".nsh-update-feed/app/mobile-web/index.html"), "utf8"), "fixture");
+  for (const file of ["fixtureMemory.ts", "fixtureSchedules.ts"]) {
+    assert.equal(readFileSync(join(root, ".nsh-update-feed/app/testing", file), "utf8"), "fixture");
+  }
+  assert.equal(existsSync(join(root, ".nsh-update-feed/app/testing/.nsh")), false);
   const config = JSON.parse(readFileSync(join(root, ".nsh-update-feed/app/nsh.json"), "utf8"));
   assert.equal(config.name, "PiDeck Dev");
   assert.equal(config.window.title, "PiDeck Dev");

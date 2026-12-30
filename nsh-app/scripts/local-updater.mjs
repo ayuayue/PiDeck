@@ -75,11 +75,12 @@ function prepareApp(base) {
   };
   // NSH 从入口旁读取 nsh.json，使用独立副本，避免改动正式发布配置。
   mkdirSync(app, { recursive: true });
-  // Rust 在编译时嵌入 mobile-web；它不是可单独热更的 UI 资源。
-  for (const dir of [...inputs, "ext", "mobile-web"]) {
+  // Rust 嵌入 mobile-web；UI 预览入口的类型检查依赖 testing，复制源码但排除其缓存。
+  for (const dir of [...inputs, "testing", "ext", "mobile-web"]) {
     const dest = join(app, dir);
     rmSync(dest, { recursive: true, force: true });
-    cpSync(join(src, dir), dest, { recursive: true, filter: (p) => p !== join(src, "ext", "pideck-core", "target") });
+    cpSync(join(src, dir), dest, { recursive: true, filter: (p) =>
+      p !== join(src, "ext", "pideck-core", "target") && p !== join(src, "testing", ".nsh") });
   }
   for (const file of ["App.tsx", "nsh.lock", "tsconfig.json"]) copyFileSync(join(src, file), join(app, file));
   writeFileSync(join(app, "nsh.json"), `${JSON.stringify(config, null, 2)}\n`);
