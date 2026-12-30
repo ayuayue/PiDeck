@@ -18,6 +18,7 @@ import { Icon } from "./icon";
 import { documentUrl, fileUrl, linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { MarkdownImageNode, textViewStyles } from "./Timeline";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, type Palette } from "./theme";
+import { tabTransition } from "./plugins/motion";
 import type { EditorPaneTab, Workbench } from "./workbench";
 import { IconButton, Pill, Spinner, tip } from "./widgets";
 
@@ -187,6 +188,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const tabs = wb.editorPane.tabs;
   const activeTab = wb.editorPane.activeTab;
+  const tabOpacity = tabTransition(wb, () => activeTab()?.id ?? null);
 
   const unbind = keymap.bind(
     {
@@ -553,7 +555,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
               </View>
 
               {/* 主内容区 */}
-              <View style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}>
+              <View style={{ flex: 1, minHeight: 0, backgroundColor: p.paper, opacity: tabOpacity }}>
                 <If
                   when={tab().loading}
                   else={

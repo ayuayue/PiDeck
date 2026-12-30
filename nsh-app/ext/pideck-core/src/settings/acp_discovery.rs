@@ -11,7 +11,7 @@ fn local_command(preset: &AcpPreset) -> Option<&'static str> {
     }
 }
 
-fn preset_id(tool: &AcpToolConfig) -> Option<&str> {
+pub(crate) fn preset_id(tool: &AcpToolConfig) -> Option<&str> {
     if let Some(id) = tool.preset_id.as_deref() {
         return Some(id);
     }

@@ -116,9 +116,10 @@
   },
   "capabilities": {
     "application": true,
-    "windows": true,
+    "windows": { "overlay": true },
     "picker": true,
     "clipboard": true,
+    "notifications": true,
     "network": {
       "http": [
         {

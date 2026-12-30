@@ -44,6 +44,8 @@ fn current_chat_backend() -> String {
 const DEFAULT_SESSION_LIMIT: usize = 200;
 #[path = "remote/mod.rs"]
 mod remote;
+#[path = "schedules/mod.rs"]
+mod schedules;
 
 const MAX_SESSION_LIMIT: usize = 2000;
 
@@ -1957,6 +1959,13 @@ pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
         }
     }
     let state_dir = nsh_state_dir();
+    if route == "app.info" {
+        // Startup must not depend on opening the task manager or on a healthy task file.
+        let _ = schedules::start(&root, &state_dir);
+    }
+    if route == "schedules" {
+        return schedules::dispatch(&root, &state_dir, serde_json::from_str(body).map_err(|e| format!("任务请求无效：{e}"))?);
+    }
     dispatch_in(&root, &state_dir, route, body)
 }
 

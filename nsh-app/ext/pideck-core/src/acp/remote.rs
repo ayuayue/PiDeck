@@ -267,6 +267,7 @@ mod engine {
             pending: Arc::default(),
             closed: Arc::default(),
             capabilities: Mutex::default(),
+            synced_permission: Mutex::default(),
         })
     }
 
@@ -300,7 +301,7 @@ mod engine {
             "toolCall":{"title":"test"}
         }});
         for engine in [&a, &b] {
-            handle_agent_request(&engine.tool, &engine.shared, &engine.stdin, &req);
+            handle_agent_request(&engine.tool.permission_level, &engine.shared, &engine.stdin, &req);
         }
         {
             let mut state = a.shared.lock().unwrap();

@@ -1,3 +1,4 @@
+import { dialogAnimation } from "./plugins/motion";
 import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input } from "nsh/base";
 import { Icon } from "./icon";
@@ -1103,7 +1104,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel={isEdit ? "编辑目标模式" : "开启目标模式"}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 540)}

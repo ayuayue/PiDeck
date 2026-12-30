@@ -1,3 +1,4 @@
+import { dialogAnimation } from "./plugins/motion";
 import { Text, View } from "nsh";
 import { Command, Dialog } from "nsh/base";
 import { Icon } from "./icon";
@@ -314,7 +315,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="命令面板"
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 640)}
@@ -421,7 +422,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="切换项目"
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 560)}
@@ -532,7 +533,7 @@ export function ModelPicker(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="选择模型"
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 480)}
@@ -564,7 +565,7 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="选择思考强度"
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 460)}

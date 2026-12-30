@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod acp_discovery;
+mod ui_plugins;
 pub use acp_discovery::{load_acp, migrate_legacy_acp};
+pub(crate) use acp_discovery::preset_id;
 
 static SETTINGS_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -97,6 +99,8 @@ pub struct SettingsFile {
     /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ dark（暗色）。
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default, deserialize_with = "ui_plugins::deserialize_prefs")]
+    pub ui_plugin_prefs: ui_plugins::Prefs,
     /// 用户收藏的模型键列表（格式：`provider/modelId`，保留收藏顺序）。
     #[serde(default)]
     pub favorite_models: Vec<String>,
@@ -187,13 +191,7 @@ pub fn apply_pi_runtime_patch(settings: &mut SettingsFile, payload: &Value) -> R
 }
 
 pub fn normalize_theme(raw: &str) -> &'static str {
-    match raw.trim() {
-        "bright-white" => "bright-white",
-        "light" => "light",
-        "parchment" => "parchment",
-        "dark" => "dark",
-        _ => "bright-white",
-    }
+    ui_plugins::theme_choice(raw.trim()).unwrap_or("bright-white")
 }
 
 pub fn normalize_favorite_models(items: Vec<String>) -> Vec<String> {
@@ -230,6 +228,7 @@ impl Default for SettingsFile {
             pi_wsl_distro: String::new(),
             pi_wsl_executable_path: String::new(),
             theme: default_theme(),
+            ui_plugin_prefs: BTreeMap::new(),
             favorite_models: Vec::new(),
             default_editor_id: String::new(),
             editor_open_mode: default_editor_open_mode(),
@@ -656,11 +655,10 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     }
     apply_pi_runtime_patch(&mut settings, payload)?;
     if let Some(theme) = payload.get("theme").and_then(Value::as_str) {
-        let trimmed = theme.trim();
-        if !matches!(trimmed, "bright-white" | "light" | "parchment" | "dark") {
-            return Err("未知主题标识".to_owned());
-        }
-        settings.theme = trimmed.to_owned();
+        settings.theme = ui_plugins::theme_choice(theme.trim()).ok_or("未知主题标识")?.to_owned();
+    }
+    if let Some(prefs) = payload.get("uiPluginPrefs") {
+        settings.ui_plugin_prefs = ui_plugins::parse_prefs(prefs)?;
     }
     if let Some(items) = payload.get("favoriteModels").and_then(Value::as_array) {
         let raw: Vec<String> = items
@@ -760,6 +758,7 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "piWslDistro": settings.pi_wsl_distro,
             "piWslExecutablePath": settings.pi_wsl_executable_path,
             "theme": settings.theme,
+            "uiPluginPrefs": settings.ui_plugin_prefs,
             "favoriteModels": settings.favorite_models,
             "defaultEditorId": settings.default_editor_id,
             "editorOpenMode": settings.editor_open_mode,
@@ -778,6 +777,7 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "importsDir": state_dir.join("imported-sessions").to_string_lossy(),
             "legacyDataDir": legacy_root.to_string_lossy(),
         },
+        "uiPlugins": ui_plugins::discover(state_dir),
         "presets": presets_payload_value,
         "acp": acp_payload_value,
     })

@@ -23,6 +23,7 @@ mod settings;
 mod store;
 mod terminal;
 mod todo;
+mod turn_notice;
 mod updater;
 mod watch;
 mod workspace;

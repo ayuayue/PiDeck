@@ -575,6 +575,8 @@ test("后台运行时转为就绪时直接结束对应目标，不用切回或�
     streaming = false;
     await waitUntil(() => h.wb.goalForSession("s1")?.status === "completed", 2200, "background completion");
     expect(h.wb.view()).toBe("home");
+    expect(h.wb.toast()?.target).toEqual({ projectId: "p1", sessionId: "s1" });
+    expect(h.wb.toast()?.tone).toBe("success");
     expect(h.persisted.s1.turns).toBe(1);
     expect(h.sentMessages.length).toBe(1);
   } finally {
@@ -656,6 +658,8 @@ test("GOAL_BLOCKED 暂停等待用户输入，用户手动回复后自动恢复�
     await h.wb.startGoal({ goal: "完成环境部署", maxTurns: 5 });
     await waitUntil(() => h.wb.currentGoal()?.status === "blocked", 4000, "goal blocked");
     expect(h.wb.currentGoal()?.blockedReason).toBe("请确认目标是 staging 还是 prod");
+    expect(h.wb.toast()?.target?.sessionId).toBe("s1");
+    expect(h.wb.toast()?.tone).toBe("danger");
 
     // 用户直接回复解除阻塞
     h.wb.draft.set("使用 staging 环境继续");

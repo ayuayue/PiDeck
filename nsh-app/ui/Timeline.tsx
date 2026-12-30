@@ -1,3 +1,4 @@
+import { dialogAnimation } from "./plugins/motion";
 import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { ContextMenu, Dialog, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
@@ -1436,7 +1437,7 @@ function TurnFileDiffDialog(props: {
   return (
     <Dialog
       open={props.state() !== null}
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="本轮文件变更"
       onCancel={props.onClose}
       onOpenChange={({ open }) => {

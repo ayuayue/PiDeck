@@ -4,6 +4,7 @@ import { FilePreview } from "./FilePreview";
 import { fileUrl, ResourceMenu } from "./LinkActions";
 import { Input, Menu, MenuItem, MenuSeparator, Tab, Tabs } from "nsh/base";
 import { Icon } from "./icon";
+import { tabTransition } from "./plugins/motion";
 import { FileIcon, FileIconTile } from "./FileIcon";
 import {
   ArrowLeft,
@@ -1208,6 +1209,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
   const tab = wb.drawerTab;
+  const tabOpacity = tabTransition(wb, () => tab() === "terminal" ? `terminal:${wb.terminal.activeId()}` : tab());
   const tabs: { id: DrawerTab; label: string; icon: any }[] = [
     { id: "context", label: "上下文", icon: Info },
     { id: "files", label: "文件", icon: FolderOpen },
@@ -1296,7 +1298,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
         />
       </View>
 
-      <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ flex: 1, minHeight: 0, opacity: tabOpacity }}>
         <If when={tab() === "files"}>
           {() => <FilesTab wb={wb} p={p} />}
         </If>

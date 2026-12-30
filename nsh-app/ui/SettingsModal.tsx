@@ -1,5 +1,7 @@
+import { dialogAnimation, tabTransition } from "./plugins/motion";
 import { computed, effect, Image, List, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Dialog, Input, Progress, Switch, Tab, Tabs } from "nsh/base";
+import { Dialog, Input, Progress, Tab, Tabs } from "nsh/base";
+import { Toggle } from "./SettingsToggle";
 import { FileDialog } from "nsh/desktop";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
@@ -45,16 +47,19 @@ import type {
 } from "./api";
 import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
+import { CONTROL, GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 import { ModelSettingsSection } from "./ModelSettingsSection";
 import { RemoteSettings } from "./RemoteSettings";
+import { PluginSettings, pluginCopy } from "./plugins/PluginSettings";
 import { remoteCopy } from "./remoteCopy";
 import type { remoteApi } from "./remoteApi";
 
+const SETTINGS_PAGE = { padding: SPACE.xl, gap: GAP.region } as const;
 const CATEGORIES: { id: Category | "remote"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
   { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
+  { id: "plugins", icon: Sparkles, ...pluginCopy.category },
   { id: "models", label: "模型与供应商", icon: Cpu, hint: "配置模型供应商、API 密钥、模型参数与默认模型", title: "模型与供应商", subtitle: "管理 pi 供应商、API 密钥、自定义模型与默认偏好" },
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
   { id: "remote", icon: MonitorSmartphone, ...remoteCopy.category },
@@ -65,9 +70,11 @@ const CATEGORIES: { id: Category | "remote"; label: string; icon: any; hint: str
 ];
 
 const PERMISSION_OPTIONS: { value: string; label: string; short: string; hint: string }[] = [
-  { value: "bypass", label: "跳过审批", short: "跳过审批", hint: "自动允许工具调用并记住选择" },
+  { value: "bypass", label: "跳过审批", short: "跳过审批", hint: "自动允许新的 ACP 工具审批请求" },
   { value: "ask", label: "默认", short: "默认", hint: "遇到审批请求时停下来由你确认" },
-  { value: "read-only", label: "只读", short: "只读", hint: "自动拒绝写入与命令执行" },
+  { value: "read-only", label: "只读", short: "只读", hint: "自动拒绝 ACP 工具审批请求" },
+  { value: "accept-edits", label: "接受编辑", short: "接受编辑", hint: "请代理自动接受编辑，其他审批仍由你确认" },
+  { value: "auto", label: "自动", short: "自动", hint: "由代理判断权限，仍有审批请求时由你确认" },
 ];
 
 const SOURCE_STATUS: Record<string, { label: string; tone: "neutral" | "success" | "warning" | "danger" | "info" | "outline" }> = {
@@ -179,46 +186,6 @@ function Btn(props: {
   );
 }
 
-function Toggle(props: { p: Palette; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean; label?: string }) {
-  const p = props.p;
-  const trackHeight = 20;
-  const thumbSize = 16;
-  return (
-    <Switch
-      checked={props.checked}
-      disabled={props.disabled}
-      accessibilityLabel={props.label ?? (props.checked ? "已开启" : "已关闭")}
-      onChange={({ checked }) => {
-        if (!props.disabled) props.onChange(checked);
-      }}
-      style={{
-        width: 36,
-        height: trackHeight,
-        borderRadius: 999,
-        padding: (trackHeight - thumbSize) / 2,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "flex-start",
-        backgroundColor: props.checked ? p.brand : p.ashActive,
-        opacity: props.disabled ? 0.45 : 1,
-        flexShrink: 0,
-        ...EASE_OUT,
-      }}
-      thumbStyle={{
-        width: thumbSize,
-        height: thumbSize,
-        borderRadius: 999,
-        backgroundColor: p.paper,
-        boxShadow: p.shadowComposer,
-        transform: props.checked ? "translateX(16px)" : "translateX(0px)",
-        transitionProperty: "transform",
-        transitionDuration: 200,
-        transitionTimingFunction: "spring(360, 28)",
-      }}
-    />
-  );
-}
-
 function Row(props: { p: Palette; title: string; desc?: string; children?: any; last?: boolean }) {
   const p = props.p;
   return (
@@ -277,7 +244,7 @@ function PiProgress(props: { p: Palette; started: number }) {
 
 function SectionTitle(props: { p: Palette; title: string; desc?: string; right?: any }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: GAP.group, marginBottom: SPACE.sm }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: GAP.group, marginBottom: GAP.group }}>
       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
         <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, letterSpacing: -0.1, color: props.p.inkStrong, fontFamily: FONT_SANS }}>{props.title}</Text>
         {props.desc ? <Text style={{ fontSize: 11.5, lineHeight: 16, color: props.p.graphite, fontFamily: FONT_SANS }}>{props.desc}</Text> : null}
@@ -287,17 +254,25 @@ function SectionTitle(props: { p: Palette; title: string; desc?: string; right?:
   );
 }
 
-function PermissionChips(props: { p: Palette; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+function PermissionChips(props: { p: Palette; presetId?: string | null; value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const p = props.p;
-  const current = () => (props.value === "read-only" ? "read-only" : props.value === "bypass" ? "bypass" : "ask");
+  const current = () => props.value;
+  const available = (level: string) => {
+    if (level === current() || props.presetId === "codebuddy" || props.presetId === "claude-agent") return true;
+    if (level === "accept-edits") return props.presetId === "antigravity";
+    if (level === "auto") return props.presetId === "codex";
+    return true;
+  };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
       {PERMISSION_OPTIONS.map((opt) => (
+        <If when={available(opt.value)}>
         <View
           role="button"
           focusable
           accessible
           accessibilityLabel={`权限 ${opt.label}`}
+          testID={`acp-permission-${opt.value}${current() === opt.value ? "-selected" : ""}`}
           tooltip={tip(p, opt.hint)}
           onPress={() => {
             if (!props.disabled) props.onChange(opt.value);
@@ -315,6 +290,7 @@ function PermissionChips(props: { p: Palette; value: string; onChange: (value: s
             {opt.short}
           </Text>
         </View>
+        </If>
       ))}
     </View>
   );
@@ -356,6 +332,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
   const remoteOpen = signal(false);
   const category = () => remoteOpen() ? "remote" : wb.settingsCategory();
+  const categoryOpacity = tabTransition(wb, category);
   const acpTab = signal<"tools" | "presets">("tools");
   const busy = signal("");
   const piModeDraft = signal<PiRuntimeMode>("auto");
@@ -380,7 +357,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const editName = signal("");
   const editCommand = signal("");
   const editArgs = signal("");
-  const editPermission = signal("bypass");
   const confirmRemove = signal("");
 
   const addingCustom = signal(false);
@@ -642,7 +618,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     editName.set(tool.name);
     editCommand.set(tool.command);
     editArgs.set((tool.args ?? []).join(" "));
-    editPermission.set(tool.permissionLevel || "bypass");
   }
 
   function saveEdit() {
@@ -653,7 +628,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         name: editName().trim(),
         command: editCommand().trim(),
         args,
-        permissionLevel: editPermission(),
       });
       editId.set("");
     }, "已保存工具配置");
@@ -975,7 +949,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     <>
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="设置"
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, windowSize())}
@@ -993,13 +967,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             backgroundColor: p.rail,
             borderRightWidth: 1,
             borderRightColor: p.hairline,
-            paddingTop: SPACE.lg,
-            paddingHorizontal: SPACE.md,
-            paddingBottom: SPACE.md,
+            paddingVertical: SPACE.xl,
+            paddingHorizontal: SPACE.lg,
             flexDirection: "column",
           }}
         >
-          <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+          <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: SPACE.xl, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <View
               style={{
                 width: 28,
@@ -1015,7 +988,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             >
               <Icon icon={Settings} size={14} style={{ color: p.brand }} />
             </View>
-            <View style={{ minWidth: 0 }}>
+            <View style={{ minWidth: 0, gap: GAP.tight }}>
               <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>设置</Text>
               <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck</Text>
             </View>
@@ -1047,7 +1020,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     notice.set(null);
                   }}
                   style={{
-                    height: 34,
+                    height: CONTROL.lg,
                     flexDirection: "row",
                     alignItems: "center",
                     gap: GAP.related,
@@ -1078,15 +1051,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         </View>
 
         {/* 右侧内容 */}
-        <View style={{ flex: 1, minWidth: 0, flexDirection: "column", backgroundColor: p.canvas }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "column", backgroundColor: p.canvas, opacity: categoryOpacity }}>
           <View
             style={{
-              height: 56,
+              paddingTop: SPACE.xl, paddingBottom: SPACE.lg,
               flexShrink: 0,
               flexDirection: "row",
               alignItems: "center",
               gap: GAP.group,
-              paddingHorizontal: SPACE.panel,
+              paddingHorizontal: SPACE.xl,
               borderBottomWidth: 1,
               borderBottomColor: p.hairline,
             }}
@@ -1112,7 +1085,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
           <If when={notice() !== null}>
             {() => (
-              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.sm, paddingBottom: SPACE.xs, flexShrink: 0 }}>
+              <View style={{ paddingHorizontal: SPACE.xl, paddingTop: SPACE.lg, flexShrink: 0 }}>
                 <View
                   style={{
                     flexDirection: "row",
@@ -1135,6 +1108,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             {() => <RemoteSettings p={p} api={props.remote} />}
           </If>
 
+          <If when={category() === "plugins"}>
+            {() => <PluginSettings wb={wb} p={p} />}
+          </If>
+
           {/* 模型与供应商 */}
           <If when={category() === "models"}>
             {() => <ModelSettingsSection wb={wb} p={p} onNotice={(text, tone) => flash(text, tone ?? "success")} />}
@@ -1143,7 +1120,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 通用 */}
           <If when={category() === "general"}>
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.section }}>
+              <View style={SETTINGS_PAGE}>
                 <View>
                   <SectionTitle p={p} title="聊天后端" desc="新建会话时默认使用哪个运行时；已有会话仍按各自来源打开" />
                   <View style={{ flexDirection: "row", gap: GAP.group }}>
@@ -2152,7 +2129,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* ACP 工具 */}
           <If when={category() === "acp"}>
             <View style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group, paddingHorizontal: SPACE.panel, paddingTop: SPACE.md, paddingBottom: SPACE.md, flexShrink: 0 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group, paddingHorizontal: SPACE.xl, paddingTop: SPACE.xl, paddingBottom: SPACE.lg, flexShrink: 0 }}>
                 <View style={{ flexDirection: "row", backgroundColor: p.ash, padding: SPACE.xs, borderRadius: 8, gap: GAP.tight }}>
                   <View
                     role="button"
@@ -2204,7 +2181,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               </View>
 
               <Scroll style={{ flex: 1, minHeight: 0 }}>
-                <View style={{ paddingHorizontal: SPACE.panel, paddingBottom: SPACE.xl, gap: GAP.section }}>
+                <View style={{ paddingHorizontal: SPACE.xl, paddingBottom: SPACE.xl, gap: GAP.section }}>
                   <If when={acpTab() === "tools"}>
                     <View style={{ gap: GAP.block }}>
                       <If when={addingCustom()}>
@@ -2251,44 +2228,43 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       >
                         <Each of={tools()} key={(tool) => tool.id}>
                           {(tool) => {
-                            const t = tool();
-                            const editing = () => editId() === t.id;
+                            const editing = () => editId() === tool().id;
                             return (
                               <Card p={p} style={{ padding: SPACE.md, gap: GAP.group, borderColor: editing() ? p.accentBorder : p.hairline }}>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                  <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: t.enabled ? (t.status === "installed" ? p.success : t.status === "npx-ready" ? p.info : p.mist) : p.mist, flexShrink: 0 }} />
-                                  <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>{t.name}</Text>
-                                  <StatusPill p={p} status={t.status} />
-                                  <If when={prefs()?.defaultAcpToolId === t.id}>
+                                  <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: tool().enabled ? (tool().status === "installed" ? p.success : tool().status === "npx-ready" ? p.info : p.mist) : p.mist, flexShrink: 0 }} />
+                                  <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>{tool().name}</Text>
+                                  <StatusPill p={p} status={tool().status} />
+                                  <If when={prefs()?.defaultAcpToolId === tool().id}>
                                     <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: p.accentSoft }}>
-                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.ink }}>默认</Text>
+                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.ink }}>默认工具</Text>
                                     </View>
                                   </If>
-                                  <If when={t.protocol === "codex-app-server"}>
+                                  <If when={tool().protocol === "codex-app-server"}>
                                     <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: p.warningBg }}>
                                       <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>仅登记</Text>
                                     </View>
                                   </If>
                                   <View style={{ flex: 1 }} />
-                                  <If when={!t.isDefault}>
-                                    <Btn p={p} label="设为默认" small disabled={!t.enabled || t.protocol !== "acp" || busy() === "defaultTool"} onPress={() => selectDefaultTool(t.id)} />
+                                  <If when={!tool().isDefault}>
+                                    <Btn p={p} label="设为默认" small disabled={!tool().enabled || tool().protocol !== "acp" || busy() === "defaultTool"} onPress={() => selectDefaultTool(tool().id)} />
                                   </If>
-                                  <Btn p={p} label={editing() ? "收起" : "编辑"} small onPress={() => (editing() ? editId.set("") : startEdit(t))} />
-                                  <Btn p={p} label={confirmRemove() === t.id ? "确认删除" : "删除"} small tone="danger" disabled={busy() === `remove-${t.id}`} onPress={() => removeTool(t.id)} />
+                                  <Btn p={p} label={editing() ? "收起" : "编辑"} small onPress={() => (editing() ? editId.set("") : startEdit(tool()))} />
+                                  <Btn p={p} label={confirmRemove() === tool().id ? "确认删除" : "删除"} small tone="danger" disabled={busy() === `remove-${tool().id}`} onPress={() => removeTool(tool().id)} />
                                 </View>
 
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
-                                    {[t.command, ...(t.args ?? [])].join(" ")}
+                                    {[tool().command, ...(tool().args ?? [])].join(" ")}
                                   </Text>
                                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
-                                    {t.protocol === "codex-app-server"
+                                    {tool().protocol === "codex-app-server"
                                       ? "仅登记，不参与对话"
-                                      : t.status === "npx-ready"
+                                      : tool().status === "npx-ready"
                                         ? "首次启动自动下载"
-                                        : t.status === "installed"
+                                        : tool().status === "installed"
                                           ? "本地命令可用"
-                                          : t.status === "missing"
+                                          : tool().status === "missing"
                                             ? "未检测到启动命令"
                                             : "状态待检测"}
                                   </Text>
@@ -2296,10 +2272,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>审批策略</Text>
-                                  <PermissionChips p={p} value={t.permissionLevel} onChange={(value) => void act(`perm-${t.id}`, () => api.acpUpdateTool(t.id, { permissionLevel: value }))} />
+                                  <PermissionChips p={p} presetId={tool().presetId} value={tool().permissionLevel} disabled={!!busy()} onChange={(value) => void act(`perm-${tool().id}`, () => api.acpUpdateTool(tool().id, { permissionLevel: value }))} />
                                   <View style={{ flex: 1 }} />
-                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: t.enabled ? p.charcoal : p.mist }}>{t.enabled ? "已启用" : "已停用"}</Text>
-                                  <Toggle p={p} checked={t.enabled} onChange={(next) => toggleTool(t, next)} disabled={busy() === `toggle-${t.id}`} label={`启用 ${t.name}`} />
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: tool().enabled ? p.charcoal : p.mist }}>{tool().enabled ? "已启用" : "已停用"}</Text>
+                                  <Toggle p={p} checked={tool().enabled} onChange={(next) => toggleTool(tool(), next)} disabled={busy() === `toggle-${tool().id}`} label={`启用 ${tool().name}`} />
                                 </View>
 
                                 <If when={editing()}>
@@ -2319,8 +2295,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                       <Input value={editArgs()} onChange={({ value }) => editArgs.set(value)} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                                     </View>
                                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
-                                      <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>权限策略</Text>
-                                      <PermissionChips p={p} value={editPermission()} onChange={(value) => editPermission.set(value)} />
                                       <View style={{ flex: 1 }} />
                                       <Btn p={p} label="取消" small onPress={() => editId.set("")} />
                                       <Btn p={p} label="保存" tone="primary" small disabled={busy() === "edit"} onPress={saveEdit} />
@@ -2333,7 +2307,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         </Each>
                       </If>
                       <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
-                        会话中的权限请求按这里的审批策略处理：默认会在聊天中弹出确认卡片，由你选择允许本次 / 始终允许 / 拒绝；只读自动拒绝写入与命令；跳过审批自动允许并记住。
+                        点击即保存，对新的审批请求生效。默认由你确认，只读自动拒绝，跳过审批自动允许。其他档位取决于代理支持，当前会话可在输入框单独调整。
                       </Text>
                     </View>
                   </If>
@@ -2392,7 +2366,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 会话导入 */}
           <If when={category() === "imports"}>
             <View style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.md, gap: GAP.block, flexShrink: 0 }}>
+              <View style={{ paddingHorizontal: SPACE.xl, paddingTop: SPACE.xl, gap: GAP.block, flexShrink: 0 }}>
                 <View style={{ gap: GAP.related }}>
                   <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>导入到项目</Text>
                   <List horizontal each={wb.projects()} keyExtractor={(project) => project.id} estimatedItemSize={88}
@@ -2509,7 +2483,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               </View>
 
               <Scroll style={{ flex: 1, minHeight: 0 }}>
-                <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.sm, paddingBottom: SPACE.xl, gap: GAP.block }}>
+                <View style={{ padding: SPACE.xl, gap: GAP.section }}>
                   <If when={!!importReport()}>
                     <View style={{ gap: GAP.tight, padding: SPACE.sm, borderRadius: 8, backgroundColor: importReport()?.failed.length ? p.dangerBg : p.successBg }}>
                       <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: importReport()?.failed.length ? p.danger : p.success }}>
@@ -2603,7 +2577,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   </If>
 
                   {/* 外部 ACP 会话发现 */}
-                  <View style={{ marginTop: SPACE.md, paddingTop: SPACE.lg, borderTopWidth: 1, borderTopColor: p.hairline, gap: GAP.related }}>
+                  <View style={{ paddingTop: SPACE.lg, borderTopWidth: 1, borderTopColor: p.hairline, gap: GAP.related }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.charcoal }}>外部 ACP 会话（session/list）</Text>
@@ -2749,7 +2723,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 数据与索引 */}
           <If when={category() === "data"}>
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.section }}>
+              <View style={SETTINGS_PAGE}>
                 <View>
                   <SectionTitle p={p} title="会话内容索引" desc="后台扫描会话 JSONL 建立的全文索引，用于全局搜索定位会话内容" />
                   <Card p={p}>
@@ -2834,7 +2808,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               syncFeedDraft();
               return (
                 <Scroll style={{ flex: 1, minHeight: 0 }}>
-                  <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.section }}>
+                  <View style={SETTINGS_PAGE}>
                     <Card p={p} style={{ padding: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                       <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.ink, alignItems: "center", justifyContent: "center" }}>
                         <Icon icon={CloudDownload} size={19} style={{ color: p.paper }} />
@@ -3354,7 +3328,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 关于 */}
           <If when={category() === "about"}>
             <Scroll style={{ flex: 1, minHeight: 0 }}>
-              <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.section }}>
+              <View style={SETTINGS_PAGE}>
                 <Card p={p} style={{ padding: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                   <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.canvasRaised, borderWidth: 1, borderColor: p.hairline, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                     <Image src={scheme === "dark" ? markDark : markLight} style={{ width: 22, height: 22, objectFit: "contain" }} />
@@ -3400,7 +3374,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     <If when={restartConfirm()}>
       <Dialog
         open
-        animation="fade"
+        animation={dialogAnimation(props.wb)}
         accessibilityLabel="确认重启并停止会话"
         style={{
           width: 420, maxWidth: "92%",

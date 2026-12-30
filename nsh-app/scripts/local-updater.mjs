@@ -56,7 +56,8 @@ function prepareApp(base) {
   };
   // NSH 从入口旁读取 nsh.json，使用独立副本，避免改动正式发布配置。
   mkdirSync(app, { recursive: true });
-  for (const dir of [...inputs, "ext"]) {
+  // Rust 在编译时嵌入 mobile-web；它不是可单独热更的 UI 资源。
+  for (const dir of [...inputs, "ext", "mobile-web"]) {
     const dest = join(app, dir);
     rmSync(dest, { recursive: true, force: true });
     cpSync(join(src, dir), dest, { recursive: true, filter: (p) => p !== join(src, "ext", "pideck-core", "target") });

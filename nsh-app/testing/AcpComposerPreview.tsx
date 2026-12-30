@@ -62,6 +62,12 @@ let currentOptions: AcpConfigOption[] = [
     ],
   },
   {
+    id: "multitask",
+    name: "多任务",
+    type: "boolean",
+    currentValue: false,
+  },
+  {
     id: "auto_approve_reads",
     name: "自动放行只读工具",
     description: "读取文件与搜索不弹窗确认",
@@ -69,6 +75,14 @@ let currentOptions: AcpConfigOption[] = [
     type: "boolean",
     currentValue: true,
     options: [],
+  },
+  {
+    id: "codeMode",
+    name: "工具调用模式",
+    type: "select",
+    currentValue: "off",
+    options: [{ value: "off", name: "关闭" }, { value: "all", name: "全部" }],
+    lockedReason: "首轮后不可修改",
   },
 ];
 
@@ -346,6 +360,9 @@ function Preview() {
           </Text>
           <Text testID="acp-perm" style={{ fontSize: 11, color: p().graphite }}>
             {String(wb.chat.configOptions().find((o) => o.id === "permission_mode")?.currentValue ?? "")}
+          </Text>
+          <Text testID="acp-multitask" style={{ fontSize: 11, color: p().graphite }}>
+            {String(wb.chat.configOptions().find((o) => o.id === "multitask")?.currentValue ?? "")}
           </Text>
           <Text testID="acp-bool" style={{ fontSize: 11, color: p().graphite }}>
             {String(wb.chat.configOptions().find((o) => o.id === "auto_approve_reads")?.currentValue ?? "")}

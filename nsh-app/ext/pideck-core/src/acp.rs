@@ -270,6 +270,7 @@ struct ReplayState {
 
 #[derive(Clone)]
 struct AcpShared {
+    notice: crate::turn_notice::TurnNotice,
     tool_name: String,
     permissions: Vec<PendingPermission>,
     cancelling: bool,
@@ -287,6 +288,8 @@ struct AcpShared {
     commands: Vec<Value>,
     config_options: Vec<Value>,
     mode_uses_legacy: bool,
+    setup_updates: VecDeque<Value>,
+    permission_override: Option<(String, String)>,
     model_config_id: Option<String>,
     thought_config_id: Option<String>,
     updated_at: f64,
@@ -299,8 +302,14 @@ struct AcpShared {
 }
 
 impl AcpShared {
+    fn attention(&self) -> Value {
+        let request = self.permissions.first().map(|p| &p.event);
+        self.notice.snapshot(self.streaming, request, self.error.as_deref(), self.cursor)
+    }
+
     fn new() -> Self {
         Self {
+            notice: Default::default(),
             tool_name: String::new(),
             permissions: Vec::new(),
             cancelling: false,
@@ -318,6 +327,8 @@ impl AcpShared {
             commands: Vec::new(),
             config_options: Vec::new(),
             mode_uses_legacy: false,
+            setup_updates: VecDeque::new(),
+            permission_override: None,
             model_config_id: None,
             thought_config_id: None,
             updated_at: now_ms(),
@@ -331,6 +342,7 @@ impl AcpShared {
     }
 
     fn push(&mut self, event: Value) {
+        self.notice.observe(&event, self.cursor + 1);
         match event.get("kind").and_then(Value::as_str) {
             Some("agent_start") | Some("assistant_start") => {
                 self.streaming = true;
@@ -390,6 +402,7 @@ struct AcpEngine {
     shared: Arc<Mutex<AcpShared>>,
     closed: Arc<AtomicBool>,
     capabilities: Mutex<Value>,
+    synced_permission: Mutex<Option<String>>,
 }
 
 impl AcpEngine {
@@ -416,7 +429,8 @@ impl AcpEngine {
                         .unwrap_or("未知 ACP 错误")
                         .to_owned();
                     let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
-                    Err(format!("{method} 失败（{code}）：{message}"))
+                    let detail = error["data"]["details"].as_str().filter(|s| !s.is_empty()).unwrap_or(&message);
+                    Err(format!("{method} 失败（{code}）：{detail}"))
                 } else {
                     Ok(response.get("result").cloned().unwrap_or(Value::Null))
                 }
@@ -826,6 +840,12 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
     let Some(update) = params.get("update") else { return };
     let kind = update.get("sessionUpdate").and_then(Value::as_str).unwrap_or_default();
     let mut s = shared.lock().unwrap();
+    // 部分代理在 new/load 返回前就推送配置；先建立基线，再合并通知。
+    if s.status == "starting" && matches!(kind, "config_option_update" | "current_mode_update") {
+        if s.setup_updates.len() >= 256 { s.setup_updates.pop_front(); }
+        s.setup_updates.push_back(params.clone());
+        return;
+    }
     if params["sessionId"].as_str().is_some_and(|id| !s.acp_session_id.is_empty() && id != s.acp_session_id) {
         return;
     }
@@ -929,35 +949,23 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
 }
 
 fn choose_permission_option(options: &[Value], level: &str) -> Option<String> {
-    let kind_of = |opt: &Value| opt.get("kind").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
-    let id_of = |opt: &Value| opt.get("optionId").and_then(Value::as_str).map(str::to_owned);
-    if level == "read-only" {
-        return options
-            .iter()
-            .find(|opt| kind_of(opt).contains("reject"))
-            .and_then(id_of);
-    }
-    let wanted: &[&str] = if level == "bypass" { &["allow_always", "allow_once"] } else { &["allow_once", "allow_always"] };
-    for want in wanted {
-        if let Some(found) = options
-            .iter()
-            .find(|opt| kind_of(opt).replace('-', "_") == *want || kind_of(opt).contains(want))
-            .and_then(id_of)
-        {
-            return Some(found);
-        }
-    }
-    options
-        .iter()
-        .find(|opt| {
-            let kind = kind_of(opt);
-            kind.contains("allow") || kind.contains("approve")
+    // 优先单次授权，避免代理记住 allow_always 后，切回默认也无法再询问。
+    let wanted = match level {
+        "read-only" => ["reject_once", "reject_always"],
+        "bypass" => ["allow_once", "allow_always"],
+        _ => return None,
+    };
+    wanted.iter().find_map(|kind| {
+        options.iter().find_map(|opt| {
+            if !opt["kind"].as_str()?.replace('-', "_").eq_ignore_ascii_case(kind) {
+                return None;
+            }
+            opt["optionId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
         })
-        .and_then(id_of)
-        .or_else(|| options.first().and_then(id_of))
+    })
 }
 
-fn handle_agent_request(engine_tool: &AcpToolConfig, shared: &Arc<Mutex<AcpShared>>, stdin: &Arc<Mutex<Option<ChildStdin>>>, message: &Value) {
+fn handle_agent_request(level: &str, shared: &Arc<Mutex<AcpShared>>, stdin: &Arc<Mutex<Option<ChildStdin>>>, message: &Value) {
     let id = message.get("id").cloned().unwrap_or(Value::Null);
     let method = message.get("method").and_then(Value::as_str).unwrap_or_default();
     let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -972,7 +980,6 @@ fn handle_agent_request(engine_tool: &AcpToolConfig, shared: &Arc<Mutex<AcpShare
                 let _ = write_line(stdin, &json!({"jsonrpc":"2.0", "id":id, "result":{"outcome":{"outcome":"cancelled"}}}));
                 return;
             }
-            let level = engine_tool.permission_level.as_str();
             if level != "bypass" && level != "read-only" {
                 if options.is_empty() {
                     let _ = write_line(
@@ -1024,7 +1031,7 @@ fn handle_agent_request(engine_tool: &AcpToolConfig, shared: &Arc<Mutex<AcpShare
                         "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
                     }),
                 );
-                if engine_tool.permission_level == "read-only" {
+                if level == "read-only" {
                     let title = params
                         .get("toolCall")
                         .and_then(|t| t.get("title"))
@@ -1070,7 +1077,7 @@ fn handle_agent_request(engine_tool: &AcpToolConfig, shared: &Arc<Mutex<AcpShare
 }
 
 fn spawn_reader(
-    engine_tool: AcpToolConfig,
+    policy: (PathBuf, AcpToolConfig),
     stdout: std::process::ChildStdout,
     stdin: Arc<Mutex<Option<ChildStdin>>>,
     pending: Arc<Mutex<HashMap<u64, Sender<Value>>>>,
@@ -1090,11 +1097,27 @@ fn spawn_reader(
             let has_method = message.get("method").and_then(Value::as_str).is_some();
             if has_method {
                 if message.get("id").is_some() {
-                    handle_agent_request(&engine_tool, &shared, &stdin, &message);
+                    // 预热/恢复后进程可长期复用。只为同一工具的新审批读取最新设置。
+                    let (dir, original) = &policy;
+                    let level = if message["method"] == "session/request_permission" {
+                        saved_permission(dir, original).map(|base| {
+                            match &shared.lock().unwrap().permission_override {
+                                Some((prev, chosen)) if *prev == base => chosen.clone(),
+                                _ => base,
+                            }
+                        })
+                    } else { None };
+                    handle_agent_request(level.as_deref().unwrap_or("ask"), &shared, &stdin, &message);
                 } else {
                     let method = message.get("method").and_then(Value::as_str).unwrap_or_default();
                     if method == "session/update" {
                         handle_session_update(&shared, message.get("params").unwrap_or(&Value::Null));
+                    } else if method == "config_option_update" {
+                        let mut update = message["params"].clone();
+                        if update.is_object() {
+                            update["sessionUpdate"] = json!(method);
+                            handle_session_update(&shared, &json!({"sessionId": update["sessionId"], "update": update}));
+                        }
                     }
                 }
                 continue;
@@ -1297,48 +1320,21 @@ fn normalize_config_option(raw: &Value) -> Option<Value> {
     if let Some(desc) = raw.get("description").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
         obj["description"] = json!(desc);
     }
+    if let Some(reason) = raw["_meta"]["codebuddy.ai/locked"].as_str()
+        .or_else(|| raw["lockedReason"].as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+        obj["lockedReason"] = json!(reason);
+    }
     Some(obj)
 }
 
-fn normalize_modes_option(modes: &Value) -> Option<Value> {
-    let list = modes.get("availableModes").and_then(Value::as_array)?;
-    if list.is_empty() {
-        return None;
-    }
-    let options: Vec<Value> = list
-        .iter()
-        .filter_map(|item| {
-            let id = item.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())?;
-            let name = item
-                .get("name")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(id);
-            let mut entry = json!({ "value": id, "name": name });
-            if let Some(desc) = item.get("description").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-                entry["description"] = json!(desc);
-            }
-            Some(entry)
-        })
-        .collect();
-    if options.is_empty() {
-        return None;
-    }
-    let current = modes
-        .get("currentModeId")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| options.first().and_then(|o| o.get("value")).and_then(Value::as_str).map(str::to_owned))
-        .unwrap_or_default();
+fn normalize_modes_option(setup: &Value) -> Option<Value> {
+    let modes = setup.get("modes")?;
+    let options = normalize_select_values(modes.get("availableModes").unwrap_or(modes));
+    let current = modes.get("currentModeId").or_else(|| setup.get("currentModeId"))
+        .and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(options.first()?["value"].as_str()?);
     Some(json!({
-        "id": "mode",
-        "name": "模式",
-        "category": "mode",
-        "type": "select",
-        "currentValue": current,
-        "options": options,
+        "id": "mode", "name": "模式", "category": "mode", "type": "select",
+        "currentValue": current, "options": options,
     }))
 }
 
@@ -1464,16 +1460,12 @@ fn apply_setup_state(shared: &mut AcpShared, setup_result: &Value) {
         .map(|arr| arr.iter().filter_map(normalize_config_option).collect())
         .unwrap_or_default();
 
-    let has_config_mode = options.iter().any(is_mode_option);
-    if !has_config_mode {
-        if let Some(modes) = setup_result.get("modes") {
-            if let Some(mode_opt) = normalize_modes_option(modes) {
-                options.push(mode_opt);
-                shared.mode_uses_legacy = true;
-            }
+    shared.mode_uses_legacy = false;
+    if !options.iter().any(is_mode_option) {
+        if let Some(mode_opt) = normalize_modes_option(setup_result) {
+            options.push(mode_opt);
+            shared.mode_uses_legacy = true;
         }
-    } else {
-        shared.mode_uses_legacy = false;
     }
 
     if !options.is_empty() {
@@ -1485,6 +1477,15 @@ fn apply_setup_state(shared: &mut AcpShared, setup_result: &Value) {
         .filter(|s| !s.is_empty())
     {
         apply_current_mode(shared, current_mode);
+    }
+    for params in std::mem::take(&mut shared.setup_updates) {
+        if params["sessionId"].as_str().is_some_and(|id| id != shared.acp_session_id) { continue; }
+        let update = &params["update"];
+        if update["sessionUpdate"] == "config_option_update" {
+            apply_config_option_update(shared, update);
+        } else if let Some(mode) = update["currentModeId"].as_str() {
+            apply_current_mode(shared, mode);
+        }
     }
 
     sync_derived_from_config(shared);
@@ -1524,6 +1525,7 @@ fn apply_config_option_update(shared: &mut AcpShared, update: &Value) {
     }
     let single = update.get("configOption").unwrap_or(update);
     if let Some(opt) = normalize_config_option(single) {
+        if is_mode_option(&opt) { shared.mode_uses_legacy = false; }
         let id = opt.get("id").and_then(Value::as_str).unwrap_or_default();
         if let Some(existing) = shared
             .config_options
@@ -1572,6 +1574,23 @@ fn persist_archive_if_exists(engine: &AcpEngine, shared: &AcpShared) {
     }
 }
 
+fn initialize_params(tool: &AcpToolConfig) -> Value {
+    let mut params = json!({
+        "protocolVersion": ACP_PROTOCOL_VERSION,
+        "clientCapabilities": {
+            "fs": { "readTextFile": false, "writeTextFile": false },
+            "terminal": false
+        },
+        "clientInfo": { "name": "PiDeck", "version": "0.1.0" }
+    });
+    if settings::preset_id(tool) == Some("codebuddy") {
+        params["clientCapabilities"]["_meta"] = json!({
+            "codebuddy.ai": { "mainAgentSupport": true, "modelCallMetrics": true }
+        });
+    }
+    params
+}
+
 fn spawn_engine(
     project_id: &str,
     cwd: &str,
@@ -1614,7 +1633,7 @@ fn spawn_engine(
         s.archive_path = String::new();
     }
 
-    spawn_reader(tool.clone(), stdout, stdin.clone(), pending.clone(), shared.clone(), stderr_tail.clone(), closed.clone());
+    spawn_reader((state_dir.to_path_buf(), tool.clone()), stdout, stdin.clone(), pending.clone(), shared.clone(), stderr_tail.clone(), closed.clone());
     {
         let stderr_tail = stderr_tail.clone();
         std::thread::spawn(move || {
@@ -1652,20 +1671,14 @@ fn spawn_engine(
         shared: shared.clone(),
         closed,
         capabilities: Mutex::new(Value::Null),
+        synced_permission: Mutex::new(None),
     });
 
     // 握手：initialize → session/new | session/load
     let init = engine
         .request(
             "initialize",
-            json!({
-                "protocolVersion": ACP_PROTOCOL_VERSION,
-                "clientCapabilities": {
-                    "fs": { "readTextFile": false, "writeTextFile": false },
-                    "terminal": false
-                },
-                "clientInfo": { "name": "PiDeck", "version": "0.1.0" }
-            }),
+            initialize_params(&tool),
             HANDSHAKE_TIMEOUT,
         )
         .map_err(|err| {
@@ -1800,6 +1813,9 @@ fn spawn_engine(
     }
 
     *engine.capabilities.lock().unwrap() = caps;
+    if let Err(err) = sync_permission(&engine) {
+        engine.shared.lock().unwrap().push(json!({"kind":"notice", "tone":"warning", "text":err}));
+    }
     Ok(engine)
 }
 
@@ -1850,6 +1866,17 @@ fn prepare(body: &Value, state_dir: &Path, session_id: Option<&str>, catalog: Op
     let tool = find_tool(state_dir, &tool_id)?;
 
     Ok((tool, resume))
+}
+
+/// ACP 桌面引擎独立于 pi 的运行时池，不能参与 pi 的回收或定向操作。
+pub(super) fn notification_runtime() -> Option<Value> {
+    let engine = desktop()?;
+    let s = engine.shared.lock().unwrap();
+    Some(json!({
+        "runtimeId": engine.id, "backend": "acp", "projectId": engine.project_id,
+        "sessionId": s.session_id, "status": s.status, "streaming": s.streaming,
+        "attention": s.attention(),
+    }))
 }
 
 pub fn poll(body: &Value) -> Result<Value, String> {
@@ -1942,6 +1969,8 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
     if message.is_empty() {
         return Err("消息不能为空".to_owned());
     }
+    if engine.shared.lock().unwrap().streaming { return Err("当前回复尚未结束".into()); }
+    sync_permission(&engine)?;
     let acp_session_id = {
         let mut shared = engine.shared.lock().unwrap();
         if shared.streaming {
@@ -2199,7 +2228,72 @@ pub fn set_config_option(body: &Value) -> Result<Value, String> {
     config_option_for(desktop().ok_or("还没有打开 ACP 会话")?.as_ref(), body)
 }
 
+fn saved_permission(dir: &Path, original: &AcpToolConfig) -> Option<String> {
+    let tool = find_tool(dir, &original.id).ok()?;
+    (tool.created_at == original.created_at && tool.command == original.command
+        && tool.args == original.args && tool.env == original.env).then_some(tool.permission_level)
+}
+
+fn permission_profile(tool: &AcpToolConfig) -> &'static [(&'static str, &'static str)] {
+    match settings::preset_id(tool) {
+        Some("codebuddy" | "claude-agent") => &[
+            ("read-only", "plan"), ("ask", "default"), ("accept-edits", "acceptEdits"),
+            ("auto", "auto"), ("bypass", "bypassPermissions"),
+        ],
+        Some("codex") => &[
+            ("read-only", "read-only"), ("ask", "workspace-write"),
+            ("auto", "agent"), ("bypass", "agent-full-access"),
+        ],
+        Some("antigravity") => &[
+            ("read-only", "plan"), ("ask", "default"), ("accept-edits", "accept-edits"),
+        ],
+        _ => &[],
+    }
+}
+
+fn is_permission_mode(opt: &Value) -> bool {
+    matches!(opt["id"].as_str(), Some("mode" | "permission_mode" | "permissionMode"))
+}
+
+// 只同步代理明确提供的权限枚举；不能把任务、工具或沙箱配置当成审批档位。
+fn sync_permission(engine: &AcpEngine) -> Result<(), String> {
+    let profile = permission_profile(&engine.tool);
+    if profile.is_empty() { return Ok(()); }
+    let mut synced = engine.synced_permission.lock().unwrap();
+    let level = saved_permission(&engine.state_dir, &engine.tool).unwrap_or_else(|| "ask".into());
+    let change = {
+        let mut state = engine.shared.lock().unwrap();
+        if state.permission_override.as_ref().is_some_and(|(base, _)| base == &level) { return Ok(()); }
+        state.permission_override = None;
+        if synced.as_ref() == Some(&level) { return Ok(()); }
+        // 部分代理在握手后才通知权限选项，不能提前记为已同步。
+        let Some(opt) = state.config_options.iter().find(|o| is_permission_mode(o)) else {
+            *synced = None;
+            return Ok(());
+        };
+        // 没有原生跳过档的代理先退出只读等限制模式，再由客户端逐次代答。
+        let Some((_, target)) = profile.iter().find(|(key, _)| *key == level)
+            .or_else(|| profile.iter().find(|(key, _)| *key == "ask")) else { return Ok(()); };
+        (opt["currentValue"] != *target && opt["options"].as_array().is_some_and(|a| a.iter().any(|v| v["value"] == *target)))
+            .then(|| json!({"configId":opt["id"], "value":target}))
+    };
+    if let Some(body) = change {
+        if let Err(err) = set_option(engine, &body, false) {
+            if level != "bypass" { return Err(format!("同步 ACP 审批策略失败：{err}")); }
+            engine.shared.lock().unwrap().push(json!({"kind":"notice", "tone":"warning",
+                "text":format!("代理未接受权限模式，将由 PiDeck 代答审批：{err}")}));
+        }
+    }
+    *synced = Some(level);
+    Ok(())
+}
+
 fn config_option_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
+    let _serial = engine.synced_permission.lock().unwrap();
+    set_option(engine, body, true)
+}
+
+fn set_option(engine: &AcpEngine, body: &Value, manual: bool) -> Result<Value, String> {
     let config_id = body
         .get("configId")
         .and_then(Value::as_str)
@@ -2215,6 +2309,12 @@ fn config_option_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> 
     }
     let (acp_session_id, use_legacy_mode) = {
         let shared = engine.shared.lock().unwrap();
+        let opt = shared.config_options.iter().find(|o| o["id"] == config_id).ok_or("当前代理没有此配置项")?;
+        if let Some(reason) = opt["lockedReason"].as_str() { return Err(reason.to_owned()); }
+        if (opt["type"] == "boolean") != value.is_boolean() ||
+            value.is_string() && !opt["options"].as_array().is_some_and(|a| a.iter().any(|v| v["value"] == value)) {
+            return Err("该代理不支持此配置值".into());
+        }
         (
             shared.acp_session_id.clone(),
             shared.mode_uses_legacy && config_id == "mode",
@@ -2228,16 +2328,18 @@ fn config_option_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> 
             Duration::from_secs(15),
         )?
     } else {
-        engine.request(
-            "session/set_config_option",
-            json!({ "sessionId": acp_session_id, "configId": config_id, "value": value }),
-            Duration::from_secs(15),
-        )?
+        let mut params = json!({ "sessionId": acp_session_id, "configId": config_id, "value": value });
+        if value.is_boolean() { params["type"] = json!("boolean"); }
+        engine.request("session/set_config_option", params, Duration::from_secs(15))?
     };
     let snapshot = {
         let mut shared = engine.shared.lock().unwrap();
         if result.get("configOptions").is_some() {
             apply_config_option_update(&mut shared, &result);
+        } else if use_legacy_mode {
+            if let Some(mode) = result["currentModeId"].as_str().or_else(|| value.as_str()) {
+                apply_current_mode(&mut shared, mode);
+            }
         } else {
             if let Some(opt) = shared
                 .config_options
@@ -2248,6 +2350,14 @@ fn config_option_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> 
             }
             sync_derived_from_config(&mut shared);
             shared.updated_at = now_ms();
+        }
+        if manual && !permission_profile(&engine.tool).is_empty() {
+            if let Some(opt) = shared.config_options.iter().find(|o| o["id"] == config_id && is_permission_mode(o)) {
+                let chosen = permission_profile(&engine.tool).iter()
+                    .find(|(_, mode)| opt["currentValue"] == *mode).map(|(level, _)| *level).unwrap_or("ask");
+                shared.permission_override = saved_permission(&engine.state_dir, &engine.tool)
+                    .map(|base| (base, chosen.to_owned()));
+            }
         }
         shared.clone()
     };
@@ -2512,14 +2622,7 @@ fn discover_tool(project_dir: &Path, tool: &AcpToolConfig) -> Result<Vec<Value>,
     let result = (|| -> Result<Vec<Value>, String> {
         let init = proc.request(
             "initialize",
-            json!({
-                "protocolVersion": ACP_PROTOCOL_VERSION,
-                "clientCapabilities": {
-                    "fs": { "readTextFile": false, "writeTextFile": false },
-                    "terminal": false
-                },
-                "clientInfo": { "name": "PiDeck", "version": "0.1.0" }
-            }),
+            initialize_params(tool),
             HANDSHAKE_TIMEOUT,
         )?;
         let version = init.get("protocolVersion").and_then(Value::as_u64).unwrap_or(0);
@@ -2770,8 +2873,141 @@ mod tests {
             json!({ "optionId": "no", "kind": "reject_once" }),
         ];
         assert_eq!(choose_permission_option(&options, "read-only").as_deref(), Some("no"));
-        assert_eq!(choose_permission_option(&options, "bypass").as_deref(), Some("always"));
-        assert_eq!(choose_permission_option(&options, "ask").as_deref(), Some("allow"));
+        assert_eq!(choose_permission_option(&options, "bypass").as_deref(), Some("allow"));
+        assert_eq!(choose_permission_option(&options[1..], "bypass").as_deref(), Some("always"));
+        assert_eq!(choose_permission_option(&options[2..], "bypass"), None);
+        assert_eq!(choose_permission_option(&options, "ask"), None);
+    }
+
+    #[test]
+    fn live_permission_tracks_saved_tool() {
+        let dir = std::env::temp_dir().join(format!("pideck-policy-{}", std::process::id()));
+        let mut settings = settings::SettingsFile::default();
+        let mut tool = settings::preset_to_tool(settings::preset_by_id("codebuddy").unwrap());
+        tool.permission_level = "ask".into();
+        tool.command = "node".into();
+        tool.args = vec!["mock.cjs".into()];
+        settings.acp_tools.push(tool.clone());
+        settings::save(&dir, &settings).unwrap();
+        std::fs::write(dir.join("mock.cjs"), r#"
+const send = msg => console.log(JSON.stringify({jsonrpc:'2.0',...msg}));
+let prompt;
+require('readline').createInterface({input:process.stdin}).on('line', line => {
+  const {method,id,result} = JSON.parse(line);
+  if(method==='initialize') return send({id,result:{protocolVersion:1}});
+  if(method==='session/new') return send({id,result:{sessionId:'test'}});
+  if(method==='session/prompt') {
+    prompt=id;
+    return send({id:500,method:'session/request_permission',params:{sessionId:'test',options:[
+      {kind:'reject_once',optionId:'no'},{kind:'allow_once',optionId:'yes'}]}});
+  }
+  if(id===500) send({id:prompt,result:{stopReason:result.outcome.optionId}});
+});"#).unwrap();
+        let engine = spawn_engine("test", &dir.to_string_lossy(), tool.clone(), None, &dir, false).unwrap();
+        for (level, expected) in [("bypass", "yes"), ("read-only", "no"), ("ask", "manual")] {
+            settings::update_tool(&dir, &json!({"id":tool.id, "permissionLevel":level})).unwrap();
+            send_for(engine.clone(), &json!({"message":"test"})).unwrap();
+            let start = Instant::now();
+            loop {
+                let state = engine.shared.lock().unwrap().clone();
+                if !state.permissions.is_empty() {
+                    assert_eq!(expected, "manual", "unexpected confirmation for {level}");
+                    assert_eq!(state.attention()["kind"], "permission");
+                    assert_eq!(state.attention()["id"], state.permissions[0].event["id"]);
+                    break;
+                }
+                if !state.streaming {
+                    let end = state.events.iter().rev().find(|e| e["kind"] == "assistant_end").unwrap();
+                    assert_eq!(end["stopReason"], expected);
+                    assert_eq!(state.attention()["kind"], "completed");
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(4));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        engine.stop();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn presets_use_declared_channels_and_keep_tasks_separate() {
+        let dir = std::env::temp_dir().join(format!("pideck-presets-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("mock.cjs"), r#"
+const agent = process.argv[2];
+const send = msg => console.log(JSON.stringify({jsonrpc:'2.0',...msg}));
+const select = (id, values) => ({id,type:'select',currentValue:values[0],options:values.map(value=>({value,name:value}))});
+const sessionId = 's';
+require('readline').createInterface({input:process.stdin}).on('line', line => {
+  const {method,id,params} = JSON.parse(line);
+  const reply = result => send({id,result});
+  const fail = () => send({id,error:{code:-32602,message:'Invalid params',data:{details:'wrong channel'}}});
+  if(method==='initialize') {
+    if(!!params.clientCapabilities._meta?.['codebuddy.ai']?.mainAgentSupport !== (agent==='codebuddy')) return fail();
+    return reply({protocolVersion:1,agentCapabilities:{multitaskSupport:true}});
+  }
+  if(method==='session/new') {
+    const configOptions = [select('model',['m1','m2'])];
+    if(agent==='codebuddy') {
+      send({method:'session/update',params:{sessionId,update:{sessionUpdate:'config_option_update',configOptions:[
+        ...configOptions,select('mode',['auto','default','acceptEdits','bypassPermissions']),select('agent',['cli','plan']),
+        {id:'multitask',type:'boolean',currentValue:false},
+        {...select('codeMode',['off','all']),_meta:{'codebuddy.ai/locked':'locked'}}]}}});
+    } else if(agent==='codex') {
+      configOptions.push(select('mode',['workspace-write','agent','agent-full-access']),select('task',['plan','execute']));
+    } else {
+      return reply({sessionId,configOptions,currentModeId:'plan',modes:[{id:'plan'},{id:'default'},{id:'accept-edits'}]});
+    }
+    return reply({sessionId,configOptions});
+  }
+  if(params.sessionId!==sessionId) return fail();
+  if(agent==='antigravity') return method==='session/set_mode' ? reply({currentModeId:params.modeId}) : fail();
+  if(method!=='session/set_config_option') return fail();
+  if(params.configId==='multitask' && (params.type!=='boolean'||params.value!==true)) return fail();
+  if(params.configId==='agent') return fail();
+  reply({});
+});"#).unwrap();
+        for (agent, initial, manual) in [
+            ("codebuddy", "bypassPermissions", "acceptEdits"),
+            ("codex", "agent-full-access", "agent"),
+            ("antigravity", "default", "accept-edits"),
+        ] {
+            let mut tool = settings::preset_to_tool(settings::preset_by_id(agent).unwrap());
+            tool.command = "node".into();
+            tool.args = vec!["mock.cjs".into(), agent.into()];
+            let mut settings = settings::SettingsFile::default();
+            settings.acp_tools.push(tool.clone());
+            settings::save(&dir, &settings).unwrap();
+            let engine = spawn_engine("test", &dir.to_string_lossy(), tool.clone(), None, &dir, false).unwrap();
+            let option = |id: &str| engine.shared.lock().unwrap().config_options.iter()
+                .find(|o| o["id"] == id).unwrap()["currentValue"].clone();
+            let set = |id: &str, value: Value| config_option_for(&engine, &json!({"configId":id, "value":value}));
+            assert_eq!(option("mode"), initial, "{agent}");
+            assert_eq!(option("model"), "m1");
+            if agent == "codebuddy" {
+                assert!(set("multitask", json!("true")).is_err());
+                set("multitask", json!(true)).unwrap();
+                assert_eq!(option("multitask"), true);
+                assert!(set("codeMode", json!("all")).unwrap_err().contains("locked"));
+                assert!(set("agent", json!("plan")).unwrap_err().contains("wrong channel"));
+                assert_eq!(option("agent"), "cli");
+            } else if agent == "codex" {
+                assert_eq!(option("task"), "plan");
+                set("task", json!("execute")).unwrap();
+                assert_eq!(option("task"), "execute");
+            }
+            assert_eq!(option("mode"), initial);
+            set("mode", json!(manual)).unwrap();
+            sync_permission(&engine).unwrap();
+            assert_eq!(option("mode"), manual);
+            settings::update_tool(&dir, &json!({"id":tool.id, "permissionLevel":"ask"})).unwrap();
+            sync_permission(&engine).unwrap();
+            assert_eq!(option("mode"), if agent == "codex" { "workspace-write" } else { "default" });
+            assert!(engine.shared.lock().unwrap().permission_override.is_none());
+            engine.stop();
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

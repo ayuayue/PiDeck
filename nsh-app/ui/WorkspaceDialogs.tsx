@@ -1,3 +1,4 @@
+import { dialogAnimation } from "./plugins/motion";
 import { Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
@@ -174,7 +175,7 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="添加本地目录"
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 540)}
@@ -373,7 +374,7 @@ export function GroupDialog(props: {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel={editing ? "编辑项目分组" : "新建项目分组"}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 560)}
@@ -508,7 +509,7 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="重命名会话"
       style={dialogStyle(p, 440)}
       onCancel={close}
@@ -568,12 +569,12 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
   );
 }
 
-export function RestartAgentDialog(props: { p: Palette; onClose: () => void; onConfirm: () => void }) {
+export function RestartAgentDialog(props: { wb: Workbench; p: Palette; onClose: () => void; onConfirm: () => void }) {
   const { p, onClose, onConfirm } = props;
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="重启 Agent"
       style={dialogStyle(p, 380)}
       onCancel={onClose}
@@ -615,7 +616,7 @@ export function DeleteSessionDialog(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="删除会话"
       style={dialogStyle(p, 440)}
       onCancel={close}
@@ -720,7 +721,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="项目设置"
       style={dialogStyle(p, 480)}
       onCancel={close}

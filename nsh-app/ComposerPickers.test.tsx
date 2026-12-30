@@ -341,6 +341,11 @@ test("ACP 输入框加载原模型、思考强度与额外预设，不混入 pi 
   await app.waitUntil(() => app.shows("label:审批策略 全自动"), { timeout: 3000 });
   await app.press("label:审批策略 全自动");
   await app.waitUntil(() => app.texts("id:acp-perm").includes("bypass"), { timeout: 3000 });
+  await app.press("label:多任务");
+  await app.waitUntil(() => app.texts("id:acp-multitask").includes("true"));
+  expect(app.texts("id:acp-perm")).toContain("bypass");
+  expect(app.texts()).toContain("首轮后不可修改");
+  expect(app.shows("label:工具调用模式 全部")).toBe(false);
   await app.press("label:自动放行只读工具");
   await app.waitUntil(() => app.texts("id:acp-bool").includes("false"), { timeout: 3000 });
 });

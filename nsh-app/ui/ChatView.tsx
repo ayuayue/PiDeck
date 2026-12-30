@@ -1,4 +1,5 @@
-import { computed, createMotion, linkedSignal, Scroll, Text, View } from "nsh";
+import { tabTransition } from "./plugins/motion";
+import { computed, linkedSignal, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -370,12 +371,12 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   const project = wb.selectedProject;
   const preparing = wb.chat.preparing;
   const error = wb.chat.error;
-  const enter = createMotion({ enter: "fadeInUp", duration: 360, easing: [0.2, 0.8, 0.2, 1] });
+
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll style={{ flex: 1, minHeight: 0 }}>
         <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xxl * 2, paddingBottom: SPACE.xl }}>
-          <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.region, ...enter.style }}>
+          <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.region }}>
             {/* 社论风居首引导：克制、呼吸感、与下方 Composer 构成一体焦点 */}
             <View style={{ alignItems: "center", gap: GAP.group }}>
               <View
@@ -874,6 +875,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
   const p = props.p;
   const scheme = props.scheme;
   const session = wb.selectedSession;
+  const tabOpacity = tabTransition(wb, () => wb.selectedSessionId() ?? `${wb.view()}:${wb.selectedProjectId()}`);
   const view = () => wb.view();
   const sessionOwner = () => {
     const ses = session();
@@ -971,7 +973,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
       </If>
 
       {/* 主体 */}
-      <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+      <View testID="session-tab-content" style={{ flex: 1, minHeight: 0, flexDirection: "column", opacity: tabOpacity }}>
         <If when={view() === "home"}>
           {() => (
             <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>

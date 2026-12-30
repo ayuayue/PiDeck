@@ -1,6 +1,7 @@
 import { randomBytes } from "crypto";
 import { Core } from "pideck-core";
 import type { SessionGoal } from "./goalMode";
+import type { ScheduleAction, ScheduledTask } from "./schedules";
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
@@ -297,6 +298,7 @@ export interface AcpConfigOption {
   type: "select" | "boolean" | string;
   currentValue: string | boolean;
   options?: AcpConfigOptionValue[];
+  lockedReason?: string;
 }
 
 export interface AcpHistoryState {
@@ -552,6 +554,7 @@ export interface ChatOpenResponse {
 }
 
 export interface ChatRuntime {
+  attention?: import("./notifications").Attention | null;
   runtimeId: number;
   backend: "pi" | string;
   key?: string;
@@ -579,6 +582,7 @@ export interface IdleRuntimePolicy {
 }
 
 export interface ChatRuntimesResponse {
+  acpRuntime?: ChatRuntime | null;
   runtimes: ChatRuntime[];
   activeRuntimeId?: number | null;
   maxRuntimes?: number;
@@ -758,6 +762,7 @@ export interface TestModelResponse {
 }
 
 export interface AppSettings {
+  uiPluginPrefs?: import("./plugins/registry").PluginPrefs;
   version: number;
   defaultBackend: "pi" | "acp" | string;
   defaultAcpToolId: string;
@@ -817,6 +822,7 @@ export interface SettingsPaths {
 }
 
 export interface SettingsResponse {
+  uiPlugins?: import("./plugins/registry").PluginFiles;
   settings: AppSettings;
   paths: SettingsPaths;
   presets: { presets: AcpPresetInfo[] };
@@ -944,6 +950,7 @@ export interface TerminalPollResponse {
 }
 
 export interface PideckApi {
+  schedules(action: ScheduleAction): Promise<ScheduledTask[]>;
   info(): Promise<AppInfo>;
   projects(): Promise<ProjectsResponse>;
   sessions(query?: SessionsQuery): Promise<SessionsResponse>;
@@ -1073,6 +1080,7 @@ async function request<T>(route: string, body: Record<string, unknown> = {}): Pr
 
 /** 真实实现：所有调用都落到 ext/pideck-core 的 Rust 模块。 */
 export const coreApi: PideckApi = {
+  schedules: (action) => request<ScheduledTask[]>("schedules", action),
   info: () => request<AppInfo>("app.info"),
   projects: () => request<ProjectsResponse>("projects.list"),
   sessions: (query = {}) => request<SessionsResponse>("sessions.list", query as Record<string, unknown>),

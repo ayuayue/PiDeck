@@ -840,8 +840,8 @@ export function ModelSettingsSection(props: {
           flexDirection: "row",
           alignItems: "center",
           gap: GAP.group,
-          paddingHorizontal: SPACE.panel,
-          paddingVertical: SPACE.sm,
+          paddingHorizontal: SPACE.xl,
+          paddingVertical: SPACE.md,
           backgroundColor: p.paper,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
@@ -1139,8 +1139,8 @@ export function ModelSettingsSection(props: {
           <View
             style={{
               flexShrink: 0,
-              paddingHorizontal: SPACE.panel,
-              paddingVertical: SPACE.sm,
+              paddingHorizontal: SPACE.xl,
+              paddingVertical: SPACE.md,
               backgroundColor: p.warningBg,
               borderBottomWidth: 1,
               borderBottomColor: p.hairline,
@@ -1179,7 +1179,7 @@ export function ModelSettingsSection(props: {
               flexDirection: "column",
             }}
           >
-            <View style={{ padding: SPACE.md, gap: GAP.group, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
+            <View style={{ padding: SPACE.lg, gap: GAP.group, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
               <View
                 role="button"
                 focusable
@@ -1334,9 +1334,8 @@ export function ModelSettingsSection(props: {
                 <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
                   <View
                     style={{
-                      paddingHorizontal: SPACE.panel,
-                      paddingTop: SPACE.lg,
-                      paddingBottom: SPACE.md,
+                      paddingHorizontal: SPACE.xl,
+                      paddingVertical: SPACE.lg,
                       gap: GAP.group,
                       borderBottomWidth: 1,
                       borderBottomColor: p.hairline,
@@ -1438,7 +1437,7 @@ export function ModelSettingsSection(props: {
                   </View>
 
                   <Scroll style={{ flex: 1, minHeight: 0 }}>
-                    <View style={{ padding: SPACE.lg, flexDirection: "row", flexWrap: "wrap", gap: GAP.group }}>
+                    <View style={{ padding: SPACE.xl, flexDirection: "row", flexWrap: "wrap", gap: GAP.group }}>
                       <Each of={filteredPresets()} key={(preset) => preset.id}>
                         {(preset) => {
                           const configured = () =>
@@ -1515,7 +1514,7 @@ export function ModelSettingsSection(props: {
                     <View
                       style={{
                         flexShrink: 0,
-                        paddingHorizontal: SPACE.panel,
+                        paddingHorizontal: SPACE.xl,
                         paddingVertical: SPACE.md,
                         borderBottomWidth: 1,
                         borderBottomColor: p.hairline,
@@ -1640,7 +1639,7 @@ export function ModelSettingsSection(props: {
 
                     {/* 滚动编辑区 */}
                     <Scroll style={{ flex: 1, minHeight: 0 }}>
-                      <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.panel, paddingBottom: SPACE.xl, gap: GAP.section }}>
+                      <View style={{ padding: SPACE.xl, gap: GAP.section }}>
                         {/* 1. 连接与凭据 */}
                         <View
                           style={{

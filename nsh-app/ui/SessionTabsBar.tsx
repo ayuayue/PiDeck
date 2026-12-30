@@ -221,7 +221,7 @@ function SessionActions(props: { wb: Workbench; p: Palette; session: () => Sessi
         <SessionMenuItems wb={wb} p={p} session={session} />
       </Menu>
       <If when={confirmId() === session().id}>
-        {() => <RestartAgentDialog p={p} onClose={() => confirmId.set(null)} onConfirm={() => restart(true)} />}
+        {() => <RestartAgentDialog wb={props.wb} p={p} onClose={() => confirmId.set(null)} onConfirm={() => restart(true)} />}
       </If>
     </View>
   );

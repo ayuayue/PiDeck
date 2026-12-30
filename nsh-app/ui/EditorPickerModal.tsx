@@ -1,3 +1,4 @@
+import { dialogAnimation } from "./plugins/motion";
 import { Scroll, Text, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { Icon } from "./icon";
@@ -75,7 +76,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
   return (
     <Dialog
       open={request() !== null}
-      animation="fade"
+      animation={dialogAnimation(props.wb)}
       accessibilityLabel="选择打开方式"
       onCancel={close}
       onOpenChange={({ open }) => {

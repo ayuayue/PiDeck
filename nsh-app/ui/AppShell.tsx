@@ -1,16 +1,14 @@
-import { createMotion, Image, keymap, signal, Text, View } from "nsh";
-import { ResizablePanel, ResizablePanelGroup, TitleBar, Toast } from "nsh/base";
+import { Image, keymap, signal, Text, View } from "nsh";
+import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
 import { Icon } from "./icon";
 import {
-  Check,
-  CircleAlert,
   Columns2,
-  Info,
   PanelRight,
   Search,
 } from "nsh-icon-lucide";
+import { NotificationCards } from "./NotificationCards";
 import { ChatView, isSelectedSessionReadOnly } from "./ChatView";
 import { EditorPane } from "./EditorPane";
 import { EditorPickerModal } from "./EditorPickerModal";
@@ -26,7 +24,7 @@ import {
 import { Drawer } from "./Drawer";
 import { Sidebar } from "./Sidebar";
 import type { Palette } from "./theme";
-import { GAP, SPACE, BRIGHT_WHITE, CONTROL, DARK, EASE_OUT, FONT_SANS, LIGHT, PARCHMENT, RADIUS, TYPE } from "./theme";
+import { GAP, SPACE, CONTROL, EASE_OUT, FONT_SANS, RADIUS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { Dot, Kbd, tip } from "./widgets";
 
@@ -135,69 +133,6 @@ function TopSessionStatus(props: { wb: Workbench; p: Palette; scheme: "light" | 
         );
       }}
     </If>
-  );
-}
-
-function ToastBanner(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
-  const wb = props.wb;
-  const p = props.p;
-  const scheme = props.scheme;
-  const toast = () => wb.toast();
-  const enter = createMotion({ enter: "fadeInUp", duration: 220, easing: [0.2, 0.8, 0.2, 1] });
-  const toastBg = () => (scheme === "dark" ? p.ashHover : p.inkStrong);
-  const toastFg = () => (scheme === "dark" ? p.inkStrong : p.paper);
-  const tone = () => toast()?.tone ?? "info";
-  const icon = () => (tone() === "danger" ? CircleAlert : tone() === "success" ? Check : Info);
-  // Toast 在浅色/深色下都使用深色底，所以图标始终用浅色高亮。
-  const iconFg = () =>
-    tone() === "danger" ? "#ffb4a8" : tone() === "success" ? "#86efac" : "#93c5fd";
-  return (
-    <View
-      style={{
-        position: "absolute",
-        left: 0,
-        right: 0,
-        bottom: 104,
-        alignItems: "center",
-        pointerEvents: "none",
-      }}
-    >
-      <Toast
-        role="status"
-        accessibilityLabel={toast()?.text ?? ""}
-        style={{
-          ...enter.style,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: GAP.related,
-          backgroundColor: toastBg(),
-          borderWidth: scheme === "dark" ? 1 : 0,
-          borderColor: p.hairlineStrong,
-          borderRadius: 12,
-          borderCurve: "continuous",
-          paddingHorizontal: SPACE.md,
-          paddingVertical: SPACE.sm,
-          boxShadow: p.shadowPopover,
-        }}
-      >
-        <View
-          style={{
-            width: 20,
-            height: 20,
-            borderRadius: 6,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: scheme === "dark" ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.10)",
-            flexShrink: 0,
-          }}
-        >
-          <Icon icon={icon()} size={13} style={{ color: iconFg() }} />
-        </View>
-        <Text style={{ fontSize: 12.5, lineHeight: 18, fontWeight: 500, color: toastFg() }}>
-          {toast()?.text ?? ""}
-        </Text>
-      </Toast>
-    </View>
   );
 }
 
@@ -355,6 +290,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           >
             {crumb()}
           </Text>
+          <If when={!!wb.plugins.active().titleBadge}>
+            <Text style={{ fontSize: TYPE.micro, color: p.slate, numberOfLines: 1, flexShrink: 1 }}>{wb.plugins.active().titleBadge}</Text>
+          </If>
           <TopSessionStatus wb={wb} p={p} scheme={scheme} />
         </View>
 
@@ -493,11 +431,6 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         </ResizablePanelGroup>
       </View>
 
-      {/* 轻提示：官方 Toast 语义 + 入场动效 */}
-      <If when={wb.toast() !== null}>
-        {() => <ToastBanner wb={wb} p={p} scheme={scheme} />}
-      </If>
-
       {/* 浮层：命令面板 / 项目 / 模型 / 思考强度 */}
       <If when={wb.paletteOpen()}>
         {() => <CommandPalette wb={wb} p={p} />}
@@ -521,35 +454,17 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         {() => <GoalDialog wb={wb} p={p} />}
       </If>
       <ImageLightbox wb={wb} p={p} />
+      <NotificationCards wb={wb} p={p} />
     </View>
   );
 }
 
-/**
- * 顶层外壳：按当前配色方案挂载对应的调色板子树。
- * 切主题时整棵树重建，保证所有颜色来自同一套 palette，不依赖深层 props 响应式刷新。
- */
+// Only palette changes remount static NSH style trees. Motion and badges keep focus and scroll.
 export function AppShell(props: { wb: Workbench }) {
+  const wb = props.wb;
   return (
-    <If
-      when={props.wb.theme() === "dark"}
-      else={
-        <If
-          when={props.wb.theme() === "parchment"}
-          else={
-            <If
-              when={props.wb.theme() === "light"}
-              else={<ShellBody wb={props.wb} p={BRIGHT_WHITE} scheme="light" />}
-            >
-              {() => <ShellBody wb={props.wb} p={LIGHT} scheme="light" />}
-            </If>
-          }
-        >
-          {() => <ShellBody wb={props.wb} p={PARCHMENT} scheme="light" />}
-        </If>
-      }
-    >
-      {() => <ShellBody wb={props.wb} p={DARK} scheme="dark" />}
-    </If>
+    <Each of={[wb.plugins.active()]} key={(item) => item.key}>
+      {(item) => <ShellBody wb={wb} p={item().palette} scheme={wb.scheme()} />}
+    </Each>
   );
 }

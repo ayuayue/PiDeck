@@ -1,5 +1,39 @@
 import { expect, open, test } from "nsh/test";
 
+test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows", colorScheme: "light" });
+  await app.waitUntil(() => app.texts().includes("Alpha"));
+  await app.keyboard.press("mod+,");
+  await app.waitUntil(() => app.shows("label:关闭设置"));
+  await app.press("设置分类 ACP 工具");
+  await app.waitUntil(() => app.texts().includes("预设库 · 2"));
+  await app.press("ACP 预设库");
+  await app.waitUntil(() => app.texts().includes("Claude Agent"));
+  await app.press("label:添加 >> nth=0");
+  await app.waitUntil(() => app.texts().includes("已添加 · 1"), { timeout: 4000 });
+  expect(app.texts()).toContain("已添加 Claude Agent");
+  await app.press("已添加的 ACP 工具");
+  await app.waitUntil(() => app.texts().includes("Claude Agent"));
+  await app.waitUntil(() => app.shows("id:acp-permission-bypass-selected"));
+  expect(app.texts()).toContain("默认工具");
+  await app.press("label:权限 默认");
+  await app.waitUntil(() => app.shows("id:acp-permission-ask-selected"));
+  await app.press("label:权限 接受编辑");
+  await app.waitUntil(() => app.shows("id:acp-permission-accept-edits-selected"));
+  await app.press("label:权限 自动");
+  await app.waitUntil(() => app.shows("id:acp-permission-auto-selected"));
+  await app.press("label:权限 只读");
+  await app.waitUntil(() => app.shows("id:acp-permission-read-only-selected"));
+  await app.press("label:编辑");
+  await app.press("label:权限 跳过审批");
+  await app.waitUntil(() => app.shows("id:acp-permission-bypass-selected"));
+  await app.press("label:保存");
+  await app.waitUntil(() => app.texts().includes("已保存工具配置"));
+  await app.press("ACP 预设库");
+  await app.press("已添加的 ACP 工具");
+  await app.waitUntil(() => app.shows("id:acp-permission-bypass-selected"));
+});
+
 test("settings, imports, permissions and git flows work end to end", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1280,
@@ -70,7 +104,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   expect(app.texts()).toContain("已添加 Claude Agent");
   await app.press("已添加的 ACP 工具");
   await app.waitUntil(() => app.texts().includes("Claude Agent"));
-  expect(app.texts()).toContain("默认");
+  expect(app.texts()).toContain("默认工具");
   expect(app.texts()).toContain("npx -y @agentclientprotocol/claude-agent-acp");
 
   // 设置：会话导入扫描 Codex → 夹具外部会话 → 导入报告

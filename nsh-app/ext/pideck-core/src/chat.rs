@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 mod content;
 use content::content_text;
 pub(crate) mod remote;
+pub(crate) mod scheduled;
 
 const MAX_EVENT_BUFFER: usize = 4000;
 const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
@@ -2881,6 +2882,7 @@ enum Compaction {
 }
 
 struct SharedState {
+    notice: crate::turn_notice::TurnNotice,
     cursor: u64,
     events: VecDeque<Value>,
     buffered_bytes: usize,
@@ -2903,8 +2905,13 @@ struct SharedState {
 }
 
 impl SharedState {
+    fn attention(&self) -> Value {
+        self.notice.snapshot(self.streaming, self.dialogs.front(), self.error.as_deref(), self.cursor)
+    }
+
     fn new() -> Self {
         Self {
+            notice: Default::default(),
             cursor: 0,
             events: VecDeque::new(),
             buffered_bytes: 0,
@@ -3013,6 +3020,7 @@ impl SharedState {
             }
             _ => {}
         }
+        self.notice.observe(&event, self.cursor + 1);
         self.live_turn.apply_event(&event);
         self.cursor += 1;
         self.buffered_bytes += event_bytes(&event);
@@ -3143,6 +3151,7 @@ impl Engine {
             "projectId": self.project_id,
             "cwd": self.cwd,
             "pid": pid,
+            "attention": shared.attention(),
             "alive": alive,
             "active": active,
             "status": shared.status,
@@ -3828,8 +3837,10 @@ pub fn runtimes() -> Result<Value, String> {
             meta
         })
         .collect();
+    drop(reg);
     Ok(json!({
         "runtimes": list,
+        "acpRuntime": crate::acp::notification_runtime(),
         "activeRuntimeId": active_id,
         "maxRuntimes": MAX_RUNTIMES,
         "streamingCount": streaming_count,
@@ -4191,6 +4202,34 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn notification_tracks_real_results_and_pending_questions() {
+        let mut s = SharedState::new();
+        assert!(s.attention().is_null());
+        s.push(json!({"kind":"agent_start"}));
+        s.push(json!({"kind":"task_dialog","request":{"kind":"ask","id":"q1","call":"c","questions":[{"question":"继续吗？"}]}}));
+        assert_eq!(s.attention(), json!({"kind":"ask","id":"q1","text":"继续吗？"}));
+        s.push(json!({"kind":"tool_end","toolCallId":"c"}));
+        assert!(s.attention().is_null());
+        s.push(json!({"kind":"assistant_end","stopReason":"error","errorMessage":"临时失败"}));
+        s.push(json!({"kind":"retry"}));
+        assert!(s.attention().is_null());
+        s.push(json!({"kind":"assistant_start"}));
+        s.push(json!({"kind":"settled"}));
+        assert_eq!(s.attention()["kind"], "completed");
+        let result = s.attention();
+        s.push(json!({"kind":"todo_widget","todos":[]}));
+        assert_eq!(s.attention(), result);
+        s.push(json!({"kind":"agent_start"}));
+        s.push(json!({"kind":"stream_error","error":"失败\n详情"}));
+        s.push(json!({"kind":"settled"}));
+        assert_eq!(s.attention()["kind"], "failed");
+        assert_eq!(s.attention()["text"], "失败\n详情");
+        s.push(json!({"kind":"agent_start"}));
+        s.push(json!({"kind":"settled","aborted":true}));
+        assert!(s.attention().is_null());
+    }
+
+    #[test]
     fn task_dialog_survives_reattach_but_not_cancellation_or_settlement() {
         let mut state = SharedState::new();
         state.streaming = true;
@@ -4202,6 +4241,7 @@ mod tests {
                 "id":id, "title":"nsh.dialog.v1", "placeholder":data.to_string()})).unwrap());
         }
         assert_eq!(state.to_json()["dialog"]["id"], "a");
+        assert_eq!(state.attention(), json!({"kind":"plan", "id":"a", "text":"发布前检查"}));
         state.push(json!({"kind":"tool_end", "toolCallId":"a"}));
         assert_eq!(state.to_json()["dialog"]["id"], "b");
         state.push(json!({"kind":"settled"}));

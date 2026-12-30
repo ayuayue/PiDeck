@@ -43,6 +43,7 @@ import {
 import type { Project, ProjectGroup, SearchResult, Session } from "./api";
 import { createProjectList, projectDropTarget } from "./projectOrder";
 import { AcpToolLogo } from "./BackendPicker";
+import { ScheduleEntry } from "./ScheduleDialog";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
 import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
@@ -1897,37 +1898,8 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
         backgroundColor: p.rail,
       }}
     >
-      {/* 统一工作区切换：活动 / 聊天 / 项目 */}
-      <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.md, paddingBottom: GAP.related }}>
-        <ToggleGroup
-          axis="horizontal"
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: GAP.tight,
-            padding: SPACE.xs,
-            borderRadius: 9,
-            borderCurve: "continuous",
-            backgroundColor: p.ash,
-          }}
-        >
-          <Each of={scopeTabs} key={(tab) => tab.key}>
-            {(getTab) => (
-              <ScopeTab
-                p={p}
-                label={getTab().label}
-                icon={getTab().icon}
-                shortcut={getTab().shortcut}
-                active={wb.scope() === getTab().key}
-                onPress={() => wb.setScope(getTab().key)}
-              />
-            )}
-          </Each>
-        </ToggleGroup>
-      </View>
-
       {/* 全局会话搜索：标题、模型或内容索引 */}
-      <View style={{ paddingHorizontal: SPACE.md, paddingBottom: SPACE.sm }}>
+      <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.md, paddingBottom: SPACE.sm }}>
         <View
           style={{
             height: 32,
@@ -1990,6 +1962,36 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
             </Text>
           </View>
         </If>
+      </View>
+
+      <ScheduleEntry wb={wb} p={p} />
+      {/* 统一工作区切换：活动 / 聊天 / 项目 */}
+      <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm, paddingBottom: GAP.related }}>
+        <ToggleGroup
+          axis="horizontal"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: GAP.tight,
+            padding: SPACE.xs,
+            borderRadius: 9,
+            borderCurve: "continuous",
+            backgroundColor: p.ash,
+          }}
+        >
+          <Each of={scopeTabs} key={(tab) => tab.key}>
+            {(getTab) => (
+              <ScopeTab
+                p={p}
+                label={getTab().label}
+                icon={getTab().icon}
+                shortcut={getTab().shortcut}
+                active={wb.scope() === getTab().key}
+                onPress={() => wb.setScope(getTab().key)}
+              />
+            )}
+          </Each>
+        </ToggleGroup>
       </View>
 
       <Scroll style={{ flex: 1, minHeight: 0 }}>

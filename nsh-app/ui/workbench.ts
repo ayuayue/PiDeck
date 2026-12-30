@@ -1,4 +1,5 @@
-import { Clipboard, computed, openUrl, platform, setColorScheme, signal, type Signal } from "nsh";
+import { Clipboard, computed, openUrl, platform, signal, type Signal } from "nsh";
+import { createNotifications, type Destination, type NotificationCenter } from "./notifications";
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
 import { isExternalWebUrl, isImageFilePath, parseFileLinkTarget } from "./fileLinks";
 import type { GitViewMode } from "./gitTree";
@@ -8,7 +9,8 @@ import {
   splitReleaseNotes,
   type NativeUpdaterDriver,
 } from "./nativeUpdater";
-import { DEFAULT_THEME, normalizeThemeId, type ThemeId } from "./theme";
+import type { ThemeId } from "./theme";
+import { createPluginHost } from "./plugins/host";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import {
   buildSessionTabEntries,
@@ -102,7 +104,7 @@ import {
 export type ViewMode = "home" | "new" | "session";
 export type DrawerTab = "files" | "git" | "terminal" | "context";
 export type WorkspaceScope = "activity" | "chat" | "projects";
-export type SettingsCategory = "general" | "models" | "acp" | "imports" | "data" | "update" | "about";
+export type SettingsCategory = "plugins" | "general" | "models" | "acp" | "imports" | "data" | "update" | "about";
 /** 统一会话状态点语义：未启动无点 / 启动与运行中黄色 / 完成或已就绪蓝色 / 启动失败红色。 */
 export type SessionIndicatorState = "none" | "running" | "completed" | "failed";
 
@@ -247,7 +249,8 @@ export interface UiMessage {
 
 export interface Workbench {
   api: PideckApi;
-  theme: Signal<ThemeId>;
+  plugins: ReturnType<typeof createPluginHost>;
+  theme: () => ThemeId;
   setTheme: (theme: ThemeId) => void;
   scheme: () => "light" | "dark";
   toggleTheme: () => void;
@@ -557,7 +560,9 @@ export interface Workbench {
 
   paletteOpen: Signal<boolean>;
   picker: Signal<"project" | "model" | "thinking" | null>;
-  toast: Signal<{ text: string; tone: "info" | "danger" | "success" } | null>;
+  notifications: NotificationCenter;
+  openNotification: (target: Destination) => Promise<void>;
+  toast: NotificationCenter["latest"];
   showToast: (text: string, tone?: "info" | "danger" | "success") => void;
   pi: Signal<PiStatus | null>;
   piDiscovery: Signal<PiStatus | null>;
@@ -834,11 +839,7 @@ export function createWorkbench(
   options?: { nativeUpdater?: NativeUpdaterDriver },
 ): Workbench {
   const nativeUpdater = options?.nativeUpdater ?? defaultNativeUpdaterDriver;
-  // ---------- theme ----------
-  const theme = signal<ThemeId>(DEFAULT_THEME);
-  let lastLightTheme: Exclude<ThemeId, "dark"> = "bright-white";
-  let themeUserOverridden = false;
-  setColorScheme("light");
+  const plugins = createPluginHost(api, (message) => showToast(message, "danger"));
 
   // ---------- shell data ----------
   const info = signal<AppInfo | null>(null);
@@ -1103,7 +1104,8 @@ export function createWorkbench(
   };
   const paletteOpen = signal(false);
   const picker = signal<"project" | "model" | "thinking" | null>(null);
-  const toast = signal<{ text: string; tone: "info" | "danger" | "success" } | null>(null);
+  const notifications = createNotifications();
+  const { showToast } = notifications;
   const pi = signal<PiStatus | null>(null);
   const piDiscovery = signal<PiStatus | null>(null);
   const piScanStarted = signal<number | null>(null);
@@ -1150,9 +1152,12 @@ export function createWorkbench(
     draft: signal(""),
   };
 
+  let settingsRequest = 0;
   async function reloadSettings(options?: { syncCatalog?: boolean }) {
+    const request = ++settingsRequest;
     try {
       const res = await api.settingsGet();
+      if (request !== settingsRequest) return;
       settings.set(res);
       if (chat.engineId() === null && view() !== "session") {
         if (usesAcp()) {
@@ -1172,12 +1177,7 @@ export function createWorkbench(
       editorOpenModeSig.set(
         rawOpenMode === "ask" ? "ask" : rawOpenMode === "default" ? "default" : "builtin",
       );
-      if (!themeUserOverridden && res.settings?.theme) {
-        const saved = normalizeThemeId(res.settings.theme);
-        if (saved !== "dark") lastLightTheme = saved;
-        theme.set(saved);
-        setColorScheme(saved === "dark" ? "dark" : "light");
-      }
+      plugins.load(res);
       if (options?.syncCatalog) {
         void syncModelCatalog({ silent: true });
       }
@@ -1774,7 +1774,6 @@ export function createWorkbench(
   let reattachedLive = false;
   let updaterPollTimer: any = undefined;
   let updaterAutoCheckStarted = false;
-  let toastTimer: number | undefined;
   let noticeSeq = 0;
   const pendingToolNames = new Map<string, string>();
   let assistantSeq = 0;
@@ -2003,6 +2002,23 @@ export function createWorkbench(
     setGoalForKey(key, removeGoalStepState(existing, stepId));
   }
   // 后台结束后重新挂载会从最新游标开始，旧的 settled 不会重放。只补记明确完成，不从历史触发续发。
+  function notifyGoal(key: string, goal: SessionGoal) {
+    const sessionId = key.startsWith("session:") ? key.slice(8) : null;
+    const session = sessionId ? sessionById(sessionId) : null;
+    const projectId = session?.projectId ?? (sessionId ? selectedProjectId() : key.slice(6));
+    if (key === goalOwnerKey()) {
+      const runtime = chat.runtimeId() ?? chat.engineId();
+      if (runtime !== null) notifications.goalSettled(usesAcp() ? "acp" : "pi", runtime, chat.cursor());
+    }
+    const target = projectId ? { projectId, sessionId } : undefined;
+    if (goal.status === "completed") {
+      showToast(`目标已完成（共 ${goal.turns} 轮）`, "success", target, "目标完成");
+    } else if (goal.status === "blocked") {
+      showToast(`目标已阻塞：${goal.blockedReason ?? "需要你的介入"}`, "danger", target, "等待处理");
+    } else {
+      showToast(`已达到目标轮次上限（${goal.maxTurns} 轮），可点击「+5 轮」继续或标记完成`, "info", target, "等待处理");
+    }
+  }
   function recoverGoalCompletion(key: string, messages: HistoryItem[]) {
     const goal = goals()[key];
     if (goal?.status !== "active") return;
@@ -2019,6 +2035,7 @@ export function createWorkbench(
       if (next.status === "completed") {
         if (key === goalOwnerKey()) clearGoalContinueTimer();
         setGoalForKey(key, next);
+        notifyGoal(key, next);
       }
       return;
     }
@@ -2057,19 +2074,9 @@ export function createWorkbench(
     const assistantText = extractLastAssistantText(timeline());
     const { goal: nextGoal } = transitionGoalOnTurnComplete(active, assistantText);
     setGoalForKey(key, nextGoal);
-    if (nextGoal.status === "completed") {
+    if (nextGoal.status === "completed" || nextGoal.status === "blocked" || nextGoal.status === "limit_reached") {
       clearGoalContinueTimer();
-      showToast(`目标已完成（共 ${nextGoal.turns} 轮）`, "success");
-      return;
-    }
-    if (nextGoal.status === "blocked") {
-      clearGoalContinueTimer();
-      showToast(`目标已阻塞：${nextGoal.blockedReason ?? "需要你的介入"}`, "danger");
-      return;
-    }
-    if (nextGoal.status === "limit_reached") {
-      clearGoalContinueTimer();
-      showToast(`已达到目标轮次上限（${nextGoal.maxTurns} 轮），可点击「+5 轮」继续或标记完成`, "info");
+      notifyGoal(key, nextGoal);
       return;
     }
     if (!queuePaused() && queued().length > 0) return;
@@ -2261,12 +2268,31 @@ export function createWorkbench(
     void refreshIndex();
   }
 
-  function showToast(text: string, tone: "info" | "danger" | "success" = "info") {
-    toast.set({ text, tone });
-    if (toastTimer !== undefined) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toast.set(null);
-    }, 2600);
+  // 通知可能来自已关闭的标签，或在应用启动前就被点击。只按原项目与会话身份定位。
+  let navigation = 0;
+  async function openNotification({ projectId, sessionId }: Destination) {
+    const request = ++navigation;
+    let session = sessionId ? sessionById(sessionId) : null;
+    if (sessionId && !session) {
+      const found = await api.sessionsByIds([sessionId]).catch(() => null);
+      if (request !== navigation) return;
+      session = found?.sessions.find(s => s.id === sessionId) ?? null;
+    }
+    if (!projects().some(project => project.id === projectId) || (sessionId && session?.projectId !== projectId)) {
+      showToast("未找到通知对应的会话，可能已被移除", "danger");
+      return;
+    }
+    paletteOpen.set(false);
+    picker.set(null);
+    settingsOpen.set(false);
+    closeGoalDialog();
+    closeProjectDialog();
+    closeSessionDialog();
+    closeEditorPicker();
+    closeImageLightbox();
+    closeEditorPane();
+    if (session) openSearchSession(session);
+    else if (projectId !== selectedProjectId() || view() !== "new") await startNewSessionFor(projectId);
   }
 
   function applyWorkspaceMeta(response: {
@@ -3931,6 +3957,13 @@ export function createWorkbench(
       const res = await api.chatRuntimes();
       const list = Array.isArray(res.runtimes) ? res.runtimes : [];
       runtimes.set(list);
+      notifications.sync(res.acpRuntime ? [...list, res.acpRuntime] : list, rt => {
+        const sessionId = resolveRuntimeSessionId(rt);
+        const name = (sessionId && sessionById(sessionId)?.title) || projects().find(p => p.id === rt.projectId)?.name || "新会话";
+        const goal = sessionId ? goalForSession(sessionId) : goals()[`draft:${rt.projectId}`];
+        return { sessionId, name, skip: rt.attention?.kind === "completed" && goal?.status === "active" };
+      });
+      if (res.acpRuntime?.streaming) scheduleRuntimePolling();
       const seen = new Set<number>();
       for (const rt of list) {
         seen.add(rt.runtimeId);
@@ -4167,7 +4200,7 @@ export function createWorkbench(
           chat.status.set("error");
           chat.preparing.set(false);
           if (targetSessionId) markSessionFailed(targetSessionId);
-          showToast(`无法启动 ${useAcp ? "ACP 工具" : "pi"}：${message}`, "danger");
+          showToast(`无法启动 ${useAcp ? "ACP 工具" : "pi"}：${message}`, "danger", { projectId, sessionId: targetSessionId });
         }
         return false;
       } finally {
@@ -6040,6 +6073,7 @@ export function createWorkbench(
     }
 
     const owner = drafts.key();
+    const destination = { projectId, sessionId: selectedSessionId() };
     if (item) {
       drafts.remove(item.id);
       queuePaused.set(false);
@@ -6269,7 +6303,7 @@ export function createWorkbench(
       const stopped = compactMatch && seq === openSeq && chat.stopping();
       if (!cancelled) restore();
       if (stopped) showToast("已取消上下文压缩", "info");
-      else if (!cancelled && (seq === openSeq || job) && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger");
+      else if (!cancelled && (seq === openSeq || job) && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger", destination);
     } finally {
       if (job) {
         if (!cancelled) startupSends.delete(owner);
@@ -7333,32 +7367,13 @@ export function createWorkbench(
     showToast("当前图片无法直接打开原图", "info");
   }
 
-  function setTheme(next: ThemeId) {
-    const normalized = normalizeThemeId(next);
-    themeUserOverridden = true;
-    if (normalized !== "dark") lastLightTheme = normalized;
-    theme.set(normalized);
-    setColorScheme(normalized === "dark" ? "dark" : "light");
-    const currentSettings = settings();
-    if (currentSettings) {
-      settings.set({
-        ...currentSettings,
-        settings: { ...currentSettings.settings, theme: normalized },
-      });
-    }
-    void api.settingsUpdate({ theme: normalized }).catch(() => undefined);
-  }
-
-  function toggleTheme() {
-    setTheme(theme() === "dark" ? lastLightTheme : "dark");
-  }
-
   const wb: Workbench = {
     api,
-    theme,
-    setTheme,
-    scheme: () => (theme() === "dark" ? "dark" : "light"),
-    toggleTheme,
+    plugins,
+    theme: plugins.theme,
+    setTheme: plugins.setTheme,
+    scheme: plugins.scheme,
+    toggleTheme: plugins.toggleTheme,
     info,
     status,
     error,
@@ -7585,7 +7600,9 @@ export function createWorkbench(
     toggleTerminalShellPicker,
     paletteOpen,
     picker,
-    toast,
+    notifications,
+    openNotification,
+    toast: notifications.latest,
     showToast,
     pi,
     piDiscovery,

@@ -1394,7 +1394,7 @@ export function AcpPresetsDropdown(props: {
                 <Each of={props.options()} key={(opt) => opt.id}>
                   {(opt) => {
                     const isBool = () => opt().type === "boolean" || typeof opt().currentValue === "boolean";
-                    const choices = () => opt().options ?? [];
+                    const choices = () => opt().lockedReason ? [] : opt().options ?? [];
                     const useChips = () =>
                       choices().length > 0 &&
                       choices().length <= 4 &&
@@ -1432,9 +1432,9 @@ export function AcpPresetsDropdown(props: {
                                   {formatAcpConfigOptionValue(opt())}
                                 </Text>
                               </View>
-                              <If when={!!opt().description}>
-                                <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-                                  {opt().description}
+                              <If when={!!opt().lockedReason || !!opt().description}>
+                                <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite, fontFamily: FONT_SANS }}>
+                                  {opt().lockedReason || opt().description}
                                 </Text>
                               </If>
                               <If
@@ -1555,18 +1555,24 @@ export function AcpPresetsDropdown(props: {
                                 <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
                                   {opt().name}
                                 </Text>
-                                <If when={!!opt().description}>
-                                  <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-                                    {opt().description}
+                                <If when={!!opt().lockedReason || !!opt().description}>
+                                  <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite, fontFamily: FONT_SANS }}>
+                                    {opt().lockedReason || opt().description}
                                   </Text>
                                 </If>
                               </View>
-                              <AcpSwitch
-                                p={p}
-                                checked={Boolean(opt().currentValue)}
-                                label={opt().name}
-                                onChange={(checked) => void wb.setConfigOption(opt().id, checked)}
-                              />
+                              <If when={!opt().lockedReason} else={
+                                <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
+                                  {formatAcpConfigOptionValue(opt())}
+                                </Text>
+                              }>
+                                <AcpSwitch
+                                  p={p}
+                                  checked={Boolean(opt().currentValue)}
+                                  label={opt().name}
+                                  onChange={(checked) => void wb.setConfigOption(opt().id, checked)}
+                                />
+                              </If>
                             </View>
                           )}
                         </If>

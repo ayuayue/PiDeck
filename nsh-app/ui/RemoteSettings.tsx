@@ -157,7 +157,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
 
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ paddingHorizontal: SPACE.panel, paddingTop: SPACE.lg, paddingBottom: SPACE.xl, gap: GAP.block }}>
+      <View style={{ padding: SPACE.xl, gap: GAP.section }}>
         <If when={status() === null}>
           <View style={row}>
             <Text style={title}>{pollFailure() ? t.failed : t.loading}</Text>

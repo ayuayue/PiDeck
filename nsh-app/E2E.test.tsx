@@ -42,7 +42,8 @@ e2eTest("导航、文件预览、抽屉与主题切换可完整操作", async (d
     await d.openDrawerTab("上下文");
     await d.waitText("工作目录");
     await d.waitText("C:\\work\\alpha");
-    await d.waitIncludes("NSH（Native Shell）· Ink Workbench");
+    await d.waitText("当前上下文");
+    await d.waitText("未选择会话");
 
     await d.openDrawerTab("Git");
     await d.waitText("全部丢弃");
@@ -234,6 +235,8 @@ e2eTest("Git 抽屉查看 diff、暂存与取消暂存并返回列表", async (d
   await d.waitIncludes("diff --git a/README.md b/README.md");
   await d.tap("复制文件路径");
   await d.waitIncludes("已复制文件路径");
+  await d.tap("关闭通知");
+  await d.waitNoIncludes("已复制文件路径");
   if (d.clipboard() !== "C:\\work\\alpha\\README.md") throw new Error("Git diff 复制文件路径未写入正确的 Windows 路径");
   await d.waitLabel("暂存");
   await d.tap("暂存");
@@ -271,8 +274,11 @@ e2eTest("Composer 输入斜杠展示内置与扩展命令建议", async (d) => {
   await d.waitText("斜杠命令");
   await d.waitLabel("使用命令 new");
   await d.waitLabel("使用命令 compact");
-  await d.waitLabel("使用命令 review");
+  await d.waitLabel("使用命令 goal");
   await d.waitLabel("使用命令 ctx-wrapup");
+  // 首屏最多六项，筛选后检查 prompt 类型的命令。
+  await d.app.type("id:composer-input", "rev");
+  await d.waitLabel("使用命令 review");
   await d.key("escape");
   await d.waitNoText("斜杠命令");
 });

@@ -5,6 +5,7 @@ import { fileTrigger, projectFilePath, referenceText, validFilePath } from "./fi
 import { ChatImages } from "./ImageStrip";
 import { addImages, IMAGE_LIMIT, imageReadMessage, pickImages, type ImageSource } from "./chatImages";
 import { Icon } from "./icon";
+import { typingFeedback } from "./plugins/motion";
 import { FileIcon } from "./FileIcon";
 import {
   ArrowUp,
@@ -343,6 +344,7 @@ export function Composer(props: {
   const scheme = props.scheme;
   const contentHeight = signal(22);
   const focused = signal(false);
+  const feedback = typingFeedback(wb);
   const height = () => Math.min(168, Math.max(40, contentHeight() + SPACE.md + SPACE.xs));
   // 光标直接跟随原生位置，仅在停顿时淡入淡出，避免逐键弹簧、缩放和拖影。
   const caretBox = signal<{ x: number; y: number; h: number } | null>(null);
@@ -377,6 +379,10 @@ export function Composer(props: {
     const visible = caretVisible();
     const idle = caretIdle();
     stopBlink();
+    if (wb.plugins.level("typing") === "off") {
+      caretAnimOpacity.set(visible ? 1 : 0);
+      return;
+    }
     if (!visible) {
       void caretAnimOpacity.timing(0, { duration: 120, easing: Easing.out(Easing.quad) });
       return;
@@ -849,10 +855,13 @@ export function Composer(props: {
                 : p.shadowComposer,
             opacity: props.disabled ? 0.6 : 1,
             transitionProperty: "border-color, box-shadow, background-color",
-            transitionDuration: 180,
+            transitionDuration: wb.plugins.level("typing") === "off" ? 0 : 180,
             transitionTimingFunction: "ease-out",
           }}
         >
+          <View testID="composer-typing-feedback" style={{ position: "absolute", top: -1, left: -1, right: -1, bottom: -1,
+            borderRadius: RADIUS.composer, borderCurve: "continuous", borderWidth: 1, borderColor: p.brand,
+            pointerEvents: "none", opacity: feedback.opacity }} />
           <If when={menuOpen()}>
             {() => (
               <View
@@ -1048,6 +1057,7 @@ export function Composer(props: {
               onChange={({ value }) => {
                 recall.set(null);
                 wb.draft.set(value);
+                if (!props.disabled && !composing()) feedback.pulse();
                 markTyping();
                 if (!props.disabled && value.trim().length > 0) {
                   wb.warmupEngine();
@@ -1184,7 +1194,7 @@ export function Composer(props: {
                       <If when={acpExtras().length > 0}>
                         {() => (
                           <If
-                            when={!compact() && acpExtras()[0]?.type === "select"}
+                            when={!compact() && acpExtras()[0]?.type === "select" && !acpExtras()[0]?.lockedReason}
                             else={
                               <AcpPresetsDropdown
                                 wb={wb}

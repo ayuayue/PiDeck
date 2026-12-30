@@ -1,5 +1,6 @@
 // 只给 `nsh test` 用的固定数据外壳：不依赖本机 PiDeck 用户目录，也不拉起真实 pi。
 import { mount } from "nsh";
+import { fixtureSchedules } from "../testing/fixtureSchedules";
 import { AppShell } from "./AppShell";
 import type {
   AcpPresetInfo,
@@ -578,6 +579,10 @@ function fixtureRuntimesResponse(): ChatRuntimesResponse {
       updatedAt: liveState.updatedAt ?? Date.now(),
       cursor: chatEvents.length,
       bufferSize: chatEvents.length,
+      attention: liveState.dialog ? {
+        id: liveState.dialog.id, kind: liveState.dialog.kind,
+        text: liveState.dialog.kind === "ask" ? liveState.dialog.questions[0].question : liveState.dialog.title,
+      } : chatEvents.at(-1)?.kind === "settled" && !chatEvents.at(-1)?.aborted ? { id: chatEvents.length, kind: "completed" } : null,
     });
   }
   return { runtimes: list, activeRuntimeId: activeId, maxRuntimes: 8 };
@@ -1150,6 +1155,7 @@ function fixtureExternalWrite(projectId: string, rawFile: string, content: strin
 }
 
 const api: PideckApi = {
+  schedules: fixtureSchedules,
   projectWatch: async () => ({ ...fixtureWatch }),
   terminalShells: async () => ({ shells: FIXTURE_SHELLS, default: "pwsh" }),
   terminalList: async (projectId) => ({
@@ -1330,6 +1336,7 @@ const api: PideckApi = {
     if (typeof patch.piWslDistro === "string") fixturePrefs.piWslDistro = patch.piWslDistro.trim();
     if (typeof patch.piWslExecutablePath === "string") fixturePrefs.piWslExecutablePath = patch.piWslExecutablePath.trim();
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
+    if (patch.uiPluginPrefs) fixturePrefs.uiPluginPrefs = patch.uiPluginPrefs as AppSettings["uiPluginPrefs"];
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
     if (typeof patch.editorOpenMode === "string") {
       fixturePrefs.editorOpenMode =

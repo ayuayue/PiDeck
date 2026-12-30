@@ -70,6 +70,23 @@ test("基座和热更必须明确授权应用重启，windows 不能替代 appli
   assert.equal(config.capabilities.application, true);
 });
 
+test("基座打包副本包含 Rust 编译时嵌入的 mobile-web", (t) => {
+  const root = fixture(t);
+  const keys = join(root, ".nsh-updater-keys/local");
+  for (const dir of ["scripts", "ext", "mobile-web", ".nsh-updater-keys/local"]) mkdirSync(join(root, dir), { recursive: true });
+  for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(root, "scripts", file));
+  for (const file of ["App.tsx", "nsh.lock", "tsconfig.json", "mobile-web/index.html"]) writeFileSync(join(root, file), "fixture");
+  writeFileSync(join(root, "nsh.json"), JSON.stringify({ capabilities: { application: true } }));
+  for (const file of ["manifest.pub", "root.pub"]) writeFileSync(join(keys, file), "fixture");
+  // 在复制后、调用 NSH 前停于缺失签名材料，不做真正的打包。
+  const result = childProcess.spawnSync(process.execPath, ["scripts/local-updater.mjs", "base"], {
+    cwd: root, encoding: "utf8", env: { ...process.env, NSH_BIN: join(root, "no-nsh") },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /缺少更新签名密钥/);
+  assert.equal(readFileSync(join(root, ".nsh-update-feed/app/mobile-web/index.html"), "utf8"), "fixture");
+});
+
 test("serve 在启动服务前拒绝旧基座、过期记录和已有的不兼容清单", (t) => {
   const root = fixture(t);
   const scripts = join(root, "scripts");
@@ -153,6 +170,8 @@ test("保存合并为串行构建，包含构建期间的修改，忽略输出�
     await second.promise;
     writeFileSync(join(root, "current/latest.json"), "feed");
     writeFileSync(join(root, "Example.test.tsx"), "test");
+    mkdirSync(join(root, "mobile-web"));
+    writeFileSync(join(root, "mobile-web/app.js"), "native");
     await wait(160);
     assert.equal(count, 2);
     writeFileSync(join(root, "assets/icon.svg"), "svg");
