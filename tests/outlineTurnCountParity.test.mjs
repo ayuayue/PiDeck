@@ -21,7 +21,7 @@ const railModule = () => loadTsCommonJs("src/renderer/src/components/session/tim
 
 test("导轨每条 user 一条；折段的 countUserTurns 在连发时少 1（差就是那个「多出来的刻度」）", () => {
 	const { mergeOutlineRailItems } = railModule();
-	const { countUserTurns } = loadTsCommonJs("src/renderer/src/components/session/timeline/turnRenderWindow.ts");
+	const { countUserTurns } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineTurnCount.ts");
 	const burst = [
 		{ id: "a", role: "user", title: "用 /skill:mobius 合作 跳转还是很慢呢", time: "" },
 		{ id: "b", role: "user", title: "用 /skill:mobius 合作", time: "" },

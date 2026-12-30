@@ -17,7 +17,7 @@ const paging = readFileSync("src/renderer/src/hooks/session/timeline/useTimeline
  * require 桥：旧写法未列进 stub 表的本地依赖会以 tests/ 为基准解析，生产代码
  * 一新增 import 就整片 MODULE_NOT_FOUND（本文件曾因此踩坑两次）。现在只有需要
  * 替身/故意打桩的依赖才列在 stubs 里，其余相对依赖（jumpWindowPolicy /
- * browsePin / turnRenderWindow 等策略模块）按真实路径加载——跳转策略必须真实
+ * 其余依赖按真实路径加载，避免夹具替换共享投影与历史策略。
  * 求值才能测行为，桩掉等于测了个假的。
  */
 function loadTimelineHelpers() {
@@ -32,11 +32,6 @@ function loadTimelineHelpers() {
 			// i18n 只用到 t()：测试不校验文案，桩成直返 key（避免加载真实词典）。
 			"../i18n": { t: (key) => key },
 			"./timeline/autoExpandThreshold": { TURN_WINDOW_AUTO_EXPAND_THRESHOLD: 120, resolveAutoExpandThreshold: (h) => Math.max(120, Math.round(h * 0.4)) },
-			"../components/session/timeline/turnRenderWindow": {
-				TIMELINE_MOUNTED_TURN_LIMIT: 3,
-				TIMELINE_SCROLLED_TURN_LIMIT: 3,
-				TIMELINE_WINDOW_EXPAND_STEP: 3,
-			},
 		},
 		globals: { Date },
 	})("src/renderer/src/hooks/useSessionTimelineController.ts");

@@ -27,7 +27,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// 本文件直接断言它们，编译真模块（stub 成 {} 会让断言打在 undefined 上）。
 	"./session/timeline/timelineSurfacePolicy": compile("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts", {
 		"../../timeline/useVisibleTimelineRows": compile("src/renderer/src/hooks/timeline/useVisibleTimelineRows.ts", { react: {} }),
-		"../../../components/session/timeline/turnRenderWindow": { TIMELINE_SCROLLED_TURN_LIMIT: 3 },
 	}),
 });
 

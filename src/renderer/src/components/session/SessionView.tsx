@@ -31,7 +31,7 @@ import { useSessionPaneServices } from "./SessionPaneServices";
 import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT, TIMELINE_MIN_HEIGHT, displayProjectDirectoryName, redistributeTerminalAgainstTimeline, shouldMountBottomComposer, sessionResizableGroupKey, sessionGroupDefaultLayout } from "../../rendererUtils";
 import { outlineItemsBySessionIdAtomFamily, projectByIdAtomFamily, sessionRecordByIdAtomFamily, sessionStatusOverviewOnlyAtom, type PendingHistoryMutation } from "../../atoms";
 import type { EnqueuePromptSnapshot } from "../../hooks/useSessionSend";
-import { countUserTurns } from "./timeline/turnRenderWindow";
+import { countUserTurns } from "./timeline/timelineTurnCount";
 import { sessionTurnCountOf } from "./timeline/outlineRailTicks";
 import { areOutlineRailItemsEqual } from "./timeline/outlineRailActive";
 import { useSessionOutlineDirectory } from "../../hooks/useSessionOutlineDirectory";

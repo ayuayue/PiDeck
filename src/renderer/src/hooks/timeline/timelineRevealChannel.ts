@@ -16,9 +16,27 @@ export type TimelineRevealDetail = { sessionId?: string; entryId?: string; messa
 export type TimelineRevealTarget = { kind: "entry" | "message"; id: string };
 
 /** Search returns persisted entry IDs, while the in-session finder returns message IDs. */
-export function planSessionTimelineReveal(sessionId: string, id: string, messages: readonly { id: string; meta?: Readonly<Record<string, unknown>> }[]): TimelineRevealDetail {
-	if (messages.some((message) => message.meta?.entryId === id)) return { sessionId, entryId: id };
-	if (messages.some((message) => message.id === id)) return { sessionId, messageId: id };
+type TimelineAddressSnapshot = readonly { id: string; meta?: Readonly<Record<string, unknown>> }[];
+const addressIndexes = new WeakMap<TimelineAddressSnapshot, { entries: ReadonlySet<string>; messages: ReadonlySet<string> }>();
+
+function timelineAddressIndex(snapshot: TimelineAddressSnapshot) {
+	const previous = addressIndexes.get(snapshot);
+	if (previous) return previous;
+	const entries = new Set<string>();
+	const messages = new Set<string>();
+	for (const message of snapshot) {
+		messages.add(message.id);
+		const entry = message.meta?.entryId;
+		if (typeof entry === "string" && entry) entries.add(entry);
+	}
+	const index = { entries, messages };
+	addressIndexes.set(snapshot, index);
+	return index;
+}
+export function planSessionTimelineReveal(sessionId: string, id: string, messages: TimelineAddressSnapshot): TimelineRevealDetail {
+	const index = timelineAddressIndex(messages);
+	if (index.entries.has(id)) return { sessionId, entryId: id };
+	if (index.messages.has(id)) return { sessionId, messageId: id };
 	const marker = "-history-";
 	const separator = id.indexOf(marker);
 	return { sessionId, entryId: separator >= 0 ? id.slice(separator + marker.length) : id };

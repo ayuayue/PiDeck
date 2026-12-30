@@ -26,11 +26,6 @@ const sandbox = createTsSandbox({
 		// i18n 只用到 t()：测试不校验文案，桩成直返 key。
 		"../i18n": { t: (key) => key },
 		"./timeline/autoExpandThreshold": { TURN_WINDOW_AUTO_EXPAND_THRESHOLD: 120, resolveAutoExpandThreshold: (h) => Math.max(120, Math.round(h * 0.4)) },
-		"../components/session/timeline/turnRenderWindow": {
-			TIMELINE_MOUNTED_TURN_LIMIT: 3,
-			TIMELINE_SCROLLED_TURN_LIMIT: 3,
-			TIMELINE_WINDOW_EXPAND_STEP: 3,
-		},
 	},
 	globals: { Date },
 });

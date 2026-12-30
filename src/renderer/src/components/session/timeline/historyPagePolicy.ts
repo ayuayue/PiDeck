@@ -13,7 +13,7 @@
  *   没做同样的实测，不跟着放宽。DSH 会话的 backfill 会被夹到 10，回退成多次补页。
  */
 
-import { countUserTurns } from "./turnRenderWindow";
+import { countUserTurns } from "./timelineTurnCount";
 
 /** 显式点「加载更多对话」时的单页轮数：一次给 12 轮。工具密集会话不再每次只补一点。 */
 export const HISTORY_TURN_PAGE_SIZE = 12;

@@ -61,12 +61,7 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// programmaticScrollGuard 是纯模块（无内部 import），直接编译真模块；缺这一条时 loader 会
 	// 回落到以 tests/ 为基准的 nodeRequire，解析 .ts 必失败（模块已搬到 hooks/timeline）。
 	"./timeline/programmaticScrollGuard": compile("src/renderer/src/hooks/timeline/programmaticScrollGuard.ts"),
-	"../components/session/timeline/turnRenderWindow": {
-		TIMELINE_SCROLLED_TURN_LIMIT: 3,
-		TIMELINE_WINDOW_EXPAND_STEP: 3,
-	},
 	// 会话内查找落位归一（1055e794b 引入）：纯函数 + DOM 兜底，无内部 import。
-	"../components/session/timeline/jumpTarget": compile("src/renderer/src/components/session/timeline/jumpTarget.ts"),
 	// 子代理首屏分页读取（dev 引入）：控制器只调用 readSessionFirstScreenPage，stub 成空实现。
 	"../components/session/sessionSubagentTranscript": { readSessionFirstScreenPage: () => undefined },
 	// 拆分出的两个域子 hook（2026-12）：本测试只用控制器导出的纯函数（surface 派生 / 锚点选择），
@@ -77,7 +72,6 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// 里面有纯函数行为用例（assert 直接打控制器导出的这些函数），编译真模块而不是 stub。
 	"./session/timeline/timelineSurfacePolicy": compile("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts", {
 		"../../timeline/useVisibleTimelineRows": visibleRowsModule,
-		"../../../components/session/timeline/turnRenderWindow": { TIMELINE_SCROLLED_TURN_LIMIT: 3 },
 	}),
 	// SendScrollPositioner（612bb51c1 从 controller 迁出）：真实模块自身只依赖
 	// ../../lib/pinTurnScroll，与 ../lib/pinTurnScroll 同名 mock 共享即可。
@@ -89,9 +83,8 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	// 宿主插件 entryId 定位的轮询计划（reveal 通道）：controller 已改为值导入，
 	// 缺这一条时 loader 会回落到以 tests/ 为基准的 nodeRequire，解析 .ts 必失败。
 	"./timeline/timelineRevealChannel": compile("src/renderer/src/hooks/timeline/timelineRevealChannel.ts"),
-	// 补页页大小 / 窗口增长（2026-11 从 controller 提出）：编译真模块，内部只依赖 turnRenderWindow。
 	"../components/session/timeline/historyPagePolicy": compile("src/renderer/src/components/session/timeline/historyPagePolicy.ts", {
-		"./turnRenderWindow": { countUserTurns: () => 0, TIMELINE_SCROLLED_TURN_LIMIT: 3, TIMELINE_WINDOW_EXPAND_STEP: 3 },
+			"./timelineTurnCount": { countUserTurns: () => 0 },
 	}),
 	// 跳转收敛判据（2026-11 新增）：纯函数、无内部 import，编译真模块而不是 stub ——
 	// 它自己有 tests/jumpSettle.test.mjs，stub 掉会让控制器测试跑在假实现上。
