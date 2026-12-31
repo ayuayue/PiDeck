@@ -1,5 +1,82 @@
 use super::*;
 
+#[test]
+fn codebuddy_tool_updates_match_live_replay_and_archive() {
+    let active = Arc::new(Mutex::new(AcpShared::new()));
+    active.lock().unwrap().push(json!({"kind":"agent_start"}));
+    let mut replay = AcpShared::new();
+    let updates = [
+        json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"TodoWrite","rawInput":{}}),
+        json!({"sessionUpdate":"plan","entries":[{"content":"检查布局","status":"in_progress","_meta":{"id":"42"}}]}),
+        json!({"sessionUpdate":"tool_call","toolCallId":"a","title":"Explore","_meta":{
+            "codebuddy.ai/toolName":"Agent","codebuddy.ai/isSubagent":true,"codebuddy.ai/subagentType":"Explore",
+            "codebuddy.ai/description":"检查布局","codebuddy.ai/isBackground":false}}),
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"a","status":"completed","rawOutput":{"output":"ok"}}),
+        json!({"sessionUpdate":"tool_call","toolCallId":"e","title":"Edit","rawInput":{}}),
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"e","_meta":{"codebuddy.ai/toolName":"Edit"},
+            "rawInput":{"file_path":"src/a"},"content":[{"type":"content","content":{"type":"text","text":"partial arguments"}}]}),
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"e","title":"Edit file","kind":"edit",
+            "_meta":{"codebuddy.ai/toolName":"Edit"},"rawInput":{"file_path":"src/a.ts","old_string":"old"}}),
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"e","status":"completed","rawInput":{"new_string":"new"}}),
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"task","status":"completed","_meta":{
+            "codebuddy.ai/toolName":"TaskUpdate","codebuddy.ai/rawResponse":{"todos":[{"id":"42","content":"检查布局","status":"completed"}]}}}),
+    ];
+    for update in updates {
+        handle_session_update(&active, &json!({"update":update}));
+        handle_replay_update(&mut replay, &update);
+    }
+    let live = active.lock().unwrap();
+    let blocks = &live.turn_blocks;
+    assert_eq!(blocks, &replay.replay.blocks);
+    assert_eq!(blocks.len(), 4);
+    assert!(blocks.iter().all(|b| b["done"] == true && b["isError"] == false));
+    assert_eq!(blocks[0]["args"]["todos"][0]["id"], "42");
+    assert_eq!(blocks[1]["name"], "Agent");
+    assert_eq!(blocks[1]["args"]["subagent_type"], "Explore");
+    assert_eq!(blocks[1]["args"]["run_in_background"], false);
+    assert_eq!(blocks[1]["result"], "ok");
+    assert_eq!(blocks[2]["summary"], "src/a.ts");
+    assert_eq!(blocks[2]["result"], "");
+    assert_eq!(blocks[2]["args"], json!({"file_path":"src/a.ts","old_string":"old","new_string":"new"}));
+    assert_eq!(blocks[3]["args"]["todos"][0]["status"], "completed");
+    flush_replay_assistant(&mut replay, 1.0);
+    for (i, block) in blocks.iter().enumerate() {
+        let call = live.events.iter().rev().find(|ev| ev["kind"] == "toolcall" && ev["id"] == block["id"]).unwrap();
+        assert_eq!(call["name"], block["name"]);
+        assert_eq!(call["args"], block["args"]);
+        assert!(live.events.iter().any(|ev| ev["kind"] == "tool_end" && ev["toolCallId"] == block["id"]));
+        let meta = &replay.replay.messages[i]["meta"];
+        assert_eq!(meta["toolName"], block["name"]);
+        assert_eq!(meta["args"], block["args"]);
+    }
+}
+
+#[test]
+fn acp_plan_diff_and_cancelled_tools_preserve_state() {
+    let mut s = AcpShared::new();
+    publish_tool_update(&mut s, &json!({"sessionUpdate":"plan","entries":[{"content":"核对"}]}));
+    publish_tool_update(&mut s, &json!({"sessionUpdate":"plan","entries":[{}]}));
+    publish_tool_update(&mut s, &json!({"sessionUpdate":"plan","entries":[]}));
+    assert_eq!(s.turn_blocks.len(), 2);
+    assert_ne!(s.turn_blocks[0]["id"], s.turn_blocks[1]["id"]);
+    assert_eq!(s.turn_blocks[1]["args"]["todos"], json!([]));
+    publish_tool_update(&mut s, &json!({"sessionUpdate":"tool_call","toolCallId":"files","status":"completed",
+        "title":"修改配置","content":[{"type":"diff","path":"a.ts","oldText":"a","newText":"b"},
+        {"type":"diff","path":"b.ts","oldText":null,"newText":"c"}]}));
+    assert_eq!(s.turn_blocks[2]["name"], "edit");
+    assert_eq!(s.turn_blocks[2]["args"]["edits"][1]["path"], "b.ts");
+    assert_eq!(s.events.back().unwrap()["kind"], "tool_end");
+    publish_tool_update(&mut s, &json!({"sessionUpdate":"tool_call_update","toolCallId":"cancel","kind":"edit",
+        "locations":[{"path":"ignored.ts"}],"status":"cancelled"}));
+    assert_eq!(s.turn_blocks[3]["args"]["path"], "ignored.ts");
+    assert_eq!(s.events.back().unwrap()["isError"], true);
+    publish_tool_update(&mut s, &json!({"sessionUpdate":"tool_call","toolCallId":"local","kind":"edit",
+        "title":"Edit src/a.ts","_meta":{"codebuddy.ai/toolName":"Edit"},
+        "rawInput":{"file_path":"src/a.ts","old_string":"a","new_string":"b"},
+        "content":[{"type":"diff","path":"src/a.ts","oldText":"full a","newText":"full b"}]}));
+    assert!(s.turn_blocks[4]["args"].get("edits").is_none());
+}
+
 struct Fixture {
     engine: Arc<AcpEngine>,
     dir: PathBuf,

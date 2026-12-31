@@ -258,6 +258,31 @@ test("输入光标直接跟随文字，只保留固定细线，不产生拖影�
   expect(app.value(field)).toBe("Hello 打字x");
 });
 
+test("运行状态、计时和步数同行，带待办与子代理时折叠区只占两行", async () => {
+  const app = await open("./testing/PreparingSendPreview.tsx", { width: 776, height: 480, platform: "windows" });
+  await app.press("label:加载待办");
+  await app.press("label:运行工具");
+  await app.waitUntil(() => !!app.layout("id:timeline-live-activity-bar"));
+  expect(app.texts()).toContain("已完成 1 步");
+  expect(app.texts()).toContain("待办 0/1");
+  expect(app.texts()).toContain("子代理 0/1");
+  for (const width of [776, 446]) {
+    await app.setViewport(width, 480);
+    await app.waitUntil(() => app.layout("id:timeline-status-dock")!.width <= width);
+    const dock = app.layout("id:timeline-status-dock")!;
+    const bar = app.layout("id:timeline-live-activity-bar")!;
+    const timing = app.layout("id:timeline-live-timing")!;
+    expect(dock.height).toBeLessThanOrEqual(60);
+    expect(timing.y).toBeGreaterThanOrEqual(bar.y);
+    expect(timing.y + timing.height).toBeLessThanOrEqual(bar.y + bar.height);
+    expect(timing.clipped).toBe(false);
+  }
+  await app.press("label:展开会话进度");
+  expect(app.texts()).toContain("核查上下文压缩");
+  await app.press("label:收起会话进度");
+  expect(app.layout("id:timeline-status-dock")!.height).toBeLessThanOrEqual(60);
+});
+
 test("/compact 状态位于待办上方且只显示一次，完成后继续排队的普通消息", async () => {
   const app = await open("./testing/PreparingSendPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.press("label:加载回复");

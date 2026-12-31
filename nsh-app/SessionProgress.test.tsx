@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import type { ToolBlock } from "./ui/api";
 import { deriveSessionProgress, progressEvents } from "./ui/sessionProgress";
-import { classifyTool, isFileChangeToolName } from "./ui/timelineModel";
+import { classifyTool, extractToolFileChanges, isFileChangeToolName } from "./ui/timelineModel";
 
 function progress(...tools: Partial<ToolBlock>[]) {
   const blocks = tools.map((tool, index): ToolBlock => ({
@@ -27,6 +27,54 @@ test("待办使用最新有效快照，失败、未完成和无效参数不抹�
   expect(todos[0].text).toBe("复验");
   expect(todos[0].status).toBe("completed");
   expect(progress(first, { args: { action: "clear" }, result: "Cleared" }).todos.length).toBe(0);
+});
+
+test("CodeBuddy 任务按任务 ID 更新，查询和失败调用不会产生子代理或文件", () => {
+  for (const name of ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]) {
+    expect(classifyTool(name).category).toBe("todo");
+    expect(isFileChangeToolName(name)).toBe(false);
+  }
+  const created = { name: "TaskCreate", args: { subject: "核对" }, result: JSON.stringify({ output: "Task #17 created successfully: 核对" }) };
+  const update = { name: "TaskUpdate", args: { taskId: "17", status: "in_progress" } };
+  const list = progress(created, update, { name: "TaskGet", args: { taskId: "17" } },
+    { name: "TaskList", args: { todos: [] }, isError: true });
+  expect(list.agents).toEqual([]);
+  expect(list.todos).toEqual([{ id: "17", text: "核对", status: "running" }]);
+  expect(progress(created, { name: "TaskUpdate", args: { taskId: "17", status: "deleted" } }).todos).toEqual([]);
+  const snapshot = { name: "TaskList", args: { todos: [{ id: "8", content: "复验", status: "completed" }] } };
+  expect(progress(created, snapshot).todos).toEqual([{ id: "8", text: "复验", status: "completed" }]);
+  const legacy = { name: "TodoWrite", args: { newTodos: JSON.stringify(snapshot.args.todos) } };
+  expect(progress(legacy).todos).toEqual(progress(snapshot).todos);
+});
+
+test("ACP 组合 diff 分别投影到对应文件", () => {
+  const edits = [
+    { type: "diff", path: "src/a.ts", oldText: "old", newText: "new" },
+    { type: "diff", path: "src/b.ts", oldText: null, newText: "added" },
+  ];
+  const files = extractToolFileChanges({ type: "tool", id: "edit", name: "edit", done: true, args: { edits } });
+  expect(files.map(file => [file.path, file.kind, file.hunks[0].content])).toEqual([
+    ["src/a.ts", "edit", "new"], ["src/b.ts", "write", "added"],
+  ]);
+});
+
+test("ACP 工具更新在会话内显示任务、子代理和成功修改的文件", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:新建会话");
+  await app.press("label:新建会话");
+  await app.type("id:composer-input", "预览 ACP 工具");
+  await app.keyboard.press("enter");
+  await app.waitFor("label:展开会话进度");
+  expect(app.texts()).toContain("待办 1/2");
+  expect(app.texts()).toContain("子代理 1/1");
+  expect(app.texts()).toContain("本轮修改 · 1 个文件");
+  await app.press("label:展开会话进度");
+  await app.waitFor("Explore · 定位应用入口");
+  expect(app.texts()).toContain("复验构建");
+  await app.press("label:收起会话进度");
+  await app.press("label:查看修改的文件 main.ts");
+  await app.waitFor("id:turn-file-diff");
+  expect(app.texts()).toContain("start(config)");
 });
 
 test("pi 回执恢复真实待办 ID，再应用增量；截断的计划不替换完整清单", () => {

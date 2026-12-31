@@ -24,12 +24,12 @@ export interface ToolCategoryInfo {
   activeLabel: string;
 }
 
-export const TODO_TOOL = /^(?:todo(?:s|_?write|_?read)?|update_plan|write_todos|checklist|plan)$/i;
+export const TODO_TOOL = /^(?:todo(?:s|_?write|_?read)?|update_plan|write_todos|checklist|plan|task(?:create|update|get|list))$/i;
 export const AGENT_TOOL = /^(?:agent|task|subagent|spawn_agent|acp_delegate)$/i;
 
 export function classifyTool(name: string): ToolCategoryInfo {
   const n = (name || "tool").toLowerCase();
-  if (["todo", "plan", "checklist"].some((k) => n.includes(k))) {
+  if (TODO_TOOL.test(n) || ["todo", "plan", "checklist"].some((k) => n.includes(k))) {
     return { category: "todo", label: tr("任务清单"), countNoun: tr("次更新"), activeLabel: tr("正在更新任务清单") };
   }
   if (["bash", "shell", "exec", "run", "terminal", "execute_command"].some((k) => n.includes(k))) {
@@ -1038,6 +1038,17 @@ export function extractToolFileChanges(block: ToolBlock): RawToolFileChange[] {
 
   const args = parseArgsObject(block.args);
   if (args) {
+    // ACP 的一次调用可包含多个文件的 diff，MultiEdit 的普通 edits 则共享顶层路径。
+    if (Array.isArray(args.edits)) {
+      const changes: RawToolFileChange[] = [];
+      for (const edit of args.edits) {
+        if (edit?.type !== "diff" || typeof edit.path !== "string" || !edit.path.trim()) continue;
+        const hunks = extractEditHunksFromArgs(edit);
+        const kind = edit.oldText === null ? "write" : "edit";
+        changes.push({ path: edit.path, kind, hasPayload: hunks.length > 0, hunks });
+      }
+      if (changes.length) return changes;
+    }
     const patchRaw = pickString(args, ["patch", "input", "diff"]);
     if (patchRaw && /\*\*\*\s+(?:Add|Update|Delete)\s+File:\s+/.test(patchRaw)) {
       const parsed = parseApplyPatchText(patchRaw);

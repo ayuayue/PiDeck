@@ -555,6 +555,7 @@ fn tool_content_text(content: &Value) -> String {
         other if other.is_object() => other
             .get("text")
             .and_then(Value::as_str)
+            .or_else(|| other["output"].as_str())
             .map(str::to_owned)
             .unwrap_or_else(|| other.to_string()),
         _ => String::new(),
@@ -563,7 +564,7 @@ fn tool_content_text(content: &Value) -> String {
 
 fn tool_summary(name: &str, args: &Value) -> String {
     if let Some(obj) = args.as_object() {
-        for key in ["command", "cmd", "path", "file_path", "filePath", "pattern", "query", "url", "title"] {
+        for key in ["command", "cmd", "path", "file_path", "filePath", "pattern", "query", "url", "title", "subject", "description"] {
             if let Some(text) = obj.get(key).and_then(Value::as_str) {
                 if !text.trim().is_empty() {
                     return truncate_chars(text.trim(), 86);
@@ -574,157 +575,157 @@ fn tool_summary(name: &str, args: &Value) -> String {
     truncate_chars(name, 86)
 }
 
-fn upsert_tool_call_block(blocks: &mut Vec<Value>, update: &Value) -> Option<String> {
-    let id = update
-        .get("toolCallId")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())?
-        .to_owned();
-    let title = update
-        .get("title")
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("tool")
-        .to_owned();
-    let kind = update.get("kind").and_then(Value::as_str).unwrap_or("other");
-    let name = update
-        .get("title")
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| kind.to_owned());
-    let args = update
-        .get("rawInput")
-        .filter(|v| !v.is_null())
-        .cloned()
-        .unwrap_or_else(|| json!({ "title": title }));
-    let summary = tool_summary(&name, &args);
-    let status = update.get("status").and_then(Value::as_str).unwrap_or("in_progress");
-    let done = matches!(status, "completed" | "failed");
-    let is_error = status == "failed";
-    let result = update
-        .get("rawOutput")
-        .map(tool_content_text)
-        .filter(|s| !s.is_empty())
-        .or_else(|| update.get("content").map(tool_content_text).filter(|s| !s.is_empty()))
-        .unwrap_or_default();
-    let block = json!({
-        "type": "tool",
-        "id": id,
-        "name": name,
-        "args": args,
-        "summary": summary,
-        "done": done,
-        "isError": is_error,
-        "result": truncate_chars(&result, 4000),
-        "durationMs": Value::Null,
-    });
-    if let Some(existing) = blocks.iter_mut().find(|b| b.get("type").and_then(Value::as_str) == Some("tool") && b.get("id").and_then(Value::as_str) == Some(id.as_str())) {
-        *existing = block;
-    } else {
-        blocks.push(block);
+// CodeBuddy 把 TodoWrite 转成标准 ACP plan，并省略工具结果。复用已开始的调用，
+// 独立下发的计划则按出现顺序保留为快照，空 entries 表示清空。
+fn plan_update(blocks: &[Value], update: &Value) -> Option<Value> {
+    let entries = update["entries"].as_array()?;
+    let mut todos = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let content = entry["content"].as_str()?.trim();
+        if content.is_empty() { return None; }
+        let mut item = json!({"content": content, "status": entry["status"]});
+        if let Some(id) = entry["_meta"].get("id").or_else(|| entry.get("id")) {
+            item["id"] = id.clone();
+        }
+        todos.push(item);
     }
-    Some(id)
+    let pending = blocks.iter().rev().find(|b| b["type"] == "tool" && b["name"] == "TodoWrite" && b["done"] == false);
+    let id = update["toolCallId"].as_str().or_else(|| pending.and_then(|b| b["id"].as_str()))
+        .map(str::to_owned).unwrap_or_else(|| format!("acp-plan-{}", blocks.len()));
+    Some(json!({
+        "toolCallId": id, "title": "TodoWrite", "status": "completed", "rawInput": {"todos": todos}
+    }))
 }
 
-fn handle_tool_call(shared: &mut AcpShared, update: &Value) -> Option<String> {
-    upsert_tool_call_block(&mut shared.turn_blocks, update)
+fn tool_name<'a>(update: &'a Value, previous: &'a Value, has_diff: bool) -> &'a str {
+    let meta = &update["_meta"];
+    // title 可能是角色名、命令或文件路径，不能用它覆盖原始工具标识。
+    let explicit = [&meta["codebuddy.ai/toolName"], &meta["codebuddy.ai"]["toolName"], &update["toolName"]]
+        .into_iter().filter_map(Value::as_str).map(str::trim).find(|s| !s.is_empty());
+    if let Some(name) = explicit { return name; }
+    if meta["codebuddy.ai/isSubagent"] == true { return "Agent"; }
+    let title = update["title"].as_str().unwrap_or_default().trim();
+    if let Some(name @ ("Agent" | "Task" | "TodoWrite" | "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" | "Write" | "Edit" | "MultiEdit")) = previous["name"].as_str() {
+        return name;
+    }
+    if update["kind"] == "edit" || has_diff {
+        return match title.split_whitespace().next() {
+            Some("Write" | "write") => "Write",
+            Some("MultiEdit") => "MultiEdit",
+            _ => "edit",
+        };
+    }
+    if !title.is_empty() { return title; }
+    previous["name"].as_str().or_else(|| update["kind"].as_str()).unwrap_or("tool")
 }
 
-fn apply_tool_update_block(blocks: &mut Vec<Value>, update: &Value) -> Option<(String, Value)> {
-    let id = update
-        .get("toolCallId")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())?
-        .to_owned();
-    let status = update.get("status").and_then(Value::as_str);
-    let result = update
-        .get("rawOutput")
-        .map(tool_content_text)
-        .filter(|s| !s.is_empty())
-        .or_else(|| update.get("content").map(tool_content_text).filter(|s| !s.is_empty()))
-        .unwrap_or_default();
-    let title_update = update
-        .get("title")
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_owned);
-    let raw_input = update.get("rawInput").filter(|v| !v.is_null()).cloned();
-    let mut tool_name = String::new();
-    let mut summary = String::new();
-    let mut done = false;
-    let mut is_error = false;
-    let mut preview = String::new();
-    let mut event = Value::Null;
-    let mut found = false;
-    if let Some(block) = blocks.iter_mut().find(|b| b.get("type").and_then(Value::as_str) == Some("tool") && b.get("id").and_then(Value::as_str) == Some(id.as_str())) {
-        found = true;
-        if let Some(name) = title_update.as_ref() {
-            block["name"] = json!(name);
+fn enrich_tool_args(name: &str, args: &mut Value, update: &Value, diffs: &[&Value]) {
+    let Some(obj) = args.as_object_mut() else { return };
+    let meta = &update["_meta"];
+    if name == "Agent" || name == "Task" {
+        for (key, field) in [
+            ("subagent_type", "codebuddy.ai/subagentType"), ("description", "codebuddy.ai/description"),
+            ("name", "codebuddy.ai/memberName"), ("run_in_background", "codebuddy.ai/isBackground"),
+        ] {
+            if !meta[field].is_null() { obj.insert(key.into(), meta[field].clone()); }
         }
-        if let Some(args) = raw_input.as_ref() {
-            block["args"] = args.clone();
-            block["summary"] = json!(tool_summary(block.get("name").and_then(Value::as_str).unwrap_or("tool"), args));
-        }
-        if !result.is_empty() {
-            block["result"] = json!(truncate_chars(&result, 4000));
-        }
-        if let Some(status) = status {
-            if matches!(status, "completed" | "failed") {
-                block["done"] = json!(true);
-                block["isError"] = json!(status == "failed");
-            }
-        }
-        tool_name = block.get("name").and_then(Value::as_str).unwrap_or("tool").to_owned();
-        summary = block.get("summary").and_then(Value::as_str).unwrap_or_default().to_owned();
-        done = block.get("done").and_then(Value::as_bool).unwrap_or(false);
-        is_error = block.get("isError").and_then(Value::as_bool).unwrap_or(false);
-        preview = block.get("result").and_then(Value::as_str).unwrap_or_default().to_owned();
     }
-    if !found {
-        // 未先收到 tool_call 的补丁：补建一个工具块，避免只显示结束事件而丢失上下文。
-        let name = title_update.unwrap_or_else(|| "tool".to_owned());
-        let args = raw_input.unwrap_or_else(|| json!({}));
-        let summary_value = tool_summary(&name, &args);
-        let done_now = matches!(status, Some("completed") | Some("failed"));
+    if matches!(name, "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" | "TodoWrite") {
+        let response = &meta["codebuddy.ai/rawResponse"];
+        if let Some(todos) = response["todos"].as_array().or_else(|| update["rawOutput"]["todos"].as_array()) {
+            obj.insert("todos".into(), Value::Array(todos.clone()));
+        }
+        let task = if name == "TaskGet" { response } else { &response["task"] };
+        for key in ["subject", "status", "id"] {
+            if !task[key].is_null() { obj.insert(key.into(), task[key].clone()); }
+        }
+    }
+    if update["kind"] != "edit" && diffs.is_empty() && !matches!(name, "Edit" | "edit" | "MultiEdit" | "Write" | "write") { return; }
+    // 优先保留原始局部替换，避免把 CodeBuddy 同时返回的整文件 diff 再存一份。
+    if !["path", "filePath", "file_path"].iter().any(|&k| obj.get(k).is_some_and(Value::is_string)) {
+        if let Some(path) = diffs.first().map(|d| &d["path"]).or_else(|| update["locations"][0].get("path")) {
+            obj.insert("path".into(), path.clone());
+        }
+    }
+    if diffs.len() > 1 || (!diffs.is_empty() && !["old_string", "new_string", "oldText", "newText", "content", "edits", "patch"]
+        .iter().any(|&key| obj.contains_key(key))) {
+        obj.insert("edits".into(), json!(diffs));
+    }
+}
+
+// 实时事件与 session/load 重放共用同一套合并逻辑。ACP 更新可以省略任何未变的字段。
+fn apply_tool_update<'a>(blocks: &'a mut Vec<Value>, update: &Value) -> Option<(&'a Value, bool)> {
+    let plan;
+    let update = if update["sessionUpdate"] == "plan" {
+        plan = plan_update(blocks, update)?;
+        &plan
+    } else { update };
+    let id = update["toolCallId"].as_str().filter(|s| !s.is_empty())?;
+    let index = blocks.iter().position(|b| b["type"] == "tool" && b["id"] == id).unwrap_or(blocks.len());
+    let new_call = index == blocks.len();
+    if new_call {
         blocks.push(json!({
-            "type": "tool",
-            "id": id,
-            "name": name,
-            "args": args,
-            "summary": summary_value,
-            "done": done_now,
-            "isError": status == Some("failed"),
-            "result": truncate_chars(&result, 4000),
-            "durationMs": Value::Null,
+            "type": "tool", "id": id, "args": {}, "done": false, "isError": false,
+            "result": "", "durationMs": null,
         }));
-        tool_name = name;
-        summary = summary_value;
-        done = done_now;
-        is_error = status == Some("failed");
-        preview = truncate_chars(&result, 4000);
     }
-    if done {
-        event = json!({
-            "kind": "tool_end",
-            "toolCallId": id,
-            "toolName": tool_name,
-            "isError": is_error,
-            "durationMs": Value::Null,
-            "preview": truncate_chars(&preview, 4000),
-        });
-    } else if !preview.is_empty() || !summary.is_empty() {
-        event = json!({
-            "kind": "tool_update",
-            "toolCallId": id,
-            "preview": truncate_chars(&preview, 1200),
-        });
+    let block = &mut blocks[index];
+    let diffs: Vec<_> = update["content"].as_array().into_iter().flatten()
+        .filter(|d| d["type"] == "diff" && d["path"].is_string()).collect();
+    let name = tool_name(update, block, !diffs.is_empty()).to_owned();
+    let meta = &update["_meta"];
+    let input = [&update["rawInput"], &update["input"]].into_iter().find(|v| !v.is_null());
+    let changed = new_call || block["name"] != name || input.is_some() || !diffs.is_empty()
+        || update["locations"].is_array() || meta["codebuddy.ai/isSubagent"] == true
+        || meta["codebuddy.ai/rawResponse"].is_object() || update["rawOutput"]["todos"].is_array();
+    let args = &mut block["args"];
+    if let Some(input) = input {
+        let parsed = input.as_str().and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+        let input = parsed.as_ref().filter(|v| v.is_object()).unwrap_or(input);
+        if let (Some(fields), Some(patch)) = (args.as_object_mut(), input.as_object()) {
+            fields.extend(patch.clone());
+        } else {
+            *args = input.clone();
+        }
     }
-    Some((id, event))
+    enrich_tool_args(&name, args, update, &diffs);
+    let summary = tool_summary(&name, args);
+    block["name"] = json!(name);
+    block["summary"] = json!(summary);
+    if let Some(status @ ("completed" | "failed" | "cancelled")) = update["status"].as_str() {
+        block["done"] = json!(true);
+        block["isError"] = json!(status != "completed");
+    }
+    // CodeBuddy 在参数流中把 JSON 片段放进 content。只合并参数，等完整快照再同步到界面。
+    let partial = update["sessionUpdate"] == "tool_call_update" && meta["codebuddy.ai/toolName"].is_string()
+        && update["rawInput"].is_object() && update["content"].is_array() && update["rawOutput"].is_null()
+        && meta["codebuddy.ai/toolArgumentsComplete"] != true && update["status"].is_null() && diffs.is_empty();
+    if partial && !new_call { return None; }
+    if !partial && let Some(result) = ["rawOutput", "content"].iter().filter_map(|key| update.get(*key))
+        .map(tool_content_text).find(|s| !s.is_empty()) {
+        block["result"] = json!(truncate_chars(&result, 4000));
+    }
+    Some((block, changed))
 }
 
-fn handle_tool_update(shared: &mut AcpShared, update: &Value) -> Option<(String, Value)> {
-    apply_tool_update_block(&mut shared.turn_blocks, update)
+fn publish_tool_update(shared: &mut AcpShared, update: &Value) {
+    let Some((block, changed)) = apply_tool_update(&mut shared.turn_blocks, update) else { return };
+    let done = block["done"] == true;
+    let preview = block["result"].as_str().unwrap_or_default();
+    let call = (changed || (done && update["_meta"]["codebuddy.ai/toolName"].is_string())).then(|| json!({
+        "kind": "toolcall", "id": block["id"], "name": block["name"],
+        "args": block["args"], "summary": block["summary"],
+    }));
+    let result = if done {
+        Some(json!({
+            "kind": "tool_end", "toolCallId": block["id"], "toolName": block["name"],
+            "isError": block["isError"], "durationMs": null, "preview": preview,
+        }))
+    } else if !preview.is_empty() {
+        Some(json!({"kind": "tool_update", "toolCallId": block["id"], "preview": truncate_chars(preview, 1200)}))
+    } else { None };
+    if let Some(event) = call { shared.push(event); }
+    if let Some(event) = result { shared.push(event); }
 }
 
 fn archive_messages_from_blocks(blocks: &[Value], base_id: &str, ts: f64, stop_reason: &str) -> Vec<Value> {
@@ -870,13 +871,9 @@ fn handle_replay_update(shared: &mut AcpShared, update: &Value) {
             let block_kind = if kind == "agent_thought_chunk" { "thinking" } else { "text" };
             push_replay_assistant_block(&mut shared.replay.blocks, block_kind, text);
         }
-        "tool_call" => {
+        "tool_call" | "tool_call_update" | "plan" => {
             flush_replay_user(shared, ts);
-            upsert_tool_call_block(&mut shared.replay.blocks, update);
-        }
-        "tool_call_update" => {
-            flush_replay_user(shared, ts);
-            apply_tool_update_block(&mut shared.replay.blocks, update);
+            apply_tool_update(&mut shared.replay.blocks, update);
         }
         _ => {}
     }
@@ -972,31 +969,7 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
             s.turn_blocks.push(json!({ "type": "thinking", "text": text }));
             s.push(json!({ "kind": "thinking_delta", "delta": text }));
         }
-        "tool_call" => {
-            if let Some(id) = handle_tool_call(&mut s, update) {
-                let block = s
-                    .turn_blocks
-                    .iter()
-                    .find(|b| b.get("type").and_then(Value::as_str) == Some("tool") && b.get("id").and_then(Value::as_str) == Some(id.as_str()))
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
-                let event = json!({
-                    "kind": "toolcall",
-                    "id": id,
-                    "name": block.get("name").cloned().unwrap_or(json!("tool")),
-                    "args": block.get("args").cloned().unwrap_or(json!({})),
-                    "summary": block.get("summary").cloned().unwrap_or(Value::Null),
-                });
-                s.push(event);
-            }
-        }
-        "tool_call_update" => {
-            if let Some((_, event)) = handle_tool_update(&mut s, update) {
-                if !event.is_null() {
-                    s.push(event);
-                }
-            }
-        }
+        "tool_call" | "tool_call_update" | "plan" => publish_tool_update(&mut s, update),
         _ => {}
     }
 }

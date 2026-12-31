@@ -1008,7 +1008,14 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
                     .and_then(Value::as_str)
                     .or_else(|| message.get("text").and_then(Value::as_str))
                     .unwrap_or_default();
-                let name = if matches!(kind, "search" | "read" | "edit" | "execute") {
+                let args = normalize_args(meta.get("args"));
+                // 旧版将 CodeBuddy 的角色名（如 Explore、@成员）存成了工具名。
+                let name = if args["subagent_type"].is_string() && (args["prompt"].is_string() || args["description"].is_string())
+                    && (raw_name.starts_with('@') || args["subagent_type"] == raw_name) {
+                    "Agent".to_owned()
+                } else if raw_name.starts_with("Update TODOs") && (args["todos"].is_array() || args["newTodos"].is_array()) {
+                    "TodoWrite".to_owned()
+                } else if matches!(kind, "search" | "read" | "edit" | "execute") {
                     kind.to_owned()
                 } else if raw_name.is_empty() {
                     "tool".to_owned()
@@ -1026,7 +1033,7 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
                     "type": "tool",
                     "id": meta.get("toolCallId").and_then(Value::as_str).unwrap_or(id.as_str()),
                     "name": name,
-                    "args": normalize_args(meta.get("args")),
+                    "args": args,
                     "done": true,
                     "isError": meta.get("isError").and_then(Value::as_bool).unwrap_or(false),
                     "result": truncate_chars(result_text, TOOL_PREVIEW_CHARS),
@@ -1512,6 +1519,10 @@ mod tests {
                     "toolCallId": "call-1", "kind": "search", "toolName": "grep foo", "args": { "pattern": "foo" },
                     "isError": false, "fullText": "src\\a.ts"
                 } },
+                { "id": "t2", "role": "tool", "meta": { "toolName": "Explore",
+                    "args": { "subagent_type": "Explore", "description": "核对入口" } } },
+                { "id": "t3", "role": "tool", "meta": { "toolName": "Update TODOs: 验证",
+                    "args": { "newTodos": [{ "content": "验证" }] } } },
                 { "id": "a2", "role": "assistant", "text": "改好了", "timestamp": 1003 },
                 { "id": "s1", "role": "system", "text": "已重试", "timestamp": 1004 }
             ]
@@ -1529,6 +1540,8 @@ mod tests {
         assert_eq!(items[1]["blocks"][1]["name"], json!("search"));
         assert_eq!(items[1]["blocks"][1]["result"], json!("src\\a.ts"));
         assert_eq!(items[1]["blocks"][1]["args"]["pattern"], json!("foo"));
+        assert_eq!(items[1]["blocks"][2]["name"], "Agent");
+        assert_eq!(items[1]["blocks"][3]["name"], "TodoWrite");
         assert_eq!(items[2]["blocks"][0]["text"], json!("改好了"));
         assert_eq!(items[3]["kind"], json!("notice"));
         let _ = fs::remove_dir_all(file.parent().unwrap());
