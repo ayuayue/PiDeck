@@ -49,9 +49,27 @@ test("a stored session with two dense tail turns pages forward without jumping t
 	const tail = "end-of-dense-turn-2";
 	await expect(timeline).toContainText(tail, { timeout: 30_000 });
 	await expect(newer).toHaveCount(0);
-	const execution = timeline.getByRole("button", { name: /执行过程/ }).last();
-	await execution.click();
-	await expect(execution).toHaveAttribute("aria-expanded", "true");
+	// Use the source reply identity. The summary leaves the mounted range
+	// when following a dense reply to its last step.
+	const row = (kind: string) => timeline.locator(`[data-timeline-row-id='${JSON.stringify([kind, "assistant-2-1"])}']`);
+	const execution = row("execution").getByRole("button", { name: /执行过程/ });
+	const collapse = row("outcome").getByRole("button", { name: "收起", exact: true });
+	await expect(execution).toHaveAttribute("aria-expanded", "false");
+	const owner = await execution.getAttribute("data-timeline-turn-id");
+	if (!owner) throw new Error("Missing dense reply identity");
+	const expand = async () => {
+		await execution.click();
+		await expect(collapse).toBeVisible();
+		await expect(row("outcome").locator("[data-timeline-selection-run]")).toHaveAttribute("data-timeline-selection-run", owner);
+		await expect(timeline).toContainText("section-2-108");
+		await expect(timeline).toContainText(tail);
+	};
+	await expand();
+	await collapse.click();
+	await expect(execution).toHaveAttribute("data-timeline-turn-id", owner);
+	await expect(execution).toHaveAttribute("aria-expanded", "false");
+	await expect(collapse).toHaveCount(0);
+	await expand();
 	const bounds = await timeline.boundingBox();
 	if (!bounds) throw new Error("Timeline viewport is missing");
 	await window.mouse.move(bounds.x + bounds.width * 0.28, bounds.y + bounds.height * 0.48);
@@ -76,10 +94,21 @@ test("a stored session with two dense tail turns pages forward without jumping t
 	try {
 		// Wait for committed pages, not an arbitrary timeout or the presence of virtual rows.
 		// With three older pages a single forward page cannot already reach EOF.
-		for (let step = 0; step < 3; step += 1) {
-			const before = await olderApplied();
+		// A single wheel can commit multiple pages when most rows are folded.
+		for (let before = await olderApplied(); before < 3; before = await olderApplied()) {
+			// Expanded prose can be taller than one wheel event. Advance only
+			// while the viewport has not yet reached the older boundary.
 			await window.mouse.wheel(0, -100_000);
-			await expect.poll(olderApplied, { timeout: 15_000 }).toBeGreaterThan(before);
+			await expect
+				.poll(
+					async () => {
+						const applied = await olderApplied();
+						if (applied === before && (await timeline.evaluate((node) => node.scrollTop > 1))) await window.mouse.wheel(0, -100_000);
+						return applied;
+					},
+					{ timeout: 15_000 },
+				)
+				.toBeGreaterThan(before);
 		}
 		await expect(newer).toBeAttached();
 		await expect(timeline).not.toContainText(tail);

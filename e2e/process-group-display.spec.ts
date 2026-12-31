@@ -194,7 +194,9 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		});
 		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 		const composer = await startAgent(window);
-		await composer.fill("SLOW TOOLMANY 45 unified-scroll");
+		// Keep the reply running through Home/End. Completion intentionally
+		// collapses the group and is covered by the completion tests.
+		await composer.fill("HOLD_STREAM SLOW TOOLMANY 45 unified-scroll");
 		await window.keyboard.press("Enter");
 		const timeline = window.locator(".message-timeline").first();
 		await expect(window.locator("[data-flat-timeline-viewport]:visible")).toHaveCount(1);
@@ -251,10 +253,13 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		const first = body.locator(".tool-card").filter({ hasText: "echo step-0" }).locator("button[aria-expanded]").first();
 		await first.click();
 		await expect(first).toHaveAttribute("aria-expanded", "true");
+		// The first text delta follows the last tool. End must run after step-44 exists.
+		await expect(timeline).toContainText("Mock 回复", { timeout: 15_000 });
 		await body.focus();
 		await window.keyboard.press("End");
 		await expect(body).toContainText("step-44", { timeout: 15000 });
 		await window.keyboard.press("Home");
+		await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeLessThan(1);
 		await expect(first).toHaveAttribute("aria-expanded", "true");
 		await expect(first).toBeInViewport();
 		await first.click();

@@ -150,7 +150,7 @@ export function SessionTimelineViewport({
 				if (pageTicket.current !== ticket) return;
 				const intent = carry.current;
 				const before = intent && viewport.current?.readVisibleRowIds();
-				const pins = () => historyPagePins(readVisibleMessageIds(), previousPaint.current, intent && intent === carry.current && intent.direction === direction ? intent.delta : 0);
+				const pins = () => historyPagePins(readVisibleMessageIds(), previousPaint.current, intent && intent === carry.current && intent.direction === direction ? intent.delta : 0, fill && fill === initialShortFill.current ? page.initialTailId : undefined);
 				trigger(pins, () => {
 					if (fill && fill === initialShortFill.current) {
 						requestAnimationFrame(() => {

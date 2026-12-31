@@ -96,6 +96,7 @@ export interface SessionTimelineViewportProps {
 	onOpenExternal: (url: string) => void;
 	onOpenFile?: (path: string) => void;
 	page: {
+		initialTailId?: string;
 		older: ((readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void) | undefined;
 		newer: ((readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void) | undefined;
 		pending: boolean;

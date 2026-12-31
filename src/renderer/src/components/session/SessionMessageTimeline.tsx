@@ -838,6 +838,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		</>
 	);
 	const page = {
+		initialTailId: paginatedMessages.at(-1)?.id,
 		older: controller.hasMoreMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("older", readVisibleMessageIds, onApplied) : undefined,
 		newer: controller.hasNewerMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("newer", readVisibleMessageIds, onApplied) : undefined,
 		noteDirection: controller.noteScrollDirection,

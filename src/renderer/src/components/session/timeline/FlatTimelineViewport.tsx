@@ -552,6 +552,22 @@ export function FlatTimelineViewport({
 				onTouchStartCapture={() => interruptSubmissionMotion()}
 				onKeyDownCapture={(event) => {
 					if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) interruptSubmissionMotion();
+					if (!processBody || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+					if (event.key !== "Home" && event.key !== "End") return;
+					// Keep the chosen endpoint stable while newly mounted rows are being measured.
+					event.preventDefault();
+					navigationAnchor.current = null;
+					restoredReadingAnchor.current = null;
+					reflowAnchor.current = null;
+					initialReadingApplied.current = true;
+					if (event.key === "Home" && rows.length) {
+						stopFollowing();
+						setNavigation({ id: rows[0].id, align: "start", highlight: false });
+					} else {
+						setNavigation(null);
+						followEndIntent.current = true;
+						setFollowingEnd(true);
+					}
 				}}
 				onWheel={handleWheel}
 				style={{ paddingBlock: 0 }}

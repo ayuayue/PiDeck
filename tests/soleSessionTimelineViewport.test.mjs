@@ -80,6 +80,14 @@ test("the shared surface exposes the forward action when the source supplies a c
 
 test("initial follow can fill after a row is measured, without reopening a reading window", () => {
 	const { shouldFillInitialStoredHistoryWindow: shouldFill } = loadTsCommonJs("src/renderer/src/components/session/timeline/storedHistoryPageIntent.ts");
+	const { historyPagePins } = loadTsCommonJs("src/renderer/src/components/session/timeline/storedHistoryPageIntent.ts");
+	const { boundHistoryWindow } = loadTsCommonJs("src/renderer/src/atoms/session-history-window.ts");
+	const messages = ["older", "first", "tail"].map((id) => ({ id, role: "assistant", text: id === "first" ? "x".repeat(4300000) : id, meta: { entryId: id } }));
+	const prepend = (pins) => boundHistoryWindow(messages, { total: 3, nextBefore: null }, "older", undefined, false, 18, { visibleMessageIds: pins, split: 1 });
+	assert.equal(prepend(["first"]).messages.at(-1).id, "first");
+	const fill = prepend(historyPagePins(["first"], undefined, 0, "tail"));
+	assert.equal(fill.messages.at(-1).id, "tail");
+	assert.equal(fill.page.nextAfterEntryId, undefined);
 	const paint = (height) => ({ layout: { count: 3, height }, viewportHeight: 700 });
 	const input = { movement: "navigation", initialFollow: true, openAtEnd: true, hasSelection: false, hasInitialReading: false, hasOlder: true, pending: false, restoring: false };
 	assert.equal(shouldFill({ ...input, paint: paint(730) }), false);

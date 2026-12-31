@@ -42,7 +42,10 @@ export function readStoredHistoryClampedWheel(scrollTop: number, maxScrollTop: n
 /** A fully folded, non-scrollable window can represent thousands of source
  * entries. Pinning both ends defeats eviction even though a whole viewport
  * of wheel input has asked to leave that window. Keep the leading edge only. */
-export function historyPagePins(pins: readonly string[], paint: TimelinePaintWindow | undefined, delta: number) {
+export function historyPagePins(pins: readonly string[], paint: TimelinePaintWindow | undefined, delta: number, initialTailId?: string) {
+	// Initial backfill is speculative. Its measured rows may omit the last
+	// answer, but trimming that answer would silently move the user off EOF.
+	if (initialTailId && delta === 0) return [initialTailId, ...pins];
 	if (!paint || paint.viewportHeight <= 0 || Math.abs(delta) < paint.viewportHeight || paint.layout.height > paint.viewportHeight + 1) return pins;
 	return delta < 0 ? pins.slice(0, 1) : pins.slice(-1);
 }
