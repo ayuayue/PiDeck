@@ -142,7 +142,7 @@
 | **Visual Config Management** | Visual editors for pi's `models.json`, `auth.json`, and `settings.json`: provider cards + model grid + type-aware key-value editing + raw JSON source editing, with save-and-restart to apply changes. |
 | **Connection Tests** | One-click provider connection tests; model validation no longer misreports config fallback as success. |
 | **Model Capability Auto-adaptation** | Compatible with pi 0.84.3: context window / maxTokens / thinking levels adapt to endpoint-reported values, with manual model catalog refresh so new models are never invisible. |
-| **Usage Queries** | Provider balance/quota queries (built-in templates for OpenRouter, Moonshot-Kimi, and generic OpenAI-compatible gateways; multi-account and per-provider endpoints supported), shown on cards with custom probe configs. |
+| **Usage Queries** | Provider balance/quota queries (built-in templates for OpenRouter, Moonshot-Kimi, Kunavo and generic OpenAI-compatible gateways, with multi-account and per-provider endpoints), shown on cards with custom probe configs. Kunavo shows the available USD balance after holds. |
 | **Usage Statistics** | Local statistics powered by the usage-stats plugin: cumulative overview, activity heatmap, daily usage, and model/project breakdowns. |
 | **Proxy Settings** | Separate proxies for the pi agent process and the desktop app; model discovery and connection tests can use the desktop proxy. |
 
