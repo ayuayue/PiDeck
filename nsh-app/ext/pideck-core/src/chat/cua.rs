@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 mod apps;
 mod controls;
+mod geometry;
 mod hotkey;
 mod overlay;
 mod overlay_state;
@@ -108,6 +109,7 @@ pub(super) struct Session {
     slow_window: Option<u64>,
     controls: Option<controls::Snapshot>,
     replacement: Option<controls::Replacement>,
+    shot: Option<geometry::Shot>,
     preview: Option<(String, String)>,
     hotkey: bool,
     overlay: Option<overlay::Lease>,
@@ -212,6 +214,7 @@ impl Session {
         self.browse_remaining = None;
         self.scroll = None;
         self.apps = Value::Null;
+        self.shot = None;
         self.controls = None;
         self.replacement = None;
         self.slow_window = None;
@@ -512,6 +515,7 @@ struct Action {
     prompt: Value,
     identity: Option<Value>,
     check: Option<controls::Check>,
+    shot: Option<geometry::Shot>,
 }
 
 impl Action {
@@ -567,6 +571,7 @@ impl Action {
             hwnd: identity["window"].as_u64()?.try_into().ok()?,
             pid: identity["pid"].as_u64()?.try_into().ok()?,
             title: title.into(),
+            frame: self.shot.map(|shot| shot.frame),
             point,
         })
     }
@@ -774,7 +779,7 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
 fn run(
     driver: &mut Option<Driver>,
     dir: &Path,
-    action: &Action,
+    action: &mut Action,
     policy: &Policy,
     started: Instant,
     checkpoint: &dyn Fn(Option<u64>) -> Result<Option<u64>, String>,
@@ -824,6 +829,19 @@ fn run(
             progress("正在核对窗口身份和标题".into());
             let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
             action.verify_window(identity, &apps, policy)?;
+            if matches!(action.command["do"].as_str(), Some("screenshot" | "click")) {
+                let window = process_windows(identity, &apps)
+                    .find(|w| w["window"] == identity["window"])
+                    .ok_or(WINDOW_CHANGED)?;
+                let current = geometry::Shot::capture(identity, window)?;
+                if action.command["do"] == "click" {
+                    if action.shot != Some(current) {
+                        return Err(WINDOW_CHANGED.into());
+                    }
+                } else {
+                    action.shot = Some(current);
+                }
+            }
             if let Some(check) = &action.check {
                 if checkpoint(None)? != Some(revision) {
                     continue;
@@ -840,8 +858,23 @@ fn run(
         if checkpoint(Some(revision))? != Some(revision) {
             continue;
         }
+        #[cfg(all(windows, not(test)))]
+        if action.command["do"] == "click" {
+            action
+                .shot
+                .ok_or(WINDOW_CHANGED)?
+                .verify_dispatch(&action.command)?;
+        }
         let since = first_read.get_or_insert_with(Instant::now);
         let (mut result, bytes) = driver.call(&action.command, stopped)?;
+        if action.command["do"] == "screenshot" {
+            let identity = action.identity.as_ref().ok_or(WINDOW_CHANGED)?;
+            action.verify_native(identity)?;
+            action
+                .shot
+                .ok_or(WINDOW_CHANGED)?
+                .verify_image(identity, &result)?;
+        }
         if action.command["do"] == "tree"
             && let Some(identity) = &action.identity
         {
@@ -978,7 +1011,14 @@ pub(super) fn handle(
         if session.job.is_some() {
             return Err("请等待上一项电脑操作结束".into());
         }
+        // A preview may outlive a turn, but targeting data is single-use, even on rejection.
+        let shot = session.shot.take();
         let mut action = prepare(&request, &session.apps)?;
+        if action.command["do"] == "click" {
+            let shot = shot.ok_or("请先获取同一窗口的新截图，再确认点击位置")?;
+            shot.click_point(&action.command)?;
+            action.shot = Some(shot);
+        }
         action.wait =
             controls::Wait::bind(&request["args"], &action.command, session.controls.as_ref())?;
         let replacement = action.bind_control(session.controls.as_ref())?;
@@ -1033,7 +1073,7 @@ pub(super) fn handle(
         ))
     })();
     drop(shared);
-    let (action, replacement, previous, mut driver, emergency_epoch, policy) = match setup {
+    let (mut action, replacement, previous, mut driver, emergency_epoch, policy) = match setup {
         Ok(pair) => pair,
         Err(error) => {
             reply(pipe, &id, json!({"error":error}).to_string());
@@ -1047,9 +1087,6 @@ pub(super) fn handle(
             cancelled.load(Ordering::Acquire)
                 || EMERGENCY_EPOCH.load(Ordering::Acquire) != emergency_epoch
         };
-        let verb = action.command["do"].as_str().unwrap_or_default();
-        let apps = verb == "apps";
-        let query = (verb == "tree").then(|| action.command.clone());
         let started = Instant::now();
         let checkpoint = |dispatch: Option<u64>| {
             let mut shared = state.lock().unwrap();
@@ -1075,7 +1112,7 @@ pub(super) fn handle(
             Ok(true) => run(
                 &mut driver,
                 &dir,
-                &action,
+                &mut action,
                 &policy,
                 started,
                 &checkpoint,
@@ -1094,8 +1131,10 @@ pub(super) fn handle(
             Err(mpsc::RecvTimeoutError::Timeout) => Err("操作已取消或审批超时".into()),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err("操作已取消".into()),
         };
+        let verb = action.command["do"].as_str().unwrap_or_default();
+        let query = (verb == "tree").then(|| action.command.clone());
         let mut local_apps = None;
-        if apps {
+        if verb == "apps" {
             result = result.and_then(|(mut raw, _)| {
                 let visible = policy.list(&mut raw)?;
                 local_apps = Some(raw);
@@ -1195,6 +1234,7 @@ pub(super) fn handle(
                     session.driver = driver;
                     let png = bytes.map(|data| BASE64_STANDARD.encode(data));
                     if let Some(image) = &png {
+                        session.shot = action.shot;
                         session.preview = Some((token, image.clone()));
                     }
                     json!({"result":value, "png":png})

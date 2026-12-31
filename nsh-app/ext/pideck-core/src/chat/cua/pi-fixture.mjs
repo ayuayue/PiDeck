@@ -8,7 +8,7 @@ const scroll = ['scroll', { window: 7, dy: 96 }];
 const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null,
   ['apps'], read, ['type', { window: 7, label: 'Name', replace: true, text: 'Test' }],
   read, scroll, read, scroll, read, scroll, read,
-  ['key', { window: 7, key: 'End' }], ['click', { window: 7, x: 1, y: 2 }], null,
+  ['key', { window: 7, key: 'End' }], ['screenshot', { window: 7 }], ['click', { window: 7, x: 1, y: 2 }], null,
   ['apps'], ['tree', { window: 7, role: 'Button' }], ['press', { window: 7 }], null,
   ['apps'], read, scroll, ['tree', { window: 8 }], ['scroll', { window: 8, dy: -48 }], read, scroll, read, scroll, null,
   ['apps'], null, ['apps'], null,
@@ -22,7 +22,9 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['type', { window: 7, replace: true, text: 'Test' }], ['tree', { window: 7, waitForTextChange: '' }],
   ['tree', { window: 7, waitUntilGone: 'Loading' }], ['tree', { window: 7, waitForLabel: 'Never' }], null,
   ['apps'], ['tree', { window: 8, waitForLabel: 'Never' }], null,
-  ['apps'], ['screenshot', { window: 9 }], read, scroll, read, null];
+  ['apps'], ['screenshot', { window: 9 }], read, scroll, read, null,
+  ['apps'], ['click', { window: 7, x: 1, y: 2 }], ['screenshot', { window: 7 }],
+  ['click', { window: 7, x: 20, y: 30 }], read, null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -42,6 +44,8 @@ const server = createServer(async (req, res) => {
     verified: messages.at(-1).content?.includes('Test (normalized)') === true,
     waitStatus: tree?.waitStatus,
     y: control?.at[1],
+    needsShot: latest.includes('请先获取同一窗口的新截图'),
+    moved: latest.includes('目标窗口已变化'),
     stale: latest.includes('控件已变化'),
     offscreen: messages.at(-1).content?.includes('窗口已最小化') === true,
     relist: messages.at(-1).content?.includes('请先调用 cua_apps') === true,

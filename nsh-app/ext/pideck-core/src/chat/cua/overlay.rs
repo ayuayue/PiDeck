@@ -1,5 +1,5 @@
 //! The overlay thread owns all native resources. Sessions hold only a counted lease.
-use super::OverlayPalette;
+use super::{OverlayPalette, geometry::Frame};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Row {
@@ -18,6 +18,7 @@ pub(super) struct Target {
     pub(super) pid: u32,
     pub(super) title: String,
     pub(super) point: Option<(f64, f64)>,
+    pub(super) frame: Option<Frame>,
 }
 
 pub(super) struct Lease {
@@ -43,7 +44,7 @@ pub(super) use native::cloaked;
 #[cfg(windows)]
 mod native {
     use super::super::{disable_runtime, overlay_snapshot, overlay_state::pause_runtime};
-    use super::{Lease, Row, Target};
+    use super::{Frame, Lease, Row, Target};
     use std::cell::RefCell;
     use std::ptr::{null, null_mut};
     use std::sync::{Mutex, mpsc};
@@ -429,7 +430,7 @@ mod native {
 
     // Conservative: suppress the entire frame if any other visible top-level window
     // above the target intersects it. Bound the walk in case the Z order is changing.
-    fn uncovered(target: HWND, frame: &RECT, ours: &[HWND]) -> bool {
+    fn uncovered(target: HWND, frame: &Frame, ours: &[HWND]) -> bool {
         unsafe {
             let mut hwnd = GetTopWindow(null_mut());
             for _ in 0..1024 {
@@ -462,9 +463,7 @@ mod native {
     fn highlight(target: &Target, color: u32, ours: &[HWND]) -> Option<Highlight> {
         let hwnd = target.hwnd as HWND;
         let mut pid = 0;
-        let mut frame = RECT::default();
         let mut title = [0u16; 512];
-        let dpi;
         unsafe {
             if IsWindow(hwnd) == 0
                 || GetWindowThreadProcessId(hwnd, &mut pid) == 0
@@ -472,12 +471,6 @@ mod native {
                 || IsWindowVisible(hwnd) == 0
                 || IsIconic(hwnd) != 0
                 || cloaked(hwnd)?
-                || DwmGetWindowAttribute(
-                    hwnd,
-                    DWMWA_EXTENDED_FRAME_BOUNDS as u32,
-                    (&raw mut frame).cast(),
-                    size_of::<RECT>() as u32,
-                ) < 0
             {
                 return None;
             }
@@ -489,13 +482,17 @@ mod native {
             {
                 return None;
             }
-            dpi = GetDpiForWindow(hwnd);
         }
+        let frame = Frame::native(hwnd)?;
+        if target.frame.is_some_and(|expected| expected != frame) {
+            return None;
+        }
+        let dpi = frame.dpi;
         let width = frame.right.checked_sub(frame.left)?;
         let height = frame.bottom.checked_sub(frame.top)?;
         let layout = Layout { dpi };
         let t = layout.px(3);
-        if dpi == 0 || width <= t * 2 || height <= t * 2 || !uncovered(hwnd, &frame, ours) {
+        if width <= t * 2 || height <= t * 2 || !uncovered(hwnd, &frame, ours) {
             return None;
         }
         let horizontal = Bounds {
@@ -511,17 +508,9 @@ mod native {
             height: height - 2 * t,
         };
         let dot = target.point.and_then(|(x, y)| {
-            // Match driver-windows-v3 screen_point: DWM visible bounds, not resize margins.
-            let scale = f64::from(dpi.max(96)) / 96.0;
-            let x = f64::from(frame.left) + (x * scale).round();
-            let y = f64::from(frame.top) + (y * scale).round();
-            if !(f64::from(frame.left)..f64::from(frame.right)).contains(&x)
-                || !(f64::from(frame.top)..f64::from(frame.bottom)).contains(&y)
-            {
-                return None;
-            }
+            let (x, y) = frame.point(x, y)?;
             // Clip the popup at the frame, never shift the actual click center inward.
-            let (x, y, r) = (x as i32, y as i32, layout.px(6));
+            let r = layout.px(6);
             let left = x.checked_sub(r)?;
             let top = y.checked_sub(r)?;
             let bx = left.max(frame.left);
@@ -836,6 +825,7 @@ mod native {
                 pid: std::process::id(),
                 title: "悬浮栏测试".into(),
                 point: Some((64.0, 48.0)),
+                frame: Some(Frame::native(target).unwrap()),
             };
             windows.refresh(Some((vec![row], Some(identity.clone()))));
             assert!(windows.handles.iter().all(|&h| IsWindowVisible(h) != 0));
@@ -890,6 +880,27 @@ mod native {
                 windows.handles[1..]
                     .iter()
                     .all(|&h| IsWindowVisible(h) == 0)
+            );
+            assert_ne!(
+                SetWindowPos(
+                    target,
+                    null_mut(),
+                    -40,
+                    160,
+                    480,
+                    320,
+                    SWP_NOACTIVATE | SWP_NOZORDER
+                ),
+                0
+            );
+            windows.refresh(Some((vec![row], Some(identity.clone()))));
+            assert!(windows.shown.is_none());
+            identity.frame = Frame::native(target);
+            windows.refresh(Some((vec![row], Some(identity.clone()))));
+            let dot = windows.shown.as_ref().unwrap().dot.unwrap();
+            assert_eq!(
+                dot.bounds.x + dot.diameter / 2,
+                -40 + (64.0 * scale).round() as i32
             );
             identity.title.push('!');
             windows.refresh(Some((vec![row], Some(identity))));

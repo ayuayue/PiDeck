@@ -14,6 +14,9 @@ function frame(kind, id, value) {
 
 frame(1, 0, { protocol: 2, system: 'windows', version: 'driver-windows-v3' });
 let listings = 0;
+const windowInfo = () => ({ window: 7, title: 'Example',
+  at: [existsSync('moved') ? 400 : -120, 20, 800, 600],
+  onScreen: !(listings >= 3 && existsSync('minimize-after-read')) });
 let reads = 0;
 let fieldValue = 'Private sample';
 let offset = 0;
@@ -36,7 +39,7 @@ for await (const chunk of process.stdin) {
         while (existsSync('validating')) await delay(10);
       }
       frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', bundle: 'Fixture.EXE', windows: [
-        { window: 7, title: 'Example', onScreen: !(listings >= 3 && existsSync('minimize-after-read')) },
+        windowInfo(),
         { window: 8, title: 'Notes' }, { window: 9, title: 'Other', onScreen: false },
         ...(dialog ? [{ window: 12, title: 'Confirm' }] : []),
       ] }, { pid: 999999998, app: 'Restricted', bundle: 'ask.exe', windows: [{ window: 10, title: 'Hidden caption' }] },
@@ -72,7 +75,7 @@ for await (const chunk of process.stdin) {
     } else {
       assert.deepEqual(command, { do: 'screenshot', app: '999999999', window: 7, size: 960 });
       frame(5, id, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
-      frame(3, id, { mimeType: 'image/png', width: 1, height: 1 });
+      frame(3, id, { mimeType: 'image/png', width: 1, height: 1, window: windowInfo(), region: [0, 0, 800, 600], pixelsPerPoint: 1 / 800 });
     }
   }
 }

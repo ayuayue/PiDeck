@@ -193,6 +193,7 @@ fn pi_approval_and_image_roundtrip() {
         ("替换控件内容", "allow"),
         ("向下滚动", "allowScroll"),
         ("发送按键", "allow"),
+        ("截取窗口", "allow"),
         ("点击坐标", "allow"),
     ] {
         let state = wait(true);
@@ -234,9 +235,10 @@ fn pi_approval_and_image_roundtrip() {
     }
     let failed = wait(false);
     assert_eq!(failed["recent"][0]["outcome"], "失败");
-    assert_eq!(failed["recent"][1]["outcome"], "已发出");
+    assert_eq!(failed["recent"][1]["outcome"], "已完成");
+    assert_eq!(failed["recent"][2]["outcome"], "已发出");
     assert!(
-        failed["recent"][1]["hint"]
+        failed["recent"][2]["hint"]
             .as_str()
             .unwrap()
             .contains("不要重复操作")
@@ -393,6 +395,17 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(state["recent"][0]["hint"], super::OFFSCREEN);
     assert_eq!(state["recent"][1]["outcome"], "自动读取");
 
+    fs::remove_file(dir.join("minimize-after-read")).unwrap();
+    send("move the target during click approval");
+    let shot = wait(true)["pending"].clone();
+    assert_eq!(shot["title"], "截取窗口并发送给模型");
+    control("allow", &shot["id"]).unwrap();
+    let click = wait(true)["pending"].clone();
+    assert_eq!(click["title"], "点击坐标");
+    fs::write(dir.join("moved"), "").unwrap();
+    control("allow", &click["id"]).unwrap();
+    assert_eq!(wait(false)["recent"][0]["hint"], super::WINDOW_CHANGED);
+
     // A persistence error must not leave tools or old approvals usable in memory.
     global(true);
     assert_eq!(other.snapshot(), json!({"enabled":false}));
@@ -410,31 +423,31 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 88];
+    let mut expected = [10; 95];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
     assert_eq!(report[2]["listed"], true);
-    for i in [47, 51, 56] {
+    for i in [48, 52, 57] {
         assert_eq!(report[i]["restricted"], true);
     }
-    assert_eq!(report[57]["stopped"], true);
-    assert_eq!(report[61]["y"], 400);
-    assert_eq!(report[63]["empty"], true);
-    assert_eq!(report[65]["popup"], true);
-    assert_eq!(report[66]["refreshed"], true);
-    assert_eq!(report[70]["empty"], true);
-    assert_eq!(report[70]["waitStatus"], "singleRead");
-    for i in [74, 76, 77] {
+    assert_eq!(report[58]["stopped"], true);
+    assert_eq!(report[62]["y"], 400);
+    assert_eq!(report[64]["empty"], true);
+    assert_eq!(report[66]["popup"], true);
+    assert_eq!(report[67]["refreshed"], true);
+    assert_eq!(report[71]["empty"], true);
+    assert_eq!(report[71]["waitStatus"], "singleRead");
+    for i in [75, 77, 78] {
         assert_eq!(report[i]["waitStatus"], "matched");
     }
-    assert_eq!(report[78]["waitStatus"], "timedOut");
-    assert_eq!(report[81]["popup"], true);
-    assert_eq!(report[82]["background"], true);
-    assert_eq!(report[84]["offscreen"], true);
-    assert_eq!(report[85]["y"], 400);
-    assert_eq!(report[86]["offscreen"], true);
-    assert_eq!(report[87]["relist"], true);
+    assert_eq!(report[79]["waitStatus"], "timedOut");
+    assert_eq!(report[82]["popup"], true);
+    assert_eq!(report[83]["background"], true);
+    assert_eq!(report[85]["offscreen"], true);
+    assert_eq!(report[86]["y"], 400);
+    assert_eq!(report[87]["offscreen"], true);
+    assert_eq!(report[88]["relist"], true);
     assert_eq!(report[5]["image"], image);
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
@@ -444,11 +457,14 @@ fn pi_approval_and_image_roundtrip() {
     for (i, y) in [(19, 400), (21, 304), (23, 208), (25, 112)] {
         assert_eq!(report[i]["y"], y);
     }
-    assert_eq!(report[27]["unsupported"], true);
-    assert_eq!(report[31]["stale"], true);
+    assert_eq!(report[28]["unsupported"], true);
+    assert_eq!(report[32]["stale"], true);
     assert_eq!(report[15]["reuse"], true);
     assert_eq!(report[11]["denied"], true);
     assert_eq!(report[13]["stopped"], true);
+    assert_eq!(report[91]["needsShot"], true);
+    assert_eq!(report[93]["moved"], true);
+    assert_eq!(report[94]["relist"], true);
     // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
@@ -457,7 +473,7 @@ fn pi_approval_and_image_roundtrip() {
             "apps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\n",
             "apps\napps\ntree\napps\ntree\ntype\napps\ntree\n",
             "apps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
-            "apps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n",
+            "apps\nkey\napps\nscreenshot\napps\nclick\napps\napps\ntree\napps\ntree\n",
             "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
             // The interrupted validation is repeated; the tree itself runs only once.
             "apps\napps\napps\ntree\napps\nscroll\napps\nscroll\napps\napps\nscroll\napps\nscroll\napps\n",
@@ -471,7 +487,9 @@ fn pi_approval_and_image_roundtrip() {
             "apps\ntree\napps\ntree\napps\ntree\napps\ntree\n",
             "apps\napps\ntree\napps\n",
             // No screenshot approval, scroll dispatch or stale read after minimization.
-            "apps\napps\ntree\napps\n"
+            "apps\napps\ntree\napps\n",
+            // Only the approved screenshot and window checks, no click after the move.
+            "apps\napps\nscreenshot\napps\n"
         )
     );
 }
