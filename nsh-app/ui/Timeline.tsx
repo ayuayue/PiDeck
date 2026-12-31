@@ -16,7 +16,6 @@ import {
   isLocalImageSrc,
   createStreamingFileLinker,
   linkifyLocalFilePaths,
-  type MarkdownImageRef,
 } from "./fileLinks";
 import {
   computeTableLayout,
@@ -55,7 +54,7 @@ import {
   Wrench,
   X,
 } from "nsh-icon-lucide";
-import type { ChatImage, ChatRetryState, TextBlock, ToolBlock } from "./api";
+import type { ChatImage, ChatRetryState, LocalImageData, ToolBlock } from "./api";
 import type { Palette } from "./theme";
 import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TABULAR_NUMS, TYPE } from "./theme";
 import {
@@ -71,6 +70,7 @@ import {
   estimateFileChipWidth,
   extractToolFileChanges,
   extractTurnAnchors,
+  findMessageEntry,
   fitOneRow,
   mergeTurnAnchors,
   RULER_TICK_MAX_WIDTH,
@@ -136,6 +136,37 @@ const toolResultLabels = {
   get copied() { return tr("已复制工具结果"); },
 };
 
+// 同时限制行数和单行 JSON 的长度；首尾共享预算，复制始终取原文。
+function outputPreview(text: string) {
+  const maxLines = 160, tailLines = 6;
+  const maxChars = 16384, tailChars = 768;
+  const sample = text.slice(0, maxChars);
+  const lines = sample.split(/\r?\n/, maxLines + 1);
+  const long = sample.length < text.length || lines.length > maxLines;
+  const compact = lines.length > 12 || sample.length > 2048;
+  const prefix = (count: number, limit: number) => lines.slice(0, count).join("\n").slice(0, limit)
+    .replace(/[\uD800-\uDBFF]$|\r$/, "");
+  return {
+    more: !compact ? "" : long || lines.length <= 12 ? tr("展开预览") : toolResultLabels.more(lines.length),
+    summary: compact ? `${prefix(12, 2048)}\n…` : text,
+    head: long ? prefix(maxLines - tailLines, maxChars - tailChars) : text,
+    tail: long ? text.slice(-tailChars).split(/\r?\n/).slice(-tailLines).join("\n").replace(/^[\uDC00-\uDFFF]/, "") : null,
+  };
+}
+
+function ExpandMiddle(props: { p: Palette; onPress: () => void }) {
+  const p = props.p;
+  return (
+    <View role="button" accessible focusable accessibilityLabel={tr("展开中间内容")} onPress={props.onPress}
+      style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight,
+        minHeight: CONTROL.md, backgroundColor: p.ash, borderRadius: RADIUS.control }}
+      hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
+      <Icon icon={ChevronDown} size={TYPE.caption} style={{ color: p.graphite }} />
+      <Text style={{ fontSize: TYPE.caption, fontFamily: FONT_SANS, color: p.graphite }}>{tr("展开中间内容")}</Text>
+    </View>
+  );
+}
+
 function normalizeThoughtText(raw: string): string {
   return raw.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -144,7 +175,8 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   const p = props.p;
   const block = props.block;
   const expanded = signal(false);
-  const showAll = signal(false);
+  const mode = signal<"summary" | "preview" | "full">("summary");
+  const args = computed(() => safeStringify(block().args));
   const output = () => block().result ?? "";
   const imageSession = computed(() => expanded() && block().done !== false && !block().isError
     && block().name === "read" && /(?:^|\n)\[图片\](?:\r?\n|$)/.test(output())
@@ -165,8 +197,9 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
     }).catch(() => { /* 无可用图片时保留原始工具输出。 */ });
   });
   const displayed = computed(() => images().length ? output().replace(/(?:^|\r?\n)\[图片\](?=\r?\n|$)/g, "").trim() : output());
-  const lines = computed(() => displayed().split(/\r?\n/));
-  const preview = () => showAll() || lines().length <= 12 ? displayed() : `${lines().slice(0, 12).join("\n")}\n…`;
+  const preview = computed(() => outputPreview(displayed()));
+  const resultText = () => mode() === "full" ? displayed() : mode() === "summary" ? preview().summary : preview().head;
+  const resultStyle = { fontSize: 11.5, lineHeight: 17, fontFamily: FONT_MONO, color: p.slate };
   const meta = () => toolMeta(block().name);
   const done = () => block().done ?? true;
   const failed = () => !!block().isError;
@@ -285,7 +318,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
               gap: GAP.related,
             }}
           >
-            <If when={safeStringify(block().args).trim().length > 2}>
+            <If when={args().trim().length > 2}>
               {() => (
                 <View style={{ gap: GAP.tight }}>
                   <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
@@ -300,7 +333,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                         color: p.slate,
                       }}
                     >
-                      {safeStringify(block().args)}
+                      {args()}
                     </Text>
                   </View>
                 </View>
@@ -311,18 +344,18 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                 <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
                   {tr("结果")}
                 </Text>
-                <If when={lines().length > 12}>
+                <If when={!!preview().more}>
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel={showAll() ? toolResultLabels.collapse : toolResultLabels.expand}
-                    accessibilityState={{ expanded: showAll() }}
-                    onPress={() => showAll.set(!showAll())}
+                    accessibilityLabel={mode() === "summary" ? toolResultLabels.expand : toolResultLabels.collapse}
+                    accessibilityState={{ expanded: mode() !== "summary" }}
+                    onPress={() => mode.set(mode() === "summary" ? "preview" : "summary")}
                     style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                     hoverStyle={{ backgroundColor: p.ashHover }}
                   >
                     <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                      {showAll() ? toolResultLabels.less : toolResultLabels.more(lines().length)}
+                      {mode() === "summary" ? preview().more : toolResultLabels.less}
                     </Text>
                   </View>
                 </If>
@@ -348,9 +381,13 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                 }}
               >
                 <If when={!!displayed().trim() || !images().length}>
-                  <Text style={{ fontSize: 11.5, lineHeight: 17, fontFamily: FONT_MONO, color: p.slate }}>
-                    {displayed().trim() ? preview() : running() ? tr("等待工具返回…") : tr("（无输出）")}
+                  <Text style={resultStyle}>
+                    {displayed().trim() ? resultText() : running() ? tr("等待工具返回…") : tr("（无输出）")}
                   </Text>
+                  <If when={mode() === "preview" && preview().tail !== null}>
+                    <ExpandMiddle p={p} onPress={() => mode.set("full")} />
+                    <Text style={resultStyle}>{preview().tail}</Text>
+                  </If>
                 </If>
                 <If when={images().length > 0}>
                   {() => <ChatImages wb={props.wb} p={p} images={images()} toolPreview onError={() => images.set([])} />}
@@ -586,6 +623,19 @@ function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCo
   };
   const color = () => copied() ? p.success : p.slate;
   const styles = textViewStyles(p);
+  const full = signal(false);
+  const preview = computed(() => outputPreview(props.block.code));
+  const renderCode = (code: () => string) => (
+    <TextView
+      selectable
+      document={{ blocks: [{ ...props.block, type: "codeBlock", code: code(), wrap: true }] }}
+      codeBlockLanguageLabel={false}
+      styles={{
+        codeBlock: { backgroundColor: p.codeSurface, borderWidth: 0, padding: 0 },
+        codeBlockCode: styles.codeBlockCode,
+      }}
+    />
+  );
   return (
     <View style={{ ...styles.codeBlock, minWidth: 0, overflow: "hidden" }}>
       <View style={{
@@ -611,15 +661,11 @@ function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCo
           </Text>
         </View>
       </View>
-      <TextView
-        selectable
-        document={{ blocks: [{ ...props.block, type: "codeBlock", wrap: true }] }}
-        codeBlockLanguageLabel={false}
-        styles={{
-          codeBlock: { backgroundColor: p.codeSurface, borderWidth: 0, padding: 0 },
-          codeBlockCode: styles.codeBlockCode,
-        }}
-      />
+      {renderCode(() => full() ? props.block.code : preview().head)}
+      <If when={!full() && preview().tail !== null}>
+        <ExpandMiddle p={p} onPress={() => full.set(true)} />
+        {renderCode(() => preview().tail ?? "")}
+      </If>
     </View>
   );
 }
@@ -789,7 +835,7 @@ function MarkdownSegmentView(props: {
   wb: Workbench;
   p: Palette;
   segment: () => TextSegment;
-  onOpenImage: (image: TextViewImage, rawMarkdown: string) => void;
+  imagesReady?: () => boolean;
 }) {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
   const live = computed(() => props.segment().live);
@@ -798,18 +844,38 @@ function MarkdownSegmentView(props: {
   const parse = createStreamingDocumentParser();
   const managedDoc = computed(() => parse(linked(), live()));
 
+  // 正文已持有的图片即使被工作台缓存淘汰，也可直接交给灯箱。
+  let previews: MarkdownPreviews | undefined;
+  const openImage = (clicked: TextViewImage) => {
+    const refs = extractMarkdownImages(props.segment().block.text);
+    let index = refs.findIndex(ref => ref.src === clicked.src && ref.alt === clicked.alt);
+    if (index < 0) index = refs.findIndex(ref => ref.src === clicked.src);
+    if (index < 0) index = refs.push({ src: clicked.src, alt: clicked.alt ?? "", title: clicked.title }) - 1;
+    const ready = new Map<string, LocalImageData | null | undefined>();
+    previews?.forEach((read, image) => ready.set(image.src, read()));
+    const items = refs.map(({ src, alt, title }): LightboxImageItem => {
+      const meta = { rawSrc: src, name: title || alt, alt };
+      if (!isLocalImageSrc(src)) return { ...meta, src };
+      const data = ready.get(src);
+      if (data) return { ...meta, src: data.dataUrl, path: data.path, name: meta.name || data.name };
+      return { ...meta, src: "", pendingProject: data === null ? undefined : props.wb.selectedProjectId() };
+    });
+    props.wb.openImageLightbox(items, index);
+  };
   const renderImage = (image: TextViewImage, context: TextViewImageContext) => (
     <MarkdownImageNode
       wb={props.wb}
       p={props.p}
       image={image}
       context={context}
-      onOpen={(img) => props.onOpenImage(img, props.segment().block.text)}
+      imagesReady={props.imagesReady}
+      previews={previews ??= new Map()}
+      onOpen={openImage}
     />
   );
 
   const onImagePress = ({ image }: { image: TextViewImage }) => {
-    props.onOpenImage(image, props.segment().block.text);
+    openImage(image);
   };
 
   const links = linkActions(props.wb, props.p);
@@ -869,28 +935,49 @@ function MarkdownSegmentView(props: {
   );
 }
 
+type MarkdownPreviews = Map<TextViewImage, () => LocalImageData | null | undefined>;
+
 export function MarkdownImageNode(props: {
+  previews?: MarkdownPreviews;
   wb: Workbench;
   p: Palette;
   image: TextViewImage;
   context: TextViewImageContext;
   projectOnly?: boolean;
+  imagesReady?: () => boolean;
   onOpen: (image: TextViewImage) => void;
 }) {
   const { wb, p, image, context } = props;
   const local = isLocalImageSrc(image.src);
-  const resolvedSrc = signal(local ? "" : image.src);
-  const loading = signal(local);
+  const ready = () => props.imagesReady?.() ?? true;
+  const resolved = linkedSignal<LocalImageData | undefined>(() => {
+    void ready();
+    return undefined;
+  });
   const failed = signal(false);
 
   if (local) {
-    void wb.readLocalImage(image.src, props.projectOnly).then((data) => {
-      loading.set(false);
-      if (data?.dataUrl) {
-        resolvedSrc.set(data.dataUrl);
-      } else {
-        failed.set(true);
-      }
+    if (props.previews) {
+      props.previews.set(image, () => failed() ? null : resolved());
+      cleanup(() => { props.previews?.delete(image); });
+    }
+    effect(() => {
+      if (!ready() || failed()) return;
+      // 跨轮滚动会短暂经过多屏，只读取停留在预渲染区的图片。
+      let current = true;
+      const load = () => {
+        void wb.readLocalImage(image.src, props.projectOnly).then((data) => {
+          if (!current) return;
+          if (data?.dataUrl) resolved.set(data);
+          else failed.set(true);
+        });
+      };
+      const timer = props.imagesReady ? setTimeout(load, 80) : undefined;
+      if (timer === undefined) load();
+      cleanup(() => {
+        current = false;
+        clearTimeout(timer);
+      });
     });
   }
 
@@ -938,21 +1025,22 @@ export function MarkdownImageNode(props: {
       }
     >
       <If
-        when={!loading() && !!resolvedSrc()}
+        when={ready() && (!local || !!resolved())}
         else={
           <View
             style={{
-              width: 220,
-              height: 84,
+              alignSelf: "flex-start",
               borderRadius: 8,
               borderWidth: 1,
               borderColor: p.hairline,
               backgroundColor: p.ash,
-              alignItems: "center",
-              justifyContent: "center",
             }}
           >
-            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>{tr("正在加载图片…")}</Text>
+            <View style={{ width, height, maxWidth: "100%", alignItems: "center", justifyContent: "center" }}>
+              <If when={ready()}>
+                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>{tr("正在加载图片…")}</Text>
+              </If>
+            </View>
           </View>
         }
       >
@@ -981,7 +1069,7 @@ export function MarkdownImageNode(props: {
           hoverStyle={{ borderColor: p.hairlineBold }}
         >
           <Image
-            src={resolvedSrc()}
+            src={local ? resolved()?.dataUrl ?? "" : image.src}
             onError={() => failed.set(true)}
             style={{
               width,
@@ -1800,6 +1888,7 @@ function AssistantTurnView(props: {
   turn: () => AssistantTurnEntry;
   selection: ReturnType<typeof createShareSelection>;
   actionsReady: () => boolean;
+  imagesReady?: () => boolean;
   onInspect: () => void;
   isLast?: () => boolean;
   readOnly?: boolean;
@@ -1848,73 +1937,6 @@ function AssistantTurnView(props: {
     return !!lastMsg?.streaming && !(lastMsg.blocks?.length) && !(lastSeg?.kind === "process-group" && lastSeg.live);
   };
 
-  const openMarkdownImage = async (clicked: TextViewImage, rawMarkdown: string) => {
-    const refs: MarkdownImageRef[] = extractMarkdownImages(rawMarkdown);
-    const list: MarkdownImageRef[] =
-      refs.length > 0
-        ? refs
-        : [{ src: clicked.src, alt: clicked.alt ?? "", title: clicked.title }];
-
-    const resolved: LightboxImageItem[] = [];
-    let matchIndex = -1;
-
-    for (let i = 0; i < list.length; i++) {
-      const ref = list[i];
-      const isMatch = ref.src === clicked.src;
-      if (isLocalImageSrc(ref.src)) {
-        const data = await props.wb.readLocalImage(ref.src);
-        if (data?.dataUrl) {
-          if (isMatch && matchIndex < 0) matchIndex = resolved.length;
-          resolved.push({
-            src: data.dataUrl,
-            rawSrc: ref.src,
-            path: data.path,
-            name: ref.title || ref.alt || data.name,
-            alt: ref.alt,
-          });
-        }
-      } else {
-        if (isMatch && matchIndex < 0) matchIndex = resolved.length;
-        resolved.push({
-          src: ref.src,
-          rawSrc: ref.src,
-          name: ref.title || ref.alt || undefined,
-          alt: ref.alt,
-        });
-      }
-    }
-
-    if (resolved.length === 0) {
-      if (isLocalImageSrc(clicked.src)) {
-        const data = await props.wb.readLocalImage(clicked.src);
-        if (data?.dataUrl) {
-          props.wb.openImageLightbox(
-            [
-              {
-                src: data.dataUrl,
-                rawSrc: clicked.src,
-                path: data.path,
-                name: clicked.title || clicked.alt || data.name,
-                alt: clicked.alt,
-              },
-            ],
-            0,
-          );
-          return;
-        }
-        await props.wb.openFileLink(clicked.src);
-        return;
-      }
-      props.wb.openImageLightbox(
-        [{ src: clicked.src, rawSrc: clicked.src, name: clicked.title || clicked.alt, alt: clicked.alt }],
-        0,
-      );
-      return;
-    }
-
-    props.wb.openImageLightbox(resolved, matchIndex >= 0 ? matchIndex : 0);
-  };
-
   return (
     <View
       style={{
@@ -1940,7 +1962,7 @@ function AssistantTurnView(props: {
                     wb={props.wb}
                     p={p}
                     segment={() => seg() as TextSegment}
-                    onOpenImage={(img, raw) => void openMarkdownImage(img, raw)}
+                    imagesReady={props.imagesReady}
                   />
                 }
               >
@@ -2336,17 +2358,6 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
   );
 }
 
-export function searchableMessageText(message: UiMessage): string {
-  if (message.kind === "user") return message.text ?? "";
-  if (message.kind === "assistant") {
-    return (message.blocks ?? [])
-      .filter((block): block is TextBlock => block.type === "text")
-      .map((block) => block.text)
-      .join("\n");
-  }
-  return "";
-}
-
 function formatMessageTime(timestamp?: number): string {
   if (!timestamp) return "";
   const date = new Date(timestamp);
@@ -2541,6 +2552,12 @@ type RowSize = { width: number; height: number };
 // 只在当前时间线保留约四个双页窗口，避免用长篇正文作为常驻键。
 const ROW_SIZE_LIMIT = 384;
 const ROW_TEXT_LIMIT = 4096;
+const BAND_SCREENS = 6;
+
+function rememberSize(sizes: Map<string, RowSize>, key: string, size: RowSize) {
+  sizes.set(key, size);
+  if (sizes.size > ROW_SIZE_LIMIT) sizes.delete(sizes.keys().next().value!);
+}
 
 // 只复用布局完全由正文和操作栏决定的行；历史重载后对象会换，同一 id 的正文也可能被改写。
 function rowMeasureKey(entry: TimelineEntry, wb: Workbench) {
@@ -2561,7 +2578,7 @@ function TimelineRow(props: {
   sizes: Map<string, RowSize>;
   measureKey: string | TimelineEntry | undefined;
   columnWidth: number;
-  active: boolean;
+  matchIndex: number | null;
   parkable: boolean;
   band: { top: number; bottom: number } | null;
   anchorId?: string;
@@ -2570,7 +2587,7 @@ function TimelineRow(props: {
   onRebindAnchor?: (prevId: string, nextId: string, ref: ViewRef | undefined, y: number | undefined) => void;
   onMeasureRow?: (id: string | undefined, key: string | undefined, y: number, height: number) => void;
   onUnmountKey?: (key: string) => void;
-  children: (actionsReady: () => boolean) => JSX.Element;
+  children: (actionsReady: () => boolean, imagesReady: () => boolean) => JSX.Element;
 }) {
   const bounds = signal<{ y: number; width: number; height: number } | null>(null);
   const measured = linkedSignal<RowSize | undefined>(() => {
@@ -2583,17 +2600,16 @@ function TimelineRow(props: {
     measured.set(size);
     const key = props.measureKey;
     if (typeof key !== "string") return;
-    const sizes = props.sizes;
-    sizes.set(key, size);
-    if (sizes.size > ROW_SIZE_LIMIT) sizes.delete(sizes.keys().next().value!);
+    rememberSize(props.sizes, key, size);
   };
-  // 离屏行仍要实测正文；等坐标落在预渲染区内才创建按钮、图标和提示。
-  const actionsReady = computed(() => {
-    if (!props.parkable || props.active) return true;
+  // 图片行即使需要保留交互状态，也只在预渲染区内读取和挂载原生图片。
+  const inBand = computed(() => {
+    if (props.matchIndex !== null) return true;
     const band = props.band;
     const rect = bounds();
     return !!rect && (!band || (rect.y + rect.height >= band.top && rect.y <= band.bottom));
   });
+  const actionsReady = computed(() => !props.parkable || inBand());
   // 历史加载时刻度暂时隐藏，不能沿用空列表的列宽；外层完成布局后按真实行宽复核。
   const parkedHeight = computed(() => {
     if (actionsReady()) return 0;
@@ -2604,7 +2620,7 @@ function TimelineRow(props: {
   let lastY: number | undefined;
   let lastAnchorId: string | undefined;
   effect(() => {
-    if (props.active) row?.reveal({ vertical: "start", animated: false });
+    if (props.matchIndex !== null) row?.reveal({ vertical: "start", animated: false });
   });
   effect(() => {
     const id = props.anchorId;
@@ -2642,7 +2658,7 @@ function TimelineRow(props: {
       <If when={!parkedHeight()} else={<View style={{ height: parkedHeight() }} />}>
         {() => (
           <View onLayout={(e) => measureBody(e.bounds.size)}>
-            {props.children(actionsReady)}
+            {props.children(actionsReady, inBand)}
           </View>
         )}
       </If>
@@ -3157,7 +3173,7 @@ function LiveActivityBar(props: {
 export function Timeline(props: {
   wb: Workbench;
   p: Palette;
-  activeMatchId?: () => string | null;
+  activeMatchIndex?: () => number | null;
   readOnly?: boolean;
 }) {
   const wb = props.wb;
@@ -3221,10 +3237,12 @@ export function Timeline(props: {
     void contextKey();
     return false;
   });
-  const scrollOffset = linkedSignal(() => {
+  // 首次跟底前原生可能先报告零偏移；与用户后来滚回顶部区分开。
+  const nativeOffset = linkedSignal<number | null>(() => {
     void contextKey();
-    return 0;
+    return null;
   });
+  const scrollOffset = () => nativeOffset() ?? 0;
   const contentHeight = linkedSignal(() => {
     void contextKey();
     return 0;
@@ -3328,30 +3346,41 @@ export function Timeline(props: {
   const windowStart = computed(() => Math.min(readingStart() ?? lastStart(), lastStart()));
   const hasNewer = () => windowStart() < lastStart();
   const shownEntries = computed(() => entries().slice(windowStart(), windowStart() + pageSize * 2));
-  const longWindow = computed(() => shownEntries().length > pageSize);
+  // 不足一页时用上次同宽的正文高度决定是否值得延迟挂载。旧高度只作提示，绝不用于占位。
+  const columnKey = computed(() => wb.selectedSessionId() ? `column:${wb.selectedSessionId()}` : undefined);
+  const tallHistory = computed(() => {
+    const key = columnKey();
+    const size = key ? rowSizes().get(key) : undefined;
+    return !!size && size.width === columnWidth() && viewportHeight() > 0 && size.height > BAND_SCREENS * viewportHeight();
+  });
+  const longWindow = computed(() => shownEntries().length >= pageSize || tallHistory());
   // 保留六屏正文，视口小幅折返时沿用上次范围，避免在整屏分界反复挂卸同一批行。
   const renderBand = computed<{ top: number; bottom: number; height: number } | null>((prev) => {
     const height = viewportHeight();
     if (!height || !longWindow()) return null;
-    const top = scrollOffset() - listTopOffset() - 2.5 * height;
+    // 初始跟底前原生偏移仍为零，先按已布局的末屏挂载，避免短暂重建首屏再卸载。
+    const offset = nativeOffset() ?? (follow() ? Math.max(0, naturalContentHeight() - height) : 0);
+    const top = offset - listTopOffset() - (BAND_SCREENS - 1) * height / 2;
     if (prev?.height === height && Math.abs(prev.top - top) < 0.75 * height) return prev;
-    return { top, bottom: top + 6 * height, height };
+    return { top, bottom: top + BAND_SCREENS * height, height };
   });
   const focusEntry = (index: number) => {
     if (index < 0 || (index >= windowStart() && index < windowStart() + shownEntries().length)) return false;
     readingStart.set(Math.min(lastStart(), Math.max(0, index - pageSize)));
     return true;
   };
+  const matchEntry = computed(() => {
+    const index = props.activeMatchIndex?.();
+    return index == null ? null : findMessageEntry(entries(), index);
+  });
   effect(() => {
-    const id = props.activeMatchId?.();
-    if (!id) return;
+    const message = props.activeMatchIndex?.();
+    if (message == null) return;
     const frame = requestAnimationFrame(() => {
-      if (props.activeMatchId?.() !== id) return;
-      const index = entries().findIndex((entry) => entry.kind === "assistant-turn" ? entry.ids.includes(id) : entry.id === id);
-      if (index >= 0) {
-        follow.set(false);
-        focusEntry(index);
-      }
+      const index = matchEntry();
+      if (index === null || props.activeMatchIndex?.() !== message) return;
+      follow.set(false);
+      focusEntry(index);
     });
     cleanup(() => cancelAnimationFrame(frame));
   });
@@ -3381,7 +3410,7 @@ export function Timeline(props: {
   const timing = computed(() => clock(contextKey(), entries(), liveActivity(), wb.chat.retry(), Date.now()), {
     equals: (a, b) => a?.totalStart === b?.totalStart && a?.stepStart === b?.stepStart,
   });
-  const showTiming = computed(() => !!timing() && !wb.chat.dialog() && !props.activeMatchId?.());
+  const showTiming = computed(() => !!timing() && !wb.chat.dialog() && matchEntry() === null);
   const showLiveBar = computed(() => {
     if (!showTiming()) return false;
     const activity = liveActivity()!;
@@ -3551,7 +3580,7 @@ export function Timeline(props: {
             }
             followFrame = requestAnimationFrame(() => {
               followFrame = undefined;
-              if (!pendingAnchor && follow() && !props.activeMatchId?.()) {
+              if (!pendingAnchor && follow() && matchEntry() === null) {
                 scrollRef?.scrollTo({ y: targetY, animated: true });
               } else {
                 clearSendAnim();
@@ -3580,7 +3609,7 @@ export function Timeline(props: {
             }
             followFrame = requestAnimationFrame(() => {
               followFrame = undefined;
-              if (!pendingAnchor && follow() && !props.activeMatchId?.()) {
+              if (!pendingAnchor && follow() && matchEntry() === null) {
                 scrollRef?.scrollTo({ y: targetY, animated: true });
               } else {
                 clearSendAnim();
@@ -3597,10 +3626,10 @@ export function Timeline(props: {
     if (spacer > 0 && Math.abs(total - (natural + spacer)) > 2) return;
 
     // 一帧内的增量共用一次滚动；执行前再检查，避免抢走刚发生的上翻或查找。
-    if (pendingAnchor || !follow() || props.activeMatchId?.() || followFrame !== undefined) return;
+    if (pendingAnchor || !follow() || matchEntry() !== null || followFrame !== undefined) return;
     followFrame = requestAnimationFrame(() => {
       followFrame = undefined;
-      if (pendingAnchor || !follow() || props.activeMatchId?.()) return;
+      if (pendingAnchor || !follow() || matchEntry() !== null) return;
       const activeSpacer = sendSpacerHeight();
       if (activeSpacer > 0) {
         const pin = pinnedSend();
@@ -3803,7 +3832,7 @@ export function Timeline(props: {
           lastScrollOffset = e.offset.y;
           lastScrollContent = e.contentSize.height;
           lastScrollViewport = e.size.height;
-          scrollOffset.set(e.offset.y);
+          if (e.offset.y !== 0 || nativeOffset() !== null) nativeOffset.set(e.offset.y);
           contentHeight.set(e.contentSize.height);
           scrollContentHeight.set(e.contentSize.height);
 
@@ -3867,6 +3896,11 @@ export function Timeline(props: {
               testID="timeline-column"
               onLayout={(e) => {
                 if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
+                const key = columnKey();
+                const count = shownEntries().length;
+                if (key && count > 0 && count < pageSize && e.bounds.size.height > 0) {
+                  rememberSize(rowSizes(), key, e.bounds.size);
+                }
               }}
               style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, gap: GAP.section }}
             >
@@ -3900,24 +3934,21 @@ export function Timeline(props: {
                 <Each of={shownEntries()} key={(entry) => entry.renderKey}>
                   {(entry, entryIndex) => {
                     const notice = () => (entry() as Extract<ReturnType<typeof entry>, { kind: "notice" }>).message;
-                    const isMatch = () => {
-                      const active = props.activeMatchId?.();
-                      if (!active) return false;
-                      const current = entry();
-                      if (current.kind === "assistant-turn") return current.ids.includes(active);
-                      return current.id === active;
-                    };
+                    const isMatch = computed(() => {
+                      const index = matchEntry();
+                      return index !== null && index === windowStart() + entryIndex();
+                    });
                     const inspected = signal(false);
                     const eligible = computed(() => canParkRow(entry()));
-                    const parkable = computed(() => longWindow() && !inspected() && eligible() &&
+                    const parkable = computed(() => !inspected() && eligible() &&
                       entry().renderKey !== pinnedSend()?.key &&
                       !(entry().kind === "assistant-turn" && entryIndex() === shownEntries().length - 1));
                     const measureKey = computed(() => parkable() && !isMatch() ? rowMeasureKey(entry(), wb) : undefined);
                     return (
                       <TimelineRow
-                        active={isMatch()}
+                        matchIndex={isMatch() ? props.activeMatchIndex?.() ?? null : null}
                         band={renderBand()}
-                        parkable={parkable()}
+                        parkable={longWindow() && parkable()}
                         columnWidth={columnWidth()}
                         sizes={rowSizes()}
                         measureKey={measureKey()}
@@ -3928,7 +3959,7 @@ export function Timeline(props: {
                         onMeasureRow={recordRowLayout}
                         onUnmountKey={unregisterRowKey}
                       >
-                        {(actionsReady) => <If
+                        {(actionsReady, imagesReady) => <If
                           when={entry().kind !== "notice"}
                           else={
                             <If when={!!notice().historyGap} else={<NoticeRow p={p} message={notice} />}>
@@ -3948,6 +3979,7 @@ export function Timeline(props: {
                                 turn={() => entry() as AssistantTurnEntry}
                                 selection={shareSelection}
                                 actionsReady={actionsReady}
+                                imagesReady={longWindow() ? imagesReady : undefined}
                                 onInspect={() => inspected.set(true)}
                                 isLast={() => !hasNewer() && entryIndex() === shownEntries().length - 1}
                                 readOnly={props.readOnly}
@@ -4002,7 +4034,7 @@ export function Timeline(props: {
                                     }}
                                   >
                                     <If when={!!message().images?.length}>
-                                      {() => <ChatImages wb={wb} p={p} images={message().images ?? []} />}
+                                      {() => <ChatImages wb={wb} p={p} images={message().images ?? []} imagesReady={longWindow() ? imagesReady : undefined} />}
                                     </If>
                                     <If when={!message().images?.length && !!message().imageCount}>
                                       {() => <HistoryImages wb={wb} p={p} message={message} />}
@@ -4025,6 +4057,7 @@ export function Timeline(props: {
                                             p={p}
                                             image={image}
                                             context={context}
+                                            imagesReady={longWindow() ? imagesReady : undefined}
                                             onOpen={openUserMarkdownImage}
                                           />
                                         )}
@@ -4101,7 +4134,7 @@ export function Timeline(props: {
         onWheel={forwardWheelFromRuler}
       />
 
-      <If when={!follow() && !showLiveBar() && !(props.activeMatchId?.() ?? null) && wb.timeline().length > 0}>
+      <If when={!follow() && !showLiveBar() && matchEntry() === null && wb.timeline().length > 0}>
         {() => (
           <View style={{ position: "absolute", bottom: 14, right: turns().length > 0 ? 56 : 24 }}>
             <View

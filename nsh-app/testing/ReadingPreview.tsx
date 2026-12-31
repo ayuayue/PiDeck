@@ -9,8 +9,13 @@ import { LIGHT } from "../ui/theme";
 import { createWorkbench, type UiMessage } from "../ui/workbench";
 
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
+const imageReads = signal(0);
 const wb = createWorkbench({
   ...coreApi,
+  async readLocalImage({ path }) {
+    imageReads.update((n) => n + 1);
+    return { path, name: path, dataUrl: `data:image/png;base64,${png}`, mimeType: "image/png", size: 68 };
+  },
   async fileReadPath({ path }) {
     const content = "// 完整文件";
     return { path, absolutePath: path, name: path.split("/").pop()!, content, size: content.length,
@@ -27,7 +32,7 @@ const wb = createWorkbench({
     throw new Error("unavailable");
   },
 });
-const match = signal<string | null>(null);
+const match = signal<number | null>(null);
 const rows = (from: number, count: number): UiMessage[] =>
   Array.from({ length: count }, (_, i) => ({ id: `${from + i}`, kind: "user", text: `消息 ${from + i}` }));
 wb.timeline.set(rows(1, 18));
@@ -51,12 +56,33 @@ function fail(notice: boolean) {
   ]);
 }
 
+function switchHistory(id: string, load: () => UiMessage[]) {
+  wb.selectedSessionId.set(id);
+  wb.chat.lastSend.set(null);
+  wb.chat.sending.set(false);
+  wb.chat.streaming.set(false);
+  wb.timeline.set([]);
+  wb.historyStatus.set("loading");
+  setTimeout(() => {
+    wb.timeline.set(load());
+    wb.historyStatus.set("ready");
+  }, 5);
+}
+
+const mixedRows = (turns: number, repeats = 6) => rows(1, turns).flatMap<UiMessage>((user) => [
+  user,
+  { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
+    text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(repeats)}` }] },
+]);
+
 const actions = {
   many: () => wb.timeline.set(rows(1, 300)),
-  mixed: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
-    user,
-    { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
-      text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(6)}` }] },
+  mixed: () => wb.timeline.set(mixedRows(32)),
+  imageHistory: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
+    { ...user, images: [{ type: "image", mimeType: "image/png", data: png }] },
+    { id: `image-${user.id}`, kind: "assistant", blocks: [
+      { type: "text", text: `![示意图 ${user.id}](images/chart-${user.id}.png)` },
+    ] },
   ])),
   toolHistory: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
     user,
@@ -120,30 +146,11 @@ const actions = {
     wb.chat.streaming.set(false);
     wb.timeline.set([{ id: "short-1", kind: "user", text: "短会话首条消息" }]);
   },
-  switchLong: () => {
-    wb.selectedSessionId.set("switch-long");
-    wb.chat.lastSend.set(null);
-    wb.chat.sending.set(false);
-    wb.chat.streaming.set(false);
-    wb.timeline.set([]);
-    wb.historyStatus.set("loading");
-    setTimeout(() => {
-      wb.timeline.set(rows(1, 60));
-      wb.historyStatus.set("ready");
-    }, 5);
-  },
-  switchShort: () => {
-    wb.selectedSessionId.set("switch-short");
-    wb.chat.lastSend.set(null);
-    wb.chat.sending.set(false);
-    wb.chat.streaming.set(false);
-    wb.timeline.set([]);
-    wb.historyStatus.set("loading");
-    setTimeout(() => {
-      wb.timeline.set(rows(101, 16));
-      wb.historyStatus.set("ready");
-    }, 5);
-  },
+  switchLong: () => switchHistory("switch-long", () => rows(1, 60)),
+  switchShort: () => switchHistory("switch-short", () => rows(101, 16)),
+  switchPage: () => switchHistory("switch-page", () => mixedRows(24)),
+  brief: () => switchHistory("brief", () => mixedRows(8, 1)),
+  verbose: () => switchHistory("verbose", () => mixedRows(8, 36)),
   tallComposer: () => {
     composerExtraHeight.set(120);
   },
@@ -235,7 +242,13 @@ const actions = {
       wb.timeline.set([...list, next]);
     }
   },
-  find: () => match.set("4"),
+  pair: () => wb.timeline.set([
+    ...rows(1, 3),
+    { id: "first", kind: "assistant", blocks: [{ type: "text", text: "命中第一段" }] },
+    { id: "second", kind: "assistant", blocks: [{ type: "text", text: "命中第二段" }] },
+    ...rows(4, 297),
+  ]),
+  find: () => match.update(index => index === null ? 3 : index + 1),
   close: () => match.set(null),
   think: () => think("思路一"),
   delta: () => think("思路二"),
@@ -601,7 +614,7 @@ function Preview() {
       </View>
       <View style={{ flex: 1, flexDirection: "row" }}>
         <View testID="reader" style={{ flex: 1, minWidth: 0 }}>
-          <Timeline wb={wb} p={LIGHT} activeMatchId={match} readOnly={readOnly()} />
+          <Timeline wb={wb} p={LIGHT} activeMatchIndex={match} readOnly={readOnly()} />
         </View>
         <If when={wb.editorPane.open()}>
           {() => <EditorPane wb={wb} p={LIGHT} />}
@@ -609,7 +622,13 @@ function Preview() {
       </View>
       <View style={{ height: composerExtraHeight() }} />
       <Text testID="draft">{wb.draft()}</Text>
-      <Text testID="images">{String(wb.images().length)}</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Text testID="images">{String(wb.images().length)}</Text>
+        <If when={imageReads() > 0}>
+          <Text testID="reads">{String(imageReads())}</Text>
+          <Text testID="previewPath">{wb.lightbox.images()[0]?.rawSrc ?? ""}</Text>
+        </If>
+      </View>
     </View>
   );
 }

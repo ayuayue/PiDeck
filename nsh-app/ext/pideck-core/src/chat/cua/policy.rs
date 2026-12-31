@@ -1,0 +1,110 @@
+//! Windows v3 reports the executable basename in `bundle`. Never match a caption or display name.
+use super::{Value, eligible, json};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Rule {
+    Ask,
+    Block,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Policy {
+    pub auto_read: bool,
+    rules: BTreeMap<String, Rule>,
+}
+
+pub(super) fn executable(name: &str) -> Option<String> {
+    let name = name.to_lowercase();
+    (name.ends_with(".exe")
+        && name.len() > 4
+        && name.trim() == name
+        && name.encode_utf16().count() <= 255
+        && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        && !name.contains(char::is_control))
+    .then_some(name)
+}
+
+impl Policy {
+    pub fn parse(value: Value) -> Result<Self, String> {
+        let invalid = "无效的电脑操作权限，请使用完整的进程文件名";
+        let mut policy: Self = serde_json::from_value(value).map_err(|_| invalid)?;
+        for (name, rule) in std::mem::take(&mut policy.rules) {
+            if policy
+                .rules
+                .insert(executable(&name).ok_or(invalid)?, rule)
+                .is_some()
+            {
+                return Err(invalid.into());
+            }
+        }
+        Ok(policy)
+    }
+
+    pub fn rule(&self, app: &Value) -> Option<Rule> {
+        let Some(name) = app["bundle"].as_str().and_then(executable) else {
+            return Some(Rule::Block);
+        };
+        self.rules.get(&name).copied()
+    }
+
+    // Keep the original identity locally for approval and the driver's preflight check.
+    pub fn list(&self, raw: &mut Value) -> Result<Value, String> {
+        let apps = raw["apps"].as_array_mut().ok_or("驱动没有返回窗口列表")?;
+        apps.retain(|app| eligible(app) && self.rule(app) != Some(Rule::Block));
+        let mut visible = apps.clone();
+        for app in &mut visible {
+            if self.rule(app) == Some(Rule::Ask) {
+                let windows: Vec<_> = app["windows"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|w| w["window"].as_u64())
+                    .map(|window| json!({"window":window}))
+                    .collect();
+                *app = json!({"app":app["app"], "windows":windows});
+            }
+        }
+        Ok(json!({"apps":visible}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exceptions_use_exact_executable_names_and_keep_captions_local() {
+        let policy =
+            Policy::parse(json!({"autoRead":true,"rules":{"Secret.exe":"block","ASK.exe":"ask"}}))
+                .unwrap();
+        let mut raw = json!({"apps":[
+            {"pid":999999990,"app":"Normal","bundle":"notsecret.exe"},
+            {"pid":999999991,"app":"Other","bundle":"SECRET.EXE"},
+            {"pid":999999992,"app":"Editor","bundle":"ask.exe","windows":[{"window":4,"title":"Private"}]},
+            {"pid":999999993,"app":"Unknown"},
+            {"pid":999999994,"app":"Admin","administrator":true,"bundle":"admin.exe"},
+            {"pid":999999995,"app":"PiDeck","bundle":"local.exe"}
+        ],"front":"Private"});
+        let visible = policy.list(&mut raw).unwrap();
+        assert_eq!(
+            visible,
+            json!({"apps":[raw["apps"][0], {"app":"Editor","windows":[{"window":4}]}]})
+        );
+        assert_eq!(raw["apps"].as_array().unwrap().len(), 2);
+        assert_eq!(visible["apps"][0]["bundle"], "notsecret.exe");
+        assert_eq!(raw["apps"][1]["windows"][0]["title"], "Private");
+        for rules in [
+            json!({"*.exe":"ask"}),
+            json!({"a/b.exe":"block"}),
+            json!({"bad":"ask"}),
+            json!({"app.exe":"allow"}),
+            json!({"A.exe":"ask","a.exe":"block"}),
+        ] {
+            assert!(Policy::parse(json!({"autoRead":true,"rules":rules})).is_err());
+        }
+    }
+}

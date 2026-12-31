@@ -1,7 +1,10 @@
 import { expect, test } from "nsh/test";
 import { coreApi, type ChatPollResponse, type PideckApi, type Session } from "./ui/api";
+import { applyLanguage } from "./ui/i18n";
 import { formatRetryStatus } from "./ui/Timeline";
 import { createWorkbench } from "./ui/workbench";
+
+applyLanguage("zh-CN");
 
 // 手动控制 RPC 完成顺序，模拟切换后旧会话才返回，不依赖真实 pi 进程。
 function deferred<T>() {

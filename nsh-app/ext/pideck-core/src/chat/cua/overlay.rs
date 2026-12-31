@@ -36,6 +36,9 @@ pub(super) fn acquire() -> Result<Lease, String> {
 }
 
 #[cfg(windows)]
+pub(super) use native::cloaked;
+
+#[cfg(windows)]
 mod native {
     use super::super::{disable_runtime, overlay_snapshot};
     use super::{Lease, Row, Target};
@@ -409,7 +412,7 @@ mod native {
         color: u32,
     }
 
-    fn cloaked(hwnd: HWND) -> Option<bool> {
+    pub(in crate::chat::cua) fn cloaked(hwnd: HWND) -> Option<bool> {
         let mut flags = 0u32;
         let hr = unsafe {
             DwmGetWindowAttribute(

@@ -22,6 +22,7 @@ import {
   FolderOpen,
   GitBranch,
   Info,
+  Monitor,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -31,10 +32,11 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { FileEntry } from "./api";
+import { computerActive, ComputerPanel } from "./ComputerUse";
 import { ContextTab } from "./ContextPanel";
 import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, tailPath } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, tailPath } from "./theme";
 import { fileManagerAction, type DrawerTab, type Workbench } from "./workbench";
 import { IconButton, Pill, Spinner, tip } from "./widgets";
 
@@ -1208,12 +1210,15 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
   const p = props.p;
   const tab = wb.drawerTab;
   const tabOpacity = tabTransition(wb, () => tab() === "terminal" ? `terminal:${wb.terminal.activeId()}` : tab());
+  const hasActivity = () => !!wb.chat.computer()?.enabled && (computerActive(wb) || !!wb.chat.computer()?.recent?.length);
+  const showComputer = computed(() => tab() === "computer" || hasActivity());
   const tabs: { id: DrawerTab; label: string; icon: any }[] = [
     { id: "context", label: "上下文", icon: Info },
     { id: "files", label: "文件", icon: FolderOpen },
     { id: "git", label: "Git", icon: GitBranch },
     { id: "terminal", label: "终端", icon: Terminal },
   ];
+  const withComputer = [...tabs, { id: "computer" as const, label: "电脑", icon: Monitor }];
 
   return (
     <View
@@ -1244,7 +1249,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
           indicatorStyle={{ height: 1.5, backgroundColor: p.inkStrong, bottom: 0, borderRadius: 999 }}
           style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "stretch", height: 48 }}
         >
-          <Each of={tabs} key={(item) => item.id}>
+          <Each of={showComputer() ? withComputer : tabs} key={(item) => item.id}>
             {(item) => {
               const selected = () => tab() === item().id;
               return (
@@ -1262,11 +1267,10 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                    <Icon
-                      icon={item().icon}
-                      size={12.5}
-                      style={{ color: selected() ? p.inkStrong : p.graphite, flexShrink: 0 }}
-                    />
+                    <If when={!showComputer() || item().id === "computer"}>
+                      {() => <Icon icon={item().icon} size={12.5}
+                        style={{ color: selected() ? p.inkStrong : p.graphite, flexShrink: 0 }} />}
+                    </If>
                     <Text
                       style={{
                         fontSize: 12,
@@ -1305,6 +1309,15 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
         </If>
         <If when={tab() === "terminal"}>
           {() => <TerminalTab wb={wb} p={p} />}
+        </If>
+        <If when={wb.drawerOpen() && tab() === "computer"}>
+          {() => (
+            <If when={hasActivity()} else={
+              <Text style={{ padding: SPACE.lg, color: p.graphite, fontFamily: FONT_SANS, fontSize: TYPE.control }}>{tr("当前会话暂无电脑操作")}</Text>
+            }>
+              {() => <ComputerPanel wb={wb} p={p} docked history={() => !computerActive(wb)} close={() => wb.setDrawerTab("context")} />}
+            </If>
+          )}
         </If>
         <If when={tab() === "context"}>
           {() => <ContextTab wb={wb} p={p} />}

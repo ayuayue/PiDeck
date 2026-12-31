@@ -1,5 +1,5 @@
 import { tr } from "./i18n";
-import { cleanup, Clipboard, Image, keymap, linkedSignal, Overlay, Scroll, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, effect, Image, keymap, linkedSignal, Overlay, Scroll, signal, Text, View } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Icon } from "./icon";
 import {
@@ -117,7 +117,7 @@ export function ImageLightboxView(props: {
 
   const handleCopy = async () => {
     const item = current();
-    if (!item) return;
+    if (!item?.src) return;
     if (props.onCopy) {
       await props.onCopy(item);
       return;
@@ -142,7 +142,7 @@ export function ImageLightboxView(props: {
 
   const handleSave = async () => {
     const item = current();
-    if (!item || saving()) return;
+    if (!item?.src || saving()) return;
     saving.set(true);
     actionNotice.set("");
     try {
@@ -319,6 +319,7 @@ export function ImageLightboxView(props: {
               icon={Copy}
               label={tr("复制图片")}
               tipText={tr("复制图片")}
+              disabled={!current()?.src}
               onPress={() => void handleCopy()}
             />
             <LightboxToolButton
@@ -326,7 +327,7 @@ export function ImageLightboxView(props: {
               icon={Download}
               label={tr("保存图片")}
               tipText={saving() ? tr("正在保存图片…") : tr("保存图片…")}
-              disabled={saving()}
+              disabled={!current()?.src || saving()}
               onPress={() => void handleSave()}
             />
             <If when={!!props.onOpenExternal}>
@@ -335,9 +336,10 @@ export function ImageLightboxView(props: {
                 icon={ExternalLink}
                 label={tr("打开原图")}
                 tipText={tr("用系统应用打开原图")}
+                disabled={!current()?.src}
                 onPress={() => {
                   const item = current();
-                  if (item) void props.onOpenExternal?.(item);
+                  if (item?.src) void props.onOpenExternal?.(item);
                 }}
               />
             </If>
@@ -378,7 +380,14 @@ export function ImageLightboxView(props: {
                   left: 0,
                 }}
               />
-              <If when={current()}>
+              <If
+                when={current()?.src ? current() : null}
+                else={
+                  <Text style={{ color: DARK.inkStrong, fontSize: TYPE.control }}>
+                    {current()?.pendingProject === undefined ? tr("无法加载图片") : tr("正在加载图片…")}
+                  </Text>
+                }
+              >
                 {(item) => (
                   <View
                     style={{
@@ -508,13 +517,17 @@ export function ImageLightboxView(props: {
                       borderRadius: 7,
                       overflow: "hidden",
                       borderWidth: active() ? 2 : 1,
+                      alignItems: "center",
+                      justifyContent: "center",
                       borderColor: active() ? "#60a5fa" : "rgba(255,255,255,0.18)",
                       opacity: active() ? 1 : 0.65,
                       ...EASE_OUT,
                     }}
                     hoverStyle={{ opacity: 1 }}
                   >
-                    <Image src={getItem().src} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    <If when={!!getItem().src} else={<Text style={{ color: DARK.inkStrong, fontSize: TYPE.caption }}>{String(idx() + 1)}</Text>}>
+                      <Image src={getItem().src} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    </If>
                   </View>
                 );
               }}
@@ -531,6 +544,30 @@ export function ImageLightbox(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const unregister = wb.registerLightboxHost();
   cleanup(() => unregister());
+  const loading = new WeakSet<LightboxImageItem>();
+  effect(() => {
+    const images = wb.lightbox.images();
+    const index = wb.lightbox.index();
+    const count = images.length;
+    if (!count) return;
+    for (const i of [index, (index + 1) % count, (index + count - 1) % count]) {
+      const item = images[i];
+      if (item?.pendingProject === undefined || !item.rawSrc || loading.has(item)) continue;
+      loading.add(item);
+      const project = item.pendingProject;
+      const request = project === wb.selectedProjectId() ? wb.readLocalImage(item.rawSrc) : Promise.resolve(null);
+      void request.then(data => {
+        // 关闭、重开或切换项目后，旧请求不能替换新灯箱中的同序号图片。
+        const latest = wb.lightbox.images();
+        if (latest[i] !== item) return;
+        const next = latest.slice();
+        next[i] = data && project === wb.selectedProjectId()
+          ? { ...item, pendingProject: undefined, src: data.dataUrl, path: data.path, name: item.name || data.name }
+          : { ...item, pendingProject: undefined };
+        wb.lightbox.images.set(next);
+      });
+    }
+  });
   return (
     <If when={wb.lightbox.images().length > 0}>
       {() => (

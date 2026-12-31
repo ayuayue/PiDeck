@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 mod content;
 mod cua;
 mod cua_driver;
-pub use cua::computer;
+pub use cua_driver::computer_driver;
+pub use cua::{computer, computer_apps, computer_settings};
 use content::content_text;
 pub(crate) mod pi_auth;
 pub(crate) mod remote;
@@ -4062,7 +4063,9 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
         shared.has_user_activity = true;
         shared.streaming = true;
         shared.status = "streaming".to_owned();
-        if let Some(session) = &mut shared.computer { session.begin(desktop); }
+        if let Some(session) = &mut shared.computer {
+            session.begin(cua::permit(&engine.state_dir, desktop));
+        }
         shared.learning = learning;
         shared.assistant_succeeded = false;
         shared.live_turn.begin_user(&prompt_text, prompt_images);

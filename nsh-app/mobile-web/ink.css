@@ -120,10 +120,15 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 .digits { padding: var(--gap-section) 0; text-align: center; letter-spacing: .12em; font: 700 40px/1.2 var(--mono); }
 .workspace { display: flex; }
 .rail, .stage { display: flex; flex-direction: column; flex: 1; height: 100%; }
-.rail { background: var(--rail); }
+.rail { background: var(--paper); }
+.rail .brand { flex: none; margin-right: var(--gap-related); }
+.rail .brand svg { width: 20px; height: 20px; }
 .home-actions button { gap: var(--gap-tight); padding: 0 var(--gap-tight); }
 .home-actions .primary { min-height: var(--hit); min-width: calc(2 * var(--hit)); margin-left: var(--gap-tight); }
-.project { margin: var(--gap-related) var(--gap-related) var(--gap-block) var(--edge); gap: var(--gap-tight); }
+.project { margin-block: var(--gap-tight) var(--gap-related); }
+.rail > .search { background: var(--ash); border-color: transparent; }
+.rail > .search:focus-within { border-color: var(--ink); }
+.rail > .search input { background: transparent; }
 .project > .grow { min-height: var(--hit); justify-content: flex-start; padding: 0; font-size: var(--heading); font-weight: 600; line-height: 28px; }
 .project .meta { flex: none; font-size: var(--control); font-weight: 500; }
 .project > .grow svg { width: 16px; }
@@ -138,6 +143,16 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 .scope { min-width: var(--hit); padding: 0 var(--gap-tight); font-size: var(--control); color: var(--muted); }
 .scope[aria-pressed=true] { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 6px; }
 .section .meta { margin-left: auto; }
+.library { padding-inline: var(--gap-related); margin: var(--gap-tight) 0 0; gap: var(--gap-tight); border-bottom: 1px solid var(--line); }
+.library .scope { padding-inline: var(--gap-related); font-size: var(--body); }
+.library .scope[aria-pressed=true] { text-decoration: none; border-radius: 0; box-shadow: inset 0 -2px var(--ink); }
+.inbox-group + .inbox-group { margin-top: var(--gap-related); border-top: 1px solid var(--line); }
+.group-toggle { padding-inline: var(--gap-related) var(--gap-group); justify-content: start; font-weight: 600; font-size: var(--body); }
+.group-toggle .meta { font-variant-numeric: tabular-nums; font-weight: 500; }
+.group-toggle svg { width: 16px; margin-left: auto; color: var(--muted); }
+.group-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
+.unread .group-toggle::before, .running .group-toggle::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--info); }
+.running .group-toggle::before { background: transparent; border: 2px solid var(--success); width: 6px; height: 6px; }
 .session-line { display: flex; align-items: center; }
 .session-line .square { color: var(--muted); }
 .session-line .square svg { width: 17px; }
@@ -148,10 +163,15 @@ html.verifying :is(#app,dialog) { visibility: hidden; }
 .rows > .row { padding: 0 var(--gap-related); font-size: var(--body); }
 .session { min-height: var(--hit); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap-tight) var(--gap-group); padding: var(--gap-related); text-align: left; font-size: var(--body); line-height: 22px; }
 .session .clip { font-weight: 500; }
-.session span.meta { font: 500 var(--micro)/16px var(--mono); }
+.unread .session .clip { font-weight: 650; }
+.session span.meta { grid-column: 1 / -1; font-weight: 400; }
+.outcome { color: var(--text); font-weight: 500; }
+.unread .outcome { color: var(--info); }
+.running .outcome { color: var(--success); }
+.session .failed .outcome { color: var(--danger); }
 time { font-variant-numeric: tabular-nums; }
 .active { background: var(--active); }
-.rail footer { padding: var(--gap-group) var(--edge) var(--safe); border-top: 1px solid var(--line); }
+.rail footer { padding: var(--gap-related) var(--edge) var(--safe); border-top: 1px solid var(--line); gap: var(--gap-related); }
 .dot { background: var(--success); width: 7px; height: 7px; border-radius: 50%; }
 .chat-head { padding-left: var(--gap-tight); border-bottom: 1px solid var(--line); }
 .chat-head > .grow { padding: 0 var(--gap-related); gap: var(--gap-tight); text-align: left; }

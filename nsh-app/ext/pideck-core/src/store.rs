@@ -1785,6 +1785,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             );
             Ok(settings::settings_payload(state_dir, root).to_string())
         }
+        "settings.computerDriver" => Ok(chat::computer_driver(state_dir, &payload)?.to_string()),
+        "settings.computerApps" => Ok(json!(chat::computer_apps()?).to_string()),
+        "settings.computer" => Ok(chat::computer_settings(state_dir, &payload)?.to_string()),
         "settings.update" => {
             let res = settings::update_prefs(state_dir, &payload)?;
             let loaded = settings::load(state_dir);
@@ -2033,6 +2036,7 @@ pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
     let state_dir = nsh_state_dir();
     if route == "app.info" {
         // Startup must not depend on opening the task manager or on a healthy task file.
+        let _ = chat::computer_settings(&state_dir, &Value::Null);
         let _ = schedules::start(&root, &state_dir);
     }
     if route == "schedules" {

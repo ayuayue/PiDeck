@@ -48,7 +48,7 @@ function encodeImage(file) {
 
 export function chat(stage, project, session, readOnly, back, refresh, report, notify, changed, switchChat) {
 	const projectId = project.id;
-	let id = session.id;
+	let id = session.id, loaded = false;
 	const { draftId, backend, acpToolId } = session;
 	const title = clip(session.title || "未命名会话");
 	const subtitle = clip("");
@@ -429,7 +429,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 				progress(history.todos || []);
 				bottom();
 			}
-			if (readOnly) { connected(); return; }
+			if (readOnly) { loaded = true; connected(); return; }
 			const target = id ? { sessionId: id } : { draftId, backend, acpToolId };
 			const data = await api("open", { projectId, ...target });
 			if (key !== generation) return;
@@ -441,6 +441,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			}
 			if (data.staleHistory || data.liveMessages?.length) log.reset(history?.items || [], data.liveMessages);
 			handle = data.handle;
+			loaded = true;
 			connected();
 			snapshot(data);
 			bottom();
@@ -541,6 +542,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		},
 		// A new ACP archive can appear in the list before the first send returns.
 		get id() { return id || (backend === "acp" && request?.awaitEcho ? state.sessionId : undefined); },
+		get loaded() { return loaded; },
+		get running() { return active(); },
 		get notificationTitle() { return title.textContent; },
 		get title() {
 			if (!id && text.value.trim()) return display(text.value.trim().split("\n")[0].slice(0, 48));

@@ -5,7 +5,15 @@ import { createServer } from 'node:http';
 
 const read = ['tree', { window: 7 }];
 const scroll = ['scroll', { window: 7, dy: 96 }];
-const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null];
+const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null,
+  ['apps'], read, ['type', { window: 7, replace: true, text: 'Test' }],
+  read, scroll, read, scroll, read, scroll, read,
+  ['key', { window: 7, key: 'End' }], ['click', { window: 7, x: 1, y: 2 }], null,
+  ['apps'], ['tree', { window: 7, role: 'Button' }], ['press', { window: 7 }], null,
+  ['apps'], read, scroll, ['tree', { window: 8 }], ['scroll', { window: 8, dy: -48 }], read, scroll, read, scroll, null,
+  ['apps'], null, ['apps'], null,
+  ['apps'], read, scroll, scroll, ['apps'], scroll, scroll, ['screenshot', { window: 7 }], null,
+  ['apps'], ['tree', { window: 10 }], null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -13,11 +21,22 @@ const server = createServer(async (req, res) => {
   const { messages, tools = [] } = JSON.parse(data);
   const call = calls[report.length];
   const latest = JSON.stringify(messages.slice(-2));
+  const control = calls[report.length - 1]?.[0] === 'tree' && !latest.includes('操作已停止')
+    ? JSON.parse(messages.at(-1).content).elements[0] : undefined;
+  if (['type', 'press'].includes(call?.[0])) call[1].ref = control.ref;
+  const description = verb => tools.find(tool => tool.function.name === 'cua_' + verb)?.function.description ?? '';
   report.push({
+    reuse: description('apps').includes('resets') && description('tree').includes('same window') && description('scroll').includes('same step'),
+    verified: messages.at(-1).content?.includes('Test (normalized)') === true,
+    y: control?.at[1],
+    stale: latest.includes('控件已变化'),
     active: tools.filter(tool => tool.function.name.startsWith('cua_')).length,
     listed: latest.includes('Fixture'),
+    restricted: latest.includes('Restricted') && !latest.includes('Hidden caption') && !latest.includes('Blocked') && !latest.includes('block.exe'),
     scrolled: latest.includes('scrolled'),
-    leaked: latest.includes('Private scroll content'),
+    leaked: data.includes('Private scroll content') || data.includes('Private echo'),
+    changed: latest.includes('changed'),
+    unsupported: latest.includes('不支持此操作'),
     image: latest.match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)?.[0],
     denied: latest.includes('用户拒绝'),
     stopped: latest.includes('操作已停止'),

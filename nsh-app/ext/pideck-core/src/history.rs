@@ -1,7 +1,8 @@
 use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde_json::{Value, json};
 
@@ -553,7 +554,6 @@ impl History {
     }
 }
 
-// 只复用最近一次打开的投影，翻页前校验文件版本。首次打开、重新挂载和导出都重读磁盘。
 #[derive(Clone, PartialEq)]
 struct HistoryKey {
     path: String,
@@ -564,34 +564,80 @@ struct HistoryKey {
 
 fn history_key(path: &str, archive: bool) -> Option<HistoryKey> {
     let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() { return None; }
     Some(HistoryKey { path: path.to_owned(), archive, size: meta.len(), modified: meta.modified().ok()? })
 }
 
 // 大文件和单页会话也只需保留一份统计，恢复引擎时不用再构造完整时间线。
 static LAST_STATS: Mutex<Option<(HistoryKey, SessionStats)>> = Mutex::new(None);
 
+struct CachedHistory {
+    key: HistoryKey,
+    digest: Option<u64>,
+    history: Arc<History>,
+}
+
+#[derive(Default)]
+struct TimelineCache {
+    hasher: RandomState,
+    recent: Mutex<Vec<CachedHistory>>,
+}
+
+impl TimelineCache {
+    fn page(&self, path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<Value, String> {
+        const SNAPSHOT_LIMIT: u64 = 8 * 1024 * 1024;
+        const CACHE_BUDGET: u64 = 32 * 1024 * 1024;
+        let key = history_key(path, archive);
+        if before.is_some() && let Some(key) = &key {
+            let cached = self.recent.lock().ok().and_then(|recent| recent.last()
+                .filter(|entry| entry.key == *key).map(|entry| Arc::clone(&entry.history)));
+            if let Some(history) = cached { return Ok(history.page(limit, before, turns)); }
+        }
+
+        // 切回时仍读盘：文件可能被等长改写。用同一份有界快照校验和解析，不缓存原始图片。
+        let snapshot = key.as_ref().filter(|k| k.size <= SNAPSHOT_LIMIT).and_then(|k| {
+            let mut bytes = Vec::with_capacity(k.size as usize + 1);
+            std::fs::File::open(path).ok()?.take(k.size + 1).read_to_end(&mut bytes).ok()?;
+            (bytes.len() as u64 == k.size).then_some(bytes)
+        });
+        let digest = snapshot.as_ref().map(|bytes| self.hasher.hash_one(bytes));
+        let cached = if let (Some(key), Some(_)) = (&key, digest) {
+            self.recent.lock().ok().and_then(|recent| recent.iter()
+                .find(|entry| entry.key == *key && entry.digest == digest)
+                .map(|entry| Arc::clone(&entry.history)))
+        } else { None };
+        let history = match (cached, snapshot, archive) {
+            (Some(history), _, _) => history,
+            (_, Some(bytes), true) => Arc::new(parse_acp(&bytes)?),
+            (_, Some(bytes), false) => Arc::new(project_branch(parse_branch(bytes.as_slice(), None)?, true)),
+            (_, None, true) => Arc::new(project_acp(path)?),
+            (_, None, false) => Arc::new(project_session(path, true)?),
+        };
+        let mut page = history.page(limit, before, turns);
+        if before.is_none() && let Some(model) = &history.branch_model {
+            page["branchModel"] = model.clone();
+        }
+        let key = key.filter(|k| history_key(path, archive).as_ref() == Some(k));
+        if !archive && let Some(key) = &key && let Ok(mut last) = LAST_STATS.lock() {
+            *last = Some((key.clone(), history.stats.clone()));
+        }
+        if let Ok(mut recent) = self.recent.lock() {
+            // 最多保留两个会话，按源文件大小限制总预算；超出快照限制的只复用当前翻页。
+            recent.retain(|entry| entry.digest.is_some() && entry.key.path != path);
+            if let Some(key) = key.filter(|k| k.size <= CACHE_BUDGET && (digest.is_some() || before.is_some() || page["hasMore"] == true)) {
+                while recent.len() >= 2 || recent.iter().map(|entry| entry.key.size).sum::<u64>() + key.size > CACHE_BUDGET {
+                    recent.remove(0);
+                }
+                recent.push(CachedHistory { key, digest, history });
+            }
+        }
+        Ok(page)
+    }
+}
+
 pub fn read_timeline(path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<Value, String> {
-    static LAST: Mutex<Option<(HistoryKey, Arc<History>)>> = Mutex::new(None);
-    let key = history_key(path, archive);
-    if before.is_some() && let Some(key) = &key {
-        let cached = LAST.lock().ok().and_then(|last| last.as_ref()
-            .filter(|(saved, _)| saved == key).map(|(_, history)| Arc::clone(history)));
-        if let Some(history) = cached { return Ok(history.page(limit, before, turns)); }
-    }
-    let history = if archive { project_acp(path)? } else { project_session(path, true)? };
-    let mut page = history.page(limit, before, turns);
-    if before.is_none() && let Some(model) = &history.branch_model {
-        page["branchModel"] = model.clone();
-    }
-    let key = key.filter(|k| history_key(path, archive).as_ref() == Some(k));
-    if !archive && let Some(key) = &key && let Ok(mut last) = LAST_STATS.lock() {
-        *last = Some((key.clone(), history.stats.clone()));
-    }
-    if let Ok(mut last) = LAST.lock() {
-        *last = key.filter(|k| k.size <= 32 * 1024 * 1024 && (before.is_some() || page["hasMore"] == true))
-            .map(|k| (k, Arc::new(history)));
-    }
-    Ok(page)
+    static CACHE: LazyLock<TimelineCache> = LazyLock::new(TimelineCache::default);
+    CACHE.page(path, archive, limit, before, turns)
 }
 
 #[derive(Clone, Copy)]
@@ -617,7 +663,10 @@ fn read_branch(file_path: &str, image_target: Option<ImageTarget<'_>>) -> Result
         return Err(format!("会话文件不存在：{file_path}"));
     }
     let file = std::fs::File::open(path).map_err(|e| format!("读取会话文件失败：{e}"))?;
-    let mut reader = BufReader::new(file);
+    parse_branch(BufReader::new(file), image_target)
+}
+
+fn parse_branch(mut reader: impl BufRead, image_target: Option<ImageTarget<'_>>) -> Result<SessionBranch, String> {
     let mut session_id = String::new();
     let mut cwd = String::new();
     let mut entries = HashMap::<String, BranchEntry>::new();
@@ -765,7 +814,11 @@ pub(crate) fn read_session_stats(file_path: &str) -> Option<Value> {
 }
 
 fn project_session(file_path: &str, with_items: bool) -> Result<History, String> {
-    let SessionBranch { session_id, cwd, messages, todos, branch_model } = read_branch(file_path, None)?;
+    Ok(project_branch(read_branch(file_path, None)?, with_items))
+}
+
+fn project_branch(branch: SessionBranch, with_items: bool) -> History {
+    let SessionBranch { session_id, cwd, messages, todos, branch_model } = branch;
     let mut items: Vec<Value> = Vec::new();
     let mut assistant_tool_index: Vec<(String, usize)> = Vec::new();
     let mut stats = SessionStats::default();
@@ -869,7 +922,7 @@ fn project_session(file_path: &str, with_items: bool) -> Result<History, String>
         }
     }
 
-    Ok(History { session_id, cwd, items, stats, todos, branch_model, acp_state: None })
+    History { session_id, cwd, items, stats, todos, branch_model, acp_state: None }
 }
 
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
@@ -899,8 +952,12 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
     if archive_path.trim().is_empty() || !path.is_file() {
         return Err(format!("会话归档不存在：{archive_path}"));
     }
-    let raw = std::fs::read_to_string(path).map_err(|e| format!("读取会话归档失败：{e}"))?;
-    let payload: Value = serde_json::from_str(&raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
+    let raw = std::fs::read(path).map_err(|e| format!("读取会话归档失败：{e}"))?;
+    parse_acp(&raw)
+}
+
+fn parse_acp(raw: &[u8]) -> Result<History, String> {
+    let payload: Value = serde_json::from_slice(raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
     let messages = payload.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let session_id = payload.get("acpSessionId").and_then(Value::as_str).unwrap_or_default().to_owned();
 
@@ -1072,6 +1129,59 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-{}", std::process::id(), name));
         fs::create_dir_all(&dir).unwrap();
         dir.join("session.jsonl")
+    }
+
+    #[test]
+    fn switching_reuses_pi_and_acp_projections_but_rebuilds_pages_and_evicts_oldest() {
+        let cache = TimelineCache::default();
+        let pi = temp_file("switch");
+        let acp = pi.with_file_name("archive.json");
+        let third = pi.with_file_name("third.jsonl");
+        let first = json!({"type":"message","id":"a","message":{"role":"user","content":"first"}});
+        let reply = json!({"type":"message","id":"b","parentId":"a","message":{
+            "role":"assistant","provider":"provider","model":"model","content":"reply"}});
+        fs::write(&pi, format!("{first}\n{reply}")).unwrap();
+        fs::write(&acp, json!({"thinkingLevel":"high","messages":[{"role":"user","text":"archive"}]}).to_string()).unwrap();
+        fs::write(&third, first.to_string()).unwrap();
+        let open = |file: &Path, limit| cache.page(file.to_str().unwrap(), file == acp, Some(limit), None, None).unwrap();
+        let current = || Arc::clone(&cache.recent.lock().unwrap().last().unwrap().history);
+        assert_eq!(open(&pi, 1)["start"], 1);
+        let original = current();
+        let archive = open(&acp, 1);
+        let archived = current();
+        let all = open(&pi, 2);
+        assert!(Arc::ptr_eq(&original, &current()));
+        assert_eq!(all["items"][0]["text"], "first");
+        assert_eq!(all["branchModel"]["id"], "model");
+        assert_eq!(open(&acp, 1), archive);
+        assert!(Arc::ptr_eq(&archived, &current()));
+        open(&third, 1);
+        open(&acp, 1);
+        assert!(Arc::ptr_eq(&archived, &current()));
+        assert_eq!(open(&pi, 2), all);
+        assert!(!Arc::ptr_eq(&original, &current()));
+        fs::remove_dir_all(pi.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn reopening_checks_equal_length_edits_appends_and_missing_files() {
+        let cache = TimelineCache::default();
+        let file = temp_file("switch-edit");
+        let path = file.to_str().unwrap();
+        let open = || cache.page(path, false, None, None, None);
+        let raw = json!({"type":"message","id":"a","message":{"role":"user","content":"first"}}).to_string();
+        fs::write(&file, &raw).unwrap();
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(open().unwrap()["items"][0]["text"], "first");
+        let edited = raw.replace("first", "other");
+        fs::write(&file, &edited).unwrap();
+        fs::File::options().write(true).open(&file).unwrap().set_modified(modified).unwrap();
+        assert_eq!(open().unwrap()["items"][0]["text"], "other");
+        let tail = json!({"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"next"}});
+        fs::write(&file, format!("{edited}\n{tail}")).unwrap();
+        assert_eq!(open().unwrap()["total"], 2);
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
+        assert!(open().is_err());
     }
 
     #[test]

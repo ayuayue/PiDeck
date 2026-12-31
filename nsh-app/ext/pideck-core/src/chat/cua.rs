@@ -11,15 +11,23 @@ use std::sync::{
 };
 use std::time::Duration;
 
+mod apps;
+mod controls;
 mod hotkey;
 mod overlay;
 mod overlay_state;
+mod policy;
+mod preference;
+pub use apps::computer_apps;
 use overlay_state::{OverlayPalette, disable_runtime, overlay_snapshot};
+use policy::{Policy, Rule};
+pub use preference::computer_settings;
+#[cfg(windows)]
+use preference::emergency_stop;
+pub(super) use preference::permit;
 
 // Never hold the registry lock while cancelling jobs or releasing the last hotkey lease.
-fn emergency_stop() {
-    // Publish cancellation before touching any session lock; cleanup may wait for a driver.
-    EMERGENCY_EPOCH.fetch_add(1, Ordering::AcqRel);
+fn retire_expired() {
     let engines = super::runtime_slot().lock().unwrap().runtimes.clone();
     let mut retired = Vec::new();
     for engine in engines {
@@ -84,20 +92,24 @@ pub(super) struct Session {
     epoch: u64,
     generation: u64,
     local_turn: bool,
+    policy: Arc<Policy>,
+    auto_scrolls: u8,
     job: Option<Job>,
     driver: Option<Driver>,
     apps: Value,
+    controls: Option<controls::Snapshot>,
     preview: Option<(String, String)>,
-    hotkey: Option<hotkey::Lease>,
+    hotkey: bool,
     overlay: Option<overlay::Lease>,
     palette: OverlayPalette,
     grant: Vec<Value>,
+    browse_remaining: Option<u8>,
     scroll: Option<ScrollGrant>,
     recent: std::collections::VecDeque<Value>,
 }
 
 impl Session {
-    // Bind permission to enable time, not request time: a queued request must not
+    // Bind permission to the local turn, not request time: a queued request must not
     // inherit a new epoch while emergency_stop is waiting for another session.
     fn expired(&self) -> bool {
         self.enabled && self.epoch != EMERGENCY_EPOCH.load(Ordering::Acquire)
@@ -111,17 +123,82 @@ impl Session {
         self.recent.truncate(6);
     }
 
-    pub(super) fn begin(&mut self, desktop: bool) {
-        self.stop();
-        self.local_turn = desktop && self.enabled;
+    pub(super) fn begin(&mut self, permit: Option<preference::Permit>) {
+        *self = Self::default();
+        if let Some(permit) = permit {
+            self.epoch = permit.epoch;
+            self.palette = permit.palette;
+            self.hotkey = permit.hotkey;
+            self.policy = permit.policy;
+            self.auto_scrolls = 3;
+            self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
+            self.enabled = true;
+            self.local_turn = true;
+        }
+    }
+
+    fn authorize(
+        &mut self,
+        action: &Action,
+    ) -> Result<(bool, Option<Value>, Option<ScrollStep>), String> {
+        let rule = action
+            .identity
+            .as_ref()
+            .and_then(|app| self.policy.rule(app));
+        if rule == Some(Rule::Block) {
+            return Err("目标应用不可用".into());
+        }
+        let repeat = self.hotkey && rule.is_none();
+        let read = action.read_target().filter(|_| repeat);
+        let step = action.scroll_step().filter(|_| repeat);
+        let mut automatic = self.automatic(read.as_ref(), step.as_ref());
+        if !automatic && repeat && self.policy.auto_read {
+            automatic = match action.command["do"].as_str() {
+                Some("apps") => true,
+                Some("tree") => action.identity.as_ref().is_some_and(valid_caption),
+                Some("scroll") if step.is_some() && self.auto_scrolls > 0 => {
+                    self.auto_scrolls -= 1;
+                    true
+                }
+                _ => false,
+            };
+        }
+        Ok((automatic, read, step))
+    }
+
+    fn automatic(&mut self, read: Option<&Value>, step: Option<&ScrollStep>) -> bool {
+        let granted_read = read.is_some_and(|w| self.grant.contains(w));
+        if let Some(remaining) = &mut self.browse_remaining {
+            if granted_read {
+                return true;
+            }
+            if *remaining > 0 && step.is_some_and(|s| self.grant.contains(&s.window)) {
+                *remaining -= 1;
+                return true;
+            }
+            // Leaving the selected windows or requesting any other operation ends browsing.
+            self.browse_remaining = None;
+        }
+        if let Some(grant) = &mut self.scroll {
+            if step.is_some_and(|s| grant.consume(s)) {
+                return true;
+            }
+            if read != Some(&grant.step.window) {
+                self.scroll = None;
+            }
+        }
+        granted_read
     }
 
     pub(super) fn stop(&mut self) {
         self.local_turn = false;
+        self.overlay = None;
         self.grant.clear();
+        self.browse_remaining = None;
         self.scroll = None;
         self.job = None;
         self.apps = Value::Null;
+        self.controls = None;
         self.driver = None;
     }
 
@@ -145,9 +222,10 @@ impl Session {
         if self.expired() {
             return json!({"enabled":false});
         }
-        json!({"enabled":self.enabled, "hotkey":self.hotkey.is_some(), "recent":self.recent,
-            "overlay":self.overlay.is_some(),
+        json!({"enabled":self.enabled, "hotkey":self.hotkey, "recent":self.recent,
+            "overlay":self.local_turn.then_some(self.overlay.is_some()),
             "grant":self.grant.first().map(window_label),
+            "browseRemaining":self.browse_remaining,
             "grantedWindows":self.grant.iter().map(window_option).collect::<Vec<_>>(),
             "scroll":self.scroll.as_ref().map(|g|json!({"target":window_label(&g.step.window),
                 "window":g.step.window["window"],"remaining":g.remaining,"step":scroll_label(g.step.dy)})),
@@ -171,28 +249,13 @@ impl Session {
             return Err("电脑操作已紧急停止".into());
         }
         match body["action"].as_str() {
-            Some("enable") => {
-                if !self.enabled {
-                    self.epoch = EMERGENCY_EPOCH.load(Ordering::Acquire);
-                    self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
-                }
-                if self.hotkey.is_none() {
-                    self.hotkey = hotkey::Lease::acquire().ok();
-                }
-                self.enabled = true;
-                if self.overlay.is_none() {
-                    self.palette = OverlayPalette::parse(&body["palette"]).unwrap_or_default();
-                    self.overlay = overlay::acquire().ok();
-                }
-            }
             Some("revoke") => {
                 let grant = std::mem::take(&mut self.grant);
+                let browsing = self.browse_remaining.take().is_some();
                 let cancelled = self.job.as_ref().is_some_and(|job| {
-                    job.decision.is_none()
-                        && job
-                            .read_target
-                            .as_ref()
-                            .is_some_and(|target| grant.contains(target))
+                    let reading = job.read_target.as_ref().is_some_and(|w| grant.contains(w));
+                    let scrolling = browsing && job.automatic && job.scroll_step.is_some();
+                    job.decision.is_none() && (reading || scrolling)
                 });
                 if cancelled && let Some(job) = self.job.take() {
                     self.record(&job, "已取消", None);
@@ -209,17 +272,15 @@ impl Session {
                     self.record(&job, "已取消", None);
                 }
             }
-            Some("disable") => {
-                self.detach();
-            }
-            Some("allow" | "allowTree" | "allowScroll" | "deny") => {
+            Some("allow" | "allowTree" | "allowBrowse" | "allowScroll" | "deny") => {
                 let job = self
                     .job
                     .as_mut()
                     .filter(|j| j.id == body["id"])
                     .ok_or("操作已过期")?;
-                let grant = if body["action"] == "allowTree" {
-                    if self.hotkey.is_none() {
+                let browse = body["action"] == "allowBrowse";
+                let grant = if browse || body["action"] == "allowTree" {
+                    if !self.hotkey {
                         return Err("紧急停止快捷键不可用".into());
                     }
                     let current = job
@@ -231,7 +292,7 @@ impl Session {
                     None
                 };
                 let scroll = if body["action"] == "allowScroll" {
-                    if self.hotkey.is_none() {
+                    if !self.hotkey {
                         return Err("紧急停止快捷键不可用".into());
                     }
                     Some(ScrollGrant {
@@ -248,6 +309,10 @@ impl Session {
                     .map_err(|_| "操作已取消")?;
                 if let Some(grant) = grant {
                     self.grant = grant;
+                    self.browse_remaining = browse.then_some(3);
+                    if browse {
+                        self.scroll = None;
+                    }
                 }
                 if scroll.is_some() {
                     self.scroll = scroll;
@@ -391,6 +456,7 @@ struct Action {
     command: Value,
     prompt: Value,
     identity: Option<Value>,
+    check: Option<controls::Check>,
 }
 
 impl Action {
@@ -585,6 +651,7 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
         command,
         prompt,
         identity,
+        check: None,
     })
 }
 
@@ -592,6 +659,7 @@ fn run(
     driver: &mut Option<Driver>,
     dir: &Path,
     action: Action,
+    policy: &Policy,
     stopped: &dyn Fn() -> bool,
     progress: &dyn Fn(String),
 ) -> Result<(Value, Option<Vec<u8>>), String> {
@@ -606,33 +674,69 @@ fn run(
         progress(String::new());
     }
     let driver = driver.as_mut().unwrap();
-    if let Some(identity) = action.identity {
+    if let Some(identity) = &action.identity {
         progress("正在核对窗口身份和标题".into());
         let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
-        if target(&apps, action.command["window"].as_u64().unwrap()).as_ref() != Some(&identity) {
+        if policy.rule(identity) == Some(Rule::Block)
+            || target(&apps, action.command["window"].as_u64().unwrap()).as_ref() != Some(identity)
+        {
             return Err("目标窗口已变化，请重新获取应用列表".into());
+        }
+        if let Some(check) = &action.check {
+            progress("正在核对控件是否变化".into());
+            let (tree, _) = driver.call(&check.query, stopped)?;
+            check.verify(&action.command, &identity["title"], &tree)?;
         }
     }
     if stopped() {
         return Err("操作已停止".into());
     }
     progress("正在等待应用响应".into());
-    let (mut result, bytes) = driver.call(&action.command, stopped)?;
-    if action.command["do"] == "scroll" {
-        // v3 echoes the control under the pointer, including its text. Scrolling
-        // is not approval to read it, even when the user allows repeated steps.
-        if result["did"] != "scrolled" {
-            return Err("驱动未确认滚动".into());
+    let (result, bytes) = driver.call(&action.command, stopped)?;
+    model_reply(
+        action.command["do"].as_str().unwrap_or_default(),
+        result,
+        bytes,
+    )
+}
+
+// A v3 action can include field values, focus, other windows and even a screenshot.
+// Approval covers the action, not a new read. Construct receipts from known values only.
+fn model_reply(
+    verb: &str,
+    result: Value,
+    bytes: Option<Vec<u8>>,
+) -> Result<(Value, Option<Vec<u8>>), String> {
+    let did = result["did"].as_str().unwrap_or_default();
+    let receipt = match verb {
+        "screenshot" if bytes.is_some() => return Ok((result, bytes)),
+        "apps" | "tree" | "status" => result,
+        "scroll" if did == "scrolled" => json!({"did":"scrolled"}),
+        "click" if did == "clicked" => json!({"did":"clicked"}),
+        "type" if matches!(did, "replaced" | "typed" | "added at the end") => {
+            let arrived = match result["arrived"].as_str() {
+                Some("yes") => "yes",
+                Some("changed") => "changed",
+                _ => "unknown",
+            };
+            json!({"did":did, "arrived":arrived})
         }
-        return Ok((json!({"did":"scrolled"}), None));
-    }
-    if action.command["do"] == "apps" {
-        result["apps"]
-            .as_array_mut()
-            .ok_or("驱动没有返回窗口列表")?
-            .retain(eligible);
-    }
-    Ok((result, bytes))
+        "press" | "key" | "close_menu" if !did.is_empty() => {
+            let status = match did {
+                "pressed" | "opened" | "closed" | "selected" => did,
+                "nothing: no menu is open in a window of its own" => "no open menu",
+                _ if did.starts_with("sent ") => "sent",
+                _ => "handled",
+            };
+            let mut receipt = json!({"did":status});
+            if result["slow"] == true {
+                receipt["slow"] = json!(true);
+            }
+            receipt
+        }
+        _ => return Err("无法确认驱动结果，请先核对窗口，不要重复操作".into()),
+    };
+    Ok((receipt, None))
 }
 
 fn reply(pipe: &Mutex<Option<ChildStdin>>, id: &Value, value: String) {
@@ -673,7 +777,7 @@ pub(super) fn handle(
     let cancelled = Arc::new(AtomicBool::new(false));
     let setup = (|| -> Result<_, String> {
         if !allowed {
-            return Err("请在桌面开启电脑操作后重新发送消息".into());
+            return Err("请在「设置 → 通用」开启电脑操作后重新发送消息".into());
         }
         if raw.len() > 16384 {
             return Err("请求过长".into());
@@ -692,24 +796,9 @@ pub(super) fn handle(
             return Err("请等待上一项电脑操作结束".into());
         }
         let mut action = prepare(&request, &session.apps)?;
-        let read_target = action.read_target().filter(|_| session.hotkey.is_some());
+        action.bind_control(session.controls.as_ref())?;
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
-        let scroll_step = action.scroll_step().filter(|_| session.hotkey.is_some());
-        let automatic = read_target
-            .as_ref()
-            .is_some_and(|w| session.grant.contains(w))
-            || scroll_step
-                .as_ref()
-                .is_some_and(|step| session.scroll.as_mut().is_some_and(|g| g.consume(step)));
-        // Never resume a series after switching the operation or the window.
-        if session
-            .scroll
-            .as_ref()
-            .is_some_and(|g| read_target.as_ref() != Some(&g.step.window))
-            && !(automatic && scroll_step.is_some())
-        {
-            session.scroll = None;
-        }
+        let (automatic, read_target, scroll_step) = session.authorize(&action)?;
         action.prompt["canAllowScroll"] = json!(scroll_step.is_some());
         if !automatic && let Some(current) = &read_target {
             action.prompt["otherWindows"] = json!(
@@ -727,6 +816,9 @@ pub(super) fn handle(
         } else {
             Some(tx)
         };
+        if session.overlay.is_none() {
+            session.overlay = overlay::acquire().ok();
+        }
         session.job = Some(Job {
             id: token.clone(),
             highlight: (!automatic).then(|| action.highlight()).flatten(),
@@ -739,10 +831,15 @@ pub(super) fn handle(
             progress: None,
             cancelled: cancelled.clone(),
         });
-        Ok((action, session.driver.take(), session.epoch))
+        Ok((
+            action,
+            session.driver.take(),
+            session.epoch,
+            session.policy.clone(),
+        ))
     })();
     drop(shared);
-    let (action, mut driver, emergency_epoch) = match setup {
+    let (action, mut driver, emergency_epoch, policy) = match setup {
         Ok(pair) => pair,
         Err(error) => {
             reply(pipe, &id, json!({"error":error}).to_string());
@@ -757,9 +854,10 @@ pub(super) fn handle(
                 || EMERGENCY_EPOCH.load(Ordering::Acquire) != emergency_epoch
         };
         let apps = action.command["do"] == "apps";
+        let query = (action.command["do"] == "tree").then(|| action.command.clone());
         let decision = rx.recv_timeout(Duration::from_secs(90));
-        let result = match decision {
-            Ok(true) => run(&mut driver, &dir, action, &stopped, &|message| {
+        let mut result = match decision {
+            Ok(true) => run(&mut driver, &dir, action, &policy, &stopped, &|message| {
                 if let Some(job) = state
                     .lock()
                     .unwrap()
@@ -774,6 +872,18 @@ pub(super) fn handle(
             Ok(false) => Err("用户拒绝了操作，请停止，不要重试".into()),
             Err(mpsc::RecvTimeoutError::Timeout) => Err("操作已取消或审批超时".into()),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err("操作已取消".into()),
+        };
+        let mut local_apps = None;
+        if apps {
+            result = result.and_then(|(mut raw, _)| {
+                let visible = policy.list(&mut raw)?;
+                local_apps = Some(raw);
+                Ok((visible, None))
+            });
+        }
+        let controls = match (query, &mut result) {
+            (Some(query), Ok((tree, _))) => Some(controls::Snapshot::capture(query, &token, tree)),
+            _ => None,
         };
         let mut shared = state.lock().unwrap();
         let session = shared
@@ -791,20 +901,34 @@ pub(super) fn handle(
                 Ok(true) if job.automatic => "自动读取",
                 Ok(true) => "已完成",
             };
-            let hint = result
-                .as_ref()
-                .err()
-                .filter(|e| e.starts_with("电脑操作驱动"));
+            let hint = result.as_ref().err().filter(|e| {
+                e.starts_with("电脑操作驱动")
+                    || matches!(
+                        e.as_str(),
+                        controls::CHANGED
+                            | "目标窗口已变化，请重新获取应用列表"
+                            | "其他会话正在操作电脑，请稍后重试"
+                            | "无法确认驱动结果，请先核对窗口，不要重复操作"
+                    )
+            });
             session.record(&job, outcome, hint);
+            // Keep the final step revocable until the driver has returned.
+            if session.browse_remaining == Some(0) {
+                session.browse_remaining = None;
+            }
             if session.scroll.as_ref().is_some_and(|g| g.remaining == 0) {
                 session.scroll = None;
             }
             match result {
                 Ok((value, bytes)) => {
-                    if apps {
+                    if let Some(local_apps) = local_apps {
                         session.grant.clear();
+                        session.browse_remaining = None;
                         session.scroll = None;
-                        session.apps = value.clone();
+                        session.apps = local_apps;
+                    }
+                    if apps || controls.is_some() {
+                        session.controls = controls;
                     }
                     session.driver = driver;
                     let png = bytes.map(|data| BASE64_STANDARD.encode(data));
@@ -835,6 +959,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn actions_never_grant_a_read_or_screenshot() {
+        for (verb, did, expected) in [
+            ("press", "opened", json!({"did":"opened"})),
+            ("key", "sent Private", json!({"did":"sent"})),
+            ("click", "clicked", json!({"did":"clicked"})),
+            ("scroll", "scrolled", json!({"did":"scrolled"})),
+            ("close_menu", "Private", json!({"did":"handled"})),
+            ("type", "typed", json!({"did":"typed","arrived":"unknown"})),
+        ] {
+            let raw = json!({"did":did,"element":{"value":"Private"},"focus":"Private",
+                "arrived":"Private","surroundings":"Private","screenshot":{"mimeType":"image/png"}});
+            assert_eq!(
+                model_reply(verb, raw, Some(vec![1])).unwrap(),
+                (expected, None)
+            );
+            assert!(model_reply(verb, json!({}), None).is_err());
+        }
+        let tree = json!({"elements":[{"value":"authorized"}]});
+        assert_eq!(
+            model_reply("tree", tree.clone(), Some(vec![1])).unwrap(),
+            (tree, None)
+        );
+        assert!(model_reply("screenshot", json!({}), None).is_err());
+    }
+
+    #[test]
     fn only_listed_windows_and_exact_action_fields() {
         let apps = json!({"apps":[
             {"pid":999999999,"app":"Demo", "windows":[{"window":1,"title":"Demo"}]},
@@ -861,6 +1011,56 @@ mod tests {
             check("screenshot", json!({"window":1})).unwrap().command["size"],
             960
         );
+    }
+
+    #[test]
+    fn automatic_policy_requires_hotkey_and_never_approves_sensitive_actions() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","bundle":"DEMO.EXE","windows":[{"window":1,"title":"Demo"}]}]});
+        let mut session = Session::default();
+        session.begin(Some(preference::Permit {
+            policy: Arc::new(Policy::parse(json!({"autoRead":true,"rules":{}})).unwrap()),
+            hotkey: true,
+            ..Default::default()
+        }));
+        for (verb, args, expected) in [
+            ("apps", json!({}), true),
+            ("tree", json!({"window":1,"role":"Button"}), true),
+            ("screenshot", json!({"window":1}), false),
+            (
+                "type",
+                json!({"window":1,"label":"Name","text":"abc"}),
+                false,
+            ),
+            ("key", json!({"window":1,"key":"End"}), false),
+            ("press", json!({"window":1,"label":"Save"}), false),
+            ("click", json!({"window":1,"x":2,"y":3}), false),
+            (
+                "scroll",
+                json!({"window":1,"dy":96,"mayDisturb":true}),
+                false,
+            ),
+            ("scroll", json!({"window":1,"dx":96}), false),
+        ] {
+            let action = prepare(&json!({"verb":verb,"args":args}), &apps).unwrap();
+            assert_eq!(session.authorize(&action).unwrap().0, expected);
+            session.hotkey = false;
+            assert_eq!(session.authorize(&action).unwrap(), (false, None, None));
+            session.hotkey = true;
+        }
+        let scroll = prepare(&json!({"verb":"scroll","args":{"window":1,"dy":96}}), &apps).unwrap();
+        for allowed in [true, true, true, false] {
+            assert_eq!(session.authorize(&scroll).unwrap().0, allowed);
+        }
+        for rule in ["ask", "block"] {
+            session.policy = Arc::new(
+                Policy::parse(json!({"autoRead":true,"rules":{"demo.exe":rule}})).unwrap(),
+            );
+            if rule == "ask" {
+                assert_eq!(session.authorize(&scroll).unwrap(), (false, None, None));
+            } else {
+                assert!(session.authorize(&scroll).is_err());
+            }
+        }
     }
 
     #[test]
@@ -914,15 +1114,47 @@ mod tests {
     }
 
     #[test]
-    fn revoking_the_last_scroll_cancels_it_without_revoking_reads() {
+    fn browsing_stops_at_unselected_windows_or_other_operations() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","windows":[
+            {"window":1,"title":"Same"},{"window":2,"title":"Same"}]}]});
+        let window = target(&apps, 1).unwrap();
+        let step = ScrollStep {
+            window: window.clone(),
+            dy: 96,
+        };
+        for (verb, args) in [
+            ("tree", json!({"window":2})),
+            ("tree", json!({"window":1,"role":"Button"})),
+            ("scroll", json!({"window":2,"dy":96})),
+            ("scroll", json!({"window":1,"dy":96,"mayDisturb":true})),
+            ("screenshot", json!({"window":1})),
+            ("click", json!({"window":1,"x":2,"y":3})),
+            ("key", json!({"window":1,"key":"Enter"})),
+            ("type", json!({"window":1,"label":"Name","text":"Test"})),
+        ] {
+            let mut session = Session {
+                grant: vec![window.clone()],
+                browse_remaining: Some(3),
+                ..Session::default()
+            };
+            let action = prepare(&json!({"verb":verb,"args":args}), &apps).unwrap();
+            assert!(
+                !session.automatic(action.read_target().as_ref(), action.scroll_step().as_ref())
+            );
+            assert!(session.browse_remaining.is_none());
+            assert!(session.automatic(Some(&window), None));
+            assert!(!session.automatic(None, Some(&step)));
+        }
+    }
+
+    fn last_scroll() -> Session {
         let window = json!({"window":1,"pid":999999999,"app":"Demo","title":"Document"});
         let step = ScrollStep {
             window: window.clone(),
             dy: 96,
         };
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let mut session = Session {
-            grant: vec![window.clone()],
+        Session {
+            grant: vec![window],
             scroll: Some(ScrollGrant {
                 step: step.clone(),
                 remaining: 0,
@@ -937,10 +1169,30 @@ mod tests {
                 scroll_step: Some(step),
                 automatic: true,
                 progress: None,
-                cancelled: cancelled.clone(),
+                cancelled: Arc::default(),
             }),
             ..Session::default()
-        };
+        }
+    }
+
+    #[test]
+    fn revoking_browsing_cancels_even_the_final_step() {
+        let mut session = last_scroll();
+        session.scroll = None;
+        session.browse_remaining = Some(0);
+        let cancelled = session.job.as_ref().unwrap().cancelled.clone();
+        session.control(&json!({"action":"revoke"})).unwrap();
+        assert!(cancelled.load(Ordering::Acquire));
+        assert!(session.job.is_none() && session.browse_remaining.is_none());
+        assert!(session.grant.is_empty());
+        assert_eq!(session.recent[0]["outcome"], "已取消");
+    }
+
+    #[test]
+    fn revoking_the_last_scroll_cancels_it_without_revoking_reads() {
+        let mut session = last_scroll();
+        let window = session.scroll.as_ref().unwrap().step.window.clone();
+        let cancelled = session.job.as_ref().unwrap().cancelled.clone();
         session.control(&json!({"action":"revokeScroll"})).unwrap();
         assert!(cancelled.load(Ordering::Acquire));
         assert!(session.job.is_none() && session.scroll.is_none());
@@ -1041,15 +1293,14 @@ mod tests {
             grant,
             ..Session::default()
         };
-        session.begin(true);
+        session.begin(Some(Default::default()));
         assert!(session.grant.is_empty());
     }
 
     #[test]
     fn emergency_invalidates_old_permissions_before_session_cleanup() {
         let mut session = Session::default();
-        session.control(&json!({"action":"enable"})).unwrap();
-        session.begin(true);
+        session.begin(Some(Default::default()));
         session.preview = Some(("old".into(), "private".into()));
         // Simulate a session still waiting for cleanup without stopping parallel tests.
         session.epoch = session.epoch.wrapping_sub(1);
@@ -1059,7 +1310,7 @@ mod tests {
                 .control(&json!({"action":"preview","id":"old"}))
                 .is_err()
         );
-        session.control(&json!({"action":"enable"})).unwrap();
+        assert!(session.control(&json!({"action":"enable"})).is_err());
         assert!(!session.expired() && !session.local_turn && session.preview.is_none());
     }
 
@@ -1130,14 +1381,13 @@ mod tests {
         let mut s = state.lock().unwrap();
         let session = s.computer.as_mut().unwrap();
         assert!(session.job.is_none());
-        session.control(&json!({"action":"enable"})).unwrap();
-        session.begin(false);
+        session.begin(None);
         drop(s);
         offer();
         let mut s = state.lock().unwrap();
         let session = s.computer.as_mut().unwrap();
         assert!(session.job.is_none());
-        session.begin(true);
+        session.begin(Some(Default::default()));
         s.planning = true;
         drop(s);
         offer();
@@ -1166,7 +1416,7 @@ mod tests {
                 .control(&json!({"action":"preview","id":"stale"}))
                 .is_err()
         );
-        session.control(&json!({"action":"disable"})).unwrap();
+        drop(session.detach());
         assert!(cancel.load(Ordering::Acquire));
         assert!(session.preview.is_none() && session.recent.is_empty() && !session.enabled);
     }

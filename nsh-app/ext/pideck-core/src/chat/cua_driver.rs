@@ -21,7 +21,7 @@ impl Drop for Process {
 }
 
 type Answer = (Value, Option<Vec<u8>>);
-// 外层错误表示连接不可复用；内层错误是驱动的完整 failure JSON。
+// 外层错误表示连接不可复用；内层错误只保留可安全展示的失败原因。
 type Reply = io::Result<Result<Answer, String>>;
 
 struct Client {
@@ -31,6 +31,23 @@ struct Client {
 }
 
 pub(super) struct Driver(Option<Client>);
+
+pub fn computer_driver(dir: &Path, body: &Value) -> Result<Value, String> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let action = body["action"].as_str().ok_or("缺少驱动操作")?;
+        if !matches!(action, "status" | "install" | "test") {
+            return Err("不支持的驱动操作".into());
+        }
+        let state = windows::manage(dir, action);
+        Ok(serde_json::json!({"version": wire::VERSION, "state": state}))
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (dir, body);
+        Err("电脑操作目前仅支持 Windows x64".into())
+    }
+}
 
 #[cfg(not(windows))]
 pub(super) fn start(_: &Path, _: &dyn Fn() -> bool, _: &dyn Fn(String)) -> Result<Driver, String> {
@@ -252,7 +269,18 @@ mod wire {
                 }
             }
             FAILURE if value["code"].is_string() && value["message"].is_string() => {
-                return Ok(Err(value.to_string()));
+                // Even the message may quote field values, app names or window titles.
+                let reason = match value["code"].as_str() {
+                    Some("no_focus") => "焦点不在指定控件上，未发送按键",
+                    Some("unsupported") => "目标不支持此操作，优先使用控件操作",
+                    Some("no_match" | "gone") => "目标已变化或未找到，请重新确认窗口和控件",
+                    Some("no_action" | "disabled") => "控件不可用或不支持按下",
+                    Some("may_disturb") => "操作可能打断用户，需要明确授权",
+                    Some("not_typed") => "无法确认文字已输入，请先核对内容",
+                    Some("stopped") => "操作已停止",
+                    _ => "操作失败，请核对窗口状态，不要重复操作",
+                };
+                return Ok(Err(format!("电脑操作驱动：{reason}")));
             }
             ANSWER => {
                 let info = value.get("screenshot").unwrap_or(&value);
@@ -339,6 +367,24 @@ mod windows {
         Ok(system)
     }
 
+    // Another session (or an offline install) can populate the cache during download.
+    // MoveFileW, unlike std::fs::rename on Windows, never replaces the destination.
+    pub(super) fn publish(tmp: &Path, exe: &Path) -> io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+        let wide = |path: &Path| {
+            path.as_os_str()
+                .encode_wide()
+                .chain([0])
+                .collect::<Vec<_>>()
+        };
+        let (src, dst) = (wide(tmp), wide(exe));
+        if unsafe { MoveFileW(src.as_ptr(), dst.as_ptr()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     fn install(
         exe: &Path,
         stopped: &dyn Fn() -> bool,
@@ -365,7 +411,12 @@ mod windows {
             if stopped() {
                 return Err(STOPPED.into());
             }
-            fs::rename(&tmp, exe).map_err(|_| "无法安装驱动，请检查目录权限和文件占用")?;
+            if let Err(e) = publish(&tmp, exe) {
+                if e.kind() != io::ErrorKind::AlreadyExists {
+                    return Err("无法安装驱动，请检查目录权限和文件占用".into());
+                }
+                let _ = fs::remove_file(&tmp);
+            }
             check(exe)
         })();
         if result.is_err() {
@@ -374,12 +425,45 @@ mod windows {
         result
     }
 
-    pub(super) fn launch(
+    fn folder() -> PathBuf {
+        Path::new("computer-use").join(wire::VERSION)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn manage(dir: &Path, action: &str) -> &'static str {
+        let cached = dir.join(folder()).canonicalize().and_then(|folder| {
+            let exe = folder.join(ASSET);
+            verified(&exe).map(|file| file.map(|f| (exe, f)))
+        });
+        let cached = match cached {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            other => other,
+        };
+        match cached {
+            Ok(None) if action == "install" => match prepare(dir, &|| false, &|_| {}) {
+                Ok(_) => "installed",
+                Err(_) => "installFailed",
+            },
+            Ok(None) => "missing",
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => "invalid",
+            Err(_) => "unreadable",
+            Ok(Some((exe, file))) if action == "test" => {
+                // HELLO only. Never enter the first-use download path or send a desktop request.
+                match spawn(&exe, file).and_then(|process| Driver::connect(process, &|| false)) {
+                    Ok(_) => "ready",
+                    Err(_) => "startFailed",
+                }
+            }
+            Ok(Some(_)) => "installed",
+        }
+    }
+
+    fn prepare(
         state_dir: &Path,
         stopped: &dyn Fn() -> bool,
         progress: &dyn Fn(String),
-    ) -> Result<Process, String> {
-        let folder = Path::new("computer-use").join(wire::VERSION);
+    ) -> Result<(PathBuf, File), String> {
+        let folder = folder();
         let relative = folder.join(ASSET);
         let dir = state_dir.join(folder);
         let dir = fs::create_dir_all(&dir)
@@ -391,7 +475,7 @@ mod windows {
             return Err(STOPPED.into());
         }
         // 缓存也是离线安装入口；仅缺失时联网，不覆盖手动放置的错误版本。
-        let _verified = match verified(&exe) {
+        let file = match verified(&exe) {
             Ok(Some(file)) => file,
             Ok(None) => install(&exe, stopped, progress).map_err(|e| {
                 if e == STOPPED {
@@ -413,12 +497,25 @@ mod windows {
                 ));
             }
         };
+        Ok((exe, file))
+    }
+
+    pub(super) fn launch(
+        state_dir: &Path,
+        stopped: &dyn Fn() -> bool,
+        progress: &dyn Fn(String),
+    ) -> Result<Process, String> {
+        let (exe, file) = prepare(state_dir, stopped, progress)?;
         progress("正在启动驱动".into());
         if stopped() {
             return Err(STOPPED.into());
         }
+        spawn(&exe, file)
+    }
+
+    fn spawn(exe: &Path, _verified: File) -> Result<Process, String> {
         Command::new(exe)
-            .current_dir(dir)
+            .current_dir(exe.parent().ok_or("驱动目录无效")?)
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -468,8 +565,8 @@ mod tests {
     }
 
     #[test]
-    fn fragmented_png_and_answer_then_structured_failure() {
-        let failure = json!({"code":"stopped","message":"取消","typed":3});
+    fn fragmented_png_and_answer_then_sanitized_failure() {
+        let failure = json!({"code":"no_focus","message":"Private","focus":{"value":"Private"}});
         let bytes = [
             frame(0x85, 1, b"\x89PNG"),
             frame(5, 1, b"\r\n\x1a\n"),
@@ -483,7 +580,12 @@ mod tests {
         assert_eq!(value["screenshot"]["mimeType"], "image/png");
         assert_eq!(image.unwrap(), b"\x89PNG\r\n\x1a\n");
         let error = wire::receive(&mut input, 2).unwrap().unwrap_err();
-        assert_eq!(serde_json::from_str::<Value>(&error).unwrap(), failure);
+        assert_eq!(error, "电脑操作驱动：焦点不在指定控件上，未发送按键");
+        let unknown = frame(4, 3, br#"{"code":"Private","message":"Private"}"#);
+        let error = wire::receive(&mut unknown.as_slice(), 3)
+            .unwrap()
+            .unwrap_err();
+        assert!(!error.contains("Private"));
         assert!(input.is_empty());
     }
 
@@ -514,6 +616,38 @@ mod tests {
             io::ErrorKind::InvalidData
         );
         assert_eq!(input, b"!");
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn settings_check_is_offline_and_install_never_overwrites_an_existing_driver() {
+        let dir = std::env::temp_dir().join(format!("pideck-cua-{}", getrandom::u64().unwrap()));
+        let request = |action| computer_driver(&dir, &json!({"action": action}));
+        assert!(request("other").is_err());
+        for action in ["status", "test"] {
+            assert_eq!(
+                request(action).unwrap(),
+                json!({"version": wire::VERSION, "state": "missing"})
+            );
+        }
+        assert!(!dir.exists());
+        let folder = dir.join("computer-use").join(wire::VERSION);
+        std::fs::create_dir_all(&folder).unwrap();
+        let exe = folder.join(download::ASSET);
+        let tmp = folder.join("download.part");
+        std::fs::write(&tmp, b"offline").unwrap();
+        windows::publish(&tmp, &exe).unwrap();
+        std::fs::write(&tmp, b"new").unwrap();
+        assert_eq!(
+            windows::publish(&tmp, &exe).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        for action in ["status", "test", "install"] {
+            assert_eq!(request(action).unwrap()["state"], "invalid");
+        }
+        assert_eq!(std::fs::read(&exe).unwrap(), b"offline");
+        assert!(!dir.join("computer-use.enabled").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(windows)]

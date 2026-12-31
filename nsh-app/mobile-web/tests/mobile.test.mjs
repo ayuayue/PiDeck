@@ -49,6 +49,7 @@ async function fixture(t, options = {}) {
 		confirm: () => { authorized = true; return { ok: true }; },
 		ping: () => authorized ? { ok: true, scope: "one" } : 401,
 		logout: () => { authorized = false; return { ok: true }; },
+		tasks: () => ({ tasks: options.jobs || [] }),
 		sessions: ({ offset = 0, query = "", selected }) => {
 			const source = selected ? selected.map(ref => sessions.find(s => s.ref === ref)).filter(Boolean) : sessions;
 			const list = source.filter(s => s.title.includes(query));
@@ -136,6 +137,57 @@ test("扫码清除片段、核对、退出、手动配对，收藏只存 origin"
 	await click("请求配对");
 	await expect(page.getByText("012345")).toBeVisible();
 	assert.equal(calls("pair")[1].code, "00003333");
+});
+
+test("首页按结果和任务分组，跨页去重，打开成功后才已读，重载与搜索保留状态", async t => {
+	const jobs = [
+		{ ...sessions[0], status: "done" }, { ...sessions[2], status: "running" },
+		{ ...sessions[1], status: "waiting" }, { ...sessions[52], status: "failed" },
+		{ ...sessions[4], projectId: "p7", title: "别的项目", status: "running" },
+	];
+	const { page, api, button, click, shot } = await fixture(t, { jobs });
+	const group = name => page.getByRole("region", { name, exact: true });
+	const titles = name => group(name).locator(".session .clip");
+	await expect(titles("未读")).toHaveText([sessions[0].title, sessions[52].title]);
+	await expect(titles("进行中")).toHaveText([sessions[1].title, sessions[2].title]);
+	await expect(group("进行中")).toContainText("等待确认");
+	await expect(group("未读")).toContainText("回复中断");
+	await expect(button("别的项目")).toHaveCount(0);
+	for (const width of [320, 390, 760, 761]) {
+		await page.emulateMedia({ colorScheme: [390, 761].includes(width) ? "dark" : "light" });
+		await shot("inbox-" + width, width, width === 390 ? 844 : 640);
+		assert.ok(await page.locator(".rail").evaluate(el => el.scrollWidth === el.clientWidth));
+		assert.ok((await button("进行中").boundingBox()).height >= 44);
+	}
+	await page.setViewportSize({ width: 390, height: 844 });
+	await click("已读");
+	await expect(button("已读")).toHaveAttribute("aria-expanded", "false");
+	await click("已读");
+	await click("更多会话");
+	await expect(page.locator(".session")).toHaveCount(53);
+	const history = api.history;
+	api.history = () => 500;
+	await click(sessions[0].title);
+	await expect(button("重试")).toBeVisible();
+	await click("返回会话");
+	await expect(titles("未读")).toContainText([sessions[0].title]);
+	api.history = history;
+	await click(sessions[0].title);
+	await click("重试");
+	await expect(button("选择模型")).toBeEnabled();
+	await click("返回会话");
+	await expect(titles("未读")).toHaveText([sessions[52].title]);
+	await page.reload();
+	await expect(titles("未读")).toHaveText([sessions[52].title]);
+	await expect(titles("已读").first()).toHaveText(sessions[0].title);
+	jobs[1] = { ...jobs[1], status: "done", updatedAt: Date.now() };
+	await click("刷新会话");
+	await expect(titles("未读")).toContainText([sessions[2].title]);
+	await page.getByLabel("搜索会话").fill("登录");
+	await expect(page.locator(".session")).toHaveCount(1);
+	await expect(titles("未读")).toHaveText([sessions[2].title]);
+	await shot("inbox-search", 390, 355);
+	assert.doesNotMatch(await page.evaluate(() => localStorage["pideck.sessions"]), /列表页|更新移动端|记录 52|demo|Field Notes/);
 });
 
 test("收藏和最近访问可跨页筛选，只保存配对内引用并在退出时清除", async t => {
@@ -706,6 +758,10 @@ test("ACP 发送中返回，列表繁忙不打断任务或清空可用会话", a
 	api.sessions = list;
 	ack.resolve({ ok: true });
 	await expect(button("返回当前对话")).toContainText("回复已完成");
+	await expect(page.getByRole("region", { name: "未读" })).toContainText(sessions[1].title);
+	await click("返回当前对话");
+	await click("返回会话");
+	await expect(page.getByRole("region", { name: "已读" })).toContainText(sessions[1].title);
 	assert.equal(calls("send").length, 1);
 	assert.equal(calls("ping").length, 0);
 });

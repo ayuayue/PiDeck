@@ -20,9 +20,11 @@ export function ChatImages(props: {
   wb?: Workbench;
   remove?: (index: number) => void;
   toolPreview?: boolean;
+  imagesReady?: () => boolean;
   onError?: () => void;
 }) {
   const p = props.p;
+  const size = () => props.toolPreview ? { width: 168, height: 112 } : { width: 68, height: 56 };
   const localIndex = linkedSignal<number | null>(() => {
     void props.images;
     return null;
@@ -63,13 +65,15 @@ export function ChatImages(props: {
                 }}
                 hoverStyle={{ borderColor: p.brandBorder }}
               >
-                <Image
-                  src={src()}
-                  onError={props.onError}
-                  style={props.toolPreview
-                    ? { width: 168, height: 112, objectFit: "contain" }
-                    : { width: 68, height: 56, objectFit: "cover" }}
-                />
+                <If when={props.imagesReady?.() ?? true} else={<View style={size()} />}>
+                  {() => (
+                    <Image
+                      src={src()}
+                      onError={props.onError}
+                      style={{ ...size(), objectFit: props.toolPreview ? "contain" : "cover" }}
+                    />
+                  )}
+                </If>
               </View>
               <If when={!!props.remove}>
                 <View style={{ position: "absolute", top: 2, right: 2, borderRadius: 10, backgroundColor: p.paper }}>

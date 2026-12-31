@@ -964,21 +964,40 @@ export interface ComputerState {
   pending?: { id: string; title: string; detail: string; disturb: boolean; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
   running?: boolean;
   hotkey?: boolean;
-  overlay?: boolean;
+  overlay?: boolean | null;
   operation?: string | null;
   operationTarget?: string | null;
   scroll?: { target: string; window: number; remaining: number; step: string } | null;
   progress?: string | null;
   grant?: string | null;
   grantedWindows?: ComputerWindow[];
+  browseRemaining?: number | null;
   recent?: { id: string; title: string; target?: string | null; outcome: string; hint?: string | null }[];
   previewId?: string | null;
 }
 
+export interface ComputerPolicy {
+  autoRead: boolean;
+  rules: Record<string, "ask" | "block">;
+}
+
+export interface ComputerDriver {
+  version: string;
+  state: "missing" | "installed" | "ready" | "invalid" | "unreadable" | "installFailed" | "startFailed";
+}
+
+export interface ComputerPreference {
+  policy: ComputerPolicy;
+  policyError: boolean;
+  supported: boolean;
+  enabled: boolean;
+  hotkey: boolean;
+  saveFailed: boolean;
+}
+
 export type ComputerCommand =
-  | { action: "enable"; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }
   | { action: "disable" | "revoke" | "revokeScroll" }
-  | { action: "allowTree"; id: string; extraWindows?: number[] }
+  | { action: "allowTree" | "allowBrowse"; id: string; extraWindows?: number[] }
   | { action: "allow" | "allowScroll" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {
@@ -1159,6 +1178,9 @@ export interface PideckApi {
     options?: { backend?: string; provider?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
+  computerDriver(action: "status" | "install" | "test"): Promise<ComputerDriver>;
+  computerApps(): Promise<string[]>;
+  computerSettings(input: { enabled?: boolean; policy?: ComputerPolicy; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }): Promise<ComputerPreference>;
   chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp", streamingBehavior?: "steer"): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(runtimeId?: number, acpEngineId?: number): Promise<{ ok: boolean }>;
@@ -1350,6 +1372,9 @@ export const coreApi: PideckApi = {
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
       ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),
+  computerDriver: (action) => request<ComputerDriver>("settings.computerDriver", { action }),
+  computerApps: () => request<string[]>("settings.computerApps"),
+  computerSettings: (input) => request<ComputerPreference>("settings.computer", input),
   chatComputer: (runtimeId, command) => request<{ ok: true; image?: string }>("chat.computer", { runtimeId, ...command }),
   chatPoll: (since, runtimeId) =>
     request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),

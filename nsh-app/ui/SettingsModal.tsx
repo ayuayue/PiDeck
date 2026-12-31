@@ -3,6 +3,7 @@ import { dialogAnimation, tabTransition } from "./plugins/motion";
 import { computed, effect, Image, List, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Tab, Tabs } from "nsh/base";
 import { Toggle } from "./SettingsToggle";
+import { ComputerSettings } from "./ComputerUse";
 import { Application, FileDialog } from "nsh/desktop";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
@@ -1075,7 +1076,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
           {/* 通用 */}
           <If when={category() === "general"}>
-            <Scroll style={{ flex: 1, minHeight: 0 }}>
+            <Scroll testID="general-settings" style={{ flex: 1, minHeight: 0 }}>
               <View style={SETTINGS_PAGE}>
                 <View>
                   <SectionTitle p={p} title={tr("界面语言")} desc={tr("选择 PiDeck 的显示语言；跟随系统时使用系统语言，其他语言回退到英语。仅影响界面，不翻译会话内容。")} />
@@ -1183,6 +1184,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </View>
                   </View>
                 </View>
+
+                <ComputerSettings wb={wb} p={p} />
 
                 <View>
                   <SectionTitle

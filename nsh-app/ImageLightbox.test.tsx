@@ -29,6 +29,29 @@ test("会话直接点开第二张后，大图随前后翻页、缩略图和方�
   expectImage(1);
 });
 
+test("多图回复不等待慢图，切换不重读已显示的图片，关闭后不被迟到的结果重开", async () => {
+  const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 740, platform: "windows" });
+  await app.press("label:多图回复");
+  await app.waitFor("label:预览图片 图示 12");
+  await app.press("label:预览图片 图示 12");
+  expect(app.texts()).toContain("12 / 12");
+  expect(app.shows("label:图示 12")).toBe(true);
+  await app.press("label:切换到第 4 张图片");
+  expect(app.shows("label:图示 4")).toBe(true);
+  await app.press("label:切换到第 1 张图片");
+  expect(app.texts()).toContain("1 / 12");
+  expect(app.shows("label:图示 4")).toBe(false);
+  await app.keyboard.press("right");
+  await app.waitFor("无法加载图片");
+  await app.keyboard.press("right");
+  expect(app.shows("label:图示 3")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.texts("id:reads")).toEqual(["12"]);
+  await app.keyboard.press("f6");
+  await app.waitFor("label:预览图片 图示 1");
+  expect(app.shows("label:关闭图片预览")).toBe(false);
+});
+
 for (const dark of [false, true]) {
   test(`图片工具栏避开原生标题栏且每个按钮独立工作（${dark ? "暗色" : "浅色"}）`, async () => {
     const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });

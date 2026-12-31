@@ -35,7 +35,7 @@ import {
 } from "./ComposerPickers";
 import { GoalBanner } from "./GoalPanel";
 import { ComposerUsage } from "./ComposerUsage";
-import { ComputerPanel } from "./ComputerUse";
+import { computerActive, ComputerPanel } from "./ComputerUse";
 import type { Palette } from "./theme";
 import { CONTROL, GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, TABULAR_NUMS, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
@@ -452,12 +452,13 @@ export function Composer(props: {
   const modelName = () => wb.chat.model()?.name ?? "";
   const project = wb.selectedProject;
   const computer = wb.chat.computer;
-  const computerEnabled = computed(() => !!computer()?.enabled);
-  const confirmComputer = linkedSignal(() => {
+  const lastStep = () => computer()?.recent?.[0];
+  const historyStep = linkedSignal(() => {
     void wb.chat.runtimeId();
-    void computerEnabled();
-    return false;
+    return null as string | null;
   });
+  const docked = () => wb.drawerOpen() && wb.drawerTab() === "computer";
+  const computerHistory = () => !computerActive(wb) && historyStep() === lastStep()?.id;
   const toolbarWidth = signal<number>(LAYOUT.contentMax);
   const compact = () => toolbarWidth() < LAYOUT.actionMin * 2;
   const backend = () => wb.usesAcp() ? "ACP" : "pi";
@@ -878,8 +879,8 @@ export function Composer(props: {
 
         {/* 目标模式进度与控制条 */}
         <GoalBanner wb={wb} p={p} scheme={scheme} disabled={props.disabled} />
-        <If when={!!computer() && !props.disabled}>
-          {() => <ComputerPanel wb={wb} p={p} confirming={confirmComputer} cancel={() => confirmComputer.set(false)} />}
+        <If when={!props.disabled && !docked() && (computerActive(wb) || computerHistory())}>
+          {() => <ComputerPanel wb={wb} p={p} history={computerHistory} close={() => historyStep.set(null)} />}
         </If>
 
         {/* 输入卡片：统一表面，菜单以浮层形式从上方展开，避免输入区跳动 */}
@@ -1487,20 +1488,16 @@ export function Composer(props: {
             </If>
           </View>
 
-          <If when={!!computer() && !props.disabled}>
+          <If when={!props.disabled && !docked() && !computerActive(wb) && !!lastStep() && !computerHistory()}>
             {() => (
-              <View role="button" focusable accessible accessibilityLabel={computerEnabled() ? tr("关闭电脑操作") : tr("电脑操作")}
-                tooltip={tip(p, computerEnabled() ? tr("关闭当前会话的电脑操作") : tr("为当前会话启用电脑操作"))}
-                onPress={() => {
-                  if (computerEnabled()) void wb.controlComputer({ action: "disable" });
-                  else if (!wb.chat.computerBusy()) confirmComputer.set(!confirmComputer());
-                }}
-                style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, height: 24, paddingHorizontal: SPACE.sm,
-                  flexShrink: 0, borderRadius: RADIUS.control, backgroundColor: computerEnabled() ? p.accentSoft : "transparent", ...EASE_OUT }}
+              <View role="button" focusable accessible accessibilityLabel={tr("查看电脑操作记录")}
+                tooltip={tip(p, tr("查看本轮电脑操作记录"))} onPress={() => historyStep.set(lastStep()?.id ?? null)}
+                style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, height: CONTROL.sm,
+                  paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control, ...EASE_OUT }}
                 hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
-                <Icon icon={Monitor} size={12} style={{ color: computerEnabled() ? p.ink : p.graphite }} />
-                <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.micro, lineHeight: 15, fontWeight: 500, color: computerEnabled() ? p.ink : p.slate }}>
-                  {computerEnabled() ? tr("电脑操作已开") : tr("电脑操作")}
+                <Icon icon={Monitor} size={12} style={{ color: p.graphite }} />
+                <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.micro, color: lastStep()?.outcome === "失败" ? p.danger : p.slate }}>
+                  {tr(lastStep()?.outcome ?? "")}
                 </Text>
               </View>
             )}

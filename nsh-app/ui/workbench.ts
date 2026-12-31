@@ -110,7 +110,7 @@ import {
 } from "./api";
 
 export type ViewMode = "home" | "new" | "session";
-export type DrawerTab = "files" | "git" | "terminal" | "context";
+export type DrawerTab = "files" | "git" | "terminal" | "context" | "computer";
 export type WorkspaceScope = "activity" | "chat" | "projects";
 const SETTINGS_CATEGORIES = [
   "general", "plugins", "models", "resources", "acp", "network", "memory", "remote", "imports", "data", "update", "about", "support",
@@ -173,9 +173,11 @@ export interface EditorPaneTab {
 
 export function fileManagerAction(kind: EditorOpenTarget["kind"], label?: string): string {
   const manager = platform.os === "windows" ? tr("文件资源管理器") : platform.os === "macos" ? tr("访达") : tr("文件管理器");
-  const reveal = kind === "file" && platform.os !== "linux";
+  if (kind === "file" && platform.os === "linux") {
+    return label ? tr("在%{manager}中打开 %{label} 所在目录", { manager, label }) : tr("在%{manager}中打开所在目录", { manager });
+  }
   const target = label ? ` ${label}` : "";
-  return tr(reveal ? "在%{manager}中显示%{target}" : kind === "file" ? "在%{manager}中打开%{target}所在目录" : "在%{manager}中打开%{target}", { manager, target });
+  return tr(kind === "file" ? "在%{manager}中显示%{target}" : "在%{manager}中打开%{target}", { manager, target });
 }
 
 export interface EditorPickerRequest {
@@ -186,6 +188,8 @@ export interface EditorPickerRequest {
 export interface LightboxImageItem {
   /** 可直接喂给 `<Image src>` 的地址（data: / https: / 等），本地路径可在打开前/中解析。 */
   src: string;
+  /** src 为空时，仅在打开灯箱的项目内继续解析；undefined 表示读取失败。 */
+  pendingProject?: string | null;
   /** 原始路径或 URL（用于外部打开、复制或本地读取）。 */
   rawSrc?: string;
   name?: string;
@@ -442,7 +446,7 @@ export interface Workbench {
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
     computer: Signal<ComputerState | null>;
-    computerSelection: Signal<{ id: string; windows: number[] } | null>;
+    computerSelection: Signal<{ id: string; windows: number[]; browse?: boolean } | null>;
     computerBusy: Signal<ComputerCommand["action"] | null>;
     lastSend: Signal<{ seq: number; key: string } | null>;
     stats: Signal<SessionStats | null>;
@@ -462,7 +466,8 @@ export interface Workbench {
   stop: () => Promise<void>;
   answerDialog: (id: string, answer: TaskAnswer) => Promise<void>;
   respondPermission: (optionId: string) => Promise<void>;
-  controlComputer: (command: ComputerCommand) => Promise<void>;
+  resetComputer: () => void;
+  controlComputer: (command: ComputerCommand, inlinePreview?: (src: string) => void) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
   setThinking: (level: string) => Promise<void>;
   setConfigOption: (configId: string, value: string | boolean) => Promise<void>;
@@ -1001,7 +1006,7 @@ export function createWorkbench(
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
     computer: signal<ComputerState | null>(null),
-    computerSelection: signal<{ id: string; windows: number[] } | null>(null),
+    computerSelection: signal<{ id: string; windows: number[]; browse?: boolean } | null>(null),
     computerBusy: signal<ComputerCommand["action"] | null>(null),
     lastSend: signal<{ seq: number; key: string } | null>(null),
     stats: signal<SessionStats | null>(null),
@@ -1052,6 +1057,7 @@ export function createWorkbench(
   const lightboxImages = signal<LightboxImageItem[]>([]);
   const lightboxIndex = signal(0);
   const localImageCache = new Map<string, LocalImageData>();
+  const localImageReads = new Map<string, Promise<LocalImageData>>();
   const editorPane = createEditorPaneState();
   const {
     open: editorPaneOpen,
@@ -6926,7 +6932,12 @@ export function createWorkbench(
     computerLightbox = null;
   }
 
-  async function controlComputer(command: ComputerCommand) {
+  async function controlComputer(command: ComputerCommand, inlinePreview?: (src: string) => void) {
+    function showPreview(item: LightboxImageItem) {
+      if (inlinePreview) return inlinePreview(item.src);
+      computerLightbox = item;
+      openImageLightbox([item]);
+    }
     const runtime = chat.runtimeId();
     const state = chat.computer();
     const busy = chat.computerBusy();
@@ -6934,20 +6945,18 @@ export function createWorkbench(
     if (runtime === null || !state || usesAcp()) return;
     // 停止不排队等待截图或批准请求。
     if (busy && (action !== "disable" || busy === "disable")) return;
-    if (action === "enable" && state.enabled) return;
     if (action === "revoke" && !state.grant) return;
     if (action === "revokeScroll" && !state.scroll) return;
-    if (action === "allow" || action === "allowTree" || action === "allowScroll" || action === "deny") {
+    const tree = action === "allowTree" || action === "allowBrowse";
+    if (action === "allow" || tree || action === "allowScroll" || action === "deny") {
       if (!state.enabled || !command.id || state.pending?.id !== command.id) return;
-      if (action === "allowTree" && !state.pending.canAllowTree) return;
+      if (tree && !state.pending.canAllowTree) return;
       if (action === "allowScroll" && !state.pending.canAllowScroll) return;
     }
     if (action === "preview") {
       if (!command.id || state.previewId !== command.id) return;
       if (computerPreview?.id === command.id) {
-        computerLightbox = computerPreview.item;
-        openImageLightbox([computerLightbox]);
-        return;
+        return showPreview(computerPreview.item);
       }
     }
     const revision = ++computerRevision;
@@ -6960,9 +6969,8 @@ export function createWorkbench(
       if (action === "preview") {
         if (command.id !== current.previewId) return;
         if (!result.image?.startsWith("data:image/png;base64,")) throw new Error(tr("窗口截图不可用，请重试"));
-        computerLightbox = { src: result.image, name: tr("最新窗口截图") };
-        computerPreview = { id: command.id, item: computerLightbox };
-        openImageLightbox([computerLightbox]);
+        computerPreview = { id: command.id, item: { src: result.image, name: tr("最新窗口截图") } };
+        showPreview(computerPreview.item);
       } else if (action === "disable") {
         computerPreview = null;
         if (computerLightbox && lightboxImages().includes(computerLightbox)) closeImageLightbox();
@@ -6971,9 +6979,7 @@ export function createWorkbench(
       } else if (action === "revokeScroll") {
         chat.computer.set({ ...current, scroll: null });
       } else if (action === "revoke") {
-        chat.computer.set({ ...current, grant: null, grantedWindows: [] });
-      } else if (action === "enable") {
-        chat.computer.set({ ...current, enabled: true });
+        chat.computer.set({ ...current, grant: null, grantedWindows: [], browseRemaining: null });
       } else if ("id" in command && current.pending?.id === command.id) {
         chat.computerSelection.set(null);
         chat.computer.set({ ...current, pending: null });
@@ -7843,21 +7849,32 @@ export function createWorkbench(
     const isRawRelativeOrHome =
       parsed.path.startsWith("~") ||
       (!/^[A-Za-z]:[\\/]/.test(parsed.path) && !parsed.path.startsWith("/") && !parsed.path.startsWith("\\\\"));
-    const key = isRawRelativeOrHome ? `${projectId ?? ""}:${parsed.path}` : parsed.absolutePath;
+    const payload = projectOnly
+      ? scoped!
+      : isRawRelativeOrHome && projectId
+        ? { projectId, path: parsed.path, projectOnly: false }
+        : scoped ?? { path: parsed.absolutePath, projectOnly: false };
+    // 项目文档和普通消息可能引用同一路径，只复用读取范围相同的请求。
+    const key = JSON.stringify(payload);
     const cached = localImageCache.get(key);
-    if (cached) return cached;
+    if (cached) {
+      localImageCache.delete(key);
+      localImageCache.set(key, cached);
+      return cached;
+    }
+    const pending = localImageReads.get(key);
+    if (pending) return pending.catch(() => null);
     try {
-      const payload = projectOnly
-        ? scoped!
-        : isRawRelativeOrHome && projectId
-          ? { projectId, path: parsed.path, projectOnly: false }
-          : scoped ?? { path: parsed.absolutePath, projectOnly: false };
-      const data = await api.readLocalImage(payload);
-      if (localImageCache.size >= 8) localImageCache.clear();
+      const request = api.readLocalImage(payload);
+      localImageReads.set(key, request);
+      const data = await request;
       localImageCache.set(key, data);
+      if (localImageCache.size > 8) localImageCache.delete(localImageCache.keys().next().value!);
       return data;
     } catch {
       return null;
+    } finally {
+      localImageReads.delete(key);
     }
   }
 
@@ -8068,6 +8085,7 @@ export function createWorkbench(
     stop,
     answerDialog,
     respondPermission,
+    resetComputer,
     controlComputer,
     setModel,
     setThinking,

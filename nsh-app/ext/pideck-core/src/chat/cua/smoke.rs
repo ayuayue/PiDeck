@@ -62,9 +62,18 @@ fn pi_approval_and_image_roundtrip() {
         }
     };
 
+    let global = |enabled| chat::computer_settings(dir, &json!({"enabled":enabled})).unwrap();
+    let status = || chat::computer_settings(dir, &Value::Null).unwrap();
+    assert_eq!(status()["enabled"], false);
+    assert!(control("enable", &Value::Null).is_err());
     send("disabled");
     assert_eq!(wait(false)["enabled"], false);
-    control("enable", &Value::Null).unwrap();
+    assert_eq!(global(true)["enabled"], true);
+    assert!(super::permit(dir, false).is_none());
+    assert!(super::overlay_snapshot().unwrap().0.is_empty());
+    let mut other = super::Session::default();
+    other.begin(super::permit(dir, true));
+    assert_eq!(other.snapshot()["enabled"], true);
     send("read fixture");
     for (title, decision) in [
         ("应用列表", "allow"),
@@ -102,6 +111,12 @@ fn pi_approval_and_image_roundtrip() {
         }
         if title == "截取窗口" {
             assert_eq!(state["grant"], "Fixture · Example");
+            assert!(other.snapshot()["grant"].is_null());
+            assert!(
+                other
+                    .control(&json!({"action":"allow","id":request["id"]}))
+                    .is_err()
+            );
             assert_eq!(
                 state["grantedWindows"],
                 json!([{"window":7,"title":"Example"},{"window":8,"title":"Notes"}])
@@ -110,6 +125,7 @@ fn pi_approval_and_image_roundtrip() {
             assert_eq!(state["recent"][0]["outcome"], "自动读取");
             assert!(!state.to_string().contains("Private sample"));
             assert!(control("allowTree", &request["id"]).is_err());
+            assert!(control("allowBrowse", &request["id"]).is_err());
             control("revoke", &Value::Null).unwrap();
         }
         if decision == "allowTree" {
@@ -142,18 +158,138 @@ fn pi_approval_and_image_roundtrip() {
     let pending = wait(true)["pending"]["id"].clone();
     assert!(pending.is_string());
     super::emergency_stop();
+    assert_eq!(other.snapshot(), json!({"enabled":false}));
     assert!(control("allow", &pending).is_err());
     assert!(control("preview", &preview).is_err());
     assert_eq!(wait(false)["enabled"], false);
     send("disabled again");
     assert_eq!(wait(false)["enabled"], false);
-    control("enable", &Value::Null).unwrap();
+    assert_eq!(status()["enabled"], false);
+    assert!(!dir.join("computer-use.enabled").exists());
+    global(true);
+    send("check private replies");
+    for (title, decision) in [
+        ("读取应用列表", "allow"),
+        ("读取控件", "allowTree"),
+        ("替换控件内容", "allow"),
+        ("向下滚动", "allowScroll"),
+        ("发送按键", "allow"),
+        ("点击坐标", "allow"),
+    ] {
+        let state = wait(true);
+        let pending = &state["pending"];
+        assert!(pending["title"].as_str().unwrap().contains(title));
+        if title == "向下滚动" {
+            assert_eq!(state["recent"][0]["outcome"], "自动读取");
+        }
+        if title == "发送按键" {
+            assert!(state["scroll"].is_null());
+            for (i, outcome) in [
+                "自动读取",
+                "自动滚动",
+                "自动读取",
+                "自动滚动",
+                "自动读取",
+                "已完成",
+            ]
+            .iter()
+            .enumerate()
+            {
+                assert_eq!(state["recent"][i]["outcome"], *outcome);
+            }
+        }
+        control(decision, &pending["id"]).unwrap();
+    }
+    let failed = wait(false);
+    assert_eq!(failed["recent"][0]["outcome"], "失败");
+    assert!(!failed.to_string().contains("Private echo"));
+
+    send("stale control");
+    for title in ["读取应用列表", "筛选控件", "按下控件"] {
+        let pending = wait(true)["pending"].clone();
+        assert!(pending["title"].as_str().unwrap().contains(title));
+        if title == "按下控件" {
+            let detail = pending["detail"].as_str().unwrap();
+            assert!(detail.contains("Name") && !detail.contains("Private sample"));
+        }
+        control("allow", &pending["id"]).unwrap();
+    }
+    let failed = wait(false);
+    assert_eq!(failed["recent"][0]["outcome"], "失败");
+    assert_eq!(failed["recent"][0]["hint"], super::controls::CHANGED);
+    assert!(super::overlay_snapshot().unwrap().0.is_empty());
+
+    send("browse selected windows");
+    let pending = wait(true)["pending"].clone();
+    control("allow", &pending["id"]).unwrap();
+    let pending = wait(true)["pending"].clone();
+    assert_eq!(pending["canAllowTree"], true);
+    let browse = |window: u64| {
+        chat::computer(&json!({"runtimeId":runtime,"action":"allowBrowse",
+            "id":pending["id"],"extraWindows":[window]}))
+    };
+    assert!(browse(10).is_err());
+    browse(8).unwrap();
+    let fourth = wait(true);
+    assert_eq!(fourth["pending"]["title"], "向下滚动");
+    assert!(fourth["browseRemaining"].is_null());
+    assert_eq!(fourth["grantedWindows"].as_array().unwrap().len(), 2);
+    for i in [1, 3, 5] {
+        assert_eq!(fourth["recent"][i]["outcome"], "自动滚动");
+        assert_eq!(fourth["recent"][i - 1]["outcome"], "自动读取");
+    }
+    assert_eq!(fourth["recent"][3]["target"], "Fixture · Notes");
+    control("deny", &fourth["pending"]["id"]).unwrap();
+    assert!(wait(false)["grant"].is_null());
+
+    send("local stop");
+    let pending = wait(true)["pending"]["id"].clone();
     let (rows, _) = super::overlay_snapshot().unwrap();
     let row = &rows[0];
     super::disable_runtime(row.runtime_id, row.generation.wrapping_sub(1));
-    assert_eq!(wait(false)["enabled"], true);
+    assert_eq!(wait(true)["pending"]["id"], pending);
     super::disable_runtime(row.runtime_id, row.generation);
     assert_eq!(wait(false)["enabled"], false);
+    assert_eq!(status()["enabled"], true);
+    send("global stop");
+    let pending = wait(true)["pending"]["id"].clone();
+    assert_eq!(global(false)["enabled"], false);
+    assert!(control("allow", &pending).is_err());
+    assert_eq!(wait(false)["enabled"], false);
+
+    let save_policy = |rules: Value| {
+        chat::computer_settings(dir, &json!({"policy":{"autoRead":true,"rules":rules}})).unwrap()
+    };
+    save_policy(json!({"ask.exe":"ask","block.exe":"block"}));
+    global(true);
+    send("global automatic browsing");
+    let fourth = wait(true);
+    assert_eq!(fourth["pending"]["title"], "向下滚动");
+    assert_eq!(fourth["recent"][0]["outcome"], "自动滚动");
+    assert_eq!(fourth["recent"][1]["outcome"], "自动读取");
+    control("allow", &fourth["pending"]["id"]).unwrap();
+    let shot = wait(true);
+    assert_eq!(shot["pending"]["title"], "截取窗口并发送给模型");
+    control("deny", &shot["pending"]["id"]).unwrap();
+    wait(false);
+    send("restricted window");
+    let ask = wait(true)["pending"].clone();
+    assert_eq!(ask["canAllowTree"], false);
+    assert!(control("allowBrowse", &ask["id"]).is_err());
+    assert_eq!(save_policy(json!({"ask.exe":"block"}))["enabled"], true);
+    assert!(control("allow", &ask["id"]).is_err());
+    assert_eq!(wait(false)["enabled"], false);
+
+    // A persistence error must not leave tools or old approvals usable in memory.
+    global(true);
+    assert_eq!(other.snapshot(), json!({"enabled":false}));
+    let marker = dir.join("computer-use.enabled");
+    fs::remove_file(&marker).unwrap();
+    fs::create_dir(&marker).unwrap();
+    assert_eq!(global(false)["saveFailed"], true);
+    assert!(super::permit(dir, true).is_none());
+    fs::remove_dir(marker).unwrap();
+    assert_eq!(global(false)["saveFailed"], false);
 
     let report: Vec<Value> =
         serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
@@ -161,19 +297,40 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    assert_eq!(
-        counts,
-        [0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 0]
-    );
+    let mut expected = [10; 58];
+    expected[0] = 0;
+    expected[14] = 0;
+    assert_eq!(counts, expected);
     assert_eq!(report[2]["listed"], true);
+    for i in [47, 51, 56] {
+        assert_eq!(report[i]["restricted"], true);
+    }
+    assert_eq!(report[57]["stopped"], true);
     assert_eq!(report[5]["image"], image);
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
+    assert_eq!(report[18]["changed"], true);
+    assert_eq!(report[18]["verified"], false);
+    assert_eq!(report[19]["verified"], true);
+    for (i, y) in [(19, 400), (21, 304), (23, 208), (25, 112)] {
+        assert_eq!(report[i]["y"], y);
+    }
+    assert_eq!(report[27]["unsupported"], true);
+    assert_eq!(report[31]["stale"], true);
+    assert_eq!(report[15]["reuse"], true);
     assert_eq!(report[11]["denied"], true);
     assert_eq!(report[13]["stopped"], true);
     // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
-        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\napps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\n"
+        concat!(
+            "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\n",
+            "apps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\n",
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\n",
+            "apps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
+            "apps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n",
+            "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
+            "apps\napps\ntree\napps\nscroll\napps\nscroll\napps\napps\nscroll\napps\nscroll\napps\n"
+        )
     );
 }

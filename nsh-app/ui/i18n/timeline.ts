@@ -1,4 +1,7 @@
 export const timelineMessages: Record<string, string> = {
+  "展开预览": "Expand preview",
+  "展开中间内容": "Show omitted content",
+  "无法加载图片": "Could not load image",
   "取消选择": "Deselect",
   "加入分享": "Add to selection",
   "分享消息": "Share message",
