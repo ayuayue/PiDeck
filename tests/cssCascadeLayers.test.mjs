@@ -52,3 +52,19 @@ test("handwritten CSS files stay unlayered internally (layer only at import)", (
 		assert.doesNotMatch(withoutComments, layerAtRule, `${file} must not wrap itself in @layer; entry styles.css owns the layer assignment`);
 	}
 });
+
+test("truncate clips horizontally only so descenders are never cut by narrow line-heights", () => {
+	// 根因：Tailwind 内置 .truncate 是 overflow:hidden（双轴），与 leading-none 叠用会把 g/p 下伸部裁掉。
+	// 修复收口在 tailwind.css 末尾的 utilities 层：overflow-x: clip + overflow-y: visible。
+	const tailwind = readFileSync("src/renderer/src/styles/tailwind.css", "utf8");
+	const withoutComments = tailwind.replace(/\/\*[\s\S]*?\*\//g, "");
+	const rule = /@supports\s*\(overflow:\s*clip\)\s*\{\s*\.truncate\s*\{([^}]*)\}/.exec(withoutComments);
+	assert.ok(rule, "tailwind.css must declare the single-axis truncate override");
+	const body = rule[1];
+	assert.match(body, /overflow-x:\s*clip;/);
+	assert.match(body, /overflow-y:\s*visible;/);
+	assert.doesNotMatch(body, /overflow\s*:/, "must not use the shorthand (it would re-enable vertical clipping)");
+	// 必须包在 utilities 层，并与其它自定义 utilities 一样位于 Tailwind 生成物之后才能压过内置 .truncate。
+	const layerStart = withoutComments.lastIndexOf("@layer utilities", rule.index);
+	assert.ok(layerStart > 0 && layerStart < rule.index, "override must sit inside a trailing @layer utilities block");
+});
