@@ -351,6 +351,7 @@ let fixtureDefaultProvider = "deepseek";
 let fixtureDefaultModel = "deepseek-v4";
 let fixtureDefaultThinking = "medium";
 
+let fixtureAuth: { provider: string; method: "api_key" | "oauth"; done: boolean } | undefined;
 let fixtureModelProviders: ModelConfigProvider[] = [
   {
     id: "deepseek",
@@ -2690,6 +2691,38 @@ const api: PideckApi = {
     delete next[sessionId];
     fixtureGoals = next;
     return { ok: true };
+  },
+  piAuth: {
+    list: async () => [
+      { id: "anthropic", name: "Anthropic", apiKey: true, oauth: "Claude Pro/Max" },
+      { id: "github-copilot", name: "GitHub Copilot", apiKey: false, oauth: "GitHub Copilot" },
+      { id: "openai-codex", name: "OpenAI Codex", apiKey: false, oauth: "ChatGPT" },
+      { id: "deepseek", name: "DeepSeek", apiKey: true },
+      { id: "cerebras", name: "Cerebras", apiKey: true },
+    ],
+    start: async (provider, method) => {
+      fixtureAuth = { provider, method, done: false };
+      return { ticket: "preview" };
+    },
+    poll: async () => {
+      if (!fixtureAuth || fixtureAuth.done) return { done: true };
+      if (fixtureAuth.method === "api_key") return { done: false, prompt: { id: 1, type: "secret", message: "API Key" } };
+      const url = "https://example.invalid/authorize";
+      if (fixtureAuth.provider === "github-copilot") return { done: false, browser: { url, code: "TEST-ONLY" } };
+      return { done: false, browser: { url }, prompt: { id: 1, type: "manual_code", message: "粘贴授权码或回调地址" } };
+    },
+    answer: async (_ticket, _id, value) => {
+      if (!fixtureAuth || !value) throw new Error("登录信息不能为空");
+      const { provider: id, method } = fixtureAuth;
+      const existing = fixtureModelProviders.find(item => item.id === id);
+      const provider: ModelConfigProvider = existing ?? { id, source: "auth", apiKey: "", apiKeyMode: "key", apiKeySource: "none",
+        authType: "", baseUrl: "", api: "", headers: {}, models: [], discoveredModels: [] };
+      provider.authType = method;
+      provider.apiKeySource = method === "oauth" ? "oauth" : "auth";
+      if (!existing) fixtureModelProviders.push(provider);
+      fixtureAuth.done = true;
+    },
+    cancel: async () => { fixtureAuth = undefined; },
   },
   modelConfigGet: async () => fixtureModelConfig(),
   modelConfigSaveProvider: async (input) => {

@@ -3,6 +3,7 @@ import { computed, List, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { Input, Popover } from "nsh/base";
 import { Icon } from "./icon";
 import {
+  ArrowLeft,
   Brain,
   Cat,
   Check,
@@ -50,6 +51,7 @@ import {
   type ProviderCategory,
   type ProviderPreset,
 } from "./modelPresets";
+import { PiAuthPanel } from "./PiAuthPanel";
 import { TokenDancePanel } from "./Commerce";
 import { ProviderNetwork } from "./NetworkSettings";
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
@@ -284,7 +286,7 @@ function providerStatusMeta(prov: ModelConfigProvider, p: Palette): { label: str
   if (prov.apiKeyMode === "env" && prov.apiKey) {
     return { label: "环境变量", color: p.info, bg: "rgba(29,78,216,0.09)" };
   }
-  if (prov.apiKey || (prov.id === TOKEN_DANCE.id && prov.apiKeySource !== "none")) {
+  if (prov.apiKey || prov.apiKeySource === "auth" || (prov.id === TOKEN_DANCE.id && prov.apiKeySource !== "none")) {
     return { label: "已配置", color: p.success, bg: p.successBg };
   }
   if (preset?.localNoKey) {
@@ -315,6 +317,8 @@ export function ModelSettingsSection(props: {
   const config = signal<ModelConfigResponse | null>(null);
   const selectedId = signal<string>("");
   const addingMode = signal(false);
+  const authOpen = signal(false);
+  const galleryOrigin = signal<{ draft: ProviderDraft | null; fingerprint: string; advanced: boolean } | null>(null);
   const providerQuery = signal("");
   const presetQuery = signal("");
   const presetCategory = signal<"all" | ProviderCategory>("all");
@@ -470,7 +474,9 @@ export function ModelSettingsSection(props: {
     testStates.set({});
   }
 
-  function loadProviderIntoDraft(prov: ModelConfigProvider) {
+  function loadProviderIntoDraft(prov: ModelConfigProvider, fromGallery = false) {
+    authOpen.set(false);
+    if (!fromGallery) galleryOrigin.set(null);
     const next = providerToDraft(prov);
     selectedId.set(prov.id);
     addingMode.set(false);
@@ -481,9 +487,14 @@ export function ModelSettingsSection(props: {
   }
 
   function startAddPreset(preset: ProviderPreset) {
+    authOpen.set(false);
     const existing = providers().find((item) => item.id.toLowerCase() === preset.id.toLowerCase());
+    if (!addingMode() && !galleryOrigin()) openAddGallery();
+    if (!galleryOrigin()) {
+      galleryOrigin.set({ draft: draft(), fingerprint: savedFingerprint(), advanced: advancedOpen() });
+    }
     if (existing && preset.id !== "custom") {
-      loadProviderIntoDraft(existing);
+      loadProviderIntoDraft(existing, true);
       props.onNotice(tr("已打开已配置的供应商「%{name}」", { name: providerDisplayName(existing.id) }), "info");
       return;
     }
@@ -498,7 +509,21 @@ export function ModelSettingsSection(props: {
     if (!tokenDance()) setTimeout(() => apiKeyInputRef?.focus(), 20);
   }
 
+  function backToGallery() {
+    const origin = galleryOrigin();
+    if (!origin) return;
+    addingMode.set(true);
+    draft.set(origin.draft);
+    selectedId.set(origin.draft?.originalId ?? "");
+    savedFingerprint.set(origin.fingerprint);
+    advancedOpen.set(origin.advanced);
+    resetEditorTransient();
+    galleryOrigin.set(null);
+  }
+
   function openAddGallery() {
+    authOpen.set(false);
+    if (galleryOrigin()) return backToGallery();
     addingMode.set(true);
     presetQuery.set("");
     presetCategory.set("all");
@@ -575,6 +600,7 @@ export function ModelSettingsSection(props: {
       const updated = res.config.providers.find((item) => item.id === savedId);
       if (updated) {
         const next = providerToDraft(updated);
+        galleryOrigin.set(null);
         selectedId.set(updated.id);
         draft.set(next);
         savedFingerprint.set(draftFingerprint(next));
@@ -601,6 +627,7 @@ export function ModelSettingsSection(props: {
       config.set(res.config);
       wb.applyModelCatalog(res.catalog);
       confirmDelete.set(false);
+      galleryOrigin.set(null);
       const nextProv = res.config.providers[0] ?? null;
       if (nextProv) {
         loadProviderIntoDraft(nextProv);
@@ -1202,18 +1229,25 @@ export function ModelSettingsSection(props: {
                   alignItems: "center",
                   justifyContent: "center",
                   gap: GAP.tight,
-                  backgroundColor: addingMode() ? p.brand : p.canvas,
-                  borderWidth: addingMode() ? 0 : 1,
+                  backgroundColor: addingMode() && !authOpen() ? p.brand : p.canvas,
+                  borderWidth: addingMode() && !authOpen() ? 0 : 1,
                   borderColor: p.hairlineStrong,
                   ...EASE_OUT,
                 }}
-                hoverStyle={{ backgroundColor: addingMode() ? p.brandHover : p.ashHover }}
+                hoverStyle={{ backgroundColor: addingMode() && !authOpen() ? p.brandHover : p.ashHover }}
               >
-                <Icon icon={Plus} size={13} style={{ color: addingMode() ? p.onBrand : p.inkStrong }} />
-                <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: addingMode() ? p.onBrand : p.inkStrong }}>
+                <Icon icon={Plus} size={13} style={{ color: addingMode() && !authOpen() ? p.onBrand : p.inkStrong }} />
+                <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: addingMode() && !authOpen() ? p.onBrand : p.inkStrong }}>
                   {tr("添加供应商")}
                 </Text>
               </View>
+              <If when={!!api.piAuth}>
+                <Btn p={p} small label="pi Auth · OAuth" tone={authOpen() ? "primary" : "outline"} disabled={saving()}
+                  onPress={() => {
+                    if (isDirty() && !draft()?.isNew) return props.onNotice(tr("请先保存或撤销供应商修改"), "info");
+                    authOpen.set(true);
+                  }} />
+              </If>
               <If when={!!api.commerce && !existingProviderIds().has(TOKEN_DANCE.id)}>
                 <Btn p={p} small tone="ghost" label="接入 TokenDance" onPress={() => startAddPreset(TOKEN_DANCE)} />
               </If>
@@ -1266,7 +1300,7 @@ export function ModelSettingsSection(props: {
                 >
                   <List viewport="parent" estimatedItemSize={52} each={filteredProviders()} keyExtractor={(prov) => prov.id}>
                     {(prov) => {
-                      const active = () => !addingMode() && selectedId() === prov().id;
+                      const active = () => !authOpen() && !addingMode() && selectedId() === prov().id;
                       const isDef = () => defaultProviderId() === prov().id;
                       const status = () => providerStatusMeta(prov(), p);
                       const count = () => prov().models.length || prov().discoveredModels.length;
@@ -1335,6 +1369,18 @@ export function ModelSettingsSection(props: {
             </Scroll>
           </View>
 
+          <If when={authOpen()}>
+            {() => <PiAuthPanel p={p} api={api.piAuth!} onBack={() => authOpen.set(false)}
+              authType={id => providers().find(item => item.id === id)?.authType}
+              onCopy={code => void wb.copyText(code, tr("已复制设备码"))}
+              onOpen={url => void wb.openFileLink(url)} onSaved={id => {
+                authOpen.set(false);
+                props.onNotice(tr("已保存 %{provider} 的 pi 凭据", { provider: id }), "success");
+                void loadConfig(id);
+                void wb.syncModelCatalog({ silent: true });
+              }} />}
+          </If>
+          <If when={!authOpen()}>
           {/* 右列：预设画廊 或 供应商详情编辑器 */}
           <View style={{ flex: 1, minWidth: 0, flexDirection: "column", backgroundColor: p.canvas }}>
             <If
@@ -1554,6 +1600,10 @@ export function ModelSettingsSection(props: {
                         gap: GAP.group,
                       }}
                     >
+                      <If when={galleryOrigin() !== null}>
+                        <Btn p={p} small tone="ghost" icon={ArrowLeft} label="返回"
+                          accessibilityLabel={tr("返回供应商选择")} disabled={saving()} onPress={backToGallery} />
+                      </If>
                       <ProviderBadge provider={cur().id || "custom"} size={28} />
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
@@ -1596,7 +1646,7 @@ export function ModelSettingsSection(props: {
                           tooltip={tip(p, tr("放弃未保存修改"))}
                           onPress={() => {
                             const orig = providers().find((item) => item.id === cur().originalId);
-                            if (orig) loadProviderIntoDraft(orig);
+                            if (orig) loadProviderIntoDraft(orig, !!galleryOrigin());
                           }}
                           style={{
                             width: 28,
@@ -2965,6 +3015,7 @@ export function ModelSettingsSection(props: {
               }}
             </If>
           </View>
+          </If>
         </View>
       </If>
     </View>

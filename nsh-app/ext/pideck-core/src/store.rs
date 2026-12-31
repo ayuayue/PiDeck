@@ -1293,6 +1293,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "models.catalog" => Ok(catalog::catalog(state_dir).to_string()),
         "models.sync" => Ok(catalog::sync(state_dir).to_string()),
+        "models.auth" => Ok(chat::pi_auth::dispatch(state_dir, &payload)?.to_string()),
         "models.config.get" => Ok(model_config::get(state_dir).to_string()),
         "models.config.saveProvider" => Ok(model_config::save_provider(state_dir, &payload)?.to_string()),
         "models.config.deleteProvider" => Ok(model_config::delete_provider(state_dir, &payload)?.to_string()),

@@ -14,6 +14,7 @@ mod cua;
 mod cua_driver;
 pub use cua::computer;
 use content::content_text;
+pub(crate) mod pi_auth;
 pub(crate) mod remote;
 pub(crate) mod scheduled;
 
