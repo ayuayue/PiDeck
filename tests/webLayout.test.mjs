@@ -99,7 +99,8 @@ test("Web timeline groups assistant messages into collapsible execution folds", 
 	assert.match(webTimeline, /groupTimelineEntries\(messages\.slice\(consumed\), \{ isStreaming: props\.streaming \}\)/);
 	// 流式末段正文不提升：挂 liveTextId 容器外常显，容器内不双显（桌面 isComplete 门控）。
 	assert.match(webTimeline, /liveTextString !== undefined/);
-	assert.match(webTimeline, /segment\.id === turn\.liveTextId\) return null/);
+	assert.match(webTimeline, /<WebProcessGroups[^>]*streaming=\{props\.isStreaming\}[^>]*liveTextId=\{turn\.liveTextId\}/);
+	assert.match(webTimeline, /if \(g\.kind === "interim"\)\s*return streaming && g\.id === liveTextId \? null :/);
 	assert.doesNotMatch(webTimeline, /<WebAssistantMessage /, "per-message rendering must be replaced by the turn component");
 	assert.match(webTimeline, /<WebAssistantTurn turn=\{entry\.turn\}/);
 	// chevron 方向：折叠态指向右（ChevronRight），展开态向下（ChevronDown），不再用 rotate-180 翻转 ChevronDown。
