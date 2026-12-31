@@ -7,13 +7,7 @@ Bundled Font Licenses for PiDeck (NSH)
    - License: SIL Open Font License 1.1 (OFL-1.1)
    - Source: https://github.com/vercel/geist-font
 
-2. MiSans (MiSans-{Regular,Medium,Semibold}.woff2)
-   - Copyright: Beijing Xiaomi Mobile Software Co., Ltd. (小米科技有限责任公司)
-   - License: MiSans Font Intellectual Property License (Free for personal and commercial use;
-     embedded unmodified; attribution included in Settings -> About)
-   - Source: https://hyperos.mi.com/font/download
-
-3. Departure Mono (DepartureMono-Regular.woff2)
+2. Departure Mono (DepartureMono-Regular.woff2)
    - Copyright: Helena Zhang
    - License: SIL Open Font License 1.1 (OFL-1.1)
    - Source: https://departuremono.com/

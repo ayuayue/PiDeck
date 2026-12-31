@@ -14,19 +14,15 @@ import geistSemiBold from "../assets/fonts/Geist-SemiBold.woff2";
 import geistMonoMedium from "../assets/fonts/GeistMono-Medium.woff2";
 import geistMonoRegular from "../assets/fonts/GeistMono-Regular.woff2";
 import geistMonoSemiBold from "../assets/fonts/GeistMono-SemiBold.woff2";
-import miSansMedium from "../assets/fonts/MiSans-Medium.woff2";
-import miSansRegular from "../assets/fonts/MiSans-Regular.woff2";
-import miSansSemiBold from "../assets/fonts/MiSans-Semibold.woff2";
 
 // 保持各字重静态字体被打包并注册到同一字体族（Windows RichEdit 不兼容私有可变字体）。
+// 中文字体不随包内置完整字库（约 15 MB），正文默认走系统中文字体，外观插件可自定义或推荐用户安装。
 const _registeredFontFaces = [
   geistMedium,
   geistSemiBold,
   geistBold,
   geistMonoMedium,
   geistMonoSemiBold,
-  miSansMedium,
-  miSansSemiBold,
 ];
 void _registeredFontFaces;
 
@@ -320,9 +316,17 @@ export const DARK: Palette = {
 const quoteFont = (name: string) =>
   name.includes(" ") && !name.startsWith('"') && !name.startsWith("'") ? `"${name}"` : name;
 
-export const FONT_SANS = `${quoteFont(geistRegular)}, ${quoteFont(miSansRegular)}, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif`;
-export const FONT_SERIF = `${quoteFont(geistRegular)}, ${quoteFont(miSansRegular)}, "PingFang SC", "Segoe UI Variable Display", "Microsoft YaHei UI", system-ui, sans-serif`;
-export const FONT_MONO = `${quoteFont(geistMonoRegular)}, ${quoteFont(miSansRegular)}, "Cascadia Mono", "SF Mono", Consolas, monospace`;
+export const DEFAULT_FONT_SANS = `${quoteFont(geistRegular)}, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif`;
+export const FONT_SERIF = `${quoteFont(geistRegular)}, "PingFang SC", "Segoe UI Variable Display", "Microsoft YaHei UI", system-ui, sans-serif`;
+export const DEFAULT_FONT_MONO = `${quoteFont(geistMonoRegular)}, "PingFang SC", "Cascadia Mono", "SF Mono", Consolas, "Microsoft YaHei UI", monospace`;
+
+// 外观插件切换字体时更新这两个 live binding；AppShell 按 active().key 重挂静态样式树以应用新字体。
+export let FONT_SANS = DEFAULT_FONT_SANS;
+export let FONT_MONO = DEFAULT_FONT_MONO;
+export function setFontFamilies(sans: string, mono: string) {
+  FONT_SANS = sans || DEFAULT_FONT_SANS;
+  FONT_MONO = mono || DEFAULT_FONT_MONO;
+}
 
 /** 统一字阶与行高节奏：micro 11 / caption 12 / control 13 / body 14 / chat 14.5/23 / display 30/38。 */
 export const TYPE = {

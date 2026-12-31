@@ -937,7 +937,6 @@ export const settingsMessages: Record<string, string> = {
   '打开旧版数据目录': 'Open legacy data directory',
   '字体许可': 'Font licenses',
   'Vercel · SIL Open Font License 1.1（免费商用）': 'Vercel · SIL Open Font License 1.1 (free for commercial use)',
-  '小米科技有限责任公司 · MiSans 字体知识产权许可协议（免费商用）': 'Xiaomi Inc. · MiSans Font Intellectual Property License (free for commercial use)',
   'Helena Zhang · SIL Open Font License 1.1（标题字标）': 'Helena Zhang · SIL Open Font License 1.1 (title wordmark)',
   '例如 C:\\Users\\you\\AppData\\Roaming\\npm\\pi.cmd 或 /usr/local/bin/pi': 'For example: C:\\Users\\you\\AppData\\Roaming\\npm\\pi.cmd or /usr/local/bin/pi',
   '留空自动使用 PATH 中的 node，例如 D:\\mise-data\\installs\\node\\24.13.0\\node.exe': 'Leave blank to use node from PATH, e.g. D:\\mise-data\\installs\\node\\24.13.0\\node.exe',

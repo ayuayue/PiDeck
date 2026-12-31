@@ -37,10 +37,22 @@ fn valid_key(key: &str) -> bool {
         && !matches!(key, "constructor" | "prototype")
 }
 
+/// 外观插件的字体选项存字体族名（可含空格与 CJK）或 "default" 哨兵；拒绝引号/分号等破坏 CSS 字体的字符。
+fn valid_font_choice(choice: &str) -> bool {
+    if choice == "default" {
+        return true;
+    }
+    !choice.is_empty()
+        && choice.trim() == choice
+        && choice.chars().count() <= 80
+        && !choice.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\' | ';' | '{' | '}'))
+}
+
 fn valid_choice(id: &str, choice: &str) -> bool {
     match id {
-        "pideck.theme" => theme_choice(choice).is_some(),
-        "pideck.motion" => matches!(choice, "off" | "normal" | "ultimate"),
+        "pideck.theme" | "pideck.appearance.theme" => theme_choice(choice).is_some(),
+        "pideck.motion" | "pideck.appearance.motion" => matches!(choice, "off" | "normal" | "ultimate"),
+        "pideck.appearance.font-sans" | "pideck.appearance.font-mono" => valid_font_choice(choice),
         _ => valid_key(choice),
     }
 }
@@ -278,6 +290,15 @@ mod tests {
             assert!(parse_prefs(&json!({"pideck.motion": pref(choice)})).is_ok());
         }
         assert!(parse_prefs(&json!({"pideck.theme": pref(" light ")})).is_err());
+        for good in ["default", "MiSans", "Microsoft YaHei UI", "霞鹜文楷", "Maple Mono NF CN"] {
+            assert!(parse_prefs(&json!({"pideck.appearance.font-sans": pref(good)})).is_ok(), "{good}");
+        }
+        for bad in ["", " MiSans", "MiSans ", "Mi\"Sans", "Mi'Sans", "a\\b", "a;b", "a{b}", "字\n体", &"字".repeat(81)] {
+            assert!(parse_prefs(&json!({"pideck.appearance.font-mono": pref(bad)})).is_err(), "{bad:?}");
+        }
+        assert!(parse_prefs(&json!({"pideck.appearance.theme": pref("off")})).is_err());
+        assert!(parse_prefs(&json!({"pideck.appearance.motion": pref("dark")})).is_err());
+        assert!(parse_prefs(&json!({"pideck.appearance.theme": pref("dark")})).is_ok());
     }
 
     #[test]

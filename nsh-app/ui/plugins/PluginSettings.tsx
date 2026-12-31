@@ -5,6 +5,7 @@ import { Icon } from "../icon";
 import { Toggle } from "../SettingsToggle";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "../theme";
 import type { Workbench } from "../workbench";
+import { AppearancePluginCard } from "./AppearancePluginCard";
 import { preference, type Plugin } from "./registry";
 
 const pluginTemplate = () => `{
@@ -34,7 +35,7 @@ const CAPABILITIES = [
   },
   {
     key: "motion", title: "界面动效",
-    desc: "每项可选 off（关闭）、normal（一般）或 ultimate（极致）。请将内置「界面动效」设为一般或极致。系统开启「减少动态效果」时不播放动画。",
+    desc: "每项可选 off（关闭）、normal（一般）或 ultimate（极致）。请将「外观」中的「界面动效」设为一般或极致。系统开启「减少动态效果」时不播放动画。",
     items: ["typing 输入与光标", "window 窗口与弹窗", "tab 标签与抽屉切换"],
   },
   {
@@ -62,11 +63,11 @@ export const pluginCopy = {
   category: {
     get label() { return tr("插件系统"); },
     get title() { return tr("插件系统"); },
-    get hint() { return tr("管理内置与本地插件，查看开放能力与开发指南"); },
+    get hint() { return tr("调整外观、字体与布局，管理本地插件"); },
     get subtitle() { return tr("管理插件，或参考下方的开发指南和 JSON 模板定制界面"); },
   },
   installed: "已安装插件",
-  installedDesc: "更改立即生效并自动保存。停用插件后，已选选项会保留。",
+  installedDesc: "内置「外观」集中管理主题、字体与布局；本地插件可单独启停，更改立即生效并自动保存。",
   local: "本地插件目录",
   localDesc: "把 JSON 文件放入此目录，再点击「重新扫描」。如果目录不存在，请先创建。",
   capabilities: "开放能力",
@@ -230,7 +231,8 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
         </If>
         <View style={{ gap: GAP.group }}>
           <SectionHeader p={p} title={pluginCopy.installed} desc={pluginCopy.installedDesc} />
-          <Each of={host.catalog().plugins} key={(plugin) => JSON.stringify(plugin)}>
+          <AppearancePluginCard wb={wb} p={p} />
+          <Each of={host.catalog().plugins.filter((item) => !item.builtin)} key={(plugin) => JSON.stringify(plugin)}>
             {(plugin) => <PluginRow wb={wb} p={p} plugin={plugin()} />}
           </Each>
         </View>
