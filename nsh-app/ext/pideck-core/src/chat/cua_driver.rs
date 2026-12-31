@@ -47,7 +47,20 @@ pub fn computer_driver(dir: &Path, body: &Value) -> Result<Value, String> {
         let state = native::manage(dir, action, &mut reason);
         Ok(report(state, reason))
     }
-    #[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = dir;
+        match body["action"].as_str() {
+            Some("status") => Ok(report("installed", None)),
+            Some("test") => Ok(linux_test()),
+            _ => Err("不支持的驱动操作".into()),
+        }
+    }
+    #[cfg(not(any(
+        all(windows, target_arch = "x86_64"),
+        target_os = "macos",
+        target_os = "linux"
+    )))]
     {
         let _ = (dir, body);
         Err("当前系统暂不支持电脑操作".into())
@@ -81,12 +94,46 @@ fn mac_permission(status: &Value) -> Option<&'static str> {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn linux_process() -> Result<Process, String> {
+    use std::process::{Command, Stdio};
+    // Fixed system interpreter and embedded source. Do not resolve from the project or user site.
+    Command::new("/usr/bin/python3")
+        .args(["-I", "-B", "-u", "-c", include_str!("cua_driver/linux.py")])
+        .current_dir("/")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(Process)
+        .map_err(|_| "无法启动系统 Python 3，请检查电脑操作依赖".into())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_test() -> Value {
+    let Ok(process) = linux_process() else {
+        return report("startFailed", Some("dependencies"));
+    };
+    let status = Driver::connect(process, &|| false)
+        .and_then(|mut d| d.call(&serde_json::json!({"do":"status"}), &|| false));
+    match status {
+        Ok((v, _)) if v["ready"] == true => report("ready", None),
+        Ok((v, _)) => report(
+            "startFailed",
+            v["reason"]
+                .as_str()
+                .filter(|s| matches!(*s, "session" | "dependencies" | "locked" | "accessibility")),
+        ),
+        Err(_) => report("startFailed", None),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(super) fn start(_: &Path, _: &dyn Fn() -> bool, _: &dyn Fn(String)) -> Result<Driver, String> {
     Err("当前系统暂不支持电脑操作".into())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(super) fn start(
     state_dir: &Path,
     stopped: &dyn Fn() -> bool,
@@ -113,7 +160,13 @@ pub(super) fn start(
             .map_err(|e| e.to_string())?;
         Process(child)
     };
-    #[cfg(not(test))]
+    #[cfg(all(not(test), target_os = "linux"))]
+    let process = {
+        let _ = state_dir;
+        progress("正在启动驱动".into());
+        linux_process()?
+    };
+    #[cfg(all(not(test), not(target_os = "linux")))]
     let process = native::launch(state_dir, stopped, progress).map_err(|error| {
         if error == STOPPED {
             error
@@ -125,7 +178,7 @@ pub(super) fn start(
 }
 
 impl Driver {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     fn connect(mut process: Process, stopped: &dyn Fn() -> bool) -> Result<Self, String> {
         let mut input = process.0.stdin.take().ok_or(CLOSED)?;
         let mut output = process.0.stdout.take().ok_or(CLOSED)?;
@@ -217,14 +270,12 @@ mod wire {
     const MAX_IMAGE: usize = 4 << 20;
     pub(super) const VERSION: &str = if cfg!(target_os = "macos") {
         "driver-v9"
+    } else if cfg!(target_os = "linux") {
+        "linux-atspi-v1"
     } else {
         "driver-windows-v3"
     };
-    pub(super) const SYSTEM: &str = if cfg!(target_os = "macos") {
-        "macos"
-    } else {
-        "windows"
-    };
+    pub(super) const SYSTEM: &str = std::env::consts::OS;
 
     pub(super) fn request(out: &mut impl Write, id: u32, body: &[u8]) -> io::Result<()> {
         let mut header = [0; 9];
@@ -312,6 +363,11 @@ mod wire {
                 // Even the message may quote field values, app names or window titles.
                 let reason = match value["code"].as_str() {
                     Some("locked") => "桌面已锁定，请先解锁",
+                    Some("dependencies") => {
+                        "缺少系统 Python 3、PyGObject 或 AT-SPI 2.0，请在电脑操作设置中检测驱动"
+                    }
+                    Some("session") => "无法确认桌面会话已解锁，请在本机 X11 或 Wayland 桌面中重试",
+                    Some("accessibility") => "无法连接 AT-SPI，请检查桌面辅助功能",
                     Some("not_permitted") => {
                         "系统尚未授权，请在电脑操作设置中检测驱动并检查系统权限"
                     }

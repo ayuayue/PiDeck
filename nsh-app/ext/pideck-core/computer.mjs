@@ -32,16 +32,28 @@ export default function computer(pi) {
   pi.on("session_start", () => {
     if (names.size) return;
     const used = new Set(pi.getAllTools().map(t => t.name.split(":")[0]));
-    for (const [verb, description, properties, ...extra] of definitions) {
+    const linux = process.platform === "linux";
+    for (const [verb, description, schema, ...extra] of definitions) {
+      if (linux && !["status", "apps", "tree", "press", "type"].includes(verb)) continue;
+      const properties = { ...schema };
+      if (linux && verb === "press") delete properties.menu;
       let name = `cua_${verb}`;
       while (used.has(name)) name = `nsh_${name}`;
       names.add(name);
       const required = properties.window ? ["window", ...extra] : [];
-      if (["press", "click", "key", "type", "scroll"].includes(verb)) {
+      if (linux && verb === "type") {
+        required.push("replace");
+        properties.replace = { type: "boolean", const: true };
+      }
+      if (!linux && ["press", "click", "key", "type", "scroll"].includes(verb)) {
         properties.mayDisturb = { ...flag, description: "Omit by default. May interrupt the user; only set with explicit permission. Never escalate on failure." };
       }
       pi.registerTool({
-        name, label: `电脑操作 · ${verb}`, description, defaultActive: false, executionMode: "sequential",
+        name, label: `电脑操作 · ${verb}`,
+        description: linux && verb === "status" ? "Check AT-SPI access. If not ready, stop and ask the user to check the driver in Settings." :
+          linux && verb === "press" ? description.replace(" Use menu paths alone.", "") :
+          linux && verb === "type" ? "Linux: replace must be true. " + description : description,
+        defaultActive: false, executionMode: "sequential",
         parameters: { type: "object", properties, required, additionalProperties: false },
         async execute(call, args, signal, _update, ctx) {
           signal?.throwIfAborted();

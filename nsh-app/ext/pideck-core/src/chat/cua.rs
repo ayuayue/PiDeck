@@ -679,6 +679,20 @@ fn details(command: &Value, identity: &Value) -> String {
     lines.join("\n")
 }
 
+// Keep the AT-SPI boundary independent of model-facing tool registration.
+fn linux_command(cmd: &Value) -> bool {
+    match cmd["do"].as_str() {
+        Some("apps" | "status" | "tree") => true,
+        Some("press" | "type") => {
+            cmd["ref"].is_string()
+                && cmd.get("menu").is_none()
+                && cmd["mayDisturb"] != true
+                && (cmd["do"] == "press" || cmd["replace"] == true)
+        }
+        _ => false,
+    }
+}
+
 fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
     let verb = request["verb"].as_str().ok_or("缺少操作")?;
     let (title, fields) = match verb {
@@ -960,6 +974,11 @@ fn model_reply(
     let receipt = match verb {
         "screenshot" if bytes.is_some() => return Ok((result, bytes)),
         "apps" | "tree" => result,
+        // A missing desktop or dependency is not evidence of an unlocked screen.
+        "status" if result["ready"].is_boolean() => json!({"system":"linux",
+            "ready":result["ready"],"locked":if result["ready"]==true || result["locked"]==true {
+                result["locked"].as_bool()
+            } else {None}}),
         // macOS includes the full path of the responsible TCC holder. Never forward it.
         "status" => json!({"system":result["system"],"locked":result["locked"],
             "permissions":result["permissions"].as_array().into_iter().flatten().map(|p|
@@ -1082,6 +1101,9 @@ pub(super) fn handle(
         action.wait =
             controls::Wait::bind(&request["args"], &action.command, session.controls.as_ref())?;
         let replacement = action.bind_control(session.controls.as_ref())?;
+        if cfg!(target_os = "linux") && !linux_command(&action.command) {
+            return Err("Linux 仅支持读取、按下控件或替换字段文字".into());
+        }
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
         let (automatic, read_target, scroll_step) = session.authorize(&action)?;
         action.repeat_tree = automatic
@@ -1365,6 +1387,28 @@ mod smoke;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn atspi_limits_actions_to_control_refs() {
+        for command in [
+            json!({"do":"press","ref":"b1"}),
+            json!({"do":"type","replace":true,"ref":"f1"}),
+            json!({"do":"tree"}),
+        ] {
+            assert!(linux_command(&command));
+        }
+        for command in [
+            json!({"do":"press","menu":"File"}),
+            json!({"do":"type","ref":"f1"}),
+            json!({"do":"type","replace":true}),
+            json!({"do":"key"}),
+            json!({"do":"click"}),
+            json!({"do":"screenshot"}),
+            json!({"do":"scroll"}),
+            json!({"do":"press","ref":"b1","mayDisturb":true}),
+        ] {
+            assert!(!linux_command(&command));
+        }
+    }
     use super::*;
 
     #[test]
@@ -1385,6 +1429,11 @@ mod tests {
             );
             assert!(model_reply(verb, json!({}), None).is_err());
         }
+        let unavailable = json!({"ready":false,"locked":false,"reason":"Private"});
+        assert_eq!(
+            model_reply("status", unavailable, None).unwrap().0,
+            json!({"system":"linux","ready":false,"locked":null})
+        );
         let tree = json!({"elements":[{"value":"authorized"}]});
         assert_eq!(
             model_reply("tree", tree.clone(), Some(vec![1])).unwrap(),
@@ -1595,7 +1644,7 @@ mod tests {
         }
         for rule in ["ask", "block"] {
             session.policy = Arc::new(
-                Policy::parse(json!({"autoRead":true,"rules":{"demo.exe":rule}})).unwrap(),
+                Policy::parse(json!({"autoRead":true,"rules":{"DEMO.EXE":rule}})).unwrap(),
             );
             if rule == "ask" {
                 assert_eq!(session.authorize(&scroll).unwrap(), (false, None, None));

@@ -7,7 +7,8 @@ const POLICY: &str = "computer-use-policy.json";
 
 pub(in crate::chat) const SUPPORTED: bool = cfg!(any(
     all(windows, target_arch = "x86_64"),
-    target_os = "macos"
+    target_os = "macos",
+    target_os = "linux"
 ));
 static GLOBAL: Mutex<Option<Preference>> = Mutex::new(None);
 

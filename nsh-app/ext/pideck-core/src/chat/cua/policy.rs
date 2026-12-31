@@ -24,6 +24,7 @@ pub(super) fn executable(name: &str) -> Option<String> {
 fn identifier(os: &str, name: &str) -> Option<String> {
     let valid = match os {
         "windows" => name.len() > 4 && name.to_ascii_lowercase().ends_with(".exe"),
+        "linux" => !matches!(name, "" | "." | "..") && name.len() <= 255,
         "macos" => {
             name.contains('.')
                 && name.split('.').all(|s| {
@@ -137,6 +138,16 @@ mod tests {
     }
 
     #[test]
+    fn linux_executable_is_exact_and_case_sensitive() {
+        for s in ["gedit", "org.gnome.TextEditor", "TextEditor"] {
+            assert_eq!(identifier("linux", s).as_deref(), Some(s));
+        }
+        for s in ["", "..", "/bin/gedit", "ged*", " gedit"] {
+            assert_eq!(identifier("linux", s), None);
+        }
+    }
+
+    #[test]
     fn exceptions_use_exact_executable_names_and_keep_captions_local() {
         let policy =
             Policy::parse(json!({"autoRead":true,"rules":{"secret.exe":"block","ask.exe":"ask"}}))
@@ -160,6 +171,7 @@ mod tests {
         for rules in [
             json!({"*.exe":"ask"}),
             json!({"a/b.exe":"block"}),
+            #[cfg(not(target_os = "linux"))]
             json!({"bad":"ask"}),
             json!({"app.exe":"allow"}),
             #[cfg(windows)]
