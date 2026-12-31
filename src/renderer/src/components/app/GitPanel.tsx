@@ -1,11 +1,13 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useAtom, useSetAtom } from "jotai";
-import { ArrowDownToLine, ArrowUpFromLine, Check, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, ClipboardPaste, FileCode2, FolderGit2, GitBranch, List, ListTree, Loader2, Plus, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Check, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, ClipboardPaste, FileCode2, GitBranch, List, ListTree, Loader2, Plus, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "../ui-shadcn/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../ui-shadcn/alert-dialog";
 import { LOCAL_GIT_AUTO_REFRESH, useGitAutoRefresh, type GitAutoRefreshCapabilities } from "../../hooks/git/useGitAutoRefresh";
-import { useScrollMargin } from "../../hooks/git/useScrollMargin";
+import { GitSectionContext } from "../../hooks/git/useScrollMargin";
+import { GIT_STATUS_PAGE_SIZE } from "../../../../shared/types/git";
+import { GitStatusNotice } from "./git/GitStatusNotice";
 import { createGitOperationGate } from "../../utils/gitOperationGate";
 import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui-shadcn/context-menu";
@@ -65,17 +67,6 @@ export type GitPanelProps = {
 	 * 未传时等同 projectId，单仓行为与改前一致。
 	 */
 	repoScopeKey?: string;
-	/** 多仓模式中的仓库标题；不传时保持单仓面板的完整布局。 */
-	repositoryLabel?: string;
-	/**
-	 * 多仓 changesOnly：外层仓库列表的滚动容器（由宿主给）。
-	 *
-	 * changesOnly 自身那个变更容器**刻意**无高度约束（好让滚轮一路穿透到外层仓库列表），
-	 * 代价是虚拟器拿它当视口会得到 clientHeight === scrollHeight、判定「全部可见」，
-	 * 把上万行一次性挂进 DOM（单仓 2 万条变更实测挂 4.3 万行 DOM、卡 21.7s）。
-	 * 给了它就改用外层当视口，并按实测偏移对齐可视窗口（见 useScrollMargin）。
-	 */
-	outerScrollRef?: RefObject<HTMLElement | null>;
 	/**
 	 * 多仓拆分：changesOnly 只渲染该仓变更区（按内容自适应，不抢 Graph/Compare 高度）；
 	 * historyOnly 只渲染全局一份 Graph + Compare。默认完整三栏。
@@ -105,13 +96,13 @@ export type GitPanelProps = {
 	onOpenFile?: (target: ProjectFileTarget) => void;
 	branchCompare: (projectId: string, base: string, target: string) => Promise<CompareChangesResult>;
 	/** `force` 只在显式刷新时置位：远端据此走纯事实强刷，静默轮询读事实缓存。 */
-	getStatus: (projectId: string, options?: { force?: boolean }) => Promise<GitResourceGroups>;
+	getStatus: (projectId: string, options?: { force?: boolean; limit?: number }) => Promise<GitResourceGroups>;
 	stageFiles: (projectId: string, targets: ProjectFileTarget[]) => Promise<void>;
 	unstageFiles: (projectId: string, targets: ProjectFileTarget[]) => Promise<void>;
 	discardFile: (projectId: string, group: "workingTree" | "untracked", target: ProjectFileTarget) => Promise<void>;
 	/** 目录级批量回滚；主进程在同一状态快照中校验路径，避免逐文件 IPC 竞态。 */
 	discardFiles: (projectId: string, resources: GitDiscardResource[]) => Promise<void>;
-	commit: (projectId: string, message: string) => Promise<void>;
+	commit: (projectId: string, message: string, expected: GitResource[], stageAll: boolean) => Promise<void>;
 	branches: string[];
 	currentBranch: string | null;
 	/** 切换分支 */
@@ -183,6 +174,11 @@ export function GitPanel(props: GitPanelProps) {
 		[composerScopeKey, setComposerByScope],
 	);
 	const layout = props.layout ?? "full";
+	const section = useContext(GitSectionContext);
+	const active = section?.active ?? true;
+	const limitRef = useRef(GIT_STATUS_PAGE_SIZE);
+	const [statusReady, setStatusReady] = useState(false);
+	const requestedRef = useRef(false);
 	// 能力表：缺省全可用（零行为变化）。能力经 ref 读取，稳定回调不因能力对象换引用而重建定时器。
 	const gitCapabilities = useMemo(() => normalizeGitCapabilities(props.gitCapabilities), [props.gitCapabilities]);
 	const gitCapabilitiesRef = useRef(gitCapabilities);
@@ -209,7 +205,7 @@ export function GitPanel(props: GitPanelProps) {
 		key: string;
 		value: GitAheadBehind | null;
 	} | null>(null);
-	// historyOnly 没有独立仓库标题；changesOnly 把仓库名并进分支栏，不再额外预留标题高度。
+	// 多仓的吸顶标题在面板外；面板内部只需扣除分支栏。
 	const panelChromeHeight = layout === "historyOnly" ? 0 : BRANCH_BAR_HEIGHT;
 	const mutationRequestRef = useRef(0);
 	const mutationRunningRef = useRef(false);
@@ -237,7 +233,6 @@ export function GitPanel(props: GitPanelProps) {
 			el?.setSelectionRange(start + text.length, start + text.length);
 		});
 	};
-	/** 原样粘贴：剪贴板有 HTML 时保留段落/换行结构转纯文本，否则直接读纯文本 */
 	/** 粘贴：剪贴板有 HTML 时保留段落/换行结构转纯文本（textarea 只能纯文本），否则直接读纯文本 */
 	const pasteCommitClipboard = () => {
 		// 只接受与当前纯文本同源的 HTML（剪贴板残留问题见 readClipboardHtmlConsistent）
@@ -271,6 +266,10 @@ export function GitPanel(props: GitPanelProps) {
 		gate.retire();
 		mutationRequestRef.current += 1;
 		resetPaneState();
+		limitRef.current = GIT_STATUS_PAGE_SIZE;
+		requestedRef.current = false;
+		setStatusReady(false);
+		setLoading(false);
 		setGroups(EMPTY_GROUPS);
 		setError(null);
 		setCommitting(false);
@@ -286,6 +285,7 @@ export function GitPanel(props: GitPanelProps) {
 		setSmartCommitPreference(readSmartCommitPreference(props.projectId));
 		setShowSmartCommitPrompt(false);
 		setDiscardTarget(null);
+		setDirectoryDiscardTarget(null);
 		setDeleteTarget(null);
 		// 切项目/仓库时先恢复该作用域的缓存角标（秒显），后续由 refresh 成功路径
 		// 后台 fetch 校正；不置 null 是避免重挂后角标长时间消失（见 aheadBehindStorageKey 注释）。
@@ -297,14 +297,8 @@ export function GitPanel(props: GitPanelProps) {
 
 	const { readAheadBehind, refreshAheadBehind } = useGitStatusRefresh({ props, repoScopeKey, gitCapabilitiesRef, fetchRef, aheadBehindRef, aheadBehindInFlightRef, aheadBehindPersistedRef, projectIdRef, repoScopeKeyRef, setAheadBehind });
 
-	/**
-	 * 拉取最新 Git 工作区状态。
-	 *
-	 * @param silent - 静默模式：不显示 loading 动画、不清除已有错误和分组数据；
-	 *                 用于后台轮询，避免闪烁和打断用户正在查看的 Diff 内容。
-	 */
 	const refresh = useCallback(
-		async (silent = false) => {
+		async (silent = false, mode: "normal" | "expand" | "recover" = "normal") => {
 			// 静默轮询不打断 mutation，也不与前一个 status 请求重叠；否则慢于 5 秒的请求会彼此作废，列表永久不更新。
 			if (silent && mutationRunningRef.current) return;
 			// 读闸门：exclusive（静默）在途即跳过；显式刷新总是抢先，旧代结果自然作废（迟到读）。
@@ -317,11 +311,11 @@ export function GitPanel(props: GitPanelProps) {
 				setError(null);
 			}
 			try {
-				const next = await getStatusRef.current(projectId, { force: !silent });
+				const limit = limitRef.current + (mode === "expand" ? GIT_STATUS_PAGE_SIZE : 0);
+				const next = await getStatusRef.current(projectId, { force: !silent, limit });
 				if (current()) {
-					// 内容未变保留原引用（2027-02 性能审计）：status 每次返回全新对象树，
-					// 直接 set 会让 FileTree（浅比较 memo）每 5 秒对整棵变更树全量
-					// reconcile——大仓（万级文件）零变化也一样。与上方 aheadBehind 同款门卫。
+					limitRef.current = limit;
+					setStatusReady(true);
 					setGroups((current) => (deepEqual(current, next) ? current : next));
 					// 静默轮询成功也清掉上一次的失败横幅：作用域恢复（切项目后仓库列表回填、
 					// 外部 git 操作修好目录）后，错误文本没有别的出口，会一直挂在变更区。
@@ -329,33 +323,20 @@ export function GitPanel(props: GitPanelProps) {
 					// 刷新成功说明当前目录可用，恢复仓库/工具标记（手动 git init 或安装 git 后自动恢复轮询）
 					setNotAGitRepo(false);
 					setGitNotInstalled(false);
-					// 非 silent refresh 成功后顺带刷角标（内含 fetch 远程校正 behind），不必再单独 fetch
-					if (!silent) void refreshAheadBehind();
+					if (!silent && mode === "normal") void refreshAheadBehind();
 				}
 			} catch (caught) {
 				if (current()) {
 					const msg = localGitOperationErrorText(caught);
-					// 稳定码优先：“不是仓库”在本机是 stderr 文字，在远端是 GIT_NOT_REPOSITORY 码；
-					// 同一处判定认两种来源，才能让一条面板同时服务两个位置。
 					const code = (caught as { code?: unknown } | null)?.code;
-					const notRepo = code === "GIT_NOT_REPOSITORY" || /not a git repository|fatal:/.test(msg);
-					const gitMissing = /command not found|ENOENT|spawn.*git.*ENOENT/i.test(msg);
-					// 检测"不是 Git 仓库"的错误，展示初始化提示（无论是否静默都要置位，
-					// 否则面板打开期间仓库状态变化时轮询永远停不下来）
-					if (notRepo) {
-						setNotAGitRepo(true);
-					} else if (gitMissing) {
-						setGitNotInstalled(true);
-					}
-					if (!silent) {
-						setGroups(EMPTY_GROUPS);
-						if (notRepo || gitMissing) {
-							setError("");
-						} else {
-							setError(msg);
-						}
-					}
-					// 静默失败不影响已展示的旧分组数据；不做错误信息变更。
+					const notRepo = code === "GIT_NOT_REPOSITORY" || /not a git repository/i.test(msg);
+					const gitMissing = /command not found|git is not installed|spawn.*git.*ENOENT/i.test(msg);
+					setStatusReady(false);
+					setNotAGitRepo(notRepo);
+					setGitNotInstalled(gitMissing);
+					// 保留上次可读内容，但阻断过期快照的批量操作。不把读取失败伪装成干净状态。
+					if (notRepo || gitMissing) setGroups(EMPTY_GROUPS);
+					setError(notRepo || gitMissing ? null : /maxBuffer|output exceeded/i.test(msg) ? t("git.statusOverflow") : msg || t("git.operationFailed"));
 				}
 			} finally {
 				if (current() && !silent) setLoading(false);
@@ -365,19 +346,10 @@ export function GitPanel(props: GitPanelProps) {
 		[props.projectId, repoScopeKey, refreshAheadBehind],
 	);
 
-	// refresh 必须经 ref 读取：props.gitInit 内部会 refreshRepos，触发 GitDrawerHost
-	// 重渲染后 repoScopeKey 可能变化（无仓库时用 projectRoot，初始化后换成 main 侧
-	// resolve 出来的 repo.path，字符串形式不一定一致）。init 按钮闭包里捕获的 refresh
-	// 是旧作用域，其成功/收尾守卫（repoScopeKey === repoScopeKeyRef.current）会判失败，
-	// 结果被丢弃、loading 卡死——变更区要手动点好几次才恢复。
+	// gitInit 可能先改变仓库列表，完成后必须读最新作用域的 refresh。
 	const refreshRef = useRef(refresh);
 	refreshRef.current = refresh;
 
-	/**
-	 * 初始化 git 仓库（分支栏 / 空状态两个入口共用）。
-	 * gitInit 内部已 refreshRepos（仓库列表变化会触发宿主重渲染并更新作用域），
-	 * 完成后用最新作用域的 refresh 拉一次状态，确保刚 init 的仓库立刻出现在变更区。
-	 */
 	const doInitRepo = useCallback(async () => {
 		if (!props.gitInit || !gitCapabilitiesRef.current.init) return;
 		setInitializing(true);
@@ -392,13 +364,14 @@ export function GitPanel(props: GitPanelProps) {
 		setInitializing(false);
 	}, [props.gitInit, props.projectId]);
 
-	// 打开 Git drawer 时首次加载；historyOnly 只看 Graph/Compare，不必轮询工作区。
+	// 打开 Git drawer 时首次加载；多仓仅预取视口附近，回到已加载仓库不再次 fetch。
 	useEffect(() => {
-		if (layout === "historyOnly") return;
-		// 读能力关闭时不发首轮 status 请求：错误/能力条由宿主与能力条解释。
-		if (!gitCapabilities.read) return;
-		void refresh();
-	}, [layout, refresh, gitCapabilities.read]);
+		if (layout === "historyOnly" || !gitCapabilities.read || !active) return;
+		if (!requestedRef.current) {
+			requestedRef.current = true;
+			void refresh();
+		} else if (gitCapabilities.statusPoll && props.capabilities?.statusPoll !== false) void refresh(true);
+	}, [layout, refresh, gitCapabilities.read, gitCapabilities.statusPoll, props.capabilities?.statusPoll, active]);
 
 	const autoRefreshCapabilities = useMemo<GitAutoRefreshCapabilities>(
 		() => ({
@@ -411,7 +384,7 @@ export function GitPanel(props: GitPanelProps) {
 	);
 	const isMutating = useCallback(() => mutationRunningRef.current, []);
 	useGitAutoRefresh({
-		enabled: layout !== "historyOnly",
+		enabled: layout !== "historyOnly" && active && gitCapabilities.read,
 		projectId: props.projectId,
 		suspended: notAGitRepo || gitNotInstalled,
 		capabilities: autoRefreshCapabilities,
@@ -426,18 +399,20 @@ export function GitPanel(props: GitPanelProps) {
 		onRefsChanged: props.onRefsChanged,
 	});
 
-	// 「未暂存的更改」= 工作区侧改动（workingTree + untracked）。已暂存资源只出现在「暂存的更改」组：
-	// 并进本组会让文件暂存后仍留在未暂存列表，点它还按 workingTree 取 diff 而失败（issue #391）。
-	// 暂存后又继续改的文件由 porcelain 同时给出 index + workingTree 两条资源，本组只保留后者。
+	// 同路径可同时有暂存与工作区状态，两组分别计数，互不代替。
 	const workingChanges = useMemo(() => collectUnstagedResources(groups), [groups]);
-	const stagedCount = groups.index.length;
-	const hasUnresolvedConflicts = groups.merge.length > 0;
-	// VS Code enables the action for either staged changes or working-tree changes
-	// when smart commit is enabled/suggested; the command decides whether to prompt.
-	const hasChangesToCommit = stagedCount > 0 || (workingChanges.length > 0 && (smartCommitPreference.enableSmartCommit || smartCommitPreference.suggestSmartCommit));
-	// 写能力关闭时提交入口整体不可用：置灰 + 不发任何 stage/commit 调用（快捷键走同一门禁）。
-	const canCommit = gitCapabilities.write && Boolean(commitMessage.trim()) && hasChangesToCommit && !hasUnresolvedConflicts && !committing && !mutating;
-	const total = groups.merge.length + stagedCount + workingChanges.length;
+	const stagedCount = groups.counts?.index ?? groups.index.length;
+	const conflicts = groups.counts?.merge ?? groups.merge.length;
+	const unstagedCount = groups.counts ? groups.counts.workingTree + groups.counts.untracked : workingChanges.length;
+	const total = conflicts + stagedCount + unstagedCount;
+	const shown = groups.merge.length + groups.index.length + workingChanges.length;
+	const batchBlocked = !!groups.truncated || loading || !statusReady || !gitCapabilities.read;
+	const hasChangesToCommit = stagedCount > 0 || (unstagedCount > 0 && (smartCommitPreference.enableSmartCommit || smartCommitPreference.suggestSmartCommit));
+	const canCommit = gitCapabilities.write && Boolean(commitMessage.trim()) && hasChangesToCommit && !batchBlocked && !conflicts && !committing && !mutating;
+	const reportTotal = section?.reportTotal;
+	useEffect(() => {
+		if (!loading) reportTotal?.(statusReady ? total : undefined);
+	}, [reportTotal, total, statusReady, loading]);
 
 	// 合并 merge/staged/working 的可折叠目录，驱动顶部「收起/展开全部」按钮状态。
 	// 两种视图的折叠键不同：扁平是一级目录名，树形是每个可见目录的完整相对路径。
@@ -482,27 +457,21 @@ export function GitPanel(props: GitPanelProps) {
 	}, []);
 
 	const { act, actRef, stageFile, stageFiles, unstageFile } = useGitFileActions({ props, gitCapabilities, gate, committing, mutationRunningRef, mutationRequestRef, projectIdRef, setMutating, refresh });
-	const { discardTarget, setDiscardTarget, directoryDiscardTarget, setDirectoryDiscardTarget, deleteTarget, setDeleteTarget, discardFile, discardDir, deleteFile, confirmDiscard, confirmDirectoryDiscard, confirmDelete } = useGitDiscardConfirm({ props, act });
+	const { discardTarget, setDiscardTarget, directoryDiscardTarget, setDirectoryDiscardTarget, deleteTarget, setDeleteTarget, discardFile, discardDir, deleteFile, confirmDiscard, confirmDirectoryDiscard, confirmDelete } = useGitDiscardConfirm({ props, act, batchBlocked });
 
 	// 变更区三组的规格：合并后交给 ChangesGroupsStack 扁平虚拟化。
 	// 用 useMemo 稳定数组引用 —— ChangesGroupsStack 的 items memo 依赖它，每次
 	// render 新建数组会让虚拟行全量重算；批量动作走 actRef 保持引用稳定。
 	const changeGroupSpecs = useMemo<ChangesGroupSpec[]>(
-		() => buildChangesGroupSpecs({ props, gitCapabilities, groups, workingChanges, resourceOpen, setResourceOpen, mutating, committing, actRef, unstageFile, deleteFile, stageFile, discardFile, stageFiles, discardDir }),
-		[groups, workingChanges, resourceOpen, mutating, committing, gitCapabilities.write, gitCapabilities.deleteFiles, props.projectId, props.unstageFiles, props.stageFiles, props.deleteFiles, props.onOpenFile, unstageFile, deleteFile, stageFile, discardFile, stageFiles, discardDir],
+		() => buildChangesGroupSpecs({ props, gitCapabilities, batchBlocked, groups, workingChanges, resourceOpen, setResourceOpen, mutating, committing, actRef, unstageFile, deleteFile, stageFile, discardFile, stageFiles, discardDir }),
+		[groups, batchBlocked, workingChanges, resourceOpen, mutating, committing, gitCapabilities.write, gitCapabilities.deleteFiles, props.projectId, props.unstageFiles, props.stageFiles, props.deleteFiles, props.onOpenFile, unstageFile, deleteFile, stageFile, discardFile, stageFiles, discardDir],
 	);
 	const changesScrollRef = useRef<HTMLDivElement | null>(null);
-	// 变更列表内容盒的顶边：虚拟行的起点（多仓时用它量外层视口里的偏移）。
-	const changesContentRef = useRef<HTMLDivElement | null>(null);
-	// 多仓 changesOnly 且宿主给了外层视口时：虚拟器改拿外层当视口，并把偏移对齐到本仓内容盒。
-	// 没给（单仓 full / 旧宿主）则保持自己那个限高容器当视口，偏移恒 0。
-	const outerVirtualRef = layout === "changesOnly" ? props.outerScrollRef : undefined;
-	const changesScrollMargin = useScrollMargin({ enabled: outerVirtualRef !== undefined, contentRef: changesContentRef, scrollRef: outerVirtualRef ?? changesScrollRef });
 
 	const runCommit = async (stageAll: boolean) => {
 		const message = commitMessage.trim();
 		if (!gitCapabilitiesRef.current.write) return;
-		if (!message || committing || mutating || hasUnresolvedConflicts || mutationRunningRef.current) return;
+		if (!canCommit || (stageAll && stagedCount > 0) || gate.beginWrite() === undefined) return;
 		const projectId = props.projectId;
 		const mutationRequest = ++mutationRequestRef.current;
 		mutationRunningRef.current = true;
@@ -513,17 +482,16 @@ export function GitPanel(props: GitPanelProps) {
 				const paths = workingChanges.map((resource) => resource.target);
 				if (paths.length > 0) await props.stageFiles(projectId, paths);
 			}
-			await props.commit(projectId, message);
+			await props.commit(projectId, message, stageAll ? workingChanges : groups.index, stageAll);
 			// 提交成功清的是该仓库草稿，哪怕用户已经切到别的项目。
 			patchGitCommitComposer(gitCommitScopeKey(projectId, repoScopeKey), {
 				message: "",
 			});
-			if (projectId !== projectIdRef.current) return;
+			if (mutationRequest !== mutationRequestRef.current) return;
 			await refresh();
 		} catch (caught) {
-			if (projectId === projectIdRef.current) {
-				// 提交失败（hook 拒绝/模板错误等）不再常驻面板错误区，统一 toast；
-				// 保留 git 自己的 stderr 便于排查（如 pre-commit 输出）。
+			if (mutationRequest === mutationRequestRef.current) {
+				await refresh(false, "recover");
 				showNotice(localGitOperationErrorText(caught) || t("git.commitFailed"), 8000, "error", t("git.commitFailed"), undefined, gitErrorToastId(repoScopeKey, "commit"));
 			}
 		} finally {
@@ -545,7 +513,7 @@ export function GitPanel(props: GitPanelProps) {
 	 */
 	const runGenerateCommitMessage = useCallback(async () => {
 		if (!props.generateCommitMessage) return;
-		if (groups.index.length === 0) {
+		if (stagedCount === 0) {
 			showNotice(t("git.stageBeforeGenerateCommitMessage"), 3000);
 			return;
 		}
@@ -602,9 +570,9 @@ export function GitPanel(props: GitPanelProps) {
 			finishCommitGen(scopeKey);
 			showNotice(commitGenNoticeText(err instanceof Error ? err.message : undefined, t("git.generateCommitMessageFailed")), 5000, "error");
 		}
-	}, [openSettings, props.generateCommitMessage, props.projectId, repoScopeKey, groups.index.length, refresh]);
+	}, [openSettings, props.generateCommitMessage, props.projectId, repoScopeKey, stagedCount, refresh]);
 
-	const { doPush, doPull } = useGitSyncActions({ props, repoScopeKey, gitCapabilitiesRef, mutationRunningRef, mutationRequestRef, projectIdRef, setPushing, setPulling, setError, refresh });
+	const { doPush, doPull } = useGitSyncActions({ props, repoScopeKey, gitCapabilitiesRef, mutationRunningRef, mutationRequestRef, projectIdRef, setPushing, setPulling, refresh });
 
 	const commitGenProgress = useCommitGenProgress({ commitGenLoading, startedAt: composer.startedAt, composerScopeKey });
 	const { branchOpen, setBranchOpen, branchCreating, setBranchCreating, newBranchName, setNewBranchName, branchDropdownStyle, branchBarRef, branchTriggerRef, branchDropdownRef, updateBranchDropdownPosition } = useGitBranchDropdown();
@@ -717,20 +685,14 @@ export function GitPanel(props: GitPanelProps) {
 			{layout !== "historyOnly" && (
 				<>
 					{/* 当前分支 + 切换下拉：无边框、宽度收窄，把空间留给仓库名和提交区。 */}
-					<div className="flex shrink-0 items-center gap-1 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-2 py-1" ref={branchBarRef}>
+					<div className="@container flex shrink-0 items-center gap-1 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-2 py-1" ref={branchBarRef}>
 						{props.branchBarExtra}
-						{layout === "changesOnly" && props.repositoryLabel && (
-							<div className="flex min-w-0 flex-1 items-center gap-1 pl-2 text-control font-semibold text-[var(--git-panel-fg)]" title={props.repositoryLabel}>
-								<FolderGit2 size={14} className="shrink-0 text-muted-foreground" />
-								<span className="min-w-0 truncate">{props.repositoryLabel}</span>
-							</div>
-						)}
 						<Button
 							ref={branchTriggerRef}
 							type="button"
 							variant="ghost"
 							size="xs"
-							className={`inline-flex h-6 items-center gap-1 rounded-sm border-0 bg-transparent px-2 text-left text-control text-[var(--git-panel-fg)] shadow-none hover:bg-[var(--git-panel-hover)]${layout === "changesOnly" ? " max-w-[26%] shrink min-w-0" : " max-w-[9rem] min-w-0"}`}
+							className={`inline-flex h-6 items-center gap-1 rounded-sm border-0 bg-transparent px-2 text-left text-control text-[var(--git-panel-fg)] shadow-none hover:bg-[var(--git-panel-hover)]${layout === "changesOnly" ? " max-w-[26%] shrink min-w-0 @max-[280px]:px-0 @max-[280px]:gap-0" : " max-w-[9rem] min-w-0"}`}
 							onClick={() => {
 								// 分支切换是写：能力关闭时连下拉都不打开（列表本身也需要 refs 读）。
 								if (!gitCapabilitiesRef.current.branchWrite) return;
@@ -746,7 +708,7 @@ export function GitPanel(props: GitPanelProps) {
 									: undefined
 							}
 						>
-							<GitBranch size={14} className="shrink-0 text-muted-foreground" />
+							<GitBranch size={14} className="shrink-0 text-muted-foreground @max-[280px]:hidden" />
 							<span className="git-branch-label min-w-0 flex-1 truncate">{props.currentBranch || t("app.branchNone")}</span>
 							{/* 多仓变更行已经很挤，数字角标会把按钮撑回宽胶囊；单仓仍显示分支数。 */}
 							{layout !== "changesOnly" && props.branches.length > 0 && <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-micro font-medium tabular-nums text-muted-foreground">{props.branches.length}</span>}
@@ -835,7 +797,7 @@ export function GitPanel(props: GitPanelProps) {
 								document.body,
 							)}
 						{/* 顶部仓库/分支栏只放「作用在仓库上」的操作：同步组所有布局都在这里；多仓没有「更改」标题栏，视图组并进来后用竖线分组。 */}
-						<div className="ml-auto flex shrink-0 items-center gap-1">
+						<div className="ml-auto flex shrink-0 items-center gap-1 @max-[280px]:gap-0 @max-[280px]:[&>[role=group]]:gap-0">
 							{layout === "changesOnly" && (
 								<>
 									{changesViewToolbar}
@@ -909,7 +871,7 @@ export function GitPanel(props: GitPanelProps) {
 												className="size-8 shrink-0 text-text-secondary shadow-none hover:text-text-primary"
 												title={commitGenLoading ? t("git.generateCommitMessageProgress") : t("git.generateCommitMessage")}
 												aria-label={t("git.generateCommitMessage")}
-												disabled={commitGenLoading || mutating}
+												disabled={commitGenLoading || mutating || batchBlocked}
 												onClick={() => void runGenerateCommitMessage()}
 											>
 												{commitGenLoading ? <Loader2 size={14} className="animate-pideck-spin" /> : <Sparkles size={14} />}
@@ -923,15 +885,8 @@ export function GitPanel(props: GitPanelProps) {
 								)}
 
 								{error && <GitInlineErrorNotice variant="changes" message={error} className="flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-conflict)]" icon={<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />} />}
-								{/* 主进程按展示上限截断了 status：必须明说，否则用户会把「只有 N 项」误当成仓库真实状态。
-								写校验路径读完整 status，所以文案要同时说明「操作仍作用于全部文件」。 */}
-								{groups.truncated === true && (
-									<div data-testid="git-status-truncated" role="status" className="flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
-										<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />
-										{t("git.statusTruncated", { count: total })}
-									</div>
-								)}
-								{!loading && total === 0 && !error && (
+								{groups.truncated && <GitStatusNotice shown={shown} total={total} busy={loading || mutating || committing || !gitCapabilities.read} loadMore={() => void refresh(false, "expand")} />}
+								{statusReady && !loading && total === 0 && (
 									/* 工作区干净的完成态：勾图标 + 文案，替代裸一行灰字（用户需要一眼确认「没有待处理」而不是「加载失败」） */
 									<div className="git-status-msg flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
 										<CheckCircle2 size={13} aria-hidden="true" className="shrink-0" />
@@ -942,19 +897,21 @@ export function GitPanel(props: GitPanelProps) {
 								{/* 变更区：三组共用 VirtualStack，避免大量文件拖慢渲染；changesOnly 由外层仓库列表滚动，
 								不能阻断滚动链，否则自身无溢出时滚轮无法传给外层。 */}
 								<div ref={changesScrollRef} className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]${layout === "changesOnly" ? "" : " overscroll-contain"}`}>
-									<div ref={changesContentRef} className="min-w-0">
-										<ChangesGroupsStack
-											scrollRef={changesScrollRef}
-											outerScrollRef={outerVirtualRef}
-											scrollMargin={changesScrollMargin}
-											groups={changeGroupSpecs}
-											viewMode={changesViewMode}
-											collapsedDirs={collapsedChangeDirs}
-											onToggleDir={toggleChangeDir}
-											mutating={mutating || committing}
-											onOpenWorkspaceFileDiff={props.onOpenWorkspaceFileDiff}
-											projectRoot={props.projectRoot}
-										/>
+									<div ref={section?.contentRef} className="min-w-0">
+										{!section?.collapsed && (
+											<ChangesGroupsStack
+												scrollRef={changesScrollRef}
+												outerScrollRef={section?.scrollRef}
+												scrollMargin={section?.margin}
+												groups={changeGroupSpecs}
+												viewMode={changesViewMode}
+												collapsedDirs={collapsedChangeDirs}
+												onToggleDir={toggleChangeDir}
+												mutating={mutating || committing}
+												onOpenWorkspaceFileDiff={props.onOpenWorkspaceFileDiff}
+												projectRoot={props.projectRoot}
+											/>
+										)}
 									</div>
 								</div>
 							</div>

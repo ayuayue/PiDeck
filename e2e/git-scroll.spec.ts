@@ -31,7 +31,7 @@ test.afterAll(async () => {
 for (const mode of ["single", "multiple"]) {
 	test(`${mode} repository: wheel over changed files reaches the final file`, async ({ page }) => {
 		await page.goto(`${baseUrl}?mode=${mode}`);
-		const panels = page.locator(mode === "multiple" ? '[data-testid="repositories"] .git-panel[aria-label]' : ".git-panel[aria-label]");
+		const panels = page.locator(mode === "multiple" ? "[data-git-repository] .git-panel[aria-label]" : ".git-panel[aria-label]");
 		await expect(panels).toHaveCount(mode === "multiple" ? 2 : 1);
 		const first = panels.first().locator(".git-resource-name").first();
 		await expect(first).toBeVisible();

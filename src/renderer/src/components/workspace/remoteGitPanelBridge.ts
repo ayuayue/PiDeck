@@ -82,6 +82,7 @@ export function createRemoteGitPanelBridge(services: ProjectServices, repo: Proj
 	let aheadCache: { at: number; value: GitAheadBehind | null } | undefined;
 	let decorationCache: { at: number; value: RefDecoration } | undefined;
 	let watchId: string | undefined;
+	let watchGeneration = 0;
 	const invalidateCaches = () => {
 		aheadCache = undefined;
 		decorationCache = undefined;
@@ -254,13 +255,15 @@ export function createRemoteGitPanelBridge(services: ProjectServices, repo: Proj
 		 * 订阅失败（helper 没有 fs.watch / 路径不存在 / 预算触顶）不抛给展示层：面板仍有 5 秒轮询兜底。
 		 */
 		watchRefs: async (_projectId: string): Promise<string> => {
+			const generation = ++watchGeneration;
 			const result = await run(() => services.git.watchRefs?.(repo) ?? Promise.resolve(undefined));
 			if (result === undefined) throw Object.assign(new Error(remoteGitErrorMessage("GIT_WATCH_UNAVAILABLE")), { code: "GIT_WATCH_UNAVAILABLE" });
-			watchId = result;
+			// 屏外订阅可能晚于重新进入视口的订阅返回。旧 id 仍交由原 effect 释放。
+			if (generation === watchGeneration) watchId = result;
 			return result;
 		},
 		unwatchRefs: async (id: string): Promise<void> => {
-			watchId = undefined;
+			if (watchId === id) watchId = undefined;
 			await run(() => services.git.unwatchRefs?.(id) ?? Promise.resolve());
 		},
 		/** 事实推送 → 面板重读：只认「本仓库 status 被标脏」。 */

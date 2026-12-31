@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 142eeae50f65d3168a4d9d77d3ccf9c1d076552f3f3de1cdafe985d0d002b0ee（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 996712e57c69d7c3c8d49d19d09f7207c15b976bb84311891cbe004018c5957f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -955,7 +955,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"git.commitPlaceholder": "訊息（Ctrl+Enter 提交到“{branch}”）",
 	"editor.fileChangedOnDisk": "檔案已在磁碟上被修改，這次儲存沒有覆蓋它。請重新載入後再改。",
 	"git.noPendingChanges": "沒有待提交的更改。",
-	"git.statusTruncated": "更改過多，僅顯示 {count} 項。提交、暫存等操作仍作用於全部檔案。",
+	"git.statusTruncated": "已顯示 {shown} / {total} 項。載入全部後可提交和批次操作。",
+	"git.discardLimit": "一次最多放棄 {limit} 項更改。請分目錄或逐個檔案操作。",
+	"git.statusOverflow": "Git 狀態輸出過大，無法讀取。請檢查未跟蹤檔案和忽略規則。",
+	"git.jumpRepo": "跳轉到倉庫",
+	"git.commitScopeChanged": "檔案範圍已變化，未提交。請檢查當前暫存區後重試。",
 	"git.stage": "暫存",
 	"git.stageAll": "全部暫存",
 	"git.stageDirectory": "暫存目錄",

@@ -8,31 +8,16 @@ import { dropCommitOnCurrentBranch, runHistoryRewrite } from "./localGitHistoryR
 import type { RunGitOptions } from "./gitProcess";
 import { execGit, GitOutputOverflowError, runGitCommand } from "./gitRun";
 import { resolveWslGitTarget, toHostGitOutputPath } from "./gitWsl";
-import { parsePorcelainStatus } from "./gitStatusParser";
+import { statusWindow } from "./gitStatusWindow";
 import { snapshotRecoveryFile, snapshotRecoveryFiles } from "./LocalGitRecovery";
 import type { GitBranchInfo, CommitEntry, GitRef, GitFileStatus, GitResourceGroupType, GitAheadBehind } from "../../shared/types";
 import { GitStatus } from "../../shared/types";
-import type { LocalGitBranchDiffResult, LocalGitChangedFile, LocalGitCommitDetail, LocalGitCommitFileDiff, LocalGitResource, LocalGitResourceGroups, LocalGitWorkspaceFileDiff, LocalGitDiscardResource } from "./localGitTypes";
+import type { LocalGitBranchDiffResult, LocalGitChangedFile, LocalGitCommitDetail, LocalGitCommitFileDiff, LocalGitResource, LocalGitWorkspaceFileDiff, LocalGitDiscardResource } from "./localGitTypes";
 
 const GIT_MUTATION_TIMEOUT_MS = 30_000;
 
 /** 提交摘要读暂存区 diff 的输出上限：超过即降级用截断输出（提示词只用前 8000 字符）。 */
 const STAGED_DIFF_MAX_BUFFER = 10 * 1024 * 1024;
-
-/**
- * 桌面 Git 面板展示用的 status 条目上限（与 VS Code `git.statusLimit` 同一定位）。
- *
- * 为什么不设上限会把面板卡死：条目数直接决定主进程的解析/装饰耗时与 IPC 载荷
- * （实测 2 万条：主线程同步阻塞 ~300ms、载荷 16.8MB），而在多仓 changesOnly 布局下
- * 还会把行一次性挂进 DOM。超过上限就截断并置 `truncated`，由渲染层提示「仅显示前 N 项」。
- *
- * **只作用于桌面面板的展示路径**（`git:status` IPC 显式传入）：
- * - `getStatusContext` 同时被 5 条写校验路径复用（stage/unstage/discard/discardFiles/deleteFiles
- *   + 单文件 diff），它们按完整 status 校验资源是否仍属当前组；截断会让超限文件的写操作
- *   在 candidates 里找不到、被当 stale 静默跳过（用户点了没反应）。校验路径一律不传上限。
- * - 自动化统计与 Web 端 status 也要真实数字，不在这里封顶（getStatus 省略 limit 时不截断）。
- */
-export const GIT_STATUS_DISPLAY_LIMIT = 5000;
 
 /** 渲染层传入的 hash 是不可信输入：以 `-` 开头的值会被 git 当作选项
  *  （如 cherry-pick 的 `--exec=` 参数注入），非全 SHA 的短 ref 也可能命中意外对象。
@@ -251,22 +236,8 @@ export class GitService {
 		}
 	}
 
-	/**
-	 * 读取并分组工作区状态。
-	 *
-	 * @param limit 条目上限；省略 = 不截断。**仅展示路径**（getStatus）传上限，
-	 *   所有写校验路径必须省略——见 GIT_STATUS_DISPLAY_LIMIT 的注释。
-	 */
-	private async getStatusContext(
-		cwd: string,
-		limit?: number,
-	): Promise<{
-		groups: LocalGitResourceGroups;
-		truncated: boolean;
-		repoRoot: string;
-		inputProjectRoot: string;
-		projectRoot: string;
-	}> {
+	/** 只有面板展示传 limit，写校验、diff、文件树、自动化和 Web 必须使用完整快照。 */
+	private async getStatusContext(cwd: string, limit?: number) {
 		// `-- .` 将 monorepo 中的状态限定到当前项目目录，避免 sibling 资源进入抽屉。
 		const [{ stdout: statusRaw }, { stdout: rootRaw }] = await Promise.all([execGit(["status", "--porcelain", "-z", "--untracked-files=all", "--", "."], { cwd, maxBuffer: 16 * 1024 * 1024, timeoutMs: GIT_MUTATION_TIMEOUT_MS }), execGit(["rev-parse", "--show-toplevel"], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS })]);
 		// WSL 项目下 toplevel 是发行版内的 Linux 路径，必须回译成宿主形态后再与 cwd /
@@ -280,64 +251,27 @@ export class GitService {
 			// 对外保留 ProjectStore 中的路径表示（Windows 可能是 8.3 短路径）。
 			return resolve(inputProjectRoot, scoped);
 		};
-		// 截断在分组**之前**按 status 原始顺序切：条目数（不是行数）才是成本来源，
-		// 而且“前 N 条”是用户能预期的一个稳定切片（git 自己按路径排序）。
-		const parsed = parsePorcelainStatus(statusRaw);
-		const truncated = limit !== undefined && parsed.length > limit;
-		const resources = (truncated ? parsed.slice(0, limit) : parsed).flatMap((resource) => {
-			const displayPath = toProjectPath(resolve(repoRoot, resource.path));
-			if (!displayPath) return [];
-			const displayOldPath = resource.oldPath ? toProjectPath(resolve(repoRoot, resource.oldPath)) : null;
-			if (resource.oldPath && !displayOldPath) return [];
-			return [
-				{
-					...resource,
-					path: displayPath,
-					...(displayOldPath ? { oldPath: displayOldPath } : {}),
-				},
-			];
-		});
-		const groups: LocalGitResourceGroups = { merge: [], index: [], workingTree: [], untracked: [] };
-		for (const resource of resources) {
-			if (resource.status === GitStatus.UNTRACKED) groups.untracked.push(resource);
-			else if (resource.status === GitStatus.INDEX_MODIFIED || resource.status === GitStatus.INDEX_ADDED || resource.status === GitStatus.INDEX_DELETED || resource.status === GitStatus.INDEX_RENAMED || resource.status === GitStatus.INDEX_COPIED || resource.status === GitStatus.INDEX_TYPE_CHANGED)
-				groups.index.push(resource);
-			else if (
-				resource.status === GitStatus.ADDED_BY_US ||
-				resource.status === GitStatus.ADDED_BY_THEM ||
-				resource.status === GitStatus.DELETED_BY_US ||
-				resource.status === GitStatus.DELETED_BY_THEM ||
-				resource.status === GitStatus.BOTH_ADDED ||
-				resource.status === GitStatus.BOTH_DELETED ||
-				resource.status === GitStatus.BOTH_MODIFIED
-			)
-				groups.merge.push(resource);
-			else groups.workingTree.push(resource);
+		// 先确定计数与展示的共同作用域。普通仓内的 Git 相对路径不必为隐藏条目构造绝对路径。
+		const inScope = (path: string) => {
+			if (repoRoot === projectRoot && !isAbsolute(path) && !path.includes("..") && !path.includes(":")) return true;
+			return toProjectPath(resolve(repoRoot, path)) !== null;
+		};
+		const { groups, counts, truncated } = statusWindow(statusRaw, limit, (resource) => inScope(resource.path) && (!resource.oldPath || inScope(resource.oldPath)));
+		for (const key of ["merge", "index", "workingTree", "untracked"] as const) {
+			groups[key] = groups[key].flatMap((resource: LocalGitResource) => {
+				const path = toProjectPath(resolve(repoRoot, resource.path));
+				const oldPath = resource.oldPath ? toProjectPath(resolve(repoRoot, resource.oldPath)) : null;
+				if (!path || (resource.oldPath && !oldPath)) return [];
+				return [{ ...resource, path, ...(oldPath ? { oldPath } : {}) }];
+			});
 		}
-		return { groups, truncated, repoRoot, inputProjectRoot, projectRoot };
+		return { groups, counts, truncated, repoRoot, inputProjectRoot, projectRoot };
 	}
 
-	/**
-	 * 获取 Git 工作区状态（VS Code 风格分组），供**展示**用。
-	 * 非 Git 仓库和 Git 未安装的错误向上抛出，让渲染层展示初始化提示或安装引导。
-	 *
-	 * @param limit 条目上限；**省略 = 不截断**。上限只由桌面 Git 面板的 `git:status` IPC 显式传入
-	 *   （见 gitIpc）：自动化统计的变更文件数与 Web 端 status 仍要真实数字，默默封顶会让它们报错数
-	 *   而无从察觉。写校验路径不经过本方法，一律走 `getStatusContext(cwd)` 拿完整状态。
-	 */
-	async getStatus(cwd: string, limit?: number): Promise<LocalGitResourceGroups & { truncated: boolean }> {
-		try {
-			const context = await this.getStatusContext(cwd, limit);
-			return { ...context.groups, truncated: context.truncated };
-		} catch (err) {
-			const msg = err instanceof Error ? err.message : String(err);
-			// 非 Git 仓库或 Git 未安装时抛出异常，让渲染层展示对应提示。
-			// 后两条覆盖 WSL 分支：发行版内没装 git（守卫脚本 exit 91）与 exec 目标缺失。
-			if (/not a git repository|fatal:|command not found|git is not installed|No such file or directory|ENOENT|spawn.*git.*ENOENT/i.test(msg)) {
-				throw err;
-			}
-			return { merge: [], index: [], workingTree: [], untracked: [], truncated: false };
-		}
+	/** 不吞超时、权限或输出超限：读取失败不等于工作区干净。 */
+	async getStatus(cwd: string, limit?: number) {
+		const { groups, counts, truncated } = await this.getStatusContext(cwd, limit);
+		return { ...groups, truncated, ...(truncated ? { counts } : {}) };
 	}
 
 	/**
@@ -746,11 +680,22 @@ export class GitService {
 		];
 	}
 
+	/** 大目录避免超过 Windows 命令行长度。stdin 使用相对 cwd 的 Git 路径，不把 UNC 交给 WSL。 */
+	private async writePaths(cwd: string, args: string[], paths: string[]) {
+		const options = { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS };
+		if (paths.reduce((n, path) => n + path.length + 3, 0) < 16000) {
+			await this.git(["--literal-pathspecs", ...args, "--", ...paths], options);
+			return;
+		}
+		const input = paths.map((path) => relative(cwd, path).split(sep).join("/")).join("\0") + "\0";
+		await this.git(["--literal-pathspecs", ...args, "--pathspec-from-file=-", "--pathspec-file-nul"], { ...options, input });
+	}
+
 	/** Stage 文件（git add） */
 	async stageFiles(cwd: string, paths: string[]): Promise<void> {
 		const safePaths = await this.resolveMutationPaths(cwd, paths, "stage");
 		if (safePaths.length === 0) return;
-		await this.git(["--literal-pathspecs", "add", "--", ...safePaths], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+		await this.writePaths(cwd, ["add"], safePaths);
 	}
 
 	/** Unstage 文件（git restore --staged） */
@@ -759,10 +704,10 @@ export class GitService {
 		if (safePaths.length === 0) return;
 		const head = await this.resolveCommitHash(cwd, "HEAD");
 		if (head) {
-			await this.git(["--literal-pathspecs", "restore", "--staged", "--", ...safePaths], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+			await this.writePaths(cwd, ["restore", "--staged"], safePaths);
 		} else {
 			// Unborn repository 没有 HEAD，restore --staged 无基线；从 index 移除但保留工作区文件。
-			await this.git(["--literal-pathspecs", "rm", "--cached", "--ignore-unmatch", "--", ...safePaths], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+			await this.writePaths(cwd, ["rm", "--cached", "--ignore-unmatch"], safePaths);
 		}
 	}
 
@@ -778,18 +723,20 @@ export class GitService {
 		const resource = groups[group].find((entry) => samePath(resolve(entry.path), requestedPath));
 		if (!resource) throw new Error("Git resource is stale or outside the project");
 
-		if (group === "untracked") {
+		// git add -N 的文件只在 index 留了空占位，restore --worktree 不会清掉它，必须连同工作区文件一起处理。
+		if (group === "untracked" || resource.status === GitStatus.INTENT_TO_ADD) {
 			const metadata = await lstat(resource.path);
-			if (!metadata.isFile() && !metadata.isSymbolicLink()) {
+			if (!metadata.isSymbolicLink() && !metadata.isFile()) {
 				throw new Error("Only individual untracked files can be discarded");
 			}
-			// 符号链接：unlink 只删链接自身（不跟随目标），无用户数据风险，保持轻量删除；
-			// 普通文件：先写快照（可还原），再进系统回收站（可恢复）。
+			await snapshotRecoveryFile(repoRoot, resource.path);
+			if (resource.status === GitStatus.INTENT_TO_ADD) {
+				await this.writePaths(repoRoot, ["rm", "--cached", "--ignore-unmatch"], [resource.path]);
+			}
 			if (metadata.isSymbolicLink()) {
 				await unlink(resource.path);
 				return;
 			}
-			await snapshotRecoveryFile(repoRoot, resource.path);
 			await trashPath(resource.path, { source: "git:discard-file" });
 			return;
 		}
@@ -805,11 +752,13 @@ export class GitService {
 		const samePath = (left: string, right: string) => (process.platform === "win32" ? left.toLocaleLowerCase() === right.toLocaleLowerCase() : left === right);
 		const trackedPaths: string[] = [];
 		const untrackedPaths: string[] = [];
+		const intentPaths: string[] = [];
 		for (const resource of resources) {
 			const requestedPath = resolve(resource.path);
 			const match = groups[resource.group].find((entry) => samePath(resolve(entry.path), requestedPath));
 			if (!match) throw new Error("Git resource is stale or outside the project");
-			if (resource.group === "untracked") {
+			if (match.status === GitStatus.INTENT_TO_ADD) intentPaths.push(match.path);
+			if (resource.group === "untracked" || match.status === GitStatus.INTENT_TO_ADD) {
 				const metadata = await lstat(match.path);
 				if (!metadata.isFile() && !metadata.isSymbolicLink()) {
 					throw new Error("Only individual untracked files can be discarded");
@@ -820,8 +769,11 @@ export class GitService {
 			}
 		}
 		await snapshotRecoveryFiles(repoRoot, [...new Set([...trackedPaths, ...untrackedPaths])]);
+		if (intentPaths.length > 0) {
+			await this.writePaths(repoRoot, ["rm", "--cached", "--ignore-unmatch"], [...new Set(intentPaths)]);
+		}
 		if (trackedPaths.length > 0) {
-			await this.git(["--literal-pathspecs", "restore", "--worktree", "--", ...[...new Set(trackedPaths)]], { cwd: repoRoot, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+			await this.writePaths(repoRoot, ["restore", "--worktree"], [...new Set(trackedPaths)]);
 		}
 		for (const filePath of [...new Set(untrackedPaths)]) {
 			const metadata = await lstat(filePath);

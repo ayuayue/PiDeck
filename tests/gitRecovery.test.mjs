@@ -184,6 +184,34 @@ describe("restore", () => {
 	});
 });
 
+describe("intent-to-add discard", () => {
+	test("discarding a git add -N file clears its index placeholder and keeps a recovery snapshot", async () => {
+		const f = repository();
+		f.write("draft.txt", "draft bytes\n");
+		f.git("add", "-N", "--", "draft.txt");
+		const svc = new GitService();
+		assert.equal((await svc.getStatus(f.root)).workingTree.length, 1);
+		await svc.discardFile(f.root, "workingTree", f.path("draft.txt"));
+		assert.equal(f.git("status", "--porcelain"), "");
+		assert.equal(existsSync(f.path("draft.txt")), false);
+		const entry = (await listRecovery(f.root)).entries.find((item) => item.path === "draft.txt");
+		assert.ok(entry);
+		await restoreRecovery(f.root, entry);
+		assert.equal(readFileSync(f.path("draft.txt"), "utf8"), "draft bytes\n");
+	});
+	test("batch discard handles tracked edits and intent-to-add files together", async () => {
+		const f = repository();
+		f.write("a.txt", "edited\n");
+		f.write("draft-b.txt", "draft b\n");
+		f.git("add", "-N", "--", "draft-b.txt");
+		await new GitService().discardFiles(f.root, [
+			{ group: "workingTree", path: f.path("a.txt") },
+			{ group: "workingTree", path: f.path("draft-b.txt") },
+		]);
+		assert.equal(f.git("status", "--porcelain"), "");
+		assert.equal(existsSync(f.path("draft-b.txt")), false);
+	});
+});
 describe("drop", () => {
 	test("dropping removes exactly that snapshot and the oid must match", async () => {
 		const f = repository();

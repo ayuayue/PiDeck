@@ -90,6 +90,13 @@ test("buildChangeTreeRows：目录行的 resources 覆盖整棵子树", () => {
 	assert.deepEqual(Array.from(dir.resources, (resource) => resource.path.split("/").pop()).sort(), ["c1.ts", "c2.ts", "d1.ts"], "暂存目录 / 回滚目录 / 计数按整棵子树生效，不能只含直属文件");
 });
 
+test("large single directory stays collapsible without overflowing the call stack", () => {
+	const resources = Array(150000).fill(file("src/a.ts"));
+	const rows = buildChangeTreeRows(resources, undefined, new Set(["src"]));
+	assert.equal(rows.length, 1);
+	assert.equal(rows[0].resources.length, resources.length);
+});
+
 test("collectChangeTreeDirPaths：与可折叠目录行一致，紧凑链中间层不算折叠键", () => {
 	const resources = [file("/p/src/main/deep/a.ts"), file("/p/docs/readme.md")];
 	const paths = collectChangeTreeDirPaths(resources, "/p");
