@@ -317,7 +317,9 @@ node scripts/local-updater.mjs base --retry  # 只重试切换已打好的基座
 
 ### 本机打包
 
-前置：NSH 0.12.0、Rust 工具链、Node 22+；Windows 另需 Inno Setup 6（`winget install JRSoftware.InnoSetup`），Linux 需 `libgtk-4-dev`、`clang`、`pkg-config`（以及可选 WebView 依赖 `libwebkitgtk-6.0-dev`）和 `appimagetool`（或通过 `NSH_APPIMAGETOOL` 指定路径，需设 `APPIMAGE_EXTRACT_AND_RUN=1`）。
+在 `nsh-app/` 下执行 `node scripts/nsh-version.mjs` 查看项目要求的 NSH CLI 版本（来自 `ext/pideck-core/Cargo.lock` 的 `nsh-core`），再用 `nsh --version` 核对本机版本。Git 拉取不会升级 CLI。`scripts/package.mjs` 和 `scripts/local-updater.mjs base` 在打包前检查版本，不一致时停止；可安装对应版本，或用 `NSH_BIN` 指向该版本的可执行文件。CI 和发布工作流按同一锁定版本安装。这里的 CLI 版本与打包参数 `--version` 指定的应用版本无关。
+
+其他前置：Rust 工具链、Node 22+；Windows 另需 Inno Setup 6（`winget install JRSoftware.InnoSetup`），Linux 需 `libgtk-4-dev`、`clang`、`pkg-config`（以及可选 WebView 依赖 `libwebkitgtk-6.0-dev`）和 `appimagetool`（或通过 `NSH_APPIMAGETOOL` 指定路径，需设 `APPIMAGE_EXTRACT_AND_RUN=1`）。
 
 ```powershell
 # Windows（输出到 nsh-app/dist）
