@@ -1,11 +1,35 @@
 import { tr } from "../i18n";
-import { DEFAULT_THEME, LAYOUT, MOTION, THEME_OPTIONS, paletteFor, type Palette, type ThemeId } from "../theme";
+import { DEFAULT_FONT_MONO, DEFAULT_FONT_SANS, DEFAULT_THEME, LAYOUT, MOTION, THEME_OPTIONS, normalizeThemeId, paletteFor, type Palette, type ThemeId } from "../theme";
+import { DEFAULT_FONT_CHOICE, fontStack, normalizeFontChoice } from "./fontModel";
 
-export const THEME_PLUGIN = "pideck.theme";
-export const MOTION_PLUGIN = "pideck.motion";
-export const TABS_PLUGIN = "pideck.tabs";
-export const TAB_WIDTH_PLUGIN = "pideck.tab-width";
-export const CONTENT_WIDTH_PLUGIN = "pideck.content-width";
+/** 合并后的唯一内置插件「外观」，以及它各设置项在 uiPluginPrefs 中的存储键。 */
+export const APPEARANCE_PLUGIN = "pideck.appearance";
+export const THEME_PLUGIN = "pideck.appearance.theme";
+export const MOTION_PLUGIN = "pideck.appearance.motion";
+export const TABS_PLUGIN = "pideck.appearance.tabs";
+export const TAB_WIDTH_PLUGIN = "pideck.appearance.tab-width";
+export const CONTENT_WIDTH_PLUGIN = "pideck.appearance.content-width";
+export const FONT_SANS_PLUGIN = "pideck.appearance.font-sans";
+export const FONT_MONO_PLUGIN = "pideck.appearance.font-mono";
+
+export const APPEARANCE_PREF_KEYS = [
+  THEME_PLUGIN,
+  MOTION_PLUGIN,
+  TABS_PLUGIN,
+  TAB_WIDTH_PLUGIN,
+  CONTENT_WIDTH_PLUGIN,
+  FONT_SANS_PLUGIN,
+  FONT_MONO_PLUGIN,
+] as const;
+
+const LEGACY_PREF_MAP: Record<string, string> = {
+  "pideck.theme": THEME_PLUGIN,
+  "pideck.motion": MOTION_PLUGIN,
+  "pideck.tabs": TABS_PLUGIN,
+  "pideck.tab-width": TAB_WIDTH_PLUGIN,
+  "pideck.content-width": CONTENT_WIDTH_PLUGIN,
+};
+
 export type TabOpenMode = "fixed" | "preview";
 export type PluginPrefs = Record<string, { enabled: boolean; choice: string }>;
 export interface PluginFiles { manifests: unknown[]; errors: string[] }
@@ -33,36 +57,68 @@ export interface Plugin {
   choices: Choice[];
 }
 
+const APPEARANCE_DESC = "主题配色、界面与代码字体、界面动效和标签布局集中在这里调整，更改立即生效并自动保存。";
+
 const builtins: Plugin[] = [
   {
-    id: THEME_PLUGIN, builtin: true, name: "工作台主题",
-    description: "设置工作台、侧栏和对话框的配色。停用后恢复亮白色。",
-    choices: THEME_OPTIONS.map(({ id, label }) => ({ id, label, theme: id })),
-  },
-  {
-    id: MOTION_PLUGIN, builtin: true, name: "界面动效",
-    description: "输入时点亮边框（极致档启用平滑光标与拖影），打开和关闭窗口、切换标签时平滑过渡。",
-    choices: (["off", "normal", "ultimate"] as const).map((level) => ({
-      id: level, label: { normal: "一般", off: "关闭", ultimate: "极致" }[level],
-      motion: { typing: level, window: level, tab: level },
-    })),
-  },
-  {
-    id: TABS_PLUGIN, builtin: true, name: "标签打开方式",
-    description: "固定打开保留每个会话；预览打开复用临时标签，双击标签或开始输入后保留。停用后恢复固定打开。",
-    choices: [{ id: "fixed", label: "固定" }, { id: "preview", label: "预览" }],
-  },
-  {
-    id: TAB_WIDTH_PLUGIN, builtin: true, name: "标签宽度",
-    description: "调整单个会话标签的最大宽度，长标题自动省略；固定标签更紧凑。停用后恢复标准宽度。",
-    choices: [{ id: "standard", label: "标准" }, { id: "compact", label: "紧凑" }, { id: "wide", label: "宽松" }],
-  },
-  {
-    id: CONTENT_WIDTH_PLUGIN, builtin: true, name: "会话宽度",
-    description: "正文、输入框与交互卡片共用宽度上限；铺满当前中栏，保留边距。左右分栏仍可拖拽。停用后恢复标准。",
-    choices: [{ id: "standard", label: "标准 720" }, { id: "wide", label: "宽屏 960" }, { id: "full", label: "铺满" }],
+    id: APPEARANCE_PLUGIN, builtin: true, name: "外观",
+    get description() { return tr(APPEARANCE_DESC); },
+    choices: [],
   },
 ];
+
+/** 兼容旧的五个内置插件 id：映射到外观插件的子键。 */
+export function canonicalPrefId(id: string): string {
+  return LEGACY_PREF_MAP[id] ?? id;
+}
+
+/** 把旧版 5 个独立内置插件的 uiPluginPrefs 合并迁移到新外观子键；新键优先，旧键删除。 */
+export function migratePluginPrefs(raw: PluginPrefs): PluginPrefs {
+  const next: PluginPrefs = { ...raw };
+  for (const [legacy, target] of Object.entries(LEGACY_PREF_MAP)) {
+    if (next[target] === undefined && next[legacy] !== undefined) next[target] = next[legacy];
+    delete next[legacy];
+  }
+  return next;
+}
+
+const choiceIds = (values: readonly string[]) => new Set(values);
+
+const VALID_CHOICES: Record<string, Set<string>> = {
+  [THEME_PLUGIN]: choiceIds(["bright-white", "light", "parchment", "dark"]),
+  [MOTION_PLUGIN]: choiceIds(["off", "normal", "ultimate"]),
+  [TABS_PLUGIN]: choiceIds(["fixed", "preview"]),
+  [TAB_WIDTH_PLUGIN]: choiceIds(["standard", "compact", "wide"]),
+  [CONTENT_WIDTH_PLUGIN]: choiceIds(["standard", "wide", "full"]),
+};
+
+export function isAppearancePrefKey(id: string): boolean {
+  return (APPEARANCE_PREF_KEYS as readonly string[]).includes(id);
+}
+
+/** 校验外观子键的 choice；字体键接受 "default" 或清洗后的字体族名（返回清洗后的字符串）。 */
+export function cleanAppearanceChoice(key: string, choice: string): string | null {
+  if (key === FONT_SANS_PLUGIN || key === FONT_MONO_PLUGIN) {
+    const value = normalizeFontChoice(choice);
+    // normalizeFontChoice 对非法输入回退 default；显式输入非法值时应拒绝而非静默改默认。
+    if (choice !== DEFAULT_FONT_CHOICE && value === DEFAULT_FONT_CHOICE) return null;
+    return value;
+  }
+  return VALID_CHOICES[key]?.has(choice) ? choice : null;
+}
+
+export function defaultAppearanceChoice(key: string): string {
+  if (key === MOTION_PLUGIN) return "normal";
+  if (key === THEME_PLUGIN) return DEFAULT_THEME;
+  if (key === FONT_SANS_PLUGIN || key === FONT_MONO_PLUGIN) return DEFAULT_FONT_CHOICE;
+  return key === TABS_PLUGIN ? "fixed" : "standard";
+}
+
+function subChoice(prefs: PluginPrefs, key: string, fallback: string): string {
+  const saved = prefs[key];
+  if (!saved || saved.enabled === false) return fallback;
+  return cleanAppearanceChoice(key, saved.choice) ?? fallback;
+}
 
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -128,38 +184,69 @@ export function registerPlugins(files?: PluginFiles) {
 }
 
 export function preference(plugin: Plugin, prefs: PluginPrefs) {
+  if (plugin.id === APPEARANCE_PLUGIN) return { enabled: true, choice: { id: "custom", label: tr("外观") } };
   const saved = prefs[plugin.id];
-  const selected = saved?.choice ?? (plugin.id === MOTION_PLUGIN ? "normal" : undefined);
+  const selected = saved?.choice;
   const choice = plugin.choices.find((item) => item.id === selected) ?? plugin.choices[0];
   return { enabled: saved?.enabled ?? plugin.builtin, choice };
 }
 
-/** Recompute from defaults, so disabling/removing a plugin cannot leave stale contributions. */
+export function resolveAppearance(prefs: PluginPrefs) {
+  const theme = normalizeThemeId(subChoice(prefs, THEME_PLUGIN, DEFAULT_THEME));
+  const motionLevel = subChoice(prefs, MOTION_PLUGIN, "normal") as MotionLevel;
+  const motionEnabled = prefs[MOTION_PLUGIN]?.enabled !== false && motionLevel !== "off";
+  const motion: Record<Channel, MotionLevel> = motionEnabled
+    ? { typing: motionLevel, window: motionLevel, tab: motionLevel }
+    : { typing: "off", window: "off", tab: "off" };
+  const tabMode = subChoice(prefs, TABS_PLUGIN, "fixed");
+  const tabWidthId = subChoice(prefs, TAB_WIDTH_PLUGIN, "standard");
+  const tabWidths = LAYOUT.sessionTabWidths[tabWidthId === "compact" || tabWidthId === "wide" ? tabWidthId : "standard"];
+  const contentChoice = subChoice(prefs, CONTENT_WIDTH_PLUGIN, "standard");
+  const contentMax = contentChoice === "full" ? undefined : contentChoice === "wide" ? LAYOUT.contentWide : LAYOUT.contentMax;
+  const fontSansFamily = normalizeFontChoice(prefs[FONT_SANS_PLUGIN]?.choice);
+  const fontMonoFamily = normalizeFontChoice(prefs[FONT_MONO_PLUGIN]?.choice);
+  return {
+    theme,
+    motion,
+    motionEnabled,
+    tabOpenMode: (tabMode === "preview" ? "preview" : "fixed") as TabOpenMode,
+    layout: { tabMaxWidth: tabWidths.regular, pinnedTabMaxWidth: tabWidths.pinned, contentMax: contentMax as number | undefined },
+    fontSansFamily,
+    fontMonoFamily,
+    fontSans: fontStack(fontSansFamily, DEFAULT_FONT_SANS),
+    fontMono: fontStack(fontMonoFamily, DEFAULT_FONT_MONO),
+  };
+}
+
+/** Recompute from defaults, so disabling/removing a local plugin cannot leave stale contributions. */
 export function resolvePlugins(plugins: Plugin[], prefs: PluginPrefs) {
-  let theme = DEFAULT_THEME;
+  const base = resolveAppearance(prefs);
+  let theme = base.theme;
   const colors: Partial<Palette> = {};
   let titleBadge = "";
-  let tabOpenMode: TabOpenMode = "fixed";
-  let tabWidths: { regular: number; pinned: number } = LAYOUT.sessionTabWidths.standard;
-  let contentMax: number | undefined = LAYOUT.contentMax;
-  const motion: Record<Channel, MotionLevel> = { typing: "off", window: "off", tab: "off" };
-  let motionEnabled = false;
+  const motion: Record<Channel, MotionLevel> = { ...base.motion };
+  const motionEnabled = base.motionEnabled;
   for (const plugin of plugins) {
+    if (plugin.id === APPEARANCE_PLUGIN) continue;
     const { enabled, choice } = preference(plugin, prefs);
     if (!enabled) continue;
-    if (plugin.id === TABS_PLUGIN) tabOpenMode = choice.id === "preview" ? "preview" : "fixed";
-    if (plugin.id === TAB_WIDTH_PLUGIN) {
-      tabWidths = LAYOUT.sessionTabWidths[choice.id === "compact" || choice.id === "wide" ? choice.id : "standard"];
-    }
-    if (plugin.id === CONTENT_WIDTH_PLUGIN) {
-      contentMax = choice.id === "full" ? undefined : choice.id === "wide" ? LAYOUT.contentWide : LAYOUT.contentMax;
-    }
     if (choice.theme) theme = choice.theme;
     if (choice.titleBadge) titleBadge = choice.titleBadge;
     if (choice.colors) Object.assign(colors, choice.colors);
-    if (plugin.id === MOTION_PLUGIN) motionEnabled = choice.id !== "off";
     if (motionEnabled && choice.motion) Object.assign(motion, choice.motion);
   }
-  return { theme, palette: { ...paletteFor(theme), ...colors }, key: theme + JSON.stringify(colors), titleBadge, motion, tabOpenMode,
-    layout: { tabMaxWidth: tabWidths.regular, pinnedTabMaxWidth: tabWidths.pinned, contentMax } };
+  const key = theme + JSON.stringify(colors) + "|" + base.fontSans + "|" + base.fontMono;
+  return {
+    theme,
+    palette: { ...paletteFor(theme), ...colors },
+    key,
+    titleBadge,
+    motion,
+    tabOpenMode: base.tabOpenMode,
+    layout: base.layout,
+    fontSansFamily: base.fontSansFamily,
+    fontMonoFamily: base.fontMonoFamily,
+    fontSans: base.fontSans,
+    fontMono: base.fontMono,
+  };
 }

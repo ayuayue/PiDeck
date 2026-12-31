@@ -17,6 +17,7 @@
  *   APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID（或 MAC_TEAM_ID） 公证凭据
  *   WINDOWS_CSC_LINK / WINDOWS_CSC_KEY_PASSWORD         Windows 代码签名 (.pfx，base64 或文件路径，可选)
  *   PIDECK_NSH_REQUIRE_SIGNING=1                         macOS 必须成功 Developer ID 签名并公证
+ *   PIDECK_NSH_PANIC_ABORT=1                            显式启用 release runner 的 panic=abort（省展开表但 Rust panic 会直接退出进程）
  *   NSH_BIN / NSH_APPIMAGETOOL / ISCC_PATH / SIGNTOOL_PATH  工具路径覆盖
  *   INNO_CHINESE_LANGUAGE_FILE                           覆盖随包简体中文 .isl 的本地绝对路径（默认随包资源；不联网下载）
  */
@@ -183,6 +184,21 @@ function run(command, args = [], options = {}) {
 	return { ...result, stdout, stderr };
 }
 
+function releaseBuildEnv() {
+	// NSH 0.12 的 runner 用自定义 `runner` profile（lto=fat / codegen-units=1 / strip 已由 nsh 固定），
+	// 默认 opt-level=3 且 panic=unwind；成员 crate 的 [profile.*] 会被忽略，只能用 cargo 的 profile 环境变量覆盖。
+	// opt-level=z 体积优先且不影响 panic 行为；panic=abort 虽能把 exe 从 57.6 MB 压到 29.5 MB，但会让
+	// Rust panic 直接退出进程（失去 NSH/nsh-core 的 catch_unwind 兜底），默认不开，显式设 PIDECK_NSH_PANIC_ABORT=1 才启用。
+	const env = {
+		...process.env,
+		CARGO_PROFILE_RUNNER_OPT_LEVEL: "z",
+	};
+	if (/^(1|true|yes)$/i.test(process.env.PIDECK_NSH_PANIC_ABORT || "")) {
+		env.CARGO_PROFILE_RUNNER_PANIC = "abort";
+	}
+	return env;
+}
+
 function runNshPackage(target, out, extraArgs = []) {
 	requireRestartCapability(CONFIG.capabilities);
 	rmSync(out, { recursive: true, force: true });
@@ -199,7 +215,7 @@ function runNshPackage(target, out, extraArgs = []) {
 		out,
 		...extraArgs,
 	];
-	run(NSH_BIN, args, { cwd: APP_DIR });
+	run(NSH_BIN, args, { cwd: APP_DIR, env: releaseBuildEnv() });
 }
 
 function walkFiles(dir) {

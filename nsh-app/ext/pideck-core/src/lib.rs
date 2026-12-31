@@ -13,6 +13,7 @@ mod commerce;
 mod editors;
 mod export;
 mod files;
+mod fonts;
 mod git;
 mod history;
 mod imports;

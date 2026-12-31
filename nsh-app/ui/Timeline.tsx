@@ -2552,6 +2552,12 @@ type RowSize = { width: number; height: number };
 // 只在当前时间线保留约四个双页窗口，避免用长篇正文作为常驻键。
 const ROW_SIZE_LIMIT = 384;
 const ROW_TEXT_LIMIT = 4096;
+const BAND_SCREENS = 6;
+
+function rememberSize(sizes: Map<string, RowSize>, key: string, size: RowSize) {
+  sizes.set(key, size);
+  if (sizes.size > ROW_SIZE_LIMIT) sizes.delete(sizes.keys().next().value!);
+}
 
 // 只复用布局完全由正文和操作栏决定的行；历史重载后对象会换，同一 id 的正文也可能被改写。
 function rowMeasureKey(entry: TimelineEntry, wb: Workbench) {
@@ -2594,9 +2600,7 @@ function TimelineRow(props: {
     measured.set(size);
     const key = props.measureKey;
     if (typeof key !== "string") return;
-    const sizes = props.sizes;
-    sizes.set(key, size);
-    if (sizes.size > ROW_SIZE_LIMIT) sizes.delete(sizes.keys().next().value!);
+    rememberSize(props.sizes, key, size);
   };
   // 图片行即使需要保留交互状态，也只在预渲染区内读取和挂载原生图片。
   const inBand = computed(() => {
@@ -3233,10 +3237,12 @@ export function Timeline(props: {
     void contextKey();
     return false;
   });
-  const scrollOffset = linkedSignal(() => {
+  // 首次跟底前原生可能先报告零偏移；与用户后来滚回顶部区分开。
+  const nativeOffset = linkedSignal<number | null>(() => {
     void contextKey();
-    return 0;
+    return null;
   });
+  const scrollOffset = () => nativeOffset() ?? 0;
   const contentHeight = linkedSignal(() => {
     void contextKey();
     return 0;
@@ -3340,15 +3346,23 @@ export function Timeline(props: {
   const windowStart = computed(() => Math.min(readingStart() ?? lastStart(), lastStart()));
   const hasNewer = () => windowStart() < lastStart();
   const shownEntries = computed(() => entries().slice(windowStart(), windowStart() + pageSize * 2));
-  // 历史首页默认 24 轮问答，刚好一整页时也要复用离屏行高。
-  const longWindow = computed(() => shownEntries().length >= pageSize);
+  // 不足一页时用上次同宽的正文高度决定是否值得延迟挂载。旧高度只作提示，绝不用于占位。
+  const columnKey = computed(() => wb.selectedSessionId() ? `column:${wb.selectedSessionId()}` : undefined);
+  const tallHistory = computed(() => {
+    const key = columnKey();
+    const size = key ? rowSizes().get(key) : undefined;
+    return !!size && size.width === columnWidth() && viewportHeight() > 0 && size.height > BAND_SCREENS * viewportHeight();
+  });
+  const longWindow = computed(() => shownEntries().length >= pageSize || tallHistory());
   // 保留六屏正文，视口小幅折返时沿用上次范围，避免在整屏分界反复挂卸同一批行。
   const renderBand = computed<{ top: number; bottom: number; height: number } | null>((prev) => {
     const height = viewportHeight();
     if (!height || !longWindow()) return null;
-    const top = scrollOffset() - listTopOffset() - 2.5 * height;
+    // 初始跟底前原生偏移仍为零，先按已布局的末屏挂载，避免短暂重建首屏再卸载。
+    const offset = nativeOffset() ?? (follow() ? Math.max(0, naturalContentHeight() - height) : 0);
+    const top = offset - listTopOffset() - (BAND_SCREENS - 1) * height / 2;
     if (prev?.height === height && Math.abs(prev.top - top) < 0.75 * height) return prev;
-    return { top, bottom: top + 6 * height, height };
+    return { top, bottom: top + BAND_SCREENS * height, height };
   });
   const focusEntry = (index: number) => {
     if (index < 0 || (index >= windowStart() && index < windowStart() + shownEntries().length)) return false;
@@ -3818,7 +3832,7 @@ export function Timeline(props: {
           lastScrollOffset = e.offset.y;
           lastScrollContent = e.contentSize.height;
           lastScrollViewport = e.size.height;
-          scrollOffset.set(e.offset.y);
+          if (e.offset.y !== 0 || nativeOffset() !== null) nativeOffset.set(e.offset.y);
           contentHeight.set(e.contentSize.height);
           scrollContentHeight.set(e.contentSize.height);
 
@@ -3882,6 +3896,11 @@ export function Timeline(props: {
               testID="timeline-column"
               onLayout={(e) => {
                 if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
+                const key = columnKey();
+                const count = shownEntries().length;
+                if (key && count > 0 && count < pageSize && e.bounds.size.height > 0) {
+                  rememberSize(rowSizes(), key, e.bounds.size);
+                }
               }}
               style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, gap: GAP.section }}
             >
@@ -3921,7 +3940,7 @@ export function Timeline(props: {
                     });
                     const inspected = signal(false);
                     const eligible = computed(() => canParkRow(entry()));
-                    const parkable = computed(() => longWindow() && !inspected() && eligible() &&
+                    const parkable = computed(() => !inspected() && eligible() &&
                       entry().renderKey !== pinnedSend()?.key &&
                       !(entry().kind === "assistant-turn" && entryIndex() === shownEntries().length - 1));
                     const measureKey = computed(() => parkable() && !isMatch() ? rowMeasureKey(entry(), wb) : undefined);
@@ -3929,7 +3948,7 @@ export function Timeline(props: {
                       <TimelineRow
                         matchIndex={isMatch() ? props.activeMatchIndex?.() ?? null : null}
                         band={renderBand()}
-                        parkable={parkable()}
+                        parkable={longWindow() && parkable()}
                         columnWidth={columnWidth()}
                         sizes={rowSizes()}
                         measureKey={measureKey()}

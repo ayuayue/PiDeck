@@ -774,7 +774,7 @@ pub fn legacy_acp_tool_names(legacy_root: &Path) -> HashMap<String, String> {
     map
 }
 
-pub fn tools_payload(settings: &SettingsFile) -> Value {
+pub fn tools_payload(settings: &SettingsFile, state_dir: &Path) -> Value {
     let tools: Vec<Value> = settings
         .acp_tools
         .iter()
@@ -785,6 +785,7 @@ pub fn tools_payload(settings: &SettingsFile) -> Value {
                 obj.insert("status".to_owned(), json!(status));
                 obj.insert("statusDetail".to_owned(), json!(detail));
                 obj.insert("isDefault".to_owned(), json!(tool.id == settings.default_acp_tool_id));
+                obj.insert("sessionPreview".to_owned(), crate::acp::preview::for_tool(state_dir, tool));
             }
             value
         })
@@ -800,7 +801,7 @@ pub fn tools_payload(settings: &SettingsFile) -> Value {
 pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
     let settings = load_acp(state_dir);
     let presets_payload_value = presets_payload(&settings);
-    let acp_payload_value = tools_payload(&settings);
+    let acp_payload_value = tools_payload(&settings, state_dir);
     json!({
         "settings": {
             "language": settings.language,

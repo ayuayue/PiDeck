@@ -34,16 +34,33 @@ function updateTodos(previous: ProgressItem[], tool: ToolBlock): ProgressItem[] 
     if (rows.length === Number(plan[1])) return rows;
   }
 
-  const items = args.todos ?? args.items ?? args.plan;
+  let items = args.todos ?? args.newTodos ?? args.items ?? args.plan;
+  if (typeof items === "string" && items.trim().startsWith("[")) {
+    try { items = JSON.parse(items); } catch { return previous; }
+  }
   if (Array.isArray(items)) {
     const rows: ProgressItem[] = [];
     for (const item of items) {
       const data = parseArgsObject(item);
-      const text = data && pickNonEmptyString(data, ["text", "content", "step", "title"]);
+      const text = data && pickNonEmptyString(data, ["text", "content", "step", "title", "subject"]);
       if (!data || !text) return previous;
       rows.push({ id: String(data.id ?? rows.length + 1), text, status: todoStatus(data.status) });
     }
     return rows;
+  }
+  // 旧 ACP 归档只有调用参数和文本回执。TaskCreate 的调用 ID 与任务 ID 不同。
+  const name = tool.name.toLowerCase();
+  if (name === "taskcreate" || name === "taskupdate" || name === "taskget") {
+    const output = result.startsWith("{") ? parseArgsObject(result)?.output : result;
+    const createdId = typeof output === "string" ? output.match(/^Task #(\S+) created successfully:/i)?.[1] : undefined;
+    const id = String(args.taskId ?? args.id ?? createdId ?? "");
+    if (args.status === "deleted" && id) return previous.filter(item => item.id !== id);
+    const prior = previous.find(item => item.id === id);
+    const text = pickNonEmptyString(args, ["subject"]) ?? prior?.text;
+    if (!text) return previous;
+    const status = args.status ? todoStatus(args.status) : prior?.status ?? "pending";
+    const row = { id: id || tool.id, text, status };
+    return prior ? previous.map(item => item === prior ? row : item) : [...previous, row];
   }
   const id = String(args.id ?? "");
   const text = pickNonEmptyString(args, ["text"]);

@@ -53,7 +53,8 @@ import type {
 } from "./api";
 import { supportsChatAcpProtocol } from "./api";
 import { orderedAcpTools } from "./acpToolOrder";
-import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
+import { UpdateSourceSettings } from "./UpdateSourceSettings";
+import { updateFeeds } from "./updateSources";
 import type { Palette } from "./theme";
 import { CONTROL, GAP, SPACE, RADIUS, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
@@ -864,14 +865,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const upBusy = () => wb.updater.busy();
   const upRelease = () => up()?.release ?? null;
   const isNativeUpdater = () => up()?.simulated === false;
-  const customFeedDraft = signal(wb.updater.status()?.customFeedUrl ?? "");
-  let syncedFeedUrl = wb.updater.status()?.customFeedUrl ?? "";
-  const syncFeedDraft = () => {
-    const remote = wb.updater.status()?.customFeedUrl ?? "";
-    if (remote !== syncedFeedUrl) {
-      syncedFeedUrl = remote;
-      customFeedDraft.set(remote);
-    }
+  const activeUpdateSource = () => {
+    const status = up();
+    return status ? updateFeeds(status).find((feed) => feed.url === status.feed)?.name ?? tr("自定义更新源") : "GitHub";
   };
   const deltaSavedPercent = () => {
     const rel = upRelease();
@@ -2873,7 +2869,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           {/* 软件更新 */}
           <If when={category() === "update"}>
             {() => {
-              syncFeedDraft();
               return (
                 <Scroll style={{ flex: 1, minHeight: 0 }}>
                   <View style={SETTINGS_PAGE}>
@@ -2916,12 +2911,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                           {isNativeUpdater()
-                            ? (up()?.customFeedUrl ? tr("自定义更新源") : tr("GitHub Releases · PiDeck 官方更新源"))
+                            ? tr("当前更新源 · %{source}", { source: activeUpdateSource() })
                             : tr("本地模拟发布通道")}
                         </Text>
                         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: up()?.customFeedUrl ? FONT_MONO : FONT_SANS }}>
                           {isNativeUpdater()
-                            ? (up()?.customFeedUrl || tr("更新包经过 Ed25519 签名校验，支持增量下载。"))
+                            ? (up()?.updateSource === "custom" ? up()?.customFeedUrl : tr("更新包经过 Ed25519 签名校验，支持增量下载。"))
                             : tr(up()?.feed ?? "所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。")}
                         </Text>
                       </View>
@@ -3021,60 +3016,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           </Row>
 
                           <If when={isNativeUpdater()}>
-                            <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group, borderTopWidth: 1, borderTopColor: p.hairline }}>
-                              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
-                                <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                                  <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>{tr("自定义更新源 URL（本地热更测试）")}</Text>
-                                  <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>
-                                    {tr("填入本地脚本输出的 latest.json 地址即可实时测试热更新；留空恢复使用上方 GitHub 通道。")}
-                                  </Text>
-                                </View>
-                                <Btn
-                                  p={p}
-                                  tone="ghost"
-                                  small
-                                  label="本机 4173"
-                                  disabled={upBusy() !== ""}
-                                  onPress={() => {
-                                    customFeedDraft.set(DEFAULT_LOCAL_FEED_URL);
-                                    void wb.updateUpdaterPrefs({ customFeedUrl: DEFAULT_LOCAL_FEED_URL });
-                                  }}
-                                  accessibilityLabel="使用本机测试更新源"
-                                />
-                              </View>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                <Input
-                                  value={customFeedDraft()}
-                                  placeholder={tr("http://127.0.0.1:4173/latest.json（留空使用 GitHub Release）")}
-                                  accessibilityLabel={tr("自定义更新源地址")}
-                                  onChange={({ value }) => customFeedDraft.set(value)}
-                                  style={{ ...inputStyle(p), flex: 1, minWidth: 0, height: 30, fontFamily: FONT_MONO }}
-                                />
-                                <Btn
-                                  p={p}
-                                  tone="primary"
-                                  small
-                                  label="应用"
-                                  disabled={upBusy() !== "" || customFeedDraft().trim() === (up()?.customFeedUrl ?? "").trim()}
-                                  onPress={() => void wb.updateUpdaterPrefs({ customFeedUrl: customFeedDraft().trim() })}
-                                  accessibilityLabel="保存自定义更新源"
-                                />
-                                <If when={!!(up()?.customFeedUrl ?? "").trim()}>
-                                  <Btn
-                                    p={p}
-                                    tone="ghost"
-                                    small
-                                    label="清空"
-                                    disabled={upBusy() !== ""}
-                                    onPress={() => {
-                                      customFeedDraft.set("");
-                                      void wb.updateUpdaterPrefs({ customFeedUrl: "" });
-                                    }}
-                                    accessibilityLabel="清空自定义更新源"
-                                  />
-                                </If>
-                              </View>
-                            </View>
+                            <UpdateSourceSettings wb={wb} p={p} />
                           </If>
 
                           <If when={upBusy() === "check"}>
@@ -3436,7 +3378,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <SectionTitle p={p} title="字体许可" />
                   <Card p={p}>
                     <Row p={p} title="Geist / Geist Mono" desc="Vercel · SIL Open Font License 1.1（免费商用）" />
-                    <Row p={p} title="MiSans" desc="小米科技有限责任公司 · MiSans 字体知识产权许可协议（免费商用）" />
                     <Row p={p} title="Departure Mono" desc="Helena Zhang · SIL Open Font License 1.1（标题字标）" last />
                   </Card>
                 </View>

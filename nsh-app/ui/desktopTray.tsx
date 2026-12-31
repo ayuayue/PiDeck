@@ -270,7 +270,7 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
     {
       label: hasUpdate ? tr("查看可用更新…") : tr("检查更新…"),
       onSelect: wake(() => {
-        wb.openSettings("about");
+        wb.openSettings("update");
         if (!hasUpdate) void wb.checkUpdate();
       }),
     },

@@ -69,10 +69,10 @@ function switchHistory(id: string, load: () => UiMessage[]) {
   }, 5);
 }
 
-const mixedRows = (turns: number) => rows(1, turns).flatMap<UiMessage>((user) => [
+const mixedRows = (turns: number, repeats = 6) => rows(1, turns).flatMap<UiMessage>((user) => [
   user,
   { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
-    text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(6)}` }] },
+    text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(repeats)}` }] },
 ]);
 
 const actions = {
@@ -149,6 +149,8 @@ const actions = {
   switchLong: () => switchHistory("switch-long", () => rows(1, 60)),
   switchShort: () => switchHistory("switch-short", () => rows(101, 16)),
   switchPage: () => switchHistory("switch-page", () => mixedRows(24)),
+  brief: () => switchHistory("brief", () => mixedRows(8, 1)),
+  verbose: () => switchHistory("verbose", () => mixedRows(8, 36)),
   tallComposer: () => {
     composerExtraHeight.set(120);
   },

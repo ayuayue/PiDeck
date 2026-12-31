@@ -4,6 +4,7 @@ import { randomBytes } from "crypto";
 import { Core } from "pideck-core";
 import type { SessionGoal } from "./goalMode";
 import type { ScheduleAction, ScheduledTask } from "./schedules";
+import type { UpdateSourcePrefs } from "./updateSources";
 
 export type LoadStatus = "idle" | "loading" | "ready" | "error";
 
@@ -52,7 +53,7 @@ export interface UpdateRunningPackage {
   build: number;
 }
 
-export interface UpdateStatus {
+export interface UpdateStatus extends UpdateSourcePrefs {
   simulated: boolean;
   mode?: "native" | "simulated";
   feed: string;
@@ -639,6 +640,7 @@ export interface AcpToolInfo {
   status: "installed" | "missing" | "npx-ready" | "unknown" | string;
   statusDetail?: string;
   isDefault?: boolean;
+  sessionPreview?: { models: ModelInfo[]; configOptions: AcpConfigOption[] };
 }
 
 export interface AcpToolState {
@@ -1217,7 +1219,7 @@ export interface PideckApi {
   updaterDownload(): Promise<UpdateStatus>;
   updaterCancelDownload(): Promise<UpdateStatus>;
   updaterInstall(): Promise<UpdateStatus>;
-  updaterUpdatePrefs(patch: {
+  updaterUpdatePrefs(patch: UpdateSourcePrefs & {
     channel?: "stable" | "beta";
     autoCheck?: boolean;
     autoDownload?: boolean;
@@ -1426,7 +1428,7 @@ export const coreApi: PideckApi = {
   updaterDownload: () => request<UpdateStatus>("updater.download"),
   updaterCancelDownload: () => request<UpdateStatus>("updater.cancelDownload"),
   updaterInstall: () => request<UpdateStatus>("updater.install"),
-  updaterUpdatePrefs: (patch) => request<UpdateStatus>("updater.updatePrefs", patch),
+  updaterUpdatePrefs: (patch) => request<UpdateStatus>("updater.updatePrefs", { ...patch }),
   updaterReset: () => request<UpdateStatus>("updater.reset"),
   acpPresets: () => request<{ presets: AcpPresetInfo[] }>("acp.presets"),
   acpTools: () => request<AcpToolState>("acp.tools"),

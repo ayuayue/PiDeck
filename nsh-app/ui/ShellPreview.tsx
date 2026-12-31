@@ -1015,6 +1015,7 @@ function fixtureSettings(): SettingsResponse {
       tools: fixtureTools.map((tool) => ({
         ...tool,
         isDefault: tool.id === fixturePrefs.defaultAcpToolId,
+        sessionPreview: tool.sessionPreview ?? { models: [], configOptions: [] },
       })),
     },
   };
@@ -1053,6 +1054,9 @@ let fixtureUpdate: UpdateStatus = {
   channel: "stable",
   autoCheck: true,
   autoDownload: true,
+  updateSource: "github",
+  cnbRepo: "",
+  autoFallback: true,
   lastCheckAt: 0,
   lastCheckResult: "",
   latestVersion: "0.2.0",
@@ -1451,8 +1455,16 @@ const api: PideckApi = {
     }
     if (patch.autoCheck !== undefined) next.autoCheck = patch.autoCheck;
     if (patch.autoDownload !== undefined) next.autoDownload = patch.autoDownload;
+    if (patch.autoFallback !== undefined) next.autoFallback = patch.autoFallback;
+    if (patch.updateSource !== undefined || patch.cnbRepo !== undefined) {
+      next = { ...next,
+        updateSource: patch.updateSource ?? next.updateSource, cnbRepo: patch.cnbRepo ?? next.cnbRepo,
+        release: null, lastCheckAt: 0, lastCheckResult: "",
+      };
+    }
     if (patch.customFeedUrl !== undefined) {
       const url = patch.customFeedUrl.trim();
+      if (patch.updateSource === undefined) next.updateSource = url ? "custom" : "github";
       if (url !== (snapshot.customFeedUrl ?? "")) {
         next = { ...next, customFeedUrl: url, release: null, lastCheckAt: 0, lastCheckResult: "" };
       }
@@ -2555,6 +2567,27 @@ const api: PideckApi = {
       };
     }
     const turnId = chatEvents.length + 1;
+    if (message === "预览 ACP 工具") {
+      const todos = [
+        { id: "7", content: "检查入口", status: "completed" },
+        { id: "8", content: "复验构建", status: "in_progress" },
+      ];
+      const tools = [
+        { id: "plan", name: "TodoWrite", args: { todos: todos.slice(0, 1) } },
+        { id: "task", name: "TaskCreate", args: { subject: "复验构建", todos } },
+        { id: "agent", name: "Agent", args: { subagent_type: "Explore", description: "定位应用入口", run_in_background: false } },
+        { id: "edit", name: "Edit", args: { file_path: "src/main.ts", old_string: "start()", new_string: "start(config)" } },
+        { id: "skip", name: "Write", args: { file_path: "cancelled.ts", content: "unused" } },
+      ];
+      chatEvents.push({ kind: "user_message", id: `u-live-${turnId}`, text: message }, { kind: "assistant_start", id: `a-live-${turnId}` });
+      for (const { id, name, args } of tools) {
+        if (id === "edit") chatEvents.push({ kind: "toolcall", id, name, args: {} });
+        chatEvents.push({ kind: "toolcall", id, name, args },
+          { kind: "tool_end", toolCallId: id, toolName: name, isError: id === "skip", preview: id === "skip" ? "已取消" : "完成" });
+      }
+      chatEvents.push({ kind: "assistant_end", id: `a-live-${turnId}`, stopReason: "end_turn", blocks: [] }, { kind: "settled", aborted: false });
+      return { ok: true };
+    }
     chatEvents = [
       ...chatEvents,
       { kind: "user_message", id: `u-live-${turnId}`, text: message },

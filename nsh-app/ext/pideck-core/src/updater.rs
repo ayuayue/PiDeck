@@ -54,6 +54,12 @@ pub struct UpdateState {
     #[serde(default)]
     pub custom_feed_url: String,
     #[serde(default)]
+    pub update_source: String,
+    #[serde(default)]
+    pub cnb_repo: String,
+    #[serde(default = "default_true")]
+    pub auto_fallback: bool,
+    #[serde(default)]
     pub last_check_at: f64,
     #[serde(default)]
     pub last_check_result: String,
@@ -85,6 +91,9 @@ impl Default for UpdateState {
             auto_check: true,
             auto_download: true,
             custom_feed_url: String::new(),
+            update_source: String::new(),
+            cnb_repo: String::new(),
+            auto_fallback: true,
             last_check_at: 0.0,
             last_check_result: String::new(),
             release: None,
@@ -103,15 +112,7 @@ pub fn load(state_dir: &Path) -> UpdateState {
     let mut state = parsed.unwrap_or_default();
     if state.base_version != ACTUAL_VERSION {
         // 真实应用版本已变化：丢弃旧模拟记录，避免“模拟版本”落后于真实版本。
-        let keep_channel = state.channel.clone();
-        let keep_auto_check = state.auto_check;
-        let keep_auto_download = state.auto_download;
-        let keep_custom_feed_url = state.custom_feed_url.clone();
-        state = UpdateState::default();
-        state.channel = normalize_channel(&keep_channel);
-        state.auto_check = keep_auto_check;
-        state.auto_download = keep_auto_download;
-        state.custom_feed_url = keep_custom_feed_url;
+        reset_installation(&mut state);
     }
     if state.installed_version.trim().is_empty() {
         state.installed_version = ACTUAL_VERSION.to_owned();
@@ -120,6 +121,17 @@ pub fn load(state_dir: &Path) -> UpdateState {
         state.installed_build = 1;
     }
     state.channel = normalize_channel(&state.channel);
+    if !matches!(
+        state.update_source.as_str(),
+        "github" | "atomgit" | "cnb" | "custom"
+    ) {
+        state.update_source = if state.custom_feed_url.is_empty() {
+            "github"
+        } else {
+            "custom"
+        }
+        .to_owned();
+    }
     state.schema = 1;
     state
 }
@@ -223,6 +235,9 @@ fn state_value(state: &UpdateState) -> Value {
         "autoCheck": state.auto_check,
         "autoDownload": state.auto_download,
         "customFeedUrl": state.custom_feed_url,
+        "updateSource": state.update_source,
+        "cnbRepo": state.cnb_repo,
+        "autoFallback": state.auto_fallback,
         "lastCheckAt": state.last_check_at,
         "lastCheckResult": state.last_check_result,
         "latestVersion": latest,
@@ -321,30 +336,62 @@ pub fn install(state_dir: &Path) -> Result<Value, String> {
 /// 只重置模拟安装记录与待安装更新，保留用户的通道和自动更新偏好。
 pub fn reset(state_dir: &Path) -> Result<Value, String> {
     let (mut state, _) = load_status(state_dir)?;
-    let channel = state.channel.clone();
-    let auto_check = state.auto_check;
-    let auto_download = state.auto_download;
-    let custom_feed_url = state.custom_feed_url.clone();
-    state = UpdateState::default();
-    state.channel = channel;
-    state.auto_check = auto_check;
-    state.auto_download = auto_download;
-    state.custom_feed_url = custom_feed_url;
+    reset_installation(&mut state);
     save(state_dir, &state)?;
     Ok(state_value(&state))
 }
 
+fn reset_installation(state: &mut UpdateState) {
+    state.base_version = ACTUAL_VERSION.to_owned();
+    state.installed_version = ACTUAL_VERSION.to_owned();
+    state.installed_build = 1;
+    state.last_check_at = 0.0;
+    state.last_check_result.clear();
+    state.release = None;
+}
+
 pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> {
     let (mut state, _) = load_status(state_dir)?;
-    if let Some(channel) = payload.get("channel").and_then(Value::as_str) {
-        let next_channel = normalize_channel(channel);
-        if next_channel != state.channel {
-            state.channel = next_channel;
-            // 通道变化后，之前通道的待安装/已下载版本失效。
-            state.release = None;
-            state.last_check_at = 0.0;
-            state.last_check_result = String::new();
+    let previous_source = (
+        state.channel.clone(),
+        state.update_source.clone(),
+        state.cnb_repo.clone(),
+        state.custom_feed_url.clone(),
+    );
+    if let Some(source) = payload.get("updateSource").and_then(Value::as_str) {
+        if !matches!(source, "github" | "atomgit" | "cnb" | "custom") {
+            return Err("不支持的更新源".to_owned());
         }
+        state.update_source = source.to_owned();
+    } else if let Some(url) = payload.get("customFeedUrl").and_then(Value::as_str) {
+        state.update_source = if url.trim().is_empty() {
+            "github"
+        } else {
+            "custom"
+        }
+        .to_owned();
+    }
+    if let Some(repo) = payload.get("cnbRepo").and_then(Value::as_str) {
+        let repo = repo.trim().trim_matches('/');
+        if !repo.is_empty()
+            && (repo.split('/').count() < 2
+                || repo.split('/').any(|part| {
+                    part.is_empty()
+                        || matches!(part, "." | "..")
+                        || !part
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+                }))
+        {
+            return Err("CNB 仓库格式应为 组织/仓库".to_owned());
+        }
+        state.cnb_repo = repo.to_owned();
+    }
+    if let Some(value) = payload.get("autoFallback").and_then(Value::as_bool) {
+        state.auto_fallback = value;
+    }
+    if let Some(channel) = payload.get("channel").and_then(Value::as_str) {
+        state.channel = normalize_channel(channel);
     }
     if let Some(value) = payload.get("autoCheck").and_then(Value::as_bool) {
         state.auto_check = value;
@@ -353,13 +400,36 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
         state.auto_download = value;
     }
     if let Some(url) = payload.get("customFeedUrl").and_then(Value::as_str) {
-        let trimmed = url.trim().to_owned();
-        if trimmed != state.custom_feed_url {
-            state.custom_feed_url = trimmed;
-            state.release = None;
-            state.last_check_at = 0.0;
-            state.last_check_result = String::new();
+        let trimmed = url.trim();
+        if !trimmed.is_empty() {
+            let parsed = url::Url::parse(trimmed).map_err(|_| "更新源必须是 HTTP(S) 地址")?;
+            if !matches!(parsed.scheme(), "http" | "https")
+                || parsed.host_str().is_none()
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+            {
+                return Err("更新源必须是无凭证的 HTTP(S) 地址".to_owned());
+            }
         }
+        state.custom_feed_url = trimmed.to_owned();
+    }
+    if state.update_source == "cnb" && state.cnb_repo.is_empty() {
+        return Err("请先配置 CNB 仓库".to_owned());
+    }
+    if state.update_source == "custom" && state.custom_feed_url.is_empty() {
+        return Err("请先配置自定义更新源地址".to_owned());
+    }
+    if previous_source
+        != (
+            state.channel.clone(),
+            state.update_source.clone(),
+            state.cnb_repo.clone(),
+            state.custom_feed_url.clone(),
+        )
+    {
+        state.release = None;
+        state.last_check_at = 0.0;
+        state.last_check_result.clear();
     }
     save(state_dir, &state)?;
     Ok(state_value(&state))
@@ -470,6 +540,60 @@ mod tests {
         let cancelled = cancel_download(&dir).expect("cancel");
         assert_eq!(cancelled["release"]["phase"], "available");
         assert!(install(&dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn source_preferences_survive_reset_and_app_upgrade() {
+        let dir = temp_dir("sources");
+        update_prefs(&dir, &json!({
+            "updateSource": "cnb", "cnbRepo": " team/PiDeck ", "autoFallback": false
+        })).expect("source prefs");
+        let _ = check(&dir).expect("check");
+        let switched = update_prefs(&dir, &json!({ "updateSource": "atomgit" })).expect("switch");
+        assert!(switched["release"].is_null());
+        assert_eq!(switched["lastCheckAt"], 0.0);
+        let mut state = load(&dir);
+        state.base_version = "0.0.0".to_owned();
+        save(&dir, &state).expect("old app");
+        let upgraded = load(&dir);
+        assert_eq!(upgraded.update_source, "atomgit");
+        assert_eq!(upgraded.cnb_repo, "team/PiDeck");
+        assert!(!upgraded.auto_fallback);
+        let reset = reset(&dir).expect("reset");
+        assert_eq!(reset["updateSource"], "atomgit");
+        assert_eq!(reset["cnbRepo"], "team/PiDeck");
+        assert_eq!(reset["autoFallback"], false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_sources_do_not_change_persisted_preferences() {
+        let dir = temp_dir("invalid-sources");
+        for payload in [
+            json!({ "updateSource": "unknown" }),
+            json!({ "updateSource": "cnb" }),
+            json!({ "cnbRepo": "team/../PiDeck" }),
+            json!({ "cnbRepo": "https://cnb.cool/team/PiDeck" }),
+            json!({ "customFeedUrl": "file:///latest.json" }),
+            json!({ "customFeedUrl": "https://user@example.com/latest.json" }),
+        ] {
+            assert!(update_prefs(&dir, &payload).is_err());
+            assert_eq!(load(&dir).update_source, "github");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn existing_custom_source_is_preserved_without_new_fields() {
+        let dir = temp_dir("legacy-source");
+        std::fs::write(state_file(&dir), json!({
+            "baseVersion": ACTUAL_VERSION,
+            "customFeedUrl": "http://127.0.0.1:4173/latest.json"
+        }).to_string()).expect("legacy state");
+        let state = load(&dir);
+        assert_eq!(state.update_source, "custom");
+        assert!(state.auto_fallback);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

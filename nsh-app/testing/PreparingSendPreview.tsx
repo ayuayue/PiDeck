@@ -2,7 +2,8 @@ import { mount, setColorScheme, signal, Text, View } from "nsh";
 import { coreApi } from "../ui/api";
 import { Composer } from "../ui/Composer";
 import { Timeline } from "../ui/Timeline";
-import { DARK, LIGHT } from "../ui/theme";
+import { applyLanguage } from "../ui/i18n";
+import { DARK, LIGHT, TYPE } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 
 let resolveOpen: ((value: Awaited<ReturnType<typeof coreApi.chatOpen>>) => void) | null = null;
@@ -11,6 +12,8 @@ let compacting = false;
 const sentMessages = signal<string[]>([]);
 const darkMode = signal(false);
 const readOnly = signal(false);
+
+applyLanguage("zh-CN");
 
 const wb = createWorkbench({
   ...coreApi,
@@ -84,6 +87,7 @@ function Preview() {
       <View
         style={{
           flexDirection: "row",
+          flexWrap: "wrap",
           alignItems: "center",
           gap: 10,
           paddingHorizontal: 14,
@@ -113,6 +117,19 @@ function Preview() {
           { id: "check", text: "核查上下文压缩", status: "running" },
         ])}>
           <Text style={{ fontSize: 12, color: p().ink }}>加载待办</Text>
+        </View>
+        <View role="button" accessible accessibilityLabel="运行工具" onPress={() => {
+          wb.chat.streaming.set(true);
+          wb.timeline.set([
+            { id: "question", kind: "user", text: "检查会话进度", timestamp: Date.now() - 83000 },
+            { id: "answer", kind: "assistant", streaming: true, blocks: [
+              { type: "text", text: "检查会话进度和长回复的布局。\n\n".repeat(24) },
+              { type: "tool", id: "agent", name: "Agent", args: { description: "核对布局" }, done: true, result: "agentId: preview" },
+              { type: "tool", id: "code", name: "codemode", summary: "检查时间线、输入框与会话进度之间的间距", done: false },
+            ] },
+          ]);
+        }}>
+          <Text style={{ fontSize: TYPE.caption, color: p().ink }}>运行工具</Text>
         </View>
         <View role="button" accessible accessibilityLabel="完成压缩" onPress={() => finishCompact?.(true)}>
           <Text style={{ fontSize: 12, color: p().ink }}>完成压缩</Text>

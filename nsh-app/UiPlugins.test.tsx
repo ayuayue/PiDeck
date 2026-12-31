@@ -3,7 +3,11 @@ import type { SettingsResponse } from "./ui/api";
 import { applyLanguage } from "./ui/i18n";
 import { createPluginHost } from "./ui/plugins/host";
 import { pluginCopy } from "./ui/plugins/PluginSettings";
-import { CONTENT_WIDTH_PLUGIN, durations, MOTION_PLUGIN, registerPlugins, resolvePlugins, TABS_PLUGIN, TAB_WIDTH_PLUGIN, THEME_PLUGIN, type PluginPrefs } from "./ui/plugins/registry";
+import {
+  APPEARANCE_PLUGIN, CONTENT_WIDTH_PLUGIN, FONT_SANS_PLUGIN, MOTION_PLUGIN, TABS_PLUGIN,
+  TAB_WIDTH_PLUGIN, THEME_PLUGIN, durations, migratePluginPrefs, registerPlugins, resolvePlugins, type PluginPrefs,
+} from "./ui/plugins/registry";
+import { cleanFontFamilyInput, fontStack } from "./ui/plugins/fontModel";
 import { LAYOUT } from "./ui/theme";
 import { computeTimelinePaddingRight } from "./ui/timelineModel";
 
@@ -14,11 +18,11 @@ const manifest = { apiVersion: 1, id: "demo.ink", name: "墨蓝", description: "
 
 test("清单按项隔离：拒绝越权字段、保留名、重复标识、错误配色及版本", () => {
   const catalog = registerPlugins({ manifests: [
-    { ...manifest, id: THEME_PLUGIN }, { ...manifest, apiVersion: 2 }, { ...manifest, script: "main.js" },
+    { ...manifest, id: APPEARANCE_PLUGIN }, { ...manifest, apiVersion: 2 }, { ...manifest, script: "main.js" },
     { ...manifest, choices: [{ ...preset, colors: { brand: "invalid" } }] },
     { ...manifest, choices: [preset, preset] }, manifest, manifest,
   ], errors: ["bad.json"] });
-  expect(catalog.plugins.map((plugin) => plugin.id)).toEqual([THEME_PLUGIN, MOTION_PLUGIN, TABS_PLUGIN, TAB_WIDTH_PLUGIN, CONTENT_WIDTH_PLUGIN, manifest.id]);
+  expect(catalog.plugins.map((plugin) => plugin.id)).toEqual([APPEARANCE_PLUGIN, manifest.id]);
   expect(catalog.errors.length).toBe(7);
   const initial = resolvePlugins(catalog.plugins, {});
   expect(initial.titleBadge).toBe("");
@@ -101,6 +105,64 @@ test("宽度插件独立持久化、恢复默认，保留选项并拒绝无效�
   expect(computeTimelinePaddingRight(640, false, Infinity)).toBe(LAYOUT.gutter);
 });
 
+test("内置外观合并旧偏好迁移、字体输入清洗与字体偏好持久化", async () => {
+  const legacy = migratePluginPrefs({
+    "pideck.theme": { enabled: true, choice: "dark" },
+    "pideck.tabs": { enabled: true, choice: "preview" },
+    "pideck.tab-width": { enabled: true, choice: "compact" },
+    "custom.local": { enabled: true, choice: "a" },
+  });
+  expect(legacy[THEME_PLUGIN]).toEqual({ enabled: true, choice: "dark" });
+  expect(legacy[TABS_PLUGIN].choice).toBe("preview");
+  expect("pideck.theme" in legacy || "pideck.tabs" in legacy).toBe(false);
+  expect(legacy["custom.local"]).toEqual({ enabled: true, choice: "a" });
+  // 新键优先于旧键
+  const merged = migratePluginPrefs({ ...legacy, [THEME_PLUGIN]: { enabled: true, choice: "light" }, "pideck.theme": { enabled: true, choice: "dark" } });
+  expect(merged[THEME_PLUGIN].choice).toBe("light");
+
+  expect(cleanFontFamilyInput('  "Microsoft YaHei UI"  ')).toBe("Microsoft YaHei UI");
+  expect(cleanFontFamilyInput("霞鹜文楷")).toBe("霞鹜文楷");
+  for (const bad of ["", "   ", 'Mi"Sans', "a;b", "a\\b", "a{b}", "字体\n名", "字".repeat(81)]) {
+    expect(cleanFontFamilyInput(bad)).toBe(null);
+  }
+  expect(fontStack("霞鹜文楷", "sans-serif")).toBe('"霞鹜文楷", sans-serif');
+  expect(fontStack("default", "sans-serif")).toBe("sans-serif");
+
+  let listCalls = 0;
+  const writes: PluginPrefs[] = [];
+  const host = createPluginHost({ settingsUpdate: async (patch) => {
+    writes.push(patch.uiPluginPrefs as PluginPrefs);
+    return { ok: true, settings: {} };
+  } }, () => {}, async () => {
+    listCalls++;
+    return ["Zed Sans", "MiSans", "MiSans"];
+  });
+  host.configure(FONT_SANS_PLUGIN, true, "霞鹜文楷");
+  expect(writes.length).toBe(0);
+  host.load({ settings: { theme: "parchment", uiPluginPrefs: { "pideck.motion": { enabled: true, choice: "off" } } } } as unknown as SettingsResponse);
+  expect(host.active().theme).toBe("parchment");
+  expect(host.active().fontSansFamily).toBe("霞鹜文楷");
+  expect(host.active().fontSans.startsWith('"霞鹜文楷",')).toBe(true);
+  expect(host.active().motion.tab).toBe("off");
+  expect("pideck.motion" in host.prefs()).toBe(false);
+  await host.loadFonts();
+  await host.loadFonts();
+  expect(listCalls).toBe(1);
+  expect(host.systemFonts()).toEqual(["MiSans", "Zed Sans"]);
+  await host.loadFonts(true);
+  expect(listCalls).toBe(2);
+  host.configure(FONT_SANS_PLUGIN, true, 'bad";font');
+  expect(host.active().fontSansFamily).toBe("霞鹜文楷");
+  await Promise.resolve();
+  await Promise.resolve();
+  const saved = writes.at(-1)!;
+  const reloaded = createPluginHost({ settingsUpdate: async () => ({ ok: true, settings: {} }) }, () => {});
+  reloaded.load({ settings: { theme: "parchment", uiPluginPrefs: saved } } as unknown as SettingsResponse);
+  expect(reloaded.active().fontSansFamily).toBe("霞鹜文楷");
+  reloaded.configure(FONT_SANS_PLUGIN, true, "default");
+  expect(reloaded.active().fontSansFamily).toBe("default");
+});
+
 test("开发指南模板可直接注册，两个选项分别设置徽标和标签动效", () => {
   const fromTemplate = registerPlugins({ manifests: [JSON.parse(pluginCopy.template)], errors: [] });
   expect(fromTemplate.errors).toEqual([]);
@@ -163,10 +225,18 @@ test("宽度插件原位调整标签、正文和输入框，铺满及窄屏不�
     await app.waitFor(`label:${name}`);
     await app.press(`label:${name}`);
   };
+  const tapPlugin = async (name: string) => {
+    const sel = `label:${name}`;
+    if (!app.shows(sel)) {
+      await app.scroll("id:plugin-settings-scroll", -10000);
+      for (let i = 0; i < 24 && !app.shows(sel); i++) await app.scroll("id:plugin-settings-scroll", 300);
+    }
+    await tap(name);
+  };
   const settings = async () => {
     await tap("打开设置");
     await tap("设置分类 插件系统");
-    await app.scroll("id:plugin-settings-scroll", 500);
+    await app.waitFor("id:plugin-settings-scroll");
   };
   await tap("打开会话 重构 PiDeck");
   if (app.shows("label:关闭右侧抽屉")) await tap("关闭右侧抽屉");
@@ -180,8 +250,8 @@ test("宽度插件原位调整标签、正文和输入框，铺满及窄屏不�
   expect(app.layout("id:timeline-column")?.width).toBe(720);
   await app.type("id:composer-input", "调整宽度保留草稿");
   await settings();
-  await tap("标签宽度：宽松");
-  await tap("会话宽度：宽屏 960");
+  await tapPlugin("标签宽度：宽松");
+  await tapPlugin("会话宽度：宽屏 960");
   await tap("关闭设置");
   await app.waitUntil(() => app.layout("id:composer-column")?.width === 960);
   expect(app.layout("id:session-tab-s1")?.width).toBe(280);
@@ -191,8 +261,8 @@ test("宽度插件原位调整标签、正文和输入框，铺满及窄屏不�
   await app.press("text:固定标签");
   expect(app.layout("id:session-tab-s1")?.width).toBe(196);
   await settings();
-  await tap("标签宽度：紧凑");
-  await tap("会话宽度：铺满");
+  await tapPlugin("标签宽度：紧凑");
+  await tapPlugin("会话宽度：铺满");
   await tap("关闭设置");
   await app.waitUntil(() => (app.layout("id:composer-column")?.width ?? 0) > 960);
   expect(app.layout("id:session-tab-s1")?.width).toBe(104);
@@ -208,8 +278,8 @@ test("宽度插件原位调整标签、正文和输入框，铺满及窄屏不�
   await tap("关闭右侧抽屉");
   await app.waitUntil(() => app.layout("id:composer-column")?.width === fullWidth);
   await settings();
-  await tap("启用标签宽度");
-  await tap("启用会话宽度");
+  await tapPlugin("标签宽度：标准");
+  await tapPlugin("会话宽度：标准 720");
   await tap("关闭设置");
   await app.waitUntil(() => app.layout("id:composer-column")?.width === 720);
   expect(app.layout("id:session-tab-s1")?.width).toBe(140);
@@ -217,40 +287,39 @@ test("宽度插件原位调整标签、正文和输入框，铺满及窄屏不�
   expect(app.value("id:composer-input")).toBe("调整宽度保留草稿");
 }, 45000);
 
-test("插件页可原位切换主题、停用再启用动效并保留档位", async () => {
+test("插件页可原位切换主题、切换动效档位并保留标签预览", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   const tap = async (name: string) => {
     await app.waitFor(`label:${name}`);
     await app.press(`label:${name}`);
   };
+  const tapPlugin = async (name: string) => {
+    const sel = `label:${name}`;
+    if (!app.shows(sel)) {
+      await app.scroll("id:plugin-settings-scroll", -10000);
+      for (let i = 0; i < 24 && !app.shows(sel); i++) await app.scroll("id:plugin-settings-scroll", 300);
+    }
+    await tap(name);
+  };
   const selected = (name: string) => app.accessibility(`label:${name}`)?.selected === true;
   await tap("打开设置");
   await tap("设置分类 插件系统");
-  await app.waitFor("label:界面动效：一般");
+  await tapPlugin("界面动效：一般");
   await app.wait(350);
   expect(selected("界面动效：一般")).toBe(true);
-  expect(app.shows("text:开放能力")).toBe(true);
-  expect(app.shows("text:如何开发自定义插件")).toBe(true);
-  await app.scroll("id:plugin-settings-scroll", 650);
-  await tap("复制插件目录路径");
+  await tapPlugin("复制插件目录路径");
   await app.waitUntil(() => app.clipboard() === "C:\\fixture\\nsh-state\\ui-plugins");
-  await app.scroll("label:复制插件目录路径", 880);
-  await tap("复制插件清单模板");
+  await tapPlugin("复制插件清单模板");
   await app.waitUntil(() => app.clipboard() === pluginCopy.template);
-  await app.scroll("id:plugin-settings-scroll", -2400);
-  await tap("界面动效：关闭");
+  await tapPlugin("界面动效：关闭");
   await app.waitUntil(() => selected("界面动效：关闭"));
-  await tap("界面动效：极致");
-  await tap("启用界面动效");
-  await app.waitUntil(() => !app.shows("label:界面动效：极致"));
-  await tap("启用界面动效");
+  await tapPlugin("界面动效：极致");
   await app.waitUntil(() => selected("界面动效：极致"));
-  await tap("工作台主题：暗色");
+  await tapPlugin("主题配色：暗色");
   await app.setViewport(1440, 900);
   await app.wait(450);
-  expect(selected("工作台主题：暗色")).toBe(true);
-  await app.scroll("id:plugin-settings-scroll", 650);
-  await tap("重新扫描");
+  expect(selected("主题配色：暗色")).toBe(true);
+  await tapPlugin("重新扫描");
   await tap("关闭设置");
   await tap("打开会话 重构 PiDeck");
   await app.waitFor("id:composer-input");
@@ -266,9 +335,54 @@ test("插件页可原位切换主题、停用再启用动效并保留档位", as
   expect((app.viewStyle("id:composer-caret")?.opacity ?? 0) > 0).toBe(true);
   await tap("打开设置");
   await tap("设置分类 插件系统");
-  await tap("界面动效：一般");
+  await tapPlugin("界面动效：一般");
   await app.waitUntil(() => selected("界面动效：一般"));
   await tap("关闭设置");
   await app.waitUntil(() => app.layout("id:composer-caret-trail") === null);
   expect(app.layout("id:composer-caret")).not.toBeNull();
 });
+
+test("外观插件合并内置项并支持系统字体选择、自定义字体输入与推荐字体", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows" });
+  const scrollTo = async (selector: string) => {
+    if (app.shows(selector)) return;
+    await app.scroll("id:plugin-settings-scroll", -10000);
+    for (let i = 0; i < 28 && !app.shows(selector); i++) await app.scroll("id:plugin-settings-scroll", 300);
+  };
+  const tapLabel = async (name: string) => {
+    await scrollTo(`label:${name}`);
+    await app.waitFor(`label:${name}`);
+    await app.press(`label:${name}`);
+  };
+  const previewFont = () => app.spanStyle("id:appearance-font-preview")?.fontFamily ?? "";
+
+  await app.waitFor("label:打开设置");
+  await app.press("label:打开设置");
+  await app.press("label:设置分类 插件系统");
+  await app.waitFor("id:plugin-settings-scroll");
+  expect(app.shows("label:启用标签宽度")).toBe(false);
+  expect(app.shows("label:启用界面动效")).toBe(false);
+  expect(app.shows("label:启用工作台主题")).toBe(false);
+
+  await scrollTo("id:custom-font-name-input");
+  await app.type("id:custom-font-name-input", "Custom Font X");
+  await app.press("label:应用自定义字体");
+  await app.waitUntil(() => previewFont().includes("Custom Font X"));
+
+  await tapLabel("从系统已安装字体中选择");
+  await app.waitFor("id:system-font-filter");
+  await app.type("id:system-font-filter", "Arial");
+  await app.waitFor("label:选择字体 Arial");
+  await app.press("label:选择字体 Arial");
+  await app.waitUntil(() => previewFont().includes("Arial"));
+
+  await tapLabel("恢复默认");
+  await app.waitUntil(() => !previewFont().includes("Arial"));
+
+  await tapLabel("使用推荐字体 MiSans");
+  await app.waitUntil(() => previewFont().includes("MiSans"));
+
+  await tapLabel("使用推荐字体 JetBrains Mono");
+  await app.waitUntil(() => previewFont().includes("JetBrains Mono"));
+  expect(app.accessibility("label:字体类型：代码字体")?.selected).toBe(true);
+}, 45000);

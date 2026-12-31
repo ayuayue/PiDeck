@@ -70,15 +70,18 @@ test("从长会话切到较短溢出会话时，不会因原生夹紧误判上�
   expect(app.shows("回到最新")).toBe(false);
 });
 
-async function revisit(app: Awaited<ReturnType<typeof preview>>, target: "switchLong" | "mixed" | "switchPage") {
+async function revisit(app: Awaited<ReturnType<typeof preview>>, target: "switchLong" | "mixed" | "switchPage" | "brief" | "verbose") {
   await app.press("label:switchShort");
   await app.waitUntil(() => visible(app, 116));
   const before = app.workCounts();
   await app.press(`label:${target}`);
-  const last = { switchLong: 60, mixed: 32, switchPage: 24 }[target];
-  await app.waitUntil(() => visible(app, last) && !app.shows("回到最新"));
+  const atEnd = target === "brief" || target === "verbose"
+    ? () => app.layout("label:复制回复 16")?.clipped === false
+    : () => visible(app, { switchLong: 60, mixed: 32, switchPage: 24 }[target]);
+  await app.waitUntil(() => atEnd() && !app.shows("回到最新"));
   const { height, y } = app.layout("id:timeline-column")!;
-  return { height, y, layouts: app.workCounts().layouts - before.layouts };
+  const after = app.workCounts();
+  return { height, y, layouts: after.layouts - before.layouts, ops: after.ops - before.ops };
 }
 
 test("回访长会话复用实测行高，保持总高度和跟底位置", async () => {
@@ -103,6 +106,26 @@ test("回访恰好 24 轮的历史首页时复用行高，首尾跳转保留操�
   await app.press("回到最新");
   await app.waitUntil(() => app.layout("label:复制回复 48")?.clipped === false && !app.shows("回到最新"));
   expect(app.layout("id:timeline-column")!.y).toBe(first.y);
+});
+
+test("回访不足一页的会话按实测高度复用离屏行，不影响相同轮数的短正文", async () => {
+  const app = await preview();
+  await app.setViewport(640, 440);
+  const first = await revisit(app, "verbose");
+  const again = await revisit(app, "verbose");
+  expect(again.layouts).toBeLessThan(first.layouts * 0.85);
+  expect(again.height).toBe(first.height);
+  expect(again.y).toBe(first.y);
+  expect(app.shows("回答 1")).toBe(false);
+  await app.press("label:跳到第 1 轮：消息 1");
+  await app.waitUntil(() => visible(app, 1) && app.shows("回答 1"));
+  expect(app.layout("id:timeline-column")!.height).toBe(first.height);
+  const brief = await revisit(app, "brief");
+  // 5ms 的历史读取可能与加载态合帧；比较不受合帧影响的操作数和实际挂载内容。
+  const shortAgain = await revisit(app, "brief");
+  expect(shortAgain.ops).toBe(brief.ops);
+  expect(shortAgain.height).toBe(brief.height);
+  expect(app.texts().filter(text => /^回答 \d+$/.test(text))).toHaveLength(8);
 });
 
 test("回访混合会话不复用改写前或旧列宽下的离屏回答高度", async () => {

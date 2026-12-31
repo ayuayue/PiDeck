@@ -1,6 +1,96 @@
 import { expect, open, test } from "nsh/test";
 import { DARK, LIGHT } from "./ui/theme";
 
+async function openUpdaterScenario(mode: string, shell = false) {
+  const app = await open("./testing/NativeUpdaterPreview.tsx", { width: 1440, height: 900 });
+  await app.waitFor("label:关闭设置");
+  await app.press("label:关闭设置");
+  if (shell) {
+    await app.press("label:切换外壳更新场景");
+    await app.press("label:关闭设置");
+  }
+  await app.press(`label:模拟更新失败 ${mode}`);
+  await app.press("label:打开设置");
+  return app;
+}
+
+test("native updater switches away from a rate-limited feed during checks", async () => {
+  const app = await openUpdaterScenario("check");
+  await app.press("label:检测更新");
+  await app.waitUntil(() => app.texts().includes("已自动切换至 AtomGit 更新源"));
+  expect(app.texts().some((text) => text.includes("checks=2"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("defaultChecks=1"))).toBe(true);
+  expect(app.texts().includes("代码热更新")).toBe(true);
+});
+
+test("native updater retries the same package on a different source after download rate limits", async () => {
+  const app = await openUpdaterScenario("download");
+  await app.press("label:检测更新");
+  await app.waitFor("label:下载更新");
+  await app.press("label:下载更新");
+  await app.waitFor("label:立即重启并应用更新");
+  expect(app.texts().some((text) => text.endsWith("downloads=github,atomgit"))).toBe(true);
+});
+
+test("native updater rejects stale package mirrors instead of changing the download target", async () => {
+  const app = await openUpdaterScenario("stale");
+  await app.press("label:检测更新");
+  await app.waitFor("label:下载更新");
+  await app.press("label:下载更新");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("尚未同步目标版本")));
+  expect(app.shows("label:立即重启并应用更新")).toBe(false);
+  expect(app.texts().some((text) => text.includes("downloads=github,atomgit"))).toBe(false);
+});
+
+test("native updater stops after exhausting feeds and does not hide signature errors", async () => {
+  for (const mode of ["all", "signature"]) {
+    const app = await openUpdaterScenario(mode);
+    await app.press("label:检测更新");
+    await app.waitUntil(() => app.texts().some((text) => text.includes(mode === "all" ? "AtomGit: HTTP 503" : "invalid signature")));
+    expect(app.texts().some((text) => text.includes(mode === "all" ? "checks=2" : "checks=1"))).toBe(true);
+  }
+});
+
+test("native updater enables CNB only after configuration and preserves the release channel", async () => {
+  const app = await open("./testing/NativeUpdaterPreview.tsx", { width: 1120, height: 900 });
+  await app.waitFor("label:选择更新源 CNB");
+  await app.press("label:选择更新源 CNB");
+  expect(app.texts().includes("当前更新源 · GitHub")).toBe(true);
+  await app.press("label:配置更新源");
+  await app.type("label:CNB 更新仓库", "team/PiDeck");
+  await app.press("label:保存 CNB 更新仓库");
+  await app.press("label:选择更新源 CNB");
+  await app.press("label:更新通道 测试版");
+  await app.press("label:检测更新");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("url=https://api.cnb.cool/team/PiDeck/-/releases/download/nsh-beta/latest.json")));
+});
+
+test("native updater applies a requested source change after an in-flight package download settles", async () => {
+  for (const mode of ["slow-package", "slow-package-fail"]) {
+    const app = await openUpdaterScenario(mode);
+    await app.press("label:检测更新");
+    await app.waitFor("label:下载更新");
+    await app.press("label:下载更新");
+    await app.press("label:选择更新源 AtomGit");
+    await app.waitUntil(() => app.texts().includes("已请求换源，当前下载结束后将自动继续"));
+    await app.press("label:关闭设置");
+    await app.press("label:结束当前更新下载");
+    await app.press("label:打开设置");
+    await app.waitFor("label:立即重启并应用更新");
+    expect(app.texts().some((text) => text.endsWith("downloads=github,atomgit"))).toBe(true);
+  }
+});
+
+test("native updater cancels a shell transfer and continues from the manually selected source", async () => {
+  const app = await openUpdaterScenario("slow-shell", true);
+  await app.press("label:检测更新");
+  await app.waitFor("label:下载更新");
+  await app.press("label:下载更新");
+  await app.press("label:选择更新源 AtomGit");
+  await app.waitFor("label:退出时安装更新");
+  expect(app.texts().some((text) => text.endsWith("downloads=github,atomgit"))).toBe(true);
+});
+
 test("native NSH updater supports custom local feed, delta hot-update package and shell update fallback", async () => {
   const app = await open("./testing/NativeUpdaterPreview.tsx", {
     width: 1120,
@@ -20,7 +110,9 @@ test("native NSH updater supports custom local feed, delta hot-update package an
   await app.press("label:设置分类 软件更新");
 
   // 点击快捷按钮填入本机 4173 更新源
+  await app.press("label:配置更新源");
   await app.press("label:使用本机测试更新源");
+  await app.press("label:配置更新源");
   await app.waitUntil(() => app.texts().some((t) => t.includes("http://127.0.0.1:4173/latest.json")), { timeout: 4000 });
 
   // 检测代码热更新（.nshpkg）

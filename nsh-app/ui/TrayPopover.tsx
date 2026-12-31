@@ -476,11 +476,11 @@ export function TrayPopover(props: {
     });
   }
 
-  function handleOpenSettings(category?: "about") {
+  function handleOpenSettings(category?: "update" | "about") {
     runAndDismiss(() => {
       actions.showMainWindow();
       wb.openSettings(category);
-      if (category === "about" && !updateAvailable()) void wb.checkUpdate();
+      if (category === "update" && !updateAvailable()) void wb.checkUpdate();
     });
   }
 
@@ -1065,7 +1065,7 @@ export function TrayPopover(props: {
             icon={RefreshCw}
             label={updateAvailable() ? tr("有新版本") : tr("检查更新")}
             badgeDot={updateAvailable()}
-            onPress={() => handleOpenSettings("about")}
+            onPress={() => handleOpenSettings("update")}
           />
         </View>
         <FooterAction
