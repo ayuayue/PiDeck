@@ -1,9 +1,11 @@
 import { mount, signal, Text, View } from "nsh";
 import { coreApi, type ChatState } from "../ui/api";
 import { Composer } from "../ui/Composer";
+import { applyLanguage } from "../ui/i18n";
 import { LIGHT } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 
+applyLanguage("zh-CN");
 const sent = signal("");
 const state: ChatState = { status: "ready", streaming: false, sessionId: "images", supportsImages: true };
 const wb = createWorkbench({

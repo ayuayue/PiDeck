@@ -1909,9 +1909,6 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 return Ok(chat::send(&payload)?.to_string());
             }
             if payload["backend"] == "acp" || current_chat_backend() == "acp" {
-                if payload.get("images").is_some() {
-                    return Err("当前 ACP 会话暂不支持图片".into());
-                }
                 Ok(acp::send(&payload)?.to_string())
             } else {
                 Ok(chat::send(&payload)?.to_string())
@@ -2101,6 +2098,10 @@ mod tests {
         assert_eq!(dispatch_in(&root, &state, "chat.abort", &abort.to_string()).unwrap_err(), "原 ACP 会话已关闭，请重新打开");
         body["runtimeId"] = json!(u64::MAX);
         assert_eq!(send(&body), format!("运行时 {} 已关闭", u64::MAX));
+        // ACP 图片必须交给 acp::send 按握手能力判断，不能被路由层旧拦截拒绝。
+        let acp_images = json!({"backend":"acp", "runtimeId":u64::MAX, "message":"看图",
+            "images":[{"type":"image", "mimeType":"image/png", "data":"AAAA"}]});
+        assert_eq!(send(&acp_images), "原 ACP 会话已关闭，请重新打开");
         fs::remove_dir_all(root).unwrap();
     }
 
