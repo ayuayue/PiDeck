@@ -534,6 +534,7 @@ let liveState: ChatState = {
 // 夹具里的后台运行时：用于验证切换会话后 Agent 继续运行、活动面板与定向关闭。
 let fixtureActiveRuntimeId: number | null = null;
 let fixtureActiveProjectId = "";
+let fixtureComputerEnabled = false;
 let fixtureComputer: ComputerState = { enabled: false };
 let fixtureBackgroundRuntime: ChatRuntime | null = null;
 let fixtureBackgroundPollTicks = 0;
@@ -2259,14 +2260,26 @@ const api: PideckApi = {
     };
   },
   chatRuntimes: async (): Promise<ChatRuntimesResponse> => fixtureRuntimesResponse(),
+  computerSettings: async ({ enabled }) => {
+    if (enabled !== undefined) {
+      fixtureComputerEnabled = enabled;
+      if (!enabled) {
+        if (fixtureComputer.pending || fixtureComputer.running || fixtureComputer.grant) {
+          liveState = { ...liveState, streaming: false, status: "ready" };
+          chatEvents.push({ kind: "settled", aborted: false });
+        }
+        fixtureComputer = { enabled: false };
+      }
+    }
+    return { supported: true, enabled: fixtureComputerEnabled, hotkey: fixtureComputerEnabled, saveFailed: false };
+  },
   chatComputer: async (runtimeId, command) => {
     if (runtimeId !== fixtureActiveRuntimeId || fixtureActiveProjectId !== "p1") throw new Error("当前会话不支持电脑操作");
     if (command.action === "preview") {
       if (command.id !== fixtureComputer.previewId) throw new Error("截图已过期");
       return { ok: true, image: FIXTURE_PNG_DATA_URL };
     }
-    if (command.action === "enable") fixtureComputer = { enabled: true, hotkey: true };
-    else if (command.action === "revokeScroll") fixtureComputer = { ...fixtureComputer, scroll: null, running: false, progress: null };
+    if (command.action === "revokeScroll") fixtureComputer = { ...fixtureComputer, scroll: null, running: false, progress: null };
     else if (command.action === "revoke") fixtureComputer = { ...fixtureComputer, grant: null, grantedWindows: [] };
     else {
       if (command.action === "allow" || command.action === "deny" || command.action === "allowScroll" || command.action === "allowTree") {
@@ -2300,7 +2313,9 @@ const api: PideckApi = {
         liveState = { ...liveState, streaming: false, status: "ready" };
         chatEvents.push({ kind: "settled", aborted: false });
       }
-      fixtureComputer = { enabled: command.action !== "disable" };
+      fixtureComputer = command.action === "deny" && fixtureComputer.pending
+        ? { enabled: true, hotkey: true, recent: [{ id: command.id, title: fixtureComputer.pending.title, outcome: "已拒绝" }] }
+        : { enabled: false };
     }
     return { ok: true };
   },
@@ -2364,6 +2379,7 @@ const api: PideckApi = {
       liveState = { ...liveState, planning: message !== "/plan off" };
       return { ok: true, disposition: "handled" };
     }
+    fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: fixtureComputerEnabled };
     if (fixtureComputer.enabled && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本"].includes(message)) {
       const id = `computer-${chatEvents.length}`;
       fixtureComputer = { enabled: true, hotkey: true, pending: message === "检查记事本窗口" ? {

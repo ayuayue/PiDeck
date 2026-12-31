@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 const EXPIRED: &str = "控件编号已过期或不属于此窗口，请重新调用 cua_tree";
-const CHANGED: &str = "控件已变化，未执行操作，请停止本轮并重新确认目标";
+pub(super) const CHANGED: &str = "控件已变化，未执行操作，请停止本轮并重新确认目标";
 
 fn fingerprint(element: &Value) -> [u8; 32] {
     Sha256::digest(element.to_string().as_bytes()).into()

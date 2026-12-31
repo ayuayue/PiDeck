@@ -2,6 +2,7 @@ import { dialogAnimation, tabTransition } from "./plugins/motion";
 import { computed, effect, Image, List, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Tab, Tabs } from "nsh/base";
 import { Toggle } from "./SettingsToggle";
+import { ComputerSettings } from "./ComputerUse";
 import { Application, FileDialog } from "nsh/desktop";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
@@ -1166,6 +1167,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </View>
                   </View>
                 </View>
+
+                <ComputerSettings wb={wb} p={p} />
 
                 <View>
                   <SectionTitle

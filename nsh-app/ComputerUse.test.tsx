@@ -1,22 +1,34 @@
 import { expect, test } from "nsh/test";
-import { e2eTest } from "./testing/e2e";
+import { e2eTest, type PideckDriver } from "./testing/e2e";
 import { coreApi, type ComputerCommand, type ComputerState } from "./ui/api";
 import { createWorkbench } from "./ui/workbench";
 
 const task = "在记事本中填写发布清单";
 
-e2eTest("首条消息前启用电脑操作，逐次审批、查看截图与停止不占用聊天输入", async (d) => {
+async function enableComputer(d: PideckDriver) {
+  await d.tap("打开设置");
+  await d.tap("开启全局电脑操作");
+  await d.tap("确认开启");
+  await d.waitLabel("关闭全局电脑操作");
+  await d.waitIncludes("Ctrl + Alt + Shift + F10");
+  await d.tap("关闭设置");
+}
+
+e2eTest("通用设置确认一次，停止本轮不影响新会话，全局关闭撤销待批准操作", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");
   await d.app.type("id:composer-input", task);
-  await d.tap("电脑操作");
+  await d.waitNoLabel("电脑操作");
+  await d.tap("打开设置");
+  await d.tap("开启全局电脑操作");
   await d.waitIncludes("首次批准时会下载驱动");
   d.expectIncludes("窗口内容会发送给模型，并保存在会话中");
   await d.tap("取消");
-  await d.waitNoLabel("启用电脑操作");
-  await d.tap("电脑操作");
-  await d.tap("启用电脑操作");
-  await d.waitLabel("关闭电脑操作");
+  await d.waitNoLabel("确认开启");
+  await d.waitLabel("开启全局电脑操作");
+  await d.tap("关闭设置");
+  await enableComputer(d);
+  await d.waitNoLabel("停止本轮");
   expect(d.app.value("id:composer-input")).toBe(task);
   await d.tap("发送消息");
   await d.waitText("在记事本中输入文本");
@@ -27,6 +39,9 @@ e2eTest("首条消息前启用电脑操作，逐次审批、查看截图与停�
   d.expectText("可能打断你的操作");
   await d.tap("拒绝");
   await d.waitNoLabel("仅允许一次");
+  await d.tap("查看电脑操作记录");
+  await d.waitText("已拒绝");
+  await d.tap("收起记录");
   await d.waitLabel("输入消息后可发送");
   await d.app.type("id:composer-input", task);
   await d.tap("发送消息");
@@ -35,31 +50,42 @@ e2eTest("首条消息前启用电脑操作，逐次审批、查看截图与停�
   await d.tap("查看最新窗口截图");
   await d.waitLabel("关闭图片预览");
   await d.tap("关闭图片预览");
-  await d.tap("停止并关闭");
-  await d.waitLabel("电脑操作");
+  await d.tap("停止本轮");
+  await d.waitNoLabel("停止本轮");
   await d.waitNoLabel("查看最新窗口截图");
   await d.waitLabel("输入消息后可发送");
-  await d.app.type("id:composer-input", "继续聊天");
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", task);
   await d.tap("发送消息");
-  await d.waitIncludes("已收到：继续聊天");
+  await d.waitLabel("仅允许一次");
+  await d.tap("打开设置");
+  await d.tap("关闭全局电脑操作");
+  await d.waitLabel("开启全局电脑操作");
+  await d.tap("关闭设置");
+  await d.waitNoLabel("仅允许一次");
+  await d.waitLabel("输入消息后可发送");
+  await d.app.type("id:composer-input", task);
+  await d.tap("发送消息");
+  await d.waitIncludes("已收到：" + task);
+  await d.waitNoLabel("仅允许一次");
 }, { width: 1040, height: 640 });
 
 e2eTest("本轮可读单个窗口，显示自动读取记录并能撤销", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");
   await d.app.type("id:composer-input", "检查记事本窗口");
-  await d.tap("电脑操作");
-  await d.tap("启用电脑操作");
+  await enableComputer(d);
+  await d.tap("发送消息");
   await d.waitIncludes("Ctrl + Alt + Shift + F10");
   await d.waitIncludes("会话 #");
-  await d.tap("发送消息");
   await d.tap("本轮可读此窗口");
   await d.waitIncludes("本轮可读取：记事本");
   await d.waitText("自动读取");
   await d.tap("撤销读取");
   await d.waitNoLabel("撤销读取");
-  await d.tap("停止并关闭");
-  await d.waitLabel("电脑操作");
+  await d.tap("停止本轮");
+  await d.waitNoLabel("停止本轮");
   await d.waitNoIncludes("会话 #");
 }, { width: 1040, height: 640 });
 
@@ -67,8 +93,7 @@ e2eTest("勾选同一应用的其他窗口，仅授权选中项并能整体撤�
   await d.key("mod+n");
   await d.waitText("开始一个新会话");
   await d.app.type("id:composer-input", "检查记事本窗口");
-  await d.tap("电脑操作");
-  await d.tap("启用电脑操作");
+  await enableComputer(d);
   await d.tap("发送消息");
   await d.waitLabel("本轮可读此窗口");
   await d.tap("同时读取窗口 8 更新日志.txt");
@@ -84,16 +109,15 @@ e2eTest("勾选同一应用的其他窗口，仅授权选中项并能整体撤�
   await d.waitNoIncludes("内部备忘录.txt");
   await d.tap("撤销读取");
   await d.waitNoIncludes("更新日志.txt");
-  await d.tap("停止并关闭");
-  await d.waitLabel("电脑操作");
+  await d.tap("停止本轮");
+  await d.waitNoLabel("停止本轮");
 }, { width: 1040, height: 640 });
 
 e2eTest("滚动按窗口和步幅限次授权，显示执行目标并能单独撤销", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");
   await d.app.type("id:composer-input", "向下滚动记事本");
-  await d.tap("电脑操作");
-  await d.tap("启用电脑操作");
+  await enableComputer(d);
   await d.tap("发送消息");
   await d.waitIncludes("含本次共 3 次");
   d.expectIncludes("向下滚动 96 逻辑点");
@@ -105,7 +129,7 @@ e2eTest("滚动按窗口和步幅限次授权，显示执行目标并能单独�
   await d.tap("撤销滚动");
   await d.waitNoLabel("撤销滚动");
   await d.waitNoIncludes("还可自动执行");
-  await d.tap("停止并关闭");
+  await d.tap("停止本轮");
 }, { width: 1040, height: 640 });
 
 const png = "data:image/png;base64,AAAA";
@@ -125,7 +149,7 @@ function setup(handle: (command: ComputerCommand) => Promise<{ ok: true; image?:
 
 test("无能力不调用，过期审批不提交，窗口截图按 ID 懒加载并随会话清除", async () => {
   const { wb, calls, state } = setup(async () => ({ ok: true, image: png }));
-  await wb.controlComputer({ action: "enable" });
+  await wb.controlComputer({ action: "allow", id: pending.id });
   wb.chat.computer.set(state);
   await wb.controlComputer({ action: "allow", id: "old" });
   await wb.controlComputer({ action: "allowTree", id: pending.id });

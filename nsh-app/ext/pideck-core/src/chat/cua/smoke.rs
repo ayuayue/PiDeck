@@ -62,9 +62,18 @@ fn pi_approval_and_image_roundtrip() {
         }
     };
 
+    let global = |enabled| chat::computer_settings(dir, &json!({"enabled":enabled})).unwrap();
+    let status = || chat::computer_settings(dir, &Value::Null).unwrap();
+    assert_eq!(status()["enabled"], false);
+    assert!(control("enable", &Value::Null).is_err());
     send("disabled");
     assert_eq!(wait(false)["enabled"], false);
-    control("enable", &Value::Null).unwrap();
+    assert_eq!(global(true)["enabled"], true);
+    assert!(super::permit(dir, false).is_none());
+    assert!(super::overlay_snapshot().unwrap().0.is_empty());
+    let mut other = super::Session::default();
+    other.begin(super::permit(dir, true));
+    assert_eq!(other.snapshot()["enabled"], true);
     send("read fixture");
     for (title, decision) in [
         ("应用列表", "allow"),
@@ -102,6 +111,12 @@ fn pi_approval_and_image_roundtrip() {
         }
         if title == "截取窗口" {
             assert_eq!(state["grant"], "Fixture · Example");
+            assert!(other.snapshot()["grant"].is_null());
+            assert!(
+                other
+                    .control(&json!({"action":"allow","id":request["id"]}))
+                    .is_err()
+            );
             assert_eq!(
                 state["grantedWindows"],
                 json!([{"window":7,"title":"Example"},{"window":8,"title":"Notes"}])
@@ -142,20 +157,15 @@ fn pi_approval_and_image_roundtrip() {
     let pending = wait(true)["pending"]["id"].clone();
     assert!(pending.is_string());
     super::emergency_stop();
+    assert_eq!(other.snapshot(), json!({"enabled":false}));
     assert!(control("allow", &pending).is_err());
     assert!(control("preview", &preview).is_err());
     assert_eq!(wait(false)["enabled"], false);
     send("disabled again");
     assert_eq!(wait(false)["enabled"], false);
-    control("enable", &Value::Null).unwrap();
-    let (rows, _) = super::overlay_snapshot().unwrap();
-    let row = &rows[0];
-    super::disable_runtime(row.runtime_id, row.generation.wrapping_sub(1));
-    assert_eq!(wait(false)["enabled"], true);
-    super::disable_runtime(row.runtime_id, row.generation);
-    assert_eq!(wait(false)["enabled"], false);
-
-    control("enable", &Value::Null).unwrap();
+    assert_eq!(status()["enabled"], false);
+    assert!(!dir.join("computer-use.enabled").exists());
+    global(true);
     send("check private replies");
     for (title, decision) in [
         ("读取应用列表", "allow"),
@@ -203,7 +213,36 @@ fn pi_approval_and_image_roundtrip() {
         }
         control("allow", &pending["id"]).unwrap();
     }
-    assert_eq!(wait(false)["recent"][0]["outcome"], "失败");
+    let failed = wait(false);
+    assert_eq!(failed["recent"][0]["outcome"], "失败");
+    assert_eq!(failed["recent"][0]["hint"], super::controls::CHANGED);
+    assert!(super::overlay_snapshot().unwrap().0.is_empty());
+
+    send("local stop");
+    let pending = wait(true)["pending"]["id"].clone();
+    let (rows, _) = super::overlay_snapshot().unwrap();
+    let row = &rows[0];
+    super::disable_runtime(row.runtime_id, row.generation.wrapping_sub(1));
+    assert_eq!(wait(true)["pending"]["id"], pending);
+    super::disable_runtime(row.runtime_id, row.generation);
+    assert_eq!(wait(false)["enabled"], false);
+    assert_eq!(status()["enabled"], true);
+    send("global stop");
+    let pending = wait(true)["pending"]["id"].clone();
+    assert_eq!(global(false)["enabled"], false);
+    assert!(control("allow", &pending).is_err());
+    assert_eq!(wait(false)["enabled"], false);
+
+    // A persistence error must not leave tools or old approvals usable in memory.
+    global(true);
+    assert_eq!(other.snapshot(), json!({"enabled":false}));
+    let marker = dir.join("computer-use.enabled");
+    fs::remove_file(&marker).unwrap();
+    fs::create_dir(&marker).unwrap();
+    assert_eq!(global(false)["saveFailed"], true);
+    assert!(super::permit(dir, true).is_none());
+    fs::remove_dir(marker).unwrap();
+    assert_eq!(global(false)["saveFailed"], false);
 
     let report: Vec<Value> =
         serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
@@ -211,7 +250,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 32];
+    let mut expected = [10; 36];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);

@@ -15,12 +15,15 @@ mod controls;
 mod hotkey;
 mod overlay;
 mod overlay_state;
+mod preference;
 use overlay_state::{OverlayPalette, disable_runtime, overlay_snapshot};
+pub use preference::computer_settings;
+#[cfg(windows)]
+use preference::emergency_stop;
+pub(super) use preference::permit;
 
 // Never hold the registry lock while cancelling jobs or releasing the last hotkey lease.
-fn emergency_stop() {
-    // Publish cancellation before touching any session lock; cleanup may wait for a driver.
-    EMERGENCY_EPOCH.fetch_add(1, Ordering::AcqRel);
+fn retire_expired() {
     let engines = super::runtime_slot().lock().unwrap().runtimes.clone();
     let mut retired = Vec::new();
     for engine in engines {
@@ -90,7 +93,7 @@ pub(super) struct Session {
     apps: Value,
     controls: Option<controls::Snapshot>,
     preview: Option<(String, String)>,
-    hotkey: Option<hotkey::Lease>,
+    hotkey: bool,
     overlay: Option<overlay::Lease>,
     palette: OverlayPalette,
     grant: Vec<Value>,
@@ -99,7 +102,7 @@ pub(super) struct Session {
 }
 
 impl Session {
-    // Bind permission to enable time, not request time: a queued request must not
+    // Bind permission to the local turn, not request time: a queued request must not
     // inherit a new epoch while emergency_stop is waiting for another session.
     fn expired(&self) -> bool {
         self.enabled && self.epoch != EMERGENCY_EPOCH.load(Ordering::Acquire)
@@ -113,13 +116,21 @@ impl Session {
         self.recent.truncate(6);
     }
 
-    pub(super) fn begin(&mut self, desktop: bool) {
-        self.stop();
-        self.local_turn = desktop && self.enabled;
+    pub(super) fn begin(&mut self, permit: Option<preference::Permit>) {
+        *self = Self::default();
+        if let Some(permit) = permit {
+            self.epoch = permit.epoch;
+            self.palette = permit.palette;
+            self.hotkey = permit.hotkey;
+            self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
+            self.enabled = true;
+            self.local_turn = true;
+        }
     }
 
     pub(super) fn stop(&mut self) {
         self.local_turn = false;
+        self.overlay = None;
         self.grant.clear();
         self.scroll = None;
         self.job = None;
@@ -148,8 +159,8 @@ impl Session {
         if self.expired() {
             return json!({"enabled":false});
         }
-        json!({"enabled":self.enabled, "hotkey":self.hotkey.is_some(), "recent":self.recent,
-            "overlay":self.overlay.is_some(),
+        json!({"enabled":self.enabled, "hotkey":self.hotkey, "recent":self.recent,
+            "overlay":self.local_turn.then_some(self.overlay.is_some()),
             "grant":self.grant.first().map(window_label),
             "grantedWindows":self.grant.iter().map(window_option).collect::<Vec<_>>(),
             "scroll":self.scroll.as_ref().map(|g|json!({"target":window_label(&g.step.window),
@@ -174,20 +185,6 @@ impl Session {
             return Err("电脑操作已紧急停止".into());
         }
         match body["action"].as_str() {
-            Some("enable") => {
-                if !self.enabled {
-                    self.epoch = EMERGENCY_EPOCH.load(Ordering::Acquire);
-                    self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
-                }
-                if self.hotkey.is_none() {
-                    self.hotkey = hotkey::Lease::acquire().ok();
-                }
-                self.enabled = true;
-                if self.overlay.is_none() {
-                    self.palette = OverlayPalette::parse(&body["palette"]).unwrap_or_default();
-                    self.overlay = overlay::acquire().ok();
-                }
-            }
             Some("revoke") => {
                 let grant = std::mem::take(&mut self.grant);
                 let cancelled = self.job.as_ref().is_some_and(|job| {
@@ -212,9 +209,6 @@ impl Session {
                     self.record(&job, "已取消", None);
                 }
             }
-            Some("disable") => {
-                self.detach();
-            }
             Some("allow" | "allowTree" | "allowScroll" | "deny") => {
                 let job = self
                     .job
@@ -222,7 +216,7 @@ impl Session {
                     .filter(|j| j.id == body["id"])
                     .ok_or("操作已过期")?;
                 let grant = if body["action"] == "allowTree" {
-                    if self.hotkey.is_none() {
+                    if !self.hotkey {
                         return Err("紧急停止快捷键不可用".into());
                     }
                     let current = job
@@ -234,7 +228,7 @@ impl Session {
                     None
                 };
                 let scroll = if body["action"] == "allowScroll" {
-                    if self.hotkey.is_none() {
+                    if !self.hotkey {
                         return Err("紧急停止快捷键不可用".into());
                     }
                     Some(ScrollGrant {
@@ -719,7 +713,7 @@ pub(super) fn handle(
     let cancelled = Arc::new(AtomicBool::new(false));
     let setup = (|| -> Result<_, String> {
         if !allowed {
-            return Err("请在桌面开启电脑操作后重新发送消息".into());
+            return Err("请在「设置 → 通用」开启电脑操作后重新发送消息".into());
         }
         if raw.len() > 16384 {
             return Err("请求过长".into());
@@ -739,9 +733,9 @@ pub(super) fn handle(
         }
         let mut action = prepare(&request, &session.apps)?;
         action.bind_control(session.controls.as_ref())?;
-        let read_target = action.read_target().filter(|_| session.hotkey.is_some());
+        let read_target = action.read_target().filter(|_| session.hotkey);
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
-        let scroll_step = action.scroll_step().filter(|_| session.hotkey.is_some());
+        let scroll_step = action.scroll_step().filter(|_| session.hotkey);
         let automatic = read_target
             .as_ref()
             .is_some_and(|w| session.grant.contains(w))
@@ -774,6 +768,9 @@ pub(super) fn handle(
         } else {
             Some(tx)
         };
+        if session.overlay.is_none() {
+            session.overlay = overlay::acquire().ok();
+        }
         session.job = Some(Job {
             id: token.clone(),
             highlight: (!automatic).then(|| action.highlight()).flatten(),
@@ -843,10 +840,16 @@ pub(super) fn handle(
                 Ok(true) if job.automatic => "自动读取",
                 Ok(true) => "已完成",
             };
-            let hint = result
-                .as_ref()
-                .err()
-                .filter(|e| e.starts_with("电脑操作驱动"));
+            let hint = result.as_ref().err().filter(|e| {
+                e.starts_with("电脑操作驱动")
+                    || matches!(
+                        e.as_str(),
+                        controls::CHANGED
+                            | "目标窗口已变化，请重新获取应用列表"
+                            | "其他会话正在操作电脑，请稍后重试"
+                            | "无法确认驱动结果，请先核对窗口，不要重复操作"
+                    )
+            });
             session.record(&job, outcome, hint);
             if session.scroll.as_ref().is_some_and(|g| g.remaining == 0) {
                 session.scroll = None;
@@ -1122,15 +1125,14 @@ mod tests {
             grant,
             ..Session::default()
         };
-        session.begin(true);
+        session.begin(Some(Default::default()));
         assert!(session.grant.is_empty());
     }
 
     #[test]
     fn emergency_invalidates_old_permissions_before_session_cleanup() {
         let mut session = Session::default();
-        session.control(&json!({"action":"enable"})).unwrap();
-        session.begin(true);
+        session.begin(Some(Default::default()));
         session.preview = Some(("old".into(), "private".into()));
         // Simulate a session still waiting for cleanup without stopping parallel tests.
         session.epoch = session.epoch.wrapping_sub(1);
@@ -1140,7 +1142,7 @@ mod tests {
                 .control(&json!({"action":"preview","id":"old"}))
                 .is_err()
         );
-        session.control(&json!({"action":"enable"})).unwrap();
+        assert!(session.control(&json!({"action":"enable"})).is_err());
         assert!(!session.expired() && !session.local_turn && session.preview.is_none());
     }
 
@@ -1211,14 +1213,13 @@ mod tests {
         let mut s = state.lock().unwrap();
         let session = s.computer.as_mut().unwrap();
         assert!(session.job.is_none());
-        session.control(&json!({"action":"enable"})).unwrap();
-        session.begin(false);
+        session.begin(None);
         drop(s);
         offer();
         let mut s = state.lock().unwrap();
         let session = s.computer.as_mut().unwrap();
         assert!(session.job.is_none());
-        session.begin(true);
+        session.begin(Some(Default::default()));
         s.planning = true;
         drop(s);
         offer();
@@ -1247,7 +1248,7 @@ mod tests {
                 .control(&json!({"action":"preview","id":"stale"}))
                 .is_err()
         );
-        session.control(&json!({"action":"disable"})).unwrap();
+        drop(session.detach());
         assert!(cancel.load(Ordering::Acquire));
         assert!(session.preview.is_none() && session.recent.is_empty() && !session.enabled);
     }

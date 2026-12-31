@@ -927,7 +927,7 @@ export interface ComputerState {
   pending?: { id: string; title: string; detail: string; disturb: boolean; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
   running?: boolean;
   hotkey?: boolean;
-  overlay?: boolean;
+  overlay?: boolean | null;
   operation?: string | null;
   operationTarget?: string | null;
   scroll?: { target: string; window: number; remaining: number; step: string } | null;
@@ -938,8 +938,14 @@ export interface ComputerState {
   previewId?: string | null;
 }
 
+export interface ComputerPreference {
+  supported: boolean;
+  enabled: boolean;
+  hotkey: boolean;
+  saveFailed: boolean;
+}
+
 export type ComputerCommand =
-  | { action: "enable"; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }
   | { action: "disable" | "revoke" | "revokeScroll" }
   | { action: "allowTree"; id: string; extraWindows?: number[] }
   | { action: "allow" | "allowScroll" | "deny" | "preview"; id: string };
@@ -1121,6 +1127,7 @@ export interface PideckApi {
     options?: { backend?: string; provider?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
+  computerSettings(input: { enabled?: boolean; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }): Promise<ComputerPreference>;
   chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp", streamingBehavior?: "steer"): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(runtimeId?: number, acpEngineId?: number): Promise<{ ok: boolean }>;
@@ -1305,6 +1312,7 @@ export const coreApi: PideckApi = {
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
       ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),
+  computerSettings: (input) => request<ComputerPreference>("settings.computer", input),
   chatComputer: (runtimeId, command) => request<{ ok: true; image?: string }>("chat.computer", { runtimeId, ...command }),
   chatPoll: (since, runtimeId) =>
     request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),

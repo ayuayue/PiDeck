@@ -56,7 +56,7 @@ fn collect<'a>(sessions: impl Iterator<Item = (u64, &'a Session)>) -> (Vec<Row>,
     let mut pending = 0;
     let mut target = None;
     for (runtime_id, session) in sessions {
-        if !session.enabled || session.expired() {
+        if !session.enabled || session.expired() || session.overlay.is_none() {
             continue;
         }
         let status = match &session.job {
@@ -73,7 +73,7 @@ fn collect<'a>(sessions: impl Iterator<Item = (u64, &'a Session)>) -> (Vec<Row>,
             runtime_id,
             generation: session.generation,
             status,
-            hotkey: session.hotkey.is_some(),
+            hotkey: session.hotkey,
             palette: session.palette,
         });
     }
@@ -121,8 +121,8 @@ mod tests {
 
     fn waiting(window: bool) -> Session {
         let mut session = Session::default();
-        session.control(&json!({"action":"enable"})).unwrap();
-        session.begin(true);
+        session.begin(Some(Default::default()));
+        session.overlay = super::super::overlay::acquire().ok();
         let apps = json!({"apps":[{"pid":999999999,"app":"Fixture","windows":[{"window":77,"title":"Example"}]}]});
         let request = if window {
             json!({"verb":"click","args":{"window":77,"x":1.5,"y":10}})
@@ -156,7 +156,9 @@ mod tests {
         }
         other.stop();
         let (rows, mark) = collect([(42, &first), (7, &other)].into_iter());
-        assert_eq!(rows[0].status, "已启用");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].runtime_id, 42);
+        assert_eq!(rows[0].status, "待批准");
         let mark = mark.unwrap();
         assert_eq!(
             (mark.hwnd, mark.pid, mark.title.as_str()),
@@ -177,7 +179,7 @@ mod tests {
         assert!(cancelled.load(Ordering::Acquire));
         assert!(!first.enabled && first.overlay.is_none());
         assert!(other.enabled && other.job.is_some());
-        first.control(&json!({"action":"enable"})).unwrap();
+        first.begin(Some(Default::default()));
         assert!(detach_current(&mut first, generation).is_none());
         assert!(first.enabled);
         drop(retired);

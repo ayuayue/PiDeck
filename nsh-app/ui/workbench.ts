@@ -450,6 +450,7 @@ export interface Workbench {
   stop: () => Promise<void>;
   answerDialog: (id: string, answer: TaskAnswer) => Promise<void>;
   respondPermission: (optionId: string) => Promise<void>;
+  resetComputer: () => void;
   controlComputer: (command: ComputerCommand) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
   setThinking: (level: string) => Promise<void>;
@@ -6769,7 +6770,6 @@ export function createWorkbench(
     if (runtime === null || !state || usesAcp()) return;
     // 停止不排队等待截图或批准请求。
     if (busy && (action !== "disable" || busy === "disable")) return;
-    if (action === "enable" && state.enabled) return;
     if (action === "revoke" && !state.grant) return;
     if (action === "revokeScroll" && !state.scroll) return;
     if (action === "allow" || action === "allowTree" || action === "allowScroll" || action === "deny") {
@@ -6807,8 +6807,6 @@ export function createWorkbench(
         chat.computer.set({ ...current, scroll: null });
       } else if (action === "revoke") {
         chat.computer.set({ ...current, grant: null, grantedWindows: [] });
-      } else if (action === "enable") {
-        chat.computer.set({ ...current, enabled: true });
       } else if ("id" in command && current.pending?.id === command.id) {
         chat.computerSelection.set(null);
         chat.computer.set({ ...current, pending: null });
@@ -7862,6 +7860,7 @@ export function createWorkbench(
     stop,
     answerDialog,
     respondPermission,
+    resetComputer,
     controlComputer,
     setModel,
     setThinking,
