@@ -56,13 +56,28 @@ function fail(notice: boolean) {
   ]);
 }
 
+function switchHistory(id: string, load: () => UiMessage[]) {
+  wb.selectedSessionId.set(id);
+  wb.chat.lastSend.set(null);
+  wb.chat.sending.set(false);
+  wb.chat.streaming.set(false);
+  wb.timeline.set([]);
+  wb.historyStatus.set("loading");
+  setTimeout(() => {
+    wb.timeline.set(load());
+    wb.historyStatus.set("ready");
+  }, 5);
+}
+
+const mixedRows = (turns: number) => rows(1, turns).flatMap<UiMessage>((user) => [
+  user,
+  { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
+    text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(6)}` }] },
+]);
+
 const actions = {
   many: () => wb.timeline.set(rows(1, 300)),
-  mixed: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
-    user,
-    { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
-      text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(6)}` }] },
-  ])),
+  mixed: () => wb.timeline.set(mixedRows(32)),
   imageHistory: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
     { ...user, images: [{ type: "image", mimeType: "image/png", data: png }] },
     { id: `image-${user.id}`, kind: "assistant", blocks: [
@@ -131,30 +146,9 @@ const actions = {
     wb.chat.streaming.set(false);
     wb.timeline.set([{ id: "short-1", kind: "user", text: "短会话首条消息" }]);
   },
-  switchLong: () => {
-    wb.selectedSessionId.set("switch-long");
-    wb.chat.lastSend.set(null);
-    wb.chat.sending.set(false);
-    wb.chat.streaming.set(false);
-    wb.timeline.set([]);
-    wb.historyStatus.set("loading");
-    setTimeout(() => {
-      wb.timeline.set(rows(1, 60));
-      wb.historyStatus.set("ready");
-    }, 5);
-  },
-  switchShort: () => {
-    wb.selectedSessionId.set("switch-short");
-    wb.chat.lastSend.set(null);
-    wb.chat.sending.set(false);
-    wb.chat.streaming.set(false);
-    wb.timeline.set([]);
-    wb.historyStatus.set("loading");
-    setTimeout(() => {
-      wb.timeline.set(rows(101, 16));
-      wb.historyStatus.set("ready");
-    }, 5);
-  },
+  switchLong: () => switchHistory("switch-long", () => rows(1, 60)),
+  switchShort: () => switchHistory("switch-short", () => rows(101, 16)),
+  switchPage: () => switchHistory("switch-page", () => mixedRows(24)),
   tallComposer: () => {
     composerExtraHeight.set(120);
   },

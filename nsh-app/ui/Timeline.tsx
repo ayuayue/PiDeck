@@ -3340,7 +3340,8 @@ export function Timeline(props: {
   const windowStart = computed(() => Math.min(readingStart() ?? lastStart(), lastStart()));
   const hasNewer = () => windowStart() < lastStart();
   const shownEntries = computed(() => entries().slice(windowStart(), windowStart() + pageSize * 2));
-  const longWindow = computed(() => shownEntries().length > pageSize);
+  // 历史首页默认 24 轮问答，刚好一整页时也要复用离屏行高。
+  const longWindow = computed(() => shownEntries().length >= pageSize);
   // 保留六屏正文，视口小幅折返时沿用上次范围，避免在整屏分界反复挂卸同一批行。
   const renderBand = computed<{ top: number; bottom: number; height: number } | null>((prev) => {
     const height = viewportHeight();
