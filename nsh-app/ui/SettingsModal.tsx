@@ -886,7 +886,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const noticeBg = () => (notice()?.tone === "danger" ? p.dangerBg : notice()?.tone === "info" ? "rgba(29,78,216,0.08)" : p.successBg);
   const headerStyle = {
     paddingHorizontal: SPACE.xl,
-    paddingVertical: SPACE.panel,
+    paddingTop: SPACE.xl,
+    paddingBottom: SPACE.lg,
     flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
@@ -917,7 +918,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             backgroundColor: p.rail,
             borderRightWidth: 1,
             borderRightColor: p.hairline,
-            paddingBottom: SPACE.lg,
+            paddingBottom: SPACE.xl,
             flexDirection: "column",
           }}
         >
@@ -1077,7 +1078,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           <If when={category() === "general"}>
             <Scroll testID="general-settings" style={{ flex: 1, minHeight: 0 }}>
               <View style={SETTINGS_PAGE}>
-                <View>
+                <View testID="language-section">
                   <SectionTitle p={p} title={tr("界面语言")} desc={tr("选择 PiDeck 的显示语言；跟随系统时使用系统语言，其他语言回退到英语。仅影响界面，不翻译会话内容。")} />
                   <Card p={p}>
                     <View style={{ padding: SPACE.lg, flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>

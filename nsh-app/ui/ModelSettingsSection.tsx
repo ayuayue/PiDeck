@@ -1891,7 +1891,7 @@ export function ModelSettingsSection(props: {
 
                     {/* 滚动编辑区 */}
                     <Scroll style={{ flex: 1, minHeight: 0 }}>
-                      <View style={{ padding: SPACE.xl, gap: GAP.section }}>
+                      <View style={{ paddingHorizontal: SPACE.xl, paddingVertical: SPACE.md, gap: GAP.block }}>
                         <If when={grouped() && cur().group !== null}>
                           <View style={{ gap: GAP.related }}>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
@@ -1938,8 +1938,9 @@ export function ModelSettingsSection(props: {
                             borderColor: p.hairline,
                             borderRadius: 12,
                             borderCurve: "continuous",
-                            padding: SPACE.lg,
-                            gap: GAP.block,
+                            paddingHorizontal: SPACE.lg,
+                            paddingVertical: SPACE.md,
+                            gap: GAP.group,
                           }}
                         >
                           {/* API Key 行 */}
