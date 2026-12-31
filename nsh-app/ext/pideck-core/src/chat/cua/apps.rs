@@ -1,4 +1,24 @@
-//! Local settings picker only. No driver, titles, or changes to a session's permissions.
+//! Local Windows metadata for the settings picker and driver window checks.
+use serde_json::Value;
+
+pub(super) fn available(pid: &Value, window: &Value) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64", not(test)))]
+    {
+        let Some(pid) = pid.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+            return false;
+        };
+        window["window"]
+            .as_u64()
+            .is_some_and(|id| native::available(pid, id))
+    }
+    #[cfg(any(test, not(all(windows, target_arch = "x86_64"))))]
+    {
+        // Protocol fixtures use synthetic handles, never the user's desktop.
+        let _ = pid;
+        window["disabled"] != true
+    }
+}
+
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 pub fn computer_apps() -> Result<Vec<String>, String> {
     Err("仅 Windows x64 支持选择运行中应用".into())
@@ -17,10 +37,30 @@ mod native {
             OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
         },
         UI::WindowsAndMessaging::{
-            EnumWindows, GWL_EXSTYLE, GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible,
-            WS_EX_TOOLWINDOW,
+            EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindowLongW,
+            GetWindowThreadProcessId, IsWindowVisible, WS_DISABLED, WS_EX_TOOLWINDOW,
         },
     };
+
+    // v3 lists input indicators and the disabled owner behind a modal as ordinary windows.
+    pub(super) fn available(pid: u32, id: u64) -> bool {
+        let hwnd = id as HWND;
+        let mut owner = 0;
+        let mut class = [0u16; 256];
+        unsafe {
+            if GetWindowThreadProcessId(hwnd, &mut owner) == 0 || owner != pid {
+                return false;
+            }
+            let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+            if len <= 0 || GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_DISABLED != 0 {
+                return false;
+            }
+            !matches!(
+                String::from_utf16_lossy(&class[..len as usize]).as_str(),
+                "UAC_InputIndicatorOverlayWnd" | "UAC Input Indicator"
+            )
+        }
+    }
 
     unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> i32 {
         let mut pid = 0;
@@ -73,6 +113,39 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn only_the_enabled_window_of_the_expected_process_is_available() {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
+            let pid = std::process::id();
+            for style in [0, WS_DISABLED] {
+                let hwnd = unsafe {
+                    CreateWindowExW(
+                        0,
+                        windows_sys::w!("STATIC"),
+                        std::ptr::null(),
+                        style,
+                        0,
+                        0,
+                        1,
+                        1,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null(),
+                    )
+                };
+                assert!(!hwnd.is_null());
+                let id = hwnd as u64;
+                let own = available(pid, id);
+                let other = available(pid + 1, id);
+                unsafe {
+                    DestroyWindow(hwnd);
+                }
+                assert_eq!(own, style == 0);
+                assert!(!other && !available(pid, id));
+            }
+        }
 
         #[test]
         fn picker_returns_only_normalized_executable_names() {

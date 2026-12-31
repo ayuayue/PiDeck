@@ -55,7 +55,28 @@ impl Policy {
     pub fn list(&self, raw: &mut Value) -> Result<Value, String> {
         let apps = raw["apps"].as_array_mut().ok_or("驱动没有返回窗口列表")?;
         apps.retain(|app| eligible(app) && self.rule(app) != Some(Rule::Block));
+        // Keep unavailable handles for new-window detection, not for targeting or grants.
+        for app in apps.iter_mut() {
+            let pid = app["pid"].clone();
+            for window in app
+                .get_mut("windows")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if !super::apps::available(&pid, window) {
+                    *window = json!({"window":window["window"], "unavailable":true});
+                }
+            }
+        }
         let mut visible = apps.clone();
+        visible.retain_mut(|app| {
+            let Some(windows) = app.get_mut("windows").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            windows.retain(|w| w["unavailable"] != true);
+            !windows.is_empty()
+        });
         for app in &mut visible {
             if self.rule(app) == Some(Rule::Ask) {
                 let windows: Vec<_> = app["windows"]

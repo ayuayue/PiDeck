@@ -406,7 +406,7 @@ fn target(apps: &Value, window: u64) -> Option<Value> {
         if let Some(w) = app["windows"]
             .as_array()?
             .iter()
-            .find(|w| w["window"] == window)
+            .find(|w| w["window"] == window && w["unavailable"] != true)
         {
             return Some(
                 json!({"window":window,"pid":app["pid"],"app":app["app"],"bundle":app["bundle"],"title":w["title"]}),
@@ -456,6 +456,7 @@ fn siblings(current: &Value, apps: &Value) -> Vec<Value> {
             continue;
         };
         if current["window"] == id
+            || w["unavailable"] == true
             || !valid_caption(w)
             || options.iter().any(|v: &Value| v["window"] == id)
         {
@@ -518,6 +519,9 @@ impl Action {
             .any(|id| id != 0 && !self.known_windows.contains(&id))
         {
             return Err(NEW_WINDOW.into());
+        }
+        if !apps::available(&identity["pid"], identity) {
+            return Err(WINDOW_CHANGED.into());
         }
         Ok(())
     }
@@ -777,6 +781,10 @@ fn run(
                 progress("正在核对控件是否变化".into());
                 let (tree, _) = driver.call(&check.query, stopped)?;
                 check.verify(&action.command, &identity["title"], &tree)?;
+                // A modal may have disabled the parent while the driver was reading controls.
+                if !apps::available(&identity["pid"], identity) {
+                    return Err(WINDOW_CHANGED.into());
+                }
             }
         }
 
@@ -1174,6 +1182,35 @@ mod tests {
             (tree, None)
         );
         assert!(model_reply("screenshot", json!({}), None).is_err());
+    }
+
+    #[test]
+    fn disabled_parents_are_not_targets_but_still_count_as_known_windows() {
+        let mut apps = json!({"apps":[
+            {"pid":999999999,"app":"Demo","bundle":"demo.exe","windows":[
+                {"window":1,"title":"Document","disabled":true},
+                {"window":2,"title":"Confirm"},
+                {"window":3,"title":"","disabled":true}
+            ]}
+        ]});
+        let policy = Policy::default();
+        let mut current = apps.clone();
+        let visible = policy.list(&mut apps).unwrap();
+        assert_eq!(
+            visible["apps"][0]["windows"],
+            json!([{"window":2,"title":"Confirm"}])
+        );
+        let read = |id: u64| prepare(&json!({"verb":"tree","args":{"window":id}}), &apps);
+        assert!(read(1).is_err() && read(3).is_err());
+        let action = read(2).unwrap();
+        let dialog = action.identity.as_ref().unwrap();
+        assert!(siblings(dialog, &apps).is_empty());
+        assert!(read_grant(dialog, &apps, Some(&json!([1]))).is_err());
+        action.verify_window(dialog, &current, &policy).unwrap();
+        // A disabled parent becoming enabled must not revive a handle hidden at listing.
+        current["apps"][0]["windows"][0]["disabled"] = json!(false);
+        action.verify_window(dialog, &current, &policy).unwrap();
+        assert!(read(1).is_err());
     }
 
     #[test]
