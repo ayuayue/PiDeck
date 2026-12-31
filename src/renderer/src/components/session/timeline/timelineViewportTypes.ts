@@ -104,7 +104,7 @@ export interface SessionTimelineViewportProps {
 		navigationPending: boolean;
 		noteDirection: (direction?: StoredHistoryPageDirection) => void;
 		warm: (direction: StoredHistoryPageDirection) => void;
-		restoreEntry: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "superseded">;
+		restoreEntry: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "remote-limit" | "superseded">;
 		latest?: () => void;
 		failure?: { direction: StoredHistoryPageDirection | "latest"; reason: string };
 	};

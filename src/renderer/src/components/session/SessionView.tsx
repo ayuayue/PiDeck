@@ -267,6 +267,8 @@ export function SessionView({
 	const sessionPanels = { terminal: terminalPanelVisible };
 	const timelineColumnMinSize = bottomComposerVisible ? TIMELINE_MIN_HEIGHT + COMPOSER_MIN_HEIGHT : TIMELINE_MIN_HEIGHT;
 	const timelineColumnStyle = {
+		// Ask 浮层拖动时只允许消息视口滚动，避免外层面板跟着上移。
+		...(askPanelVisible ? { overflow: "clip" } : {}),
 		"--session-timeline-min": `${TIMELINE_MIN_HEIGHT}px`,
 	} as CSSProperties;
 	// Ask 浮层期间 composer 让位（issue #230 定案沿用）：通过 max-height:0 + overflow-hidden 坍缩到零高，

@@ -373,15 +373,16 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			clearHistory(sessionId);
 			return;
 		}
-		const request = beginPage(sessionId, "latest");
+		// Explicit navigation owns this request even when automatic follow was paused.
+		const request = beginPage(sessionId, "latest", false, true);
 		void readSessionFirstScreenPage((id, before, size) => readRecordMessagePage(id, before, size, { deferPlainToolBodies: true }), sessionId, parentSessionPath)
 			.then((page) => {
-				if (!request.current() || !autoScrollRef.current) return;
+				if (!request.current()) return;
 				if (sessionHistoryUnavailableState(page) || !prependHistoryPage({ sessionId, expectedRevision: cachedEntry?.revision ?? 0, page, replace: true })) request.fail(t("timeline.loadMoreRetryable"));
 			})
 			.catch(request.fail)
 			.finally(request.finish);
-	}, [autoScrollRef, beginPage, cachedEntry?.revision, clearHistory, messages.length, newerEntryId, parentSessionPath, prependHistoryPage, readRecordMessagePage, runtimeHistory, sessionId, t]);
+	}, [beginPage, cachedEntry?.revision, clearHistory, messages.length, newerEntryId, parentSessionPath, prependHistoryPage, readRecordMessagePage, runtimeHistory, sessionId, t]);
 
 	// 跟随动画尚未到达物理底部时，保留正在阅读的历史并在下一次重新测量。
 	useEffect(() => {

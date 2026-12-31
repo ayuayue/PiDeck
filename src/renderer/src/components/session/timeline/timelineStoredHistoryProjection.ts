@@ -53,7 +53,7 @@ interface SupplementalStep {
 	endedAt?: number;
 }
 
-function positionOf(message: ChatMessage): HistoryProcessPosition | undefined {
+export function positionOf(message: ChatMessage): HistoryProcessPosition | undefined {
 	const groupId = message.meta?.historyGroupId;
 	const order = message.meta?.historyOrder;
 	if (typeof groupId !== "string" || !order || typeof order !== "object") return undefined;
@@ -313,7 +313,16 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		sourceByRow.set(execution, replyPin);
 		sourceByRow.set(JSON.stringify(["author", plan.replyId]), replyPin);
 		for (const message of plan.tools) {
-			indexMessage(message, execution);
+			const entry = message.meta?.entryId;
+			const position = positionOf(message);
+			if (position?.hasTools && typeof entry === "string") {
+				// Index logical ancestry before the child page has been requested.
+				const group = timelineProcessGroupRowId(position.groupId);
+				const tool = timelineToolRowId(entry);
+				parents.set(group, execution);
+				parents.set(tool, group);
+				indexMessage(message, tool);
+			} else indexMessage(message, execution);
 			if (typeof message.meta?.entryId === "string") {
 				sourceByRow.set(timelineToolRowId(message.meta.entryId), message.id);
 				projectedTools.set(message.meta.entryId, message);

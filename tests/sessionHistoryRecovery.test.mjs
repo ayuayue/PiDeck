@@ -191,6 +191,18 @@ test("更换运行实例、改写文件、窗口边界变化不能放行旧请�
 	}
 });
 
+test("resident jump invalidates old history generations and late page tickets", () => {
+	for (const version of ["1:500", "2:300"]) {
+		const { get, prepend } = streamingHistory();
+		assert.equal(prepend(get().revision), true);
+		const old = get().revision;
+		const jump = prepend(old, { replace: true, targetEntryId: "entry-10", page: { messages: [row(10)], total: 12, nextBefore: 10, indexVersion: version } });
+		assert.equal(jump, true);
+		assert.equal(get().history?.version, version === "1:500" ? "1:500" : undefined);
+		assert.ok(get().revision > old);
+		assert.equal(prepend(old, { before: 8, page: { messages: [row(7)], nextBefore: 7, total: 12, indexVersion: "1:500" } }), false);
+	}
+});
 test("an outline jump back into the runtime tail must not publish an empty detached history", () => {
 	const { get, prepend } = streamingHistory();
 	const jump = (n) => prepend(get().revision, { replace: true, targetEntryId: "entry-" + n, page: { messages: [row(n)], total: 12, nextBefore: n, nextAfterEntryId: "entry-" + n, indexVersion: "1:500" } });

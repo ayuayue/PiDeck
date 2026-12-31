@@ -69,7 +69,11 @@ test("a saved process step retains its logical ancestors before its group page h
 	});
 	const facts = groupToolMessages([{ id: "user", role: "user", timestamp: 1, text: "Review" }, withPosition("checkpoint", "assistant", 0, { stopReason: "toolUse" }), withPosition("tool", "tool", 1, { meta: { toolName: "read", status: "done" } }), withPosition("final", "assistant", 2)]);
 	const projection = projectStoredHistory(facts, true);
-	const target = projection.byEntry.get("checkpoint-entry");
+	const prose = projection.byEntry.get("checkpoint-entry");
+	assert.ok(prose);
+	assert.equal(projection.tree.parentOf(prose), [...projection.replies.keys()][0]);
+	const target = projection.byEntry.get("tool-entry");
+	assert.equal(target, "tool:tool-entry");
 	assert.ok(target, "entry is indexed even without the group payload");
 	const execution = [...projection.replies.keys()][0];
 	assert.ok(execution, "exercise indexed history, not the in-memory fact projection");
@@ -117,7 +121,9 @@ test("the shared viewport owns both expanding the target path and positioning th
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	const request = viewport.slice(viewport.indexOf("reveal(address) {"), viewport.indexOf("[branchKey, byEntry"));
 	assert.match(request, /timelineRevealAncestors\(row, tree\)/);
-	assert.match(request, /scrollToRow\(row, "start", true, wait\)/);
+	assert.match(request, /scrollToRow\(group \?\? row, "start", !group, wait\)/);
+	assert.match(request, /member: row/);
+	assert.match(readFileSync("src/renderer/src/components/session/timeline/TimelineProcessBody.tsx", "utf8"), /scrollToRow\(reveal.member, "start", true\)/);
 	assert.match(request, /setManual\(/);
 	assert.match(request, /setLiveOpen\(/);
 	assert.doesNotMatch(request, /querySelector|scrollTop|findVisibleTimelineTarget|revealRequestsAtom/);

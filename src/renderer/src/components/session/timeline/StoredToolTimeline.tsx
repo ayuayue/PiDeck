@@ -54,7 +54,7 @@ function StoredNode({ content, open, onToggle, onRetry, message, sessionId, onOp
  * history roots that are represented by the same branch/index snapshot. */
 export function StoredToolTimeline({ sessionId, projectedTools, onOpenFile, replies, companions, tree, expanded, toggle, renderHistoryRow, onWindow, ...viewport }: StoredToolTimelineProps) {
 	const read = useCallback((request: TimelineNodeRequest) => desktopApi.sessions.readTimelineNode(sessionId, request), [sessionId]);
-	const { structure, rows, demand, retry } = useStoredTimelineTools(replies, read, companions, projectedTools);
+	const { structure, rows, demand, retry } = useStoredTimelineTools(replies, read, companions, projectedTools, viewport.bodyReveal);
 	const composed = useMemo<FlatTimelineTreeProps["tree"]>(
 		() => ({
 			children(id) {

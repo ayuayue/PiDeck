@@ -1,3 +1,4 @@
+import { REVEAL_TIMELINE_ENTRY_TIMEOUT_MS } from "../../../hooks/timeline/timelineRevealChannel";
 import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { TimelineNodeRequest } from "../../../../../shared/timelineNodeReads";
 import { FlatTimelineViewport, type FlatTimelineViewportProps } from "./FlatTimelineViewport";
@@ -30,6 +31,13 @@ export function FlatTimelineTree({ tree, expanded, processGroups, processReading
 	const localReadings = useProcessReadings();
 	// The tree outlives virtualized bodies. A new request for the same row has a distinct identity.
 	const consumedReveal = useRef<BodyReveal | undefined>(undefined);
+	useLayoutEffect(() => {
+		if (!bodyReveal?.onTimeout) return;
+		const timer = window.setTimeout(() => {
+			if (consumedReveal.current !== bodyReveal) bodyReveal.onTimeout?.();
+		}, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS);
+		return () => window.clearTimeout(timer);
+	}, [bodyReveal]);
 	const readings = processReadings ?? localReadings;
 	const committed = useRef<{ tree: typeof tree; expanded: typeof expanded; rows: readonly VisibleTimelineRow[] } | undefined>(undefined);
 	const projection = useMemo(() => {

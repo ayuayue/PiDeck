@@ -391,7 +391,13 @@ export const prependSessionHistoryPageAtom = atom(
 		// A detached history hides the runtime tail. Deduplication against that hidden
 		// tail would remove the jump target and could publish an empty page.
 		if (input.replace && input.targetEntryId && current.messages.some((message) => entryIdOf(message) === input.targetEntryId)) {
-			return current.history?.nextAfterEntryId ? set(clearSessionHistoryAtom, input.sessionId) : true;
+			const prior = current.history?.version ?? current.historyBoundary?.fileVersion;
+			const changed = prior && input.page.indexVersion && !isSameSessionFileGeneration(prior, input.page.indexVersion);
+			const history = changed || current.history?.nextAfterEntryId ? undefined : current.history;
+			if (history !== current.history) releaseSessionOutlineProjection(input.sessionId);
+			// Navigation supersedes queued reads even if the visible prefix survives.
+			set(sessionMessagesCacheAtom, { ...get(sessionMessagesCacheAtom), [input.sessionId]: { ...current, ...advancePage(current), history, bytes: undefined, updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(current.messages) } });
+			return true;
 		}
 		const stalePrefix = Boolean(current.history?.version && input.page.indexVersion && !isSameSessionFileGeneration(current.history.version, input.page.indexVersion));
 		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);

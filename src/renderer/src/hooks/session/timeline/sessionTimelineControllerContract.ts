@@ -27,7 +27,7 @@ export type SessionTimelineController = {
 	hasNewerMessages: boolean;
 	loadNewerMessages: () => void;
 	jumpToMessage: (messageId: string) => void;
-	loadTimelineEntryPage: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "superseded">;
+	loadTimelineEntryPage: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "remote-limit" | "superseded">;
 	loadTimelinePage: (direction: "older" | "newer", readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void;
 	loadLatestTimelinePage: () => void;
 	noteScrollDirection: (direction?: "older" | "newer") => void;

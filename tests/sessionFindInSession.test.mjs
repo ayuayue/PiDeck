@@ -205,7 +205,9 @@ test("渠道与契约接线：IPC 常量、preload 白名单、主进程 handler
 	assert.match(sessionTimelineControllerSource, /dispatchEvent\(new CustomEvent\(REVEAL_TIMELINE_ENTRY_EVENT, \{ detail \}\)\)/);
 	const viewport = read("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx");
 	assert.match(viewport, /findTimelineRevealRow\(address, byEntry, byMessage\)/);
-	assert.match(viewport, /scrollToRow\(row, "start", true, wait\)/);
+	assert.match(viewport, /scrollToRow\(group \?\? row, "start", !group, wait\)/);
+	assert.match(viewport, /member: row/);
+	assert.match(read("src/renderer/src/components/session/timeline/TimelineProcessBody.tsx"), /scrollToRow\(reveal.member, "start", true\)/);
 
 	// 锚点必须是本栏消息区（时间线视口）：锚整栏聊天区会让图标落到窗口关闭键那一行
 	assert.match(pane, /anchorRef=\{sessionTimeline\.timelineRef\}/);

@@ -7538,6 +7538,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"tool.diff": "diff",
 	"tool.viewDiff": "View this diff",
 	"editor.unsavedMarker": " · Unsaved",
+	"timeline.remoteJumpLimit": "This jump exceeds the remote history read limit. Your page is unchanged. Load earlier messages one page at a time.",
 	"timeline.loadFailed": "Session history failed to load",
 	"timeline.loadFailedHint": "Session history could not be loaded. Use the error details below to retry or report the problem; this does not mean the session file is missing.",
 	// DSH host manually stopped: not a stale session file (DSH sessions have no pi session

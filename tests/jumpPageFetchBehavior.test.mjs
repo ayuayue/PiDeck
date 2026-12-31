@@ -24,6 +24,20 @@ function ports({ page, read, accepted = true, deferPlainToolBodies } = {}) {
 	return { input, calls };
 }
 
+test("remote address limit preserves the page and never masquerades as a local failure", async () => {
+	for (const [error, expected] of [
+		["REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT", "remote-limit"],
+		["local file too large", "unavailable"],
+	]) {
+		const { input, calls } = ports({
+			read: () => {
+				throw new Error(error);
+			},
+		});
+		assert.equal(await readTimelineJumpPage(input), expected);
+		assert.equal(calls.writes.length, 0);
+	}
+});
 test("exact navigation uses one bounded inclusive source page for either body-read capability", async () => {
 	for (const defer of [true, undefined]) {
 		const { input, calls } = ports({ deferPlainToolBodies: defer });

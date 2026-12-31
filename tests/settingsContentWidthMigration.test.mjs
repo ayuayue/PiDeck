@@ -63,7 +63,7 @@ test("UI 2.0: messages and composer share inline width, not parent padding", () 
 	// The route opts out for the start surface; the viewport applies the shared width to the inner log, not the panel.
 	assert.match(timeline, /unconstrainedContent=\{showSurfaceEmptyState\}/);
 	const viewport = readFileSync("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", "utf8");
-	assert.match(viewport, /role="log"[^>]*style=\{plainContent \|\| unconstrainedContent \? undefined : chatContentWidthStyle\}/);
+	assert.match(viewport, /role=\{processBody \? undefined : "log"\}[^>]*style=\{plainContent \|\| unconstrainedContent \? undefined : chatContentWidthStyle\}/);
 	assert.match(composerArea, /\.\.\.chatContentWidthStyle/);
 	assert.doesNotMatch(tailwind, /100cqi|--chat-inline-pad|--chat-side-gap|@utility chat-content-width/);
 	assert.doesNotMatch(foundation, /--chat-inline-pad|--chat-side-gap|--content-max-width|@container/);

@@ -285,7 +285,7 @@ test("ask floats over the timeline instead of taking the column bottom", () => {
 	// The shared viewport applies the chat column width; the desktop start surface opts out.
 	assert.match(timeline, /unconstrainedContent=\{showSurfaceEmptyState\}/);
 	assert.match(desktopViewport, /unconstrainedContent=\{unconstrainedContent\}/);
-	assert.match(flatViewport, /role="log"[^>]*style=\{plainContent \|\| unconstrainedContent \? undefined : chatContentWidthStyle\}/);
+	assert.match(flatViewport, /role=\{processBody \? undefined : "log"\}[^>]*style=\{plainContent \|\| unconstrainedContent \? undefined : chatContentWidthStyle\}/);
 	assert.doesNotMatch(timeline, /style=\{chatContentWidthStyle\}/);
 	assert.doesNotMatch(timeline, /--chat-inline-pad/);
 	assert.doesNotMatch(foundation, /--chat-inline-pad|--chat-side-gap/);
@@ -313,7 +313,7 @@ test("composer panel reserves the same scrollbar gutter as the timeline", () => 
 	// 时间线侧：宽度约束挂在滚动内容上（视口自带 scrollbar-gutter:stable 预留槽位）；
 	// 空态例外：showSurfaceEmptyState 时去掉约束（起始页自控宽度，与引导页一致）。
 	assert.match(timeline, /unconstrainedContent=\{showSurfaceEmptyState\}/);
-	assert.match(flatViewport, /className=\{\x60message-timeline [^\x60]*\[scrollbar-gutter:stable\]/);
+	assert.match(flatViewport, /className=\{processBody \? "[^"]+" : \x60message-timeline [^\x60]*\[scrollbar-gutter:stable\]/);
 	assert.match(chatContentWidth, /scrollbar-gutter:stable/);
 });
 

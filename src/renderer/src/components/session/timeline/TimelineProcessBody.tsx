@@ -9,7 +9,7 @@ export function useProcessReadings() {
 	return useState<ProcessReadings>(() => new Map())[0];
 }
 
-export type BodyReveal = { group: RowId; member: RowId };
+export type BodyReveal = { group: RowId; member: RowId; toolOffset?: number; onTimeout?: () => void };
 export type DemandWindow = { ordered: readonly VisibleTimelineRow[]; visible: number };
 
 export function partitionProcessRows(rows: readonly VisibleTimelineRow[], enabled: boolean) {

@@ -7509,6 +7509,7 @@ export const zhCN = {
 	"tool.diff": "diff",
 	"tool.viewDiff": "查看本次 diff",
 	"editor.unsavedMarker": " · 未保存",
+	"timeline.remoteJumpLimit": "远程历史超出单次定位读取范围。已保留当前页，请逐页查看更早的消息。",
 	"timeline.loadFailed": "会话历史加载失败",
 	"timeline.loadFailedHint": "暂时无法加载会话历史。请根据下方错误详情重试或反馈问题；此提示不代表会话文件已丢失。",
 	// DSH host 被手动停止：不是文件失效（DSH 会话没有 pi 会话文件），而是运行时没在跑，

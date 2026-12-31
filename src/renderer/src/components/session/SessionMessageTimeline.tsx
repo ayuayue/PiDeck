@@ -564,7 +564,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const controllerRef = useRef(props.controller);
 	controllerRef.current = props.controller;
 	const entryRevealRequest = useRef<AbortController>(null);
-	const [queuedEntryReveal, setQueuedEntryReveal] = useState<{ sessionId: string; entryId: string; loaded: boolean }>();
+	const [queuedEntryReveal, setQueuedEntryReveal] = useState<{ sessionId: string; entryId: string; loaded: boolean; remoteLimit?: boolean }>();
 	const [loadingEntryReveal, setLoadingEntryReveal] = useState(false);
 	useLayoutEffect(() => {
 		setLoadingEntryReveal(false);
@@ -595,7 +595,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					if (request.signal.aborted || entryRevealRequest.current !== request) return;
 					entryRevealRequest.current = null;
 					setLoadingEntryReveal(false);
-					if (result !== "superseded") setQueuedEntryReveal({ sessionId, entryId, loaded: result === "applied" });
+					if (result !== "superseded") setQueuedEntryReveal({ sessionId, entryId, remoteLimit: result === "remote-limit", loaded: result === "applied" });
 				});
 			}
 		},
@@ -606,6 +606,10 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		setQueuedEntryReveal(undefined);
 		const { sessionId: owner, entryId, loaded } = queuedEntryReveal;
 		if (owner !== sessionId) return;
+		if (queuedEntryReveal.remoteLimit) {
+			props.onToast(t("timeline.remoteJumpLimit"));
+			return;
+		}
 		if (!loaded || !viewportHandleRef.current?.reveal({ kind: "entry", id: entryId })) props.onToast(t("timeline.loadFailed"));
 	}, [queuedEntryReveal, sessionId, props.onToast]);
 	useEffect(() => {

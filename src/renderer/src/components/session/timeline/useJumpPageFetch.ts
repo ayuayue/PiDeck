@@ -33,7 +33,8 @@ export async function readTimelineJumpPage({
 		if (!isCurrent()) return "superseded";
 		if (sessionHistoryUnavailableState(page) || !page.messages.some((message) => message.meta?.entryId === entryId)) return "unavailable";
 		return prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, replace: true, page, targetEntryId: entryId }) ? "applied" : "superseded";
-	} catch {
-		return isCurrent() ? "unavailable" : "superseded";
+	} catch (error) {
+		if (!isCurrent()) return "superseded";
+		return String(error).includes("REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT") ? "remote-limit" : "unavailable";
 	}
 }

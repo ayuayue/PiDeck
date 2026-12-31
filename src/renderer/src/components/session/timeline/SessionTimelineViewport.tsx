@@ -17,7 +17,8 @@ import { getToolName } from "../TimelineFormat";
 import { useSessionPaneRenderMode } from "../sessionPaneActive";
 import { StoredHistoryBody, StoredTurnOutcome } from "./StoredHistoryBody";
 import { TurnAuthorHeader } from "../turn/TurnAuthorHeader";
-import { createHistoryProjector, timelineMessageRowId, visibleHistoryPins } from "./timelineStoredHistoryProjection";
+import type { BodyReveal } from "./TimelineProcessBody";
+import { createHistoryProjector, positionOf, timelineMessageRowId, visibleHistoryPins } from "./timelineStoredHistoryProjection";
 import { StoredToolTimeline } from "./StoredToolTimeline";
 import type { FlatTimelineViewportHandle } from "./FlatTimelineViewport";
 import { historyPagePins, readStoredHistoryClampedWheel, readStoredHistoryPageIntent, advanceStoredHistoryPageTicket, resolveInitialStoredHistoryPageIntent, type StoredHistoryPageDirection } from "./storedHistoryPageIntent";
@@ -242,6 +243,7 @@ export function SessionTimelineViewport({
 		schedulePage(direction);
 	};
 	const recordInput = (viewport: HTMLElement, deltaY: number, deltaMode: number) => {
+		setBodyReveal(undefined);
 		pendingSubmission.current = null;
 		cancelRestoration();
 		initialShortFill.current = undefined;
@@ -306,7 +308,7 @@ export function SessionTimelineViewport({
 	}, [byMessage, page.latest]);
 	useLayoutEffect(tryPositionSubmission, [tryPositionSubmission]);
 	const [liveOpen, setLiveOpen] = useAtom(liveOpenScope(branchKey));
-	const [bodyReveal, setBodyReveal] = useState<{ group: RowId; member: RowId }>();
+	const [bodyReveal, setBodyReveal] = useState<BodyReveal>();
 	useLayoutEffect(() => {
 		if (liveExecution) return;
 		setLiveOpen((before) => (before.size ? new Set<RowId>() : before));
@@ -372,7 +374,7 @@ export function SessionTimelineViewport({
 			if (restoreRequest.current !== request || request.signal.aborted) return;
 			restoreRequest.current = null;
 			setIsRestoring(false);
-			if (result === "unavailable") setRestorationUnavailable(true);
+			if (result === "unavailable" || result === "remote-limit") setRestorationUnavailable(true);
 			else if (result === "superseded") viewport.current?.discardInitialReading();
 		});
 	}, [byEntry, initialReading, items.length, page.restoreEntry]);
@@ -390,6 +392,7 @@ export function SessionTimelineViewport({
 				viewport.current?.wheelBy(deltaY);
 			},
 			followLatest() {
+				setBodyReveal(undefined);
 				pendingSubmission.current = null;
 				carry.current = null;
 				cancelRestoration();
@@ -416,7 +419,8 @@ export function SessionTimelineViewport({
 				pendingSubmission.current = null;
 				carry.current = null;
 				cancelRestoration();
-				// 磁盘工具已映射到执行标题；实时工具也应定位到可见的折叠祖先。
+				noteDirection();
+				setBodyReveal(undefined);
 				// 目标在树内但不在投影内，不代表缺页，更不应切换到旧列表。
 				const row = findTimelineRevealRow(address, byEntry, byMessage);
 				if (row === undefined) return false;
@@ -426,7 +430,10 @@ export function SessionTimelineViewport({
 				const wait = parents.length ? { ancestors: parents, timeoutMs: REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, onTimeout: onRevealTimeout } : undefined;
 				const group = parents.at(-2);
 				if (!viewport.current?.scrollToRow(group ?? row, "start", !group, wait)) return false;
-				setBodyReveal(group ? { group, member: row } : undefined);
+				if (group) {
+					const tool = row.startsWith("tool:") ? projectedTools.get(row.slice(5)) : undefined;
+					setBodyReveal({ group, member: row, toolOffset: tool ? positionOf(tool)?.toolsBefore : undefined, onTimeout: onRevealTimeout });
+				}
 				if (opening) {
 					// Commit the exact target and its visible path together in the shared viewport.
 					const liveIndex = liveExecution ? parents.indexOf(liveExecution) : -1;
@@ -445,7 +452,7 @@ export function SessionTimelineViewport({
 				return true;
 			},
 		}),
-		[branchKey, byEntry, byMessage, cancelRestoration, expanded, liveExecution, onRevealTimeout, page.latest, readingStore, setClosed, setLiveOpen, setManual, tree, tryPositionSubmission],
+		[branchKey, byEntry, byMessage, noteDirection, projectedTools, cancelRestoration, expanded, liveExecution, onRevealTimeout, page.latest, readingStore, setClosed, setLiveOpen, setManual, tree, tryPositionSubmission],
 	);
 
 	return (
