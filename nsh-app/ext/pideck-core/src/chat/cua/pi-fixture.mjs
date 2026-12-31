@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 const read = ['tree', { window: 7 }];
 const scroll = ['scroll', { window: 7, dy: 96 }];
 const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null,
-  ['apps'], read, ['type', { window: 7, replace: true, text: 'Test' }],
+  ['apps'], read, ['type', { window: 7, label: 'Name', replace: true, text: 'Test' }],
   read, scroll, read, scroll, read, scroll, read,
   ['key', { window: 7, key: 'End' }], ['click', { window: 7, x: 1, y: 2 }], null,
   ['apps'], ['tree', { window: 7, role: 'Button' }], ['press', { window: 7 }], null,
@@ -35,7 +35,7 @@ const server = createServer(async (req, res) => {
   const elements = tree?.elements;
   if (call?.[1]?.waitForTextChange === '') call[1].waitForTextChange = calls[report.length - 1][1].ref;
   const control = elements?.[0];
-  if (['type', 'press'].includes(call?.[0])) call[1].ref = control.ref;
+  if (['type', 'press'].includes(call?.[0]) && !call[1].label) call[1].ref = control.ref;
   const description = verb => tools.find(tool => tool.function.name === 'cua_' + verb)?.function.description ?? '';
   report.push({
     reuse: description('apps').includes('resets') && description('tree').includes('same window') && description('scroll').includes('same step'),

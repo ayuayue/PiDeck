@@ -49,7 +49,7 @@ for await (const chunk of process.stdin) {
     } else if (command.do === 'press') {
       frame(3, id, { did: 'pressed' });
     } else if (command.do === 'type') {
-      assert.equal(command.ref, 'e1');
+      assert.deepEqual(command, { do: 'type', app: '999999999', window: 7, ref: 'e1', replace: true, text: 'Test' });
       fieldValue = command.text + ' (normalized)';
       frame(3, id, { did: 'replaced', arrived: 'changed', element: { value: 'Private echo' } });
     } else if (command.do === 'key') {

@@ -3,7 +3,11 @@ const title = "nsh.computer.v1";
 const string = { type: "string", minLength: 1, maxLength: 256 };
 const flag = { type: "boolean" };
 const target = { window: { type: "integer", description: "Exact window number from cua_apps, not its title" } };
-const element = { ref: string, role: string, label: string };
+const element = {
+  ref: { ...string, description: "Preferred: exact ref from the latest tree of this window; use alone." },
+  role: { ...string, description: "Without a ref, role and/or label must uniquely match the latest full unfiltered tree exactly." },
+  label: { ...string, description: "Exact label, not a substring. For ambiguous matches inspect the tree and choose a verified ref; never guess." },
+};
 const point = { x: { type: "number", minimum: 0 }, y: { type: "number", minimum: 0 } };
 const definitions = [
   ["status", "Check the Windows desktop and lock state.", {}],
@@ -14,11 +18,11 @@ const definitions = [
     waitUntilGone: { ...string, description: "Wait until two consecutive nonempty trees omit this exact label. No filters." },
     waitForTextChange: { ...string, description: "Ref from the latest unfiltered tree of this window. Wait for a changed label or text value at the same position. No filters." },
   }],
-  ["screenshot", "Send one window image to the model. Prefer tree for text.", { ...target }],
-  ["press", "Prefer pressing a control by ref, label or role over clicking. Menu paths also work. A receipt does not confirm an effect. If slow, wait for loading, then verify with an approved read. Never repeat an unconfirmed action.", { ...target, ...element, menu: string }],
-  ["type", "Type into a named field. Never enter secrets. If arrived is changed or unknown, the exact text is unconfirmed. Next, use an approved tree read with the same filters and compare the field value. Stop on mismatch or uncertainty; never retype blindly.", { ...target, ...element, text: { ...string, maxLength: 2000 }, replace: flag }, "text"],
+  ["screenshot", "Send one approved window image to the model. For interaction, inspect tree first. Only use visual targeting for a clearly identified target not exposed as a usable control, never to bypass ambiguity, denial or a failed action.", { ...target }],
+  ["press", "Press by the latest tree ref instead of clicking. Use menu paths alone. A receipt does not confirm an effect. If slow, wait for loading, then verify with an approved read. Never repeat an unconfirmed action.", { ...target, ...element, menu: string }],
+  ["type", "Type into a verified field by tree ref. Never enter secrets. If arrived is changed or unknown, the exact text is unconfirmed. Next, use an approved tree read with the same filters and compare the field value. Stop on mismatch or uncertainty; never retype blindly.", { ...target, ...element, text: { ...string, maxLength: 2000 }, replace: flag }, "text"],
   ["key", "Send a shortcut to the target app, optionally to a focused control. A sent key does not confirm an effect.", { ...target, ...element, key: string }, "key"],
-  ["click", "Click at window-relative points, not screenshot pixels. May raise a background window. Prefer press; a click receipt does not confirm an effect.", { ...target, ...point }, "x", "y"],
+  ["click", "Prefer press by ref. For visual-only targets use a fresh approved screenshot of this window. Convert original image pixels to window points: x = region[0] + pixelX / pixelsPerPoint, likewise y with region[1]. Never use raw or resized pixels, guess missing geometry, or retry a failed action by clicking. May raise a background window. Approval is separate. Verify the effect.", { ...target, ...point }, "x", "y"],
   ["scroll", "Scroll in logical points, not wheel ticks. Positive dy/dx moves down/right; negative moves up/left. For small vertical steps prefer dy 96 (or 48 or 144). If more scrolling is needed, keep the same step and window. Up to 3 steps may be approved together. Success does not confirm movement. Verify with a tree read between steps; stop if there is no progress.", { ...target, dx: { type: "number" }, dy: { type: "number" } }],
   ["close_menu", "Close the menu opened in this window.", { ...target }],
 ];

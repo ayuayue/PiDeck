@@ -198,6 +198,15 @@ fn pi_approval_and_image_roundtrip() {
         let state = wait(true);
         let pending = &state["pending"];
         assert!(pending["title"].as_str().unwrap().contains(title));
+        if title == "替换控件内容" {
+            let detail = pending["detail"].as_str().unwrap();
+            assert!(
+                detail.contains("核对目标")
+                    && detail.contains("Name")
+                    && detail.contains("TextField")
+            );
+            assert!(!detail.contains("Private sample"));
+        }
         if title == "向下滚动" {
             assert_eq!(state["recent"][0]["outcome"], "自动读取");
             let input = &state["recent"][1];

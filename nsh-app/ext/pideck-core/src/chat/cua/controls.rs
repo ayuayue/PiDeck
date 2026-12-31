@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
+const UNRESOLVED: &str =
+    "未能唯一定位控件。请用 cua_tree 核对目标并指定明确的 ref，不要改用坐标点击。";
 const EXPIRED: &str = "控件编号已过期或不属于此窗口，请重新调用 cua_tree";
 pub(super) const CHANGED: &str = "控件已变化，未执行操作，请停止本轮并重新确认目标";
 
@@ -24,6 +26,7 @@ struct Control {
 pub(super) struct Snapshot {
     query: Value,
     controls: HashMap<String, Option<Control>>,
+    complete: bool,
 }
 
 impl Snapshot {
@@ -56,7 +59,18 @@ impl Snapshot {
                 });
             element["ref"] = json!(alias);
         }
-        Self { query, controls }
+        // A skipped or duplicated ref must not make a name look unique.
+        let complete = query.get("role").is_none()
+            && query.get("label").is_none()
+            && tree["truncated"] != true
+            && tree["elements"]
+                .as_array()
+                .is_some_and(|items| items.len() == controls.len());
+        Self {
+            query,
+            controls,
+            complete,
+        }
     }
 }
 
@@ -148,8 +162,21 @@ impl Wait {
     }
 }
 
+struct Selector {
+    label: Option<Value>,
+    role: Option<Value>,
+}
+
+impl Selector {
+    fn matches(&self, label: &Value, role: &Value) -> bool {
+        self.label.as_ref().is_none_or(|l| l == label)
+            && self.role.as_ref().is_none_or(|r| r == role)
+    }
+}
+
 pub(super) struct Check {
     pub(super) query: Value,
+    selector: Option<Selector>,
     digest: [u8; 32],
 }
 
@@ -180,13 +207,18 @@ impl Replacement {
     }
 }
 
+fn only<T>(mut matches: impl Iterator<Item = T>) -> Option<T> {
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
 fn unique_control<'a>(tree: &'a Value, raw: &Value) -> Option<&'a Value> {
-    let mut matches = tree["elements"]
-        .as_array()?
-        .iter()
-        .filter(|e| &e["ref"] == raw);
-    let field = matches.next()?;
-    matches.next().is_none().then_some(field)
+    only(
+        tree["elements"]
+            .as_array()?
+            .iter()
+            .filter(|e| &e["ref"] == raw),
+    )
 }
 
 impl Action {
@@ -194,24 +226,46 @@ impl Action {
         &mut self,
         snapshot: Option<&Snapshot>,
     ) -> Result<Option<Replacement>, String> {
-        let Some(alias) = self.command["ref"].as_str() else {
+        if !matches!(self.command["do"].as_str(), Some("press" | "type" | "key")) {
             return Ok(None);
+        }
+        let alias = self.command["ref"].as_str();
+        let selector = Selector {
+            label: self.command.get("label").cloned(),
+            role: self.command.get("role").cloned(),
         };
+        if alias.is_none() && selector.label.is_none() && selector.role.is_none() {
+            return Ok(None);
+        }
+        if self.command.get("menu").is_some() {
+            return Err("菜单路径不能与控件选择条件混用".into());
+        }
         let snapshot = snapshot
             .filter(|s| {
                 s.query["window"] == self.command["window"] && s.query["app"] == self.command["app"]
             })
-            .ok_or(EXPIRED)?;
-        let control = snapshot.get(alias).ok_or(EXPIRED)?;
-        if self.command.get("menu").is_some()
-            || self.command.get("role").is_some_and(|v| v != &control.role)
-            || self
-                .command
-                .get("label")
-                .is_some_and(|v| v != &control.label)
-        {
-            return Err("控件编号与选择条件冲突，请只使用最新的 ref".into());
-        }
+            .ok_or(if alias.is_some() { EXPIRED } else { UNRESOLVED })?;
+        let control = if let Some(alias) = alias {
+            let control = snapshot.get(alias).ok_or(EXPIRED)?;
+            if !selector.matches(&control.label, &control.role) {
+                return Err("控件编号与选择条件冲突，请只使用最新的 ref".into());
+            }
+            control
+        } else {
+            if !snapshot.complete {
+                return Err(UNRESOLVED.into());
+            }
+            only(
+                snapshot
+                    .controls
+                    .values()
+                    .flatten()
+                    .filter(|c| selector.matches(&c.label, &c.role)),
+            )
+            .filter(|c| !c.raw.is_empty())
+            .ok_or(UNRESOLVED)?
+        };
+        let selector = alias.is_none().then_some(selector);
         let detail = self.prompt["detail"].as_str().unwrap_or_default();
         let label = control.label.as_str().unwrap_or("无名称");
         let name = label.chars().take(120).collect::<String>();
@@ -228,6 +282,7 @@ impl Action {
         self.check = Some(Check {
             query: snapshot.query.clone(),
             digest: control.digest,
+            selector,
         });
         let replacement = self
             .identity
@@ -353,6 +408,82 @@ mod tests {
     }
 
     #[test]
+    fn named_actions_use_one_exact_control_and_recheck_uniqueness() {
+        let mut tree = json!({"window":{"window":1,"title":"Document"},"elements":[
+            {"ref":"e1","role":"Button","label":"Save"},
+            {"ref":"e2","role":"TextField","label":"Save as"}
+        ]});
+        let query = json!({"do":"tree","app":"10","window":1});
+        let bind = |tree: &Value, query: &Value, mut command: Value| {
+            let snapshot = Snapshot::capture(query.clone(), "7", &mut tree.clone());
+            command["app"] = json!("10");
+            command["window"] = json!(1);
+            let mut action = Action {
+                command,
+                prompt: json!({}),
+                ..Action::default()
+            };
+            action.bind_control(Some(&snapshot))?;
+            Ok::<_, String>(action)
+        };
+        let press = json!({"do":"press","label":"Save"});
+        let mut other = query.clone();
+        other["window"] = json!(2);
+        assert!(bind(&tree, &other, press.clone()).is_err());
+        let action = bind(&tree, &query, press.clone()).unwrap();
+        assert_eq!(
+            action.command,
+            json!({"do":"press","app":"10","window":1,"ref":"e1"})
+        );
+        let verify = |tree: &Value| {
+            action
+                .check
+                .as_ref()
+                .unwrap()
+                .verify(&action.command, &json!("Document"), tree)
+        };
+        verify(&tree).unwrap();
+        for args in [
+            json!({"do":"press","label":"save"}),
+            json!({"do":"type","label":"Save as","role":"Button"}),
+        ] {
+            assert!(bind(&tree, &query, args).is_err());
+        }
+        let by_role = json!({"do":"type","role":"TextField","text":"test"});
+        assert_eq!(bind(&tree, &query, by_role).unwrap().command["ref"], "e2");
+        let mut filtered = query.clone();
+        filtered["role"] = json!("Button");
+        assert!(bind(&tree, &filtered, press.clone()).is_err());
+        let mut partial = tree.clone();
+        partial["truncated"] = json!(true);
+        assert!(bind(&partial, &query, press.clone()).is_err());
+        assert!(verify(&partial).is_err());
+        tree["elements"][1]["label"] = json!("Save");
+        assert!(bind(&tree, &query, press.clone()).is_err());
+        assert!(verify(&tree).is_err());
+        let key = json!({"do":"key","label":"Save","role":"TextField","key":"End"});
+        assert_eq!(bind(&tree, &query, key).unwrap().command["ref"], "e2");
+        for raw in [Value::Null, json!("e1")] {
+            tree["elements"][1]["ref"] = raw;
+            assert!(bind(&tree, &query, press.clone()).is_err());
+        }
+        assert!(
+            bind(&tree, &query, json!({"do":"tree","label":"Save"}))
+                .unwrap()
+                .check
+                .is_none()
+        );
+        assert!(
+            bind(
+                &tree,
+                &query,
+                json!({"do":"press","menu":"File","label":"Save"})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn refs_are_bound_to_the_read_and_only_match_one_unchanged_control() {
         let query = json!({"do":"tree","app":"10","window":1,"role":"Button"});
         let original = json!({"window":{"window":1,"title":"Document"},"elements":[
@@ -415,6 +546,15 @@ impl Check {
     ) -> Result<(), String> {
         if tree["window"]["window"] != command["window"] || &tree["window"]["title"] != title {
             return Err(CHANGED.into());
+        }
+        if let Some(selector) = &self.selector {
+            let elements = tree["elements"].as_array().ok_or(CHANGED)?;
+            let matches = elements
+                .iter()
+                .filter(|e| selector.matches(&e["label"], &e["role"]));
+            if tree["truncated"] == true || only(matches).is_none() {
+                return Err(CHANGED.into());
+            }
         }
         if unique_control(tree, &command["ref"]).is_none_or(|e| fingerprint(e) != self.digest) {
             return Err(CHANGED.into());
