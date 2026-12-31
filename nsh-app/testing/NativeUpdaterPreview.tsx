@@ -1,6 +1,7 @@
 import { colorScheme, mount, setColorScheme, signal, Text, View } from "nsh";
 import { coreApi, type PideckApi, type UpdateStatus } from "../ui/api";
 import type { NativeUpdaterDriver } from "../ui/nativeUpdater";
+import type { UpdateSourcePrefs } from "../ui/updateSources";
 import { SettingsModal } from "../ui/SettingsModal";
 import { DARK, LIGHT } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
@@ -9,6 +10,7 @@ let storedChannel: "stable" | "beta" = "stable";
 let storedAutoCheck = false;
 let storedAutoDownload = false;
 let storedCustomFeedUrl = "";
+let storedSourcePrefs: UpdateSourcePrefs = { updateSource: "github", cnbRepo: "", autoFallback: true };
 
 const scenario = signal<"package" | "shell">("package");
 const lastCheckedUrl = signal("");
@@ -16,6 +18,24 @@ const restartPackageCount = signal(0);
 const runningSessions = signal(0);
 const installRestartCount = signal(0);
 const installOnQuitCount = signal(0);
+const failureMode = signal("none");
+const checkedFeeds = signal<string[]>([]);
+const downloadedFeeds = signal<string[]>([]);
+const defaultChecks = signal(0);
+let finishPackageDownload: (() => void) | null = null;
+
+function recordFeed(url: string) {
+  lastCheckedUrl.set(url);
+  checkedFeeds.set([...checkedFeeds(), url]);
+  if (failureMode() === "check" && url.includes("github.com")) throw new Error("HTTP 429 Too Many Requests");
+  if (failureMode() === "all") throw new Error("HTTP 503 Service Unavailable");
+  if (failureMode() === "signature") throw new Error("invalid signature");
+}
+
+function recordDownload() {
+  downloadedFeeds.set([...downloadedFeeds(), lastCheckedUrl()]);
+  if ((failureMode() === "download" || failureMode() === "stale") && lastCheckedUrl().includes("github.com")) throw new Error("HTTP 429 Too Many Requests");
+}
 
 const mockApi: PideckApi = {
   ...coreApi,
@@ -65,6 +85,7 @@ const mockApi: PideckApi = {
       kimiWorkShareRoot: "",
       customPiSessionDir: "",
       theme: "light",
+      language: "zh-CN",
       acpToolCount: 0,
     },
     acp: { enabled: false, defaultBackend: "pi", defaultAcpToolId: "", tools: [] },
@@ -88,6 +109,7 @@ const mockApi: PideckApi = {
     autoCheck: storedAutoCheck,
     autoDownload: storedAutoDownload,
     customFeedUrl: storedCustomFeedUrl,
+    ...storedSourcePrefs,
     simulated: true,
     feed: "mock",
     lastCheckAt: 0,
@@ -96,11 +118,14 @@ const mockApi: PideckApi = {
     downloadMs: 0,
     release: null,
   }),
-  updaterUpdatePrefs: async (patch: { channel?: "stable" | "beta"; autoCheck?: boolean; autoDownload?: boolean; customFeedUrl?: string }) => {
+  updaterUpdatePrefs: async (patch) => {
     if (patch.channel) storedChannel = patch.channel;
     if (patch.autoCheck !== undefined) storedAutoCheck = patch.autoCheck;
     if (patch.autoDownload !== undefined) storedAutoDownload = patch.autoDownload;
     if (patch.customFeedUrl !== undefined) storedCustomFeedUrl = patch.customFeedUrl;
+    if (patch.updateSource !== undefined) storedSourcePrefs.updateSource = patch.updateSource;
+    if (patch.cnbRepo !== undefined) storedSourcePrefs.cnbRepo = patch.cnbRepo;
+    if (patch.autoFallback !== undefined) storedSourcePrefs.autoFallback = patch.autoFallback;
     return mockApi.updaterStatus();
   },
 };
@@ -109,16 +134,22 @@ const mockDriver: NativeUpdaterDriver = {
   shellInfo: () => ({ version: "0.1.0", build: 1, nshVersion: "0.11.0", packages: true }),
   runningPackage: () => ({ version: "0.1.0", build: 1, hash: "99c64b3ac32f" }),
   async checkForPackage(options) {
-    lastCheckedUrl.set(options?.url ?? "");
+    if (!options?.url) defaultChecks.set(defaultChecks() + 1);
+    recordFeed(options?.url ?? "https://github.com/ayuayue/PiDeck/releases/download/nsh-latest/latest.json");
     if (scenario() !== "package") return null;
     return {
       version: "0.1.0",
-      build: 2,
+      build: failureMode() === "stale" && lastCheckedUrl().includes("atomgit.com") ? 1 : 2,
       notes: "- 修复设置面板对齐\n- 支持 .nshpatch 二进制增量补丁",
       size: 15_728_640,
     };
   },
   async downloadPackage(onProgress) {
+    recordDownload();
+    if (failureMode().startsWith("slow-package") && lastCheckedUrl().includes("github.com")) {
+      await new Promise<void>((resolve) => { finishPackageDownload = resolve; });
+      if (failureMode() === "slow-package-fail") throw new Error("HTTP 503 Service Unavailable");
+    }
     onProgress?.({ received: 1024, total: 2048 });
     await new Promise((r) => setTimeout(r, 30));
     onProgress?.({ received: 2048, total: 2048 });
@@ -129,7 +160,7 @@ const mockDriver: NativeUpdaterDriver = {
     if (restartPackageCount() === 1) await new Promise<void>(() => {});
   },
   async checkForUpdate(options) {
-    lastCheckedUrl.set(options?.url ?? "");
+    recordFeed(options?.url ?? "https://github.com/ayuayue/PiDeck/releases/download/nsh-latest/latest.json");
     if (scenario() !== "shell") return null;
     return {
       version: "0.2.0",
@@ -141,6 +172,12 @@ const mockDriver: NativeUpdaterDriver = {
     };
   },
   async downloadUpdate(onProgress, options) {
+    recordDownload();
+    if (failureMode() === "slow-shell" && lastCheckedUrl().includes("github.com")) {
+      await new Promise<void>((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => reject(new Error("AbortError")), { once: true });
+      });
+    }
     onProgress?.({ received: 400_000, total: 1_200_000 });
     await new Promise((r) => setTimeout(r, 40));
     if (options?.signal?.aborted) {
@@ -232,8 +269,21 @@ function NativeUpdaterPreview() {
         <View role="button" accessible accessibilityLabel="切换暗色" onPress={() => setColorScheme("dark")}>
           <Text style={{ fontSize: 11, color: LIGHT.charcoal }}>暗色</Text>
         </View>
+        <Each of={["check", "download", "all", "stale", "signature", "slow-package", "slow-package-fail", "slow-shell"]} key={(mode) => mode}>
+          {(getMode) => (
+            <View role="button" accessible accessibilityLabel={`模拟更新失败 ${getMode()}`} onPress={() => failureMode.set(getMode())}>
+              <Text style={{ fontSize: 11, color: LIGHT.charcoal }}>{getMode()}</Text>
+            </View>
+          )}
+        </Each>
+        <View role="button" accessible accessibilityLabel="结束当前更新下载" onPress={() => finishPackageDownload?.()}>
+          <Text style={{ fontSize: 11, color: LIGHT.charcoal }}>结束下载</Text>
+        </View>
         <Text style={{ fontSize: 11, color: LIGHT.graphite }}>
           {`url=${lastCheckedUrl()} pkgRestart=${restartPackageCount()} shellRestart=${installRestartCount()} shellQuit=${installOnQuitCount()}`}
+        </Text>
+        <Text accessibilityLabel="更新源调用记录" style={{ fontSize: 11, color: LIGHT.graphite }}>
+          {`checks=${checkedFeeds().length} defaultChecks=${defaultChecks()} downloads=${downloadedFeeds().map((url) => url.includes("atomgit.com") ? "atomgit" : "github").join(",")}`}
         </Text>
       </View>
     </View>

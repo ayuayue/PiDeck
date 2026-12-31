@@ -7,10 +7,10 @@ import { createEditorPaneState } from "./editorPaneState";
 import type { GitViewMode } from "./gitTree";
 import {
   defaultNativeUpdaterDriver,
-  resolveFeedUrl,
-  splitReleaseNotes,
+  checkNativeRelease,
   type NativeUpdaterDriver,
 } from "./nativeUpdater";
+import { selectedUpdateSource, sameUpdateTarget, tryUpdateFeeds, updateFeed, updateFeeds, type UpdateFeed, type UpdateSourcePrefs } from "./updateSources";
 import type { ThemeId } from "./theme";
 import { createPluginHost } from "./plugins/host";
 import { TABS_PLUGIN, type PluginPrefs } from "./plugins/registry";
@@ -58,6 +58,7 @@ import {
 import {
   coreApi,
   type AcpConfigOption,
+  type AcpToolInfo,
   type AppDirectoryKind,
   type AppInfo,
   type ChatCloseTarget,
@@ -608,7 +609,7 @@ export interface Workbench {
   runningSessionCount: () => number;
   installUpdateOnQuit: () => Promise<void>;
   resetUpdate: () => Promise<void>;
-  updateUpdaterPrefs: (patch: {
+  updateUpdaterPrefs: (patch: UpdateSourcePrefs & {
     channel?: "stable" | "beta";
     autoCheck?: boolean;
     autoDownload?: boolean;
@@ -1198,10 +1199,7 @@ export function createWorkbench(
       settings.set(res);
       if (chat.engineId() === null && view() !== "session") {
         if (usesAcp()) {
-          chat.model.set(null);
-          chat.models.set([]);
-          chat.thinkingLevel.set("");
-          chat.configOptions.set([]);
+          previewAcp();
         } else if (chat.models().length === 0 && catalogModels().length > 0) {
           chat.models.set(catalogModels());
           if (!chat.model()) chat.model.set(catalogDefaultModel());
@@ -1226,6 +1224,7 @@ export function createWorkbench(
   // ---------- 应用更新（打包态走 NSH 真实热更新/外壳增量更新，开发态保留模拟回退） ----------
   let nativeUpdaterActive = false;
   let nativeDownloadAbort: AbortController | null = null;
+  let pendingSourcePrefs: Parameters<PideckApi["updaterUpdatePrefs"]>[0] | null = null;
 
   function readNativeRuntime() {
     try {
@@ -1239,7 +1238,7 @@ export function createWorkbench(
   }
 
   function buildNativeStatus(
-    prefs: Pick<UpdateStatus, "channel" | "autoCheck" | "autoDownload" | "customFeedUrl">,
+    prefs: Pick<UpdateStatus, "channel" | "autoCheck" | "autoDownload" | keyof UpdateSourcePrefs>,
     prev?: UpdateStatus | null,
     resetRelease = false,
   ): UpdateStatus | null {
@@ -1255,8 +1254,11 @@ export function createWorkbench(
     return {
       simulated: false,
       mode: "native",
-      feed: resolveFeedUrl(channel, customFeedUrl),
+      feed: resetRelease ? updateFeed(selectedUpdateSource(prefs), channel, prefs).url : (prev?.feed ?? updateFeed(selectedUpdateSource(prefs), channel, prefs).url),
       customFeedUrl,
+      updateSource: selectedUpdateSource(prefs),
+      cnbRepo: prefs.cnbRepo ?? "",
+      autoFallback: prefs.autoFallback !== false,
       currentVersion,
       actualVersion: shellVersion,
       build,
@@ -1283,6 +1285,11 @@ export function createWorkbench(
     }
   }
 
+  function checkUpdateFeed(status: UpdateStatus, feed: UpdateFeed, kind?: "package" | "shell") {
+    const url = feed.source === "github" && status.channel === "stable" ? undefined : feed.url;
+    return checkNativeRelease(nativeUpdater, url, !!status.packagesSupported, kind);
+  }
+
   function applyUpdater(next: UpdateStatus) {
     updater.status.set(next);
     if (next.simulated && next.release?.phase === "downloading") {
@@ -1304,7 +1311,7 @@ export function createWorkbench(
   }
 
   async function checkUpdate(options?: { silent?: boolean }) {
-    if (updater.busy() === "check" || updater.busy() === "install" || updater.busy() === "reset") return;
+    if (updater.busy()) return;
     updater.busy.set("check");
     updater.error.set("");
     updater.notice.set("");
@@ -1312,53 +1319,18 @@ export function createWorkbench(
       if (nativeUpdaterActive) {
         const current = updater.status();
         if (!current) return;
-        const customUrl = (current.customFeedUrl ?? "").trim();
-        let release: UpdateStatus["release"] = null;
-
-        // NSH 规则：同一时刻只允许一个更新操作在途，因此顺序先检查代码热更新，再检查外壳整包更新。
-        if (current.packagesSupported) {
-          const pkgOpts = customUrl
-            ? { url: customUrl }
-            : current.channel === "beta"
-              ? { url: resolveFeedUrl("beta") }
-              : undefined;
-          const pkg = await nativeUpdater.checkForPackage(pkgOpts);
-          if (pkg) {
-            release = {
-              kind: "package",
-              version: pkg.version,
-              build: pkg.build,
-              notes: splitReleaseNotes(pkg.notes),
-              size: pkg.size ?? 0,
-              releasedAt: Date.now(),
-              phase: "available",
-              progress: 0,
-              canInstall: true,
-              shellOnly: false,
-            };
-          }
-        }
-
-        if (!release) {
-          const appOpts = customUrl ? { url: customUrl } : { channel: current.channel };
-          const appUpdate = await nativeUpdater.checkForUpdate(appOpts);
-          if (appUpdate) {
-            release = {
-              kind: "shell",
-              version: appUpdate.version,
-              notes: splitReleaseNotes(appUpdate.notes),
-              size: 0,
-              releasedAt: Date.now(),
-              phase: "available",
-              progress: 0,
-              canInstall: appUpdate.canInstall,
-              shellOnly: appUpdate.shell,
-            };
-          }
-        }
+        updater.status.set({ ...current, release: null });
+        const { result: release, feed } = await tryUpdateFeeds(
+          updateFeeds(current),
+          (candidate) => checkUpdateFeed(current, candidate),
+          (candidate) => updater.notice.set(tr("更新源不可用，正在切换至 %{source}…", { source: candidate.name })),
+        );
+        updater.notice.set(feed.source !== selectedUpdateSource(current)
+          ? tr("已自动切换至 %{source} 更新源", { source: feed.name }) : "");
 
         const next: UpdateStatus = {
           ...current,
+          feed: feed.url,
           lastCheckAt: Date.now(),
           lastCheckResult: release ? "available" : "up-to-date",
           latestVersion: release?.version ?? current.currentVersion,
@@ -1387,12 +1359,14 @@ export function createWorkbench(
       const version = next.release?.version ?? "";
       if (next.release && next.autoDownload && next.release.phase === "available") {
         if (!options?.silent) showToast(tr("发现模拟新版本 v%{version}，正在自动下载", { version }), "info");
+        updater.busy.set("");
         await downloadUpdate();
       } else if (!options?.silent) {
         showToast(next.release ? tr("发现模拟新版本 v%{version}", { version }) : tr("已是最新版本"), next.release ? "info" : "success");
       }
     } catch (e) {
       updater.error.set(errorMessage(e));
+      updater.notice.set("");
       if (!options?.silent) showToast(tr("检测更新失败：%{error}", { error: errorMessage(e) }), "danger");
     } finally {
       if (updater.busy() === "check") updater.busy.set("");
@@ -1400,7 +1374,7 @@ export function createWorkbench(
   }
 
   async function downloadUpdate() {
-    if (updater.busy() === "install" || updater.busy() === "reset") return;
+    if (updater.busy()) return;
     updater.error.set("");
     updater.notice.set("");
     updater.busy.set("download");
@@ -1437,12 +1411,28 @@ export function createWorkbench(
         };
 
         try {
-          if (release.kind === "package") {
-            await nativeUpdater.downloadPackage(onProgress);
-          } else {
-            nativeDownloadAbort = new AbortController();
-            await nativeUpdater.downloadUpdate(onProgress, { signal: nativeDownloadAbort.signal });
-          }
+          nativeDownloadAbort = new AbortController();
+          const { feed: completedFeed } = await tryUpdateFeeds(updateFeeds(current, current.feed), async (feed) => {
+            if (pendingSourcePrefs) nativeDownloadAbort?.abort();
+            if (nativeDownloadAbort?.signal.aborted) throw new Error("AbortError");
+            const candidate = await checkUpdateFeed(current, feed, release.kind);
+            if (pendingSourcePrefs) nativeDownloadAbort?.abort();
+            if (nativeDownloadAbort?.signal.aborted) throw new Error("AbortError");
+            if (!sameUpdateTarget(release, candidate)) {
+              const mismatch = new Error(tr("%{source} 尚未同步目标版本，请稍后重试", { source: feed.name }));
+              Object.assign(mismatch, { code: "UPDATE_SOURCE_NOT_SYNCED" });
+              throw mismatch;
+            }
+            if (candidate?.canInstall === false) throw new Error(tr("此更新源不支持应用内安装"));
+            updater.status.set({ ...updater.status()!, feed: feed.url });
+            lastReceived = 0;
+            lastTotal = null;
+            patchRelease({ phase: "downloading", progress: 0, receivedBytes: 0, totalBytes: null, transferredBytes: undefined });
+            if (release.kind === "package") await nativeUpdater.downloadPackage(onProgress);
+            else await nativeUpdater.downloadUpdate(onProgress, { signal: nativeDownloadAbort!.signal });
+          }, (feed) => updater.notice.set(tr("更新源不可用，正在切换至 %{source}…", { source: feed.name })));
+          updater.notice.set(completedFeed.url !== current.feed
+            ? tr("已自动切换至 %{source} 更新源", { source: completedFeed.name }) : "");
           const transferred = lastTotal && lastTotal > 0 ? lastTotal : lastReceived;
           patchRelease({
             phase: "ready",
@@ -1456,7 +1446,7 @@ export function createWorkbench(
           const aborted = nativeDownloadAbort?.signal.aborted === true;
           patchRelease({ phase: "available", progress: 0, receivedBytes: 0, totalBytes: null });
           if (aborted) {
-            showToast(tr("已取消下载更新"), "info");
+            if (!pendingSourcePrefs) showToast(tr("已取消下载更新"), "info");
           } else {
             throw err;
           }
@@ -1470,9 +1460,19 @@ export function createWorkbench(
       applyUpdater(next);
     } catch (e) {
       updater.error.set(errorMessage(e));
+      updater.notice.set("");
       showToast(tr("下载更新失败：%{error}", { error: errorMessage(e) }), "danger");
     } finally {
       if (updater.busy() === "download") updater.busy.set("");
+      if (pendingSourcePrefs) {
+        const patch = pendingSourcePrefs;
+        pendingSourcePrefs = null;
+        await updateUpdaterPrefs(patch);
+        if (!updater.error()) {
+          await checkUpdate();
+          if (!updater.error() && updater.status()?.release?.phase === "available") await downloadUpdate();
+        }
+      }
     }
   }
 
@@ -1480,7 +1480,7 @@ export function createWorkbench(
     if (updater.busy() === "install" || updater.busy() === "reset") return;
     updater.error.set("");
     if (nativeUpdaterActive) {
-      if (nativeDownloadAbort) {
+      if (updater.status()?.release?.kind === "shell" && nativeDownloadAbort) {
         nativeDownloadAbort.abort();
       }
       return;
@@ -1590,12 +1590,20 @@ export function createWorkbench(
     }
   }
 
-  async function updateUpdaterPrefs(patch: {
+  async function updateUpdaterPrefs(patch: UpdateSourcePrefs & {
     channel?: "stable" | "beta";
     autoCheck?: boolean;
     autoDownload?: boolean;
     customFeedUrl?: string;
   }) {
+    if (updater.busy()) {
+      if (nativeUpdaterActive && updater.busy() === "download" && (patch.updateSource !== undefined || patch.customFeedUrl !== undefined || patch.cnbRepo !== undefined)) {
+        pendingSourcePrefs = { ...pendingSourcePrefs, ...patch };
+        updater.notice.set(tr("已请求换源，当前下载结束后将自动继续"));
+        if (updater.status()?.release?.kind === "shell") nativeDownloadAbort?.abort();
+      }
+      return;
+    }
     updater.error.set("");
     updater.notice.set("");
     updater.busy.set("prefs");
@@ -1605,15 +1613,15 @@ export function createWorkbench(
       if (nativeUpdaterActive) {
         const sourceChanged =
           (patch.channel !== undefined && patch.channel !== prev?.channel) ||
+          (patch.updateSource !== undefined && (patch.updateSource !== selectedUpdateSource(prev ?? {}) || prev?.feed !== updateFeed(patch.updateSource, next.channel, next).url)) ||
+          (patch.cnbRepo !== undefined && patch.cnbRepo !== prev?.cnbRepo) ||
           (patch.customFeedUrl !== undefined && patch.customFeedUrl.trim() !== (prev?.customFeedUrl ?? "").trim());
         const merged = buildNativeStatus(next, prev, sourceChanged);
         if (merged) {
           updater.status.set(merged);
           if (sourceChanged) {
             showToast(
-              merged.customFeedUrl
-                ? tr("已切换自定义更新源：%{url}", { url: merged.customFeedUrl })
-                : tr("已切换至 GitHub %{channel}源", { channel: merged.channel === "beta" ? tr("测试版") : tr("稳定版") }),
+              tr("已切换更新源：%{source}", { source: updateFeed(selectedUpdateSource(merged), merged.channel, merged).name }),
               "success",
             );
           }
@@ -1626,6 +1634,7 @@ export function createWorkbench(
       }
       applyUpdater(next);
       if (patch.autoDownload === true && next.release?.phase === "available") {
+        updater.busy.set("");
         await downloadUpdate();
       }
     } catch (e) {
@@ -2246,6 +2255,7 @@ export function createWorkbench(
     const runtimeId = chat.runtimeId();
     draftSelections.delete(drafts.key());
     detachEngine();
+    restoreDraftSelection();
     if (runtimeId !== null) releaseIdleTabRuntimes([{ runtimeId, onlyIfIdle: true }]);
     if (draft().trim()) warmupEngine();
   }
@@ -4079,6 +4089,7 @@ export function createWorkbench(
     selectionChange = null;
     pendingThinkingSelection = null;
     pendingConfigOptions.clear();
+    acpPreviewTool = "";
     reattachedStreaming = false;
     reattachedLive = false;
     newSessionCompleted.set(false);
@@ -4140,11 +4151,10 @@ export function createWorkbench(
       chat.cursor.set(res.cursor);
     }
     if (useAcp) {
+      const toolId = view() === "session" ? selectedSession()?.acpToolId : draftToolId();
+      if (toolId) acpPreviews.set(toolId, { models: res.models, configOptions: res.state.configOptions ?? [] });
       // ACP 严格使用自身工具返回的模型与预设目录，不回退也不污染 pi 模型目录。
       chat.models.set(res.models);
-      if (modelChoice && res.models.length > 0 && !res.models.some((m) => sameModel(m, modelChoice!))) {
-        modelChoice = null;
-      }
     } else if (res.models.length > 0) {
       chat.models.set(res.models);
       if (catalogModels().length === 0) catalogModels.set(res.models);
@@ -7018,8 +7028,12 @@ export function createWorkbench(
   }
 
   function restoreDraftSelection() {
+    if (usesAcp()) {
+      previewAcp();
+      return;
+    }
     const saved = draftSelections.get(drafts.key());
-    if (!saved || usesAcp()) return;
+    if (!saved) return;
     modelChoice = saved.model;
     pendingThinkingSelection = saved.thinking;
     if (modelChoice) chat.model.set(modelChoice);
@@ -7027,6 +7041,45 @@ export function createWorkbench(
   }
 
   const pendingConfigOptions = new Map<string, string | boolean>();
+  const acpPreviews = new Map<string, NonNullable<AcpToolInfo["sessionPreview"]>>();
+  let acpPreviewTool = "";
+
+  function previewAcp() {
+    if (chat.engineId() !== null) return;
+    const toolId = view() === "session" ? selectedSession()?.acpToolId : draftToolId();
+    const tool = settings()?.acp.tools.find((item) => item.id === toolId);
+    if (!tool) return;
+    const preview = acpPreviews.get(tool.id) ?? tool.sessionPreview ?? { models: [], configOptions: [] };
+    if (!acpPreviewTool && view() !== "session") {
+      if (!modelChoice) chat.model.set(null);
+      if (!pendingThinkingSelection) chat.thinkingLevel.set("");
+    }
+    if (acpPreviewTool && acpPreviewTool !== tool.id) {
+      modelChoice = null;
+      pendingThinkingSelection = null;
+      pendingConfigOptions.clear();
+      chat.model.set(null);
+      chat.thinkingLevel.set("");
+    }
+    acpPreviewTool = tool.id;
+    chat.models.set(preview.models);
+    const defaults = tool.sessionPreview?.configOptions ?? [];
+    const permissionNames: Record<string, string> = {
+      ask: tr("默认"), default: tr("默认"), "read-only": tr("只读"), auto: tr("自动"),
+      "accept-edits": tr("接受编辑"), acceptEdits: tr("接受编辑"), bypass: tr("跳过审批"), bypassPermissions: tr("跳过审批"),
+    };
+    chat.configOptions.set(preview.configOptions.filter((opt) => opt.type === "select").map((opt) => {
+      const baseline = defaults.find((item) => item.id === opt.id);
+      const currentValue = pendingConfigOptions.get(opt.id) ?? baseline?.currentValue ?? "";
+      const choices = (opt.options ?? []).filter((item) => item.value !== "");
+      return {
+        ...opt, currentValue, lockedReason: undefined,
+        options: baseline?.currentValue
+          ? choices.map((item) => ({ ...item, name: permissionNames[item.name] ?? item.name }))
+          : [{ value: "", name: tr("默认") }, ...choices],
+      };
+    }));
+  }
 
   function syncSelection(): Promise<boolean> | null {
     if (selectionChange) return selectionChange;
@@ -7052,9 +7105,9 @@ export function createWorkbench(
     try {
       // 切模型会重置思考档位。模型、思考与 ACP 预设共用一条串行链，发送也等待最后一次选择生效。
       while (seq === openSeq) {
-        const desired = modelChoice && !sameModel(runtimeModel, modelChoice) ? modelChoice : null;
-        const thinking = pendingThinkingSelection;
-        const nextConfigEntry = !desired && !thinking ? pendingConfigOptions.entries().next().value : undefined;
+        const nextConfigEntry = pendingConfigOptions.entries().next().value;
+        const desired = !nextConfigEntry && modelChoice && !sameModel(runtimeModel, modelChoice) ? modelChoice : null;
+        const thinking = !nextConfigEntry && !desired ? pendingThinkingSelection : null;
         const job = engineOpening;
         const runtimeId = usesAcp() ? undefined : chat.runtimeId() ?? undefined;
         try {
@@ -7094,9 +7147,9 @@ export function createWorkbench(
           } else if (nextConfigEntry) {
             const [configId, value] = nextConfigEntry;
             if (pendingConfigOptions.get(configId) === value) pendingConfigOptions.delete(configId);
-            if (state.model && !modelChoice) {
+            if (state.model) {
               runtimeModel = state.model;
-              chat.model.set(state.model);
+              if (!modelChoice) chat.model.set(state.model);
             }
           }
           if (usesAcp() && Array.isArray(updatedModels)) {
@@ -7178,7 +7231,7 @@ export function createWorkbench(
     pendingThinkingSelection = level;
     rememberDraftSelection();
     if (chat.engineId() === null || chat.preparing()) {
-      if (usesAcp() && !chat.preparing()) warmupEngine(true);
+      if (level && usesAcp() && !chat.preparing()) warmupEngine(true);
       return;
     }
     await syncSelection();
@@ -7190,6 +7243,10 @@ export function createWorkbench(
     chat.configOptions.set(
       prev.map((opt) => (opt.id === configId ? { ...opt, currentValue: value } : opt)),
     );
+    if (value === "" && (chat.engineId() === null || chat.preparing())) {
+      pendingConfigOptions.delete(configId);
+      return;
+    }
     pendingConfigOptions.set(configId, value);
     if (chat.engineId() === null || chat.preparing()) {
       if (!chat.preparing()) warmupEngine(true);

@@ -1796,7 +1796,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(res.to_string())
         }
         "acp.presets" => Ok(settings::presets_payload(&settings::load_acp(state_dir)).to_string()),
-        "acp.tools" => Ok(settings::tools_payload(&settings::load_acp(state_dir)).to_string()),
+        "acp.tools" => Ok(settings::tools_payload(&settings::load_acp(state_dir), state_dir).to_string()),
         "acp.tools.addPreset" => {
             let preset_id = payload.get("presetId").and_then(Value::as_str).unwrap_or_default();
             Ok(json!({ "ok": true, "tool": settings::add_preset(state_dir, preset_id)? }).to_string())

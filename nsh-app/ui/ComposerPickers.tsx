@@ -218,7 +218,7 @@ export function thinkingOptions(wb: Workbench) {
     if (!thoughtOpt?.options?.length) return [];
     return thoughtOpt.options.map((item) => ({
       level: item.value,
-      label: acpThinkingLabel(item),
+      label: item.value ? acpThinkingLabel(item) : tr("默认"),
       hint: item.description || "",
     }));
   }
@@ -869,10 +869,10 @@ export function ModelDropdown(props: {
       closeOnPressOutside
       onOpenChange={({ open: next }) => {
         open.set(next);
-        if (next && wb.chat.models().length === 0) {
+        if (next) {
           if (wb.usesAcp()) {
             if ((wb.chat.status() === "idle" || wb.chat.status() === "error") && !wb.chat.preparing()) wb.warmupEngine(true);
-          } else {
+          } else if (wb.chat.models().length === 0) {
             void wb.syncModelCatalog({ silent: true });
           }
         }
@@ -915,7 +915,7 @@ export function ModelDropdown(props: {
         >
           <ProviderBadge
             provider={wb.chat.model()?.provider || props.fallbackProvider?.() || ""}
-            modelId={wb.chat.model()?.id}
+            modelId={wb.chat.model()?.id ?? props.fallbackProvider?.()}
             name={props.displayName()}
             size={16}
           />

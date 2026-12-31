@@ -29,6 +29,7 @@ pub(crate) mod remote;
 mod codex;
 mod rates;
 mod usage;
+pub(crate) mod preview;
 use remote::desktop;
 
 static REGISTRY_WRITE: Mutex<()> = Mutex::new(());
@@ -146,6 +147,7 @@ fn upsert_registry(state_dir: &Path, meta: AcpSessionMeta) {
 
 /// 把当前归档消息写盘并登记到 NSH ACP 会话目录。
 fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String> {
+    preview::remember(engine, shared);
     let session_id = shared.session_id.clone().unwrap_or_default();
     if session_id.is_empty() || shared.messages.is_empty() {
         return Ok(());
@@ -1664,6 +1666,7 @@ fn apply_available_commands(shared: &mut AcpShared, update: &Value) {
 }
 
 fn persist_archive_if_exists(engine: &AcpEngine, shared: &AcpShared) {
+    preview::remember(engine, shared);
     if !shared.archive_path.is_empty() && Path::new(&shared.archive_path).is_file() {
         let _ = persist_archive(engine, shared);
     }
@@ -1979,6 +1982,7 @@ fn spawn_engine(
         let _ = persist_archive(&engine, &snapshot);
     }
 
+    preview::remember(&engine, &shared.lock().unwrap());
     Ok(engine)
 }
 

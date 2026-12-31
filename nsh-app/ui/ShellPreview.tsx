@@ -1010,6 +1010,7 @@ function fixtureSettings(): SettingsResponse {
       tools: fixtureTools.map((tool) => ({
         ...tool,
         isDefault: tool.id === fixturePrefs.defaultAcpToolId,
+        sessionPreview: tool.sessionPreview ?? { models: [], configOptions: [] },
       })),
     },
   };
@@ -1048,6 +1049,9 @@ let fixtureUpdate: UpdateStatus = {
   channel: "stable",
   autoCheck: true,
   autoDownload: true,
+  updateSource: "github",
+  cnbRepo: "",
+  autoFallback: true,
   lastCheckAt: 0,
   lastCheckResult: "",
   latestVersion: "0.2.0",
@@ -1424,8 +1428,16 @@ const api: PideckApi = {
     }
     if (patch.autoCheck !== undefined) next.autoCheck = patch.autoCheck;
     if (patch.autoDownload !== undefined) next.autoDownload = patch.autoDownload;
+    if (patch.autoFallback !== undefined) next.autoFallback = patch.autoFallback;
+    if (patch.updateSource !== undefined || patch.cnbRepo !== undefined) {
+      next = { ...next,
+        updateSource: patch.updateSource ?? next.updateSource, cnbRepo: patch.cnbRepo ?? next.cnbRepo,
+        release: null, lastCheckAt: 0, lastCheckResult: "",
+      };
+    }
     if (patch.customFeedUrl !== undefined) {
       const url = patch.customFeedUrl.trim();
+      if (patch.updateSource === undefined) next.updateSource = url ? "custom" : "github";
       if (url !== (snapshot.customFeedUrl ?? "")) {
         next = { ...next, customFeedUrl: url, release: null, lastCheckAt: 0, lastCheckResult: "" };
       }

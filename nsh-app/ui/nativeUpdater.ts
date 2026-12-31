@@ -14,11 +14,8 @@ import {
   type ShellInfo,
   type UpdateProgress,
 } from "nsh/updater";
+import type { UpdateRelease } from "./api";
 
-export const GITHUB_STABLE_FEED_URL =
-  "https://github.com/ayuayue/PiDeck/releases/download/nsh-latest/latest.json";
-export const GITHUB_BETA_FEED_URL =
-  "https://github.com/ayuayue/PiDeck/releases/download/nsh-beta/latest.json";
 export const DEFAULT_LOCAL_FEED_URL = "http://127.0.0.1:4173/latest.json";
 
 export interface NativeUpdaterDriver {
@@ -48,12 +45,6 @@ export const defaultNativeUpdaterDriver: NativeUpdaterDriver = {
   installOnQuit,
 };
 
-export function resolveFeedUrl(channel: "stable" | "beta", customFeedUrl?: string): string {
-  const custom = (customFeedUrl ?? "").trim();
-  if (custom) return custom;
-  return channel === "beta" ? GITHUB_BETA_FEED_URL : GITHUB_STABLE_FEED_URL;
-}
-
 export function splitReleaseNotes(raw: string | null | undefined): string[] {
   if (!raw || !raw.trim()) return [];
   const lines = raw
@@ -61,4 +52,27 @@ export function splitReleaseNotes(raw: string | null | undefined): string[] {
     .map((line) => line.replace(/^\s*[-*•]\s+/, "").trim())
     .filter(Boolean);
   return lines.length > 0 ? lines : [raw.trim()];
+}
+
+export async function checkNativeRelease(
+  driver: NativeUpdaterDriver,
+  url: string | undefined,
+  packagesSupported: boolean,
+  kind?: "package" | "shell",
+): Promise<UpdateRelease | null> {
+  if (packagesSupported && kind !== "shell") {
+    const pkg = await driver.checkForPackage(url ? { url } : undefined);
+    if (pkg) return {
+      kind: "package", version: pkg.version, build: pkg.build,
+      notes: splitReleaseNotes(pkg.notes), size: pkg.size ?? 0, releasedAt: Date.now(),
+      phase: "available", progress: 0, canInstall: true, shellOnly: false,
+    };
+  }
+  if (kind === "package") return null;
+  const app = await driver.checkForUpdate(url ? { url } : { channel: "stable" });
+  return app ? {
+    kind: "shell", version: app.version, notes: splitReleaseNotes(app.notes),
+    size: 0, releasedAt: Date.now(), phase: "available", progress: 0,
+    canInstall: app.canInstall, shellOnly: app.shell,
+  } : null;
 }

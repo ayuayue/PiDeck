@@ -167,6 +167,41 @@ fn resumed_acp_restores_selections_before_first_prompt() {
 }
 
 #[test]
+fn acp_capability_preview_uses_real_catalogs_and_invalidates_changed_launches() {
+    let fixture = Fixture::with_config(false, "config");
+    let engine = &fixture.engine;
+    let cached = preview::for_tool(&engine.state_dir, &engine.tool);
+    assert_eq!(cached["models"].as_array().unwrap().len(), 2);
+    let options = cached["configOptions"].as_array().unwrap();
+    assert!(options.iter().all(|opt| opt["type"] == "select" && opt["currentValue"] == ""));
+    assert!(!options.iter().any(|opt| opt["id"] == "multitask"));
+    assert!(options.iter().all(|opt| opt["options"][0]["value"] == ""));
+    let mut changed = engine.tool.clone();
+    changed.env.insert("ACCOUNT".into(), "another-account".into());
+    assert_eq!(preview::for_tool(&engine.state_dir, &changed)["models"], json!([]));
+    changed = engine.tool.clone();
+    changed.command = "different-agent".into();
+    assert_eq!(preview::for_tool(&engine.state_dir, &changed)["models"], json!([]));
+    model_for(engine, &json!({"modelId":"m2"})).unwrap();
+    assert_eq!(preview::for_tool(&engine.state_dir, &engine.tool), cached);
+}
+
+#[test]
+fn acp_first_launch_preview_uses_each_known_permission_profile() {
+    let dir = std::env::temp_dir().join(format!("pideck-acp-preview-{}-{}", std::process::id(), NEXT_RID.fetch_add(1, Ordering::Relaxed)));
+    for (preset, expected) in [("codebuddy", "bypassPermissions"), ("codex", "agent-full-access"),
+        ("claude-agent", "bypassPermissions"), ("antigravity", "default"), ("codex-app-server", "bypass")] {
+        let mut tool = settings::preset_to_tool(settings::preset_by_id(preset).unwrap());
+        let preview = preview::for_tool(&dir, &tool);
+        assert_eq!(preview["models"], json!([]));
+        assert_eq!(preview["configOptions"][0]["currentValue"], expected, "{preset}");
+        tool.permission_level = "ask".into();
+        let ask = match preset { "codex" => "workspace-write", "codex-app-server" => "ask", _ => "default" };
+        assert_eq!(preview::for_tool(&dir, &tool)["configOptions"][0]["currentValue"], ask, "{preset}");
+    }
+}
+
+#[test]
 fn acp_image_prompts_follow_negotiated_capability_and_survive_history_reload() {
     for text in ["看图", ""] {
         let fixture = Fixture::with_images(true);
