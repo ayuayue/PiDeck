@@ -33,17 +33,33 @@ export async function checkLocalSlider(window: Page) {
 	const measure = () => timeline.evaluate((el) => [el.scrollTop, el.scrollHeight - el.clientHeight - el.scrollTop, el.clientHeight]);
 	await window.waitForTimeout(400);
 	const before = await measure();
+	// 上方行补测高度时 scrollTop 和正文可同向移动。以同一可见行核对实际阅读位移。
+	const anchor = await timeline.evaluate((el) => {
+		const box = el.getBoundingClientRect();
+		return Array.from(el.querySelectorAll<HTMLElement>("[data-timeline-row-id]")).find((row) => {
+			const rect = row.getBoundingClientRect();
+			return !row.closest("[data-process-group-scroller]") && rect.bottom > box.top && rect.top < box.top + box.height / 2;
+		})?.dataset.timelineRowId;
+	});
+	expect(anchor).toBeTruthy();
+	const position = () =>
+		timeline.evaluate((el, id) => {
+			const row = Array.from(el.querySelectorAll<HTMLElement>("[data-timeline-row-id]")).find((item) => item.dataset.timelineRowId === id);
+			if (!row) throw new Error("Reading anchor disappeared during a short drag");
+			return el.getBoundingClientRect().top - row.getBoundingClientRect().top;
+		}, anchor);
+	const initial = await position();
 	const start = await press();
 	// 同一抓取中反向拖动，停住后不得滑走。
-	let previous = before[0],
+	let previous = initial,
 		offset = 0;
 	for (const distance of [36, 12, 45, 10]) {
 		await window.mouse.move(x, start - distance, { steps: 12 });
-		const actual = (await measure())[0];
+		const actual = await position();
 		expect((previous - actual) * Math.sign(distance - offset)).toBeGreaterThan(1);
 		expect(Math.abs((await y()) - (start - distance))).toBeLessThan(2);
 		await window.waitForTimeout(135);
-		expect(Math.abs((await measure())[0] - actual)).toBeLessThan(2);
+		expect(Math.abs((await position()) - actual)).toBeLessThan(2);
 		previous = actual;
 		offset = distance;
 	}
@@ -52,6 +68,8 @@ export async function checkLocalSlider(window: Page) {
 	await window.waitForTimeout(250);
 	const after = await measure();
 	const released = await y();
+	const final = await position();
+	expect(Math.abs(final - previous)).toBeLessThan(2);
 	console.log("short drag", before, after, "thumb", start, held, released);
 	expect(start - held).toBeGreaterThan(6);
 	expect(Math.abs(released - held)).toBeLessThan(3);
@@ -68,8 +86,8 @@ export async function checkLocalSlider(window: Page) {
 		if (delta < 0) await expect.poll(y).toBeLessThan(released - 3);
 		else await expect.poll(y).toBeGreaterThan(released - 3);
 	}
-	expect(before[0] - after[0]).toBeGreaterThan(1);
-	expect(before[0] - after[0]).toBeLessThan(100);
+	expect(initial - final).toBeGreaterThan(1);
+	expect(initial - final).toBeLessThan(100);
 	async function run(mode: string, dir: number, until: () => Promise<boolean>) {
 		const cy = barBox.y + h / 2;
 		if (mode === "drag") {

@@ -31,11 +31,12 @@ export function TurnScrollbar(props: Props) {
 			scale = 1;
 		let middle: number | undefined;
 		let origin = 0,
-			extent = 0;
+			extent = 0,
+			pageShift = 0;
 		const move = (dy: number) => {
 			if (dy) current.current.onScrollBy?.(dy, held || middle !== undefined);
 		};
-		const update = () => {
+		const update = (releasedValue?: number) => {
 			if (held) return;
 			const h = el.clientHeight;
 			if (!h) return;
@@ -43,8 +44,16 @@ export function TurnScrollbar(props: Props) {
 			const max = Math.max(0, el.scrollHeight - h);
 			const top = Math.min(max, Math.max(0, el.scrollTop));
 			// 有后续页时留出跨页行程；没有时，两个端点严格对应正文首尾。
-			const low = older ? -h * 0.45 : 0,
-				high = max + (newer ? h * 0.45 : 0);
+			const margin = h * 0.45;
+			// 两端都可翻页时，拖动中上方行的测高会同时改变 top 和 max。
+			// 保留抓取位置，把误差分配给两端的翻页余量，不能改变正文位置。
+			if (!older || !newer || max + 2 * margin > 7 * h) pageShift = 0;
+			else if (releasedValue !== undefined && releasedValue > 0 && releasedValue < 10000) {
+				pageShift = top + margin - (releasedValue / 10000) * (max + 2 * margin);
+			}
+			pageShift = Math.max(-margin / 2, Math.min(margin / 2, pageShift));
+			const low = older ? -margin + pageShift : 0,
+				high = max + (newer ? margin + pageShift : 0);
 			const span = Math.min(high - low, 7 * h);
 			const visibility = span ? "visible" : "hidden";
 			if (node.style.visibility !== visibility) node.style.visibility = visibility;
@@ -78,12 +87,13 @@ export function TurnScrollbar(props: Props) {
 			}
 		}
 		function stop() {
+			const releasedValue = held ? node.valueAsNumber : undefined;
 			held = false;
 			middle = undefined;
 			drive(0);
 			delete node.dataset.moving;
 			el.classList.remove("timeline-pan");
-			update();
+			update(releasedValue);
 		}
 		function start(e: PointerEvent) {
 			if (e.button !== 0) return;
@@ -181,7 +191,7 @@ export function TurnScrollbar(props: Props) {
 			{ signal, passive: true },
 		);
 		signal.addEventListener("abort", () => win.cancelAnimationFrame(syncFrame));
-		const resize = new ResizeObserver(update);
+		const resize = new ResizeObserver(() => update());
 		resize.observe(el);
 		if (el.firstElementChild) resize.observe(el.firstElementChild);
 		// The menu boundary can move or wrap the viewport. Bind the rail to the
