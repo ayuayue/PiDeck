@@ -4,14 +4,12 @@ use super::{
     Grant, Host, nonce,
     query::{INVALID, NO_HISTORY},
 };
-use crate::chat::text;
+use crate::chat::text::{self, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::sync::{
-    Arc,
-    mpsc::{Receiver, TryRecvError},
-};
+use std::sync::Arc;
+use tokio::sync::watch;
 
 pub(super) const DENIED: &str = "Messaging not granted";
 pub(super) const CONFLICT: &str = "Request ID already used or session busy";
@@ -65,7 +63,7 @@ pub(super) struct Book(Vec<Session>);
 #[cfg(test)]
 impl Book {
     pub(super) fn last_failed(&mut self) -> bool {
-        matches!(self.0[0].turns[0].poll(), State::Failed)
+        matches!(*self.0[0].turns[0].progress.state(), State::Failed)
     }
 }
 
@@ -80,35 +78,61 @@ struct Session {
 struct Turn {
     request: String,
     digest: [u8; 32],
-    state: State,
+    progress: text::Progress,
 }
 
-enum State {
-    Running(Receiver<text::Reply>),
-    Done(text::Reply),
-    Failed,
-}
-
-impl Turn {
-    fn poll(&mut self) -> &State {
-        if let State::Running(rx) = &self.state {
-            match rx.try_recv() {
-                Ok(reply) => self.state = State::Done(reply),
-                Err(TryRecvError::Disconnected) => self.state = State::Failed,
-                Err(TryRecvError::Empty) => (),
-            }
+pub(super) fn snapshot(mut out: Value, state: &State) -> Value {
+    out["status"] = match state {
+        State::Running => json!("running"),
+        State::Failed => json!("failed"),
+        State::Cancelled => json!("cancelled"),
+        State::Done(result) => {
+            out["text"] = json!(result.text);
+            out["truncated"] = json!(result.truncated);
+            json!("done")
         }
-        &self.state
-    }
+    };
+    out
 }
 
 impl Host {
+    pub(super) fn receipt(
+        &self,
+        grant: &Grant,
+        args: &Value,
+        cancel: bool,
+    ) -> Result<watch::Receiver<State>, &'static str> {
+        let book = grant.conversations.as_ref().ok_or(DENIED)?;
+        let a = Args::parse("reply", args.clone())?;
+        self.check_project(grant, &a.project_id)?;
+        let mut book = book.lock().map_err(|_| BUSY)?;
+        let session = book
+            .0
+            .iter_mut()
+            .find(|s| s.project == a.project_id && Some(&s.id) == a.session_id.as_ref())
+            .ok_or(NO_HISTORY)?;
+        let turn = session
+            .turns
+            .iter()
+            .find(|t| t.request == a.request_id)
+            .ok_or(NO_HISTORY)?;
+        if cancel && turn.progress.cancel() {
+            // Discard this private process rather than reuse an uncertain model context.
+            session.runtime = None;
+        }
+        Ok(turn.progress.subscribe())
+    }
+
     pub(super) fn conversation(
         self: &Arc<Self>,
         grant: &Grant,
         op: &str,
         args: Value,
     ) -> Result<Value, &'static str> {
+        if matches!(op, "reply" | "cancel") {
+            let rx = self.receipt(grant, &args, op == "cancel")?;
+            return Ok(snapshot(args, &rx.borrow()));
+        }
         let book = grant.conversations.as_ref().ok_or(DENIED)?;
         let a = Args::parse(op, args)?;
         let project = &a.project_id;
@@ -121,29 +145,20 @@ impl Host {
             .message
             .as_ref()
             .map(|s| <[u8; 32]>::from(Sha256::digest(s.as_bytes())));
-        for s in sessions.iter_mut() {
+        for s in sessions.iter() {
             let same = s.project == *project && a.session_id.as_ref() == Some(&s.id);
-            if s.created_by == *request && op != "reply" {
+            if s.created_by == *request {
                 if op != "create" || s.project != *project {
                     return Err(CONFLICT);
                 }
                 out["sessionId"] = json!(s.id);
                 return Ok(out);
             }
-            if let Some(t) = s.turns.iter_mut().find(|t| t.request == *request) {
-                if !same || hash.is_some_and(|h| h != t.digest) {
-                    return Err(if op == "reply" { NO_HISTORY } else { CONFLICT });
+            if let Some(t) = s.turns.iter().find(|t| t.request == *request) {
+                if !same || hash != Some(t.digest) {
+                    return Err(CONFLICT);
                 }
-                out["status"] = match t.poll() {
-                    State::Running(_) => json!("running"),
-                    State::Failed => json!("failed"),
-                    State::Done(result) => {
-                        out["text"] = json!(result.text);
-                        out["truncated"] = json!(result.truncated);
-                        json!("done")
-                    }
-                };
-                return Ok(out);
+                return Ok(snapshot(out, &t.progress.state()));
             }
         }
         if op == "create" {
@@ -161,9 +176,6 @@ impl Host {
             });
             return Ok(out);
         }
-        if op == "reply" {
-            return Err(NO_HISTORY);
-        }
         if sessions.iter().map(|s| s.turns.len()).sum::<usize>() >= 64 {
             return Err(LIMIT);
         }
@@ -171,10 +183,10 @@ impl Host {
             .iter_mut()
             .find(|s| s.project == *project && Some(&s.id) == a.session_id.as_ref())
             .ok_or(NO_HISTORY)?;
-        if let Some(last) = s.turns.last_mut() {
-            match last.poll() {
-                State::Running(_) => return Err(CONFLICT),
-                State::Failed => return Err(CLOSED),
+        if let Some(last) = s.turns.last() {
+            match &*last.progress.state() {
+                State::Running => return Err(CONFLICT),
+                State::Failed | State::Cancelled => return Err(CLOSED),
                 State::Done(_) => (),
             }
         }
@@ -192,7 +204,7 @@ impl Host {
                 host.check_project(&grant, &project).is_ok() && host.identify(&digest).is_some()
             });
         }
-        let reply = s
+        let progress = s
             .runtime
             .as_ref()
             .ok_or(BUSY)?
@@ -201,7 +213,7 @@ impl Host {
         s.turns.push(Turn {
             request: a.request_id,
             digest: hash.ok_or(INVALID)?,
-            state: State::Running(reply),
+            progress,
         });
         out["status"] = json!("running");
         Ok(out)

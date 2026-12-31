@@ -1,22 +1,120 @@
 //! Loopback only. No browser CORS, device cookies, URL credentials or desktop routes.
-use super::{Host, conversations, mcp, query};
-use http_body_util::{BodyExt, Full, Limited};
+use super::{Grant, Host, conversations, mcp, query};
+use http_body_util::{BodyExt, Either, Full, Limited};
 use hyper::{
     Method, Request, Response,
-    body::{Bytes, Incoming},
+    body::{Body, Bytes, Frame, Incoming},
     header,
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{convert::Infallible, net::TcpListener, sync::Arc, thread, time::Duration};
+use std::{
+    convert::Infallible,
+    net::TcpListener,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+    thread,
+    time::Duration,
+};
 use tokio::{
-    sync::{Semaphore, oneshot},
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot},
     time::timeout,
 };
 
-type Reply = Response<Full<Bytes>>;
+type Reply = Response<Either<Full<Bytes>, Events>>;
+
+struct Events {
+    rx: mpsc::Receiver<Bytes>,
+    _permit: OwnedSemaphorePermit,
+}
+impl Body for Events {
+    type Data = Bytes;
+    type Error = Infallible;
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        self.rx
+            .poll_recv(cx)
+            .map(|chunk| chunk.map(|data| Ok(Frame::data(data))))
+    }
+}
+
+fn frame(value: &Value) -> Bytes {
+    Bytes::from(format!("data: {value}\n\n"))
+}
+
+fn events(host: Arc<Host>, grant: &Grant, args: Value) -> Result<Reply, &'static str> {
+    let mut progress = host.receipt(grant, &args, false)?;
+    let permit = host
+        .streams
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| "Subscription limit reached")?;
+    let (tx, rx) = mpsc::channel(2);
+    let digest = grant.digest;
+    // Observe the initial state and its version together, so a fast finish is never lost.
+    let initial = conversations::snapshot(args.clone(), &progress.borrow_and_update());
+    let _ = tx.try_send(frame(&initial));
+    if initial["status"] == "running" {
+        tokio::spawn(async move {
+            let mut ticks = 0;
+            loop {
+                let changed = match timeout(Duration::from_secs(1), progress.changed()).await {
+                    Ok(Ok(())) => true,
+                    Ok(Err(_)) => break,
+                    Err(_) => false,
+                };
+                if tx.is_closed() || host.identify(&digest).is_none() {
+                    break;
+                }
+                ticks += 1;
+                if !changed && ticks % 10 != 0 {
+                    continue;
+                }
+                let check = host.clone();
+                let ids = args.clone();
+                // Reuse the same grant, project and receipt checks as a fresh GET.
+                let Ok(Some(result)) = tokio::task::spawn_blocking(move || {
+                    let grant = check.identify(&digest)?;
+                    check.query(&grant, "reply", ids).ok()
+                })
+                .await
+                else {
+                    break;
+                };
+                if host.identify(&digest).is_none() {
+                    break;
+                }
+                if result["status"] != "running" {
+                    let _ = tx.try_send(frame(&result));
+                    break;
+                }
+                if tx
+                    .try_send(Bytes::from_static(b": keep-alive\n\n"))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+    }
+    let body = Events {
+        rx,
+        _permit: permit,
+    };
+    Ok(Response::builder()
+        .status(200)
+        .header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(Either::Right(body))
+        .unwrap())
+}
+
 fn reply(status: u16, body: Value) -> Reply {
     let mut builder = Response::builder()
         .status(status)
@@ -31,7 +129,7 @@ fn reply(status: u16, body: Value) -> Reply {
     } else {
         Bytes::from(body.to_string())
     };
-    builder.body(Full::new(bytes)).unwrap()
+    builder.body(Either::Left(Full::new(bytes))).unwrap()
 }
 fn error(status: u16) -> Reply {
     let reason = hyper::StatusCode::from_u16(status)
@@ -95,6 +193,8 @@ async fn handle(
         "/api/v1/conversations" => (Some("create"), "POST"),
         "/api/v1/messages" => (Some("send"), "POST"),
         "/api/v1/replies" => (Some("reply"), "GET"),
+        "/api/v1/events" => (Some("events"), "GET"),
+        "/api/v1/cancel" => (Some("cancel"), "POST"),
         "/api/v1/projects" => (Some("projects"), "GET"),
         "/api/v1/sessions" => (Some("sessions"), "GET"),
         "/api/v1/tasks" => (Some("tasks"), "GET"),
@@ -164,8 +264,13 @@ async fn handle(
         let grant = host.identify(&digest).ok_or(401u16)?;
         let query = |op: &str, args| host.query(&grant, op, args);
         let result = if let Some(op) = op {
-            match query(op, args) {
-                Ok(data) => reply(200, data),
+            let response = if op == "events" {
+                events(host.clone(), &grant, args)
+            } else {
+                query(op, args).map(|data| reply(200, data))
+            };
+            match response {
+                Ok(data) => data,
                 Err(msg) => reply(
                     match msg {
                         query::INVALID => 400,
@@ -241,7 +346,8 @@ pub(super) fn listen(
                             .header_read_timeout(Duration::from_secs(10))
                             .max_buf_size(32768);
                         let _ = timeout(
-                            Duration::from_secs(120),
+                            // Allow a fresh event stream to outlast a 180s model turn.
+                            Duration::from_secs(210),
                             http.serve_connection(TokioIo::new(stream), service),
                         )
                         .await;

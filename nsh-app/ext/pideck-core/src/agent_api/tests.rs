@@ -1,7 +1,7 @@
 use super::*;
 use std::{
     fs,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
     time::Duration,
 };
@@ -40,7 +40,7 @@ impl Drop for Fixture {
     }
 }
 
-fn request(addr: &str, target: &str, token: &str, extra: &str, data: &str) -> (u16, Value) {
+fn connect(addr: &str, target: &str, token: &str, extra: &str, data: &str) -> TcpStream {
     let mut socket = TcpStream::connect(addr).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -51,6 +51,11 @@ fn request(addr: &str, target: &str, token: &str, extra: &str, data: &str) -> (u
         format!("Authorization: Bearer {token}\r\n")
     };
     write!(socket,"{target} HTTP/1.1\r\nHost: {addr}\r\n{auth}{extra}Connection: close\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{data}",data.len()).unwrap();
+    socket
+}
+
+fn request(addr: &str, target: &str, token: &str, extra: &str, data: &str) -> (u16, Value) {
+    let mut socket = connect(addr, target, token, extra, data);
     let mut reply = String::new();
     socket.read_to_string(&mut reply).unwrap();
     let (head, body) = reply.split_once("\r\n\r\n").unwrap();
@@ -509,6 +514,48 @@ for await (const line of createInterface({input:process.stdin})) {
     assert_eq!(cli.prefix, [settings.pi_cli_path]);
 }
 
+fn events_path(args: &Value) -> String {
+    format!(
+        "GET /api/v1/events?projectId={}&sessionId={}&requestId={}",
+        args["projectId"].as_str().unwrap(),
+        args["sessionId"].as_str().unwrap(),
+        args["requestId"].as_str().unwrap()
+    )
+}
+
+fn subscribe(addr: &str, token: &str, args: &Value) -> impl Iterator<Item = Value> + use<> {
+    let socket = connect(addr, &events_path(args), token, "", "");
+    let mut stream = BufReader::new(socket);
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        assert!(stream.read_line(&mut head).unwrap() > 0);
+    }
+    assert!(head.starts_with("HTTP/1.1 200 "));
+    assert!(head.contains("text/event-stream") && head.contains("no-store"));
+    assert!(head.contains("chunked"));
+    std::iter::from_fn(move || {
+        loop {
+            let mut size = String::new();
+            if stream.read_line(&mut size).unwrap() == 0 {
+                return None;
+            }
+            let size = usize::from_str_radix(size.trim(), 16).unwrap();
+            if size == 0 {
+                return None;
+            }
+            let mut chunk = vec![0; size + 2];
+            stream.read_exact(&mut chunk).unwrap();
+            let line = std::str::from_utf8(&chunk)
+                .unwrap()
+                .strip_suffix("\n\n\r\n")
+                .unwrap();
+            if !line.starts_with(':') {
+                return Some(serde_json::from_str(line.strip_prefix("data: ").unwrap()).unwrap());
+            }
+        }
+    })
+}
+
 #[test]
 fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
     let f = Fixture::new();
@@ -546,7 +593,13 @@ fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
         |name: &str, args: Value| rpc(token, "tools/call", json!({"name":name,"arguments":args}));
     let tools = rpc(token, "tools/list", json!({}));
     let tools = tools["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 6);
+    assert_eq!(tools.len(), 7);
+    let cancel = tools
+        .iter()
+        .find(|t| t["name"] == "pideck_cancel_request")
+        .unwrap();
+    assert_eq!(cancel["annotations"]["destructiveHint"], true);
+    assert_eq!(cancel["annotations"]["readOnlyHint"], false);
     assert!(!tools.iter().any(|t| t["name"] == "pideck_read_history"));
     let send = tools
         .iter()
@@ -561,7 +614,13 @@ fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
     let new = "POST /api/v1/conversations";
     let messages = "POST /api/v1/messages";
     let read_token = reader["token"].as_str().unwrap();
-    for path in [new, messages, "GET /api/v1/replies"] {
+    for path in [
+        new,
+        messages,
+        "GET /api/v1/replies",
+        "GET /api/v1/events",
+        "POST /api/v1/cancel",
+    ] {
         assert_eq!(rest(read_token, path, create.clone()).0, 403);
     }
     assert_eq!(
@@ -652,8 +711,21 @@ fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
     );
     assert_eq!(post(messages, message("one", "different")).0, 409);
     assert_eq!(post(messages, message("two", "next")).0, 409);
+    assert_eq!(
+        subscribe(addr, token, &args("one")).next().unwrap(),
+        running
+    );
+    let mut events = subscribe(addr, token, &args("one"));
+    assert_eq!(events.next().unwrap(), running);
     fs::remove_file(&blocked).unwrap();
-    let done = finish("one");
+    let done = events.next().unwrap();
+    assert_eq!(events.next(), None);
+    assert_eq!(done, finish("one"));
+    assert_eq!(post("POST /api/v1/cancel", args("one")).1, done);
+    assert_eq!(
+        subscribe(addr, token, &args("one")).collect::<Vec<_>>(),
+        [done.clone()]
+    );
     assert_eq!(done["text"], "1:hello");
     assert!(!done.to_string().contains("private"));
     assert_eq!(post(messages, first).1, done);
@@ -691,6 +763,10 @@ fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
     assert_eq!(post(messages, message("four", "fail")).0, 200);
     let failed = finish("four");
     assert_eq!(failed["status"], "failed");
+    assert_eq!(
+        subscribe(addr, token, &args("four")).next().unwrap(),
+        failed
+    );
     assert!(!failed.to_string().contains("private"));
     assert_eq!(post(messages, message("four", "fail")).1, failed);
     assert_eq!(post(messages, message("five", "next")).0, 410);
@@ -707,6 +783,106 @@ fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
     cmd("revoke", json!({"id":writer["grants"][0]["id"]}));
     assert_eq!(poll("one").0, 401);
     assert_eq!(post(messages, message("six", "again")).0, 401);
+}
+
+#[test]
+fn cancel_is_scoped_terminal_and_does_not_disable_other_sessions() {
+    let f = Fixture::new();
+    mock_pi(&f);
+    fs::write(f.0.join("block-reply"), "").unwrap();
+    let mut manager = Manager::default();
+    let mut cmd = |op: &str, b: Value| manager.command(op, &b, &f.0, &f.0).unwrap();
+    let start = cmd("start", json!({}));
+    let addr = start["origin"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap();
+    let grant = json!({"name":"writer","projectIds":["a","b"],"sendMessages":true});
+    let writer = cmd("grant", grant.clone());
+    let other = cmd("grant", grant);
+    let token = writer["token"].as_str().unwrap();
+    let stranger = other["token"].as_str().unwrap();
+    let projects = |t: &str| request(addr, "GET /api/v1/projects", t, "", "").1["items"].clone();
+    let list = projects(token);
+    let project = &list[0]["id"];
+    let post = |t: &str, path: &str, data: Value| request(addr, path, t, "", &data.to_string());
+    let begin = |token: &str, project: &Value, id: &str| {
+        let mut args = post(
+            token,
+            "POST /api/v1/conversations",
+            json!({"projectId":project,"requestId":format!("new-{id}")}),
+        )
+        .1;
+        args["requestId"] = json!(id);
+        let mut input = args.clone();
+        input["message"] = json!("hello");
+        let running = post(token, "POST /api/v1/messages", input.clone()).1;
+        assert_eq!(running["status"], "running");
+        (args, input, running)
+    };
+    let (args, mut input, running) = begin(token, project, "first");
+    let mut events = subscribe(addr, token, &args);
+    assert_eq!(events.next().unwrap(), running);
+    let cancel = "POST /api/v1/cancel";
+    let denied = |t: &str, bad: Value| {
+        assert_eq!(request(addr, &events_path(&bad), t, "", "").0, 404);
+        assert_eq!(post(t, cancel, bad).0, 404);
+    };
+    let mut bad = args.clone();
+    bad["projectId"] = projects(stranger)[0]["id"].clone();
+    denied(stranger, bad.clone());
+    bad["projectId"] = list[1]["id"].clone();
+    denied(token, bad);
+    for field in ["sessionId", "requestId"] {
+        let mut bad = args.clone();
+        bad[field] = json!("unknown");
+        denied(token, bad);
+    }
+    assert_eq!(post(token, cancel, input.clone()).0, 400);
+    assert_eq!(request(addr, "GET /api/v1/cancel", token, "", "").0, 405);
+    let streams: Vec<_> = (1..12)
+        .map(|_| {
+            let mut stream = subscribe(addr, token, &args);
+            assert_eq!(stream.next().unwrap(), running);
+            stream
+        })
+        .collect();
+    assert_eq!(request(addr, &events_path(&args), token, "", "").0, 503);
+    let poll = events_path(&args).replace("/events", "/replies");
+    assert_eq!(request(addr, &poll, token, "", "").1, running);
+    let mcp = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pideck_cancel_request","arguments":args}});
+    let result = post(token, "POST /mcp", mcp).1;
+    let cancelled = &result["result"]["structuredContent"];
+    assert_eq!(cancelled["status"], "cancelled");
+    assert!(cancelled.get("text").is_none());
+    for mut stream in streams {
+        assert_eq!(&stream.next().unwrap(), cancelled);
+        assert_eq!(stream.next(), None);
+    }
+    assert_eq!(&events.next().unwrap(), cancelled);
+    assert_eq!(events.next(), None);
+    assert_eq!(&request(addr, &poll, token, "", "").1, cancelled);
+    assert_eq!(&post(token, cancel, args.clone()).1, cancelled);
+    assert_eq!(
+        &post(token, "POST /api/v1/messages", input.clone()).1,
+        cancelled
+    );
+    assert_eq!(&subscribe(addr, token, &args).next().unwrap(), cancelled);
+    input["requestId"] = json!("again");
+    assert_eq!(post(token, "POST /api/v1/messages", input).0, 410);
+    let (next, _, running) = begin(token, project, "second");
+    let mut events = subscribe(addr, token, &next);
+    assert_eq!(events.next().unwrap(), running);
+    cmd("revoke", json!({"id":writer["grants"][0]["id"]}));
+    assert_eq!(events.next(), None);
+    assert_eq!(request(addr, &events_path(&next), token, "", "").0, 401);
+    assert_eq!(post(token, cancel, next).0, 401);
+    let (stop_args, _, running) = begin(stranger, &projects(stranger)[0]["id"], "stop");
+    let mut stream = subscribe(addr, stranger, &stop_args);
+    assert_eq!(stream.next().unwrap(), running);
+    cmd("stop", json!({}));
+    assert_eq!(stream.next(), None);
 }
 
 #[test]
@@ -743,6 +919,9 @@ fn project_rechecked_between_acceptance_and_pi_prompt() {
         send("POST /api/v1/messages", &input.to_string()).1["status"],
         "running"
     );
+    let args = json!({"projectId":project,"sessionId":session,"requestId":"one"});
+    let mut events = subscribe(addr, token, &args);
+    assert_eq!(events.next().unwrap()["status"], "running");
     let deadline = std::time::Instant::now() + Duration::from_secs(8);
     while !f.0.join("started").exists() {
         assert!(std::time::Instant::now() < deadline, "mock startup timeout");
@@ -750,6 +929,7 @@ fn project_rechecked_between_acceptance_and_pi_prompt() {
     }
     f.projects("b");
     fs::remove_file(&block).unwrap();
+    assert_eq!(events.next(), None);
     let host = &manager.0.as_ref().unwrap().host;
     let writer = host
         .identify(&Sha256::digest(token.as_bytes()).into())

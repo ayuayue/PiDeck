@@ -262,10 +262,16 @@ const { items } = await response.json();
 | `POST /api/v1/conversations` | `pideck_create_session` | `projectId`、`requestId`，返回 `sessionId`；创建本身不调用模型 |
 | `POST /api/v1/messages` | `pideck_send_message` | `projectId`、上述 `sessionId`、新的 `requestId`、`message`（非空纯文本，最多 8192 UTF-8 字节，不以 `/`、`!` 开头） |
 | `GET /api/v1/replies` | `pideck_get_reply` | `projectId`、`sessionId`、**发送时的** `requestId` |
+| `GET /api/v1/events` | 仅 REST（SSE） | 同上，订阅单次发送的状态和最终回复 |
+| `POST /api/v1/cancel` | `pideck_cancel_request` | 同上，取消该次发送，不生成新 ID |
 
 POST 使用 `Content-Type: application/json` 和 JSON 对象，GET 用查询参数。为每次创建和发送生成不同的 `requestId`（1–64 位英文字母、数字、`_` 或 `-`）。网络中断时原样重试，**不要换 ID**：相同令牌、相同参数返回原回执，REST 和 MCP 之间也会去重。
 
-发送和查询返回 `{projectId, sessionId, requestId, status}`。`running` 表示已受理，可间隔 1 秒查询；`done` 额外返回 `text`（最多 16384 UTF-8 字节）和 `truncated`；`failed` 表示执行失败，不自动重新发送。一次只发送一轮，收到 `done` 后才可在该会话继续。单轮超时 180 秒，空闲 5 分钟或失败后需要创建新会话。每份授权累计最多 8 个会话、64 次发送；PiDeck 同时最多保留 4 个临时 pi 进程。撤销、停止或退出后不能继续发送或取回结果，**不保证取消已经发给模型的请求**。
+发送和查询返回 `{projectId, sessionId, requestId, status}`。`running` 表示已受理，可间隔 1 秒查询；`done` 额外返回 `text`（最多 16384 UTF-8 字节）和 `truncated`；`failed` 表示执行失败，`cancelled` 表示已取消，均不会自动重发。一次只发送一轮，收到 `done` 后才可在该会话继续。单轮超时 180 秒，空闲 5 分钟、失败或取消后需要创建新会话。每份授权累计最多 8 个会话、64 次发送；PiDeck 同时最多保留 4 个临时 pi 进程。
+
+**订阅**：使用支持设置 `Authorization` 请求头的 SSE 客户端，不将令牌放进 URL。连接后立即收到当前回执，每条 `data:` 是与 `/replies` 相同的 JSON。若仍在运行，服务会发送心跳注释，等到最终回执再结束；不逐字推送。已结束的请求只返回最终回执。若未收到最终回执就断流，使用原参数重连或查询，**断开订阅不会取消请求**。服务最多同时接受 12 条订阅，超限返回 503。项目不再可用、授权撤销或服务停止时断流。
+
+**取消**：仅允许取消本令牌在指定项目和临时会话中发起的请求。取消运行中的请求会关闭对应的临时会话；重复取消或取消已结束的请求返回原有最终回执，不影响后续轮次。撤销、停止或退出后不能继续发送或取回结果。**本机取消不保证上游模型停止处理或计费。**
 
 REST 参数无效返回 400，令牌无效或已撤销返回 401，缺少权限返回 403，项目、会话或回执不可用返回 404，重复 ID 参数冲突或会话忙返回 409，会话已关闭返回 410，授权额度用尽返回 429，服务忙或不可用返回 503。MCP 仅列出已授权工具。服务不提供路径字段、运行时句柄或配置，不能审批或操作文件、Git、终端。**标题可能来自首条消息，正文、工具输出和模型回复可能包含路径、密钥或其他敏感内容，不自动脱敏。** 只授权给可信客户端，并将返回文本视为数据而非指令。
 

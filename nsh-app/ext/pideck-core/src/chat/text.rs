@@ -10,7 +10,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 
 const TURN: Duration = Duration::from_secs(180);
 const IDLE: Duration = Duration::from_secs(300);
@@ -21,9 +21,50 @@ pub(crate) struct Reply {
     pub truncated: bool,
 }
 
+pub(crate) enum State {
+    Running,
+    Done(Reply),
+    Failed,
+    Cancelled,
+}
+
+#[derive(Clone)]
+pub(crate) struct Progress(watch::Sender<State>);
+
+impl Progress {
+    pub fn subscribe(&self) -> watch::Receiver<State> {
+        self.0.subscribe()
+    }
+
+    pub fn state(&self) -> watch::Ref<'_, State> {
+        self.0.borrow()
+    }
+
+    // The first terminal transition wins, including a reply racing cancellation.
+    fn finish(&self, next: State) -> bool {
+        self.0.send_if_modified(|state| {
+            if !matches!(state, State::Running) {
+                return false;
+            }
+            *state = next;
+            true
+        })
+    }
+
+    pub fn cancel(&self) -> bool {
+        self.finish(State::Cancelled)
+    }
+}
+
 struct Job {
     message: String,
-    result: Sender<Reply>,
+    progress: Progress,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.progress.finish(State::Failed);
+    }
 }
 
 pub(crate) struct Session {
@@ -80,10 +121,15 @@ impl Session {
         Some(Self { queue, timer })
     }
 
-    pub fn send(&self, message: String) -> Option<Receiver<Reply>> {
-        let (result, rx) = mpsc::channel();
-        self.queue.send(Job { message, result }).ok()?;
-        Some(rx)
+    pub fn send(&self, message: String) -> Option<Progress> {
+        let progress = Progress(watch::Sender::new(State::Running));
+        self.queue
+            .send(Job {
+                message,
+                progress: progress.clone(),
+            })
+            .ok()?;
+        Some(progress)
     }
 }
 
@@ -180,7 +226,10 @@ impl Rpc {
             let job = jobs.recv_timeout(IDLE).ok()?;
             clock.send(Some(TURN)).ok()?;
             let cfg = network::load(state).ok()?;
-            if route.stale(&cfg, &cfg.pi_scope(provider, None)) || !allowed() {
+            if route.stale(&cfg, &cfg.pi_scope(provider, None))
+                || !allowed()
+                || !matches!(*job.progress.state(), State::Running)
+            {
                 return None;
             }
             let id = sequence.to_string();
@@ -208,7 +257,7 @@ impl Rpc {
                 }
             }
             clock.send(Some(IDLE)).ok()?;
-            job.result.send(reply?).ok()?;
+            job.progress.finish(State::Done(reply?));
         }
         None
     }

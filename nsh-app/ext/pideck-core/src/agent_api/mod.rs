@@ -18,7 +18,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     thread::JoinHandle,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, oneshot};
 
 fn local_project(p: &ProjectEntry) -> bool {
     p.kind == "local" && p.environment == "native" && Path::new(&p.path).is_dir()
@@ -110,6 +110,7 @@ struct Host {
     state: PathBuf,
     authority: String,
     grants: Mutex<Vec<Arc<Grant>>>,
+    streams: Arc<Semaphore>,
 }
 
 impl Host {
@@ -144,6 +145,8 @@ impl Service {
                 .map_err(|_| "无法读取监听地址")?
                 .to_string(),
             grants: Mutex::default(),
+            // Keep connection slots available for cancellation and polling.
+            streams: Arc::new(Semaphore::new(12)),
         });
         let (stop, rx) = oneshot::channel();
         let server = http::listen(listener, host.clone(), rx)?;

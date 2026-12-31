@@ -247,7 +247,7 @@ impl Host {
         op: &str,
         args: Value,
     ) -> Result<Value, &'static str> {
-        if matches!(op, "create" | "send" | "reply") {
+        if matches!(op, "create" | "send" | "reply" | "cancel") {
             return self.conversation(grant, op, args);
         }
         if op == "history" && !grant.read_history {
