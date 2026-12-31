@@ -48,7 +48,7 @@ import { ScheduleDialog } from "./ScheduleDialog";
 import { copy as scheduleCopy } from "./schedules";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
-import { CONTROL, GAP, RADIUS, SPACE, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
+import { CONTROL, GAP, LAYOUT, RADIUS, SPACE, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import { AddProjectDialog, GroupDialog, ProjectDialog } from "./WorkspaceDialogs";
 import { type SessionIndicatorState, type WorkspaceScope } from "./workbench";
 import type { Workbench } from "./workbench";
@@ -268,7 +268,7 @@ function SessionRow(props: {
         style={{
           flex: 1,
           minWidth: 0,
-          paddingHorizontal: props.compact ? SPACE.sm : SPACE.md,
+          paddingHorizontal: SPACE.sm,
           paddingVertical: props.compact ? SPACE.xs : SPACE.sm,
           gap: GAP.tight,
         }}
@@ -1022,16 +1022,16 @@ function ActivityContent(props: {
   return (
     <View style={{ paddingBottom: SPACE.sm }}>
       <SectionLabel p={p} label={tr("运行中")} count={runningItems().length} />
-      <View style={{ paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs, gap: GAP.group }}>
-        <If
-          when={runningItems().length > 0}
-          else={<EmptyHint p={p} text="当前没有运行中的会话。运行中的会话会留在后台，并显示在这里。" />}
-        >
+      <If
+        when={runningItems().length > 0}
+        else={<EmptyHint p={p} text="当前没有运行中的会话。运行中的会话会留在后台，并显示在这里。" />}
+      >
+        <View style={{ paddingHorizontal: SPACE.md, paddingBottom: SPACE.xs, gap: GAP.group }}>
           <Each of={runningItems()} key={(item) => `${item.key}:${item.statusText}:${item.sub}`}>
             {(getItem) => <RunningCard p={p} item={getItem()} />}
           </Each>
-        </If>
-      </View>
+        </View>
+      </If>
 
       <SectionLabel p={p} label={tr("最近历史")} count={recentTotal()} />
       <If when={groups().length === 0}>
@@ -1409,7 +1409,7 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
             flexDirection: "row",
             alignItems: "center",
             gap: GAP.tight,
-            paddingLeft: SPACE.sm,
+            paddingLeft: SPACE.xs,
             paddingRight: SPACE.xs,
             paddingVertical: SPACE.sm,
           }}
@@ -1510,7 +1510,7 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
           <View
             style={{
               marginLeft: SPACE.xl,
-              paddingLeft: SPACE.md,
+              paddingLeft: SPACE.xs,
               borderLeftWidth: 1,
               borderLeftColor: p.hairline,
             }}
@@ -1592,7 +1592,7 @@ function ProjectGroupSection(props: {
   const list = createProjectList(wb, props.groupId);
   const members = list.items;
   return (
-    <View style={{ paddingHorizontal: SPACE.sm }}>
+    <View style={{ paddingHorizontal: SPACE.md }}>
       <View
         style={{
           flexDirection: "row",
@@ -1622,7 +1622,7 @@ function ProjectGroupSection(props: {
             alignItems: "center",
             gap: GAP.tight,
             paddingVertical: SPACE.xs,
-            paddingHorizontal: SPACE.xs,
+            paddingRight: SPACE.xs,
           }}
         >
           <Icon
@@ -1779,7 +1779,7 @@ function ProjectsContent(props: {
       <If when={ungrouped().length === 0 && groups().length > 0}>
         <EmptyHint p={p} text="所有项目目录都已在分组中。" />
       </If>
-      <View style={{ paddingHorizontal: SPACE.sm, gap: GAP.related }}>
+      <View style={{ paddingHorizontal: SPACE.md, gap: GAP.related }}>
         <ProjectRows wb={wb} p={p} list={list} now={props.now} expandedSubagentIds={props.expandedSubagentIds} />
       </View>
 
@@ -1934,11 +1934,12 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
       }}
     >
       {/* 全局会话搜索：标题、模型或内容索引 */}
-      <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.md, paddingBottom: SPACE.sm }}>
+      <View style={{ height: LAYOUT.workspaceTabsHeight, justifyContent: "center", paddingHorizontal: SPACE.md }}>
         <View
+          testID="sidebar-search"
           style={{
-            height: 32,
-            borderRadius: 8,
+            height: CONTROL.md,
+            borderRadius: RADIUS.control,
             borderCurve: "continuous",
             borderWidth: 1,
             borderColor: searchActive() ? p.hairlineStrong : "transparent",

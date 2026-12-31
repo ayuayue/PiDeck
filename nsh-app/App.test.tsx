@@ -32,6 +32,11 @@ test("间距遵循 4 点网格，从组内到分区逐级增大", () => {
   for (let i = 1; i < levels.length; i++) expect(levels[i]).toBeGreaterThan(levels[i - 1]);
 });
 
+// Windows 分数缩放会让逻辑坐标带浮点尾差（如 12.0000076）。
+function expectPoint(actual: number, expected: number) {
+  expect(Math.abs(actual - expected)).toBeLessThan(0.001);
+}
+
 test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并排", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitFor("label:继续最近会话");
@@ -43,23 +48,32 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
     const quick = app.layout("label:侧栏新建会话");
     const schedule = app.layout("label:定时任务");
     if (!quick || !schedule) throw new Error("缺少侧栏操作入口");
+    const brand = app.layout("label:回到项目总览");
+    const search = app.layout("id:sidebar-search");
+    const tab = app.layout("text:项目总览");
+    if (!brand || !search || !tab) throw new Error("缺少品牌、搜索框或总览标签");
+    expect(brand.x).toBe(search.x);
+    expect(search.x).toBe(quick.x);
+    expect(Math.abs(search.y + search.height / 2 - (tab.y + tab.height / 2))).toBeLessThanOrEqual(1);
     expect(quick.x).toBe(schedule.x);
     expect(quick.y + quick.height).toBe(schedule.y);
     const hint = app.layout("text:在当前项目使用 pi");
     const recent = app.layout("text:最近会话");
     if (!title || !hint || !recent) throw new Error("缺少入口文案或最近会话分区");
-    expect(hint.y - (title.y + title.height)).toBe(GAP.tight);
-    expect(recent.y - (resume.y + resume.height)).toBe(GAP.block);
-    expect(create.width).toBe(resume.width);
+    expectPoint(hint.y - (title.y + title.height), GAP.tight);
+    expectPoint(recent.y - (resume.y + resume.height), GAP.block);
+    // 并排时 125% 缩放下 708 点对应 885 像素，均分后两侧会相差一个物理像素。
+    if (create.y === resume.y) expect(Math.abs(create.width - resume.width)).toBeLessThan(1);
+    else expectPoint(create.width, resume.width);
     return { create, resume };
   };
   const narrow = actions();
   expect(narrow.create.x).toBe(narrow.resume.x);
-  expect(narrow.resume.y - (narrow.create.y + narrow.create.height)).toBe(GAP.group);
+  expectPoint(narrow.resume.y - (narrow.create.y + narrow.create.height), GAP.group);
   await app.setViewport(1440, 900);
   const wide = actions();
   expect(wide.create.y).toBe(wide.resume.y);
-  expect(wide.resume.x - (wide.create.x + wide.create.width)).toBe(GAP.group);
+  expectPoint(wide.resume.x - (wide.create.x + wide.create.width), GAP.group);
 });
 
 test("输入工具栏与底部上下文条在窄宽往返时保持控件分组，发送按钮、Git 分支与用量不被挤出", async () => {
@@ -141,6 +155,11 @@ test("右侧抽屉默认选中上下文并排在首列，窄态下关闭按钮�
   if (!contextTab || !filesTab || !gitTab || !terminalTab || !closeBtn) {
     throw new Error("缺少抽屉标签或关闭按钮");
   }
+  const search = app.layout("id:sidebar-search");
+  if (!search) throw new Error("缺少侧栏搜索框");
+  for (const tab of [contextTab, filesTab, gitTab, terminalTab, closeBtn]) {
+    expect(Math.abs(tab.y + tab.height / 2 - (search.y + search.height / 2))).toBeLessThanOrEqual(1);
+  }
   expect(contextTab.x).toBeLessThan(filesTab.x);
   expect(filesTab.x).toBeLessThan(gitTab.x);
   expect(gitTab.x).toBeLessThan(terminalTab.x);
@@ -153,6 +172,27 @@ test("右侧抽屉默认选中上下文并排在首列，窄态下关闭按钮�
   expect(settingsBtn.y).toBeGreaterThan(560);
   expect(themeBtn.x + themeBtn.width).toBeLessThanOrEqual(settingsBtn.x);
   expect(settingsBtn.x + settingsBtn.width).toBeLessThanOrEqual(260);
+});
+
+test("设置分类和内容共用标题基线，切换分类不改变导航列", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1120, height: 768, platform: "windows" });
+  await app.press("label:打开设置");
+  await app.waitFor("id:settings-rail-header");
+  const rail = app.layout("id:settings-rail-header");
+  const start = app.layout("label:设置分类 通用");
+  if (!rail || !start) throw new Error("缺少设置导航");
+  for (const name of ["通用", "MCP 与扩展", "关于"]) {
+    const selector = "label:设置分类 " + name;
+    await app.press(selector);
+    await app.waitFor("id:settings-page-header >> text:" + name);
+    const tab = app.layout(selector);
+    const header = app.layout("id:settings-page-header");
+    if (!tab || !header) throw new Error("缺少设置分类或标题：" + name);
+    expectPoint(header.y, rail.y);
+    expectPoint(header.height, rail.height);
+    expectPoint(tab.x, start.x);
+    expectPoint(tab.height, start.height);
+  }
 });
 
 test("formats relative time, durations and path tails", () => {
@@ -274,8 +314,8 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   const quickReply = app.layout("label:快捷回复：看预览");
   if (!reply || !copy || !quickReply) throw new Error("缺少第二轮回复或操作栏");
   // 正文、复制操作栏、快捷回复分三行，相邻两行均使用同一间距。
-  expect(copy.y - reply.y - reply.height).toBe(GAP.related);
-  expect(quickReply.y - copy.y - copy.height).toBe(GAP.related);
+  expectPoint(copy.y - reply.y - reply.height, GAP.related);
+  expectPoint(quickReply.y - copy.y - copy.height, GAP.related);
   await app.press("label:执行过程 已思考 · 读取文件 1 · 运行命令 1");
   await app.waitUntil(() => app.shows("读取文件"));
   await app.press("读取文件");

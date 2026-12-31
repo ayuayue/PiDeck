@@ -2,8 +2,7 @@ import { tr } from './i18n';
 import { effect, Image, keymap, linkedSignal, signal, Text, View } from "nsh";
 import { Button, ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import type { AgentApiPending } from "./api";
-import markDark from "../assets/pideck-mark-dark.svg";
-import markLight from "../assets/pideck-mark-light.svg";
+import appIcon from "../assets/pideck-app-icon.png";
 import { Icon } from "./icon";
 import {
   Columns2,
@@ -296,7 +295,6 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
             alignItems: "center",
             gap: GAP.tight,
             paddingHorizontal: SPACE.xs,
-            marginLeft: -SPACE.xs,
             borderRadius: RADIUS.control,
             borderCurve: "continuous",
             flexShrink: 0,
@@ -306,8 +304,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
           activeStyle={{ backgroundColor: p.ashActive }}
         >
           <Image
-            src={scheme === "dark" ? markDark : markLight}
-            style={{ width: 18, height: 18, objectFit: "contain", flexShrink: 0 }}
+            src={appIcon}
+            style={{ width: 22, height: 22, objectFit: "contain", flexShrink: 0 }}
           />
           <Text
             style={{

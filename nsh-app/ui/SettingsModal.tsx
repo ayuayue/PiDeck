@@ -5,8 +5,7 @@ import { Dialog, Input, Progress, Tab, Tabs } from "nsh/base";
 import { Toggle } from "./SettingsToggle";
 import { ComputerSettings } from "./ComputerUse";
 import { Application, FileDialog } from "nsh/desktop";
-import markDark from "../assets/pideck-mark-dark.svg";
-import markLight from "../assets/pideck-mark-light.svg";
+import appIcon from "../assets/pideck-app-icon.png";
 import { Icon } from "./icon";
 import {
   Archive,
@@ -885,6 +884,16 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   };
   const noticeFg = () => (notice()?.tone === "danger" ? p.danger : notice()?.tone === "info" ? p.info : p.success);
   const noticeBg = () => (notice()?.tone === "danger" ? p.dangerBg : notice()?.tone === "info" ? "rgba(29,78,216,0.08)" : p.successBg);
+  const headerStyle = {
+    paddingHorizontal: SPACE.xl,
+    paddingVertical: SPACE.panel,
+    flexShrink: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: GAP.related,
+    borderBottomWidth: 1,
+    borderBottomColor: p.hairline,
+  } as const;
 
   return (
     <>
@@ -908,16 +917,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             backgroundColor: p.rail,
             borderRightWidth: 1,
             borderRightColor: p.hairline,
-            paddingVertical: SPACE.xl,
-            paddingHorizontal: SPACE.lg,
+            paddingBottom: SPACE.lg,
             flexDirection: "column",
           }}
         >
-          <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: SPACE.md, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+          <View testID="settings-rail-header" style={headerStyle}>
             <View
               style={{
-                width: 28,
-                height: 28,
+                width: CONTROL.sm,
+                height: CONTROL.sm,
                 borderRadius: 8,
                 alignItems: "center",
                 justifyContent: "center",
@@ -934,7 +942,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck</Text>
             </View>
           </View>
-          <Scroll style={{ flex: 1, minHeight: 0 }}>
+          <Scroll style={{ flex: 1, minHeight: 0, marginHorizontal: SPACE.lg, marginVertical: SPACE.sm }}>
           <Tabs
             orientation="vertical"
             accessibilityLabel={tr("设置分类")}
@@ -974,7 +982,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   hoverStyle={{ backgroundColor: selected() ? "transparent" : p.ashHover }}
                   activeStyle={{ backgroundColor: p.ashActive }}
                 >
-                  <Icon icon={item.icon} size={14} style={{ color: selected() ? p.inkStrong : p.graphite }} />
+                  <View style={{ width: CONTROL.sm, alignItems: "center" }}>
+                    <Icon icon={item.icon} size={14} style={{ color: selected() ? p.inkStrong : p.graphite }} />
+                  </View>
                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: selected() ? 600 : 500, color: selected() ? p.inkStrong : p.slate }}>
                     {tr(item.label)}
                   </Text>
@@ -983,7 +993,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             })}
           </Tabs>
           </Scroll>
-          <View style={{ paddingHorizontal: SPACE.sm, gap: GAP.tight }}>
+          <View style={{ paddingHorizontal: SPACE.xl, gap: GAP.tight }}>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
               v{wb.info()?.version ?? "0.1.0"} · {tr("旧版数据只读")}
             </Text>
@@ -993,18 +1003,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
         {/* 右侧内容 */}
         <View style={{ flex: 1, minWidth: 0, flexDirection: "column", backgroundColor: p.canvas, opacity: categoryOpacity }}>
-          <View
-            style={{
-              paddingTop: SPACE.xl, paddingBottom: SPACE.lg,
-              flexShrink: 0,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: GAP.group,
-              paddingHorizontal: SPACE.xl,
-              borderBottomWidth: 1,
-              borderBottomColor: p.hairline,
-            }}
-          >
+          <View testID="settings-page-header" style={headerStyle}>
             <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
               <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>{tr(activeCategory().title)}</Text>
               <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>{tr(activeCategory().subtitle)}</Text>
@@ -3340,9 +3339,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             <Scroll style={{ flex: 1, minHeight: 0 }}>
               <View style={SETTINGS_PAGE}>
                 <Card p={p} style={{ padding: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.group }}>
-                  <View style={{ width: 40, height: 40, borderRadius: 11, backgroundColor: p.canvasRaised, borderWidth: 1, borderColor: p.hairline, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    <Image src={scheme === "dark" ? markDark : markLight} style={{ width: 22, height: 22, objectFit: "contain" }} />
-                  </View>
+                  <Image src={appIcon} style={{ width: 40, height: 40, objectFit: "contain", flexShrink: 0 }} />
                   <View style={{ flex: 1, gap: GAP.tight }}>
                     <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck</Text>
                     <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>{tr("版本 %{version}", { version: wb.info()?.version ?? "0.1.0" })}</Text>

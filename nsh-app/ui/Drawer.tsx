@@ -36,7 +36,7 @@ import { computerActive, ComputerPanel } from "./ComputerUse";
 import { ContextTab } from "./ContextPanel";
 import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, tailPath } from "./theme";
+import { GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, tailPath } from "./theme";
 import { fileManagerAction, type DrawerTab, type Workbench } from "./workbench";
 import { IconButton, Pill, Spinner, tip } from "./widgets";
 
@@ -501,7 +501,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
           <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
             <View
               style={{
-                height: 38,
+                height: LAYOUT.drawerToolbarHeight,
                 flexShrink: 0,
                 flexDirection: "row",
                 alignItems: "center",
@@ -662,7 +662,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
             {/* 预览头部 */}
             <View
               style={{
-                height: 42,
+                height: LAYOUT.drawerToolbarHeight,
                 flexShrink: 0,
                 flexDirection: "row",
                 alignItems: "center",
@@ -826,12 +826,12 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
       {/* 终端标签栏 */}
       <View
         style={{
-          height: 34,
+          height: LAYOUT.drawerToolbarHeight,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
           gap: GAP.group,
-          paddingHorizontal: SPACE.xs,
+          paddingHorizontal: SPACE.md,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}
@@ -1232,7 +1232,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
     >
       <View
         style={{
-          height: 48,
+          height: LAYOUT.workspaceTabsHeight,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -1247,7 +1247,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
           orientation="horizontal"
           accessibilityLabel={tr("抽屉标签")}
           indicatorStyle={{ height: 1.5, backgroundColor: p.inkStrong, bottom: 0, borderRadius: 999 }}
-          style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "stretch", height: 48 }}
+          style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "stretch", height: LAYOUT.workspaceTabsHeight }}
         >
           <Each of={showComputer() ? withComputer : tabs} key={(item) => item.id}>
             {(item) => {
@@ -1257,8 +1257,8 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                   selected={selected()}
                   onPress={() => wb.setDrawerTab(item().id)}
                   style={{
-                    height: 48,
-                    flexGrow: 1,
+                    height: LAYOUT.workspaceTabsHeight,
+                    flex: 1,
                     flexDirection: "row",
                     alignItems: "center",
                     paddingHorizontal: SPACE.xs,

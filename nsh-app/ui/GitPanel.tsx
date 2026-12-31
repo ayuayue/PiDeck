@@ -29,7 +29,7 @@ import {
 import type { GitCommitFile, GitCommitSummary, GitFile } from "./api";
 import { buildGitFileTree, formatCommitDateTime, splitDirAndName, visibleGitRows, type GitRow } from "./gitTree";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TABULAR_NUMS, relTime } from "./theme";
+import { GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TABULAR_NUMS, relTime } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
 
@@ -1528,12 +1528,13 @@ function GitList(props: { wb: Workbench; p: Palette }) {
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
       <View
         style={{
-          height: 36,
+          height: LAYOUT.drawerToolbarHeight,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
           gap: GAP.related,
-          paddingHorizontal: SPACE.md,
+          paddingLeft: SPACE.xs,
+          paddingRight: SPACE.md,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}

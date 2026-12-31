@@ -23,6 +23,8 @@ export const GAP = {
 
 export const LAYOUT = {
   titleBarHeight: 42,
+  workspaceTabsHeight: 48,
+  drawerToolbarHeight: 40,
   contentMax: 720,
   contentWide: 960,
   sessionTabWidths: {

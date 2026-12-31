@@ -24,7 +24,7 @@ import type { Project, Session } from "./api";
 import { AcpToolLogo } from "./BackendPicker";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import { draftTabProject } from "./sessionTabs";
 import type { Workbench } from "./workbench";
 import { Dot, Spinner, tip } from "./widgets";
@@ -658,7 +658,7 @@ export function SessionTabsBar(props: {
   return (
     <View
       style={{
-        height: 48,
+        height: LAYOUT.workspaceTabsHeight,
         flexShrink: 0,
         flexDirection: "row",
         alignItems: "center",
@@ -678,7 +678,7 @@ export function SessionTabsBar(props: {
             flexDirection: "row",
             alignItems: "center",
             gap: GAP.related,
-            height: 48,
+            height: LAYOUT.workspaceTabsHeight,
             paddingLeft: SPACE.sm,
             paddingRight: SPACE.sm,
           }}
