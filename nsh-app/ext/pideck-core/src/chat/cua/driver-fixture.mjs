@@ -59,6 +59,7 @@ for await (const chunk of process.stdin) {
       if (existsSync('multi')) assert.equal(city, '杭州');
       assert.equal(saved, false);
       saved = true;
+      if (existsSync('form-dialog')) dialog = true;
       frame(3, id, { did: 'pressed' });
     } else if (command.do === 'type') {
       if (command.ref === 'e3') {
@@ -87,7 +88,10 @@ for await (const chunk of process.stdin) {
       if (existsSync('form') && elements.length) {
         if (existsSync('edited')) elements[0].value = 'Edited';
         if (existsSync('multi')) elements.push({ role: 'TextField', ref: 'e3', label: 'City', value: city, at: [10, 440, 120, 32] });
-        elements.push({ role: 'Button', ref: 'e2', label: saved ? 'Saved' : 'Submit', at: [10, 450, 120, 32] });
+        elements.push({ role: 'Button', ref: 'e2', label: 'Submit', at: [10, 450, 120, 32] });
+        if (saved || existsSync('old-notice')) {
+          elements.push({ role: 'Text', ref: 'e4', label: existsSync('save-error') ? '保存失败' : 'Saved' });
+        }
       }
       if (loading) loading--;
       if (command.window === 8 && existsSync('dialog-after-read')) dialog = true;

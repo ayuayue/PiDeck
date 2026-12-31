@@ -515,6 +515,19 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(state["recent"][1]["outcome"], "读回不同");
     assert!(!state["recent"].to_string().contains("杭州"));
 
+    fs::remove_file(dir.join("multi")).unwrap();
+    fs::remove_file(dir.join("reset-name")).unwrap();
+    for scenario in ["save-error", "old-notice", "form-dialog"] {
+        fs::write(dir.join(scenario), "").unwrap();
+        send(scenario);
+        fill();
+        let pending = wait(true)["pending"].clone();
+        assert!(pending["detail"].as_str().unwrap().contains("Submit"));
+        control("allow", &pending["id"]).unwrap();
+        wait(false);
+        fs::remove_file(dir.join(scenario)).unwrap();
+    }
+
     // A persistence error must not leave tools or old approvals usable in memory.
     global(true);
     assert_eq!(other.snapshot(), json!({"enabled":false}));
@@ -532,7 +545,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 162];
+    let mut expected = [10; 189];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -595,6 +608,18 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(report[144]["waitStatus"], "matched");
     assert_eq!(report[153]["stale"], true);
     assert_eq!(report[161]["blocked"], true);
+    for i in [119, 144] {
+        assert_eq!(report[i]["form"], "successHint");
+    }
+    assert_eq!(report[168]["form"], "errorHint");
+    assert_eq!(report[168]["waitStatus"], "interrupted");
+    assert_eq!(report[176]["form"], "unknown");
+    assert_eq!(report[185]["popup"], true);
+    assert_eq!(report[186]["refreshed"], true);
+    assert_eq!(report[187]["form"], "unknown");
+    for i in [169, 178, 188] {
+        assert_eq!(report[i]["duplicate"], true);
+    }
     // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
@@ -630,7 +655,10 @@ fn pi_approval_and_image_roundtrip() {
             "apps\ntree\napps\ntree\npress\napps\ntree\n",
             "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\ntype\napps\ntree\n",
             "apps\ntree\napps\ntree\n",
-            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\ntype\napps\ntree\n"
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\ntype\napps\ntree\n",
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\npress\napps\ntree\n",
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\npress\napps\ntree\napps\n",
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\npress\napps\napps\napps\ntree\n"
         )
     );
 }

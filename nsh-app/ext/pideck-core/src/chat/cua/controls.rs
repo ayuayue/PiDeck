@@ -727,6 +727,20 @@ mod tests {
 }
 
 impl Check {
+    pub(super) fn submission(
+        &self,
+        command: &Value,
+        identity: &Value,
+        tree: &Value,
+    ) -> Option<super::submission::Submission> {
+        self.verified.as_ref()?;
+        if command["do"] != "press" {
+            return None;
+        }
+        let button = unique_control(tree, &command["ref"])?;
+        super::submission::Submission::capture(identity, &self.query, button, tree)
+    }
+
     pub(super) fn verify(
         &self,
         command: &Value,

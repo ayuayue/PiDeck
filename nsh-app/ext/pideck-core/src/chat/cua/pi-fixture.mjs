@@ -36,7 +36,10 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['apps'], read, fill, submit, read, submit, ['apps'], ['key', { window: 7, key: 'Enter' }], null,
   ['apps'], read, fill, read, city, read, read, submit, ['tree', { window: 7, waitForLabel: 'Saved' }], null,
   ['apps'], read, fill, read, city, read, read, submit, null,
-  ['apps'], read, fill, read, city, read, submit, null];
+  ['apps'], read, fill, read, city, read, submit, null,
+  ['apps'], read, fill, read, submit, ['tree', { window: 7, waitForLabel: 'Saved' }], submit, null,
+  ['apps'], read, fill, read, submit, read, ['apps'], ['key', { window: 7, key: 'Enter' }], null,
+  ['apps'], read, fill, read, submit, read, ['apps'], read, submit, null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -57,6 +60,8 @@ const server = createServer(async (req, res) => {
     needsRead: latest.includes('请先重新读取原窗口'),
     blocked: latest.includes('输入未通过核对'),
     waitStatus: tree?.waitStatus,
+    form: tree?.formObservation,
+    duplicate: messages.at(-1).content?.includes('不要重复提交') === true,
     scrollObservation: tree?.scrollObservation,
     y: control?.at[1],
     needsShot: latest.includes('请先获取同一窗口的新截图'),

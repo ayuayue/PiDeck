@@ -20,6 +20,7 @@ mod overlay;
 mod overlay_state;
 mod policy;
 mod preference;
+mod submission;
 pub use apps::computer_apps;
 use overlay_state::{OverlayPalette, disable_runtime, overlay_snapshot};
 use policy::{Policy, Rule};
@@ -111,6 +112,8 @@ pub(super) struct Session {
     driver: Option<Driver>,
     apps: Value,
     slow_window: Option<u64>,
+    // Turn-scoped: refreshing the app list must not permit a second submission.
+    submitted: Option<submission::Submission>,
     controls: Option<controls::Snapshot>,
     replacement: Option<controls::Replacement>,
     // Only a matching read can lift this restriction. Relisting must not reset it.
@@ -521,6 +524,7 @@ fn valid_caption(identity: &Value) -> bool {
 struct Action {
     known_windows: HashSet<u64>,
     wait: Option<controls::Wait>,
+    submission: Option<submission::Submission>,
     repeat_tree: bool,
     command: Value,
     prompt: Value,
@@ -863,6 +867,7 @@ fn run(
                 // The window can be minimized or disabled while controls are being read.
                 action.verify_native(identity)?;
                 check.verify(&action.command, &identity["title"], &tree)?;
+                action.submission = check.submission(&action.command, identity, &tree);
             }
         }
 
@@ -895,12 +900,24 @@ fn run(
             {
                 return Err(WINDOW_CHANGED.into());
             }
+            if let Some(obj) = result.as_object_mut() {
+                obj.remove("formObservation");
+            }
+            let observation = action
+                .submission
+                .as_ref()
+                .map(|form| form.observe(identity, &action.command, &result));
+            if let Some(hint) = observation {
+                result["formObservation"] = json!(hint);
+            }
+            let interrupted = observation == Some("errorHint");
             // Only a repeat-authorized read can wait for loading. Never replay an action.
             let pending = match &action.wait {
                 Some(wait) => !wait.matched(&result, &mut previous_absence),
                 None => result["elements"].as_array().is_some_and(Vec::is_empty),
             };
             if pending
+                && !interrupted
                 && action.repeat_tree
                 && let Some(delay) = retries.next()
                 && since.elapsed() + delay <= budget
@@ -911,7 +928,9 @@ fn run(
                 continue;
             }
             if action.wait.is_some() {
-                result["waitStatus"] = json!(if !pending {
+                result["waitStatus"] = json!(if interrupted {
+                    "interrupted"
+                } else if !pending {
                     "matched"
                 } else if action.repeat_tree {
                     "timedOut"
@@ -1023,6 +1042,14 @@ pub(super) fn handle(
         if session.job.is_some() {
             return Err("请等待上一项电脑操作结束".into());
         }
+        if session.submitted.is_some()
+            && !matches!(
+                request["verb"].as_str(),
+                Some("tree" | "apps" | "status" | "screenshot")
+            )
+        {
+            return Err("已发出表单操作，本轮只能查看结果。不要重复提交，请核对后告知用户".into());
+        }
         if session.input_unverified && request["verb"] != "tree" {
             if session.replacement.is_some() {
                 return Err("请先重新读取原窗口，使用相同筛选条件核对输入，不要重复输入".into());
@@ -1037,6 +1064,9 @@ pub(super) fn handle(
         // A preview may outlive a turn, but targeting data is single-use, even on rejection.
         let shot = session.shot.take();
         let mut action = prepare(&request, &session.apps)?;
+        if action.command["do"] == "tree" {
+            action.submission = session.submitted.clone();
+        }
         if action.command["do"] == "click" {
             let shot = shot.ok_or("请先获取同一窗口的新截图，再确认点击位置")?;
             let (preview_id, _) = session.preview.as_ref().ok_or(WINDOW_CHANGED)?;
@@ -1271,6 +1301,9 @@ pub(super) fn handle(
                         session.clear_targets();
                         session.apps = local_apps;
                     }
+                    if verb == "press" && action.submission.is_some() {
+                        session.submitted = action.submission;
+                    }
                     session.scroll_check = scroll_check;
                     session.slow_window =
                         if matches!(verb, "press" | "key") && value["slow"] == true {
@@ -1298,6 +1331,11 @@ pub(super) fn handle(
                 }
                 Err(error) => {
                     if matches!(error.as_str(), NEW_WINDOW | WINDOW_CHANGED | OFFSCREEN) {
+                        if error == NEW_WINDOW
+                            && let Some(form) = &mut session.submitted
+                        {
+                            form.interrupt();
+                        }
                         // No action was sent. Require a fresh apps request; do not transfer grants.
                         session.clear_targets();
                         session.driver = driver;
