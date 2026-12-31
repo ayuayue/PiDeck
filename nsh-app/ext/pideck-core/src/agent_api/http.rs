@@ -1,5 +1,5 @@
 //! Loopback only. No browser CORS, device cookies, URL credentials or desktop routes.
-use super::{Host, mcp, query};
+use super::{Host, conversations, mcp, query};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{
     Method, Request, Response,
@@ -54,7 +54,7 @@ fn params(raw: &str) -> Result<Value, u16> {
             "offset" | "limit" | "beforeIndex" => {
                 json!(value.parse::<usize>().map_err(|_| 400u16)?)
             }
-            "projectId" | "sessionId" | "query" => Value::String(value.into_owned()),
+            "projectId" | "sessionId" | "query" | "requestId" => Value::String(value.into_owned()),
             _ => return Err(400),
         };
         if args.insert(key.into_owned(), value).is_some() {
@@ -90,13 +90,24 @@ async fn handle(
     let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
     host.identify(&digest).ok_or(401u16)?;
     let permit = workers.try_acquire_owned().map_err(|_| 503u16)?;
-    let path = req.uri().path();
-    let (op, args) = if path == "/mcp" {
-        if req.method() != Method::POST {
-            return Ok(method("POST"));
-        }
+    let (op, method_name) = match req.uri().path() {
+        "/mcp" => (None, "POST"),
+        "/api/v1/conversations" => (Some("create"), "POST"),
+        "/api/v1/messages" => (Some("send"), "POST"),
+        "/api/v1/replies" => (Some("reply"), "GET"),
+        "/api/v1/projects" => (Some("projects"), "GET"),
+        "/api/v1/sessions" => (Some("sessions"), "GET"),
+        "/api/v1/tasks" => (Some("tasks"), "GET"),
+        "/api/v1/history" => (Some("history"), "GET"),
+        _ => return Err(404),
+    };
+    if req.method() != method_name {
+        return Ok(method(method_name));
+    }
+    let args = if req.method() == Method::POST {
         if req.uri().query().is_some()
-            || (headers.contains_key("mcp-protocol-version")
+            || (op.is_none()
+                && headers.contains_key("mcp-protocol-version")
                 && !matches!(
                     one("mcp-protocol-version"),
                     Some("2025-03-26" | "2025-06-18" | "2025-11-25")
@@ -136,24 +147,17 @@ async fn handle(
         .map_err(|_| 413u16)?
         .to_bytes();
         let Ok(message) = serde_json::from_slice(&bytes) else {
+            if op.is_some() {
+                return Err(400);
+            }
             return Ok(reply(
                 400,
                 json!({"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}),
             ));
         };
-        (None, message)
+        message
     } else {
-        let op = match path {
-            "/api/v1/projects" => "projects",
-            "/api/v1/sessions" => "sessions",
-            "/api/v1/tasks" => "tasks",
-            "/api/v1/history" => "history",
-            _ => return Err(404),
-        };
-        if req.method() != Method::GET {
-            return Ok(method("GET"));
-        }
-        (Some(op), params(req.uri().query().unwrap_or_default())?)
+        params(req.uri().query().unwrap_or_default())?
     };
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -165,7 +169,10 @@ async fn handle(
                 Err(msg) => reply(
                     match msg {
                         query::INVALID => 400,
-                        query::FORBIDDEN => 403,
+                        query::FORBIDDEN | conversations::DENIED => 403,
+                        conversations::CONFLICT => 409,
+                        conversations::CLOSED => 410,
+                        conversations::LIMIT => 429,
                         query::MISSING | query::NO_HISTORY => 404,
                         _ => 503,
                     },
@@ -173,7 +180,12 @@ async fn handle(
                 ),
             }
         } else {
-            match mcp::handle(args, grant.read_history, query) {
+            match mcp::handle(
+                args,
+                grant.read_history,
+                grant.conversations.is_some(),
+                query,
+            ) {
                 Some(data) => reply(200, data),
                 None => reply(202, Value::Null),
             }

@@ -1,5 +1,6 @@
 //! Ephemeral, desktop-controlled grants. Neither the mobile listener nor the agent
 //! listener can invoke the desktop control plane.
+mod conversations;
 mod http;
 mod mcp;
 mod query;
@@ -36,6 +37,7 @@ struct Grant {
     projects: BTreeMap<String, Binding>,
     read_history: bool,
     include_tool_output: bool,
+    conversations: Option<Mutex<conversations::Book>>,
 }
 
 impl Grant {
@@ -96,6 +98,7 @@ impl Grant {
                 projects,
                 read_history,
                 include_tool_output,
+                conversations: flag("sendMessages")?.then(Mutex::default),
             },
             token,
         ))
@@ -230,7 +233,8 @@ impl Manager {
                 .map(|g| {
                     json!({
                         "id":g.id,"name":g.name,"projectIds":g.projects.keys().collect::<Vec<_>>(),
-                        "readHistory":g.read_history,"includeToolOutput":g.include_tool_output
+                        "readHistory":g.read_history,"includeToolOutput":g.include_tool_output,
+                        "sendMessages":g.conversations.is_some()
                     })
                 })
                 .collect(),

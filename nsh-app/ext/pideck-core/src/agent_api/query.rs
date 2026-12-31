@@ -216,13 +216,40 @@ fn history_page(
     Ok(json!({"projectId":binding.public_id,"sessionId":id,"items":items,"nextBeforeIndex":next}))
 }
 
+impl Grant {
+    pub(super) fn binding(&self, public_id: &str) -> Result<(&String, &Binding), &'static str> {
+        self.projects
+            .iter()
+            .find(|(_, b)| b.public_id == public_id)
+            .ok_or(MISSING)
+    }
+
+    pub(super) fn catalog<'a>(
+        &self,
+        host: &'a Host,
+        project: Option<&str>,
+    ) -> Result<Catalog<'a>, &'static str> {
+        let catalog = Catalog::load(&host.root, &host.state, |p| {
+            project.is_none_or(|id| id == p.id) && self.allows(p)
+        })
+        .map_err(|_| UNAVAILABLE)?;
+        if let Some(id) = project {
+            catalog.project(id).map_err(|_| MISSING)?;
+        }
+        Ok(catalog)
+    }
+}
+
 impl Host {
     pub(super) fn query(
-        &self,
+        self: &std::sync::Arc<Self>,
         grant: &Grant,
         op: &str,
         args: Value,
     ) -> Result<Value, &'static str> {
+        if matches!(op, "create" | "send" | "reply") {
+            return self.conversation(grant, op, args);
+        }
         if op == "history" && !grant.read_history {
             return Err(FORBIDDEN);
         }
@@ -230,23 +257,12 @@ impl Host {
         let offset = params.offset.unwrap_or(0);
         let limit = params.limit.unwrap_or(50);
         let q = params.query.as_deref().unwrap_or("").trim();
-        let project = match params.project_id.as_deref() {
-            Some(id) => Some(
-                grant
-                    .projects
-                    .iter()
-                    .find(|(_, b)| b.public_id == id)
-                    .ok_or(MISSING)?,
-            ),
-            None => None,
-        };
-        let catalog = Catalog::load(&self.root, &self.state, |p| {
-            project.is_none_or(|(id, _)| *id == p.id) && grant.allows(p)
-        })
-        .map_err(|_| UNAVAILABLE)?;
-        if let Some((id, _)) = project {
-            catalog.project(id).map_err(|_| MISSING)?;
-        }
+        let project = params
+            .project_id
+            .as_deref()
+            .map(|id| grant.binding(id))
+            .transpose()?;
+        let catalog = grant.catalog(self, project.map(|(id, _)| id.as_str()))?;
         let (total, items): (usize, Vec<Value>) = match op {
             "projects" => {
                 let rows = catalog.projects();

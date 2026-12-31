@@ -1213,12 +1213,12 @@ const api: PideckApi = {
     } else if (action.op === "stop") {
       agentState = { running: false, origin: "", projects: [], grants: [] };
     } else if (action.op === "grant") {
-      const { name, projectIds, readHistory = false, includeToolOutput = false } = action;
+      const { name, projectIds, readHistory = false, includeToolOutput = false, sendMessages = false } = action;
       if (name === "fixture-error") throw new Error("测试：授权失败，请重试");
       if ((includeToolOutput && !readHistory) || !name.trim() || Array.from(name).length > 64 || !projectIds.length || projectIds.length > 100 ||
           projectIds.some(id => !agentState.projects.some(item => item.id === id))) throw new Error("无效的授权参数");
       const id = `grant-${++agentGrantSeq}`;
-      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput }] };
+      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput, sendMessages }] };
       return { ...agentState, token: `preview-only-${id}` };
     } else if (action.op === "revoke") {
       agentState = { ...agentState, grants: agentState.grants.filter(item => item.id !== action.id) };

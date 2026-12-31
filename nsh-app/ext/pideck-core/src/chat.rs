@@ -18,6 +18,7 @@ use content::content_text;
 pub(crate) mod pi_auth;
 pub(crate) mod remote;
 pub(crate) mod scheduled;
+pub(crate) mod text;
 
 const MAX_EVENT_BUFFER: usize = 4000;
 const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;

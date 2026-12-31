@@ -90,12 +90,14 @@ fn desktop_controls_and_grant_lifetime() {
     for invalid in [
         json!({"name":"Agent","projectIds":["a"],"includeToolOutput":true}),
         json!({"name":"Agent","projectIds":["a"],"readHistory":"true"}),
+        json!({"name":"Agent","projectIds":["a"],"sendMessages":1}),
         json!({"name":"Agent","projectIds":["a"],"readHistory":true,"includeToolOutput":null}),
     ] {
         assert!(cmd("grant", invalid).is_err());
     }
     let issued = cmd("grant", grant.clone()).unwrap();
     assert_eq!(issued["grants"][0]["readHistory"], false);
+    assert_eq!(issued["grants"][0]["sendMessages"], false);
     assert_eq!(issued["grants"][0]["includeToolOutput"], false);
     let token = issued["token"].as_str().unwrap();
     assert!(
@@ -456,4 +458,320 @@ fn history_scopes_both_transports_and_pages_over_filtered_turns() {
         cmd("revoke", json!({"id":grant["grants"][0]["id"]}));
         assert_eq!(rest(&prior).0, 401);
     }
+}
+
+// Use the real native command builder and stdio framing, never a provider or a user session.
+fn mock_pi(f: &Fixture) {
+    let script = f.0.join("mock-pi.mjs");
+    fs::write(&script, r#"
+import {createInterface} from 'node:readline';
+import {appendFileSync, existsSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
+import {parse} from 'node:path';
+import {fileURLToPath} from 'node:url';
+if (parse(process.cwd()).root !== process.cwd()) process.exit(5);
+process.chdir(fileURLToPath(new URL('.',import.meta.url)));
+const args = process.argv.slice(2);
+for (const flag of ['--mode','rpc','--no-session','--no-tools','--no-extensions','--no-skills','--no-themes','--no-mcp','--no-context-files','--no-prompt-templates','--system-prompt','--append-system-prompt','--offline']) {
+  if (!args.includes(flag)) process.exit(2);
+}
+if (args.includes('--session') || args.includes('-e') || args.length !== 15) process.exit(3);
+const emit = obj => console.log(JSON.stringify(obj));
+let turn = 0;
+for await (const line of createInterface({input:process.stdin})) {
+  const {type:command,id,message} = JSON.parse(line);
+  const ack = data => emit({type:'response',command,id,success:true,data});
+  if (command === 'get_state') {
+    appendFileSync('started','1');
+    while (existsSync('block-init')) await delay(10);
+    ack({messageCount:0});
+  } else if (command === 'prompt') {
+    appendFileSync('calls', JSON.stringify(message)+'\n');
+    if (message === 'fail') {
+      emit({type:'response',id,command,success:false,error:'private provider detail'});
+      continue;
+    }
+    ack({disposition:'started'});
+    while (existsSync('block-reply')) await delay(10);
+    const text = message === 'long' ? '界'.repeat(6000) : (++turn)+':'+message;
+    emit({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[
+      {type:'thinking',thinking:'private reasoning'}, {type:'text',text,signature:'private metadata'}
+    ]}});
+    emit({type:'agent_settled',aborted:false});
+  } else process.exit(4);
+}
+"#).unwrap();
+    let mut settings = crate::settings::load(&f.0);
+    settings.pi_runtime_mode = "native".into();
+    settings.pi_cli_path = script.to_string_lossy().into_owned();
+    crate::settings::save(&f.0, &settings).unwrap();
+    let cli = crate::chat::locate_pi_for(&crate::settings::load(&f.0)).unwrap();
+    assert_eq!(cli.prefix, [settings.pi_cli_path]);
+}
+
+#[test]
+fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
+    let f = Fixture::new();
+    mock_pi(&f);
+    let mut manager = Manager::default();
+    let mut cmd = |op: &str, b: Value| manager.command(op, &b, &f.0, &f.0).unwrap();
+    let start = cmd("start", json!({}));
+    let addr = start["origin"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap();
+    let grant = json!({"name":"writer","projectIds":["a","b"],"sendMessages":true});
+    let writer = cmd("grant", grant.clone());
+    let other = cmd("grant", grant);
+    let reader = cmd(
+        "grant",
+        json!({"name":"reader","projectIds":["a"],"readHistory":true}),
+    );
+    assert_eq!(writer["grants"][0]["sendMessages"], true);
+    assert_eq!(writer["grants"][0]["readHistory"], false);
+    let token = writer["token"].as_str().unwrap();
+    let rest = |t: &str, path: &str, body: Value| request(addr, path, t, "", &body.to_string());
+    let post = |path: &str, body: Value| rest(token, path, body);
+    let rpc = |t: &str, method: &str, params: Value| {
+        rest(
+            t,
+            "POST /mcp",
+            json!({"jsonrpc":"2.0","method":method,"params":params,"id":1}),
+        )
+        .1["result"]
+            .clone()
+    };
+    let call =
+        |name: &str, args: Value| rpc(token, "tools/call", json!({"name":name,"arguments":args}));
+    let tools = rpc(token, "tools/list", json!({}));
+    let tools = tools["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 6);
+    assert!(!tools.iter().any(|t| t["name"] == "pideck_read_history"));
+    let send = tools
+        .iter()
+        .find(|t| t["name"] == "pideck_send_message")
+        .unwrap();
+    assert_eq!(send["annotations"]["readOnlyHint"], false);
+    assert_eq!(send["annotations"]["openWorldHint"], true);
+    let projects = |t: &str| request(addr, "GET /api/v1/projects", t, "", "").1["items"].clone();
+    let list = projects(token);
+    let project = &list[0]["id"];
+    let create = json!({"projectId":project,"requestId":"new"});
+    let new = "POST /api/v1/conversations";
+    let messages = "POST /api/v1/messages";
+    let read_token = reader["token"].as_str().unwrap();
+    for path in [new, messages, "GET /api/v1/replies"] {
+        assert_eq!(rest(read_token, path, create.clone()).0, 403);
+    }
+    assert_eq!(
+        rpc(
+            read_token,
+            "tools/call",
+            json!({"name":"pideck_create_session","arguments":create})
+        )["isError"],
+        true
+    );
+    assert_eq!(post("POST /api/v1/messages?x=1", json!({})).0, 400);
+    assert_eq!(post("GET /api/v1/conversations", json!({})).0, 405);
+    assert_eq!(post("GET /api/v1/history", json!({})).0, 403);
+    let created = post(new, create.clone());
+    assert_eq!(created.0, 200);
+    assert_eq!(
+        call("pideck_create_session", create)["structuredContent"],
+        created.1
+    );
+    let session = created.1["sessionId"].as_str().unwrap();
+    let args = |id: &str| json!({"projectId":project,"sessionId":session,"requestId":id});
+    let message = |id: &str, body: &str| {
+        let mut a = args(id);
+        a["message"] = json!(body);
+        a
+    };
+    let poll = |id: &str| {
+        request(
+            addr,
+            &format!(
+                "GET /api/v1/replies?projectId={}&sessionId={session}&requestId={id}",
+                project.as_str().unwrap()
+            ),
+            token,
+            "",
+            "",
+        )
+    };
+    let finish = |id: &str| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        loop {
+            let (code, v) = poll(id);
+            assert_eq!(code, 200);
+            if v["status"] != "running" {
+                break v;
+            }
+            assert!(std::time::Instant::now() < deadline, "mock reply timeout");
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    };
+    for invalid in ["", "   ", " /command", "!shell", &"界".repeat(2731)] {
+        assert_eq!(post(messages, message("one", invalid)).0, 400);
+    }
+    for field in [
+        "engineId",
+        "cwd",
+        "images",
+        "tool",
+        "model",
+        "backend",
+        "handle",
+        "permission",
+    ] {
+        let mut bad = message("one", "text");
+        bad[field] = json!(true);
+        assert_eq!(post(messages, bad.clone()).0, 400);
+        assert_eq!(call("pideck_send_message", bad)["isError"], true);
+    }
+    let mut foreign = message("one", "hello");
+    foreign["sessionId"] = json!("native-1");
+    assert_eq!(post(messages, foreign).0, 404);
+    let mut foreign = message("one", "hello");
+    foreign["projectId"] = list[1]["id"].clone();
+    assert_eq!(post(messages, foreign.clone()).0, 404);
+    let other_token = other["token"].as_str().unwrap();
+    foreign["projectId"] = projects(other_token)[0]["id"].clone();
+    assert_eq!(rest(other_token, messages, foreign).0, 404);
+    assert_eq!(poll("unknown").0, 404);
+    assert!(!f.0.join("calls").exists());
+    let blocked = f.0.join("block-reply");
+    fs::write(&blocked, "").unwrap();
+    let first = message("one", "hello");
+    let running = post(messages, first.clone()).1;
+    assert_eq!(running["status"], "running");
+    assert_eq!(
+        call("pideck_send_message", first.clone())["structuredContent"],
+        running
+    );
+    assert_eq!(post(messages, message("one", "different")).0, 409);
+    assert_eq!(post(messages, message("two", "next")).0, 409);
+    fs::remove_file(&blocked).unwrap();
+    let done = finish("one");
+    assert_eq!(done["text"], "1:hello");
+    assert!(!done.to_string().contains("private"));
+    assert_eq!(post(messages, first).1, done);
+    let mut other_read = args("one");
+    other_read["projectId"] = projects(other_token)[0]["id"].clone();
+    assert_eq!(
+        rpc(
+            other_token,
+            "tools/call",
+            json!({"name":"pideck_get_reply","arguments":other_read})
+        )["isError"],
+        true
+    );
+    assert_eq!(
+        call("pideck_get_reply", args("one"))["structuredContent"],
+        done
+    );
+    assert_eq!(
+        call("pideck_send_message", message("two", "next"))["structuredContent"]["status"],
+        "running"
+    );
+    assert_eq!(finish("two")["text"], "2:next");
+    assert_eq!(
+        fs::read_to_string(f.0.join("calls")).unwrap(),
+        "\"hello\"\n\"next\"\n"
+    );
+    f.projects("b");
+    assert_eq!(poll("one").0, 404);
+    assert_eq!(post(messages, message("three", "long")).0, 404);
+    f.projects("a");
+    assert_eq!(post(messages, message("three", "long")).0, 200);
+    let long = finish("three");
+    assert_eq!(long["truncated"], true);
+    assert_eq!(long["text"].as_str().unwrap().len(), 16383);
+    assert_eq!(post(messages, message("four", "fail")).0, 200);
+    let failed = finish("four");
+    assert_eq!(failed["status"], "failed");
+    assert!(!failed.to_string().contains("private"));
+    assert_eq!(post(messages, message("four", "fail")).1, failed);
+    assert_eq!(post(messages, message("five", "next")).0, 410);
+    for i in 1..=8 {
+        assert_eq!(
+            post(
+                new,
+                json!({"projectId":project,"requestId":format!("new-{i}")})
+            )
+            .0,
+            if i < 8 { 200 } else { 429 }
+        );
+    }
+    cmd("revoke", json!({"id":writer["grants"][0]["id"]}));
+    assert_eq!(poll("one").0, 401);
+    assert_eq!(post(messages, message("six", "again")).0, 401);
+}
+
+#[test]
+fn project_rechecked_between_acceptance_and_pi_prompt() {
+    let f = Fixture::new();
+    mock_pi(&f);
+    let mut manager = Manager::default();
+    let mut cmd = |op: &str, b: Value| manager.command(op, &b, &f.0, &f.0).unwrap();
+    cmd("start", json!({}));
+    let grant = cmd(
+        "grant",
+        json!({"name":"writer","projectIds":["a"],"sendMessages":true}),
+    );
+    let addr = grant["origin"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap();
+    let token = grant["token"].as_str().unwrap();
+    let send = |path: &str, body: &str| request(addr, path, token, "", body);
+    let projects = send("GET /api/v1/projects", "").1;
+    let project = projects["items"][0]["id"].as_str().unwrap();
+    let created = send(
+        "POST /api/v1/conversations",
+        &json!({"projectId":project,"requestId":"new"}).to_string(),
+    )
+    .1;
+    let session = created["sessionId"].as_str().unwrap();
+    let block = f.0.join("block-init");
+    fs::write(&block, "").unwrap();
+    let input =
+        json!({"projectId":project,"sessionId":session,"requestId":"one","message":"hello"});
+    assert_eq!(
+        send("POST /api/v1/messages", &input.to_string()).1["status"],
+        "running"
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    while !f.0.join("started").exists() {
+        assert!(std::time::Instant::now() < deadline, "mock startup timeout");
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    f.projects("b");
+    fs::remove_file(&block).unwrap();
+    let host = &manager.0.as_ref().unwrap().host;
+    let writer = host
+        .identify(&Sha256::digest(token.as_bytes()).into())
+        .unwrap();
+    while !writer
+        .conversations
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .last_failed()
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "prompt must fail after project change"
+        );
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(!f.0.join("calls").exists());
+    f.projects("a");
+    assert_eq!(
+        send("POST /api/v1/messages", &input.to_string()).1["status"],
+        "failed"
+    );
 }

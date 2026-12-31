@@ -10,21 +10,26 @@ import { tip } from "./widgets";
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
 const endpoints = [{ kind: "API", path: "/api/v1" }, { kind: "MCP", path: "/mcp" }];
 
-function accessLabel(readHistory: boolean, includeToolOutput: boolean) {
-  if (!readHistory) return tr("授权范围：仅摘要");
-  return includeToolOutput ? tr("授权范围：摘要、会话正文和工具输出") : tr("授权范围：摘要和会话正文");
+function readAccessLabel(readHistory: boolean, includeToolOutput: boolean) {
+  if (!readHistory) return tr("读取权限：仅摘要");
+  return includeToolOutput ? tr("读取权限：摘要、会话正文和工具输出") : tr("读取权限：摘要和会话正文");
+}
+
+function writeAccessLabel(sendMessages = false) {
+  return sendMessages ? tr("写入权限：创建会话并发送消息") : tr("写入权限：无");
 }
 
 export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentApi"] }) {
   const p = props.p;
   const status = signal<AgentApiStatus | null>(null);
   const busy = signal(false);
-  const error = signal("");
+  const error = signal<{ message: string; grant?: boolean } | null>(null);
   const name = signal("");
   const selected = signal<string[]>([]);
   const access = signal<"summary" | "history" | "tools">("summary");
   const readHistory = () => access() !== "summary";
   const includeToolOutput = () => access() === "tools";
+  const sendMessages = signal(false);
   const token = signal("");
   const copied = signal("");
   const running = () => !!status()?.running;
@@ -41,7 +46,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
   async function run(action: AgentApiAction) {
     if (busy() || disposed || (action.op === "grant" && !canGrant())) return;
     busy.set(true);
-    error.set("");
+    error.set(null);
     copied.set("");
     try {
       // 凭据只属于这次创建结果，不并入可恢复的服务状态。
@@ -53,24 +58,25 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
         name.set("");
         selected.set([]);
         access.set("summary");
+        sendMessages.set(false);
       } else {
         selected.set(selected().filter(id => state.projects.some(item => item.id === id)));
       }
     } catch (e) {
-      if (!disposed) error.set(e instanceof Error ? e.message : String(e));
+      if (!disposed) error.set({ message: e instanceof Error ? e.message : String(e), grant: action.op === "grant" });
     } finally {
       if (!disposed) busy.set(false);
     }
   }
   async function copy(kind: string, value: string) {
     if (!value || disposed || busy()) return;
-    error.set("");
+    error.set(null);
     copied.set("");
     try {
       if (await Clipboard.writeText(value) === "failed") throw new Error();
       if (!disposed) copied.set(kind);
     } catch {
-      if (!disposed) error.set(tr("复制失败，请重试。"));
+      if (!disposed) error.set({ message: tr("复制失败，请重试。") });
     }
   }
   void run({ op: "status" });
@@ -81,7 +87,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
         <View style={row}>
           <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
             <Text style={{ ...label, fontSize: TYPE.body, fontWeight: 600 }}>{tr("本机 Agent API / MCP")}</Text>
-            <Text style={hint}>{tr("仅允许本机 Agent 只读访问所选项目。停止服务或退出 PiDeck 后，所有授权失效。")}</Text>
+            <Text style={hint}>{tr("仅限本机 Agent 访问所选项目。停止服务或退出 PiDeck 后，所有授权失效。")}</Text>
           </View>
           <If when={status() === null}>
             <Btn p={p} disabled={busy()} label={busy() ? "处理中…" : "重试"} onPress={() => void run({ op: "status" })} />
@@ -94,7 +100,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
             <Btn p={p} tone="danger" disabled={busy()} label="停止服务" onPress={() => void run({ op: "stop" })} />
           </If>
         </View>
-        <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()}</Text></If>
+        <If when={!!error() && !error()?.grant}><Text style={{ ...hint, color: p.danger }}>{error()?.message}</Text></If>
         <If when={running()}>
           <Card p={p} style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm, gap: GAP.tight }}>
             {endpoints.map(({ kind, path }) => (
@@ -121,7 +127,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
             <Text style={hint}>{tr("暂无可授权的本机项目。请先添加本机项目。")}</Text>
           </If>
           <If when={!token() && projects().length > 0}>
-            <Card p={p} style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.related }}>
+            <Card p={p} style={{ paddingHorizontal: SPACE.lg, paddingTop: SPACE.md, paddingBottom: SPACE.sm, gap: GAP.related }}>
               <View style={row}>
                 <Text style={label}>{tr("Agent 名称")}</Text>
                 <Input accessibilityLabel={tr("Agent 名称")} placeholder={tr("1–64 个字符")} value={name()} readonly={busy()}
@@ -153,15 +159,33 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   <Text style={{ ...label, color: readHistory() ? p.inkStrong : p.graphite }}>{tr("包含工具输出")}</Text>
                   <If when={!readHistory()}><Text style={hint}>{tr("需先开启正文读取")}</Text></If>
                 </View>
+                <View style={row}>
+                  <Toggle p={p} label="创建会话并发送消息" checked={sendMessages()} disabled={busy()} onChange={next => sendMessages.set(next)} />
+                  <Text style={label}>{tr("创建会话并发送消息")}</Text>
+                </View>
               </View>
               <View style={row}>
                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                  <Text style={label}>{accessLabel(readHistory(), includeToolOutput())}</Text>
-                  <Text style={{ ...hint, color: p.warning }}>{tr("会话正文和工具输出可能含有密钥等敏感信息。请仅授权给可信的 Agent。")}</Text>
+                  <View style={{ ...row, flexWrap: "wrap" }}>
+                    <Text style={label}>{readAccessLabel(readHistory(), includeToolOutput())}</Text>
+                    <Text style={label}>{writeAccessLabel(sendMessages())}</Text>
+                  </View>
+                  <View>
+                    <If when={sendMessages()}>
+                      <Text style={hint}>{tr("可新建 pi 纯文本会话，但只能在本令牌创建的会话中发送消息并获取本轮回复。")}</Text>
+                      <Text style={{ ...hint, color: p.warning }}>{tr("使用桌面端配置的模型，可能产生费用。撤销授权不保证取消已发出的请求。")}</Text>
+                    </If>
+                    <Text style={{ ...hint, color: p.warning }}>{tr("会话正文和工具输出可能含有密钥等敏感信息。请仅授权给可信的 Agent。")}</Text>
+                  </View>
                 </View>
-                <Btn p={p} tone="primary" label="创建授权" disabled={busy() || !canGrant()}
-                  onPress={() => void run({ op: "grant", name: name().trim(), projectIds: selected(),
-                    readHistory: readHistory(), includeToolOutput: includeToolOutput() })} />
+                <View style={{ maxWidth: "32%", alignItems: "flex-end", gap: GAP.tight }}>
+                  <If when={!!error()?.grant}>
+                    <Text style={{ ...hint, color: p.danger, textAlign: "right" }}>{error()?.message}</Text>
+                  </If>
+                  <Btn p={p} tone="primary" label="创建授权" disabled={busy() || !canGrant()}
+                    onPress={() => void run({ op: "grant", name: name().trim(), projectIds: selected(),
+                      readHistory: readHistory(), includeToolOutput: includeToolOutput(), sendMessages: sendMessages() })} />
+                </View>
               </View>
             </Card>
           </If>
@@ -172,7 +196,10 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   <Text style={{ ...label, numberOfLines: 1 }}>{item().name}</Text>
                   <Text style={{ ...hint, numberOfLines: 1 }}>{scope(item().projectIds)}</Text>
                 </View>
-                <Text style={{ ...hint, color: p.slate }}>{accessLabel(item().readHistory, item().includeToolOutput)}</Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ ...hint, color: p.slate }}>{readAccessLabel(item().readHistory, item().includeToolOutput)}</Text>
+                  <Text style={{ ...hint, color: p.slate }}>{writeAccessLabel(item().sendMessages)}</Text>
+                </View>
                 <Btn p={p} tone="danger" label="撤销" accessibilityLabel={tr("撤销授权 %{name}", { name: item().name })}
                   disabled={busy()} onPress={() => void run({ op: "revoke", id: item().id })} />
               </View>
