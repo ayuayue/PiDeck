@@ -122,7 +122,6 @@ export interface NoticeTimelineEntry {
 export interface AssistantTurnEntry {
   kind: "assistant-turn";
   id: string;
-  ids: string[];
   renderKey: string;
   messages: UiMessage[];
   firstIndex: number;
@@ -334,7 +333,6 @@ function buildAssistantTurn(
   return {
     kind: "assistant-turn",
     id: last.id,
-    ids: messages.map((m) => m.id),
     renderKey,
     messages,
     firstIndex,
@@ -405,6 +403,56 @@ export function buildTimelineEntries(
   }
 
   return entries;
+}
+
+function searchableMessageText(message: UiMessage): string {
+  if (message.kind === "user") return message.text ?? "";
+  return (message.blocks ?? [])
+    .filter((block): block is TextBlock => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+}
+
+/** 消息修订会替换对象；相同 ID 的新版本不能沿用旧正文和命中结果。 */
+export function createMessageSearch() {
+  const cache = new WeakMap<UiMessage, { text: string; query: string; hit: boolean }>();
+  return (messages: readonly UiMessage[], input: string): number[] => {
+    const query = input.trim().toLowerCase();
+    const matches: number[] = [];
+    if (!query) return matches;
+    for (let i = 0; i < messages.length; i++) {
+      const message = messages[i];
+      if (message.kind === "notice") continue;
+      let row = cache.get(message);
+      if (!row) {
+        const text = searchableMessageText(message).toLowerCase();
+        row = { text, query, hit: text.includes(query) };
+        cache.set(message, row);
+      } else if (row.query !== query) {
+        // 加长关键词不会让上次未命中的消息变成命中。
+        row.hit = (row.hit || !query.includes(row.query)) && row.text.includes(query);
+        row.query = query;
+      }
+      if (row.hit) matches.push(i);
+    }
+    return matches;
+  };
+}
+
+/** 渲染行按原始消息区间有序，连续助手消息共享一行。 */
+export function findMessageEntry(entries: readonly TimelineEntry[], index: number): number | null {
+  let low = 0;
+  let high = entries.length - 1;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const entry = entries[mid];
+    const first = entry.kind === "assistant-turn" ? entry.firstIndex : entry.messageIndex;
+    const last = entry.kind === "assistant-turn" ? entry.lastIndex : entry.messageIndex;
+    if (index < first) high = mid - 1;
+    else if (index > last) low = mid + 1;
+    else return mid;
+  }
+  return null;
 }
 
 function userPreview(message: UiMessage): string {

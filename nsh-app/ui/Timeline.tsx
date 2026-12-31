@@ -53,7 +53,7 @@ import {
   Wrench,
   X,
 } from "nsh-icon-lucide";
-import type { ChatImage, ChatRetryState, LocalImageData, TextBlock, ToolBlock } from "./api";
+import type { ChatImage, ChatRetryState, LocalImageData, ToolBlock } from "./api";
 import type { Palette } from "./theme";
 import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TABULAR_NUMS, TYPE } from "./theme";
 import {
@@ -69,6 +69,7 @@ import {
   estimateFileChipWidth,
   extractToolFileChanges,
   extractTurnAnchors,
+  findMessageEntry,
   fitOneRow,
   mergeTurnAnchors,
   RULER_TICK_MAX_WIDTH,
@@ -2349,17 +2350,6 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
   );
 }
 
-export function searchableMessageText(message: UiMessage): string {
-  if (message.kind === "user") return message.text ?? "";
-  if (message.kind === "assistant") {
-    return (message.blocks ?? [])
-      .filter((block): block is TextBlock => block.type === "text")
-      .map((block) => block.text)
-      .join("\n");
-  }
-  return "";
-}
-
 function formatMessageTime(timestamp?: number): string {
   if (!timestamp) return "";
   const date = new Date(timestamp);
@@ -2574,7 +2564,7 @@ function TimelineRow(props: {
   sizes: Map<string, RowSize>;
   measureKey: string | TimelineEntry | undefined;
   columnWidth: number;
-  active: boolean;
+  matchIndex: number | null;
   parkable: boolean;
   band: { top: number; bottom: number } | null;
   anchorId?: string;
@@ -2602,7 +2592,7 @@ function TimelineRow(props: {
   };
   // 图片行即使需要保留交互状态，也只在预渲染区内读取和挂载原生图片。
   const inBand = computed(() => {
-    if (props.active) return true;
+    if (props.matchIndex !== null) return true;
     const band = props.band;
     const rect = bounds();
     return !!rect && (!band || (rect.y + rect.height >= band.top && rect.y <= band.bottom));
@@ -2618,7 +2608,7 @@ function TimelineRow(props: {
   let lastY: number | undefined;
   let lastAnchorId: string | undefined;
   effect(() => {
-    if (props.active) row?.reveal({ vertical: "start", animated: false });
+    if (props.matchIndex !== null) row?.reveal({ vertical: "start", animated: false });
   });
   effect(() => {
     const id = props.anchorId;
@@ -3220,7 +3210,7 @@ function LiveActivityBar(props: {
 export function Timeline(props: {
   wb: Workbench;
   p: Palette;
-  activeMatchId?: () => string | null;
+  activeMatchIndex?: () => number | null;
   readOnly?: boolean;
 }) {
   const wb = props.wb;
@@ -3405,16 +3395,18 @@ export function Timeline(props: {
     readingStart.set(Math.min(lastStart(), Math.max(0, index - pageSize)));
     return true;
   };
+  const matchEntry = computed(() => {
+    const index = props.activeMatchIndex?.();
+    return index == null ? null : findMessageEntry(entries(), index);
+  });
   effect(() => {
-    const id = props.activeMatchId?.();
-    if (!id) return;
+    const message = props.activeMatchIndex?.();
+    if (message == null) return;
     const frame = requestAnimationFrame(() => {
-      if (props.activeMatchId?.() !== id) return;
-      const index = entries().findIndex((entry) => entry.kind === "assistant-turn" ? entry.ids.includes(id) : entry.id === id);
-      if (index >= 0) {
-        follow.set(false);
-        focusEntry(index);
-      }
+      const index = matchEntry();
+      if (index === null || props.activeMatchIndex?.() !== message) return;
+      follow.set(false);
+      focusEntry(index);
     });
     cleanup(() => cancelAnimationFrame(frame));
   });
@@ -3444,7 +3436,7 @@ export function Timeline(props: {
   const timing = computed(() => clock(contextKey(), entries(), liveActivity(), wb.chat.retry(), Date.now()), {
     equals: (a, b) => a?.totalStart === b?.totalStart && a?.stepStart === b?.stepStart,
   });
-  const showTiming = computed(() => !!timing() && !wb.chat.dialog() && !props.activeMatchId?.());
+  const showTiming = computed(() => !!timing() && !wb.chat.dialog() && matchEntry() === null);
   const showLiveBar = computed(() => {
     if (!showTiming()) return false;
     const activity = liveActivity()!;
@@ -3614,7 +3606,7 @@ export function Timeline(props: {
             }
             followFrame = requestAnimationFrame(() => {
               followFrame = undefined;
-              if (!pendingAnchor && follow() && !props.activeMatchId?.()) {
+              if (!pendingAnchor && follow() && matchEntry() === null) {
                 scrollRef?.scrollTo({ y: targetY, animated: true });
               } else {
                 clearSendAnim();
@@ -3643,7 +3635,7 @@ export function Timeline(props: {
             }
             followFrame = requestAnimationFrame(() => {
               followFrame = undefined;
-              if (!pendingAnchor && follow() && !props.activeMatchId?.()) {
+              if (!pendingAnchor && follow() && matchEntry() === null) {
                 scrollRef?.scrollTo({ y: targetY, animated: true });
               } else {
                 clearSendAnim();
@@ -3660,10 +3652,10 @@ export function Timeline(props: {
     if (spacer > 0 && Math.abs(total - (natural + spacer)) > 2) return;
 
     // 一帧内的增量共用一次滚动；执行前再检查，避免抢走刚发生的上翻或查找。
-    if (pendingAnchor || !follow() || props.activeMatchId?.() || followFrame !== undefined) return;
+    if (pendingAnchor || !follow() || matchEntry() !== null || followFrame !== undefined) return;
     followFrame = requestAnimationFrame(() => {
       followFrame = undefined;
-      if (pendingAnchor || !follow() || props.activeMatchId?.()) return;
+      if (pendingAnchor || !follow() || matchEntry() !== null) return;
       const activeSpacer = sendSpacerHeight();
       if (activeSpacer > 0) {
         const pin = pinnedSend();
@@ -3963,13 +3955,10 @@ export function Timeline(props: {
                 <Each of={shownEntries()} key={(entry) => entry.renderKey}>
                   {(entry, entryIndex) => {
                     const notice = () => (entry() as Extract<ReturnType<typeof entry>, { kind: "notice" }>).message;
-                    const isMatch = () => {
-                      const active = props.activeMatchId?.();
-                      if (!active) return false;
-                      const current = entry();
-                      if (current.kind === "assistant-turn") return current.ids.includes(active);
-                      return current.id === active;
-                    };
+                    const isMatch = computed(() => {
+                      const index = matchEntry();
+                      return index !== null && index === windowStart() + entryIndex();
+                    });
                     const inspected = signal(false);
                     const eligible = computed(() => canParkRow(entry()));
                     const parkable = computed(() => longWindow() && !inspected() && eligible() &&
@@ -3978,7 +3967,7 @@ export function Timeline(props: {
                     const measureKey = computed(() => parkable() && !isMatch() ? rowMeasureKey(entry(), wb) : undefined);
                     return (
                       <TimelineRow
-                        active={isMatch()}
+                        matchIndex={isMatch() ? props.activeMatchIndex?.() ?? null : null}
                         band={renderBand()}
                         parkable={parkable()}
                         columnWidth={columnWidth()}
@@ -4166,7 +4155,7 @@ export function Timeline(props: {
         onWheel={forwardWheelFromRuler}
       />
 
-      <If when={!follow() && !showLiveBar() && !(props.activeMatchId?.() ?? null) && wb.timeline().length > 0}>
+      <If when={!follow() && !showLiveBar() && matchEntry() === null && wb.timeline().length > 0}>
         {() => (
           <View style={{ position: "absolute", bottom: 14, right: turns().length > 0 ? 56 : 24 }}>
             <View

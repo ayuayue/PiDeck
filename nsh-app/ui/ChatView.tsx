@@ -18,10 +18,11 @@ import {
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
 import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, FONT_SERIF, LAYOUT, RADIUS, relTime, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
-import type { PermissionOption, UiMessage, Workbench } from "./workbench";
+import type { PermissionOption, Workbench } from "./workbench";
 import { Composer } from "./Composer";
 import { SessionTabsBar } from "./SessionTabsBar";
-import { searchableMessageText, Timeline } from "./Timeline";
+import { Timeline } from "./Timeline";
+import { createMessageSearch } from "./timelineModel";
 import { Dot, IconTile, Kbd, Pill, Spinner, tip } from "./widgets";
 import { DeleteSessionDialog, RenameSessionDialog } from "./WorkspaceDialogs";
 
@@ -913,20 +914,12 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
     void findQuery();
     return 0;
   });
-  const findMatches = computed(() => {
-    const q = findQuery().trim().toLowerCase();
-    if (!q) return [] as UiMessage[];
-    return wb
-      .timeline()
-      .filter(
-        (message) => message.kind !== "notice" && searchableMessageText(message).toLowerCase().includes(q),
-      );
-  });
-  const activeMatchId = computed(() => {
-    if (!wb.chatSearchOpen() || !findQuery().trim()) return null;
+  const searching = computed(() => wb.chatSearchOpen() && !!findQuery().trim());
+  const search = computed(() => searching() ? createMessageSearch() : null);
+  const findMatches = computed(() => search()?.(wb.timeline(), findQuery()) ?? []);
+  const activeMatchIndex = computed(() => {
     const matches = findMatches();
-    if (matches.length === 0) return null;
-    return matches[Math.min(findIndex(), matches.length - 1)]?.id ?? null;
+    return matches[Math.min(findIndex(), matches.length - 1)] ?? null;
   });
   const cycleMatch = (delta: number) => {
     const total = findMatches().length;
@@ -987,7 +980,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
             <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
               <If
                 when={view() === "new" && wb.timeline().length === 0}
-                else={<Timeline wb={wb} p={p} activeMatchId={activeMatchId} readOnly={readOnly()} />}
+                else={<Timeline wb={wb} p={p} activeMatchIndex={activeMatchIndex} readOnly={readOnly()} />}
               >
                 {() => <NewSessionHero wb={wb} p={p} />}
               </If>

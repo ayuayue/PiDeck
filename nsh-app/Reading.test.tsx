@@ -8,7 +8,9 @@ import {
   collectTurnFileChanges,
   computeRulerTickVisual,
   computeSendPinSpacer,
+  createMessageSearch,
   createTurnProjection,
+  findMessageEntry,
   deriveLiveActivity,
   extractTurnAnchors,
   fitOneRow,
@@ -119,6 +121,56 @@ test("上翻后追加消息不打断阅读，回到最新后继续跟随", async
   await app.waitUntil(() => visible(app, 22) && !app.shows("回到最新"));
   await app.press("label:append");
   await app.waitUntil(() => visible(app, 26));
+});
+
+test("搜索收窄、回删及流式修订只重读变化的正文，保持原消息顺序", () => {
+  const search = createMessageSearch();
+  let reads = 0;
+  const messages: UiMessage[] = [
+    { id: "1", kind: "user", text: "Alpha" },
+    { id: "2", kind: "notice", text: "Alpha" },
+    { id: "3", kind: "assistant", blocks: [
+      { type: "thinking", text: "Alpha" },
+      { type: "text", get text() { reads++; return "Alpine"; } },
+      { type: "text", text: "第二段" },
+    ] },
+    { id: "4", kind: "assistant", streaming: true, blocks: [{ type: "text", text: "beta" }] },
+  ];
+  expect(search(messages, "  ALP ")).toEqual([0, 2]);
+  expect(search(messages, "Alpha")).toEqual([0]);
+  expect(search(messages, "Alpha!")).toEqual([]);
+  expect(search(messages, "al")).toEqual([0, 2]);
+  expect(search(messages, "ine\n第二")).toEqual([2]);
+  const updated = messages.slice();
+  updated[3] = { ...messages[3], blocks: [{ type: "text", text: "ine\n第二" }] };
+  expect(search(updated, "ine\n第二")).toEqual([2, 3]);
+  expect(search([messages[0], ...updated], "ine\n第二")).toEqual([3, 4]);
+  expect(search(messages, "   ")).toEqual([]);
+  expect(reads).toBe(1);
+});
+
+test("搜索按消息下标定位合并的助手轮次，首尾和通知不偏移", () => {
+  const entries = buildTimelineEntries([
+    { id: "a", kind: "assistant" }, { id: "b", kind: "assistant" },
+    { id: "gap", kind: "notice" }, { id: "u", kind: "user" },
+    { id: "c", kind: "assistant" }, { id: "d", kind: "assistant" },
+  ]);
+  expect([-1, 0, 1, 2, 3, 4, 5, 6].map(i => findMessageEntry(entries, i)))
+    .toEqual([null, 0, 0, 1, 2, 3, 3, null]);
+  expect(findMessageEntry([], 0)).toBe(null);
+});
+
+test("同一助手轮次的下一条搜索命中也会把滚离视口的回复带回", async () => {
+  const app = await preview();
+  await app.press("label:pair");
+  await app.waitUntil(() => visible(app, 300));
+  await app.press("label:find");
+  await app.waitUntil(() => app.layout("命中第一段")?.clipped === false);
+  await app.wheel("id:reader", { y: 30000 });
+  await app.waitUntil(() => visible(app, 95));
+  expect(app.layout("命中第二段")?.clipped === false).toBe(false);
+  await app.press("label:find");
+  await app.waitUntil(() => app.layout("命中第二段")?.clipped === false);
 });
 
 test("搜索定位到视口外的消息，关闭搜索后保留阅读位置", async () => {

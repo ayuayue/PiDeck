@@ -29,7 +29,7 @@ const wb = createWorkbench({
     throw new Error("unavailable");
   },
 });
-const match = signal<string | null>(null);
+const match = signal<number | null>(null);
 const rows = (from: number, count: number): UiMessage[] =>
   Array.from({ length: count }, (_, i) => ({ id: `${from + i}`, kind: "user", text: `消息 ${from + i}` }));
 wb.timeline.set(rows(1, 18));
@@ -243,7 +243,13 @@ const actions = {
       wb.timeline.set([...list, next]);
     }
   },
-  find: () => match.set("4"),
+  pair: () => wb.timeline.set([
+    ...rows(1, 3),
+    { id: "first", kind: "assistant", blocks: [{ type: "text", text: "命中第一段" }] },
+    { id: "second", kind: "assistant", blocks: [{ type: "text", text: "命中第二段" }] },
+    ...rows(4, 297),
+  ]),
+  find: () => match.update(index => index === null ? 3 : index + 1),
   close: () => match.set(null),
   think: () => think("思路一"),
   delta: () => think("思路二"),
@@ -609,7 +615,7 @@ function Preview() {
       </View>
       <View style={{ flex: 1, flexDirection: "row" }}>
         <View testID="reader" style={{ flex: 1, minWidth: 0 }}>
-          <Timeline wb={wb} p={LIGHT} activeMatchId={match} readOnly={readOnly()} />
+          <Timeline wb={wb} p={LIGHT} activeMatchIndex={match} readOnly={readOnly()} />
         </View>
         <If when={wb.editorPane.open()}>
           {() => <EditorPane wb={wb} p={LIGHT} />}
