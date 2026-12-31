@@ -876,7 +876,7 @@ export function WebTimeline(props: {
 			);
 		}
 		return (
-			<div className="flex flex-col gap-4 px-3 pb-4 sm:px-6 sm:pb-6">
+			<div className="flex flex-col gap-4 px-3 pb-6 sm:px-6 sm:pb-8">
 				{streaming && (
 					<div className="responding-indicator" data-kind="waiting">
 						<span className="responding-indicator-dots flex gap-1" aria-hidden="true">

@@ -1169,6 +1169,10 @@
 .message-timeline {
   contain: size layout;
 }
+/* 让首行测量包含原版视口的上边距。后续虚拟窗口的首个挂载行不重复留白。 */
+.message-list > [data-flat-timeline-rows] > [data-timeline-row-index="0"] {
+  padding-block-start: var(--space-4);
+}
 .message-list,
 .message-list [data-export-item-id],
 .message-list .answer-section {
