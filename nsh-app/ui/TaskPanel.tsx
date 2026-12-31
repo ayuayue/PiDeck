@@ -165,7 +165,7 @@ export function TaskPanel(props: { wb: Workbench; p: Palette }) {
       <If when={wb.chat.planning() && !current().length}>
         {() => (
           <Text style={{ alignSelf: "center", fontSize: TYPE.caption, lineHeight: 20, color: p.graphite }}>
-            {tr('只读规划中 · 发送 /%{command} off 退出', { command: wb.planCommand() ?? "plan" })}
+            {tr('只读规划中 · 输入 /normal 退出计划模式')}
           </Text>
         )}
       </If>

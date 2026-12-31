@@ -6179,6 +6179,15 @@ export function createWorkbench(
       if (recalled === undefined) draft.set("");
       return handleGoalSlashCommand(goalCmd);
     }
+    const modeCommand = (recalled ?? draft()).trim().toLowerCase();
+    if (modeCommand === "/normal" || modeCommand === "/plan") {
+      if (recalled === undefined) draft.set("");
+      if (usesAcp()) {
+        showToast(tr("常规与计划模式仅适用于 pi 会话"), "info");
+        return;
+      }
+      return switchMode(modeCommand === "/plan" ? "plan" : "normal");
+    }
     if (view() === "home" && startupSends.has(drafts.key())) void startNewSession();
     if ((chat.streaming() || chat.sending() || chat.compacting()) && !chat.stopping() && !chat.permission()) {
       const original = recalled ?? draft();

@@ -35,7 +35,6 @@ import {
   thinkingOptions,
 } from "./ComposerPickers";
 import { GoalBanner } from "./GoalPanel";
-import { ComposerMode } from "./ComposerMode";
 import { ComposerUsage } from "./ComposerUsage";
 import { ComputerPanel } from "./ComputerUse";
 import type { Palette } from "./theme";
@@ -508,9 +507,14 @@ export function Composer(props: {
     if (!current || current.kind !== "slash" || props.disabled) return [];
     const query = current.query.trim().toLowerCase();
     const seen = new Set<string>();
+    const modeCommands = wb.usesAcp() ? [] : [
+      { name: "normal", description: tr("常规模式：直接处理请求"), source: "builtin" },
+      { name: "plan", description: tr("计划模式：只读分析，批准计划后执行"), source: "builtin" },
+    ];
     const all = [
       { name: "new", description: tr("新建会话，回到空白输入"), source: "builtin" },
       { name: "compact", description: tr("压缩当前会话上下文，可附带重点说明"), source: "builtin" },
+      ...modeCommands,
       { name: "goal", description: tr("开启或管理目标模式（支持 pause / resume / restart / done / clear）"), source: "builtin" },
       ...wb.chat.commands().map((command) => ({
         name: command.name,
@@ -534,7 +538,7 @@ export function Composer(props: {
       const bBuiltin = b.source === "builtin";
       if (aBuiltin !== bBuiltin) return aBuiltin ? -1 : 1;
       if (aBuiltin) {
-        const order: Record<string, number> = { new: 0, compact: 1, goal: 2 };
+        const order: Record<string, number> = { new: 0, compact: 1, normal: 2, plan: 3, goal: 4 };
         return (order[a.name] ?? 9) - (order[b.name] ?? 9);
       }
       const aPrefix = a.name.toLowerCase().startsWith(query) ? 0 : 1;
@@ -630,6 +634,13 @@ export function Composer(props: {
   });
 
   const applySlash = (name: string) => {
+    if (name === "normal" || name === "plan" || name === "goal") {
+      wb.draft.set("");
+      dismissed.set(true);
+      void wb.switchMode(name);
+      focusAt(0);
+      return;
+    }
     const next = `/${name} `;
     wb.draft.set(next);
     caret.set(next.length);
@@ -1364,7 +1375,6 @@ export function Composer(props: {
               )}
             </If>
 
-            <ComposerMode wb={wb} p={p} compact={toolbarWidth() < LAYOUT.actionMin + CONTROL.lg * 4} disabled={props.disabled} />
             <View style={{ flex: 1, minWidth: 0 }} />
 
             {/* 发送 / 停止 */}
