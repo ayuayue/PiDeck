@@ -28,6 +28,14 @@ rl.on('line', line => {
     update({ sessionUpdate: 'tool_call', toolCallId: 'read-1', title: 'Read fixture', kind: 'read', status: 'in_progress', rawInput: { path: 'fixture.txt' } });
     update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'partial answer' } });
     if (m.params.prompt[0].text === 'exit') process.stdout.end(() => process.exit(0));
+    if (m.params.prompt[0].text === 'slow') {
+      let n = 0;
+      const timer = setInterval(() => {
+        n++;
+        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' chunk' + n } });
+        if (n === 8) { clearInterval(timer); send({ id: m.id, result: { stopReason: 'end_turn' } }); }
+      }, 120);
+    }
   }
   if (m.method === 'session/cancel' && promptId) send({ id: promptId, result: { stopReason: 'cancelled' } });
 });
@@ -179,18 +187,36 @@ fn disconnected_agent_preserves_partial_output_and_exit_error() {
 }
 
 #[test]
-fn timed_out_prompt_cannot_leak_updates_into_another_turn() {
+fn slow_prompt_finishes_normally_without_timeout_or_process_restart() {
     let fixture = Fixture::new();
-    send_for_with_timeout(fixture.engine.clone(), &json!({ "message": "fixture question" }), Duration::from_millis(200)).unwrap();
+    send_for(fixture.engine.clone(), &json!({ "message": "slow" })).unwrap();
     fixture.wait_for(|s| !s.streaming);
-    assert!(fixture.engine.closed.load(Ordering::SeqCst), "timeout must disconnect an unacknowledged turn before allowing reuse");
-    assert!(!fixture.engine.alive(), "a closing engine must not be offered for reuse");
-    let state = fixture.engine.state_json();
-    assert_eq!(state["status"], "error");
-    assert_eq!(state["error"], "ACP 回合响应超时");
-    let count = fixture.engine.shared.lock().unwrap().messages.len();
-    assert!(send_for(fixture.engine.clone(), &json!({ "message": "second question" })).is_err());
-    assert_eq!(fixture.engine.shared.lock().unwrap().messages.len(), count);
+    let shared = fixture.engine.shared.lock().unwrap();
+    assert!(fixture.engine.alive(), "completed slow turn must keep the ACP process reusable");
+    assert!(!fixture.engine.closed.load(Ordering::SeqCst));
+    assert_eq!(shared.status, "ready");
+    assert!(shared.error.is_none());
+    assert!(shared.messages.last().unwrap()["text"].as_str().unwrap().contains("chunk8"));
+    assert_eq!(shared.messages.last().unwrap()["stopReason"], "end_turn");
+}
+
+#[test]
+fn quiet_turn_stays_open_until_user_cancel() {
+    let fixture = Fixture::new();
+    send_for(fixture.engine.clone(), &json!({ "message": "fixture question" })).unwrap();
+    fixture.wait_for(|s| s.turn_blocks.len() == 3);
+    std::thread::sleep(Duration::from_millis(350));
+    {
+        let shared = fixture.engine.shared.lock().unwrap();
+        assert!(shared.streaming, "silence while running tools must not end the turn");
+        assert!(shared.error.is_none());
+        assert!(!fixture.engine.closed.load(Ordering::SeqCst));
+    }
+    abort_for(&fixture.engine).unwrap();
+    fixture.wait_for(|s| !s.streaming);
+    let shared = fixture.engine.shared.lock().unwrap();
+    assert_eq!(shared.status, "ready");
+    assert_eq!(shared.messages.last().unwrap()["stopReason"], "cancelled");
 }
 
 #[test]

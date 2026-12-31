@@ -21,7 +21,6 @@ use crate::store::compact_title;
 
 const MAX_EVENT_BUFFER: usize = 4000;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(90);
-const PROMPT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const ACP_PROTOCOL_VERSION: u64 = 1;
 const REGISTRY_FILE: &str = "nsh-acp-sessions.json";
 const ARCHIVE_DIR: &str = "acp-sessions";
@@ -2071,11 +2070,9 @@ pub fn send(body: &Value) -> Result<Value, String> {
     send_for(engine.ok_or("原 ACP 会话已关闭，请重新打开")?, body)
 }
 
+// session/prompt 不设墙钟超时：长推理、长时间工具执行和等待人工审批都可能远超固定分钟数。
+// 进程退出时 reader 会清空 pending 关闭通道；手动取消或关闭 Agent 负责主动终止卡住的回合。
 fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
-    send_for_with_timeout(engine, body, PROMPT_TIMEOUT)
-}
-
-fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration) -> Result<Value, String> {
     let images = match body.get("images") {
         None => Vec::new(),
         Some(Value::Array(images)) => crate::chat::checked_images(images.iter())?,
@@ -2180,7 +2177,7 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
     }
     let waiter_engine = engine.clone();
     std::thread::spawn(move || {
-        let response = match rx.recv_timeout(timeout) {
+        let response = match rx.recv() {
             Ok(value) => {
                 if let Some(error) = value.get("error") {
                     Err(error
@@ -2192,16 +2189,14 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
                     Ok(value.get("result").cloned().unwrap_or_else(|| json!({})))
                 }
             }
-            Err(err) => {
+            Err(_) => {
                 waiter_engine.pending.lock().unwrap().remove(&id);
                 {
                     let mut shared = waiter_engine.shared.lock().unwrap();
                     if waiter_engine.closed.load(Ordering::SeqCst) { return; }
                     shared.cancelling = true;
                     shared.status = "error".to_owned();
-                    if matches!(err, mpsc::RecvTimeoutError::Timeout) {
-                        shared.error = Some("ACP 回合响应超时".to_owned());
-                    } else if shared.error.is_none() {
+                    if shared.error.is_none() {
                         shared.error = Some("ACP 进程已意外退出".to_owned());
                     }
                 }
