@@ -5,7 +5,7 @@
  * 都随应用分发在只读的 resources 目录，内容出问题/想迭代只能等下一次发版。
  * 本类提供与内置扩展热更新（src/main/extensions/builtInExtensionsUpdater.ts）同构的机制：
  *
- * 1. 仓库 main 分支提交 <域>-manifest.json（包版本 + 每文件 sha256）；
+ * 1. 仓库 dev 分支提交 <域>-manifest.json（包版本 + 每文件 sha256）；
  * 2. 客户端拉远端清单，与本地「当前生效」逐文件比对 sha，把有差异的文件写进
  *    userData 覆盖层（<userData>/<overlayDirName>/）；
  * 3. 覆盖层是**完整自洽快照**（未变化的文件从当前生效源复制），保证任何一条
@@ -24,14 +24,9 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { decodeAtomGitContentsBuffer, repoFileSourceEntries, type RepoFileSourceEntry } from "../update/atomGitContents";
+import { decodeAtomGitContentsBuffer, ELECTRON_RESOURCE_BRANCH, repoFileSourceEntries, type RepoFileSourceEntry } from "../update/atomGitContents";
 import type { UpdateSourceId } from "../../shared/types/settings";
 import type { BuiltinContentCheckResult, BuiltinContentUpdateResult, BuiltinContentUpdateStatus } from "../../shared/types/contentUpdate";
-
-/** 清单所在分支：main（发行分支，与内置扩展更新一致）。 */
-export const BUILTIN_CONTENT_UPDATE_DEFAULT_BRANCH = "main";
-/** IPC 边界白名单：只接受 main/dev，防 URL 注入。 */
-export const BUILTIN_CONTENT_UPDATE_ALLOWED_BRANCHES = ["main", "dev"] as const;
 
 /** 文件名白名单形态：单段或多段相对路径（如 skills 的 `<skill>/SKILL.md`），
  *  不含 `..`（防目录穿越）、不以 `.` 开头（防隐藏文件/点目录）。 */
@@ -94,7 +89,7 @@ export type BuiltinContentUpdaterOptions = {
 	timeoutMs?: number;
 	maxManifestBytes?: number;
 	maxFileBytes?: number;
-	/** 默认分支，默认 main。 */
+	/** 默认使用 Electron 维护分支。 */
 	branch?: string;
 	/** 更新源：github 时 GitHub raw 直连优先，否则 AtomGit OpenAPI 优先。 */
 	source?: () => UpdateSourceId;
@@ -145,7 +140,7 @@ export class BuiltinContentUpdater {
 		this.timeoutMs = options.timeoutMs ?? 15_000;
 		this.maxManifestBytes = options.maxManifestBytes ?? 256 * 1024;
 		this.maxFileBytes = options.maxFileBytes ?? 2 * 1024 * 1024;
-		this.branch = options.branch ?? BUILTIN_CONTENT_UPDATE_DEFAULT_BRANCH;
+		this.branch = options.branch ?? ELECTRON_RESOURCE_BRANCH;
 		this.source = options.source ?? (() => "atomgit");
 		this.onOverlayWritten = options.onOverlayWritten;
 	}

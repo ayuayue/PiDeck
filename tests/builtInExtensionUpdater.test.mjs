@@ -32,7 +32,7 @@ const { BuiltInExtensionsUpdater } = updaterModule;
 const { EXTENSIONS_MANIFEST_FILE_NAME, parseBuiltInExtensionsManifest, readVerifiedArtifact } = manifest;
 const { resolveBuiltInExtensionPath, resolveBuiltInExtensionsOverlayDir, readEffectiveBuiltInExtensionsVersion } = builtIn;
 
-const BRANCH = "main";
+const BRANCH = "dev";
 
 /** 造一个假的 vendored 依赖源目录（node_modules/undici/package.json），模拟 extraResources 产物。 */
 function makeVendorDir(root) {
@@ -149,7 +149,6 @@ function createUpdater(fixture, repoFiles, options = {}) {
 		userDataDir: fixture.userDataDir,
 		builtinExtensionsDir: fixture.builtinDir,
 		fetchImpl: network.fetchImpl,
-		branch: BRANCH,
 		...options,
 	});
 	return { updater, network };
@@ -348,7 +347,7 @@ test("source=github 时 raw 直连优先；AtomGit 的 base64 解码必须字节
 		const githubRun = createUpdater(fixture, repoFiles, { source: () => "github" });
 		const githubCheck = await githubRun.updater.checkRemote();
 		assert.equal(githubCheck.ok, true);
-		assert.ok(githubRun.network.calls[0].startsWith("https://raw.githubusercontent.com/ayuayue/PiDeck/"));
+		assert.ok(githubRun.network.calls[0].startsWith("https://raw.githubusercontent.com/ayuayue/PiDeck/dev/"));
 		assert.deepEqual([...githubCheck.changedFiles], ["pi-deck-todo.ts"]);
 
 		const atomGitRun = createUpdater(fixture, repoFiles);

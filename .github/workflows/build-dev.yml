@@ -48,8 +48,8 @@ jobs:
         run: |
           TAG="$INPUT_TAG"
           # 必须是 v + semver（允许 -beta.1 等 prerelease 后缀，dev 通道预期形态）
-          if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
-            echo "::error::tag 需形如 v0.7.8-beta.1（v + semver，可带 prerelease 后缀），got: ${TAG}"
+          if ! [[ "$TAG" =~ ^v0\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::tag 需形如 v0.7.8-beta.1（仅 v0.x.y，可带 prerelease 后缀），got: ${TAG}"
             exit 1
           fi
           echo "tag=${TAG}" >> $GITHUB_OUTPUT

@@ -52,6 +52,10 @@
 
 ## Electron 与 NSH 并行发版
 
+- Electron 在 `dev` 上打 `v0.x.y`，不再为发版把 Electron 合入已切换到 NSH 的 `main`。Electron beta 仍走手动 dev 通道。下文 Issue 自动关闭规则仅适用于仍合入默认分支的提交。
+- NSH 从含新版 `release-nsh.yml` 的提交打 `v1.x.y`（正式）或 `v1.x.y-beta.N`（预发布）。仅代码热更使用 `nsh-hot-v<version>`，不作为安装入口。切换前确认默认分支也已包含镜像过滤规则，以免二次同步把 beta 送到 AtomGit。
+- Electron 更新日志、模型目录、内置扩展、提示词与技能默认读 `dev`，不再跟随 `main`。合入 `dev` 即可影响热更新，资源及清单必须一起验证、一起同步到镜像。未安装分流版的客户端仍读 `main`，切换时保留兼容资源快照。
+
 - 同一仓库的 `v0.x.y` 继续维护 Electron，`v1.x.y` 用于 NSH。先发布带分流保护的 **0.x 稳定版**，再发布 NSH。此前安装的 Electron 仍可能把 1.x 当更新：**GitHub 和 AtomGit 的 latest 都要保留给 0.x 稳定版**。NSH 正式版应显式设 `--latest=false`，不要复用上面会强制设 latest 的 Electron stable 流程，也不要附带 Electron 的更新清单。镜像同步后复核两端指针。
 - 新 Electron 按所选源的 Release 列表匹配 0.x，按 tag 读取更新清单或推荐安装包。GitHub 区分正式版和开发版，AtomGit 只分发正式版。列表不可用时沿用旧检查路径，仍拒绝 1.x 及更高版本。切换通道同样只允许 0.x。
 - 选定源有公开的 1.x 正式版时，设置 → 版本与更新显示「安装重构版」，打开对应的 GitHub 发布页，不触发 Electron 更新提示或下载。要让默认镜像用户也看到入口，需在 AtomGit 同步同名正式版 tag 和 Release。

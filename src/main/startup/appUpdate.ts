@@ -99,7 +99,7 @@ export function startAppUpdate(ctx: AppUpdateContext): AppUpdateServices {
 		// 更新通道（dev/stable，启动时已判定）：dev 开启 allowPrerelease，更新源仍跟随设置（见 UpdateService.applyUpdateSource）。
 		channel: updateChannel,
 		checkPiUpdate: () => ctx.getExtensionManager().checkPiUpdate(),
-		// 模型目录：复用设置页同一检查链路（GitHub main 分支 manifest 比对），结果并入更新快照。
+		// 模型目录：复用设置页同一检查链路（Electron 维护分支 manifest 比对），结果并入更新快照。
 		checkCatalogUpdate: () => catalogUpdater.checkRemote(),
 		// 目录自动更新：检测到新版本后由 UpdateService 按设置（catalogAutoUpdate，默认开）自动拉取，
 		// 与设置页「更新到最新」按钮共用同一 updater（含校验与备份）。

@@ -24,7 +24,7 @@
 import { join } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { ATOMGIT_HOST, UPDATE_REPO, UPDATE_REPO_OWNER } from "../../shared/updateSources";
-import { atomGitContentsApiUrl, decodeAtomGitContentsResponse, gitHubRawFileUrl } from "./atomGitContents";
+import { atomGitContentsApiUrl, decodeAtomGitContentsResponse, ELECTRON_RESOURCE_BRANCH, gitHubRawFileUrl } from "./atomGitContents";
 import type { UpdateSourceId } from "../../shared/types/settings";
 
 /** CHANGELOG 文件名（按语言）——仓库根目录下的两套并行文件。 */
@@ -32,7 +32,7 @@ const CHANGELOG_FILE_ZH = "CHANGELOG.zh-CN.md";
 const CHANGELOG_FILE_EN = "CHANGELOG.md";
 
 /** 默认分支：与 catalog 更新的默认分支保持一致。 */
-const DEFAULT_BRANCH = "main";
+const DEFAULT_BRANCH = ELECTRON_RESOURCE_BRANCH;
 
 /** 单次请求超时（ms）。CHANGELOG 是纯文本，不需要 catalog 那样的 15s 宽限。 */
 const DEFAULT_TIMEOUT_MS = 8_000;
@@ -89,7 +89,7 @@ export type ChangelogServiceOptions = {
 	fetchImpl?: typeof fetch;
 	timeoutMs?: number;
 	maxBytes?: number;
-	/** 默认分支，默认 main。 */
+	/** 默认使用 Electron 维护分支。 */
 	branch?: string;
 	/**
 	 * 期望的更新源：决定源顺序（atomgit 优先 / github 直连优先）。

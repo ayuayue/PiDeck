@@ -110,11 +110,15 @@ function fetchWithTimeout(url, options = {}, timeoutMs = API_TIMEOUT_MS) {
 }
 
 /**
- * 只有应用版本 tag（vX.Y.Z / vX.Y.Z-beta）才允许成为 latest。
+ * 应用版本 tag 可以同步；只有 Electron 正式版允许成为 latest。
  * sidecar 资源（dsh-runner-node 等）必须挂在版本 Release 上，禁止独立占 latest。
  */
 export function isAppVersionReleaseTag(tag) {
 	return /^v\d+\.\d+/.test(String(tag ?? "").trim());
+}
+
+function isElectronStableTag(tag) {
+	return /^v0\.\d+\.\d+$/.test(String(tag ?? "").trim());
 }
 
 /** 手机发布 tag。可以同步，但绝不能写成 latest，否则会把桌面更新指到 APK。 */
@@ -135,7 +139,7 @@ export function isSyncableReleaseTag(tag) {
  */
 export function planLatestCorrection(AtomgitReleases, githubLatestTag) {
 	const plan = [];
-	const latestTag = isAppVersionReleaseTag(githubLatestTag) ? githubLatestTag : "";
+	const latestTag = isElectronStableTag(githubLatestTag) ? githubLatestTag : "";
 	for (const rel of AtomgitReleases || []) {
 		if (latestTag && rel.tag_name === latestTag) {
 			if (rel.release_status !== "latest") {
@@ -168,7 +172,7 @@ export function pickReleaseStatus(isTargetLatest) {
  */
 export function planLatestTouch(atomgitLatestTag, githubLatestTag) {
 	const target = String(githubLatestTag ?? "").trim();
-	if (!isAppVersionReleaseTag(target)) return "";
+	if (!isElectronStableTag(target)) return "";
 	const current = String(atomgitLatestTag ?? "").trim();
 	if (!current || current === target) return "";
 	return target;
@@ -227,10 +231,10 @@ async function main() {
 	// 0. 以 GitHub 官方 latest 为唯一事实来源，供后续 release_status 决策与收尾校正
 	console.log(`\n📌 查询 GitHub 官方 latest Release...`);
 	let githubLatestTag = execFileSync("gh", ["api", `repos/${ghRepo}/releases/latest`, "--jq", ".tag_name"], { encoding: "utf-8" }).trim();
-	if (!isAppVersionReleaseTag(githubLatestTag)) {
-		console.warn(`⚠️ GitHub latest 不是应用版本 tag（${githubLatestTag}），改查最近的 v* Release…`);
-		const listed = JSON.parse(execFileSync("gh", ["release", "list", "--repo", ghRepo, "--limit", "30", "--json", "tagName"], { encoding: "utf-8" }));
-		githubLatestTag = (listed || []).map((r) => r.tagName).find(isAppVersionReleaseTag) || "";
+	if (!isElectronStableTag(githubLatestTag)) {
+		console.warn(`⚠️ GitHub latest 不是 Electron 正式版（${githubLatestTag}），改查最近的 v0.x.y 正式版…`);
+		const listed = JSON.parse(execFileSync("gh", ["release", "list", "--repo", ghRepo, "--exclude-drafts", "--exclude-pre-releases", "--limit", "100", "--json", "tagName"], { encoding: "utf-8" }));
+		githubLatestTag = (listed || []).map((r) => r.tagName).find(isElectronStableTag) || "";
 	}
 	console.log(`✅ GitHub latest: ${githubLatestTag || "(none)"}`);
 
@@ -397,7 +401,7 @@ async function pickAssetsInteractively(rows) {
 
 /** 同步单个 tag 的 release：元数据 → 附件增量上传 → 校正 latest 标记。 */
 async function syncOneRelease(targetTag, githubLatestTag, failedAssets) {
-	const isTargetLatest = isAppVersionReleaseTag(targetTag) && targetTag === githubLatestTag;
+	const isTargetLatest = isElectronStableTag(targetTag) && targetTag === githubLatestTag;
 	console.log(`\n========================================`);
 	console.log(`🚀 同步 Release: ${targetTag} (GitHub latest=${githubLatestTag}${isTargetLatest ? "，本 tag 为最新" : ""})`);
 	console.log(`GitHub 仓库:  ${ghRepo}`);
