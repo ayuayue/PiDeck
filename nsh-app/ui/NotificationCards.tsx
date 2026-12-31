@@ -46,7 +46,7 @@ export function NotificationCard(props: { wb: Workbench; p: Palette; item: Toast
           onPress={item.target ? props.activate : undefined}
           style={{ flex: 1, minWidth: 0, flexDirection: "row", gap: GAP.related, padding: SPACE.xs,
             borderRadius: RADIUS.control, cursor: item.target ? "pointer" : "default" }}
-          hoverStyle={item.target ? { backgroundColor: p.ash } : undefined} focusVisibleStyle={{ backgroundColor: p.ashHover }}>
+          focusVisibleStyle={{ backgroundColor: p.ashHover }}>
           <View style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
             <Icon icon={icon} size={17} style={{ color }} />
           </View>
@@ -85,7 +85,7 @@ export function NotificationCards(props: { wb: Workbench; p: Palette }) {
             <Each of={wb.notifications.items()} key={item => item.id}>
               {item => <NotificationCard wb={wb} p={p} item={item()} activate={() => {
                 const current = item();
-                wb.notifications.dismiss(current.id);
+                wb.notifications.opened(current.id);
                 if (current.target) void wb.openNotification(current.target);
               }} />}
             </Each>

@@ -48,6 +48,22 @@ test("模拟系统授权和点击，通知仅发送会话名称并能从后台�
   expect(app.window("main").state()?.focused).toBe(true);
 });
 
+for (const platform of ["windows", "linux"] as const) test(`${platform} 后台提问点击后主窗口保留提醒，手动关闭不重放`, async () => {
+  const app = await open("./testing/NotificationPreview.tsx", { platform });
+  await app.press("text:后台提问");
+  if (platform === "windows") {
+    await app.waitFor("id:desktop-notification");
+    await app.press("id:desktop-notification >> label:返回对话 重构 PiDeck");
+  }
+  await app.waitFor("text:alpha/s1");
+  await app.waitFor("id:app-notification >> text:请选择操作");
+  await app.press("label:关闭通知");
+  await app.press("text:后台提问");
+  await app.wait(500);
+  expect(app.shows("id:app-notification")).toBe(false);
+  expect(app.shows("id:desktop-notification")).toBe(false);
+});
+
 const runtime: ChatRuntime = { runtimeId: 1, backend: "pi", projectId: "p", sessionId: "s", status: "ready", streaming: false };
 
 test("同一失败文案重复提示不重建卡片，失败通知到时会自动消失", async () => {
@@ -86,6 +102,24 @@ test("同一请求只提醒一次，处理后撤回，完成不因轮询、手�
   center.clear();
 });
 
+test("提问不被普通提示挤掉，超出三条后依次补位，已处理的排队提问不再弹出", () => {
+  const center = createNotifications();
+  const asks = [1, 2, 3, 4, 5].map(runtimeId => ({
+    ...runtime, runtimeId, sessionId: String(runtimeId), attention: { kind: "ask" as const, id: "q" },
+  }));
+  const sync = (list: ChatRuntime[]) => center.sync(list, rt => ({ sessionId: rt.sessionId!, name: String(rt.runtimeId) }));
+  sync(asks.slice(0, 1));
+  for (const msg of ["a", "b", "c"]) center.showToast(msg);
+  expect(center.items().some(item => item.name === "1")).toBe(true);
+  sync(asks);
+  center.showToast("d");
+  expect(center.items().map(item => item.name)).toEqual(["3", "2", "1"]);
+  sync(asks.filter(rt => rt.runtimeId !== 4));
+  center.dismiss(center.items()[0].id);
+  expect(center.items().map(item => item.name)).toEqual(["5", "2", "1"]);
+  center.clear();
+});
+
 test("目标先结算时忽略随后的同轮快照，不影响下一轮完成", () => {
   const center = createNotifications();
   const update = (id: number) => center.sync([{ ...runtime, attention: { kind: "completed", id } }],
@@ -97,6 +131,26 @@ test("目标先结算时忽略随后的同轮快照，不影响下一轮完成",
   expect(center.latest()?.title).toBe("任务已完成");
   center.clear();
 });
+
+test("提问悬停移出后超过原 15 秒仍保留，提交回答后撤回", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { platform: "windows", width: 1040, height: 640 });
+  await app.press("label:打开会话 重构 PiDeck");
+  await app.waitFor("label:更多会话操作");
+  await app.type("id:composer-input", "预览提问");
+  await app.keyboard.press("enter");
+  const toast = "id:app-notification >> text:等待回答 · 重构 PiDeck";
+  await app.waitFor(toast);
+  await app.press("label:返回对话 重构 PiDeck");
+  await app.hover("label:复制通知");
+  await app.hover("label:会话区");
+  await app.wait(15500);
+  expect(app.shows(toast)).toBe(true);
+  await app.press("label:会话区");
+  await app.press("label:问题 2：需要保留哪些操作？");
+  await app.press("label:快捷键");
+  await app.press("label:提交回答");
+  await app.waitFor(toast, { state: "gone" });
+}, 45000);
 
 for (const [message, title, body] of [
   ["预览提问", "等待回答 · 重构 PiDeck", "优先调整哪个区域？"],
@@ -115,5 +169,6 @@ for (const [message, title, body] of [
   await app.waitFor("text:Alpha / 修复登录");
   await app.press("label:返回对话 重构 PiDeck");
   await app.waitFor("text:Alpha / 重构 PiDeck");
+  // ShellPreview 切换会话会结束旧运行时，已失效的提问也要撤回。
   expect(app.shows("label:关闭通知")).toBe(false);
 });

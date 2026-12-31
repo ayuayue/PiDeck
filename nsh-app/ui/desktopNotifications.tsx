@@ -84,7 +84,7 @@ export function installDesktopNotifications(wb: Workbench, system: SystemNotific
       const p = wb.plugins.active().palette;
       const ref = Window.open(() => <NotificationCard wb={wb} item={item} p={p} desktop activate={() => {
         activate(target);
-        center.dismiss(item.id);
+        center.opened(item.id);
       }} />, {
         id: `notification-${item.id}`, title: "PiDeck", kind: "overlay", frame: "none", level: "floating",
         defaultSize: { width: CARD_WIDTH, height: CARD_HEIGHT }, defaultPosition: origin,
@@ -102,7 +102,7 @@ export function installDesktopNotifications(wb: Workbench, system: SystemNotific
     const stop = system.on("press", ({ id }) => {
       const target = notificationTarget(id);
       if (!target) return;
-      for (const [serial, key] of native) if (key === id) center.dismiss(serial);
+      for (const [serial, key] of native) if (key === id) center.opened(serial);
       activate(target);
     });
     listening = true;

@@ -17,12 +17,14 @@ export type ToastItem = {
   name?: string;
   target?: Destination;
   pending?: boolean;
+  sticky?: boolean;
 };
 
 /** 普通操作与会话提醒共用一个限长列表。去重状态独立于卡片寿命，关闭后不会在下次轮询重现。 */
 export function createNotifications() {
   const items = signal<ToastItem[]>([]);
   const latest = computed(() => items()[0] ?? null);
+  const waiting: ToastItem[] = [];
   const timers = new Map<number, number>();
   const pauseTimers = new Map<number, number>();
   const seen = new Map<string, { key: string; item?: ToastItem }>();
@@ -39,25 +41,43 @@ export function createNotifications() {
     pauseTimers.delete(id);
   }
   function pause(id: number) {
+    if (!items().some(item => item.id === id && !item.sticky)) return;
     const timer = timers.get(id);
     if (timer !== undefined) clearTimeout(timer);
     timers.delete(id);
     // 悬停/聚焦可暂停计时，但焦点或悬停事件丢失时也必须兜底关闭，不能永久停留。
-    if (!pauseTimers.has(id) && items().some(item => item.id === id)) {
+    if (!pauseTimers.has(id)) {
       pauseTimers.set(id, setTimeout(() => dismiss(id), 15000));
     }
   }
   function dismiss(id: number) {
     clearTimer(id);
+    const queued = waiting.findIndex(item => item.id === id);
+    if (queued >= 0) {
+      waiting.splice(queued, 1);
+      return;
+    }
     if (!items().some(item => item.id === id)) return;
     items.set(items().filter(item => item.id !== id));
     desktop?.remove(id);
+    const next = waiting.shift();
+    if (next) display(next);
+  }
+  function opened(id: number) {
+    // 点击只负责回到提问所在的会话，不能代替回答或手动关闭。
+    if (items().some(item => item.id === id && item.sticky)) desktop?.remove(id);
+    else dismiss(id);
   }
   function resume(item: ToastItem) {
     clearTimer(item.id);
-    if (!items().some(current => current.id === item.id)) return;
+    if (item.sticky || !items().some(current => current.id === item.id)) return;
     const ms = item.tone === "danger" ? 8000 : item.pending ? 15000 : item.target ? 8000 : 3500;
     timers.set(item.id, setTimeout(() => dismiss(item.id), ms));
+  }
+  function display(item: ToastItem) {
+    items.set([item, ...items()]);
+    resume(item);
+    if (item.target) desktop?.show(item);
   }
   function post(data: Omit<ToastItem, "id">) {
     // 同一普通文案重复出现时不重建卡片，避免连续失败不断重置寿命导致一直显示。
@@ -67,13 +87,20 @@ export function createNotifications() {
     }
     const item = { ...data, get title() { return data.title; }, id: ++serial };
     for (const old of items()) {
+      if (old.sticky) continue;
       if (data.target ? old.target?.sessionId === data.target.sessionId && old.target?.projectId === data.target.projectId
         : !old.target && old.text === data.text) dismiss(old.id);
     }
-    if (items().length >= 3) dismiss(items()[2].id);
-    items.set([item, ...items()]);
-    resume(item);
-    if (item.target) desktop?.show(item);
+    if (items().length >= 3) {
+      const oldest = items().filter(old => !old.sticky).at(-1);
+      if (!oldest) {
+        // 三条全是待回答问题时，新提问排队，不能挤掉仍在等待的提问。
+        if (item.sticky) waiting.push(item);
+        return item;
+      }
+      dismiss(oldest.id);
+    }
+    display(item);
     return item;
   }
   function showToast(text: string, tone: ToastTone = "info", target?: Destination, title?: string) {
@@ -96,7 +123,7 @@ export function createNotifications() {
       const item = skip || handled ? undefined : post({
         tone: kind === "failed" ? "danger" : kind === "completed" ? "success" : "info",
         get title() { return tr(titles[kind]); }, name, text: text || name,
-        target: { sessionId, projectId: rt.projectId }, pending: kind !== "completed" && kind !== "failed",
+        target: { sessionId, projectId: rt.projectId }, pending: kind !== "completed" && kind !== "failed", sticky: kind === "ask",
       });
       seen.set(runtime, { key, item });
     }
@@ -110,12 +137,13 @@ export function createNotifications() {
     }
   }
   function clear() {
+    waiting.length = 0;
     for (const item of items()) dismiss(item.id);
     seen.clear();
     goalCursors.clear();
     desktop = undefined;
   }
-  return { items, latest, showToast, dismiss, pause, resume, sync, clear,
+  return { items, latest, showToast, dismiss, opened, pause, resume, sync, clear,
     // 会话轮询可能先于全局快照结算目标。只抑制这一轮，下一轮有更大的游标。
     goalSettled(backend: string, runtimeId: number, cursor: number) {
       goalCursors.set(`${backend}:${runtimeId}`, cursor);
