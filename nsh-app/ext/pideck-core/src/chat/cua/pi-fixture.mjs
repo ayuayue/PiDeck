@@ -6,8 +6,9 @@ import { createServer } from 'node:http';
 const read = ['tree', { window: 7 }];
 const scroll = ['scroll', { window: 7, dy: 96 }];
 const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null,
-  ['apps'], ['type', { window: 7, ref: 'e1', replace: true, text: 'Test' }],
-  ['key', { window: 7, key: 'End' }], ['click', { window: 7, x: 1, y: 2 }], null];
+  ['apps'], read, ['type', { window: 7, replace: true, text: 'Test' }],
+  ['key', { window: 7, key: 'End' }], ['click', { window: 7, x: 1, y: 2 }], null,
+  ['apps'], ['tree', { window: 7, role: 'Button' }], ['press', { window: 7 }], null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -15,7 +16,12 @@ const server = createServer(async (req, res) => {
   const { messages, tools = [] } = JSON.parse(data);
   const call = calls[report.length];
   const latest = JSON.stringify(messages.slice(-2));
+  if (['type', 'press'].includes(call?.[0])) {
+    const tree = JSON.parse(messages.at(-1).content);
+    call[1].ref = tree.elements[0].ref;
+  }
   report.push({
+    stale: latest.includes('控件已变化'),
     active: tools.filter(tool => tool.function.name.startsWith('cua_')).length,
     listed: latest.includes('Fixture'),
     scrolled: latest.includes('scrolled'),

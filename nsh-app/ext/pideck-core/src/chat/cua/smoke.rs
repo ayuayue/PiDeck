@@ -157,7 +157,13 @@ fn pi_approval_and_image_roundtrip() {
 
     control("enable", &Value::Null).unwrap();
     send("check private replies");
-    for title in ["读取应用列表", "替换控件内容", "发送按键", "点击坐标"] {
+    for title in [
+        "读取应用列表",
+        "读取控件",
+        "替换控件内容",
+        "发送按键",
+        "点击坐标",
+    ] {
         let pending = wait(true)["pending"].clone();
         assert!(pending["title"].as_str().unwrap().contains(title));
         control("allow", &pending["id"]).unwrap();
@@ -166,13 +172,25 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(failed["recent"][0]["outcome"], "失败");
     assert!(!failed.to_string().contains("Private echo"));
 
+    send("stale control");
+    for title in ["读取应用列表", "筛选控件", "按下控件"] {
+        let pending = wait(true)["pending"].clone();
+        assert!(pending["title"].as_str().unwrap().contains(title));
+        if title == "按下控件" {
+            let detail = pending["detail"].as_str().unwrap();
+            assert!(detail.contains("Name") && !detail.contains("Private sample"));
+        }
+        control("allow", &pending["id"]).unwrap();
+    }
+    assert_eq!(wait(false)["recent"][0]["outcome"], "失败");
+
     let report: Vec<Value> =
         serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
     let counts: Vec<_> = report
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 20];
+    let mut expected = [10; 25];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -180,13 +198,14 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(report[5]["image"], image);
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
-    assert_eq!(report[17]["changed"], true);
-    assert_eq!(report[19]["unsupported"], true);
+    assert_eq!(report[18]["changed"], true);
+    assert_eq!(report[20]["unsupported"], true);
+    assert_eq!(report[24]["stale"], true);
     assert_eq!(report[11]["denied"], true);
     assert_eq!(report[13]["stopped"], true);
     // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
-        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\napps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\napps\napps\ntype\napps\nkey\napps\nclick\n"
+        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\napps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\napps\napps\ntree\napps\ntree\ntype\napps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n"
     );
 }

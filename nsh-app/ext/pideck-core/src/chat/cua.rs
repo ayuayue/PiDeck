@@ -11,6 +11,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
+mod controls;
 mod hotkey;
 mod overlay;
 mod overlay_state;
@@ -87,6 +88,7 @@ pub(super) struct Session {
     job: Option<Job>,
     driver: Option<Driver>,
     apps: Value,
+    controls: Option<controls::Snapshot>,
     preview: Option<(String, String)>,
     hotkey: Option<hotkey::Lease>,
     overlay: Option<overlay::Lease>,
@@ -122,6 +124,7 @@ impl Session {
         self.scroll = None;
         self.job = None;
         self.apps = Value::Null;
+        self.controls = None;
         self.driver = None;
     }
 
@@ -391,6 +394,7 @@ struct Action {
     command: Value,
     prompt: Value,
     identity: Option<Value>,
+    check: Option<controls::Check>,
 }
 
 impl Action {
@@ -585,6 +589,7 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
         command,
         prompt,
         identity,
+        check: None,
     })
 }
 
@@ -606,11 +611,16 @@ fn run(
         progress(String::new());
     }
     let driver = driver.as_mut().unwrap();
-    if let Some(identity) = action.identity {
+    if let Some(identity) = &action.identity {
         progress("正在核对窗口身份和标题".into());
         let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
-        if target(&apps, action.command["window"].as_u64().unwrap()).as_ref() != Some(&identity) {
+        if target(&apps, action.command["window"].as_u64().unwrap()).as_ref() != Some(identity) {
             return Err("目标窗口已变化，请重新获取应用列表".into());
+        }
+        if let Some(check) = &action.check {
+            progress("正在核对控件是否变化".into());
+            let (tree, _) = driver.call(&check.query, stopped)?;
+            check.verify(&action.command, &identity["title"], &tree)?;
         }
     }
     if stopped() {
@@ -728,6 +738,7 @@ pub(super) fn handle(
             return Err("请等待上一项电脑操作结束".into());
         }
         let mut action = prepare(&request, &session.apps)?;
+        action.bind_control(session.controls.as_ref())?;
         let read_target = action.read_target().filter(|_| session.hotkey.is_some());
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
         let scroll_step = action.scroll_step().filter(|_| session.hotkey.is_some());
@@ -793,8 +804,9 @@ pub(super) fn handle(
                 || EMERGENCY_EPOCH.load(Ordering::Acquire) != emergency_epoch
         };
         let apps = action.command["do"] == "apps";
+        let query = (action.command["do"] == "tree").then(|| action.command.clone());
         let decision = rx.recv_timeout(Duration::from_secs(90));
-        let result = match decision {
+        let mut result = match decision {
             Ok(true) => run(&mut driver, &dir, action, &stopped, &|message| {
                 if let Some(job) = state
                     .lock()
@@ -810,6 +822,10 @@ pub(super) fn handle(
             Ok(false) => Err("用户拒绝了操作，请停止，不要重试".into()),
             Err(mpsc::RecvTimeoutError::Timeout) => Err("操作已取消或审批超时".into()),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err("操作已取消".into()),
+        };
+        let controls = match (query, &mut result) {
+            (Some(query), Ok((tree, _))) => Some(controls::Snapshot::capture(query, &token, tree)),
+            _ => None,
         };
         let mut shared = state.lock().unwrap();
         let session = shared
@@ -841,6 +857,9 @@ pub(super) fn handle(
                         session.grant.clear();
                         session.scroll = None;
                         session.apps = value.clone();
+                    }
+                    if apps || controls.is_some() {
+                        session.controls = controls;
                     }
                     session.driver = driver;
                     let png = bytes.map(|data| BASE64_STANDARD.encode(data));
