@@ -1,4 +1,4 @@
-//! Windows v3 reports the executable basename in `bundle`. Never match a caption or display name.
+//! Match only the platform application identifier, never a caption or display name.
 use super::{Value, eligible, json};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,14 +18,32 @@ pub(super) struct Policy {
 }
 
 pub(super) fn executable(name: &str) -> Option<String> {
-    let name = name.to_lowercase();
-    (name.ends_with(".exe")
-        && name.len() > 4
+    identifier(std::env::consts::OS, name)
+}
+
+fn identifier(os: &str, name: &str) -> Option<String> {
+    let valid = match os {
+        "windows" => name.len() > 4 && name.to_ascii_lowercase().ends_with(".exe"),
+        "macos" => {
+            name.contains('.')
+                && name.split('.').all(|s| {
+                    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+        }
+        _ => false,
+    };
+    (valid
         && name.trim() == name
         && name.encode_utf16().count() <= 255
         && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
         && !name.contains(char::is_control))
-    .then_some(name)
+    .then(|| {
+        if os == "windows" {
+            name.to_lowercase()
+        } else {
+            name.to_owned()
+        }
+    })
 }
 
 impl Policy {
@@ -98,13 +116,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mac_identifiers_are_case_sensitive_and_not_paths() {
+        assert_eq!(
+            identifier("windows", "Notepad.EXE").as_deref(),
+            Some("notepad.exe")
+        );
+        assert_eq!(
+            identifier("macos", "com.apple.TextEdit").as_deref(),
+            Some("com.apple.TextEdit")
+        );
+        for name in [
+            "",
+            "Safari",
+            "com.apple.*",
+            "com..editor",
+            "/Applications/Edit.app",
+        ] {
+            assert_eq!(identifier("macos", name), None);
+        }
+    }
+
+    #[test]
     fn exceptions_use_exact_executable_names_and_keep_captions_local() {
         let policy =
-            Policy::parse(json!({"autoRead":true,"rules":{"Secret.exe":"block","ASK.exe":"ask"}}))
+            Policy::parse(json!({"autoRead":true,"rules":{"secret.exe":"block","ask.exe":"ask"}}))
                 .unwrap();
         let mut raw = json!({"apps":[
             {"pid":999999990,"app":"Normal","bundle":"notsecret.exe"},
-            {"pid":999999991,"app":"Other","bundle":"SECRET.EXE"},
+            {"pid":999999991,"app":"Other","bundle":"secret.exe"},
             {"pid":999999992,"app":"Editor","bundle":"ask.exe","windows":[{"window":4,"title":"Private"}]},
             {"pid":999999993,"app":"Unknown"},
             {"pid":999999994,"app":"Admin","administrator":true,"bundle":"admin.exe"},
@@ -123,6 +162,7 @@ mod tests {
             json!({"a/b.exe":"block"}),
             json!({"bad":"ask"}),
             json!({"app.exe":"allow"}),
+            #[cfg(windows)]
             json!({"A.exe":"ask","a.exe":"block"}),
         ] {
             assert!(Policy::parse(json!({"autoRead":true,"rules":rules})).is_err());

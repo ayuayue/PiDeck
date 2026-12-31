@@ -3344,7 +3344,7 @@ fn spawn_engine(
         .map_err(|e| format!("无法准备 NSH 会话工具：{e}"))?;
     let path = extension.to_string_lossy();
     cmd.arg("-e").arg(if cli.wsl { windows_path_to_wsl(&path) } else { path.into_owned() });
-    let computer = desktop && cfg!(all(windows, target_arch = "x86_64")) && !cli.wsl;
+    let computer = desktop && cua::SUPPORTED && !cli.wsl;
     if computer {
         let entry = crate::todo::extension(state_dir, "computer", include_str!("../computer.mjs"))
             .map_err(|e| format!("无法准备电脑操作工具：{e}"))?;

@@ -5,6 +5,9 @@ use std::io::Seek;
 use std::time::{Duration, Instant};
 
 const RELEASES: &str = "https://github.com/badlogic/pi-roam-computer-use/releases/download";
+#[cfg(target_os = "macos")]
+pub(super) const ASSET: &str = "computer-use-driver-macos";
+#[cfg(not(target_os = "macos"))]
 pub(super) const ASSET: &str = "computer-use-driver-windows.exe";
 pub(super) const MAX_BYTES: u64 = 8 << 20;
 const ATTEMPTS: usize = 3;
@@ -12,47 +15,50 @@ const TIMEOUT: &str = "驱动下载超时，请检查网络或 HTTPS_PROXY";
 const WRITE_ERROR: &str = "驱动写入失败，请检查磁盘空间和权限";
 const TOO_LARGE: &str = "驱动下载超过 8 MiB，已中止";
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(super) fn run(
     output: File,
     stopped: &dyn Fn() -> bool,
     progress: &dyn Fn(String),
 ) -> Result<(), String> {
-    use super::{
-        windows::{CREATE_NO_WINDOW, system_dir},
-        wire,
-    };
-    use std::os::windows::process::CommandExt;
+    use super::wire;
     use std::process::{Command, Stdio};
 
-    let system = system_dir().map_err(|e| e.to_string())?;
-    let mut curl = Command::new(system.join("curl.exe"));
-    curl.current_dir(&system)
-        .creation_flags(CREATE_NO_WINDOW)
-        .args([
-            "-q",
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "90",
-            "--max-filesize",
-        ])
-        .arg(MAX_BYTES.to_string())
-        .arg(format!("{RELEASES}/{}/{ASSET}", wire::VERSION))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
+    #[cfg(windows)]
+    let mut curl = {
+        use std::os::windows::process::CommandExt;
+        let system = super::native::system_dir().map_err(|e| e.to_string())?;
+        let mut cmd = Command::new(system.join("curl.exe"));
+        cmd.current_dir(system)
+            .creation_flags(super::native::CREATE_NO_WINDOW);
+        cmd
+    };
+    #[cfg(target_os = "macos")]
+    let mut curl = Command::new("/usr/bin/curl");
+    curl.args([
+        "-q",
+        "-fsSL",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "90",
+        "--max-filesize",
+    ])
+    .arg(MAX_BYTES.to_string())
+    .arg(format!("{RELEASES}/{}/{ASSET}", wire::VERSION))
+    .stdin(Stdio::null())
+    .stderr(Stdio::null());
     // 只改子进程环境，保留 curl 对 NO_PROXY（含重定向目标）的原生处理。
     crate::network::apply(&mut curl, "app", false)?;
     transfer(output, stopped, progress, |file| {
         curl.stdout(file)
             .spawn()
             .map(Process)
-            .map_err(|_| "无法启动系统 curl.exe，请检查 Windows 系统组件")
+            .map_err(|_| "无法启动系统 curl，请检查系统组件")
     })
 }
 
@@ -150,7 +156,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn retries_reset_partial_file_and_can_be_cancelled() {
-        use super::super::windows::{CREATE_NO_WINDOW, system_dir};
+        use super::super::native::{CREATE_NO_WINDOW, system_dir};
         use std::cell::{Cell, RefCell};
         use std::io::Write;
         use std::os::windows::process::CommandExt;

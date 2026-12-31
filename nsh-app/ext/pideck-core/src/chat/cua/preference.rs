@@ -5,7 +5,10 @@ use std::{fs, path::PathBuf, sync::Arc};
 
 const POLICY: &str = "computer-use-policy.json";
 
-const SUPPORTED: bool = cfg!(all(windows, target_arch = "x86_64"));
+pub(in crate::chat) const SUPPORTED: bool = cfg!(any(
+    all(windows, target_arch = "x86_64"),
+    target_os = "macos"
+));
 static GLOBAL: Mutex<Option<Preference>> = Mutex::new(None);
 
 struct Preference {
@@ -29,7 +32,7 @@ impl Preference {
             // Existing installations opted into prompts, not automatic desktop reads.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let mut policy = Policy::default();
-                policy.auto_read = !enabled;
+                policy.auto_read = cfg!(windows) && !enabled;
                 Some(policy)
             }
             Err(_) => None,
@@ -125,7 +128,7 @@ pub fn computer_settings(dir: &Path, body: &Value) -> Result<Value, String> {
             pref.set(true)?;
         }
     }
-    let status = json!({"supported":SUPPORTED, "enabled":pref.enabled,
+    let status = json!({"supported":SUPPORTED,"platform":std::env::consts::OS, "enabled":pref.enabled,
         "hotkey":pref.hotkey.is_some(), "saveFailed":pref.save_failed,
         "policy":*pref.policy,"policyError":pref.policy_error});
     drop(slot);

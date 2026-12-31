@@ -33,28 +33,60 @@ struct Client {
 pub(super) struct Driver(Option<Client>);
 
 pub fn computer_driver(dir: &Path, body: &Value) -> Result<Value, String> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos"))]
     {
         let action = body["action"].as_str().ok_or("缺少驱动操作")?;
         if !matches!(action, "status" | "install" | "test") {
             return Err("不支持的驱动操作".into());
         }
-        let state = windows::manage(dir, action);
-        Ok(serde_json::json!({"version": wire::VERSION, "state": state}))
+        #[cfg(target_os = "macos")]
+        if !native::supported() {
+            return Ok(report("startFailed", Some("osVersion")));
+        }
+        let mut reason = None;
+        let state = native::manage(dir, action, &mut reason);
+        Ok(report(state, reason))
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "macos")))]
     {
         let _ = (dir, body);
-        Err("电脑操作目前仅支持 Windows x64".into())
+        Err("当前系统暂不支持电脑操作".into())
     }
 }
 
-#[cfg(not(windows))]
-pub(super) fn start(_: &Path, _: &dyn Fn() -> bool, _: &dyn Fn(String)) -> Result<Driver, String> {
-    Err("电脑操作目前仅支持 Windows".into())
+fn report(state: &str, reason: Option<&str>) -> Value {
+    let mut value = serde_json::json!({"version":wire::VERSION,"state":state});
+    if let Some(reason) = reason {
+        value["reason"] = reason.into();
+    }
+    value
 }
 
-#[cfg(windows)]
+#[cfg(any(test, target_os = "macos"))]
+fn mac_permission(status: &Value) -> Option<&'static str> {
+    if status["locked"] != false {
+        return Some("locked");
+    }
+    let granted = |id: &str| {
+        status["permissions"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|p| p["id"] == id && p["granted"] == true))
+    };
+    if !granted("accessibility") {
+        Some("accessibility")
+    } else if !granted("screenRecording") {
+        Some("recording")
+    } else {
+        None
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(super) fn start(_: &Path, _: &dyn Fn() -> bool, _: &dyn Fn(String)) -> Result<Driver, String> {
+    Err("当前系统暂不支持电脑操作".into())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 pub(super) fn start(
     state_dir: &Path,
     stopped: &dyn Fn() -> bool,
@@ -82,7 +114,7 @@ pub(super) fn start(
         Process(child)
     };
     #[cfg(not(test))]
-    let process = windows::launch(state_dir, stopped, progress).map_err(|error| {
+    let process = native::launch(state_dir, stopped, progress).map_err(|error| {
         if error == STOPPED {
             error
         } else {
@@ -93,7 +125,7 @@ pub(super) fn start(
 }
 
 impl Driver {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     fn connect(mut process: Process, stopped: &dyn Fn() -> bool) -> Result<Self, String> {
         let mut input = process.0.stdin.take().ok_or(CLOSED)?;
         let mut output = process.0.stdout.take().ok_or(CLOSED)?;
@@ -170,7 +202,6 @@ impl Driver {
     }
 }
 
-#[cfg(any(windows, test))]
 mod wire {
     use super::*;
     use std::io::{Read, Write};
@@ -184,7 +215,16 @@ mod wire {
     const PIECE: usize = 64 << 10;
     const MAX_FRAME: usize = 1 << 20;
     const MAX_IMAGE: usize = 4 << 20;
-    pub(super) const VERSION: &str = "driver-windows-v3";
+    pub(super) const VERSION: &str = if cfg!(target_os = "macos") {
+        "driver-v9"
+    } else {
+        "driver-windows-v3"
+    };
+    pub(super) const SYSTEM: &str = if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "windows"
+    };
 
     pub(super) fn request(out: &mut impl Write, id: u32, body: &[u8]) -> io::Result<()> {
         let mut header = [0; 9];
@@ -262,7 +302,7 @@ mod wire {
         match kind {
             HELLO => {
                 if value["protocol"] != 2
-                    || value["system"] != "windows"
+                    || value["system"] != SYSTEM
                     || value["version"] != VERSION
                 {
                     return Err(invalid());
@@ -271,6 +311,10 @@ mod wire {
             FAILURE if value["code"].is_string() && value["message"].is_string() => {
                 // Even the message may quote field values, app names or window titles.
                 let reason = match value["code"].as_str() {
+                    Some("locked") => "桌面已锁定，请先解锁",
+                    Some("not_permitted") => {
+                        "系统尚未授权，请在电脑操作设置中检测驱动并检查系统权限"
+                    }
                     Some("not_on_screen") => "窗口不在屏幕上，请手动恢复并核对结果，不要重复操作",
                     Some("no_focus") => "焦点不在指定控件上，未发送按键",
                     Some("unsupported") => "目标不支持此操作，优先使用控件操作",
@@ -295,17 +339,18 @@ mod wire {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 #[cfg_attr(test, allow(dead_code))]
 mod download;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[cfg_attr(test, allow(dead_code))] // 单测使用本地协议夹具。
-mod windows {
+mod native {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::fs::{self, File};
     use std::io::Read;
+    #[cfg(windows)]
     use std::os::windows::{
         fs::{MetadataExt, OpenOptionsExt},
         process::CommandExt,
@@ -316,36 +361,63 @@ mod windows {
     use super::download::ASSET;
 
     // badlogic/pi-roam-computer-use 的 driver.json；不从网络读取版本或摘要。
+    #[cfg(target_os = "macos")]
+    const SHA256: &str = "3b4df21cf2350b9ea9cb243042ed8c7def9d7e69f531adbf5945373dc14f4d0b";
+    #[cfg(windows)]
     const SHA256: &str = "04ecd2e46af23dbd26e74e1f71f446eab932858c3a2153de890087b8d070e273";
+    #[cfg(target_os = "macos")]
+    pub(super) fn supported() -> bool {
+        Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|v| v.trim().split('.').next()?.parse::<u32>().ok())
+            .is_some_and(|n| n >= 14)
+    }
+    #[cfg(windows)]
     pub(super) const CREATE_NO_WINDOW: u32 = 0x08000000;
+    #[cfg(windows)]
     const FILE_SHARE_READ: u32 = 1;
+    #[cfg(windows)]
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x00200000;
 
     pub(super) fn verified(path: &Path) -> io::Result<Option<File>> {
         // 不跟随文件链接；校验到 CreateProcess 期间不共享写入和删除。
-        let mut file = match File::options()
-            .read(true)
+        let mut options = File::options();
+        #[cfg(windows)]
+        options
             .share_mode(FILE_SHARE_READ)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        #[cfg(target_os = "macos")]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(0x100 | 0x4); // Darwin O_NOFOLLOW | O_NONBLOCK
+        }
+        let mut file = match options.read(true).open(path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
         let meta = file.metadata()?;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        if !meta.is_file()
-            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            || meta.len() > download::MAX_BYTES
-        {
+        #[cfg(windows)]
+        let invalid = meta.file_attributes() & 0x400 != 0; // FILE_ATTRIBUTE_REPARSE_POINT
+        #[cfg(target_os = "macos")]
+        let invalid = {
+            use std::os::unix::fs::PermissionsExt;
+            meta.permissions().mode() & 0o7022 != 0
+        };
+        if !meta.is_file() || invalid || meta.len() > download::MAX_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "驱动须为不超过 8 MiB 的普通文件",
             ));
         }
         let mut bytes = Vec::with_capacity(meta.len() as usize);
-        file.read_to_end(&mut bytes)?;
+        Read::by_ref(&mut file)
+            .take(download::MAX_BYTES + 1)
+            .read_to_end(&mut bytes)?;
         let digest: String = Sha256::digest(bytes)
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -359,6 +431,7 @@ mod windows {
         Ok(Some(file))
     }
 
+    #[cfg(windows)]
     pub(super) fn system_dir() -> io::Result<PathBuf> {
         let system = std::env::var_os("SystemRoot")
             .map(PathBuf::from)
@@ -370,6 +443,13 @@ mod windows {
 
     // Another session (or an offline install) can populate the cache during download.
     // MoveFileW, unlike std::fs::rename on Windows, never replaces the destination.
+    #[cfg(target_os = "macos")]
+    pub(super) fn publish(tmp: &Path, exe: &Path) -> io::Result<()> {
+        fs::hard_link(tmp, exe)?;
+        fs::remove_file(tmp)
+    }
+
+    #[cfg(windows)]
     pub(super) fn publish(tmp: &Path, exe: &Path) -> io::Result<()> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::MoveFileW;
@@ -393,11 +473,18 @@ mod windows {
     ) -> Result<File, String> {
         let id = getrandom::u64().map_err(|_| "无法生成驱动临时文件名")?;
         let tmp = exe.with_file_name(format!("{id:016x}.part"));
-        let output = File::options()
+        let mut options = File::options();
+        #[cfg(windows)]
+        options.share_mode(FILE_SHARE_READ);
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let output = options
             .read(true)
             .write(true)
             .create_new(true)
-            .share_mode(FILE_SHARE_READ)
             .open(&tmp)
             .map_err(|_| "无法创建驱动临时文件，请检查目录写入权限")?;
         let check = |path: &Path| {
@@ -408,7 +495,15 @@ mod windows {
         let result = (|| {
             download::run(output, stopped, progress)?;
             progress("正在校验驱动".into());
-            drop(check(&tmp)?);
+            let checked = check(&tmp)?;
+            #[cfg(target_os = "macos")]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                checked
+                    .set_permissions(fs::Permissions::from_mode(0o700))
+                    .map_err(|_| "无法设置驱动执行权限")?;
+            }
+            drop(checked);
             if stopped() {
                 return Err(STOPPED.into());
             }
@@ -430,8 +525,12 @@ mod windows {
         Path::new("computer-use").join(wire::VERSION)
     }
 
-    #[cfg(target_arch = "x86_64")]
-    pub(super) fn manage(dir: &Path, action: &str) -> &'static str {
+    #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+    pub(super) fn manage(
+        dir: &Path,
+        action: &str,
+        _reason: &mut Option<&'static str>,
+    ) -> &'static str {
         let cached = dir.join(folder()).canonicalize().and_then(|folder| {
             let exe = folder.join(ASSET);
             verified(&exe).map(|file| file.map(|f| (exe, f)))
@@ -449,9 +548,24 @@ mod windows {
             Err(e) if e.kind() == io::ErrorKind::InvalidData => "invalid",
             Err(_) => "unreadable",
             Ok(Some((exe, file))) if action == "test" => {
-                // HELLO only. Never enter the first-use download path or send a desktop request.
+                // Test never downloads or lists windows. macOS also checks TCC without prompting.
                 match spawn(&exe, file).and_then(|process| Driver::connect(process, &|| false)) {
+                    #[cfg(windows)]
                     Ok(_) => "ready",
+                    #[cfg(target_os = "macos")]
+                    Ok(mut driver) => {
+                        let Ok((status, _)) =
+                            driver.call(&serde_json::json!({"do":"status"}), &|| false)
+                        else {
+                            return "startFailed";
+                        };
+                        *_reason = mac_permission(&status);
+                        if matches!(*_reason, None | Some("recording")) {
+                            "ready"
+                        } else {
+                            "startFailed"
+                        }
+                    }
                     Err(_) => "startFailed",
                 }
             }
@@ -506,6 +620,10 @@ mod windows {
         stopped: &dyn Fn() -> bool,
         progress: &dyn Fn(String),
     ) -> Result<Process, String> {
+        #[cfg(target_os = "macos")]
+        if !supported() {
+            return Err("电脑操作需要 macOS 14 或更新版本".into());
+        }
         let (exe, file) = prepare(state_dir, stopped, progress)?;
         progress("正在启动驱动".into());
         if stopped() {
@@ -515,9 +633,11 @@ mod windows {
     }
 
     fn spawn(exe: &Path, _verified: File) -> Result<Process, String> {
-        Command::new(exe)
+        let mut command = Command::new(exe);
+        #[cfg(windows)]
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
             .current_dir(exe.parent().ok_or("驱动目录无效")?)
-            .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -544,15 +664,33 @@ mod tests {
     fn protocol_and_driver_must_match() {
         fn send<T: Send>() {}
         send::<Driver>();
-        let mut hello = json!({"protocol":2,"version":"driver-windows-v3","system":"windows"});
+        let mut hello = json!({"protocol":2,"version":wire::VERSION,"system":wire::SYSTEM});
         let check =
             |v: &Value| wire::receive(&mut frame(1, 0, v.to_string().as_bytes()).as_slice(), 0);
         assert_eq!(check(&hello).unwrap().unwrap(), (hello.clone(), None));
+        hello["system"] = json!("other");
+        assert!(check(&hello).is_err());
+        hello["system"] = json!(wire::SYSTEM);
         hello["protocol"] = json!(1);
         assert!(check(&hello).is_err());
         hello["protocol"] = json!(2);
         hello["version"] = json!("driver-windows-v4");
         assert!(check(&hello).is_err());
+    }
+
+    #[test]
+    fn mac_status_never_assumes_unreported_access() {
+        let mut v = json!({"locked":false,"permissions":[{"id":"accessibility","granted":true}]});
+        assert_eq!(mac_permission(&v), Some("recording"));
+        v["permissions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"screenRecording","granted":true}));
+        assert_eq!(mac_permission(&v), None);
+        v["permissions"][0]["granted"] = json!(false);
+        assert_eq!(mac_permission(&v), Some("accessibility"));
+        v["locked"] = json!(true);
+        assert_eq!(mac_permission(&v), Some("locked"));
     }
 
     #[test]
@@ -645,10 +783,10 @@ mod tests {
         let exe = folder.join(download::ASSET);
         let tmp = folder.join("download.part");
         std::fs::write(&tmp, b"offline").unwrap();
-        windows::publish(&tmp, &exe).unwrap();
+        native::publish(&tmp, &exe).unwrap();
         std::fs::write(&tmp, b"new").unwrap();
         assert_eq!(
-            windows::publish(&tmp, &exe).unwrap_err().kind(),
+            native::publish(&tmp, &exe).unwrap_err().kind(),
             io::ErrorKind::AlreadyExists
         );
         for action in ["status", "test", "install"] {
@@ -663,16 +801,16 @@ mod tests {
     #[test]
     fn cache_rejects_bad_digest() {
         let path = std::env::temp_dir().join(format!("pideck-{}.part", getrandom::u64().unwrap()));
-        assert!(windows::verified(&path).unwrap().is_none());
+        assert!(native::verified(&path).unwrap().is_none());
         std::fs::File::create_new(&path).unwrap();
-        let checked = windows::verified(&path);
+        let checked = native::verified(&path);
         std::fs::File::options()
             .write(true)
             .open(&path)
             .unwrap()
             .set_len(download::MAX_BYTES + 1)
             .unwrap();
-        let oversized = windows::verified(&path);
+        let oversized = native::verified(&path);
         std::fs::remove_file(path).unwrap();
         assert_eq!(checked.unwrap_err().kind(), io::ErrorKind::InvalidData);
         assert!(oversized.unwrap_err().to_string().contains("8 MiB"));
@@ -685,7 +823,7 @@ mod tests {
         use std::process::{Command, Stdio};
         for cancel in [true, false] {
             // 只等自己的 stdin，不运行脚本或启动孙进程。
-            let child = Command::new(windows::system_dir().unwrap().join("cmd.exe"))
+            let child = Command::new(native::system_dir().unwrap().join("cmd.exe"))
                 .args(["/d", "/q", "/c", "set /p unused="])
                 .creation_flags(0x08000000)
                 .stdin(Stdio::piped())

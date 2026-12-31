@@ -22,12 +22,14 @@ mod policy;
 mod preference;
 mod submission;
 pub use apps::computer_apps;
-use overlay_state::{OverlayPalette, disable_runtime, overlay_snapshot};
+use overlay_state::OverlayPalette;
+#[cfg(any(test, windows))]
+use overlay_state::{disable_runtime, overlay_snapshot};
 use policy::{Policy, Rule};
 pub use preference::computer_settings;
 #[cfg(windows)]
 use preference::emergency_stop;
-pub(super) use preference::permit;
+pub(super) use preference::{SUPPORTED, permit};
 
 // Never hold the registry lock while cancelling jobs or releasing the last hotkey lease.
 fn retire_expired() {
@@ -957,7 +959,11 @@ fn model_reply(
     let did = result["did"].as_str().unwrap_or_default();
     let receipt = match verb {
         "screenshot" if bytes.is_some() => return Ok((result, bytes)),
-        "apps" | "tree" | "status" => result,
+        "apps" | "tree" => result,
+        // macOS includes the full path of the responsible TCC holder. Never forward it.
+        "status" => json!({"system":result["system"],"locked":result["locked"],
+            "permissions":result["permissions"].as_array().into_iter().flatten().map(|p|
+                json!({"id":p["id"],"granted":p["granted"]})).collect::<Vec<_>>() }),
         "scroll" if did == "scrolled" => json!({"did":"scrolled"}),
         "click" if did == "clicked" => json!({"did":"clicked"}),
         "type" if matches!(did, "replaced" | "typed" | "added at the end") => {
