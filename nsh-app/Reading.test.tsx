@@ -224,6 +224,30 @@ test("多步思考与工具调用合并为一个可折叠过程组，展开后�
   await app.waitUntil(() => app.shows("第一步先读配置。") && app.shows("第二步修改字段。"));
 });
 
+test("长图片会话仅加载附近的图片，跳转往返保持行高和预览目标", async () => {
+  const app = await preview();
+  await app.setViewport(640, 520);
+  await app.press("label:imageHistory");
+  const image = (i: number) => app.layout(`label:预览图片 示意图 ${i}`);
+  const height = () => app.layout("id:timeline-column")!.height;
+  const reads = () => Number(app.texts("id:reads")[0]);
+  await app.waitUntil(() => image(32)?.clipped === false);
+  const initial = height();
+  const y = image(32)!.y;
+  expect(reads()).toBeLessThan(12);
+  expect(image(16)).toBeNull();
+  await app.press("label:跳到第 1 轮：消息 1");
+  await app.waitUntil(() => visible(app, 1) && image(1)?.clipped === false && !image(32));
+  expect(height()).toBe(initial);
+  await app.press("label:预览图片 示意图 1");
+  await app.waitUntil(() => app.texts("id:previewPath").includes("images/chart-1.png"));
+  await app.press("回到最新");
+  await app.waitUntil(() => image(32)?.clipped === false && !image(1));
+  expect(height()).toBe(initial);
+  expect(image(32)!.y).toBe(y);
+  expect(reads()).toBeLessThan(24);
+});
+
 test("长工具会话只挂载附近的历史卡片，跳转往返保留已展开的结果和文件", async () => {
   const app = await preview();
   const before = app.workCounts();

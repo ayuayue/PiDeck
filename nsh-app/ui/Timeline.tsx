@@ -831,6 +831,7 @@ function MarkdownSegmentView(props: {
   wb: Workbench;
   p: Palette;
   segment: () => TextSegment;
+  imagesReady?: () => boolean;
   onOpenImage: (image: TextViewImage, rawMarkdown: string) => void;
 }) {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
@@ -846,6 +847,7 @@ function MarkdownSegmentView(props: {
       p={props.p}
       image={image}
       context={context}
+      imagesReady={props.imagesReady}
       onOpen={(img) => props.onOpenImage(img, props.segment().block.text)}
     />
   );
@@ -917,22 +919,36 @@ export function MarkdownImageNode(props: {
   image: TextViewImage;
   context: TextViewImageContext;
   projectOnly?: boolean;
+  imagesReady?: () => boolean;
   onOpen: (image: TextViewImage) => void;
 }) {
   const { wb, p, image, context } = props;
   const local = isLocalImageSrc(image.src);
-  const resolvedSrc = signal(local ? "" : image.src);
-  const loading = signal(local);
+  const ready = () => props.imagesReady?.() ?? true;
+  const resolvedSrc = linkedSignal(() => {
+    void ready();
+    return "";
+  });
   const failed = signal(false);
 
   if (local) {
-    void wb.readLocalImage(image.src, props.projectOnly).then((data) => {
-      loading.set(false);
-      if (data?.dataUrl) {
-        resolvedSrc.set(data.dataUrl);
-      } else {
-        failed.set(true);
-      }
+    effect(() => {
+      if (!ready() || failed()) return;
+      // 跨轮滚动会短暂经过多屏，只读取停留在预渲染区的图片。
+      let current = true;
+      const load = () => {
+        void wb.readLocalImage(image.src, props.projectOnly).then((data) => {
+          if (!current) return;
+          if (data?.dataUrl) resolvedSrc.set(data.dataUrl);
+          else failed.set(true);
+        });
+      };
+      const timer = props.imagesReady ? setTimeout(load, 80) : undefined;
+      if (timer === undefined) load();
+      cleanup(() => {
+        current = false;
+        clearTimeout(timer);
+      });
     });
   }
 
@@ -980,21 +996,22 @@ export function MarkdownImageNode(props: {
       }
     >
       <If
-        when={!loading() && !!resolvedSrc()}
+        when={ready() && (!local || !!resolvedSrc())}
         else={
           <View
             style={{
-              width: 220,
-              height: 84,
+              alignSelf: "flex-start",
               borderRadius: 8,
               borderWidth: 1,
               borderColor: p.hairline,
               backgroundColor: p.ash,
-              alignItems: "center",
-              justifyContent: "center",
             }}
           >
-            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>正在加载图片…</Text>
+            <View style={{ width, height, maxWidth: "100%", alignItems: "center", justifyContent: "center" }}>
+              <If when={ready()}>
+                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>正在加载图片…</Text>
+              </If>
+            </View>
           </View>
         }
       >
@@ -1023,7 +1040,7 @@ export function MarkdownImageNode(props: {
           hoverStyle={{ borderColor: p.hairlineBold }}
         >
           <Image
-            src={resolvedSrc()}
+            src={local ? resolvedSrc() : image.src}
             onError={() => failed.set(true)}
             style={{
               width,
@@ -1840,6 +1857,7 @@ function AssistantTurnView(props: {
   turn: () => AssistantTurnEntry;
   selection: ReturnType<typeof createShareSelection>;
   actionsReady: () => boolean;
+  imagesReady?: () => boolean;
   onInspect: () => void;
   isLast?: () => boolean;
   readOnly?: boolean;
@@ -1980,6 +1998,7 @@ function AssistantTurnView(props: {
                     wb={props.wb}
                     p={p}
                     segment={() => seg() as TextSegment}
+                    imagesReady={props.imagesReady}
                     onOpenImage={(img, raw) => void openMarkdownImage(img, raw)}
                   />
                 }
@@ -2608,7 +2627,7 @@ function TimelineRow(props: {
   onRebindAnchor?: (prevId: string, nextId: string, ref: ViewRef | undefined, y: number | undefined) => void;
   onMeasureRow?: (id: string | undefined, key: string | undefined, y: number, height: number) => void;
   onUnmountKey?: (key: string) => void;
-  children: (actionsReady: () => boolean) => JSX.Element;
+  children: (actionsReady: () => boolean, imagesReady: () => boolean) => JSX.Element;
 }) {
   const bounds = signal<{ y: number; width: number; height: number } | null>(null);
   const measured = linkedSignal<RowSize | undefined>(() => {
@@ -2625,13 +2644,14 @@ function TimelineRow(props: {
     sizes.set(key, size);
     if (sizes.size > ROW_SIZE_LIMIT) sizes.delete(sizes.keys().next().value!);
   };
-  // 离屏行仍要实测正文；等坐标落在预渲染区内才创建按钮、图标和提示。
-  const actionsReady = computed(() => {
-    if (!props.parkable || props.active) return true;
+  // 图片行即使需要保留交互状态，也只在预渲染区内读取和挂载原生图片。
+  const inBand = computed(() => {
+    if (props.active) return true;
     const band = props.band;
     const rect = bounds();
     return !!rect && (!band || (rect.y + rect.height >= band.top && rect.y <= band.bottom));
   });
+  const actionsReady = computed(() => !props.parkable || inBand());
   // 历史加载时刻度暂时隐藏，不能沿用空列表的列宽；外层完成布局后按真实行宽复核。
   const parkedHeight = computed(() => {
     if (actionsReady()) return 0;
@@ -2680,7 +2700,7 @@ function TimelineRow(props: {
       <If when={!parkedHeight()} else={<View style={{ height: parkedHeight() }} />}>
         {() => (
           <View onLayout={(e) => measureBody(e.bounds.size)}>
-            {props.children(actionsReady)}
+            {props.children(actionsReady, inBand)}
           </View>
         )}
       </If>
@@ -4015,7 +4035,7 @@ export function Timeline(props: {
                         onMeasureRow={recordRowLayout}
                         onUnmountKey={unregisterRowKey}
                       >
-                        {(actionsReady) => <If
+                        {(actionsReady, imagesReady) => <If
                           when={entry().kind !== "notice"}
                           else={
                             <If when={!!notice().historyGap} else={<NoticeRow p={p} message={notice} />}>
@@ -4035,6 +4055,7 @@ export function Timeline(props: {
                                 turn={() => entry() as AssistantTurnEntry}
                                 selection={shareSelection}
                                 actionsReady={actionsReady}
+                                imagesReady={longWindow() ? imagesReady : undefined}
                                 onInspect={() => inspected.set(true)}
                                 isLast={() => !hasNewer() && entryIndex() === shownEntries().length - 1}
                                 readOnly={props.readOnly}
@@ -4089,7 +4110,7 @@ export function Timeline(props: {
                                     }}
                                   >
                                     <If when={!!message().images?.length}>
-                                      {() => <ChatImages wb={wb} p={p} images={message().images ?? []} />}
+                                      {() => <ChatImages wb={wb} p={p} images={message().images ?? []} imagesReady={longWindow() ? imagesReady : undefined} />}
                                     </If>
                                     <If when={!message().images?.length && !!message().imageCount}>
                                       {() => <HistoryImages wb={wb} p={p} message={message} />}
@@ -4112,6 +4133,7 @@ export function Timeline(props: {
                                             p={p}
                                             image={image}
                                             context={context}
+                                            imagesReady={longWindow() ? imagesReady : undefined}
                                             onOpen={openUserMarkdownImage}
                                           />
                                         )}

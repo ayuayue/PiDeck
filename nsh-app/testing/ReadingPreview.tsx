@@ -6,8 +6,13 @@ import { LIGHT } from "../ui/theme";
 import { createWorkbench, type UiMessage } from "../ui/workbench";
 
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
+const imageReads = signal(0);
 const wb = createWorkbench({
   ...coreApi,
+  async readLocalImage({ path }) {
+    imageReads.update((n) => n + 1);
+    return { path, name: path, dataUrl: `data:image/png;base64,${png}`, mimeType: "image/png", size: 68 };
+  },
   async fileReadPath({ path }) {
     const content = "// 完整文件";
     return { path, absolutePath: path, name: path.split("/").pop()!, content, size: content.length,
@@ -54,6 +59,12 @@ const actions = {
     user,
     { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
       text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(6)}` }] },
+  ])),
+  imageHistory: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
+    { ...user, images: [{ type: "image", mimeType: "image/png", data: png }] },
+    { id: `image-${user.id}`, kind: "assistant", blocks: [
+      { type: "text", text: `![示意图 ${user.id}](images/chart-${user.id}.png)` },
+    ] },
   ])),
   toolHistory: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
     user,
@@ -606,7 +617,13 @@ function Preview() {
       </View>
       <View style={{ height: composerExtraHeight() }} />
       <Text testID="draft">{wb.draft()}</Text>
-      <Text testID="images">{String(wb.images().length)}</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Text testID="images">{String(wb.images().length)}</Text>
+        <If when={imageReads() > 0}>
+          <Text testID="reads">{String(imageReads())}</Text>
+          <Text testID="previewPath">{wb.lightbox.images()[0]?.rawSrc ?? ""}</Text>
+        </If>
+      </View>
     </View>
   );
 }
