@@ -113,6 +113,29 @@ e2eTest("勾选同一应用的其他窗口，仅授权选中项并能整体撤�
   await d.waitNoLabel("停止本轮");
 }, { width: 1040, height: 640 });
 
+e2eTest("本轮浏览默认关闭，所选窗口共享滚动次数，撤销同时收回读取", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "检查记事本窗口");
+  await enableComputer(d);
+  await d.tap("发送消息");
+  await d.waitLabel("本轮可读此窗口");
+  await d.tap("本轮浏览");
+  await d.waitLabel("本轮浏览此窗口");
+  d.expectText("读取和滚动");
+  await d.tap("同时读取窗口 8 更新日志.txt");
+  await d.waitLabel("本轮浏览 2 个窗口");
+  await d.tap("切换主题");
+  await d.tap("本轮浏览 2 个窗口");
+  await d.waitIncludes("还可上下滚动 3 次");
+  d.expectIncludes("#8 · 更新日志.txt");
+  await d.waitNoIncludes("内部备忘录.txt");
+  await d.tap("撤销浏览");
+  await d.waitNoIncludes("本轮可读取");
+  await d.waitNoIncludes("还可上下滚动");
+  await d.tap("停止本轮");
+}, { width: 1040, height: 640 });
+
 e2eTest("滚动按窗口和步幅限次授权，显示执行目标并能单独撤销", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");
@@ -153,6 +176,7 @@ test("无能力不调用，过期审批不提交，窗口截图按 ID 懒加载�
   wb.chat.computer.set(state);
   await wb.controlComputer({ action: "allow", id: "old" });
   await wb.controlComputer({ action: "allowTree", id: pending.id });
+  await wb.controlComputer({ action: "allowBrowse", id: pending.id });
   await wb.controlComputer({ action: "allowScroll", id: pending.id });
   await wb.controlComputer({ action: "revokeScroll" });
   await wb.controlComputer({ action: "revoke" });

@@ -2280,9 +2280,10 @@ const api: PideckApi = {
       return { ok: true, image: FIXTURE_PNG_DATA_URL };
     }
     if (command.action === "revokeScroll") fixtureComputer = { ...fixtureComputer, scroll: null, running: false, progress: null };
-    else if (command.action === "revoke") fixtureComputer = { ...fixtureComputer, grant: null, grantedWindows: [] };
+    else if (command.action === "revoke") fixtureComputer = { ...fixtureComputer, grant: null, grantedWindows: [], browseRemaining: null };
     else {
-      if (command.action === "allow" || command.action === "deny" || command.action === "allowScroll" || command.action === "allowTree") {
+      const tree = command.action === "allowTree" || command.action === "allowBrowse";
+      if (command.action === "allow" || command.action === "deny" || command.action === "allowScroll" || tree) {
         if (command.id !== fixtureComputer.pending?.id) throw new Error("审批已过期");
         if (command.action === "allowScroll") {
           if (!fixtureComputer.pending.canAllowScroll) throw new Error("不允许重复滚动");
@@ -2292,11 +2293,12 @@ const api: PideckApi = {
             recent: [{ id: command.id, title: "向下滚动", target, outcome: "已完成" }] };
           return { ok: true };
         }
-        if (command.action === "allowTree") {
+        if (tree) {
           if (!fixtureComputer.pending.canAllowTree) throw new Error("只能授权读取");
           const target = "记事本 · 发布清单.txt";
           const extras = fixtureComputer.pending.otherWindows?.filter(w => command.extraWindows?.includes(w.window)) ?? [];
           fixtureComputer = { enabled: true, hotkey: true, grant: target,
+            browseRemaining: command.action === "allowBrowse" ? 3 : null,
             grantedWindows: [{ window: 7, title: "发布清单.txt" }, ...extras], recent: [
             { id: "auto", title: "读取控件和文本", target, outcome: "自动读取" },
             { id: command.id, title: "读取控件和文本", target, outcome: "已完成" },

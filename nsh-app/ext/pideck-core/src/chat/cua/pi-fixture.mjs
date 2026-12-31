@@ -10,6 +10,7 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   read, scroll, read, scroll, read, scroll, read,
   ['key', { window: 7, key: 'End' }], ['click', { window: 7, x: 1, y: 2 }], null,
   ['apps'], ['tree', { window: 7, role: 'Button' }], ['press', { window: 7 }], null,
+  ['apps'], read, scroll, ['tree', { window: 8 }], ['scroll', { window: 8, dy: -48 }], read, scroll, read, scroll, null,
   ['apps'], null, ['apps'], null];
 const report = [];
 const server = createServer(async (req, res) => {

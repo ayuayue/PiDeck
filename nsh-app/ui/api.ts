@@ -934,6 +934,7 @@ export interface ComputerState {
   progress?: string | null;
   grant?: string | null;
   grantedWindows?: ComputerWindow[];
+  browseRemaining?: number | null;
   recent?: { id: string; title: string; target?: string | null; outcome: string; hint?: string | null }[];
   previewId?: string | null;
 }
@@ -947,7 +948,7 @@ export interface ComputerPreference {
 
 export type ComputerCommand =
   | { action: "disable" | "revoke" | "revokeScroll" }
-  | { action: "allowTree"; id: string; extraWindows?: number[] }
+  | { action: "allowTree" | "allowBrowse"; id: string; extraWindows?: number[] }
   | { action: "allow" | "allowScroll" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {

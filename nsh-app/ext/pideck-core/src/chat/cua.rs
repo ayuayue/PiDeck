@@ -97,6 +97,7 @@ pub(super) struct Session {
     overlay: Option<overlay::Lease>,
     palette: OverlayPalette,
     grant: Vec<Value>,
+    browse_remaining: Option<u8>,
     scroll: Option<ScrollGrant>,
     recent: std::collections::VecDeque<Value>,
 }
@@ -128,10 +129,35 @@ impl Session {
         }
     }
 
+    fn automatic(&mut self, read: Option<&Value>, step: Option<&ScrollStep>) -> bool {
+        let granted_read = read.is_some_and(|w| self.grant.contains(w));
+        if let Some(remaining) = &mut self.browse_remaining {
+            if granted_read {
+                return true;
+            }
+            if *remaining > 0 && step.is_some_and(|s| self.grant.contains(&s.window)) {
+                *remaining -= 1;
+                return true;
+            }
+            // Leaving the selected windows or requesting any other operation ends browsing.
+            self.browse_remaining = None;
+        }
+        if let Some(grant) = &mut self.scroll {
+            if step.is_some_and(|s| grant.consume(s)) {
+                return true;
+            }
+            if read != Some(&grant.step.window) {
+                self.scroll = None;
+            }
+        }
+        granted_read
+    }
+
     pub(super) fn stop(&mut self) {
         self.local_turn = false;
         self.overlay = None;
         self.grant.clear();
+        self.browse_remaining = None;
         self.scroll = None;
         self.job = None;
         self.apps = Value::Null;
@@ -162,6 +188,7 @@ impl Session {
         json!({"enabled":self.enabled, "hotkey":self.hotkey, "recent":self.recent,
             "overlay":self.local_turn.then_some(self.overlay.is_some()),
             "grant":self.grant.first().map(window_label),
+            "browseRemaining":self.browse_remaining,
             "grantedWindows":self.grant.iter().map(window_option).collect::<Vec<_>>(),
             "scroll":self.scroll.as_ref().map(|g|json!({"target":window_label(&g.step.window),
                 "window":g.step.window["window"],"remaining":g.remaining,"step":scroll_label(g.step.dy)})),
@@ -187,12 +214,11 @@ impl Session {
         match body["action"].as_str() {
             Some("revoke") => {
                 let grant = std::mem::take(&mut self.grant);
+                let browsing = self.browse_remaining.take().is_some();
                 let cancelled = self.job.as_ref().is_some_and(|job| {
-                    job.decision.is_none()
-                        && job
-                            .read_target
-                            .as_ref()
-                            .is_some_and(|target| grant.contains(target))
+                    let reading = job.read_target.as_ref().is_some_and(|w| grant.contains(w));
+                    let scrolling = browsing && job.automatic && job.scroll_step.is_some();
+                    job.decision.is_none() && (reading || scrolling)
                 });
                 if cancelled && let Some(job) = self.job.take() {
                     self.record(&job, "已取消", None);
@@ -209,13 +235,14 @@ impl Session {
                     self.record(&job, "已取消", None);
                 }
             }
-            Some("allow" | "allowTree" | "allowScroll" | "deny") => {
+            Some("allow" | "allowTree" | "allowBrowse" | "allowScroll" | "deny") => {
                 let job = self
                     .job
                     .as_mut()
                     .filter(|j| j.id == body["id"])
                     .ok_or("操作已过期")?;
-                let grant = if body["action"] == "allowTree" {
+                let browse = body["action"] == "allowBrowse";
+                let grant = if browse || body["action"] == "allowTree" {
                     if !self.hotkey {
                         return Err("紧急停止快捷键不可用".into());
                     }
@@ -245,6 +272,10 @@ impl Session {
                     .map_err(|_| "操作已取消")?;
                 if let Some(grant) = grant {
                     self.grant = grant;
+                    self.browse_remaining = browse.then_some(3);
+                    if browse {
+                        self.scroll = None;
+                    }
                 }
                 if scroll.is_some() {
                     self.scroll = scroll;
@@ -736,21 +767,7 @@ pub(super) fn handle(
         let read_target = action.read_target().filter(|_| session.hotkey);
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
         let scroll_step = action.scroll_step().filter(|_| session.hotkey);
-        let automatic = read_target
-            .as_ref()
-            .is_some_and(|w| session.grant.contains(w))
-            || scroll_step
-                .as_ref()
-                .is_some_and(|step| session.scroll.as_mut().is_some_and(|g| g.consume(step)));
-        // Never resume a series after switching the operation or the window.
-        if session
-            .scroll
-            .as_ref()
-            .is_some_and(|g| read_target.as_ref() != Some(&g.step.window))
-            && !(automatic && scroll_step.is_some())
-        {
-            session.scroll = None;
-        }
+        let automatic = session.automatic(read_target.as_ref(), scroll_step.as_ref());
         action.prompt["canAllowScroll"] = json!(scroll_step.is_some());
         if !automatic && let Some(current) = &read_target {
             action.prompt["otherWindows"] = json!(
@@ -851,6 +868,10 @@ pub(super) fn handle(
                     )
             });
             session.record(&job, outcome, hint);
+            // Keep the final step revocable until the driver has returned.
+            if session.browse_remaining == Some(0) {
+                session.browse_remaining = None;
+            }
             if session.scroll.as_ref().is_some_and(|g| g.remaining == 0) {
                 session.scroll = None;
             }
@@ -858,6 +879,7 @@ pub(super) fn handle(
                 Ok((value, bytes)) => {
                     if apps {
                         session.grant.clear();
+                        session.browse_remaining = None;
                         session.scroll = None;
                         session.apps = value.clone();
                     }
@@ -998,15 +1020,47 @@ mod tests {
     }
 
     #[test]
-    fn revoking_the_last_scroll_cancels_it_without_revoking_reads() {
+    fn browsing_stops_at_unselected_windows_or_other_operations() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","windows":[
+            {"window":1,"title":"Same"},{"window":2,"title":"Same"}]}]});
+        let window = target(&apps, 1).unwrap();
+        let step = ScrollStep {
+            window: window.clone(),
+            dy: 96,
+        };
+        for (verb, args) in [
+            ("tree", json!({"window":2})),
+            ("tree", json!({"window":1,"role":"Button"})),
+            ("scroll", json!({"window":2,"dy":96})),
+            ("scroll", json!({"window":1,"dy":96,"mayDisturb":true})),
+            ("screenshot", json!({"window":1})),
+            ("click", json!({"window":1,"x":2,"y":3})),
+            ("key", json!({"window":1,"key":"Enter"})),
+            ("type", json!({"window":1,"label":"Name","text":"Test"})),
+        ] {
+            let mut session = Session {
+                grant: vec![window.clone()],
+                browse_remaining: Some(3),
+                ..Session::default()
+            };
+            let action = prepare(&json!({"verb":verb,"args":args}), &apps).unwrap();
+            assert!(
+                !session.automatic(action.read_target().as_ref(), action.scroll_step().as_ref())
+            );
+            assert!(session.browse_remaining.is_none());
+            assert!(session.automatic(Some(&window), None));
+            assert!(!session.automatic(None, Some(&step)));
+        }
+    }
+
+    fn last_scroll() -> Session {
         let window = json!({"window":1,"pid":999999999,"app":"Demo","title":"Document"});
         let step = ScrollStep {
             window: window.clone(),
             dy: 96,
         };
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let mut session = Session {
-            grant: vec![window.clone()],
+        Session {
+            grant: vec![window],
             scroll: Some(ScrollGrant {
                 step: step.clone(),
                 remaining: 0,
@@ -1021,10 +1075,30 @@ mod tests {
                 scroll_step: Some(step),
                 automatic: true,
                 progress: None,
-                cancelled: cancelled.clone(),
+                cancelled: Arc::default(),
             }),
             ..Session::default()
-        };
+        }
+    }
+
+    #[test]
+    fn revoking_browsing_cancels_even_the_final_step() {
+        let mut session = last_scroll();
+        session.scroll = None;
+        session.browse_remaining = Some(0);
+        let cancelled = session.job.as_ref().unwrap().cancelled.clone();
+        session.control(&json!({"action":"revoke"})).unwrap();
+        assert!(cancelled.load(Ordering::Acquire));
+        assert!(session.job.is_none() && session.browse_remaining.is_none());
+        assert!(session.grant.is_empty());
+        assert_eq!(session.recent[0]["outcome"], "已取消");
+    }
+
+    #[test]
+    fn revoking_the_last_scroll_cancels_it_without_revoking_reads() {
+        let mut session = last_scroll();
+        let window = session.scroll.as_ref().unwrap().step.window.clone();
+        let cancelled = session.job.as_ref().unwrap().cancelled.clone();
         session.control(&json!({"action":"revokeScroll"})).unwrap();
         assert!(cancelled.load(Ordering::Acquire));
         assert!(session.job.is_none() && session.scroll.is_none());

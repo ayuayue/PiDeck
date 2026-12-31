@@ -432,7 +432,7 @@ export interface Workbench {
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
     computer: Signal<ComputerState | null>;
-    computerSelection: Signal<{ id: string; windows: number[] } | null>;
+    computerSelection: Signal<{ id: string; windows: number[]; browse?: boolean } | null>;
     computerBusy: Signal<ComputerCommand["action"] | null>;
     lastSend: Signal<{ seq: number; key: string } | null>;
     stats: Signal<SessionStats | null>;
@@ -988,7 +988,7 @@ export function createWorkbench(
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
     computer: signal<ComputerState | null>(null),
-    computerSelection: signal<{ id: string; windows: number[] } | null>(null),
+    computerSelection: signal<{ id: string; windows: number[]; browse?: boolean } | null>(null),
     computerBusy: signal<ComputerCommand["action"] | null>(null),
     lastSend: signal<{ seq: number; key: string } | null>(null),
     stats: signal<SessionStats | null>(null),
@@ -6774,9 +6774,10 @@ export function createWorkbench(
     if (busy && (action !== "disable" || busy === "disable")) return;
     if (action === "revoke" && !state.grant) return;
     if (action === "revokeScroll" && !state.scroll) return;
-    if (action === "allow" || action === "allowTree" || action === "allowScroll" || action === "deny") {
+    const tree = action === "allowTree" || action === "allowBrowse";
+    if (action === "allow" || tree || action === "allowScroll" || action === "deny") {
       if (!state.enabled || !command.id || state.pending?.id !== command.id) return;
-      if (action === "allowTree" && !state.pending.canAllowTree) return;
+      if (tree && !state.pending.canAllowTree) return;
       if (action === "allowScroll" && !state.pending.canAllowScroll) return;
     }
     if (action === "preview") {
@@ -6808,7 +6809,7 @@ export function createWorkbench(
       } else if (action === "revokeScroll") {
         chat.computer.set({ ...current, scroll: null });
       } else if (action === "revoke") {
-        chat.computer.set({ ...current, grant: null, grantedWindows: [] });
+        chat.computer.set({ ...current, grant: null, grantedWindows: [], browseRemaining: null });
       } else if ("id" in command && current.pending?.id === command.id) {
         chat.computerSelection.set(null);
         chat.computer.set({ ...current, pending: null });

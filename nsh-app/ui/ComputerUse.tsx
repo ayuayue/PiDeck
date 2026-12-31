@@ -157,8 +157,11 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; history: () =>
                   <Text style={{ ...body, flex: 1, numberOfLines: 1 }}>
                     {granted().length > 1 ? `本轮可读取 ${granted().length} 个窗口` : `本轮可读取：${state()?.grant}`}
                   </Text>
-                  <Btn p={p} label="撤销读取" small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revoke" })} />
+                  <Btn p={p} label={state()?.browseRemaining != null ? "撤销浏览" : "撤销读取"} small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revoke" })} />
                 </View>
+                <If when={state()?.browseRemaining != null}>
+                  {() => <Text style={caption}>还可上下滚动 {state()?.browseRemaining} 次，用完后仅保留读取权限。</Text>}
+                </If>
                 <If when={granted().length > 1}>
                   {() => <Scroll style={{ maxHeight: caption.lineHeight * 2 }}>
                     <Each of={granted()} key={(w) => w.window}>
@@ -195,16 +198,17 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; history: () =>
               const detailHeight = body.lineHeight * 5;
               const overflow = signal(false);
               const selection = wb.chat.computerSelection;
-              const extras = computed(() => {
-                const saved = selection();
-                return saved?.id === id ? saved.windows : [];
-              });
+              const saved = computed(() => selection()?.id === id ? selection() : null);
+              const extras = () => saved()?.windows ?? [];
+              const browse = () => saved()?.browse ?? false;
+              const grantLabel = () => (browse() ? "本轮浏览" : "本轮可读") +
+                (extras().length ? ` ${extras().length + 1} 个窗口` : "此窗口");
               const options = computed(() => req().otherWindows ?? []);
               return (
                 <View style={{ gap: GAP.related }}>
                   <View style={row}>
                     <Text style={{ ...heading, flex: 1 }}>{req().title}</Text>
-                    <If when={!!req().level}>{() => <Text style={caption}>{req().level}</Text>}</If>
+                    <If when={!!req().level}>{() => <Text style={caption}>{browse() ? "读取和滚动" : req().level}</Text>}</If>
                     <If when={overflow()}>
                       <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.graphite }}>滚动查看全文</Text>
                     </If>
@@ -230,7 +234,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; history: () =>
                                 <View role="checkbox" focusable accessible accessibilityLabel={`同时读取窗口 ${n} ${w().title}`}
                                   onPress={() => {
                                     if (busy() || state()?.pending?.id !== id) return;
-                                    selection.set({ id, windows: checked() ? extras().filter(v => v !== n) : [...extras(), n] });
+                                    selection.set({ id, browse: browse(), windows: checked() ? extras().filter(v => v !== n) : [...extras(), n] });
                                   }}
                                   hoverStyle={{ backgroundColor: p.ashHover }}
                                   style={{ ...row, minHeight: CONTROL.sm, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.xs,
@@ -245,6 +249,17 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; history: () =>
                             }}
                           </Each>
                         </Scroll>
+                      </View>
+                    )}
+                  </If>
+                  <If when={!!req().canAllowTree}>
+                    {() => (
+                      <View style={row}>
+                        <Text style={{ ...body, flex: 1 }}>本轮浏览：所选窗口共可上下小步滚动 3 次</Text>
+                        <Toggle p={p} label="本轮浏览" checked={browse()} disabled={!!busy()}
+                          onChange={(next) => {
+                            if (state()?.pending?.id === id) selection.set({ id, windows: extras(), browse: next });
+                          }} />
                       </View>
                     )}
                   </If>
@@ -263,8 +278,8 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; history: () =>
                         onPress={() => void wb.controlComputer({ action: "allowScroll", id })} />}
                     </If>
                     <If when={!!req().canAllowTree}>
-                      {() => <Btn p={p} label={extras().length ? `本轮可读 ${extras().length + 1} 个窗口` : "本轮可读此窗口"}
-                        disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allowTree", id, extraWindows: extras() })} />}
+                      {() => <Btn p={p} label={grantLabel()} disabled={!!busy()}
+                        onPress={() => void wb.controlComputer({ action: browse() ? "allowBrowse" : "allowTree", id, extraWindows: extras() })} />}
                     </If>
                     <Btn p={p} label="仅允许一次" tone="primary" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allow", id })} />
                   </View>

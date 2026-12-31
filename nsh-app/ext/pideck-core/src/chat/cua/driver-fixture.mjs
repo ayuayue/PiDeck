@@ -30,8 +30,9 @@ for await (const chunk of process.stdin) {
         { window: 7, title: 'Example' }, { window: 8, title: 'Notes' }, { window: 9, title: 'Other' },
       ] }] });
     } else if (command.do === 'scroll') {
-      assert.deepEqual(command, { do: 'scroll', app: '999999999', window: 7, dy: 96 });
-      offset += command.dy;
+      const step = command.window === 8 ? { window: 8, dy: -48 } : { window: 7, dy: 96 };
+      assert.deepEqual(command, { do: 'scroll', app: '999999999', ...step });
+      if (command.window === 7) offset += command.dy;
       frame(3, id, { did: 'scrolled', element: { value: 'Private scroll content' } });
     } else if (command.do === 'press') {
       frame(3, id, { did: 'pressed' });

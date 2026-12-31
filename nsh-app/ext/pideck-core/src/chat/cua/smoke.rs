@@ -125,6 +125,7 @@ fn pi_approval_and_image_roundtrip() {
             assert_eq!(state["recent"][0]["outcome"], "自动读取");
             assert!(!state.to_string().contains("Private sample"));
             assert!(control("allowTree", &request["id"]).is_err());
+            assert!(control("allowBrowse", &request["id"]).is_err());
             control("revoke", &Value::Null).unwrap();
         }
         if decision == "allowTree" {
@@ -218,6 +219,29 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(failed["recent"][0]["hint"], super::controls::CHANGED);
     assert!(super::overlay_snapshot().unwrap().0.is_empty());
 
+    send("browse selected windows");
+    let pending = wait(true)["pending"].clone();
+    control("allow", &pending["id"]).unwrap();
+    let pending = wait(true)["pending"].clone();
+    assert_eq!(pending["canAllowTree"], true);
+    let browse = |window: u64| {
+        chat::computer(&json!({"runtimeId":runtime,"action":"allowBrowse",
+            "id":pending["id"],"extraWindows":[window]}))
+    };
+    assert!(browse(10).is_err());
+    browse(8).unwrap();
+    let fourth = wait(true);
+    assert_eq!(fourth["pending"]["title"], "向下滚动");
+    assert!(fourth["browseRemaining"].is_null());
+    assert_eq!(fourth["grantedWindows"].as_array().unwrap().len(), 2);
+    for i in [1, 3, 5] {
+        assert_eq!(fourth["recent"][i]["outcome"], "自动滚动");
+        assert_eq!(fourth["recent"][i - 1]["outcome"], "自动读取");
+    }
+    assert_eq!(fourth["recent"][3]["target"], "Fixture · Notes");
+    control("deny", &fourth["pending"]["id"]).unwrap();
+    assert!(wait(false)["grant"].is_null());
+
     send("local stop");
     let pending = wait(true)["pending"]["id"].clone();
     let (rows, _) = super::overlay_snapshot().unwrap();
@@ -250,7 +274,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 36];
+    let mut expected = [10; 46];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -277,7 +301,8 @@ fn pi_approval_and_image_roundtrip() {
             "apps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\n",
             "apps\napps\ntree\napps\ntree\ntype\napps\ntree\n",
             "apps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
-            "apps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n"
+            "apps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n",
+            "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n"
         )
     );
 }
