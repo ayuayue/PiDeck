@@ -179,6 +179,8 @@ export interface EditorPickerRequest {
 export interface LightboxImageItem {
   /** 可直接喂给 `<Image src>` 的地址（data: / https: / 等），本地路径可在打开前/中解析。 */
   src: string;
+  /** src 为空时，仅在打开灯箱的项目内继续解析；undefined 表示读取失败。 */
+  pendingProject?: string | null;
   /** 原始路径或 URL（用于外部打开、复制或本地读取）。 */
   rawSrc?: string;
   name?: string;

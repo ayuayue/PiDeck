@@ -15,7 +15,6 @@ import {
   isLocalImageSrc,
   createStreamingFileLinker,
   linkifyLocalFilePaths,
-  type MarkdownImageRef,
 } from "./fileLinks";
 import {
   computeTableLayout,
@@ -54,7 +53,7 @@ import {
   Wrench,
   X,
 } from "nsh-icon-lucide";
-import type { ChatImage, ChatRetryState, TextBlock, ToolBlock } from "./api";
+import type { ChatImage, ChatRetryState, LocalImageData, TextBlock, ToolBlock } from "./api";
 import type { Palette } from "./theme";
 import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, formatDuration, LAYOUT, RADIUS, SPACE, TABULAR_NUMS, TYPE } from "./theme";
 import {
@@ -832,7 +831,6 @@ function MarkdownSegmentView(props: {
   p: Palette;
   segment: () => TextSegment;
   imagesReady?: () => boolean;
-  onOpenImage: (image: TextViewImage, rawMarkdown: string) => void;
 }) {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
   const live = computed(() => props.segment().live);
@@ -841,6 +839,24 @@ function MarkdownSegmentView(props: {
   const parse = createStreamingDocumentParser();
   const managedDoc = computed(() => parse(linked(), live()));
 
+  // 正文已持有的图片即使被工作台缓存淘汰，也可直接交给灯箱。
+  let previews: MarkdownPreviews | undefined;
+  const openImage = (clicked: TextViewImage) => {
+    const refs = extractMarkdownImages(props.segment().block.text);
+    let index = refs.findIndex(ref => ref.src === clicked.src && ref.alt === clicked.alt);
+    if (index < 0) index = refs.findIndex(ref => ref.src === clicked.src);
+    if (index < 0) index = refs.push({ src: clicked.src, alt: clicked.alt ?? "", title: clicked.title }) - 1;
+    const ready = new Map<string, LocalImageData | null | undefined>();
+    previews?.forEach((read, image) => ready.set(image.src, read()));
+    const items = refs.map(({ src, alt, title }): LightboxImageItem => {
+      const meta = { rawSrc: src, name: title || alt, alt };
+      if (!isLocalImageSrc(src)) return { ...meta, src };
+      const data = ready.get(src);
+      if (data) return { ...meta, src: data.dataUrl, path: data.path, name: meta.name || data.name };
+      return { ...meta, src: "", pendingProject: data === null ? undefined : props.wb.selectedProjectId() };
+    });
+    props.wb.openImageLightbox(items, index);
+  };
   const renderImage = (image: TextViewImage, context: TextViewImageContext) => (
     <MarkdownImageNode
       wb={props.wb}
@@ -848,12 +864,13 @@ function MarkdownSegmentView(props: {
       image={image}
       context={context}
       imagesReady={props.imagesReady}
-      onOpen={(img) => props.onOpenImage(img, props.segment().block.text)}
+      previews={previews ??= new Map()}
+      onOpen={openImage}
     />
   );
 
   const onImagePress = ({ image }: { image: TextViewImage }) => {
-    props.onOpenImage(image, props.segment().block.text);
+    openImage(image);
   };
 
   const links = linkActions(props.wb, props.p);
@@ -913,7 +930,10 @@ function MarkdownSegmentView(props: {
   );
 }
 
+type MarkdownPreviews = Map<TextViewImage, () => LocalImageData | null | undefined>;
+
 export function MarkdownImageNode(props: {
+  previews?: MarkdownPreviews;
   wb: Workbench;
   p: Palette;
   image: TextViewImage;
@@ -925,13 +945,17 @@ export function MarkdownImageNode(props: {
   const { wb, p, image, context } = props;
   const local = isLocalImageSrc(image.src);
   const ready = () => props.imagesReady?.() ?? true;
-  const resolvedSrc = linkedSignal(() => {
+  const resolved = linkedSignal<LocalImageData | undefined>(() => {
     void ready();
-    return "";
+    return undefined;
   });
   const failed = signal(false);
 
   if (local) {
+    if (props.previews) {
+      props.previews.set(image, () => failed() ? null : resolved());
+      cleanup(() => { props.previews?.delete(image); });
+    }
     effect(() => {
       if (!ready() || failed()) return;
       // 跨轮滚动会短暂经过多屏，只读取停留在预渲染区的图片。
@@ -939,7 +963,7 @@ export function MarkdownImageNode(props: {
       const load = () => {
         void wb.readLocalImage(image.src, props.projectOnly).then((data) => {
           if (!current) return;
-          if (data?.dataUrl) resolvedSrc.set(data.dataUrl);
+          if (data?.dataUrl) resolved.set(data);
           else failed.set(true);
         });
       };
@@ -996,7 +1020,7 @@ export function MarkdownImageNode(props: {
       }
     >
       <If
-        when={ready() && (!local || !!resolvedSrc())}
+        when={ready() && (!local || !!resolved())}
         else={
           <View
             style={{
@@ -1040,7 +1064,7 @@ export function MarkdownImageNode(props: {
           hoverStyle={{ borderColor: p.hairlineBold }}
         >
           <Image
-            src={local ? resolvedSrc() : image.src}
+            src={local ? resolved()?.dataUrl ?? "" : image.src}
             onError={() => failed.set(true)}
             style={{
               width,
@@ -1906,73 +1930,6 @@ function AssistantTurnView(props: {
     return !!lastMsg?.streaming && !(lastMsg.blocks?.length) && !(lastSeg?.kind === "process-group" && lastSeg.live);
   };
 
-  const openMarkdownImage = async (clicked: TextViewImage, rawMarkdown: string) => {
-    const refs: MarkdownImageRef[] = extractMarkdownImages(rawMarkdown);
-    const list: MarkdownImageRef[] =
-      refs.length > 0
-        ? refs
-        : [{ src: clicked.src, alt: clicked.alt ?? "", title: clicked.title }];
-
-    const resolved: LightboxImageItem[] = [];
-    let matchIndex = -1;
-
-    for (let i = 0; i < list.length; i++) {
-      const ref = list[i];
-      const isMatch = ref.src === clicked.src;
-      if (isLocalImageSrc(ref.src)) {
-        const data = await props.wb.readLocalImage(ref.src);
-        if (data?.dataUrl) {
-          if (isMatch && matchIndex < 0) matchIndex = resolved.length;
-          resolved.push({
-            src: data.dataUrl,
-            rawSrc: ref.src,
-            path: data.path,
-            name: ref.title || ref.alt || data.name,
-            alt: ref.alt,
-          });
-        }
-      } else {
-        if (isMatch && matchIndex < 0) matchIndex = resolved.length;
-        resolved.push({
-          src: ref.src,
-          rawSrc: ref.src,
-          name: ref.title || ref.alt || undefined,
-          alt: ref.alt,
-        });
-      }
-    }
-
-    if (resolved.length === 0) {
-      if (isLocalImageSrc(clicked.src)) {
-        const data = await props.wb.readLocalImage(clicked.src);
-        if (data?.dataUrl) {
-          props.wb.openImageLightbox(
-            [
-              {
-                src: data.dataUrl,
-                rawSrc: clicked.src,
-                path: data.path,
-                name: clicked.title || clicked.alt || data.name,
-                alt: clicked.alt,
-              },
-            ],
-            0,
-          );
-          return;
-        }
-        await props.wb.openFileLink(clicked.src);
-        return;
-      }
-      props.wb.openImageLightbox(
-        [{ src: clicked.src, rawSrc: clicked.src, name: clicked.title || clicked.alt, alt: clicked.alt }],
-        0,
-      );
-      return;
-    }
-
-    props.wb.openImageLightbox(resolved, matchIndex >= 0 ? matchIndex : 0);
-  };
-
   return (
     <View
       style={{
@@ -1999,7 +1956,6 @@ function AssistantTurnView(props: {
                     p={p}
                     segment={() => seg() as TextSegment}
                     imagesReady={props.imagesReady}
-                    onOpenImage={(img, raw) => void openMarkdownImage(img, raw)}
                   />
                 }
               >
