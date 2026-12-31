@@ -624,3 +624,36 @@ test("a cursor at the first byte is answered locally instead of asking the remot
 	assert.deepEqual(plain(page), { messages: [], total: 0, nextBefore: null });
 	assert.equal(remote.commands.length, 0);
 });
+
+test("concurrent SSH process scans share one cold read per locator, then revalidate", async () => {
+	const remote = fakeRemote(conversation(1));
+	const service = createRemoteSessionHistoryReader({ transport: remote.transport, project: fakeProject });
+	const read = (name) => service.readProcessIndex({ hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/" + name + ".jsonl") });
+	const [a, b, c] = await Promise.all([read("one"), read("one"), read("two")]);
+	assert.equal(a, b);
+	assert.notEqual(a, c);
+	assert.equal(remote.commands.length, 2);
+	await read("one");
+	assert.equal(remote.commands.length, 3);
+});
+
+test("SSH 16-window exhaustion neither loses the sequential page nor sticks on retry", async () => {
+	const data = line("q", null, "user", "ask") + line("tool", "q", "toolResult", "ok") + line("answer", "tool", "assistant", "done");
+	let remote = fakeRemote(conversation(100) + data);
+	const service = createRemoteSessionHistoryReader({
+		transport: { readRemoteWindow: (input) => remote.transport.readRemoteWindow(input) },
+		windowBytes: 450,
+		project: (raw, ids) => fakeProject(raw, ids).map((m) => (m.role === "toolResult" ? { ...m, role: "tool" } : m.role === "assistant" ? { ...m, stopReason: "stop" } : m)),
+	});
+	const input = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/a.jsonl") };
+	const page = await service.readPage(input);
+	const before = structuredClone(page);
+	const count = remote.commands.length;
+	await assert.rejects(service.readProcessIndex(input), /REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT/);
+	assert.equal(remote.commands.length - count, 16);
+	assert.ok(page.nextBefore > 0);
+	assert.equal(page.messages.at(-1).meta.historyReplyId, "tool");
+	assert.deepEqual(structuredClone(page), before);
+	remote = fakeRemote(data);
+	assert.equal((await service.readProcessIndex(input)).groupsForReply("tool")[0].childCount, 1);
+});

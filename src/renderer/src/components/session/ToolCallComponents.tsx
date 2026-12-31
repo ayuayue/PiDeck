@@ -1,12 +1,13 @@
 import { useReadingState } from "./timeline/useReadingState";
 import { useDeferredHistoryToolText } from "./timeline/useDeferredHistoryToolText";
-import { memo, useCallback, useState, type ReactNode } from "react";
+import { memo, useMemo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { usePauseProcessFollow } from "./turn/useProcessEntryStickyHeader";
 import { Brain, Check, ChevronRight, CircleX, FileText, Folder, Globe2, Loader2, MessageCircle, Network, Scissors, Search, Square, SquarePen, Terminal, Wrench } from "lucide-react";
 import { CollapseMotion } from "../motion/collapse-motion";
 import { getToolFilePath, type ToolGroupItem } from "../app/AppUtils";
 import { t } from "../../i18n";
+import { formatToolDetail } from "../../../../shared/formatToolDetail";
 import { formatAskTitle } from "../../utils/askUi";
 import { Badge } from "../ui-shadcn/badge";
 import { detectSubagentFailure } from "./subagentStatus";
@@ -161,7 +162,14 @@ export const ToolCard = memo(function ToolCard(props: {
 	const [fullLoading, setFullLoading] = useState(false);
 	const [fullError, setFullError] = useState(false);
 	const deferred = useDeferredHistoryToolText(props.sessionId, props.message, expanded, props.timelineReadRef);
-	const displayText = deferred ? (deferred.status === "ready" ? deferred.text : "") : (fullText ?? detailText);
+	// Indexed reads deliver the result separately. Reuse the live card's labels
+	// and argument formatting without truncating the body a second time.
+	const displayText = useMemo(() => {
+		if (!deferred) return fullText ?? detailText;
+		if (deferred.status !== "ready") return "";
+		const heading = formatToolDetail(toolName, props.message.meta?.args, undefined, messageStatus, t);
+		return deferred.text ? [heading, t("mainTool.result", { value: deferred.text })].join("\n\n") : heading;
+	}, [deferred, fullText, detailText, toolName, props.message.meta?.args, messageStatus]);
 	const loadFullText = async () => {
 		if (fullLoading) return;
 		setFullLoading(true);

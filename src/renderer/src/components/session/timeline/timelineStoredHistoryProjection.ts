@@ -116,6 +116,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 	const children = new Map<RowId | null, TimelineRowSlot[]>();
 	const parents = new Map<RowId, RowId | null>();
 	const replies = new Map<RowId, string>();
+	const deferredReplies = new Map<RowId, string>();
 	const projectedTools = new Map<string, ChatMessage>();
 	const companions = new Map<RowId, TimelineToolCompanion[]>();
 	const byEntry = new Map<string, RowId>();
@@ -170,12 +171,12 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 
 	// The runtime already owns these messages. Do not issue disk reads or put a
 	// second scroll area around the process when its file is still being written.
-	const addRuntime = (run: Run) => {
+	const addRuntime = (run: Run, materializedReply?: string) => {
 		const live = run.id === liveRunId;
 		const display = buildTurnDisplay(run, { showThinking, isComplete: !live });
 		const owner = replyOwner(run);
 		// Use the run ID as the row identity: disk pages can split an indexed reply into several runs.
-		const reply = run.id;
+		const reply = materializedReply ?? run.id;
 		const execution = JSON.stringify(["execution", reply]);
 		const foldable = hasFoldableContent(display);
 		if (live && foldable) liveExecution = execution;
@@ -187,8 +188,16 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		const groups = new Map<object, Extract<TurnProcessNode, { kind: "group" }>>();
 		const processNodes = groupTurnProcess(display);
 		const lastProcessNode = processNodes.at(-1);
+		const groupAddresses = new Map<TurnProcessNode, string>();
+		const used = new Set<string>();
 		for (const node of processNodes) {
-			if (node.kind === "group") for (const entry of node.members) groups.set(entry, node);
+			if (node.kind !== "group") continue;
+			for (const entry of node.members) groups.set(entry, node);
+			// Source-level group IDs can span multiple visible prose boundaries.
+			const origin = node.id.startsWith("history-group:") ? node.id.slice("history-group:".length) : node.id;
+			const address = used.has(origin) ? JSON.stringify([origin, node.members[0].id]) : origin;
+			used.add(address);
+			groupAddresses.set(node, address);
 		}
 		const loaded = new Set<string>();
 		for (const step of display) {
@@ -236,7 +245,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 				}
 				const node = groups.get(entry);
 				if (!node) continue;
-				const group = timelineProcessGroupRowId(node.id.startsWith("history-group:") ? node.id.slice("history-group:".length) : node.id);
+				const group = timelineProcessGroupRowId(groupAddresses.get(node) ?? (node.id.startsWith("history-group:") ? node.id.slice("history-group:".length) : node.id));
 				if (live && node === lastProcessNode) liveGroup = group;
 				add(group, execution, { kind: "runtime-group", group: node });
 				if (step.entry.kind === "tool-entry") {
@@ -284,10 +293,18 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		}
 
 		const execution = JSON.stringify(["execution", plan.replyId]);
-		add(JSON.stringify(["author", plan.replyId]), null, { kind: "author", run: item });
 		const toolCount = replyOwner(item)?.historyReplyToolCount;
-		add(execution, null, { kind: "execution", id: execution, runId: item.id, summary: typeof toolCount === "number" ? { ...plan.summary, toolCount } : plan.summary });
 		replies.set(execution, plan.replyId);
+		// A complete materialized turn already has its tool payloads. A bounded
+		// process lookup can fail for older history; it must not replace loaded
+		// rows with an error or force a second read of the entire session.
+		if (plan.tools.length && plan.tools.length === toolCount && plan.tools.every((tool) => tool.meta?.timelineMaterialized === true)) {
+			addRuntime(item, plan.replyId);
+			continue;
+		}
+		add(JSON.stringify(["author", plan.replyId]), null, { kind: "author", run: item });
+		add(execution, null, { kind: "execution", id: execution, runId: item.id, summary: typeof toolCount === "number" ? { ...plan.summary, toolCount } : plan.summary });
+		deferredReplies.set(execution, plan.replyId);
 		const replyPin = "history-reply:" + plan.replyId;
 		sourceByRow.set(execution, replyPin);
 		sourceByRow.set(JSON.stringify(["author", plan.replyId]), replyPin);
@@ -303,10 +320,16 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		}
 		for (const step of plan.steps) {
 			const { groupId, source, toolsBefore, hasTools: inGroup } = step.position;
-			const parent = inGroup ? timelineProcessGroupRowId(groupId) : execution;
-			// Keep the indexed parent address even before its group payload is painted.
-			if (inGroup) parents.set(parent, execution);
-			const order = { order: source, ...(inGroup ? { beforeTool: toolsBefore } : {}) };
+			// Visible prose ends a process group. Keep it at execution depth even
+			// when the same source record contributes thinking to the prior group.
+			const thinking = step.kind === "thinking";
+			const parent = thinking ? timelineProcessGroupRowId(groupId) : execution;
+			if (thinking && !inGroup) {
+				// The disk tool index has no header for an analysis-only group.
+				add(parent, execution, { kind: "runtime-group", group: { kind: "group", id: "history-group:" + groupId, counts: [], members: [], hasThinking: true, toolCount: 0, extensionCount: 0 } }, { order: source });
+				if (!sourceByRow.has(parent)) sourceByRow.set(parent, step.messages[0].id);
+			} else if (thinking) parents.set(parent, execution);
+			const order = { order: source, ...(thinking && inGroup ? { beforeTool: toolsBefore } : {}) };
 			const id = JSON.stringify(["stored-step", step.kind, step.id]);
 			// The shared reasoning card owns its disclosure, so its header and content are measured as one row.
 			if (step.kind === "thinking") {
@@ -327,7 +350,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		children: (id) => children.get(id) ?? [],
 		parentOf: (id) => parents.get(id),
 	};
-	return { tree, liveExecution, liveGroup, material: rows, replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow };
+	return { tree, liveExecution, liveGroup, material: rows, replies, deferredReplies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow };
 }
 
 type Projection = ReturnType<typeof projectStoredHistory>;
@@ -418,6 +441,7 @@ export function createHistoryProjector() {
 			sourceByRow: overlay(head.sourceByRow, tail.sourceByRow),
 			entryByRow: overlay(head.entryByRow, tail.entryByRow),
 			replies: head.replies,
+			deferredReplies: head.deferredReplies,
 			companions: head.companions,
 			projectedTools: overlay(head.projectedTools, tail.projectedTools),
 			liveExecution: tail.liveExecution,

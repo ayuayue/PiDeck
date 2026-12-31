@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isArchiveSnapshot } from "./archiveSnapshot";
 import type { ChatMessage } from "../../shared/types";
 import type { TimelineToolHead } from "../../shared/timelineNodeReads";
 import { timelineEntryId, withTimelineEntryId } from "./materializedTimelinePage";
@@ -29,7 +30,10 @@ function plainFinal(message: ChatMessage | undefined): boolean {
 export function indexMaterializedTimelineProcesses(snapshot: readonly ChatMessage[]): MaterializedTimelineProcesses {
 	const cached = snapshots.get(snapshot);
 	if (cached) return cached;
-	const messages = snapshot.map(withTimelineEntryId);
+	// Live projections can change in place. Only a deeply sealed archive can
+	// reuse its index by identity; older heads must not see later mutations.
+	const immutable = isArchiveSnapshot(snapshot);
+	const messages = (immutable ? snapshot : structuredClone(snapshot)).map(withTimelineEntryId);
 	const groups: TimelineProcessGroupSource[] = [];
 	const seen = new Set<string>();
 	const duplicate = new Set<string>();
@@ -63,6 +67,7 @@ export function indexMaterializedTimelineProcesses(snapshot: readonly ChatMessag
 					historyReplyId: groupId,
 					historyReplyFinished: true,
 					historyReplyHasTools: true,
+					timelineMaterialized: true,
 					historyReplyToolCount: toolCount,
 					historyGroupId: groupId,
 					historyOrder: { source: i, group: start, toolsBefore: tools.length, hasTools: true },
@@ -77,6 +82,6 @@ export function indexMaterializedTimelineProcesses(snapshot: readonly ChatMessag
 		start = end;
 	}
 	const result = { messages, index: createTimelineProcessIndex(groups) };
-	snapshots.set(snapshot, result);
+	if (immutable) snapshots.set(snapshot, result);
 	return result;
 }

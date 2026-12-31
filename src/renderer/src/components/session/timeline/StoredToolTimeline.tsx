@@ -31,7 +31,7 @@ interface StoredToolTimelineProps extends Omit<FlatTimelineTreeProps, "estimateR
 
 const estimateRow = ({ kind, depth }: VisibleTimelineRow) => (kind === "header" && depth > 0 ? 48 : 56);
 
-function StoredNode({ content, open, onToggle, message, sessionId, onOpenFile }: { content: StoredToolRow; open: boolean; onToggle: () => void; message?: ChatMessage; sessionId: string; onOpenFile?: (path: string) => void }) {
+function StoredNode({ content, open, onToggle, onRetry, message, sessionId, onOpenFile }: { content: StoredToolRow; open: boolean; onToggle: () => void; onRetry: () => void; message?: ChatMessage; sessionId: string; onOpenFile?: (path: string) => void }) {
 	if (content.kind === "group") {
 		return <ProcessGroupHead group={{ counts: content.group.activityCounts ?? [], extensionCount: 0, members: [] }} running={false} open={open} onToggle={onToggle} />;
 	}
@@ -41,6 +41,11 @@ function StoredNode({ content, open, onToggle, message, sessionId, onOpenFile }:
 	return (
 		<div role={content.failed ? "alert" : "status"} className="flex min-h-9 items-center text-xs text-muted-foreground">
 			{t(content.failed ? "timeline.loadFailed" : "timeline.loadingMore")}
+			{content.failed && (
+				<button type="button" className="ml-2 underline" onClick={onRetry}>
+					{t("common.retry")}
+				</button>
+			)}
 		</div>
 	);
 }
@@ -49,12 +54,19 @@ function StoredNode({ content, open, onToggle, message, sessionId, onOpenFile }:
  * history roots that are represented by the same branch/index snapshot. */
 export function StoredToolTimeline({ sessionId, projectedTools, onOpenFile, replies, companions, tree, expanded, toggle, renderHistoryRow, onWindow, ...viewport }: StoredToolTimelineProps) {
 	const read = useCallback((request: TimelineNodeRequest) => desktopApi.sessions.readTimelineNode(sessionId, request), [sessionId]);
-	const { structure, rows, demand } = useStoredTimelineTools(replies, read, companions, projectedTools);
+	const { structure, rows, demand, retry } = useStoredTimelineTools(replies, read, companions, projectedTools);
 	const composed = useMemo<FlatTimelineTreeProps["tree"]>(
 		() => ({
 			children(id) {
 				if (id === null) return tree.children(id);
-				if (replies.has(id)) return [...structure.children(id), ...tree.children(id)];
+				if (replies.has(id)) {
+					const groups = structure.children(id);
+					const steps = tree.children(id);
+					if (!steps.length) return groups;
+					// Both lists use source positions. A group precedes the interim text
+					// that closes it, even when they share one assistant record.
+					return [...groups, ...steps].sort((a, b) => a.order - b.order).map((slot, order) => ({ ...slot, order }));
+				}
 				return structure.parentOf(id) !== undefined ? structure.children(id) : tree.children(id);
 			},
 			parentOf: (id) => structure.parentOf(id) ?? tree.parentOf(id),
@@ -88,7 +100,7 @@ export function StoredToolTimeline({ sessionId, projectedTools, onOpenFile, repl
 							renderHistoryRow(row, onToggle, toggleBranch)
 						) : (
 							<div className={content.kind === "group" ? "min-w-0" : "min-w-0 ml-5 border-l-2 border-border-subtle pl-3"} data-process-group-id={content.kind === "group" ? content.group.groupId : undefined} data-stored-timeline-row={content.kind}>
-								<StoredNode content={content} open={expanded.has(row.id)} onToggle={onToggle} message={content.kind === "header" ? (projectedTools.get(content.entryId) ?? content.header?.message) : undefined} sessionId={sessionId} onOpenFile={onOpenFile} />
+								<StoredNode onRetry={() => retry(row.id)} content={content} open={expanded.has(row.id)} onToggle={onToggle} message={content.kind === "header" ? (projectedTools.get(content.entryId) ?? content.header?.message) : undefined} sessionId={sessionId} onOpenFile={onOpenFile} />
 							</div>
 						);
 					return <ReadingScope value={scopeFor(row.id)}>{node}</ReadingScope>;

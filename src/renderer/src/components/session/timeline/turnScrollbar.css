@@ -1,5 +1,9 @@
-/* 保留消息列表的滚动槽和滚轮行为；只替换局部页的滑块。 */
-input[type="range"].turn-scrollbar + .message-timeline-host .message-timeline { scrollbar-color: transparent transparent; }
+/* 目录滑块绑定后撤掉原生轨道，用等宽边框保持正文宽度和换行。 */
+.message-timeline[data-turn-scrollbar="bound"] {
+  scrollbar-width: none;
+  border-inline-end: var(--turn-gutter, 0px) solid transparent;
+}
+input[type="range"].turn-scrollbar:not([data-bound]) { display: none; }
 input[type="range"].turn-scrollbar {
   --thumb-length: clamp(44px, 13%, 112px);
   position: absolute;

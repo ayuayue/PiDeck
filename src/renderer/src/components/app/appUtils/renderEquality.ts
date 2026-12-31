@@ -47,6 +47,7 @@ function sameTimelineMeta(a: ChatMessage["meta"], b: ChatMessage["meta"]): boole
 		a?.entryId !== b?.entryId ||
 		a?.historyReplyId !== b?.historyReplyId ||
 		a?.historyReplyFinished !== b?.historyReplyFinished ||
+		a?.timelineMaterialized !== b?.timelineMaterialized ||
 		a?.historyReplyHasTools !== b?.historyReplyHasTools ||
 		a?.historyReplyToolCount !== b?.historyReplyToolCount ||
 		a?.historyGroupId !== b?.historyGroupId ||

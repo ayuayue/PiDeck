@@ -53,7 +53,7 @@ export async function readAcpMessagesWithArchive(runtimes: ReadonlyMap<string, A
 	// 归档优先于内存快照：归档是结算点写的完整快照（≤2000 条），内存快照只是
 	// ≤400 条的流式末段。先读快照会让重开的长会话只剩末尾 400 条（时间线、分页、
 	// 会话内查找都被截断）。归档读不到（首次运行/写盘失败）才回退快照。
-	const archived = (await archive?.read(acpSessionId)) ?? [];
+	const archived = (await (archive?.readSnapshot?.(acpSessionId) ?? archive?.read(acpSessionId))) ?? [];
 	if (archived.length > 0) return archived;
 	return snapshots.get(acpSessionId) ?? [];
 }

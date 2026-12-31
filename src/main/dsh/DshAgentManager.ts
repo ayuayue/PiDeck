@@ -1053,21 +1053,23 @@ export class DshAgentManager implements SessionAgentGateway {
 		if (cursor !== undefined && cached && cached.dshSessionId === dshSessionId && cached.cursor === cursor && cached.expiresAt > Date.now()) {
 			return cached.snapshot;
 		}
-		const snapshot = await this.buildSessionFindSnapshot(dshSessionId);
-		if (cursor !== undefined) {
+		const snapshot = await this.buildSessionFindSnapshot(dshSessionId, cursor);
+		if (cursor !== undefined && !snapshot.truncated) {
 			this.sessionFindCache = { dshSessionId, cursor, snapshot, expiresAt: Date.now() + DshAgentManager.SESSION_FIND_CACHE_TTL_MS };
 		}
 		return snapshot;
 	}
 
 	/** 同会话的快照构建只跑一遍：并发检索共享同一个 Promise（失败同步给所有等待方）。 */
-	private buildSessionFindSnapshot(dshSessionId: string): Promise<DshExportMessagesCollection> {
-		const existing = this.sessionFindInflight.get(dshSessionId);
+	private buildSessionFindSnapshot(dshSessionId: string, cursor: number | undefined): Promise<DshExportMessagesCollection> {
+		// A changed cursor must not join the previous history generation.
+		const key = JSON.stringify([dshSessionId, cursor]);
+		const existing = this.sessionFindInflight.get(key);
 		if (existing) return existing;
 		const promise = this.readSessionExportMessages(dshSessionId, { includeImages: false }).finally(() => {
-			if (this.sessionFindInflight.get(dshSessionId) === promise) this.sessionFindInflight.delete(dshSessionId);
+			if (this.sessionFindInflight.get(key) === promise) this.sessionFindInflight.delete(key);
 		});
-		this.sessionFindInflight.set(dshSessionId, promise);
+		this.sessionFindInflight.set(key, promise);
 		return promise;
 	}
 

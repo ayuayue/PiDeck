@@ -2361,3 +2361,24 @@ test("attach 的 journal 回放不触发 onAgentSettled；实时回合照常触�
 	assert.equal(settled.length, 1, "实时回合仍要触发完成信号");
 	assert.equal(settled[0].agentId, tab.id);
 });
+
+test("a truncated DSH export never becomes a cached addressable snapshot", async () => {
+	const { host } = makeFakeHost();
+	host.readSessionCursor = async () => 12;
+	const manager = new DshAgentManager(host, () => PROJECT);
+	let reads = 0;
+	manager.readSessionExportMessages = async () => ({
+		messages: [
+			{ id: "q", role: "user", text: "ask" },
+			{ id: "tool", role: "tool", text: "result", meta: { toolName: "read" } },
+			{ id: "a", role: "assistant", text: "answer", stopReason: "stop" },
+		],
+		truncated: ++reads === 1,
+	});
+	await assert.rejects(manager.readTimelineProcessIndex("scope"), /DSH_TIMELINE_ADDRESS_WINDOW_LIMIT/);
+	const recovered = await manager.readTimelineProcessIndex("scope");
+	assert.equal(recovered.groupsForReply("tool")[0].childCount, 1);
+	assert.equal(reads, 2);
+	await manager.readTimelineProcessIndex("scope");
+	assert.equal(reads, 2);
+});

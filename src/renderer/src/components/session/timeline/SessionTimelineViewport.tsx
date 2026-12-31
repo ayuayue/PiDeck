@@ -278,7 +278,7 @@ export function SessionTimelineViewport({
 	};
 	const project = useMemo(createHistoryProjector, []);
 	const liveTextActive = useAtomValue(liveTextActiveBySessionAtom(sessionId));
-	const { tree, material, replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
+	const { tree, material, deferredReplies: replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
 	const outlinePositions = useMemo(() => {
 		const byLayout = new WeakMap<TimelinePaintWindow["layout"], ReturnType<typeof projectOutlineRailPositions>>();
 		return (layout: TimelinePaintWindow["layout"]) => {

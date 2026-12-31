@@ -184,8 +184,18 @@ export function TurnScrollbar(props: Props) {
 		const resize = new ResizeObserver(update);
 		resize.observe(el);
 		if (el.firstElementChild) resize.observe(el.firstElementChild);
+		// The menu boundary can move or wrap the viewport. Bind the rail to the
+		// measured element for exactly the lifetime of its input handlers.
+		const style = getComputedStyle(el);
+		const gutter = el.offsetWidth - el.clientWidth - Number.parseFloat(style.borderLeftWidth) - Number.parseFloat(style.borderRightWidth);
+		el.style.setProperty("--turn-gutter", `${Math.max(0, gutter)}px`);
+		el.dataset.turnScrollbar = "bound";
+		node.dataset.bound = "";
 		update();
 		return () => {
+			delete el.dataset.turnScrollbar;
+			el.style.removeProperty("--turn-gutter");
+			delete node.dataset.bound;
 			events.abort();
 			resize.disconnect();
 			stop();

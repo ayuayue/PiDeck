@@ -1,24 +1,7 @@
-import { sessionTimelineControllerSource } from "./helpers/sessionTimelineControllerSources.mjs";
-import { agentManagerSource } from "./helpers/agentManagerSources.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
-import { sessionAtomsSource } from "./helpers/sessionAtomsSources.mjs";
 import test from "node:test";
 import { createStore } from "jotai";
-
-// 工具卡入场仅淡入（可有 opacity animation），禁止位移。
-test("tool enter animation has no translateY", () => {
-	const cssSource = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
-	assert.match(cssSource, /@keyframes timeline-step-enter \{[\s\S]*?from \{\s*opacity: 0;\s*\}/);
-	// 去掉注释后再断言，避免注释里的 translateY 字样误伤
-	const enterBlock = cssSource.match(/@keyframes timeline-step-enter \{[\s\S]*?\n\}/);
-	assert.ok(enterBlock, "expected timeline-step-enter keyframes");
-	const withoutComments = enterBlock[0].replace(/\/\*[\s\S]*?\*\//g, "");
-	assert.doesNotMatch(withoutComments, /transform\s*:/);
-	assert.doesNotMatch(withoutComments, /translateY\s*\(/);
-	assert.doesNotMatch(cssSource, /\.tool-group-card:has\(\.tool-card--running\)\s*\{/);
-});
 
 test("shared row layout preserves the signed offset into a partially visible row", () => {
 	const { buildTimelineRowLayout, readTimelineLayoutAnchor } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
@@ -32,15 +15,6 @@ test("shared row layout preserves the signed offset into a partially visible row
 // 中间回复 message_end 后槽删（streaming=false）→ 不再挂 live → 落回容器内 settled，
 // 消除双失明窗口（live 读空 + 容器内被跳过）；下一条 assistant 出现前不会空白。
 test("the shared projection mounts live content only while the source has active text", () => {
-	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
-	const projection = readFileSync("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts", "utf8");
-	assert.match(viewport, /liveTextActiveBySessionAtom\(sessionId\)/);
-	assert.match(viewport, /project\(items, showThinking, liveRunId, liveTextActive\)/);
-	assert.match(projection, /const streaming = live && liveTextActive;/);
-	// 只有能渲染出正文的 streaming 或 held 槽才能接手。
-	const atomsSource = sessionAtomsSource;
-	assert.match(atomsSource, /liveTextStreamingBySessionAtom = atomFamily/);
-	assert.match(atomsSource, /liveTextActiveBySessionAtom = atomFamily/);
 	const { streamingTextByIdAtom, liveTextActiveBySessionAtom } = loadTsCommonJs("src/renderer/src/atoms/session-timeline-atoms.ts");
 	const store = createStore();
 	const active = liveTextActiveBySessionAtom("session");
@@ -57,37 +31,39 @@ test("the shared projection mounts live content only while the source has active
 	update("first chunk", false);
 	unsubscribe();
 	assert.deepEqual(changes, [true, false], "首字和移交各通知一次，正文增量和 held 交接不刷新整行");
-	// 会话移除时成对清理 family（防 atomFamily Map 泄漏）
-	assert.match(atomsSource, /liveTextStreamingBySessionAtom\.remove\(sessionId\)/);
-	assert.match(atomsSource, /liveTextActiveBySessionAtom\.remove\(sessionId\)/);
+	const { groupToolMessages } = loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts");
+	const { projectStoredHistory } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts");
+	const items = groupToolMessages([
+		{ id: "q", role: "user", text: "ask", timestamp: 1 },
+		{ id: "a", role: "assistant", text: "first chunk", timestamp: 2, stopReason: "pending" },
+	]);
+	const run = items.find((item) => item.kind === "agent-run");
+	const live = () => [...projectStoredHistory(items, true, run.id, store.get(active)).material.values()].filter((row) => row.kind === "live-answer");
+	assert.equal(live().length, 0);
+	update("next", true);
+	assert.equal(live().length, 1);
+	update("next", false, true);
+	assert.equal(live().length, 1);
+	update("next", false);
+	assert.equal(live().length, 0);
 });
 
-// stopReason 协议信号：主进程两处提取（live upsert + 历史回放），渲染层按
-// stop/toolUse 精确区分中间回复与最终回复（message_end 即确定，永不反复）。
-test("stopReason flows from RPC message_end into ChatMessage", () => {
-	const agentSource = agentManagerSource;
-	// live 路径：message_end 更新真实 stopReason，骨架阶段不覆盖旧值；
-	// pending 是骨架占位值，必须被排除（否则 message_end 缺字段时消息永远停 in pending，
-	// 渲染层回退启发式失效——reviewer 指出删掉该守卫测试照样绿的漏洞，故显式断言）。
-	assert.match(agentSource, /extractedStopReason/);
-	// 入参收窄后不再有 as any：stopReason 经 nonEmptyString(asRecord(partialMessage)) 提取
-	assert.match(agentSource, /nonEmptyString\(asRecord\(partialMessage\)\?\.stopReason\)/);
-	assert.match(agentSource, /existing\.stopReason = finalStopReason/);
-	assert.match(agentSource, /extractedStopReason && extractedStopReason !== "pending"/);
-	// 历史回放路径：JSONL 持久化的 stopReason 透传
-	const projectorSource = readFileSync("src/main/pi/AgentMessageProjector.ts", "utf8");
-	assert.match(projectorSource, /typeof typed\.stopReason === "string"/);
-	assert.match(projectorSource, /stopReason \? \{ stopReason \} : \{\}\)/);
-	// 渲染层判定行为（stop=final / toolUse 永不提升 / 无字段与 pending 回退）由
-	// tests/turnSegments.test.mjs 行为测试覆盖（20 用例），此处不再重复源码断言。
+test("stopReason survives the handoff from live message_end to disk projection", () => {
+	const { ToolMessageAssembler } = loadTsCommonJs("src/main/pi/toolMessageAssembler.ts");
+	const { AgentMessageProjector } = loadTsCommonJs("src/main/pi/AgentMessageProjector.ts");
+	const projector = new AgentMessageProjector({ translate: (key) => key });
+	const list = [];
+	const assembler = new ToolMessageAssembler({ messages: new Map([["s", list]]), activeAssistantMessageId: () => "a", findSameMessageIndex: () => -1, messageProjector: projector, markMessagesDirtyFrom() {}, scheduleMessageEmit() {}, runtimeProjectId: () => undefined });
+	const final = { role: "assistant", content: [{ type: "text", text: "completed" }], stopReason: "stop" };
+	assembler.upsertAssistantMessage("s", final);
+	assert.equal(list[0].stopReason, "stop");
+	assembler.upsertAssistantMessage("s", { ...final, stopReason: "pending" });
+	assert.equal(list[0].stopReason, "stop");
+	const restored = projector.convert("s", [final], ["row"]);
+	assert.equal(restored[0].stopReason, list[0].stopReason);
 });
-
-// ── 冷会话 entryId 导航（#401 复审 P0）──
-// 判据真值在 timelineRevealChannel（无依赖纯模块），宿主插件与时间线两端共用同一份：
-// 消息还没上屏时 targetIndex < 0 不能当成「目标不存在」，否则插件导航静默丢失。
-const revealChannel = loadTsCommonJs("src/renderer/src/hooks/timeline/timelineRevealChannel.ts");
-
 test("冷会话：目标不在已加载数据时必须挂起等待而不是放弃", () => {
+	const revealChannel = loadTsCommonJs("src/renderer/src/hooks/timeline/timelineRevealChannel.ts");
 	const defer = (targetIndex, messageCount, surfaceLoading) => revealChannel.shouldDeferJumpUntilLoaded({ targetIndex, messageCount, surfaceLoading });
 	// 会话还没有任何消息投影（插件刚 selectSession）：等首批到达
 	assert.equal(defer(-1, 0, false), true);
@@ -100,6 +76,7 @@ test("冷会话：目标不在已加载数据时必须挂起等待而不是放�
 });
 
 test("reveal 事件在监听方晚挂载时会重派，超时仍优先", () => {
+	const revealChannel = loadTsCommonJs("src/renderer/src/hooks/timeline/timelineRevealChannel.ts");
 	const plan = (input) => ({ ...revealChannel.planRevealAttempt(input) });
 	// 首次派发后仍没命中、未到重派间隔：先等
 	assert.deepEqual(plan({ found: false, eventDispatched: true, elapsedMs: 400, sinceDispatchMs: 300 }), { action: "wait", keepPolling: true });

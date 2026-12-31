@@ -29,6 +29,12 @@ function replaceValue<K, V>(values: ReadonlyMap<K, V>, key: K, value: V): Readon
 	return new Map(values).set(key, value);
 }
 
+export function retryStoredToolRead(state: StoredToolRowsState, key: string): StoredToolRowsState {
+	if (!state.failures.has(key)) return state;
+	const failures = new Set(state.failures);
+	failures.delete(key);
+	return { ...state, failures };
+}
 export function applyStoredToolRead(state: StoredToolRowsState, result: TimelineNodeDemandResult): StoredToolRowsState {
 	const { request } = result;
 	const key = timelineNodeDemandKey(request);

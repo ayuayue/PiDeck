@@ -1,14 +1,15 @@
 import { useMemo, useReducer } from "react";
 import type { TimelineNodeReply, TimelineNodeRequest } from "../../../../../shared/timelineNodeReads";
 import { TimelineNodeDemand, type TimelineNodeDemandResult } from "./timelineNodeDemand";
-import { applyStoredToolRead, createStoredToolStructure, emptyStoredToolRows, planStoredToolDemand, retainStoredToolPayloads, type StoredToolRowsState } from "./timelineStoredToolRows";
+import { applyStoredToolRead, createStoredToolStructure, emptyStoredToolRows, planStoredToolDemand, retainStoredToolPayloads, retryStoredToolRead, type StoredToolRowsState } from "./timelineStoredToolRows";
 import type { TimelineToolCompanion } from "./timelineToolBranch";
 import type { RowId, VisibleTimelineRow } from "./timelineVisibleRows";
 
 type ReadStoredNode = (request: TimelineNodeRequest) => Promise<TimelineNodeReply>;
 
-type StoredToolRowsAction = TimelineNodeDemandResult | { kind: "retain"; mounted: ReadonlySet<string>; loadedReplies: ReadonlySet<string> };
+type StoredToolRowsAction = TimelineNodeDemandResult | { kind: "retry"; key: string } | { kind: "retain"; mounted: ReadonlySet<string>; loadedReplies: ReadonlySet<string> };
 function reduceStoredToolRows(state: StoredToolRowsState, action: StoredToolRowsAction): StoredToolRowsState {
+	if (action.kind === "retry") return retryStoredToolRead(state, action.key);
 	return action.kind === "retain" ? retainStoredToolPayloads(state, action.mounted, action.loadedReplies) : applyStoredToolRead(state, action);
 }
 
@@ -32,5 +33,9 @@ export function useStoredTimelineTools(replies: ReadonlyMap<RowId, string>, read
 		}),
 		[queue, rows, state, loadedReplies],
 	);
-	return { structure, rows, demand };
+	const retry = (id: RowId) => {
+		const key = rows.resourceKey(id);
+		if (key !== undefined) dispatch({ kind: "retry", key });
+	};
+	return { structure, rows, demand, retry };
 }

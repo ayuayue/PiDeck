@@ -369,6 +369,7 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 		boundaries: ReturnType<typeof parseWindowEntries>["boundaries"];
 	};
 	let retainedAddressedHistory: AddressedHistory | undefined;
+	const scans = new Map<string, Promise<TimelineProcessIndex>>();
 	async function readView(input: RemoteTimelinePageRequest, indexOnly = false): Promise<SessionMessagePage & { processIndex?: TimelineProcessIndex }> {
 		const hostId = input?.hostId;
 		const locator = readSshSessionLocator(input?.locator);
@@ -505,9 +506,22 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 	return {
 		readPage: (input) => readView(input),
 		async readProcessIndex(input) {
-			const { processIndex } = await readView(input, true);
-			if (!processIndex) throw new Error("REMOTE_TIMELINE_PROCESS_INDEX_MISSING");
-			return processIndex;
+			const locator = readSshSessionLocator(input?.locator);
+			if (!locator) throw stable(REMOTE_SESSION_HISTORY_CODES.locatorInvalid);
+			if (typeof input.hostId !== "string" || locator.hostId !== input.hostId) throw stable(REMOTE_SESSION_HISTORY_CODES.hostIdInvalid);
+			// Only concurrent requests for this reader and this locator share a scan.
+			// After it settles, even a warm lookup must validate the remote generation.
+			const key = JSON.stringify(locator);
+			const pending = scans.get(key);
+			if (pending) return pending;
+			const scan = readView({ hostId: input.hostId, locator }, true)
+				.then(({ processIndex }) => {
+					if (!processIndex) throw new Error("REMOTE_TIMELINE_PROCESS_INDEX_MISSING");
+					return processIndex;
+				})
+				.finally(() => scans.delete(key));
+			scans.set(key, scan);
+			return scan;
 		},
 	};
 }
