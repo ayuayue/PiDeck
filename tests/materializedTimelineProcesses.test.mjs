@@ -99,6 +99,89 @@ test("in-place updates invalidate addresses without rewriting the previous snaps
 	assert.equal(indexMaterializedTimelineProcesses(source).index.groupsForReply("tool-1").length, 0);
 });
 
+test("the IPC handler and mounted demand queue recover a stale child page on retry", async () => {
+	const { createTimelineProcessIndex } = loadTsCommonJs("src/main/sessions/timelineProcessIndex.ts");
+	const { TimelineNodeDemand } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineNodeDemand.ts");
+	const { createStoredToolRows, emptyStoredToolRows, applyStoredToolRead, retryStoredToolRead, planStoredToolDemand } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredToolRows.ts");
+	const handlers = new Map();
+	const { registerSessionTimelineNodeIpc } = loadTsCommonJs("src/main/ipc/sessionTimelineNodeIpc.ts", { stubs: { electron: { ipcMain: { handle: (k, v) => handlers.set(k, v) } } } });
+	const entry = { id: "session", projectId: "project", backend: "acp", acpSessionId: "acp" };
+	let revision = "v1";
+	registerSessionTimelineNodeIpc({ sessionCatalog: { get: () => entry } }, assert.fail, async () => createTimelineProcessIndex([{ groupId: "g", replyId: "r", revision, order: 0, tools: [{ entryId: "t1", toolName: "read" }] }]));
+	const handler = handlers.get("sessions:catalog-read-timeline-node");
+	let state = emptyStoredToolRows();
+	const calls = [];
+	let receive;
+	const queue = new TimelineNodeDemand(
+		async (request) => {
+			calls.push(request.revision ?? request.kind);
+			return handler({}, "session", request);
+		},
+		(result) => receive(result),
+	);
+	const mounted = () => {
+		const rows = createStoredToolRows(state, new Map([["root", "r"]]));
+		const first = rows.children("root")[0];
+		const slot = rows.children(first.id)[0] ?? first;
+		return { key: rows.resourceKey(slot.id), requests: planStoredToolDemand(rows, state, [slot], 1, 10000).requests };
+	};
+	const load = async () => {
+		const { requests } = mounted();
+		assert.equal(requests.length, 1);
+		const response = new Promise((resolve) => {
+			receive = resolve;
+		});
+		queue.sync(requests);
+		const result = await response;
+		assert.equal(result.kind, "reply");
+		state = applyStoredToolRead(state, result);
+	};
+	await load();
+	revision = "v2";
+	await load();
+	const failed = mounted();
+	assert.equal(failed.requests.length, 0);
+	queue.sync(failed.requests);
+	state = retryStoredToolRead(state, failed.key);
+	await load();
+	await load();
+	assert.deepEqual(calls, ["groups", "v1", "groups", "v2"]);
+	assert.equal(state.groups.get("r")[0].slots.get(0).entryId, "t1");
+});
+
+test("retry refreshes a stale revision while transient errors retain the same page and siblings", () => {
+	const { createTimelineProcessIndex } = loadTsCommonJs("src/main/sessions/timelineProcessIndex.ts");
+	const { createStoredToolRows, emptyStoredToolRows, applyStoredToolRead, retryStoredToolRead } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredToolRows.ts");
+	const source = (revision) => createTimelineProcessIndex(["g", "peer"].map((groupId, order) => ({ groupId, replyId: "r", revision: order ? "stable" : revision, order, tools: [{ entryId: groupId + "-1", toolName: "read" }] })));
+	const replies = new Map([["parent", "r"]]);
+	const old = source("v1");
+	const next = source("v2");
+	const groups = { kind: "groups", replyId: "r" };
+	const reply = (state, request, value) => applyStoredToolRead(state, { kind: "reply", request, value: { kind: request.kind, value } });
+	const initial = reply(emptyStoredToolRows(), groups, old.groupsForReply("r"));
+	const child = (state, index = 0) => {
+		const rows = createStoredToolRows(state, replies);
+		const group = rows.children("parent")[index];
+		const slot = rows.children(group.id)[0];
+		return { request: rows.request(slot.id), key: rows.resourceKey(slot.id) };
+	};
+	const peer = child(initial, 1).request;
+	const state = reply(initial, peer, old.children(peer, 0, 1));
+	const { request, key } = child(state);
+	const transient = applyStoredToolRead(state, { kind: "error", request, error: new Error("timeout") });
+	assert.deepEqual(child(retryStoredToolRead(transient, key)).request, request);
+	const stale = reply(state, request, next.children(request, 0, 1));
+	assert.equal(child(stale).request, undefined);
+	const retry = retryStoredToolRead(stale, key);
+	assert.deepEqual({ ...child(retry).request }, groups);
+	const refreshed = reply(retry, groups, next.groupsForReply("r"));
+	assert.equal(refreshed.groups.get("r")[1], state.groups.get("r")[1]);
+	const current = child(refreshed).request;
+	assert.equal(current.revision, "v2");
+	assert.equal(next.children(current, 0, 1).status, "ok");
+	assert.equal(reply(refreshed, request, old.children(request, 0, 1)), refreshed);
+});
+
 test("a failed lookup stays mounted until explicit retry and keeps other process pages", () => {
 	const { createStoredToolRows, emptyStoredToolRows, applyStoredToolRead, retryStoredToolRead } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredToolRows.ts");
 	const replies = new Map([

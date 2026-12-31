@@ -39,12 +39,13 @@ interface Props {
 	members: readonly VisibleTimelineRow[];
 	render: (row: VisibleTimelineRow) => ReactNode;
 	reveal?: BodyReveal;
+	consumedReveal?: { current: BodyReveal | undefined };
 	report: (group: RowId, value?: DemandWindow) => void;
 	liteMode?: boolean;
 	suspended?: boolean;
 }
 
-export function TimelineProcessBody({ readings, group, members, render, reveal, report, liteMode, suspended }: Props) {
+export function TimelineProcessBody({ readings, group, members, render, reveal, consumedReveal, report, liteMode, suspended }: Props) {
 	const api = useRef<FlatTimelineViewportHandle>(null);
 	const byId = useMemo(() => new Map(members.map((row) => [row.id, row])), [members]);
 	// Restore only a surviving member. Disclosure state belongs to the tree
@@ -54,10 +55,11 @@ export function TimelineProcessBody({ readings, group, members, render, reveal, 
 		return anchor && byId.has(anchor.rowId) ? [anchor] : undefined;
 	});
 	const rows = useMemo(() => members.map(({ id }) => ({ id, estimatedHeight: 34 })), [members]);
-	const completed = useRef<BodyReveal | undefined>(undefined);
+	const localCompleted = useRef<BodyReveal | undefined>(undefined);
+	const completed = consumedReveal ?? localCompleted;
 	useLayoutEffect(() => {
 		if (reveal && reveal !== completed.current && byId.has(reveal.member) && api.current?.scrollToRow(reveal.member, "start", true)) completed.current = reveal;
-	}, [byId, reveal]);
+	}, [byId, completed, reveal]);
 	useLayoutEffect(() => () => report(group), [group, report]);
 	const commit = (paint: TimelinePaintWindow, height: number, direction: -1 | 1) => {
 		if (height > 0 && !suspended) {

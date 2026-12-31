@@ -41,6 +41,54 @@ async function openHistory(w: Page) {
 	return timeline;
 }
 
+test.describe("folds across virtual unmounts", () => {
+	test.use({ seedSettings: { standbyRuntimeEnabled: false, showThinking: true, expandLatestProcessGroup: false, webServiceEnabled: true, webServiceHost: "127.0.0.1", webServicePort: 28987, webServiceRequiresAuth: false } });
+
+	for (const web of [false, true]) {
+		test("recursive collapse preserves siblings offscreen on " + (web ? "Web" : "desktop"), async ({ window: w }) => {
+			const view = await openHistory(w);
+			if (web) {
+				const id = await w.evaluate(async (projectId) => (await window.piDesktop.sessions.listCatalog(projectId, { scan: false })).find((entry) => entry.locator?.kind === "local")?.id, project.id);
+				expect(id).toBeTruthy();
+				await w.goto("http://127.0.0.1:28987/s/" + encodeURIComponent(id!));
+				await expect(view).toContainText("Final conclusion", { timeout: 24000 });
+			}
+			const toggle = view.locator(web ? ".execution-fold > button" : ".execution-summary-toggle").last();
+			const heads = view.locator("[data-process-group-head]");
+			const card = view.locator(".tool-card").last().locator("button[aria-expanded]").first();
+			const leaveAndReturn = async () => {
+				await view.hover({ position: { x: 6, y: 85 } });
+				await w.mouse.wheel(0, -9000);
+				await expect(toggle).toHaveCount(0);
+				await w.mouse.wheel(0, 18000);
+				await expect(toggle).toBeVisible();
+			};
+			if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+			await expect(heads).toHaveCount(3);
+			await heads.first().click();
+			await heads.last().click();
+			await card.click();
+			await expect(card).toHaveAttribute("aria-expanded", "true");
+			await heads.last().click();
+			await leaveAndReturn();
+			await expect(toggle).toHaveAttribute("aria-expanded", "true");
+			await expect(heads.first()).toHaveAttribute("aria-expanded", "true");
+			await heads.last().click();
+			await expect(card).toHaveAttribute("aria-expanded", "false");
+			await card.click();
+			await toggle.click();
+			await leaveAndReturn();
+			await expect(toggle).toHaveAttribute("aria-expanded", "false");
+			await toggle.click();
+			await expect(heads).toHaveCount(3);
+			await expect(view.locator("[data-process-group-head][aria-expanded=true]")).toHaveCount(0);
+			await heads.last().click();
+			await expect(card).toHaveAttribute("aria-expanded", "false");
+			await expect(view.getByText("Final conclusion", { exact: true })).toHaveCount(1);
+		});
+	}
+});
+
 test.describe("plain history", () => {
 	test.use({ seedSessionFiles: history(false, false) });
 	test("plain answers have a single gap below the author", async ({ window: w }) => {

@@ -28,6 +28,8 @@ export interface FlatTimelineTreeProps extends Omit<FlatTimelineViewportProps, "
  * render or request payloads; only the viewport invokes the row renderer. */
 export function FlatTimelineTree({ tree, expanded, processGroups, processReadings, bodyReveal, estimateRow, renderRow, nodeDemand, endAdornment, ...viewport }: FlatTimelineTreeProps) {
 	const localReadings = useProcessReadings();
+	// The tree outlives virtualized bodies. A new request for the same row has a distinct identity.
+	const consumedReveal = useRef<BodyReveal | undefined>(undefined);
 	const readings = processReadings ?? localReadings;
 	const committed = useRef<{ tree: typeof tree; expanded: typeof expanded; rows: readonly VisibleTimelineRow[] } | undefined>(undefined);
 	const projection = useMemo(() => {
@@ -92,7 +94,7 @@ export function FlatTimelineTree({ tree, expanded, processGroups, processReading
 			return (
 				<>
 					{renderRow(row)}
-					{members && <TimelineProcessBody readings={readings} group={id} members={members} render={renderRow} reveal={bodyReveal?.group === id ? bodyReveal : undefined} report={report} liteMode={viewport.liteMode} suspended={viewport.suspended} />}
+					{members && <TimelineProcessBody consumedReveal={consumedReveal} readings={readings} group={id} members={members} render={renderRow} reveal={bodyReveal?.group === id ? bodyReveal : undefined} report={report} liteMode={viewport.liteMode} suspended={viewport.suspended} />}
 					{row === outer.at(-1) ? endAdornment : null}
 				</>
 			);

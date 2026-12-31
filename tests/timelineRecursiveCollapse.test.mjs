@@ -18,6 +18,19 @@ test("reopening a stored group after runtime attachment follows the original mem
 	);
 });
 
+test("a stale direct key does not mask a surviving member after regrouping", () => {
+	const valid = { rowId: "row50", offsetPx: 4 };
+	const readings = new Map([
+		["current", { rowId: "gone", offsetPx: 2 }],
+		["previous", valid],
+	]);
+	assert.equal(
+		restoreProcessReading(readings, "current", (id) => (id === "row50" ? "current" : null)),
+		true,
+	);
+	assert.equal(readings.get("current"), valid);
+});
+
 test("an absent member cannot move a saved position to another group", () => {
 	const readings = new Map([["stored", { rowId: "missing", offsetPx: 7 }]]);
 	assert.equal(

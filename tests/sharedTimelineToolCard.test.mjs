@@ -80,7 +80,9 @@ test("history and live tools share ToolCard and stored tools have no standalone 
 	const live = readFileSync(view + "SessionTimelineViewport.tsx", "utf8");
 	const tree = readFileSync(view + "timelineStoredToolRows.ts", "utf8");
 	assert.match(history, /<ToolCard\b[^>]*timelineReadRef=\{content\.readRef\}/);
-	assert.doesNotMatch(history, /<(?:pre|button)\b/);
+	// Only the failed-load action owns a button. Tool payloads stay in the shared card.
+	assert.match(history, /<button\b[^>]*onClick=\{onRetry\}/);
+	assert.doesNotMatch(history.replace(/<button\b[^>]*onClick=\{onRetry\}[^>]*>/, ""), /<(?:pre|button)\b/);
 	assert.match(live, /kind === "runtime-tool"[\s\S]*?<ToolCard\b/);
 	assert.doesNotMatch(tree, /timelineToolBodySlot|kind: "body"/);
 });

@@ -4,14 +4,16 @@ import { createTimelineToolBranch, mergeTimelineToolPage, projectTimelineToolBra
 import type { TimelineNodeLocator } from "./timelineTreeNavigation";
 import type { RowId, TimelineRowSlot, TimelineTreeSlots } from "./timelineVisibleRows";
 
+type StoredBranch = TimelineToolBranch & { refresh?: boolean };
+
 export interface StoredToolRowsState {
-	readonly groups: ReadonlyMap<string, readonly TimelineToolBranch[]>;
+	readonly groups: ReadonlyMap<string, readonly StoredBranch[]>;
 	readonly headers: ReadonlyMap<string, TimelineToolHead>;
-	readonly failures: ReadonlySet<string>;
+	readonly failures: ReadonlyMap<string, TimelineNodeRequest | undefined>;
 }
 
 export function emptyStoredToolRows(): StoredToolRowsState {
-	return { groups: new Map(), headers: new Map(), failures: new Set() };
+	return { groups: new Map(), headers: new Map(), failures: new Map() };
 }
 
 /** Structural pages live as long as their loaded reply. Failures and payloads belong to one mount. */
@@ -22,7 +24,7 @@ export function retainStoredToolPayloads(state: StoredToolRowsState, mounted: Re
 	}
 	const groups = loadedReplies ? retain(state.groups, loadedReplies) : state.groups;
 	const headers = retain(state.headers, mounted);
-	const failures = [...state.failures].every((key) => mounted.has(key)) ? state.failures : new Set([...state.failures].filter((key) => mounted.has(key)));
+	const failures = retain(state.failures, mounted);
 	return groups === state.groups && headers === state.headers && failures === state.failures ? state : { groups, headers, failures };
 }
 function replaceValue<K, V>(values: ReadonlyMap<K, V>, key: K, value: V): ReadonlyMap<K, V> {
@@ -31,14 +33,25 @@ function replaceValue<K, V>(values: ReadonlyMap<K, V>, key: K, value: V): Readon
 
 export function retryStoredToolRead(state: StoredToolRowsState, key: string): StoredToolRowsState {
 	if (!state.failures.has(key)) return state;
-	const failures = new Set(state.failures);
+	const stale = state.failures.get(key);
+	const failures = new Map(state.failures);
 	failures.delete(key);
+	if (stale?.kind === "children" || stale?.kind === "tool-header") {
+		for (const [replyId, branches] of state.groups) {
+			const index = branches.findIndex(({ group }) => group.groupId === stale.groupId && group.revision === stale.revision);
+			if (index < 0) continue;
+			// Keep siblings mounted while fetching the current revision of this group.
+			const next = branches.slice();
+			next[index] = { ...createTimelineToolBranch(branches[index].group), refresh: true };
+			return { ...state, failures, groups: replaceValue(state.groups, replyId, next) };
+		}
+	}
 	return { ...state, failures };
 }
 export function applyStoredToolRead(state: StoredToolRowsState, result: TimelineNodeDemandResult): StoredToolRowsState {
 	const { request } = result;
 	const key = timelineNodeDemandKey(request);
-	const fail = (): StoredToolRowsState => (state.failures.has(key) ? state : { ...state, failures: new Set([...state.failures, key]) });
+	const fail = (stale = false): StoredToolRowsState => (state.failures.has(key) ? state : { ...state, failures: replaceValue(state.failures, key, stale ? request : undefined) });
 	if (result.kind === "error") return fail();
 	const response = result.value;
 	if (request.kind !== response.kind) return fail();
@@ -48,12 +61,12 @@ export function applyStoredToolRead(state: StoredToolRowsState, result: Timeline
 			.sort((a, b) => a.order - b.order)
 			.map((group) => {
 				const branch = previous.get(group.groupId);
-				return branch?.group.revision === group.revision && branch.group.childCount === group.childCount ? branch : createTimelineToolBranch(group);
+				return !branch?.refresh && branch?.group.revision === group.revision && branch.group.childCount === group.childCount ? branch : createTimelineToolBranch(group);
 			});
 		return { ...state, groups: replaceValue(state.groups, request.replyId, branches) };
 	}
 	if (response.kind === "groups" || request.kind === "groups") return fail();
-	if (response.value.status !== "ok") return fail();
+	if (response.value.status !== "ok") return fail(response.value.status === "stale");
 	if (request.kind === "tool-header" && response.kind === "tool-header") return { ...state, headers: replaceValue(state.headers, key, response.value.value) };
 	if (request.kind !== "children" || response.kind !== "children") return fail();
 	const page = response.value.value;
@@ -159,7 +172,11 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 			return branches.map((branch) => {
 				const { group } = branch;
 				const id = timelineProcessGroupRowId(group.groupId);
-				if (group.childCount > 0) nodes.set(id, () => groupChildren(branch));
+				if (branch.refresh) {
+					const request: TimelineNodeRequest = { kind: "groups", replyId };
+					const key = timelineNodeDemandKey(request);
+					nodes.set(id, () => [bind({ id: id + "/refresh", parentId: id, order: 0, kind: "continuation" }, (state) => ({ kind: "groups-loading", failed: state.failures.has(key) }), request)]);
+				} else if (group.childCount > 0) nodes.set(id, () => groupChildren(branch));
 				return bind({ id, parentId, order: group.order, kind: "header", expandable: group.childCount > 0 }, () => ({ kind: "group", group }));
 			});
 		});

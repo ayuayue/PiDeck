@@ -24,6 +24,7 @@ import type { RowId } from "@/components/session/timeline/timelineVisibleRows";
 import type { AgentUiResponse } from "../../../shared/types";
 import { MarkdownStream } from "@/components/session/MarkdownStream";
 import { SingleLinePreview } from "@/components/session/SingleLinePreview";
+import type { RunStepsVisibleMemoryEntry } from "@/atoms/session-atoms";
 import { useTurnExecution } from "@/components/session/turn/useTurnExecution";
 import { activityCountsFromToolNames } from "../../../shared/toolActivityCategory";
 import { ProcessGroupHead } from "@/components/session/turn/ProcessGroupHead";
@@ -339,10 +340,16 @@ function ToolValueBlock(props: { label: string; text: string; tone?: "error" }) 
 	);
 }
 
-function WebProcessGroups({ readings, segments, streaming, suppressed, liveTextId, onOpenFile }: { readings: ProcessReadings; segments: TurnSegment[]; streaming: boolean; suppressed?: string; liveTextId?: string; onOpenFile?: (path: string, line?: number) => void }) {
+type WebFoldMemory = {
+	steps?: RunStepsVisibleMemoryEntry;
+	groups?: ReadonlyMap<string, boolean>;
+	suppressed?: string;
+};
+
+function WebProcessGroups({ memory, readings, segments, streaming, suppressed, liveTextId, onOpenFile }: { memory: WebFoldMemory; readings: ProcessReadings; segments: TurnSegment[]; streaming: boolean; suppressed?: string; liveTextId?: string; onOpenFile?: (path: string, line?: number) => void }) {
 	const groups = useMemo(() => groupWebProcessSegments(segments), [segments]);
 	const latest = groups.findLast((g) => g.kind === "group")?.id;
-	const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+	const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => memory.groups ?? new Map());
 	// A manually reopened outer fold starts closed below it. New streaming
 	// groups may still advance the auto-open slot.
 	const renderStep = (segment: Exclude<TurnSegment, { kind: "interim" }>) => (segment.kind === "thinking" ? <WebThinkingBlock key={segment.id} text={segment.texts.join("\n\n")} running={segment.running ?? false} /> : <WebToolCard key={segment.id} part={segment.part} />);
@@ -358,7 +365,16 @@ function WebProcessGroups({ readings, segments, streaming, suppressed, liveTextI
 		const counts = activityCountsFromToolNames(g.steps.flatMap((s) => (s.kind === "tool" ? [s.part.toolName ?? s.part.type.replace(/^tool-/, "")] : [])));
 		return (
 			<div key={g.id} data-process-group-id={g.id}>
-				<ProcessGroupHead group={{ counts, extensionCount: 0, members: [] }} running={active} open={open} onToggle={(value) => setOverrides((before) => new Map(before).set(g.id, value))} />
+				<ProcessGroupHead
+					group={{ counts, extensionCount: 0, members: [] }}
+					running={active}
+					open={open}
+					onToggle={(value) => {
+						const next = new Map(overrides).set(g.id, value);
+						memory.groups = next;
+						setOverrides(next);
+					}}
+				/>
 				{open && <TimelineProcessBody readings={readings} group={g.id} members={g.steps.map((s, order) => ({ id: s.id, parentId: g.id, order, depth: 2, kind: "header" }))} render={(row) => renderStep(g.steps[row.order])} report={ignoreLocalDemand} />}
 			</div>
 		);
@@ -367,10 +383,21 @@ function WebProcessGroups({ readings, segments, streaming, suppressed, liveTextI
 function ignoreLocalDemand() {}
 
 /** 桌面和网页共用同一轮的开合规则；流式末段与最终正文都放在过程之外。 */
-export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
+export const WebAssistantTurn = memo(function WebAssistantTurn(props: { folds?: Map<string, WebFoldMemory>; turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
 	const { turn } = props;
-	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: turn.id, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
-	const [suppressedGroup, setSuppressedGroup] = useState<string>();
+	const [memory] = useState<WebFoldMemory>(() => props.folds?.get(turn.id) ?? {});
+	const [steps, setSteps] = useState(memory.steps);
+	const remember = useCallback(
+		(entry: RunStepsVisibleMemoryEntry | undefined) => {
+			memory.steps = entry;
+			if (!entry?.visible) memory.groups = undefined;
+			props.folds?.set(turn.id, memory);
+			setSteps(entry);
+		},
+		[memory, props.folds, turn.id],
+	);
+	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: turn.id, stepsVisibleMemory: steps, onStepsVisibleMemoryChange: remember, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
+	const [suppressedGroup, setSuppressedGroup] = useState(memory.suppressed);
 	const hasProcess = turn.segments.length > 0;
 	const readings = useProcessReadings();
 	// 流式中的末段正文挂折叠容器外常显（打字机，桌面 liveInterimId 同款）：它仍在 segments
@@ -400,7 +427,10 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 						type="button"
 						className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-control text-text-secondary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:h-9"
 						onClick={() => {
-							if (!processOpen) setSuppressedGroup(groupWebProcessSegments(turn.segments).findLast((node) => node.kind === "group")?.id);
+							if (!processOpen) {
+								memory.suppressed = groupWebProcessSegments(turn.segments).findLast((node) => node.kind === "group")?.id;
+								setSuppressedGroup(memory.suppressed);
+							}
 							toggleSteps();
 						}}
 						aria-expanded={processOpen}
@@ -432,7 +462,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					</button>
 					{processOpen ? (
 						<div className="execution-fold-details flex flex-col">
-							<WebProcessGroups readings={readings} suppressed={suppressedGroup} segments={turn.segments} streaming={props.isStreaming} liveTextId={turn.liveTextId} onOpenFile={props.onOpenFile} />
+							<WebProcessGroups memory={memory} readings={readings} suppressed={suppressedGroup} segments={turn.segments} streaming={props.isStreaming} liveTextId={turn.liveTextId} onOpenFile={props.onOpenFile} />
 							<button
 								type="button"
 								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:min-h-9 pointer-coarse:px-2"
@@ -820,6 +850,13 @@ export function WebTimeline(props: {
 		}
 		return entries;
 	}, [messages, props.streaming]);
+	// The session-keyed timeline survives virtual row unmounts. Evict turns
+	// when their source leaves the loaded history, not when they leave the screen.
+	const [folds] = useState(() => new Map<string, WebFoldMemory>());
+	useEffect(() => {
+		const loaded = new Set(timelineEntries.flatMap((entry) => ("turn" in entry ? [entry.turn.id] : [])));
+		for (const id of folds.keys()) if (!loaded.has(id)) folds.delete(id);
+	}, [folds, timelineEntries]);
 	const lastEntryId = timelineEntries.length > 0 ? timelineEntries[timelineEntries.length - 1].id : "";
 
 	const hasTailContent = Boolean(streaming || error || props.pendingUiRequest);
@@ -892,7 +929,7 @@ export function WebTimeline(props: {
 							flash={props.flashMessageId === entry.message.id}
 						/>
 					) : (
-						<WebAssistantTurn turn={entry.turn} isStreaming={streaming && entry.id === lastEntryId} onOpenFile={props.onOpenFile} />
+						<WebAssistantTurn turn={entry.turn} folds={folds} isStreaming={streaming && entry.id === lastEntryId} onOpenFile={props.onOpenFile} />
 					)}
 				</div>
 			);

@@ -3,11 +3,10 @@ import { ProcessCollapseButton } from "../turn/ProcessCollapseButton";
 import { ProcessGroupHead } from "../turn/ProcessGroupHead";
 import { ProcessSummaryToggle } from "../turn/ProcessSummaryToggle";
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from "react";
-import { atom, useAtom, useAtomValue, useStore } from "jotai";
+import { useAtom, useAtomValue, useStore } from "jotai";
 import { turnFlowSettingsAtom } from "../../../atoms/app-ui-atoms";
 import { liveTextActiveBySessionAtom, newTurnCollapseTickBySessionIdAtomFamily } from "../../../atoms/session-atoms";
-import { rememberTimelineReadingAtom, timelineReadingByBranchAtom } from "../../../atoms/session-timeline-atoms";
-import { atomFamily } from "jotai/utils";
+import { closedScope, liveOpenScope, readScope, rememberTimelineReadingAtom, timelineReadingByBranchAtom } from "../../../atoms/session-timeline-atoms";
 import { t } from "../../../i18n";
 import { Button } from "../../ui-shadcn/button";
 import { Loader2 } from "lucide-react";
@@ -36,10 +35,6 @@ import { ExtensionEntryStep } from "../turn/ExtensionEntryStep";
 import { RetryStep } from "../turn/RetryStep";
 import { ErrorStep } from "../turn/ErrorStep";
 import { SessionReplyLoading } from "../SessionTimelineOpeningState";
-
-const closedScope = atomFamily((_branchKey: string) => atom<ReadonlySet<RowId>>(new Set<RowId>()));
-const readScope = atomFamily((_branchKey: string) => atom<ReadonlySet<RowId>>(new Set<RowId>()));
-const liveOpenScope = atomFamily((_branchKey: string) => atom<ReadonlySet<RowId>>(new Set<RowId>()));
 
 function traceScopedTimeline(detail: object) {
 	const sink = (globalThis as typeof globalThis & { __pideckTimelineScopeTrace?: (detail: object) => void }).__pideckTimelineScopeTrace;

@@ -43,6 +43,12 @@ export type TimelineReadingSnapshot = {
 	entryOffsetPx?: number;
 };
 
+// Branch keys are [sessionId, parentSessionPath]. Switching tabs must keep
+// their folds, but deleting a session retires every branch owned by it.
+export const closedScope = atomFamily((_branchKey: string) => atom<ReadonlySet<string>>(new Set<string>()));
+export const readScope = atomFamily((_branchKey: string) => atom<ReadonlySet<string>>(new Set<string>()));
+export const liveOpenScope = atomFamily((_branchKey: string) => atom<ReadonlySet<string>>(new Set<string>()));
+
 type TimelineReadingEntry = { sessionId: string; snapshot: TimelineReadingSnapshot };
 export const timelineReadingByBranchAtom = atom<ReadonlyMap<string, TimelineReadingEntry>>(new Map());
 const TIMELINE_READING_LIMIT = 32;
@@ -66,6 +72,10 @@ export const rememberTimelineReadingAtom = atom(null, (get, set, input: { sessio
 });
 
 export const removeSessionTimelineReadingAtom = atom(null, (get, set, sessionId: string) => {
+	const prefix = "[" + JSON.stringify(sessionId) + ",";
+	for (const family of [closedScope, readScope, liveOpenScope]) {
+		for (const branch of family.getParams()) if (branch.startsWith(prefix)) family.remove(branch);
+	}
 	const current = get(timelineReadingByBranchAtom);
 	const next = new Map([...current].filter(([, entry]) => entry.sessionId !== sessionId));
 	if (next.size !== current.size) set(timelineReadingByBranchAtom, next);

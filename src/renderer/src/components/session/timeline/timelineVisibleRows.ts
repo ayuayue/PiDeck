@@ -141,14 +141,16 @@ export interface TimelineReadingAnchor {
 // Attaching a runtime can replace a history group ID while retaining every
 // member ID. Only the current tree can identify the saved row's new parent.
 export function restoreProcessReading(readings: Map<RowId, TimelineReadingAnchor>, id: RowId, parentOf: (row: RowId) => RowId | null | undefined): boolean {
-	if (readings.has(id)) return true;
+	const previousAnchor = readings.get(id);
+	if (previousAnchor && parentOf(previousAnchor.rowId) === id) return true;
 	for (const [previous, anchor] of readings) {
 		if (parentOf(anchor.rowId) !== id) continue;
 		readings.delete(previous);
 		readings.set(id, anchor);
 		return true;
 	}
-	return false;
+	// Deferred branches can be closed before their children have been indexed.
+	return previousAnchor !== undefined;
 }
 
 export function captureTimelineReadingAnchor(rowId: RowId, rowTop: number, viewportTop: number): TimelineReadingAnchor {
