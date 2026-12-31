@@ -464,35 +464,56 @@ fn pi_approval_and_image_roundtrip() {
         assert_eq!(pending["title"], "替换控件内容");
         control("allow", &pending["id"]).unwrap();
     };
-    for edited in [false, true] {
-        send("fill, verify and submit exactly once");
-        fill();
-        let state = wait(true);
-        assert_eq!(state["recent"][1]["outcome"], "读回一致");
-        assert!(
-            state["pending"]["detail"]
-                .as_str()
-                .unwrap()
-                .contains("Submit")
-        );
-        if edited {
-            fs::write(dir.join("edited"), "").unwrap();
+    let submit_form = |multi: bool| {
+        for edited in [false, true] {
+            send("fill, verify and submit exactly once");
+            fill();
+            if multi {
+                fill();
+            }
+            let state = wait(true);
+            let input_index = if multi { 2 } else { 1 };
+            assert_eq!(state["recent"][input_index]["outcome"], "读回一致");
+            if multi {
+                assert_eq!(state["recent"][4]["outcome"], "读回一致");
+            }
+            assert!(
+                state["pending"]["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Submit")
+            );
+            if edited {
+                fs::write(dir.join("edited"), "").unwrap();
+            }
+            control("allow", &state["pending"]["id"]).unwrap();
+            let state = wait(false);
+            if edited {
+                assert_eq!(state["recent"][0]["hint"], super::controls::CHANGED);
+                fs::remove_file(dir.join("edited")).unwrap();
+            } else {
+                assert_eq!(state["recent"][1]["outcome"], "已发出");
+            }
         }
-        control("allow", &state["pending"]["id"]).unwrap();
-        let state = wait(false);
-        if edited {
-            assert_eq!(state["recent"][0]["hint"], super::controls::CHANGED);
-            fs::remove_file(dir.join("edited")).unwrap();
-        } else {
-            assert_eq!(state["recent"][1]["outcome"], "已发出");
-        }
-    }
+    };
+    submit_form(false);
     fs::write(dir.join("normalize"), "").unwrap();
     send("reject premature submit, mismatched field and Enter after relisting");
     fill();
     let state = wait(false);
     assert_eq!(state["recent"][2]["outcome"], "读回不同");
     assert!(!state.to_string().contains("normalized"));
+
+    fs::remove_file(dir.join("normalize")).unwrap();
+    fs::write(dir.join("multi"), "").unwrap();
+    submit_form(true);
+    fs::write(dir.join("reset-name"), "").unwrap();
+    send("editing the second field reset the first one");
+    fill();
+    fill();
+    let state = wait(false);
+    assert_eq!(state["recent"][1]["outcome"], "读回不同");
+    assert!(!state["recent"].to_string().contains("杭州"));
 
     // A persistence error must not leave tools or old approvals usable in memory.
     global(true);
@@ -511,7 +532,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 135];
+    let mut expected = [10; 162];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -571,6 +592,9 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(report[130]["needsRead"], true);
     assert_eq!(report[132]["blocked"], true);
     assert_eq!(report[134]["blocked"], true);
+    assert_eq!(report[144]["waitStatus"], "matched");
+    assert_eq!(report[153]["stale"], true);
+    assert_eq!(report[161]["blocked"], true);
     // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
@@ -601,7 +625,12 @@ fn pi_approval_and_image_roundtrip() {
             "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
             "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\npress\napps\ntree\n",
             "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\n",
-            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\n"
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\n",
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\ntype\napps\ntree\n",
+            "apps\ntree\napps\ntree\npress\napps\ntree\n",
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\ntype\napps\ntree\n",
+            "apps\ntree\napps\ntree\n",
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\napps\ntree\ntype\napps\ntree\n"
         )
     );
 }

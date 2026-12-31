@@ -79,6 +79,14 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    pub(super) fn refresh(&self, command: &Value) -> Option<Replacement> {
+        if self.query == *command {
+            self.verified.clone()
+        } else {
+            None
+        }
+    }
+
     fn get(&self, alias: &str) -> Option<&Control> {
         self.controls.get(alias)?.as_ref()
     }
@@ -231,10 +239,14 @@ pub(super) struct Check {
     digest: [u8; 32],
 }
 
-// Compare only the very next authorized read. Appending text has no known final value.
-#[derive(Clone)]
+// A field's driver ref is scoped to one query; never carry it across forms.
+#[derive(Clone, Default)]
 pub(super) struct Replacement {
-    raw: String,
+    fields: HashMap<String, Field>,
+}
+
+#[derive(Clone)]
+struct Field {
     field: [u8; 32],
     at: Value,
     expected: [u8; 32],
@@ -245,13 +257,27 @@ impl Replacement {
         if tree["window"]["window"] != query["window"] {
             return None;
         }
-        let field = unique_control(tree, &json!(self.raw))?;
-        let signature = fingerprint(&json!([
-            query,
-            tree["window"]["title"],
-            field["role"],
-            field["label"]
-        ]));
+        let mut seen = std::collections::HashSet::new();
+        let mut matches = true;
+        for element in tree["elements"].as_array()? {
+            let Some(raw) = element["ref"].as_str() else {
+                continue;
+            };
+            let Some(expected) = self.fields.get(raw) else {
+                continue;
+            };
+            if !seen.insert(raw) {
+                return None;
+            }
+            matches &= expected.compare(query, &tree["window"]["title"], element)?;
+        }
+        (seen.len() == self.fields.len() && !seen.is_empty()).then_some(matches)
+    }
+}
+
+impl Field {
+    fn compare(&self, query: &Value, title: &Value, field: &Value) -> Option<bool> {
+        let signature = fingerprint(&json!([query, title, field["role"], field["label"]]));
         if signature != self.field || !field["value"].is_string() {
             return None;
         }
@@ -363,16 +389,23 @@ impl Action {
                         .as_array()
                         .is_some_and(|a| a.len() == 4 && a.iter().all(Value::is_number))
             })
-            .map(|w| Replacement {
-                raw: control.raw.clone(),
-                field: fingerprint(&json!([
-                    snapshot.query,
-                    w["title"],
-                    control.role,
-                    control.label
-                ])),
-                at: control.at.clone(),
-                expected: fingerprint(&self.command["text"]),
+            .map(|w| {
+                let mut form = snapshot.verified.clone().unwrap_or_default();
+                // Editing a field again supersedes its old value, not its neighbours.
+                form.fields.insert(
+                    control.raw.clone(),
+                    Field {
+                        field: fingerprint(&json!([
+                            snapshot.query,
+                            w["title"],
+                            control.role,
+                            control.label
+                        ])),
+                        at: control.at.clone(),
+                        expected: fingerprint(&self.command["text"]),
+                    },
+                );
+                form
             });
         Ok(replacement)
     }
@@ -526,6 +559,44 @@ mod tests {
     }
 
     #[test]
+    fn editing_again_keeps_other_fields_and_rejects_ambiguous_readback() {
+        let query = json!({"do":"tree","app":"10","window":1});
+        let mut tree = json!({"window":{"window":1,"title":"Form"},"elements":[
+            {"ref":"e1","role":"TextField","label":"Name","at":[0,0,30,20],"value":""},
+            {"ref":"e2","role":"TextField","label":"City","at":[0,25,30,20],"value":""}
+        ]});
+        let mut snapshot = Snapshot::capture(query.clone(), "0", &mut tree.clone());
+        for (i, (index, value)) in [(0, "First"), (1, "City"), (0, "Revised")]
+            .into_iter()
+            .enumerate()
+        {
+            let mut action = Action {
+                command: json!({"do":"type","app":"10","window":1,"ref":format!("{i}:e{}",index+1),"text":value,"replace":true}),
+                prompt: json!({}),
+                identity: Some(json!({"title":"Form"})),
+                ..Action::default()
+            };
+            let form = action.bind_control(Some(&snapshot)).unwrap().unwrap();
+            tree["elements"][index]["value"] = json!(value);
+            assert_eq!(form.compare(&query, &tree), Some(true));
+            snapshot = Snapshot::capture(query.clone(), &(i + 1).to_string(), &mut tree.clone());
+            snapshot.verified = Some(form);
+        }
+        let form = snapshot.refresh(&query).unwrap();
+        assert_eq!(form.fields.len(), 2);
+        assert!(snapshot.refresh(&json!({"do":"tree","window":2})).is_none());
+        tree["elements"][1]["value"] = json!("Changed");
+        assert_eq!(form.compare(&query, &tree), Some(false));
+        let city = tree["elements"].as_array_mut().unwrap().pop().unwrap();
+        assert_eq!(form.compare(&query, &tree), None);
+        tree["elements"]
+            .as_array_mut()
+            .unwrap()
+            .extend([city.clone(), city]);
+        assert_eq!(form.compare(&query, &tree), None);
+    }
+
+    #[test]
     fn named_actions_use_one_exact_control_and_recheck_uniqueness() {
         let mut tree = json!({"window":{"window":1,"title":"Document"},"elements":[
             {"ref":"e1","role":"Button","label":"Save"},
@@ -665,7 +736,7 @@ impl Check {
         if tree["window"]["window"] != command["window"] || &tree["window"]["title"] != title {
             return Err(CHANGED.into());
         }
-        // The button can stay unchanged while the user or app edits the verified field.
+        // A button can stay unchanged while the user or app edits earlier fields.
         if self
             .verified
             .as_ref()

@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 const read = ['tree', { window: 7 }];
 const scroll = ['scroll', { window: 7, dy: 96 }];
 const fill = ['type', { window: 7, label: 'Name', replace: true, text: 'Test' }];
+const city = ['type', { window: 7, label: 'City', replace: true, text: '杭州' }];
 const submit = ['press', { window: 7, label: 'Submit' }];
 const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null,
   ['apps'], read, ['type', { window: 7, label: 'Name', replace: true, text: 'Test' }],
@@ -32,7 +33,10 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['apps'], read, scroll, read, scroll, read, null,
   ['apps'], read, fill, read, submit, ['tree', { window: 7, waitForLabel: 'Saved' }], null,
   ['apps'], read, fill, read, submit, null,
-  ['apps'], read, fill, submit, read, submit, ['apps'], ['key', { window: 7, key: 'Enter' }], null];
+  ['apps'], read, fill, submit, read, submit, ['apps'], ['key', { window: 7, key: 'Enter' }], null,
+  ['apps'], read, fill, read, city, read, read, submit, ['tree', { window: 7, waitForLabel: 'Saved' }], null,
+  ['apps'], read, fill, read, city, read, read, submit, null,
+  ['apps'], read, fill, read, city, read, submit, null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';

@@ -20,6 +20,7 @@ const windowInfo = () => ({ window: 7, title: 'Example',
 let reads = 0;
 let fieldValue = 'Private sample';
 let saved = false;
+let city = '';
 let offset = 0;
 const scrollSteps = existsSync('flexible-scroll') ? [96, -48, 96, -144, 96, 96] : null;
 let loading = 0;
@@ -55,12 +56,19 @@ for await (const chunk of process.stdin) {
     } else if (command.do === 'press') {
       assert.deepEqual(command, { do: 'press', app: '999999999', window: 7, ref: 'e2' });
       assert.equal(fieldValue, 'Test');
+      if (existsSync('multi')) assert.equal(city, '杭州');
       assert.equal(saved, false);
       saved = true;
       frame(3, id, { did: 'pressed' });
     } else if (command.do === 'type') {
-      assert.deepEqual(command, { do: 'type', app: '999999999', window: 7, ref: 'e1', replace: true, text: 'Test' });
-      fieldValue = existsSync('normalize') ? command.text + ' (normalized)' : command.text;
+      if (command.ref === 'e3') {
+        assert.deepEqual(command, { do: 'type', app: '999999999', window: 7, ref: 'e3', replace: true, text: '杭州' });
+        city = command.text;
+        if (existsSync('reset-name')) fieldValue = '';
+      } else {
+        assert.deepEqual(command, { do: 'type', app: '999999999', window: 7, ref: 'e1', replace: true, text: 'Test' });
+        fieldValue = existsSync('normalize') ? command.text + ' (normalized)' : command.text;
+      }
       frame(3, id, { did: 'replaced', arrived: 'changed', element: { value: 'Private echo' } });
     } else if (command.do === 'key') {
       if (command.key === 'Home') loading = 1;
@@ -78,6 +86,7 @@ for await (const chunk of process.stdin) {
       const elements = loading ? [] : [{ role, ref: 'e1', label, value: fieldValue, at: [10, 400 - offset, 120, 32] }];
       if (existsSync('form') && elements.length) {
         if (existsSync('edited')) elements[0].value = 'Edited';
+        if (existsSync('multi')) elements.push({ role: 'TextField', ref: 'e3', label: 'City', value: city, at: [10, 440, 120, 32] });
         elements.push({ role: 'Button', ref: 'e2', label: saved ? 'Saved' : 'Submit', at: [10, 450, 120, 32] });
       }
       if (loading) loading--;

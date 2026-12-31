@@ -1087,10 +1087,14 @@ pub(super) fn handle(
             progress: None,
             cancelled: cancelled.clone(),
         });
+        let prior = session
+            .replacement
+            .take()
+            .or_else(|| session.controls.as_ref()?.refresh(&action.command));
         Ok((
             action,
             replacement,
-            session.replacement.take(),
+            prior,
             std::mem::take(&mut session.scroll_check),
             session.driver.take(),
             session.epoch,
@@ -1171,6 +1175,7 @@ pub(super) fn handle(
             scroll_check.observe(&action.command, value);
         }
         // Compare raw refs before the new snapshot replaces them with scoped aliases.
+        let checking_form = previous.is_some();
         let readback = previous
             .as_ref()
             .and_then(|p| p.compare(query.as_ref()?, &result.as_ref().ok()?.0));
@@ -1191,10 +1196,13 @@ pub(super) fn handle(
             .filter(|s| !s.expired() && s.job.as_ref().is_some_and(|j| j.id == token));
         let response = if let Some(session) = session {
             let job = session.job.take().unwrap();
-            if readback == Some(true) {
-                session.input_unverified = false;
+            let pending_input = session.input_unverified;
+            if checking_form {
+                session.input_unverified = readback != Some(true);
             }
-            if let (Some(matches), Some(input)) = (readback, session.recent.front_mut()) {
+            if pending_input
+                && let (Some(matches), Some(input)) = (readback, session.recent.front_mut())
+            {
                 input["outcome"] = json!(if matches {
                     "读回一致"
                 } else {
@@ -1270,7 +1278,14 @@ pub(super) fn handle(
                         } else {
                             None
                         };
-                    if controls.is_some() {
+                    // Scrolling changes field positions; a new view needs a fresh baseline.
+                    if controls.is_some()
+                        || (matches!(verb, "press" | "click" | "key" | "scroll")
+                            && session
+                                .controls
+                                .as_ref()
+                                .is_some_and(|s| s.verified.is_some()))
+                    {
                         session.controls = controls;
                     }
                     session.driver = driver;
