@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -2907,6 +2907,7 @@ enum Compaction {
 struct SharedState {
     notice: crate::turn_notice::TurnNotice,
     cursor: u64,
+    wake: Arc<Condvar>,
     events: VecDeque<Value>,
     buffered_bytes: usize,
     status: String,
@@ -2941,6 +2942,7 @@ impl SharedState {
         Self {
             notice: Default::default(),
             cursor: 0,
+            wake: Arc::new(Condvar::new()),
             events: VecDeque::new(),
             buffered_bytes: 0,
             status: "starting".to_owned(),
@@ -3077,6 +3079,7 @@ impl SharedState {
             }
         }
         self.updated_at = now_ms();
+        self.wake.notify_all();
     }
 
     fn finish_local_prompt(&mut self) {
@@ -3088,6 +3091,7 @@ impl SharedState {
         self.stats.turns = self.stats.turns.saturating_sub(1);
         self.stats.clock = CallClock::default();
         if self.status == "streaming" { self.status = "ready".to_owned(); }
+        self.wake.notify_all();
     }
 
     fn events_since(&self, since: u64) -> (bool, Vec<&Value>) {
@@ -3251,6 +3255,7 @@ impl Engine {
             }
             s.streaming = false;
             s.retry = None;
+            s.wake.notify_all();
         }
         let mut child = self.child.lock().unwrap();
         let pid = child.id();
@@ -3877,6 +3882,7 @@ pub fn desktop_poll(body: &Value) -> Result<Value, String> {
     poll_for(body, true)
 }
 
+#[cfg(test)]
 fn poll(body: &Value) -> Result<Value, String> {
     poll_for(body, false)
 }

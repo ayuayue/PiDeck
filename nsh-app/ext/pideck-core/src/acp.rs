@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -269,6 +269,7 @@ struct AcpShared {
     permissions: Vec<PendingPermission>,
     cancelling: bool,
     cursor: u64,
+    wake: Arc<Condvar>,
     events: VecDeque<Value>,
     status: String,
     streaming: bool,
@@ -310,6 +311,7 @@ impl AcpShared {
             permissions: Vec::new(),
             cancelling: false,
             cursor: 0,
+            wake: Arc::new(Condvar::new()),
             events: VecDeque::new(),
             status: "starting".to_owned(),
             streaming: false,
@@ -360,6 +362,7 @@ impl AcpShared {
             self.events.pop_front();
         }
         self.updated_at = now_ms();
+        self.wake.notify_all();
     }
 
     fn permission(&self, id: &str, option: &str) -> Result<(usize, &Value), String> {
@@ -491,6 +494,7 @@ impl AcpEngine {
         drop(stdin_guard);
         {
             let mut s = self.shared.lock().unwrap();
+            s.wake.notify_all();
             if s.status != "error" {
                 s.status = "stopped".to_owned();
             }

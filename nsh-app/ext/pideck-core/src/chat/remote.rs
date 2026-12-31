@@ -129,6 +129,115 @@ pub(crate) fn open(body: &Value, state_dir: &Path) -> Result<Value, String> {
     }
 }
 
+pub(crate) fn coalesce_deltas(events: Vec<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::with_capacity(events.len());
+    for ev in events {
+        let kind = ev["kind"].as_str().unwrap_or("");
+        if matches!(kind, "text_delta" | "thinking_delta")
+            && let Some(last) = out.last_mut()
+            && last["kind"] == ev["kind"]
+        {
+            let prev = last["delta"].as_str().unwrap_or("");
+            let next = ev["delta"].as_str().unwrap_or("");
+            if !next.is_empty() {
+                let mut merged = String::with_capacity(prev.len() + next.len());
+                merged.push_str(prev);
+                merged.push_str(next);
+                last["delta"] = Value::String(merged);
+            }
+            continue;
+        }
+        out.push(ev);
+    }
+    out
+}
+
+// Remote clients already receive models/commands on open and commands responses; skipping them
+// here avoids deep-cloning both lists on every poll. Pure token deltas omit state so streaming
+// pushes carry only cursor + coalesced events instead of a full state snapshot per frame.
+fn poll_snapshot(shared: &SharedState, since: u64, long_poll: bool) -> Value {
+    let (skipped, refs) = shared.events_since(since);
+    let include_todos = skipped || refs.iter().any(|ev| ev["kind"] == "todo_widget");
+    // A skipped cursor is rebuilt from persisted history + liveMessages; sending megabytes of
+    // superseded deltas would only waste mobile bandwidth. Keep just the settlement marker.
+    let events: Vec<Value> = if skipped {
+        refs.iter()
+            .rev()
+            .find(|ev| ev["kind"] == "settled")
+            .map(|ev| vec![(*ev).clone()])
+            .unwrap_or_default()
+    } else {
+        coalesce_deltas(refs.into_iter().map(|ev| ev.clone()).collect())
+    };
+    let pure_delta = !skipped
+        && !events.is_empty()
+        && events.iter().all(|ev| {
+            matches!(ev["kind"].as_str(), Some("text_delta" | "thinking_delta"))
+        });
+    let mut out = if pure_delta {
+        json!({ "cursor": shared.cursor, "events": events, "skipped": false })
+    } else {
+        json!({
+            "cursor": shared.cursor,
+            "events": events,
+            "skipped": skipped,
+            "state": shared.state_json(include_todos),
+        })
+    };
+    if long_poll {
+        out["longPoll"] = json!(true);
+    }
+    if skipped {
+        out["liveMessages"] = json!(shared.live_turn.snapshot());
+    }
+    out
+}
+
+fn poll_remote(engine: &Arc<Engine>, body: &Value) -> Result<Value, String> {
+    let since = body["since"].as_u64().unwrap_or(0);
+    let wait_ms = body["waitMs"].as_u64().unwrap_or(0).min(5000);
+    if wait_ms == 0 {
+        let shared = engine.shared.lock().unwrap();
+        return Ok(poll_snapshot(&shared, since, false));
+    }
+    let throttle = Duration::from_millis(body["throttleMs"].as_u64().unwrap_or(50).min(150));
+    let wake = {
+        let shared = engine.shared.lock().unwrap();
+        shared.wake.clone()
+    };
+    let deadline = Instant::now() + Duration::from_millis(wait_ms);
+    let mut ready_since: Option<Instant> = None;
+    loop {
+        let guard = engine.shared.lock().unwrap();
+        if engine.closed.load(Ordering::SeqCst) {
+            return Err("410:pi 运行时已关闭".into());
+        }
+        if guard.cursor != since {
+            let started = *ready_since.get_or_insert_with(Instant::now);
+            let elapsed = started.elapsed();
+            if throttle.is_zero()
+                || elapsed >= throttle
+                || guard.cursor.saturating_sub(since) >= 500
+            {
+                return Ok(poll_snapshot(&guard, since, true));
+            }
+            let (guard, _) = wake
+                .wait_timeout(guard, throttle - elapsed)
+                .map_err(|_| "会话状态异常".to_owned())?;
+            drop(guard);
+            continue;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(poll_snapshot(&guard, since, true));
+        }
+        let (guard, _) = wake
+            .wait_timeout(guard, remaining)
+            .map_err(|_| "会话状态异常".to_owned())?;
+        drop(guard);
+    }
+}
+
 pub(crate) fn tasks() -> Vec<crate::model::RuntimeTask> {
     let engines = runtime_slot().lock().unwrap().runtimes.clone();
     engines.into_iter().filter_map(|e| {
@@ -163,7 +272,7 @@ pub(crate) fn action(id: u64, op: &str, body: &Value) -> Result<Value, String> {
     request["runtimeId"] = json!(id);
     let result = match op {
         "poll" => {
-            let response = poll(&request)?;
+            let response = poll_remote(&engine, &request)?;
             // 桌面 poll 容许关闭竞态并返回 idle；远端必须重新 open，不能退回当前会话。
             if response["state"]["status"] == "idle" {
                 return Err("410:pi 运行时已关闭".into());
@@ -263,6 +372,102 @@ mod engine {
         engine.shared.lock().unwrap().streaming = false;
         assert_eq!(collect_reapable(&mut reg, policy, now_ms()).len(), 1);
         assert!(reg.remote.is_empty());
+        engine.stop();
+    }
+
+    fn test_engine(id: u64) -> Arc<Engine> {
+        let mut child = pipe_sink();
+        let mut state = SharedState::new();
+        state.status = "ready".into();
+        state.session_id = Some("s-test".into());
+        Arc::new(Engine {
+            network: Default::default(),
+            state_dir: PathBuf::new(),
+            id,
+            key: String::new(),
+            session_key: String::new(),
+            project_id: "p".into(),
+            cwd: "/repo".into(),
+            stdin: Arc::new(Mutex::new(child.stdin.take())),
+            child: Mutex::new(child),
+            #[cfg(windows)]
+            job: Mutex::new(None),
+            pending: Arc::default(),
+            shared: Arc::new(Mutex::new(state)),
+            closed: Arc::default(),
+            models: vec![json!({"id":"unused-model"})],
+            commands: vec![json!({"name":"unused-command"})],
+        })
+    }
+
+    #[test]
+    fn coalesce_merges_only_adjacent_same_kind_deltas() {
+        let merged = coalesce_deltas(vec![
+            json!({"kind":"text_delta","delta":"a"}),
+            json!({"kind":"text_delta","delta":"b"}),
+            json!({"kind":"thinking_delta","delta":"t1"}),
+            json!({"kind":"thinking_delta","delta":"t2"}),
+            json!({"kind":"tool_update","toolCallId":"1"}),
+            json!({"kind":"text_delta","delta":"c"}),
+            json!({"kind":"text_delta","delta":""}),
+        ]);
+        assert_eq!(merged.len(), 4);
+        assert_eq!(merged[0], json!({"kind":"text_delta","delta":"ab"}));
+        assert_eq!(merged[1], json!({"kind":"thinking_delta","delta":"t1t2"}));
+        assert_eq!(merged[2]["kind"], "tool_update");
+        assert_eq!(merged[3], json!({"kind":"text_delta","delta":"c"}));
+    }
+
+    #[test]
+    fn long_poll_wakes_early_coalesces_and_omits_state_on_pure_deltas() {
+        let engine = test_engine(12);
+        let shared = engine.shared.clone();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            let mut shared = shared.lock().unwrap();
+            for i in 0..20 {
+                shared.push(json!({"kind":"text_delta","delta":format!("c{i}-")}));
+            }
+        });
+        let started = Instant::now();
+        let batch = poll_remote(&engine, &json!({"since":0,"waitMs":2000,"throttleMs":25})).unwrap();
+        writer.join().unwrap();
+        assert!(started.elapsed() < Duration::from_millis(1000), "must wake on new events, not timeout");
+        assert_eq!(batch["longPoll"], true);
+        assert_eq!(batch["cursor"], 20);
+        assert!(batch["state"].is_null(), "pure delta batches omit state");
+        assert!(batch.get("models").is_none() && batch.get("commands").is_none());
+        assert_eq!(batch["events"].as_array().unwrap().len(), 1);
+        assert_eq!(batch["events"][0]["delta"], (0..20).map(|i| format!("c{i}-")).collect::<String>());
+
+        engine.shared.lock().unwrap().push(json!({"kind":"settled"}));
+        let settled = poll_remote(&engine, &json!({"since":20,"waitMs":200,"throttleMs":0})).unwrap();
+        assert!(settled["state"].is_object());
+        assert_eq!(settled["events"].as_array().unwrap().len(), 1);
+        engine.stop();
+    }
+
+    #[test]
+    fn long_poll_timeout_returns_empty_incremental_batch_and_skipped_slims_events() {
+        let engine = test_engine(13);
+        let started = Instant::now();
+        let idle = poll_remote(&engine, &json!({"since":0,"waitMs":100,"throttleMs":10})).unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(90));
+        assert_eq!(idle["cursor"], 0);
+        assert_eq!(idle["events"], json!([]));
+        assert!(idle["state"].is_object() && idle["longPoll"] == true);
+
+        {
+            let mut shared = engine.shared.lock().unwrap();
+            for _ in 0..4100 {
+                shared.push(json!({"kind":"text_delta","delta":"d"}));
+            }
+            shared.push(json!({"kind":"settled","aborted":true}));
+        }
+        let skipped = poll_remote(&engine, &json!({"since":0,"waitMs":0})).unwrap();
+        assert_eq!(skipped["skipped"], true);
+        assert_eq!(skipped["events"], json!([{"kind":"settled","aborted":true}]));
+        assert!(skipped["liveMessages"].is_array() && skipped["state"].is_object());
         engine.stop();
     }
 }

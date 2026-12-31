@@ -405,11 +405,12 @@ fn allowed_session(host: &Host, p: &ProjectEntry, s: &SessionView) -> ApiResult<
     }
 }
 fn history_page(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value> {
+    let loaded_at = super::access::now() as f64;
     let s = find(host, p, body)?;
     allowed_session(host, p, &s)?;
     let archive = !s.archive_path.is_empty();
     if !archive && s.backend == "acp" && s.acp_resumable {
-        return Ok(json!({"sessionId":s.id,"items":[],"start":0,"hasMore":false}));
+        return Ok(json!({"sessionId":s.id,"items":[],"start":0,"hasMore":false,"loadedAt":loaded_at}));
     }
     let before = body["beforeIndex"].as_u64().map(|v| v as usize);
     let mut out = history::read_timeline(
@@ -426,6 +427,7 @@ fn history_page(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value>
     .map_err(unavailable)?;
     out["cwd"] = json!("");
     out["sessionId"] = json!(s.id);
+    out["loadedAt"] = json!(loaded_at);
     Ok(out)
 }
 pub(super) fn safe_path(rel: &str) -> bool {
@@ -557,8 +559,13 @@ fn open(host: &Host, p: &ProjectEntry, id: &str, body: &Value, token: &str) -> A
     let key = secret()?;
     host.authorize(token, "open")?;
     let mut out = engine::open(&request, &host.state).map_err(engine_error)?;
-    if request["sessionId"].is_string() && (out["reused"] == true || request["backend"] == "acp") {
-        out["staleHistory"] = json!(true);
+    if request["sessionId"].is_string() {
+        let shared_session = out["reused"] == true || request["backend"] == "acp";
+        let stale = match body["historyLoadedAt"].as_f64() {
+            Some(since) => out["state"]["updatedAt"].as_f64().unwrap_or(0.0) > since + 0.5,
+            None => true,
+        };
+        out["staleHistory"] = json!(shared_session && stale);
     }
     if request["backend"] == "pi"
         && let Some(models) = out["models"].as_array_mut()
@@ -583,7 +590,7 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
         return Err(ApiError::gone());
     }
     let request = match op {
-        "poll" => json!({"since":b["since"].as_u64().unwrap_or(0)}),
+        "poll" => json!({"since":b["since"].as_u64().unwrap_or(0),"waitMs":b["waitMs"].as_u64().unwrap_or(0).min(5000),"throttleMs":b["throttleMs"].as_u64().unwrap_or(50).min(150)}),
         "send" => {
             let msg = b["message"].as_str().unwrap_or_default();
             if msg.len() > 256 * 1024 {

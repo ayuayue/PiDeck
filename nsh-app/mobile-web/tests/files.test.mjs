@@ -41,6 +41,7 @@ async function fixture(t, permissions = { upload: true, gitWrite: true }, initia
 				"Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data: blob:",
 			}, body: '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/ink.css"><link rel="stylesheet" href="/files.css"><dialog aria-labelledby="panel-title"></dialog>' });
 			if (["/ink.css", "/files.css", "/ui.js", "/files.js", "/editor.js", "/git-sync.js"].includes(pathname)) return route.fulfill({ path: fileURLToPath(new URL(`..${pathname}`, import.meta.url)) });
+			if (pathname === "/api/stream" && request.method() === "GET") return route.fulfill({ status: 404, json: {} });
 			const op = pathname.slice(5);
 			if (pathname.startsWith("/api/") && request.method() === "POST" && Object.hasOwn(api, op)) {
 				const body = request.postDataJSON();

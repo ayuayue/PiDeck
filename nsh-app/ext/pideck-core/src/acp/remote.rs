@@ -158,8 +158,7 @@ fn reap() {
     }
 }
 
-fn snapshot(engine: &AcpEngine, reused: bool) -> Value {
-    let shared = engine.shared.lock().unwrap();
+fn live_snapshot(shared: &AcpShared) -> Vec<Value> {
     let mut live = Vec::new();
     if shared.streaming {
         if let Some(user) = shared.messages.last().filter(|item| item["role"] == "user") {
@@ -173,12 +172,94 @@ fn snapshot(engine: &AcpEngine, reused: bool) -> Value {
             );
         }
     }
+    live
+}
+
+fn snapshot(engine: &AcpEngine, reused: bool) -> Value {
+    let shared = engine.shared.lock().unwrap();
     json!({
         "backend":"acp", "engineId":engine.id, "reused":reused,
         "staleHistory":reused && !shared.streaming,
         "cursor":shared.cursor, "events":shared.permissions.iter().map(|p| &p.event).collect::<Vec<_>>(),
-        "liveMessages":live, "state":shared.to_json(), "models":shared.models, "commands":shared.commands,
+        "liveMessages":live_snapshot(&shared), "state":shared.to_json(), "models":shared.models, "commands":shared.commands,
     })
+}
+
+fn poll_snapshot(shared: &AcpShared, since: u64, long_poll: bool) -> Value {
+    let first_cursor = shared.cursor.saturating_sub(shared.events.len() as u64);
+    let skipped = since < first_cursor;
+    let offset = since.saturating_sub(first_cursor).min(shared.events.len() as u64) as usize;
+    let events: Vec<Value> = if skipped {
+        let mut meta: Vec<Value> = shared.permissions.iter().map(|p| p.event.clone()).collect();
+        if let Some(end) = shared.events.iter().skip(offset).rev().find(|ev| ev["kind"] == "settled") {
+            meta.push(end.clone());
+        }
+        meta
+    } else {
+        crate::chat::remote::coalesce_deltas(shared.events.iter().skip(offset).cloned().collect())
+    };
+    let pure_delta = !skipped
+        && !events.is_empty()
+        && events.iter().all(|ev| {
+            matches!(ev["kind"].as_str(), Some("text_delta" | "thinking_delta"))
+        });
+    let mut out = if pure_delta {
+        json!({ "cursor": shared.cursor, "events": events, "skipped": false })
+    } else {
+        json!({ "cursor": shared.cursor, "events": events, "skipped": skipped, "state": shared.to_json() })
+    };
+    if long_poll {
+        out["longPoll"] = json!(true);
+    }
+    if skipped {
+        out["liveMessages"] = json!(live_snapshot(shared));
+    }
+    out
+}
+
+fn poll_remote(engine: &Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
+    let since = body["since"].as_u64().unwrap_or(0);
+    let wait_ms = body["waitMs"].as_u64().unwrap_or(0).min(5000);
+    if wait_ms == 0 {
+        let shared = engine.shared.lock().unwrap();
+        return Ok(poll_snapshot(&shared, since, false));
+    }
+    let throttle = Duration::from_millis(body["throttleMs"].as_u64().unwrap_or(50).min(150));
+    let wake = {
+        let shared = engine.shared.lock().unwrap();
+        shared.wake.clone()
+    };
+    let deadline = Instant::now() + Duration::from_millis(wait_ms);
+    let mut ready_since: Option<Instant> = None;
+    loop {
+        let guard = engine.shared.lock().unwrap();
+        if engine.closed.load(Ordering::SeqCst) {
+            return Err("410:ACP 运行时已关闭".into());
+        }
+        if guard.cursor != since {
+            let started = *ready_since.get_or_insert_with(Instant::now);
+            let elapsed = started.elapsed();
+            if throttle.is_zero()
+                || elapsed >= throttle
+                || guard.cursor.saturating_sub(since) >= 500
+            {
+                return Ok(poll_snapshot(&guard, since, true));
+            }
+            let (guard, _) = wake
+                .wait_timeout(guard, throttle - elapsed)
+                .map_err(|_| "会话状态异常".to_owned())?;
+            drop(guard);
+            continue;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(poll_snapshot(&guard, since, true));
+        }
+        let (guard, _) = wake
+            .wait_timeout(guard, remaining)
+            .map_err(|_| "会话状态异常".to_owned())?;
+        drop(guard);
+    }
 }
 
 /// 只有桌面端传入旧版目录，远程租约仍限于已登记的会话。
@@ -330,7 +411,7 @@ pub(crate) fn action(id: u64, op: &str, body: &Value) -> Result<Value, String> {
         lease.engine.clone()
     };
     let result = match op {
-        "poll" => poll_for(&engine, body),
+        "poll" => poll_remote(&engine, body),
         "send" => send_for(engine.clone(), body),
         "abort" => abort_for(&engine),
         "permission" => permission_for(&engine, body),
@@ -530,5 +611,47 @@ mod engine {
         b.stop();
         let _ = std::fs::remove_dir_all(&a.state_dir);
         let _ = std::fs::remove_dir_all(&b.state_dir);
+    }
+
+    #[test]
+    fn acp_long_poll_coalesces_and_skipped_keeps_permissions_and_live_turn() {
+        let a = fake(41);
+        let since = a.shared.lock().unwrap().cursor;
+        let shared = a.shared.clone();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            let mut s = shared.lock().unwrap();
+            for _ in 0..16 {
+                s.push(json!({"kind":"text_delta","delta":"ab"}));
+            }
+        });
+        let batch = poll_remote(&a, &json!({"since":since,"waitMs":1000,"throttleMs":20})).unwrap();
+        writer.join().unwrap();
+        assert_eq!(batch["longPoll"], true);
+        assert!(batch["state"].is_null());
+        assert_eq!(batch["events"], json!([{"kind":"text_delta","delta":"abab".repeat(8)}]));
+
+        {
+            let mut s = a.shared.lock().unwrap();
+            s.turn_blocks = vec![json!({"type":"text","text":"partial"})];
+            s.assistant_id = "as-1".into();
+            for _ in 0..4100 {
+                s.push(json!({"kind":"text_delta","delta":"x"}));
+            }
+            s.permissions.push(crate::acp::PendingPermission {
+                request_id: json!(7),
+                event: json!({"kind":"permission_request","id":"perm-1","options":[]}),
+            });
+        }
+        let skipped = poll_remote(&a, &json!({"since":0,"waitMs":0})).unwrap();
+        assert_eq!(skipped["skipped"], true);
+        assert_eq!(skipped["events"].as_array().unwrap().len(), 1);
+        assert_eq!(skipped["events"][0]["id"], "perm-1");
+        assert_eq!(skipped["liveMessages"][0]["kind"], "assistant");
+        assert_eq!(skipped["liveMessages"][0]["blocks"][0]["text"], "partial");
+        assert!(skipped["state"].is_object());
+
+        a.stop();
+        let _ = std::fs::remove_dir_all(&a.state_dir);
     }
 }

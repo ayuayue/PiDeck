@@ -25,6 +25,7 @@ async function fixture(t, gitSync = true) {
 		if (origin === "https://sync.invalid") {
 			if (pathname === "/") return route.fulfill({ contentType: "text/html", headers: { "Content-Security-Policy": "default-src 'self'" }, body: '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/ink.css"><link rel="stylesheet" href="/files.css"><link rel="stylesheet" href="/git-sync.css"><dialog aria-labelledby="panel-title"></dialog>' });
 			if (["/ink.css", "/files.css", "/git-sync.css", "/ui.js", "/git-sync.js"].includes(pathname)) return route.fulfill({ path: fileURLToPath(new URL(`..${pathname}`, import.meta.url)) });
+			if (pathname === "/api/stream" && req.method() === "GET") return route.fulfill({ status: 404, json: {} });
 			const op = pathname.slice(5);
 			if (pathname.startsWith("/api/") && req.method() === "POST" && Object.hasOwn(handlers, op)) {
 				requests.push({ op, body: req.postDataJSON() });

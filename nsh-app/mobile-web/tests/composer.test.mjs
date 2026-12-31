@@ -26,6 +26,7 @@ async function fixture(t, mode = "local", items) {
 		if (origin === "https://composer.invalid") {
 			if (pathname === "/") return route.fulfill({ path: fileURLToPath(new URL("../index.html", import.meta.url)) });
 			if (assets.includes(pathname.slice(1))) return route.fulfill({ path: fileURLToPath(new URL(`..${pathname}`, import.meta.url)) });
+			if (pathname === "/api/stream") return route.fulfill({ status: 404, json: {} });
 			if (pathname.startsWith("/api/") && Object.hasOwn(replies, pathname.slice(5))) return route.fulfill({ json: replies[pathname.slice(5)] });
 		}
 		errors.push(pathname);

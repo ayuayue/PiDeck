@@ -3,19 +3,72 @@ use super::{ApiError, ApiResult, Host, gateway};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{
     Method, Request, Response,
-    body::{Bytes, Incoming},
+    body::{Body, Bytes, Frame, Incoming},
     header,
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::{Value, json};
-use std::{convert::Infallible, net::TcpListener, sync::Arc, thread, time::Duration};
+use std::{
+    collections::HashMap,
+    convert::Infallible,
+    net::TcpListener,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll},
+    thread,
+    time::{Duration, Instant},
+};
 use tokio::{
-    sync::{Semaphore, oneshot},
+    sync::{Semaphore, mpsc, oneshot},
     time::timeout,
 };
 
-type Reply = Response<Full<Bytes>>;
+enum ReplyBody {
+    Full(Full<Bytes>),
+    Sse(SseBody),
+}
+impl Body for ReplyBody {
+    type Data = Bytes;
+    type Error = Infallible;
+    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        match self.get_mut() {
+            ReplyBody::Full(body) => Pin::new(body).poll_frame(cx),
+            ReplyBody::Sse(body) => match body.rx.poll_recv(cx) {
+                Poll::Ready(Some(item)) => Poll::Ready(Some(Ok(Frame::data(item)))),
+                Poll::Ready(None) => Poll::Ready(None),
+                Poll::Pending => Poll::Pending,
+            },
+        }
+    }
+    fn is_end_stream(&self) -> bool {
+        match self {
+            ReplyBody::Full(body) => body.is_end_stream(),
+            // An open SSE channel never reports EOF before the receiver closes.
+            ReplyBody::Sse(_) => false,
+        }
+    }
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        match self {
+            ReplyBody::Full(body) => body.size_hint(),
+            ReplyBody::Sse(_) => hyper::body::SizeHint::new(),
+        }
+    }
+}
+
+struct SseBody {
+    rx: mpsc::Receiver<Bytes>,
+    stop: Arc<AtomicBool>,
+}
+impl Drop for SseBody {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+type Reply = Response<ReplyBody>;
 fn response(status: u16, mime: &str, bytes: Bytes) -> Reply {
     Response::builder().status(status)
         .header(header::CONTENT_TYPE,mime)
@@ -24,7 +77,7 @@ fn response(status: u16, mime: &str, bytes: Bytes) -> Reply {
         .header("Referrer-Policy","no-referrer")
         .header("Cross-Origin-Resource-Policy","same-origin")
         .header("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data: blob:")
-        .body(Full::new(bytes)).unwrap()
+        .body(ReplyBody::Full(Full::new(bytes))).unwrap()
 }
 fn json_reply(status: u16, v: Value) -> Reply {
     response(
@@ -134,10 +187,122 @@ fn execute(host: &Host, op: &str, body: Value, token: &str) -> ApiResult<Reply> 
     Ok(json_reply(200, value))
 }
 
+fn cookie_token(headers: &header::HeaderMap, host: &Host) -> String {
+    headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .filter_map(|v| v.trim().split_once('='))
+        .find(|(name, _)| *name == cookie(host))
+        .map(|(_, v)| v.to_owned())
+        .unwrap_or_default()
+}
+
+fn sse_reply(rx: mpsc::Receiver<Bytes>, stop: Arc<AtomicBool>) -> Reply {
+    let base = response(200, "text/event-stream; charset=utf-8", Bytes::new());
+    let (mut parts, _) = base.into_parts();
+    parts.headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-cache"));
+    parts.headers.insert("X-Accel-Buffering", header::HeaderValue::from_static("no"));
+    Response::from_parts(parts, ReplyBody::Sse(SseBody { rx, stop }))
+}
+
+fn sse_frame(value: &Value) -> Bytes {
+    Bytes::from(format!("data: {value}\n\n"))
+}
+
+async fn sse(
+    host: Arc<Host>,
+    query: Option<String>,
+    headers: &header::HeaderMap,
+    sse_workers: Arc<Semaphore>,
+) -> ApiResult<Reply> {
+    let fetch_site = headers
+        .get("sec-fetch-site")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !matches!(fetch_site, "" | "same-origin") {
+        return Err(ApiError(403, "请从桌面显示的地址打开".into()));
+    }
+    let token = cookie_token(headers, &host);
+    let (device_id, rights) = {
+        let mut auth = host.access()?;
+        auth.identify(&token)?
+    };
+    let params: HashMap<String, String> =
+        url::form_urlencoded::parse(query.as_deref().unwrap_or("").as_bytes())
+            .into_owned()
+            .collect();
+    let handle = params
+        .get("handle")
+        .filter(|s| !s.is_empty() && s.len() <= 2048)
+        .cloned()
+        .ok_or_else(ApiError::bad)?;
+    let since = params.get("since").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let permit = sse_workers
+        .try_acquire_owned()
+        .map_err(|_| ApiError(503, "推送连接已满".into()))?;
+    // Validate the handle and send a fresh baseline frame before opening the stream.
+    let initial_body = json!({"handle": handle, "since": since});
+    let initial = tokio::task::spawn_blocking({
+        let host = host.clone();
+        let device_id = device_id.clone();
+        let token = token.clone();
+        move || gateway::dispatch(&host, &device_id, rights, "poll", &initial_body, &token)
+    })
+    .await
+    .map_err(|_| ApiError(500, "远程推送异常".into()))??;
+    let mut cursor = initial["cursor"].as_u64().unwrap_or(since);
+    let (tx, rx) = mpsc::channel::<Bytes>(64);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_for_worker = stop.clone();
+    let _ = tx.try_send(sse_frame(&initial));
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let mut last_beat = Instant::now();
+        while !stop_for_worker.load(Ordering::SeqCst) {
+            if last_beat.elapsed() >= Duration::from_secs(10) {
+                if tx.try_send(Bytes::from_static(b"event: ping\ndata: {}\n\n")).is_ok() {
+                    last_beat = Instant::now();
+                }
+            }
+            let before = cursor;
+            let body = json!({"handle": handle, "since": cursor, "waitMs": 2000, "throttleMs": 50});
+            match gateway::dispatch(&host, &device_id, rights, "poll", &body, &token) {
+                Ok(mut next) => {
+                    cursor = next["cursor"].as_u64().unwrap_or(cursor);
+                    let skipped = next["skipped"] == true;
+                    if cursor != before || skipped {
+                        if let Some(obj) = next.as_object_mut() {
+                            obj.remove("longPoll");
+                            if !skipped { obj.remove("skipped"); }
+                        }
+                        if tx.blocking_send(sse_frame(&next)).is_err() {
+                            break;
+                        }
+                        last_beat = Instant::now();
+                    }
+                    if skipped {
+                        break;
+                    }
+                }
+                Err(err) if matches!(err.0, 401 | 403 | 404 | 409 | 410) => {
+                    let close = json!({"status": err.0});
+                    let _ = tx.blocking_send(Bytes::from(format!("event: close\ndata: {close}\n\n")));
+                    break;
+                }
+                Err(_) => thread::sleep(Duration::from_millis(500)),
+            }
+        }
+    });
+    Ok(sse_reply(rx, stop))
+}
+
 async fn handle(
     host: Arc<Host>,
     req: Request<Incoming>,
     workers: Arc<Semaphore>,
+    sse_workers: Arc<Semaphore>,
 ) -> ApiResult<Reply> {
     let forbidden = || ApiError(403, "请从桌面显示的地址打开".into());
     let get = |name: header::HeaderName| {
@@ -153,6 +318,9 @@ async fn handle(
     }
     host.online()?;
     if req.method() == Method::GET {
+        if req.uri().path() == "/api/stream" {
+            return sse(host, req.uri().query().map(str::to_owned), req.headers(), sse_workers).await;
+        }
         return asset(req.uri().path());
     }
     let op = req
@@ -172,13 +340,7 @@ async fn handle(
     {
         return Err(forbidden());
     }
-    let token = get(header::COOKIE)
-        .split(';')
-        .filter_map(|v| v.trim().split_once('='))
-        .find(|(name, _)| *name == cookie(&host))
-        .map(|(_, v)| v)
-        .unwrap_or("")
-        .to_owned();
+    let token = cookie_token(req.headers(), &host);
     if !matches!(op.as_str(), "pair" | "confirm") {
         let (_, rights) = host.access()?.identify(&token)?;
         if matches!(op.as_str(), "upload" | "editSave") {
@@ -229,8 +391,9 @@ pub(super) fn listen(
         .name("remote-http".into())
         .spawn(move || {
             rt.block_on(async move {
-                let connections = Arc::new(Semaphore::new(48));
-                let workers = Arc::new(Semaphore::new(8));
+                let connections = Arc::new(Semaphore::new(64));
+                let workers = Arc::new(Semaphore::new(24));
+                let sse_workers = Arc::new(Semaphore::new(32));
                 while matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
                     let Ok(accepted) = timeout(Duration::from_millis(200), listener.accept()).await
                     else {
@@ -249,13 +412,13 @@ pub(super) fn listen(
                     let Ok(slot) = connections.clone().try_acquire_owned() else {
                         continue;
                     };
-                    let (host, workers) = (host.clone(), workers.clone());
+                    let (host, workers, sse_workers) = (host.clone(), workers.clone(), sse_workers.clone());
                     tokio::spawn(async move {
                         let _slot = slot;
                         let service = service_fn(move |req| {
-                            let (host, workers) = (host.clone(), workers.clone());
+                            let (host, workers, sse_workers) = (host.clone(), workers.clone(), sse_workers.clone());
                             async move {
-                                let result = handle(host, req, workers).await.unwrap_or_else(
+                                let result = handle(host, req, workers, sse_workers).await.unwrap_or_else(
                                     |ApiError(code, msg)| json_reply(code, json!({"error":msg})),
                                 );
                                 Ok::<_, Infallible>(result)
@@ -266,7 +429,7 @@ pub(super) fn listen(
                             .header_read_timeout(Duration::from_secs(12))
                             .max_buf_size(32768);
                         let _ = timeout(
-                            Duration::from_secs(180),
+                            Duration::from_secs(1800),
                             http.serve_connection(TokioIo::new(stream), service),
                         )
                         .await;
@@ -276,4 +439,127 @@ pub(super) fn listen(
             rt.shutdown_timeout(Duration::from_millis(250));
         })
         .map_err(|_| "启动网络线程失败".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn sse_reply_streams_incrementally_and_signals_stop_when_client_drops() {
+        assert_eq!(sse_frame(&json!({"cursor":7})), Bytes::from_static(b"data: {\"cursor\":7}\n\n"));
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = mpsc::channel::<Bytes>(8);
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = stop.clone();
+        let (got_first_tx, got_first_rx) = std::sync::mpsc::channel::<()>();
+
+        let producer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(40));
+            tx.blocking_send(Bytes::from_static(b"data: first-marker\n\n")).unwrap();
+            got_first_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            // Keep offering bytes until the server drops the receiver on disconnect.
+            for _ in 0..50 {
+                if stop_for_sender_check_or_send(&tx) { break; }
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+
+        let server = thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async move {
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                let (stream, _) = timeout(Duration::from_secs(3), listener.accept()).await.unwrap().unwrap();
+                let slot = Arc::new(std::sync::Mutex::new(Some((rx, server_stop))));
+                let service = service_fn(move |_req| {
+                    let (rx, stop) = slot.lock().unwrap().take().unwrap();
+                    let reply = sse_reply(rx, stop);
+                    async move { Ok::<_, Infallible>(reply) }
+                });
+                let mut http = hyper::server::conn::http1::Builder::new();
+                http.timer(TokioTimer::new());
+                let _ = timeout(Duration::from_secs(4), http.serve_connection(TokioIo::new(stream), service)).await;
+                // Give the runtime a tick to drop the response body on connection close.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            });
+        });
+
+        let mut client = std::net::TcpStream::connect(addr).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        client.write_all(b"GET /api/stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+        let mut received = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while !String::from_utf8_lossy(&received).contains("first-marker") {
+            let n = client.read(&mut chunk).unwrap();
+            assert!(n > 0);
+            received.extend_from_slice(&chunk[..n]);
+        }
+        let text = String::from_utf8_lossy(&received);
+        assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+        assert!(text.contains("text/event-stream"), "{text}");
+        assert!(text.contains("no-cache"), "{text}");
+        assert!(!text.contains("second-marker"), "second frame must arrive only after the first was consumed");
+        got_first_tx.send(()).unwrap();
+        drop(client);
+
+        producer.join().unwrap();
+        server.join().unwrap();
+        assert!(stop.load(Ordering::SeqCst), "dropping the stream must signal the worker to stop");
+    }
+
+    fn stop_for_sender_check_or_send(tx: &mpsc::Sender<Bytes>) -> bool {
+        tx.try_send(Bytes::from_static(b"data: second-marker\n\n")).is_err()
+    }
+
+    #[test]
+    fn sse_route_checks_same_origin_cookie_and_handle() {
+        let dir = std::env::temp_dir().join(format!("pideck-sse-{}", access_secret_for_test()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let origin = "http://127.0.0.1:18765";
+        let mut access = super::super::access::Access::load(dir.join("devices.json")).unwrap();
+        access.start(origin).unwrap();
+        let host = Arc::new(Host {
+            root: dir.clone(),
+            state: dir.clone(),
+            origin: origin.to_owned(),
+            access: std::sync::Mutex::new(access),
+            chat: std::sync::Mutex::new(gateway::Bindings::default()),
+            issue: std::sync::Mutex::new(None),
+            verified_at: std::sync::atomic::AtomicU64::new(super::super::access::now()),
+        });
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let query = Some("handle=missing&since=0".to_owned());
+
+        let mut cross = header::HeaderMap::new();
+        cross.insert("sec-fetch-site", header::HeaderValue::from_static("cross-site"));
+        assert_eq!(rt.block_on(sse(host.clone(), query.clone(), &cross, Arc::new(Semaphore::new(2)))).err().unwrap().0, 403);
+
+        let empty = header::HeaderMap::new();
+        assert_eq!(rt.block_on(sse(host.clone(), query.clone(), &empty, Arc::new(Semaphore::new(2)))).err().unwrap().0, 401);
+
+        let token = {
+            let mut auth = host.access.lock().unwrap();
+            let mut view = json!({});
+            auth.status(&mut view);
+            let pair = auth.pair(&view).unwrap();
+            let mut pending_view = json!({});
+            auth.status(&mut pending_view);
+            let pending = pending_view["pending"].clone();
+            auth.decide(pending["id"].as_str().unwrap(), true, false).unwrap();
+            auth.confirm(&pair).unwrap().unwrap()
+        };
+        let mut authed = header::HeaderMap::new();
+        authed.insert(header::COOKIE, header::HeaderValue::from_str(&format!("{}={token}", cookie(&host))).unwrap());
+        assert_eq!(rt.block_on(sse(host.clone(), query, &authed, Arc::new(Semaphore::new(2)))).err().unwrap().0, 410);
+        drop(host);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn access_secret_for_test() -> String {
+        super::super::access::secret().unwrap()
+    }
 }

@@ -82,6 +82,9 @@ async function fixture(t, options = {}) {
 		const request = route.request();
 		const { origin, pathname } = new URL(request.url());
 		if (origin === base && assets.has(pathname)) return route.fulfill({ contentType: files[pathname] + "; charset=utf-8", body: assets.get(pathname), headers: { "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data: blob:", "Referrer-Policy": "no-referrer" } });
+		if (origin === base && pathname === "/api/stream" && request.method() === "GET") {
+			return api.stream ? api.stream(route, request) : route.fulfill({ status: 404, json: { error: "SSE unavailable in fixture" } });
+		}
 		const op = pathname.slice(5);
 		if (origin !== base || !pathname.startsWith("/api/") || !Object.hasOwn(api, op) || request.method() !== "POST") {
 			errors.push(request.url()); return route.abort();
@@ -111,6 +114,7 @@ async function fixture(t, options = {}) {
 			ready: Promise.resolve({ active: { postMessage(value) { alertLog.push(value); } } }),
 		}) });
 	});
+	await page.addInitScript(() => { window.EventSource = undefined; });
 	await page.goto(base + (options.hash || "/"));
 	return { page, button, click, shot, api, events, calls: op => calls.filter(c => c.op === op).map(c => c.body) };
 }
@@ -1222,20 +1226,139 @@ test("Tailscale 心跳变慢提示网络不稳，正常响应后清除且不换�
 	assert.equal(page.url(), origin + "/");
 });
 
-test("ACP 切网错过首轮轮询，补历史保留已停止事件，不把旧增量重复写入对话", async t => {
+test("ACP 游标缺口原地恢复，不重开会话或重放旧增量，并从新游标继续轮询", async t => {
 	const { page, api, click, calls, button } = await fixture(t);
 	await click(sessions[1].title);
 	await expect(button("选择模型")).toBeEnabled();
+	await expect.poll(() => calls("poll").length).toBeGreaterThan(0);
+	const firstHandle = calls("poll")[0].handle;
 	api.send = () => ({ ok: true });
-	api.poll = () => ({ skipped: true, cursor: 3000, state, events: [{ kind: "text_delta", delta: "过期片段" }, { kind: "settled", aborted: true }] });
+	api.poll = ({ since }) => since < 3000
+		? { skipped: true, cursor: 3000, state: { ...state, sessionId: sessions[1].id }, events: [{ kind: "text_delta", delta: "过期片段" }, { kind: "settled", aborted: true }] }
+		: { cursor: 3000, state: { ...state, sessionId: sessions[1].id }, events: [] };
 	await page.getByRole("textbox", { name: "消息", exact: true }).fill("重新运行");
 	await click("发送");
 	await click("返回会话");
 	await expect(page).toHaveTitle("已停止生成 · PiDeck");
 	await expect(button("返回当前对话")).toContainText("已停止生成");
 	assert.equal(calls("send").length, 1);
-	assert.equal(calls("open").length, 2);
+	await expect.poll(() => calls("poll").filter(p => p.since === 3000).length).toBeGreaterThanOrEqual(1);
+	assert.equal(calls("open").length, 1);
+	assert.equal(calls("history").length, 2);
+	assert.ok(calls("poll").every(p => p.handle === firstHandle || !p.handle));
 	await expect(page.locator(".stage")).not.toContainText("过期片段");
+});
+
+test("长轮询按游标增量续推纯增量批次，断网恢复不重新读取历史或重开会话", async t => {
+	const { page, api, click, calls, button } = await fixture(t);
+	let cursor = 40;
+	const queued = [];
+	const waiters = new Set();
+	const notify = () => { for (const wake of waiters) wake(); waiters.clear(); };
+	let currentState = { ...state };
+	api.open = () => ({ handle: "stream-handle", cursor, events: [], models: [model], state: currentState });
+	api.poll = async ({ waitMs }) => {
+		if (waitMs && !queued.length) {
+			await new Promise(resolve => {
+				const timer = setTimeout(done, Math.min(waitMs, 250));
+				function done() { clearTimeout(timer); waiters.delete(done); resolve(); }
+				waiters.add(done);
+			});
+		}
+		const batch = queued.splice(0);
+		cursor += batch.length;
+		const pureDelta = batch.length > 0 && batch.every(ev => ev.kind === "text_delta");
+		return { longPoll: !!waitMs, cursor, skipped: false, events: batch, ...(pureDelta ? {} : { state: currentState }) };
+	};
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await expect.poll(() => calls("poll").some(p => p.waitMs > 0)).toBe(true);
+
+	currentState = { ...currentState, streaming: true, status: "streaming" };
+	queued.push({ kind: "assistant_start", id: "stream-a1" });
+	notify();
+	await expect(page.locator(".assistant").last()).toBeVisible();
+
+	const expectedText = "增量片段。".repeat(60);
+	for (let part = 0; part < 3; part++) {
+		for (let i = 0; i < 20; i++) queued.push({ kind: "text_delta", delta: "增量片段。" });
+		notify();
+		await page.waitForTimeout(80);
+	}
+	await expect(page.locator(".assistant").last()).toContainText(expectedText);
+	assert.equal(calls("history").length, 1);
+	assert.equal(calls("open").length, 1);
+	const beforeSince = calls("poll").at(-1).since;
+	assert.ok(beforeSince > 40);
+
+	// Returning to a backgrounded chat and reconnecting resume from the cursor without reopening.
+	await click("返回会话");
+	await click(sessions[0].title);
+	await expect(page.locator(".thread .assistant").last()).toContainText(expectedText);
+	const opensBeforeReconnect = calls("open").length, historyBeforeReconnect = calls("history").length, pollsBeforeReconnect = calls("poll").length;
+	await page.evaluate(() => { window.dispatchEvent(new Event("offline")); });
+	await page.evaluate(() => { window.dispatchEvent(new Event("online")); });
+	await expect.poll(() => calls("poll").length).toBeGreaterThan(pollsBeforeReconnect);
+	await page.waitForTimeout(150);
+	assert.equal(calls("open").length, opensBeforeReconnect);
+	assert.equal(calls("history").length, historyBeforeReconnect);
+	await expect(page.locator(".assistant").last()).toContainText(expectedText);
+});
+
+
+test("SSE 增量推送零 HTTP 轮询，缺口原地恢复并按新游标重连，断流降级长轮询", async t => {
+	const { page, api, click, calls, button } = await fixture(t);
+	await page.evaluate(() => {
+		window.__sources = [];
+		window.EventSource = class {
+			constructor(url) { this.url = url; this.closed = false; this.handlers = {}; window.__sources.push(this); }
+			addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
+			close() { this.closed = true; }
+			emit(type, data) {
+				if (this.closed) return;
+				const event = { data: JSON.stringify(data) };
+				if (type === "message") this.onmessage?.(event);
+				for (const fn of this.handlers[type] || []) fn(event);
+			}
+			open() { this.onopen?.({}); }
+			fail() { this.onerror?.({}); }
+		};
+	});
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await expect.poll(() => page.evaluate(() => window.__sources.length)).toBe(1);
+	const firstUrl = await page.evaluate(() => window.__sources[0].url);
+	assert.match(firstUrl, /\/api\/stream\?handle=/);
+	assert.match(firstUrl, /since=0/);
+	await page.evaluate(runningState => {
+		const es = window.__sources[0];
+		es.open();
+		es.emit("message", { cursor: 1, events: [{ kind: "assistant_start", id: "sse-a" }], state: runningState });
+		es.emit("message", { cursor: 2, events: [{ kind: "text_delta", delta: "增量A" }] });
+		es.emit("message", { cursor: 3, events: [{ kind: "text_delta", delta: "增量B" }] });
+	}, { ...state, streaming: true, status: "streaming" });
+	await expect(page.locator(".assistant").last()).toContainText("增量A增量B");
+	await page.waitForTimeout(300);
+	assert.equal(calls("poll").length, 0);
+	assert.equal(calls("history").length, 1);
+	assert.equal(calls("open").length, 1);
+
+	// Cursor gap arrives over SSE: recover in place (no open), then reopen SSE from the new cursor.
+	api.history = () => ({ items: [{ kind: "assistant", id: "persisted", text: "补齐的新消息" }], start: 0, hasMore: false, total: 1 });
+	await page.evaluate(stopped => window.__sources[0].emit("message", { cursor: 500, skipped: true, state: stopped, liveMessages: [], events: [] }), { ...state, streaming: false });
+	await expect(page.locator(".thread")).toContainText("补齐的新消息");
+	await expect.poll(() => page.evaluate(() => window.__sources.length)).toBe(2);
+	assert.equal(calls("open").length, 1);
+	const secondUrl = await page.evaluate(() => window.__sources[1].url);
+	assert.match(secondUrl, /since=500/);
+	await page.evaluate(() => window.__sources[1].open());
+
+	// Dropped SSE stream falls back to HTTP poll on the same handle/cursor without re-reading history.
+	api.poll = () => ({ cursor: 500, state, events: [] });
+	await page.evaluate(() => window.__sources[1].fail());
+	await expect.poll(() => calls("poll").length, { timeout: 4500 }).toBeGreaterThanOrEqual(1);
+	assert.equal(calls("open").length, 1);
+	assert.equal(calls("history").length, 2);
 });
 
 test("切网时废弃旧轮询，先核验授权再恢复游标，保留草稿", async t => {
@@ -1260,7 +1383,7 @@ test("切网时废弃旧轮询，先核验授权再恢复游标，保留草稿",
 	api.poll = () => ({ cursor: 2, state, events: [] });
 	pending.resolve({ ok: true, scope: "one" });
 	await expect(button("发送")).toBeEnabled();
-	assert.deepEqual(calls("poll")[1], { handle: "h1", since: 0 });
+	assert.deepEqual(calls("poll")[1], { handle: "h1", since: 0, waitMs: 5000, throttleMs: 50 });
 	await expect(page.getByText("过期回显")).toHaveCount(0);
 	await expect(field).toHaveValue("未发送的草稿");
 	assert.equal(calls("send").length, 0);

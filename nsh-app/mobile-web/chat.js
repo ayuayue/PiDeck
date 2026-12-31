@@ -123,8 +123,9 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	const permissions = new Map();
 	let paused = false, opening = false, offline = false, sending = false, stopping = false, busy = false;
 	let picked = [], request, retry, chosenLevel, lastPrompt;
-	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false, slow = false;
+	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false, slow = false, liveStream = false;
 	let missedSettlement;
+	let es = null, esQueue = [], esFails = 0, esCooldownUntil = 0, esBeat = 0, esRecovering = false, esReady = false;
 	// Only read layout on scroll or resize. An idle poll must not measure the entire thread.
 	let following = true;
 	function bottom() {
@@ -295,10 +296,11 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const events = data.events || [];
 		const settled = events.findLast(ev => ev.kind === "settled") || missedSettlement;
 		missedSettlement = undefined;
-		const ended = !data.state.streaming && (state.streaming || !!settled);
+		const wasStreaming = state.streaming;
+		if (data.state) state = data.state;
+		const ended = !state.streaming && (wasStreaming || !!settled);
 		if (data.models?.length) models = data.models;
 		cursor = data.cursor;
-		state = data.state;
 		if (!id && state.sessionId && (sending || state.streaming || ended || log.feed.childElementCount)) id = state.sessionId;
 		if (state.todos) progress(state.todos);
 		if (state.retry !== undefined) retry = state.retry;
@@ -343,20 +345,125 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		lastPrompt = prompt.key;
 		if (events.length && following && !log.finder.active && !background) bottom();
 	}
-	// Only one poll per attachment. A stale handle or missing event window needs a fresh snapshot, never a replayed send.
-	function schedule() {
+	function closeEs() {
+		if (es) { es.close(); es = null; }
+		esReady = false;
+		esQueue = [];
+	}
+	function sseAvailable() {
+		// ACP send receipts are checked through HTTP poll's requestId; hand over until confirmed.
+		return typeof EventSource === "function" && !readOnly && Date.now() >= esCooldownUntil && !(backend === "acp" && request?.awaitEcho);
+	}
+	function applyEs(data) {
+		if (data.skipped) {
+			esRecovering = true;
+			closeEs();
+			const key = generation, before = mutation;
+			recoverSkipped(data, key, before).finally(() => {
+				esRecovering = false;
+				schedule(0);
+			});
+			return;
+		}
+		liveStream = true;
+		snapshot(data);
+	}
+	function drainEs() {
+		while (es && !esRecovering && !busy && esQueue.length) {
+			// Frames queued during a write may carry state from before it finished; replay events only.
+			const item = esQueue.shift();
+			applyEs(item.state ? { ...item, state: undefined } : item);
+		}
+	}
+	function startEs() {
+		if (!handle || es || esRecovering || !sseAvailable()) return false;
+		// Switch from an in-flight HTTP poll to SSE without overlapping cursor replay.
+		mutation++;
+		pendingPoll?.abort();
+		pendingPoll = null;
+		const key = generation;
+		let conn;
+		try {
+			conn = new EventSource(`/api/stream?handle=${encodeURIComponent(handle)}&since=${cursor || 0}`);
+		} catch { return false; }
+		es = conn;
+		esBeat = Date.now();
+		esReady = false;
+		let opened = false;
+		conn.onopen = () => {
+			if (es !== conn || generation !== key) return;
+			opened = true;
+			esReady = true;
+			liveStream = true;
+			connected();
+		};
+		conn.addEventListener("ping", () => { if (es === conn) esBeat = Date.now(); });
+		conn.onmessage = event => {
+			if (es !== conn || generation !== key) return;
+			esBeat = Date.now();
+			esFails = 0;
+			let data;
+			try { data = JSON.parse(event.data); } catch { return; }
+			if (typeof data.cursor === "number" && typeof cursor === "number" && data.cursor < cursor && !data.skipped) return;
+			if (busy || esRecovering) esQueue.push(data);
+			else applyEs(data);
+		};
+		conn.addEventListener("close", event => {
+			if (es !== conn || generation !== key) return;
+			closeEs();
+			let code = 0;
+			try { code = JSON.parse(event.data || "{}").status || 0; } catch { /* Fall back to HTTP poll. */ }
+			if (code === 410 && handle) { attach(); return; }
+			esCooldownUntil = Date.now() + 15000;
+			schedule(200);
+		});
+		conn.onerror = () => {
+			if (es !== conn || generation !== key) return;
+			closeEs();
+			if (generation !== key || paused || disposed) return;
+			esCooldownUntil = opened ? Date.now() + 3000 : Date.now() + (esFails >= 1 ? 120000 : 5000);
+			if (!opened) esFails++;
+			schedule();
+		};
+		schedule();
+		return true;
+	}
+	function checkStream() {
+		if (!es || paused || disposed) return;
+		const limit = esReady ? (document.hidden || background ? 25000 : 16000) : 8000;
+		if (!busy && Date.now() - esBeat > limit) {
+			closeEs();
+			esCooldownUntil = Date.now() + 5000;
+			schedule(0);
+			return;
+		}
+		schedule();
+	}
+	// SSE pushes incremental batches over one persistent connection when supported; otherwise
+	// fall back to throttled HTTP long-poll. The two never poll concurrently.
+	function schedule(override) {
 		clearTimeout(timer);
-		if (paused || !handle && !retryOpen) return;
+		if (paused || (!handle && !retryOpen)) { if (es) closeEs(); return; }
+		// Foreground-only SSE: never hold HTTP/1 connections open from background chats.
+		if (background || document.hidden) { if (es) closeEs(); }
 		if ((background || document.hidden) && !active() && !retryOpen) return;
-		const delay = failures ? Math.min(15000, 2000 * 2 ** (failures - 1)) : document.hidden ? 4000 : background ? 2000 : state.streaming || sending ? 650 : 1800;
+		if (esRecovering) return;
+		if (es && !sseAvailable()) closeEs();
+		if (es) { timer = setTimeout(checkStream, 8000); return; }
+		if (!background && !document.hidden && sseAvailable() && startEs()) return;
+		const delay = override !== undefined ? override : failures ? Math.min(15000, 2000 * 2 ** (failures - 1)) :
+			liveStream && !background && !document.hidden ? 120 :
+			document.hidden ? 4000 : background ? (state.streaming || sending ? 2000 : 4000) : state.streaming || sending ? 650 : 1800;
 		timer = setTimeout(resume, delay);
 	}
 	function resume() {
-		if (disposed || paused || opening || pendingPoll || busy || background && !active() && !retryOpen) return;
+		if (disposed || paused || opening || pendingPoll || busy || esRecovering || background && !active() && !retryOpen) return;
 		clearTimeout(timer);
 		if (retryOpen) attach();
-		else if (handle) poll();
-		else { offline = false; update(); }
+		else if (handle) {
+			if (es || (!background && !document.hidden && sseAvailable())) schedule(0);
+			else poll();
+		} else { offline = false; update(); }
 	}
 	function connected() {
 		if (paused) return;
@@ -370,26 +477,26 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const key = generation;
 		const before = mutation;
 		const controller = pendingPoll = new AbortController();
+		let nextDelay;
 		try {
 			const requestId = backend === "acp" && request?.awaitEcho ? request.requestId : undefined;
-			const data = await api("poll", { handle, since: cursor, requestId }, controller.signal);
+			const body = { handle, since: cursor, requestId };
+			if (!background && !document.hidden) Object.assign(body, { waitMs: 5000, throttleMs: 50 });
+			const data = await api("poll", body, controller.signal);
 			// A poll started before a write can report stale model, dialog and stream state.
 			// Discard it without advancing the cursor; the next batch still contains its events.
 			if (generation !== key || before !== mutation) return;
+			liveStream = data.longPoll === true;
 			if (requestId && data.pendingRequestId === requestId) {
 				pendingSend = true;
+				nextDelay = 250;
 				connected();
 				update();
 				return; // Keep the cursor until the write is confirmed or rejected.
 			}
 			if (requestId && data.acceptedRequestId === requestId) accepted(request);
 			if (data.skipped) {
-				// Re-open for a complete history, but keep a confirmed ending, not the partial deltas.
-				if (!data.state.streaming && active()) {
-					missedSettlement = data.events?.findLast(ev => ev.kind === "settled");
-					if (missedSettlement && !id) id = data.state.sessionId;
-				}
-				attach();
+				await recoverSkipped(data, key, before);
 				return;
 			}
 			connected();
@@ -401,12 +508,36 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			offline = true;
 			update();
 		} finally {
-			if (generation === key && pendingPoll === controller) { pendingPoll = null; schedule(); }
+			if (generation === key && pendingPoll === controller) { pendingPoll = null; schedule(nextDelay); }
+		}
+	}
+	// Cursor fell out of the event ring: keep the live handle and recover from one history page
+	// plus the server live-turn snapshot, instead of reopening and reading history twice.
+	async function recoverSkipped(data, key, before) {
+		try {
+			const page = await historyPage();
+			if (disposed || generation !== key || before !== mutation) return;
+			start = page.start;
+			earlier.hidden = !page.hasMore;
+			log.reset(page.items, data.liveMessages || []);
+			progress(page.todos || state.todos || []);
+			connected();
+			const meta = (data.events || []).filter(ev => ["permission_request", "permission_resolved", "settled", "retry", "retry_end"].includes(ev.kind));
+			snapshot({ ...data, events: meta });
+			if (following && !log.finder.active && !background) bottom();
+		} catch (e) {
+			if (disposed || generation !== key) return;
+			if (e.status === 410) { attach(); return; }
+			failures++;
+			offline = true;
+			update();
 		}
 	}
 	async function attach() {
 		const key = ++generation;
 		clearTimeout(timer);
+		closeEs();
+		esRecovering = false;
 		handle = null;
 		permissions.clear();
 		retry = null;
@@ -425,21 +556,25 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 				if (key !== generation) return;
 				start = history.start;
 				earlier.hidden = !history.hasMore;
-				log.reset(history.items);
 				progress(history.todos || []);
-				bottom();
 			}
-			if (readOnly) { loaded = true; connected(); return; }
+			if (readOnly) {
+				if (history) log.reset(history.items);
+				loaded = true;
+				connected();
+				return;
+			}
 			const target = id ? { sessionId: id } : { draftId, backend, acpToolId };
-			const data = await api("open", { projectId, ...target });
+			const data = await api("open", { projectId, ...target, historyLoadedAt: history?.loadedAt });
 			if (key !== generation) return;
 			if (data.staleHistory && id) {
 				history = await historyPage();
 				if (key !== generation) return;
 				start = history.start;
 				earlier.hidden = !history.hasMore;
+				progress(history.todos || []);
 			}
-			if (data.staleHistory || data.liveMessages?.length) log.reset(history?.items || [], data.liveMessages);
+			if (history || data.staleHistory || data.liveMessages?.length) log.reset(history?.items || [], data.liveMessages || []);
 			handle = data.handle;
 			loaded = true;
 			connected();
@@ -481,7 +616,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 				if (op === "permission" || op === "answer") uncertainPrompt = { message, key: prompt.key };
 			} else warning.textContent = display(e.message);
 		} finally {
-			if (key === generation) { busy = false; update(); schedule(); }
+			if (key === generation) { busy = false; drainEs(); update(); schedule(); }
 		}
 	}
 	function clearDraft() {
@@ -583,9 +718,10 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			mutation++;
 			pendingPoll?.abort();
 			pendingPoll = null;
+			closeEs();
 			clearTimeout(timer);
 			update();
 		},
-		dispose() { disposed = true; generation++; pendingPoll?.abort(); log.finder.close(false); tools.reset(); tools.suggest(); clearTimeout(timer); resizeObserver.disconnect(); release(); },
+		dispose() { disposed = true; generation++; pendingPoll?.abort(); closeEs(); log.finder.close(false); tools.reset(); tools.suggest(); clearTimeout(timer); resizeObserver.disconnect(); release(); },
 	};
 }
