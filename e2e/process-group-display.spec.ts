@@ -263,6 +263,13 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		await expect(first).toHaveAttribute("aria-expanded", "true");
 		await expect(first).toBeInViewport();
 		await first.click();
+		const head = timeline.locator("[data-process-group-head]").first();
+		await head.click();
+		await expect(body).toHaveCount(0);
+		await head.click();
+		await expect(first).toBeInViewport();
+		await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeLessThan(1);
+		await expect(first).toHaveAttribute("aria-expanded", "false");
 		await expect(first).toHaveAttribute("aria-expanded", "false");
 	});
 });

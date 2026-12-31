@@ -27,7 +27,7 @@ import { SingleLinePreview } from "@/components/session/SingleLinePreview";
 import { useTurnExecution } from "@/components/session/turn/useTurnExecution";
 import { activityCountsFromToolNames } from "../../../shared/toolActivityCategory";
 import { ProcessGroupHead } from "@/components/session/turn/ProcessGroupHead";
-import { TimelineProcessBody } from "@/components/session/timeline/TimelineProcessBody";
+import { TimelineProcessBody, type ProcessReadings, useProcessReadings } from "@/components/session/timeline/TimelineProcessBody";
 import { groupWebProcessSegments } from "./webTimelineGrouping";
 import { TimelineMarker } from "../components/session/TimelineMarker";
 import { LogoMark } from "../components/app/LogoMark";
@@ -339,7 +339,7 @@ function ToolValueBlock(props: { label: string; text: string; tone?: "error" }) 
 	);
 }
 
-function WebProcessGroups({ segments, streaming, suppressed, liveTextId, onOpenFile }: { segments: TurnSegment[]; streaming: boolean; suppressed?: string; liveTextId?: string; onOpenFile?: (path: string, line?: number) => void }) {
+function WebProcessGroups({ readings, segments, streaming, suppressed, liveTextId, onOpenFile }: { readings: ProcessReadings; segments: TurnSegment[]; streaming: boolean; suppressed?: string; liveTextId?: string; onOpenFile?: (path: string, line?: number) => void }) {
 	const groups = useMemo(() => groupWebProcessSegments(segments), [segments]);
 	const latest = groups.findLast((g) => g.kind === "group")?.id;
 	const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -359,7 +359,7 @@ function WebProcessGroups({ segments, streaming, suppressed, liveTextId, onOpenF
 		return (
 			<div key={g.id} data-process-group-id={g.id}>
 				<ProcessGroupHead group={{ counts, extensionCount: 0, members: [] }} running={active} open={open} onToggle={(value) => setOverrides((before) => new Map(before).set(g.id, value))} />
-				{open && <TimelineProcessBody group={g.id} members={g.steps.map((s, order) => ({ id: s.id, parentId: g.id, order, depth: 2, kind: "header" }))} render={(row) => renderStep(g.steps[row.order])} report={ignoreLocalDemand} />}
+				{open && <TimelineProcessBody readings={readings} group={g.id} members={g.steps.map((s, order) => ({ id: s.id, parentId: g.id, order, depth: 2, kind: "header" }))} render={(row) => renderStep(g.steps[row.order])} report={ignoreLocalDemand} />}
 			</div>
 		);
 	});
@@ -372,6 +372,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: turn.id, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
 	const [suppressedGroup, setSuppressedGroup] = useState<string>();
 	const hasProcess = turn.segments.length > 0;
+	const readings = useProcessReadings();
 	// 流式中的末段正文挂折叠容器外常显（打字机，桌面 liveInterimId 同款）：它仍在 segments
 	// 里参与计数，但容器内不再重复渲染；收尾后重分组提升为 finalText，此处自然消失。
 	const liveTextSegment = props.isStreaming && turn.liveTextId ? turn.segments.find((segment) => segment.kind === "interim" && segment.id === turn.liveTextId) : undefined;
@@ -431,7 +432,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					</button>
 					{processOpen ? (
 						<div className="execution-fold-details flex flex-col">
-							<WebProcessGroups suppressed={suppressedGroup} segments={turn.segments} streaming={props.isStreaming} liveTextId={turn.liveTextId} onOpenFile={props.onOpenFile} />
+							<WebProcessGroups readings={readings} suppressed={suppressedGroup} segments={turn.segments} streaming={props.isStreaming} liveTextId={turn.liveTextId} onOpenFile={props.onOpenFile} />
 							<button
 								type="button"
 								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:min-h-9 pointer-coarse:px-2"

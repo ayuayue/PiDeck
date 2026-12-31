@@ -86,6 +86,7 @@ export function SessionTimelineViewport({
 	const hidden = useSessionPaneRenderMode() === "hidden";
 	const [closed, setClosed] = useAtom(closedScope(branchKey));
 	const viewport = useRef<FlatTimelineViewportHandle>(null);
+	const [processReadings] = useState(() => new Map<RowId, TimelineReadingAnchor>());
 	const selectionRoot = useRef<HTMLDivElement>(null);
 	useStreamSelectionPreserve(selectionRoot, branchKey);
 	const pendingSubmission = useRef<string | null>(null);
@@ -332,7 +333,10 @@ export function SessionTimelineViewport({
 		if (opening) {
 			const paint = previousPaint.current;
 			const atTail = paint && !page.newer && paint.scrollTop + paint.viewportHeight >= paint.layout.height - 1;
-			if (atTail && (storedGroup || material.get(id)?.kind === "execution" || material.get(id)?.kind === "runtime-group")) viewport.current?.followEnd();
+			// The group's own scroll offset cannot reveal its top when the parent
+			// is following the answer below it. Bring the saved reading into view.
+			if (processReadings.has(id)) viewport.current?.scrollToRow(id, "start");
+			else if (atTail && (storedGroup || material.get(id)?.kind === "execution" || material.get(id)?.kind === "runtime-group")) viewport.current?.followEnd();
 			else viewport.current?.pauseFollow();
 		}
 		// Expansions inside the running reply expire when its final answer arrives.
@@ -476,6 +480,7 @@ export function SessionTimelineViewport({
 			<StoredToolTimeline
 				endAdornment={endAdornment}
 				processGroups
+				processReadings={processReadings}
 				bodyReveal={bodyReveal}
 				emptyContent={emptyContent}
 				unconstrainedContent={unconstrainedContent}

@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "r
 import type { TimelineNodeRequest } from "../../../../../shared/timelineNodeReads";
 import { FlatTimelineViewport, type FlatTimelineViewportProps } from "./FlatTimelineViewport";
 import type { TimelineNodeDemand } from "./timelineNodeDemand";
-import { type BodyReveal, type DemandWindow, partitionProcessRows, TimelineProcessBody } from "./TimelineProcessBody";
+import { type BodyReveal, type DemandWindow, partitionProcessRows, TimelineProcessBody, useProcessReadings } from "./TimelineProcessBody";
 import { orderTimelineDemand, type TimelinePaintWindow } from "./timelineRowGeometry";
 import { resolveTimelineCollapseFallback, type TimelineNodeLocator } from "./timelineTreeNavigation";
 import { projectTimelineRows, refreshTimelineBranch, type RowId, type TimelineTreeSlots, type VisibleTimelineRow } from "./timelineVisibleRows";
@@ -15,6 +15,7 @@ interface MountedNodeDemand {
 export interface FlatTimelineTreeProps extends Omit<FlatTimelineViewportProps, "rows" | "renderRow" | "resolveCollapsedAnchor" | "onCommittedPaint" | "suppressTailReserve"> {
 	endAdornment?: ReactNode;
 	processGroups?: boolean;
+	processReadings?: ReturnType<typeof useProcessReadings>;
 	bodyReveal?: BodyReveal;
 	nodeDemand?: MountedNodeDemand;
 	tree: TimelineTreeSlots & TimelineNodeLocator;
@@ -25,7 +26,9 @@ export interface FlatTimelineTreeProps extends Omit<FlatTimelineViewportProps, "
 
 /** Fold state is owned by the caller's reading scope. Projection does not
  * render or request payloads; only the viewport invokes the row renderer. */
-export function FlatTimelineTree({ tree, expanded, processGroups, bodyReveal, estimateRow, renderRow, nodeDemand, endAdornment, ...viewport }: FlatTimelineTreeProps) {
+export function FlatTimelineTree({ tree, expanded, processGroups, processReadings, bodyReveal, estimateRow, renderRow, nodeDemand, endAdornment, ...viewport }: FlatTimelineTreeProps) {
+	const localReadings = useProcessReadings();
+	const readings = processReadings ?? localReadings;
 	const committed = useRef<{ tree: typeof tree; expanded: typeof expanded; rows: readonly VisibleTimelineRow[] } | undefined>(undefined);
 	const projection = useMemo(() => {
 		const prior = committed.current;
@@ -89,12 +92,12 @@ export function FlatTimelineTree({ tree, expanded, processGroups, bodyReveal, es
 			return (
 				<>
 					{renderRow(row)}
-					{members && <TimelineProcessBody group={id} members={members} render={renderRow} reveal={bodyReveal?.group === id ? bodyReveal : undefined} report={report} liteMode={viewport.liteMode} suspended={viewport.suspended} />}
+					{members && <TimelineProcessBody readings={readings} group={id} members={members} render={renderRow} reveal={bodyReveal?.group === id ? bodyReveal : undefined} report={report} liteMode={viewport.liteMode} suspended={viewport.suspended} />}
 					{row === outer.at(-1) ? endAdornment : null}
 				</>
 			);
 		},
-		[projected, outer, bodies, bodyReveal, report, viewport.liteMode, viewport.suspended, renderRow, endAdornment],
+		[readings, projected, outer, bodies, bodyReveal, report, viewport.liteMode, viewport.suspended, renderRow, endAdornment],
 	);
 
 	const activeQueue = nodeDemand?.queue;

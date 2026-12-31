@@ -117,8 +117,26 @@ test("only the bound rail paints a thumb and drives the session viewport", async
 	if (!box) throw new Error("Missing rail");
 	await rail.hover();
 	await checkTrack();
+	// Measuring or prepending rows above the viewport changes scrollTop even
+	// when the reader stays put. Track a painted row across the wheel event.
+	const landmark = await view.evaluate((el) => {
+		const rect = el.getBoundingClientRect();
+		const row = Array.from(el.querySelectorAll<HTMLElement>("[data-timeline-row-id]")).find((node) => {
+			const y = node.getBoundingClientRect().top - rect.top;
+			return y >= 0 && y < rect.height / 2;
+		});
+		if (!row) throw new Error("Missing visible reading anchor");
+		return { id: row.dataset.timelineRowId, y: row.getBoundingClientRect().top - rect.top };
+	});
 	await w.mouse.wheel(0, -200);
-	await expect.poll(read).toBeLessThan(top - 80);
+	await expect
+		.poll(() =>
+			view.evaluate((el, anchor) => {
+				const row = Array.from(el.querySelectorAll<HTMLElement>("[data-timeline-row-id]")).find((node) => node.dataset.timelineRowId === anchor.id);
+				return row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.y : 0;
+			}, landmark),
+		)
+		.toBeGreaterThan(80);
 	const afterWheel = await read();
 	const ratio = await rail.evaluate((el: HTMLInputElement) => el.valueAsNumber / Number(el.max));
 	const x = box.x + box.width / 2;

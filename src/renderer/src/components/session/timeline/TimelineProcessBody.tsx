@@ -1,8 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProcessGroupBodyScrollContext } from "../turn/processGroupScrollContext";
 import { FlatTimelineViewport, type FlatTimelineViewportHandle, type FlatTimelineViewportProps } from "./FlatTimelineViewport";
-import { orderTimelineDemand, type TimelinePaintWindow } from "./timelineRowGeometry";
-import type { RowId, VisibleTimelineRow } from "./timelineVisibleRows";
+import { orderTimelineDemand, readTimelineLayoutAnchor, type TimelinePaintWindow } from "./timelineRowGeometry";
+import type { RowId, TimelineReadingAnchor, VisibleTimelineRow } from "./timelineVisibleRows";
+
+export type ProcessReadings = Map<RowId, TimelineReadingAnchor>;
+export function useProcessReadings() {
+	return useState<ProcessReadings>(() => new Map())[0];
+}
 
 export type BodyReveal = { group: RowId; member: RowId };
 export type DemandWindow = { ordered: readonly VisibleTimelineRow[]; visible: number };
@@ -29,6 +34,7 @@ export function partitionProcessRows(rows: readonly VisibleTimelineRow[], enable
 }
 
 interface Props {
+	readings: ProcessReadings;
 	group: RowId;
 	members: readonly VisibleTimelineRow[];
 	render: (row: VisibleTimelineRow) => ReactNode;
@@ -38,16 +44,30 @@ interface Props {
 	suspended?: boolean;
 }
 
-export function TimelineProcessBody({ group, members, render, reveal, report, liteMode, suspended }: Props) {
+export function TimelineProcessBody({ readings, group, members, render, reveal, report, liteMode, suspended }: Props) {
 	const api = useRef<FlatTimelineViewportHandle>(null);
 	const byId = useMemo(() => new Map(members.map((row) => [row.id, row])), [members]);
+	// Restore only a surviving member. Disclosure state belongs to the tree
+	// and must still reset recursively. A group left at its end follows new steps.
+	const [initial] = useState(() => {
+		const anchor = readings.get(group);
+		return anchor && byId.has(anchor.rowId) ? [anchor] : undefined;
+	});
 	const rows = useMemo(() => members.map(({ id }) => ({ id, estimatedHeight: 34 })), [members]);
 	const completed = useRef<BodyReveal | undefined>(undefined);
 	useLayoutEffect(() => {
 		if (reveal && reveal !== completed.current && byId.has(reveal.member) && api.current?.scrollToRow(reveal.member, "start", true)) completed.current = reveal;
 	}, [byId, reveal]);
 	useLayoutEffect(() => () => report(group), [group, report]);
-	const commit = (paint: TimelinePaintWindow, height: number, direction: -1 | 1) => report(group, orderTimelineDemand(members, paint, height, direction));
+	const commit = (paint: TimelinePaintWindow, height: number, direction: -1 | 1) => {
+		if (height > 0 && !suspended) {
+			const anchor = paint.layout.height - height - paint.scrollTop > 1 ? readTimelineLayoutAnchor(paint.layout, paint.scrollTop) : undefined;
+			readings.delete(group);
+			if (anchor) readings.set(group, anchor);
+			if (readings.size > 64) readings.delete(readings.keys().next().value!);
+		}
+		report(group, orderTimelineDemand(members, paint, height, direction));
+	};
 	const wheel: FlatTimelineViewportProps["onWheel"] = (event) => {
 		if (event.ctrlKey || event.shiftKey || !event.deltaY) return;
 		const el = event.currentTarget;
@@ -63,6 +83,7 @@ export function TimelineProcessBody({ group, members, render, reveal, report, li
 					overscanPx={100}
 					plainContent
 					openAtEnd
+					initialReadingAnchors={initial}
 					liteMode={liteMode}
 					suspended={suspended}
 					rows={rows}
