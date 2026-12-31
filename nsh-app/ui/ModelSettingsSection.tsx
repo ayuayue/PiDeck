@@ -393,7 +393,7 @@ export function ModelSettingsSection(props: {
     return PROVIDER_PRESETS.filter((preset) => {
       if (cat !== "all" && preset.category !== cat) return false;
       if (!q) return true;
-      return `${preset.name} ${preset.id} ${preset.description} ${preset.baseUrl}`.toLowerCase().includes(q);
+      return `${tr(preset.name)} ${preset.id} ${tr(preset.description)} ${preset.baseUrl}`.toLowerCase().includes(q);
     });
   });
 
@@ -1322,7 +1322,7 @@ export function ModelSettingsSection(props: {
                                 }}
                               />
                               <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, numberOfLines: 1 }}>
-                                {count() > 0 ? tr("%{count} 模型", { count: count() }) : tr(status().label)}
+                                {count() > 0 ? tr(count() === 1 ? "1 模型" : "%{count} 模型", { count: count() }) : tr(status().label)}
                               </Text>
                             </View>
                           </View>
@@ -1459,15 +1459,15 @@ export function ModelSettingsSection(props: {
                               <Icon icon={Cat} size={TYPE.heading} style={{ color: p.brand }} />
                               <View style={{ flex: 1, minWidth: 176, gap: GAP.tight }}>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                  <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.inkStrong }}>{preset().name}</Text>
-                                  <Text style={{ fontSize: TYPE.micro, fontWeight: 600, color: p.brand }}>中转站推荐</Text>
+                                  <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.inkStrong }}>{tr(preset().name)}</Text>
+                                  <Text style={{ fontSize: TYPE.micro, fontWeight: 600, color: p.brand }}>{tr("中转站推荐")}</Text>
                                 </View>
-                                <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{preset().description}</Text>
+                                <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(preset().description)}</Text>
                               </View>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                <Btn p={p} small icon={ExternalLink} label="官网" accessibilityLabel={`访问 ${preset().name} 官网`}
+                                <Btn p={p} small icon={ExternalLink} label="官网" accessibilityLabel={tr("访问 %{name} 官网", { name: tr(preset().name) })}
                                   onPress={() => void wb.openFileLink(site)} />
-                                <Btn p={p} small label={configured() ? "查看配置" : "开始配置"} accessibilityLabel={`预设 ${preset().name}`}
+                                <Btn p={p} small label={configured() ? "查看配置" : "开始配置"} accessibilityLabel={tr("预设 %{name}", { name: tr(preset().name) })}
                                   onPress={() => startAddPreset(preset())} />
                               </View>
                             </View>
@@ -1675,7 +1675,7 @@ export function ModelSettingsSection(props: {
                         <If when={tokenDance()}>
                           {() => <TokenDancePanel p={p} api={api.commerce!} connected={cur().apiKeySource !== "none"} dirty={isDirty()}
                             onInstalled={(count) => {
-                              props.onNotice(`已同步 TokenDance · ${count} 个模型`);
+                              props.onNotice(tr("已同步 TokenDance · %{count} 个模型", { count }));
                               void wb.syncModelCatalog({ silent: true });
                               void loadConfig(TOKEN_DANCE.id);
                             }} />}

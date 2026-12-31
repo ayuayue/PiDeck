@@ -1868,7 +1868,7 @@ export function createWorkbench(
     if (mode === "goal" && !chat.planning()) return openGoalDialog();
     if (mode !== "goal" && (goal?.status === "active" || goal?.status === "blocked")) {
       if (chat.streaming() || chat.sending()) {
-        showToast("请先暂停当前目标再切换模式", "info");
+        showToast(tr("请先暂停当前目标再切换模式"), "info");
         return;
       }
       await pauseGoal();
@@ -1876,7 +1876,7 @@ export function createWorkbench(
     const enabled = mode === "plan";
     if (enabled === chat.planning()) return;
     if (sendBlocked() || chat.dialog() || chat.retry() || queued().length) {
-      showToast("请先结束当前回复并处理排队消息", "info");
+      showToast(tr("请先结束当前回复并处理排队消息"), "info");
       return;
     }
     switchingMode.set(true);
@@ -1888,15 +1888,15 @@ export function createWorkbench(
       const runtime = chat.runtimeId();
       const command = planCommand();
       if (!command || runtime === null || chat.status() !== "ready" || sendBlocked()) {
-        throw new Error("当前 pi 未就绪或不支持只读计划，请稍后重试");
+        throw new Error(tr("当前 pi 未就绪或不支持只读计划，请稍后重试"));
       }
       // 只发给当前运行时注册的只读命令，不占用输入草稿，也不把切换写进聊天记录。
       const result = await api.chatSend(`/${command} ${enabled ? "on" : "off"}`, undefined, runtime, "pi");
       if (seq !== openSeq) return;
-      if (!result.ok || result.disposition !== "handled") throw new Error("pi 未处理模式切换");
+      if (!result.ok || result.disposition !== "handled") throw new Error(tr("pi 未处理模式切换"));
       const { state } = await api.chatPoll(chat.cursor(), runtime);
       if (seq !== openSeq) return;
-      if (state.planning !== enabled) throw new Error("pi 未确认模式切换，请重试");
+      if (state.planning !== enabled) throw new Error(tr("pi 未确认模式切换，请重试"));
       modeRevision++;
       chat.planning.set(enabled);
       if (mode === "goal") openGoalDialog();
@@ -2099,10 +2099,10 @@ export function createWorkbench(
   }
   function goalFailure(reason?: string | null) {
     switch (reason) {
-      case "error": return "模型输出失败";
-      case "aborted": case "cancelled": return "本轮生成被中止";
-      case "refusal": return "模型拒绝了本轮请求";
-      case "max_tokens": case "length": return "本轮回复达到模型输出长度上限";
+      case "error": return tr("模型输出失败");
+      case "aborted": case "cancelled": return tr("本轮生成被中止");
+      case "refusal": return tr("模型拒绝了本轮请求");
+      case "max_tokens": case "length": return tr("本轮回复达到模型输出长度上限");
       default: return "";
     }
   }
@@ -6906,8 +6906,8 @@ export function createWorkbench(
       if (!current) return;
       if (action === "preview") {
         if (command.id !== current.previewId) return;
-        if (!result.image?.startsWith("data:image/png;base64,")) throw new Error("窗口截图不可用，请重试");
-        computerLightbox = { src: result.image, name: "最新窗口截图" };
+        if (!result.image?.startsWith("data:image/png;base64,")) throw new Error(tr("窗口截图不可用，请重试"));
+        computerLightbox = { src: result.image, name: tr("最新窗口截图") };
         computerPreview = { id: command.id, item: computerLightbox };
         openImageLightbox([computerLightbox]);
       } else if (action === "disable") {
@@ -7219,7 +7219,8 @@ export function createWorkbench(
     editorsError.set("");
     try {
       const res = await api.detectEditors();
-      const list = Array.isArray(res?.editors) ? res.editors : [];
+      const list = (Array.isArray(res?.editors) ? res.editors : []).map(editor =>
+        editor.isSystem ? { ...editor, get name() { return tr(editor.name); } } : editor);
       editorsList.set(list);
       editorsLoaded.set(true);
       if (!options?.silent) {
@@ -7642,7 +7643,7 @@ export function createWorkbench(
       const label = target.label || target.path;
       const message = chosenId === "file-manager"
         ? tr("已%{action}", { action: fileManagerAction(target.kind, label) })
-        : tr("已在 %{editor} 中打开 %{name}", { editor: res.editorName, name: label });
+        : tr("已在 %{editor} 中打开 %{name}", { editor: chosenId === "system" ? tr(res.editorName) : res.editorName, name: label });
       showToast(message, "success");
       return true;
     } catch (e) {

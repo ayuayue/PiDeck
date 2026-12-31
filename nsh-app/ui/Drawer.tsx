@@ -359,7 +359,7 @@ function OpenWithEditorButton(props: {
             focusable
             accessible
             accessibilityLabel={tr("选择编辑器打开")}
-            tooltip={tip(p, "选择打开方式与默认编辑器")}
+            tooltip={tip(p, tr("选择打开方式与默认编辑器"))}
             style={{
               width: 20,
               height: 22,
@@ -420,7 +420,7 @@ function OpenWithEditorButton(props: {
                   p={p}
                   icon={editor.isSystem ? FolderOpen : Code}
                   label={editor.name}
-                  badge={isPreferred() ? "默认" : undefined}
+                  badge={isPreferred() ? tr("默认") : undefined}
                   onSelect={() => openWithSpecific(editor.id)}
                 />
               );
@@ -522,7 +522,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                     wb={wb}
                     p={p}
                     targetPath={() => project()?.path ?? ""}
-                    label={() => project()?.name ?? "当前项目"}
+                    label={() => project()?.name ?? tr("当前项目")}
                     kind="directory"
                   />
                 )}
@@ -745,7 +745,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 onPress={() =>
                   void wb.copyText(
                     joinProjectPath(project()?.path ?? "", previewPath() ?? ""),
-                    "已复制文件路径",
+                    tr("已复制文件路径"),
                   )
                 }
               />

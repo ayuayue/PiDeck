@@ -9,8 +9,10 @@ import { settingsMessages } from "../ui/i18n/settings.ts";
 import { auxiliaryMessages } from "../ui/i18n/auxiliary.ts";
 import { helperMessages } from "../ui/i18n/helpers.ts";
 import { timelineMessages } from "../ui/i18n/timeline.ts";
+import { desktopMessages } from "../ui/i18n/desktop.ts";
+import { resourceMessages } from "../ui/i18n/resources.ts";
 
-const messages = { ...coreMessages, ...settingsMessages, ...auxiliaryMessages, ...helperMessages, ...timelineMessages };
+const messages = { ...coreMessages, ...settingsMessages, ...auxiliaryMessages, ...helperMessages, ...timelineMessages, ...desktopMessages, ...resourceMessages };
 test("language preferences and system language families", () => {
   assert.equal(normalizeLanguage(undefined), "system");
   assert.equal(normalizeLanguage("fr"), "system");
@@ -40,6 +42,17 @@ test("literal application messages have English translations", () => {
       if (entry.isDirectory()) { scan(path); continue; }
       if (!/\.tsx?$/.test(entry.name)) continue;
       const source = readFileSync(path, "utf8");
+      // Missing tr() calls were previously invisible, especially on newly merged screens.
+      for (const match of source.matchAll(/>([^<>{}]*[一-龥][^<>{}]*)<\/Text>/g)) {
+        missing.push({ path, rawText: match[1].trim() });
+      }
+      for (const match of source.matchAll(/}[ \t]*([一-龥]+)[ \t]*(?=<\/|$)/gm)) {
+        missing.push({ path, rawSuffix: match[1] });
+      }
+      // Shared controls translate their own literal props. Check those keys and settings metadata too.
+      for (const match of source.matchAll(/\b(?:accessibilityLabel|placeholder|tooltip|label|title|desc)="([^"\n]*[一-龥][^"\n]*)"/g)) {
+        if (!Object.hasOwn(messages, match[1])) missing.push({ path, key: match[1] });
+      }
       const pattern = /\btr\(\s*(["'])(.*?)\1/g;
       for (const match of source.matchAll(pattern)) {
         const escapes = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", "0": "\0", '"': '"', "'": "'", "\\": "\\" };
@@ -51,6 +64,19 @@ test("literal application messages have English translations", () => {
   }
   scan(fileURLToPath(new URL("../ui/", import.meta.url)));
   assert.equal(missing.length, 0, `Untranslated application messages (first eight): ${JSON.stringify(missing.slice(0, 8))}`);
+});
+
+test("built-in import and ACP preset metadata has English copy", () => {
+  for (const file of ["imports.rs", "settings.rs"]) {
+    const source = readFileSync(new URL("../ext/pideck-core/src/" + file, import.meta.url), "utf8");
+    const presets = source.match(/(?:SourceInfo|AcpPreset) \{ id: "[^"\n]+"[^\n]+/g) ?? [];
+    assert.ok(presets.length, file);
+    for (const entry of presets) {
+      for (const [, value] of entry.matchAll(/\b(?:name|description|note): "([^"]*[一-龥][^"]*)"/g)) {
+        assert.ok(Object.hasOwn(messages, value), file + ": " + value);
+      }
+    }
+  }
 });
 
 test("every translation keeps exactly the same named parameters", () => {

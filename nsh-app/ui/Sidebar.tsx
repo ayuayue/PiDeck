@@ -615,7 +615,7 @@ function ArchivedSection(props: {
   const p = props.p;
   const archivedCount = () => Math.max(wb.archivedSessionTotal(), wb.archivedSessions().length);
   const archivedRemaining = () => Math.max(0, wb.archivedSessionTotal() - wb.archivedSessions().length);
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? tr("未归属项目");
   return (
     <If when={wb.archivedSessions().length > 0}>
       <View style={{ marginTop: SPACE.xs }}>
@@ -696,7 +696,7 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: () => Sear
   const session = props.session;
   const selected = () => wb.selectedSessionId() === session().id;
   const pinned = () => wb.pinnedSessionIds().includes(session().id);
-  const projectName = () => wb.projects().find((project) => project.id === session().projectId)?.name ?? "未归属项目";
+  const projectName = () => wb.projects().find((project) => project.id === session().projectId)?.name ?? tr("未归属项目");
   return (
     <View
       role="button"
@@ -935,7 +935,7 @@ function ActivityContent(props: {
     if (wb.chat.stopping()) return "停止中";
     return "已连接 · 等待输入";
   };
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? tr("未归属项目");
   const normPath = (value: string) => value.replace(/\//g, "\\").toLowerCase();
   const findSessionForRuntime = (rt: { sessionFile?: string | null; sessionId?: string | null; runtimeId: number }) => {
     const pool = [...Object.values(wb.knownSessions()), ...wb.sessions(), ...wb.globalSessions(), ...wb.chatSessions()];
@@ -973,7 +973,7 @@ function ActivityContent(props: {
         statusText: stateLabel(),
         tone: streaming ? "info" : wb.chat.status() === "error" ? "danger" : "success",
         streaming,
-        sub: `${projectName(active.projectId)} · ${streaming ? shortModel(active.model ?? wb.chat.model()?.id ?? "") : "等待输入"}`,
+        sub: `${projectName(active.projectId)} · ${streaming ? shortModel(active.model ?? wb.chat.model()?.id ?? "") : tr("等待输入")}`,
         onPress: () => wb.openSearchSession(active),
       });
     } else if (!active && draftActive()) {
@@ -981,11 +981,11 @@ function ActivityContent(props: {
       items.push({
         key: "draft",
         runtimeId: activeRid ?? undefined,
-        title: "新会话草稿",
+        title: tr("新会话草稿"),
         statusText: wb.chat.status() === "idle" ? "准备中" : stateLabel(),
         tone: wb.busy() ? "info" : "success",
         streaming: wb.busy(),
-        sub: `${project?.name ?? "工作区"} · ${wb.busy() ? shortModel(wb.chat.model()?.id ?? "") : "等待输入"}`,
+        sub: `${project?.name ?? tr("工作区")} · ${wb.busy() ? shortModel(wb.chat.model()?.id ?? "") : tr("等待输入")}`,
         onPress: () => wb.showToast(tr("当前已打开此会话")),
       });
     }
@@ -1002,11 +1002,11 @@ function ActivityContent(props: {
       items.push({
         key: `runtime-${rt.runtimeId}`,
         runtimeId: rt.runtimeId,
-        title: session?.title ?? (rt.sessionFile ? "后台会话" : "新会话草稿"),
+        title: session?.title ?? tr(rt.sessionFile ? "后台会话" : "新会话草稿"),
         statusText: streaming ? "正在生成" : errored ? "已退出" : "已连接 · 等待输入",
         tone: errored ? "danger" : streaming ? "info" : "success",
         streaming,
-        sub: `${rtProject} · ${rtModel || "后台"}${isActive ? " · 当前" : " · 后台"}`,
+        sub: `${rtProject} · ${rtModel || tr("后台")} · ${tr(isActive ? "当前" : "后台")}`,
         onPress: () => {
           if (session) wb.openSearchSession(session);
           else wb.showToast(tr("会话尚未收录，请稍后再试"));
@@ -1104,7 +1104,7 @@ function ChatContent(props: {
     const pinnedInChat = chatId ? pinned().filter((s) => s.projectId === chatId).length : 0;
     return Math.max(others().length, wb.chatSessionTotal() - pinnedInChat);
   };
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? tr("未归属项目");
 
   return (
     <View style={{ paddingBottom: SPACE.sm }}>
@@ -1400,7 +1400,10 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
           dragValue={{ kind: "sidebar-project", id: projectId }}
           accessibilityLabel={tr('项目 %{name}', { name: project().name })}
           accessibilityState={{ expanded: expanded() }}
-          tooltip={tip(p, `${project().path || "PiDeck Chat"}\n点击${expanded() ? "收起" : "展开"}会话列表（${project().sessionCount} 个）${project().origin === "local" ? " · 本地目录" : ""} · 拖动排序`)}
+          tooltip={tip(p, tr("%{path}\n点击%{action}会话列表（%{count} 个）%{local} · 拖动排序", {
+            path: project().path || "PiDeck Chat", action: tr(expanded() ? "收起" : "展开"),
+            count: project().sessionCount, local: project().origin === "local" ? tr(" · 本地目录") : "",
+          }))}
           onPress={() => wb.toggleProjectExpanded(projectId)}
           style={{
             flex: 1,
@@ -1791,7 +1794,7 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
   const wb = props.wb;
   const p = props.p;
   const index = () => wb.indexState();
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? "未归属项目";
+  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? tr("未归属项目");
   return (
     <View style={{ paddingBottom: SPACE.sm }}>
       <If when={index().indexing || (!index().ready && index().total === 0)}>

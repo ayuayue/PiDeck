@@ -799,7 +799,7 @@ function CommitHistoryRow(props: {
                   numberOfLines: 1,
                 }}
               >
-                {commit.subject || "(无提交信息)"}
+                {commit.subject || tr("(无提交信息)")}
               </Text>
               <Icon
                 icon={ChevronRight}
@@ -906,7 +906,7 @@ function CommitHistoryRow(props: {
               numberOfLines: 3,
             }}
           >
-            {commit.subject || "(无提交信息)"}
+            {commit.subject || tr("(无提交信息)")}
           </Text>
           <If when={!!commit.body}>
             {() => (
@@ -1105,7 +1105,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                       color: p.inkStrong,
                     }}
                   >
-                    {info().subject || "(无提交信息)"}
+                    {info().subject || tr("(无提交信息)")}
                   </Text>
                   <If when={!!info().body}>
                     {() => (
@@ -1188,7 +1188,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
               {tr('更改的文件')}
             </Text>
             <Pill p={p} tone="neutral">
-              {files().length} 项
+              {tr("%{count} 项", { count: files().length })}
             </Pill>
             <View style={{ flex: 1 }} />
             <GitViewModeToggle wb={wb} p={p} />
@@ -2105,7 +2105,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           <If when={!status()?.clean}>
                             {() => (
                               <Pill p={p} tone="neutral">
-                                {files().length} 项
+                                {tr("%{count} 项", { count: files().length })}
                               </Pill>
                             )}
                           </If>
@@ -2271,8 +2271,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                         <If when={commits().length > 0}>
                           {() => (
                             <Pill p={p} tone="neutral">
-                              {commits().length}
-                              {wb.git.commitsHasMore() ? "+" : ""} 条
+                              {tr("%{count} 条", { count: `${commits().length}${wb.git.commitsHasMore() ? "+" : ""}` })}
                             </Pill>
                           )}
                         </If>

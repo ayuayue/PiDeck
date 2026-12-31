@@ -1,5 +1,14 @@
 import { expect, open, test } from "nsh/test";
 
+test("英文图片预览仅翻译无名图片的无障碍标签，保留原文件名", async () => {
+  const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.press("label:英文无名预览");
+  await app.waitFor("label:Close image preview");
+  expect(app.shows("label:Image preview")).toBe(true);
+  await app.press("label:Next image");
+  expect(app.shows("label:第二张图片.png")).toBe(true);
+});
+
 test("会话直接点开第二张后，大图随前后翻页、缩略图和方向键切换", async () => {
   const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   const expectImage = (index: number) => {

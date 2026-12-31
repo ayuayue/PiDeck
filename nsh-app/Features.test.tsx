@@ -1,4 +1,5 @@
 import { expect, open, test, type App } from "nsh/test";
+import { applyLanguage } from "./ui/i18n";
 import { orderedAcpTools } from "./ui/acpToolOrder";
 import { shareMessages, shareText, wrapShareLine } from "./ui/messageShare";
 import { buildTimelineEntries } from "./ui/timelineModel";
@@ -20,8 +21,13 @@ test("多条分享保留对话顺序和正文，附件仅标数量，图片换�
     ] },
     { id: "n", kind: "notice", text: "系统通知" },
   ]);
-  const selected = shareMessages(entries, new Set(entries.map(entry => entry.renderKey).reverse()));
+  const keys = new Set(entries.map(entry => entry.renderKey).reverse());
+  applyLanguage("zh-CN");
+  const selected = shareMessages(entries, keys);
   expect(shareText(selected, true)).toBe("## 我\n\n[图片 ×2]\n\n## 助手\n\n**结论**");
+  applyLanguage("en");
+  expect(shareText(shareMessages(entries, keys), true)).toBe("## Me\n\n[Images ×2]\n\n## Assistant\n\n**结论**");
+  applyLanguage("system");
   expect(wrapShareLine("甲🚀乙", part => part.length <= 2)).toEqual(["甲", "🚀", "乙"]);
   expect(wrapShareLine("", () => true)).toEqual([""]);
 });

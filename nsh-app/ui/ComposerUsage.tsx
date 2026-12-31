@@ -2,6 +2,7 @@ import { computed, signal, Text, View } from "nsh";
 import { Popover } from "nsh/base";
 import { ArrowLeft, Check, Settings } from "nsh-icon-lucide";
 import type { AppSettings } from "./api";
+import { tr } from './i18n';
 import { Icon } from "./icon";
 import { formatCostUsd, formatDurationMs, formatPercent, formatRate, formatTokens } from "./sessionMetrics";
 import { CONTROL, EASE_OUT, FONT_SANS, GAP, LAYOUT, RADIUS, SPACE, TABULAR_NUMS, TYPE, type Palette } from "./theme";
@@ -32,7 +33,18 @@ export function ComposerUsage(props: { wb: Workbench; p: Palette; compact: boole
     cache: formatPercent(m().cacheHitPercent, 1), speed: formatRate(m().tps), ttft: formatDurationMs(m().ttftMs),
     cost: formatCostUsd(m().costUsd), ring: "",
   }));
-  const primary = () => (selected() === "cache" ? "缓存 " : selected() === "ttft" ? "首字 " : "") + values()[selected()];
+  const primary = () => {
+    const id = selected();
+    const value = values()[id];
+    return id === "cache" ? tr("缓存 %{value}", { value }) : id === "ttft" ? tr("首字 %{value}", { value }) : value;
+  };
+  const usageTip = () => {
+    const id = selected();
+    const context = values().context;
+    return id === "context" || id === "ring"
+      ? tr("上下文 %{context} · 点击查看用量", { context })
+      : tr("上下文 %{context} · %{metric} %{value} · 点击查看用量", { context, metric: tr(labels[id]), value: values()[id] });
+  };
   const tone = () => m().tone === "danger" ? p.danger : m().tone === "warn" ? p.warning : p.graphite;
   const canCompact = () => !props.disabled && wb.view() === "session" && !wb.usesAcp() && !wb.chat.streaming() &&
     !wb.chat.sending() && !wb.chat.stopping() && !wb.chat.compacting() && !wb.chat.permission() && !!m().contextTokens;
@@ -45,7 +57,7 @@ export function ComposerUsage(props: { wb: Workbench; p: Palette; compact: boole
       if (current) wb.settings.set({ ...current, settings: { ...current.settings, composerMetric: id } });
       picking.set(false);
     } catch {
-      wb.showToast("未能保存常驻指标，请重试", "danger");
+      wb.showToast(tr("未能保存常驻指标，请重试"), "danger");
     } finally {
       saving.set(false);
     }
@@ -55,8 +67,8 @@ export function ComposerUsage(props: { wb: Workbench; p: Palette; compact: boole
   const value = { ...label, fontVariant: TABULAR_NUMS, color: p.ink, fontWeight: 500 } as const;
   const action = { ...row, height: CONTROL.sm, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control, ...EASE_OUT } as const;
   const detail = (name: string, read: () => string, hint?: string) => (
-    <View style={row} tooltip={hint ? tip(p, hint) : undefined}>
-      <Text style={{ ...label, flex: 1 }}>{name}</Text><Text style={value}>{read()}</Text>
+    <View style={row} tooltip={hint ? tip(p, tr(hint)) : undefined}>
+      <Text style={{ ...label, flex: 1 }}>{tr(name)}</Text><Text style={value}>{read()}</Text>
     </View>
   );
   return (
@@ -65,8 +77,8 @@ export function ComposerUsage(props: { wb: Workbench; p: Palette; compact: boole
       popupStyle={{ width: LAYOUT.actionMin, backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairlineStrong,
         borderRadius: RADIUS.panel, borderCurve: "continuous", boxShadow: p.shadowPopover }}
       trigger={
-        <View testID="composer-usage" role="button" accessible focusable accessibilityLabel="查看会话用量"
-          tooltip={tip(p, `上下文 ${values().context}${selected() === "context" || selected() === "ring" ? "" : ` · ${labels[selected()]} ${values()[selected()]}`} · 点击查看用量`)}
+        <View testID="composer-usage" role="button" accessible focusable accessibilityLabel={tr("查看会话用量")}
+          tooltip={tip(p, usageTip())}
           style={{ ...action, gap: GAP.tight, flexShrink: 0, backgroundColor: open() ? p.ash : "transparent" }}
           hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
           <Icon icon={ring(m().contextPercent)} size={TYPE.body} style={{ color: tone() }} />
@@ -79,8 +91,8 @@ export function ComposerUsage(props: { wb: Workbench; p: Palette; compact: boole
         {() => (
           <View style={{ padding: SPACE.md, gap: GAP.related }}>
             <View style={row}>
-              <Text style={{ ...value, flex: 1, fontSize: TYPE.control, fontWeight: 600 }}>{picking() ? "常驻显示" : "会话用量"}</Text>
-              <IconButton p={p} icon={picking() ? ArrowLeft : Settings} accessibilityLabel={picking() ? "返回用量" : "设置常驻指标"}
+              <Text style={{ ...value, flex: 1, fontSize: TYPE.control, fontWeight: 600 }}>{tr(picking() ? "常驻显示" : "会话用量")}</Text>
+              <IconButton p={p} icon={picking() ? ArrowLeft : Settings} accessibilityLabel={tr(picking() ? "返回用量" : "设置常驻指标")}
                 onPress={() => picking.set(!picking())} />
             </View>
             <If when={picking()} else={
@@ -94,30 +106,30 @@ export function ComposerUsage(props: { wb: Workbench; p: Palette; compact: boole
                 {detail("缓存读 / 写", () => `${formatTokens(m().cacheRead)} / ${formatTokens(m().cacheWrite)}`)}
                 {detail(labels.cost, () => values().cost)}
                 <View style={{ height: 1, backgroundColor: p.hairline }} />
-                <Text style={{ ...value, fontWeight: 600 }}>最近一次成功调用</Text>
+                <Text style={{ ...value, fontWeight: 600 }}>{tr("最近一次成功调用")}</Text>
                 {detail(labels.cache, () => values().cache, "缓存读取占本次输入总量的比例")}
                 {detail(labels.speed, () => values().speed, "模型报告的输出 Token ÷ 首末流式片段间隔；单包返回不估算")}
                 {detail(labels.ttft, () => values().ttft, "从本次模型轮次开始到首个非空输出片段，含思考或工具参数")}
                 {detail("调用耗时", () => formatDurationMs(m().totalMs))}
                 <View style={{ ...row, justifyContent: "space-between", borderTopWidth: 1, borderColor: p.hairline, paddingTop: SPACE.sm }}>
-                  <View role="button" focusable accessible accessibilityLabel="压缩上下文" disabled={!canCompact()}
+                  <View role="button" focusable accessible accessibilityLabel={tr("压缩上下文")} disabled={!canCompact()}
                     style={{ ...action, opacity: canCompact() ? 1 : 0.5 }} hoverStyle={{ backgroundColor: p.ashHover }}
                     onPress={() => { if (canCompact()) { open.set(false); void wb.compactContext(); } }}>
-                    <Text style={value}>{wb.chat.compacting() ? "压缩中…" : "压缩上下文"}</Text>
+                    <Text style={value}>{tr(wb.chat.compacting() ? "压缩中…" : "压缩上下文")}</Text>
                   </View>
-                  <View role="button" focusable accessible accessibilityLabel="查看上下文详情" style={action} hoverStyle={{ backgroundColor: p.ashHover }}
+                  <View role="button" focusable accessible accessibilityLabel={tr("查看上下文详情")} style={action} hoverStyle={{ backgroundColor: p.ashHover }}
                     onPress={() => { open.set(false); wb.drawerOpen.set(true); wb.setDrawerTab("context"); }}>
-                    <Text style={value}>查看详情</Text>
+                    <Text style={value}>{tr("查看详情")}</Text>
                   </View>
                 </View>
               </View>
             }>
               {() => <View>
                 <Each of={metrics} key={id => id}>
-                  {(id) => <View role="button" accessible focusable accessibilityLabel={`常驻：${labels[id()]}`}
+                  {(id) => <View role="button" accessible focusable accessibilityLabel={tr("常驻：%{metric}", { metric: tr(labels[id()]) })}
                     style={{ ...action, height: CONTROL.md, backgroundColor: selected() === id() ? p.ash : "transparent" }}
                     hoverStyle={{ backgroundColor: p.ashHover }} onPress={() => void choose(id())}>
-                    <Text style={{ ...label, flex: 1 }}>{labels[id()]}</Text><Text style={value}>{values()[id()]}</Text>
+                    <Text style={{ ...label, flex: 1 }}>{tr(labels[id()])}</Text><Text style={value}>{values()[id()]}</Text>
                     <Icon icon={Check} size={TYPE.body} style={{ color: p.ink, opacity: selected() === id() ? 1 : 0 }} />
                   </View>}
                 </Each>

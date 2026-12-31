@@ -574,7 +574,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   function changePermission(tool: AcpToolInfo, value: string) {
     const label = PERMISSION_OPTIONS.find((option) => option.value === value)?.label ?? value;
     void act(`perm-${tool.id}`, () => api.acpUpdateTool(tool.id, { permissionLevel: value }),
-      `${tool.name} 的审批策略已改为「${label}」`);
+      tr("%{tool} 的审批策略已改为「%{label}」", { tool: tool.name, label: tr(label) }));
   }
 
   function toggleTool(tool: AcpToolInfo, enabled: boolean) {
@@ -883,7 +883,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     const q = presetQuery().trim().toLowerCase();
     if (!q) return presets();
     return presets().filter((item) =>
-      `${item.name} ${item.id} ${item.description} ${item.command} ${item.installPackage}`.toLowerCase().includes(q),
+      `${item.name} ${item.id} ${tr(item.description)} ${item.command} ${item.installPackage}`.toLowerCase().includes(q),
     );
   };
   const noticeFg = () => (notice()?.tone === "danger" ? p.danger : notice()?.tone === "info" ? p.info : p.success);
@@ -2210,7 +2210,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                   <If when={toolNotice()}>
                     <Icon icon={CircleCheck} size={TYPE.body} style={{ color: p.success }} />
-                    <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.caption, color: p.success, numberOfLines: 1 }}>{notice()?.text}</Text>
+                    <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.caption, color: p.success, numberOfLines: 1 }}>{tr(notice()?.text ?? "")}</Text>
                   </If>
                 </View>
                 <If when={acpTab() === "tools"}>
@@ -2930,7 +2930,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: up()?.customFeedUrl ? FONT_MONO : FONT_SANS }}>
                           {isNativeUpdater()
                             ? (up()?.customFeedUrl || tr("更新包经过 Ed25519 签名校验，支持增量下载。"))
-                            : (up()?.feed ?? tr("所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。"))}
+                            : tr(up()?.feed ?? "所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。")}
                         </Text>
                       </View>
                     </Card>
@@ -3320,7 +3320,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 }}
                               >
                                 <View style={{ width: 4, height: 4, borderRadius: 999, backgroundColor: p.mist, marginTop: SPACE.xs }} />
-                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17, color: p.charcoal }}>{getNote()}</Text>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17, color: p.charcoal }}>{isNativeUpdater() ? getNote() : tr(getNote())}</Text>
                               </View>
                             )}
                           </Each>

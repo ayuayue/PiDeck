@@ -390,7 +390,7 @@ export function ImageLightboxView(props: {
                   >
                     <Image
                       src={item().src}
-                      accessibilityLabel={item().alt || item().name || "图片预览"}
+                      accessibilityLabel={item().alt || item().name || tr("图片预览")}
                       style={{
                         width: 720,
                         height: 480,

@@ -7,19 +7,19 @@ import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type
 import type { Workbench } from "../workbench";
 import { preference, type Plugin } from "./registry";
 
-const PLUGIN_TEMPLATE = `{
+const pluginTemplate = () => `{
   "apiVersion": 1,
   "id": "custom.ocean",
-  "name": "深海主题",
-  "description": "使用蓝色强调色，可选开发标记或静态标签。",
+  "name": ${JSON.stringify(tr("深海主题"))},
+  "description": ${JSON.stringify(tr("使用蓝色强调色，可选开发标记或静态标签。"))},
   "choices": [
     {
-      "id": "ocean", "label": "深海蓝",
+      "id": "ocean", "label": ${JSON.stringify(tr("深海蓝"))},
       "colors": { "brand": "#2563EB", "onBrand": "#FFFFFF" },
       "titleBadge": "DEV"
     },
     {
-      "id": "calm", "label": "静态标签",
+      "id": "calm", "label": ${JSON.stringify(tr("静态标签"))},
       "colors": { "brand": "#2563EB" },
       "motion": { "tab": "off" }
     }
@@ -83,7 +83,7 @@ export const pluginCopy = {
   exampleTitle: "清单示例（ocean.json）",
   rulesTitle: "字段规范与安全边界",
   reduced: "系统已开启减少动态效果，动效暂不播放。",
-  template: PLUGIN_TEMPLATE,
+  get template() { return pluginTemplate(); },
   directory: (path?: string) => (path ? path + (path.includes("\\") ? "\\" : "/") + "ui-plugins" : ""),
   toggle: (name: string) => tr("启用%{name}", { name }),
 };
@@ -173,7 +173,9 @@ function PluginRow(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
           {plugin.choices.map((item) => {
             const selected = () => state().choice.id === item.id;
             return (
-              <View role="button" accessible focusable accessibilityLabel={`${plugin.builtin ? tr(plugin.name) : plugin.name}: ${plugin.builtin ? tr(item.label) : item.label}`}
+              <View role="button" accessible focusable accessibilityLabel={tr("%{plugin}：%{choice}", {
+                  plugin: plugin.builtin ? tr(plugin.name) : plugin.name, choice: plugin.builtin ? tr(item.label) : item.label,
+                })}
                 accessibilityState={{ selected: selected() }} onPress={() => host.configure(plugin.id, true, item.id)}
                 style={{ height: CONTROL.md, minWidth: 88, paddingHorizontal: SPACE.md, flexDirection: "row", gap: GAP.tight,
                   alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control, borderWidth: 1,

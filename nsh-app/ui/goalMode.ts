@@ -792,14 +792,14 @@ export function extractLastAssistantText(
 export function goalStatusLabel(status: GoalStatus): string {
   switch (status) {
     case "active":
-      return "目标进行中";
+      return tr("目标进行中");
     case "paused":
-      return "目标已暂停";
+      return tr("目标已暂停");
     case "blocked":
-      return "目标已阻塞";
+      return tr("目标已阻塞");
     case "limit_reached":
-      return "已达轮次上限";
+      return tr("已达轮次上限");
     case "completed":
-      return "目标已完成";
+      return tr("目标已完成");
   }
 }

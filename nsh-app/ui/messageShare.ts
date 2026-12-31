@@ -1,5 +1,6 @@
 import { Buffer } from "buffer";
 import { OffscreenCanvas } from "nsh";
+import { tr } from "./i18n";
 import { TextView } from "nsh/base";
 import type { TextBlock } from "./api";
 import { FONT_SANS, GAP, LAYOUT, SPACE, TYPE, type Palette } from "./theme";
@@ -27,7 +28,7 @@ export function shareMessages(entries: TimelineEntry[], keys: ReadonlySet<string
     if (!keys.has(entry.renderKey) || entry.kind === "notice") continue;
     if (entry.kind === "user") {
       const count = entry.message.images?.length || entry.message.imageCount;
-      const body = [entry.message.text, count ? `[图片 ×${count}]` : ""].filter(Boolean).join("\n\n");
+      const body = [entry.message.text, count ? tr("[图片 ×%{count}]", { count }) : ""].filter(Boolean).join("\n\n");
       if (body) result.push({ role: "我", body });
     } else {
       const body = turnCopyText(entry);
@@ -45,7 +46,7 @@ export function shareText(messages: ShareMessage[], markdown: boolean) {
   return messages.map(({ role, body }) => {
     const text = markdown ? body : plain(body);
     if (messages.length === 1) return text;
-    return markdown ? `## ${role}\n\n${text}` : `${role}：\n${text}`;
+    return markdown ? `## ${tr(role)}\n\n${text}` : `${tr("%{role}：", { role: tr(role) })}\n${text}`;
   }).join("\n\n");
 }
 
@@ -102,7 +103,7 @@ export async function shareImages(messages: ShareMessage[], p: Palette): Promise
         if (y + (first ? GAP.section + TYPE.chatLine : 0) + TYPE.chatLine > 3200) await flush();
         if (first || !rows.length) {
           if (rows.length) y += GAP.section;
-          rows.push({ text: first ? role : `${role}（续）`, y, heading: true });
+          rows.push({ text: first ? tr(role) : tr("%{role}（续）", { role: tr(role) }), y, heading: true });
           y += TYPE.chatLine;
           first = false;
         }

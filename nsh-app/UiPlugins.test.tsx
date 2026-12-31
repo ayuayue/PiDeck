@@ -1,10 +1,13 @@
 import { expect, open, test } from "nsh/test";
 import type { SettingsResponse } from "./ui/api";
+import { applyLanguage } from "./ui/i18n";
 import { createPluginHost } from "./ui/plugins/host";
 import { pluginCopy } from "./ui/plugins/PluginSettings";
 import { CONTENT_WIDTH_PLUGIN, durations, MOTION_PLUGIN, registerPlugins, resolvePlugins, TABS_PLUGIN, TAB_WIDTH_PLUGIN, THEME_PLUGIN, type PluginPrefs } from "./ui/plugins/registry";
 import { LAYOUT } from "./ui/theme";
 import { computeTimelinePaddingRight } from "./ui/timelineModel";
+
+applyLanguage("zh-CN");
 
 const preset = { id: "ink", label: "墨蓝", colors: { brand: "#224488" }, titleBadge: "DEV", motion: { tab: "ultimate" } };
 const manifest = { apiVersion: 1, id: "demo.ink", name: "墨蓝", description: "测试", choices: [preset] };

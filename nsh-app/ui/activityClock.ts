@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import type { ChatRetryState } from "./api";
 import type { LiveActivityState, TimelineEntry } from "./timelineModel";
 
@@ -5,7 +6,9 @@ export function formatElapsed(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
-  return `${hours ? `${hours}小时` : ""}${minutes ? `${minutes % 60}分` : ""}${seconds % 60}秒`;
+  const time = { hours, minutes: minutes % 60, seconds: seconds % 60 };
+  if (hours) return tr("%{hours}小时%{minutes}分%{seconds}秒", time);
+  return minutes ? tr("%{minutes}分%{seconds}秒", time) : tr("%{seconds}秒", time);
 }
 
 // 时钟只在活动变化时记录起点，定时刷新不重算消息列表。并行调用分别计时，
