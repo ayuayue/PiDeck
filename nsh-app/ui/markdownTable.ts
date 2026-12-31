@@ -2,10 +2,10 @@ import {
   TextView,
   type TextViewBlock,
   type TextViewDocument,
-  type TextViewFootnote,
   type TextViewInline,
   type TextViewTable,
 } from "nsh/base";
+import { parseFileLinkTarget } from "./fileLinks";
 
 export const MARKDOWN_TABLE_NODE = "pideck-table";
 
@@ -246,61 +246,48 @@ export function computeTableLayout(table: TextViewTable, availableWidth: number)
   };
 }
 
-function replaceTableBlocks(blocks: TextViewBlock[], counter: { count: number }): TextViewBlock[] {
-  return blocks.map((block): TextViewBlock => {
-    if (block.type === "table") {
-      counter.count += 1;
-      return {
-        type: "custom",
-        name: MARKDOWN_TABLE_NODE,
-        data: block,
-      };
-    }
-    if (block.type === "blockquote") {
-      return { ...block, children: replaceTableBlocks(block.children, counter) };
-    }
-    if (block.type === "list") {
-      return {
-        ...block,
-        items: block.items.map((item) => ({
-          ...item,
-          children: replaceTableBlocks(item.children, counter),
-        })),
-      };
-    }
-    if (block.type === "details") {
-      return { ...block, children: replaceTableBlocks(block.children, counter) };
-    }
-    return block;
-  });
-}
-
-function replaceFootnoteTables(
-  footnotes: TextViewFootnote[] | undefined,
-  counter: { count: number },
-): TextViewFootnote[] | undefined {
-  if (!footnotes?.length) return footnotes;
-  return footnotes.map((fn) => ({
-    ...fn,
-    children: replaceTableBlocks(fn.children, counter),
-  }));
-}
-
-/**
- * 仅在 Markdown 含真实表格块时返回替换了 `table` 节点的文档；
- * 无表格时返回 `null`，保持 `<TextView markdown={...}>` 的原生零开销路径。
- */
-export function parseMarkdownWithManagedTables(
-  markdown: string,
-  streaming: boolean,
+/** 只接管需要工作台菜单的文字链接。富文本、图片和页内锚点保留 TextView 原生行为。 */
+export function parseManagedDocument(
+  text: string,
+  options: { streaming?: boolean; tables?: boolean; html?: boolean } = {},
 ): TextViewDocument | null {
-  if (!markdown || (!markdown.includes("|") && !markdown.includes("<table"))) {
-    return null;
+  const { tables, html, streaming = false } = options;
+  if (!text.includes("[") && !text.includes("<") && !(tables && text.includes("|"))) return null;
+  const doc = html ? TextView.parseHtml(text) : TextView.parse(text, { streaming });
+  let changed = false;
+  function links(content: TextViewInline[]) {
+    for (const [i, node] of content.entries()) {
+      if (node.type === "link") {
+        const label = node.content[0];
+        if (node.content.length !== 1 || (label.type !== "text" && label.type !== "code")) continue;
+        if (!/^https?:/i.test(node.url) && !parseFileLinkTarget(node.url)) continue;
+        content[i] = {
+          type: "custom", name: "pideck-link", content: node.content,
+          attributes: { url: node.url, title: node.title ?? "" },
+        };
+        changed = true;
+      } else if ("content" in node && node.content) links(node.content);
+    }
   }
-  const doc = TextView.parse(markdown, { streaming });
-  const counter = { count: 0 };
-  const blocks = replaceTableBlocks(doc.blocks, counter);
-  const footnotes = replaceFootnoteTables(doc.footnotes, counter);
-  if (counter.count === 0) return null;
-  return footnotes ? { blocks, footnotes } : { blocks };
+  function visit(blocks: TextViewBlock[]) {
+    for (const [i, block] of blocks.entries()) {
+      if (block.type === "table") {
+        for (const cell of block.head) links(cell.content);
+        for (const row of block.rows ?? []) for (const cell of row) links(cell.content);
+        if (tables) {
+          blocks[i] = { type: "custom", name: MARKDOWN_TABLE_NODE, data: block };
+          changed = true;
+        }
+      } else if (block.type === "list") {
+        for (const item of block.items) visit(item.children);
+      } else {
+        if ("content" in block && block.content) links(block.content);
+        if (block.type === "details") links(block.summary);
+        if ("children" in block && block.children) visit(block.children);
+      }
+    }
+  }
+  visit(doc.blocks);
+  for (const note of doc.footnotes ?? []) visit(note.children);
+  return changed ? doc : null;
 }

@@ -65,6 +65,8 @@ import {
   type ChatEvent,
   type ChatImage,
   type ChatOpenResponse,
+  type ComputerCommand,
+  type ComputerState,
   type ChatRetryState,
   type ChatRuntime,
   type ChatState,
@@ -141,6 +143,7 @@ export interface EditorPaneOpenTarget {
 }
 
 export interface EditorPaneTab {
+  kind?: never;
   id: string;
   requestPath: string;
   displayPath: string;
@@ -433,6 +436,8 @@ export interface Workbench {
     planning: Signal<boolean>;
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
+    computer: Signal<ComputerState | null>;
+    computerBusy: Signal<ComputerCommand["action"] | null>;
     lastSend: Signal<{ seq: number; key: string } | null>;
     stats: Signal<SessionStats | null>;
   };
@@ -451,6 +456,7 @@ export interface Workbench {
   stop: () => Promise<void>;
   answerDialog: (id: string, answer: TaskAnswer) => Promise<void>;
   respondPermission: (optionId: string) => Promise<void>;
+  controlComputer: (command: ComputerCommand) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
   setThinking: (level: string) => Promise<void>;
   setConfigOption: (configId: string, value: string | boolean) => Promise<void>;
@@ -463,6 +469,9 @@ export interface Workbench {
   applyModelCatalog: (res: ModelCatalogResponse) => void;
 
   goals: Signal<Record<string, SessionGoal>>;
+  switchingMode: () => boolean;
+  switchMode: (mode: "normal" | "plan" | "goal") => Promise<void>;
+  planCommand: () => string | undefined;
   currentGoal: () => SessionGoal | null;
   goalForSession: (sessionId: string) => SessionGoal | null;
   goalDialog: Signal<{ mode: "create" | "edit" } | null>;
@@ -501,11 +510,6 @@ export interface Workbench {
     status: Signal<GitStatus | null>;
     loading: Signal<boolean>;
     error: Signal<string>;
-    selectedPath: Signal<string | null>;
-    diff: Signal<string>;
-    diffLoading: Signal<boolean>;
-    diffError: Signal<string>;
-    diffCommitHash: Signal<string | null>;
     actionBusy: Signal<string>;
     commitMessage: Signal<string>;
     branches: Signal<GitBranches | null>;
@@ -527,9 +531,6 @@ export interface Workbench {
     commitDetailError: Signal<string>;
   };
   refreshGit: () => void;
-  selectGitFile: (path: string) => void;
-  selectGitCommitFile: (hash: string, path: string) => Promise<void>;
-  closeGitDiff: () => void;
   setGitViewMode: (mode: GitViewMode) => void;
   toggleGitTreeDir: (dirId: string) => void;
   loadGitLog: (reset?: boolean) => Promise<void>;
@@ -992,6 +993,8 @@ export function createWorkbench(
     planning: signal(false),
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
+    computer: signal<ComputerState | null>(null),
+    computerBusy: signal<ComputerCommand["action"] | null>(null),
     lastSend: signal<{ seq: number; key: string } | null>(null),
     stats: signal<SessionStats | null>(null),
   };
@@ -1089,11 +1092,6 @@ export function createWorkbench(
     status: signal<GitStatus | null>(null),
     loading: signal(false),
     error: signal(""),
-    selectedPath: signal<string | null>(null),
-    diff: signal(""),
-    diffLoading: signal(false),
-    diffError: signal(""),
-    diffCommitHash: signal<string | null>(null),
     actionBusy: signal(""),
     commitMessage: signal(""),
     branches: signal<GitBranches | null>(null),
@@ -1788,6 +1786,7 @@ export function createWorkbench(
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
   const activePollMs = 65;
+  const streamingPollMs = 33;
   let pollDelay = activePollMs;
   let runtimePollTimer: any = undefined;
   let runtimesBusy = false;
@@ -1858,6 +1857,53 @@ export function createWorkbench(
       // 目标状态恢复失败不阻塞工作台启动。
     }
   }
+  const switchingMode = signal(false);
+  const planCommand = () => chat.commands().find(cmd => cmd.description?.startsWith("进入只读规划模式"))?.name;
+  let modeRevision = 0;
+  async function switchMode(mode: "normal" | "plan" | "goal") {
+    if (switchingMode() || (mode === "plan" && usesAcp())) return;
+    const goal = currentGoal();
+    if (mode === "goal" && !chat.planning()) return openGoalDialog();
+    if (mode !== "goal" && (goal?.status === "active" || goal?.status === "blocked")) {
+      if (chat.streaming() || chat.sending()) {
+        showToast("请先暂停当前目标再切换模式", "info");
+        return;
+      }
+      await pauseGoal();
+    }
+    const enabled = mode === "plan";
+    if (enabled === chat.planning()) return;
+    if (sendBlocked() || chat.dialog() || chat.retry() || queued().length) {
+      showToast("请先结束当前回复并处理排队消息", "info");
+      return;
+    }
+    switchingMode.set(true);
+    warmupEngine(true);
+    const seq = openSeq;
+    try {
+      if (openPromise && !await openPromise) return;
+      if (seq !== openSeq) return;
+      const runtime = chat.runtimeId();
+      const command = planCommand();
+      if (!command || runtime === null || chat.status() !== "ready" || sendBlocked()) {
+        throw new Error("当前 pi 未就绪或不支持只读计划，请稍后重试");
+      }
+      // 只发给当前运行时注册的只读命令，不占用输入草稿，也不把切换写进聊天记录。
+      const result = await api.chatSend(`/${command} ${enabled ? "on" : "off"}`, undefined, runtime, "pi");
+      if (seq !== openSeq) return;
+      if (!result.ok || result.disposition !== "handled") throw new Error("pi 未处理模式切换");
+      const { state } = await api.chatPoll(chat.cursor(), runtime);
+      if (seq !== openSeq) return;
+      if (state.planning !== enabled) throw new Error("pi 未确认模式切换，请重试");
+      modeRevision++;
+      chat.planning.set(enabled);
+      if (mode === "goal") openGoalDialog();
+    } catch (error) {
+      if (seq === openSeq) showToast(errorMessage(error), "danger");
+    } finally {
+      if (seq === openSeq) switchingMode.set(false);
+    }
+  }
   function openGoalDialog(mode?: "create" | "edit") {
     const resolved = mode ?? (currentGoal() ? "edit" : "create");
     goalDialog.set({ mode: resolved });
@@ -1890,7 +1936,11 @@ export function createWorkbench(
   async function dispatchGoalPrompt(goal: SessionGoal, mode: "start" | "continue" | "restart") {
     const key = goalOwnerKey();
     if (!key || currentGoal()?.id !== goal.id || goal.status !== "active") return;
-    if (busy() || chat.retry() || (view() === "session" && historyStatus() === "loading")) {
+    if (chat.planning()) {
+      pauseGoalWithReason(key, "只读规划中，请退出计划模式后继续目标");
+      return;
+    }
+    if (switchingMode() || busy() || chat.retry() || (view() === "session" && historyStatus() === "loading")) {
       scheduleGoalContinue(goal, mode);
       return;
     }
@@ -2833,11 +2883,9 @@ export function createWorkbench(
     git.status.set(null);
     git.loading.set(false);
     git.error.set("");
-    git.selectedPath.set(null);
-    git.diff.set("");
-    git.diffLoading.set(false);
-    git.diffError.set("");
-    git.diffCommitHash.set(null);
+    for (const tab of editorPaneTabs()) {
+      if (tab.kind) closeEditorTab(tab.id);
+    }
     git.branches.set(null);
     git.branchPickerOpen.set(false);
     git.branchCreateName.set("");
@@ -2975,10 +3023,6 @@ export function createWorkbench(
     const projectId = selectedProjectId();
     if (!projectId || !hash.trim()) return;
     git.selectedCommitHash.set(hash);
-    git.selectedPath.set(null);
-    git.diffCommitHash.set(null);
-    git.diff.set("");
-    git.diffError.set("");
     git.commitDetailLoading.set(true);
     git.commitDetailError.set("");
     if (git.selectedCommit()?.commit.hash !== hash) {
@@ -3002,60 +3046,6 @@ export function createWorkbench(
     git.selectedCommit.set(null);
     git.commitDetailLoading.set(false);
     git.commitDetailError.set("");
-    if (git.diffCommitHash()) {
-      git.selectedPath.set(null);
-      git.diffCommitHash.set(null);
-      git.diff.set("");
-      git.diffError.set("");
-    }
-  }
-
-  async function selectGitFile(path: string) {
-    const projectId = selectedProjectId();
-    if (!projectId) return;
-    git.diffCommitHash.set(null);
-    git.selectedPath.set(path);
-    git.diffLoading.set(true);
-    git.diffError.set("");
-    try {
-      const res = await api.gitDiff(projectId, path);
-      if (git.selectedPath() !== path || git.diffCommitHash() !== null) return;
-      git.diff.set(res.diff);
-    } catch (e) {
-      if (git.selectedPath() !== path || git.diffCommitHash() !== null) return;
-      git.diff.set("");
-      git.diffError.set(errorMessage(e));
-    } finally {
-      if (git.selectedPath() === path && git.diffCommitHash() === null) git.diffLoading.set(false);
-    }
-  }
-
-  async function selectGitCommitFile(hash: string, path: string) {
-    const projectId = selectedProjectId();
-    if (!projectId || !hash.trim()) return;
-    git.diffCommitHash.set(hash);
-    git.selectedPath.set(path);
-    git.diffLoading.set(true);
-    git.diffError.set("");
-    try {
-      const res = await api.gitCommitDiff(projectId, hash, path || undefined);
-      if (git.selectedPath() !== path || git.diffCommitHash() !== hash) return;
-      git.diff.set(res.diff);
-    } catch (e) {
-      if (git.selectedPath() !== path || git.diffCommitHash() !== hash) return;
-      git.diff.set("");
-      git.diffError.set(errorMessage(e));
-    } finally {
-      if (git.selectedPath() === path && git.diffCommitHash() === hash) git.diffLoading.set(false);
-    }
-  }
-
-  function closeGitDiff() {
-    git.selectedPath.set(null);
-    git.diffCommitHash.set(null);
-    git.diff.set("");
-    git.diffError.set("");
-    git.diffLoading.set(false);
   }
 
   async function refreshBranches() {
@@ -3096,22 +3086,6 @@ export function createWorkbench(
         git.selectedCommitHash.set(null);
         git.selectedCommit.set(null);
       }
-      if (!git.diffCommitHash()) {
-        if (res.isRepo && res.files.length > 0) {
-          const current = git.selectedPath();
-          const keep = current && res.files.some((f) => f.path === current) ? current : null;
-          if (keep !== current) {
-            git.selectedPath.set(keep);
-            git.diff.set("");
-            git.diffError.set("");
-          } else if (keep && !git.diff()) {
-            void selectGitFile(keep);
-          }
-        } else {
-          git.selectedPath.set(null);
-          git.diff.set("");
-        }
-      }
     } catch (e) {
       if (selectedProjectId() !== projectId) return;
       git.error.set(errorMessage(e));
@@ -3131,16 +3105,6 @@ export function createWorkbench(
       const res = await action(projectId);
       if (selectedProjectId() !== projectId) return false;
       git.status.set(res.status);
-      if (!git.diffCommitHash()) {
-        const current = git.selectedPath();
-        if (current && res.status.isRepo && res.status.files.some((file) => file.path === current)) {
-          void selectGitFile(current);
-        } else {
-          git.selectedPath.set(null);
-          git.diff.set("");
-          git.diffError.set("");
-        }
-      }
       void refreshFiles();
       return true;
     } catch (e) {
@@ -3189,10 +3153,6 @@ export function createWorkbench(
       const res = await api.gitCheckout(projectId, branch);
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
-      git.selectedPath.set(null);
-      git.diffCommitHash.set(null);
-      git.diff.set("");
-      git.diffError.set("");
       git.selectedCommitHash.set(null);
       git.selectedCommit.set(null);
       showToast(tr("已切换到分支 %{branch}", { branch }), "success");
@@ -3219,9 +3179,6 @@ export function createWorkbench(
       const res = await api.gitCreateBranch(projectId, name);
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
-      git.selectedPath.set(null);
-      git.diff.set("");
-      git.diffError.set("");
       git.branchCreateName.set("");
       git.branchPickerOpen.set(false);
       showToast(tr("已创建并切换到分支 %{name}", { name }), "success");
@@ -3266,9 +3223,6 @@ export function createWorkbench(
       const res = await api.gitPull(projectId);
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
-      git.selectedPath.set(null);
-      git.diff.set("");
-      git.diffError.set("");
       showToast(tr("已拉取远程更新"), "success");
       void refreshBranches();
       void loadGitLog(true, true);
@@ -3405,11 +3359,6 @@ export function createWorkbench(
         const needGit = gitChanged || (filesChanged && (drawerOpen() || git.status() !== null));
         if (needGit) {
           await refreshGit(true, gitChanged);
-          if (selectedProjectId() !== projectId) return;
-          if (!git.diffCommitHash()) {
-            const selectedPath = git.selectedPath();
-            if (selectedPath) void selectGitFile(selectedPath);
-          }
         }
       }
 
@@ -3429,6 +3378,7 @@ export function createWorkbench(
   const TERMINAL_POLL_MS = 140;
   let terminalCache: Record<string, { tabs: TerminalTabState[]; activeId: string | null }> = {};
   let terminalTimer: any = undefined;
+  let terminalOutputTimer: ReturnType<typeof setTimeout> | undefined;
   const terminalPolls = new Map<string, Promise<void>>();
   let terminalShellsPromise: Promise<void> | null = null;
 
@@ -3491,6 +3441,7 @@ export function createWorkbench(
   }
 
   function stopTerminalPolling() {
+    clearTimeout(terminalOutputTimer);
     if (terminalTimer !== undefined) {
       clearInterval(terminalTimer);
       terminalTimer = undefined;
@@ -3511,6 +3462,17 @@ export function createWorkbench(
     for (const tab of terminal.tabs()) {
       if (tab.running) void pollTerminalOnce(projectId, tab);
     }
+    // 两次常规轮询之间仅给正在输出的前台终端补拉一次，不加快后台标签。
+    clearTimeout(terminalOutputTimer);
+    const visibleTab = () => drawerOpen() && drawerTab() === "terminal" ? activeTerminal() : null;
+    const before = visibleTab();
+    if (!before?.running) return;
+    terminalOutputTimer = setTimeout(() => {
+      const tab = visibleTab();
+      if (tab?.running && tab.id === before.id && tab.startedAt === before.startedAt && tab.cursor !== before.cursor) {
+        void pollTerminalOnce(projectId, tab);
+      }
+    }, TERMINAL_POLL_MS / 2);
   }
 
   function pollTerminalOnce(projectId: string, tab: TerminalTabState) {
@@ -3798,9 +3760,13 @@ export function createWorkbench(
 
   // 旧轮询可能在回答成功后返回，不能重新展示已答的卡片。
   let answeredId = "";
-  function applyChatState(state: ChatState) {
+  function applyChatState(state: ChatState, revision = modeRevision) {
     if (state.supportsImages !== undefined) chat.supportsImages.set(state.supportsImages);
-    chat.planning.set(!!state.planning);
+    if (revision === modeRevision) {
+      chat.planning.set(!!state.planning);
+      const key = goalOwnerKey();
+      if (state.planning && key) pauseGoalWithReason(key, "已进入只读计划模式");
+    }
     runtimeCompacting.set(!!state.compacting);
     const dialog = state.streaming && state.dialog?.id !== answeredId ? state.dialog ?? null : null;
     if (chat.dialog()?.id !== dialog?.id) chat.dialog.set(dialog);
@@ -4055,6 +4021,7 @@ export function createWorkbench(
     goalTurnError = "";
     cancelPreparingSend = null;
     openSeq++;
+    resetComputer();
     draftName.set("");
     if (openPromise && !engineOpening?.committed) {
       const previous = openPromise;
@@ -4082,6 +4049,7 @@ export function createWorkbench(
     chat.dialog.set(null);
     chat.answering.set(false);
     chat.planning.set(false);
+    switchingMode.set(false);
     chat.engineId.set(null);
     chat.runtimeId.set(null);
     chat.cursor.set(0);
@@ -4173,6 +4141,7 @@ export function createWorkbench(
       return Promise.resolve(true);
     }
     const seq = ++openSeq;
+    resetComputer();
     const job: EngineOpening = {};
     engineOpening = job;
     selectionChange = null;
@@ -4831,9 +4800,10 @@ export function createWorkbench(
     const turn = sendSeq;
     void refreshRuntimes();
     try {
+      const modeAtSync = modeRevision;
       const res = await api.chatSync(chat.runtimeId() ?? undefined);
       if (seq !== openSeq) return;
-      if (turn === sendSeq) applyChatState(res.state);
+      if (turn === sendSeq) applyChatState(res.state, modeAtSync);
       else applyChatIdentity(res.state);
     } catch {
       // pi 可能刚好退出；保留当前界面状态。
@@ -4923,8 +4893,18 @@ export function createWorkbench(
     pollingSeq = seq;
     try {
       const targetRuntime = chat.runtimeId() ?? undefined;
+      const revision = computerRevision;
+      const modeAtPoll = modeRevision;
       const res = targetRuntime !== undefined ? await api.chatPoll(chat.cursor(), targetRuntime) : await api.chatPoll(chat.cursor());
       if (seq !== openSeq) return;
+      // 指令完成之前发出的 poll 仍可推进聊天，但不能恢复已经处理的审批。
+      if (revision === computerRevision) {
+        const next = targetRuntime !== undefined && !usesAcp() ? res.computer : undefined;
+        if (next) {
+          if (next.previewId !== computerPreview?.id) computerPreview = null;
+          chat.computer.set(next);
+        } else if (chat.computer()) resetComputer();
+      }
       if (res.cursor !== chat.cursor()) chat.cursor.set(res.cursor);
       if (usesAcp()) {
         if (Array.isArray(res.models) && (res.models.length > 0 || (res.state.configOptions?.length ?? 0) > 0)) {
@@ -4937,6 +4917,7 @@ export function createWorkbench(
       }
       const wasStreaming = chat.streaming();
       const wasCompacting = runtimeCompacting();
+      let receivedText = false;
       let settledReattached = false;
       const settled = res.events.some((ev) => ev.kind === "settled");
       if (res.skipped || res.state.error) blockQueue(res.state.error || "");
@@ -4966,7 +4947,9 @@ export function createWorkbench(
           continue;
         }
         // 一轮轮询中只合并相邻同类增量，避免每个 token 都复制时间线，工具和消息边界仍按序处理。
-        if ((ev.kind === "text_delta" || ev.kind === "thinking_delta") && res.events[i + 1]?.kind === ev.kind) {
+        const textDelta = ev.kind === "text_delta" || ev.kind === "thinking_delta";
+        if (textDelta) receivedText = true;
+        if (textDelta && res.events[i + 1]?.kind === ev.kind) {
           let delta = String(ev.delta ?? "");
           while (res.events[i + 1]?.kind === ev.kind) delta += String(res.events[++i].delta ?? "");
           applyEvent({ ...ev, delta });
@@ -4974,10 +4957,10 @@ export function createWorkbench(
           applyEvent(ev);
         }
       }
-      applyChatState(res.state);
+      applyChatState(res.state, modeAtPoll);
       if (pollTimer !== undefined) {
         const idle = !res.events.length && res.state.status === "ready" && !busy() && !pendingSend && !chat.retry();
-        ensurePolling(idle ? 500 : activePollMs);
+        ensurePolling(idle ? 500 : receivedText && res.state.streaming ? streamingPollMs : activePollMs);
       }
       const ended = !res.state.streaming && ["error", "stopped", "idle"].includes(res.state.status);
       if (ended) {
@@ -6255,6 +6238,7 @@ export function createWorkbench(
     recalled?: string,
     options?: { internalGoal?: boolean },
   ) {
+    if (switchingMode()) return;
     const rejectDestination = (reason: string) => {
       const key = goalOwnerKey();
       if (options?.internalGoal && key) pauseGoalWithReason(key, reason);
@@ -6870,6 +6854,73 @@ export function createWorkbench(
     }
   }
 
+  let computerRevision = 0;
+  let computerPreview: { id: string; item: LightboxImageItem } | null = null;
+  let computerLightbox: LightboxImageItem | null = null;
+
+  function resetComputer() {
+    computerRevision++;
+    chat.computer.set(null);
+    chat.computerBusy.set(null);
+    computerPreview = null;
+    if (computerLightbox && lightboxImages().includes(computerLightbox)) closeImageLightbox();
+    computerLightbox = null;
+  }
+
+  async function controlComputer(command: ComputerCommand) {
+    const runtime = chat.runtimeId();
+    const state = chat.computer();
+    const busy = chat.computerBusy();
+    const { action } = command;
+    if (runtime === null || !state || usesAcp()) return;
+    // 停止不排队等待截图或批准请求。
+    if (busy && (action !== "disable" || busy === "disable")) return;
+    if (action === "enable" && state.enabled) return;
+    if (action === "allow" || action === "deny") {
+      if (!state.enabled || !command.id || state.pending?.id !== command.id) return;
+    }
+    if (action === "preview") {
+      if (!command.id || state.previewId !== command.id) return;
+      if (computerPreview?.id === command.id) {
+        computerLightbox = computerPreview.item;
+        openImageLightbox([computerLightbox]);
+        return;
+      }
+    }
+    const revision = ++computerRevision;
+    chat.computerBusy.set(action);
+    try {
+      const result = await api.chatComputer(runtime, command);
+      if (revision !== computerRevision || runtime !== chat.runtimeId()) return;
+      const current = chat.computer();
+      if (!current) return;
+      if (action === "preview") {
+        if (command.id !== current.previewId) return;
+        if (!result.image?.startsWith("data:image/png;base64,")) throw new Error("窗口截图不可用，请重试");
+        computerLightbox = { src: result.image, name: "最新窗口截图" };
+        computerPreview = { id: command.id, item: computerLightbox };
+        openImageLightbox([computerLightbox]);
+      } else if (action === "disable") {
+        computerPreview = null;
+        chat.computer.set({ enabled: false });
+      } else if (action === "enable") {
+        chat.computer.set({ ...current, enabled: true });
+      } else if ("id" in command && current.pending?.id === command.id) {
+        chat.computer.set({ ...current, pending: null });
+      }
+    } catch (e) {
+      if (revision === computerRevision) showToast(errorMessage(e), "danger");
+    } finally {
+      if (revision === computerRevision) {
+        chat.computerBusy.set(null);
+        if (action !== "preview") {
+          computerRevision++;
+          void pollOnce();
+        }
+      }
+    }
+  }
+
   function resolvePermission(id: string) {
     const index = pendingPermissions.findIndex((item) => item.id === id);
     if (index >= 0) pendingPermissions.splice(index, 1);
@@ -7249,7 +7300,7 @@ export function createWorkbench(
   }
 
   function patchEditorTab(id: string, updater: (tab: EditorPaneTab) => EditorPaneTab) {
-    editorPaneTabs.set(editorPaneTabs().map((tab) => (tab.id === id ? updater(tab) : tab)));
+    editorPaneTabs.set(editorPaneTabs().map((tab) => (!tab.kind && tab.id === id ? updater(tab) : tab)));
   }
 
   async function loadEditorTabData(tabId: string, requestPath: string, relativeHint?: string): Promise<boolean> {
@@ -7332,10 +7383,11 @@ export function createWorkbench(
         : absHint;
     const key = normalizeEditorTabKey(absHint || raw);
     const existing = editorPaneTabs().find(
-      (tab) =>
+      (tab): tab is EditorPaneTab => !tab.kind && (
         normalizeEditorTabKey(tab.absolutePath) === key ||
         normalizeEditorTabKey(tab.requestPath) === normalizeEditorTabKey(requestPath) ||
-        (!!target.relativePath && tab.relativePath === target.relativePath),
+        (!!target.relativePath && tab.relativePath === target.relativePath)
+      ),
     );
     editorPaneOpen.set(true);
     editorJumpSeq += 1;
@@ -7397,9 +7449,9 @@ export function createWorkbench(
     // 读取完成后按真实绝对路径去重（比如先通过裸文件名打开、后通过完整路径打开同一文件）。
     if (ok) {
       const loaded = editorPaneTabs().find((t) => t.id === newId);
-      if (loaded) {
+      if (loaded && !loaded.kind) {
         const dup = editorPaneTabs().find(
-          (t) => t.id !== newId && normalizeEditorTabKey(t.absolutePath) === normalizeEditorTabKey(loaded.absolutePath),
+          (t) => !t.kind && t.id !== newId && normalizeEditorTabKey(t.absolutePath) === normalizeEditorTabKey(loaded.absolutePath),
         );
         if (dup) {
           editorPaneTabs.set(editorPaneTabs().filter((t) => t.id !== newId));
@@ -7458,7 +7510,7 @@ export function createWorkbench(
 
   async function saveEditorTab(id?: string): Promise<boolean> {
     const tab = id ? editorPaneTabs().find((t) => t.id === id) ?? null : editorPaneActiveTab();
-    if (!tab || tab.loading || tab.saving || tab.binary || !tab.writable) return false;
+    if (!tab || tab.kind || tab.loading || tab.saving || tab.binary || !tab.writable) return false;
     if (tab.content === tab.savedContent) {
       showToast(tr("文件无未保存修改"), "info");
       return true;
@@ -7493,7 +7545,7 @@ export function createWorkbench(
 
   async function reloadEditorTab(id?: string): Promise<void> {
     const tab = id ? editorPaneTabs().find((t) => t.id === id) ?? null : editorPaneActiveTab();
-    if (!tab || tab.loading) return;
+    if (!tab || tab.kind || tab.loading) return;
     patchEditorTab(tab.id, (t) => ({ ...t, loading: true, error: "" }));
     await loadEditorTabData(tab.id, tab.absolutePath || tab.requestPath, tab.relativePath);
   }
@@ -7656,6 +7708,7 @@ export function createWorkbench(
   }
 
   function closeImageLightbox() {
+    computerLightbox = null;
     lightboxImages.set([]);
     lightboxIndex.set(0);
   }
@@ -7897,6 +7950,7 @@ export function createWorkbench(
     stop,
     answerDialog,
     respondPermission,
+    controlComputer,
     setModel,
     setThinking,
     setConfigOption,
@@ -7908,6 +7962,9 @@ export function createWorkbench(
     syncModelCatalog,
     applyModelCatalog,
     goals,
+    switchingMode,
+    switchMode,
+    planCommand,
     currentGoal,
     goalForSession,
     goalDialog,
@@ -7934,9 +7991,6 @@ export function createWorkbench(
     closePreview,
     git,
     refreshGit: () => void refreshGit(),
-    selectGitFile: (path) => void selectGitFile(path),
-    selectGitCommitFile,
-    closeGitDiff,
     setGitViewMode,
     toggleGitTreeDir,
     loadGitLog: (reset = true) => loadGitLog(reset),

@@ -1,6 +1,9 @@
 import { expect, test } from "nsh/test";
 import { coreApi, type ChatImage, type ChatOpenResponse, type ChatState, type HistoryItem, type PideckApi, type Session } from "./ui/api";
 import { createWorkbench } from "./ui/workbench";
+import { applyLanguage } from "./ui/i18n";
+
+applyLanguage("zh-CN");
 
 const screenshot: ChatImage = {
   type: "image", mimeType: "image/png",

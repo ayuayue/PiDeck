@@ -39,7 +39,12 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
     const create = app.layout("label:新建会话");
     const resume = app.layout("label:继续最近会话");
     if (!create || !resume) throw new Error("缺少总览入口");
-    const title = app.layout("text:新建会话");
+    const title = app.layout("id:overview-new-session-title");
+    const quick = app.layout("label:侧栏新建会话");
+    const schedule = app.layout("label:定时任务");
+    if (!quick || !schedule) throw new Error("缺少侧栏操作入口");
+    expect(quick.x).toBe(schedule.x);
+    expect(quick.y + quick.height).toBe(schedule.y);
     const hint = app.layout("text:在当前项目使用 pi");
     const recent = app.layout("text:最近会话");
     if (!title || !hint || !recent) throw new Error("缺少入口文案或最近会话分区");
@@ -57,7 +62,7 @@ test("项目总览的主入口随中栏宽度换行，展开后恢复等宽并�
   expect(wide.resume.x - (wide.create.x + wide.create.width)).toBe(GAP.group);
 });
 
-test("输入工具栏与底部上下文条在窄宽往返时保持控件分组，发送按钮、Git 分支与目标模式不被挤出", async () => {
+test("输入工具栏与底部上下文条在窄宽往返时保持控件分组，发送按钮、模式、Git 分支与用量不被挤出", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitFor("label:切换模型");
   await app.waitFor("id:composer-git-branch");
@@ -71,22 +76,25 @@ test("输入工具栏与底部上下文条在窄宽往返时保持控件分组�
     const send = app.layout("label:输入消息后可发送");
     const contextBar = app.layout("id:composer-context-bar");
     const gitBranch = app.layout("id:composer-git-branch");
-    const goal = app.layout("id:composer-goal-trigger");
-    if (!card || !image || !model || !thinking || !send || !contextBar || !gitBranch || !goal) {
+    const mode = app.layout("id:composer-mode");
+    const usage = app.layout("id:composer-usage");
+    if (!card || !image || !model || !thinking || !send || !contextBar || !gitBranch || !mode || !usage) {
       throw new Error("缺少输入工具栏或底部上下文条控件");
     }
     // 默认短模型名在窄窗口也要显示完整，不能靠截字给分组腾空间。
     modelWidth ??= model.width;
     expect(model.width).toBe(modelWidth);
     expect(model.x - image.x - image.width).toBe(GAP.group);
-    expect(thinking.x - model.x - model.width).toBe(GAP.related);
-    expect(send.x - thinking.x - thinking.width).toBeGreaterThanOrEqual(GAP.group);
+    // 原生缩放后坐标有浮点尾差（如 8.000015）。
+    expect(Math.abs(thinking.x - model.x - model.width - GAP.related)).toBeLessThan(0.001);
+    expect(mode.x - thinking.x - thinking.width).toBeGreaterThanOrEqual(GAP.related);
+    expect(send.x - mode.x - mode.width).toBeGreaterThanOrEqual(GAP.group);
     expect(send.x + send.width).toBeLessThanOrEqual(card.x + card.width - SPACE.sm);
-    // 底部上下文条紧贴输入框下方，左放 Git 分支、右放目标模式，不超出输入卡左右边界。
+    // 底部上下文条紧贴输入框下方，左放 Git 分支、右放用量，不超出输入卡左右边界。
     expect(contextBar.y).toBeGreaterThanOrEqual(card.y + card.height);
     expect(gitBranch.x).toBeGreaterThanOrEqual(card.x);
-    expect(goal.x).toBeGreaterThan(gitBranch.x + gitBranch.width);
-    expect(goal.x + goal.width).toBeLessThanOrEqual(card.x + card.width);
+    expect(usage.x).toBeGreaterThan(gitBranch.x + gitBranch.width);
+    expect(usage.x + usage.width).toBeLessThanOrEqual(card.x + card.width);
   }
 
   // 点击输入框旁的 Git 分支弹出切换列表，可直接切换分支。
@@ -210,9 +218,12 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.waitUntil(() => app.texts().includes("开始一个新会话"));
 
   // 新会话里选模型：模型列表已由 pi 引擎就绪
-  await app.press("label:切换模型");
+  await app.press("id:composer-card >> label:切换模型");
   await app.waitUntil(() => app.texts().includes("GPT-5.4"), { timeout: 3000 });
   await app.press("GPT-5.4");
+  await app.waitFor("label:关闭通知");
+  await app.press("label:关闭通知");
+  expect(app.texts()).toContain("GPT-5.4");
   await app.waitUntil(() => app.texts().includes("开始一个新会话"));
 
   // 右侧抽屉默认选中「上下文」，切换到「文件」读取 fixture 文件树并预览 README.md
@@ -224,6 +235,7 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   await app.press("label:复制文件路径");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已复制文件路径")), { timeout: 3000 });
   expect(app.clipboard()).toBe("C:\\work\\alpha\\README.md");
+  await app.press("label:关闭通知");
   await app.press("返回文件树");
   await app.waitUntil(() => app.texts().includes("src"));
 
@@ -237,9 +249,9 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   const copy = app.layout("label:复制回复 4");
   const quickReply = app.layout("label:快捷回复：看预览");
   if (!reply || !copy || !quickReply) throw new Error("缺少第二轮回复或操作栏");
-  // 快捷回复撑起整行，复制按钮在行内居中；正文间距从操作栏上沿测量。
-  expect(quickReply.y - reply.y - reply.height).toBe(GAP.related);
-  expect(copy.y + copy.height / 2).toBe(quickReply.y + quickReply.height / 2);
+  // 正文、复制操作栏、快捷回复分三行，相邻两行均使用同一间距。
+  expect(copy.y - reply.y - reply.height).toBe(GAP.related);
+  expect(quickReply.y - copy.y - copy.height).toBe(GAP.related);
   await app.press("label:执行过程 已思考 · 读取文件 1 · 运行命令 1");
   await app.waitUntil(() => app.shows("读取文件"));
   await app.press("读取文件");

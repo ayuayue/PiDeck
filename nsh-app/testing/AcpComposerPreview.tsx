@@ -162,6 +162,7 @@ const wb = createWorkbench({
   async settingsGet() {
     return {
       settings: {
+        language: "zh-CN",
         version: 1,
         defaultBackend: "pi",
         defaultAcpToolId: "acp-claude-agent",

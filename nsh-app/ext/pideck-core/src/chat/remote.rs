@@ -116,6 +116,7 @@ pub(crate) fn open(body: &Value, state_dir: &Path) -> Result<Value, String> {
         target.file,
         &settings,
         state_dir,
+        false,
     )?);
     let result = target.attach(&mut runtime_slot().lock().unwrap(), Some(engine.clone()));
     match result {
@@ -168,7 +169,7 @@ pub(crate) fn action(id: u64, op: &str, body: &Value) -> Result<Value, String> {
             Ok(response)
         }
         "answer" => answer(&request),
-        "send" => send(&request),
+        "send" => send_from(&request, false),
         "abort" => abort(&request),
         "model" => set_model(&request),
         "thinking" => set_thinking(&request),
@@ -221,7 +222,7 @@ mod engine {
             session_key: String::new(),
             project_id: "p".into(),
             cwd: "/repo".into(),
-            stdin: Mutex::new(child.stdin.take()),
+            stdin: Arc::new(Mutex::new(child.stdin.take())),
             child: Mutex::new(child),
             #[cfg(windows)]
             job: Mutex::new(None),

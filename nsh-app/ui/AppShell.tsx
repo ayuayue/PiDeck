@@ -144,6 +144,13 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
   const leftSize = signal(256);
   const editorSize = signal(460);
   const rightSize = signal(320);
+  const panelWidth = signal(0);
+  const chatMin = 340;
+  const editorMin = 300;
+  const drawerMin = 264;
+  // 四栏放不下时临时让出导航栏，避免右侧操作被裁掉。
+  const showSidebar = () => !wb.editorPane.open() || !wb.drawerOpen() || !panelWidth() ||
+    panelWidth() >= leftSize() + chatMin + editorMin + drawerMin + 3;
   const project = wb.selectedProject;
   const session = wb.selectedSession;
   const view = wb.view;
@@ -385,8 +392,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         </View>
       </TitleBar>
 
-      {/* 三栏工作台 */}
-      <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+      <View onLayout={(event) => panelWidth.set(event.bounds.size.width)} style={{ flex: 1, minHeight: 0, minWidth: 0 }}>
         <ResizablePanelGroup
           axis="horizontal"
           handleStyle={{ backgroundColor: p.hairline }}
@@ -394,6 +400,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           style={{ flex: 1, width: "100%", height: "100%" }}
         >
           <ResizablePanel
+            visible={showSidebar()}
             size={leftSize()}
             minSize={204}
             maxSize={340}
@@ -404,13 +411,13 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
             <Sidebar wb={wb} p={p} scheme={scheme} />
           </ResizablePanel>
 
-          <ResizablePanel minSize={340} style={{ minHeight: 0, backgroundColor: p.canvas }}>
+          <ResizablePanel minSize={chatMin} style={{ minHeight: 0, backgroundColor: p.canvas }}>
             <ChatView wb={wb} p={p} scheme={scheme} />
           </ResizablePanel>
 
           <ResizablePanel
             size={editorSize()}
-            minSize={300}
+            minSize={editorMin}
             maxSize={960}
             visible={wb.editorPane.open()}
             onResize={({ size }) => editorSize.set(size)}
@@ -421,7 +428,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
 
           <ResizablePanel
             size={rightSize()}
-            minSize={264}
+            minSize={drawerMin}
             maxSize={520}
             visible={wb.drawerOpen()}
             onResize={({ size }) => rightSize.set(size)}

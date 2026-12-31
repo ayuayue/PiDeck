@@ -233,10 +233,11 @@ test("git panel shows commit history, hover summary card, commit changed files a
   );
   expect(app.texts()).toContain("d5b5219");
 
-  // 返回提交详情，再返回 Git 列表
-  await app.press("label:返回提交详情");
-  await app.waitUntil(() => app.texts().includes("更改的文件"), { timeout: 4000 });
+  // 提交详情和 diff 可并排浏览，返回列表不应关闭编辑器。
+  expect(app.shows("id:split-editor-pane")).toBe(true);
+  expect(app.shows("label:查看提交文件 ui/Timeline.tsx 的 diff")).toBe(true);
   await app.press("label:返回 Git 列表");
   await app.waitUntil(() => app.texts().includes("未提交变更"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().includes("提交历史"), { timeout: 4000 });
+  expect(app.texts().some((text) => text.includes("diff --git a/ui/Timeline.tsx b/ui/Timeline.tsx"))).toBe(true);
 });

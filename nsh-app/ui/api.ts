@@ -1,3 +1,4 @@
+import { searchPiMarket } from "./piMarket";
 import { randomBytes } from "crypto";
 import { Core } from "pideck-core";
 import type { SessionGoal } from "./goalMode";
@@ -794,6 +795,7 @@ export interface AppSettings {
   piWslExecutablePath?: string;
   theme?: string;
   favoriteModels?: string[];
+  composerMetric?: "context" | "used" | "total" | "cache" | "speed" | "ttft" | "cost" | "ring";
   defaultEditorId?: string;
   editorOpenMode?: EditorOpenMode;
   idleRuntimeAutoRelease?: boolean;
@@ -920,7 +922,19 @@ export interface AcpImportReport {
   errors: Array<{ sessionId: string; error: string }>;
 }
 
+export interface ComputerState {
+  enabled: boolean;
+  pending?: { id: string; title: string; detail: string; disturb: boolean } | null;
+  running?: boolean;
+  previewId?: string | null;
+}
+
+export type ComputerCommand =
+  | { action: "enable" | "disable" }
+  | { action: "allow" | "deny" | "preview"; id: string };
+
 export interface ChatPollResponse {
+  computer?: ComputerState;
   cursor: number;
   events: ChatEvent[];
   skipped: boolean;
@@ -970,6 +984,16 @@ export interface TerminalPollResponse {
   dropped: boolean;
 }
 
+export type PiResourceKind = "mcp" | "extensions" | "skills" | "prompts";
+export interface PiResource { id: string; name: string; detail: string; enabled?: boolean | null; package?: boolean; reference?: boolean; identity?: string; installed?: boolean; updatable?: boolean }
+export type PackageChange = { source: string; action: "install" | "update" | "remove"; version: string };
+export type ResourceList = { items: PiResource[]; version: string };
+export type PiResourceAction = {
+  kind: PiResourceKind; action: "list" | "toggle" | "add" | "read" | "edit" | "remove";
+  version?: string; id?: string; enabled?: boolean; content?: string; description?: string; revision?: string;
+};
+export type PiResourceReply = ResourceList | { content: string; revision?: string };
+
 export type MemoryAction =
   | { action: "list" }
   | { action: "configure"; enabled: boolean; learn: boolean }
@@ -981,7 +1005,31 @@ export interface MemoryItem {
 }
 export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[] }
 
+export interface PaymentTicket {
+  ticket: string;
+  status: string;
+  qr: string;
+  canOpen: boolean;
+  expiresAt?: number;
+}
+
+export interface CommerceApi {
+  start(manual: boolean): Promise<{ flow: string; manual?: boolean }>;
+  cancel(flow: string): Promise<void>;
+  finish(flow: string, code?: string): Promise<{ pending: true } | { count: number }>;
+  install(apiKey: string): Promise<{ count: number }>;
+  sync(): Promise<{ count: number }>;
+  balance(): Promise<{ balance: number }>;
+  account(): Promise<{ account: string; mask: string }>;
+  create(account: string, amount: number): Promise<PaymentTicket>;
+  watcha(): Promise<PaymentTicket>;
+  status(ticket: string): Promise<{ status: string }>;
+  open(ticket: string): Promise<void>;
+  close(ticket: string): Promise<void>;
+}
+
 export interface PideckApi {
+  commerce?: CommerceApi;
   memory(action: MemoryAction): Promise<MemoryState>;
   schedules(action: ScheduleAction): Promise<ScheduledTask[]>;
   info(): Promise<AppInfo>;
@@ -1049,6 +1097,9 @@ export interface PideckApi {
   gitLog(projectId: string, limit?: number, skip?: number): Promise<GitLogResponse>;
   gitCommitDetail(projectId: string, hash: string): Promise<GitCommitDetail>;
   gitCommitDiff(projectId: string, hash: string, path?: string): Promise<GitDiff>;
+  searchPiMarket: typeof searchPiMarket;
+  piPackage(input: PackageChange): Promise<ResourceList>;
+  piResources(input: PiResourceAction): Promise<PiResourceReply>;
   piStatus(): Promise<PiStatus>;
   piDetect?(input?: PiDetectInput): Promise<PiStatus>;
   chatOpen(
@@ -1057,6 +1108,7 @@ export interface PideckApi {
     options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
+  chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp", streamingBehavior?: "steer"): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(runtimeId?: number, acpEngineId?: number): Promise<{ ok: boolean }>;
   chatAnswer(runtimeId: number, id: string, answer: TaskAnswer): Promise<{ ok: boolean }>;
@@ -1140,6 +1192,20 @@ export const coreApi: PideckApi = {
   saveSidebarState: (patch) => request<{ ok: boolean }>("workspace.sidebarState", patch),
   modelCatalog: () => request<ModelCatalogResponse>("models.catalog"),
   modelCatalogSync: () => request<ModelCatalogResponse>("models.sync"),
+  commerce: {
+    start: (manual) => request("commerce.start", { manual }),
+    cancel: (flow) => request("commerce.cancel", { flow }),
+    finish: (flow, code) => request("commerce.finish", { flow, code }),
+    install: (apiKey) => request("commerce.install", { apiKey }),
+    sync: () => request("commerce.sync"),
+    balance: () => request("commerce.balance"),
+    account: () => request("commerce.account"),
+    create: (account, amount) => request("commerce.create", { account, amount }),
+    watcha: () => request("commerce.watcha"),
+    status: (ticket) => request("commerce.status", { ticket }),
+    open: (ticket) => request("commerce.open", { ticket }),
+    close: (ticket) => request("commerce.close", { ticket }),
+  },
   modelConfigGet: () => request<ModelConfigResponse>("models.config.get"),
   modelConfigSaveProvider: (input) =>
     request<ModelConfigMutationResponse>("models.config.saveProvider", input as unknown as Record<string, unknown>),
@@ -1203,6 +1269,9 @@ export const coreApi: PideckApi = {
     request<GitCommitDetail>("git.commitDetail", { projectId, hash }),
   gitCommitDiff: (projectId, hash, path) =>
     request<GitDiff>("git.commitDiff", { projectId, hash, ...(path ? { path } : {}) }),
+  searchPiMarket,
+  piPackage: input => request<ResourceList>("pi.package", input),
+  piResources: (input) => request<PiResourceReply>("pi.resources", input),
   piStatus: () => request<PiStatus>("pi.status"),
   piDetect: (input = {}) => request<PiStatus>("pi.detect", input as Record<string, unknown>),
   chatOpen: (projectId, sessionFile, options) =>
@@ -1215,6 +1284,7 @@ export const coreApi: PideckApi = {
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
       ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),
+  chatComputer: (runtimeId, command) => request<{ ok: true; image?: string }>("chat.computer", { runtimeId, ...command }),
   chatPoll: (since, runtimeId) =>
     request<ChatPollResponse>("chat.poll", runtimeId !== undefined ? { since, runtimeId } : { since }),
   chatSend: (message, images, runtimeId, backend, streamingBehavior) => request<{ ok: boolean; disposition?: unknown }>("chat.send", {

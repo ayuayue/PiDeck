@@ -1,0 +1,104 @@
+import { expect, test } from "nsh/test";
+import { e2eTest } from "./testing/e2e";
+import { coreApi, type ComputerCommand, type ComputerState } from "./ui/api";
+import { createWorkbench } from "./ui/workbench";
+
+const task = "在记事本中填写发布清单";
+
+e2eTest("首条消息前启用电脑操作，逐次审批、查看截图与停止不占用聊天输入", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", task);
+  await d.tap("电脑操作");
+  await d.waitIncludes("首次批准时会下载驱动");
+  d.expectIncludes("窗口内容会发送给模型，并保存在会话中");
+  await d.tap("取消");
+  await d.waitNoLabel("启用电脑操作");
+  await d.tap("电脑操作");
+  await d.tap("启用电脑操作");
+  await d.waitLabel("关闭电脑操作");
+  expect(d.app.value("id:composer-input")).toBe(task);
+  await d.tap("发送消息");
+  await d.waitText("在记事本中输入文本");
+  await d.waitText("滚动查看全文");
+  await d.app.scroll("id:computer-detail", 800);
+  d.expectText("在记事本中输入文本");
+  d.expectIncludes("确认回滚步骤并归档测试报告");
+  d.expectText("可能打断你的操作");
+  await d.tap("拒绝");
+  await d.waitNoLabel("仅允许一次");
+  await d.waitLabel("输入消息后可发送");
+  await d.app.type("id:composer-input", task);
+  await d.tap("发送消息");
+  await d.tap("仅允许一次");
+  await d.waitText("正在操作电脑");
+  await d.tap("查看最新窗口截图");
+  await d.waitLabel("关闭图片预览");
+  await d.tap("关闭图片预览");
+  await d.tap("停止并关闭");
+  await d.waitLabel("电脑操作");
+  await d.waitNoLabel("查看最新窗口截图");
+  await d.waitLabel("输入消息后可发送");
+  await d.app.type("id:composer-input", "继续聊天");
+  await d.tap("发送消息");
+  await d.waitIncludes("已收到：继续聊天");
+}, { width: 1040, height: 640 });
+
+const png = "data:image/png;base64,AAAA";
+const pending = { id: "request", title: "输入文本", detail: "文本", disturb: false };
+
+function setup(handle: (command: ComputerCommand) => Promise<{ ok: true; image?: string }>) {
+  const calls: ComputerCommand[] = [];
+  const wb = createWorkbench({ ...coreApi, chatComputer: async (runtimeId, command) => {
+    expect(runtimeId).toBe(7);
+    calls.push(command);
+    return handle(command);
+  } });
+  wb.chat.runtimeId.set(7);
+  const state: ComputerState = { enabled: true, pending, previewId: "window" };
+  return { wb, calls, state };
+}
+
+test("无能力不调用，过期审批不提交，窗口截图按 ID 懒加载并随会话清除", async () => {
+  const { wb, calls, state } = setup(async () => ({ ok: true, image: png }));
+  await wb.controlComputer({ action: "enable" });
+  wb.chat.computer.set(state);
+  await wb.controlComputer({ action: "allow", id: "old" });
+  await wb.controlComputer({ action: "preview", id: "old" });
+  expect(calls.length).toBe(0);
+  await wb.controlComputer({ action: "preview", id: "window" });
+  wb.closeImageLightbox();
+  await wb.controlComputer({ action: "preview", id: "window" });
+  expect(calls.length).toBe(1);
+  expect(wb.lightbox.images()[0].src).toBe(png);
+  wb.goHome();
+  expect(wb.chat.computer()).toBe(null);
+  expect(wb.lightbox.images().length).toBe(0);
+});
+
+test("切会话和紧急停止都使迟到的截图失效，停止不等待预览", async () => {
+  for (const stop of [true, false]) {
+    let finish!: () => void;
+    const delayed = new Promise<void>((resolve) => { finish = resolve; });
+    const { wb, state, calls } = setup(async (command) => {
+      if (command.action === "preview") await delayed;
+      return { ok: true, image: png };
+    });
+    wb.chat.computer.set({ ...state, pending: null, running: true });
+    const image = wb.controlComputer({ action: "preview", id: "window" });
+    if (stop) {
+      await wb.controlComputer({ action: "disable" });
+      expect(calls[1].action).toBe("disable");
+      expect(wb.chat.computer()?.enabled).toBe(false);
+    } else {
+      wb.goHome();
+      wb.chat.runtimeId.set(7);
+      wb.chat.computer.set(state);
+    }
+    finish();
+    await image;
+    expect(wb.lightbox.images().length).toBe(0);
+    expect(wb.chat.computerBusy()).toBe(null);
+    wb.goHome();
+  }
+});

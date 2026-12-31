@@ -89,23 +89,40 @@ test("/todo clear 就地更新计划，保留子代理，下一条消息可正�
   await app.waitUntil(() => app.texts().some((s) => s.includes("已收到：继续验证")));
 });
 
-test("Ask 必答、单选替换、多选和自定义输入，提交后继续会话", async () => {
+test("Ask 横排编号切题，保留单选、多选和自定义答案，全部答完才能提交", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitUntil(() => app.shows("label:打开会话 重构 PiDeck"));
   await app.press("label:打开会话 重构 PiDeck");
   await app.waitUntil(() => app.shows("label:展开会话进度"));
   await app.type("text:给 pi 发指令…（/ 命令 · @ 引用文件 · Enter 发送）", "预览提问");
   await app.keyboard.press("enter");
-  await app.waitUntil(() => app.shows("label:提交回答"));
+  const first = "label:问题 1：优先调整哪个区域？";
+  const second = "label:问题 2：需要保留哪些操作？";
+  await app.waitUntil(() => app.shows(second));
+  expect(app.layout(second)!.y).toBe(app.layout(first)!.y);
+  expect(app.layout(second)!.x).toBeGreaterThan(app.layout(first)!.x);
+  expect(app.shows("label:回答问题 1")).toBe(true);
+  expect(app.shows("label:回答问题 2")).toBe(false);
+  expect(app.texts()).toContain("已答 0/2");
   await app.press("label:侧边栏");
   await app.press("label:会话区");
+  expect(app.texts()).toContain("已答 1/2");
   await app.press("label:提交回答");
   expect(app.shows("label:提交回答")).toBe(true);
+  await app.press(second);
+  expect(app.shows("label:回答问题 1")).toBe(false);
   await app.press("label:快捷键");
   await app.press("label:右键菜单");
   await app.type("label:回答问题 2", "拖放");
+  await app.press(first);
+  expect(app.texts()).toContain("已答 2/2");
+  await app.press("label:会话区");
+  expect(app.texts()).toContain("已答 1/2");
+  await app.press("label:会话区");
+  await app.press(second);
   await app.press("label:切换主题");
-  await app.waitUntil(() => app.shows("label:提交回答"));
+  await app.waitUntil(() => app.shows("label:回答问题 2"));
+  expect(app.texts()).toContain("已答 2/2");
   await app.press("label:提交回答");
   await app.waitUntil(() => app.texts().includes("会话区、快捷键、右键菜单、拖放"));
   expect(app.shows("label:提交回答")).toBe(false);

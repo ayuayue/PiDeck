@@ -1149,6 +1149,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         serde_json::from_str(body).map_err(|e| format!("请求体不是合法 JSON: {e}"))?
     };
 
+    if let Some(action) = route.strip_prefix("commerce.") {
+        return crate::commerce::dispatch(action, &payload, &pi_agent_dir(), state_dir).map(|v| v.to_string());
+    }
     if let Some(action) = route.strip_prefix("memory.") {
         return crate::memory::manage(state_dir, action, &payload).map(|v| v.to_string());
     }
@@ -1755,6 +1758,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::commit_diff(&root_path, hash, rel)?.to_string())
         }
+        "pi.package" => crate::pi_resources::packages::change(&pi_agent_dir(), &payload, &settings::load(state_dir)).map(|v| v.to_string()),
+        "pi.resources" => crate::pi_resources::manage(&pi_agent_dir(), &payload).map(|v| v.to_string()),
         "pi.status" => Ok(chat::pi_status_for(&settings::load(state_dir))?.to_string()),
         "pi.detect" => Ok(chat::pi_detect_for(&settings::load(state_dir), &payload)?.to_string()),
         "settings.get" => {
@@ -1868,7 +1873,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             if current_chat_backend() == "acp" {
                 Ok(acp::poll(&payload)?.to_string())
             } else {
-                let mut poll = chat::poll(&payload)?;
+                let mut poll = chat::desktop_poll(&payload)?;
                 // 仅收到改名时检查持久化的手动覆盖，不在每次轮询读取工作区。
                 if let Some(id) = poll["state"]["sessionId"].as_str().map(str::to_owned)
                     && let Some(events) = poll["events"].as_array_mut()
@@ -1917,6 +1922,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::abort(&payload)?.to_string())
             }
         }
+        "chat.computer" => Ok(chat::computer(&payload)?.to_string()),
         "chat.answer" => Ok(chat::answer(&payload)?.to_string()),
         "chat.permission" => Ok(acp::respond_permission(&payload)?.to_string()),
         "chat.compact" => {

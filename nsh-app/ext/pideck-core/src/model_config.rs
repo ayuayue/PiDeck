@@ -24,7 +24,7 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_PROVIDER_NAME_LEN: usize = 128;
-const MAX_MODEL_ID_LEN: usize = 256;
+pub(crate) const MAX_MODEL_ID_LEN: usize = 256;
 
 struct TempDirGuard(PathBuf);
 
@@ -367,7 +367,7 @@ fn serialize_model_for_ui(item: &Value) -> Option<Value> {
     Some(model)
 }
 
-fn looks_like_env_var(value: &str) -> bool {
+pub(crate) fn looks_like_env_var(value: &str) -> bool {
     let trimmed = value.trim();
     if trimmed.len() < 3 || trimmed.len() > 80 {
         return false;
@@ -536,7 +536,7 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
             "source": source,
             "baseUrl": base_url,
             "api": api,
-            "apiKey": api_key,
+            "apiKey": if lower == "tokendance" && api_key_mode != "env" { "" } else { &api_key },
             "apiKeySource": api_key_source,
             "apiKeyMode": api_key_mode,
             "authType": auth_type,
@@ -644,6 +644,13 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
     let mut auth_map = read_json_file(&agent_dir.join("auth.json"), "auth.json", &mut diag)
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
+
+    // TokenDance 的凭据由专用授权流程维护；通用模型编辑器拿不到原值，也不能把它迁到别的地址。
+    let managed = original_id.eq_ignore_ascii_case("tokendance") || id.eq_ignore_ascii_case("tokendance");
+    if managed && (original_id != id || id != "tokendance" || !crate::commerce::official_gateway(base_url)
+        || !providers_map.contains_key(id) || !diag.is_empty()) {
+        return Err("请从 TokenDance 内置入口接入官方服务".into());
+    }
 
     // 重命名时避免覆盖已有不同名供应商
     if original_id != id && (providers_map.contains_key(id) || auth_map.contains_key(id)) {
@@ -760,7 +767,9 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
             }
         }
 
-        if api_key_mode == "env" {
+        if managed {
+            // 保留现有 models.json.apiKey（包括环境变量引用）。
+        } else if api_key_mode == "env" {
             if api_key.is_empty() {
                 prov_obj.remove("apiKey");
             } else {
@@ -800,7 +809,9 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
         .and_then(Value::as_str)
         == Some("oauth");
 
-    if api_key_mode == "env" {
+    if managed {
+        // 空输入是脱敏结果，不是删除授权。
+    } else if api_key_mode == "env" {
         if prev_is_oauth {
             if original_id != id {
                 if let Some(old) = prev_auth {
@@ -1047,6 +1058,15 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         .map(str::trim)
         .unwrap_or_default();
 
+    let managed_key = if provider_id == "tokendance" {
+        if !crate::commerce::official_gateway(base_url) {
+            return Err("TokenDance 密钥只能用于官方接口".into());
+        }
+        Some(crate::commerce::token_dance_key(&pi_agent_dir())?)
+    } else { None };
+    let api_key = managed_key.as_deref().unwrap_or(api_key);
+    let api_key_mode = if managed_key.is_some() { "key" } else { api_key_mode };
+
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let temp_dir = std::env::temp_dir().join(format!("pideck-nsh-probe-{}-{}", std::process::id(), seq));
     std::fs::create_dir_all(&temp_dir).map_err(|e| format!("创建探针临时目录失败：{e}"))?;
@@ -1221,6 +1241,15 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
     }
 
     let (success, model, snippet, error) = parse_probe_output(&stdout, &stderr);
+    // 专用授权的密钥不进入 UI；第三方 CLI 可能在错误或回复中回显请求内容。
+    if managed_key.is_some() {
+        return Ok(json!({
+            "success": success,
+            "latencyMs": latency_ms,
+            "model": model_id,
+            "error": (!success).then_some("TokenDance 测试失败，请检查授权、模型和网络"),
+        }));
+    }
     Ok(json!({
         "success": success,
         "latencyMs": latency_ms,
@@ -1243,6 +1272,30 @@ mod tests {
         fs::create_dir_all(&agent).unwrap();
         fs::create_dir_all(&state).unwrap();
         (agent, state, TempDirGuard(root))
+    }
+
+    #[test]
+    fn tokendance_model_edits_do_not_expose_or_erase_credentials() {
+        let (agent, state, _guard) = make_tmp("token-dance");
+        for from_auth in [true, false] {
+            let mut config = json!({"baseUrl":"https://tokendance.space/gateway/v1", "api":"openai-completions", "models":[{"id":"demo"}]});
+            let mut auth = json!({});
+            if from_auth { auth["tokendance"] = json!({"type":"api_key","key":"private-value"}); }
+            else { config["apiKey"] = json!("private-value"); }
+            write_json_atomic(&agent.join("auth.json"), &auth).unwrap();
+            write_json_atomic(&agent.join("models.json"), &json!({"providers":{"tokendance":config}})).unwrap();
+            let mut draft = get_in(&agent, &state)["providers"][0].clone();
+            assert_eq!(draft["apiKey"], "");
+            draft["models"][0]["name"] = json!("custom");
+            let response = save_provider_in(&agent, &state, &draft).unwrap();
+            assert!(!response.to_string().contains("private-value"));
+            assert_eq!(crate::commerce::token_dance_key(&agent).unwrap(), "private-value");
+            draft["id"] = json!("TokenDance");
+            assert!(save_provider_in(&agent, &state, &draft).is_err());
+            draft["id"] = json!("tokendance");
+            draft["baseUrl"] = json!("https://invalid.test/");
+            assert!(save_provider_in(&agent, &state, &draft).is_err());
+        }
     }
 
     #[test]

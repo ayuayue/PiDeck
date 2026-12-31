@@ -83,6 +83,7 @@ test("文件抽屉支持以默认编辑器打开、下拉临时切换编辑器�
   // 直接点击顶部「打开」按钮使用默认编辑器打开当前项目
   await app.press("label:以默认编辑器打开");
   await app.waitUntil(() => app.texts().some((t) => t.includes("已在 VS Code 中打开 Alpha")), { timeout: 3000 });
+  await app.press("label:关闭通知");
 
   // 展开下拉菜单，验证菜单右边界不越出窗口并临时使用 Cursor 打开
   await app.press("label:选择编辑器打开");
@@ -98,6 +99,7 @@ test("文件抽屉支持以默认编辑器打开、下拉临时切换编辑器�
   expect(app.texts()).toContain("IntelliJ IDEA");
   await app.press("Cursor");
   await app.waitUntil(() => app.texts().some((t) => t.includes("已在 Cursor 中打开 Alpha")), { timeout: 3000 });
+  await app.press("label:关闭通知");
 
   // 预览 README.md 后，顶部工具栏同样支持以编辑器打开当前文件
   await app.press("README.md");
@@ -114,6 +116,8 @@ test("文件抽屉支持以默认编辑器打开、下拉临时切换编辑器�
   await app.waitUntil(() => app.texts().some((t) => t.includes("已设为每次打开时选择编辑器")), { timeout: 3000 });
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.texts().includes("外部编辑器"));
+
+  await app.waitFor("id:app-notification", { state: "gone" });
 
   // 再次点击打开，弹出编辑器选择器，验证「在右侧文件抽屉中预览」与编辑器列表
   await app.press("label:以默认编辑器打开");
@@ -216,6 +220,9 @@ test("内置分屏编辑器支持从消息与文件抽屉打开、多标签切�
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.shows("text:README.md"), { timeout: 4000 });
 
+  await app.rightClick("text:README.md >> nth=0");
+  await app.waitFor("在分屏编辑器中打开");
+  await app.keyboard.press("escape");
   await app.press("text:README.md >> nth=0");
   await app.waitUntil(() => app.layout("id:split-editor-pane") !== null, { timeout: 4000 });
   // Markdown 默认打开渲染预览，支持一键切到源码编辑器再切回预览
@@ -228,6 +235,8 @@ test("内置分屏编辑器支持从消息与文件抽屉打开、多标签切�
   await app.waitUntil(() => app.layout("label:代码编辑器 README.md") !== null, { timeout: 3000 });
 
   // 从文件抽屉再打开一个源码文件，验证多标签切换与关闭分屏
+  if (app.shows("任务已完成")) await app.press("label:关闭通知 >> nth=0");
+  await app.waitFor("id:app-notification", { state: "gone" });
   await app.press("文件");
   await app.waitUntil(() => app.texts().includes("src"));
   await app.press("src");

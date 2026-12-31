@@ -18,6 +18,7 @@ export interface ProviderPreset {
   name: string;
   category: ProviderCategory;
   description: string;
+  recommendedSite?: string;
   baseUrl: string;
   api: string;
   apiKeyPlaceholder?: string;
@@ -43,7 +44,28 @@ export const PROVIDER_CATEGORIES: Array<{ id: ProviderCategory; label: string; d
   { id: "local", label: "本地引擎", desc: "运行在本机或局域网的推理服务" },
 ];
 
+export const TOKEN_DANCE: ProviderPreset = {
+  id: "tokendance",
+  name: "TokenDance",
+  category: "relay",
+  description: "词元跳动 · 浏览器授权、模型同步与充值",
+  baseUrl: "https://tokendance.space/gateway/v1",
+  api: "openai-completions",
+};
+
+const MAOMAO_SITE = "https://api.caoayu.eu.org";
+
 export const PROVIDER_PRESETS: ProviderPreset[] = [
+  {
+    id: "maomao-api",
+    name: "猫猫API",
+    category: "relay",
+    description: "作者自营 · OpenAI 兼容中转站",
+    recommendedSite: MAOMAO_SITE,
+    baseUrl: MAOMAO_SITE + "/v1",
+    api: "openai-completions",
+  },
+  TOKEN_DANCE,
   // 官方厂商
   {
     id: "openai",

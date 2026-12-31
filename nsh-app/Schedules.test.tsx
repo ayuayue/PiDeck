@@ -1,5 +1,8 @@
 import { e2eTest } from "./testing/e2e";
 import { copy as c } from "./ui/schedules";
+import { applyLanguage } from "./ui/i18n";
+
+applyLanguage("zh-CN");
 
 e2eTest("定时任务：选择项目和模型、保存、试跑、编辑与删除", async (d) => {
   await d.tap(c.title);

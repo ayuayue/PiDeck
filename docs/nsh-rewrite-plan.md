@@ -6,7 +6,7 @@
 
 ## 1. 结论
 
-用 NSH 0.11（Rust 宿主 + QuickJS TSX 引擎）重写 PiDeck 的桌面壳与系统层：
+用 NSH 0.12（Rust 宿主 + QuickJS TSX 引擎）重写 PiDeck 的桌面壳与系统层：
 
 - **界面**：NSH TSX（无 React/虚拟 DOM，signal 驱动原生视图）重写为 `nsh-app/ui/`，设计系统为 **Ink Workbench**（单色墨阶 + 可替换主题、透明墨线边框、白卡浮于画布、紧凑字号、静默界面）。
 - **系统能力**：Rust nshm（`ext/pideck-core`）承担文件、进程、Git、pi RPC 等，取代 Electron 主进程与 Node 原生模块。
@@ -139,7 +139,7 @@ nsh-app/
 
 ## 8. 当前进度（第一版 + 核心对话工作台 2.0 + 工作区与内容索引 + ACP/导入/单页设置）
 
-- **工具链**：NSH 0.11.0（`%LOCALAPPDATA%\nsh\bin`）；Rust 1.99.1（`D:\Rust\cargo\bin`）；VS Build Tools 可用。
+- **工具链**：NSH 0.12.0（`%LOCALAPPDATA%\nsh\bin`）；Rust 1.99.1（`D:\Rust\cargo\bin`）；VS Build Tools 可用。
 - **应用**：`nsh-app/`（id `com.ayuayue.pi-desktop`，默认 1440×900、最小 960×620）。
 - **pideck-core 路由**：`app.info`、`projects.list/add/remove/pin`、`projectGroups.create/update/delete`、`sessions.list/history/search/pin/byIds`、`index.status/rebuild`、`files.tree`、`files.read`、`git.status`、`git.diff`、`pi.status`、`chat.open/poll/state/send/abort/set_model/set_thinking/sync/close`。
 - **真实数据**：`%APPDATA%\PiDeck` → 6 个项目：Chat 120（扫描到 pi 新会话后 121）、pi-desktop-dev 1247、magpie-codebuddy-import 2、pbdeck 1、chat 13、chat-workspace 48。ACP 归档目录 `%APPDATA%\PiDeck\acp-sessions` 54 个 `.json`，索引后可只读恢复最近 ACP 会话。

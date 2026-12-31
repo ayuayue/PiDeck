@@ -53,6 +53,31 @@ test("自动补全不跨供应商套价、不混用日期版容量；同 ID 可�
   expect(saved.cost).toEqual(cost);
 });
 
+test("中转站推荐：猫猫API 排在首位，按分类和搜索过滤，配置不带入其他密钥", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("Alpha");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("label:关闭设置");
+  await app.press("label:设置分类 模型与供应商");
+  await app.waitFor("label:添加模型供应商");
+  await app.press("label:添加模型供应商");
+  const cat = "label:预设 猫猫API";
+  await app.waitFor(cat);
+  expect(app.layout(cat)!.y).toBeLessThan(app.layout("label:预设 TokenDance")!.y);
+  expect(app.layout("label:访问 猫猫API 官网")!.clipped).toBe(false);
+  await app.press("label:预设分类 官方厂商");
+  expect(app.shows(cat)).toBe(false);
+  await app.press("label:预设分类 聚合与中转");
+  await app.waitFor(cat);
+  await app.type("label:搜索供应商预设", "caoayu.eu.org");
+  expect(app.shows("label:预设 TokenDance")).toBe(false);
+  await app.press(cat);
+  await app.waitFor("label:接口地址输入");
+  expect(app.value("label:接口地址输入")).toBe("https://api.caoayu.eu.org/v1");
+  expect(app.value("label:API 密钥输入")).toBe("");
+  expect(app.shows("label:供应商 猫猫API")).toBe(false);
+});
+
 test("模型设置：默认偏好切换、预设添加供应商、模型能力编辑与连通性测试", async () => {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1280,

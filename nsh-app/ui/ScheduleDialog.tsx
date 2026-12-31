@@ -2,43 +2,18 @@ import { tr } from './i18n';
 import { cleanup, Scroll, signal, Text, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { dialogAnimation } from "./plugins/motion";
-import { ChevronRight, Clock, History, Pencil, Play, Plus, Trash2, X } from "nsh-icon-lucide";
+import { Clock, History, Pencil, Play, Plus, Trash2, X } from "nsh-icon-lucide";
 import { Icon } from "./icon";
 import { Action, ScheduleEditor } from "./ScheduleEditor";
 import { copy as c, frequency, stamp, type ScheduleAction, type ScheduledTask } from "./schedules";
-import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
+import { FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, tip } from "./widgets";
 
 type Props = { wb: Workbench; p: Palette };
 const row = { flexDirection: "row" as const, alignItems: "center" as const, gap: GAP.related };
 
-function scheduleFrequency(task: ScheduledTask): string {
-  const s = task.schedule;
-  if (s.kind === 'interval') return tr('每 %{minutes} 分钟', { minutes: s.minutes });
-  if (s.kind === 'once') return frequency(s);
-  const days = s.days.length === 7 ? tr(c.daily) : s.days.join() === '1,2,3,4,5' ? tr(c.weekdays)
-    : tr('每周 %{days}', { days: s.days.map((day) => tr(c.days[day])).join(', ') });
-  return `${days} ${s.time}`;
-}
-
-export function ScheduleEntry(props: Props) {
-  const { wb, p } = props;
-  const open = signal(false);
-  return (
-    <View style={{ paddingHorizontal: SPACE.md }}>
-      <View accessible focusable role="button" accessibilityLabel={tr(c.title)} onPress={() => open.set(true)}
-        style={{ ...row, height: CONTROL.md, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }} hoverStyle={{ backgroundColor: p.ashHover }}>
-        <Icon icon={Clock} size={15} style={{ color: p.slate }} />
-        <Text style={{ flex: 1, fontSize: TYPE.control, fontFamily: FONT_SANS, fontWeight: 500, color: p.charcoal }}>{tr(c.title)}</Text>
-        <Icon icon={ChevronRight} size={14} style={{ color: p.graphite }} />
-      </View>
-      <If when={open()}>{() => <ScheduleDialog wb={wb} p={p} close={() => open.set(false)} />}</If>
-    </View>
-  );
-}
-
-function ScheduleDialog(props: Props & { close: () => void }) {
+export function ScheduleDialog(props: Props & { close: () => void }) {
   const { wb, p } = props;
   const tasks = signal<ScheduledTask[]>([]);
   const editing = signal<ScheduledTask | "new" | null>(null);
@@ -128,7 +103,7 @@ function ScheduleDialog(props: Props & { close: () => void }) {
                       </View>
                       <Text tooltip={tip(p, target())} style={{ ...hint, color: p.charcoal, numberOfLines: 1 }}>{target()}</Text>
                       <View style={row}>
-                        <Text style={{ ...hint, flex: 1 }}>{scheduleFrequency(t())}{t().nextAt ? `   ·   ${tr(c.next)} ${stamp(t().nextAt!)}` : ""}</Text>
+                        <Text style={{ ...hint, flex: 1 }}>{frequency(t().schedule)}{t().nextAt ? `   ·   ${tr(c.next)} ${stamp(t().nextAt!)}` : ""}</Text>
                         <If when={!!t().history.length && !t().running}>
                           <Text style={{ ...hint, color: t().history[0]?.ok ? p.success : p.danger }}>{tr(t().history[0]?.ok ? c.success : c.error)}</Text>
                         </If>

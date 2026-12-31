@@ -4,11 +4,13 @@ import { Input, Popover } from "nsh/base";
 import { Icon } from "./icon";
 import {
   Brain,
+  Cat,
   Check,
   ChevronDown,
   ChevronRight,
   CircleAlert,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Image as ImageIcon,
@@ -36,6 +38,7 @@ import {
   API_PROTOCOLS,
   PROVIDER_CATEGORIES,
   PROVIDER_PRESETS,
+  TOKEN_DANCE,
   apiProtocolShort,
   fetchProviderRemoteModels,
   findProviderPreset,
@@ -47,10 +50,11 @@ import {
   type ProviderCategory,
   type ProviderPreset,
 } from "./modelPresets";
+import { TokenDancePanel } from "./Commerce";
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
 import { clampLevel, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -279,7 +283,7 @@ function providerStatusMeta(prov: ModelConfigProvider, p: Palette): { label: str
   if (prov.apiKeyMode === "env" && prov.apiKey) {
     return { label: "环境变量", color: p.info, bg: "rgba(29,78,216,0.09)" };
   }
-  if (prov.apiKey) {
+  if (prov.apiKey || (prov.id === TOKEN_DANCE.id && prov.apiKeySource !== "none")) {
     return { label: "已配置", color: p.success, bg: p.successBg };
   }
   if (preset?.localNoKey) {
@@ -358,10 +362,11 @@ export function ModelSettingsSection(props: {
     }
     return known;
   });
+  const tokenDance = () => !!api.commerce && (draft()?.originalId || draft()?.id) === TOKEN_DANCE.id;
   const isDirty = computed(() => {
     const cur = draft();
     if (!cur) return false;
-    if (cur.isNew) return true;
+    if (cur.isNew) return !tokenDance();
     return draftFingerprint(cur) !== savedFingerprint();
   });
 
@@ -489,7 +494,7 @@ export function ModelSettingsSection(props: {
     savedFingerprint.set("");
     advancedOpen.set(preset.id === "custom");
     resetEditorTransient();
-    setTimeout(() => apiKeyInputRef?.focus(), 20);
+    if (!tokenDance()) setTimeout(() => apiKeyInputRef?.focus(), 20);
   }
 
   function openAddGallery() {
@@ -1208,6 +1213,9 @@ export function ModelSettingsSection(props: {
                   {tr("添加供应商")}
                 </Text>
               </View>
+              <If when={!!api.commerce && !existingProviderIds().has(TOKEN_DANCE.id)}>
+                <Btn p={p} small tone="ghost" label="接入 TokenDance" onPress={() => startAddPreset(TOKEN_DANCE)} />
+              </If>
               <If when={providers().length >= 5}>
                 <View
                   style={{
@@ -1443,6 +1451,26 @@ export function ModelSettingsSection(props: {
                         {(preset) => {
                           const configured = () =>
                             preset().id !== "custom" && existingProviderIds().has(preset().id.toLowerCase());
+                          const site = preset().recommendedSite;
+                          if (site) return (
+                            <View style={{ width: "100%", flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: GAP.group,
+                              padding: SPACE.md, borderRadius: RADIUS.panel, borderWidth: 1, borderColor: p.brandBorder, backgroundColor: p.brandSoft }}>
+                              <Icon icon={Cat} size={TYPE.heading} style={{ color: p.brand }} />
+                              <View style={{ flex: 1, minWidth: 176, gap: GAP.tight }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                                  <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.inkStrong }}>{preset().name}</Text>
+                                  <Text style={{ fontSize: TYPE.micro, fontWeight: 600, color: p.brand }}>中转站推荐</Text>
+                                </View>
+                                <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{preset().description}</Text>
+                              </View>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                                <Btn p={p} small icon={ExternalLink} label="官网" accessibilityLabel={`访问 ${preset().name} 官网`}
+                                  onPress={() => void wb.openFileLink(site)} />
+                                <Btn p={p} small label={configured() ? "查看配置" : "开始配置"} accessibilityLabel={`预设 ${preset().name}`}
+                                  onPress={() => startAddPreset(preset())} />
+                              </View>
+                            </View>
+                          );
                           return (
                             <View
                               role="button"
@@ -1626,6 +1654,7 @@ export function ModelSettingsSection(props: {
                         </If>
                       </If>
 
+                      <If when={!tokenDance() || !cur().isNew}>
                       <Btn
                         p={p}
                         small
@@ -1636,12 +1665,22 @@ export function ModelSettingsSection(props: {
                         accessibilityLabel={tr("保存供应商配置")}
                         onPress={() => void saveCurrentProvider()}
                       />
+                      </If>
                     </View>
 
                     {/* 滚动编辑区 */}
                     <Scroll style={{ flex: 1, minHeight: 0 }}>
                       <View style={{ padding: SPACE.xl, gap: GAP.section }}>
+                        <If when={tokenDance()}>
+                          {() => <TokenDancePanel p={p} api={api.commerce!} connected={cur().apiKeySource !== "none"} dirty={isDirty()}
+                            onInstalled={(count) => {
+                              props.onNotice(`已同步 TokenDance · ${count} 个模型`);
+                              void wb.syncModelCatalog({ silent: true });
+                              void loadConfig(TOKEN_DANCE.id);
+                            }} />}
+                        </If>
                         {/* 1. 连接与凭据 */}
+                        <If when={!tokenDance()}>
                         <View
                           style={{
                             backgroundColor: p.paper,
@@ -1988,7 +2027,9 @@ export function ModelSettingsSection(props: {
                           </View>
                         </View>
 
+                        </If>
                         {/* 2. 模型列表管理 */}
+                        <If when={!tokenDance() || !cur().isNew}>
                         <View style={{ gap: GAP.block }}>
                           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.group }}>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
@@ -2016,6 +2057,7 @@ export function ModelSettingsSection(props: {
                             </View>
 
                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                              <If when={!tokenDance()}>
                               <Btn
                                 p={p}
                                 small
@@ -2025,6 +2067,7 @@ export function ModelSettingsSection(props: {
                                 accessibilityLabel="从接口拉取模型列表"
                                 onPress={() => void fetchRemoteModels()}
                               />
+                              </If>
                               <If when={missingPresetModels().length > 0}>
                                 <Btn
                                   p={p}
@@ -2910,6 +2953,7 @@ export function ModelSettingsSection(props: {
                             </View>
                           </If>
                         </View>
+                        </If>
                       </View>
                     </Scroll>
                   </View>

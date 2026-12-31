@@ -41,7 +41,7 @@ fn run_in(
         return Err("定时任务必须指定模型 provider 和 modelId".into());
     }
     let command = make_prompt(&json!({"message": prompt}), None)?;
-    let session = Session(spawn_engine(project_id, cwd, None, settings, state_dir)?);
+    let session = Session(spawn_engine(project_id, cwd, None, settings, state_dir, false)?);
     let engine = &session.0;
     let deadline = Instant::now() + timeout;
     let request = |cmd, seconds| {

@@ -1,8 +1,8 @@
-import { tr } from './i18n';
-import { cleanup, computed, Image, keymap, List, Scroll, signal, Text, View, type ImageAsset, type InputRef } from "nsh";
+import { displayLanguage, tr } from "./i18n";
+import { cleanup, computed, effect, Image, keymap, List, Scroll, signal, Text, View, type ImageAsset, type InputRef, type ListRef } from "nsh";
 import { Input, Popover, Slider, Switch } from "nsh/base";
 import { Icon } from "./icon";
-import { Check, ChevronDown, ChevronUp, Layers, Lightbulb, Search, Settings, Star, X } from "nsh-icon-lucide";
+import { Brain, Check, ChevronDown, ChevronUp, Layers, Search, Settings, Star, X } from "nsh-icon-lucide";
 import acpLogo from "../assets/brands/acp.svg";
 import anthropicLogo from "../assets/brands/anthropic.svg";
 import antigravityLogo from "../assets/brands/antigravity.svg";
@@ -30,7 +30,7 @@ import qwenLogo from "../assets/brands/qwen.svg";
 import type { AcpConfigOption, AcpConfigOptionValue, AcpModelRate, ModelInfo } from "./api";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
-import { GAP, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { BRIGHT_WHITE, CONTROL, GAP, LAYOUT, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -125,6 +125,8 @@ function modelLogo(value: string): ImageAsset | undefined {
   return undefined;
 }
 
+const LETTER_MARK_COLORS = [BRIGHT_WHITE.info, BRIGHT_WHITE.success, BRIGHT_WHITE.brandHover, BRIGHT_WHITE.warning];
+
 export function providerMark(provider: string, modelId = "", name = ""): ProviderMark {
   const key = provider.trim().toLowerCase();
   const brand = Object.hasOwn(PROVIDER_LOGOS, key) ? PROVIDER_LOGOS[key] : undefined;
@@ -135,8 +137,8 @@ export function providerMark(provider: string, modelId = "", name = ""): Provide
   return {
     logo,
     letter: logo ? "" : letter,
-    color: "#4b525c",
-    onColor: "#f7f6f2",
+    color: LETTER_MARK_COLORS[(letter.charCodeAt(0) + (letter.charCodeAt(1) || 0)) % LETTER_MARK_COLORS.length],
+    onColor: BRIGHT_WHITE.paper,
     acp,
   };
 }
@@ -191,6 +193,10 @@ export function shortAcpOptionLabel(name: string, max = 16): string {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
+function thinkingLabel(label: string): string {
+  return label === "关闭" && displayLanguage() === "en" ? "Off" : tr(label);
+}
+
 function acpThinkingLabel(item: AcpConfigOptionValue): string {
   const key = item.value.trim().toLowerCase();
   const normalizedName = item.name.trim().toLowerCase();
@@ -201,7 +207,7 @@ function acpThinkingLabel(item: AcpConfigOptionValue): string {
       normalizedName === key ||
       /^(off|none|minimal|low|medium|high|xhigh|extra high|max)$/.test(normalizedName))
   ) {
-    return tr(mapped);
+    return thinkingLabel(mapped);
   }
   return item.name || item.value;
 }
@@ -218,7 +224,7 @@ export function thinkingOptions(wb: Workbench) {
   }
   const all = wb.thinkingLevels();
   const levels = supportedLevels(wb.chat.model(), all.length ? all : undefined);
-  return THINKING_LEVELS.filter((item) => levels.includes(item.level)).map((item) => ({ ...item, label: tr(item.label), hint: tr(item.hint) }));
+  return THINKING_LEVELS.filter((item) => levels.includes(item.level)).map((item) => ({ ...item, label: thinkingLabel(item.label), hint: tr(item.hint) }));
 }
 
 export function thinkingSliderIndex(level: string, levels: { level: string }[]): number {
@@ -397,21 +403,16 @@ export function ModelPickerPanel(props: {
   const flatModels = computed(() => sections().flatMap((section) => section.items));
   const favoriteSet = computed(() => new Set(wb.favoriteModels()));
 
-  const selectedKey = () => {
+  const isCurrent = (model: ModelInfo) => {
     const current = wb.chat.model();
-    return current ? modelFavoriteKey(current.provider, current.id) : "";
+    return current?.provider === model.provider && current.id === model.id;
   };
-  const selectedIndex = () => {
-    const key = selectedKey();
-    if (!key) return 0;
-    const index = flatModels().findIndex((model) => modelFavoriteKey(model.provider, model.id) === key);
-    return Math.max(0, index);
-  };
+  const selectedIndex = computed(() => flatModels().findIndex(isCurrent));
   const resolvedActiveIndex = () => {
     const list = flatModels();
     if (list.length === 0) return 0;
     const index = activeIndex();
-    if (index === null) return Math.min(selectedIndex(), list.length - 1);
+    if (index === null) return Math.max(0, selectedIndex());
     return Math.min(Math.max(0, index), list.length - 1);
   };
 
@@ -620,8 +621,15 @@ export function ModelPickerPanel(props: {
             <Scroll style={{ maxHeight: props.maxListHeight ?? 300 }}>
               <View style={{ padding: SPACE.xs, gap: GAP.group }}>
                 <Each of={sections()} key={(section) => section.id}>
-                  {(section) => (
-                    <View style={{ gap: GAP.tight }}>
+                  {(section) => {
+                    let list: ListRef | undefined;
+                    // 各组共用外层滚动区，只有命中的组能定位；ACP 的当前模型可能晚于列表到达。
+                    const target = computed(() => activeIndex() === null ? section().items.findIndex(isCurrent) : -1);
+                    effect(() => {
+                      const index = target();
+                      if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+                    });
+                    return <View style={{ gap: GAP.tight }}>
                       <View
                         style={{
                           flexDirection: "row",
@@ -667,24 +675,13 @@ export function ModelPickerPanel(props: {
                         keyExtractor={(model) => modelFavoriteKey(model.provider, model.id)}
                         viewport="parent"
                         estimatedItemSize={43}
-                        initialScrollIndex={(() => {
-                          if (query().trim()) return 0;
-                          const key = selectedKey();
-                          if (!key) return 0;
-                          const index = section().items.findIndex(
-                            (model) => modelFavoriteKey(model.provider, model.id) === key,
-                          );
-                          return Math.max(0, index);
-                        })()}
+                        ref={(ref) => { list = ref; }}
                         contentStyle={{ gap: GAP.tight }}
                       >
                         {(model) => {
                           const key = () => modelFavoriteKey(model().provider, model().id);
                           const isFav = () => favoriteSet().has(key());
-                          const isSelected = () =>
-                            !!wb.chat.model() &&
-                            wb.chat.model()?.provider === model().provider &&
-                            wb.chat.model()?.id === model().id;
+                          const isSelected = () => isCurrent(model());
                           const isActive = () => {
                             const list = flatModels();
                             const cur = list[Math.min(resolvedActiveIndex(), Math.max(0, list.length - 1))];
@@ -800,8 +797,8 @@ export function ModelPickerPanel(props: {
                           );
                         }}
                       </List>
-                    </View>
-                  )}
+                    </View>;
+                  }}
                 </Each>
               </View>
             </Scroll>
@@ -985,7 +982,7 @@ export function ProviderBadge(props: { provider: string; modelId?: string; name?
       <If when={!!mark().logo} else={
         <Text
           style={{
-            fontSize: mark().letter.length > 1 ? Math.max(7, size * 0.38) : Math.max(9, size * 0.52),
+            fontSize: mark().letter.length > 1 ? Math.max(8, size * 0.46) : Math.max(10, size * 0.58),
             lineHeight: size,
             fontWeight: 700,
             color: mark().onColor,
@@ -1001,186 +998,105 @@ export function ProviderBadge(props: { provider: string; modelId?: string; name?
   );
 }
 
-export function ThinkingPanel(props: { wb: Workbench; p: Palette }) {
-  const wb = props.wb;
-  const p = props.p;
-  const current = wb.chat.thinkingLevel;
+export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
+  const { wb, p } = props;
+  const open = signal(false);
   const items = computed(() => thinkingOptions(wb));
-  const resolvedCurrent = () => {
-    const raw = current();
-    if (raw) return raw;
-    if (wb.usesAcp()) {
-      const opt = findAcpThoughtOption(wb.chat.configOptions());
-      return opt ? String(opt.currentValue ?? "") : "";
-    }
-    return "high";
-  };
-  const index = () => thinkingSliderIndex(resolvedCurrent(), items());
-  const active = () => items()[index()] ?? items()[0];
-  const progress = () => index() / Math.max(1, items().length - 1);
+  const current = () => wb.chat.thinkingLevel() || (wb.usesAcp()
+    ? String(findAcpThoughtOption(wb.chat.configOptions())?.currentValue ?? "") : "high");
+  const index = () => thinkingSliderIndex(current(), items());
+  const active = () => items()[index()];
+  const tone = () => active()?.level === "off" ? p.graphite : p.thinking;
   const apply = (next: number) => {
-    const list = items();
-    const item = list[Math.max(0, Math.min(list.length - 1, Math.round(next)))];
-    if (item && item.level !== resolvedCurrent()) void wb.setThinking(item.level);
+    const item = items()[next];
+    if (item && item.level !== current()) void wb.setThinking(item.level);
   };
+  const row = { flexDirection: "row", alignItems: "center" } as const;
+  const count = () => Math.max(1, items().length);
+  // 原生 Slider 的两端落在首尾标签中心，轨道、刻度与文字共用等分列。
+  const inset = () => `${50 / count()}%` as const;
+  const strength = () => index() / Math.max(1, count() - 1);
   return (
-    <View style={{ width: "100%", padding: SPACE.md, gap: GAP.group }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-        <Icon icon={Lightbulb} size={14} style={{ color: p.graphite, flexShrink: 0 }} />
-        <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-          <Text style={{ fontSize: 13, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+    <Popover open={open()} placement="top" align="start" offset={SPACE.sm} margin={SPACE.md}
+      closeOnEscape closeOnPressOutside onOpenChange={({ open: next }) => open.set(next)}
+      popupStyle={{ width: LAYOUT.actionMin + SPACE.xl, backgroundColor: p.paper, borderWidth: 1,
+        borderColor: p.hairlineStrong, borderRadius: RADIUS.panel, borderCurve: "continuous", boxShadow: p.shadowPopover }}
+      trigger={
+        <View role="button" accessible focusable accessibilityLabel={tr("切换思考强度")}
+          tooltip={tip(p, tr("思考强度 · %{level}", { level: active()?.label || current() }))}
+          style={{ ...row, height: CONTROL.sm, gap: GAP.tight, paddingHorizontal: SPACE.xs, borderRadius: RADIUS.control,
+            backgroundColor: open() ? p.thinkingBg : "transparent", ...EASE_OUT }}
+          hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
+          <Icon icon={Brain} size={TYPE.body} style={{ color: tone(), flexShrink: 0 }} />
+          <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: open() ? tone() : p.slate,
+            fontFamily: FONT_SANS, maxWidth: CONTROL.lg * 2, numberOfLines: 1 }}>
+            {active()?.label || current()}
+          </Text>
+          <Icon icon={open() ? ChevronUp : ChevronDown} size={TYPE.micro} style={{ color: p.mist, flexShrink: 0 }} />
+        </View>
+      }>
+      <View style={{ padding: SPACE.md, gap: GAP.group }}>
+        <View style={{ ...row, gap: GAP.related }}>
+          <Icon icon={Brain} size={TYPE.title} style={{ color: tone(), flexShrink: 0 }} />
+          <Text style={{ fontSize: TYPE.control, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS,
+            flexShrink: 1, numberOfLines: 1 }}>
             {active() ? `${active().label} · ${active().level}` : tr("思考强度")}
           </Text>
-          <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-            {active()?.hint ?? ""}
-          </Text>
+          <Text style={{ flex: 1, textAlign: "right", fontSize: TYPE.caption, color: p.graphite,
+            fontFamily: FONT_SANS, numberOfLines: 1 }}>{active()?.hint ?? ""}</Text>
         </View>
-      </View>
-      <View style={{ position: "relative", height: 16, justifyContent: "center" }}>
-        <Slider
-          accessibilityLabel={tr("思考强度")}
-          min={0}
-          max={Math.max(1, items().length - 1)}
-          step={1}
-          value={index()}
-          disabled={items().length < 2}
-          onChange={({ value }) => apply(typeof value === "number" ? value : value[0])}
-          style={{ width: "100%" }}
-          trackClass="h-4 justify-center"
-          indicatorStyle={{ height: 10, borderRadius: 999, backgroundColor: p.ashActive }}
-          rangeStyle={{
-            borderRadius: 999,
-            backgroundImage: `linear-gradient(90deg, ${p.success}, color-mix(in srgb, ${p.success}, ${p.info} ${Math.round(progress() * 100)}%))`,
-          }}
-          thumbStyle={{
-            width: 16,
-            height: 16,
-            borderRadius: 8,
-            backgroundColor: p.paper,
-            borderWidth: 2,
-            borderColor: p.accent,
-            boxShadow: p.shadowCard,
-          }}
-        />
-      </View>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: GAP.related }}>
-        <Each of={items()} key={(item) => item.level}>
-          {(item, i) => (
-            <View
-              role="button"
-              accessible
-              accessibilityLabel={`${item().label}（${item().level}）`}
-              onPress={() => apply(i())}
-              style={{
-                flex: 1,
-                height: 22,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 10,
-                  lineHeight: 13,
-                  fontWeight: i() === index() ? 650 : 450,
-                  color: i() === index() ? p.inkStrong : p.mist,
-                  fontFamily: FONT_SANS,
-                }}
-              >
-                {item().label}
-              </Text>
+        <If when={items().length > 1}>
+          <View style={{ gap: GAP.tight }}>
+            <View style={{ height: CONTROL.md, justifyContent: "center" }}>
+              <View style={{ position: "absolute", left: 0, right: 0, height: SPACE.xl, justifyContent: "center",
+                backgroundColor: p.ashHover, borderRadius: RADIUS.control, overflow: "hidden", pointerEvents: "none" }}>
+                <View style={{ position: "absolute", left: 0, height: "100%", width: `${(index() + 0.5) * 100 / count()}%`,
+                  backgroundImage: `linear-gradient(90deg, ${p.thinkingBg}, color-mix(in srgb, ${tone()} ${Math.round(24 + strength() * 56)}%, ${p.paper}))`,
+                  opacity: active()?.level === "off" ? 0 : 1, ...EASE_OUT }} />
+                <View style={row}>
+                  <Each of={items()} key={item => item.level}>
+                    {(_, i) => (
+                      <View style={{ flex: 1, alignItems: "center" }}>
+                        <View style={{ width: SPACE.xs, height: SPACE.xs,
+                          borderRadius: RADIUS.pill, backgroundColor: i() < index() ? p.thinking : p.mist }} />
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </View>
+              <View style={{ marginHorizontal: inset() }}>
+                <Slider accessibilityLabel={tr("思考强度")} min={0} max={count() - 1} step={1} value={index()}
+                  onChange={({ value }) => apply(typeof value === "number" ? value : value[0])}
+                  style={{ width: "100%" }} trackStyle={{ height: CONTROL.md, justifyContent: "center" }}
+                  indicatorStyle={{ height: SPACE.xl, backgroundColor: "transparent" }}
+                  rangeStyle={{ backgroundColor: "transparent" }}
+                  thumbStyle={{ width: SPACE.lg, height: CONTROL.sm, borderRadius: RADIUS.xs, backgroundColor: p.paper,
+                    borderWidth: 1, borderColor: tone(), boxShadow: p.shadowSegment }}
+                  renderThumb={() => (
+                    <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+                      <View style={{ width: 2, height: SPACE.md, borderRadius: RADIUS.pill, backgroundColor: tone() }} />
+                    </View>
+                  )} />
+              </View>
             </View>
-          )}
-        </Each>
+            <View style={row}>
+              <Each of={items()} key={item => item.level}>
+                {(item, i) => (
+                  <View role="button" accessible focusable accessibilityLabel={`${item().label}（${item().level}）`}
+                    onPress={() => apply(i())} hoverStyle={{ backgroundColor: p.ashHover }}
+                    style={{ flex: 1, minWidth: 0, height: CONTROL.sm, alignItems: "center", justifyContent: "center",
+                      borderRadius: RADIUS.control, ...EASE_OUT }}>
+                    <Text style={{ fontSize: TYPE.caption, fontWeight: i() === index() ? 650 : 450,
+                      color: i() === index() ? tone() : p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
+                      {item().label}
+                    </Text>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </View>
+        </If>
       </View>
-    </View>
-  );
-}
-
-export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
-  const wb = props.wb;
-  const p = props.p;
-  const open = signal(false);
-  const current = wb.chat.thinkingLevel;
-
-  const levels = computed(() => thinkingOptions(wb));
-
-  return (
-    <Popover
-      open={open()}
-      placement="top"
-      align="start"
-      offset={SPACE.sm}
-      margin={SPACE.md}
-      closeOnEscape
-      closeOnPressOutside
-      onOpenChange={({ open: next }) => open.set(next)}
-      popupStyle={{
-        width: 280,
-        backgroundColor: p.paper,
-        borderWidth: 1,
-        borderColor: p.hairlineStrong,
-        borderRadius: 12,
-        borderCurve: "continuous",
-        boxShadow: p.shadowPopover,
-        overflow: "hidden",
-      }}
-      trigger={
-        <View
-          role="button"
-          accessible
-          accessibilityLabel={tr("切换思考强度")}
-          tooltip={tip(p, tr("思考强度"))}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: GAP.tight,
-            paddingHorizontal: SPACE.xs,
-            paddingVertical: SPACE.xs,
-            borderRadius: 8,
-            borderCurve: "continuous",
-            backgroundColor: open() ? p.ashActive : "transparent",
-            ...EASE_OUT,
-          }}
-          hoverStyle={{ backgroundColor: p.ashHover }}
-          activeStyle={{ backgroundColor: p.ashActive }}
-        >
-          <Icon icon={Lightbulb} size={12.5} style={{ color: open() ? p.thinking : p.graphite, flexShrink: 0 }} />
-          {() => {
-            const items = levels();
-            const raw =
-              current() ||
-              (wb.usesAcp()
-                ? String(findAcpThoughtOption(wb.chat.configOptions())?.currentValue ?? "")
-                : "high");
-            const index = thinkingSliderIndex(raw, items);
-            const active = items[index] ?? items[0];
-            return (
-              <Text
-                style={{
-                  fontSize: 12,
-                  lineHeight: 16,
-                  fontWeight: 500,
-                  color: open() ? p.inkStrong : p.slate,
-                  fontFamily: FONT_SANS,
-                }}
-              >
-                {active?.label || raw || "high"}
-              </Text>
-            );
-          }}
-          <Icon
-            icon={open() ? ChevronUp : ChevronDown}
-            size={11}
-            style={{
-              color: p.mist,
-              flexShrink: 0,
-            }}
-          />
-        </View>
-      }
-    >
-      <ThinkingPanel wb={wb} p={p} />
     </Popover>
   );
 }

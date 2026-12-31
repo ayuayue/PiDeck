@@ -1,6 +1,7 @@
 import { TextView } from "nsh/base";
 import { expect, test } from "nsh/test";
 import {
+  createStreamingFileLinker,
   decodePideckFileUrl,
   encodePideckFileUrl,
   extractMarkdownImages,
@@ -9,6 +10,19 @@ import {
   linkifyLocalFilePaths,
   parseFileLinkTarget,
 } from "./ui/fileLinks";
+
+test("流式链接逐段追加、修订和收尾与整篇扫描一致，跨行保留围栏状态", () => {
+  const linkify = createStreamingFileLinker();
+  let text = "";
+  for (const chunk of ["src/a.", "ts:3\r\n``", "``ts\ninside.ts\n", "```\n~~~\n", "````", "extra\nstill.ts\n", "`````\n`file", ".md`\nREADME", ".md"]) {
+    text += chunk;
+    expect(linkify(text, true)).toBe(linkifyLocalFilePaths(text));
+  }
+  for (const revised of ["~~~\ninner.ts\n", "new.ts", "", "a.ts\nb.md"]) {
+    expect(linkify(revised, true)).toBe(linkifyLocalFilePaths(revised));
+  }
+  expect(linkify("a.ts\nb.md:5", false)).toBe(linkifyLocalFilePaths("a.ts\nb.md:5"));
+});
 
 /** 用 NSH 自己的 Markdown 解析器检查链接实际目的地，而非只检查字符串前缀。 */
 function destinations(markdown: string) {

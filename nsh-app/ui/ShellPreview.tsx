@@ -12,6 +12,7 @@ import type {
   ChatEvent,
   ChatOpenResponse,
   ChatPollResponse,
+  ComputerState,
   ChatRuntime,
   ChatRuntimesResponse,
   ChatState,
@@ -192,6 +193,8 @@ const sessionContent: Record<string, string> = {
 const historyByFile: Record<string, HistoryResponse> = {
   "C:\\sessions\\s1.jsonl": {
     sessionId: "s1",
+    stats: { contextTokens: 40960, contextWindow: 128000, inputTokens: 8000, outputTokens: 2000,
+      cacheRead: 92000, cacheWrite: 0, cacheHitPercent: 92, cost: 0.36, ttftMs: 420, totalMs: 4420, tps: 86.5 },
     todos: [
       { id: "1", status: "completed", text: "补齐会话时间线" },
       { id: "2", status: "running", text: "接入文件抽屉" },
@@ -532,6 +535,7 @@ let liveState: ChatState = {
 // 夹具里的后台运行时：用于验证切换会话后 Agent 继续运行、活动面板与定向关闭。
 let fixtureActiveRuntimeId: number | null = null;
 let fixtureActiveProjectId = "";
+let fixtureComputer: ComputerState = { enabled: false };
 let fixtureBackgroundRuntime: ChatRuntime | null = null;
 let fixtureBackgroundPollTicks = 0;
 let fixtureBackgroundSettled = false;
@@ -1161,7 +1165,86 @@ function fixtureExternalWrite(projectId: string, rawFile: string, content: strin
   };
 }
 
+const resources: Record<import("./api").PiResourceKind, import("./api").PiResource[]> = {
+  mcp: ["browser", "docs", "local-files"].map((id, i) => ({ id, name: id, detail: i === 1 ? "HTTP" : "stdio", enabled: i !== 2 })),
+  extensions: [
+    { id: "extensions/review/index.ts", name: "review", detail: "extensions/review/index.ts", enabled: true },
+    { id: "package:npm:pi-tools", name: "npm:pi-tools", detail: "Pi 包 · 已安装 · v1.0.0", identity: "npm:pi-tools", installed: true, updatable: true, enabled: true, package: true },
+  ],
+  skills: ["code-review", "project-conventions-for-a-very-long-local-workspace-name", "testing"].map(name => ({ id: "skills/" + name + "/SKILL.md", name, detail: "skills/" + name + "/SKILL.md", enabled: true })),
+  prompts: [{ id: "prompts/review.md", name: "review", detail: "prompts/review.md", enabled: true }],
+};
+const resourceBodies = new Map<string, string>();
+let fixtureBalance = 12.5;
+const fixtureOrders = new Map<string, { amount: number; paid: boolean }>();
+let fixtureTicket = 0;
+function fixturePayment(amount = 0) {
+  const ticket = String(++fixtureTicket);
+  fixtureOrders.set(ticket, { amount, paid: false });
+  return { ticket, status: "pending", qr: FIXTURE_PNG_DATA_URL, canOpen: true };
+}
+async function fixtureInstall() {
+  if (!fixtureModelProviders.some((item) => item.id === "tokendance")) {
+    fixtureModelProviders.push({ id: "tokendance", source: "both", apiKeySource: "auth", apiKeyMode: "key",
+      apiKey: "", api: "openai-completions", authType: "api_key", baseUrl: "https://tokendance.space/gateway/v1",
+      headers: {}, models: [{ ...fixtureModelProviders[0].models[0], id: "td-demo", name: "TokenDance Demo" }], discoveredModels: [] });
+  }
+  return { count: 1 };
+}
+
 const api: PideckApi = {
+  commerce: {
+    start: async (manual) => ({ flow: manual ? "manual" : "auto" }),
+    finish: async (flow, code) => {
+      if (flow === "manual" && code !== "demo") throw new Error("授权码无效");
+      return fixtureInstall();
+    },
+    cancel: async () => {}, install: fixtureInstall, sync: fixtureInstall,
+    balance: async () => ({ balance: fixtureBalance }),
+    account: async () => ({ mask: "••••1234", account: "fixture" }),
+    create: async (_, amount) => fixturePayment(amount), watcha: async () => fixturePayment(),
+    status: async (ticket) => ({ status: fixtureOrders.get(ticket)?.paid ? "paid" : "pending" }),
+    open: async (ticket) => {
+      const payment = fixtureOrders.get(ticket);
+      if (payment && !payment.paid) { payment.paid = true; fixtureBalance += payment.amount; }
+    },
+    close: async (ticket) => { fixtureOrders.delete(ticket); },
+  },
+  searchPiMarket: async q => ({ packages: [
+    ["pi-mcp-adapter", "nicoperme", "7.0.1", "MCP (Model Context Protocol) adapter extension for Pi coding agent"],
+    ["pi-tools", "example", "1.1.0", "File search, navigation and workspace tools for Pi"],
+    ["pi-web-access", "nicoperme", "0.9.0", "Search the web, fetch URLs and inspect GitHub repositories."],
+    ["@example/long-package-name-for-review-and-workflow-automation", "example", "0.2.0", "Code review and project automation"],
+  ].filter(entry => entry.join(" ").includes(q)).map(([name, publisher, version, description], i) => ({
+    name, publisher, version, description, downloads: 3280000 / (i + 1), source: "npm:" + name,
+  })) }),
+  piPackage: async ({ source, action }) => {
+    const rows = resources.extensions;
+    const index = rows.findIndex(row => row.name === source);
+    if (action === "install") rows.push({ id: "package:" + source, name: source, identity: source, detail: "Pi 包 · 已安装", enabled: true, package: true, installed: true, updatable: true });
+    if (action === "remove") rows.splice(index, 1);
+    if (action === "update") rows[index] = { ...rows[index], detail: "Pi 包 · 已安装 · v1.1.0" };
+    return { items: [...rows], version: "1" };
+  },
+  piResources: async ({ kind, action, id = "", enabled, content = "" }) => {
+    const rows = resources[kind];
+    const index = rows.findIndex(row => row.id === id);
+    if (action === "read") return { content: resourceBodies.get(id) ?? (kind === "mcp" ? '{"url":"https://example.com/mcp"}' : "Review $ARGUMENTS"), revision: "1" };
+    if (action === "toggle") rows[index] = { ...rows[index], enabled };
+    if (action === "remove") rows.splice(index, 1);
+    if (action === "add" || action === "edit") {
+      if (kind === "mcp") {
+        const server = JSON.parse(content);
+        if (!server.url && !server.command) throw new Error("请填写 command 或 HTTP(S) url");
+      }
+      if (action === "add") {
+        if (index >= 0) throw new Error("名称已存在");
+        rows.push({ id, name: id, detail: kind === "mcp" ? (JSON.parse(content).url ? "HTTP" : "stdio") : kind, ...(kind === "extensions" ? { reference: true } : { enabled: true }) });
+      }
+      resourceBodies.set(id, content);
+    }
+    return { items: [...rows], version: "1" };
+  },
   memory: fixtureMemory,
   schedules: fixtureSchedules,
   projectWatch: async () => ({ ...fixtureWatch }),
@@ -1345,6 +1428,7 @@ const api: PideckApi = {
     if (typeof patch.piWslDistro === "string") fixturePrefs.piWslDistro = patch.piWslDistro.trim();
     if (typeof patch.piWslExecutablePath === "string") fixturePrefs.piWslExecutablePath = patch.piWslExecutablePath.trim();
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
+    if (typeof patch.composerMetric === "string") fixturePrefs.composerMetric = patch.composerMetric as AppSettings["composerMetric"];
     if (patch.uiPluginPrefs) fixturePrefs.uiPluginPrefs = patch.uiPluginPrefs as AppSettings["uiPluginPrefs"];
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
     if (typeof patch.editorOpenMode === "string") {
@@ -2076,6 +2160,7 @@ const api: PideckApi = {
     return evaluateFixturePi(input);
   },
   chatOpen: async (projectId, sessionFile): Promise<ChatOpenResponse> => {
+    fixtureComputer = { enabled: false };
     if (
       fixtureBackgroundRuntime &&
       sessionFile &&
@@ -2158,7 +2243,30 @@ const api: PideckApi = {
     };
   },
   chatRuntimes: async (): Promise<ChatRuntimesResponse> => fixtureRuntimesResponse(),
-  chatPoll: async (since): Promise<ChatPollResponse> => {
+  chatComputer: async (runtimeId, command) => {
+    if (runtimeId !== fixtureActiveRuntimeId || fixtureActiveProjectId !== "p1") throw new Error("当前会话不支持电脑操作");
+    if (command.action === "preview") {
+      if (command.id !== fixtureComputer.previewId) throw new Error("截图已过期");
+      return { ok: true, image: FIXTURE_PNG_DATA_URL };
+    }
+    if (command.action === "enable") fixtureComputer = { enabled: true };
+    else {
+      if (command.action === "allow" || command.action === "deny") {
+        if (command.id !== fixtureComputer.pending?.id) throw new Error("审批已过期");
+        if (command.action === "allow") {
+          fixtureComputer = { enabled: true, running: true, previewId: `window-${command.id}` };
+          return { ok: true };
+        }
+      }
+      if (fixtureComputer.pending || fixtureComputer.running) {
+        liveState = { ...liveState, streaming: false, status: "ready" };
+        chatEvents.push({ kind: "settled", aborted: false });
+      }
+      fixtureComputer = { enabled: command.action !== "disable" };
+    }
+    return { ok: true };
+  },
+  chatPoll: async (since, runtimeId): Promise<ChatPollResponse> => {
     if (
       fixtureBackgroundRuntime &&
       fixtureActiveRuntimeId === fixtureBackgroundRuntime.runtimeId &&
@@ -2198,6 +2306,7 @@ const api: PideckApi = {
     }
     const events = chatEvents.slice(since);
     return {
+      computer: runtimeId === fixtureActiveRuntimeId && fixtureActiveProjectId === "p1" ? fixtureComputer : undefined,
       cursor: chatEvents.length,
       events,
       skipped: false,
@@ -2215,6 +2324,14 @@ const api: PideckApi = {
     if (message === "/plan" || message === "/plan on" || message === "/plan off") {
       liveState = { ...liveState, planning: message !== "/plan off" };
       return { ok: true, disposition: "handled" };
+    }
+    if (fixtureComputer.enabled && message === "在记事本中填写发布清单") {
+      const id = `computer-${chatEvents.length}`;
+      fixtureComputer = { enabled: true, pending: { id, title: "在记事本中输入文本", disturb: true,
+        detail: "窗口：发布清单.txt · 记事本\n切换到该窗口，在光标处输入以下内容：\n\n发布前检查\n1. 核对版本号和变更记录\n2. 验证全新安装和旧版本升级\n3. 检查深色主题与窄窗口布局\n4. 确认回滚步骤并归档测试报告" } };
+      liveState = { ...liveState, status: "streaming", streaming: true };
+      chatEvents.push({ kind: "user_message", id, text: message });
+      return { ok: true };
     }
     if (message === "预览提问" || message === "预览计划") {
       const id = "question-" + chatEvents.length;

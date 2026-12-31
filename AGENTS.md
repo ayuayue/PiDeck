@@ -5,7 +5,7 @@ PiDeck（NSH 原生桌面版）每次会话注入本文，仅放铁律与路由�
 
 ## 项目
 
-PiDeck NSH 是基于 [Native Shell](https://nsh.dev)（NSH 0.11）的原生桌面工作台，应用代码位于 `nsh-app/`（旧 Electron 版本在 `dev` 分支维护，本 worktree 通过 `sparse-checkout` 聚焦 NSH）。
+PiDeck NSH 是基于 [Native Shell](https://nsh.dev)（NSH 0.12）的原生桌面工作台，应用代码位于 `nsh-app/`（旧 Electron 版本在 `dev` 分支维护，本 worktree 通过 `sparse-checkout` 聚焦 NSH）。
 
 - 栈：QuickJS TSX（signal 驱动原生视图，`nsh/base`、`nsh/desktop`、`nsh-icon-lucide`）+ Rust nshm（`nsh-app/ext/pideck-core`）+ 内嵌移动 Web（`nsh-app/mobile-web/`）。
 - 会话后端：`pi`（`pi --mode rpc` stdio JSON-RPC，主路径）与原生 ACP（外部 CLI stdio JSON-RPC，18 个预设 + 自定义 CLI）；支持从 13 类外部工具与 ACP `session/list` 只读导入历史会话。

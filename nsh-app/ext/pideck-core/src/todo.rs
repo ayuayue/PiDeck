@@ -5,21 +5,24 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 pub const KEY: &str = "nsh.todo.v1";
-const ENTRY: &str = "nsh-tasks.js";
-const SOURCE: &str = include_str!("../tasks.mjs");
 
 // 独立目录让运行中的旧进程保留其版本；哈希只作缓存键。
 pub fn materialize(state: &Path) -> std::io::Result<PathBuf> {
+    extension(state, "tasks", include_str!("../tasks.mjs"))
+}
+
+pub fn extension(state: &Path, name: &str, source: &str) -> std::io::Result<PathBuf> {
+    let entry = format!("nsh-{name}.js");
     let mut hasher = DefaultHasher::new();
-    SOURCE.hash(&mut hasher);
+    source.hash(&mut hasher);
     let base = state.join("built-in-extensions");
-    let dir = base.join(format!("tasks-{:016x}", hasher.finish()));
+    let dir = base.join(format!("{name}-{:016x}", hasher.finish()));
     if !dir.exists() {
         let staging = dir.with_extension(format!("{}-{:?}", std::process::id(), std::thread::current().id()));
         fs::create_dir_all(base)?;
         fs::create_dir(&staging)?;
         let result = (|| {
-            fs::write(staging.join(ENTRY), SOURCE)?;
+            fs::write(staging.join(&entry), source)?;
             fs::rename(&staging, &dir)
         })();
         if result.is_err() {
@@ -27,10 +30,10 @@ pub fn materialize(state: &Path) -> std::io::Result<PathBuf> {
             if !dir.is_dir() { result?; }
         }
     }
-    if fs::read(dir.join(ENTRY))? != SOURCE.as_bytes() {
+    if fs::read(dir.join(&entry))? != source.as_bytes() {
         return Err(std::io::Error::other("会话工具内容与安装包不符"));
     }
-    std::path::absolute(dir.join(ENTRY))
+    std::path::absolute(dir.join(entry))
 }
 
 fn id(n: u64) -> Option<String> {
@@ -139,7 +142,7 @@ mod tests {
     fn bundled_tasks_do_not_load_foreign_files() {
         let state = std::env::temp_dir().join(format!("nsh-tasks-test-{}", std::process::id()));
         let path = materialize(&state).unwrap();
-        assert_eq!(path.file_name().unwrap(), ENTRY);
+        assert_eq!(path.file_name().unwrap(), "nsh-tasks.js");
         assert_eq!(materialize(&state).unwrap(), path);
         fs::write(&path, "unexpected").unwrap();
         assert!(materialize(&state).is_err());

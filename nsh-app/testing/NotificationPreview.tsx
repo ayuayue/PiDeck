@@ -1,4 +1,4 @@
-import { mount, platform, signal, Text, View } from "nsh";
+import { mount, platform, signal, Text, View, type NotificationPress } from "nsh";
 import { currentWindow, Window } from "nsh/desktop";
 import { installDesktopNotifications } from "../ui/desktopNotifications";
 import { NotificationCards } from "../ui/NotificationCards";
@@ -11,14 +11,14 @@ function Preview() {
   const p = wb.plugins.active().palette;
   const opened = signal("");
   wb.openNotification = async target => { opened.set([target.projectId, target.sessionId].join("/")); };
-  let press: ((data: { id: string }) => void) | undefined;
+  let press: ((data: NotificationPress) => void) | undefined;
   installDesktopNotifications(wb, platform.os === "linux" ? {
     on(_, listener) { press = listener; return () => { press = undefined; }; },
     permission: async () => "default",
     requestPermission: async () => "granted",
     show: async ({ id, title, body }) => {
       if (title !== "任务失败" || body !== "重构 PiDeck") return false;
-      setTimeout(() => press?.({ id }), 30);
+      setTimeout(() => press?.({ id, action: null }), 30);
       return true;
     },
     close: async () => {},
