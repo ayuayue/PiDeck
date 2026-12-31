@@ -1,4 +1,5 @@
 import type { ChatRetryState, HistoryTurn, MessageBlock, TextBlock, ThinkingBlock, ToolBlock } from "./api";
+import { tr } from "./i18n";
 import { parseFileLinkTarget } from "./fileLinks";
 import { GAP, LAYOUT, SPACE } from "./spacing";
 import type { UiMessage } from "./workbench";
@@ -29,36 +30,36 @@ export const AGENT_TOOL = /^(?:agent|task|subagent|spawn_agent|acp_delegate)$/i;
 export function classifyTool(name: string): ToolCategoryInfo {
   const n = (name || "tool").toLowerCase();
   if (["todo", "plan", "checklist"].some((k) => n.includes(k))) {
-    return { category: "todo", label: "任务清单", countNoun: "次更新", activeLabel: "正在更新任务清单" };
+    return { category: "todo", label: tr("任务清单"), countNoun: tr("次更新"), activeLabel: tr("正在更新任务清单") };
   }
   if (["bash", "shell", "exec", "run", "terminal", "execute_command"].some((k) => n.includes(k))) {
-    return { category: "command", label: "运行命令", countNoun: "条命令", activeLabel: "正在运行命令" };
+    return { category: "command", label: tr("运行命令"), countNoun: tr("条命令"), activeLabel: tr("正在运行命令") };
   }
   if (["read", "cat", "view_file", "open_file"].some((k) => n.includes(k))) {
-    return { category: "read", label: "读取文件", countNoun: "个文件", activeLabel: "正在读取文件" };
+    return { category: "read", label: tr("读取文件"), countNoun: tr("个文件"), activeLabel: tr("正在读取文件") };
   }
   if (["write", "create_file"].some((k) => n.includes(k))) {
-    return { category: "write", label: "写入文件", countNoun: "个文件", activeLabel: "正在写入文件" };
+    return { category: "write", label: tr("写入文件"), countNoun: tr("个文件"), activeLabel: tr("正在写入文件") };
   }
   if (["edit", "replace", "patch", "apply_patch", "modify"].some((k) => n.includes(k))) {
-    return { category: "edit", label: "编辑文件", countNoun: "个文件", activeLabel: "正在编辑文件" };
+    return { category: "edit", label: tr("编辑文件"), countNoun: tr("个文件"), activeLabel: tr("正在编辑文件") };
   }
   if (["grep", "rg", "search", "find_text"].some((k) => n.includes(k))) {
-    return { category: "search", label: "搜索内容", countNoun: "次搜索", activeLabel: "正在搜索内容" };
+    return { category: "search", label: tr("搜索内容"), countNoun: tr("次搜索"), activeLabel: tr("正在搜索内容") };
   }
   if (["glob", "find", "ls", "list_dir", "list_files"].some((k) => n.includes(k))) {
-    return { category: "find", label: "查找文件", countNoun: "次查找", activeLabel: "正在查找文件" };
+    return { category: "find", label: tr("查找文件"), countNoun: tr("次查找"), activeLabel: tr("正在查找文件") };
   }
   if (["web", "fetch", "browse", "http", "url"].some((k) => n.includes(k))) {
-    return { category: "web", label: "访问网络", countNoun: "次访问", activeLabel: "正在访问网络" };
+    return { category: "web", label: tr("访问网络"), countNoun: tr("次访问"), activeLabel: tr("正在访问网络") };
   }
   if (AGENT_TOOL.test(n) || n.includes("agent") || n.includes("task")) {
-    return { category: "agent", label: "子代理", countNoun: "次委派", activeLabel: "正在运行子代理" };
+    return { category: "agent", label: tr("子代理"), countNoun: tr("次委派"), activeLabel: tr("正在运行子代理") };
   }
   if (["code", "skill"].some((k) => n.includes(k))) {
-    return { category: "code", label: name || "工具", countNoun: "次调用", activeLabel: `正在调用 ${name || "工具"}` };
+    return { category: "code", label: name || tr("工具"), countNoun: tr("次调用"), activeLabel: tr("正在调用 %{name}", { name: name || tr("工具") }) };
   }
-  return { category: "other", label: name || "工具", countNoun: "次调用", activeLabel: `正在调用 ${name || "工具"}` };
+  return { category: "other", label: name || tr("工具"), countNoun: tr("次调用"), activeLabel: tr("正在调用 %{name}", { name: name || tr("工具") }) };
 }
 
 export type ProcessStep =
@@ -159,12 +160,12 @@ function summarizeProcessGroup(
   live: boolean,
 ): string {
   if (toolCount === 0) {
-    if (live) return "正在思考";
-    return thinkingCount > 1 ? `思考过程 · ${thinkingCount} 步` : "思考过程";
+    if (live) return tr("正在思考");
+    return thinkingCount > 1 ? tr("思考过程 · %{count} 步", { count: thinkingCount }) : tr("思考过程");
   }
 
   const parts: string[] = [];
-  if (thinkingCount > 0) parts.push("已思考");
+  if (thinkingCount > 0) parts.push(tr("已思考"));
 
   const order: ToolCategory[] = [];
   const counts = new Map<ToolCategory, { label: string; count: number }>();
@@ -178,7 +179,7 @@ function summarizeProcessGroup(
     } else {
       order.push(groupKey);
       counts.set(groupKey, {
-        label: groupKey === "other" ? "调用工具" : info.label,
+        label: groupKey === "other" ? tr("调用工具") : info.label,
         count: 1,
       });
     }
@@ -191,7 +192,7 @@ function summarizeProcessGroup(
   if (order.length > 3) {
     let rest = 0;
     for (const cat of order.slice(3)) rest += counts.get(cat)!.count;
-    if (rest > 0) parts.push(`其余 ${rest} 项`);
+    if (rest > 0) parts.push(tr("其余 %{count} 项", { count: rest }));
   }
 
   if (runningTool) {
@@ -202,7 +203,7 @@ function summarizeProcessGroup(
   }
 
   if (live) {
-    return parts.length > 0 ? `${parts.join(" · ")} · 思考中…` : "正在思考";
+    return parts.length > 0 ? tr("%{summary} · 思考中…", { summary: parts.join(" · ") }) : tr("正在思考");
   }
 
   return parts.join(" · ");
@@ -459,8 +460,8 @@ function userPreview(message: UiMessage): string {
   const cleaned = (message.text ?? "").replace(/\s+/g, " ").trim();
   if (cleaned) return cleaned.length > 64 ? `${cleaned.slice(0, 63)}…` : cleaned;
   const images = message.images?.length ?? message.imageCount ?? 0;
-  if (images > 0) return images > 1 ? `[图片 ×${images}]` : "[图片]";
-  return "空消息";
+  if (images > 0) return images > 1 ? tr("[图片 ×%{count}]", { count: images }) : tr("[图片]");
+  return tr("空消息");
 }
 
 /** 仅用于各轮独立、结果按顺序拼接的计算。末轮的工具和通知可随正文一起变化。 */
@@ -721,7 +722,7 @@ function latestThinkingPreview(steps: readonly ProcessStep[]): string | undefine
  */
 export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState | null {
   if (input.stopping) {
-    return { kind: "stopping", label: "正在停止生成…", tone: "neutral" };
+    return { kind: "stopping", label: tr("正在停止生成…"), tone: "neutral" };
   }
 
   if (input.retry) {
@@ -731,7 +732,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
       .trim();
     return {
       kind: "retry",
-      label: input.retry.inFlight ? "正在重试…" : "连接异常，等待重试…",
+      label: input.retry.inFlight ? tr("正在重试…") : tr("连接异常，等待重试…"),
       detail: raw || undefined,
       tone: "warning",
     };
@@ -763,8 +764,8 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
     const target = (latest.block.summary ?? "").trim();
     const detail = target && target !== latest.block.name ? target : undefined;
     const progressParts: string[] = [];
-    if (runningTools.length > 1) progressParts.push(`${runningTools.length} 项运行中`);
-    if (completedTools > 0) progressParts.push(`已完成 ${completedTools} 步`);
+    if (runningTools.length > 1) progressParts.push(tr("%{count} 项运行中", { count: runningTools.length }));
+    if (completedTools > 0) progressParts.push(tr("已完成 %{count} 步", { count: completedTools }));
     const hiddenAboveTail = latest.segIndex < lastTurn.segments.length - 1;
     return {
       kind: "tool",
@@ -780,21 +781,21 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
   const active = input.streaming || input.sending || Boolean(lastTurn?.streaming);
   if (!active) return null;
 
-  const progress = completedTools > 0 ? `已完成 ${completedTools} 步` : undefined;
+  const progress = completedTools > 0 ? tr("已完成 %{count} 步", { count: completedTools }) : undefined;
   const lastSeg = lastTurn?.segments[lastTurn.segments.length - 1];
 
   if (lastSeg?.kind === "process-group" && lastSeg.live) {
     if (lastSeg.toolCount > 0) {
       return {
         kind: "thinking",
-        label: "正在思考下一步…",
+        label: tr("正在思考下一步…"),
         progress,
         tone: "thinking",
       };
     }
     return {
       kind: "thinking",
-      label: "正在思考…",
+      label: tr("正在思考…"),
       detail: latestThinkingPreview(lastSeg.steps),
       progress,
       tone: "thinking",
@@ -804,7 +805,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
   if (lastSeg?.kind === "text" && lastSeg.live) {
     return {
       kind: "streaming",
-      label: "正在生成回复…",
+      label: tr("正在生成回复…"),
       progress,
       tone: "info",
     };
@@ -813,7 +814,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
   if (input.streaming || lastTurn?.streaming) {
     return {
       kind: "thinking",
-      label: lastTurn?.hasVisibleBlocks ? "正在继续处理…" : "正在思考…",
+      label: lastTurn?.hasVisibleBlocks ? tr("正在继续处理…") : tr("正在思考…"),
       progress,
       tone: "thinking",
     };
@@ -822,7 +823,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
   if (input.preparing && input.sending) {
     return {
       kind: "preparing",
-      label: "正在启动 Agent，就绪后自动发送…",
+      label: tr("正在启动 Agent，就绪后自动发送…"),
       tone: "neutral",
     };
   }
@@ -830,7 +831,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
   if (input.sending) {
     return {
       kind: "sending",
-      label: "正在思考…",
+      label: tr("正在思考…"),
       tone: "thinking",
     };
   }
@@ -1193,7 +1194,7 @@ export function buildTurnFileDiffLines(entry: TurnFileChange): TurnFileDiffLine[
   const out: TurnFileDiffLine[] = [];
   for (let i = 0; i < entry.hunks.length; i += 1) {
     if (i > 0) {
-      out.push({ id: `sep-${i}`, type: "separator", content: `第 ${i + 1} 处修改` });
+      out.push({ id: `sep-${i}`, type: "separator", content: tr("第 %{count} 处修改", { count: i + 1 }) });
     }
     const hunk = entry.hunks[i];
     const lines = computeEditDiffLines(hunk.originalContent, hunk.content, `h${i}`);

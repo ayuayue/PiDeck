@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { appInfo, cleanup, effect, platform, type Bounds, type Point, type Size } from "nsh";
 import {
   Application,
@@ -191,7 +192,7 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
   }));
 
   const themeSubmenu: MenuItem[] = THEME_OPTIONS.map((opt) => ({
-    label: opt.label,
+    label: tr(opt.label),
     checked: currentTheme === opt.id,
     onSelect: () => {
       wb.setTheme(opt.id);
@@ -204,15 +205,15 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
   };
 
   const directorySubmenu: MenuItem[] = [
-    { label: "打开数据目录", onSelect: openDir("data") },
-    { label: "打开安装目录", onSelect: openDir("install") },
-    { label: "打开 pi 配置目录", onSelect: openDir("piAgent") },
-    { label: "打开旧版数据目录", onSelect: openDir("legacyData") },
+    { label: tr("打开数据目录"), onSelect: openDir("data") },
+    { label: tr("打开安装目录"), onSelect: openDir("install") },
+    { label: tr("打开 pi 配置目录"), onSelect: openDir("piAgent") },
+    { label: tr("打开旧版数据目录"), onSelect: openDir("legacyData") },
   ];
 
   return [
     {
-      label: visible ? "隐藏 PiDeck 窗口" : "显示 PiDeck 主窗口",
+      label: visible ? tr("隐藏 PiDeck 窗口") : tr("显示 PiDeck 主窗口"),
       onSelect: () => {
         actions.closePopover();
         if (visible) actions.hideMainWindow();
@@ -221,7 +222,7 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
     },
     { type: "separator" },
     {
-      label: "新建对话",
+      label: tr("新建对话"),
       onSelect: wake(() => {
         const selected = wb.selectedProject();
         if (selected && selected.id !== wb.chatProjectId()) {
@@ -232,54 +233,50 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
       }),
     },
     {
-      label: "打开命令面板",
+      label: tr("打开命令面板"),
       onSelect: wake(() => {
         wb.paletteOpen.set(true);
       }),
     },
     projects.length > 0 && {
-      label: "在项目中新建对话",
+      label: tr("在项目中新建对话"),
       submenu: projectSubmenu,
     },
     recentSessions.length > 0 && {
-      label: runningCount > 0 ? `活跃与最近会话（${runningCount} 运行中）` : "最近会话",
+      label: runningCount > 0 ? tr("活跃与最近会话（%{count} 运行中）", { count: runningCount }) : tr("最近会话"),
       submenu: sessionSubmenu,
     },
     { type: "separator" },
     {
-      label: idleCount > 0 ? `释放空闲后台进程（${idleCount}）` : "释放空闲后台进程",
+      label: idleCount > 0 ? tr("释放空闲后台进程（%{count}）", { count: idleCount }) : tr("释放空闲后台进程"),
       disabled: idleCount === 0,
       onSelect: () => {
         void wb.releaseIdleAgents(false);
       },
     },
     {
-      label: `外观主题（${themeOption(currentTheme).label}）`,
+      label: tr("外观主题（%{theme}）", { theme: tr(themeOption(currentTheme).label) }),
       submenu: themeSubmenu,
     },
     {
-      label: "打开目录",
+      label: tr("打开目录"),
       submenu: directorySubmenu,
     },
     { type: "separator" },
     {
-      label: "偏好设置…",
-      onSelect: wake(() => {
-        wb.settingsCategory.set("general");
-        wb.settingsOpen.set(true);
-      }),
+      label: tr("偏好设置…"),
+      onSelect: wake(() => wb.openSettings()),
     },
     {
-      label: hasUpdate ? "查看可用更新…" : "检查更新…",
+      label: hasUpdate ? tr("查看可用更新…") : tr("检查更新…"),
       onSelect: wake(() => {
-        wb.settingsCategory.set("about");
-        wb.settingsOpen.set(true);
+        wb.openSettings("about");
         if (!hasUpdate) void wb.checkUpdate();
       }),
     },
     { type: "separator" },
     {
-      label: "退出 PiDeck",
+      label: tr("退出 PiDeck"),
       onSelect: () => {
         actions.quitApp();
       },
@@ -296,10 +293,10 @@ export function buildTraySummary(wb: Workbench, os: string = platform.os): {
   const total = wb.runtimes().length;
   const tooltip =
     running > 0
-      ? `PiDeck · ${running} 个会话运行中（${total} 个常驻进程）`
+      ? tr("PiDeck · %{running} 个会话运行中（%{total} 个常驻进程）", { running, total })
       : total > 0
-        ? `PiDeck · ${total} 个后台常驻进程`
-        : "PiDeck · 本地 AI 工作台";
+        ? tr("PiDeck · %{total} 个后台常驻进程", { total })
+        : tr("PiDeck · 本地 AI 工作台");
 
   if (running > 0 && (os === "macos" || os === "linux")) {
     const p = wb.plugins.active().palette;
@@ -397,7 +394,7 @@ export function installDesktopTray(wb: Workbench, deps: DesktopTrayDeps = {}): D
         () => <TrayPopover wb={wb} actions={actions} desktop />,
         {
           id: TRAY_POPOVER_WINDOW_ID,
-          title: "PiDeck 托盘",
+          title: tr("PiDeck 托盘"),
           kind: "overlay",
           frame: "none",
           level: "floating",

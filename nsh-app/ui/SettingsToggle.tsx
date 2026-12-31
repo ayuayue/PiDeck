@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { Switch } from "nsh/base";
 import { EASE_OUT, type Palette } from "./theme";
 
@@ -9,7 +10,7 @@ export function Toggle(props: { p: Palette; checked: boolean; onChange: (next: b
     <Switch
       checked={props.checked}
       disabled={props.disabled}
-      accessibilityLabel={props.label ?? (props.checked ? "已开启" : "已关闭")}
+      accessibilityLabel={props.label ? tr(props.label) : (props.checked ? tr("已开启") : tr("已关闭"))}
       onChange={({ checked }) => {
         if (!props.disabled) props.onChange(checked);
       }}

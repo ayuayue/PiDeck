@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { cleanup, Clipboard, Overlay, signal, Text, View } from "nsh";
 import { Toast } from "nsh/base";
 import { Check, CircleAlert, CircleCheck, Copy, Info, MessageCircleQuestion, X } from "nsh-icon-lucide";
@@ -20,7 +21,7 @@ export function NotificationCard(props: { wb: Workbench; p: Palette; item: Toast
   const success = item.tone === "success";
   const color = failed ? p.danger : success ? p.success : item.pending ? p.brand : p.info;
   const icon = failed ? CircleAlert : success ? CircleCheck : item.pending ? MessageCircleQuestion : Info;
-  const title = item.name && item.name !== item.text ? `${item.title} · ${item.name}` : item.title;
+  const title = () => item.name && item.name !== item.text ? `${item.title} · ${item.name}` : item.title;
   const copyState = signal<"copy" | "copied" | "failed">("copy");
   async function copyMessage() {
     const status = await Clipboard.writeText(item.text).catch(() => "failed");
@@ -31,7 +32,7 @@ export function NotificationCard(props: { wb: Workbench; p: Palette; item: Toast
   const schedule = () => hovering || focused ? center.pause(item.id) : center.resume(item);
   cleanup(() => { if (hovering || focused) center.resume(item); });
   return (
-    <Toast role={failed || item.pending ? "alert" : "status"} accessibilityLabel={`${title}，${item.text}`}
+    <Toast role={failed || item.pending ? "alert" : "status"} accessibilityLabel={`${title()}，${item.text}`}
       swipeDirection={null} onDismissRequest={dismiss}
       style={{ width: CARD_WIDTH, backgroundColor: p.paper, borderRadius: RADIUS.panel, borderCurve: "continuous",
         borderWidth: 1, borderColor: p.hairlineStrong, boxShadow: props.desktop ? undefined : p.shadowPopover }}>
@@ -41,7 +42,7 @@ export function NotificationCard(props: { wb: Workbench; p: Palette; item: Toast
         style={{ flexDirection: "row", alignItems: "flex-start", padding: SPACE.sm, gap: GAP.tight,
           height: props.desktop ? CARD_HEIGHT - 2 : undefined }}>
         <View role={item.target ? "button" : undefined} accessible={!!item.target} focusable={!!item.target}
-          accessibilityLabel={item.target ? `${copy.open} ${item.name || item.title}` : undefined}
+          accessibilityLabel={item.target ? `${tr(copy.open)} ${item.name || item.title}` : undefined}
           onPress={item.target ? props.activate : undefined}
           style={{ flex: 1, minWidth: 0, flexDirection: "row", gap: GAP.related, padding: SPACE.xs,
             borderRadius: RADIUS.control, cursor: item.target ? "pointer" : "default" }}
@@ -50,7 +51,7 @@ export function NotificationCard(props: { wb: Workbench; p: Palette; item: Toast
             <Icon icon={icon} size={17} style={{ color }} />
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-            <Text style={{ fontSize: TYPE.control, fontFamily: FONT_SANS, lineHeight: 20, fontWeight: 600, color: p.ink, numberOfLines: 1 }}>{title}</Text>
+            <Text style={{ fontSize: TYPE.control, fontFamily: FONT_SANS, lineHeight: 20, fontWeight: 600, color: p.ink, numberOfLines: 1 }}>{title()}</Text>
             <Text style={{ fontSize: TYPE.control, fontFamily: FONT_SANS, lineHeight: 18, color: p.slate, numberOfLines: props.desktop ? 2 : 3 }}>
               {item.text}
             </Text>
@@ -58,15 +59,15 @@ export function NotificationCard(props: { wb: Workbench; p: Palette; item: Toast
         </View>
         <View style={{ alignItems: "center", gap: GAP.tight }}>
           <View style={{ flexDirection: "row", gap: GAP.tight }}>
-            <View role="button" focusable accessible accessibilityLabel={copy[copyState()]} onPress={() => void copyMessage()}
+            <View role="button" focusable accessible accessibilityLabel={tr(copy[copyState()])} onPress={() => void copyMessage()}
               style={{ width: CONTROL.sm, height: CONTROL.sm, alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control, cursor: "pointer" }}
               hoverStyle={{ backgroundColor: p.ashHover }} focusVisibleStyle={{ backgroundColor: p.ashHover }}>
               <Icon icon={copyState() === "copied" ? Check : Copy} size={15} style={{ color: copyState() === "copied" ? p.success : p.graphite }} />
             </View>
-            <IconButton p={p} icon={X} onPress={dismiss} accessibilityLabel={copy.close} />
+            <IconButton p={p} icon={X} onPress={dismiss} accessibilityLabel={tr(copy.close)} />
           </View>
           <If when={copyState() !== "copy"}>
-            {() => <Text style={{ fontSize: TYPE.micro, color: copyState() === "failed" ? p.danger : p.success }}>{copyState() === "failed" ? "复制失败" : copy.copied}</Text>}
+            {() => <Text style={{ fontSize: TYPE.micro, color: copyState() === "failed" ? p.danger : p.success }}>{copyState() === "failed" ? tr("复制失败") : tr(copy.copied)}</Text>}
           </If>
         </View>
       </View>

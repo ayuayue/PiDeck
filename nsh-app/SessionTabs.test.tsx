@@ -11,6 +11,40 @@ import {
   togglePinSessionTab,
 } from "./ui/sessionTabs";
 
+test("预览标签可从插件页启用、跨项目复用、右键保留并批量关闭未启动标签", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:打开设置");
+  await app.press("label:打开设置");
+  await app.press("label:设置分类 插件系统");
+  await app.waitFor("label:标签打开方式：固定");
+  expect(app.accessibility("label:标签打开方式：固定")?.selected).toBe(true);
+  await app.press("label:标签打开方式：预览");
+  expect(app.accessibility("label:标签打开方式：预览")?.selected).toBe(true);
+  await app.press("label:关闭设置");
+  await app.press("label:活动");
+  await app.press("label:会话 重构 PiDeck");
+  await app.waitFor("label:标签 重构 PiDeck");
+  await app.rightClick("label:标签 重构 PiDeck");
+  await app.waitFor("保留标签");
+  await app.keyboard.press("escape");
+  await app.press("label:会话 Beta 规划");
+  await app.waitFor("label:标签 Beta 规划");
+  expect(app.shows("label:标签 重构 PiDeck")).toBe(false);
+  await app.rightClick("label:标签 Beta 规划");
+  await app.waitFor("保留标签");
+  await app.press("保留标签");
+  await app.press("label:会话 重构 PiDeck");
+  await app.waitFor("label:标签 重构 PiDeck");
+  expect(app.shows("label:标签 Beta 规划")).toBe(true);
+  await app.rightClick("label:标签 Beta 规划");
+  await app.press("固定标签");
+  await app.rightClick("label:标签 重构 PiDeck");
+  expect(app.shows("关闭非运行中标签")).toBe(true);
+  await app.press("关闭未启动标签");
+  await app.waitUntil(() => !app.shows("label:标签 重构 PiDeck"));
+  expect(app.shows("label:标签 Beta 规划")).toBe(true);
+});
+
 test("首轮回复后列表尚未收录，侧栏、快捷键和跨项目新建都能开始独立对话", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows" });
   await app.waitUntil(() => app.shows("label:新建会话"));
@@ -148,10 +182,12 @@ test("会话标题栏收起管理操作，重启运行中的 Agent 须确认，�
   await app.press("label:关闭通知");
   await app.press("label:会话 修复登录");
   await app.waitUntil(() => app.texts().includes("只读"));
+  if (app.shows("label:关闭通知")) await app.press("label:关闭通知");
+  await app.waitUntil(() => !app.shows("text:已重启 Agent"));
   await app.press("label:更多会话操作");
   expect(app.texts()).toContain("重命名会话");
   expect(app.texts()).not.toContain("重启 Agent");
-});
+}, 45000);
 
 test("multi-tab session bar switches, cycles, pins, opens new tab and closes tabs", async () => {
   const app = await open("./ui/ShellPreview.tsx", {

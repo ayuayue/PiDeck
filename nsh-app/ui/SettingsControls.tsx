@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { Text, View } from "nsh";
 import { Icon } from "./icon";
 import { EASE_OUT, FONT_SANS, GAP, SPACE, type Palette } from "./theme";
@@ -28,6 +29,7 @@ export function Btn(props: {
   disabled?: boolean;
   small?: boolean;
   accessibilityLabel?: string;
+  rawLabel?: boolean;
 }) {
   const p = props.p;
   const tone = props.tone ?? "outline";
@@ -39,7 +41,7 @@ export function Btn(props: {
       role="button"
       focusable
       accessible
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityLabel={props.accessibilityLabel ? tr(props.accessibilityLabel) : (props.rawLabel ? props.label : tr(props.label))}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
@@ -63,7 +65,7 @@ export function Btn(props: {
     >
       {props.icon ? <Icon icon={props.icon} size={props.small ? 12 : 13} style={{ color: fg }} /> : null}
       <Text style={{ fontSize: props.small ? 11.5 : 12.5, lineHeight: props.small ? 15 : 17, fontWeight: 500, color: fg }}>
-        {props.label}
+        {props.rawLabel ? props.label : tr(props.label)}
       </Text>
     </View>
   );
@@ -84,8 +86,8 @@ export function Row(props: { p: Palette; title: string; desc?: string; children?
       }}
     >
       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal, fontFamily: FONT_SANS }}>{props.title}</Text>
-        {props.desc ? <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_SANS }}>{props.desc}</Text> : null}
+        <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 500, color: p.charcoal, fontFamily: FONT_SANS }}>{tr(props.title)}</Text>
+        {props.desc ? <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_SANS }}>{tr(props.desc)}</Text> : null}
       </View>
       {props.children ?? null}
     </View>

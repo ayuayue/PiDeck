@@ -127,6 +127,33 @@ e2eTest("项目分组重命名、折叠、删除与本地目录重复添加提�
   });
 });
 
+e2eTest("设置记住上次分类，指定入口仍直达目标页", async (d) => {
+  await d.openSettings();
+  await d.waitLabel("启用 ACP 协议支持");
+  await d.tap("设置分类 网络");
+  await d.waitText("代理模式");
+  await d.closeSettings();
+  await d.tap("打开设置");
+  await d.waitText("代理模式");
+  await d.tap("设置分类 数据与索引");
+  await d.closeSettings();
+  await d.openSettings();
+  await d.waitText("本地存储位置");
+  await d.closeSettings();
+
+  await d.key("mod+k");
+  await d.type("搜索会话、项目或命令…", "打开设置");
+  await d.key("enter");
+  await d.waitText("本地存储位置");
+  await d.closeSettings();
+  await d.tap("选择本次会话后端");
+  await d.tap("添加或启用 ACP 工具");
+  await d.waitLabel("ACP 预设库");
+  await d.closeSettings();
+  await d.openSettings();
+  await d.waitLabel("ACP 预设库");
+});
+
 e2eTest("设置各分类、ACP 预设筛选与索引操作可用", async (d) => {
   await d.openSettings();
   await d.waitText("通用");

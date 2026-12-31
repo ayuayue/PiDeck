@@ -506,10 +506,10 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
             .unwrap_or_default()
             .to_owned();
 
-        let (api_key, api_key_source, api_key_mode) = if !auth_key.is_empty() {
-            (auth_key, "auth", "key")
-        } else if auth_type == "oauth" {
+        let (api_key, api_key_source, api_key_mode) = if auth_type == "oauth" {
             (String::new(), "oauth", "key")
+        } else if !auth_key.is_empty() || auth_type == "api_key" {
+            (auth_key, "auth", "key")
         } else if !models_key.is_empty() {
             let mode = if looks_like_env_var(&models_key) { "env" } else { "key" };
             (models_key, "models", mode)
@@ -803,33 +803,29 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
     } else {
         auth_map.get(id).cloned()
     };
-    let prev_is_oauth = prev_auth
-        .as_ref()
-        .and_then(|v| v.get("type"))
-        .and_then(Value::as_str)
-        == Some("oauth");
-
+    // pi Auth also supports provider-specific env fields, including credentials without a key.
+    let preserve_auth = prev_auth.as_ref().is_some_and(|auth| {
+        if auth["type"] == "oauth" {
+            api_key.is_empty() || api_key_mode == "env"
+        } else {
+            auth["type"] == "api_key" && api_key_mode != "env"
+                && auth["key"].as_str().unwrap_or_default() == api_key
+        }
+    });
     if managed {
         // 空输入是脱敏结果，不是删除授权。
-    } else if api_key_mode == "env" {
-        if prev_is_oauth {
-            if original_id != id {
-                if let Some(old) = prev_auth {
-                    auth_map.insert(id.to_owned(), old);
-                }
-            }
-        } else if auth_map.remove(id).is_some() {
-            auth_changed = true;
-        }
-    } else if !api_key.is_empty() {
-        auth_map.insert(id.to_owned(), json!({ "type": "api_key", "key": api_key }));
-        auth_changed = true;
-    } else if prev_is_oauth {
+    } else if preserve_auth {
         if original_id != id {
             if let Some(old) = prev_auth {
                 auth_map.insert(id.to_owned(), old);
             }
         }
+    } else if api_key_mode != "env" && !api_key.is_empty() {
+        let mut next = prev_auth.filter(|auth| auth["type"] == "api_key")
+            .unwrap_or_else(|| json!({"type": "api_key"}));
+        next["key"] = json!(api_key);
+        auth_map.insert(id.to_owned(), next);
+        auth_changed = true;
     } else if auth_map.remove(id).is_some() {
         auth_changed = true;
     }
@@ -1445,6 +1441,24 @@ mod tests {
         // 删除供应商
         let deleted = delete_provider_in(&agent, &state, &json!({ "id": "deepseek-cn" })).unwrap();
         assert_eq!(deleted["config"]["providers"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn preserves_pi_auth_provider_env_on_model_edits() {
+        let (agent, state, _guard) = make_tmp("provider-env");
+        let auth = json!({
+            "azure": {"type":"api_key", "key":"fixture", "env":{"RESOURCE":"test-only"}},
+            "amazon-bedrock": {"type":"api_key", "env":{"REGION":"test-only"}}
+        });
+        fs::write(agent.join("auth.json"), auth.to_string()).unwrap();
+        let config = get_in(&agent, &state);
+        assert!(!config.to_string().contains("test-only"));
+        for provider in config["providers"].as_array().unwrap() {
+            assert_eq!(provider["apiKeySource"], "auth");
+            save_provider_in(&agent, &state, provider).unwrap();
+        }
+        let saved: Value = serde_json::from_slice(&fs::read(agent.join("auth.json")).unwrap()).unwrap();
+        assert_eq!(saved, auth);
     }
 
     #[test]

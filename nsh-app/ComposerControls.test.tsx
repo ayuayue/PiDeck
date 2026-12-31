@@ -18,25 +18,43 @@ test("实测值缺失不回填旧调用，零命中与未知分开，圆环按�
   expect(snapshot(90).tone).toBe("danger");
 });
 
-test("模式选择器通过 pi 只读命令切换，不发送草稿，批准后回到常规", async () => {
+test("模式切换收进斜杠命令，不再显示工具栏模式按钮", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1440, height: 900, platform: "windows" });
   await app.waitFor("label:打开会话 重构 PiDeck");
   await app.press("label:打开会话 重构 PiDeck");
   await app.waitFor("label:展开会话进度");
+  expect(app.shows("id:composer-mode")).toBe(false);
+  expect(app.shows("label:切换模式：常规")).toBe(false);
+
+  await app.type("id:composer-input", "/");
+  await app.waitFor("label:使用命令 normal");
+  await app.waitFor("label:使用命令 plan");
+  await app.waitFor("label:使用命令 goal");
+  await app.press("label:使用命令 plan");
+  await app.waitUntil(() => app.texts().some(text => text.includes("只读规划中")));
+  expect(app.texts()).toContain("只读规划中 · 输入 /normal 退出计划模式");
+  expect(app.value("id:composer-input")).toBe("");
+  expect(app.texts().includes("/plan")).toBe(false);
+
+  // 键盘筛选后回车立即切换，无需再按一次回车执行命令。
+  await app.type("id:composer-input", "/nor");
+  await app.waitFor("label:使用命令 normal");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.texts().some(text => text.includes("只读规划中")));
+  expect(app.value("id:composer-input")).toBe("");
+
+  await app.type("id:composer-input", "/plan");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.texts().some(text => text.includes("只读规划中")));
   await app.type("id:composer-input", "预览计划");
-  for (const name of ["计划", "常规", "计划"]) {
-    await app.press("id:composer-mode");
-    await app.press(`label:${name}模式`);
-    await app.waitFor(`label:切换模式：${name}`);
-    expect(app.value("id:composer-input")).toBe("预览计划");
-    expect(app.texts().some(text => text.includes("只读规划中"))).toBe(name === "计划");
-  }
   await app.press("label:发送消息");
   await app.waitFor("label:批准并执行");
   await app.press("label:批准并执行");
-  await app.waitFor("label:切换模式：常规");
-  await app.press("id:composer-mode");
-  await app.press("label:目标模式");
+  await app.waitUntil(() => !app.texts().some(text => text.includes("只读规划中")));
+
+  await app.type("id:composer-input", "/");
+  await app.waitFor("label:使用命令 goal");
+  await app.press("label:使用命令 goal");
   await app.waitFor("label:开启目标模式");
 }, 60000);
 

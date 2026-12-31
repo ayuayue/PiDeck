@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { Buffer } from "buffer";
 import { readFile, stat } from "fs/promises";
 import { fileURLToPath } from "url";
@@ -8,18 +9,18 @@ export const IMAGE_LIMIT = 4 * 1024 * 1024;
 export type ImageSource = File | string;
 
 export function pickImages() {
-  return FileDialog.openFiles({ title: "添加图片", filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }] });
+  return FileDialog.openFiles({ title: tr("添加图片"), filters: [{ name: tr("图片"), extensions: ["png", "jpg", "jpeg", "webp"] }] });
 }
 
 class ImageInputError extends Error {}
 
 /** 只展示应用自己的校验文案，避免系统异常带出本地路径。 */
 export function imageReadMessage(error: unknown, sources?: ImageSource[]): string {
-  if (error instanceof ImageInputError) return error.message;
-  if (!sources) return "图片读取失败，请点击添加图片重新选择";
+  if (error instanceof ImageInputError) return tr(error.message);
+  if (!sources) return tr("图片读取失败，请点击添加图片重新选择");
   return typeof sources[0] === "string"
-    ? "无法读取图片文件，请尝试粘贴截图"
-    : "无法读取图片内容，请重新复制图片或点击添加图片";
+    ? tr("无法读取图片文件，请尝试粘贴截图")
+    : tr("无法读取图片内容，请重新复制图片或点击添加图片");
 }
 
 function checkSize(size: number) {

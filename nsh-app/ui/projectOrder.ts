@@ -1,4 +1,5 @@
 import { computed, effect, signal, Storage } from "nsh";
+import { tr } from "./i18n";
 import type { Project } from "./api";
 import type { Workbench } from "./workbench";
 
@@ -51,7 +52,7 @@ export function createProjectList(wb: Workbench, groupId?: string) {
       }).catch(() => {
         if (current) {
           stored.set({ name, ids: [] });
-          wb.showToast("无法读取项目排序，已使用默认顺序", "danger");
+          wb.showToast(tr("无法读取项目排序，已使用默认顺序"), "danger");
         }
       });
       return () => { current = false; };
@@ -96,7 +97,7 @@ export function createProjectList(wb: Workbench, groupId?: string) {
         if (key() === name) stored.set({ name, ids: next });
       }
     } catch {
-      wb.showToast("保存项目排序失败", "danger");
+      wb.showToast(tr("保存项目排序失败"), "danger");
     } finally {
       saving = false;
     }

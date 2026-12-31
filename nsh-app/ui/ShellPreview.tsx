@@ -351,6 +351,7 @@ let fixtureDefaultProvider = "deepseek";
 let fixtureDefaultModel = "deepseek-v4";
 let fixtureDefaultThinking = "medium";
 
+let fixtureAuth: { provider: string; method: "api_key" | "oauth"; done: boolean } | undefined;
 let fixtureModelProviders: ModelConfigProvider[] = [
   {
     id: "deepseek",
@@ -520,6 +521,7 @@ const commands: ChatCommandInfo[] = [
 let engineId = 0;
 let chatEvents: ChatEvent[] = [];
 let liveState: ChatState = {
+  supportsImages: true,
   status: "ready",
   streaming: false,
   error: null,
@@ -842,6 +844,7 @@ const fixturePrefs: AppSettings = {
   piWslDistro: "",
   piWslExecutablePath: "",
   theme: "bright-white",
+  language: "zh-CN",
   favoriteModels: [],
   defaultEditorId: "",
   editorOpenMode: "default",
@@ -1227,14 +1230,17 @@ const api: PideckApi = {
     },
     close: async (ticket) => { fixtureOrders.delete(ticket); },
   },
-  searchPiMarket: async q => ({ packages: [
+  searchPiMarket: async q => {
+    if (q === "network-error") throw new Error("TLS 握手失败，请检查协议及代理设置");
+    return { packages: [
     ["pi-mcp-adapter", "nicoperme", "7.0.1", "MCP (Model Context Protocol) adapter extension for Pi coding agent"],
     ["pi-tools", "example", "1.1.0", "File search, navigation and workspace tools for Pi"],
     ["pi-web-access", "nicoperme", "0.9.0", "Search the web, fetch URLs and inspect GitHub repositories."],
     ["@example/long-package-name-for-review-and-workflow-automation", "example", "0.2.0", "Code review and project automation"],
   ].filter(entry => entry.join(" ").includes(q)).map(([name, publisher, version, description], i) => ({
     name, publisher, version, description, downloads: 3280000 / (i + 1), source: "npm:" + name,
-  })) }),
+  })) };
+  },
   piPackage: async ({ source, action }) => {
     const rows = resources.extensions;
     const index = rows.findIndex(row => row.name === source);
@@ -1430,6 +1436,7 @@ const api: PideckApi = {
   },
   settingsGet: async () => fixtureSettings(),
   settingsUpdate: async (patch) => {
+    if (patch.language === "system" || patch.language === "zh-CN" || patch.language === "en") fixturePrefs.language = patch.language;
     if (typeof patch.defaultBackend === "string") fixturePrefs.defaultBackend = patch.defaultBackend;
     if (typeof patch.defaultAcpToolId === "string") fixturePrefs.defaultAcpToolId = patch.defaultAcpToolId;
     if (typeof patch.acpEnabled === "boolean") fixturePrefs.acpEnabled = patch.acpEnabled;
@@ -1444,6 +1451,7 @@ const api: PideckApi = {
     if (typeof patch.piWslDistro === "string") fixturePrefs.piWslDistro = patch.piWslDistro.trim();
     if (typeof patch.piWslExecutablePath === "string") fixturePrefs.piWslExecutablePath = patch.piWslExecutablePath.trim();
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
+    if (typeof patch.lastSettingsCategory === "string") fixturePrefs.lastSettingsCategory = patch.lastSettingsCategory;
     if (typeof patch.composerMetric === "string") fixturePrefs.composerMetric = patch.composerMetric as AppSettings["composerMetric"];
     if (patch.uiPluginPrefs) fixturePrefs.uiPluginPrefs = patch.uiPluginPrefs as AppSettings["uiPluginPrefs"];
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
@@ -2704,6 +2712,38 @@ const api: PideckApi = {
     delete next[sessionId];
     fixtureGoals = next;
     return { ok: true };
+  },
+  piAuth: {
+    list: async () => [
+      { id: "anthropic", name: "Anthropic", apiKey: true, oauth: "Claude Pro/Max" },
+      { id: "github-copilot", name: "GitHub Copilot", apiKey: false, oauth: "GitHub Copilot" },
+      { id: "openai-codex", name: "OpenAI Codex", apiKey: false, oauth: "ChatGPT" },
+      { id: "deepseek", name: "DeepSeek", apiKey: true },
+      { id: "cerebras", name: "Cerebras", apiKey: true },
+    ],
+    start: async (provider, method) => {
+      fixtureAuth = { provider, method, done: false };
+      return { ticket: "preview" };
+    },
+    poll: async () => {
+      if (!fixtureAuth || fixtureAuth.done) return { done: true };
+      if (fixtureAuth.method === "api_key") return { done: false, prompt: { id: 1, type: "secret", message: "API Key" } };
+      const url = "https://example.invalid/authorize";
+      if (fixtureAuth.provider === "github-copilot") return { done: false, browser: { url, code: "TEST-ONLY" } };
+      return { done: false, browser: { url }, prompt: { id: 1, type: "manual_code", message: "粘贴授权码或回调地址" } };
+    },
+    answer: async (_ticket, _id, value) => {
+      if (!fixtureAuth || !value) throw new Error("登录信息不能为空");
+      const { provider: id, method } = fixtureAuth;
+      const existing = fixtureModelProviders.find(item => item.id === id);
+      const provider: ModelConfigProvider = existing ?? { id, source: "auth", apiKey: "", apiKeyMode: "key", apiKeySource: "none",
+        authType: "", baseUrl: "", api: "", headers: {}, models: [], discoveredModels: [] };
+      provider.authType = method;
+      provider.apiKeySource = method === "oauth" ? "oauth" : "auth";
+      if (!existing) fixtureModelProviders.push(provider);
+      fixtureAuth.done = true;
+    },
+    cancel: async () => { fixtureAuth = undefined; },
   },
   modelConfigGet: async () => fixtureModelConfig(),
   modelConfigSaveProvider: async (input) => {

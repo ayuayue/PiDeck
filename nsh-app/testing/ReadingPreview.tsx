@@ -1,4 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
+import { applyLanguage } from "../ui/i18n";
+
+applyLanguage("zh-CN");
 import { coreApi } from "../ui/api";
 import { EditorPane } from "../ui/EditorPane";
 import { Timeline } from "../ui/Timeline";

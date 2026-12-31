@@ -3,6 +3,9 @@ import { ModelDropdown, modelFavoriteKey } from "../ui/ComposerPickers";
 import { BRIGHT_WHITE, DARK } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 
+import { applyLanguage } from "../ui/i18n";
+
+applyLanguage("zh-CN");
 const wb = createWorkbench();
 const models = [
   { provider: "api.example", id: "gpt-6.3-astra", name: "gpt-6.3-astra", reasoning: true },

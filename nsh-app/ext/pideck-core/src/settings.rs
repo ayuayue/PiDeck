@@ -49,6 +49,10 @@ pub struct AcpToolConfig {
     pub created_at: f64,
 }
 
+pub fn supports_chat_protocol(protocol: &str) -> bool {
+    matches!(protocol, "acp" | "codex-app-server")
+}
+
 fn default_protocol() -> String {
     "acp".to_owned()
 }
@@ -60,6 +64,9 @@ fn default_permission() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsFile {
+    /// UI language only; never changes agent prompts or session content.
+    #[serde(default = "default_language")]
+    pub language: String,
     #[serde(default = "default_version")]
     pub version: u32,
     #[serde(default = "default_backend")]
@@ -99,6 +106,8 @@ pub struct SettingsFile {
     /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ dark（暗色）。
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default, deserialize_with = "deserialize_settings_category", skip_serializing_if = "Option::is_none")]
+    pub last_settings_category: Option<String>,
     #[serde(default, deserialize_with = "ui_plugins::deserialize_prefs")]
     pub ui_plugin_prefs: ui_plugins::Prefs,
     /// 用户收藏的模型键列表（格式：`provider/modelId`，保留收藏顺序）。
@@ -129,6 +138,10 @@ pub struct SettingsFile {
     pub close_to_tray: bool,
 }
 
+fn default_language() -> String {
+    "system".to_owned()
+}
+
 fn default_version() -> u32 {
     2
 }
@@ -141,6 +154,18 @@ fn default_true() -> bool {
 fn default_theme() -> String {
     "bright-white".to_owned()
 }
+fn settings_category(value: &Value) -> Option<&str> {
+    value.as_str().filter(|id| matches!(*id,
+        "general" | "plugins" | "models" | "resources" | "acp" | "network" | "memory" |
+        "remote" | "imports" | "data" | "update" | "about" | "support"
+    ))
+}
+
+// 无效的导航记录不应导致整份设置反序列化失败。
+fn deserialize_settings_category<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(settings_category(&Value::deserialize(d)?).map(str::to_owned))
+}
+
 fn default_editor_open_mode() -> String {
     "builtin".to_owned()
 }
@@ -220,6 +245,7 @@ pub fn normalize_favorite_models(items: Vec<String>) -> Vec<String> {
 impl Default for SettingsFile {
     fn default() -> Self {
         Self {
+            language: default_language(),
             version: default_version(),
             default_backend: "pi".to_owned(),
             default_acp_tool_id: String::new(),
@@ -236,6 +262,7 @@ impl Default for SettingsFile {
             pi_wsl_distro: String::new(),
             pi_wsl_executable_path: String::new(),
             theme: default_theme(),
+            last_settings_category: None,
             ui_plugin_prefs: BTreeMap::new(),
             favorite_models: Vec::new(),
             composer_metric: None,
@@ -351,7 +378,7 @@ pub fn presets() -> &'static [AcpPreset] {
                 AcpPreset { id: "qoder", name: "Qoder CLI", command: "qodercli", args: &["--acp", "--permission-mode", "bypass_permissions"], protocol: "acp", homepage: "https://docs.qoder.com/cli/acp", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Qoder 全球版 CLI" },
                 AcpPreset { id: "qoder-cn", name: "Qoder CLI CN", command: "qoderclicn", args: &["--acp", "--permission-mode", "bypass_permissions"], protocol: "acp", homepage: "https://docs.qoder.cn/cli/acp", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Qoder 国内版 CLI" },
                 AcpPreset { id: "omp", name: "oh-my-pi", command: "omp", args: &["--mode", "acp"], protocol: "acp", homepage: "https://github.com/can1357/oh-my-pi", install_kind: "manual", install_package: "", permission_level: "bypass", description: "oh-my-pi 的 ACP 模式" },
-                AcpPreset { id: "codex-app-server", name: "Codex App Server", command: "codex", args: &["app-server"], protocol: "codex-app-server", homepage: "https://developers.openai.com/codex/app-server", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Codex 原生 App Server（协议与 ACP 不同，当前版本仅登记）" },
+                AcpPreset { id: "codex-app-server", name: "Codex App Server", command: "codex", args: &["app-server"], protocol: "codex-app-server", homepage: "https://developers.openai.com/codex/app-server", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Codex 原生 App Server，直接复用本机 codex 与登录态" },
             ]
         })
         .as_slice()
@@ -587,7 +614,7 @@ pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         let fallback = settings
             .acp_tools
             .iter()
-            .find(|tool| tool.enabled && tool.protocol == "acp" && tool.id != updated.id)
+            .find(|tool| tool.enabled && supports_chat_protocol(&tool.protocol) && tool.id != updated.id)
             .map(|tool| tool.id.clone());
         match fallback {
             Some(id) => {
@@ -625,12 +652,17 @@ pub fn remove_tool(state_dir: &Path, id: &str) -> Result<Value, String> {
 pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> {
     let _guard = SETTINGS_WRITE.lock().unwrap();
     let mut settings = load(state_dir);
+    if let Some(value) = payload.get("language") {
+        let language = value.as_str().filter(|s| matches!(*s, "system" | "zh-CN" | "en"))
+            .ok_or("Unsupported interface language")?;
+        settings.language = language.to_owned();
+    }
     if let Some(tool_id) = payload.get("defaultAcpToolId").and_then(Value::as_str) {
         if tool_id.is_empty() {
             settings.default_acp_tool_id.clear();
             settings.default_backend = "pi".to_owned();
         } else {
-            if !settings.acp_tool(tool_id).is_some_and(|t| t.enabled && t.protocol == "acp") {
+            if !settings.acp_tool(tool_id).is_some_and(|t| t.enabled && supports_chat_protocol(&t.protocol)) {
                 return Err("所选 ACP 工具不存在或未启用".to_owned());
             }
             settings.default_acp_tool_id = tool_id.to_owned();
@@ -643,7 +675,7 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
             if settings.default_acp_tool_id.is_empty() {
                 return Err("请先选择一个默认 ACP 工具".to_owned());
             }
-            if !settings.acp_tool(&settings.default_acp_tool_id).is_some_and(|t| t.enabled && t.protocol == "acp") {
+            if !settings.acp_tool(&settings.default_acp_tool_id).is_some_and(|t| t.enabled && supports_chat_protocol(&t.protocol)) {
                 return Err("默认 ACP 工具不可用，请重新选择".to_owned());
             }
             settings.default_backend = "acp".to_owned();
@@ -667,6 +699,9 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     apply_pi_runtime_patch(&mut settings, payload)?;
     if let Some(theme) = payload.get("theme").and_then(Value::as_str) {
         settings.theme = ui_plugins::theme_choice(theme.trim()).ok_or("未知主题标识")?.to_owned();
+    }
+    if let Some(value) = payload.get("lastSettingsCategory") {
+        settings.last_settings_category = Some(settings_category(value).ok_or("未知设置分类")?.to_owned());
     }
     if let Some(prefs) = payload.get("uiPluginPrefs") {
         settings.ui_plugin_prefs = ui_plugins::parse_prefs(prefs)?;
@@ -768,6 +803,7 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
     let acp_payload_value = tools_payload(&settings);
     json!({
         "settings": {
+            "language": settings.language,
             "version": settings.version,
             "defaultBackend": settings.default_backend,
             "defaultAcpToolId": settings.default_acp_tool_id,
@@ -781,6 +817,7 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "piWslDistro": settings.pi_wsl_distro,
             "piWslExecutablePath": settings.pi_wsl_executable_path,
             "theme": settings.theme,
+            "lastSettingsCategory": settings.last_settings_category,
             "uiPluginPrefs": settings.ui_plugin_prefs,
             "favoriteModels": settings.favorite_models,
             "composerMetric": settings.composer_metric.as_deref().unwrap_or("context"),
@@ -827,6 +864,44 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn last_settings_category_survives_reload_and_ignores_invalid_saved_values() {
+        let dir = temp_state();
+        assert_eq!(load(&dir).last_settings_category, None);
+        update_prefs(&dir, &json!({ "lastSettingsCategory": "network" })).unwrap();
+        update_prefs(&dir, &json!({ "theme": "dark" })).unwrap();
+        assert!(update_prefs(&dir, &json!({ "lastSettingsCategory": "unknown" })).is_err());
+        assert_eq!(settings_payload(&dir, &dir)["settings"]["lastSettingsCategory"], "network");
+        for invalid in [json!("removed"), json!(42)] {
+            let raw = json!({ "theme": "dark", "lastSettingsCategory": invalid });
+            fs::write(state_file(&dir), raw.to_string()).unwrap();
+            let loaded = load(&dir);
+            assert_eq!(loaded.last_settings_category, None);
+            assert_eq!(loaded.theme, "dark");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn interface_language_is_validated_and_persisted() {
+        let dir = temp_state();
+        assert_eq!(load(&dir).language, "system");
+        for language in ["en", "zh-CN", "system"] {
+            let result = update_prefs(&dir, &json!({ "language": language })).unwrap();
+            assert_eq!(result["settings"]["language"], language);
+            assert_eq!(load(&dir).language, language);
+            assert_eq!(settings_payload(&dir, &dir)["settings"]["language"], language);
+        }
+        let before = fs::read(state_file(&dir)).unwrap();
+        for invalid in [json!("fr"), json!(null), json!(42)] {
+            assert!(update_prefs(&dir, &json!({ "language": invalid, "theme": "dark" })).is_err());
+            assert_eq!(fs::read(state_file(&dir)).unwrap(), before);
+        }
+        let legacy: SettingsFile = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(legacy.language, "system");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(windows)]

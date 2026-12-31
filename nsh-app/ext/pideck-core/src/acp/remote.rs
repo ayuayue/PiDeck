@@ -41,6 +41,10 @@ pub(super) fn desktop_by_id(id: u64) -> Option<Arc<AcpEngine>> {
     pool().lock().unwrap().retained.get(&id).filter(|e| e.alive()).cloned()
 }
 
+pub(super) fn retained_desktop() -> Vec<Arc<AcpEngine>> {
+    pool().lock().unwrap().retained_desktop()
+}
+
 pub(super) fn close_desktop(body: &Value) -> Vec<u64> {
     let (engines, leased) = {
         let mut guard = pool().lock().unwrap();
@@ -77,6 +81,12 @@ impl Pool {
                 draft.is_some() && self.remote.get(&e.id).and_then(|l| l.draft.as_deref()) == draft
             }
         }).cloned()
+    }
+
+    fn retained_desktop(&self) -> Vec<Arc<AcpEngine>> {
+        let mut engines: Vec<_> = self.retained.values().filter(|e| e.alive()).cloned().collect();
+        engines.sort_by_key(|e| e.id);
+        engines
     }
 
     fn remove_desktop(&mut self, body: &Value) -> Vec<Arc<AcpEngine>> {
@@ -153,7 +163,8 @@ fn snapshot(engine: &AcpEngine, reused: bool) -> Value {
     let mut live = Vec::new();
     if shared.streaming {
         if let Some(user) = shared.messages.last().filter(|item| item["role"] == "user") {
-            live.push(json!({"kind":"user", "id":user["id"], "text":user["text"], "timestamp":user["timestamp"]}));
+            live.push(json!({"kind":"user", "id":user["id"], "text":user["text"],
+                "imageCount":user["images"].as_array().map_or(0, Vec::len), "timestamp":user["timestamp"]}));
         }
         if !shared.assistant_id.is_empty() {
             live.push(
@@ -363,6 +374,7 @@ mod engine {
             closed: Arc::default(),
             capabilities: Mutex::default(),
             synced_permission: Mutex::default(),
+            codex: None,
         })
     }
 
@@ -408,6 +420,23 @@ mod engine {
         assert_eq!(pool.remove_desktop(&json!({"sessionId":"s42"}))[0].id, b.id);
         assert!(pool.desktop.is_none());
         a.stop(); b.stop();
+        let _ = std::fs::remove_dir_all(&a.state_dir);
+        let _ = std::fs::remove_dir_all(&b.state_dir);
+    }
+
+    #[test]
+    fn retained_desktop_lists_background_agents_not_only_foreground() {
+        let a = fake(61);
+        let b = fake(62);
+        let mut pool = Pool::default();
+        pool.attach(&a, false, None).unwrap();
+        pool.attach(&b, false, None).unwrap();
+        assert_eq!(pool.desktop.as_ref().unwrap().id, 62);
+        assert_eq!(pool.retained_desktop().iter().map(|e| e.id).collect::<Vec<_>>(), vec![61, 62]);
+        pool.remove_desktop(&json!({"sessionId":"s61"}));
+        assert_eq!(pool.retained_desktop().iter().map(|e| e.id).collect::<Vec<_>>(), vec![62]);
+        a.stop();
+        b.stop();
         let _ = std::fs::remove_dir_all(&a.state_dir);
         let _ = std::fs::remove_dir_all(&b.state_dir);
     }
@@ -474,12 +503,14 @@ mod engine {
             state.events.clear();
             state
                 .messages
-                .push(json!({"id":"user-1", "role":"user", "text":"test"}));
+                .push(json!({"id":"user-1", "role":"user", "text":"test", "images":[{"type":"image"}]}));
             state.assistant_id = "reply-1".into();
             state.turn_blocks.push(json!({"type":"text", "text":"part"}));
         }
         let reopened = snapshot(&a, true);
         assert_eq!(reopened["liveMessages"][0]["kind"], "user");
+        assert_eq!(reopened["liveMessages"][0]["imageCount"], 1);
+        assert!(reopened["liveMessages"][0].get("images").is_none());
         assert_eq!(reopened["liveMessages"][1]["blocks"][0]["text"], "part");
         let id = &reopened["events"][0]["id"];
         assert!(id.is_string());

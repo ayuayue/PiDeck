@@ -1,4 +1,5 @@
 import { cleanup, createMotion, reduceMotion, Text, View, type Placement } from "nsh";
+import { tr } from "./i18n";
 import { Tooltip } from "nsh/base";
 import { Icon } from "./icon";
 import { LoaderCircle as ICON_LOADER } from "nsh-icon-lucide";
@@ -90,7 +91,7 @@ export function IconButton(props: {
       role="button"
       focusable
       accessible
-      accessibilityLabel={props.accessibilityLabel ?? props.tooltip ?? "按钮"}
+      accessibilityLabel={props.accessibilityLabel ?? props.tooltip ?? tr("按钮")}
       tooltip={props.tooltip ? tip(p, props.tooltip) : undefined}
       onPress={() => {
         if (!props.disabled) props.onPress();

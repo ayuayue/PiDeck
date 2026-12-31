@@ -21,12 +21,12 @@ use crate::store::compact_title;
 
 const MAX_EVENT_BUFFER: usize = 4000;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(90);
-const PROMPT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const ACP_PROTOCOL_VERSION: u64 = 1;
 const REGISTRY_FILE: &str = "nsh-acp-sessions.json";
 const ARCHIVE_DIR: &str = "acp-sessions";
 
 pub(crate) mod remote;
+mod codex;
 mod rates;
 use remote::desktop;
 
@@ -255,6 +255,7 @@ fn build_process(tool: &AcpToolConfig, cwd: &Path) -> Command {
 struct ReplayState {
     active: bool,
     user: String,
+    images: Vec<Value>,
     blocks: Vec<Value>,
     messages: Vec<Value>,
     counter: usize,
@@ -263,6 +264,7 @@ struct ReplayState {
 #[derive(Clone)]
 struct AcpShared {
     notice: crate::turn_notice::TurnNotice,
+    supports_images: bool,
     tool_name: String,
     permissions: Vec<PendingPermission>,
     cancelling: bool,
@@ -303,6 +305,7 @@ impl AcpShared {
     fn new() -> Self {
         Self {
             notice: Default::default(),
+            supports_images: false,
             tool_name: String::new(),
             permissions: Vec::new(),
             cancelling: false,
@@ -377,6 +380,7 @@ impl AcpShared {
             "sessionId": self.session_id,
             "model": self.model,
             "thinkingLevel": self.thinking_level,
+            "supportsImages": self.supports_images,
             "configOptions": self.config_options,
             "retry": Value::Null,
             "updatedAt": self.updated_at,
@@ -400,6 +404,7 @@ struct AcpEngine {
     closed: Arc<AtomicBool>,
     capabilities: Mutex<Value>,
     synced_permission: Mutex<Option<String>>,
+    codex: Option<Arc<codex::CodexShared>>,
 }
 
 impl AcpEngine {
@@ -410,8 +415,19 @@ impl AcpEngine {
     }
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        if self.codex.is_some() {
+            return codex::session_request(self, method, params, timeout);
+        }
+        self.wire_request(method, params, timeout)
+    }
+
+    fn wire_request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         let id = NEXT_RID.fetch_add(1, Ordering::Relaxed);
-        let payload = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let payload = if self.codex.is_some() {
+            json!({ "id": id, "method": method, "params": params })
+        } else {
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+        };
         let (tx, rx) = mpsc::channel::<Value>();
         self.pending.lock().unwrap().insert(id, tx);
         if let Err(err) = write_line(&self.stdin, &payload) {
@@ -441,6 +457,9 @@ impl AcpEngine {
     }
 
     fn notify(&self, method: &str, params: Value) -> Result<(), String> {
+        if self.codex.is_some() {
+            return write_line(&self.stdin, &json!({ "method": method, "params": params }));
+        }
         write_line(&self.stdin, &json!({ "jsonrpc": "2.0", "method": method, "params": params }))
     }
 
@@ -772,8 +791,9 @@ fn update_content_text(update: &Value) -> &str {
 
 fn flush_replay_user(shared: &mut AcpShared, ts: f64) {
     let text = crate::memory::original(shared.replay.user.trim()).to_owned();
+    let images = std::mem::take(&mut shared.replay.images);
     shared.replay.user.clear();
-    if text.is_empty() {
+    if text.is_empty() && images.is_empty() {
         return;
     }
     shared.replay.counter += 1;
@@ -782,6 +802,7 @@ fn flush_replay_user(shared: &mut AcpShared, ts: f64) {
         "id": format!("acp-replay-user-{idx}"),
         "role": "user",
         "text": text,
+        "images": images,
         "timestamp": ts,
     }));
 }
@@ -815,13 +836,23 @@ fn handle_replay_update(shared: &mut AcpShared, update: &Value) {
     match kind {
         "user_message_chunk" => {
             let text = update_content_text(update);
-            if text.is_empty() {
+            let image = &update["content"];
+            let is_image = image["type"] == "image";
+            if text.is_empty() && !is_image {
                 return;
             }
             if !shared.replay.blocks.is_empty() {
                 flush_replay_assistant(shared, ts);
             }
-            shared.replay.user.push_str(text);
+            if is_image {
+                let mut images = shared.replay.images.clone();
+                images.push(image.clone());
+                if let Ok(images) = crate::chat::checked_images(images.iter()) {
+                    shared.replay.images = images;
+                }
+            } else {
+                shared.replay.user.push_str(text);
+            }
         }
         "agent_thought_chunk" | "agent_message_chunk" => {
             let text = update_content_text(update);
@@ -1092,6 +1123,7 @@ fn spawn_reader(
     shared: Arc<Mutex<AcpShared>>,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
     closed: Arc<AtomicBool>,
+    codex: Option<Arc<codex::CodexShared>>,
 ) {
     std::thread::spawn(move || {
         let reader = BufReader::new(stdout);
@@ -1102,6 +1134,25 @@ fn spawn_reader(
                 continue;
             }
             let Ok(message) = serde_json::from_str::<Value>(line) else { continue };
+            if let Some(cx) = &codex {
+                if message.get("method").and_then(Value::as_str).is_some() {
+                    let method = message["method"].as_str().unwrap_or_default();
+                    if message.get("id").is_some() {
+                        let (dir, original) = &policy;
+                        let level = if codex::is_approval_method(method) {
+                            saved_permission(dir, original)
+                        } else { None };
+                        codex::handle_server_request(level.as_deref().unwrap_or("ask"), &shared, &stdin, &message);
+                    } else {
+                        codex::handle_notification(&shared, &message, cx);
+                    }
+                } else if let Some(id) = message.get("id").and_then(Value::as_u64) {
+                    if let Some(tx) = pending.lock().unwrap().remove(&id) {
+                        let _ = tx.send(message);
+                    }
+                }
+                continue;
+            }
             let has_method = message.get("method").and_then(Value::as_str).is_some();
             if has_method {
                 if message.get("id").is_some() {
@@ -1152,6 +1203,10 @@ fn spawn_reader(
                 s.push(json!({ "kind": "notice", "tone": "danger", "text": text }));
                 s.push(json!({ "kind": "settled", "aborted": false }));
             }
+            drop(s);
+            if let Some(cx) = &codex {
+                codex::fail_active_turn(cx, "ACP 进程已退出");
+            }
         }
     });
 }
@@ -1193,8 +1248,6 @@ fn find_tool(state_dir: &Path, tool_id: &str) -> Result<AcpToolConfig, String> {
         .and_then(|tool| {
             if !tool.enabled {
                 Err(format!("ACP 工具「{}」已停用", tool.name))
-            } else if tool.protocol == "codex-app-server" {
-                Err(format!("「{}」使用 codex-app-server 原生协议，当前 NSH 版本仅支持标准 ACP 工具", tool.name))
             } else {
                 Ok(tool)
             }
@@ -1664,7 +1717,8 @@ fn spawn_engine(
         s.archive_path = String::new();
     }
 
-    spawn_reader((state_dir.to_path_buf(), tool.clone()), stdout, stdin.clone(), pending.clone(), shared.clone(), stderr_tail.clone(), closed.clone());
+    let codex_state = if codex::is_codex(&tool) { Some(Arc::new(codex::CodexShared::new())) } else { None };
+    spawn_reader((state_dir.to_path_buf(), tool.clone()), stdout, stdin.clone(), pending.clone(), shared.clone(), stderr_tail.clone(), closed.clone(), codex_state.clone());
     {
         let stderr_tail = stderr_tail.clone();
         std::thread::spawn(move || {
@@ -1705,6 +1759,7 @@ fn spawn_engine(
         closed,
         capabilities: Mutex::new(Value::Null),
         synced_permission: Mutex::new(None),
+        codex: codex_state,
     });
 
     // 握手：initialize → session/new | session/load
@@ -1726,6 +1781,7 @@ fn spawn_engine(
         return Err(format!("不支持的 ACP 协议版本：{protocol}"));
     }
     let caps = init.get("agentCapabilities").cloned().unwrap_or_else(|| json!({}));
+    shared.lock().unwrap().supports_images = caps["promptCapabilities"]["image"] == true;
     let load_supported = caps.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
 
     let mut resumed = false;
@@ -1902,15 +1958,24 @@ fn prepare(body: &Value, state_dir: &Path, session_id: Option<&str>, catalog: Op
 }
 
 /// ACP 桌面引擎独立于 pi 的运行时池，不能参与 pi 的回收或定向操作。
-pub(super) fn notification_runtime() -> Option<Value> {
-    let engine = desktop()?;
+fn runtime_json(engine: &AcpEngine) -> Value {
     let alive = engine.alive();
     let s = engine.shared.lock().unwrap();
-    Some(json!({
+    json!({
         "runtimeId": engine.id, "backend": "acp", "projectId": engine.project_id, "alive": alive,
         "sessionId": s.session_id, "status": s.status, "streaming": s.streaming,
-        "attention": s.attention(),
-    }))
+        "attention": s.attention(), "error": s.error, "updatedAt": s.updated_at,
+    })
+}
+
+pub(super) fn notification_runtime() -> Option<Value> {
+    let engine = desktop()?;
+    Some(runtime_json(&engine))
+}
+
+/// 全部常驻桌面 ACP 引擎快照（含后台会话），供 tab / 侧栏按会话展示状态。
+pub(crate) fn desktop_runtimes() -> Vec<Value> {
+    remote::retained_desktop().iter().map(|e| runtime_json(e)).collect()
 }
 
 pub fn poll(body: &Value) -> Result<Value, String> {
@@ -2005,16 +2070,24 @@ pub fn send(body: &Value) -> Result<Value, String> {
     send_for(engine.ok_or("原 ACP 会话已关闭，请重新打开")?, body)
 }
 
+// session/prompt 不设墙钟超时：长推理、长时间工具执行和等待人工审批都可能远超固定分钟数。
+// 进程退出时 reader 会清空 pending 关闭通道；手动取消或关闭 Agent 负责主动终止卡住的回合。
 fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
-    send_for_with_timeout(engine, body, PROMPT_TIMEOUT)
-}
-
-fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration) -> Result<Value, String> {
-    if body.get("images").is_some_and(|v| !v.as_array().is_some_and(Vec::is_empty)) {
-        return Err("当前 ACP 会话暂不支持图片".into());
+    let images = match body.get("images") {
+        None => Vec::new(),
+        Some(Value::Array(images)) => crate::chat::checked_images(images.iter())?,
+        _ => return Err("每条消息最多添加 4 张图片".into()),
+    };
+    if !images.is_empty() {
+        if !engine.shared.lock().unwrap().supports_images {
+            return Err("当前 ACP 工具未声明支持图片，请切换支持图片的工具".into());
+        }
+        if body["message"].as_str().unwrap_or_default().trim().starts_with('/') {
+            return Err("斜杠命令不能携带图片".into());
+        }
     }
     let message = body.get("message").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-    if message.is_empty() {
+    if message.is_empty() && images.is_empty() {
         return Err("消息不能为空".to_owned());
     }
     if engine.shared.lock().unwrap().streaming { return Err("当前回复尚未结束".into()); }
@@ -2050,27 +2123,42 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
             "id": format!("acp-user-{}", NEXT_RID.fetch_add(1, Ordering::Relaxed)),
             "role": "user",
             "text": message,
+            "images": images,
             "timestamp": now_ms(),
         }));
         if shared.title.is_none() {
-            shared.title = Some(compact_title(&message));
+            shared.title = Some(if message.is_empty() { "图片消息".to_owned() } else { compact_title(&message) });
         }
         shared.acp_session_id.clone()
     };
 
+    drop(shared);
+    if let Some(cx) = engine.codex.clone() {
+        drop(_prompt);
+        {
+            let snapshot = engine.shared.lock().unwrap();
+            if snapshot.messages.len() == 1 {
+                let _ = persist_archive(&engine, &snapshot);
+            }
+        }
+        return codex::start_turn(engine, cx, wire.unwrap_or(message), images, learning);
+    }
     let id = NEXT_RID.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::channel::<Value>();
     engine.pending.lock().unwrap().insert(id, tx);
+    let mut prompt = Vec::new();
+    let text = wire.unwrap_or(message);
+    if !text.is_empty() { prompt.push(json!({ "type": "text", "text": text })); }
+    prompt.extend(images);
     let payload = json!({
         "jsonrpc": "2.0",
         "id": id,
         "method": "session/prompt",
         "params": {
             "sessionId": acp_session_id,
-            "prompt": [{ "type": "text", "text": wire.unwrap_or(message) }],
+            "prompt": prompt,
         }
     });
-    drop(shared);
     if let Err(err) = write_line(&engine.stdin, &payload) {
         engine.pending.lock().unwrap().remove(&id);
         let mut shared = engine.shared.lock().unwrap();
@@ -2089,7 +2177,7 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
     }
     let waiter_engine = engine.clone();
     std::thread::spawn(move || {
-        let response = match rx.recv_timeout(timeout) {
+        let response = match rx.recv() {
             Ok(value) => {
                 if let Some(error) = value.get("error") {
                     Err(error
@@ -2101,16 +2189,14 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
                     Ok(value.get("result").cloned().unwrap_or_else(|| json!({})))
                 }
             }
-            Err(err) => {
+            Err(_) => {
                 waiter_engine.pending.lock().unwrap().remove(&id);
                 {
                     let mut shared = waiter_engine.shared.lock().unwrap();
                     if waiter_engine.closed.load(Ordering::SeqCst) { return; }
                     shared.cancelling = true;
                     shared.status = "error".to_owned();
-                    if matches!(err, mpsc::RecvTimeoutError::Timeout) {
-                        shared.error = Some("ACP 回合响应超时".to_owned());
-                    } else if shared.error.is_none() {
+                    if shared.error.is_none() {
                         shared.error = Some("ACP 进程已意外退出".to_owned());
                     }
                 }
@@ -2146,14 +2232,18 @@ fn permission_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
     let kind = option["kind"].as_str().unwrap_or_default().to_ascii_lowercase();
     let rejected = kind.contains("reject") || kind.contains("deny");
     let pending = &shared.permissions[index];
-    write_line(
-        &engine.stdin,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": pending.request_id,
-            "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
-        }),
-    )?;
+    if engine.codex.is_some() {
+        codex::write_permission_reply(&engine.stdin, &pending.request_id, &option_id)?;
+    } else {
+        write_line(
+            &engine.stdin,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": pending.request_id,
+                "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
+            }),
+        )?;
+    }
     let pending = shared.permissions.remove(index);
     shared.push(json!({ "kind": "permission_resolved", "id": id, "optionId": option_id }));
     shared.push(json!({
@@ -2185,6 +2275,12 @@ fn abort_for(engine: &AcpEngine) -> Result<Value, String> {
         }
         (shared.acp_session_id.clone(), requests)
     };
+    if let Some(cx) = &engine.codex {
+        for request in requests {
+            let _ = codex::write_permission_reply(&engine.stdin, &request.request_id, "cancel");
+        }
+        return codex::interrupt_turn(engine, cx);
+    }
     for request in requests {
         let _ = write_line(&engine.stdin, &json!({"jsonrpc":"2.0", "id":request.request_id,
             "result":{"outcome":{"outcome":"cancelled"}}}));

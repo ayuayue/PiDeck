@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { buildServer, presets } from "./ui/mcpPresets";
 import { e2eTest } from "./testing/e2e";
-import { directPackage, marketPage } from "./ui/piMarket";
+import { directPackage, marketPage, searchPiMarket } from "./ui/piMarket";
 
 test("Pi 包 · 仅展示 pi-package，限制直接来源与外链", () => {
   const pkg = { name: "@demo/test", keywords: ["pi-package"], description: "<b>Test</b>", links: { repository: "git+https://github.com/demo/test.git" } };
@@ -21,6 +21,24 @@ test("Pi 包 · 仅展示 pi-package，限制直接来源与外链", () => {
   expect(directPackage("npm:../bad")).toBe(undefined);
 });
 
+test("Pi 包 · npm 第二页失败时保留首屏，下次打开重新请求完整列表", async () => {
+  let calls = 0;
+  const get = async (url: string) => {
+    calls++;
+    const name = url.endsWith("&from=250") ? "second" : "first";
+    if (calls === 2) throw new Error("TLS");
+    return { status: 200, text: JSON.stringify({ total: 251, objects: [{ package: { name, keywords: ["pi-package"] } }] }) };
+  };
+  const partial = await searchPiMarket(get, "", true);
+  expect(partial.packages.map(pkg => pkg.name)).toEqual(["first"]);
+  expect(!!partial.warning).toBe(true);
+  const complete = await searchPiMarket(get, "");
+  expect(complete.packages.map(pkg => pkg.name)).toEqual(["first", "second"]);
+  expect(complete.warning).toBe("");
+  await searchPiMarket(get, "");
+  expect(calls).toBe(4);
+});
+
 e2eTest("设置 · Pi 包发现、搜索、安装确认、禁用、更新和卸载", async d => {
   await d.openSettings();
   await d.tap("设置分类 MCP 与扩展");
@@ -36,6 +54,16 @@ e2eTest("设置 · Pi 包发现、搜索、安装确认、禁用、更新和卸�
   await d.tap("安装 pi-mcp-adapter");
   await d.tap("确认安装");
   await d.waitNoLabel("安装 pi-mcp-adapter");
+  await d.tap("返回已配置");
+  await d.tap("发现 Pi 包");
+  await d.app.paste("label:搜索 Pi 包", { text: "不存在的 pi 包" });
+  await d.tap("搜索");
+  await d.waitText("没有找到 Pi 包。可换关键词搜索，或用 npm:包名 直接安装。");
+  await d.app.clear("label:搜索 Pi 包");
+  await d.app.type("label:搜索 Pi 包", "network-error");
+  await d.tap("搜索");
+  await d.waitText("TLS 握手失败，请检查协议及代理设置");
+  await d.waitNoText("没有找到 Pi 包");
   await d.tap("返回已配置");
   await d.tap("切换 npm:pi-mcp-adapter");
   await d.waitText("已禁用");

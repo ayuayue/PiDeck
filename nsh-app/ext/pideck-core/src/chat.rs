@@ -14,6 +14,7 @@ mod cua;
 mod cua_driver;
 pub use cua::{computer, computer_settings};
 use content::content_text;
+pub(crate) mod pi_auth;
 pub(crate) mod remote;
 pub(crate) mod scheduled;
 
@@ -3944,7 +3945,7 @@ pub fn runtimes() -> Result<Value, String> {
     drop(reg);
     Ok(json!({
         "runtimes": list,
-        "acpRuntime": crate::acp::notification_runtime(),
+        "acpRuntimes": crate::acp::desktop_runtimes(),
         "activeRuntimeId": active_id,
         "maxRuntimes": MAX_RUNTIMES,
         "streamingCount": streaming_count,

@@ -1,4 +1,5 @@
 import type { MessageBlock } from "./api";
+import { tr } from "./i18n";
 
 export type GoalStatus = "active" | "paused" | "blocked" | "completed" | "limit_reached";
 
@@ -402,8 +403,10 @@ export function parseGoalOutcome(assistantText: string, existingSteps: GoalStep[
 export function computeGoalProgress(goal: SessionGoal): GoalProgress {
   const totalSteps = goal.steps.length;
   const doneSteps = goal.steps.filter((s) => s.done).length;
-  const turnLabel = goal.maxTurns > 0 ? `第 ${goal.turns}/${goal.maxTurns} 轮` : `第 ${goal.turns} 轮`;
-  const stepLabel = totalSteps > 0 ? `${doneSteps}/${totalSteps} 步` : "";
+  const turnLabel = goal.maxTurns > 0
+    ? tr("第 %{turn}/%{max} 轮", { turn: goal.turns, max: goal.maxTurns })
+    : tr("第 %{turn} 轮", { turn: goal.turns });
+  const stepLabel = totalSteps > 0 ? tr("%{done}/%{total} 步", { done: doneSteps, total: totalSteps }) : "";
 
   if (goal.status === "completed") {
     return {
@@ -411,7 +414,7 @@ export function computeGoalProgress(goal: SessionGoal): GoalProgress {
       doneSteps: totalSteps > 0 ? totalSteps : doneSteps,
       totalSteps,
       turnLabel,
-      stepLabel: totalSteps > 0 ? `${totalSteps}/${totalSteps} 步` : "已完成",
+      stepLabel: totalSteps > 0 ? tr("%{done}/%{total} 步", { done: totalSteps, total: totalSteps }) : tr("已完成"),
       indeterminate: false,
     };
   }
@@ -789,14 +792,14 @@ export function extractLastAssistantText(
 export function goalStatusLabel(status: GoalStatus): string {
   switch (status) {
     case "active":
-      return "目标进行中";
+      return tr("目标进行中");
     case "paused":
-      return "目标已暂停";
+      return tr("目标已暂停");
     case "blocked":
-      return "目标已阻塞";
+      return tr("目标已阻塞");
     case "limit_reached":
-      return "已达轮次上限";
+      return tr("已达轮次上限");
     case "completed":
-      return "目标已完成";
+      return tr("目标已完成");
   }
 }

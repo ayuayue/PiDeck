@@ -4,6 +4,9 @@ import { Timeline } from "../ui/Timeline";
 import { LIGHT } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 import { coreApi, type ToolBlock } from "../ui/api";
+import { applyLanguage } from "../ui/i18n";
+
+applyLanguage("zh-CN");
 
 const wb = createWorkbench({
   ...coreApi,

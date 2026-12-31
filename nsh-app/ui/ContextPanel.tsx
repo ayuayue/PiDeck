@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { computed, Scroll, Text, View } from "nsh";
 import { ChevronRight, CircleAlert, Copy, FolderOpen } from "nsh-icon-lucide";
 import { AcpToolLogo } from "./BackendPicker";
@@ -95,7 +96,8 @@ const THINKING_LABEL_MAP = new Map(THINKING_LEVELS.map((item) => [item.level, it
 export function formatThinkingLevel(level: string | null | undefined): string {
   const clean = (level ?? "").trim();
   if (!clean) return "—";
-  return THINKING_LABEL_MAP.get(clean) ?? clean;
+  const label = THINKING_LABEL_MAP.get(clean);
+  return label ? tr(label) : clean;
 }
 
 /** 保留完整可读模型名供原生单行省略自适应抽屉宽度，仅剥离纯斜杠路由前缀。 */
@@ -173,7 +175,7 @@ export function resolveContextViewModel(input: ContextViewModelInput): ContextVi
   const acpTool =
     backendKind === "acp"
       ? input.acpTools.find((item) => item.id === activeAcpToolId) ??
-        input.acpTools.find((item) => item.enabled && item.protocol === "acp") ??
+        input.acpTools.find((item) => item.enabled && (item.protocol === "acp" || item.protocol === "codex-app-server")) ??
         null
       : null;
   const acpReadOnly = backendKind === "acp" && !!session && session.acpResumable === false;
@@ -190,16 +192,16 @@ export function resolveContextViewModel(input: ContextViewModelInput): ContextVi
 
   const title =
     input.view === "session"
-      ? session?.title?.trim() || "未命名会话"
+      ? session?.title?.trim() || tr("未命名会话")
       : input.view === "new"
-        ? input.newSessionTitle.trim() || "新会话"
-        : "未选择会话";
+        ? input.newSessionTitle.trim() || tr("新会话")
+        : tr("未选择会话");
   const subtitle =
     input.view === "home"
       ? input.project
-        ? `${input.project.name} · 从左侧打开或新建会话`
-        : "请先在左侧选择工作区项目"
-      : input.project?.name || "未选择项目";
+        ? tr('%{project} · 从左侧打开或新建会话', { project: input.project.name })
+        : tr("请先在左侧选择工作区项目")
+      : input.project?.name || tr("未选择项目");
 
   let modelDisplay = "—";
   let modelFull = "";
@@ -225,7 +227,7 @@ export function resolveContextViewModel(input: ContextViewModelInput): ContextVi
         modelProvider = input.chatModel.provider || acpTool?.presetId || acpTool?.id || "acp";
         modelId = input.chatModel.id;
       } else {
-        const acpName = acpTool?.name || session?.model || session?.provider || "ACP 代理";
+        const acpName = acpTool?.name || session?.model || session?.provider || tr("ACP 代理");
         modelDisplay = acpName;
         modelFull = session?.model && session.model !== acpName ? `${acpName} / ${session.model}` : acpName;
         modelProvider = acpTool?.presetId || acpTool?.id || session?.provider || "acp";
@@ -255,12 +257,12 @@ export function resolveContextViewModel(input: ContextViewModelInput): ContextVi
   const thinkingLabel = !showThinking
     ? "—"
     : nonReasoning
-      ? "不支持"
+      ? tr("不支持")
       : backendKind === "acp" && acpThoughtOption
         ? formatAcpConfigOptionValue({ ...acpThoughtOption, currentValue: thinkingRaw || acpThoughtOption.currentValue })
         : formatThinkingLevel(thinkingRaw);
 
-  const sessionFileLabel = backendKind === "acp" ? "归档文件" : "会话文件";
+  const sessionFileLabel = tr(backendKind === "acp" ? "归档文件" : "会话文件");
   const sessionFilePath =
     input.view === "home"
       ? ""
@@ -269,9 +271,9 @@ export function resolveContextViewModel(input: ContextViewModelInput): ContextVi
         : (session?.filePath || input.chatSessionFile || "").trim();
   const sessionFilePlaceholder =
     input.view === "new"
-      ? "发送首条消息后生成"
+      ? tr("发送首条消息后生成")
       : backendKind === "acp"
-        ? "暂无本地归档"
+        ? tr("暂无本地归档")
         : "—";
 
   return {
@@ -321,7 +323,7 @@ function SectionHeader(props: { p: Palette; title: string }) {
           fontFamily: FONT_SANS,
         }}
       >
-        {props.title}
+        {tr(props.title)}
       </Text>
     </View>
   );
@@ -394,7 +396,7 @@ function StatusChip(props: { p: Palette; badge: () => EngineBadge }) {
           numberOfLines: 1,
         }}
       >
-        {props.badge().label}
+        {tr(props.badge().label)}
       </Text>
     </View>
   );
@@ -534,12 +536,12 @@ function PathRow(props: {
                 icon={Copy}
                 size={22}
                 iconSize={12}
-                tooltip={`复制${props.label}`}
-                accessibilityLabel={`复制${props.label}`}
+                tooltip={tr('复制%{label}', { label: props.label })}
+                accessibilityLabel={tr('复制%{label}', { label: props.label })}
                 onPress={() => {
                   const target = full();
                   if (!target) return;
-                  void wb.copyText(target, props.copyNotice ?? `已复制${props.label}`);
+                  void wb.copyText(target, props.copyNotice ?? tr('已复制%{label}', { label: props.label }));
                 }}
               />
             </View>
@@ -631,11 +633,11 @@ function SessionMetricsCard(props: { p: Palette; metrics: () => SessionMetricsSn
   const contextDetailTip = () => {
     const s = m();
     const parts: string[] = [];
-    if (s.contextTokens !== null) parts.push(`当前占用：${formatTokensExact(s.contextTokens)} tokens`);
-    if (s.contextWindow !== null) parts.push(`模型窗口：${formatTokensExact(s.contextWindow)} tokens`);
-    if (s.contextMessageTokens !== null) parts.push(`对话内容：${formatTokensExact(s.contextMessageTokens)}`);
+    if (s.contextTokens !== null) parts.push(tr('当前占用：%{tokens} tokens', { tokens: formatTokensExact(s.contextTokens) }));
+    if (s.contextWindow !== null) parts.push(tr('模型窗口：%{tokens} tokens', { tokens: formatTokensExact(s.contextWindow) }));
+    if (s.contextMessageTokens !== null) parts.push(tr('对话内容：%{tokens}', { tokens: formatTokensExact(s.contextMessageTokens) }));
     if (s.systemOverheadTokens !== null && s.systemOverheadTokens > 0) {
-      parts.push(`系统开销：${formatTokensExact(s.systemOverheadTokens)}`);
+      parts.push(tr('系统开销：%{tokens}', { tokens: formatTokensExact(s.systemOverheadTokens) }));
     }
     return parts.join(" · ");
   };
@@ -646,22 +648,22 @@ function SessionMetricsCard(props: { p: Palette; metrics: () => SessionMetricsSn
     if (s.turns > 0 || s.modelCalls > 0) {
       list.push({
         key: "turns",
-        label: "对话 / 调用",
-        value: `${s.turns} 轮 · ${s.modelCalls} 次`,
+        label: tr("对话 / 调用"),
+        value: tr('%{turns} 轮 · %{calls} 次', { turns: s.turns, calls: s.modelCalls }),
       });
     }
     if (s.totalTokens !== null) {
       const ioTip = [
-        s.inputTokens !== null ? `输入 ${formatTokensExact(s.inputTokens)}` : "",
-        s.outputTokens !== null ? `输出 ${formatTokensExact(s.outputTokens)}` : "",
-        s.cacheRead !== null ? `缓存读 ${formatTokensExact(s.cacheRead)}` : "",
-        s.cacheWrite !== null ? `缓存写 ${formatTokensExact(s.cacheWrite)}` : "",
+        s.inputTokens !== null ? tr('输入 %{tokens}', { tokens: formatTokensExact(s.inputTokens) }) : "",
+        s.outputTokens !== null ? tr('输出 %{tokens}', { tokens: formatTokensExact(s.outputTokens) }) : "",
+        s.cacheRead !== null ? tr('缓存读 %{tokens}', { tokens: formatTokensExact(s.cacheRead) }) : "",
+        s.cacheWrite !== null ? tr('缓存写 %{tokens}', { tokens: formatTokensExact(s.cacheWrite) }) : "",
       ]
         .filter(Boolean)
         .join(" · ");
       list.push({
         key: "tokens",
-        label: "累计 Token",
+        label: tr("累计 Token"),
         value: formatTokens(s.totalTokens),
         tooltip: ioTip || undefined,
       });
@@ -669,11 +671,11 @@ function SessionMetricsCard(props: { p: Palette; metrics: () => SessionMetricsSn
     if (s.cacheHitPercent !== null) {
       const avg =
         s.cacheHitAveragePercent !== null && s.cacheHitSampleCount > 1
-          ? `均 ${formatPercent(s.cacheHitAveragePercent)}（${s.cacheHitSampleCount} 次采样）`
+          ? tr('均 %{percent}（%{count} 次采样）', { percent: formatPercent(s.cacheHitAveragePercent), count: s.cacheHitSampleCount })
           : undefined;
       list.push({
         key: "cache",
-        label: "缓存命中",
+        label: tr("缓存命中"),
         value: formatPercent(s.cacheHitPercent),
         tooltip: avg,
       });
@@ -681,17 +683,17 @@ function SessionMetricsCard(props: { p: Palette; metrics: () => SessionMetricsSn
     if (s.costUsd !== null) {
       list.push({
         key: "cost",
-        label: "估算费用",
+        label: tr("估算费用"),
         value: formatCostUsd(s.costUsd),
-        tooltip: s.costCny !== null ? `约 ${formatCostCny(s.costCny)}` : undefined,
+        tooltip: s.costCny !== null ? tr('约 %{cost}', { cost: formatCostCny(s.costCny) }) : undefined,
       });
     }
     if (s.tps !== null) {
       list.push({
         key: "speed",
-        label: "生成速度",
+        label: tr("生成速度"),
         value: formatRate(s.tps),
-        tooltip: s.ttftMs !== null ? `首字延迟 ${formatDurationMs(s.ttftMs)}` : undefined,
+        tooltip: s.ttftMs !== null ? tr('首字延迟 %{duration}', { duration: formatDurationMs(s.ttftMs) }) : undefined,
       });
     }
     return list;
@@ -702,7 +704,7 @@ function SessionMetricsCard(props: { p: Palette; metrics: () => SessionMetricsSn
 
   return (
     <View>
-      <SectionHeader p={p} title="上下文用量" />
+      <SectionHeader p={p} title={tr("上下文用量")} />
       <CardSurface p={p}>
         <If
           when={!!singleCompactCell()}
@@ -724,7 +726,7 @@ function SessionMetricsCard(props: { p: Palette; metrics: () => SessionMetricsSn
                           fontFamily: FONT_SANS,
                         }}
                       >
-                        上下文窗口
+                        {tr('上下文窗口')}
                       </Text>
                       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
                         <Text
@@ -739,7 +741,7 @@ function SessionMetricsCard(props: { p: Palette; metrics: () => SessionMetricsSn
                           {m().contextTokens !== null && m().contextWindow !== null
                             ? `${formatTokens(m().contextTokens)} / ${formatTokens(m().contextWindow)}`
                             : m().contextWindow !== null
-                              ? `上限 ${formatTokens(m().contextWindow)}`
+                              ? tr('上限 %{tokens}', { tokens: formatTokens(m().contextWindow) })
                               : formatTokens(m().contextTokens)}
                         </Text>
                         <If when={m().contextPercent !== null}>
@@ -870,7 +872,7 @@ export function ContextTab(props: { wb: Workbench; p: Palette }) {
       >
         {/* 区块一：当前上下文 */}
         <View>
-          <SectionHeader p={p} title="当前上下文" />
+          <SectionHeader p={p} title={tr("当前上下文")} />
           <CardSurface p={p}>
             {/* 会话标题与引擎状态 */}
             <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, gap: 6 }}>
@@ -954,9 +956,9 @@ export function ContextTab(props: { wb: Workbench; p: Palette }) {
               {() => (
                 <KeyValueRow
                   p={p}
-                  label={vm().backendKind === "acp" && !vm().canPickModel ? "代理" : "模型"}
+                  label={tr(vm().backendKind === "acp" && !vm().canPickModel ? "代理" : "模型")}
                   tooltip={vm().modelFull || undefined}
-                  accessibilityLabel={vm().canPickModel ? "切换模型" : undefined}
+                  accessibilityLabel={vm().canPickModel ? tr("切换模型") : undefined}
                   onPress={vm().canPickModel ? () => wb.picker.set("model") : undefined}
                 >
                   <If
@@ -1001,8 +1003,8 @@ export function ContextTab(props: { wb: Workbench; p: Palette }) {
               {() => (
                 <KeyValueRow
                   p={p}
-                  label="思考强度"
-                  accessibilityLabel={vm().canPickThinking ? "切换思考强度" : undefined}
+                  label={tr("思考强度")}
+                  accessibilityLabel={vm().canPickThinking ? tr("切换思考强度") : undefined}
                   onPress={vm().canPickThinking ? () => wb.picker.set("thinking") : undefined}
                 >
                   <Text
@@ -1048,10 +1050,10 @@ export function ContextTab(props: { wb: Workbench; p: Palette }) {
             <PathRow
               p={p}
               wb={wb}
-              label="工作目录"
+              label={tr("工作目录")}
               fullPath={projectPath()}
               displayPath={projectPath()}
-              placeholder="未选择项目"
+              placeholder={tr("未选择项目")}
               kind="directory"
               lines={2}
             />

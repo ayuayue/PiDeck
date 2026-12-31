@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { computed, cleanup, effect, Image, keymap, Scroll, Text, View } from "nsh";
 import { Editor, TextView, type EditorRef } from "nsh/base";
 import {
@@ -65,7 +66,7 @@ function EditorCodeSurface(props: {
           node.goToLine(Math.max(0, current.targetLine - 1));
         }
       }}
-      accessibilityLabel={`代码编辑器 ${tab().name}`}
+      accessibilityLabel={tr("代码编辑器 %{name}", { name: tab().name })}
       value={tab().content}
       language={tab().binary ? "text" : tab().name}
       readOnly={!tab().writable}
@@ -159,8 +160,8 @@ function EditorImageSurface(props: {
                   role="button"
                   focusable
                   accessible
-                  accessibilityLabel={`放大预览图片 ${tab().name}`}
-                  tooltip={tip(p, "点击全屏预览")}
+                  accessibilityLabel={tr("放大预览图片 %{name}", { name: tab().name })}
+                  tooltip={tip(p, tr("点击全屏预览"))}
                   onPress={openLightbox}
                   style={{
                     maxWidth: "100%",
@@ -282,7 +283,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       role="button"
                       focusable
                       accessible
-                      accessibilityLabel={`切换编辑器标签 ${getTab().name}`}
+                      accessibilityLabel={tr("切换编辑器标签 %{name}", { name: getTab().name })}
                       tooltip={tip(p, getTab().displayPath)}
                       onPress={() => wb.selectEditorTab(getTab().id)}
                       style={{
@@ -325,8 +326,8 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       icon={X}
                       size={18}
                       iconSize={11}
-                      tooltip="关闭标签"
-                      accessibilityLabel={`关闭编辑器标签 ${getTab().name}`}
+                      tooltip={tr("关闭标签")}
+                      accessibilityLabel={tr("关闭编辑器标签 %{name}", { name: getTab().name })}
                       onPress={() => wb.closeEditorTab(getTab().id)}
                     />
                   </View>
@@ -364,10 +365,10 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
           >
             <Icon icon={FileText} size={24} style={{ color: p.mist }} />
             <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.slate }}>
-              分屏编辑器已就绪
+              {tr("分屏编辑器已就绪")}
             </Text>
             <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist, textAlign: "center" }}>
-              点击消息中的文件路径或右侧文件树里的文件，即可在此处直接查看与编辑。
+              {tr("点击消息中的文件路径或右侧文件树里的文件，即可在此处直接查看与编辑。")}
             </Text>
           </View>
       </If>
@@ -436,12 +437,12 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                   </If>
                   <If when={tab().truncated && !tab().imageData}>
                     <Pill p={p} tone="warning">
-                      已截断
+                      {tr("已截断")}
                     </Pill>
                   </If>
                   <If when={!tab().loading && !tab().error && !tab().writable && !tab().imageData && !tab().truncated}>
                     <Pill p={p} tone="neutral">
-                      只读
+                      {tr("只读")}
                     </Pill>
                   </If>
                 </View>
@@ -452,8 +453,8 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       role="button"
                       focusable
                       accessible
-                      accessibilityLabel={tab().previewMode ? "切换到源码编辑" : "切换到文档预览"}
-                      tooltip={tip(p, tab().previewMode ? "切换到源码编辑" : "切换到文档预览")}
+                      accessibilityLabel={tab().previewMode ? tr("切换到源码编辑") : tr("切换到文档预览")}
+                      tooltip={tip(p, tab().previewMode ? tr("切换到源码编辑") : tr("切换到文档预览"))}
                       onPress={() => wb.setEditorTabPreviewMode(tab().id, !tab().previewMode)}
                       style={{
                         height: 24,
@@ -471,7 +472,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                     >
                       <Icon icon={tab().previewMode ? Code : Eye} size={12} style={{ color: p.slate }} />
                       <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.charcoal }}>
-                        {tab().previewMode ? "编辑源码" : "预览"}
+                        {tab().previewMode ? tr("编辑源码") : tr("预览")}
                       </Text>
                     </View>
                   </If>
@@ -481,8 +482,8 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       role="button"
                       focusable
                       accessible
-                      accessibilityLabel="保存文件"
-                      tooltip={tip(p, dirty() ? "保存修改 (Ctrl+S)" : "当前无未保存修改")}
+                      accessibilityLabel={tr("保存文件")}
+                      tooltip={tip(p, dirty() ? tr("保存修改 (Ctrl+S)") : tr("当前无未保存修改"))}
                       onPress={() => {
                         if (dirty() && !tab().saving) void wb.saveEditorTab(tab().id);
                       }}
@@ -510,7 +511,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                           color: dirty() ? p.inkStrong : p.charcoal,
                         }}
                       >
-                        {tab().saving ? "保存中…" : "保存"}
+                        {tab().saving ? tr("保存中…") : tr("保存")}
                       </Text>
                     </View>
                   </If>
@@ -522,8 +523,8 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       size={24}
                       iconSize={13}
                       active={wb.editorPane.wordWrap()}
-                      tooltip={wb.editorPane.wordWrap() ? "关闭自动换行" : "开启自动换行"}
-                      accessibilityLabel="切换自动换行"
+                      tooltip={wb.editorPane.wordWrap() ? tr("关闭自动换行") : tr("开启自动换行")}
+                      accessibilityLabel={tr("切换自动换行")}
                       onPress={() => wb.editorPane.wordWrap.set(!wb.editorPane.wordWrap())}
                     />
                   </If>
@@ -533,8 +534,8 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                     icon={RefreshCw}
                     size={24}
                     iconSize={12.5}
-                    tooltip="重新从磁盘加载"
-                    accessibilityLabel="重新加载文件"
+                    tooltip={tr("重新从磁盘加载")}
+                    accessibilityLabel={tr("重新加载文件")}
                     onPress={() => void wb.reloadEditorTab(tab().id)}
                   />
 
@@ -543,9 +544,9 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                     icon={Copy}
                     size={24}
                     iconSize={12.5}
-                    tooltip="复制文件路径"
-                    accessibilityLabel="复制编辑器文件路径"
-                    onPress={() => void wb.copyText(tab().absolutePath || tab().displayPath, "已复制文件路径")}
+                    tooltip={tr("复制文件路径")}
+                    accessibilityLabel={tr("复制编辑器文件路径")}
+                    onPress={() => void wb.copyText(tab().absolutePath || tab().displayPath, tr("已复制文件路径"))}
                   />
 
                   <IconButton
@@ -553,8 +554,8 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                     icon={ExternalLink}
                     size={24}
                     iconSize={12.5}
-                    tooltip="用外部编辑器打开"
-                    accessibilityLabel="用外部编辑器打开当前文件"
+                    tooltip={tr("用外部编辑器打开")}
+                    accessibilityLabel={tr("用外部编辑器打开当前文件")}
                     onPress={() =>
                       void wb.openTargetInEditor(
                         {
@@ -610,7 +611,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                             <Icon icon={CircleAlert} size={16} style={{ color: p.danger }} />
                             <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.danger }}>
-                              无法打开文件
+                              {tr("无法打开文件")}
                             </Text>
                           </View>
                           <Text
@@ -629,7 +630,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel="重试打开文件"
+                              accessibilityLabel={tr("重试打开文件")}
                               onPress={() => void wb.reloadEditorTab(tab().id)}
                               style={{
                                 height: CONTROL.sm,
@@ -644,13 +645,13 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                               }}
                               hoverStyle={{ backgroundColor: p.ashHover }}
                             >
-                              <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>重试</Text>
+                              <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>{tr("重试")}</Text>
                             </View>
                             <View
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel="用外部应用打开"
+                              accessibilityLabel={tr("用外部应用打开")}
                               onPress={() =>
                                 void wb.openTargetInEditor(
                                   {
@@ -676,7 +677,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                               }}
                               hoverStyle={{ backgroundColor: p.ash }}
                             >
-                              <Text style={{ fontSize: 12, lineHeight: 16, color: p.slate }}>用系统应用打开</Text>
+                              <Text style={{ fontSize: 12, lineHeight: 16, color: p.slate }}>{tr("用系统应用打开")}</Text>
                             </View>
                           </View>
                         </View>
@@ -696,7 +697,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       }}
                     >
                       <Spinner p={p} />
-                      <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取文件…</Text>
+                      <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>{tr("正在读取文件…")}</Text>
                     </View>
                   )}
                 </If>

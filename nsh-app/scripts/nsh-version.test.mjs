@@ -28,7 +28,7 @@ test("CI 读取锁定版本；缺少唯一版本时不能退回 latest", t => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "scripts"));
   mkdirSync(join(root, "ext/pideck-core"), { recursive: true });
-  for (const file of ["nsh-version.mjs", "package.mjs", "updater.mjs", "local-updater.mjs"]) {
+  for (const file of ["nsh-version.mjs", "package.mjs", "installer-languages.mjs", "updater.mjs", "local-updater.mjs"]) {
     copyFileSync(join(import.meta.dirname, file), join(root, "scripts", file));
   }
   writeFileSync(join(root, "nsh.json"), "{}");

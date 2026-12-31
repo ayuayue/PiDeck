@@ -4,6 +4,7 @@ import { Window } from "nsh/desktop";
 import { coreApi, type ChatImage } from "../ui/api";
 import { Timeline } from "../ui/Timeline";
 import { ImageLightbox, ImageLightboxView } from "../ui/ImageLightbox";
+import { applyLanguage } from "../ui/i18n";
 import { ChatImages } from "../ui/ImageStrip";
 import { createWorkbench } from "../ui/workbench";
 import { DARK, LIGHT } from "../ui/theme";
@@ -13,6 +14,7 @@ const images = [
   { src, name: "用于验证图片工具栏与系统窗口按钮不重叠的长文件名.png" },
   { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAACVBMVEUZGBftZjD//PR+5Ut9AAAAT0lEQVR4nOXQORIAIAgDwMj/H21jgSSSGUtNy3oE4KFEigXShBMVkCCgf7JRW6kBuAEjRb4hgL2hAarFOorjHhjAgNq8AlpNATTPgIc/ZAKQ4gGRh/75sQAAAABJRU5ErkJggg==", name: "第二张图片.png" },
 ];
+applyLanguage("zh-CN");
 const gallery = signal(false);
 const reads = signal(0);
 let release: () => void;
@@ -47,6 +49,10 @@ mount(() => (
       <View accessibilityLabel="切换暗色" onPress={() => { dark.set(!dark()); setColorScheme(dark() ? "dark" : "light"); }}><Text>切换暗色</Text></View>
       <View accessibilityLabel="模拟保存失败" onPress={() => saveMode.set("failure")}><Text>模拟保存失败</Text></View>
       <View accessibilityLabel="模拟取消保存" onPress={() => saveMode.set("cancel")}><Text>模拟取消保存</Text></View>
+      <View accessibilityLabel="英文无名预览" onPress={() => {
+        applyLanguage("en");
+        wb.openImageLightbox([{ src }, images[1]]);
+      }}><Text>英文无名预览</Text></View>
       <ChatImages wb={wb} p={dark() ? DARK : LIGHT} images={attachments} />
       <View accessibilityLabel="多图回复" onPress={() => gallery.set(true)}><Text>多图回复</Text></View>
       <If when={gallery()}>

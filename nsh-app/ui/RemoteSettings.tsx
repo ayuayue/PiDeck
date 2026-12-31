@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { cleanup, Clipboard, Image, openUrl, Scroll, signal, Text, View } from "nsh";
 import { Button, Input, Switch } from "nsh/base";
 import { Check, Globe, Network, Smartphone } from "nsh-icon-lucide";
@@ -54,11 +55,14 @@ function deviceGrants(readOnly: boolean, source: Partial<RemoteGrants>): RemoteG
 }
 
 function deviceDetails(device: RemoteDevice, now: number) {
-  const details = [t.mode[device.mode], device.readOnly ? t.view : t.chat];
+  const details = [tr(t.mode[device.mode]), device.readOnly ? tr(t.view) : tr(t.chat)];
   const grants = deviceGrants(device.readOnly, device);
-  for (const key of REMOTE_GRANTS) if (grants[key]) details.push(t[key]);
-  details.push(t.lastSeen(relTime(device.lastSeen, now)));
-  if (device.expiresAt) details.push(t.until(new Date(device.expiresAt), formatClock(device.expiresAt)));
+  for (const key of REMOTE_GRANTS) if (grants[key]) details.push(tr(t[key]));
+  details.push(tr("最近活动 %{time}", { time: relTime(device.lastSeen, now) }));
+  if (device.expiresAt) {
+    const date = new Date(device.expiresAt);
+    details.push(tr("授权至 %{month} 月 %{day} 日 %{clock}", { month: date.getMonth() + 1, day: date.getDate(), clock: formatClock(device.expiresAt) }));
+  }
   return details.join(" · ");
 }
 
@@ -80,7 +84,7 @@ function DeviceEditor(props: {
   const invalid = () => Array.from(note().trim()).length > 64 || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(note());
   const blocked = () => readOnly() || !!props.busy;
   const text = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite };
-  const risks = () => REMOTE_GRANTS.map(key => key !== "terminal" && grants()[key] ? t.risks[key] : "").join("");
+  const risks = () => REMOTE_GRANTS.map(key => key !== "terminal" && grants()[key] ? tr(t.risks[key]) : "").join(" ");
 
   function setAccess(viewOnly: boolean) {
     review.set(false);
@@ -97,20 +101,20 @@ function DeviceEditor(props: {
   return (
     <View style={{ gap: GAP.related }}>
       <View style={row}>
-        <Text style={{ ...text, color: p.charcoal }}>{t.note}</Text>
-        <Input accessibilityLabel={t.note} placeholder={t.noteHint} value={note()} readonly={!!props.busy}
+        <Text style={{ ...text, color: p.charcoal }}>{tr(t.note)}</Text>
+        <Input accessibilityLabel={tr(t.note)} placeholder={tr(t.noteHint)} value={note()} readonly={!!props.busy}
           onChange={({ value }) => { review.set(false); note.set(value); }}
           style={{ flex: 1, minWidth: 0, height: CONTROL.md, paddingHorizontal: SPACE.sm, fontFamily: FONT_SANS, fontSize: TYPE.control,
             color: p.charcoal, backgroundColor: p.canvas, caretColor: p.ink, placeholderColor: p.graphite,
             borderColor: invalid() ? p.danger : p.hairlineStrong, borderWidth: 1, borderRadius: RADIUS.control }} />
-        <Action p={p} label={t.readOnly} selected={readOnly()} disabled={!!props.busy} onPress={() => setAccess(true)} />
-        <Action p={p} label={t.chat} selected={!readOnly()} disabled={!!props.busy} onPress={() => setAccess(false)} />
+        <Action p={p} label={tr(t.readOnly)} selected={readOnly()} disabled={!!props.busy} onPress={() => setAccess(true)} />
+        <Action p={p} label={tr(t.chat)} selected={!readOnly()} disabled={!!props.busy} onPress={() => setAccess(false)} />
       </View>
-      <If when={invalid()}><Text style={{ ...text, color: p.danger }}>{t.noteError}</Text></If>
-      <Text style={{ ...text, color: readOnly() ? p.graphite : p.warning }}>{readOnly() ? t.viewHint : t.risk}</Text>
+      <If when={invalid()}><Text style={{ ...text, color: p.danger }}>{tr(t.noteError)}</Text></If>
+      <Text style={{ ...text, color: readOnly() ? p.graphite : p.warning }}>{readOnly() ? tr(t.viewHint) : tr(t.risk)}</Text>
       <View style={{ ...row, columnGap: GAP.block, rowGap: GAP.tight, flexWrap: "wrap" }}>
         {REMOTE_GRANTS.map(key => (
-          <Switch accessibilityLabel={t[key]} checked={grants()[key]} disabled={blocked()}
+          <Switch accessibilityLabel={tr(t[key])} checked={grants()[key]} disabled={blocked()}
             onChange={({ checked }) => {
               if (blocked()) return;
               review.set(false);
@@ -122,19 +126,19 @@ function DeviceEditor(props: {
               backgroundColor: grants()[key] ? p.brand : p.ashActive, ...EASE_OUT }}
             thumbStyle={{ width: SPACE.lg, height: SPACE.lg, borderRadius: RADIUS.pill, backgroundColor: grants()[key] ? p.paper : p.graphite,
               transform: grants()[key] ? "translateX(16px)" : "translateX(0px)" }}>
-            <Text style={{ ...text, fontSize: TYPE.control, color: key === "terminal" && !readOnly() ? p.danger : p.charcoal }}>{t[key]}</Text>
+            <Text style={{ ...text, fontSize: TYPE.control, color: key === "terminal" && !readOnly() ? p.danger : p.charcoal }}>{tr(t[key])}</Text>
           </Switch>
         ))}
       </View>
       <If when={!!risks()}><Text style={{ ...text, color: p.warning }}>{risks()}</Text></If>
       <If when={grants().terminal || initial.terminal}>
-        <Text style={{ ...text, color: p.danger }}>{grants().terminal ? t.terminalRisk : t.terminalRevoke}</Text>
+        <Text style={{ ...text, color: p.danger }}>{grants().terminal ? tr(t.terminalRisk) : tr(t.terminalRevoke)}</Text>
       </If>
       <If when={!!props.failure}><Text style={{ ...text, color: p.danger }}>{props.failure}</Text></If>
       <View style={row}>
-        <Text style={{ ...text, flex: 1, minWidth: 0, color: p.charcoal }}>{review() ? grants().terminal && !initial.terminal ? t.reviewTerminal : t.review : ""}</Text>
-        <Action p={p} label={t.cancel} disabled={!!props.busy} onPress={props.cancel} />
-        <Action p={p} label={props.busy === "update" ? t.saving : review() ? t.confirmSave : t.save} tone="primary"
+        <Text style={{ ...text, flex: 1, minWidth: 0, color: p.charcoal }}>{review() ? grants().terminal && !initial.terminal ? tr(t.reviewTerminal) : tr(t.review) : ""}</Text>
+        <Action p={p} label={tr(t.cancel)} disabled={!!props.busy} onPress={props.cancel} />
+        <Action p={p} label={props.busy === "update" ? tr(t.saving) : review() ? tr(t.confirmSave) : tr(t.save)} tone="primary"
           disabled={!!props.busy || invalid()} onPress={save} />
       </View>
     </View>
@@ -240,12 +244,12 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
     try {
       const result = await Clipboard.writeText(value);
       if (disposed) return;
-      if (result === "failed") throw new Error(t.copyFailed);
+      if (result === "failed") throw new Error(tr(t.copyFailed));
       copied.set(value);
       if (copyTimer !== undefined) clearTimeout(copyTimer);
       copyTimer = setTimeout(() => copied.set(""), 1800);
     } catch {
-      if (!disposed) failure.set(t.copyFailed);
+      if (!disposed) failure.set(tr(t.copyFailed));
     }
   }
 
@@ -254,7 +258,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
     try {
       if ((await openUrl(link)).opened) return;
     } catch { /* 保留可手动访问的官方地址。 */ }
-    if (!disposed) failure.set(t.openFailed + link);
+    if (!disposed) failure.set(tr("无法打开浏览器，请访问：%{url}", { url: link }));
   }
 
   function decide(id: string, allow: boolean, readOnly: boolean) {
@@ -288,35 +292,35 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
       <View style={{ padding: SPACE.xl, gap: GAP.section }}>
         <If when={status() === null}>
           <View style={row}>
-            <Text style={title}>{pollFailure() ? t.failed : t.loading}</Text>
-            <If when={!!pollFailure()}><Action p={p} label={t.retry} onPress={() => void run({ op: "status" })} /></If>
+            <Text style={title}>{pollFailure() ? tr(t.failed) : tr(t.loading)}</Text>
+            <If when={!!pollFailure()}><Action p={p} label={tr(t.retry)} onPress={() => void run({ op: "status" })} /></If>
           </View>
         </If>
         <If when={status() !== null}>
           <View style={{ ...row, gap: GAP.group }}>
             <If when={!running()}>
               {modes.map(option => (
-                <Button selected={mode() === option} accessibilityLabel={t.mode[option]} disabled={!!busy()}
+                <Button selected={mode() === option} accessibilityLabel={tr(t.mode[option])} disabled={!!busy()}
                   onPress={() => { draft.set(option); failure.set(""); diagnostic.set(""); }}
                   style={{ ...row, flex: 1, padding: SPACE.md, borderColor: p.hairlineStrong, borderWidth: 1, borderRadius: RADIUS.panel, backgroundColor: p.paper }}
                   selectedStyle={{ borderColor: p.accentBorder, backgroundColor: p.accentSoft }}
                   hoverStyle={{ borderColor: p.ink }} focusVisibleStyle={{ borderWidth: 2, borderColor: p.inkStrong }}>
                   <Icon icon={option === "lan" ? Network : Globe} size={TYPE.title} style={{ color: p.graphite }} />
                   <View style={{ flex: 1, gap: GAP.tight }}>
-                    <Text style={title}>{t.mode[option]}</Text>
-                    <Text style={text}>{option === "lan" ? t.manual : t.recommended}</Text>
+                    <Text style={title}>{tr(t.mode[option])}</Text>
+                    <Text style={text}>{option === "lan" ? tr(t.manual) : tr(t.recommended)}</Text>
                   </View>
                   <If when={mode() === option}><Icon icon={Check} size={TYPE.title} style={{ color: p.brand }} /></If>
                 </Button>
               ))}
             </If>
             <If when={running()}>
-              <Text style={title}>{t.mode[mode()]}</Text>
+              <Text style={title}>{tr(t.mode[mode()])}</Text>
               <View style={{ flex: 1 }} />
             </If>
-            <Text style={{ ...text, color: running() ? p.success : p.graphite }}>{running() ? t.enabled : t.disabled}</Text>
+            <Text style={{ ...text, color: running() ? p.success : p.graphite }}>{running() ? tr(t.enabled) : tr(t.disabled)}</Text>
             <If when={!setup()}>
-              <Action p={p} label={busy() === "start" ? t.starting : busy() === "stop" ? t.stopping : running() ? t.stop : t.start}
+              <Action p={p} label={busy() === "start" ? tr(t.starting) : busy() === "stop" ? tr(t.stopping) : running() ? tr(t.stop) : tr(t.start)}
                 tone={running() ? "danger" : "primary"} disabled={!!busy() || (!running() && !selected())} onPress={toggle} />
             </If>
           </View>
@@ -327,35 +331,35 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
             {guides.map(([step, link]) => (
               <View style={row}>
                 <View style={stepText}>
-                  <Text style={title}>{step.title}</Text>
-                  <Text style={text}>{step.hint}</Text>
-                  <If when={step === t.https}><Text style={{ ...text, color: p.warning }}>{t.privacy}</Text></If>
+                  <Text style={title}>{tr(step.title)}</Text>
+                  <Text style={text}>{tr(step.hint)}</Text>
+                  <If when={step === t.https}><Text style={{ ...text, color: p.warning }}>{tr(t.privacy)}</Text></If>
                 </View>
-                <Action p={p} label={step.action} disabled={!!busy()} onPress={() => void guide(link)} />
+                <Action p={p} label={tr(step.action)} disabled={!!busy()} onPress={() => void guide(link)} />
               </View>
             ))}
             <View style={{ ...row, borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.sm }}>
               <View style={stepText}>
-                <Text style={title}>{diagnostic() ? t.testResult : t.testComputer}</Text>
-                <Text style={{ ...text, color: diagnostic() ? p.charcoal : p.graphite }}>{diagnostic() || t.testHint}</Text>
+                <Text style={title}>{diagnostic() ? tr(t.testResult) : tr(t.testComputer)}</Text>
+                <Text style={{ ...text, color: diagnostic() ? p.charcoal : p.graphite }}>{diagnostic() || tr(t.testHint)}</Text>
               </View>
-              <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose.tailscale} disabled={!!busy()} onPress={diagnose} />
+              <Action p={p} label={busy() === "diagnose" ? tr(t.diagnosing) : tr(t.diagnose.tailscale)} disabled={!!busy()} onPress={diagnose} />
             </View>
             <View style={row}>
               <View style={stepText}>
-                <Text style={title}>{issue() ? t.enableFailed : t.enable}</Text>
-                <Text style={{ ...text, color: issue() ? p.danger : p.graphite }}>{issue() || t.enableHint}</Text>
+                <Text style={title}>{issue() ? tr(t.enableFailed) : tr(t.enable)}</Text>
+                <Text style={{ ...text, color: issue() ? p.danger : p.graphite }}>{issue() || tr(t.enableHint)}</Text>
               </View>
-              <Action p={p} label={busy() === "start" ? t.starting : t.start} tone="primary" disabled={!!busy()} onPress={toggle} />
+              <Action p={p} label={busy() === "start" ? tr(t.starting) : tr(t.start)} tone="primary" disabled={!!busy()} onPress={toggle} />
             </View>
           </View>
         </If>
         <If when={mode() === "lan"}>
           <View style={{ ...card, backgroundColor: p.warningBg, borderColor: p.warningBorder }}>
-            <Text style={{ ...text, color: p.warning }}>{t.lanWarning}</Text>
+            <Text style={{ ...text, color: p.warning }}>{tr(t.lanWarning)}</Text>
             <If when={!running()}>
               <View style={{ ...row, flexWrap: "wrap" }}>
-                <Text style={title}>{addresses().length ? t.address : t.noAddress}</Text>
+                <Text style={title}>{addresses().length ? tr(t.address) : tr(t.noAddress)}</Text>
                 <Each of={addresses()} key={ip => ip}>
                   {ip => <Action p={p} label={ip()} selected={selected() === ip()} disabled={!!busy()} onPress={() => { address.set(ip()); failure.set(""); diagnostic.set(""); }} />}
                 </Each>
@@ -367,9 +371,9 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
           <View style={row}>
             <View style={stepText}>
               <If when={!!diagnostic()}><Text style={{ ...text, color: p.charcoal }}>{diagnostic()}</Text></If>
-              <Text style={text}>{t.steps[mode()]}</Text>
+              <Text style={text}>{tr(t.steps[mode()])}</Text>
             </View>
-            <Action p={p} label={busy() === "diagnose" ? t.diagnosing : t.diagnose[mode()]} disabled={!!busy()} onPress={diagnose} />
+            <Action p={p} label={busy() === "diagnose" ? tr(t.diagnosing) : tr(t.diagnose[mode()])} disabled={!!busy()} onPress={diagnose} />
           </View>
         </If>
         <If when={running()}>
@@ -379,19 +383,19 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
               return (
                 <View style={{ ...card, borderColor: p.brandBorder }}>
                   <View style={row}>
-                    <Text style={title}>{t.check}</Text>
+                    <Text style={title}>{tr(t.check)}</Text>
                     <Text style={{ ...text, flex: 1, minWidth: 0, numberOfLines: 1 }} tooltip={tip(p, item().name)}>{item().name}</Text>
-                    <Text style={text}>{t.expires(seconds(item().expiresAt))}</Text>
+                    <Text style={text}>{tr("%{time} 后失效", { time: `${Math.floor(seconds(item().expiresAt) / 60)}:${String(seconds(item().expiresAt) % 60).padStart(2, "0")}` })}</Text>
                   </View>
                   <View style={row}>
                     <Text style={{ ...number, flex: 1 }}>{item().number}</Text>
-                    <Action p={p} label={t.deny} tone="danger" disabled={!!busy()} onPress={() => decide(id, false, false)} />
-                    <Action p={p} label={t.view} disabled={!!busy()} onPress={() => decide(id, true, true)} />
-                    <Action p={p} label={t.allow} tone="primary" disabled={!!busy()} onPress={() => decide(id, true, false)} />
+                    <Action p={p} label={tr(t.deny)} tone="danger" disabled={!!busy()} onPress={() => decide(id, false, false)} />
+                    <Action p={p} label={tr(t.view)} disabled={!!busy()} onPress={() => decide(id, true, true)} />
+                    <Action p={p} label={tr(t.allow)} tone="primary" disabled={!!busy()} onPress={() => decide(id, true, false)} />
                   </View>
                   <View style={{ gap: GAP.tight }}>
-                    <Text style={text}>{t.verify}</Text>
-                    <Text style={{ ...text, color: p.charcoal }}>{t.permissions}</Text>
+                    <Text style={text}>{tr(t.verify)}</Text>
+                    <Text style={{ ...text, color: p.charcoal }}>{tr(t.permissions)}</Text>
                   </View>
                 </View>
               );
@@ -400,19 +404,19 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
           <If when={!activeRequest().length}>
           <View style={card}>
             <View style={row}>
-              <Text style={title}>{t.pair}</Text>
+              <Text style={title}>{tr(t.pair)}</Text>
               <Text style={{ ...text, fontFamily: FONT_MONO, flex: 1, minWidth: 0 }}>{url()}</Text>
               <Action p={p} label={copied() && copied() === url() ? t.copied : t.copy} disabled={!url()} onPress={() => void copy("address")} />
             </View>
             <View style={{ ...row, gap: GAP.block }}>
               <If when={!!seconds(status()?.expiresAt) && validQr()}>
-                <Image src={status()?.qr} accessibilityLabel={t.qr} onError={() => failedQr.set(status()?.qr ?? "")}
+                <Image src={status()?.qr} accessibilityLabel={tr(t.qr)} onError={() => failedQr.set(status()?.qr ?? "")}
                   style={{ width: 148, height: 148, objectFit: "contain", flexShrink: 0 }} />
               </If>
               <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start", gap: GAP.group }}>
                 <View style={{ gap: GAP.tight }}>
-                  <Text style={{ ...text, color: p.charcoal }}>{seconds(status()?.expiresAt) && status()?.code ? validQr() ? t.scan : t.enter : t.expired}</Text>
-                  <If when={!!seconds(status()?.expiresAt) && !!status()?.code}><Text style={text}>{t.afterScan}</Text></If>
+                  <Text style={{ ...text, color: p.charcoal }}>{seconds(status()?.expiresAt) && status()?.code ? validQr() ? tr(t.scan) : tr(t.enter) : tr(t.expired)}</Text>
+                  <If when={!!seconds(status()?.expiresAt) && !!status()?.code}><Text style={text}>{tr(t.afterScan)}</Text></If>
                 </View>
                 <View style={row}>
                   <If when={!!seconds(status()?.expiresAt) && !!status()?.code}>
@@ -420,7 +424,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
                     <Text style={text}>{t.expires(seconds(status()?.expiresAt))}</Text>
                     <Action p={p} label={copied() === status()?.code ? t.copiedCode : t.copyCode} disabled={!!busy()} onPress={() => void copy("code")} />
                   </If>
-                  <Action p={p} label={t.refresh} disabled={!!busy()} onPress={() => void run({ op: "refresh" })} />
+                  <Action p={p} label={tr(t.refresh)} disabled={!!busy()} onPress={() => void run({ op: "refresh" })} />
                 </View>
               </View>
             </View>
@@ -429,10 +433,10 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
         </If>
         <If when={!!status()}>
           <View style={{ gap: GAP.related }}>
-            <Text style={title}>{t.devices}</Text>
-            <Text style={text}>{mode() === "lan" ? t.temporary : t.remembered}</Text>
+            <Text style={title}>{tr(t.devices)}</Text>
+            <Text style={text}>{mode() === "lan" ? tr(t.temporary) : tr(t.remembered)}</Text>
             <View style={{ ...card, paddingVertical: 0, gap: 0 }}>
-              <If when={!status()?.devices.length}><Text style={{ ...text, paddingVertical: SPACE.md }}>{t.empty}</Text></If>
+              <If when={!status()?.devices.length}><Text style={{ ...text, paddingVertical: SPACE.md }}>{tr(t.empty)}</Text></If>
               <Each of={status()?.devices ?? []} key={device => device.id}>
                 {(device, index) => (
                   <View style={{ gap: GAP.group, paddingVertical: SPACE.md, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
@@ -447,17 +451,17 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
                         </View>
                         <Text style={text}>{deviceDetails(device(), now())}</Text>
                       </View>
-                      <Text style={{ ...text, color: device().online ? p.success : p.graphite }}>{device().online ? t.online : t.offline}</Text>
+                      <Text style={{ ...text, color: device().online ? p.success : p.graphite }}>{device().online ? tr(t.online) : tr(t.offline)}</Text>
                       <If when={!editing()}>
                         <If when={confirm() === device().id}>
-                          <Action p={p} label={t.cancel} onPress={() => confirm.set("")} />
+                          <Action p={p} label={tr(t.cancel)} onPress={() => confirm.set("")} />
                         </If>
                         <If when={confirm() !== device().id}>
-                          <Action p={p} label={t.editDevice} name={`${t.editDevice} ${device().name}`} disabled={!!busy()}
+                          <Action p={p} label={tr(t.editDevice)} name={tr("编辑 %{name}", { name: device().name })} disabled={!!busy()}
                             onPress={() => { confirm.set(""); updateError.set(""); editing.set(device().id); }} />
                         </If>
-                        <Action p={p} label={confirm() === device().id ? t.confirm : t.revoke} tone="danger" disabled={!!busy()}
-                          name={`${confirm() === device().id ? t.confirm : t.revoke} ${device().name}`}
+                        <Action p={p} label={confirm() === device().id ? tr(t.confirm) : tr(t.revoke)} tone="danger" disabled={!!busy()}
+                          name={confirm() === device().id ? tr("确认撤销 %{name}", { name: device().name }) : tr("撤销 %{name}", { name: device().name })}
                           onPress={() => {
                             const id = device().id;
                             if (confirm() !== id) confirm.set(id);

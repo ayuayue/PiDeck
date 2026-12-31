@@ -1,7 +1,10 @@
 import { expect, open, test } from "nsh/test";
+import { applyLanguage } from "./ui/i18n";
 import { notificationId, notificationTarget } from "./ui/desktopNotifications";
 import { createNotifications } from "./ui/notifications";
 import type { ChatRuntime } from "./ui/api";
+
+applyLanguage("zh-CN");
 
 test("系统通知仅解析本应用的会话标识", () => {
   const target = { projectId: "项目 / A", sessionId: "acp:a/b#?" };
@@ -46,6 +49,20 @@ test("模拟系统授权和点击，通知仅发送会话名称并能从后台�
 });
 
 const runtime: ChatRuntime = { runtimeId: 1, backend: "pi", projectId: "p", sessionId: "s", status: "ready", streaming: false };
+
+test("同一失败文案重复提示不重建卡片，失败通知到时会自动消失", async () => {
+  const center = createNotifications();
+  center.showToast("模型请求失败", "danger");
+  const first = center.items()[0];
+  center.showToast("模型请求失败", "danger");
+  expect(center.items().length).toBe(1);
+  expect(center.items()[0].id).toBe(first.id);
+  center.clear();
+  const app = await open("./testing/NotificationPreview.tsx", { platform: "windows" });
+  await app.press("text:前台失败");
+  await app.waitFor("id:app-notification");
+  await app.waitUntil(() => !app.shows("id:app-notification"), { timeout: 10000 });
+}, 20000);
 
 test("同一请求只提醒一次，处理后撤回，完成不因轮询、手动关闭或后端 ID 相同而重放", () => {
   const center = createNotifications();

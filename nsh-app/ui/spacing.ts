@@ -21,4 +21,15 @@ export const GAP = {
   region: SPACE.xxl, // 独立区域
 } as const;
 
-export const LAYOUT = { titleBarHeight: 42, contentMax: 720, gutter: SPACE.gutter, actionMin: 288 } as const;
+export const LAYOUT = {
+  titleBarHeight: 42,
+  contentMax: 720,
+  contentWide: 960,
+  sessionTabWidths: {
+    standard: { regular: 196, pinned: 140 },
+    compact: { regular: 140, pinned: 104 },
+    wide: { regular: 280, pinned: 196 },
+  },
+  gutter: SPACE.gutter,
+  actionMin: 288,
+} as const;

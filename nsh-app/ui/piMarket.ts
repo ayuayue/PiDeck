@@ -1,3 +1,5 @@
+import { tr } from './i18n';
+import { ResourceMessageError } from './i18n/resources';
 import type { NetworkReply } from "./network";
 
 export interface MarketPackage {
@@ -23,7 +25,7 @@ export function directPackage(input: string): MarketPackage | undefined {
   const repo = git ? `https://github.com/${git[1]}` : undefined;
   const source = git ? `git:github.com/${git[1]}${git[2] ? `@${git[2]}` : ""}` : `npm:${spec}`;
   return { source, name: git ? git[1] : spec, repo, publisher: git ? "GitHub" : "npm", version: "", downloads: 0,
-    description: "直接安装 · 未验证此来源是否为 Pi 包，请先核对来源。" };
+    get description() { return tr("直接安装 · 未验证此来源是否为 Pi 包，请先核对来源。"); } };
 }
 
 interface NpmPage {
@@ -35,7 +37,7 @@ interface NpmPage {
 }
 
 export function marketPage(data: NpmPage): MarketPackage[] {
-  if (!Array.isArray(data?.objects)) throw new Error("npm 返回格式异常");
+  if (!Array.isArray(data?.objects)) throw new ResourceMessageError(() => tr("npm 返回格式异常"));
   const packages: MarketPackage[] = [];
   for (const item of data.objects) {
     const pkg = item?.package;
@@ -65,21 +67,24 @@ export async function searchPiMarket(get: MarketGet, query: string, refresh = fa
   const direct = directPackage(query);
   // Never pass Git URLs, npm specs or pasted credentials to registry search.
   if (direct && (direct.repo || /^(npm:|https:)/.test(q) || q.indexOf("@", 1) >= 0)) return { packages: [direct] };
-  if (/[:?&#\\]|:\/\//.test(q) || q.length > 150) throw new Error("请输入关键词、npm 包名或公开的 GitHub 仓库地址");
-  let warning = "";
+  if (/[:?&#\\]|:\/\//.test(q) || q.length > 150) throw new ResourceMessageError(() => tr("请输入关键词、npm 包名或公开的 GitHub 仓库地址"));
+  let incomplete = false;
   let found: MarketPackage[] = [];
   try {
     if (!q && (refresh || !popular || Date.now() - popular.at > 6 * 3600000)) {
       const first = await page(get, "", 250);
-      popular = { at: Date.now(), packages: first.packages };
-      if (first.total > 250) popular.packages = first.packages.concat((await page(get, "", 250, 250)).packages);
+      found = first.packages;
+      if (first.total > 250) found = found.concat((await page(get, "", 250, 250)).packages);
+      // 第二页失败时仍展示第一页，但不能把不完整的结果缓存六小时。
+      popular = { at: Date.now(), packages: found };
+      found = [];
     } else if (q) found = (await page(get, q, 100)).packages;
   } catch {
-    warning = "无法完整读取 npm，请检查网络后重试。";
+    incomplete = true;
   }
   const cached = (popular?.packages ?? []).filter(p => `${p.name} ${p.publisher} ${p.description}`.toLowerCase().includes(q));
   const packages = [...new Map([...cached, ...found].map(p => [p.name, p])).values()]
     .sort((a, b) => Number(b.name === q) - Number(a.name === q) || b.downloads - a.downloads);
   if (direct && !packages.length) packages.push(direct);
-  return { packages, warning };
+  return { packages, get warning() { return incomplete ? tr("无法完整读取 npm，请检查网络后重试。") : ""; } };
 }

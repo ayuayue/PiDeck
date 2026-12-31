@@ -2,6 +2,8 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input, Tab, Tabs } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { FolderOpen, PackageCheck, Plus, RefreshCw } from "nsh-icon-lucide";
+import { tr } from './i18n';
+import { resourceErrors } from './i18n/resources';
 import { PiMarket } from "./PiPackageCatalog";
 import { McpCatalog } from "./McpCatalog";
 import type { PackageChange, PideckApi, PiResource, PiResourceAction, PiResourceKind } from "./api";
@@ -18,6 +20,31 @@ const sections = [
 ] as const;
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
 const example = '{\n  "url": "https://example.com/mcp"\n}';
+
+// Only localize the status fields emitted by pi_resources; keep paths and package versions verbatim.
+function resourceDetail(item: PiResource, kind: PiResourceKind) {
+  const { detail } = item;
+  if (kind === "mcp" && detail === "配置异常") return tr("配置异常");
+  if (item.reference && detail === "本地引用 · settings.json") return tr("本地引用 · settings.json");
+  if (!item.package) return detail;
+  const filter = " · 自定义筛选（pi config）";
+  const filtered = item.enabled == null && detail.endsWith(filter);
+  const status = filtered ? detail.slice(0, -filter.length) : detail;
+  const text = status.replace(/^Pi 包 · (已配置 · 未检测到本机副本|已配置|已安装)(?= · v|$)/, key => tr(key));
+  return filtered ? `${text} · ${tr("自定义筛选（pi config）")}` : text;
+}
+
+function resourceError(message: string) {
+  if (Object.hasOwn(resourceErrors, message)) return tr(message);
+  const json = /^JSON 格式错误（第 (\d+) 行，第 (\d+) 列）$/.exec(message);
+  if (json) return tr("JSON 格式错误（第 %{line} 行，第 %{column} 列）", { line: json[1], column: json[2] });
+  const file = /^(mcp\.json|settings\.json) 不是有效的 JSON 对象，请先修复原文件$/.exec(message);
+  if (file) return tr("%{file} 不是有效的 JSON 对象，请先修复原文件", { file: file[1] });
+  const array = /^settings\.json 中的 (extensions|skills|prompts|packages) 必须是数组$/.exec(message);
+  if (array) return tr("settings.json 中的 %{key} 必须是数组", { key: array[1] });
+  const pairs = /^(env|headers) 必须是字符串键值对$/.exec(message);
+  return pairs ? tr("%{key} 必须是字符串键值对", { key: pairs[1] }) : message;
+}
 
 export function PiResources(props: { p: Palette; api: PideckApi }) {
   const { p, api } = props;
@@ -40,7 +67,8 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
   const label = { ...hint, fontWeight: 500, fontSize: TYPE.control, color: p.charcoal } as const;
   const matches = computed(() => {
     const q = query().trim().toLowerCase();
-    return items().filter(item => `${item.name} ${item.detail}`.toLowerCase().includes(q));
+    return items().filter(item => `${item.name} ${item.detail}`.toLowerCase().includes(q) ||
+      resourceDetail(item, kind()).toLowerCase().includes(q));
   });
   function clear() {
     editing.set(null);
@@ -102,7 +130,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
   }
   async function pick() {
     try {
-      const picked = await FileDialog.openFile({ title: "选择 Pi 扩展", filters: [{ name: "Pi 扩展", extensions: ["ts", "js"] }] });
+      const picked = await FileDialog.openFile({ title: tr("选择 Pi 扩展"), filters: [{ name: tr("Pi 扩展"), extensions: ["ts", "js"] }] });
       if (picked) name.set(picked);
     } catch (e) { error.set(String(e)); }
   }
@@ -113,12 +141,12 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
   return (
     <View style={{ flex: 1, minHeight: 0, padding: SPACE.xl, gap: GAP.block }}>
       <View style={row}>
-        <Tabs accessibilityLabel="Pi 资源分类" style={{ ...row, gap: 0, padding: SPACE.xs, borderRadius: RADIUS.control, backgroundColor: p.ash }}
+        <Tabs accessibilityLabel={tr("Pi 资源分类")} style={{ ...row, gap: 0, padding: SPACE.xs, borderRadius: RADIUS.control, backgroundColor: p.ash }}
           indicatorStyle={{ top: SPACE.xs, bottom: SPACE.xs, backgroundColor: p.paper, boxShadow: p.shadowSegment, borderRadius: RADIUS.xs }}>
           {sections.map(s => (
-            <Tab selected={kind() === s.kind} accessibilityLabel={s.title} onPress={() => select(s.kind)}
+            <Tab selected={kind() === s.kind} accessibilityLabel={tr(s.title)} onPress={() => select(s.kind)}
               style={{ height: CONTROL.sm, paddingHorizontal: SPACE.lg, justifyContent: "center", opacity: editing() && kind() !== s.kind ? 0.5 : 1 }}>
-              <Text style={{ ...label, color: kind() === s.kind ? p.inkStrong : p.graphite }}>{s.title}</Text>
+              <Text style={{ ...label, color: kind() === s.kind ? p.inkStrong : p.graphite }}>{tr(s.title)}</Text>
             </Tab>
           ))}
         </Tabs>
@@ -128,37 +156,37 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
           <Btn p={p} icon={FolderOpen} label="配置目录" tone="ghost" disabled={!api.openAppDir} onPress={() => void api.openAppDir?.("piAgent").catch(e => error.set(String(e)))} />
         </If>
       </View>
-      <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()}</Text></If>
+      <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{resourceError(error())}</Text></If>
       <If when={!!editing()}>
         {() => (
           <Scroll style={{ flex: 1, minHeight: 0 }}>
             <Card p={p} style={{ padding: SPACE.lg, gap: GAP.group }}>
               <View style={row}>
-                <Text style={{ ...label, flex: 1, fontSize: TYPE.body, fontWeight: 600 }}>{editing() === "add" ? section().add : `编辑 ${name()}`}</Text>
+                <Text style={{ ...label, flex: 1, fontSize: TYPE.body, fontWeight: 600 }}>{editing() === "add" ? tr(section().add) : tr("编辑 %{name}", { name: name() })}</Text>
                 <Btn p={p} label="取消" disabled={busy()} onPress={clear} />
                 <Btn p={p} label="保存" tone="primary" disabled={busy() || !name().trim() || (kind() !== "extensions" && !content().trim())} onPress={submit} />
               </View>
               <If when={editing() === "add"}>
                 <View style={{ gap: GAP.tight }}>
-                  <Text style={label}>{section().field}</Text>
+                  <Text style={label}>{tr(section().field)}</Text>
                   <View style={row}>
-                    <Input autoFocus accessibilityLabel={section().field} placeholder={section().example} value={name()} readonly={busy()}
+                    <Input autoFocus accessibilityLabel={tr(section().field)} placeholder={tr(section().example)} value={name()} readonly={busy()}
                       style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} onChange={({ value }) => name.set(value)} />
                     <If when={kind() === "extensions"}><Btn p={p} label="选择文件" disabled={busy()} onPress={() => void pick()} /></If>
                   </View>
                 </View>
                 <If when={kind() === "skills"}>
-                  <Input accessibilityLabel="技能说明" placeholder="技能说明：什么时候使用这个技能？" value={description()} readonly={busy()} style={inputStyle(p)} onChange={({ value }) => description.set(value)} />
+                  <Input accessibilityLabel={tr("技能说明")} placeholder={tr("技能说明：什么时候使用这个技能？")} value={description()} readonly={busy()} style={inputStyle(p)} onChange={({ value }) => description.set(value)} />
                 </If>
               </If>
               <If when={kind() !== "extensions"}>
                 <View style={{ gap: GAP.related }}>
-                  <Text style={label}>{kind() === "mcp" ? "单个服务的 JSON 配置" : "Markdown 内容"}</Text>
-                  <Input multiline accessibilityLabel="资源内容" placeholder={kind() === "mcp" ? example : "输入 Markdown 内容"} readonly={busy()} value={content()}
+                  <Text style={label}>{tr(kind() === "mcp" ? "单个服务的 JSON 配置" : "Markdown 内容")}</Text>
+                  <Input multiline accessibilityLabel={tr("资源内容")} placeholder={kind() === "mcp" ? example : tr("输入 Markdown 内容")} readonly={busy()} value={content()}
                     style={{ ...inputStyle(p), height: CONTROL.lg * 4, paddingVertical: SPACE.sm, fontFamily: FONT_MONO, lineHeight: TYPE.heading }} onChange={({ value }) => content.set(value)} />
                 </View>
               </If>
-              <Text style={hint}>{kind() === "mcp" ? '远程服务填写 url，本地服务填写 command 和 args。只添加可信配置，凭证建议使用环境变量。' : kind() === "extensions" ? "只添加可信来源。Pi 会在启动时加载代码，npm 包可能需要联网安装。" : section().hint}</Text>
+              <Text style={hint}>{tr(kind() === "mcp" ? '远程服务填写 url，本地服务填写 command 和 args。只添加可信配置，凭证建议使用环境变量。' : kind() === "extensions" ? "只添加可信来源。Pi 会在启动时加载代码，npm 包可能需要联网安装。" : section().hint)}</Text>
             </Card>
           </Scroll>
         )}
@@ -175,7 +203,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
       </If>
       <If when={!editing() && !catalog()}>
         <View style={row}>
-          <Input accessibilityLabel="搜索 Pi 资源" placeholder="搜索名称或来源" value={query()} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
+          <Input accessibilityLabel={tr("搜索 Pi 资源")} placeholder={tr("搜索名称或来源")} value={query()} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
             onChange={({ value }) => { query.set(value); removing.set(null); }} />
           <If when={kind() === "mcp"}>
             <Btn p={p} icon={PackageCheck} label="内置服务" disabled={busy() || !version()} onPress={() => { clear(); catalog.set(true); }} />
@@ -186,21 +214,21 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
           <Btn p={p} label={section().add} icon={Plus} tone={kind() === "extensions" ? "outline" : "primary"} disabled={busy() || !version()} onPress={() => { clear(); editing.set("add"); }} />
         </View>
         <View style={row}>
-          <Text style={{ ...hint, flex: 1 }}>{section().hint}</Text>
-          <Text style={hint}>{busy() ? "处理中…" : `${matches().length} 项`}</Text>
+          <Text style={{ ...hint, flex: 1 }}>{tr(section().hint)}</Text>
+          <Text style={hint}>{busy() ? tr("处理中…") : tr("%{count} 项", { count: matches().length })}</Text>
         </View>
         <Scroll style={{ flex: 1, minHeight: 0 }}>
           <If when={!!version()}>
             <Card p={p}>
               <If when={!matches().length}>
-                <Text style={{ ...hint, padding: SPACE.xl }}>{query().trim() ? "没有匹配项，请换个关键词。" : kind() === "mcp" ? "还没有 MCP 服务。可从「内置服务」一键添加，或点击「添加服务」自定义配置。" : `暂无${section().title}，点击「${section().add}」开始。`}</Text>
+                <Text style={{ ...hint, padding: SPACE.xl }}>{query().trim() ? tr("没有匹配项，请换个关键词。") : kind() === "mcp" ? tr("还没有 MCP 服务。可从「内置服务」一键添加，或点击「添加服务」自定义配置。") : tr("暂无%{title}，点击「%{add}」开始。", { title: tr(section().title), add: tr(section().add) })}</Text>
               </If>
               <Each of={matches()} key={item => item.id}>
                 {(item, index) => (
                   <View style={{ ...row, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
-                    <View tooltip={tip(p, `${item().name} · ${item().detail}`)} style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                    <View tooltip={tip(p, `${item().name} · ${resourceDetail(item(), kind())}`)} style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                       <Text style={{ ...label, numberOfLines: 1 }}>{kind() === "prompts" ? `/${item().name}` : item().name}</Text>
-                      <Text style={{ ...hint, numberOfLines: 1 }}>{removing() === item().id ? (updating() ? "更新可能执行第三方代码，请确认信任此包。" : item().installed ? "将卸载此包并移除资源筛选设置" : item().package ? "将移除整个包及其资源筛选设置" : "确认从用户配置中移除？") : item().detail}</Text>
+                      <Text style={{ ...hint, numberOfLines: 1 }}>{removing() === item().id ? tr(updating() ? "更新可能执行第三方代码，请确认信任此包。" : item().installed ? "将卸载此包并移除资源筛选设置" : item().package ? "将移除整个包及其资源筛选设置" : "确认从用户配置中移除？") : resourceDetail(item(), kind())}</Text>
                     </View>
                     <If when={removing() === item().id}>
                       <Btn p={p} small label="取消" disabled={busy()} onPress={() => removing.set(null)} />
@@ -209,22 +237,22 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
                     </If>
                     <If when={removing() !== item().id}>
                       <If when={kind() !== "extensions"}>
-                        <Btn p={p} small label="编辑" accessibilityLabel={`编辑 ${item().name}`} disabled={busy()} onPress={() => void run({ action: "read", id: item().id })} />
+                        <Btn p={p} small label="编辑" accessibilityLabel={tr("编辑 %{name}", { name: item().name })} disabled={busy()} onPress={() => void run({ action: "read", id: item().id })} />
                       </If>
                       <If when={!!item().updatable}>
-                        <Btn p={p} small label="更新" accessibilityLabel={`更新 ${item().name}`} disabled={busy()} onPress={() => { updating.set(true); removing.set(item().id); }} />
+                        <Btn p={p} small label="更新" accessibilityLabel={tr("更新 %{name}", { name: item().name })} disabled={busy()} onPress={() => { updating.set(true); removing.set(item().id); }} />
                       </If>
                       <If when={kind() === "mcp" || isSource(item())}>
-                        <Btn p={p} small label={item().installed ? "卸载" : "移除"} tone="ghost" accessibilityLabel={`${item().installed ? "卸载" : "移除"} ${item().name}`} disabled={busy()} onPress={() => { updating.set(false); removing.set(item().id); }} />
+                        <Btn p={p} small label={item().installed ? "卸载" : "移除"} tone="ghost" accessibilityLabel={tr(item().installed ? "卸载 %{name}" : "移除 %{name}", { name: item().name })} disabled={busy()} onPress={() => { updating.set(false); removing.set(item().id); }} />
                       </If>
                       <If when={!isSource(item()) && item().enabled == null}>
-                        <Text style={hint}>按规则加载</Text>
+                        <Text style={hint}>{tr("按规则加载")}</Text>
                         <Btn p={p} small label="启用" disabled={busy()} onPress={() => toggle(item().id, true)} />
                         <Btn p={p} small label="禁用" disabled={busy()} onPress={() => toggle(item().id, false)} />
                       </If>
                       <If when={item().enabled != null}>
-                        <Text style={hint}>{item().enabled ? "已启用" : "已禁用"}</Text>
-                        <Toggle p={p} checked={!!item().enabled} disabled={busy()} label={`切换 ${item().name}`} onChange={enabled => toggle(item().id, enabled)} />
+                        <Text style={hint}>{tr(item().enabled ? "已启用" : "已禁用")}</Text>
+                        <Toggle p={p} checked={!!item().enabled} disabled={busy()} label={tr("切换 %{name}", { name: item().name })} onChange={enabled => toggle(item().id, enabled)} />
                       </If>
                     </If>
                   </View>

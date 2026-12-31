@@ -539,6 +539,8 @@ export interface ChatState {
   model?: ModelInfo | null;
   thinkingLevel?: string | null;
   configOptions?: AcpConfigOption[];
+  /** ACP initialize 协商的图片输入能力；pi 仍使用模型能力。 */
+  supportsImages?: boolean;
   retry?: ChatRetryState | null;
   updatedAt?: number;
   stats?: SessionStats | null;
@@ -597,8 +599,12 @@ export interface IdleRuntimePolicy {
   timeoutMin: number;
 }
 
+export function supportsChatAcpProtocol(protocol: string): boolean {
+  return protocol === "acp" || protocol === "codex-app-server";
+}
+
 export interface ChatRuntimesResponse {
-  acpRuntime?: ChatRuntime | null;
+  acpRuntimes?: ChatRuntime[];
   runtimes: ChatRuntime[];
   activeRuntimeId?: number | null;
   maxRuntimes?: number;
@@ -720,6 +726,33 @@ export interface ModelConfigDiagnostic {
   message: string;
 }
 
+export interface PiAuthProvider {
+  id: string;
+  name: string;
+  apiKey: boolean;
+  oauth?: string;
+}
+
+export interface PiAuthState {
+  done: boolean;
+  browser?: { url: string; code?: string; instructions?: string };
+  prompt?: {
+    id: number;
+    type: "select" | "text" | "secret" | "manual_code";
+    message: string;
+    placeholder?: string;
+    options?: { id: string; label: string }[];
+  } | null;
+}
+
+export interface PiAuthApi {
+  list(): Promise<PiAuthProvider[]>;
+  start(provider: string, method: "api_key" | "oauth"): Promise<{ ticket: string }>;
+  poll(ticket: string): Promise<PiAuthState>;
+  answer(ticket: string, id: number, value: string): Promise<void>;
+  cancel(ticket: string): Promise<void>;
+}
+
 export interface ModelConfigResponse {
   agentDir: string;
   defaultProvider: string;
@@ -778,6 +811,7 @@ export interface TestModelResponse {
 }
 
 export interface AppSettings {
+  language?: import("./i18n/format").Language;
   uiPluginPrefs?: import("./plugins/registry").PluginPrefs;
   version: number;
   defaultBackend: "pi" | "acp" | string;
@@ -792,6 +826,7 @@ export interface AppSettings {
   piWslDistro?: string;
   piWslExecutablePath?: string;
   theme?: string;
+  lastSettingsCategory?: string | null;
   favoriteModels?: string[];
   composerMetric?: "context" | "used" | "total" | "cache" | "speed" | "ttft" | "cost" | "ring";
   defaultEditorId?: string;
@@ -1070,6 +1105,7 @@ export interface PideckApi {
   saveSidebarState?(patch: { selectedProjectId?: string | null; expandedProjectIds?: string[] }): Promise<{ ok: boolean }>;
   modelCatalog?(): Promise<ModelCatalogResponse>;
   modelCatalogSync?(): Promise<ModelCatalogResponse>;
+  piAuth?: PiAuthApi;
   modelConfigGet?(): Promise<ModelConfigResponse>;
   modelConfigSaveProvider?(input: SaveProviderInput): Promise<ModelConfigMutationResponse>;
   modelConfigDeleteProvider?(id: string): Promise<ModelConfigMutationResponse>;
@@ -1226,6 +1262,13 @@ export const coreApi: PideckApi = {
     status: (ticket) => request("commerce.status", { ticket }),
     open: (ticket) => request("commerce.open", { ticket }),
     close: (ticket) => request("commerce.close", { ticket }),
+  },
+  piAuth: {
+    list: () => request("models.auth", { action: "list" }),
+    start: (provider, method) => request("models.auth", { action: "start", provider, method }),
+    poll: (ticket) => request("models.auth", { action: "poll", ticket }),
+    answer: (ticket, id, value) => request("models.auth", { action: "answer", ticket, id, value }),
+    cancel: (ticket) => request("models.auth", { action: "cancel", ticket }),
   },
   modelConfigGet: () => request<ModelConfigResponse>("models.config.get"),
   modelConfigSaveProvider: (input) =>

@@ -1,3 +1,4 @@
+import { displayLanguage, tr } from "./i18n";
 import { cleanup, computed, effect, Image, keymap, List, Scroll, signal, Text, View, type ImageAsset, type InputRef, type ListRef } from "nsh";
 import { Input, Popover, Slider, Switch } from "nsh/base";
 import { Icon } from "./icon";
@@ -50,7 +51,7 @@ export function modelFavoriteKey(provider: string, modelId: string): string {
 }
 
 export function shortModelName(name: string): string {
-  if (!name) return "默认模型";
+  if (!name) return tr("默认模型");
   const tail = name.split("/").filter(Boolean).pop() ?? name;
   return tail.length > 26 ? `${tail.slice(0, 25)}…` : tail;
 }
@@ -179,17 +180,21 @@ export function extraAcpConfigOptions(options: readonly AcpConfigOption[]): AcpC
 
 export function formatAcpConfigOptionValue(option: AcpConfigOption): string {
   if (option.type === "boolean" || typeof option.currentValue === "boolean") {
-    return option.currentValue ? "开启" : "关闭";
+    return tr(option.currentValue ? "开启" : "关闭");
   }
   const current = String(option.currentValue ?? "");
   const matched = option.options?.find((item) => item.value === current);
-  return matched?.name || current || "默认";
+  return matched?.name || current || tr("默认");
 }
 
 export function shortAcpOptionLabel(name: string, max = 16): string {
   const clean = name.trim();
-  if (!clean) return "默认";
+  if (!clean) return tr("默认");
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function thinkingLabel(label: string): string {
+  return label === "关闭" && displayLanguage() === "en" ? "Off" : tr(label);
 }
 
 function acpThinkingLabel(item: AcpConfigOptionValue): string {
@@ -202,7 +207,7 @@ function acpThinkingLabel(item: AcpConfigOptionValue): string {
       normalizedName === key ||
       /^(off|none|minimal|low|medium|high|xhigh|extra high|max)$/.test(normalizedName))
   ) {
-    return mapped;
+    return thinkingLabel(mapped);
   }
   return item.name || item.value;
 }
@@ -219,7 +224,7 @@ export function thinkingOptions(wb: Workbench) {
   }
   const all = wb.thinkingLevels();
   const levels = supportedLevels(wb.chat.model(), all.length ? all : undefined);
-  return THINKING_LEVELS.filter((item) => levels.includes(item.level));
+  return THINKING_LEVELS.filter((item) => levels.includes(item.level)).map((item) => ({ ...item, label: thinkingLabel(item.label), hint: tr(item.hint) }));
 }
 
 export function thinkingSliderIndex(level: string, levels: { level: string }[]): number {
@@ -239,7 +244,7 @@ interface ModelSection {
 
 export function formatModelRate(rate?: AcpModelRate | null): string | null {
   if (!rate) return null;
-  if (rate.free) return "免费";
+  if (rate.free) return tr("免费");
   if (typeof rate.rate !== "number" || !Number.isFinite(rate.rate)) return null;
   return `${rate.rate}×`;
 }
@@ -298,12 +303,12 @@ export function buildModelSections(
 
   const sections: ModelSection[] = [];
   if (favItems.length > 0) {
-    sections.push({ id: "__favorites__", title: "已收藏", isFavorites: true, items: favItems });
+    sections.push({ id: "__favorites__", title: tr("已收藏"), isFavorites: true, items: favItems });
   }
   if (!favoritesOnly) {
     const byProvider = new Map<string, ModelInfo[]>();
     for (const model of rest) {
-      const provider = model.provider || "其他";
+      const provider = model.provider || tr("其他");
       const list = byProvider.get(provider);
       if (list) list.push(model);
       else byProvider.set(provider, [model]);
@@ -474,9 +479,9 @@ export function ModelPickerPanel(props: {
               props.onSearchRef?.(ref);
             }}
             autoFocus={props.autoFocus}
-            accessibilityLabel="搜索模型"
+            accessibilityLabel={tr("搜索模型")}
             value={query()}
-            placeholder="搜索模型或供应商…"
+            placeholder={tr("搜索模型或供应商…")}
             submitBehavior="submit"
             onSubmit={pickActive}
             onChange={({ value }) => {
@@ -499,7 +504,7 @@ export function ModelPickerPanel(props: {
             <View
               role="button"
               accessible
-              accessibilityLabel="清空模型搜索"
+              accessibilityLabel={tr("清空模型搜索")}
               onPress={() => {
                 query.set("");
                 activeIndex.set(0);
@@ -522,8 +527,8 @@ export function ModelPickerPanel(props: {
             <View
               role="button"
               accessible
-              accessibilityLabel={favoritesOnly() ? "显示全部模型" : "仅看收藏模型"}
-              tooltip={tip(p, favoritesOnly() ? "显示全部模型" : "仅看收藏模型")}
+              accessibilityLabel={tr(favoritesOnly() ? "显示全部模型" : "仅看收藏模型")}
+              tooltip={tip(p, tr(favoritesOnly() ? "显示全部模型" : "仅看收藏模型"))}
               onPress={() => {
                 favoritesOnly.set(!favoritesOnly());
                 activeIndex.set(0);
@@ -557,7 +562,7 @@ export function ModelPickerPanel(props: {
                   fontFamily: FONT_SANS,
                 }}
               >
-                收藏
+                {tr('收藏')}
               </Text>
             </View>
           </If>
@@ -572,7 +577,7 @@ export function ModelPickerPanel(props: {
                 <Spinner p={p} color={p.brand} size={13} />
               </If>
               <Text style={{ fontSize: 12, lineHeight: 17, color: p.mist, fontFamily: FONT_SANS }}>
-                {isAcp()
+                {tr(isAcp()
                   ? wb.chat.models().length === 0
                     ? wb.chat.preparing()
                       ? "正在连接 ACP 并读取模型…"
@@ -584,13 +589,13 @@ export function ModelPickerPanel(props: {
                     ? "正在同步模型列表…"
                     : favoritesOnly() && wb.favoriteModels().length === 0
                       ? "暂无收藏模型，点击星标即可收藏"
-                      : "没有匹配的模型"}
+                      : "没有匹配的模型")}
               </Text>
               <If when={isAcp() && wb.chat.models().length === 0 && (wb.chat.status() === "idle" || wb.chat.status() === "error") && !wb.chat.preparing()}>
                 <View
                   role="button"
                   accessible
-                  accessibilityLabel="立即加载 ACP 模型与预设"
+                  accessibilityLabel={tr("立即加载 ACP 模型与预设")}
                   onPress={() => wb.warmupEngine(true)}
                   style={{
                     height: 28,
@@ -605,7 +610,7 @@ export function ModelPickerPanel(props: {
                   activeStyle={{ backgroundColor: p.ashActive }}
                 >
                   <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.inkStrong, fontFamily: FONT_SANS }}>
-                    立即加载 ACP 预设
+                    {tr('立即加载 ACP 预设')}
                   </Text>
                 </View>
               </If>
@@ -740,7 +745,7 @@ export function ModelPickerPanel(props: {
                                       numberOfLines: 1,
                                     }}
                                   >
-                                    {`${section().isFavorites ? `${model().provider} · ` : ""}${model().id}${model().reasoning ? " · 推理" : ""}`}
+                                    {`${section().isFavorites ? `${model().provider} · ` : ""}${model().id}${model().reasoning ? tr(" · 推理") : ""}`}
                                   </Text>
                                   <If when={!!model().description}>
                                     <Text
@@ -765,8 +770,8 @@ export function ModelPickerPanel(props: {
                                 <View
                                   role="button"
                                   accessible
-                                  accessibilityLabel={isFav() ? `取消收藏 ${label()}` : `收藏 ${label()}`}
-                                  tooltip={tip(p, isFav() ? "取消收藏" : "收藏模型")}
+                                  accessibilityLabel={tr(isFav() ? '取消收藏 %{name}' : '收藏 %{name}', { name: label() })}
+                                  tooltip={tip(p, tr(isFav() ? "取消收藏" : "收藏模型"))}
                                   onPress={() => void wb.toggleFavoriteModel(model().provider, model().id)}
                                   style={{
                                     width: 28,
@@ -814,11 +819,10 @@ export function ModelPickerPanel(props: {
             role="button"
             focusable
             accessible
-            accessibilityLabel={isAcp() ? "管理 ACP 工具" : "管理模型与供应商"}
+            accessibilityLabel={tr(isAcp() ? "管理 ACP 工具" : "管理模型与供应商")}
             onPress={() => {
               props.onClose();
-              wb.settingsCategory.set(isAcp() ? "acp" : "models");
-              wb.settingsOpen.set(true);
+              wb.openSettings(isAcp() ? "acp" : "models");
             }}
             style={{
               flex: 1,
@@ -835,7 +839,7 @@ export function ModelPickerPanel(props: {
           >
             <Icon icon={Settings} size={12.5} style={{ color: p.graphite }} />
             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>
-              {isAcp() ? "管理 ACP 工具…" : "模型与供应商设置…"}
+              {tr(isAcp() ? "管理 ACP 工具…" : "模型与供应商设置…")}
             </Text>
           </View>
         </View>
@@ -890,8 +894,8 @@ export function ModelDropdown(props: {
         <View
           role="button"
           accessible
-          accessibilityLabel="切换模型"
-          tooltip={tip(p, "切换模型")}
+          accessibilityLabel={tr("切换模型")}
+          tooltip={tip(p, tr("切换模型"))}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -1017,8 +1021,8 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
       popupStyle={{ width: LAYOUT.actionMin + SPACE.xl, backgroundColor: p.paper, borderWidth: 1,
         borderColor: p.hairlineStrong, borderRadius: RADIUS.panel, borderCurve: "continuous", boxShadow: p.shadowPopover }}
       trigger={
-        <View role="button" accessible focusable accessibilityLabel="切换思考强度"
-          tooltip={tip(p, `思考强度 · ${active()?.label || current()}`)}
+        <View role="button" accessible focusable accessibilityLabel={tr("切换思考强度")}
+          tooltip={tip(p, tr("思考强度 · %{level}", { level: active()?.label || current() }))}
           style={{ ...row, height: CONTROL.sm, gap: GAP.tight, paddingHorizontal: SPACE.xs, borderRadius: RADIUS.control,
             backgroundColor: open() ? p.thinkingBg : "transparent", ...EASE_OUT }}
           hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
@@ -1035,7 +1039,7 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
           <Icon icon={Brain} size={TYPE.title} style={{ color: tone(), flexShrink: 0 }} />
           <Text style={{ fontSize: TYPE.control, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS,
             flexShrink: 1, numberOfLines: 1 }}>
-            {active() ? `${active().label} · ${active().level}` : "思考强度"}
+            {active() ? `${active().label} · ${active().level}` : tr("思考强度")}
           </Text>
           <Text style={{ flex: 1, textAlign: "right", fontSize: TYPE.caption, color: p.graphite,
             fontFamily: FONT_SANS, numberOfLines: 1 }}>{active()?.hint ?? ""}</Text>
@@ -1060,7 +1064,7 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
                 </View>
               </View>
               <View style={{ marginHorizontal: inset() }}>
-                <Slider accessibilityLabel="思考强度" min={0} max={count() - 1} step={1} value={index()}
+                <Slider accessibilityLabel={tr("思考强度")} min={0} max={count() - 1} step={1} value={index()}
                   onChange={({ value }) => apply(typeof value === "number" ? value : value[0])}
                   style={{ width: "100%" }} trackStyle={{ height: CONTROL.md, justifyContent: "center" }}
                   indicatorStyle={{ height: SPACE.xl, backgroundColor: "transparent" }}
@@ -1179,7 +1183,7 @@ export function AcpConfigOptionDropdown(props: {
           testID={`acp-config-trigger-${props.option().id}`}
           role="button"
           accessible
-          accessibilityLabel={`切换 ${props.option().name}`}
+          accessibilityLabel={tr('切换 %{name}', { name: props.option().name })}
           tooltip={tip(
             p,
             `${props.option().name}：${currentLabel()}${props.option().description ? ` · ${props.option().description}` : ""}`,
@@ -1366,8 +1370,8 @@ export function AcpPresetsDropdown(props: {
           testID="acp-presets-trigger"
           role="button"
           accessible
-          accessibilityLabel="ACP 预设参数"
-          tooltip={tip(p, "ACP 预设参数")}
+          accessibilityLabel={tr("ACP 预设参数")}
+          tooltip={tip(p, tr("ACP 预设参数"))}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -1414,10 +1418,10 @@ export function AcpPresetsDropdown(props: {
               }}
             >
               <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
-                ACP 预设参数
+                {tr('ACP 预设参数')}
               </Text>
               <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-                {`${props.options().length} 项`}
+                {tr('%{count} 项', { count: props.options().length })}
               </Text>
             </View>
             <Scroll style={{ maxHeight: 340 }}>

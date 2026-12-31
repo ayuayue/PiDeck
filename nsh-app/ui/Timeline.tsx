@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { cleanup, computed, effect, fontScale, Image, linkedSignal, List, pixelRatio, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
@@ -127,9 +128,12 @@ function safeStringify(value: unknown, max = 1400): string {
 }
 
 const toolResultLabels = {
-  expand: "展开工具结果", collapse: "收起工具结果", less: "收起",
-  more: (count: number) => `展开全部 ${count} 行`,
-  copy: "复制工具结果", copied: "已复制工具结果",
+  get expand() { return tr("展开工具结果"); },
+  get collapse() { return tr("收起工具结果"); },
+  get less() { return tr("收起"); },
+  more: (count: number) => tr("展开全部 %{count} 行", { count }),
+  get copy() { return tr("复制工具结果"); },
+  get copied() { return tr("已复制工具结果"); },
 };
 
 // 同时限制行数和单行 JSON 的长度；首尾共享预算，复制始终取原文。
@@ -143,7 +147,7 @@ function outputPreview(text: string) {
   const prefix = (count: number, limit: number) => lines.slice(0, count).join("\n").slice(0, limit)
     .replace(/[\uD800-\uDBFF]$|\r$/, "");
   return {
-    more: !compact ? "" : long || lines.length <= 12 ? "展开预览" : toolResultLabels.more(lines.length),
+    more: !compact ? "" : long || lines.length <= 12 ? tr("展开预览") : toolResultLabels.more(lines.length),
     summary: compact ? `${prefix(12, 2048)}\n…` : text,
     head: long ? prefix(maxLines - tailLines, maxChars - tailChars) : text,
     tail: long ? text.slice(-tailChars).split(/\r?\n/).slice(-tailLines).join("\n").replace(/^[\uDC00-\uDFFF]/, "") : null,
@@ -153,12 +157,12 @@ function outputPreview(text: string) {
 function ExpandMiddle(props: { p: Palette; onPress: () => void }) {
   const p = props.p;
   return (
-    <View role="button" accessible focusable accessibilityLabel="展开中间内容" onPress={props.onPress}
+    <View role="button" accessible focusable accessibilityLabel={tr("展开中间内容")} onPress={props.onPress}
       style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight,
         minHeight: CONTROL.md, backgroundColor: p.ash, borderRadius: RADIUS.control }}
       hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
       <Icon icon={ChevronDown} size={TYPE.caption} style={{ color: p.graphite }} />
-      <Text style={{ fontSize: TYPE.caption, fontFamily: FONT_SANS, color: p.graphite }}>展开中间内容</Text>
+      <Text style={{ fontSize: TYPE.caption, fontFamily: FONT_SANS, color: p.graphite }}>{tr("展开中间内容")}</Text>
     </View>
   );
 }
@@ -272,11 +276,11 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
         <If when={running()}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
             <Spinner p={p} color={p.info} size={10.5} />
-            <Text style={{ fontSize: 11, lineHeight: 14, color: p.info, fontFamily: FONT_SANS }}>运行中</Text>
+            <Text style={{ fontSize: 11, lineHeight: 14, color: p.info, fontFamily: FONT_SANS }}>{tr("运行中")}</Text>
           </View>
         </If>
         <If when={done() && failed()}>
-          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.warning, flexShrink: 0 }}>失败</Text>
+          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.warning, flexShrink: 0 }}>{tr("失败")}</Text>
         </If>
         <If when={done() && (block().durationMs ?? 0) > 0}>
           <Text
@@ -318,7 +322,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
               {() => (
                 <View style={{ gap: GAP.tight }}>
                   <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
-                    参数
+                    {tr("参数")}
                   </Text>
                   <View style={{ backgroundColor: p.ash, borderRadius: 6, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
                     <Text
@@ -338,7 +342,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
             <View style={{ gap: GAP.tight }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                 <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
-                  结果
+                  {tr("结果")}
                 </Text>
                 <If when={!!preview().more}>
                   <View
@@ -378,7 +382,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
               >
                 <If when={!!displayed().trim() || !images().length}>
                   <Text style={resultStyle}>
-                    {displayed().trim() ? resultText() : running() ? "等待工具返回…" : "（无输出）"}
+                    {displayed().trim() ? resultText() : running() ? tr("等待工具返回…") : tr("（无输出）")}
                   </Text>
                   <If when={mode() === "preview" && preview().tail !== null}>
                     <ExpandMiddle p={p} onPress={() => mode.set("full")} />
@@ -434,7 +438,7 @@ function ProcessGroupView(props: {
       <View
         role="button"
         accessible
-        accessibilityLabel={pureThinking() ? "思考过程" : `执行过程 ${seg().summary}`}
+        accessibilityLabel={pureThinking() ? tr("思考过程") : tr("执行过程 %{summary}", { summary: seg().summary })}
         accessibilityState={{ expanded: open() }}
         onPress={() => setOpen(!open())}
         style={{
@@ -490,7 +494,7 @@ function ProcessGroupView(props: {
             }}
           >
             <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>
-              {seg().failedCount} 项异常
+              {tr("%{count} 项异常", { count: seg().failedCount })}
             </Text>
           </View>
         </If>
@@ -537,7 +541,7 @@ function ProcessGroupView(props: {
                 role="button"
                 accessible
                 focusable
-                accessibilityLabel="显示更早的执行步骤"
+                accessibilityLabel={tr("显示更早的执行步骤")}
                 onPress={() => {
                   props.onInspect();
                   stepLimit.set(stepLimit() + 24);
@@ -545,7 +549,7 @@ function ProcessGroupView(props: {
                 style={{ alignItems: "center", paddingVertical: SPACE.xs, borderRadius: RADIUS.control }}
                 hoverStyle={{ backgroundColor: p.ashHover }}
               >
-                <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>显示更早的步骤（还有 {hiddenSteps()} 步）</Text>
+                <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr("显示更早的步骤（还有 %{count} 步）", { count: hiddenSteps() })}</Text>
               </View>
             </If>
             <Each of={seg().steps.slice(hiddenSteps())} key={(step) => step.key}>
@@ -589,7 +593,7 @@ function ProcessGroupView(props: {
                                 fontFamily: FONT_SANS,
                               }}
                             >
-                              {thought() || "正在整理思路…"}
+                              {thought() || tr("正在整理思路…")}
                             </Text>
                           </View>
                         )}
@@ -612,7 +616,7 @@ function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCo
   let reset: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(reset));
   const copy = async () => {
-    const ok = await wb.copyText(props.block.code, "已复制代码");
+    const ok = await wb.copyText(props.block.code, tr("已复制代码"));
     clearTimeout(reset);
     copied.set(ok);
     if (ok) reset = setTimeout(() => copied.set(false), 2000);
@@ -642,7 +646,7 @@ function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCo
           {props.block.language || "text"}
         </Text>
         <View
-          role="button" accessible accessibilityLabel={copied() ? "已复制代码" : "复制代码"}
+          role="button" accessible accessibilityLabel={copied() ? tr("已复制代码") : tr("复制代码")}
           onPress={() => void copy()}
           style={{
             flexDirection: "row", alignItems: "center", gap: GAP.tight, height: CONTROL.sm,
@@ -653,7 +657,7 @@ function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCo
         >
           <Icon icon={copied() ? Check : Copy} size={TYPE.control} style={{ color: color() }} />
           <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.caption, color: color() }}>
-            {copied() ? "已复制" : "复制代码"}
+            {copied() ? tr("已复制") : tr("复制代码")}
           </Text>
         </View>
       </View>
@@ -806,7 +810,7 @@ function MarkdownTableNode(props: {
               scroll={scrollRef()}
               axis="horizontal"
               mode="always"
-              accessibilityLabel="表格横向滚动条"
+              accessibilityLabel={tr("表格横向滚动条")}
               style={{
                 width: "100%",
                 height: trackHeight,
@@ -977,7 +981,7 @@ export function MarkdownImageNode(props: {
     });
   }
 
-  const label = image.alt || image.title || (image.src.startsWith("data:") ? "图片" : image.src);
+  const label = () => image.alt || image.title || (image.src.startsWith("data:") ? tr("图片") : image.src);
   const width = typeof image.width === "number" && image.width > 0 ? Math.min(image.width, 520) : 340;
   const height = typeof image.height === "number" && image.height > 0 ? Math.min(image.height, 320) : 210;
 
@@ -989,8 +993,8 @@ export function MarkdownImageNode(props: {
           role="button"
           focusable
           accessible
-          accessibilityLabel={`打开图片文件 ${label}`}
-          tooltip={tip(p, `无法直接预览，点击打开 ${image.src}`)}
+          accessibilityLabel={tr("打开图片文件 %{name}", { name: label() })}
+          tooltip={tip(p, tr("无法直接预览，点击打开 %{path}", { path: image.src }))}
           onPress={() => {
             if (context.link?.url) {
               void wb.openFileLink(context.link.url);
@@ -1013,9 +1017,9 @@ export function MarkdownImageNode(props: {
           }}
           hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
         >
-          <FileIcon path={label} p={p} size={13.5} fallbackColor={p.graphite} />
+          <FileIcon path={label()} p={p} size={13.5} fallbackColor={p.graphite} />
           <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_MONO }}>
-            {label}
+            {label()}
           </Text>
         </View>
       }
@@ -1034,7 +1038,7 @@ export function MarkdownImageNode(props: {
           >
             <View style={{ width, height, maxWidth: "100%", alignItems: "center", justifyContent: "center" }}>
               <If when={ready()}>
-                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>正在加载图片…</Text>
+                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>{tr("正在加载图片…")}</Text>
               </If>
             </View>
           </View>
@@ -1044,8 +1048,8 @@ export function MarkdownImageNode(props: {
           role={context.link ? undefined : "button"}
           focusable={!context.link}
           accessible
-          accessibilityLabel={`预览图片 ${label}`}
-          tooltip={tip(p, context.link ? context.link.url : "点击查看大图")}
+          accessibilityLabel={tr("预览图片 %{name}", { name: label() })}
+          tooltip={tip(p, context.link ? context.link.url : tr("点击查看大图"))}
           onPress={
             context.link
               ? undefined
@@ -1176,7 +1180,7 @@ function TurnFileChangesBar(props: {
                 fontVariant: ["tabular-nums"],
               }}
             >
-              本轮修改 · {files().length} 个文件
+              {tr("本轮修改 · %{count} 个文件", { count: files().length })}
             </Text>
             <View style={{ flex: 1 }} />
             <If when={totalDelta().hasAny && (totalDelta().added > 0 || totalDelta().removed > 0)}>
@@ -1219,8 +1223,8 @@ function TurnFileChangesBar(props: {
                   testID="turn-file-changes-more"
                   role="button"
                   accessible
-                  accessibilityLabel="收起修改的文件"
-                  tooltip={tip(p, "收起多余文件")}
+                  accessibilityLabel={tr("收起修改的文件")}
+                  tooltip={tip(p, tr("收起多余文件"))}
                   onPress={() => expandedLimit.set(0)}
                   style={{
                     flexDirection: "row",
@@ -1247,7 +1251,7 @@ function TurnFileChangesBar(props: {
                       fontFamily: FONT_SANS,
                     }}
                   >
-                    收起
+                    {tr("收起")}
                   </Text>
                   <Icon icon={ChevronUp} size={11.5} style={{ color: p.graphite, flexShrink: 0 }} />
                 </View>
@@ -1271,12 +1275,14 @@ function TurnFileChangesBar(props: {
               {(item, idx) => {
                 const entry = item;
                 const tipText = () =>
-                  `${entry().path}${entry().hasPayload ? " · 点击查看变更" : " · 点击打开文件"}`;
+                  entry().hasPayload
+                    ? tr("%{path} · 点击查看变更", { path: entry().path })
+                    : tr("%{path} · 点击打开文件", { path: entry().path });
                 const trigger = (
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel={`查看修改的文件 ${entry().label}`}
+                    accessibilityLabel={tr("查看修改的文件 %{name}", { name: entry().label })}
                     tooltip={tip(p, tipText())}
                     onPress={() => handleChipPress(entry(), idx())}
                     style={{
@@ -1397,7 +1403,7 @@ function TurnFileChangesBar(props: {
                         style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                         hoverStyle={{ backgroundColor: p.ash }}
                       >
-                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>查看本次变更</Text>
+                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{tr("查看本次变更")}</Text>
                       </MenuItem>
                     </If>
                     <MenuItem
@@ -1405,7 +1411,7 @@ function TurnFileChangesBar(props: {
                       style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                       hoverStyle={{ backgroundColor: p.ash }}
                     >
-                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>预览文件</Text>
+                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{tr("预览文件")}</Text>
                     </MenuItem>
                     <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
                     <MenuItem
@@ -1423,7 +1429,7 @@ function TurnFileChangesBar(props: {
                       style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                       hoverStyle={{ backgroundColor: p.ash }}
                     >
-                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>选择编辑器打开</Text>
+                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{tr("选择编辑器打开")}</Text>
                     </MenuItem>
                     <MenuItem
                       onSelect={() =>
@@ -1440,25 +1446,25 @@ function TurnFileChangesBar(props: {
                       style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                       hoverStyle={{ backgroundColor: p.ash }}
                     >
-                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>打开文件位置</Text>
+                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{tr("打开文件位置")}</Text>
                     </MenuItem>
                     <MenuItem
-                      onSelect={() => void wb.copyText(entry().absolutePath, "已复制文件路径")}
+                      onSelect={() => void wb.copyText(entry().absolutePath, tr("已复制文件路径"))}
                       style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                       hoverStyle={{ backgroundColor: p.ash }}
                     >
-                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>复制文件路径</Text>
+                      <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{tr("复制文件路径")}</Text>
                     </MenuItem>
                     <If when={!!entry().relativePath}>
                       <MenuItem
                         onSelect={() => {
                           const rel = entry().relativePath;
-                          if (rel) void wb.copyText(rel, "已复制相对路径");
+                          if (rel) void wb.copyText(rel, tr("已复制相对路径"));
                         }}
                         style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                         hoverStyle={{ backgroundColor: p.ash }}
                       >
-                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>复制相对路径</Text>
+                        <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{tr("复制相对路径")}</Text>
                       </MenuItem>
                     </If>
                   </ContextMenu>
@@ -1472,8 +1478,8 @@ function TurnFileChangesBar(props: {
                   testID="turn-file-changes-more"
                   role="button"
                   accessible
-                  accessibilityLabel={`展开更多修改的文件，剩余 ${hiddenCount()} 个`}
-                  tooltip={tip(p, `还有 ${hiddenCount()} 个文件，点击展开`)}
+                  accessibilityLabel={tr("展开更多修改的文件，剩余 %{count} 个", { count: hiddenCount() })}
+                  tooltip={tip(p, tr("还有 %{count} 个文件，点击展开", { count: hiddenCount() }))}
                   onPress={() => {
                     props.onInspect();
                     expandedLimit.set(shown().length + 24);
@@ -1568,7 +1574,7 @@ export function TurnFileDiffView(props: {
           const files = () => props.state()?.files ?? [];
           const activeIdx = () => props.state()?.index ?? 0;
           return (
-            <View testID="turn-file-diff" accessibilityLabel="本轮文件变更" style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+            <View testID="turn-file-diff" accessibilityLabel={tr("本轮文件变更")} style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
               {/* 顶部文件标题与操作 */}
               <View
                 style={{
@@ -1616,7 +1622,7 @@ export function TurnFileDiffView(props: {
                           flexShrink: 0,
                         }}
                       >
-                        ×{entry().count} 次修改
+                        {tr("×%{count} 次修改", { count: entry().count })}
                       </Text>
                     </If>
                     <If when={entry().hasPayload && (entry().added > 0 || entry().removed > 0)}>
@@ -1666,15 +1672,15 @@ export function TurnFileDiffView(props: {
                   </Text>
                 </View>
 
-                <IconButton p={p} icon={Eye} size={24} iconSize={13} tooltip="在分屏编辑器查看完整文件"
-                  accessibilityLabel="查看完整文件" onPress={() => openTurnFile(wb, entry())} />
-                <IconButton p={p} icon={ExternalLink} size={24} iconSize={13} tooltip="用外部编辑器打开"
+                <IconButton p={p} icon={Eye} size={24} iconSize={13} tooltip={tr("在分屏编辑器查看完整文件")}
+                  accessibilityLabel={tr("查看完整文件")} onPress={() => openTurnFile(wb, entry())} />
+                <IconButton p={p} icon={ExternalLink} size={24} iconSize={13} tooltip={tr("用外部编辑器打开")}
                   onPress={() => {
                     const current = entry();
                     void wb.openTargetInEditor({ path: current.absolutePath, relativePath: current.relativePath, label: current.label, kind: "file" });
                   }} />
-                <IconButton p={p} icon={Copy} size={24} iconSize={13} tooltip="复制文件路径"
-                  onPress={() => void wb.copyText(entry().path, "已复制文件路径")} />
+                <IconButton p={p} icon={Copy} size={24} iconSize={13} tooltip={tr("复制文件路径")}
+                  onPress={() => void wb.copyText(entry().path, tr("已复制文件路径"))} />
               </View>
 
               {/* 多文件切换栏 */}
@@ -1695,7 +1701,7 @@ export function TurnFileDiffView(props: {
                         <View
                           role="button"
                           accessible
-                          accessibilityLabel={`切换到 ${f().label}`}
+                          accessibilityLabel={tr("切换到 %{name}", { name: f().label })}
                           onPress={() => props.onSelectIndex(idx())}
                           style={{
                             flexDirection: "row",
@@ -1756,7 +1762,7 @@ export function TurnFileDiffView(props: {
                   else={
                     <View style={{ padding: SPACE.xl, alignItems: "center", gap: GAP.group }}>
                       <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
-                        该次调用仅记录了文件路径，未附带文本差异内容。
+                        {tr("该次调用仅记录了文件路径，未附带文本差异内容。")}
                       </Text>
                     </View>
                   }
@@ -1841,7 +1847,7 @@ export function TurnFileDiffView(props: {
                             <View
                               role="button"
                               accessible
-                              accessibilityLabel={`展开全部 ${diffLines().length} 行变更`}
+                              accessibilityLabel={tr("展开全部 %{count} 行变更", { count: diffLines().length })}
                               onPress={() => showAllLines.set(true)}
                               style={{
                                 paddingHorizontal: SPACE.md,
@@ -1854,7 +1860,7 @@ export function TurnFileDiffView(props: {
                               hoverStyle={{ backgroundColor: p.ashHover }}
                             >
                               <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>
-                                展开全部 {diffLines().length} 行变更
+                                {tr("展开全部 %{count} 行变更", { count: diffLines().length })}
                               </Text>
                             </View>
                           </View>
@@ -2002,7 +2008,7 @@ function AssistantTurnView(props: {
 
       <If when={!turnInProgress() && turn().hasVisibleBlocks && turn().stopReason === "length" && !turn().errorMessage}>
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.warning }}>
-          回复达到长度上限，已截断。
+          {tr("回复达到长度上限，已截断。")}
         </Text>
       </If>
 
@@ -2043,9 +2049,9 @@ function AssistantTurnView(props: {
               <MessageAction
                 p={p}
                 icon={Copy}
-                label={`复制回复 ${turn().lastIndex + 1}`}
-                tipText="复制这条回复的正文"
-                onPress={() => void props.wb.copyText(turnCopyText(turn()), "已复制回复")}
+                label={tr("复制回复 %{index}", { index: turn().lastIndex + 1 })}
+                tipText={tr("复制这条回复的正文")}
+                onPress={() => void props.wb.copyText(turnCopyText(turn()), tr("已复制回复"))}
               />
             ))}
             <If when={turn().segments.some(segment => segment.kind === "text")}>
@@ -2056,9 +2062,9 @@ function AssistantTurnView(props: {
                 <MessageAction
                   p={p}
                   icon={GitBranch}
-                  label={`从此处分叉 ${turn().lastIndex + 1}`}
+                  label={tr("从此处分叉 %{index}", { index: turn().lastIndex + 1 })}
                   tipText={
-                    forkDisabled() ? "正在生成回答，结束后再分叉" : "从这里分叉出一个新会话，继续往下聊"
+                    forkDisabled() ? tr("正在生成回答，结束后再分叉") : tr("从这里分叉出一个新会话，继续往下聊")
                   }
                   disabled={forkDisabled()}
                   busy={forkBusy()}
@@ -2087,7 +2093,7 @@ function AssistantTurnView(props: {
                     role="button"
                     focusable
                     accessible
-                    accessibilityLabel={`快捷回复：${reply().label}`}
+                    accessibilityLabel={tr("快捷回复：%{label}", { label: tr(reply().label) })}
                     tooltip={tip(p, reply().prompt)}
                     onPress={() => {
                       const action = reply();
@@ -2121,7 +2127,7 @@ function AssistantTurnView(props: {
                         fontFamily: FONT_SANS,
                       }}
                     >
-                      {reply().label}
+                      {tr(reply().label)}
                     </Text>
                   </View>
                 )}
@@ -2154,14 +2160,16 @@ export function formatRetryReason(errorMessage?: string | null): RetryReasonView
 export function formatRetryStatus(retry: ChatRetryState, now = Date.now()): string {
   const attempt = Math.max(1, Number(retry.attempt ?? 1));
   const maxAttempts = Number(retry.maxAttempts ?? 0);
-  const progress = maxAttempts > 0 ? `（${attempt}/${maxAttempts}）` : `（第 ${attempt} 次）`;
-  if (retry.inFlight) return `正在重试${progress}…`;
+  const progress = maxAttempts > 0
+    ? tr("（%{attempt}/%{maxAttempts}）", { attempt, maxAttempts })
+    : tr("（第 %{attempt} 次）", { attempt });
+  if (retry.inFlight) return tr("正在重试%{progress}…", { progress });
   const delayMs = Math.max(0, Number(retry.delayMs ?? 0));
   const startedAt = typeof retry.startedAt === "number" && retry.startedAt > 0 ? retry.startedAt : now;
   const remainingMs = delayMs - Math.max(0, now - startedAt);
-  if (remainingMs <= 0) return `正在重试${progress}…`;
+  if (remainingMs <= 0) return tr("正在重试%{progress}…", { progress });
   const seconds = Math.max(1, Math.ceil(remainingMs / 1000));
-  return `连接异常，${seconds} 秒后重试${progress}`;
+  return tr("连接异常，%{seconds} 秒后重试%{progress}", { seconds, progress });
 }
 
 function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => ActivityTiming | null }) {
@@ -2196,7 +2204,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
   });
   const label = () => {
     const retry = props.wb.chat.retry();
-    return retry ? formatRetryStatus(retry, Math.max(now(), Date.now())) : "正在思考…";
+    return retry ? formatRetryStatus(retry, Math.max(now(), Date.now())) : tr("正在思考…");
   };
   return (
     <If
@@ -2212,7 +2220,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
               fontFamily: FONT_SANS,
             }}
           >
-            {props.wb.chat.preparing() ? "正在启动 Agent，就绪后自动发送…" : "正在思考…"}
+            {props.wb.chat.preparing() ? tr("正在启动 Agent，就绪后自动发送…") : tr("正在思考…")}
           </Text>
           <If when={!!props.timing?.()}>
             {() => <LiveTimingRow p={p} timing={() => props.timing!()!} />}
@@ -2234,7 +2242,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
           <View
             role={reason()?.expandable ? "button" : undefined}
             accessible={!!reason()?.expandable}
-            accessibilityLabel={reason()?.expandable ? (expanded() ? "收起重试错误详情" : "展开重试错误详情") : undefined}
+            accessibilityLabel={reason()?.expandable ? (expanded() ? tr("收起重试错误详情") : tr("展开重试错误详情")) : undefined}
             accessibilityState={reason()?.expandable ? { expanded: expanded() } : undefined}
             onPress={reason()?.expandable ? () => expanded.set(!expanded()) : undefined}
             style={{
@@ -2266,7 +2274,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
               <If when={!!reason()?.expandable}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
                   <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: 500, color: p.warning, fontFamily: FONT_SANS }}>
-                    {expanded() ? "收起" : "详情"}
+                    {expanded() ? tr("收起") : tr("详情")}
                   </Text>
                   <Icon
                     icon={expanded() ? ChevronDown : ChevronRight}
@@ -2289,7 +2297,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
                     numberOfLines: reason()?.expandable ? 2 : undefined,
                   }}
                 >
-                  {`上次失败原因：${reason()!.summary}`}
+                  {tr("上次失败原因：%{reason}", { reason: reason()!.summary })}
                 </Text>
               </View>
             </If>
@@ -2308,13 +2316,13 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                   <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
-                    上次失败详情
+                    {tr("上次失败详情")}
                   </Text>
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel="复制重试错误信息"
-                    onPress={() => void props.wb.copyText(reason()!.full, "已复制错误信息")}
+                    accessibilityLabel={tr("复制重试错误信息")}
+                    onPress={() => void props.wb.copyText(reason()!.full, tr("已复制错误信息"))}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
@@ -2328,7 +2336,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
                     activeStyle={{ backgroundColor: p.ashActive }}
                   >
                     <Icon icon={Copy} size={11} style={{ color: p.graphite }} />
-                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>复制</Text>
+                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("复制")}</Text>
                   </View>
                 </View>
                 <Text
@@ -2372,7 +2380,7 @@ function MessageAction(props: {
       role="button"
       accessible
       accessibilityLabel={props.label}
-      tooltip={tip(p, props.busy ? "正在处理…" : props.tipText)}
+      tooltip={tip(p, props.busy ? tr("正在处理…") : props.tipText)}
       onPress={() => {
         if (!props.disabled && !props.busy) props.onPress();
       }}
@@ -2438,7 +2446,7 @@ function NoticeRow(props: { p: Palette; message: () => UiMessage }) {
   );
 }
 
-const reeditLabel = "重新编辑";
+const reeditLabel = () => tr("重新编辑");
 
 // 历史图片按需读取：未点开时只显示数量，不把原图塞进时间线或草稿。
 function HistoryImages(props: { wb: Workbench; p: Palette; message: () => UiMessage }) {
@@ -2457,15 +2465,15 @@ function HistoryImages(props: { wb: Workbench; p: Palette; message: () => UiMess
       <View
         role="button"
         accessible
-        accessibilityLabel={"查看历史图片 " + (props.message().imageCount ?? 0) + " 张"}
-        tooltip={tip(p, "点开后读取原图")}
+        accessibilityLabel={tr("查看历史图片 %{count} 张", { count: props.message().imageCount ?? 0 })}
+        tooltip={tip(p, tr("点开后读取原图"))}
         onPress={() => void load()}
         style={{ alignSelf: "flex-start", paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 8, backgroundColor: p.ash, opacity: loading() ? 0.6 : 1 }}
         hoverStyle={{ backgroundColor: p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
         <Text style={{ fontSize: 12, lineHeight: 17, color: p.inkStrong }}>
-          {loading() ? "正在读取图片…" : "查看图片 · " + (props.message().imageCount ?? 0) + " 张"}
+          {loading() ? tr("正在读取图片…") : tr("查看图片 · %{count} 张", { count: props.message().imageCount ?? 0 })}
         </Text>
       </View>
     }>
@@ -2497,7 +2505,7 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
       reediting.set(false);
       if (!res) return;
       if (wb.draft() || wb.images().length) {
-        wb.showToast("草稿已修改，未回填原消息", "info");
+        wb.showToast(tr("草稿已修改，未回填原消息"), "info");
         return;
       }
       attached = res;
@@ -2511,8 +2519,8 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
         <View
           role="button"
           accessible
-          accessibilityLabel={reeditLabel}
-          tooltip={tip(p, reediting() ? "正在读取图片…" : "把这条消息放回输入框")}
+          accessibilityLabel={reeditLabel()}
+          tooltip={tip(p, reediting() ? tr("正在读取图片…") : tr("把这条消息放回输入框"))}
           onPress={() => {
             const item = request();
             if (item && !reediting()) void fill(item);
@@ -2521,7 +2529,7 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
         >
-          <Text style={{ fontSize: 12, lineHeight: 17, color: p.inkStrong }}>{reediting() ? "正在读取图片…" : reeditLabel}</Text>
+          <Text style={{ fontSize: 12, lineHeight: 17, color: p.inkStrong }}>{reediting() ? tr("正在读取图片…") : reeditLabel()}</Text>
         </View>
       )}
     </If>
@@ -2725,12 +2733,12 @@ function TurnRuler(props: {
                       fontFamily: FONT_SANS,
                     }}
                   >
-                    会话刻度 · {total()} 轮
+                    {tr("会话刻度 · %{count} 轮", { count: total() })}
                   </Text>
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel="关闭会话目录"
+                    accessibilityLabel={tr("关闭会话目录")}
                     onPress={props.onCloseDirectory}
                     hoverStyle={{ backgroundColor: p.ashHover }}
                     style={{
@@ -2760,7 +2768,7 @@ function TurnRuler(props: {
                       <View
                         role="button"
                         accessible
-                        accessibilityLabel={`目录跳到第 ${item().index + 1} 轮：${item().preview}`}
+                        accessibilityLabel={tr("目录跳到第 %{index} 轮：%{preview}", { index: item().index + 1, preview: item().preview })}
                         onPress={() => {
                           props.onJump(item());
                           props.onCloseDirectory();
@@ -2864,9 +2872,9 @@ function TurnRuler(props: {
             <View
               role="button"
               accessible
-              accessibilityLabel="会话刻度目录"
+              accessibilityLabel={tr("会话刻度目录")}
               accessibilityState={{ expanded: props.directoryOpen() }}
-              tooltip={tip(p, `第 ${displayCurrent()} / ${total()} 轮 · 点击展开会话目录`, { placement: "left", offset: SPACE.sm })}
+              tooltip={tip(p, tr("第 %{current} / %{total} 轮 · 点击展开会话目录", { current: displayCurrent(), total: total() }), { placement: "left", offset: SPACE.sm })}
               onPress={props.onToggleDirectory}
               hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineStrong }}
               activeStyle={{ backgroundColor: p.ashActive }}
@@ -2924,7 +2932,7 @@ function TurnRuler(props: {
                     <View
                       role="button"
                       accessible
-                      accessibilityLabel={`跳到第 ${item().index + 1} 轮：${item().preview}`}
+                      accessibilityLabel={tr("跳到第 %{index} 轮：%{preview}", { index: item().index + 1, preview: item().preview })}
                       tooltip={tip(p, `#${item().index + 1} · ${item().preview}`, { placement: "left", offset: SPACE.sm, delay: 120 })}
                       onMouseEnter={() => hoverPos.set(tickIndex())}
                       onPress={() => props.onJump(item())}
@@ -2964,7 +2972,7 @@ function TurnRuler(props: {
 
 function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; newer?: boolean; onPress: () => void }) {
   const p = props.p;
-  const label = () => props.newer ? "加载较新消息" : props.gap ? `加载中间消息（还剩 ${props.gap.end - props.gap.start} 条）` : "加载更早消息";
+  const label = () => props.newer ? tr("加载较新消息") : props.gap ? tr("加载中间消息（还剩 %{count} 条）", { count: props.gap.end - props.gap.start }) : tr("加载更早消息");
   return (
     <View style={{ alignItems: "center" }}>
       <View
@@ -2990,7 +2998,7 @@ function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; new
           {() => <Spinner p={p} size={12} />}
         </If>
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-          {props.busy ? "正在加载…" : label()}
+          {props.busy ? tr("正在加载…") : label()}
         </Text>
       </View>
     </View>
@@ -2999,26 +3007,26 @@ function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; new
 
 type ActivityTiming = { totalStart: number; stepStart: number };
 
-function LiveTimingRow(props: {
-  p: Palette;
-  timing: () => ActivityTiming;
-  progress?: () => string | undefined;
-}) {
+function LiveTimingRow(props: { p: Palette; timing: () => ActivityTiming }) {
   const { p } = props;
   const now = signal(Date.now());
   const tick = setInterval(() => now.set(Date.now()), 1000);
   cleanup(() => clearInterval(tick));
   const elapsed = (start: number) => formatElapsed(now() - start);
-  const timeStyle = { fontSize: TYPE.caption, fontFamily: FONT_SANS, fontVariant: TABULAR_NUMS, color: p.slate };
+  const timeStyle = {
+    fontSize: TYPE.micro, fontFamily: FONT_SANS, fontVariant: TABULAR_NUMS,
+    color: p.slate, numberOfLines: 1, flexShrink: 1, textOverflow: "ellipsis" as const,
+  };
+  const total = () => tr("总计 %{time}", { time: elapsed(props.timing().totalStart) });
+  const current = () => tr("当前 %{time}", { time: elapsed(props.timing().stepStart) });
   return (
-    <View testID="timeline-live-timing" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center",
-      flexShrink: 1, paddingHorizontal: props.progress ? SPACE.lg : 0, paddingVertical: props.progress ? SPACE.xs : 0,
-      columnGap: GAP.group, rowGap: GAP.tight }}>
-      <Text style={timeStyle}>{`总计 ${elapsed(props.timing().totalStart)}`}</Text>
-      <Text style={{ ...timeStyle, color: p.inkStrong, fontWeight: 500 }}>{`当前 ${elapsed(props.timing().stepStart)}`}</Text>
-      <If when={!!props.progress?.()}>
-        {() => <Text style={{ ...timeStyle, fontSize: TYPE.micro, color: p.graphite, marginLeft: "auto" }}>{props.progress?.()}</Text>}
-      </If>
+    <View
+      testID="timeline-live-timing"
+      tooltip={tip(p, `${total()} · ${current()}`)}
+      style={{ flexDirection: "row", alignItems: "center", flexShrink: 1, minWidth: 0, gap: GAP.related }}
+    >
+      <Text style={timeStyle}>{total()}</Text>
+      <Text style={{ ...timeStyle, color: p.charcoal }}>{current()}</Text>
     </View>
   );
 }
@@ -3027,6 +3035,8 @@ function LiveActivityBar(props: {
   wb: Workbench;
   p: Palette;
   activity: () => LiveActivityState;
+  timing: () => ActivityTiming;
+  showActivity: () => boolean;
   following: () => boolean;
   onJumpToLatest: () => void;
 }) {
@@ -3073,136 +3083,85 @@ function LiveActivityBar(props: {
   const detailText = () => props.activity().detail ?? "";
   const isMonoDetail = () => props.activity().kind === "tool" || props.activity().kind === "retry";
   const jumpable = () => !props.following();
+  const compact = signal(false);
+  const progress = () => props.activity().progress;
 
   return (
     <View
-      testID="timeline-live-activity-bar"
+      testID={props.showActivity() ? "timeline-live-activity-bar" : undefined}
+      onLayout={({ bounds }) => compact.set(bounds.size.width < LAYOUT.actionMin * 2)}
       style={{
-        minHeight: 36,
+        minHeight: props.showActivity() ? CONTROL.sm : 0,
+        paddingVertical: props.showActivity() ? 0 : SPACE.xs,
         flexDirection: "row",
         alignItems: "center",
-        gap: GAP.group,
-        paddingHorizontal: SPACE.lg,
-        paddingVertical: SPACE.xs,
-        backgroundColor: isWarning() ? p.warningBg : "transparent",
+        gap: GAP.related,
+        paddingHorizontal: SPACE.md,
+        backgroundColor: props.showActivity() && isWarning() ? p.warningBg : "transparent",
       }}
     >
-      <View
-        onPress={
-          jumpable()
-            ? () => {
-                props.onJumpToLatest();
-              }
-            : undefined
-        }
-        tooltip={detailText() ? tip(p, `${labelText()} · ${detailText()}`) : undefined}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: GAP.related,
-          overflow: "hidden",
-        }}
-      >
-        <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <Spinner p={p} color={spinnerColor()} size={12} />
-        </View>
-        <View
-          style={{
-            flex: 1,
-            minWidth: 0,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            overflow: "hidden",
-          }}
-        >
-          <Text
-            style={{
-              flexShrink: detailText() ? 0 : 1,
-              minWidth: 0,
-              fontSize: TYPE.caption,
-              lineHeight: 16,
-              fontWeight: 500,
-              letterSpacing: -0.1,
-              color: p.inkStrong,
-              fontFamily: FONT_SANS,
-              fontVariant: TABULAR_NUMS,
-              numberOfLines: 1,
-              textOverflow: "ellipsis",
-            }}
+      <If when={props.showActivity()}>
+        {() => (
+          <View
+            onPress={jumpable() ? props.onJumpToLatest : undefined}
+            tooltip={tip(p, [labelText(), detailText(), progress()].filter(Boolean).join(" · "))}
+            style={{ flex: 1, minWidth: CONTROL.lg * 2, flexDirection: "row", alignItems: "center", gap: GAP.related, overflow: "hidden" }}
           >
-            {labelText()}
-          </Text>
-          <If when={!!detailText()}>
-            {() => (
-              <View
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  overflow: "hidden",
-                }}
-              >
-                <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.mist, flexShrink: 0 }}>·</Text>
-                <Text
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    flexShrink: 1,
-                    fontSize: 11.5,
-                    lineHeight: 16,
-                    color: p.graphite,
-                    fontFamily: isMonoDetail() ? FONT_MONO : FONT_SANS,
-                    numberOfLines: 1,
-                    textOverflow: "ellipsis",
-                  }}
-                >
+            <Spinner p={p} color={spinnerColor()} size={TYPE.caption} />
+            <Text style={{
+              flexShrink: 1, minWidth: 0, fontSize: TYPE.caption, fontWeight: 500,
+              color: p.inkStrong, fontFamily: FONT_SANS, fontVariant: TABULAR_NUMS,
+              numberOfLines: 1, textOverflow: "ellipsis",
+            }}>
+              {labelText()}
+            </Text>
+            <If when={!compact() && !!detailText()}>
+              {() => (
+                <Text style={{
+                  flex: 1, minWidth: 0, fontSize: TYPE.micro, color: p.graphite,
+                  fontFamily: isMonoDetail() ? FONT_MONO : FONT_SANS,
+                  numberOfLines: 1, textOverflow: "ellipsis",
+                }}>
                   {detailText()}
                 </Text>
-              </View>
-            )}
-          </If>
-        </View>
-      </View>
-
-      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
-        <If when={jumpable()}>
-          {() => (
-            <View
-              role="button"
-              accessible
-              accessibilityLabel="回到最新消息"
-              tooltip={tip(p, "跳到最新运行步骤")}
-              onPress={props.onJumpToLatest}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: GAP.tight,
-                height: 24,
-                paddingHorizontal: 10,
-                borderRadius: RADIUS.pill,
-                borderWidth: 1,
-                borderColor: p.hairlineStrong,
-                backgroundColor: p.paper,
-                boxShadow: p.shadowCard,
-                flexShrink: 0,
-                ...EASE_OUT,
-              }}
-              hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.ashHover }}
-              activeStyle={{ backgroundColor: p.ash }}
-            >
-              <Icon icon={ArrowDown} size={11.5} style={{ color: p.ink }} />
-              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.inkStrong, fontFamily: FONT_SANS }}>
-                回到最新
-              </Text>
-            </View>
-          )}
-        </If>
-      </View>
+              )}
+            </If>
+          </View>
+        )}
+      </If>
+      <If when={!!progress()}>
+        {() => (
+          <View style={{ flexShrink: 1, minWidth: 0, maxWidth: "30%", marginRight: props.showActivity() ? 0 : "auto" }} tooltip={tip(p, progress()!)}>
+            <Text style={{ fontSize: TYPE.micro, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {progress()}
+            </Text>
+          </View>
+        )}
+      </If>
+      <LiveTimingRow p={p} timing={props.timing} />
+      <If when={jumpable()}>
+        {() => (
+          <View
+            role="button"
+            accessible
+            accessibilityLabel={tr("回到最新消息")}
+            tooltip={tip(p, tr("跳到最新运行步骤"))}
+            onPress={props.onJumpToLatest}
+            style={{
+              flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight,
+              height: CONTROL.sm, minWidth: CONTROL.sm, paddingHorizontal: SPACE.xs,
+              borderRadius: RADIUS.control, flexShrink: 0, ...EASE_OUT,
+            }}
+            hoverStyle={{ backgroundColor: p.ashHover }}
+            activeStyle={{ backgroundColor: p.ashActive }}
+          >
+            <Icon icon={ArrowDown} size={TYPE.control} style={{ color: p.ink }} />
+            <If when={!compact()}>
+              {() => <Text style={{ fontSize: TYPE.caption, color: p.ink, fontFamily: FONT_SANS }}>{tr("回到最新")}</Text>}
+            </If>
+          </View>
+        )}
+      </If>
     </View>
   );
 }
@@ -3416,7 +3375,7 @@ export function Timeline(props: {
   const turns = computed(() => mergeTurnAnchors(anchors(), wb.historyTurns()));
   const turnIndex = computed(() => new Map(turns().map((turn) => [turn.id, turn.index])));
   const contentPaddingRight = computed(() =>
-    computeTimelinePaddingRight(viewportWidth(), turns().length > 0, LAYOUT.contentMax, LAYOUT.gutter),
+    computeTimelinePaddingRight(viewportWidth(), turns().length > 0, wb.plugins.active().layout.contentMax ?? Infinity, LAYOUT.gutter),
   );
   const columnWidth = computed(() => Math.min(LAYOUT.contentMax, viewportWidth() - LAYOUT.gutter - contentPaddingRight()));
   const liveActivity = computed(() =>
@@ -3923,7 +3882,7 @@ export function Timeline(props: {
               onLayout={(e) => {
                 if (e.bounds.origin.y >= 0) listTopOffset.set(e.bounds.origin.y);
               }}
-              style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.section }}
+              style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, gap: GAP.section }}
             >
             <If when={windowStart() > 0 || wb.historyStart() > 0}>
               <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => windowStart() > 0 ? shiftWindow(-1) : void loadEarlier()} />
@@ -3937,14 +3896,14 @@ export function Timeline(props: {
                     {() => (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Spinner p={p} />
-                        <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取会话历史…</Text>
+                        <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>{tr("正在读取会话历史…")}</Text>
                       </View>
                     )}
                   </If>
                   <If when={wb.historyStatus() !== "loading"}>
                     {() => (
                       <Text style={{ fontSize: 13, lineHeight: 20, color: p.mist }}>
-                        这个会话还没有消息，发送第一条指令开始。
+                        {tr("这个会话还没有消息，发送第一条指令开始。")}
                       </Text>
                     )}
                   </If>
@@ -4104,9 +4063,9 @@ export function Timeline(props: {
                                         <MessageAction
                                           p={p}
                                           icon={Copy}
-                                          label={`复制消息 ${userEntry().messageIndex + 1}`}
-                                          tipText="复制消息文字"
-                                          onPress={() => void wb.copyText(message().text ?? "", "已复制消息")}
+                                          label={tr("复制消息 %{index}", { index: userEntry().messageIndex + 1 })}
+                                          tipText={tr("复制消息文字")}
+                                          onPress={() => void wb.copyText(message().text ?? "", tr("已复制消息"))}
                                         />
                                       )}
                                     </If>
@@ -4161,8 +4120,8 @@ export function Timeline(props: {
             <View
               role="button"
               accessible
-              accessibilityLabel="回到最新消息"
-              tooltip={tip(p, "跳到最新消息")}
+              accessibilityLabel={tr("回到最新消息")}
+              tooltip={tip(p, tr("跳到最新消息"))}
               onPress={jumpToLatest}
               style={{
                 flexDirection: "row",
@@ -4180,7 +4139,7 @@ export function Timeline(props: {
               activeStyle={{ backgroundColor: p.ash }}
             >
               <Icon icon={ArrowDown} size={13} style={{ color: p.ink }} />
-              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.inkStrong }}>回到最新</Text>
+              <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.inkStrong }}>{tr("回到最新")}</Text>
             </View>
           </View>
         )}
@@ -4190,10 +4149,10 @@ export function Timeline(props: {
       <If when={wb.chat.compacting()}>
         {() => (
           <View style={{ flexShrink: 0, paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.sm, paddingBottom: SPACE.sm }}>
-            <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+            <View style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: GAP.related }}>
               <Spinner p={p} color={p.graphite} size={TYPE.control} pendingSend />
               <Text style={{ fontSize: TYPE.control, lineHeight: 18, color: p.graphite, fontFamily: FONT_SANS }}>
-                {wb.chat.stopping() ? "正在取消压缩…" : wb.chat.preparing() ? "正在启动 Agent，准备压缩上下文…" : "正在压缩上下文…"}
+                {wb.chat.stopping() ? tr("正在取消压缩…") : wb.chat.preparing() ? tr("正在启动 Agent，准备压缩上下文…") : tr("正在压缩上下文…")}
               </Text>
             </View>
           </View>
@@ -4203,24 +4162,23 @@ export function Timeline(props: {
         {() => (
           <View style={{ flexShrink: 0, paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xs }}>
             <View testID="timeline-status-dock" style={{
-                width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center",
-                borderRadius: RADIUS.card, borderCurve: "continuous", borderWidth: 1,
-                borderColor: statusDockWarning() ? p.warningBorder : p.hairlineStrong,
+                width: "100%", maxWidth: wb.plugins.active().layout.contentMax, alignSelf: "center",
+                borderRadius: RADIUS.control, borderCurve: "continuous", borderWidth: 1,
+                borderColor: statusDockWarning() ? p.warningBorder : p.hairline,
                 backgroundColor: p.canvasRaised, overflow: "hidden",
               }}>
-              <If when={showLiveBar()}>
+              <If when={dockTiming()}>
                 {() => (
                   <LiveActivityBar
                     wb={wb}
                     p={p}
                     activity={() => liveActivity()!}
+                    timing={() => timing()!}
+                    showActivity={showLiveBar}
                     following={follow}
                     onJumpToLatest={jumpToLatest}
                   />
                 )}
-              </If>
-              <If when={dockTiming()}>
-                {() => <LiveTimingRow p={p} timing={() => timing()!} progress={() => liveActivity()?.progress} />}
               </If>
               <If when={dockTiming() && showSessionProgress()}>
                 {() => <View style={{ height: 1, backgroundColor: p.hairline }} />}

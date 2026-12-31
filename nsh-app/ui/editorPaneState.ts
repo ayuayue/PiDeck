@@ -1,4 +1,5 @@
 import { signal } from "nsh";
+import { tr } from "./i18n";
 import type { TurnFileChange } from "./timelineModel";
 import type { EditorPaneTab } from "./workbench";
 
@@ -36,15 +37,16 @@ export function createEditorPaneState() {
   }
 
   function openGitDiff(path: string, hash: string | null = null) {
-    const name = path.split("/").pop() || "全部更改";
+    const name = path.split("/").pop();
     openDiff({ kind: "git", id: `git:${hash ?? "worktree"}:${path}`, hash, path,
-      name: `${name} · ${hash ? hash.slice(0, 7) : "Git"}`, displayPath: path || hash || name });
+      get name() { return `${name || tr("全部更改")} · ${hash ? hash.slice(0, 7) : "Git"}`; },
+      get displayPath() { return path || hash || tr("全部更改"); } });
   }
 
   function openTurnDiff(id: string, files: TurnFileChange[], index: number) {
     const file = files[index];
     if (!file) return;
-    openDiff({ kind: "turn", id, files, index, name: `${file.label} · 本轮`, displayPath: file.path });
+    openDiff({ kind: "turn", id, files, index, get name() { return tr("%{file} · 本轮", { file: file.label }); }, displayPath: file.path });
   }
 
   function closeAll(discardChanges = false): boolean {

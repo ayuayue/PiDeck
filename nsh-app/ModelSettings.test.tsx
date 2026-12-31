@@ -76,6 +76,45 @@ test("中转站推荐：猫猫API 排在首位，按分类和搜索过滤，配�
   expect(app.value("label:接口地址输入")).toBe("https://api.caoayu.eu.org/v1");
   expect(app.value("label:API 密钥输入")).toBe("");
   expect(app.shows("label:供应商 猫猫API")).toBe(false);
+  await app.press("label:返回供应商选择");
+  await app.waitFor(cat);
+  expect(app.value("label:搜索供应商预设")).toBe("caoayu.eu.org");
+  expect(app.shows("label:预设 TokenDance")).toBe(false);
+  await app.press("label:返回供应商详情");
+  await app.waitFor("label:接口地址输入");
+  expect(app.value("label:接口地址输入")).toBe("https://api.deepseek.com/v1");
+  expect(app.shows("label:供应商 猫猫API")).toBe(false);
+});
+
+test("pi Auth：筛选、取消设备授权、手动 OAuth 和 API Key 登录后刷新供应商", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("Alpha");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("label:关闭设置");
+  await app.press("label:设置分类 模型与供应商");
+  await app.waitFor("label:pi Auth · OAuth");
+  await app.press("label:pi Auth · OAuth");
+  await app.waitFor("label:API Key cerebras");
+  await app.type("label:搜索 pi 供应商", "oauth");
+  expect(app.shows("label:API Key cerebras")).toBe(false);
+  await app.press("label:OAuth github-copilot");
+  await app.waitFor("TEST-ONLY");
+  await app.press("label:取消登录");
+  await app.waitFor("label:OAuth openai-codex");
+  expect(app.shows("label:供应商 github-copilot")).toBe(false);
+  await app.press("label:OAuth openai-codex");
+  await app.waitFor("label:打开授权页面");
+  await app.type("label:登录信息", "test-code");
+  await app.press("label:继续");
+  await app.waitFor("label:供应商 openai-codex");
+  expect(app.value("label:API 密钥输入")).toBe("");
+  await app.press("label:pi Auth · OAuth");
+  await app.waitFor("label:API Key cerebras");
+  await app.press("label:API Key cerebras");
+  await app.waitFor("label:登录信息");
+  await app.type("label:登录信息", "fixture");
+  await app.press("label:继续");
+  await app.waitFor("label:供应商 cerebras");
 });
 
 test("模型设置：默认偏好切换、预设添加供应商、模型能力编辑与连通性测试", async () => {

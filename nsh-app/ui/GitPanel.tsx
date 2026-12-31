@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { cleanup, computed, effect, linkedSignal, List as VirtualList, Scroll, signal, Text, View } from "nsh";
 import { Collapsible, HoverCard, Input, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
@@ -108,7 +109,7 @@ function GitMiniButton(props: {
       role="button"
       focusable
       accessible
-      accessibilityLabel={props.label}
+      accessibilityLabel={tr(props.label)}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
@@ -137,7 +138,7 @@ function GitMiniButton(props: {
           color: accent() ? p.paper : danger() ? p.danger : p.graphite,
         }}
       >
-        {props.label}
+        {tr(props.label)}
       </Text>
     </View>
   );
@@ -151,7 +152,7 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette; compact?: boolean
   return (
     <ToggleGroup
       axis="horizontal"
-      accessibilityLabel="文件展示方式"
+      accessibilityLabel={tr("文件展示方式")}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -167,8 +168,8 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette; compact?: boolean
     >
       <Toggle
         pressed={mode() === "flat"}
-        accessibilityLabel="平铺视图"
-        tooltip={tip(p, "平铺展示")}
+        accessibilityLabel={tr("平铺视图")}
+        tooltip={tip(p, tr("平铺展示"))}
         onChange={() => wb.setGitViewMode("flat")}
         hoverStyle={{ backgroundColor: mode() === "flat" ? p.paper : p.ashHover }}
         activeStyle={{ backgroundColor: mode() === "flat" ? p.paper : p.ashActive }}
@@ -196,15 +197,15 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette; compact?: boolean
                 color: mode() === "flat" ? p.inkStrong : p.graphite,
               }}
             >
-              平铺
+              {tr('平铺')}
             </Text>
           )}
         </If>
       </Toggle>
       <Toggle
         pressed={mode() === "tree"}
-        accessibilityLabel="树形视图"
-        tooltip={tip(p, "树形展示")}
+        accessibilityLabel={tr("树形视图")}
+        tooltip={tip(p, tr("树形展示"))}
         onChange={() => wb.setGitViewMode("tree")}
         hoverStyle={{ backgroundColor: mode() === "tree" ? p.paper : p.ashHover }}
         activeStyle={{ backgroundColor: mode() === "tree" ? p.paper : p.ashActive }}
@@ -232,7 +233,7 @@ function GitViewModeToggle(props: { wb: Workbench; p: Palette; compact?: boolean
                 color: mode() === "tree" ? p.inkStrong : p.graphite,
               }}
             >
-              树形
+              {tr('树形')}
             </Text>
           )}
         </If>
@@ -280,7 +281,7 @@ function GitStageButton(props: {
   path: string;
   paths: string[];
 }) {
-  const label = () => props.staged ? "取消暂存" : "暂存";
+  const label = () => tr(props.staged ? "取消暂存" : "暂存");
   return (
     <IconButton
       p={props.p}
@@ -317,7 +318,7 @@ function UncommittedFileRow(props: {
     <View
       role="button"
       accessible
-      accessibilityLabel={`查看 ${value.path} 的 diff`}
+      accessibilityLabel={tr('查看 %{path} 的 diff', { path: value.path })}
       onPress={() => wb.editorPane.openGitDiff(value.path)}
       style={{
         minHeight: 30,
@@ -360,8 +361,8 @@ function UncommittedFileRow(props: {
                 icon={Undo2}
                 size={24}
                 iconSize={14}
-                tooltip="丢弃"
-                accessibilityLabel={`丢弃 ${value.path}`}
+                tooltip={tr("丢弃")}
+                accessibilityLabel={tr('丢弃 %{path}', { path: value.path })}
                 disabled={busy()}
                 onPress={() => wb.git.discardConfirm.set(value.path)}
               />
@@ -370,7 +371,7 @@ function UncommittedFileRow(props: {
             {() => (
               <GitMiniButton
                 p={p}
-                label="确认丢弃"
+                label={tr("确认丢弃")}
                 tone="danger"
                 disabled={busy()}
                 onPress={() => {
@@ -413,7 +414,7 @@ function GitDirectoryRow(props: {
       role="button"
       focusable
       accessible
-      accessibilityLabel={`${row().expanded ? "折叠" : "展开"}目录 ${row().dir.name}`}
+      accessibilityLabel={tr(row().expanded ? '折叠目录 %{name}' : '展开目录 %{name}', { name: row().dir.name })}
       accessibilityState={{ expanded: row().expanded }}
       onPress={() => wb.toggleGitTreeDir(row().key)}
       style={{
@@ -508,7 +509,7 @@ function CommitFileRow(props: {
       role="button"
       focusable
       accessible
-      accessibilityLabel={`查看提交文件 ${file.path} 的 diff`}
+      accessibilityLabel={tr('查看提交文件 %{path} 的 diff', { path: file.path })}
       tooltip={tip(p, file.oldPath ? `${file.oldPath} → ${file.path}` : file.path)}
       onPress={() => wb.editorPane.openGitDiff(file.path, props.hash)}
       style={{
@@ -616,7 +617,7 @@ function CommitFileRow(props: {
       >
         {() => (
           <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, flexShrink: 0 }}>
-            二进制
+            {tr('二进制')}
           </Text>
         )}
       </If>
@@ -722,7 +723,7 @@ function CommitHistoryRow(props: {
           role="button"
           focusable
           accessible
-          accessibilityLabel={`查看提交 ${commit.shortHash} ${commit.subject}`}
+          accessibilityLabel={tr('查看提交 %{hash} %{subject}', { hash: commit.shortHash, subject: commit.subject })}
           onMouseEnter={() => wb.git.hoveredCommitHash.set(commit.hash)}
           onMouseLeave={() => {
             if (!cardOpen() && wb.git.hoveredCommitHash() === commit.hash) {
@@ -798,7 +799,7 @@ function CommitHistoryRow(props: {
                   numberOfLines: 1,
                 }}
               >
-                {commit.subject || "(无提交信息)"}
+                {commit.subject || tr("(无提交信息)")}
               </Text>
               <Icon
                 icon={ChevronRight}
@@ -885,9 +886,9 @@ function CommitHistoryRow(props: {
             icon={Copy}
             size={22}
             iconSize={11}
-            tooltip="复制完整提交哈希"
-            accessibilityLabel="复制完整提交哈希"
-            onPress={() => void wb.copyText(commit.hash, `已复制 ${commit.shortHash}`)}
+            tooltip={tr("复制完整提交哈希")}
+            accessibilityLabel={tr("复制完整提交哈希")}
+            onPress={() => void wb.copyText(commit.hash, tr('已复制 %{hash}', { hash: commit.shortHash }))}
           />
         </View>
 
@@ -905,7 +906,7 @@ function CommitHistoryRow(props: {
               numberOfLines: 3,
             }}
           >
-            {commit.subject || "(无提交信息)"}
+            {commit.subject || tr("(无提交信息)")}
           </Text>
           <If when={!!commit.body}>
             {() => (
@@ -953,7 +954,7 @@ function CommitHistoryRow(props: {
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Icon icon={FileDiff} size={12} style={{ color: p.graphite }} />
             <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontVariant: TABULAR_NUMS }}>
-              {commit.filesChanged} 个文件
+              {tr('%{count} 个文件', { count: commit.filesChanged })}
             </Text>
             <If when={commit.insertions > 0}>
               {() => (
@@ -972,7 +973,7 @@ function CommitHistoryRow(props: {
           </View>
           <GitMiniButton
             p={p}
-            label="查看更改文件"
+            label={tr("查看更改文件")}
             tone="accent"
             onPress={() => void wb.openGitCommit(commit.hash)}
           />
@@ -1012,8 +1013,8 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
           icon={ArrowLeft}
           size={24}
           iconSize={13}
-          tooltip="返回 Git 列表"
-          accessibilityLabel="返回 Git 列表"
+          tooltip={tr("返回 Git 列表")}
+          accessibilityLabel={tr("返回 Git 列表")}
           onPress={() => wb.closeGitCommit()}
         />
         <IconTile p={p} icon={GitCommit} tone="brand" size={26} iconSize={13} radius={7} />
@@ -1039,8 +1040,8 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
           icon={Copy}
           size={24}
           iconSize={12}
-          tooltip="复制完整提交哈希"
-          accessibilityLabel="复制完整提交哈希"
+          tooltip={tr("复制完整提交哈希")}
+          accessibilityLabel={tr("复制完整提交哈希")}
           onPress={() => void wb.copyText(commit()?.hash || hash(), "已复制提交哈希")}
         />
         <IconButton
@@ -1048,8 +1049,8 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
           icon={RefreshCw}
           size={24}
           iconSize={12}
-          tooltip="刷新提交详情"
-          accessibilityLabel="刷新提交详情"
+          tooltip={tr("刷新提交详情")}
+          accessibilityLabel={tr("刷新提交详情")}
           onPress={() => void wb.openGitCommit(hash())}
         />
       </View>
@@ -1104,7 +1105,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                       color: p.inkStrong,
                     }}
                   >
-                    {info().subject || "(无提交信息)"}
+                    {info().subject || tr("(无提交信息)")}
                   </Text>
                   <If when={!!info().body}>
                     {() => (
@@ -1137,7 +1138,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group, paddingTop: SPACE.xs }}>
                     <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0 }}>
                       <Pill p={p} tone="neutral">
-                        {info().filesChanged} 个文件
+                        {tr('%{count} 个文件', { count: info().filesChanged })}
                       </Pill>
                       <If when={info().insertions > 0}>
                         {() => (
@@ -1158,7 +1159,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                       {() => (
                         <GitMiniButton
                           p={p}
-                          label="全部 diff"
+                          label={tr("全部 diff")}
                           onPress={() => wb.editorPane.openGitDiff("", hash())}
                         />
                       )}
@@ -1184,10 +1185,10 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
           >
             <Icon icon={FileDiff} size={13} style={{ color: p.brand, flexShrink: 0 }} />
             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, flexShrink: 0 }}>
-              更改的文件
+              {tr('更改的文件')}
             </Text>
             <Pill p={p} tone="neutral">
-              {files().length} 项
+              {tr("%{count} 项", { count: files().length })}
             </Pill>
             <View style={{ flex: 1 }} />
             <GitViewModeToggle wb={wb} p={p} />
@@ -1198,7 +1199,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
             else={
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.md }}>
                 <Spinner p={p} size={13} />
-                <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在加载更改文件…</Text>
+                <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>{tr('正在加载更改文件…')}</Text>
               </View>
             }
           >
@@ -1207,7 +1208,7 @@ function CommitDetailView(props: { wb: Workbench; p: Palette }) {
                 when={files().length > 0}
                 else={
                   <Text style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.md, fontSize: 12, lineHeight: 18, color: p.mist }}>
-                    该提交没有记录文件改动。
+                    {tr('该提交没有记录文件改动。')}
                   </Text>
                 }
               >
@@ -1281,7 +1282,7 @@ export function GitDiffView(props: { wb: Workbench; p: Palette; path: string; ha
   const lines = computed(() => diff().slice(0, 1600));
   const headerTitle = () => {
     if (selected()) return selected();
-    return isCommitDiff() ? `${commitHash()!.slice(0, 7)} 全部更改` : "";
+    return isCommitDiff() ? tr('%{hash} 全部更改', { hash: commitHash()!.slice(0, 7) }) : "";
   };
 
   return (
@@ -1394,8 +1395,8 @@ export function GitDiffView(props: { wb: Workbench; p: Palette; path: string; ha
               icon={Copy}
               size={24}
               iconSize={12}
-              tooltip="复制文件路径"
-              accessibilityLabel="复制文件路径"
+              tooltip={tr("复制文件路径")}
+              accessibilityLabel={tr("复制文件路径")}
               onPress={() =>
                 void wb.copyText(
                   joinProjectPath(wb.selectedProject()?.path ?? "", selected()),
@@ -1410,7 +1411,7 @@ export function GitDiffView(props: { wb: Workbench; p: Palette; path: string; ha
           icon={RefreshCw}
           size={24}
           iconSize={12}
-          tooltip="刷新 diff"
+          tooltip={tr("刷新 diff")}
           onPress={() => refresh.set(refresh() + 1)}
         />
       </View>
@@ -1473,13 +1474,13 @@ export function GitDiffView(props: { wb: Workbench; p: Palette; path: string; ha
           >
             {() => (
               <Text style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, fontSize: 12, lineHeight: 18, color: p.mist }}>
-                没有可显示的 diff 内容。
+                {tr('没有可显示的 diff 内容。')}
               </Text>
             )}
           </If>
           <If when={diff().length > 1600}>
             <Text style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, fontSize: 11, lineHeight: 15, color: p.warning }}>
-              diff 过长，仅显示前 1600 行。
+              {tr('diff 过长，仅显示前 1600 行。')}
             </Text>
           </If>
         </View>
@@ -1541,7 +1542,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           role="button"
           focusable
           accessible
-          accessibilityLabel="切换分支"
+          accessibilityLabel={tr("切换分支")}
           onPress={() => wb.git.branchPickerOpen.set(!wb.git.branchPickerOpen())}
           style={{
             flex: 1,
@@ -1583,7 +1584,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           {() => (
             <GitMiniButton
               p={p}
-              label="全部暂存"
+              label={tr("全部暂存")}
               disabled={busy()}
               onPress={() => void wb.stageFiles([...unstaged()])}
             />
@@ -1593,7 +1594,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           {() => (
             <GitMiniButton
               p={p}
-              label="全部丢弃"
+              label={tr("全部丢弃")}
               disabled={busy()}
               onPress={() => wb.git.discardAllConfirm.set(true)}
             />
@@ -1604,7 +1605,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
           icon={RefreshCw}
           size={24}
           iconSize={12}
-          tooltip="刷新 Git 状态"
+          tooltip={tr("刷新 Git 状态")}
           onPress={() => void wb.refreshGit()}
         />
       </View>
@@ -1624,12 +1625,12 @@ function GitList(props: { wb: Workbench; p: Palette }) {
               const behind = () => status()?.behind ?? 0;
               const gone = () => !!status()?.upstreamGone;
               const syncLabel = () => {
-                if (!upstream()) return "未关联远程分支，首次推送将关联 origin";
-                if (gone()) return "远程分支已删除，推送可重新创建";
+                if (!upstream()) return tr("未关联远程分支，首次推送将关联 origin");
+                if (gone()) return tr("远程分支已删除，推送可重新创建");
                 const parts: string[] = [];
-                if (ahead() > 0) parts.push(`领先 ${ahead()}`);
-                if (behind() > 0) parts.push(`落后 ${behind()}`);
-                return parts.length > 0 ? parts.join(" · ") : "已同步";
+                if (ahead() > 0) parts.push(tr('领先 %{count}', { count: ahead() }));
+                if (behind() > 0) parts.push(tr('落后 %{count}', { count: behind() }));
+                return parts.length > 0 ? parts.join(" · ") : tr("已同步");
               };
               const syncColor = () => {
                 if (gone()) return p.danger;
@@ -1670,7 +1671,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                   </View>
                   <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: GAP.tight }}>
                     <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-                      {upstream() || "未关联远程分支"}
+                      {upstream() || tr("未关联远程分支")}
                     </Text>
                     <Text
                       style={{
@@ -1685,11 +1686,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                   </View>
                   <GitMiniButton
                     p={p}
-                    label="拉取"
+                    label={tr("拉取")}
                     disabled={busy() || !upstream() || gone()}
                     onPress={() => void wb.pullBranch()}
                   />
-                  <GitMiniButton p={p} label="推送" disabled={busy()} onPress={() => void wb.pushBranch()} />
+                  <GitMiniButton p={p} label={tr("推送")} disabled={busy()} onPress={() => void wb.pushBranch()} />
                 </View>
               );
             }}
@@ -1711,19 +1712,19 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                 <View style={{ flexDirection: "row", alignItems: "flex-start", gap: GAP.tight }}>
                   <Icon icon={CircleAlert} size={13} style={{ color: p.danger }} />
                   <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.danger }}>
-                    将丢弃所有已暂存和未暂存改动，并删除未跟踪文件与目录，操作不可恢复。
+                    {tr('将丢弃所有已暂存和未暂存改动，并删除未跟踪文件与目录，操作不可恢复。')}
                   </Text>
                 </View>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: GAP.related }}>
                   <GitMiniButton
                     p={p}
-                    label="取消丢弃"
+                    label={tr("取消丢弃")}
                     disabled={busy()}
                     onPress={() => wb.git.discardAllConfirm.set(false)}
                   />
                   <GitMiniButton
                     p={p}
-                    label="确认丢弃全部"
+                    label={tr("确认丢弃全部")}
                     tone="danger"
                     disabled={busy()}
                     onPress={() => void wb.discardAllChanges()}
@@ -1755,7 +1756,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     when={names().length > 0}
                     else={
                       <Text style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, fontSize: 11.5, lineHeight: 16, color: p.mist }}>
-                        没有本地分支
+                        {tr('没有本地分支')}
                       </Text>
                     }
                   >
@@ -1773,7 +1774,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel={`切换到分支 ${name()}`}
+                              accessibilityLabel={tr('切换到分支 %{name}', { name: name() })}
                               onPress={() => {
                                 if (!isCurrent() && !busy()) void wb.checkoutBranch(name());
                               }}
@@ -1818,7 +1819,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                     }}
                                   >
                                     <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>
-                                      当前
+                                      {tr('当前')}
                                     </Text>
                                   </View>
                                 )}
@@ -1847,7 +1848,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                       onSubmit={() => void wb.createBranch(wb.git.branchCreateName())}
                       onFocus={() => branchFocused.set(true)}
                       onBlur={() => branchFocused.set(false)}
-                      placeholder="新分支名称…"
+                      placeholder={tr("新分支名称…")}
                       style={{
                         flex: 1,
                         minWidth: 0,
@@ -1871,7 +1872,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     />
                     <GitMiniButton
                       p={p}
-                      label="创建并切换分支"
+                      label={tr("创建并切换分支")}
                       tone="accent"
                       disabled={busy() || wb.git.branchCreateName().trim().length === 0}
                       onPress={() => void wb.createBranch(wb.git.branchCreateName())}
@@ -1910,7 +1911,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
             else={
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md, paddingVertical: SPACE.md }}>
                 <Spinner p={p} size={13} />
-                <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在检查 Git 状态…</Text>
+                <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>{tr('正在检查 Git 状态…')}</Text>
               </View>
             }
           >
@@ -1920,7 +1921,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                 else={
                   <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, gap: GAP.tight }}>
                     <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal }}>
-                      {project()?.kind === "chat" ? "聊天会话项目没有本地工作目录。" : "当前目录不是 Git 仓库。"}
+                      {tr(project()?.kind === "chat" ? "聊天会话项目没有本地工作目录。" : "当前目录不是 Git 仓库。")}
                     </Text>
                     <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.mist }}>
                       {project()?.path ?? ""}
@@ -1945,7 +1946,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                   onChange={({ value }) => wb.git.commitMessage.set(value)}
                                   onFocus={() => commitFocused.set(true)}
                                   onBlur={() => commitFocused.set(false)}
-                                  placeholder="提交信息，例如：feat: 完成 Git 暂存与提交"
+                                  placeholder={tr("提交信息，例如：feat: 完成 Git 暂存与提交")}
                                   style={{
                                     height: 32,
                                     borderRadius: 7,
@@ -1967,7 +1968,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                 />
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: p.mist, fontVariant: TABULAR_NUMS }}>
-                                    已暂存 {stagedFiles().length} 项
+                                    {tr('已暂存 %{count} 项', { count: stagedFiles().length })}
                                   </Text>
                                   <GitMiniButton
                                     p={p}
@@ -2011,7 +2012,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                     <Icon icon={Check} size={12} style={{ color: p.success }} />
                                   </View>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                                    工作区干净，没有未提交的改动。
+                                    {tr('工作区干净，没有未提交的改动。')}
                                   </Text>
                                 </View>
                               }
@@ -2063,7 +2064,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           role="button"
                           focusable
                           accessible
-                          accessibilityLabel={changesOpen() ? "折叠未提交变更" : "展开未提交变更"}
+                          accessibilityLabel={tr(changesOpen() ? "折叠未提交变更" : "展开未提交变更")}
                           accessibilityState={{ expanded: changesOpen() }}
                           onPress={() => changesOpen.set(!changesOpen())}
                           style={{
@@ -2092,19 +2093,19 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             style={{ color: status()?.clean ? p.success : p.graphite, flexShrink: 0 }}
                           />
                           <Text style={{ flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-                            未提交变更
+                            {tr('未提交变更')}
                           </Text>
                           <If when={status()?.clean}>
                             {() => (
                               <Pill p={p} tone="success">
-                                干净
+                                {tr('干净')}
                               </Pill>
                             )}
                           </If>
                           <If when={!status()?.clean}>
                             {() => (
                               <Pill p={p} tone="neutral">
-                                {files().length} 项
+                                {tr("%{count} 项", { count: files().length })}
                               </Pill>
                             )}
                           </If>
@@ -2149,7 +2150,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             else={
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.md }}>
                                 <Spinner p={p} size={12} />
-                                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>正在加载提交历史…</Text>
+                                <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr('正在加载提交历史…')}</Text>
                               </View>
                             }
                           >
@@ -2158,7 +2159,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                 when={commits().length > 0}
                                 else={
                                   <Text style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.sm, fontSize: 11.5, lineHeight: 17, color: p.mist }}>
-                                    当前分支暂无提交记录。
+                                    {tr('当前分支暂无提交记录。')}
                                   </Text>
                                 }
                               >
@@ -2177,7 +2178,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                               role="button"
                                               focusable
                                               accessible
-                                              accessibilityLabel="加载更多提交"
+                                              accessibilityLabel={tr("加载更多提交")}
                                               onPress={() => {
                                                 if (!wb.git.commitsLoading() && !wb.git.commitsLoadingMore()) void wb.loadGitLog(false);
                                               }}
@@ -2201,7 +2202,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                                 {() => <Spinner p={p} size={11} />}
                                               </If>
                                               <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.graphite }}>
-                                                {wb.git.commitsLoadingMore() ? "正在加载…" : "加载更多提交"}
+                                                {tr(wb.git.commitsLoadingMore() ? "正在加载…" : "加载更多提交")}
                                               </Text>
                                             </View>
                                           </View>
@@ -2229,7 +2230,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                         role="button"
                         focusable
                         accessible
-                        accessibilityLabel={historyOpen() ? "折叠提交历史" : "展开提交历史"}
+                        accessibilityLabel={tr(historyOpen() ? "折叠提交历史" : "展开提交历史")}
                         accessibilityState={{ expanded: historyOpen() }}
                         onPress={() => historyOpen.set(!historyOpen())}
                         style={{
@@ -2262,7 +2263,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                         />
                         <Icon icon={History} size={14} style={{ color: p.graphite, flexShrink: 0 }} />
                         <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-                          提交历史
+                          {tr('提交历史')}
                         </Text>
                         <If when={wb.git.commitsLoading() && commits().length === 0}>
                           {() => <Spinner p={p} size={11} />}
@@ -2270,8 +2271,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                         <If when={commits().length > 0}>
                           {() => (
                             <Pill p={p} tone="neutral">
-                              {commits().length}
-                              {wb.git.commitsHasMore() ? "+" : ""} 条
+                              {tr("%{count} 条", { count: `${commits().length}${wb.git.commitsHasMore() ? "+" : ""}` })}
                             </Pill>
                           )}
                         </If>

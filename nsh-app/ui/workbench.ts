@@ -1,4 +1,5 @@
 import { Clipboard, computed, openUrl, platform, signal, type Signal } from "nsh";
+import { applyLanguage, tr } from "./i18n";
 import { createNotifications, type Destination, type NotificationCenter } from "./notifications";
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
 import { isExternalWebUrl, isImageFilePath, parseFileLinkTarget } from "./fileLinks";
@@ -12,6 +13,7 @@ import {
 } from "./nativeUpdater";
 import type { ThemeId } from "./theme";
 import { createPluginHost } from "./plugins/host";
+import { TABS_PLUGIN, type PluginPrefs } from "./plugins/registry";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import {
   buildSessionTabEntries,
@@ -103,12 +105,16 @@ import {
   type ToolBlock,
   type UpdateStatus,
   type WorkspaceDevice,
+  supportsChatAcpProtocol,
 } from "./api";
 
 export type ViewMode = "home" | "new" | "session";
 export type DrawerTab = "files" | "git" | "terminal" | "context";
 export type WorkspaceScope = "activity" | "chat" | "projects";
-export type SettingsCategory = "plugins" | "general" | "models" | "acp" | "imports" | "data" | "update" | "about";
+const SETTINGS_CATEGORIES = [
+  "general", "plugins", "models", "resources", "acp", "network", "memory", "remote", "imports", "data", "update", "about", "support",
+] as const;
+export type SettingsCategory = typeof SETTINGS_CATEGORIES[number];
 /** 统一会话状态点语义：未启动无点 / 启动与运行中黄色 / 完成或已就绪蓝色 / 启动失败红色。 */
 export type SessionIndicatorState = "none" | "running" | "completed" | "failed";
 
@@ -165,10 +171,12 @@ export interface EditorPaneTab {
 }
 
 export function fileManagerAction(kind: EditorOpenTarget["kind"], label?: string): string {
-  const manager = platform.os === "windows" ? "文件资源管理器" : platform.os === "macos" ? "访达" : "文件管理器";
-  const reveal = kind === "file" && platform.os !== "linux";
-  const location = kind === "file" && !reveal ? (label ? " 所在目录" : "所在目录") : "";
-  return `在${manager}中${reveal ? "显示" : "打开"}${label ? ` ${label}` : ""}${location}`;
+  const manager = platform.os === "windows" ? tr("文件资源管理器") : platform.os === "macos" ? tr("访达") : tr("文件管理器");
+  if (kind === "file" && platform.os === "linux") {
+    return label ? tr("在%{manager}中打开 %{label} 所在目录", { manager, label }) : tr("在%{manager}中打开所在目录", { manager });
+  }
+  const target = label ? ` ${label}` : "";
+  return tr(kind === "file" ? "在%{manager}中显示%{target}" : "在%{manager}中打开%{target}", { manager, target });
 }
 
 export interface EditorPickerRequest {
@@ -201,10 +209,10 @@ export function groupSessionsByDate(list: Session[], now = Date.now()): SessionG
   startOfToday.setHours(0, 0, 0, 0);
   const todayStart = startOfToday.getTime();
   const groups: SessionGroup[] = [
-    { key: "today", label: "今天", items: [] },
-    { key: "yesterday", label: "昨天", items: [] },
-    { key: "week", label: "最近 7 天", items: [] },
-    { key: "older", label: "更早", items: [] },
+    { key: "today", label: tr("今天"), items: [] },
+    { key: "yesterday", label: tr("昨天"), items: [] },
+    { key: "week", label: tr("最近 7 天"), items: [] },
+    { key: "older", label: tr("更早"), items: [] },
   ];
   for (const session of list) {
     const raw = session.updatedAt || 0;
@@ -321,7 +329,7 @@ export interface Workbench {
   forkSessionAt: (session: Session, messageId: string) => Promise<Session | null>;
   copyText: (text: string, successMessage: string) => Promise<boolean>;
   runtimes: Signal<ChatRuntime[]>;
-  acpRuntime: Signal<ChatRuntime | null>;
+  acpRuntimes: Signal<ChatRuntime[]>;
   runtimeForSession: (sessionId: string) => ChatRuntime | null;
   sessionIndicator: (sessionId: string) => SessionIndicatorState;
   activeViewIndicator: () => SessionIndicatorState;
@@ -368,6 +376,10 @@ export interface Workbench {
   sessionById: (id: string) => Session | null;
   sessionTabIds: Signal<string[]>;
   pinnedSessionTabIds: Signal<string[]>;
+  previewSessionTabId: () => string | null;
+  keepSessionTab: (sessionId: string) => void;
+  closableSessionTabIds: (kind: "idle" | "unstarted") => string[];
+  closeSessionTabsByState: (kind: "idle" | "unstarted") => void;
   sessionTabEntries: () => SessionTabEntry[];
   sessionTabDisplayOrder: () => string[];
   hasSessionDraft: (sessionId: string) => boolean;
@@ -423,6 +435,7 @@ export interface Workbench {
     commands: Signal<ChatCommandInfo[]>;
     thinkingLevel: Signal<string>;
     configOptions: Signal<AcpConfigOption[]>;
+    supportsImages: Signal<boolean | undefined>;
     retry: Signal<ChatRetryState | null>;
     sessionFile: Signal<string | null>;
     sessionId: Signal<string | null>;
@@ -584,6 +597,7 @@ export interface Workbench {
   settings: Signal<SettingsResponse | null>;
   settingsOpen: Signal<boolean>;
   settingsCategory: Signal<SettingsCategory>;
+  openSettings: (category?: SettingsCategory) => void;
   reloadSettings: (options?: { syncCatalog?: boolean }) => Promise<void>;
   updater: {
     status: Signal<UpdateStatus | null>;
@@ -903,6 +917,8 @@ export function createWorkbench(
   const selectedSessionId = signal<string | null>(null);
   const sessionTabIds = signal<string[]>([]);
   const pinnedSessionTabIds = signal<string[]>([]);
+  // Changing this plugin's preference promotes an old preview rather than reviving it on re-enable.
+  const previewSessionTab = signal<{ id: string; preference: PluginPrefs[string] | undefined } | null>(null);
   const newSessionMode = signal(false);
   const liveSessionId = signal<string | null>(null);
   const sessionById = (id: string): Session | null =>
@@ -914,7 +930,7 @@ export function createWorkbench(
 
   // ---------- chat ----------
   const runtimes = signal<ChatRuntime[]>([]);
-  const acpRuntime = signal<ChatRuntime | null>(null);
+  const acpRuntimes = signal<ChatRuntime[]>([]);
   const completedSessionIds = signal<Record<string, boolean>>({});
   const failedSessionIds = signal<Record<string, boolean>>({});
   const newSessionCompleted = signal(false);
@@ -979,6 +995,7 @@ export function createWorkbench(
     commands: signal<ChatCommandInfo[]>([]),
     thinkingLevel: signal("high"),
     configOptions: signal<AcpConfigOption[]>([]),
+    supportsImages: signal<boolean | undefined>(undefined),
     retry: signal<ChatRetryState | null>(null),
     sessionFile: signal<string | null>(null),
     sessionId: signal<string | null>(null),
@@ -1136,6 +1153,19 @@ export function createWorkbench(
   const settings = signal<SettingsResponse | null>(null);
   const settingsOpen = signal(false);
   const settingsCategory = signal<SettingsCategory>("general");
+  let categoryInitialized = false;
+  let categorySave = Promise.resolve();
+  function openSettings(category?: SettingsCategory) {
+    if (category && (!categoryInitialized || category !== settingsCategory())) {
+      categoryInitialized = true;
+      settingsCategory.set(category);
+      // 快速切换时串行写入，避免较早的请求最后落盘。
+      categorySave = categorySave.then(async () => {
+        if (category === settingsCategory()) await api.settingsUpdate({ lastSettingsCategory: category });
+      }).catch(() => undefined);
+    }
+    settingsOpen.set(true);
+  }
   const updater = {
     status: signal<UpdateStatus | null>(null),
     busy: signal(""),
@@ -1164,6 +1194,13 @@ export function createWorkbench(
     try {
       const res = await api.settingsGet();
       if (request !== settingsRequest) return;
+      // 弹窗挂载及修改偏好也会刷新设置，只在首次读取时恢复，不能覆盖已发生的跳转。
+      if (!categoryInitialized) {
+        categoryInitialized = true;
+        const saved = SETTINGS_CATEGORIES.find((id) => id === res.settings?.lastSettingsCategory);
+        if (saved) settingsCategory.set(saved);
+      }
+      applyLanguage(res.settings?.language);
       settings.set(res);
       if (chat.engineId() === null && view() !== "session") {
         if (usesAcp()) {
@@ -1336,16 +1373,16 @@ export function createWorkbench(
         updater.status.set(next);
 
         if (release && next.autoDownload && release.canInstall !== false) {
-          const label = release.kind === "package" ? `代码热更新 v${release.version} (build ${release.build ?? ""})` : `主程序更新 v${release.version}`;
-          if (!options?.silent) showToast(`发现${label}，正在自动下载`, "info");
+          const label = release.kind === "package" ? tr("代码热更新 v%{version} (build %{build})", { version: release.version, build: release.build ?? "" }) : tr("主程序更新 v%{version}", { version: release.version });
+          if (!options?.silent) showToast(tr("发现%{release}，正在自动下载", { release: label }), "info");
           updater.busy.set("");
           await downloadUpdate();
         } else if (!options?.silent) {
           if (release) {
-            const label = release.kind === "package" ? `代码热更新 v${release.version} (build ${release.build ?? ""})` : `主程序更新 v${release.version}`;
-            showToast(`发现${label}`, "info");
+            const label = release.kind === "package" ? tr("代码热更新 v%{version} (build %{build})", { version: release.version, build: release.build ?? "" }) : tr("主程序更新 v%{version}", { version: release.version });
+            showToast(tr("发现%{release}", { release: label }), "info");
           } else {
-            showToast("已是最新版本", "success");
+            showToast(tr("已是最新版本"), "success");
           }
         }
         return;
@@ -1355,14 +1392,14 @@ export function createWorkbench(
       applyUpdater(next);
       const version = next.release?.version ?? "";
       if (next.release && next.autoDownload && next.release.phase === "available") {
-        if (!options?.silent) showToast(`发现模拟新版本 v${version}，正在自动下载`, "info");
+        if (!options?.silent) showToast(tr("发现模拟新版本 v%{version}，正在自动下载", { version }), "info");
         await downloadUpdate();
       } else if (!options?.silent) {
-        showToast(next.release ? `发现模拟新版本 v${version}` : "已是最新版本", next.release ? "info" : "success");
+        showToast(next.release ? tr("发现模拟新版本 v%{version}", { version }) : tr("已是最新版本"), next.release ? "info" : "success");
       }
     } catch (e) {
       updater.error.set(errorMessage(e));
-      if (!options?.silent) showToast(`检测更新失败：${errorMessage(e)}`, "danger");
+      if (!options?.silent) showToast(tr("检测更新失败：%{error}", { error: errorMessage(e) }), "danger");
     } finally {
       if (updater.busy() === "check") updater.busy.set("");
     }
@@ -1377,7 +1414,7 @@ export function createWorkbench(
       if (nativeUpdaterActive) {
         const current = updater.status();
         const release = current?.release;
-        if (!current || !release) throw new Error("请先检测更新，再下载更新");
+        if (!current || !release) throw new Error(tr("请先检测更新，再下载更新"));
         if (release.phase === "ready") return;
 
         let lastReceived = 0;
@@ -1420,12 +1457,12 @@ export function createWorkbench(
             totalBytes: lastTotal,
             transferredBytes: transferred,
           });
-          showToast(`v${release.version} 已下载并完成签名校验，可立即重启生效`, "success");
+          showToast(tr("v%{version} 已下载并完成签名校验，可立即重启生效", { version: release.version }), "success");
         } catch (err) {
           const aborted = nativeDownloadAbort?.signal.aborted === true;
           patchRelease({ phase: "available", progress: 0, receivedBytes: 0, totalBytes: null });
           if (aborted) {
-            showToast("已取消下载更新", "info");
+            showToast(tr("已取消下载更新"), "info");
           } else {
             throw err;
           }
@@ -1439,7 +1476,7 @@ export function createWorkbench(
       applyUpdater(next);
     } catch (e) {
       updater.error.set(errorMessage(e));
-      showToast(`下载更新失败：${errorMessage(e)}`, "danger");
+      showToast(tr("下载更新失败：%{error}", { error: errorMessage(e) }), "danger");
     } finally {
       if (updater.busy() === "download") updater.busy.set("");
     }
@@ -1467,8 +1504,8 @@ export function createWorkbench(
 
   function runningSessionCount(): number {
     const ids = new Set<string>();
-    for (const rt of runtimes()) {
-      if (rt.streaming) ids.add(rt.sessionId || `runtime:${rt.runtimeId}`);
+    for (const rt of [...runtimes(), ...acpRuntimes()]) {
+      if (rt.streaming && rt.alive !== false) ids.add(rt.sessionId || `runtime:${rt.runtimeId}`);
     }
     if (sendBlocked()) {
       const selected = view() === "session" ? selectedSessionId() : "";
@@ -1487,14 +1524,14 @@ export function createWorkbench(
         const release = updater.status()?.release;
         if (!release) return;
         if (release.kind === "package") {
-          updater.notice.set(`正在切换到代码热更新 v${release.version} (build ${release.build ?? ""}) 并重启…`);
+          updater.notice.set(tr("正在切换到代码热更新 v%{version} (build %{build}) 并重启…", { version: release.version, build: release.build ?? "" }));
           // NSH 正常重启会直接退出进程；权限被拒时 Promise 可能既不完成也不报错。
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             await Promise.race([
               nativeUpdater.restartToPackage(),
               new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new Error("自动重启超时。更新已下载，请保存工作后手动退出并重新打开 PiDeck。")), 10_000);
+                timer = setTimeout(() => reject(new Error(tr("自动重启超时。更新已下载，请保存工作后手动退出并重新打开 PiDeck。"))), 10_000);
               }),
             ]);
           } finally {
@@ -1502,7 +1539,7 @@ export function createWorkbench(
             updater.notice.set("");
           }
         } else {
-          updater.notice.set(`正在安装主程序更新 v${release.version} 并重启…`);
+          updater.notice.set(tr("正在安装主程序更新 v%{version} 并重启…", { version: release.version }));
           await nativeUpdater.installAndRestart();
         }
         return;
@@ -1512,11 +1549,11 @@ export function createWorkbench(
       await new Promise<void>((resolve) => setTimeout(resolve, 520));
       const next = await api.updaterInstall();
       applyUpdater(next);
-      updater.notice.set(`模拟安装完成，已切换到 v${next.currentVersion}（真实程序未改动）`);
-      showToast(`模拟安装完成：已更新到 v${next.currentVersion}`, "success");
+      updater.notice.set(tr("模拟安装完成，已切换到 v%{version}（真实程序未改动）", { version: next.currentVersion }));
+      showToast(tr("模拟安装完成：已更新到 v%{version}", { version: next.currentVersion }), "success");
     } catch (e) {
       updater.error.set(errorMessage(e));
-      showToast(`安装更新失败：${errorMessage(e)}`, "danger");
+      showToast(tr("安装更新失败：%{error}", { error: errorMessage(e) }), "danger");
     } finally {
       if (updater.busy() === "install") updater.busy.set("");
     }
@@ -1531,11 +1568,11 @@ export function createWorkbench(
     updater.notice.set("");
     try {
       await nativeUpdater.installOnQuit();
-      updater.notice.set(`已安排在退出 PiDeck 时自动安装主程序更新 v${release.version}`);
-      showToast(`已安排在退出时安装 v${release.version}`, "success");
+      updater.notice.set(tr("已安排在退出 PiDeck 时自动安装主程序更新 v%{version}", { version: release.version }));
+      showToast(tr("已安排在退出时安装 v%{version}", { version: release.version }), "success");
     } catch (e) {
       updater.error.set(errorMessage(e));
-      showToast(`安排退出安装失败：${errorMessage(e)}`, "danger");
+      showToast(tr("安排退出安装失败：%{error}", { error: errorMessage(e) }), "danger");
     } finally {
       if (updater.busy() === "install") updater.busy.set("");
     }
@@ -1550,10 +1587,10 @@ export function createWorkbench(
     try {
       const next = await api.updaterReset();
       updater.status.set(next);
-      showToast("已重置模拟更新状态", "success");
+      showToast(tr("已重置模拟更新状态"), "success");
     } catch (e) {
       updater.error.set(errorMessage(e));
-      showToast(`重置模拟更新失败：${errorMessage(e)}`, "danger");
+      showToast(tr("重置模拟更新失败：%{error}", { error: errorMessage(e) }), "danger");
     } finally {
       if (updater.busy() === "reset") updater.busy.set("");
     }
@@ -1581,8 +1618,8 @@ export function createWorkbench(
           if (sourceChanged) {
             showToast(
               merged.customFeedUrl
-                ? `已切换自定义更新源：${merged.customFeedUrl}`
-                : `已切换至 GitHub ${merged.channel === "beta" ? "测试版" : "稳定版"}源`,
+                ? tr("已切换自定义更新源：%{url}", { url: merged.customFeedUrl })
+                : tr("已切换至 GitHub %{channel}源", { channel: merged.channel === "beta" ? tr("测试版") : tr("稳定版") }),
               "success",
             );
           }
@@ -1599,7 +1636,7 @@ export function createWorkbench(
       }
     } catch (e) {
       updater.error.set(errorMessage(e));
-      showToast(`保存更新设置失败：${errorMessage(e)}`, "danger");
+      showToast(tr("保存更新设置失败：%{error}", { error: errorMessage(e) }), "danger");
     } finally {
       if (updater.busy() === "prefs") updater.busy.set("");
     }
@@ -1777,7 +1814,7 @@ export function createWorkbench(
   const sessionSends = signal(new Map<string, SessionSend>());
   const connectedAcpSessions = signal(new Map<string, number>());
   // 仅兼容未返回实时快照的后端；新运行时重挂直接使用快照及其游标。
-  let acpTurn: { sessionId: string; engineId: number; cursor: number; messages: UiMessage[] } | null = null;
+  let acpTurn: { sessionId: string; engineId: number; cursor: number; startedAt: number; messages: UiMessage[] } | null = null;
   let pollingSeq: number | null = null;
   let pollTimer: any = undefined;
   const activePollMs = 65;
@@ -1861,7 +1898,7 @@ export function createWorkbench(
     if (mode === "goal" && !chat.planning()) return openGoalDialog();
     if (mode !== "goal" && (goal?.status === "active" || goal?.status === "blocked")) {
       if (chat.streaming() || chat.sending()) {
-        showToast("请先暂停当前目标再切换模式", "info");
+        showToast(tr("请先暂停当前目标再切换模式"), "info");
         return;
       }
       await pauseGoal();
@@ -1869,7 +1906,7 @@ export function createWorkbench(
     const enabled = mode === "plan";
     if (enabled === chat.planning()) return;
     if (sendBlocked() || chat.dialog() || chat.retry() || queued().length) {
-      showToast("请先结束当前回复并处理排队消息", "info");
+      showToast(tr("请先结束当前回复并处理排队消息"), "info");
       return;
     }
     switchingMode.set(true);
@@ -1881,15 +1918,15 @@ export function createWorkbench(
       const runtime = chat.runtimeId();
       const command = planCommand();
       if (!command || runtime === null || chat.status() !== "ready" || sendBlocked()) {
-        throw new Error("当前 pi 未就绪或不支持只读计划，请稍后重试");
+        throw new Error(tr("当前 pi 未就绪或不支持只读计划，请稍后重试"));
       }
       // 只发给当前运行时注册的只读命令，不占用输入草稿，也不把切换写进聊天记录。
       const result = await api.chatSend(`/${command} ${enabled ? "on" : "off"}`, undefined, runtime, "pi");
       if (seq !== openSeq) return;
-      if (!result.ok || result.disposition !== "handled") throw new Error("pi 未处理模式切换");
+      if (!result.ok || result.disposition !== "handled") throw new Error(tr("pi 未处理模式切换"));
       const { state } = await api.chatPoll(chat.cursor(), runtime);
       if (seq !== openSeq) return;
-      if (state.planning !== enabled) throw new Error("pi 未确认模式切换，请重试");
+      if (state.planning !== enabled) throw new Error(tr("pi 未确认模式切换，请重试"));
       modeRevision++;
       chat.planning.set(enabled);
       if (mode === "goal") openGoalDialog();
@@ -1912,7 +1949,7 @@ export function createWorkbench(
     setGoalForKey(key, transitionGoalPause(goal, reason));
     if (key === goalOwnerKey()) {
       clearGoalContinueTimer();
-      showToast(`目标已暂停：${reason}`, "info");
+      showToast(tr("目标已暂停：%{reason}", { reason }), "info");
     }
   }
   // 保留一次待发送的意图。暂时忙碌时不能丢掉它，也不能把上一轮的迟到结算再算一轮。
@@ -1949,12 +1986,12 @@ export function createWorkbench(
   async function startGoal(input: GoalStartInput) {
     const trimmed = input.goal.trim();
     if (!trimmed) {
-      showToast("请先输入目标描述", "danger");
+      showToast(tr("请先输入目标描述"), "danger");
       return;
     }
     const key = goalOwnerKey();
     if (!key) {
-      showToast("请先选择一个项目或会话", "danger");
+      showToast(tr("请先选择一个项目或会话"), "danger");
       return;
     }
     clearGoalContinueTimer();
@@ -1962,10 +1999,10 @@ export function createWorkbench(
     setGoalForKey(key, created);
     goalDialog.set(null);
     if (created.status === "paused") {
-      showToast("目标已保存（已暂停），点击「继续」随时启动", "success");
+      showToast(tr("目标已保存（已暂停），点击「继续」随时启动"), "success");
       return;
     }
-    showToast("目标模式已启动", "success");
+    showToast(tr("目标模式已启动"), "success");
     await dispatchGoalPrompt(created, "start");
   }
   async function updateGoal(patch: GoalUpdatePatch) {
@@ -1983,7 +2020,7 @@ export function createWorkbench(
     const updated = updateSessionGoalConfig(existing, patch);
     setGoalForKey(key, updated);
     goalDialog.set(null);
-    showToast("已更新目标配置", "success");
+    showToast(tr("已更新目标配置"), "success");
   }
   async function pauseGoal(reason?: string) {
     const key = goalOwnerKey();
@@ -1995,7 +2032,7 @@ export function createWorkbench(
     if (chat.streaming() || chat.sending()) {
       await stop(true);
     }
-    showToast("目标模式已暂停", "info");
+    showToast(tr("目标模式已暂停"), "info");
   }
   async function resumeGoal(extraTurns?: number) {
     const key = goalOwnerKey();
@@ -2009,7 +2046,7 @@ export function createWorkbench(
     const resumed = transitionGoalResume(existing, extraTurns);
     setGoalForKey(key, resumed);
     showToast(
-      extraTurns ? `已追加 ${extraTurns} 轮并继续执行目标` : "目标模式已恢复执行",
+      extraTurns ? tr("已追加 %{count} 轮并继续执行目标", { count: extraTurns }) : tr("目标模式已恢复执行"),
       "success",
     );
     await dispatchGoalPrompt(resumed, resumed.turns === 0 ? "start" : "continue");
@@ -2022,7 +2059,7 @@ export function createWorkbench(
     const wasRunning = chat.streaming() || chat.sending();
     const restarted = transitionGoalRestart(existing);
     setGoalForKey(key, restarted);
-    showToast("目标已重置并重新开始", "success");
+    showToast(tr("目标已重置并重新开始"), "success");
     if (wasRunning) {
       const stopping = stop(true);
       scheduleGoalContinue(restarted, "restart");
@@ -2041,7 +2078,7 @@ export function createWorkbench(
     }
     const completed = transitionGoalComplete(existing, summary ?? "已手动结束并标记目标完成");
     setGoalForKey(key, completed);
-    showToast("目标已标记完成并结束", "success");
+    showToast(tr("目标已标记完成并结束"), "success");
   }
   async function clearGoal() {
     const key = goalOwnerKey();
@@ -2052,7 +2089,7 @@ export function createWorkbench(
       await stop(true);
     }
     setGoalForKey(key, null);
-    showToast("已清除当前会话的目标", "info");
+    showToast(tr("已清除当前会话的目标"), "info");
   }
   function toggleGoalStep(stepId: string) {
     const key = goalOwnerKey();
@@ -2083,19 +2120,19 @@ export function createWorkbench(
     }
     const target = projectId ? { projectId, sessionId } : undefined;
     if (goal.status === "completed") {
-      showToast(`目标已完成（共 ${goal.turns} 轮）`, "success", target, "目标完成");
+      showToast(tr("目标已完成（共 %{count} 轮）", { count: goal.turns }), "success", target, tr("目标完成"));
     } else if (goal.status === "blocked") {
-      showToast(`目标已阻塞：${goal.blockedReason ?? "需要你的介入"}`, "danger", target, "等待处理");
+      showToast(tr("目标已阻塞：%{reason}", { reason: goal.blockedReason ?? tr("需要你的介入") }), "danger", target, tr("等待处理"));
     } else {
-      showToast(`已达到目标轮次上限（${goal.maxTurns} 轮），可点击「+5 轮」继续或标记完成`, "info", target, "等待处理");
+      showToast(tr("已达到目标轮次上限（%{count} 轮），可点击「+5 轮」继续或标记完成", { count: goal.maxTurns }), "info", target, tr("等待处理"));
     }
   }
   function goalFailure(reason?: string | null) {
     switch (reason) {
-      case "error": return "模型输出失败";
-      case "aborted": case "cancelled": return "本轮生成被中止";
-      case "refusal": return "模型拒绝了本轮请求";
-      case "max_tokens": case "length": return "本轮回复达到模型输出长度上限";
+      case "error": return tr("模型输出失败");
+      case "aborted": case "cancelled": return tr("本轮生成被中止");
+      case "refusal": return tr("模型拒绝了本轮请求");
+      case "max_tokens": case "length": return tr("本轮回复达到模型输出长度上限");
       default: return "";
     }
   }
@@ -2155,6 +2192,13 @@ export function createWorkbench(
     buildSessionTabEntries(sessionTabIds(), pinnedSessionTabIds(), tabProject),
   );
   const sessionTabDisplayOrder = computed(() => flattenSessionTabEntries(sessionTabEntries()));
+  const previewSessionTabId = computed(() => {
+    const preview = previewSessionTab();
+    return preview && plugins.active().tabOpenMode === "preview" &&
+      preview.preference === plugins.prefs()[TABS_PLUGIN] && sessionTabIds().includes(preview.id) &&
+      !pinnedSessionTabIds().includes(preview.id) && !drafts.hasDraft(preview.id) && !hasLiveAgent(preview.id)
+      ? preview.id : null;
+  });
   const pinnedSessions = computed(() => {
     const map = knownSessions();
     return pinnedSessionIds()
@@ -2174,7 +2218,7 @@ export function createWorkbench(
     return first ? compactTitle(first.text ?? "") || "[图片]" : "";
   }
   const draftName = signal("");
-  const newSessionTitle = computed(() => selectedSession()?.title || draftName() || firstMessageTitle(timeline()) || "新会话");
+  const newSessionTitle = computed(() => selectedSession()?.title || draftName() || firstMessageTitle(timeline()) || tr("新会话"));
   const sendBlocked = () =>
     chat.streaming() || chat.sending() || chat.compacting() || chat.stopping() || chat.permission() !== null;
   const busy = computed(() => chat.preparing() || sendBlocked());
@@ -2200,7 +2244,7 @@ export function createWorkbench(
     const id = selectedProjectId();
     if (!id || !canChooseBackend() || draftToolId() === acpToolId) return;
     if (acpToolId && (!settings()?.settings.acpEnabled || !settings()?.acp.tools.some(
-      (tool) => tool.id === acpToolId && tool.enabled && tool.protocol === "acp",
+      (tool) => tool.id === acpToolId && tool.enabled && supportsChatAcpProtocol(tool.protocol),
     ))) return;
     if (acpToolId === defaultToolId()) clearDraftTool(id);
     else draftTools.set(new Map(draftTools()).set(id, acpToolId));
@@ -2339,7 +2383,7 @@ export function createWorkbench(
       session = found?.sessions.find(s => s.id === sessionId) ?? null;
     }
     if (!projects().some(project => project.id === projectId) || (sessionId && session?.projectId !== projectId)) {
-      showToast("未找到通知对应的会话，可能已被移除", "danger");
+      showToast(tr("未找到通知对应的会话，可能已被移除"), "danger");
       return;
     }
     paletteOpen.set(false);
@@ -2622,11 +2666,11 @@ export function createWorkbench(
         const res = await api.modelCatalogSync!();
         applyCatalog(res);
         if (!options?.silent) {
-          showToast(`已同步 ${res.models.length} 个模型`, "success");
+          showToast(tr("已同步 %{count} 个模型", { count: res.models.length }), "success");
         }
       } catch (e) {
         if (!options?.silent) {
-          showToast(`同步模型列表失败：${errorMessage(e)}`, "danger");
+          showToast(tr("同步模型列表失败：%{error}", { error: errorMessage(e) }), "danger");
         }
       } finally {
         catalogSyncing.set(false);
@@ -3118,13 +3162,13 @@ export function createWorkbench(
   async function commitStaged() {
     const message = git.commitMessage().trim();
     if (!message) {
-      showToast("请填写提交信息", "danger");
+      showToast(tr("请填写提交信息"), "danger");
       return;
     }
     await runGitAction("commit", async (projectId) => {
       const res = await api.gitCommit(projectId, message);
       git.commitMessage.set("");
-      showToast(res.summary || "已提交", "success");
+      showToast(res.summary || tr("已提交"), "success");
       return res;
     });
     void refreshBranches();
@@ -3143,7 +3187,7 @@ export function createWorkbench(
       git.status.set(res.status);
       git.selectedCommitHash.set(null);
       git.selectedCommit.set(null);
-      showToast(`已切换到分支 ${branch}`, "success");
+      showToast(tr("已切换到分支 %{branch}", { branch }), "success");
       void refreshBranches();
       void loadGitLog(true, true);
       void refreshFiles();
@@ -3169,7 +3213,7 @@ export function createWorkbench(
       git.status.set(res.status);
       git.branchCreateName.set("");
       git.branchPickerOpen.set(false);
-      showToast(`已创建并切换到分支 ${name}`, "success");
+      showToast(tr("已创建并切换到分支 %{name}", { name }), "success");
       void refreshBranches();
       void loadGitLog(true, true);
       void refreshFiles();
@@ -3191,7 +3235,7 @@ export function createWorkbench(
       const res = await api.gitPush(projectId);
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
-      showToast(res.published ? `已推送并关联远程分支 ${res.upstream}` : "已推送到远程分支", "success");
+      showToast(res.published ? tr("已推送并关联远程分支 %{branch}", { branch: res.upstream ?? "" }) : tr("已推送到远程分支"), "success");
       void refreshBranches();
     } catch (e) {
       const message = errorMessage(e);
@@ -3211,7 +3255,7 @@ export function createWorkbench(
       const res = await api.gitPull(projectId);
       if (selectedProjectId() !== projectId) return;
       git.status.set(res.status);
-      showToast("已拉取远程更新", "success");
+      showToast(tr("已拉取远程更新"), "success");
       void refreshBranches();
       void loadGitLog(true, true);
       void refreshFiles();
@@ -3228,13 +3272,13 @@ export function createWorkbench(
     if (paths.length === 0) return;
     const ok = await runGitAction("discard", (projectId) => api.gitDiscard(projectId, paths));
     git.discardConfirm.set("");
-    if (ok) showToast("已丢弃工作区改动", "success");
+    if (ok) showToast(tr("已丢弃工作区改动"), "success");
   }
 
   async function discardAllChanges() {
     const ok = await runGitAction("discardAll", (projectId) => api.gitDiscardAll(projectId));
     git.discardAllConfirm.set(false);
-    if (ok) showToast("已丢弃全部工作区改动并重置暂存区", "success");
+    if (ok) showToast(tr("已丢弃全部工作区改动并重置暂存区"), "success");
   }
 
   function refreshProjectPanels() {
@@ -3371,7 +3415,7 @@ export function createWorkbench(
   let terminalShellsPromise: Promise<void> | null = null;
 
   function terminalBanner(tab: TerminalTabInfo): string {
-    return `PiDeck 终端 · ${tab.shellLabel}\n${tab.cwd}\n`;
+    return tr("PiDeck 终端 · %{shell}\n%{cwd}\n", { shell: tab.shellLabel, cwd: tab.cwd });
   }
 
   function makeTerminalTab(tab: TerminalTabInfo, cursor: number): TerminalTabState {
@@ -3492,7 +3536,7 @@ export function createWorkbench(
       updateTerminalTab(projectId, tab.id, (current) => isCurrent(current) ? {
         ...current,
         running: false,
-        output: current.output + `\n[连接终端失败] ${errorMessage(e)}\n`,
+        output: current.output + `\n${tr("[连接终端失败] %{error}", { error: errorMessage(e) })}\n`,
       } : current);
     }
   }
@@ -3500,7 +3544,7 @@ export function createWorkbench(
   async function ensureTerminal() {
     const projectId = selectedProjectId();
     if (!projectId) {
-      terminal.error.set("请先选择一个项目");
+      terminal.error.set(tr("请先选择一个项目"));
       return;
     }
     if (terminal.loading()) return;
@@ -3520,8 +3564,8 @@ export function createWorkbench(
     try {
       await ensureTerminalShells();
       const project = selectedProject();
-      if (!project) throw new Error("未找到当前项目");
-      if (project.kind === "chat" || !project.path.trim()) throw new Error("当前项目没有本地工作目录，无法打开终端");
+      if (!project) throw new Error(tr("未找到当前项目"));
+      if (project.kind === "chat" || !project.path.trim()) throw new Error(tr("当前项目没有本地工作目录，无法打开终端"));
       const res = await api.terminalList(projectId);
       if (selectedProjectId() !== projectId) return;
       let tabs = res.tabs.map((tab) => makeTerminalTab(tab, 0));
@@ -3595,7 +3639,7 @@ export function createWorkbench(
     if (!projectId || !tab) return;
     if (!text) return;
     if (!tab.running) {
-      showToast("终端进程已退出，请重启终端", "danger");
+      showToast(tr("终端进程已退出，请重启终端"), "danger");
       return;
     }
     updateTerminalTab(projectId, tab.id, (current) => ({
@@ -3608,7 +3652,7 @@ export function createWorkbench(
     } catch (e) {
       updateTerminalTab(projectId, tab.id, (current) => ({
         ...current,
-        output: current.output + `[写入失败] ${errorMessage(e)}\n`,
+        output: current.output + `${tr("[写入失败] %{error}", { error: errorMessage(e) })}\n`,
       }));
       showToast(errorMessage(e), "danger");
     }
@@ -3633,7 +3677,7 @@ export function createWorkbench(
       const stopped = terminal.tabs().find((item) => item.id === tab.id);
       if (selectedProjectId() !== projectId || !stopped || stopped.startedAt !== tab.startedAt || stopped.running) return;
       await pollTerminalOnce(projectId, stopped);
-      showToast("已停止终端");
+      showToast(tr("已停止终端"));
     } catch (e) {
       if (selectedProjectId() === projectId) {
         terminal.error.set(errorMessage(e));
@@ -3652,7 +3696,7 @@ export function createWorkbench(
       if (selectedProjectId() !== projectId) return;
       updateTerminalTab(projectId, tab.id, () => makeTerminalTab(res.tab, res.cursor));
       startTerminalPolling();
-      showToast("已重启终端", "success");
+      showToast(tr("已重启终端"), "success");
     } catch (e) {
       if (selectedProjectId() === projectId) {
         terminal.error.set(errorMessage(e));
@@ -3749,6 +3793,7 @@ export function createWorkbench(
   // 旧轮询可能在回答成功后返回，不能重新展示已答的卡片。
   let answeredId = "";
   function applyChatState(state: ChatState, revision = modeRevision) {
+    if (state.supportsImages !== undefined) chat.supportsImages.set(state.supportsImages);
     if (revision === modeRevision) {
       chat.planning.set(!!state.planning);
       const key = goalOwnerKey();
@@ -3881,11 +3926,14 @@ export function createWorkbench(
     return rt.sessionId || null;
   }
 
+  function acpRuntimeForSession(sessionId: string): ChatRuntime | null {
+    return acpRuntimes().find((rt) => rt.sessionId === sessionId && rt.alive !== false) ?? null;
+  }
+
   function acpRuntimeRunning(sessionId: string): boolean {
-    const acp = acpRuntime();
-    if (acp?.sessionId === sessionId && acp.alive !== false &&
-      (acp.streaming || acp.status === "starting" || acp.status === "streaming")) return true;
-    return acpTurn?.sessionId === sessionId && acp?.sessionId !== sessionId;
+    const acp = acpRuntimeForSession(sessionId);
+    if (acp && (acp.streaming || acp.status === "starting" || acp.status === "streaming")) return true;
+    return acpTurn?.sessionId === sessionId && !acp;
   }
 
   /** 统一会话状态点语义：未启动无状态，运行/启动中黄色，完成/就绪蓝色，启动失败红色。 */
@@ -3904,6 +3952,10 @@ export function createWorkbench(
       return "failed";
     }
     if (rt && (rt.status === "error" || !!rt.error)) {
+      return "failed";
+    }
+    const acp = acpRuntimeForSession(sessionId);
+    if (acp && (acp.status === "error" || !!acp.error)) {
       return "failed";
     }
     if (failedSessionIds()[sessionId]) {
@@ -3945,20 +3997,24 @@ export function createWorkbench(
       const res = await api.chatRuntimes();
       const list = Array.isArray(res.runtimes) ? res.runtimes : [];
       runtimes.set(list);
-      acpRuntime.set(res.acpRuntime ?? null);
-      if (res.acpRuntime?.sessionId) {
+      const acpList = Array.isArray(res.acpRuntimes) ? res.acpRuntimes : [];
+      acpRuntimes.set(acpList);
+      if (acpList.length > 0) {
         const next = new Map(connectedAcpSessions());
-        if (res.acpRuntime.alive === false) next.delete(res.acpRuntime.sessionId);
-        else next.set(res.acpRuntime.sessionId, res.acpRuntime.runtimeId);
+        for (const rt of acpList) {
+          if (!rt.sessionId) continue;
+          if (rt.alive === false) next.delete(rt.sessionId);
+          else next.set(rt.sessionId, rt.runtimeId);
+        }
         connectedAcpSessions.set(next);
       }
-      notifications.sync(res.acpRuntime ? [...list, res.acpRuntime] : list, rt => {
+      notifications.sync([...list, ...acpList], rt => {
         const sessionId = resolveRuntimeSessionId(rt);
-        const name = (sessionId && sessionById(sessionId)?.title) || projects().find(p => p.id === rt.projectId)?.name || "新会话";
+        const name = (sessionId && sessionById(sessionId)?.title) || projects().find(p => p.id === rt.projectId)?.name || tr("新会话");
         const goal = sessionId ? goalForSession(sessionId) : goals()[`draft:${rt.projectId}`];
         return { sessionId, name, skip: rt.attention?.kind === "completed" && goal?.status === "active" };
       });
-      if (res.acpRuntime?.streaming) scheduleRuntimePolling();
+      if (acpList.some((rt) => rt.streaming)) scheduleRuntimePolling();
       const seen = new Set<number>();
       for (const rt of list) {
         seen.add(rt.runtimeId);
@@ -3991,7 +4047,7 @@ export function createWorkbench(
     } finally {
       runtimesBusy = false;
     }
-    if (runtimes().length > 0 || chat.engineId() !== null) scheduleRuntimePolling();
+    if (runtimes().length > 0 || acpRuntimes().length > 0 || chat.engineId() !== null) scheduleRuntimePolling();
   }
 
   function ensureRuntimePolling() {
@@ -4052,6 +4108,7 @@ export function createWorkbench(
     chat.sessionFile.set(null);
     chat.sessionId.set(null);
     chat.configOptions.set([]);
+    chat.supportsImages.set(undefined);
     if (nextIsAcp) {
       chat.model.set(null);
       chat.models.set([]);
@@ -4133,6 +4190,7 @@ export function createWorkbench(
     selectionChange = null;
     runtimeModel = null;
     const targetSessionId = acpSession?.id ?? (view() === "session" ? selectedSessionId() : null);
+    if (targetSessionId) keepSessionTab(targetSessionId);
     if (targetSessionId && failedSessionIds()[targetSessionId]) {
       clearSessionStatus(targetSessionId);
     }
@@ -4190,7 +4248,7 @@ export function createWorkbench(
             } else {
               // 兼容未提供 liveMessages 的旧实现/测试桩：等结算后补齐完整历史。
               reattachedStreaming = true;
-              pushNotice("该会话仍在后台运行，完成后会自动刷新完整内容。", "info");
+              pushNotice(tr("该会话仍在后台运行，完成后会自动刷新完整内容。"), "info");
             }
           } else if (res.staleHistory && !chat.sending()) {
             // 历史读取后后台恰好结束：补一次刷新，拿到最终输出。
@@ -4221,7 +4279,7 @@ export function createWorkbench(
           chat.status.set("error");
           chat.preparing.set(false);
           if (targetSessionId) markSessionFailed(targetSessionId);
-          showToast(`无法启动 ${useAcp ? "ACP 工具" : "pi"}：${message}`, "danger", { projectId, sessionId: targetSessionId });
+          showToast(tr("无法启动 %{engine}：%{error}", { engine: useAcp ? tr("ACP 工具") : "pi", error: message }), "danger", { projectId, sessionId: targetSessionId });
         }
         return false;
       } finally {
@@ -4548,14 +4606,14 @@ export function createWorkbench(
         break;
       }
       case "stream_error": {
-        blockQueue(String(ev.error || "模型输出失败"));
+        blockQueue(String(ev.error || tr("模型输出失败")));
         pushNotice(goalTurnError, "danger");
         break;
       }
       case "notice": {
         // 开始状态只临时显示；手动命令由 RPC 结算，轮询可能晚于成功提示和历史刷新。
         if (ev.compacting === true || ev.manualCompaction === true) break;
-        if (ev.tone === "danger") blockQueue(String(ev.text || "本轮执行出错"));
+        if (ev.tone === "danger") blockQueue(String(ev.text || tr("本轮执行出错")));
         pushNotice(String(ev.text ?? ""), String(ev.tone ?? "muted"));
         break;
       }
@@ -4564,7 +4622,7 @@ export function createWorkbench(
         const toolCall = (ev.toolCall ?? {}) as Record<string, unknown>;
         const request: PermissionRequest = {
           id: String(ev.id ?? ""),
-          title: String(ev.title || toolCall.title || "工具调用"),
+          title: String(ev.title || toolCall.title || tr("工具调用")),
           toolName: typeof toolCall.kind === "string" ? toolCall.kind : undefined,
           options: rawOptions
             .map((opt) => ({
@@ -4602,9 +4660,9 @@ export function createWorkbench(
         if (ev.success === true) goalTurnError = "";
         if (ev.success === false) {
           const finalError = String(ev.finalError ?? "").trim();
-          blockQueue(`重试失败：${finalError || "未知错误"}`);
+          blockQueue(tr("重试失败：%{error}", { error: finalError || tr("未知错误") }));
           if (!chat.stopping() && finalError !== "Retry cancelled") {
-            pushNotice(`重试失败：${finalError || "未知错误"}`, "danger");
+            pushNotice(tr("重试失败：%{error}", { error: finalError || tr("未知错误") }), "danger");
           }
         }
         break;
@@ -4623,9 +4681,9 @@ export function createWorkbench(
         break;
       }
       case "settled": {
-        if (!acpInterrupt && (ev.aborted || chat.stopping())) blockQueue(goalTurnError || "本轮生成被中止");
+        if (!acpInterrupt && (ev.aborted || chat.stopping())) blockQueue(goalTurnError || tr("本轮生成被中止"));
         finishTurn(false);
-        if (ev.aborted) pushNotice("已停止生成", "muted");
+        if (ev.aborted) pushNotice(tr("已停止生成"), "muted");
         break;
       }
       default:
@@ -4958,7 +5016,7 @@ export function createWorkbench(
           connectedAcpSessions.set(next);
           if (acpTurn?.sessionId === res.state.sessionId) acpTurn = null;
         }
-        const message = res.state.error || "会话连接已断开，请检查最后一条消息是否已送达";
+        const message = res.state.error || tr("会话连接已断开，请检查最后一条消息是否已送达");
         const reload = reattachedStreaming || reattachedLive || settledReattached;
         const activeKey = goalOwnerKey();
         const activeGoal = activeKey ? goals()[activeKey] : null;
@@ -5046,7 +5104,7 @@ export function createWorkbench(
     try {
       await api.pinSession(session.id, pinned);
       void loadGlobalAndPinned();
-      showToast(pinned ? "已固定到聊天" : "已取消固定", "success");
+      showToast(pinned ? tr("已固定到聊天") : tr("已取消固定"), "success");
     } catch (e) {
       pinnedSessionIds.set(previous);
       showToast(errorMessage(e), "danger");
@@ -5090,7 +5148,7 @@ export function createWorkbench(
   async function renameSession(session: Session, rawTitle: string): Promise<boolean> {
     const title = rawTitle.trim();
     if (!title) {
-      showToast("会话标题不能为空", "danger");
+      showToast(tr("会话标题不能为空"), "danger");
       return false;
     }
     try {
@@ -5098,7 +5156,7 @@ export function createWorkbench(
       manualTitles.set(session.id, res.title);
       runtimeFallbacks.delete(session.id);
       applySessionTitle(session.id, res.title);
-      showToast("已重命名会话", "success");
+      showToast(tr("已重命名会话"), "success");
       return true;
     } catch (e) {
       showToast(errorMessage(e), "danger");
@@ -5109,7 +5167,7 @@ export function createWorkbench(
   async function archiveSession(session: Session, archived: boolean) {
     const runtime = runtimeForSession(session.id);
     if (sessionSends().has(session.id) || runtime?.streaming || (busy() && selectedSessionId() === session.id)) {
-      showToast("当前会话正在运行，请先停止后再归档", "danger");
+      showToast(tr("当前会话正在运行，请先停止后再归档"), "danger");
       return;
     }
     try {
@@ -5132,7 +5190,7 @@ export function createWorkbench(
       void loadGlobalAndPinned();
       void loadChatSessions();
       void syncWorkspace().catch(() => undefined);
-      showToast(archived ? "已归档会话，可在「已归档」中恢复" : "已恢复会话", "success");
+      showToast(archived ? tr("已归档会话，可在「已归档」中恢复") : tr("已恢复会话"), "success");
     } catch (e) {
       showToast(errorMessage(e), "danger");
     }
@@ -5141,7 +5199,7 @@ export function createWorkbench(
   async function deleteSession(session: Session) {
     const runtime = runtimeForSession(session.id);
     if (sessionSends().has(session.id) || runtime?.streaming || (busy() && selectedSessionId() === session.id)) {
-      showToast("当前会话正在运行，请先停止后再删除", "danger");
+      showToast(tr("当前会话正在运行，请先停止后再删除"), "danger");
       return;
     }
     try {
@@ -5182,7 +5240,7 @@ export function createWorkbench(
       void syncWorkspace().catch(() => undefined);
       void loadGlobalAndPinned();
       void loadChatSessions();
-      showToast("已删除会话（仅写入 NSH 删除墓碑，不修改旧版会话文件）", "success");
+      showToast(tr("已删除会话（仅写入 NSH 删除墓碑，不修改旧版会话文件）"), "success");
     } catch (e) {
       showToast(errorMessage(e), "danger");
     }
@@ -5200,7 +5258,7 @@ export function createWorkbench(
       }
       void loadGlobalAndPinned();
       void loadChatSessions();
-      showToast(`已复制会话：${res.title}`, "success");
+      showToast(tr("已复制会话：%{title}", { title: res.title }), "success");
       const copied: Session = {
         ...session,
         id: res.sessionId,
@@ -5237,9 +5295,9 @@ export function createWorkbench(
       const res = format === "html" ? await api.exportSessionHtml(session.id) : await api.exportSessionMarkdown(session.id);
       try {
         await Clipboard.writeText(res.path);
-        showToast(`已导出 ${label} 并复制路径：${res.path}`, "success");
+        showToast(tr("已导出 %{format} 并复制路径：%{path}", { format: label, path: res.path }), "success");
       } catch {
-        showToast(`已导出 ${label}：${res.path}`, "success");
+        showToast(tr("已导出 %{format}：%{path}", { format: label, path: res.path }), "success");
       }
     } catch (e) {
       showToast(errorMessage(e), "danger");
@@ -5250,16 +5308,16 @@ export function createWorkbench(
 
   async function copyText(text: string, successMessage: string): Promise<boolean> {
     if (!text.trim()) {
-      showToast("这条消息没有可复制的文本", "info");
+      showToast(tr("这条消息没有可复制的文本"), "info");
       return false;
     }
     try {
       const result = await Clipboard.writeText(text);
-      if (result === "failed") throw new Error("系统剪贴板拒绝写入");
+      if (result === "failed") throw new Error(tr("系统剪贴板拒绝写入"));
       showToast(successMessage, "success");
       return true;
     } catch (e) {
-      showToast(`复制失败：${errorMessage(e)}`, "danger");
+      showToast(tr("复制失败：%{error}", { error: errorMessage(e) }), "danger");
       return false;
     }
   }
@@ -5284,7 +5342,7 @@ export function createWorkbench(
         updatedAt: Date.now(),
       };
       rememberSessions([forked]);
-      showToast(`已从此处分叉：${res.title}`, "success");
+      showToast(tr("已从此处分叉：%{title}", { title: res.title }), "success");
       if (selectedProjectId() === res.projectId) {
         selectSession(res.sessionId);
       }
@@ -5306,7 +5364,7 @@ export function createWorkbench(
         if (selectedProjectId() === res.id) void loadSessionsFor(res.id);
         else selectProject(res.id);
       }
-      showToast(res.added ? "已添加本地项目" : "该目录已在项目中", res.added ? "success" : "info");
+      showToast(res.added ? tr("已添加本地项目") : tr("该目录已在项目中"), res.added ? "success" : "info");
       return true;
     } catch (e) {
       showToast(errorMessage(e), "danger");
@@ -5327,7 +5385,7 @@ export function createWorkbench(
         }
       }
       if (projectDialog()?.projectId === id) projectDialog.set(null);
-      showToast("已从工作区移除项目", "success");
+      showToast(tr("已从工作区移除项目"), "success");
       void loadGlobalAndPinned();
       void loadChatSessions();
       return true;
@@ -5348,14 +5406,14 @@ export function createWorkbench(
   async function renameProject(project: Project, rawName: string): Promise<boolean> {
     const name = rawName.trim();
     if (!name) {
-      showToast("项目名称不能为空", "danger");
+      showToast(tr("项目名称不能为空"), "danger");
       return false;
     }
     try {
       const res = await api.renameProject(project.id, name);
       const renamed = projects().map((item) => (item.id === project.id ? { ...item, name: res.name } : item));
       projects.set(renamed);
-      showToast("已重命名项目", "success");
+      showToast(tr("已重命名项目"), "success");
       return true;
     } catch (e) {
       showToast(errorMessage(e), "danger");
@@ -5372,7 +5430,7 @@ export function createWorkbench(
     try {
       await api.pinProject(project.id, pinned);
       await syncWorkspace();
-      showToast(pinned ? "已固定项目到顶部" : "已取消固定项目", "success");
+      showToast(pinned ? tr("已固定项目到顶部") : tr("已取消固定项目"), "success");
     } catch (e) {
       projects.set(previous);
       showToast(errorMessage(e), "danger");
@@ -5383,7 +5441,7 @@ export function createWorkbench(
     try {
       await api.createProjectGroup(name, projectIds);
       await syncWorkspace();
-      showToast("已创建项目分组", "success");
+      showToast(tr("已创建项目分组"), "success");
       return true;
     } catch (e) {
       showToast(errorMessage(e), "danger");
@@ -5395,7 +5453,7 @@ export function createWorkbench(
     try {
       await api.updateProjectGroup(id, { name, projectIds });
       await syncWorkspace();
-      showToast("已更新项目分组", "success");
+      showToast(tr("已更新项目分组"), "success");
       return true;
     } catch (e) {
       showToast(errorMessage(e), "danger");
@@ -5407,7 +5465,7 @@ export function createWorkbench(
     try {
       await api.deleteProjectGroup(id);
       await syncWorkspace();
-      showToast("已删除项目分组（目录仍在）", "success");
+      showToast(tr("已删除项目分组（目录仍在）"), "success");
     } catch (e) {
       showToast(errorMessage(e), "danger");
     }
@@ -5427,7 +5485,7 @@ export function createWorkbench(
   async function startNewChat(): Promise<boolean> {
     const chat = chatProject();
     if (!chat) {
-      showToast("没有找到 PiDeck 的 Chat 项目，请先在项目中添加目录", "danger");
+      showToast(tr("没有找到 PiDeck 的 Chat 项目，请先在项目中添加目录"), "danger");
       return false;
     }
     setScope("chat");
@@ -5482,7 +5540,7 @@ export function createWorkbench(
   function startNewSession(): Promise<boolean> {
     const projectId = selectedProjectId();
     if (!projectId) {
-      showToast("请先选择项目", "danger");
+      showToast(tr("请先选择项目"), "danger");
       return Promise.resolve(false);
     }
     return startNewSessionFor(projectId);
@@ -5491,18 +5549,18 @@ export function createWorkbench(
   function startNewSessionFor(projectId: string): Promise<boolean> {
     const project = projects().find((item) => item.id === projectId);
     if (!project) {
-      showToast("所属项目已不在当前工作区，无法开始新会话", "danger");
+      showToast(tr("所属项目已不在当前工作区，无法开始新会话"), "danger");
       return Promise.resolve(false);
     }
     if (project.exists === false && project.kind !== "chat") {
-      showToast("项目目录不存在，无法开始新会话", "danger");
+      showToast(tr("项目目录不存在，无法开始新会话"), "danger");
       return Promise.resolve(false);
     }
     ensureProjectExpanded(projectId, false);
     // 首轮可能还在生成或尚未被会话列表收录。此时仍显示「新会话」，但引擎已经有上下文。
     if (view() === "new") {
       if (timeline().length === 0 && selectedProjectId() === projectId) {
-        showToast("已在新会话中，可直接输入消息");
+        showToast(tr("已在新会话中，可直接输入消息"));
         return Promise.resolve(true);
       }
       const id = chat.sessionId();
@@ -5543,7 +5601,24 @@ export function createWorkbench(
     if (next !== current) sessionTabIds.set(next);
   }
 
+  function keepSessionTab(sessionId: string) {
+    if (previewSessionTab()?.id === sessionId) previewSessionTab.set(null);
+  }
+
+  function openBrowsingSessionTab(sessionId: string) {
+    if (sessionTabIds().includes(sessionId) || plugins.active().tabOpenMode !== "preview" ||
+        hasLiveAgent(sessionId) || drafts.hasDraft(sessionId)) {
+      ensureSessionTab(sessionId);
+      return;
+    }
+    const previous = previewSessionTabId();
+    if (previous) sessionTabIds.set(sessionTabIds().filter((id) => id !== previous));
+    ensureSessionTab(sessionId);
+    previewSessionTab.set({ id: sessionId, preference: plugins.prefs()[TABS_PLUGIN] });
+  }
+
   function removeSessionTab(sessionId: string) {
+    keepSessionTab(sessionId);
     const wasSelected = activeTab() === sessionId;
     const order = sessionTabDisplayOrder();
     if (sessionTabIds().includes(sessionId)) {
@@ -5572,6 +5647,15 @@ export function createWorkbench(
     openSession(target);
   }
 
+  function runtimeForDraft(projectId: string): ChatRuntime | null {
+    const pi = runtimes().find((rt) => rt.projectId === projectId && rt.alive !== false && rt.status !== "stopped" &&
+      (rt.key?.startsWith(`pi:${projectId}:__new__:`) || (!rt.sessionId && !rt.sessionFile)) &&
+      (!rt.sessionId || !sessionById(rt.sessionId)));
+    if (pi) return pi;
+    return acpRuntimes().find((acp) => acp.projectId === projectId && acp.alive !== false && acp.status !== "stopped" &&
+      (!acp.sessionId || !sessionById(acp.sessionId))) ?? null;
+  }
+
   function collectIdleRuntimeTargets(tabIds: string[]): ChatCloseTarget[] {
     const targets: ChatCloseTarget[] = [];
     const seen = new Set<number>();
@@ -5584,6 +5668,8 @@ export function createWorkbench(
       const draftProject = draftTabProject(tabId);
       if (draftProject) {
         clearDraftTool(draftProject);
+        const runtime = runtimeForDraft(draftProject);
+        if (runtime?.backend === "pi" && !runtime.streaming) pushRuntime(runtime.runtimeId);
         if (
           view() === "new" &&
           activeTab() === tabId &&
@@ -5629,6 +5715,7 @@ export function createWorkbench(
     const prevTabs = sessionTabIds();
     const next = closeOtherTabsState(prevTabs, pinnedSessionTabIds(), sessionId);
     const removedIds = prevTabs.filter((id) => !next.tabs.includes(id));
+    if (removedIds.includes(previewSessionTab()?.id ?? "")) previewSessionTab.set(null);
     const targets = collectIdleRuntimeTargets(removedIds);
     sessionTabIds.set(next.tabs);
     pinnedSessionTabIds.set(next.pinned);
@@ -5642,11 +5729,65 @@ export function createWorkbench(
     releaseIdleTabRuntimes(targets);
   }
 
+  function tabIsRunning(id: string): boolean {
+    const projectId = draftTabProject(id);
+    const acp = projectId ? null : acpRuntimeForSession(id);
+    const runtime = projectId ? runtimeForDraft(projectId) : runtimeForSession(id);
+    const requiresAnswer = (rt: ChatRuntime | null) =>
+      !!rt?.attention && ["ask", "plan", "permission"].includes(rt.attention.kind);
+    const acpRunning = !!acp &&
+      (acp.streaming || acp.status === "starting" || acp.status === "streaming" || requiresAnswer(acp));
+    // A pre-send ready snapshot cannot disprove a locally submitted ACP turn.
+    const turn = acpTurn?.sessionId === id ? acpTurn : null;
+    const turnSettled = turn && acp && (acp.updatedAt ?? 0) > turn.startedAt &&
+      !acp.streaming && ["ready", "error", "stopped"].includes(acp.status) && !requiresAnswer(acp);
+    const draftRunning = runtime && (runtime.streaming || runtime.status === "starting" || requiresAnswer(runtime));
+    return projectId
+      ? startupSends.has(`new:${projectId}`) || (activeTab() === id && busy()) || !!draftRunning
+      : sessionIndicator(id) === "running" || acpRunning || requiresAnswer(runtime) ||
+        (!!turn && !turnSettled) || (connectedAcpSessions().has(id) && !acp);
+  }
+
+  function tabIsStarted(id: string): boolean {
+    if (tabIsRunning(id)) return true;
+    const projectId = draftTabProject(id);
+    if (projectId) return (activeTab() === id && chat.engineId() !== null) || !!runtimeForDraft(projectId);
+    const runtime = runtimeForSession(id);
+    return (runtime !== null && runtime.alive !== false && runtime.status !== "stopped") ||
+      connectedAcpSessions().has(id) ||
+      (activeTab() === id && chat.engineId() !== null && chat.status() !== "stopped");
+  }
+
+  function closableSessionTabIds(kind: "idle" | "unstarted"): string[] {
+    const pinned = new Set(pinnedSessionTabIds());
+    return sessionTabIds().filter((id) => !pinned.has(id) && !tabIsRunning(id) &&
+      (kind === "idle" || !tabIsStarted(id)));
+  }
+
+  function closeSessionTabsByState(kind: "idle" | "unstarted") {
+    // Re-evaluate on selection: a tab may have started while its menu was open.
+    const ids = closableSessionTabIds(kind);
+    if (!ids.length) return;
+    const active = activeTab();
+    const fallback = pickFallbackTabAfterClose(sessionTabDisplayOrder(), ids, active);
+    const targets = collectIdleRuntimeTargets(ids);
+    const next = closeTabsState(sessionTabIds(), pinnedSessionTabIds(), ids);
+    if (ids.includes(previewSessionTab()?.id ?? "")) previewSessionTab.set(null);
+    sessionTabIds.set(next.tabs);
+    pinnedSessionTabIds.set(next.pinned);
+    if (active && ids.includes(active)) {
+      if (fallback) activateSessionTab(fallback);
+      else goHome();
+    }
+    releaseIdleTabRuntimes(targets);
+  }
+
   function closeAllSessionTabs() {
     const ids = [...sessionTabIds()];
     const active = activeTab();
     if (active && !ids.includes(active)) ids.push(active);
     const targets = collectIdleRuntimeTargets(ids);
+    previewSessionTab.set(null);
     sessionTabIds.set([]);
     pinnedSessionTabIds.set([]);
     if (view() !== "home") goHome();
@@ -5663,6 +5804,7 @@ export function createWorkbench(
   }
 
   function togglePinSessionTab(sessionId: string) {
+    keepSessionTab(sessionId);
     const next = togglePinTabState(sessionTabIds(), pinnedSessionTabIds(), sessionId);
     sessionTabIds.set(next.tabs);
     pinnedSessionTabIds.set(next.pinned);
@@ -5678,6 +5820,7 @@ export function createWorkbench(
       position,
     );
     if (!next) return;
+    keepSessionTab(sourceId);
     sessionTabIds.set(next.tabs);
     pinnedSessionTabIds.set(next.pinned);
   }
@@ -5699,7 +5842,7 @@ export function createWorkbench(
     const id = selectedSessionId();
     if (view() !== "session" || !id) return;
     if (pinnedSessionTabIds().includes(id)) {
-      showToast("已固定的标签页请先取消固定后再关闭", "info");
+      showToast(tr("已固定的标签页请先取消固定后再关闭"), "info");
       return;
     }
     closeSessionTab(id);
@@ -5717,7 +5860,7 @@ export function createWorkbench(
     const session = sessions().find((s) => s.id === id) ?? knownSessions()[id];
     if (!session) return;
     rememberSessions([session]);
-    ensureSessionTab(id);
+    openBrowsingSessionTab(id);
     // 先解除前端旧挂载（停止旧轮询并清空旧引擎标识），但不关闭后端进程，后台可继续生成。
     detachEngine(session.backend === "acp");
     liveSessionId.set(null);
@@ -5752,10 +5895,10 @@ export function createWorkbench(
         historyStatus.set("ready");
         const message =
           session.backend === "dsh"
-            ? "该会话由 DSH 后端保存，当前版本暂不支持读取其历史；可在当前项目新建会话。"
+            ? tr("该会话由 DSH 后端保存，当前版本暂不支持读取其历史；可在当前项目新建会话。")
             : session.backend === "acp"
-              ? "该会话由旧版 PiDeck 的 ACP 后端保存，尚未找到本地归档；可在当前项目新建会话。"
-              : `该会话来源为 ${session.source || "未知"}，当前版本仅支持读取 pi 直连会话与旧版 ACP 归档；可在当前项目新建会话。`;
+              ? tr("该会话由旧版 PiDeck 的 ACP 后端保存，尚未找到本地归档；可在当前项目新建会话。")
+              : tr("该会话来源为 %{source}，当前版本仅支持读取 pi 直连会话与旧版 ACP 归档；可在当前项目新建会话。", { source: session.source || tr("未知") });
         pushNotice(message, "muted");
         return;
       }
@@ -5772,13 +5915,13 @@ export function createWorkbench(
           if (seq !== historySeq || selectedSessionId() !== id) return;
           historyStatus.set("error");
           historyError.set(errorMessage(e));
-          pushNotice(`无法读取会话历史：${errorMessage(e)}`, "danger");
+          pushNotice(tr("无法读取会话历史：%{error}", { error: errorMessage(e) }), "danger");
           return;
         }
       } else {
         // 可恢复但尚无本地归档的外部 ACP 会话：延迟到用户输入或发送时再启动 ACP 恢复。
         historyStatus.set("ready");
-        pushNotice("该 ACP 会话尚未建立本地归档，输入消息后将自动启动 ACP 运行时并恢复上下文。", "muted");
+        pushNotice(tr("该 ACP 会话尚未建立本地归档，输入消息后将自动启动 ACP 运行时并恢复上下文。"), "muted");
       }
       if (seq !== historySeq || selectedSessionId() !== id) return;
       // 仅重挂已连接的运行时；缺少模型快照的旧归档也不能因浏览历史而启动 Agent。
@@ -5832,7 +5975,7 @@ export function createWorkbench(
     if (!id || !current() || !message.imageCount) return Promise.resolve(null);
     const request = api.messageImages(id, messageId).then((items) => {
       if (!current()) return null;
-      if (!items.length) throw new Error("未找到对应的历史图片");
+      if (!items.length) throw new Error(tr("未找到对应的历史图片"));
       // 写回当前 timeline 对应消息，后续直接可点预览不再重复加载。
       const rows = timeline();
       const idx = rows.findIndex((row) => row.id === messageId);
@@ -5843,7 +5986,7 @@ export function createWorkbench(
       }
       return items;
     }).catch((error) => {
-      if (current()) showToast(`读取图片失败：${errorMessage(error)}`, "danger");
+      if (current()) showToast(tr("读取图片失败：%{error}", { error: errorMessage(error) }), "danger");
       return null;
     }).finally(() => imageReads.delete(key));
     imageReads.set(key, request);
@@ -5897,7 +6040,7 @@ export function createWorkbench(
       const from = Math.max(start, res.start);
       const page = res.items.slice(from - res.start);
       if (page.length !== before - from || !page.length || (target >= 0 && page[0].id !== index[target].id)) {
-        throw new Error("会话内容已变化，请重新打开会话");
+        throw new Error(tr("会话内容已变化，请重新打开会话"));
       }
       const existing = new Set(current.map((row) => row.id));
       const rows = page.filter((item) => !existing.has(item.id)).map(toUiMessage);
@@ -5909,7 +6052,7 @@ export function createWorkbench(
       historyHasMore.set(historyStart() > 0 || next.some((row) => !!row.historyGap));
       return true;
     } catch (e) {
-      if (seq === historySeq) showToast(`加载更早消息失败：${errorMessage(e)}`, "danger");
+      if (seq === historySeq) showToast(tr("加载更早消息失败：%{error}", { error: errorMessage(e) }), "danger");
       return false;
     } finally {
       if (seq === historySeq) historyLoadingMore.set(false);
@@ -5958,21 +6101,24 @@ export function createWorkbench(
   }
 
   // ---------- chat actions ----------
-  function imageError(model = chat.model(), models = chat.models(), acp = usesAcp()) {
-    if (acp) return "当前 ACP 会话暂不支持图片";
+  function imageError(model = chat.model(), models = chat.models(), acp = usesAcp(), supportsImages = chat.supportsImages()) {
+    // 未启动时先保留附件，握手后与发送前再检查能力。
+    if (acp) return supportsImages === false ? tr("当前 ACP 工具未声明支持图片，请切换支持图片的工具") : "";
     const supports = model?.supportsImages ?? models.find((m) => m.id === model?.id && m.provider === model.provider)?.supportsImages;
-    return supports === false ? "当前模型不支持图片，请切换模型" : "";
+    return supports === false ? tr("当前模型不支持图片，请切换模型") : "";
   }
 
   function canSubmit(text: string, attached: ChatImage[]) {
     if (!attached.length) return !!text;
-    const error = text.startsWith("/") ? "斜杠命令不能携带图片" : imageError();
+    const error = text.startsWith("/") ? tr("斜杠命令不能携带图片") : imageError();
     if (error) showToast(error, "danger");
     return !error;
   }
 
   /** 用户开始在输入框键入内容或粘贴图片时触发热加载预启动（同一会话/草稿默认只自动预热一次；显式点击可传 force=true 重试）。 */
   function warmupEngine(force = false) {
+    const sessionId = selectedSessionId();
+    if (sessionId) keepSessionTab(sessionId);
     if (chat.engineId() !== null || chat.preparing() || startupSends.has(drafts.key())) return;
     const projectId = selectedProjectId();
     if (!projectId || !selectedProjectReady()) return;
@@ -6002,40 +6148,51 @@ export function createWorkbench(
         await startGoal({ goal: goalCmd.goal });
         return;
       case "pause":
-        if (!currentGoal()) showToast("当前会话没有正在进行的目标", "info");
+        if (!currentGoal()) showToast(tr("当前会话没有正在进行的目标"), "info");
         else await pauseGoal();
         return;
       case "resume":
-        if (!currentGoal()) showToast("当前会话尚未设置目标，输入 /goal <目标> 开始", "info");
+        if (!currentGoal()) showToast(tr("当前会话尚未设置目标，输入 /goal <目标> 开始"), "info");
         else await resumeGoal();
         return;
       case "restart":
-        if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
+        if (!currentGoal()) showToast(tr("当前会话尚未设置目标"), "info");
         else await restartGoal();
         return;
       case "complete":
-        if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
+        if (!currentGoal()) showToast(tr("当前会话尚未设置目标"), "info");
         else await completeGoal(goalCmd.summary);
         return;
       case "clear":
-        if (!currentGoal()) showToast("当前会话尚未设置目标", "info");
+        if (!currentGoal()) showToast(tr("当前会话尚未设置目标"), "info");
         else await clearGoal();
         return;
       case "status": {
         const g = currentGoal();
-        if (!g) showToast("当前会话尚未设置目标", "info");
-        else showToast(`目标：${g.goal.slice(0, 40)} · 第 ${g.turns}${g.maxTurns > 0 ? `/${g.maxTurns}` : ""} 轮`, "info");
+        if (!g) showToast(tr("当前会话尚未设置目标"), "info");
+        else showToast(tr("目标：%{goal} · 第 %{turns} 轮", { goal: g.goal.slice(0, 40), turns: `${g.turns}${g.maxTurns > 0 ? `/${g.maxTurns}` : ""}` }), "info");
         return;
       }
     }
   }
 
   async function send(recalled?: string) {
+    const keepId = selectedSessionId();
+    if (keepId) keepSessionTab(keepId);
     // 普通消息在第一次 await 前就要接管草稿和发送锁，避免重读下一条输入。
     const goalCmd = parseGoalSlashCommand(recalled ?? draft());
     if (goalCmd) {
       if (recalled === undefined) draft.set("");
       return handleGoalSlashCommand(goalCmd);
+    }
+    const modeCommand = (recalled ?? draft()).trim().toLowerCase();
+    if (modeCommand === "/normal" || modeCommand === "/plan") {
+      if (recalled === undefined) draft.set("");
+      if (usesAcp()) {
+        showToast(tr("常规与计划模式仅适用于 pi 会话"), "info");
+        return;
+      }
+      return switchMode(modeCommand === "/plan" ? "plan" : "normal");
     }
     if (view() === "home" && startupSends.has(drafts.key())) void startNewSession();
     if ((chat.streaming() || chat.sending() || chat.compacting()) && !chat.stopping() && !chat.permission()) {
@@ -6044,7 +6201,7 @@ export function createWorkbench(
       const attached = recalled === undefined ? images() : [];
       if (!canSubmit(text, attached)) return;
       if (text.startsWith("/")) {
-        showToast(chat.compacting() ? "命令不能排队，请等压缩结束后再发送" : "命令不能排队，请等当前回复结束后再发送", "info");
+        showToast(chat.compacting() ? tr("命令不能排队，请等压缩结束后再发送") : tr("命令不能排队，请等当前回复结束后再发送"), "info");
         return;
       }
       if (!queued().length) queuePaused.set(turnBlocked);
@@ -6065,7 +6222,7 @@ export function createWorkbench(
     if (!item || item.submitting || item.editingText === undefined) return;
     const text = item.editingText.trim();
     if (text.startsWith("/") || (!text && !item.images.length)) {
-      showToast(text ? "命令不能排队" : "消息不能为空", "info");
+      showToast(text ? tr("命令不能排队") : tr("消息不能为空"), "info");
       return;
     }
     drafts.updateQueued(id, { text: item.editingText, editingText: undefined });
@@ -6101,15 +6258,15 @@ export function createWorkbench(
         chat.stopping.set(true);
         const result = await api.chatAbort(undefined, engine);
         if (seq !== openSeq || acpInterrupt?.id !== id) return;
-        if (!result.ok) throw new Error("未能停止当前回复");
+        if (!result.ok) throw new Error(tr("未能停止当前回复"));
         acpInterrupt.acknowledged = true;
         sendAfterInterrupt();
       } else {
         const result = await api.chatSend(text, item.images.length ? item.images : undefined, engine, "pi", "steer");
-        if (!result.ok) throw new Error("插入消息失败");
+        if (!result.ok) throw new Error(tr("插入消息失败"));
         drafts.finishSubmission(id, true);
         if (seq !== openSeq) return;
-        showToast("消息已交给 pi", "info");
+        showToast(tr("消息已交给 pi"), "info");
         // 结算可能先于插话确认到达。原轮已正常结束时，补放行剩余队首。
         if (!queuePaused() && !busy() && chat.status() === "ready" && !chat.retry()) void resumeQueue();
       }
@@ -6151,11 +6308,11 @@ export function createWorkbench(
     const compactMatch = text.match(/^\/compact(?:\s+([\s\S]*))?$/);
     if (compactMatch) {
       if (view() === "home") {
-        showToast("请先打开一个 pi 会话或直接开始对话，再压缩上下文", "info");
+        showToast(tr("请先打开一个 pi 会话或直接开始对话，再压缩上下文"), "info");
         return;
       }
       if (usesAcp()) {
-        showToast("当前 ACP 会话不支持本地上下文压缩", "danger");
+        showToast(tr("当前 ACP 会话不支持本地上下文压缩"), "danger");
         return;
       }
     }
@@ -6170,16 +6327,16 @@ export function createWorkbench(
     const projectId = selectedProjectId();
     const selectedProject = projects().find((item) => item.id === projectId);
     if (!projectId || !selectedProject) {
-      rejectDestination(view() === "session" ? "所属项目已不在当前工作区，当前会话只读" : "请先选择项目");
+      rejectDestination(view() === "session" ? tr("所属项目已不在当前工作区，当前会话只读") : tr("请先选择项目"));
       return;
     }
     if (selectedProject.exists === false && selectedProject.kind !== "chat") {
-      rejectDestination("项目目录不存在，无法发送消息");
+      rejectDestination(tr("项目目录不存在，无法发送消息"));
       return;
     }
     if (sendBlocked()) return;
     if (view() === "session" && historyStatus() === "loading") {
-      showToast("会话历史正在加载，请稍后再发送", "info");
+      showToast(tr("会话历史正在加载，请稍后再发送"), "info");
       return;
     }
     if (text === "/new") {
@@ -6194,7 +6351,7 @@ export function createWorkbench(
       const piOk = !!session && (session.backend === "pi" || session.source === "pi") && !!session.filePath;
       const acpOk = !!session && session.backend === "acp" && !!session.acpResumable;
       if (!piOk && !acpOk) {
-        rejectDestination("该会话不可续聊，请新建会话");
+        rejectDestination(tr("该会话不可续聊，请新建会话"));
         return;
       }
       if (acpOk && session) targetAcp = session;
@@ -6379,7 +6536,7 @@ export function createWorkbench(
       }
       if (detached) {
         if (detached.state.streaming || detached.state.status !== "ready") {
-          throw new Error(detached.state.error || "原会话尚未就绪，消息已退回草稿");
+          throw new Error(detached.state.error || tr("原会话尚未就绪，消息已退回草稿"));
         }
         if (desired && !sameModel(detached.state.model ?? null, desired)) {
           const changed = await api.chatSetModel(desired.provider, desired.id, acp ? undefined : detached.runtimeId ?? detached.engineId);
@@ -6387,7 +6544,7 @@ export function createWorkbench(
         }
         if (!cancelled && thinking && detached.state.thinkingLevel !== thinking) {
           const changed = await api.chatSetThinking(thinking, acp ? undefined : detached.runtimeId ?? detached.engineId);
-          if (!changed.ok) throw new Error(changed.state.error || "切换思考强度失败");
+          if (!changed.ok) throw new Error(changed.state.error || tr("切换思考强度失败"));
           detached.state = { ...detached.state, ...changed.state };
         }
         if (cancelled) return;
@@ -6403,7 +6560,7 @@ export function createWorkbench(
           clearPendingBubble();
           if (!item && !queued().length) queuePaused.set(turnBlocked);
           drafts.requeue(attempt.owner, item ?? { text: original, images: attached });
-          showToast(runtimeCompacting() ? "正在压缩上下文，消息已加入排队" : "当前会话正在回复，消息已加入排队", "info");
+          showToast(runtimeCompacting() ? tr("正在压缩上下文，消息已加入排队") : tr("当前会话正在回复，消息已加入排队"), "info");
           return;
         }
         restore();
@@ -6412,21 +6569,21 @@ export function createWorkbench(
       if (compactMatch) {
         submitted = true;
         const res = await api.chatCompact(compactMatch[1]?.trim() || undefined);
-        if (!res.ok) throw new Error(res.state?.error || "未完成压缩");
+        if (!res.ok) throw new Error(res.state?.error || tr("未完成压缩"));
         if (seq !== openSeq) return;
         if (res.state) applyChatState(res.state);
         else runtimeCompacting.set(false);
         manualCompacting.set(false);
         chat.stopping.set(false);
-        showToast("上下文压缩已完成", "success");
+        showToast(tr("上下文压缩已完成"), "success");
         void reloadSelectedHistory();
         if (!queuePaused() && queued().length) void resumeQueue();
         return true;
       } else {
-        const error = attached.length && (detached ? imageError(detached.state.model ?? null, detached.models, acp) : imageError());
+        const error = attached.length && (detached ? imageError(detached.state.model ?? null, detached.models, acp, detached.state.supportsImages) : imageError());
         if (error) throw new Error(error);
         const targetRuntime = detached ? detached.runtimeId ?? detached.engineId : chat.runtimeId() ?? chat.engineId();
-        if (targetRuntime == null) throw new Error("未找到原会话运行时");
+        if (targetRuntime == null) throw new Error(tr("未找到原会话运行时"));
         if (first) {
           first.id = detached ? detached.state.sessionId ?? null : chat.sessionId();
           first.file = detached ? detached.state.sessionFile ?? null : chat.sessionFile();
@@ -6434,11 +6591,11 @@ export function createWorkbench(
           first.runtimeId = acp ? null : targetRuntime;
         }
         const acpId = targetAcp?.id ?? (first?.runtimeId === null ? first.id : null);
-        const turn = acpId ? { sessionId: acpId, engineId: targetRuntime, cursor: detached?.cursor ?? chat.cursor(), messages } : null;
+        const turn = acpId ? { sessionId: acpId, engineId: targetRuntime, cursor: detached?.cursor ?? chat.cursor(), startedAt: Date.now(), messages } : null;
         submitted = true;
         if (sessionSend) sessionSend.cancel = null;
         const result = await api.chatSend(text, attached.length ? attached : undefined, targetRuntime, backend);
-        if (!result.ok) throw new Error("消息未发送");
+        if (!result.ok) throw new Error(tr("消息未发送"));
         accepted = true;
         if (first && result.disposition !== "handled") draftSelections.delete(owner);
         resumeOrigin();
@@ -6468,8 +6625,8 @@ export function createWorkbench(
       const stopped = compactMatch && seq === openSeq && chat.stopping();
       if (!cancelled) restore(errorMessage(e));
       if (!cancelled && sessionId && seq !== openSeq && !attempt.confirmed) markSessionFailed(sessionId);
-      if (stopped) showToast("已取消上下文压缩", "info");
-      else if (!cancelled && (seq === openSeq || job) && !attempt.confirmed) showToast((compactMatch ? "压缩上下文失败：" : "") + errorMessage(e), "danger", destination);
+      if (stopped) showToast(tr("已取消上下文压缩"), "info");
+      else if (!cancelled && (seq === openSeq || job) && !attempt.confirmed) showToast(compactMatch ? tr("压缩上下文失败：%{error}", { error: errorMessage(e) }) : errorMessage(e), "danger", destination);
     } finally {
       finishSubmission(accepted || attempt.confirmed);
       if (job) {
@@ -6540,10 +6697,10 @@ export function createWorkbench(
     if (!runtime || !runtime.streaming) return;
     try {
       await api.chatAbort(runtime.runtimeId);
-      showToast("已向后台会话发送停止指令", "info");
+      showToast(tr("已向后台会话发送停止指令"), "info");
       void refreshRuntimes();
     } catch (e) {
-      showToast(`停止后台会话失败：${errorMessage(e)}`, "danger");
+      showToast(tr("停止后台会话失败：%{error}", { error: errorMessage(e) }), "danger");
     }
   }
 
@@ -6566,9 +6723,10 @@ export function createWorkbench(
 
     if (!isCurrentSession && explicit) {
       if (!canRestartAgent(explicit)) {
-        showToast("该会话为只读归档，不支持重启 Agent", "info");
+        showToast(tr("该会话为只读归档，不支持重启 Agent"), "info");
         return false;
       }
+      keepSessionTab(explicit.id);
       const runtime = runtimeForSession(explicit.id);
       if (runtime?.streaming) {
         await api.chatAbort(runtime.runtimeId).catch(() => undefined);
@@ -6587,12 +6745,12 @@ export function createWorkbench(
             }
           : { backend: "pi" });
         await refreshRuntimes();
-        showToast("已重启 Agent", "success");
+        showToast(tr("已重启 Agent"), "success");
         return true;
       } catch (e) {
         markSessionFailed(explicit.id);
         await refreshRuntimes();
-        showToast(`重启 Agent 失败：${errorMessage(e)}`, "danger");
+        showToast(tr("重启 Agent 失败：%{error}", { error: errorMessage(e) }), "danger");
         return false;
       }
     }
@@ -6600,11 +6758,11 @@ export function createWorkbench(
     const active = view() === "session" ? selectedSession() : null;
     const projectId = active?.projectId ?? selectedProjectId();
     if (!projectId) {
-      showToast("请先选择项目或会话", "info");
+      showToast(tr("请先选择项目或会话"), "info");
       return false;
     }
     if (active && !canRestartAgent(active)) {
-      showToast("该会话为只读归档，不支持重启 Agent", "info");
+      showToast(tr("该会话为只读归档，不支持重启 Agent"), "info");
       return false;
     }
 
@@ -6648,13 +6806,13 @@ export function createWorkbench(
       );
       await refreshRuntimes();
       if (ok) {
-        showToast("已重启 Agent", "success");
+        showToast(tr("已重启 Agent"), "success");
       } else {
-        showToast(`重启 Agent 失败：${chat.error() || "引擎未能启动"}`, "danger");
+        showToast(tr("重启 Agent 失败：%{error}", { error: chat.error() || tr("引擎未能启动") }), "danger");
       }
       return ok;
     } catch (e) {
-      showToast(`重启 Agent 失败：${errorMessage(e)}`, "danger");
+      showToast(tr("重启 Agent 失败：%{error}", { error: errorMessage(e) }), "danger");
       return false;
     } finally {
       chat.restarting.set(false);
@@ -6676,7 +6834,7 @@ export function createWorkbench(
     }
     clearSessionStatus(session.id);
     await refreshRuntimes();
-    showToast("已关闭 Agent，会话记录保留", "success");
+    showToast(tr("已关闭 Agent，会话记录保留"), "success");
   }
 
   async function releaseIdleAgents(keepActive = false): Promise<number> {
@@ -6693,13 +6851,13 @@ export function createWorkbench(
       await refreshRuntimes();
       const count = closed.length + closedAcp.length;
       if (count > 0) {
-        showToast(`已释放 ${count} 个空闲后台进程`, "success");
+        showToast(tr("已释放 %{count} 个空闲后台进程", { count }), "success");
       } else {
-        showToast("当前没有可释放的空闲后台进程", "info");
+        showToast(tr("当前没有可释放的空闲后台进程"), "info");
       }
       return count;
     } catch (e) {
-      showToast(`释放空闲进程失败：${errorMessage(e)}`, "danger");
+      showToast(tr("释放空闲进程失败：%{error}", { error: errorMessage(e) }), "danger");
       return 0;
     }
   }
@@ -6797,8 +6955,8 @@ export function createWorkbench(
       if (!current) return;
       if (action === "preview") {
         if (command.id !== current.previewId) return;
-        if (!result.image?.startsWith("data:image/png;base64,")) throw new Error("窗口截图不可用，请重试");
-        computerLightbox = { src: result.image, name: "最新窗口截图" };
+        if (!result.image?.startsWith("data:image/png;base64,")) throw new Error(tr("窗口截图不可用，请重试"));
+        computerLightbox = { src: result.image, name: tr("最新窗口截图") };
         computerPreview = { id: command.id, item: computerLightbox };
         openImageLightbox([computerLightbox]);
       } else if (action === "disable") {
@@ -6889,7 +7047,7 @@ export function createWorkbench(
 
   function checkedModelState(res: { ok: boolean; state: ChatState }, desired: ModelInfo) {
     if (!res.ok || (res.state.model && !sameModel(res.state.model, desired))) {
-      throw new Error(res.state.error || "运行时未切换到所选模型");
+      throw new Error(res.state.error || tr("运行时未切换到所选模型"));
     }
     return { ...res.state, model: res.state.model ?? desired };
   }
@@ -6912,7 +7070,7 @@ export function createWorkbench(
             updatedModels = res.models;
           } else if (thinking) {
             const res = await api.chatSetThinking(thinking, runtimeId);
-            if (!res.ok) throw new Error(res.state.error || "运行时未切换到所选思考强度");
+            if (!res.ok) throw new Error(res.state.error || tr("运行时未切换到所选思考强度"));
             state = res.state;
             updatedModels = res.models;
           } else if (nextConfigEntry) {
@@ -6922,7 +7080,7 @@ export function createWorkbench(
               continue;
             }
             const res = await api.chatSetConfigOption(configId, value);
-            if (!res.ok) throw new Error(res.state.error || "运行时未切换到所选预设参数");
+            if (!res.ok) throw new Error(res.state.error || tr("运行时未切换到所选预设参数"));
             state = res.state;
             updatedModels = res.models;
           } else {
@@ -6967,12 +7125,12 @@ export function createWorkbench(
           if (seq !== openSeq) return false;
           if (desired) {
             if (modelChoice !== desired) continue;
-            showToast(`切换模型失败：${errorMessage(e)}`, "danger");
+            showToast(tr("切换模型失败：%{error}", { error: errorMessage(e) }), "danger");
             return false;
           }
           if (thinking) {
             if (pendingThinkingSelection !== thinking) continue;
-            showToast(`切换思考强度失败：${errorMessage(e)}`, "danger");
+            showToast(tr("切换思考强度失败：%{error}", { error: errorMessage(e) }), "danger");
             return false;
           }
           if (nextConfigEntry) {
@@ -6980,7 +7138,7 @@ export function createWorkbench(
             if (pendingConfigOptions.get(configId) !== value) continue;
             pendingConfigOptions.delete(configId);
             const optName = chat.configOptions().find((o) => o.id === configId)?.name || configId;
-            showToast(`切换 ${optName} 失败：${errorMessage(e)}`, "danger");
+            showToast(tr("切换 %{option} 失败：%{error}", { option: optName, error: errorMessage(e) }), "danger");
             return false;
           }
           return false;
@@ -7010,12 +7168,12 @@ export function createWorkbench(
       if (!usesAcp()) previewThinking(choice);
       else if (!chat.preparing()) warmupEngine(true);
       rememberDraftSelection();
-      showToast("已选择模型", "success");
+      showToast(tr("已选择模型"), "success");
       return;
     }
     rememberDraftSelection();
     const changing = syncSelection();
-    if ((!changing || await changing) && modelChoice === choice) showToast("已切换模型", "success");
+    if ((!changing || await changing) && modelChoice === choice) showToast(tr("已切换模型"), "success");
   }
 
   async function setThinking(level: string): Promise<void> {
@@ -7076,7 +7234,7 @@ export function createWorkbench(
           settings: { ...currentSettings.settings, favoriteModels: prev },
         });
       }
-      showToast(`更新模型收藏失败：${errorMessage(e)}`, "danger");
+      showToast(tr("更新模型收藏失败：%{error}", { error: errorMessage(e) }), "danger");
     }
   }
 
@@ -7108,18 +7266,19 @@ export function createWorkbench(
     editorsError.set("");
     try {
       const res = await api.detectEditors();
-      const list = Array.isArray(res?.editors) ? res.editors : [];
+      const list = (Array.isArray(res?.editors) ? res.editors : []).map(editor =>
+        editor.isSystem ? { ...editor, get name() { return tr(editor.name); } } : editor);
       editorsList.set(list);
       editorsLoaded.set(true);
       if (!options?.silent) {
-        showToast(`已检测到 ${list.length} 个可用打开方式`, "info");
+        showToast(tr("已检测到 %{count} 个可用打开方式", { count: list.length }), "info");
       }
       return list;
     } catch (e) {
       const msg = errorMessage(e);
       editorsError.set(msg);
       editorsLoaded.set(true);
-      if (!options?.silent) showToast(`检测编辑器失败：${msg}`, "danger");
+      if (!options?.silent) showToast(tr("检测编辑器失败：%{error}", { error: msg }), "danger");
       return editorsList();
     } finally {
       editorsLoading.set(false);
@@ -7140,7 +7299,7 @@ export function createWorkbench(
     try {
       await api.settingsUpdate({ defaultEditorId: trimmed });
       const found = editorsList().find((item) => item.id === trimmed);
-      showToast(found ? `默认编辑器已设为 ${found.name}` : "已更新默认编辑器", "success");
+      showToast(found ? tr("默认编辑器已设为 %{name}", { name: found.name }) : tr("已更新默认编辑器"), "success");
     } catch (e) {
       defaultEditorIdSig.set(prev);
       if (currentSettings) {
@@ -7149,7 +7308,7 @@ export function createWorkbench(
           settings: { ...currentSettings.settings, defaultEditorId: prev },
         });
       }
-      showToast(`保存默认编辑器失败：${errorMessage(e)}`, "danger");
+      showToast(tr("保存默认编辑器失败：%{error}", { error: errorMessage(e) }), "danger");
     }
   }
 
@@ -7168,10 +7327,10 @@ export function createWorkbench(
       await api.settingsUpdate({ editorOpenMode: normalized });
       const msg =
         normalized === "builtin"
-          ? "已设为在内置分屏编辑器中打开"
+          ? tr("已设为在内置分屏编辑器中打开")
           : normalized === "ask"
-            ? "已设为每次打开时选择编辑器"
-            : "已设为使用默认编辑器直接打开";
+            ? tr("已设为每次打开时选择编辑器")
+            : tr("已设为使用默认编辑器直接打开");
       showToast(msg, "success");
     } catch (e) {
       editorOpenModeSig.set(prev);
@@ -7181,7 +7340,7 @@ export function createWorkbench(
           settings: { ...currentSettings.settings, editorOpenMode: prev },
         });
       }
-      showToast(`保存打开方式失败：${errorMessage(e)}`, "danger");
+      showToast(tr("保存打开方式失败：%{error}", { error: errorMessage(e) }), "danger");
     }
   }
 
@@ -7239,7 +7398,7 @@ export function createWorkbench(
       } else if (projectId && relativeHint) {
         file = await api.fileRead(projectId, relativeHint);
       } else {
-        throw new Error("当前环境不支持直接读取该文件路径");
+        throw new Error(tr("当前环境不支持直接读取该文件路径"));
       }
       const resolvedAbs = file.absolutePath || requestPath;
       const resolvedRel = file.relativePath ?? relativeHint;
@@ -7278,7 +7437,7 @@ export function createWorkbench(
     const raw = (target.rawPath || target.path || "").trim();
     const absHint = (target.path || raw).trim();
     if (!raw && !absHint) {
-      showToast("缺少目标文件路径", "danger");
+      showToast(tr("缺少目标文件路径"), "danger");
       return false;
     }
     // 优先把原始相对路径或 ~/ 路径传给后端，让后端 resolve_readable_path 支持 git a/b 前缀与索引唯一匹配；
@@ -7418,11 +7577,11 @@ export function createWorkbench(
     const tab = id ? editorPaneTabs().find((t) => t.id === id) ?? null : editorPaneActiveTab();
     if (!tab || tab.kind || tab.loading || tab.saving || tab.binary || !tab.writable) return false;
     if (tab.content === tab.savedContent) {
-      showToast("文件无未保存修改", "info");
+      showToast(tr("文件无未保存修改"), "info");
       return true;
     }
     if (!api.fileWritePath) {
-      showToast("当前环境不支持保存文件", "danger");
+      showToast(tr("当前环境不支持保存文件"), "danger");
       return false;
     }
     const projectId = selectedProjectId() ?? undefined;
@@ -7439,12 +7598,12 @@ export function createWorkbench(
         savedContent: t.content,
         size: res.size,
       }));
-      showToast(`已保存 ${tab.name}`, "success");
+      showToast(tr("已保存 %{name}", { name: tab.name }), "success");
       if (drawerOpen() && drawerTab() === "git") void refreshGit();
       return true;
     } catch (e) {
       patchEditorTab(tab.id, (t) => ({ ...t, saving: false }));
-      showToast(`保存失败：${errorMessage(e)}`, "danger");
+      showToast(tr("保存失败：%{error}", { error: errorMessage(e) }), "danger");
       return false;
     }
   }
@@ -7463,7 +7622,7 @@ export function createWorkbench(
       legacyData: "旧版数据目录",
       piAgent: "pi 配置目录",
     };
-    const label = labelMap[kind] ?? "目录";
+    const label = tr(labelMap[kind] ?? "目录");
     const fallbackPath = (): string => {
       if (kind === "data") return settings()?.paths.stateDir || info()?.stateDir || "";
       if (kind === "install") return settings()?.paths.installDir || info()?.installDir || "";
@@ -7478,7 +7637,7 @@ export function createWorkbench(
       } catch (e) {
         const msg = errorMessage(e);
         if (!msg.includes("未知 route")) {
-          showToast(`打开${label}失败：${msg}`, "danger");
+          showToast(tr("打开%{directory}失败：%{error}", { directory: label, error: msg }), "danger");
           return false;
         }
       }
@@ -7489,11 +7648,11 @@ export function createWorkbench(
         await api.openInEditor({ editorId: "file-manager", path: targetPath });
         return true;
       } catch (e) {
-        showToast(`打开${label}失败：${errorMessage(e)}`, "danger");
+        showToast(tr("打开%{directory}失败：%{error}", { directory: label, error: errorMessage(e) }), "danger");
         return false;
       }
     }
-    showToast(`当前运行基座暂不支持打开${label}，请先更新或重建基座`, "danger");
+    showToast(tr("当前运行基座暂不支持打开%{directory}，请先更新或重建基座", { directory: label }), "danger");
     return false;
   }
 
@@ -7502,7 +7661,7 @@ export function createWorkbench(
     options?: { editorId?: string; forceAsk?: boolean },
   ): Promise<boolean> {
     if (!target.path.trim()) {
-      showToast("缺少目标路径，无法打开", "danger");
+      showToast(tr("缺少目标路径，无法打开"), "danger");
       return false;
     }
     const explicitId = options?.editorId?.trim();
@@ -7517,7 +7676,7 @@ export function createWorkbench(
       return false;
     }
     if (!api.openInEditor) {
-      showToast("当前环境不支持调用外部编辑器", "danger");
+      showToast(tr("当前环境不支持调用外部编辑器"), "danger");
       return false;
     }
     const chosenId = explicitId || preferredEditor()?.id || "system";
@@ -7530,12 +7689,12 @@ export function createWorkbench(
       });
       const label = target.label || target.path;
       const message = chosenId === "file-manager"
-        ? `已${fileManagerAction(target.kind, label)}`
-        : `已在 ${res.editorName} 中打开 ${label}`;
+        ? tr("已%{action}", { action: fileManagerAction(target.kind, label) })
+        : tr("已在 %{editor} 中打开 %{name}", { editor: chosenId === "system" ? tr(res.editorName) : res.editorName, name: label });
       showToast(message, "success");
       return true;
     } catch (e) {
-      showToast(`打开失败：${errorMessage(e)}`, "danger");
+      showToast(tr("打开失败：%{error}", { error: errorMessage(e) }), "danger");
       return false;
     }
   }
@@ -7548,17 +7707,17 @@ export function createWorkbench(
       try {
         const result = await openUrl(trimmed);
         if (!result.opened) {
-          await copyText(trimmed, "未能唤起外部程序，已复制链接");
+          await copyText(trimmed, tr("未能唤起外部程序，已复制链接"));
         }
       } catch {
-        await copyText(trimmed, "已复制链接");
+        await copyText(trimmed, tr("已复制链接"));
       }
       return;
     }
     const projectRoot = selectedProject()?.path ?? "";
     const parsed = parseFileLinkTarget(trimmed, projectRoot);
     if (!parsed) {
-      showToast(`链接：${trimmed}`, "info");
+      showToast(tr("链接：%{url}", { url: trimmed }), "info");
       return;
     }
     if (parsed.isImage) {
@@ -7664,20 +7823,20 @@ export function createWorkbench(
     if (item.path && api.openInEditor) {
       try {
         await api.openInEditor({ path: item.path, editorId: "system" });
-        showToast(`已打开原图 ${item.name || ""}`.trim(), "success");
+        showToast(tr("已打开原图 %{name}", { name: item.name || "" }).trim(), "success");
         return;
       } catch (e) {
-        showToast(`打开原图失败：${errorMessage(e)}`, "danger");
+        showToast(tr("打开原图失败：%{error}", { error: errorMessage(e) }), "danger");
         return;
       }
     }
     if (item.src.startsWith("data:") && api.openImageData) {
       try {
         await api.openImageData({ dataUrl: item.src, name: item.name || item.alt });
-        showToast("已用系统查看器打开原图", "success");
+        showToast(tr("已用系统查看器打开原图"), "success");
         return;
       } catch (e) {
-        showToast(`打开原图失败：${errorMessage(e)}`, "danger");
+        showToast(tr("打开原图失败：%{error}", { error: errorMessage(e) }), "danger");
         return;
       }
     }
@@ -7685,13 +7844,13 @@ export function createWorkbench(
     if (isExternalWebUrl(externalUrl)) {
       try {
         const res = await openUrl(externalUrl);
-        if (!res.opened) await copyText(externalUrl, "已复制图片链接");
+        if (!res.opened) await copyText(externalUrl, tr("已复制图片链接"));
       } catch {
-        await copyText(externalUrl, "已复制图片链接");
+        await copyText(externalUrl, tr("已复制图片链接"));
       }
       return;
     }
-    showToast("当前图片无法直接打开原图", "info");
+    showToast(tr("当前图片无法直接打开原图"), "info");
   }
 
   const wb: Workbench = {
@@ -7761,7 +7920,7 @@ export function createWorkbench(
     forkSessionAt,
     copyText,
     runtimes,
-    acpRuntime,
+    acpRuntimes,
     runtimeForSession,
     sessionIndicator,
     activeViewIndicator,
@@ -7808,6 +7967,10 @@ export function createWorkbench(
     sessionById,
     sessionTabIds,
     pinnedSessionTabIds,
+    previewSessionTabId,
+    keepSessionTab,
+    closableSessionTabIds,
+    closeSessionTabsByState,
     sessionTabEntries,
     sessionTabDisplayOrder,
     hasSessionDraft: drafts.hasDraft,
@@ -7946,6 +8109,7 @@ export function createWorkbench(
     settings,
     settingsOpen,
     settingsCategory,
+    openSettings,
     reloadSettings,
     updater,
     checkUpdate,

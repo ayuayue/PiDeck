@@ -1,6 +1,76 @@
 import { expect, test } from "nsh/test";
-import { coreApi, type ChatOpenResponse, type ChatState, type HistoryItem, type PideckApi, type Session } from "./ui/api";
+import { coreApi, type ChatImage, type ChatOpenResponse, type ChatState, type HistoryItem, type PideckApi, type Session } from "./ui/api";
 import { createWorkbench } from "./ui/workbench";
+import { applyLanguage } from "./ui/i18n";
+
+applyLanguage("zh-CN");
+
+const screenshot: ChatImage = {
+  type: "image", mimeType: "image/png",
+  data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=",
+};
+
+for (const text of ["看图", ""]) {
+  test(`ACP 未启动时可提交${text ? "图文" : "纯图"}，握手确认能力后发往原运行时`, async () => {
+    const gate = deferred<void>();
+    const { wb, sends } = setup(gate.promise, { images: { a: true } });
+    try {
+      wb.selectSession("a");
+      await flush();
+      wb.draft.set(text);
+      wb.setImages([screenshot]);
+      const sending = wb.send();
+      expect(wb.chat.preparing()).toBe(true);
+      expect(sends).toEqual([]);
+      gate.resolve();
+      await sending;
+      expect(sends).toEqual([{ text, id: 10, backend: "acp", images: [screenshot] }]);
+      expect(wb.images()).toEqual([]);
+      expect(wb.timeline()[0].images).toEqual([screenshot]);
+    } finally { gate.resolve(); wb.goHome(); }
+  }, 3000);
+}
+
+for (const failSend of [false, true]) {
+  test(`ACP ${failSend ? "图片发送失败" : "未声明图片能力"}时保留原图文，不产生已发送消息`, async () => {
+    const { wb, sends } = setup(undefined, { images: { a: failSend }, sendError: failSend ? "fixture send failed" : undefined });
+    try {
+      wb.selectSession("a");
+      await flush();
+      wb.draft.set("保留说明");
+      wb.setImages([screenshot]);
+      await wb.send();
+      expect(sends).toEqual([]);
+      expect(wb.draft()).toBe("保留说明");
+      expect(wb.images()).toEqual([screenshot]);
+      expect(wb.timeline().length).toBe(0);
+      expect(wb.toast()?.text.includes(failSend ? "fixture send failed" : "未声明支持图片")).toBe(true);
+    } finally { wb.goHome(); }
+  }, 3000);
+}
+
+test("ACP 图片能力不串到另一会话，斜杠命令仍不能携图", async () => {
+  const { wb, sends } = setup(undefined, { images: { a: true, b: false } });
+  try {
+    wb.selectSession("a");
+    await flush();
+    wb.warmupEngine();
+    await flush();
+    expect(wb.imageError()).toBe("");
+    wb.draft.set("/help");
+    wb.setImages([screenshot]);
+    await wb.send();
+    expect(wb.toast()?.text).toBe("斜杠命令不能携带图片");
+    wb.selectSession("b");
+    await flush();
+    wb.draft.set("另一会话");
+    wb.setImages([screenshot]);
+    await wb.send();
+    expect(sends).toEqual([]);
+    expect(wb.imageError().includes("未声明支持图片")).toBe(true);
+    expect(wb.images()).toEqual([screenshot]);
+  } finally { wb.goHome(); }
+}, 3000);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -12,10 +82,10 @@ async function flush() {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
-function setup(gate?: Promise<void>) {
+function setup(gate?: Promise<void>, scenario: { images?: Record<string, boolean>; sendError?: string } = {}) {
   const opens: string[] = [];
   const reuseOnlyOpens: string[] = [];
-  const sends: Array<{ text: string; id?: number; backend?: string }> = [];
+  const sends: Array<{ text: string; id?: number; backend?: string; images?: ChatImage[] }> = [];
   const polls: number[] = [];
   const closes: unknown[] = [];
   const engines = new Map<string, number>();
@@ -46,11 +116,12 @@ function setup(gate?: Promise<void>) {
       active = key;
       const liveMessages = snapshots.get(key) || [];
       return { reused: reused || liveMessages.length > 0, backend: options?.backend, engineId: engines.get(key)!, cursor: 5000, events: openEvents, models: [],
-        liveMessages, state: states.get(key) || { status: liveMessages.length ? "streaming" : "ready", streaming: liveMessages.length > 0, sessionId: key } };
+        liveMessages, state: states.get(key) || { status: liveMessages.length ? "streaming" : "ready", streaming: liveMessages.length > 0, sessionId: key, supportsImages: scenario.images?.[key] ?? false } };
     },
-    chatSend: async (text, _images, id, backend) => {
-      sends.push({ text, id, backend });
-      states.set(active, { status: "streaming", streaming: true, sessionId: active });
+    chatSend: async (text, images, id, backend) => {
+      if (scenario.sendError) throw new Error(scenario.sendError);
+      sends.push({ text, id, backend, ...(images?.length ? { images } : {}) });
+      states.set(active, { status: "streaming", streaming: true, sessionId: active, supportsImages: scenario.images?.[active] ?? false });
       snapshots.set(active, [
         { id: `user-${active}`, kind: "user", text },
         { id: `answer-${active}`, kind: "assistant", streaming: true, blocks: [{ type: "text", text: `后台回复 ${active}` }] },
@@ -60,7 +131,7 @@ function setup(gate?: Promise<void>) {
     chatPoll: async (since) => { polls.push(since); return { cursor: 5000, skipped: false, events: [], models: [],
       state: states.get(active) || { status: snapshots.get(active)?.length ? "streaming" : "ready", streaming: !!snapshots.get(active)?.length, sessionId: active } }; },
     chatSync: async () => ({ state: states.get(active) || { status: "ready", streaming: false, sessionId: active } }),
-    chatRuntimes: async () => ({ runtimes: [], acpRuntime: listedAcp }),
+    chatRuntimes: async () => ({ runtimes: [], acpRuntimes: listedAcp ? [listedAcp] : [] }),
     chatClose: async (target) => { closes.push(target); return { ok: true }; },
   };
   const wb = createWorkbench(api);

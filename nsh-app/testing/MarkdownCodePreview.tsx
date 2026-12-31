@@ -2,7 +2,9 @@ import { mount, setColorScheme, signal, Text, View } from "nsh";
 import { Timeline } from "../ui/Timeline";
 import { BRIGHT_WHITE, DARK } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
+import { applyLanguage } from "../ui/i18n";
 
+applyLanguage("zh-CN");
 const wb = createWorkbench();
 const dark = signal(false);
 const command = [

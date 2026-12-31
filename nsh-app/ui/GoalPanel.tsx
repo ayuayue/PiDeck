@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { dialogAnimation } from "./plugins/motion";
 import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input } from "nsh/base";
@@ -171,8 +172,8 @@ function CompactActionButton(props: {
     <View
       role="button"
       accessible
-      accessibilityLabel={props.accessibilityLabel ?? props.label ?? props.tooltip}
-      tooltip={props.tooltip ? tip(p, props.tooltip) : undefined}
+      accessibilityLabel={tr(props.accessibilityLabel ?? props.label ?? props.tooltip ?? '')}
+      tooltip={props.tooltip ? tip(p, tr(props.tooltip)) : undefined}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
@@ -206,7 +207,7 @@ function CompactActionButton(props: {
             fontFamily: FONT_SANS,
           }}
         >
-          {props.label}
+          {tr(props.label ?? '')}
         </Text>
       </If>
     </View>
@@ -223,7 +224,7 @@ export function GoalSessionBadge(props: { goal: SessionGoal; p: Palette; compact
     const goal = props.goal;
     const progress = computeGoalProgress(goal);
     return [
-      `目标：${goal.goal}`,
+      tr('目标：%{goal}', { goal: goal.goal }),
       goalStatusLabel(goal.status),
       progress.stepLabel || progress.turnLabel,
     ]
@@ -378,7 +379,7 @@ export function GoalBanner(props: {
               <View
                 role="button"
                 accessible
-                accessibilityLabel="切换目标详情"
+                accessibilityLabel={tr("切换目标详情")}
                 onPress={() => expanded.set(!expanded())}
                 style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.tight }}
               >
@@ -455,9 +456,9 @@ export function GoalBanner(props: {
                     <CompactActionButton
                       p={p}
                       icon={Pause}
-                      label="暂停"
-                      tooltip="暂停自动推进"
-                      accessibilityLabel="暂停目标"
+                      label={tr("暂停")}
+                      tooltip={tr("暂停自动推进")}
+                      accessibilityLabel={tr("暂停目标")}
                       disabled={props.disabled}
                       onPress={() => void wb.pauseGoal()}
                     />
@@ -468,9 +469,9 @@ export function GoalBanner(props: {
                     <CompactActionButton
                       p={p}
                       icon={Play}
-                      label="继续"
+                      label={tr("继续")}
                       tooltip={status() === "blocked" ? "忽略阻塞并继续推进" : "恢复目标推进"}
-                      accessibilityLabel="继续目标"
+                      accessibilityLabel={tr("继续目标")}
                       tone="brand"
                       disabled={props.disabled}
                       onPress={() => void wb.resumeGoal()}
@@ -482,9 +483,9 @@ export function GoalBanner(props: {
                     <CompactActionButton
                       p={p}
                       icon={Play}
-                      label="+5 轮"
-                      tooltip="追加 5 轮上限并继续推进"
-                      accessibilityLabel="追加5轮并继续"
+                      label={tr("+5 轮")}
+                      tooltip={tr("追加 5 轮上限并继续推进")}
+                      accessibilityLabel={tr("追加5轮并继续")}
                       tone="brand"
                       disabled={props.disabled}
                       onPress={() => void wb.resumeGoal(5)}
@@ -496,8 +497,8 @@ export function GoalBanner(props: {
                     <CompactActionButton
                       p={p}
                       icon={Check}
-                      tooltip="标记目标已完成并结束"
-                      accessibilityLabel="标记目标已完成"
+                      tooltip={tr("标记目标已完成并结束")}
+                      accessibilityLabel={tr("标记目标已完成")}
                       tone="success"
                       disabled={props.disabled}
                       onPress={() => void wb.completeGoal()}
@@ -509,8 +510,8 @@ export function GoalBanner(props: {
                     <CompactActionButton
                       p={p}
                       icon={RotateCcw}
-                      tooltip="重置轮数与步骤并重新开始"
-                      accessibilityLabel="重新开始目标"
+                      tooltip={tr("重置轮数与步骤并重新开始")}
+                      accessibilityLabel={tr("重新开始目标")}
                       disabled={props.disabled}
                       onPress={() => void wb.restartGoal()}
                     />
@@ -521,8 +522,8 @@ export function GoalBanner(props: {
                   icon={Pencil}
                   size={24}
                   iconSize={12}
-                  tooltip="编辑目标与步骤"
-                  accessibilityLabel="编辑目标"
+                  tooltip={tr("编辑目标与步骤")}
+                  accessibilityLabel={tr("编辑目标")}
                   onPress={() => wb.openGoalDialog("edit")}
                 />
                 <IconButton
@@ -539,8 +540,8 @@ export function GoalBanner(props: {
                   icon={X}
                   size={24}
                   iconSize={12}
-                  tooltip="清除当前目标"
-                  accessibilityLabel="清除目标"
+                  tooltip={tr("清除当前目标")}
+                  accessibilityLabel={tr("清除目标")}
                   onPress={() => void wb.clearGoal()}
                 />
               </View>
@@ -585,10 +586,10 @@ export function GoalBanner(props: {
                   <Icon icon={CircleAlert} size={13} style={{ color: p.warning, flexShrink: 0 }} />
                   <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                     <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 500, color: p.warning }}>
-                      {goal().blockedReason || "助手需要你的进一步说明或决策"}
+                      {goal().blockedReason || tr("助手需要你的进一步说明或决策")}
                     </Text>
                     <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.slate }}>
-                      直接在下方回复即可自动恢复推进，或点击右上角「继续」重试。
+                      {tr('直接在下方回复即可自动恢复推进，或点击右上角「继续」重试。')}
                     </Text>
                   </View>
                 </View>
@@ -621,7 +622,7 @@ export function GoalBanner(props: {
                       numberOfLines: expanded() ? 0 : 2,
                     }}
                   >
-                    {goal().completionSummary || "目标已完成，自动推进已结束。"}
+                    {goal().completionSummary || tr("目标已完成，自动推进已结束。")}
                   </Text>
                 </View>
               )}
@@ -643,7 +644,7 @@ export function GoalBanner(props: {
                 >
                   <Icon icon={Flag} size={13} style={{ color: p.warning, flexShrink: 0 }} />
                   <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.caption, lineHeight: 16, color: p.warning }}>
-                    已达到最大轮数上限（{goal().turns}/{goal().maxTurns} 轮），已自动暂停。可点击「+5 轮」继续或手动标记完成。
+                    {tr('已达到最大轮数上限（%{turns}/%{max} 轮），已自动暂停。可点击「+5 轮」继续或手动标记完成。', { turns: goal().turns, max: goal().maxTurns })}
                   </Text>
                 </View>
               )}
@@ -679,7 +680,7 @@ export function GoalBanner(props: {
                       numberOfLines: 1,
                     }}
                   >
-                    最新进展：{goal().progressNote}
+                    {tr('最新进展：%{note}', { note: goal().progressNote ?? '' })}
                   </Text>
                   <Text
                     style={{
@@ -719,14 +720,14 @@ export function GoalBanner(props: {
                     <If when={!!goal().criteria}>
                       {() => (
                         <Text style={{ fontSize: TYPE.micro, lineHeight: 16, color: p.slate }}>
-                          验收标准：{goal().criteria}
+                          {tr('验收标准：%{criteria}', { criteria: goal().criteria ?? '' })}
                         </Text>
                       )}
                     </If>
                     <If when={!!goal().progressNote}>
                       {() => (
                         <Text style={{ fontSize: TYPE.micro, lineHeight: 16, color: p.graphite }}>
-                          当前进展：{goal().progressNote}
+                          {tr('当前进展：%{note}', { note: goal().progressNote ?? '' })}
                         </Text>
                       )}
                     </If>
@@ -738,8 +739,7 @@ export function GoalBanner(props: {
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Icon icon={ListTodo} size={12} style={{ color: p.graphite }} />
                         <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, color: p.slate }}>
-                          步骤进度
-                        </Text>
+                          {tr('步骤进度')}                        </Text>
                         <If when={progress().totalSteps > 0}>
                           {() => (
                             <Text
@@ -780,7 +780,7 @@ export function GoalBanner(props: {
                                   <View
                                     role="button"
                                     accessible
-                                    accessibilityLabel={`${getStep().done ? "取消完成" : "标记完成"}步骤 ${getStep().text}`}
+                                    accessibilityLabel={tr(getStep().done ? '取消完成步骤 %{step}' : '标记完成步骤 %{step}', { step: getStep().text })}
                                     onPress={() => wb.toggleGoalStep(getStep().id)}
                                     style={{
                                       width: 16,
@@ -802,7 +802,7 @@ export function GoalBanner(props: {
                                   <View
                                     role="button"
                                     accessible
-                                    accessibilityLabel={`切换步骤 ${getStep().text}`}
+                                    accessibilityLabel={tr('切换步骤 %{step}', { step: getStep().text })}
                                     onPress={() => wb.toggleGoalStep(getStep().id)}
                                     style={{ flex: 1, minWidth: 0 }}
                                   >
@@ -822,8 +822,8 @@ export function GoalBanner(props: {
                                     icon={Trash2}
                                     size={20}
                                     iconSize={11}
-                                    tooltip="移除步骤"
-                                    accessibilityLabel={`移除步骤 ${getStep().text}`}
+                                    tooltip={tr("移除步骤")}
+                                    accessibilityLabel={tr('移除步骤 %{step}', { step: getStep().text })}
                                     onPress={() => wb.removeGoalStep(getStep().id)}
                                   />
                                 </View>
@@ -838,8 +838,8 @@ export function GoalBanner(props: {
                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                       <Input
                         value={newStepText()}
-                        placeholder="添加新步骤，回车确认…"
-                        accessibilityLabel="添加新目标步骤"
+                        placeholder={tr("添加新步骤，回车确认…")}
+                        accessibilityLabel={tr("添加新目标步骤")}
                         onChange={({ value }) => newStepText.set(value)}
                         onSubmit={submitNewStep}
                         style={{
@@ -861,8 +861,8 @@ export function GoalBanner(props: {
                       <CompactActionButton
                         p={p}
                         icon={Plus}
-                        label="添加"
-                        accessibilityLabel="确认添加步骤"
+                        label={tr("添加")}
+                        accessibilityLabel={tr("确认添加步骤")}
                         disabled={!newStepText().trim()}
                         onPress={submitNewStep}
                       />
@@ -876,7 +876,7 @@ export function GoalBanner(props: {
                         <View
                           role="button"
                           accessible
-                          accessibilityLabel={historyOpen() ? "收起执行记录" : "查看执行记录"}
+                          accessibilityLabel={tr(historyOpen() ? "收起执行记录" : "查看执行记录")}
                           onPress={() => historyOpen.set(!historyOpen())}
                           style={{
                             flexDirection: "row",
@@ -888,7 +888,7 @@ export function GoalBanner(props: {
                         >
                           <Icon icon={History} size={11.5} style={{ color: p.graphite }} />
                           <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.graphite, fontWeight: 500 }}>
-                            执行记录（{goal().history.length}）
+                            {tr('执行记录（%{count}）', { count: goal().history.length })}
                           </Text>
                           <Icon
                             icon={historyOpen() ? ChevronUp : ChevronDown}
@@ -932,7 +932,7 @@ export function GoalBanner(props: {
                                           flexShrink: 0,
                                         }}
                                       >
-                                        [{historyKindLabel(getEntry().kind)}]
+                                        [{tr(historyKindLabel(getEntry().kind))}]
                                       </Text>
                                       <Text
                                         style={{
@@ -1017,7 +1017,7 @@ function DialogButton(props: {
       role="button"
       focusable
       accessible
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityLabel={tr(props.accessibilityLabel ?? props.label)}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
@@ -1038,7 +1038,7 @@ function DialogButton(props: {
       }}
     >
       <Text style={{ fontSize: 12.5, lineHeight: 16, fontWeight: 600, color: fg, fontFamily: FONT_SANS }}>
-        {props.label}
+        {tr(props.label)}
       </Text>
     </View>
   );
@@ -1068,7 +1068,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
   const submit = async () => {
     const cleanGoal = goalText().trim();
     if (!cleanGoal) {
-      error.set("请先输入清晰的目标描述");
+      error.set(tr("请先输入清晰的目标描述"));
       return;
     }
     error.set("");
@@ -1105,7 +1105,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel={isEdit ? "编辑目标模式" : "开启目标模式"}
+      accessibilityLabel={tr(isEdit ? "编辑目标模式" : "开启目标模式")}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 540)}
       onCancel={close}
@@ -1144,27 +1144,26 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
             <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
-              {isEdit ? "编辑目标" : "开启目标模式"}
+              {tr(isEdit ? "编辑目标" : "开启目标模式")}
             </Text>
             <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-              设置目标与验收标准后，助手将自动推进、汇报进度，并在完成时自动结束
+              {tr('设置目标与验收标准后，助手将自动推进、汇报进度，并在完成时自动结束')}
             </Text>
           </View>
-          <IconButton p={p} icon={X} size={26} iconSize={13} tooltip="关闭" onPress={close} />
+          <IconButton p={p} icon={X} size={26} iconSize={13} tooltip={tr("关闭")} onPress={close} />
         </View>
 
         {/* 表单主体 */}
         <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.block }}>
           <View style={{ gap: GAP.tight }}>
             <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.ink }}>
-              目标描述 *
-            </Text>
+              {tr('目标描述 *')}            </Text>
             <Input
               multiline
               autoFocus
               value={goalText()}
-              placeholder="例如：排查并修复登录态过期问题，补充回归测试并确认全部测试通过"
-              accessibilityLabel="目标描述"
+              placeholder={tr("例如：排查并修复登录态过期问题，补充回归测试并确认全部测试通过")}
+              accessibilityLabel={tr("目标描述")}
               onChange={({ value }) => {
                 goalText.set(value);
                 if (error()) error.set("");
@@ -1175,13 +1174,12 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
 
           <View style={{ gap: GAP.tight }}>
             <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.ink }}>
-              验收标准（可选）
-            </Text>
+              {tr('验收标准（可选）')}            </Text>
             <Input
               multiline
               value={criteriaText()}
-              placeholder="例如：类型检查零错误、单测全绿、不引入无关改动"
-              accessibilityLabel="验收标准"
+              placeholder={tr("例如：类型检查零错误、单测全绿、不引入无关改动")}
+              accessibilityLabel={tr("验收标准")}
               onChange={({ value }) => criteriaText.set(value)}
               style={fieldInputStyle(p, 56)}
             />
@@ -1190,17 +1188,16 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
           <View style={{ gap: GAP.tight }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.ink }}>
-                步骤清单（可选，每行一步）
-              </Text>
+                {tr('步骤清单（可选，每行一步）')}              </Text>
               <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.mist }}>
-                支持 [x] 标记已完成；留空将由助手自动拆解
+                {tr('支持 [x] 标记已完成；留空将由助手自动拆解')}
               </Text>
             </View>
             <Input
               multiline
               value={stepsText()}
-              placeholder={"定位根因\n实现修复方案\n运行验证并确认通过"}
-              accessibilityLabel="目标步骤清单"
+              placeholder={tr("定位根因\n实现修复方案\n运行验证并确认通过")}
+              accessibilityLabel={tr("目标步骤清单")}
               onChange={({ value }) => stepsText.set(value)}
               style={{ ...fieldInputStyle(p, 74), fontFamily: FONT_MONO, fontSize: 12 }}
             />
@@ -1210,10 +1207,9 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
           <View style={{ gap: GAP.related }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.ink }}>
-                自动推进轮数上限
-              </Text>
+                {tr('自动推进轮数上限')}              </Text>
               <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.mist }}>
-                触达上限后自动暂停，可随时追加轮数
+                {tr('触达上限后自动暂停，可随时追加轮数')}
               </Text>
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexWrap: "wrap" }}>
@@ -1221,12 +1217,12 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
                 {(getPreset) => {
                   const preset = getPreset();
                   const selected = () => maxTurns() === preset;
-                  const label = preset === 0 ? "不限" : `${preset} 轮`;
+                  const label = () => preset === 0 ? tr("不限") : tr('%{count} 轮', { count: preset });
                   return (
                     <View
                       role="button"
                       accessible
-                      accessibilityLabel={`轮数上限 ${label}`}
+                      accessibilityLabel={tr('轮数上限 %{label}', { label: label() })}
                       onPress={() => maxTurns.set(preset)}
                       style={{
                         height: 28,
@@ -1255,7 +1251,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
                           numberOfLines: 1,
                         }}
                       >
-                        {label}
+                        {label()}
                       </Text>
                     </View>
                   );
@@ -1269,7 +1265,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
               <View
                 role="button"
                 accessible
-                accessibilityLabel="先保存为暂停状态"
+                accessibilityLabel={tr("先保存为暂停状态")}
                 onPress={() => startPaused.set(!startPaused())}
                 style={{
                   flexDirection: "row",
@@ -1297,7 +1293,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
                   </If>
                 </View>
                 <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.slate }}>
-                  先保存为暂停状态，稍后手动开始推进
+                  {tr('先保存为暂停状态，稍后手动开始推进')}
                 </Text>
               </View>
             )}
@@ -1330,7 +1326,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
               {() => (
                 <DialogButton
                   p={p}
-                  label="清除目标"
+                  label={tr("清除目标")}
                   danger
                   disabled={saving()}
                   onPress={() => {
@@ -1342,7 +1338,7 @@ export function GoalDialog(props: { wb: Workbench; p: Palette }) {
             </If>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-            <DialogButton p={p} label="取消" disabled={saving()} onPress={close} />
+            <DialogButton p={p} label={tr("取消")} disabled={saving()} onPress={close} />
             <DialogButton
               p={p}
               label={isEdit ? "保存修改" : startPaused() ? "保存为暂停" : "开始推进"}

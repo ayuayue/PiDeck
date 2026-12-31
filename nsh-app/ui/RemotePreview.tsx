@@ -6,6 +6,9 @@ import { createRemoteApi, REMOTE_GRANTS, type RemoteStatus } from "./remoteApi";
 import { SettingsModal } from "./SettingsModal";
 import { BRIGHT_WHITE, DARK } from "./theme";
 import { createWorkbench } from "./workbench";
+import { applyLanguage } from "./i18n";
+
+applyLanguage("zh-CN");
 
 // 本地生成的 example.test PNG，不加载外部图片。
 const qr = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJQAAACUCAAAAABQV18IAAACxUlEQVR4Ac3BQY7kRhAEMEZC//9y+FAHQaNu73rgQ5KpfcZCY6Gx0FhoLDQWGguNhcZCY6Gx0FhoLDQWGgtdfojv6gjqFrc64lbEd/U0FhoLjYUuH9RbPAX1FhT1Vm/xNhYaC42FLl/ErW5BEUccRVBPQd3iVp+NhcZCY6HLL9WtiFtQvzcWGguNhS6/FEcdRRDUEb8zFhoLjYUuX9R38VkdcdRb/dlYaCw0Frp8EP+uCIqgCIqgiCOoI/7OWGgsNBa6/FD/jyJu9ffGQmOhsVDqKSjirW5x1FMcRVBHvNVnY6Gx0Fjo8kFQR1BPcYuneoujCOoW1NNYaCw0Fko9BUUcRRx1xFFHPNUtKOKoPxsLjYXGQpcf6ijiVsRRb0VQR1BHHHUERVBvY6Gx0Fjo8kNQtziCIo44iiJucavPgvpsLDQWGgulPoujbnGrI6gj/k7dgnoaC42FxkKpP4unOuKop6DegiKO+mwsNBYaC11+CIqgCOoI6oinoAjqFtRRBHUE9TYWGguNhVKfxVHEUQR1xFFPcatbUMRRn42FxkJjodRTUAT1WVBHPNURtyJuRVAE9TQWGguNhS5f1FNQR92KeIqjjviu3sZCY6Gx0OWLeCqCOuKoo4ij3oq4FUG9jYXGQmOhy78o4oinIgiKeAqKOOIpjqCexkJjobFQ6r8JiqCe4qgjjrrFWz2NhcZCY6HLD/FdUQRFHHWrI56CeqrPxkJjobHQ5YN6iyOoo25BEdRb3eoW1NNYaCw0Frp8Ebd6Coo4iiKeiiDe4rux0FhoLHT5hTqKIJ6CIqi3OOqzsdBYaCx0+YWgCIq41RFHfBfU21hoLDQWunxRnxXxVEcQ1FHEUUccRXw2FhoLjYUuH8R3QRG3OOopqFscRVCfjYXGQmOh1D5jobHQWGgsNBYaC42FxkJjobHQWGgsNBYaC42F/gFJt7RCf/BrhQAAAABJRU5ErkJggg==";

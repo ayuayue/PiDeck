@@ -20,6 +20,9 @@ import {
   type AssistantTurnEntry,
   type ProcessGroupSegment,
 } from "./ui/timelineModel";
+import { applyLanguage } from "./ui/i18n";
+
+applyLanguage("zh-CN");
 
 const sampleModels: ModelInfo[] = [
   { provider: "deepseek", id: "deepseek-v4", name: "DeepSeek V4", reasoning: true },

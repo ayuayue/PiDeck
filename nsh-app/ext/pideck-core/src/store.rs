@@ -589,7 +589,7 @@ fn collect_selected_sessions(
             }
             if view.backend == "acp" && !view.acp_tool_id.is_empty() {
                 view.acp_resumable = desktop && cwd.is_some() && nsh_settings.acp_enabled
-                    && nsh_settings.acp_tool(&view.acp_tool_id).is_some_and(|t| t.enabled && t.protocol == "acp");
+                    && nsh_settings.acp_tool(&view.acp_tool_id).is_some_and(|t| t.enabled && settings::supports_chat_protocol(&t.protocol));
                 if let Some(name) = acp_tool_names.get(&view.acp_tool_id) {
                     if view.provider.is_empty() || view.provider.eq_ignore_ascii_case("acp") {
                         view.provider = name.clone();
@@ -1293,6 +1293,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "models.catalog" => Ok(catalog::catalog(state_dir).to_string()),
         "models.sync" => Ok(catalog::sync(state_dir).to_string()),
+        "models.auth" => Ok(chat::pi_auth::dispatch(state_dir, &payload)?.to_string()),
         "models.config.get" => Ok(model_config::get(state_dir).to_string()),
         "models.config.saveProvider" => Ok(model_config::save_provider(state_dir, &payload)?.to_string()),
         "models.config.deleteProvider" => Ok(model_config::delete_provider(state_dir, &payload)?.to_string()),
@@ -1514,8 +1515,14 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 None => history::ImageTarget::User(payload["messageId"].as_str().unwrap_or_default()),
             };
             let session = find_session_any(root, state_dir, session_id)?;
+            if session.backend == "acp" && !session.archive_path.trim().is_empty() {
+                let history::ImageTarget::User(message_id) = target else {
+                    return Err("ACP 归档仅支持查看用户消息图片".into());
+                };
+                return Ok(Value::Array(history::read_acp_message_images(&session.archive_path, message_id)?).to_string());
+            }
             if session.backend != "pi" || session.file_path.trim().is_empty() {
-                return Err("仅支持查看本地 pi 会话图片".into());
+                return Err("仅支持查看本地 pi 或 ACP 会话图片".into());
             }
             Ok(Value::Array(history::read_message_images(&session.file_path, target)?).to_string())
         }
@@ -1903,9 +1910,6 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 return Ok(chat::send(&payload)?.to_string());
             }
             if payload["backend"] == "acp" || current_chat_backend() == "acp" {
-                if payload.get("images").is_some() {
-                    return Err("当前 ACP 会话暂不支持图片".into());
-                }
                 Ok(acp::send(&payload)?.to_string())
             } else {
                 Ok(chat::send(&payload)?.to_string())
@@ -2096,6 +2100,10 @@ mod tests {
         assert_eq!(dispatch_in(&root, &state, "chat.abort", &abort.to_string()).unwrap_err(), "原 ACP 会话已关闭，请重新打开");
         body["runtimeId"] = json!(u64::MAX);
         assert_eq!(send(&body), format!("运行时 {} 已关闭", u64::MAX));
+        // ACP 图片必须交给 acp::send 按握手能力判断，不能被路由层旧拦截拒绝。
+        let acp_images = json!({"backend":"acp", "runtimeId":u64::MAX, "message":"看图",
+            "images":[{"type":"image", "mimeType":"image/png", "data":"AAAA"}]});
+        assert_eq!(send(&acp_images), "原 ACP 会话已关闭，请重新打开");
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -12,6 +12,8 @@ import {
 import { acpProvider } from "./ui/BackendPicker";
 import { acpBadgeLabel, buildSessionTree } from "./ui/Sidebar";
 import { DEFAULT_THEME, THEME_OPTIONS, normalizeThemeId, paletteFor } from "./ui/theme";
+import { TABS_PLUGIN } from "./ui/plugins/registry";
+import { draftTabId } from "./ui/sessionTabs";
 import { createWorkbench, type Workbench } from "./ui/workbench";
 
 function deferred<T>() {
@@ -181,6 +183,160 @@ async function bootWorkbench(wb: Workbench) {
   await new Promise((resolve) => setTimeout(resolve, 15));
 }
 
+test("设置分类在新工作台恢复，失效分类回退，迟到的读取不覆盖用户选择", async () => {
+  let saved = "removed";
+  const api = makeBaseApi({
+    settingsGet: async () => ({ ...baseSettings, settings: { ...baseSettings.settings, lastSettingsCategory: saved } }),
+    settingsUpdate: async (patch) => {
+      saved = String(patch.lastSettingsCategory);
+      return { ok: true, settings: {} };
+    },
+  });
+  const first = createWorkbench(api);
+  await first.reloadSettings();
+  expect(first.settingsCategory()).toBe("general");
+  first.openSettings("memory");
+  await Promise.resolve();
+  const next = createWorkbench(api);
+  await next.reloadSettings();
+  next.openSettings();
+  expect(next.settingsCategory()).toBe("memory");
+
+  const early = createWorkbench(api);
+  const loading = early.reloadSettings();
+  early.openSettings("general");
+  await loading;
+  expect(early.settingsCategory()).toBe("general");
+  expect(saved).toBe("general");
+});
+
+test("标签打开插件：固定默认、跨项目预览替换、保留与输入提升、切换配置不复活预览", async () => {
+  const wb = createWorkbench(makeBaseApi({ settingsUpdate: async () => ({ ok: true, settings: {} }) }));
+  try {
+    await bootWorkbench(wb);
+    const visit = (id: string, projectId = "p1") => wb.openSession(makeSession(id, projectId));
+    visit("a1");
+    visit("b1", "p2");
+    expect(wb.sessionTabIds()).toEqual(["a1", "b1"]);
+    expect(wb.previewSessionTabId()).toBeNull();
+    wb.closeAllSessionTabs();
+    wb.plugins.configure(TABS_PLUGIN, true, "preview");
+    visit("a1");
+    expect(wb.previewSessionTabId()).toBe("a1");
+    visit("b1", "p2");
+    expect(wb.sessionTabIds()).toEqual(["b1"]);
+    expect(wb.previewSessionTabId()).toBe("b1");
+    wb.keepSessionTab("b1");
+    visit("a1");
+    expect(wb.sessionTabIds()).toEqual(["b1", "a1"]);
+    wb.togglePinSessionTab("a1");
+    expect(wb.previewSessionTabId()).toBeNull();
+    visit("a2");
+    wb.draft.set("保留输入草稿");
+    wb.warmupEngine();
+    expect(wb.previewSessionTabId()).toBeNull();
+    visit("b2", "p2");
+    expect(wb.sessionTabIds()).toContain("a2");
+    expect(wb.previewSessionTabId()).toBe("b2");
+    wb.plugins.configure(TABS_PLUGIN, false);
+    expect(wb.previewSessionTabId()).toBeNull();
+    wb.plugins.configure(TABS_PLUGIN, true);
+    expect(wb.previewSessionTabId()).toBeNull();
+    visit("b3", "p2");
+    expect(wb.sessionTabIds()).toContain("b2");
+    wb.closeSessionTab("b3");
+    expect(wb.previewSessionTabId()).toBeNull();
+    expect(wb.pinnedSessionTabIds()).toEqual(["a1"]);
+  } finally {
+    wb.closeAllSessionTabs();
+    wb.goHome();
+  }
+});
+
+test("按状态批量关闭：保护固定、后台运行/启动及 ACP 标签，未启动与空闲 Agent 区分", async () => {
+  const closed: Array<{ runtimeId?: number; onlyIfIdle?: boolean } | undefined> = [];
+  const wb = createWorkbench(makeBaseApi({
+    chatRuntimes: async () => ({ runtimes: [], acpRuntimes: [{
+      runtimeId: 90, backend: "acp", projectId: "p1", sessionId: "acp", alive: true,
+      status: "streaming", streaming: true,
+    }] }),
+    chatClose: async (target) => { closed.push(target); return { ok: true }; },
+  }));
+  try {
+    await bootWorkbench(wb);
+    const ids = ["pinned", "running", "starting", "idle", "cold", "dead", "acp"];
+    wb.selectProject("p1");
+    wb.sessions.set(ids.map((id) => makeSession(id, "p1", id === "acp" ? { backend: "acp" } : {})));
+    wb.openSession(makeSession("pinned"));
+    wb.sessionTabIds.set([...ids, draftTabId("p2")]);
+    wb.pinnedSessionTabIds.set(["pinned"]);
+    wb.runtimes.set([
+      { runtimeId: 11, backend: "pi", projectId: "p1", sessionId: "running", status: "streaming", streaming: true },
+      { runtimeId: 12, backend: "pi", projectId: "p1", sessionId: "starting", status: "starting", streaming: false },
+      { runtimeId: 13, backend: "pi", projectId: "p1", sessionId: "idle", status: "ready", streaming: false },
+      { runtimeId: 14, backend: "pi", projectId: "p1", sessionId: "dead", status: "stopped", alive: false, streaming: false },
+    ]);
+    expect(wb.closableSessionTabIds("unstarted")).toEqual(["cold", "dead", draftTabId("p2")]);
+    wb.closeSessionTabsByState("unstarted");
+    expect(wb.sessionTabIds()).toEqual(["pinned", "running", "starting", "idle", "acp"]);
+    expect(wb.closableSessionTabIds("idle")).toEqual(["idle"]);
+    // 菜单打开后变为运行中时，执行动作重新核对，不关闭新启动的标签。
+    wb.runtimes.set(wb.runtimes().map((rt) => rt.sessionId === "idle" ? { ...rt, streaming: true } : rt));
+    wb.closeSessionTabsByState("idle");
+    expect(wb.sessionTabIds()).toContain("idle");
+    wb.runtimes.set(wb.runtimes().map((rt) => rt.sessionId === "idle" ? { ...rt, streaming: false } : rt));
+    wb.closeSessionTabsByState("idle");
+    expect(wb.sessionTabIds()).toEqual(["pinned", "running", "starting", "acp"]);
+    expect(wb.pinnedSessionTabIds()).toEqual(["pinned"]);
+    expect(closed.some((target) => target?.runtimeId === 13 && target.onlyIfIdle === true)).toBe(true);
+    expect(closed.some((target) => [11, 12, 90].includes(target?.runtimeId ?? -1))).toBe(false);
+  } finally {
+    wb.goHome();
+  }
+});
+
+test("后台预热草稿仍属于已启动标签，非运行中关闭时只回收其空闲运行时", async () => {
+  const closed: number[] = [];
+  const wb = createWorkbench(makeBaseApi({ chatClose: async (target) => {
+    if (target?.onlyIfIdle && target.runtimeId) closed.push(target.runtimeId);
+    return { ok: true };
+  } }));
+  try {
+    await bootWorkbench(wb);
+    await wb.startNewSessionFor("p1");
+    wb.draft.set("未发送的草稿");
+    wb.runtimes.set([{ runtimeId: 31, backend: "pi", projectId: "p1", key: "pi:p1:__new__:31",
+      sessionId: "not-yet-indexed", sessionFile: "warmup.jsonl", alive: true, status: "ready", streaming: false }]);
+    wb.openSession(makeSession("b1", "p2"));
+    expect(wb.closableSessionTabIds("unstarted")).not.toContain(draftTabId("p1"));
+    expect(wb.closableSessionTabIds("idle")).toContain(draftTabId("p1"));
+    wb.closeSessionTabsByState("idle");
+    expect(closed).toContain(31);
+    await wb.startNewSessionFor("p1");
+    expect(wb.draft()).toBe("未发送的草稿");
+  } finally { wb.goHome(); }
+});
+
+test("批量关闭保留当前启动中的标签，关闭最后一个未启动标签后回到首页且保留草稿", async () => {
+  const wb = createWorkbench(makeBaseApi());
+  try {
+    await bootWorkbench(wb);
+    wb.openSession(makeSession("a1"));
+    wb.chat.preparing.set(true);
+    expect(wb.closableSessionTabIds("idle")).toEqual([]);
+    expect(wb.closableSessionTabIds("unstarted")).toEqual([]);
+    wb.chat.preparing.set(false);
+    wb.draft.set("下次继续");
+    wb.closeSessionTabsByState("unstarted");
+    expect(wb.sessionTabIds()).toEqual([]);
+    expect(wb.view()).toBe("home");
+    wb.openSession(makeSession("a1"));
+    expect(wb.draft()).toBe("下次继续");
+  } finally {
+    wb.goHome();
+  }
+});
+
 test("侧栏项目展开与选中状态记忆：启动时恢复上次打开的项目而非默认第一个，变更时自动持久化", async () => {
   const savedStates: Array<{ selectedProjectId?: string | null; expandedProjectIds?: string[] }> = [];
   const loadedProjects: string[] = [];
@@ -343,6 +499,10 @@ test("ACP 等待启动只发一次，确认后立即显示增量，首轮归档�
       return { ...emptyPoll, reused, engineId: 9, cursor: events.length, state: { ...state, streaming: reused && !settled } };
     },
     chatSync: async () => ({ state }),
+    chatRuntimes: async () => ({ runtimes: [], acpRuntimes: [{
+      runtimeId: 9, backend: "acp", projectId: "p1", sessionId: state.sessionId,
+      alive: true, status: "ready", streaming: false, updatedAt: 1,
+    }] }),
     chatSend: async (text) => {
       sent.push(text);
       events.push({ kind: "agent_start" }, { kind: "assistant_start", id: "answer" }, { kind: "text_delta", delta: "已收到" });
@@ -365,6 +525,8 @@ test("ACP 等待启动只发一次，确认后立即显示增量，首轮归档�
     expect(wb.chat.preparing()).toBe(false);
     expect(wb.timeline()[1]?.blocks).toEqual([{ type: "text", text: "已收到" }]);
     wb.selectSession("a1");
+    // 后台快照仍为发送前的 ready，也不能将已提交的 ACP 轮次误判为空闲。
+    expect(wb.closableSessionTabIds("idle")).not.toContain(state.sessionId);
     events.push({ kind: "text_delta", delta: "！" }, { kind: "settled" });
     settled = true;
     wb.activateSessionTab(state.sessionId);

@@ -2,6 +2,9 @@ import { colorScheme, keymap, mount, signal, Text, View } from "nsh";
 import { ModelDropdown, modelFavoriteKey } from "../ui/ComposerPickers";
 import { BRIGHT_WHITE, DARK } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
+import { applyLanguage } from "../ui/i18n";
+
+applyLanguage("zh-CN");
 
 const acp = signal(false);
 const wb = { ...createWorkbench(), usesAcp: acp };

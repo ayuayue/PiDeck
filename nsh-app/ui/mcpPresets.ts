@@ -1,3 +1,6 @@
+import { tr } from './i18n';
+import { ResourceMessageError } from './i18n/resources';
+
 // 对齐 Electron src/renderer/src/config/mcpServiceCatalog.ts 的第三方服务；NSH 独立打包，不依赖 renderer。
 export const categories = { dev: "开发", work: "协作", maps: "出行", search: "搜索", data: "商业数据", design: "设计" } as const;
 export type Field = { label: string; kind: "header" | "bearer" | "args" | "env" | "url-query"; key: string; optional?: boolean };
@@ -197,11 +200,11 @@ export function buildServer(preset: Preset, values: string[]) {
   preset.fields?.forEach(({ label, kind, key, optional }, i) => {
     const value = values[i]?.trim();
     if (!value) {
-      if (!optional) throw new Error("请填写 " + label);
+      if (!optional) throw new ResourceMessageError(() => tr("请填写 %{label}", { label: tr(label) }));
       return;
     }
     // Pi 会执行以 ! 开头的请求头或环境变量；凭证表单只接受值。
-    if (value.startsWith("!") || /[\r\n\0]/.test(value)) throw new Error("请填写单行凭证，不支持命令表达式");
+    if (value.startsWith("!") || /[\r\n\0]/.test(value)) throw new ResourceMessageError(() => tr("请填写单行凭证，不支持命令表达式"));
     switch (kind) {
       case "env": server.env = { ...server.env, [key]: value }; break;
       case "args": server.args = [...(server.args ?? []), key, value]; break;

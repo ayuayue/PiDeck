@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { cleanup, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Check, Copy, RefreshCw } from "nsh-icon-lucide";
 import { Icon } from "../icon";
@@ -6,19 +7,19 @@ import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type
 import type { Workbench } from "../workbench";
 import { preference, type Plugin } from "./registry";
 
-const PLUGIN_TEMPLATE = `{
+const pluginTemplate = () => `{
   "apiVersion": 1,
   "id": "custom.ocean",
-  "name": "深海主题",
-  "description": "使用蓝色强调色，可选开发标记或静态标签。",
+  "name": ${JSON.stringify(tr("深海主题"))},
+  "description": ${JSON.stringify(tr("使用蓝色强调色，可选开发标记或静态标签。"))},
   "choices": [
     {
-      "id": "ocean", "label": "深海蓝",
+      "id": "ocean", "label": ${JSON.stringify(tr("深海蓝"))},
       "colors": { "brand": "#2563EB", "onBrand": "#FFFFFF" },
       "titleBadge": "DEV"
     },
     {
-      "id": "calm", "label": "静态标签",
+      "id": "calm", "label": ${JSON.stringify(tr("静态标签"))},
       "colors": { "brand": "#2563EB" },
       "motion": { "tab": "off" }
     }
@@ -59,10 +60,10 @@ const DEV_RULES = [
 
 export const pluginCopy = {
   category: {
-    label: "插件系统",
-    title: "插件系统",
-    hint: "管理内置与本地插件，查看开放能力与开发指南",
-    subtitle: "管理插件，或参考下方的开发指南和 JSON 模板定制界面",
+    get label() { return tr("插件系统"); },
+    get title() { return tr("插件系统"); },
+    get hint() { return tr("管理内置与本地插件，查看开放能力与开发指南"); },
+    get subtitle() { return tr("管理插件，或参考下方的开发指南和 JSON 模板定制界面"); },
   },
   installed: "已安装插件",
   installedDesc: "更改立即生效并自动保存。停用插件后，已选选项会保留。",
@@ -82,9 +83,9 @@ export const pluginCopy = {
   exampleTitle: "清单示例（ocean.json）",
   rulesTitle: "字段规范与安全边界",
   reduced: "系统已开启减少动态效果，动效暂不播放。",
-  template: PLUGIN_TEMPLATE,
+  get template() { return pluginTemplate(); },
   directory: (path?: string) => (path ? path + (path.includes("\\") ? "\\" : "/") + "ui-plugins" : ""),
-  toggle: (name: string) => `启用${name}`,
+  toggle: (name: string) => tr("启用%{name}", { name }),
 };
 
 function SectionHeader(props: { p: Palette; title: string; desc: string; right?: ReturnType<typeof ActionButton> }) {
@@ -92,10 +93,10 @@ function SectionHeader(props: { p: Palette; title: string; desc: string; right?:
     <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: GAP.group }}>
       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
         <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.control, lineHeight: 18, fontWeight: 600, color: props.p.inkStrong }}>
-          {props.title}
+          {tr(props.title)}
         </Text>
         <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 17, color: props.p.graphite }}>
-          {props.desc}
+          {tr(props.desc)}
         </Text>
       </View>
       {props.right ?? null}
@@ -118,7 +119,7 @@ function ActionButton(props: {
       focusable={!props.disabled}
       accessibilityState={{ disabled: !!props.disabled }}
       role="button"
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityLabel={props.accessibilityLabel ?? tr(props.label)}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
@@ -143,7 +144,7 @@ function ActionButton(props: {
     >
       <Icon icon={props.icon} size={13} style={{ color: p.graphite }} />
       <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.caption, fontWeight: 500, color: p.charcoal }}>
-        {props.label}
+        {tr(props.label)}
       </Text>
     </View>
   );
@@ -158,13 +159,13 @@ function PluginRow(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
         <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-            <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.ink, flexShrink: 1 }}>{plugin.name}</Text>
-            <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{plugin.builtin ? pluginCopy.builtin : plugin.id}</Text>
+            <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.ink, flexShrink: 1 }}>{plugin.builtin ? tr(plugin.name) : plugin.name}</Text>
+            <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{plugin.builtin ? tr(pluginCopy.builtin) : plugin.id}</Text>
           </View>
-          <Text style={{ fontSize: TYPE.control, lineHeight: 20, color: p.slate }}>{plugin.description}</Text>
+          <Text style={{ fontSize: TYPE.control, lineHeight: 20, color: p.slate }}>{plugin.builtin ? tr(plugin.description) : plugin.description}</Text>
         </View>
-        <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{state().enabled ? pluginCopy.enabled : pluginCopy.disabled}</Text>
-        <Toggle p={p} checked={state().enabled} label={pluginCopy.toggle(plugin.name)}
+        <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(state().enabled ? pluginCopy.enabled : pluginCopy.disabled)}</Text>
+        <Toggle p={p} checked={state().enabled} label={pluginCopy.toggle(plugin.builtin ? tr(plugin.name) : plugin.name)}
           onChange={(checked) => host.configure(plugin.id, checked)} />
       </View>
       <If when={state().enabled}>
@@ -172,14 +173,16 @@ function PluginRow(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
           {plugin.choices.map((item) => {
             const selected = () => state().choice.id === item.id;
             return (
-              <View role="button" accessible focusable accessibilityLabel={`${plugin.name}：${item.label}`}
+              <View role="button" accessible focusable accessibilityLabel={tr("%{plugin}：%{choice}", {
+                  plugin: plugin.builtin ? tr(plugin.name) : plugin.name, choice: plugin.builtin ? tr(item.label) : item.label,
+                })}
                 accessibilityState={{ selected: selected() }} onPress={() => host.configure(plugin.id, true, item.id)}
                 style={{ height: CONTROL.md, minWidth: 88, paddingHorizontal: SPACE.md, flexDirection: "row", gap: GAP.tight,
                   alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control, borderWidth: 1,
                   borderColor: selected() ? p.brandBorder : p.hairlineStrong, backgroundColor: selected() ? p.brandSoft : p.paper }}
                 hoverStyle={{ borderColor: p.brand }}>
                 <If when={selected()}><Icon icon={Check} size={TYPE.control} style={{ color: p.brand }} /></If>
-                <Text style={{ fontSize: TYPE.control, fontWeight: selected() ? 600 : 500, color: p.charcoal }}>{item.label}</Text>
+                <Text style={{ fontSize: TYPE.control, fontWeight: selected() ? 600 : 500, color: p.charcoal }}>{plugin.builtin ? tr(item.label) : item.label}</Text>
               </View>
             );
           })}
@@ -220,10 +223,10 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
   const code = { fontFamily: FONT_MONO, fontSize: TYPE.caption, lineHeight: 18, color: p.codeInk } as const;
   const surface = { padding: SPACE.md, borderRadius: RADIUS.control, borderWidth: 1, borderColor: p.hairline, backgroundColor: p.codeSurface } as const;
   return (
-    <Scroll style={{ flex: 1, minHeight: 0 }}>
+    <Scroll testID="plugin-settings-scroll" style={{ flex: 1, minHeight: 0 }}>
       <View style={{ padding: SPACE.xl, gap: GAP.region }}>
         <If when={!!host.error() || reduceMotion()}>
-          <Text style={{ ...detail, color: host.error() ? p.danger : p.warning }}>{host.error() || pluginCopy.reduced}</Text>
+          <Text style={{ ...detail, color: host.error() ? p.danger : p.warning }}>{host.error() || tr(pluginCopy.reduced)}</Text>
         </If>
         <View style={{ gap: GAP.group }}>
           <SectionHeader p={p} title={pluginCopy.installed} desc={pluginCopy.installedDesc} />
@@ -237,8 +240,8 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
           <View style={{ ...panel, flexDirection: "row", alignItems: "center" }}>
             <Text style={{ ...code, flex: 1, minWidth: 0 }}>{pluginDir() || "—"}</Text>
             <ActionButton p={p} icon={copiedKey() === "path" ? Check : Copy}
-              label={copiedKey() === "path" ? pluginCopy.copied : pluginCopy.copyPath} accessibilityLabel="复制插件目录路径"
-              disabled={!pluginDir()} onPress={() => void handleCopy("path", pluginDir(), "已复制插件目录路径")} />
+              label={copiedKey() === "path" ? pluginCopy.copied : pluginCopy.copyPath} accessibilityLabel={tr("复制插件目录路径")}
+              disabled={!pluginDir()} onPress={() => void handleCopy("path", pluginDir(), tr("已复制插件目录路径"))} />
           </View>
           <Each of={host.catalog().errors} key={(message) => message}>
             {(message) => <Text style={{ ...detail, color: p.danger }}>{message()}</Text>}
@@ -250,14 +253,14 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
             {CAPABILITIES.map((cap, index) => (
               <View style={{ padding: SPACE.lg, gap: GAP.related, borderTopWidth: index ? 1 : 0, borderTopColor: p.hairline }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                  <Text style={heading}>{cap.title}</Text>
+                  <Text style={heading}>{tr(cap.title)}</Text>
                   <Text style={{ ...code, color: p.brand }}>{cap.key}</Text>
                 </View>
-                <Text style={detail}>{cap.desc}</Text>
+                <Text style={detail}>{tr(cap.desc)}</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.tight }}>
                   {cap.items.map((item) => (
                     <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: RADIUS.xs, backgroundColor: p.ash }}>
-                      <Text style={{ ...code, fontSize: TYPE.micro, lineHeight: 15, color: p.charcoal }}>{item}</Text>
+                      <Text style={{ ...code, fontSize: TYPE.micro, lineHeight: 15, color: p.charcoal }}>{tr(item)}</Text>
                     </View>
                   ))}
                 </View>
@@ -271,19 +274,19 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
             {DEV_STEPS.map((step, index) => (
               <View style={{ flexDirection: "row", gap: GAP.related }}>
                 <Text style={code}>{index + 1}.</Text>
-                <Text style={{ ...detail, flex: 1, color: p.charcoal }}>{step}</Text>
+                <Text style={{ ...detail, flex: 1, color: p.charcoal }}>{tr(step)}</Text>
               </View>
             ))}
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.group }}>
-              <Text style={heading}>{pluginCopy.exampleTitle}</Text>
+              <Text style={heading}>{tr(pluginCopy.exampleTitle)}</Text>
               <ActionButton p={p} icon={copiedKey() === "template" ? Check : Copy}
-                label={copiedKey() === "template" ? pluginCopy.copied : pluginCopy.copyTemplate} accessibilityLabel="复制插件清单模板"
-                onPress={() => void handleCopy("template", pluginCopy.template, "已复制插件清单模板")} />
+                label={copiedKey() === "template" ? pluginCopy.copied : pluginCopy.copyTemplate} accessibilityLabel={tr("复制插件清单模板")}
+                onPress={() => void handleCopy("template", pluginCopy.template, tr("已复制插件清单模板"))} />
             </View>
             <View style={surface}><Text style={code}>{pluginCopy.template}</Text></View>
-            <Text style={heading}>{pluginCopy.rulesTitle}</Text>
+            <Text style={heading}>{tr(pluginCopy.rulesTitle)}</Text>
             <View style={{ gap: GAP.tight }}>
-              {DEV_RULES.map((rule) => <Text style={detail}>• {rule}</Text>)}
+              {DEV_RULES.map((rule) => <Text style={detail}>• {tr(rule)}</Text>)}
             </View>
           </View>
         </View>

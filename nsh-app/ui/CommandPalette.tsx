@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { dialogAnimation } from "./plugins/motion";
 import { Text, View } from "nsh";
 import { Command, Dialog } from "nsh/base";
@@ -71,7 +72,7 @@ function cmdFooter(p: Palette, hints: [string, string][]) {
         {(item) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Kbd p={p}>{item()[0]}</Kbd>
-            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{item()[1]}</Text>
+            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr(item()[1])}</Text>
           </View>
         )}
       </Each>
@@ -194,7 +195,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       { id: "action:theme", label: wb.scheme() === "dark" ? "切换到浅色主题" : "切换到深色主题", group: "操作", keywords: ["theme", "dark", "light", "zhuti"] },
       ...THEME_OPTIONS.map((opt) => ({
         id: `theme:${opt.id}`,
-        label: `主题：${opt.label}`,
+        label: tr('主题：%{name}', { name: tr(opt.label) }),
         group: "主题",
         keywords: ["theme", "zhuti", opt.id, opt.label, opt.desc],
         checked: wb.theme() === opt.id,
@@ -207,19 +208,19 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
     ];
     const projectItems = wb.projects().map((project) => ({
       id: `project:${project.id}`,
-      label: `项目：${project.name}`,
+      label: tr('项目：%{name}', { name: project.name }),
       group: "项目",
       keywords: [project.path, project.kind, project.id],
       checked: wb.selectedProjectId() === project.id,
     }));
     const sessionItems = wb.sessions().slice(0, 80).map((session) => ({
       id: `session:${session.id}`,
-      label: `会话：${session.title}`,
+      label: tr('会话：%{title}', { title: session.title }),
       group: "会话",
       keywords: [session.model, session.source, session.provider, session.filePath],
       checked: wb.selectedSessionId() === session.id,
     }));
-    return [...commandItems, ...projectItems, ...sessionItems];
+    return [...commandItems.map((item) => ({ ...item, label: item.id.startsWith('theme:') ? item.label : tr(item.label), group: tr(item.group) })), ...projectItems.map((item) => ({ ...item, group: tr(item.group) })), ...sessionItems.map((item) => ({ ...item, group: tr(item.group) }))];
   };
 
   const run = (id: string) => {
@@ -286,23 +287,22 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       if (wb.chat.models().length > 0) wb.picker.set("model");
       else if (wb.usesAcp()) {
         if (wb.chat.status() === "idle" && !wb.chat.preparing()) wb.warmupEngine();
-        wb.showToast(wb.chat.preparing() ? "正在加载 ACP 模型列表，请稍候再试" : "当前 ACP 会话暂无可切换模型", "info");
+        wb.showToast(tr(wb.chat.preparing() ? "正在加载 ACP 模型列表，请稍候再试" : "当前 ACP 会话暂无可切换模型"), "info");
       } else {
         void wb.syncModelCatalog({ silent: true });
-        wb.showToast("正在同步模型列表，请稍候再试", "info");
+        wb.showToast(tr("正在同步模型列表，请稍候再试"), "info");
       }
     } else if (id === "action:thinking") {
       if (thinkingOptions(wb).length > 0) wb.picker.set("thinking");
-      else wb.showToast("当前会话不支持调整思考强度", "info");
+      else wb.showToast(tr("当前会话不支持调整思考强度"), "info");
     } else if (id === "action:theme") {
       wb.toggleTheme();
     } else if (id.startsWith("theme:")) {
       wb.setTheme(id.slice("theme:".length) as ThemeId);
     } else if (id === "action:settings" || id === "action:models" || id === "action:acp-tools" || id === "action:imports") {
-      wb.settingsCategory.set(
-        id === "action:models" ? "models" : id === "action:acp-tools" ? "acp" : id === "action:imports" ? "imports" : "general",
+      wb.openSettings(
+        id === "action:models" ? "models" : id === "action:acp-tools" ? "acp" : id === "action:imports" ? "imports" : undefined,
       );
-      wb.settingsOpen.set(true);
     } else if (id === "action:refresh") {
       wb.refresh();
     } else if (id.startsWith("project:")) {
@@ -316,7 +316,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="命令面板"
+      accessibilityLabel={tr("命令面板")}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 640)}
       onCancel={close}
@@ -328,7 +328,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
         <Command
           items={items()}
           autoFocus
-          placeholder="搜索会话、项目或命令…"
+          placeholder={tr("搜索会话、项目或命令…")}
           onSelect={({ id }) => run(id)}
           onCancel={close}
           searchPrefix={<Icon icon={Search} size={14} style={{ color: p.graphite }} />}
@@ -399,7 +399,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
           separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }}
           empty={
             <View style={{ alignItems: "center", paddingVertical: SPACE.xl }}>
-              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>没有匹配的命令或会话</Text>
+              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>{tr('没有匹配的命令或会话')}</Text>
             </View>
           }
           footer={cmdFooter(p, [
@@ -423,7 +423,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="切换项目"
+      accessibilityLabel={tr("切换项目")}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 560)}
       onCancel={close}
@@ -435,13 +435,13 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
         <Command
           items={projects().map((project) => ({
             id: project.id,
-            label: `项目：${project.name}`,
-            group: project.pinned ? "置顶项目" : "项目",
+            label: tr('项目：%{name}', { name: project.name }),
+            group: tr(project.pinned ? "置顶项目" : "项目"),
             keywords: [project.path, project.kind, project.id, project.name],
             checked: wb.selectedProjectId() === project.id,
           }))}
           autoFocus
-          placeholder="搜索项目名称或路径…"
+          placeholder={tr("搜索项目名称或路径…")}
           onSelect={({ id }) => {
             close();
             wb.selectProject(id);
@@ -500,7 +500,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
                     {project?.name ?? entry.label}
                   </Text>
                   <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
-                    {project ? `${project.path} · ${project.sessionCount} 个会话` : ""}
+                    {project ? tr('%{path} · %{count} 个会话', { path: project.path, count: project.sessionCount }) : ""}
                   </Text>
                 </View>
                 <If when={entry.checked}>
@@ -511,7 +511,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
           }}
           empty={
             <View style={{ alignItems: "center", paddingVertical: SPACE.xl }}>
-              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>没有匹配的项目</Text>
+              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>{tr('没有匹配的项目')}</Text>
             </View>
           }
           footer={cmdFooter(p, [
@@ -534,7 +534,7 @@ export function ModelPicker(props: { wb: Workbench; p: Palette }) {
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="选择模型"
+      accessibilityLabel={tr("选择模型")}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 480)}
       onCancel={close}
@@ -566,7 +566,7 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="选择思考强度"
+      accessibilityLabel={tr("选择思考强度")}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 460)}
       onCancel={close}
@@ -583,7 +583,7 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
             checked: current() === item.level,
           }))}
           autoFocus
-          placeholder="选择思考强度…"
+          placeholder={tr("选择思考强度…")}
           onSelect={({ id }) => {
             close();
             void wb.setThinking(id);

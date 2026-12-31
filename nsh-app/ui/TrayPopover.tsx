@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { Image, signal, Text, View } from "nsh";
 import {
   Activity,
@@ -125,8 +126,8 @@ export function selectTraySessions(wb: Workbench, limit = TRAY_MAX_SESSIONS): Tr
     summaries.push({
       id: session.id,
       projectId: session.projectId,
-      projectName: names.get(session.projectId) || "默认工作区",
-      title: (session.title || "新对话").trim() || "新对话",
+      projectName: names.get(session.projectId) || tr("默认工作区"),
+      title: (session.title || tr("新对话")).trim() || tr("新对话"),
       updatedAt: session.updatedAt || 0,
       running,
       completed: !running && indicator === "completed",
@@ -406,15 +407,15 @@ export function TrayPopover(props: {
   const currentProjectName = () => {
     const selected = wb.selectedProject();
     if (selected && selected.id !== wb.chatProjectId()) return selected.name;
-    return "快速对话";
+    return tr("快速对话");
   };
   const updateAvailable = () => hasTrayUpdate(wb);
   const statusSummary = () => {
     const running = runningCount();
     const total = runtimes().length;
-    if (running > 0) return `${running} 个会话运行中 · ${total} 常驻`;
-    if (total > 0) return `${total} 个后台常驻进程`;
-    return "工作台就绪";
+    if (running > 0) return tr("%{running} 个会话运行中 · %{total} 常驻", { running, total });
+    if (total > 0) return tr("%{total} 个后台常驻进程", { total });
+    return tr("工作台就绪");
   };
 
   function runAndDismiss(fn: () => void) {
@@ -475,24 +476,11 @@ export function TrayPopover(props: {
     });
   }
 
-  function handleOpenSettings(category: "general" | "about") {
+  function handleOpenSettings(category?: "about") {
     runAndDismiss(() => {
       actions.showMainWindow();
-      wb.settingsCategory.set(category);
-      wb.settingsOpen.set(true);
-    });
-  }
-
-  function handleCheckUpdate() {
-    if (updateAvailable()) {
-      handleOpenSettings("about");
-      return;
-    }
-    runAndDismiss(() => {
-      actions.showMainWindow();
-      wb.settingsCategory.set("about");
-      wb.settingsOpen.set(true);
-      void wb.checkUpdate();
+      wb.openSettings(category);
+      if (category === "about" && !updateAvailable()) void wb.checkUpdate();
     });
   }
 
@@ -608,7 +596,7 @@ export function TrayPopover(props: {
           role="button"
           focusable
           accessible
-          accessibilityLabel={windowVisible() ? "隐藏主窗口" : "打开主窗口"}
+          accessibilityLabel={windowVisible() ? tr("隐藏主窗口") : tr("打开主窗口")}
           onPress={() => {
             if (windowVisible()) {
               actions.closePopover();
@@ -648,7 +636,7 @@ export function TrayPopover(props: {
               color: windowVisible() ? p().charcoal : p().paper,
             }}
           >
-            {windowVisible() ? "隐藏窗口" : "打开主窗口"}
+            {windowVisible() ? tr("隐藏窗口") : tr("打开主窗口")}
           </Text>
         </View>
       </View>
@@ -669,19 +657,19 @@ export function TrayPopover(props: {
               p={p()}
               testID="tray-action-new-chat"
               icon={MessageSquarePlus}
-              title="新建对话"
+              title={tr("新建对话")}
               subtitle={currentProjectName()}
               primary
-              accessibilityLabel="在当前项目新建对话"
+              accessibilityLabel={tr("在当前项目新建对话")}
               onPress={handleNewChat}
             />
             <QuickActionTile
               p={p()}
               testID="tray-action-palette"
               icon={Search}
-              title="命令面板"
-              subtitle="速搜会话与项目"
-              accessibilityLabel="打开命令面板"
+              title={tr("命令面板")}
+              subtitle={tr("速搜会话与项目")}
+              accessibilityLabel={tr("打开命令面板")}
               onPress={handleOpenPalette}
             />
           </View>
@@ -690,19 +678,19 @@ export function TrayPopover(props: {
               p={p()}
               testID="tray-action-release-idle"
               icon={Activity}
-              title={releasing() ? "释放中…" : "释放空闲"}
-              subtitle={idleCount() > 0 ? `${idleCount()} 个空闲进程` : "无空闲进程"}
+              title={releasing() ? tr("释放中…") : tr("释放空闲")}
+              subtitle={idleCount() > 0 ? tr("%{count} 个空闲进程", { count: idleCount() }) : tr("无空闲进程")}
               disabled={idleCount() === 0 || releasing()}
-              accessibilityLabel="释放空闲后台进程"
+              accessibilityLabel={tr("释放空闲后台进程")}
               onPress={handleReleaseIdle}
             />
             <QuickActionTile
               p={p()}
               testID="tray-action-theme"
               icon={scheme() === "dark" ? Moon : Sun}
-              title="切换主题"
-              subtitle={themeOption(wb.theme()).label}
-              accessibilityLabel="切换界面主题"
+              title={tr("切换主题")}
+              subtitle={tr(themeOption(wb.theme()).label)}
+              accessibilityLabel={tr("切换界面主题")}
               onPress={handleToggleTheme}
             />
           </View>
@@ -721,7 +709,7 @@ export function TrayPopover(props: {
                   color: p().graphite,
                 }}
               >
-                活跃与最近会话
+                {tr("活跃与最近会话")}
               </Text>
               <If when={runningCount() > 0}>
                 <Text
@@ -734,7 +722,7 @@ export function TrayPopover(props: {
                     fontVariant: TABULAR_NUMS,
                   }}
                 >
-                  · {runningCount()} 运行中
+                  {tr("· %{count} 运行中", { count: runningCount() })}
                 </Text>
               </If>
             </View>
@@ -743,7 +731,7 @@ export function TrayPopover(props: {
                 role="button"
                 focusable
                 accessible
-                accessibilityLabel="在主窗口查看全部会话"
+                accessibilityLabel={tr("在主窗口查看全部会话")}
                 onPress={() =>
                   runAndDismiss(() => {
                     actions.showMainWindow();
@@ -759,7 +747,7 @@ export function TrayPopover(props: {
                 hoverStyle={{ backgroundColor: p().ash }}
               >
                 <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.micro, lineHeight: 16, color: p().slate }}>
-                  全部
+                  {tr("全部")}
                 </Text>
               </View>
             </If>
@@ -781,7 +769,7 @@ export function TrayPopover(props: {
                 }}
               >
                 <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 16, color: p().graphite }}>
-                  暂无最近会话，点击上方新建对话开始
+                  {tr("暂无最近会话，点击上方新建对话开始")}
                 </Text>
               </View>
             }
@@ -824,7 +812,7 @@ export function TrayPopover(props: {
                           role="button"
                           focusable
                           accessible
-                          accessibilityLabel={`打开会话 ${item().title}`}
+                          accessibilityLabel={tr("打开会话 %{title}", { title: item().title })}
                           onPress={() => handleOpenSession(item())}
                           style={{
                             flex: 1,
@@ -881,7 +869,7 @@ export function TrayPopover(props: {
                                   fontVariant: TABULAR_NUMS,
                                 }}
                               >
-                                {item().running ? "运行中" : relTime(item().updatedAt)}
+                                {item().running ? tr("运行中") : relTime(item().updatedAt)}
                               </Text>
                             </View>
                           </View>
@@ -896,7 +884,7 @@ export function TrayPopover(props: {
                             role="button"
                             focusable
                             accessible
-                            accessibilityLabel={`停止会话 ${item().title}`}
+                            accessibilityLabel={tr("停止会话 %{title}", { title: item().title })}
                             onPress={() => handleStopSession(item())}
                             style={{
                               width: CONTROL.sm,
@@ -937,10 +925,10 @@ export function TrayPopover(props: {
                     color: p().graphite,
                   }}
                 >
-                  快捷项目
+                  {tr("快捷项目")}
                 </Text>
                 <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.micro, lineHeight: 16, color: p().mist }}>
-                  点击新建对话
+                  {tr("点击新建对话")}
                 </Text>
               </View>
               <View testID="tray-projects-list" style={{ flexDirection: "row", flexWrap: "wrap", gap: TRAY_SPACING.cluster }}>
@@ -954,7 +942,7 @@ export function TrayPopover(props: {
                         role="button"
                         focusable
                         accessible
-                        accessibilityLabel={`在项目 ${project().name} 中新建对话`}
+                        accessibilityLabel={tr("在项目 %{name} 中新建对话", { name: project().name })}
                         onPress={() => handleNewProjectChat(project())}
                         style={{
                           height: CONTROL.sm,
@@ -1013,10 +1001,10 @@ export function TrayPopover(props: {
                 color: p().graphite,
               }}
             >
-              本地目录
+              {tr("本地目录")}
             </Text>
             <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.micro, lineHeight: 16, color: p().mist }}>
-              文件管理器打开
+              {tr("文件管理器打开")}
             </Text>
           </View>
           <View testID="tray-dirs-list" style={{ flexDirection: "row", gap: TRAY_SPACING.cluster }}>
@@ -1024,24 +1012,24 @@ export function TrayPopover(props: {
               p={p()}
               testID="tray-dir-data"
               icon={FolderOpen}
-              label="数据目录"
-              accessibilityLabel="打开数据目录"
+              label={tr("数据目录")}
+              accessibilityLabel={tr("打开数据目录")}
               onPress={() => handleOpenAppDir("data")}
             />
             <DirectoryChip
               p={p()}
               testID="tray-dir-install"
               icon={PackageCheck}
-              label="安装目录"
-              accessibilityLabel="打开安装目录"
+              label={tr("安装目录")}
+              accessibilityLabel={tr("打开安装目录")}
               onPress={() => handleOpenAppDir("install")}
             />
             <DirectoryChip
               p={p()}
               testID="tray-dir-pi"
               icon={Terminal}
-              label="pi 配置"
-              accessibilityLabel="打开 pi 配置目录"
+              label={tr("pi 配置")}
+              accessibilityLabel={tr("打开 pi 配置目录")}
               onPress={() => handleOpenAppDir("piAgent")}
             />
           </View>
@@ -1068,23 +1056,23 @@ export function TrayPopover(props: {
             p={p()}
             testID="tray-action-settings"
             icon={Settings}
-            label="设置"
-            onPress={() => handleOpenSettings("general")}
+            label={tr("设置")}
+            onPress={() => handleOpenSettings()}
           />
           <FooterAction
             p={p()}
             testID="tray-action-update"
             icon={RefreshCw}
-            label={updateAvailable() ? "有新版本" : "检查更新"}
+            label={updateAvailable() ? tr("有新版本") : tr("检查更新")}
             badgeDot={updateAvailable()}
-            onPress={handleCheckUpdate}
+            onPress={() => handleOpenSettings("about")}
           />
         </View>
         <FooterAction
           p={p()}
           testID="tray-action-quit"
           icon={Power}
-          label="退出"
+          label={tr("退出")}
           danger
           onPress={actions.quitApp}
         />

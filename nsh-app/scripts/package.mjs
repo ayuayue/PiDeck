@@ -18,6 +18,7 @@
  *   WINDOWS_CSC_LINK / WINDOWS_CSC_KEY_PASSWORD         Windows 代码签名 (.pfx，base64 或文件路径，可选)
  *   PIDECK_NSH_REQUIRE_SIGNING=1                         macOS 必须成功 Developer ID 签名并公证
  *   NSH_BIN / NSH_APPIMAGETOOL / ISCC_PATH / SIGNTOOL_PATH  工具路径覆盖
+ *   INNO_CHINESE_LANGUAGE_FILE                           覆盖随包简体中文 .isl 的本地绝对路径（默认随包资源；不联网下载）
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -39,6 +40,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireRestartCapability } from "./updater.mjs";
 import { checkNsh } from "./nsh-version.mjs";
+import { localizeInnoScript, resolveChineseLanguageFile } from "./installer-languages.mjs";
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CONFIG = JSON.parse(readFileSync(join(APP_DIR, "nsh.json"), "utf8"));
@@ -274,6 +276,13 @@ function compileInnoInstaller(stageDir, issPath) {
 			"未找到 Inno Setup 6（ISCC.exe）。Windows 安装包需要先安装：winget install JRSoftware.InnoSetup，或 choco install innosetup -y；本地仅验证可加 --skip-installer。",
 		);
 	}
+	const chineseMessagesFile = resolveChineseLanguageFile(iscc, {
+		override: process.env.INNO_CHINESE_LANGUAGE_FILE?.trim(),
+		exists: (file) => existsSync(file) && statSync(file).isFile(),
+	});
+	const script = localizeInnoScript(readFileSync(issPath, "utf8"), chineseMessagesFile);
+	// Inno Setup 6 detects UTF-8 reliably with a BOM, including non-ASCII resource paths.
+	writeFileSync(issPath, `\uFEFF${script.replace(/^\uFEFF/u, "")}`, "utf8");
 	run(iscc, ["/O.", basename(issPath)], { cwd: stageDir });
 }
 
@@ -356,27 +365,24 @@ function packageWindows() {
 
 	let signed = false;
 	const cert = resolveWindowsCertificate();
+	const signtool = cert ? findSigntool() : null;
 	if (cert) {
-		const signtool = findSigntool();
 		if (!signtool) throw new Error("已配置 Windows 签名证书，但找不到 signtool.exe（请安装 Windows SDK 或设置 SIGNTOOL_PATH）");
 		console.log("Signing Windows executable and installer…");
 		signWindowsFile(signtool, cert, exePath);
 		recompressWindowsApp(appDir, zipPath);
-		if (!opts.skipInstaller && existsSync(issPath)) {
-			compileInnoInstaller(stage, issPath);
-			signWindowsFile(signtool, cert, setupPath);
-		}
 		signed = true;
 	} else {
 		console.log("Windows 代码签名证书未配置（WINDOWS_CSC_LINK），生成未签名包（与旧 Electron 版一致）。");
 	}
 
-	if (!opts.skipInstaller && !existsSync(setupPath)) {
+	if (!opts.skipInstaller) {
 		if (!existsSync(issPath)) throw new Error(`NSH 未生成 Inno Setup 脚本：${issPath}`);
+		// Never reuse NSH's initial setup: embed both languages before signing it.
+		rmSync(setupPath, { force: true });
 		compileInnoInstaller(stage, issPath);
-	}
-	if (!opts.skipInstaller && !existsSync(setupPath)) {
-		throw new Error(`未生成 Windows 安装包：${setupPath}`);
+		if (!existsSync(setupPath)) throw new Error(`未生成 Windows 安装包：${setupPath}`);
+		if (cert) signWindowsFile(signtool, cert, setupPath);
 	}
 
 	const artifacts = [];

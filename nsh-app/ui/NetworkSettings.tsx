@@ -1,9 +1,10 @@
+import { tr } from "./i18n";
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input, Popover, Tab, Tabs } from "nsh/base";
 import { Check, ChevronDown, ChevronRight, Plus } from "nsh-icon-lucide";
 import { Icon } from "./icon";
 import { findProviderPreset } from "./modelPresets";
-import type { NetworkConfig, NetworkProfile, NetworkReport, NetworkState } from "./network";
+import { networkDiagnostic, networkRoute, type NetworkConfig, type NetworkProfile, type NetworkReport, type NetworkState } from "./network";
 import { Btn, Card, inputStyle } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
@@ -87,25 +88,25 @@ function providerOrigin(baseUrl: string) {
 function configError(config: NetworkConfig) {
   for (const profile of config.profiles) {
     const { name, url, usernameEnv, passwordEnv, wslHost } = profile;
-    if (!name.trim()) return "请填写代理配置名称";
+    if (!name.trim()) return tr("请填写代理配置名称");
     const address = /^(?:https?|socks5):\/\/(?:[\w.-]+|\[[\da-f:]+\]):(\d{1,5})\/?$/i.exec(url);
-    if (!address || +address[1] < 1 || +address[1] > 65535) return `${name}：请填写协议、主机和端口，地址中不能包含凭据`;
+    if (!address || +address[1] < 1 || +address[1] > 65535) return tr("%{name}：请填写协议、主机和端口，地址中不能包含凭据", { name });
     const ref = /^PIDECK_PROXY_[A-Za-z0-9_]+$/;
     if ((usernameEnv || passwordEnv) && (!ref.test(usernameEnv) || !ref.test(passwordEnv))) {
-      return `${name}：请成对填写以 PIDECK_PROXY_ 开头的环境变量名`;
+      return tr("%{name}：请成对填写以 PIDECK_PROXY_ 开头的环境变量名", { name });
     }
-    if (wslHost && !/^(?:[\w.-]+|\[[\da-f:]+\])$/i.test(wslHost)) return `${name}：WSL 仅填写主机，不带协议和端口`;
+    if (wslHost && !/^(?:[\w.-]+|\[[\da-f:]+\])$/i.test(wslHost)) return tr("%{name}：WSL 仅填写主机，不带协议和端口", { name });
   }
   if ((config.mode === "manual" || Object.values(config.rules).includes("manual")) && !config.profiles.some(item => item.id === config.active)) {
-    return "请先新增或选择代理配置";
+    return tr("请先新增或选择代理配置");
   }
   return "";
 }
 
 function routeOptions(profiles: Option[]) {
   return [
-    { id: "", name: "继承" }, { id: "direct", name: "直连" },
-    ...(profiles.length ? [{ id: "manual", name: "当前代理" }] : []), ...profiles,
+    { id: "", name: tr("继承") }, { id: "direct", name: tr("直连") },
+    ...(profiles.length ? [{ id: "manual", name: tr("当前代理") }] : []), ...profiles,
   ];
 }
 
@@ -132,7 +133,7 @@ export function ProviderNetwork(props: { wb: Workbench; p: Palette; provider: st
       const current = await api.get();
       const next = choice === undefined ? current : await api.save(withRule(current.config, key, choice));
       config.set(next.config);
-      if (choice !== undefined) wb.showToast(next.stale ? "网络策略已保存，受影响的 Agent 需重启" : "网络策略已保存", "success");
+      if (choice !== undefined) wb.showToast(next.stale ? tr("网络策略已保存，受影响的 Agent 需重启") : tr("网络策略已保存"), "success");
     } catch (e) {
       error.set(e instanceof Error ? e.message : String(e));
     } finally { saving.set(false); }
@@ -140,12 +141,12 @@ export function ProviderNetwork(props: { wb: Workbench; p: Palette; provider: st
   void sync();
   return (
     <View style={row}>
-      <Text style={{ fontSize: TYPE.control, color: p.inkStrong }}>网络策略</Text>
+      <Text style={{ fontSize: TYPE.control, color: p.inkStrong }}>{tr("网络策略")}</Text>
       <Text style={{ ...fill, fontSize: TYPE.caption, color: error() ? p.danger : p.graphite }}>
-        {error() || "选择后单独保存，代理配置在「网络」中管理"}
+        {tr(error()) || tr("选择后单独保存，代理配置在「网络」中管理")}
       </Text>
-      <If when={!!config()} else={<Btn p={p} small label={saving() ? "读取中…" : "重新读取"} disabled={saving()} onPress={() => void sync()} />}>
-        <Picker p={p} label="供应商网络策略" value={config()?.rules[scope()] ?? ""}
+      <If when={!!config()} else={<Btn p={p} small label={saving() ? tr("读取中…") : tr("重新读取")} disabled={saving()} onPress={() => void sync()} />}>
+        <Picker p={p} label={tr("供应商网络策略")} value={config()?.rules[scope()] ?? ""}
           items={routeOptions(config()?.profiles ?? [])} disabled={saving()} onChange={value => void sync(value)} />
       </If>
     </View>
@@ -164,7 +165,7 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
   const removing = signal(false);
   const expanded = signal(false);
   const profile = computed(() => draft().profiles.find(item => item.id === draft().active));
-  const profiles = computed(() => draft().profiles.map(({ id, name }, i) => ({ id, name: name.trim() || `配置 ${i + 1}` })));
+  const profiles = computed(() => draft().profiles.map(({ id, name }, i) => ({ id, name: name.trim() || tr("配置 %{index}", { index: i + 1 }) })));
   const routes = computed(() => routeOptions(profiles()));
   const providers = signal<{ id: string; url: string }[]>([]);
   const providerError = signal(false);
@@ -183,8 +184,8 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
   }
   const allScopes = computed(() => {
     const items = [
-      ...scopes,
-      ...providers().map(({ id }) => ({ id, name: `供应商 · ${id.slice(9)}` })),
+      ...scopes.map(item => ({ ...item, name: tr(item.name) })),
+      ...providers().map(({ id }) => ({ id, name: tr("供应商 · %{name}", { name: id.slice(9) }) })),
       ...(wb.settings()?.acp.tools ?? []).map(tool => ({ id: `acp:${tool.id}`, name: `ACP · ${tool.name}` })),
     ];
     for (const id of Object.keys(draft().rules)) {
@@ -193,7 +194,7 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
     return items;
   });
   const targets = computed(() => [
-    ...presets,
+    ...presets.map(item => ({ ...item, name: tr(item.name) })),
     ...providers().filter(item => item.url).map(({ id, url }) => ({ id, name: id.slice(9), url, scope: id })),
   ]);
   const target = signal("npm");
@@ -258,7 +259,7 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
     error.set(configError(config));
     if (error()) return;
     if (!/^https?:\/\/[^/?#@\\\s]+(?:[/?#][^\\\s]*)?$/i.test(endpoint)) {
-      error.set("请输入不含认证信息的 HTTP 或 HTTPS 测试地址");
+      error.set(tr("请输入不含认证信息的 HTTP 或 HTTPS 测试地址"));
       return;
     }
     pending.set("test");
@@ -282,8 +283,8 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={!state()}>
         <View style={{ ...row, padding: SPACE.xl }}>
-          <Text style={{ ...hint, ...fill, color: error() ? p.danger : p.graphite }}>{error() || "正在读取网络设置…"}</Text>
-          <If when={!!error()}><Btn p={p} label="重新读取" onPress={() => void sync("load")} /></If>
+          <Text style={{ ...hint, ...fill, color: error() ? p.danger : p.graphite }}>{tr(error()) || tr("正在读取网络设置…")}</Text>
+          <If when={!!error()}><Btn p={p} label={tr("重新读取")} onPress={() => void sync("load")} /></If>
         </View>
       </If>
       <If when={!!state()}>
@@ -292,16 +293,16 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
             <Card p={p}>
               <View style={{ ...row, ...inset }}>
                 <View style={{ ...fill, gap: GAP.tight }}>
-                  <Text style={label}>代理模式</Text>
-                  <Text style={{ ...hint, numberOfLines: 1 }}>{draft().mode === "auto" ? state()?.source : !editor() ? "默认不使用代理" : profile() ? "使用下方选中的代理配置" : "新增配置后即可使用手动代理"}</Text>
+                  <Text style={label}>{tr("代理模式")}</Text>
+                  <Text style={{ ...hint, numberOfLines: 1 }}>{draft().mode === "auto" ? networkDiagnostic(state()?.source ?? "") : !editor() ? tr("默认不使用代理") : profile() ? tr("使用下方选中的代理配置") : tr("新增配置后即可使用手动代理")}</Text>
                 </View>
-                <Tabs accessibilityLabel="代理模式" style={{ ...row, gap: 0, padding: SPACE.xs, borderRadius: RADIUS.control, backgroundColor: p.ash }}
+                <Tabs accessibilityLabel={tr("代理模式")} style={{ ...row, gap: 0, padding: SPACE.xs, borderRadius: RADIUS.control, backgroundColor: p.ash }}
                   indicatorStyle={{ top: SPACE.xs, bottom: SPACE.xs, backgroundColor: p.paper, boxShadow: p.shadowSegment, borderRadius: RADIUS.xs }}>
                   {modes.map(mode => (
-                    <Tab selected={draft().mode === mode.id} accessibilityLabel={`代理模式 ${mode.name}`}
+                    <Tab selected={draft().mode === mode.id} accessibilityLabel={tr("代理模式") + " " + tr(mode.name)}
                       onPress={() => { if (draft().mode !== mode.id) change({ mode: mode.id }); }}
                       style={{ height: CONTROL.sm, paddingHorizontal: SPACE.lg, justifyContent: "center", opacity: busy() ? 0.5 : 1 }}>
-                      <Text style={{ ...label, color: draft().mode === mode.id ? p.inkStrong : p.graphite }}>{mode.name}</Text>
+                      <Text style={{ ...label, color: draft().mode === mode.id ? p.inkStrong : p.graphite }}>{tr(mode.name)}</Text>
                     </Tab>
                   ))}
                 </Tabs>
@@ -309,36 +310,36 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
               <If when={editor()}>
                 <View style={{ ...line, ...inset, gap: GAP.group }}>
                   <View style={row}>
-                    <Text style={label}>当前代理</Text>
+                    <Text style={label}>{tr("当前代理")}</Text>
                     <If when={!!profiles().length}>
-                      <Picker p={p} label="切换代理配置" value={draft().active} items={profiles()} disabled={busy()} onChange={active => change({ active })} />
+                      <Picker p={p} label={tr("切换代理配置")} value={draft().active} items={profiles()} disabled={busy()} onChange={active => change({ active })} />
                     </If>
                     <View style={fill} />
                     <If when={!!profile() && !removing()}>
-                      <Btn p={p} small label="移除" accessibilityLabel="移除代理配置" tone="ghost" disabled={busy()} onPress={() => removing.set(true)} />
+                      <Btn p={p} small label={tr("移除")} accessibilityLabel={tr("移除代理配置")} tone="ghost" disabled={busy()} onPress={() => removing.set(true)} />
                     </If>
-                    <Btn p={p} small icon={Plus} label="新增配置" accessibilityLabel="新增代理配置" disabled={busy() || removing()} onPress={add} />
+                    <Btn p={p} small icon={Plus} label={tr("新增配置")} accessibilityLabel={tr("新增代理配置")} disabled={busy() || removing()} onPress={add} />
                   </View>
                   <If when={removing()}>
                     <View style={row}>
-                      <Text style={{ ...hint, ...fill }}>{profiles().length === 1 ? "移除后将清理关联规则并改为自动模式，保存后生效。" : "移除后将清理关联规则并切换到其他配置，保存后生效。"}</Text>
-                      <Btn p={p} small label="取消" onPress={() => removing.set(false)} />
-                      <Btn p={p} small label="确认移除" tone="danger" onPress={remove} />
+                      <Text style={{ ...hint, ...fill }}>{profiles().length === 1 ? tr("移除后将清理关联规则并改为自动模式，保存后生效。") : tr("移除后将清理关联规则并切换到其他配置，保存后生效。")}</Text>
+                      <Btn p={p} small label={tr("取消")} onPress={() => removing.set(false)} />
+                      <Btn p={p} small label={tr("确认移除")} tone="danger" onPress={remove} />
                     </View>
                   </If>
                   <If when={!!profile() && !removing()}>
                     <View style={row}>
-                      <Input accessibilityLabel="代理配置名称" placeholder="配置名称" value={profile()?.name ?? ""} readonly={busy()}
+                      <Input accessibilityLabel={tr("代理配置名称")} placeholder={tr("配置名称")} value={profile()?.name ?? ""} readonly={busy()}
                         style={input} onChange={({ value }) => edit({ name: value })} />
-                      <Input accessibilityLabel="代理地址" placeholder="http://127.0.0.1:7890" value={profile()?.url ?? ""} readonly={busy()}
+                      <Input accessibilityLabel={tr("代理地址")} placeholder="http://127.0.0.1:7890" value={profile()?.url ?? ""} readonly={busy()}
                         style={{ ...input, flex: 2 }} onChange={({ value }) => edit({ url: value })} />
                     </View>
-                    <Text style={hint}>支持 HTTP、HTTPS 和 SOCKS5，地址不含凭据。认证可选，须成对填写 PIDECK_PROXY_ 开头的变量名。</Text>
+                    <Text style={hint}>{tr("支持 HTTP、HTTPS 和 SOCKS5，地址不含凭据。认证可选，须成对填写 PIDECK_PROXY_ 开头的变量名。")}</Text>
                     <View style={row}>
                       {optionalFields.map(field => (
                         <View style={{ ...fill, gap: GAP.tight }}>
-                          <Text style={hint}>{field.label}</Text>
-                          <Input accessibilityLabel={field.label} placeholder={field.placeholder} value={profile()?.[field.key] ?? ""} readonly={busy()}
+                          <Text style={hint}>{tr(field.label)}</Text>
+                          <Input accessibilityLabel={tr(field.label)} placeholder={tr(field.placeholder)} value={profile()?.[field.key] ?? ""} readonly={busy()}
                             style={inputStyle(p)} onChange={({ value }) => edit({ [field.key]: value })} />
                         </View>
                       ))}
@@ -347,18 +348,18 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
                 </View>
               </If>
               <View style={{ ...row, ...inset, ...line, gap: GAP.group }}>
-                <Text style={label}>绕过代理</Text>
-                <Input accessibilityLabel="绕过代理" placeholder="例如 localhost, .example.com" value={draft().bypass} readonly={busy()}
+                <Text style={label}>{tr("绕过代理")}</Text>
+                <Input accessibilityLabel={tr("绕过代理")} placeholder={tr("例如 localhost, .example.com")} value={draft().bypass} readonly={busy()}
                   style={input} onChange={({ value }) => change({ bypass: value })} />
-                <Text style={label}>本地直连</Text>
-                <Toggle p={p} label="本地直连" checked={draft().local} disabled={busy()} onChange={local => change({ local })} />
+                <Text style={label}>{tr("本地直连")}</Text>
+                <Toggle p={p} label={tr("本地直连")} checked={draft().local} disabled={busy()} onChange={local => change({ local })} />
               </View>
-              <View role="button" focusable accessible accessibilityLabel="按范围设置" style={{ ...row, ...line, ...inset }}
+              <View role="button" focusable accessible accessibilityLabel={tr("按范围设置")} style={{ ...row, ...line, ...inset }}
                 hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}
                 onPress={() => { expanded.set(!expanded()); if (expanded()) void loadProviders(); }}>
                 <Icon icon={expanded() ? ChevronDown : ChevronRight} size={TYPE.body} style={{ color: p.graphite }} />
-                <Text style={{ ...label, ...fill }}>按范围设置</Text>
-                <Text style={hint}>{Object.keys(draft().rules).length ? `${Object.keys(draft().rules).length} 条规则` : "全部继承"}</Text>
+                <Text style={{ ...label, ...fill }}>{tr("按范围设置")}</Text>
+                <Text style={hint}>{Object.keys(draft().rules).length ? tr("%{count} 条规则", { count: Object.keys(draft().rules).length }) : tr("全部继承")}</Text>
               </View>
               <If when={expanded()}>
                 {() => (
@@ -367,58 +368,58 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
                       {item => (
                         <View style={row}>
                           <Text style={{ ...label, ...fill, numberOfLines: 1 }}>{item().name}</Text>
-                          <Picker p={p} label={`路由 ${item().id}`} value={draft().rules[item().id] ?? ""} items={routes()} disabled={busy()}
+                          <Picker p={p} label={tr("路由 %{id}", { id: item().id })} value={draft().rules[item().id] ?? ""} items={routes()} disabled={busy()}
                             onChange={value => setRule(item().id, value)} />
                         </View>
                       )}
                     </Each>
-                    <If when={!profile()}><Text style={hint}>在手动模式下新增配置，即可为各范围指定代理。</Text></If>
+                    <If when={!profile()}><Text style={hint}>{tr("在手动模式下新增配置，即可为各范围指定代理。")}</Text></If>
                   </View>
                 )}
               </If>
             </Card>
             <Card p={p} style={{ ...inset, gap: GAP.group }}>
               <View style={row}>
-                <Text style={{ ...label, ...fill }}>连接测试</Text>
-                <Text style={hint}>目标</Text>
-                <Picker p={p} label="测试目标" value={target()} items={targets()} disabled={busy()} onOpen={loadProviders}
+                <Text style={{ ...label, ...fill }}>{tr("连接测试")}</Text>
+                <Text style={hint}>{tr("目的地")}</Text>
+                <Picker p={p} label={tr("测试目标")} value={target()} items={targets()} disabled={busy()} onOpen={loadProviders}
                   onChange={id => { target.set(id); scope.set(targets().find(item => item.id === id)?.scope ?? "app"); resetResults(); }} />
-                <Text style={hint}>范围</Text>
-                <Picker p={p} label="测试范围" value={scope()} items={allScopes()} disabled={busy()} onOpen={loadProviders}
+                <Text style={hint}>{tr("范围")}</Text>
+                <Picker p={p} label={tr("测试范围")} value={scope()} items={allScopes()} disabled={busy()} onOpen={loadProviders}
                   onChange={id => { scope.set(id); resetResults(); }} />
               </View>
               <View style={row}>
                 <If when={target() === "custom"} else={<Text style={{ ...hint, ...fill, numberOfLines: 1 }}>{url()}</Text>}>
-                  <Input accessibilityLabel="自定义测试地址" placeholder="https://example.com" value={custom()} readonly={busy()}
+                  <Input accessibilityLabel={tr("自定义测试地址")} placeholder="https://example.com" value={custom()} readonly={busy()}
                     style={input} onChange={({ value }) => { custom.set(value); resetResults(); }} />
                 </If>
-                <Text style={hint}>额外直连对照</Text>
-                <Toggle p={p} label="额外直连对照" checked={compare()} disabled={busy()} onChange={value => { compare.set(value); resetResults(); }} />
-                <Btn p={p} label={pending() === "test" ? "测试中…" : "测试连接"} accessibilityLabel="测试连接" disabled={busy() || removing()} onPress={() => void test()} />
+                <Text style={hint}>{tr("额外直连对照")}</Text>
+                <Toggle p={p} label={tr("额外直连对照")} checked={compare()} disabled={busy()} onChange={value => { compare.set(value); resetResults(); }} />
+                <Btn p={p} label={pending() === "test" ? "测试中…" : "测试连接"} accessibilityLabel={tr("测试连接")} disabled={busy() || removing()} onPress={() => void test()} />
               </View>
               <Each of={reports()} key={(_, index) => index}>
                 {(report, index) => (
                   <View style={{ ...line, paddingTop: SPACE.sm, gap: GAP.tight }}>
                     <View style={row}>
-                      <Text style={label}>{index() ? "直连对照" : "当前设置"}</Text>
-                      <Text style={{ ...hint, ...fill, color: report().ok ? p.success : p.danger }}>{report().message}</Text>
-                      <Text style={hint}>{report().route ? `${report().route} · ${report().ms} ms` : "请求失败"}</Text>
+                      <Text style={label}>{index() ? tr("直连对照") : tr("当前设置")}</Text>
+                      <Text style={{ ...hint, ...fill, color: report().ok ? p.success : p.danger }}>{networkDiagnostic(report().message)}</Text>
+                      <Text style={hint}>{report().route ? `${networkRoute(report().route)} · ${report().ms} ms` : tr("请求失败")}</Text>
                     </View>
-                    <If when={!!report().steps.length}><Text style={hint}>{report().steps.join(" · ")}</Text></If>
+                    <If when={!!report().steps.length}><Text style={hint}>{report().steps.map(networkDiagnostic).join(" · ")}</Text></If>
                   </View>
                 )}
               </Each>
             </Card>
-            <If when={providerError()}><Text style={{ ...hint, color: p.danger }}>未能读取供应商，请重新打开测试目标列表。</Text></If>
-            <Text style={hint}>测试使用当前设置，仅在点击时发起请求。NSH 原生更新不受此处设置控制。</Text>
+            <If when={providerError()}><Text style={{ ...hint, color: p.danger }}>{tr("未能读取供应商，请重新打开测试目标列表。")}</Text></If>
+            <Text style={hint}>{tr("测试使用当前设置，仅在点击时发起请求。NSH 原生更新不受此处设置控制。")}</Text>
           </View>
         </Scroll>
         <View style={{ ...row, ...line, flexShrink: 0, paddingHorizontal: SPACE.xl, paddingVertical: SPACE.md, backgroundColor: p.paper }}>
           <View style={{ ...fill, gap: GAP.tight }}>
-            <If when={!!error() || !!message()}><Text style={{ ...hint, color: error() ? p.danger : p.graphite }}>{error() || message()}</Text></If>
-            <Text style={hint}>{state()?.stale ? `${state()?.stale} 个 Agent 需重启。右键会话选择「重启 Agent」，当前任务不会自动中断。` : "保存不会中断运行中的 Agent。"}</Text>
+            <If when={!!error() || !!message()}><Text style={{ ...hint, color: error() ? p.danger : p.graphite }}>{tr(error() || message())}</Text></If>
+            <Text style={hint}>{state()?.stale ? tr("%{count} 个 Agent 需重启。右键会话选择「重启 Agent」，当前任务不会自动中断。", { count: state()?.stale ?? 0 }) : tr("保存不会中断运行中的 Agent。")}</Text>
           </View>
-          <Btn p={p} label={pending() === "save" ? "保存中…" : "保存"} accessibilityLabel="保存网络设置" tone="primary" disabled={busy() || removing()} onPress={() => void sync("save")} />
+          <Btn p={p} label={pending() === "save" ? "保存中…" : "保存"} accessibilityLabel={tr("保存网络设置")} tone="primary" disabled={busy() || removing()} onPress={() => void sync("save")} />
         </View>
       </If>
     </View>
