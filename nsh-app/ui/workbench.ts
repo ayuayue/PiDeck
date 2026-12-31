@@ -105,6 +105,7 @@ import {
   type ToolBlock,
   type UpdateStatus,
   type WorkspaceDevice,
+  supportsChatAcpProtocol,
 } from "./api";
 
 export type ViewMode = "home" | "new" | "session";
@@ -2237,7 +2238,7 @@ export function createWorkbench(
     const id = selectedProjectId();
     if (!id || !canChooseBackend() || draftToolId() === acpToolId) return;
     if (acpToolId && (!settings()?.settings.acpEnabled || !settings()?.acp.tools.some(
-      (tool) => tool.id === acpToolId && tool.enabled && tool.protocol === "acp",
+      (tool) => tool.id === acpToolId && tool.enabled && supportsChatAcpProtocol(tool.protocol),
     ))) return;
     if (acpToolId === defaultToolId()) clearDraftTool(id);
     else draftTools.set(new Map(draftTools()).set(id, acpToolId));

@@ -589,7 +589,7 @@ fn collect_selected_sessions(
             }
             if view.backend == "acp" && !view.acp_tool_id.is_empty() {
                 view.acp_resumable = desktop && cwd.is_some() && nsh_settings.acp_enabled
-                    && nsh_settings.acp_tool(&view.acp_tool_id).is_some_and(|t| t.enabled && t.protocol == "acp");
+                    && nsh_settings.acp_tool(&view.acp_tool_id).is_some_and(|t| t.enabled && settings::supports_chat_protocol(&t.protocol));
                 if let Some(name) = acp_tool_names.get(&view.acp_tool_id) {
                     if view.provider.is_empty() || view.provider.eq_ignore_ascii_case("acp") {
                         view.provider = name.clone();

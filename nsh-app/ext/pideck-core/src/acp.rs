@@ -27,6 +27,7 @@ const REGISTRY_FILE: &str = "nsh-acp-sessions.json";
 const ARCHIVE_DIR: &str = "acp-sessions";
 
 pub(crate) mod remote;
+mod codex;
 mod rates;
 use remote::desktop;
 
@@ -404,6 +405,7 @@ struct AcpEngine {
     closed: Arc<AtomicBool>,
     capabilities: Mutex<Value>,
     synced_permission: Mutex<Option<String>>,
+    codex: Option<Arc<codex::CodexShared>>,
 }
 
 impl AcpEngine {
@@ -414,8 +416,19 @@ impl AcpEngine {
     }
 
     fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        if self.codex.is_some() {
+            return codex::session_request(self, method, params, timeout);
+        }
+        self.wire_request(method, params, timeout)
+    }
+
+    fn wire_request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         let id = NEXT_RID.fetch_add(1, Ordering::Relaxed);
-        let payload = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let payload = if self.codex.is_some() {
+            json!({ "id": id, "method": method, "params": params })
+        } else {
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+        };
         let (tx, rx) = mpsc::channel::<Value>();
         self.pending.lock().unwrap().insert(id, tx);
         if let Err(err) = write_line(&self.stdin, &payload) {
@@ -445,6 +458,9 @@ impl AcpEngine {
     }
 
     fn notify(&self, method: &str, params: Value) -> Result<(), String> {
+        if self.codex.is_some() {
+            return write_line(&self.stdin, &json!({ "method": method, "params": params }));
+        }
         write_line(&self.stdin, &json!({ "jsonrpc": "2.0", "method": method, "params": params }))
     }
 
@@ -1108,6 +1124,7 @@ fn spawn_reader(
     shared: Arc<Mutex<AcpShared>>,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
     closed: Arc<AtomicBool>,
+    codex: Option<Arc<codex::CodexShared>>,
 ) {
     std::thread::spawn(move || {
         let reader = BufReader::new(stdout);
@@ -1118,6 +1135,25 @@ fn spawn_reader(
                 continue;
             }
             let Ok(message) = serde_json::from_str::<Value>(line) else { continue };
+            if let Some(cx) = &codex {
+                if message.get("method").and_then(Value::as_str).is_some() {
+                    let method = message["method"].as_str().unwrap_or_default();
+                    if message.get("id").is_some() {
+                        let (dir, original) = &policy;
+                        let level = if codex::is_approval_method(method) {
+                            saved_permission(dir, original)
+                        } else { None };
+                        codex::handle_server_request(level.as_deref().unwrap_or("ask"), &shared, &stdin, &message);
+                    } else {
+                        codex::handle_notification(&shared, &message, cx);
+                    }
+                } else if let Some(id) = message.get("id").and_then(Value::as_u64) {
+                    if let Some(tx) = pending.lock().unwrap().remove(&id) {
+                        let _ = tx.send(message);
+                    }
+                }
+                continue;
+            }
             let has_method = message.get("method").and_then(Value::as_str).is_some();
             if has_method {
                 if message.get("id").is_some() {
@@ -1168,6 +1204,10 @@ fn spawn_reader(
                 s.push(json!({ "kind": "notice", "tone": "danger", "text": text }));
                 s.push(json!({ "kind": "settled", "aborted": false }));
             }
+            drop(s);
+            if let Some(cx) = &codex {
+                codex::fail_active_turn(cx, "ACP 进程已退出");
+            }
         }
     });
 }
@@ -1209,8 +1249,6 @@ fn find_tool(state_dir: &Path, tool_id: &str) -> Result<AcpToolConfig, String> {
         .and_then(|tool| {
             if !tool.enabled {
                 Err(format!("ACP 工具「{}」已停用", tool.name))
-            } else if tool.protocol == "codex-app-server" {
-                Err(format!("「{}」使用 codex-app-server 原生协议，当前 NSH 版本仅支持标准 ACP 工具", tool.name))
             } else {
                 Ok(tool)
             }
@@ -1680,7 +1718,8 @@ fn spawn_engine(
         s.archive_path = String::new();
     }
 
-    spawn_reader((state_dir.to_path_buf(), tool.clone()), stdout, stdin.clone(), pending.clone(), shared.clone(), stderr_tail.clone(), closed.clone());
+    let codex_state = if codex::is_codex(&tool) { Some(Arc::new(codex::CodexShared::new())) } else { None };
+    spawn_reader((state_dir.to_path_buf(), tool.clone()), stdout, stdin.clone(), pending.clone(), shared.clone(), stderr_tail.clone(), closed.clone(), codex_state.clone());
     {
         let stderr_tail = stderr_tail.clone();
         std::thread::spawn(move || {
@@ -1721,6 +1760,7 @@ fn spawn_engine(
         closed,
         capabilities: Mutex::new(Value::Null),
         synced_permission: Mutex::new(None),
+        codex: codex_state,
     });
 
     // 握手：initialize → session/new | session/load
@@ -2095,6 +2135,17 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
         shared.acp_session_id.clone()
     };
 
+    drop(shared);
+    if let Some(cx) = engine.codex.clone() {
+        drop(_prompt);
+        {
+            let snapshot = engine.shared.lock().unwrap();
+            if snapshot.messages.len() == 1 {
+                let _ = persist_archive(&engine, &snapshot);
+            }
+        }
+        return codex::start_turn(engine, cx, wire.unwrap_or(message), images, learning);
+    }
     let id = NEXT_RID.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::channel::<Value>();
     engine.pending.lock().unwrap().insert(id, tx);
@@ -2111,7 +2162,6 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
             "prompt": prompt,
         }
     });
-    drop(shared);
     if let Err(err) = write_line(&engine.stdin, &payload) {
         engine.pending.lock().unwrap().remove(&id);
         let mut shared = engine.shared.lock().unwrap();
@@ -2187,14 +2237,18 @@ fn permission_for(engine: &AcpEngine, body: &Value) -> Result<Value, String> {
     let kind = option["kind"].as_str().unwrap_or_default().to_ascii_lowercase();
     let rejected = kind.contains("reject") || kind.contains("deny");
     let pending = &shared.permissions[index];
-    write_line(
-        &engine.stdin,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": pending.request_id,
-            "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
-        }),
-    )?;
+    if engine.codex.is_some() {
+        codex::write_permission_reply(&engine.stdin, &pending.request_id, &option_id)?;
+    } else {
+        write_line(
+            &engine.stdin,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": pending.request_id,
+                "result": { "outcome": { "outcome": "selected", "optionId": option_id } }
+            }),
+        )?;
+    }
     let pending = shared.permissions.remove(index);
     shared.push(json!({ "kind": "permission_resolved", "id": id, "optionId": option_id }));
     shared.push(json!({
@@ -2226,6 +2280,12 @@ fn abort_for(engine: &AcpEngine) -> Result<Value, String> {
         }
         (shared.acp_session_id.clone(), requests)
     };
+    if let Some(cx) = &engine.codex {
+        for request in requests {
+            let _ = codex::write_permission_reply(&engine.stdin, &request.request_id, "cancel");
+        }
+        return codex::interrupt_turn(engine, cx);
+    }
     for request in requests {
         let _ = write_line(&engine.stdin, &json!({"jsonrpc":"2.0", "id":request.request_id,
             "result":{"outcome":{"outcome":"cancelled"}}}));

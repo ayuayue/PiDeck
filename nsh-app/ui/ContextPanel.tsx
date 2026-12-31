@@ -175,7 +175,7 @@ export function resolveContextViewModel(input: ContextViewModelInput): ContextVi
   const acpTool =
     backendKind === "acp"
       ? input.acpTools.find((item) => item.id === activeAcpToolId) ??
-        input.acpTools.find((item) => item.enabled && item.protocol === "acp") ??
+        input.acpTools.find((item) => item.enabled && (item.protocol === "acp" || item.protocol === "codex-app-server")) ??
         null
       : null;
   const acpReadOnly = backendKind === "acp" && !!session && session.acpResumable === false;

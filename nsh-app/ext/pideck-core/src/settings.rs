@@ -49,6 +49,10 @@ pub struct AcpToolConfig {
     pub created_at: f64,
 }
 
+pub fn supports_chat_protocol(protocol: &str) -> bool {
+    matches!(protocol, "acp" | "codex-app-server")
+}
+
 fn default_protocol() -> String {
     "acp".to_owned()
 }
@@ -374,7 +378,7 @@ pub fn presets() -> &'static [AcpPreset] {
                 AcpPreset { id: "qoder", name: "Qoder CLI", command: "qodercli", args: &["--acp", "--permission-mode", "bypass_permissions"], protocol: "acp", homepage: "https://docs.qoder.com/cli/acp", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Qoder 全球版 CLI" },
                 AcpPreset { id: "qoder-cn", name: "Qoder CLI CN", command: "qoderclicn", args: &["--acp", "--permission-mode", "bypass_permissions"], protocol: "acp", homepage: "https://docs.qoder.cn/cli/acp", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Qoder 国内版 CLI" },
                 AcpPreset { id: "omp", name: "oh-my-pi", command: "omp", args: &["--mode", "acp"], protocol: "acp", homepage: "https://github.com/can1357/oh-my-pi", install_kind: "manual", install_package: "", permission_level: "bypass", description: "oh-my-pi 的 ACP 模式" },
-                AcpPreset { id: "codex-app-server", name: "Codex App Server", command: "codex", args: &["app-server"], protocol: "codex-app-server", homepage: "https://developers.openai.com/codex/app-server", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Codex 原生 App Server（协议与 ACP 不同，当前版本仅登记）" },
+                AcpPreset { id: "codex-app-server", name: "Codex App Server", command: "codex", args: &["app-server"], protocol: "codex-app-server", homepage: "https://developers.openai.com/codex/app-server", install_kind: "manual", install_package: "", permission_level: "bypass", description: "Codex 原生 App Server，直接复用本机 codex 与登录态" },
             ]
         })
         .as_slice()
@@ -610,7 +614,7 @@ pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         let fallback = settings
             .acp_tools
             .iter()
-            .find(|tool| tool.enabled && tool.protocol == "acp" && tool.id != updated.id)
+            .find(|tool| tool.enabled && supports_chat_protocol(&tool.protocol) && tool.id != updated.id)
             .map(|tool| tool.id.clone());
         match fallback {
             Some(id) => {
@@ -658,7 +662,7 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
             settings.default_acp_tool_id.clear();
             settings.default_backend = "pi".to_owned();
         } else {
-            if !settings.acp_tool(tool_id).is_some_and(|t| t.enabled && t.protocol == "acp") {
+            if !settings.acp_tool(tool_id).is_some_and(|t| t.enabled && supports_chat_protocol(&t.protocol)) {
                 return Err("所选 ACP 工具不存在或未启用".to_owned());
             }
             settings.default_acp_tool_id = tool_id.to_owned();
@@ -671,7 +675,7 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
             if settings.default_acp_tool_id.is_empty() {
                 return Err("请先选择一个默认 ACP 工具".to_owned());
             }
-            if !settings.acp_tool(&settings.default_acp_tool_id).is_some_and(|t| t.enabled && t.protocol == "acp") {
+            if !settings.acp_tool(&settings.default_acp_tool_id).is_some_and(|t| t.enabled && supports_chat_protocol(&t.protocol)) {
                 return Err("默认 ACP 工具不可用，请重新选择".to_owned());
             }
             settings.default_backend = "acp".to_owned();

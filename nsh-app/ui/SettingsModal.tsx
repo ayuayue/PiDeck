@@ -50,6 +50,7 @@ import type {
   PiRuntimeMode,
   PiStatus,
 } from "./api";
+import { supportsChatAcpProtocol } from "./api";
 import { orderedAcpTools } from "./acpToolOrder";
 import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import type { Palette } from "./theme";
@@ -307,7 +308,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const streamingRuntimeCount = () => wb.runtimes().filter((rt) => rt.streaming).length;
   const acp = () => data()?.acp;
   const tools = () => acp()?.tools ?? [];
-  const enabledTools = () => tools().filter((tool) => tool.enabled && tool.protocol === "acp");
+  const enabledTools = () => tools().filter((tool) => tool.enabled && supportsChatAcpProtocol(tool.protocol));
   const defaultAcpTool = () => enabledTools().find((tool) => tool.id === prefs()?.defaultAcpToolId) ?? enabledTools()[0];
   const presets = () => data()?.presets?.presets ?? [];
   const listedTools = computed(() => orderedAcpTools(tools(), presets()));
@@ -603,7 +604,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     void act(`add-${preset.id}`, async () => {
       const res = await api.acpAddPreset(preset.id);
       const patch: Record<string, unknown> = {};
-      if (!prefs()?.defaultAcpToolId && res.tool?.id && res.tool.protocol === "acp") patch.defaultAcpToolId = res.tool.id;
+      if (!prefs()?.defaultAcpToolId && res.tool?.id && supportsChatAcpProtocol(res.tool.protocol)) patch.defaultAcpToolId = res.tool.id;
       if (!prefs()?.acpEnabled) patch.acpEnabled = true;
       if (Object.keys(patch).length > 0) await api.settingsUpdate(patch);
     }, tr("已添加 %{name}", { name: preset.name }));
@@ -2292,14 +2293,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                       <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.ink }}>{tr("默认工具")}</Text>
                                     </View>
                                   </If>
-                                  <If when={tool().protocol === "codex-app-server"}>
-                                    <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: p.warningBg }}>
-                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>{tr("仅登记")}</Text>
-                                    </View>
-                                  </If>
                                   <View style={{ flex: 1 }} />
                                   <If when={!tool().isDefault}>
-                                    <Btn p={p} label="设为默认" small disabled={!tool().enabled || tool().protocol !== "acp" || busy() === "defaultTool"} onPress={() => selectDefaultTool(tool().id)} />
+                                    <Btn p={p} label="设为默认" small disabled={!tool().enabled || !supportsChatAcpProtocol(tool().protocol) || busy() === "defaultTool"} onPress={() => selectDefaultTool(tool().id)} />
                                   </If>
                                   <Btn p={p} label={editing() ? "收起" : "编辑"} small onPress={() => (editing() ? editId.set("") : startEdit(tool()))} />
                                   <Btn p={p} label={confirmRemove() === tool().id ? "确认删除" : "删除"} small tone="danger" disabled={busy() === `remove-${tool().id}`} onPress={() => removeTool(tool().id)} />
@@ -2310,9 +2306,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                     {[tool().command, ...(tool().args ?? [])].join(" ")}
                                   </Text>
                                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
-                                    {tool().protocol === "codex-app-server"
-                                      ? tr("仅登记，不参与对话")
-                                      : tool().status === "npx-ready"
+                                    {tool().status === "npx-ready"
                                         ? tr("首次启动自动下载")
                                         : tool().status === "installed"
                                           ? tr("本地命令可用")

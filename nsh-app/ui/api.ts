@@ -599,6 +599,10 @@ export interface IdleRuntimePolicy {
   timeoutMin: number;
 }
 
+export function supportsChatAcpProtocol(protocol: string): boolean {
+  return protocol === "acp" || protocol === "codex-app-server";
+}
+
 export interface ChatRuntimesResponse {
   acpRuntimes?: ChatRuntime[];
   runtimes: ChatRuntime[];

@@ -374,6 +374,7 @@ mod engine {
             closed: Arc::default(),
             capabilities: Mutex::default(),
             synced_permission: Mutex::default(),
+            codex: None,
         })
     }
 

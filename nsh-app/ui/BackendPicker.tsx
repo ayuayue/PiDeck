@@ -6,6 +6,7 @@ import { ProviderBadge, providerMark } from "./ComposerPickers";
 import { Icon } from "./icon";
 import { GAP, CONTROL, EASE_OUT, FONT_SANS, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { tip } from "./widgets";
+import { supportsChatAcpProtocol } from "./api";
 import type { Workbench } from "./workbench";
 
 const copy = {
@@ -41,7 +42,7 @@ export function BackendPicker(props: { wb: Workbench; p: Palette }) {
   const enabled = () => wb.settings()?.settings.acpEnabled;
   const choices = computed(() => [
     { id: "", name: "pi", provider: "pi" },
-    ...(enabled() ? wb.settings()?.acp.tools.filter((tool) => tool.enabled && tool.protocol === "acp") ?? [] : [])
+    ...(enabled() ? wb.settings()?.acp.tools.filter((tool) => tool.enabled && supportsChatAcpProtocol(tool.protocol)) ?? [] : [])
       .map((tool) => ({ id: tool.id, name: `ACP · ${tool.name}`, provider: acpProvider(tool.id, tool.name, tool.presetId) })),
   ]);
   const selected = computed(() => choices().find((choice) => choice.id === wb.draftToolId()));
