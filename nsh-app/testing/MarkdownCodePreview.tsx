@@ -22,6 +22,14 @@ function showCode(live: boolean) {
 }
 showCode(false);
 
+function showLarge(kind: "code" | "log" | "single") {
+  const text = kind === "single" ? "开头" + "界".repeat(40000) + "末尾" :
+    Array.from({ length: 1200 }, (_, i) => `const value${i} = ${i};`).join("\n");
+  wb.timeline.set([{ id: kind, kind: "assistant", blocks: kind === "code"
+    ? [{ type: "text", text: `\`\`\`ts\n${text}\n\`\`\`` }]
+    : [{ type: "tool", id: kind, name: "bash", summary: "构建日志", done: true, result: text }] }]);
+}
+
 function Preview() {
   const actions = {
     切换主题: () => {
@@ -30,6 +38,9 @@ function Preview() {
     },
     流式: () => showCode(true),
     完成: () => showCode(false),
+    长代码: () => showLarge("code"),
+    长日志: () => showLarge("log"),
+    单行: () => showLarge("single"),
   };
   return (
     <View style={{ flex: 1, backgroundColor: dark() ? DARK.canvas : BRIGHT_WHITE.canvas }}>

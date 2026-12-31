@@ -132,6 +132,37 @@ const toolResultLabels = {
   copy: "复制工具结果", copied: "已复制工具结果",
 };
 
+// 同时限制行数和单行 JSON 的长度；首尾共享预算，复制始终取原文。
+function outputPreview(text: string) {
+  const maxLines = 160, tailLines = 6;
+  const maxChars = 16384, tailChars = 768;
+  const sample = text.slice(0, maxChars);
+  const lines = sample.split(/\r?\n/, maxLines + 1);
+  const long = sample.length < text.length || lines.length > maxLines;
+  const compact = lines.length > 12 || sample.length > 2048;
+  const prefix = (count: number, limit: number) => lines.slice(0, count).join("\n").slice(0, limit)
+    .replace(/[\uD800-\uDBFF]$|\r$/, "");
+  return {
+    more: !compact ? "" : long || lines.length <= 12 ? "展开预览" : toolResultLabels.more(lines.length),
+    summary: compact ? `${prefix(12, 2048)}\n…` : text,
+    head: long ? prefix(maxLines - tailLines, maxChars - tailChars) : text,
+    tail: long ? text.slice(-tailChars).split(/\r?\n/).slice(-tailLines).join("\n").replace(/^[\uDC00-\uDFFF]/, "") : null,
+  };
+}
+
+function ExpandMiddle(props: { p: Palette; onPress: () => void }) {
+  const p = props.p;
+  return (
+    <View role="button" accessible focusable accessibilityLabel="展开中间内容" onPress={props.onPress}
+      style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight,
+        minHeight: CONTROL.md, backgroundColor: p.ash, borderRadius: RADIUS.control }}
+      hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
+      <Icon icon={ChevronDown} size={TYPE.caption} style={{ color: p.graphite }} />
+      <Text style={{ fontSize: TYPE.caption, fontFamily: FONT_SANS, color: p.graphite }}>展开中间内容</Text>
+    </View>
+  );
+}
+
 function normalizeThoughtText(raw: string): string {
   return raw.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -140,7 +171,8 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   const p = props.p;
   const block = props.block;
   const expanded = signal(false);
-  const showAll = signal(false);
+  const mode = signal<"summary" | "preview" | "full">("summary");
+  const args = computed(() => safeStringify(block().args));
   const output = () => block().result ?? "";
   const imageSession = computed(() => expanded() && block().done !== false && !block().isError
     && block().name === "read" && /(?:^|\n)\[图片\](?:\r?\n|$)/.test(output())
@@ -161,8 +193,9 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
     }).catch(() => { /* 无可用图片时保留原始工具输出。 */ });
   });
   const displayed = computed(() => images().length ? output().replace(/(?:^|\r?\n)\[图片\](?=\r?\n|$)/g, "").trim() : output());
-  const lines = computed(() => displayed().split(/\r?\n/));
-  const preview = () => showAll() || lines().length <= 12 ? displayed() : `${lines().slice(0, 12).join("\n")}\n…`;
+  const preview = computed(() => outputPreview(displayed()));
+  const resultText = () => mode() === "full" ? displayed() : mode() === "summary" ? preview().summary : preview().head;
+  const resultStyle = { fontSize: 11.5, lineHeight: 17, fontFamily: FONT_MONO, color: p.slate };
   const meta = () => toolMeta(block().name);
   const done = () => block().done ?? true;
   const failed = () => !!block().isError;
@@ -281,7 +314,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
               gap: GAP.related,
             }}
           >
-            <If when={safeStringify(block().args).trim().length > 2}>
+            <If when={args().trim().length > 2}>
               {() => (
                 <View style={{ gap: GAP.tight }}>
                   <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
@@ -296,7 +329,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                         color: p.slate,
                       }}
                     >
-                      {safeStringify(block().args)}
+                      {args()}
                     </Text>
                   </View>
                 </View>
@@ -307,18 +340,18 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                 <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
                   结果
                 </Text>
-                <If when={lines().length > 12}>
+                <If when={!!preview().more}>
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel={showAll() ? toolResultLabels.collapse : toolResultLabels.expand}
-                    accessibilityState={{ expanded: showAll() }}
-                    onPress={() => showAll.set(!showAll())}
+                    accessibilityLabel={mode() === "summary" ? toolResultLabels.expand : toolResultLabels.collapse}
+                    accessibilityState={{ expanded: mode() !== "summary" }}
+                    onPress={() => mode.set(mode() === "summary" ? "preview" : "summary")}
                     style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
                     hoverStyle={{ backgroundColor: p.ashHover }}
                   >
                     <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                      {showAll() ? toolResultLabels.less : toolResultLabels.more(lines().length)}
+                      {mode() === "summary" ? preview().more : toolResultLabels.less}
                     </Text>
                   </View>
                 </If>
@@ -344,9 +377,13 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                 }}
               >
                 <If when={!!displayed().trim() || !images().length}>
-                  <Text style={{ fontSize: 11.5, lineHeight: 17, fontFamily: FONT_MONO, color: p.slate }}>
-                    {displayed().trim() ? preview() : running() ? "等待工具返回…" : "（无输出）"}
+                  <Text style={resultStyle}>
+                    {displayed().trim() ? resultText() : running() ? "等待工具返回…" : "（无输出）"}
                   </Text>
+                  <If when={mode() === "preview" && preview().tail !== null}>
+                    <ExpandMiddle p={p} onPress={() => mode.set("full")} />
+                    <Text style={resultStyle}>{preview().tail}</Text>
+                  </If>
                 </If>
                 <If when={images().length > 0}>
                   {() => <ChatImages wb={props.wb} p={p} images={images()} toolPreview onError={() => images.set([])} />}
@@ -582,6 +619,19 @@ function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCo
   };
   const color = () => copied() ? p.success : p.slate;
   const styles = textViewStyles(p);
+  const full = signal(false);
+  const preview = computed(() => outputPreview(props.block.code));
+  const renderCode = (code: () => string) => (
+    <TextView
+      selectable
+      document={{ blocks: [{ ...props.block, type: "codeBlock", code: code(), wrap: true }] }}
+      codeBlockLanguageLabel={false}
+      styles={{
+        codeBlock: { backgroundColor: p.codeSurface, borderWidth: 0, padding: 0 },
+        codeBlockCode: styles.codeBlockCode,
+      }}
+    />
+  );
   return (
     <View style={{ ...styles.codeBlock, minWidth: 0, overflow: "hidden" }}>
       <View style={{
@@ -607,15 +657,11 @@ function MarkdownCodeBlock(props: { wb: Workbench; p: Palette; block: TextViewCo
           </Text>
         </View>
       </View>
-      <TextView
-        selectable
-        document={{ blocks: [{ ...props.block, type: "codeBlock", wrap: true }] }}
-        codeBlockLanguageLabel={false}
-        styles={{
-          codeBlock: { backgroundColor: p.codeSurface, borderWidth: 0, padding: 0 },
-          codeBlockCode: styles.codeBlockCode,
-        }}
-      />
+      {renderCode(() => full() ? props.block.code : preview().head)}
+      <If when={!full() && preview().tail !== null}>
+        <ExpandMiddle p={p} onPress={() => full.set(true)} />
+        {renderCode(() => preview().tail ?? "")}
+      </If>
     </View>
   );
 }
