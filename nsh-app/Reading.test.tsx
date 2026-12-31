@@ -224,6 +224,39 @@ test("多步思考与工具调用合并为一个可折叠过程组，展开后�
   await app.waitUntil(() => app.shows("第一步先读配置。") && app.shows("第二步修改字段。"));
 });
 
+test("长工具会话只挂载附近的历史卡片，跳转往返保留已展开的结果和文件", async () => {
+  const app = await preview();
+  const before = app.workCounts();
+  await app.press("label:toolHistory");
+  await app.waitUntil(() => app.layout("module-32-0.ts")?.clipped === false);
+  const height = () => app.layout("id:timeline-column")!.height;
+  const initial = height();
+  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(8000);
+  expect(app.shows("module-1-0.ts")).toBe(false);
+  const jumpToFirst = async () => {
+    await app.press("label:跳到第 1 轮：消息 1");
+    await app.waitUntil(() => visible(app, 1));
+  };
+  await jumpToFirst();
+  await app.waitUntil(() => app.layout("module-1-0.ts")?.clipped === false);
+  expect(height()).toBe(initial);
+  // 分别操作两轮，避免一种卡片的常驻掩盖另一种卡片的状态丢失。
+  await app.press("label:展开更多修改的文件，剩余 6 个");
+  await app.wheel("id:reader", { y: app.layout("消息 2")!.y - app.layout("消息 1")!.y });
+  await app.waitUntil(() => visible(app, 2));
+  await app.press("label:执行过程 读取文件 1 · 编辑文件 7");
+  await app.press("label:读取文件 input-2.ts");
+  await app.waitUntil(() => app.shows("读取结果 2") && app.shows("module-1-7.ts"));
+  const expanded = height();
+  expect(expanded).toBeGreaterThan(initial);
+  await app.press("回到最新");
+  await app.waitUntil(() => app.layout("module-32-0.ts")?.clipped === false && !app.shows("module-3-0.ts"));
+  await jumpToFirst();
+  expect(app.shows("读取结果 2")).toBe(true);
+  expect(app.shows("module-1-7.ts")).toBe(true);
+  expect(height()).toBe(expanded);
+});
+
 test("长执行过程先展示最近 24 步，按批补齐更早的步骤", async () => {
   const app = await preview();
   await app.press("label:manySteps");

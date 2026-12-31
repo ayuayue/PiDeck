@@ -68,6 +68,7 @@ import {
   createTurnProjection,
   deriveLiveActivity,
   estimateFileChipWidth,
+  extractToolFileChanges,
   extractTurnAnchors,
   fitOneRow,
   mergeTurnAnchors,
@@ -364,11 +365,16 @@ function ProcessGroupView(props: {
   wb: Workbench;
   p: Palette;
   segment: () => ProcessGroupSegment;
+  onInspect: () => void;
 }) {
   const p = props.p;
   const seg = props.segment;
   const override = signal<boolean | null>(null);
   const open = () => override() ?? seg().live;
+  const setOpen = (value: boolean) => {
+    props.onInspect();
+    override.set(value);
+  };
   const stepLimit = signal(24);
   const hiddenSteps = () => Math.max(0, seg().steps.length - stepLimit());
   const pureThinking = () => seg().isPureThinking;
@@ -393,9 +399,9 @@ function ProcessGroupView(props: {
         accessible
         accessibilityLabel={pureThinking() ? "思考过程" : `执行过程 ${seg().summary}`}
         accessibilityState={{ expanded: open() }}
-        onPress={() => override.set(!open())}
+        onPress={() => setOpen(!open())}
         style={{
-          minHeight: 32,
+          minHeight: CONTROL.md,
           flexDirection: "row",
           alignItems: "center",
           gap: GAP.tight,
@@ -495,7 +501,10 @@ function ProcessGroupView(props: {
                 accessible
                 focusable
                 accessibilityLabel="显示更早的执行步骤"
-                onPress={() => stepLimit.set(stepLimit() + 24)}
+                onPress={() => {
+                  props.onInspect();
+                  stepLimit.set(stepLimit() + 24);
+                }}
                 style={{ alignItems: "center", paddingVertical: SPACE.xs, borderRadius: RADIUS.control }}
                 hoverStyle={{ backgroundColor: p.ashHover }}
               >
@@ -511,7 +520,7 @@ function ProcessGroupView(props: {
                       wb={props.wb}
                       p={p}
                       block={() => (step() as Extract<ProcessStep, { kind: "tool" }>).block}
-                      onInspect={() => override.set(true)}
+                      onInspect={() => setOpen(true)}
                     />
                   }
                 >
@@ -989,16 +998,34 @@ function turnHasRunningTool(turn: AssistantTurnEntry): boolean {
 }
 
 const FILE_CHIP_GAP = GAP.related;
+const FILE_BAR_LAYOUT = { borderWidth: 1, paddingVertical: SPACE.sm, marginTop: SPACE.xs, gap: GAP.related };
+const FILE_CHIP_LAYOUT = { borderWidth: 1, paddingVertical: SPACE.xs };
+const FILE_LABEL = { fontSize: TYPE.caption, lineHeight: 16, fontFamily: FONT_SANS };
 const DIFF_INITIAL_LINE_CAP = 600;
 
 function openTurnFile(wb: Workbench, entry: TurnFileChange) {
   void wb.openInEditorPane({ path: entry.absolutePath, relativePath: entry.relativePath, label: entry.label });
 }
 
+// 收起态只有标题和一行文件。离屏实测沿用同一行高，不做差异统计或创建文件菜单。
+function MeasureTurnFileChanges(props: { turn: () => AssistantTurnEntry }) {
+  const hasChanges = () => props.turn().messages.some((m) =>
+    m.blocks?.some((b) => b.type === "tool" && extractToolFileChanges(b).length > 0));
+  return (
+    <If when={hasChanges()}>
+      <View style={{ ...FILE_BAR_LAYOUT, opacity: 0 }}>
+        <Text style={FILE_LABEL}>{" "}</Text>
+        <View style={FILE_CHIP_LAYOUT}><Text style={FILE_LABEL}>{" "}</Text></View>
+      </View>
+    </If>
+  );
+}
+
 function TurnFileChangesBar(props: {
   wb: Workbench;
   p: Palette;
   turn: () => AssistantTurnEntry;
+  onInspect: () => void;
 }) {
   const { wb, p } = props;
   const files = computed(() => collectTurnFileChanges(props.turn(), wb.selectedProject()?.path));
@@ -1044,13 +1071,10 @@ function TurnFileChangesBar(props: {
           style={{
             borderRadius: RADIUS.panel,
             borderCurve: "continuous",
-            borderWidth: 1,
+            ...FILE_BAR_LAYOUT,
             borderColor: p.hairline,
             backgroundColor: p.canvasRaised,
             paddingHorizontal: SPACE.md,
-            paddingVertical: SPACE.sm,
-            marginTop: SPACE.xs,
-            gap: GAP.related,
             minWidth: 0,
           }}
         >
@@ -1058,11 +1082,9 @@ function TurnFileChangesBar(props: {
             <Icon icon={FileDiff} size={12.5} style={{ color: p.mist, flexShrink: 0 }} />
             <Text
               style={{
-                fontSize: TYPE.caption,
-                lineHeight: 16,
+                ...FILE_LABEL,
                 fontWeight: 400,
                 color: p.graphite,
-                fontFamily: FONT_SANS,
                 fontVariant: ["tabular-nums"],
               }}
             >
@@ -1176,11 +1198,10 @@ function TurnFileChangesBar(props: {
                       minWidth: 0,
                       maxWidth: 260,
                       flexShrink: files().length === 1 ? 1 : 0,
+                      ...FILE_CHIP_LAYOUT,
                       paddingHorizontal: SPACE.sm,
-                      paddingVertical: SPACE.xs,
                       borderRadius: RADIUS.control,
                       borderCurve: "continuous",
-                      borderWidth: 1,
                       borderColor: p.hairline,
                       backgroundColor: p.paper,
                       ...EASE_OUT,
@@ -1210,11 +1231,9 @@ function TurnFileChangesBar(props: {
                         style={{
                           flexShrink: 1,
                           minWidth: 0,
-                          fontSize: TYPE.caption,
-                          lineHeight: 16,
+                          ...FILE_LABEL,
                           fontWeight: 500,
                           color: p.charcoal,
-                          fontFamily: FONT_SANS,
                           numberOfLines: 1,
                           textOverflow: "ellipsis",
                         }}
@@ -1367,7 +1386,10 @@ function TurnFileChangesBar(props: {
                   accessible
                   accessibilityLabel={`展开更多修改的文件，剩余 ${hiddenCount()} 个`}
                   tooltip={tip(p, `还有 ${hiddenCount()} 个文件，点击展开`)}
-                  onPress={() => expandedLimit.set(shown().length + 24)}
+                  onPress={() => {
+                    props.onInspect();
+                    expandedLimit.set(shown().length + 24);
+                  }}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -1772,6 +1794,7 @@ function AssistantTurnView(props: {
   turn: () => AssistantTurnEntry;
   selection: ReturnType<typeof createShareSelection>;
   actionsReady: () => boolean;
+  onInspect: () => void;
   isLast?: () => boolean;
   readOnly?: boolean;
   activeMatch?: boolean;
@@ -1915,7 +1938,17 @@ function AssistantTurnView(props: {
                   />
                 }
               >
-                {() => <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment} />}
+                {() => (
+                  <If
+                    when={props.actionsReady() || fontScale() !== 1}
+                    else={<View style={{ borderWidth: 1, opacity: 0 }}><View style={{ height: CONTROL.md }} /></View>}
+                  >
+                    {() => (
+                      <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment}
+                        onInspect={props.onInspect} />
+                    )}
+                  </If>
+                )}
               </If>
             )}
           </Each>
@@ -1953,11 +1986,9 @@ function AssistantTurnView(props: {
 
       <If when={!turnInProgress()}>
         {() => (
-          <TurnFileChangesBar
-            wb={props.wb}
-            p={p}
-            turn={turn}
-          />
+          <If when={props.actionsReady()} else={<MeasureTurnFileChanges turn={turn} />}>
+            {() => <TurnFileChangesBar wb={props.wb} p={p} turn={turn} onInspect={props.onInspect} />}
+          </If>
         )}
       </If>
 
@@ -2486,7 +2517,7 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
   );
 }
 
-// 含展开状态、异步图片或独立横滚位置的行不能在离屏时销毁。
+// 有独立滚动位置、异步图片或仍在更新的行不能销毁；过程和文件卡片在首次交互后常驻。
 function canParkRow(entry: TimelineEntry) {
   const interactive = /!\[|<|\||```|~~~/;
   if (entry.kind === "user") {
@@ -2494,7 +2525,7 @@ function canParkRow(entry: TimelineEntry) {
     return !m.images?.length && !m.imageCount && !interactive.test(m.text ?? "");
   }
   return entry.kind === "assistant-turn" && !entry.streaming && entry.segments.every(
-    (seg) => seg.kind === "text" && !interactive.test(seg.block.text),
+    (seg) => !seg.live && (seg.kind === "process-group" || !interactive.test(seg.block.text)),
   );
 }
 
@@ -3917,8 +3948,9 @@ export function Timeline(props: {
                       if (current.kind === "assistant-turn") return current.ids.includes(active);
                       return current.id === active;
                     };
+                    const inspected = signal(false);
                     const eligible = computed(() => canParkRow(entry()));
-                    const parkable = computed(() => longWindow() && eligible() &&
+                    const parkable = computed(() => longWindow() && !inspected() && eligible() &&
                       entry().renderKey !== pinnedSend()?.key &&
                       !(entry().kind === "assistant-turn" && entryIndex() === shownEntries().length - 1));
                     const measureKey = computed(() => parkable() && !isMatch() ? rowMeasureKey(entry(), wb) : undefined);
@@ -3957,6 +3989,7 @@ export function Timeline(props: {
                                 turn={() => entry() as AssistantTurnEntry}
                                 selection={shareSelection}
                                 actionsReady={actionsReady}
+                                onInspect={() => inspected.set(true)}
                                 isLast={() => !hasNewer() && entryIndex() === shownEntries().length - 1}
                                 readOnly={props.readOnly}
                                 activeMatch={isMatch()}

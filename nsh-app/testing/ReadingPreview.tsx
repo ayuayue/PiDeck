@@ -55,6 +55,18 @@ const actions = {
     { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
       text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(6)}` }] },
   ])),
+  toolHistory: () => wb.timeline.set(rows(1, 32).flatMap<UiMessage>((user) => [
+    user,
+    { id: `tools-${user.id}`, kind: "assistant", blocks: [
+      { type: "tool", id: `read-${user.id}`, name: "read", summary: `input-${user.id}.ts`, done: true, result: `读取结果 ${user.id}` },
+      ...Array.from({ length: user.id === "1" ? 8 : user.id === "2" ? 7 : 6 }, (_, i) => {
+        const path = `src/module-${user.id}-${i}.ts`;
+        return { type: "tool" as const, id: `edit-${user.id}-${i}`, name: "edit", summary: path, done: true,
+          args: { path, oldText: "return 0;", newText: "return 1;" } };
+      }),
+      { type: "text", text: `已更新模块 ${user.id}。` },
+    ] },
+  ])),
   revise: () => wb.timeline.set(wb.timeline().map((message) => message.id === "answer-12"
     ? { ...message, blocks: [{ type: "text" as const, text: "改写后的回答需要重新测量。".repeat(50) }] }
     : message)),
