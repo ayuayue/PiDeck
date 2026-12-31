@@ -18,8 +18,8 @@ export async function navigateWebSearch(options: { intent: { current: number }; 
 }
 
 /** Share the read, never the intent. The caller checks the owner before committing. */
-export type OlderRead<T> = { sessionId: string; snapshot: object; before: number; result: Promise<T> };
-export function shareOlderRead<T>(slot: { current: OlderRead<T> | undefined }, sessionId: string, snapshot: object, before: number, read: (id: string, before: number) => Promise<T>) {
+export type OlderRead<T> = { sessionId: string; snapshot: object; before: number; result: Promise<T>; committed?: object };
+export function shareOlderRead<T>(slot: { current: OlderRead<T> | undefined }, sessionId: string, snapshot: object, before: number, read: (id: string, before: number) => Promise<T>): OlderRead<T> {
 	const pending = slot.current;
 	if (pending?.sessionId === sessionId && pending.snapshot === snapshot && pending.before === before) return pending;
 	const next = { sessionId, snapshot, before, result: read(sessionId, before) };

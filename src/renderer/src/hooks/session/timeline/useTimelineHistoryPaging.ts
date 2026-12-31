@@ -29,11 +29,12 @@ export interface TimelineHistoryPagingPorts {
 		scrolling?: boolean;
 		visibleMessageIds?: readonly string[];
 		expectedRevision: number;
+		readVersion?: string;
 		page: SessionMessagePage;
 		traceCapture?: { commit?: HistoryPageCommitTrace };
 		remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } };
 	}) => boolean;
-	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; replace?: boolean; visibleMessageIds?: readonly string[]; before?: number | null; page: SessionMessagePage }) => boolean;
+	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; readVersion?: string; replace?: boolean; visibleMessageIds?: readonly string[]; before?: number | null; page: SessionMessagePage }) => boolean;
 	clearHistory: (sessionId: string) => boolean;
 	translate: (key: TranslationKey) => string;
 }
@@ -261,7 +262,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					const applied = flushSync(() =>
 						diskPage
 							? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", visibleMessageIds: source === "scroll" ? readVisibleMessageIds?.() : undefined, expectedRevision, page, traceCapture })
-							: prependHistoryPage({ sessionId, before, expectedRevision, visibleMessageIds: source === "scroll" ? readVisibleMessageIds?.() : undefined, page }),
+							: prependHistoryPage({ sessionId, before, expectedRevision, readVersion: cachedEntry?.historyBoundary?.fileVersion, visibleMessageIds: source === "scroll" ? readVisibleMessageIds?.() : undefined, page }),
 					);
 					if (!applied) {
 						const revisionMoved = ports.getRevision(sessionId) !== expectedRevision;
@@ -275,7 +276,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				.catch(request.fail)
 				.finally(request.finish);
 		},
-		[beginPage, ports.getRevision, cachedEntry?.revision, diskPage, earlierHistoryCursor, escapeAutoScroll, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, prependHistoryPage, prependMessagePage, readOlderPage, sessionId, t],
+		[beginPage, ports.getRevision, cachedEntry?.revision, cachedEntry?.historyBoundary?.fileVersion, diskPage, earlierHistoryCursor, escapeAutoScroll, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, prependHistoryPage, prependMessagePage, readOlderPage, sessionId, t],
 	);
 
 	const warmedNewer = useRef(new Map<string, { ownerKey: string; revision: number; page: Promise<SessionMessagePage> }>());
@@ -349,7 +350,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					if (page.messages.length > 0) escapeAutoScroll();
 					const remainder: { value?: { cursor: string; revision: number; page: SessionMessagePage } } = {};
 					trace?.("committing");
-					if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, visibleMessageIds: readVisibleMessageIds?.(), afterEntryId: newerEntryId, expectedRevision, page, traceCapture, remainder }))) {
+					if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, visibleMessageIds: readVisibleMessageIds?.(), afterEntryId: newerEntryId, expectedRevision, readVersion: cachedEntry?.historyBoundary?.fileVersion, page, traceCapture, remainder }))) {
 						if (ports.getRevision(sessionId) !== expectedRevision) return;
 						request.fail(t("timeline.loadMoreRetryable"));
 					} else {
@@ -364,7 +365,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				.catch(request.fail)
 				.finally(request.finish);
 		},
-		[ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, escapeAutoScroll, isPagePending, newerEntryId, ownerKey, getNewerPage, readRecordMessagePage, sessionId, t],
+		[ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, cachedEntry?.historyBoundary?.fileVersion, escapeAutoScroll, isPagePending, newerEntryId, ownerKey, getNewerPage, readRecordMessagePage, sessionId, t],
 	);
 	// 旧页的末尾不是会话末尾。运行中的会话已有尾窗，磁盘会话只读一次最新页。
 	const returnToLatest = useCallback(() => {

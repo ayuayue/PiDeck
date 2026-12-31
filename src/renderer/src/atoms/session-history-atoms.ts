@@ -130,11 +130,12 @@ function acceptsHistoryPage(current: SessionMessageCacheEntry, expected: number)
 
 // A page must agree with both the prefix and the latest observation, including
 // a runtime flush that grew the file without replacing the retained prefix.
-function observedPageVersion(current: SessionMessageCacheEntry, input: { expectedRevision: number; page: SessionMessagePage }) {
+function observedPageVersion(current: SessionMessageCacheEntry, input: { expectedRevision: number; readVersion?: string; page: SessionMessagePage }) {
 	const version = input.page.indexVersion;
-	// A read started before an append can return the exact retained prefix.
+	// acceptsHistoryPage already verified the continuous runtime and seam.
+	// Only an exact read-start version can explain a smaller in-flight result.
 	// The continuous boundary permits that read, but must not move backwards.
-	if (current.revision !== input.expectedRevision && version && version === current.history?.version && isSameSessionFileGeneration(version, current.historyBoundary?.fileVersion)) return current.historyBoundary?.fileVersion ?? version;
+	if (current.revision !== input.expectedRevision && version && version === (input.readVersion ?? current.history?.version) && isSameSessionFileGeneration(version, current.historyBoundary?.fileVersion)) return current.historyBoundary?.fileVersion ?? version;
 	return version;
 }
 function conflictsWithHistory(current: SessionMessageCacheEntry, version?: string) {
@@ -153,7 +154,17 @@ export const appendSessionMessagePageAtom = atom(
 	(
 		get,
 		set,
-		input: { sessionId: string; afterEntryId: string; scrolling?: boolean; visibleMessageIds?: readonly string[]; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace }; remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } } },
+		input: {
+			sessionId: string;
+			afterEntryId: string;
+			scrolling?: boolean;
+			visibleMessageIds?: readonly string[];
+			expectedRevision: number;
+			readVersion?: string;
+			page: SessionMessagePage;
+			traceCapture?: { commit?: HistoryPageCommitTrace };
+			remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } };
+		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
 		const history = current?.source === "runtime" ? current.history : undefined;
@@ -397,6 +408,7 @@ export const prependSessionHistoryPageAtom = atom(
 		input: {
 			sessionId: string;
 			expectedRevision: number;
+			readVersion?: string;
 			replace?: boolean;
 			targetEntryId?: string;
 			visibleMessageIds?: readonly string[];

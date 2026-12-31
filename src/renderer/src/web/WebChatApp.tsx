@@ -905,8 +905,12 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		setLoadingMore(true);
 		try {
 			const page = await pending.result;
-			if (activeSessionIdRef.current !== activeSessionId || historyMetaRef.current[activeSessionId] !== meta) return false;
+			if (activeSessionIdRef.current !== activeSessionId) return false;
 			if (intent !== undefined && intent !== searchIntentRef.current) return false;
+			// A manual load may have committed this exact shared read first.
+			// Another cursor update (refresh, replacement) does not prove success.
+			const current = historyMetaRef.current[activeSessionId];
+			if (current !== meta) return pending.committed !== undefined && current === pending.committed;
 			if (page.nextBefore != null && page.nextBefore >= meta.nextBefore) return false;
 			// Empty projections still advance past non-message entries.
 			// 前插更早的消息：更新缓存与游标后，把「旧页 + 当前全部消息」重新注入
@@ -919,6 +923,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			const merged = [...older, ...messagesBySessionRef.current[activeSessionId]];
 			messagesBySessionRef.current[activeSessionId] = merged;
 			setMessages(merged);
+			pending.committed = historyMetaRef.current[activeSessionId];
 			return true;
 		} catch {
 			// 分页失败保持现状

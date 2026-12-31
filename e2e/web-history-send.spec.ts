@@ -272,8 +272,17 @@ test("网页版手动查看正在输出的过程，回答完成后自动收起�
 	await expect(answer).toHaveCount(1);
 });
 
-for (const newer of [44, 12, 1])
-	test("web search: newest hit wins at row " + newer, async ({ app }) => {
+for (const [newer, manual, scenario] of [
+	[44, false],
+	[12, false],
+	[1, false],
+	[12, true],
+	[1, true],
+	[12, true, "settled"],
+	[12, true, "failure"],
+	[12, true, "stalled"],
+] as const)
+	test("web search: newest hit wins at row " + newer + (scenario ?? "") + (manual ? " after manual load" : ""), async ({ app }) => {
 		test.setTimeout(90000);
 		expect(await waitForHealthy()).toBe(true);
 		const page = await app.firstWindow();
@@ -292,6 +301,8 @@ for (const newer of [44, 12, 1])
 			if (older) {
 				reads++;
 				await gate;
+				if (scenario === "failure") return route.fulfill({ status: 503, json: {} });
+				if (scenario === "stalled") return route.fulfill({ json: { messages: [], total: 48, nextBefore: 24 } });
 			}
 			await route.fulfill({ json: { messages: Array.from({ length: older ? 12 : 24 }, (_, i) => row(i + (older ? Number(before) - 12 : 24))), total: 48, nextBefore: older ? (before === "24" ? 12 : null) : 24 } });
 		});
@@ -312,14 +323,32 @@ for (const newer of [44, 12, 1])
 				.click();
 			await expect(dialog).toHaveCount(0);
 		};
-		await jump("old", 22);
+		if (manual) {
+			const timeline = page.locator(".message-timeline").first();
+			await timeline.evaluate((el) => (el.scrollTop = 0));
+			await timeline.locator("button.h-8.px-4.text-caption").first().click();
+		} else await jump("old", 22);
 		await expect.poll(() => reads).toBe(1);
+		if (scenario === "settled") {
+			release();
+			await expect(page.locator(".user-bubble", { hasText: row(22).text })).toBeAttached();
+		}
 		await jump("new", newer);
 		const target = page.locator(".user-bubble", { hasText: row(newer).text });
 		if (newer === 44) await expect(target).toBeInViewport();
 		release();
 		await page.waitForTimeout(1200);
+		if (scenario === "failure" || scenario === "stalled") {
+			await expect(page.getByText("会话在翻页期间有新内容，再点一次即可").first()).toBeVisible();
+			expect(reads).toBe(1);
+			await expect(target).toHaveCount(0);
+			return;
+		}
 		await expect(target).toBeInViewport();
+		const y = await target.evaluate((el) => el.getBoundingClientRect().top);
+		await page.waitForTimeout(550);
+		await expect(target).toBeInViewport();
+		expect(Math.abs((await target.evaluate((el) => el.getBoundingClientRect().top)) - y)).toBeLessThan(2);
 		await expect(page.locator(".user-bubble", { hasText: row(22).text })).not.toBeInViewport();
 		await expect(page.getByText("会话在翻页期间有新内容，再点一次即可")).toHaveCount(0);
 		expect(reads).toBe(newer === 1 ? 2 : 1);

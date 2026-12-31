@@ -235,3 +235,68 @@ test("a runtime rewrite after growth also drops the prefix and rejects late page
 		h.host.unmount();
 	}
 });
+
+for (const source of ["scroll", "button"])
+	for (const prefix of ["none", "same", "older"])
+		for (const delayed of [false, true]) {
+			test(`older ${source} across append: prefix=${prefix}, delayed=${delayed}`, async () => {
+				const h = harness();
+				try {
+					const { get, send, prepend } = streamingHistory(h);
+					const item = (n) => ({ id: "message-" + n, role: "assistant", text: "sample", meta: { entryId: "entry-" + n } });
+					if (prefix !== "none") assert.ok(prepend(get().revision));
+					if (prefix === "older") send({ fileVersion: "2:1000" });
+					const version = get().historyBoundary.fileVersion;
+					const n = prefix === "none" ? 10 : 8;
+					const v = h.render();
+					if (source === "scroll") v.loadTimelinePage("older", () => ["message-" + n]);
+					else v.loadMoreMessages("button");
+					const req = h.reads.at(-1);
+					if (n === 10) assert.equal(req.args[3].beforeEntryId, "entry-10");
+					else assert.equal(req.args[1], 8);
+					const append = () => send({ fileVersion: "3:1100", messages: [item(10), item(11), item(12)], totalLength: 13 });
+					if (delayed) append();
+					req.resolve({ messages: [item(n - 2), item(n - 1)], total: 12, nextBefore: n - 2, indexVersion: version });
+					await flushMicrotasks();
+					if (!delayed) append();
+					const view = h.render();
+					assert.deepEqual(
+						Array.from(view.visibleMessages, (m) => m.id),
+						Array.from({ length: 15 - n }, (_, i) => "message-" + (n - 2 + i)),
+					);
+					assert.equal(get().historyBoundary.fileVersion, "3:1100");
+					assert.equal(view.loadMoreError, null);
+				} finally {
+					h.host.unmount();
+				}
+			});
+		}
+
+for (const [name, change, returned] of [
+	["truncate", { fileVersion: "3:700" }, "2:1000"],
+	["same-size rewrite", { fileVersion: "3:1000" }, "2:1000"],
+	["obsolete prefix version", { fileVersion: "3:1100" }, "1:500"],
+	["unknown smaller page", { fileVersion: "3:1100" }, "2:800"],
+	["window moved", { fileVersion: "3:1100", windowStartFilePos: 11 }, "2:1000"],
+]) {
+	test("in-flight prefix cannot cross " + name, async () => {
+		const h = harness();
+		try {
+			const { get, send, prepend } = streamingHistory(h);
+			assert.ok(prepend(get().revision));
+			send({ fileVersion: "2:1000" });
+			h.render().loadMoreMessages("button");
+			const request = h.reads.at(-1);
+			send(change);
+			request.resolve({ messages: [row("stale")], nextBefore: 6, total: 12, indexVersion: returned });
+			await flushMicrotasks();
+			assert.equal(
+				h.render().visibleMessages.some((m) => m.id === "stale"),
+				false,
+			);
+			assert.equal(get().historyBoundary.fileVersion, change.fileVersion);
+		} finally {
+			h.host.unmount();
+		}
+	});
+}
