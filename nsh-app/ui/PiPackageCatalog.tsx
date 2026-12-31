@@ -22,6 +22,7 @@ export function PiMarket(props: {
   const limit = signal(16);
   const loading = signal(false);
   const note = signal<Error | null>(null);
+  const retryable = signal(false);
   const selected = signal("");
   const width = signal(0);
   const columns = () => width() < 550 ? 1 : 2;
@@ -35,17 +36,22 @@ export function PiMarket(props: {
     selected.set("");
     limit.set(16);
     note.set(null);
+    retryable.set(false);
     results.set([]);
     try {
       const reply = await api.searchPiMarket(query(), refresh);
       results.set(reply.packages);
-      if (reply.warning) note.set(new ResourceMessageError(() => reply.warning ?? ""));
+      if (reply.warning) {
+        retryable.set(true);
+        note.set(new ResourceMessageError(() => reply.warning ?? ""));
+      }
     } catch (e) { note.set(e instanceof Error ? e : new Error(String(e))); }
     finally { loading.set(false); }
   }
   async function visit(pkg: MarketPackage) {
     const url = pkg.repo ?? `https://www.npmjs.com/package/${pkg.name.replace(/([^:])@[^/]+$/, "$1")}`;
     try { if ((await openUrl(url)).opened) return; } catch { /* 显示公开地址 */ }
+    retryable.set(false);
     note.set(new ResourceMessageError(() => tr("无法打开：%{url}", { url })));
   }
   void search();
@@ -58,12 +64,19 @@ export function PiMarket(props: {
           onChange={({ value }) => { query.set(value); selected.set(""); }} onSubmit={() => void search(true)} />
         <Btn p={p} icon={Search} label="搜索" disabled={props.busy || loading()} tone="primary" onPress={() => void search(true)} />
       </View>
-      <If when={!!note()}><Text style={{ ...hint, color: p.danger }}>{resourceMessage(note())}</Text></If>
-      <If when={!!selected()} else={
+      <If when={!!note()}>
         <View style={row}>
-          <Text style={{ ...title, flex: 1 }}>{loading() ? tr("正在连接 npm…") : tr("发现 Pi 包 · %{count}", { count: results().length })}</Text>
-          <Text style={hint}>{tr("npm · 近一个月下载量")}</Text>
+          <Text style={{ ...hint, flex: 1, color: p.danger }}>{resourceMessage(note())}</Text>
+          <If when={retryable()}><Btn p={p} small label="重试" disabled={props.busy || loading()} onPress={() => void search(true)} /></If>
         </View>
+      </If>
+      <If when={!!selected()} else={
+        <If when={!note() || !!results().length}>
+          <View style={row}>
+            <Text style={{ ...title, flex: 1 }}>{loading() ? tr("正在连接 npm…") : tr("发现 Pi 包 · %{count}", { count: results().length })}</Text>
+            <Text style={hint}>{tr("npm · 近一个月下载量")}</Text>
+          </View>
+        </If>
       }>
         <Card p={p} style={{ ...row, padding: SPACE.md }}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -77,7 +90,7 @@ export function PiMarket(props: {
       </If>
       <If when={!loading()}>
         <Scroll style={{ flex: 1, minHeight: 0 }}>
-          <If when={!results().length}><Text style={hint}>{tr("没有找到 Pi 包。可换关键词搜索，或用 npm:包名 直接安装。")}</Text></If>
+          <If when={!results().length && !note()}><Text style={hint}>{tr("没有找到 Pi 包。可换关键词搜索，或用 npm:包名 直接安装。")}</Text></If>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.group }}>
             <Each of={results().slice(0, limit())} key={pkg => pkg.source}>
               {pkg => (

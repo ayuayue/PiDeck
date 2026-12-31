@@ -1229,14 +1229,17 @@ const api: PideckApi = {
     },
     close: async (ticket) => { fixtureOrders.delete(ticket); },
   },
-  searchPiMarket: async q => ({ packages: [
+  searchPiMarket: async q => {
+    if (q === "network-error") throw new Error("TLS 握手失败，请检查协议及代理设置");
+    return { packages: [
     ["pi-mcp-adapter", "nicoperme", "7.0.1", "MCP (Model Context Protocol) adapter extension for Pi coding agent"],
     ["pi-tools", "example", "1.1.0", "File search, navigation and workspace tools for Pi"],
     ["pi-web-access", "nicoperme", "0.9.0", "Search the web, fetch URLs and inspect GitHub repositories."],
     ["@example/long-package-name-for-review-and-workflow-automation", "example", "0.2.0", "Code review and project automation"],
   ].filter(entry => entry.join(" ").includes(q)).map(([name, publisher, version, description], i) => ({
     name, publisher, version, description, downloads: 3280000 / (i + 1), source: "npm:" + name,
-  })) }),
+  })) };
+  },
   piPackage: async ({ source, action }) => {
     const rows = resources.extensions;
     const index = rows.findIndex(row => row.name === source);

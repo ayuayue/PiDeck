@@ -73,8 +73,11 @@ export async function searchPiMarket(get: MarketGet, query: string, refresh = fa
   try {
     if (!q && (refresh || !popular || Date.now() - popular.at > 6 * 3600000)) {
       const first = await page(get, "", 250);
-      popular = { at: Date.now(), packages: first.packages };
-      if (first.total > 250) popular.packages = first.packages.concat((await page(get, "", 250, 250)).packages);
+      found = first.packages;
+      if (first.total > 250) found = found.concat((await page(get, "", 250, 250)).packages);
+      // 第二页失败时仍展示第一页，但不能把不完整的结果缓存六小时。
+      popular = { at: Date.now(), packages: found };
+      found = [];
     } else if (q) found = (await page(get, q, 100)).packages;
   } catch {
     incomplete = true;

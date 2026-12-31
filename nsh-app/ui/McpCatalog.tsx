@@ -6,6 +6,7 @@ import { ResourceMessageError, resourceMessage } from './i18n/resources';
 import type { PiResource } from "./api";
 import { Btn, Card, inputStyle } from "./SettingsControls";
 import { CONTROL, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
+import { McpLogo } from "./McpLogo";
 import { buildServer, categories, presets, type Preset } from "./mcpPresets";
 
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
@@ -70,6 +71,7 @@ export function McpCatalog(props: {
             <Scroll style={{ flex: 1, minHeight: 0 }}>
               <Card p={p} style={{ padding: SPACE.lg, gap: GAP.group }}>
                 <View style={row}>
+                  <McpLogo id={s.id} p={p} />
                   <Text style={{ ...title, flex: 1, fontSize: TYPE.body }}>{tr(s.title)}</Text>
                   <Btn p={p} label="服务文档" tone="ghost" onPress={() => void docs(s)} />
                   <Btn p={p} label="取消" disabled={props.busy} onPress={() => choose(null)} />
@@ -116,7 +118,8 @@ export function McpCatalog(props: {
             <If when={!matches().length}><Text style={{ ...hint, padding: SPACE.xl }}>{tr("没有匹配的内置服务，请更换分类或关键词。")}</Text></If>
             <Each of={matches()} key={s => s.id}>
               {(s, index) => (
-                <View style={{ ...row, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
+                <View style={{ ...row, gap: GAP.group, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
+                  <McpLogo id={s().id} p={p} />
                   <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                     <View style={row}>
                       <Text style={title}>{tr(s().title)}</Text>

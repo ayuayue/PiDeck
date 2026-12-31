@@ -220,6 +220,15 @@ impl Reply {
         })
     }
 
+    #[cfg(any(windows, test))]
+    fn retry_npm_tls(&self, kind: &str, proxy: Option<&str>) -> bool {
+        kind == "market"
+            && self.code == 35
+            && self.status == 0
+            && self.tunnel < 300
+            && proxy.is_none_or(|p| p.starts_with("http://") || p.starts_with("https://"))
+    }
+
     fn into_http(self) -> Result<(u16, Vec<u8>), String> {
         if self.tunnel == 407 {
             return Ok((407, Vec::new()));
@@ -283,6 +292,11 @@ fn request(
         cmd.args(["--noproxy", "*"]);
     }
     option(&mut config, "url", url.as_str())?;
+    let (code, bytes) = run_bounded(cmd, &config, max_body + 256)?;
+    Reply::parse(code, bytes, max_body)
+}
+
+fn run_bounded(mut cmd: Command, config: &str, limit: usize) -> Result<(i32, Vec<u8>), String> {
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -291,7 +305,6 @@ fn request(
         .map_err(|_| CURL_ERROR)?;
     let mut bytes = Vec::new();
     // 旧版 curl 对未知 Content-Length 不执行 max-filesize，因此还要限制管道读取。
-    let limit = max_body + 256;
     let io = child.stdin.take().unwrap().write_all(config.as_bytes());
     let read = io.and_then(|_| {
         child
@@ -309,13 +322,43 @@ fn request(
     if bytes.len() >= limit {
         return Err(TOO_LARGE.into());
     }
-    Reply::parse(exit.code().ok_or(CURL_ERROR)?, bytes, max_body)
+    Ok((exit.code().ok_or(CURL_ERROR)?, bytes))
+}
+
+// Schannel 在握手阶段断开时，仅对已校验的 npm 搜索用 Node 的 TLS 栈重试。
+// 证书错误、代理拒绝、HTTP 错误以及 Node 不支持的代理不重试。
+#[cfg(windows)]
+fn retry_market(url: &Url, proxy: Option<&str>) -> Option<(u16, Vec<u8>)> {
+    use std::os::windows::process::CommandExt;
+    let node = crate::settings::resolve_executable("node.exe")?
+        .canonicalize()
+        .ok()?;
+    let mut cmd = Command::new(&node);
+    cmd.current_dir(node.parent()?)
+        .creation_flags(0x0800_0000)
+        .env_clear()
+        .env("SystemRoot", std::env::var_os("SystemRoot")?)
+        .args(["-e", include_str!("npm_search.cjs")]);
+    let input = json!({"url":url.as_str(), "proxy":proxy, "limit":MAX_BODY});
+    let (code, bytes) = run_bounded(cmd, &input.to_string(), MAX_BODY + 4).ok()?;
+    let (status, body) = bytes.split_at_checked(3)?;
+    let status: u16 = std::str::from_utf8(status).ok()?.parse().ok()?;
+    (code == 0 && (100..=599).contains(&status)).then(|| (status, body.to_vec()))
 }
 
 pub(super) fn get(cfg: &super::Config, kind: &str, body: &Value) -> Result<Value, String> {
     let (url, scope, headers) = endpoint(kind, body)?;
     let route = cfg.resolve(&scope, Some(&url), false)?;
-    let (status, bytes) = request(&url, route.proxy.as_deref(), headers, MAX_BODY)?.into_http()?;
+    let proxy = route.proxy.as_deref();
+    let reply = request(&url, proxy, headers, MAX_BODY)?;
+    #[cfg(windows)]
+    let retry = reply.retry_npm_tls(kind, proxy).then(|| retry_market(&url, proxy)).flatten();
+    #[cfg(not(windows))]
+    let retry = None;
+    let (status, bytes) = match retry {
+        Some(result) => result,
+        None => reply.into_http()?,
+    };
     Ok(json!({"status": status, "text": String::from_utf8_lossy(&bytes)}))
 }
 
@@ -581,6 +624,25 @@ mod tests {
         let wire = worker.join().unwrap();
         assert!(wire.starts_with("GET /probe HTTP/"));
         assert!(!wire.to_lowercase().contains("authorization:"));
+    }
+
+    #[test]
+    fn only_retry_npm_handshake_failures_on_supported_routes() {
+        let mut reply = Reply::parse(35, b"|000 000 0 0 0 0 0".to_vec(), MAX_BODY).unwrap();
+        assert!(reply.retry_npm_tls("market", None));
+        assert!(!reply.retry_npm_tls("models", None));
+        assert!(!reply.retry_npm_tls("market", Some("socks5://localhost:1080")));
+        let proxy = Some("http://localhost:8080");
+        reply.tunnel = 200;
+        assert!(reply.retry_npm_tls("market", proxy));
+        reply.tunnel = 407;
+        assert!(!reply.retry_npm_tls("market", proxy));
+        reply.tunnel = 0;
+        reply.code = 60;
+        assert!(!reply.retry_npm_tls("market", None));
+        reply.code = 0;
+        reply.status = 429;
+        assert!(!reply.retry_npm_tls("market", None));
     }
 
     #[test]
