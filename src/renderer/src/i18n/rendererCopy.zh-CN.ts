@@ -948,6 +948,7 @@ export const zhCN = {
 	"git.commitPlaceholder": "消息（Ctrl+Enter 提交到“{branch}”）",
 	"editor.fileChangedOnDisk": "文件已在磁盘上被修改，这次保存没有覆盖它。请重新加载后再改。",
 	"git.noPendingChanges": "没有待提交的更改。",
+	"git.statusTruncated": "更改过多，仅显示 {count} 项。提交、暂存等操作仍作用于全部文件。",
 	"git.stage": "暂存",
 	"git.stageAll": "全部暂存",
 	"git.stageDirectory": "暂存目录",

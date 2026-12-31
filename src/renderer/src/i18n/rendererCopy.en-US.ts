@@ -952,6 +952,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"git.commitPlaceholder": "Message (Ctrl+Enter to commit on '{branch}')",
 	"editor.fileChangedOnDisk": "The file changed on disk; this save refused to overwrite it. Reload before editing again.",
 	"git.noPendingChanges": "There are no pending changes.",
+	"git.statusTruncated": "Too many changes; only {count} are shown. Commit and stage still act on every file.",
 	"git.stage": "Stage",
 	"git.stageAll": "Stage All",
 	"git.stageDirectory": "Stage Directory",

@@ -115,6 +115,10 @@ test("FileDiffViewer: markdown preview reuses .markdown-body + markdown-preview-
 	assert.match(viewer, /markdown-body markdown-preview-chrome/);
 	// 预览专属增量注册在 tailwind.css 的 @utility（新架构），不允许回落到 legacy surfaces.css 手写类
 	assert.match(tailwind, /@utility markdown-preview-chrome/);
+	// 响应式内容列：窄面板铺满、超宽面板收在 1200px 居中；上限放内容列，外层滚动容器保持全宽
+	assert.match(tailwind, /@utility markdown-preview-column\s*\{[\s\S]*?max-width:\s*1200px/);
+	assert.doesNotMatch(tailwind, /max-width:\s*880px/);
+	assert.match(viewer, /markdown-body markdown-preview-chrome[^"]*"[\s\S]{0,200}?<div className="markdown-preview-column">/);
 	assert.doesNotMatch(surfaces, /\.file-diff-preview/);
 	// HTML 预览 iframe 改用 Tailwind 类，不再依赖 legacy 类
 	assert.doesNotMatch(viewer, /className="file-diff-preview"/);

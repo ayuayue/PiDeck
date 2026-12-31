@@ -77,7 +77,7 @@ $env:PIDECK_E2E_WINDOW_MODE="visible"; npx playwright test e2e/drawer.spec.ts
 | 维度 | 核对项 | PiDeck 落地口径 / 守卫 |
 |---|---|---|
 | 一、圆角与形状 | 1 不同大小组件用不同圆角；2 内层按外层圆角与间距调整；3 不把所有按钮/标签做成胶囊；4 同类组件圆角统一 | `xs(4)/sm(6)/md(8)/lg(10)/xl(12)/pill(999)`；`R_inner = max(0, R_outer - padding)`（`terminal` 归零豁免）；pill 仅限 Git ref/计数/圆点/pin；守卫 `storeSuggestionChipContrast` |
-| 二、间距与留白 | 5 优先 `4/8/12/16/24/32/48`；6 组内小于组间；7 文字不贴卡片边缘；8 避免无意义大留白 | `--space-1/2/3/4/6/8/12`；禁新增半步 `gap-1.5/px-2.5`；卡片常规 `p-3/p-4`；宽屏控阅读宽度（如 `max-w-[880px]`）+ 合理分栏；守卫 `spacingRhythm` |
+| 二、间距与留白 | 5 优先 `4/8/12/16/24/32/48`；6 组内小于组间；7 文字不贴卡片边缘；8 避免无意义大留白 | `--space-1/2/3/4/6/8/12`；禁新增半步 `gap-1.5/px-2.5`；卡片常规 `p-3/p-4`；宽屏控阅读宽度（如 `max-w-[1200px]`，窄屏铺满）+ 合理分栏；守卫 `spacingRhythm` |
 | 三、对齐与布局 | 9 标题/正文/图标/按钮严格对齐；10 统一图标大小、粗细与图文间距；11 缩进区分菜单层级；12 不把所有内容做成等大卡片 | `SettingRow` 左说明右控件共享边线（`@max-[460px]` 单列堆叠）；图标默认 `lucide-react` `strokeWidth={2}`、`12–14/16/18–20px`、`gap-1/gap-2`；菜单按级 `pl-3/pl-4`；区分列表行/摘要条/主焦区 |
 | 四、字体与信息层级 | 13 每区明确视觉重点；14 避免所有文字同时加粗；15 辅助文字弱化但清晰可读；16 突出核心数字并统一对齐 | 四档 `11/13/14/16` + `12` 说明 + `20` 标题（守卫 `fontSizeDiscipline`）；正文保持 `400`，禁止倒置加粗；禁用 `muted/40..70` 压阅读字，走 `text-text-secondary/tertiary`；数字统一 `tabular-nums` + 表格右对齐 |
 | 五、颜色与装饰 | 17 不默认蓝紫渐变与发光；18 不给每个图标加彩色背景；19 减少卡片套卡片与重复边框；20 阴影轻柔自然；21 不只靠颜色区分状态 | 遵循 One Accent / Ink Line / Flat Timeline / Non-Color-Only Status 四大规则；图标默认裸放；边框嵌套 ≤ 2 层；阴影仅配给 Composer 与浮层；状态配图标/形状/文本；守卫 `themeContrast` / `appearanceThemes` / `lightNeutralBackground` |

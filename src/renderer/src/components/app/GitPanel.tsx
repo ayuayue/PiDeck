@@ -1,10 +1,11 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useAtom, useSetAtom } from "jotai";
 import { ArrowDownToLine, ArrowUpFromLine, Check, CheckCircle2, ChevronDown, ChevronsDownUp, ChevronsUpDown, ClipboardPaste, FileCode2, FolderGit2, GitBranch, List, ListTree, Loader2, Plus, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "../ui-shadcn/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../ui-shadcn/alert-dialog";
 import { LOCAL_GIT_AUTO_REFRESH, useGitAutoRefresh, type GitAutoRefreshCapabilities } from "../../hooks/git/useGitAutoRefresh";
+import { useScrollMargin } from "../../hooks/git/useScrollMargin";
 import { createGitOperationGate } from "../../utils/gitOperationGate";
 import { isComposingImeEvent } from "../../utils/imeKeyboard";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui-shadcn/context-menu";
@@ -66,6 +67,15 @@ export type GitPanelProps = {
 	repoScopeKey?: string;
 	/** 多仓模式中的仓库标题；不传时保持单仓面板的完整布局。 */
 	repositoryLabel?: string;
+	/**
+	 * 多仓 changesOnly：外层仓库列表的滚动容器（由宿主给）。
+	 *
+	 * changesOnly 自身那个变更容器**刻意**无高度约束（好让滚轮一路穿透到外层仓库列表），
+	 * 代价是虚拟器拿它当视口会得到 clientHeight === scrollHeight、判定「全部可见」，
+	 * 把上万行一次性挂进 DOM（单仓 2 万条变更实测挂 4.3 万行 DOM、卡 21.7s）。
+	 * 给了它就改用外层当视口，并按实测偏移对齐可视窗口（见 useScrollMargin）。
+	 */
+	outerScrollRef?: RefObject<HTMLElement | null>;
 	/**
 	 * 多仓拆分：changesOnly 只渲染该仓变更区（按内容自适应，不抢 Graph/Compare 高度）；
 	 * historyOnly 只渲染全局一份 Graph + Compare。默认完整三栏。
@@ -482,6 +492,12 @@ export function GitPanel(props: GitPanelProps) {
 		[groups, workingChanges, resourceOpen, mutating, committing, gitCapabilities.write, gitCapabilities.deleteFiles, props.projectId, props.unstageFiles, props.stageFiles, props.deleteFiles, props.onOpenFile, unstageFile, deleteFile, stageFile, discardFile, stageFiles, discardDir],
 	);
 	const changesScrollRef = useRef<HTMLDivElement | null>(null);
+	// 变更列表内容盒的顶边：虚拟行的起点（多仓时用它量外层视口里的偏移）。
+	const changesContentRef = useRef<HTMLDivElement | null>(null);
+	// 多仓 changesOnly 且宿主给了外层视口时：虚拟器改拿外层当视口，并把偏移对齐到本仓内容盒。
+	// 没给（单仓 full / 旧宿主）则保持自己那个限高容器当视口，偏移恒 0。
+	const outerVirtualRef = layout === "changesOnly" ? props.outerScrollRef : undefined;
+	const changesScrollMargin = useScrollMargin({ enabled: outerVirtualRef !== undefined, contentRef: changesContentRef, scrollRef: outerVirtualRef ?? changesScrollRef });
 
 	const runCommit = async (stageAll: boolean) => {
 		const message = commitMessage.trim();
@@ -907,6 +923,14 @@ export function GitPanel(props: GitPanelProps) {
 								)}
 
 								{error && <GitInlineErrorNotice variant="changes" message={error} className="flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-conflict)]" icon={<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />} />}
+								{/* 主进程按展示上限截断了 status：必须明说，否则用户会把「只有 N 项」误当成仓库真实状态。
+								写校验路径读完整 status，所以文案要同时说明「操作仍作用于全部文件」。 */}
+								{groups.truncated === true && (
+									<div data-testid="git-status-truncated" role="status" className="flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
+										<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />
+										{t("git.statusTruncated", { count: total })}
+									</div>
+								)}
 								{!loading && total === 0 && !error && (
 									/* 工作区干净的完成态：勾图标 + 文案，替代裸一行灰字（用户需要一眼确认「没有待处理」而不是「加载失败」） */
 									<div className="git-status-msg flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
@@ -918,7 +942,20 @@ export function GitPanel(props: GitPanelProps) {
 								{/* 变更区：三组共用 VirtualStack，避免大量文件拖慢渲染；changesOnly 由外层仓库列表滚动，
 								不能阻断滚动链，否则自身无溢出时滚轮无法传给外层。 */}
 								<div ref={changesScrollRef} className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]${layout === "changesOnly" ? "" : " overscroll-contain"}`}>
-									<ChangesGroupsStack scrollRef={changesScrollRef} groups={changeGroupSpecs} viewMode={changesViewMode} collapsedDirs={collapsedChangeDirs} onToggleDir={toggleChangeDir} mutating={mutating || committing} onOpenWorkspaceFileDiff={props.onOpenWorkspaceFileDiff} projectRoot={props.projectRoot} />
+									<div ref={changesContentRef} className="min-w-0">
+										<ChangesGroupsStack
+											scrollRef={changesScrollRef}
+											outerScrollRef={outerVirtualRef}
+											scrollMargin={changesScrollMargin}
+											groups={changeGroupSpecs}
+											viewMode={changesViewMode}
+											collapsedDirs={collapsedChangeDirs}
+											onToggleDir={toggleChangeDir}
+											mutating={mutating || committing}
+											onOpenWorkspaceFileDiff={props.onOpenWorkspaceFileDiff}
+											projectRoot={props.projectRoot}
+										/>
+									</div>
 								</div>
 							</div>
 						)}

@@ -503,16 +503,22 @@
 }
 
 
+/* 文件预览 Markdown 内容列：响应式阅读宽度——窄面板 100% 铺满，超宽面板收在 1200px 并居中。
+ * 上限放在内容列而非滚动容器，避免超宽屏把滚动条也拉进中间。 */
+@utility markdown-preview-column {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
 /* 文件预览 Markdown 容器专属 chrome（挂 markdown-body 之上，仅作用于预览场景）：
- * 阅读宽度居中、任务列表 checkbox、kbd/mark、表格斑马纹、图片描边、details 折叠块。
+ * 任务列表 checkbox、kbd/mark、表格斑马纹、图片描边、details 折叠块。
  * 排版主体复用 timeline.css 的 .markdown-body 体系（标题/段落/列表/代码/引用/表格），
  * 这里只补预览场景需要的增量；@utility 是 Tailwind v4 官方注册机制，
- * 子元素选择器走 & 嵌套，随 utilities 层生效（压过 legacy 层的 .markdown-body）。 */
+ * 子元素选择器走 & 嵌套，随 utilities 层生效（压过 legacy 层的 .markdown-body）。
+ * 宽度交给 `markdown-preview-column`：外层滚动容器始终铺满面板（滚动条贴右缘），
+ * 内层内容列窄面板铺满、超宽面板（>1200px）才居中限宽。 */
 @utility markdown-preview-chrome {
-  & {
-    max-width: 880px;
-    margin-inline: auto;
-  }
   /* 任务列表（remark-gfm）：去圆点 + accent 色 checkbox */
   & li.task-list-item {
     list-style: none;

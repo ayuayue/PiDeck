@@ -95,11 +95,18 @@ export type VirtualStackProps<T> = {
 	virtualizerRef?: MutableRefObject<{ scrollToIndex: (index: number, options?: { align?: "start" | "center" | "end" | "auto" }) => void } | null>;
 	/** 容器上的额外属性（role / aria-* 等）。className 与 style 由本组件独占。 */
 	containerProps?: Record<string, string>;
+	/**
+	 * 内容盒在滚动容器里的起始偏移（px）。仅当滚动容器**不是**本组件自己的内容盒的直接限高父级时需要
+	 * （多仓抽屉：虚拟器拿外层仓库列表当视口，各仓内容盒平铺在里面）。见 `useScrollMargin` 的注释：
+	 * item.start 含偏移、getTotalSize() 已扣回，所以行要按 `start - scrollMargin` 定位。
+	 * 缺省 0 = 内容盒顶边即滚动原点（单仓 full 布局）。
+	 */
+	scrollMargin?: number;
 };
 
 export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	const { items, getKey, renderItem, scrollRef, estimateHeight = 46, minRows = VIRTUAL_STACK_MIN_ROWS, overscan = DEFAULT_OVERSCAN, rowProps, rowClassName, virtualizerRef, containerProps } = props;
-	const { initialViewportHeight } = props;
+	const { initialViewportHeight, scrollMargin = 0 } = props;
 	const virtualize = items.length > minRows;
 	// containerProps 可能带 className（例如分支树的 min-w-full，基线那层 div 就有）。
 	// 本组件自己也管 className，所以必须先拆出来再合并，否则会被后写的 className 覆盖掉。
@@ -154,6 +161,7 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 		estimateSize: useCallback(() => estimateRef.current, []),
 		getItemKey,
 		overscan,
+		scrollMargin,
 	});
 
 	// 交出实例：useState 创建的实例引用稳定，这里每次 render 重赋值只是兜底。
@@ -251,7 +259,7 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 		if (item === undefined) return null;
 		const key = getItemKey(virtualItem.index);
 		return (
-			<div key={key} data-index={virtualItem.index} {...(rowProps?.(item, virtualItem.index) ?? {})} ref={measure(key)} className={rowClass} style={{ transform: `translateY(${virtualItem.start}px)` }}>
+			<div key={key} data-index={virtualItem.index} {...(rowProps?.(item, virtualItem.index) ?? {})} ref={measure(key)} className={rowClass} style={{ transform: `translateY(${virtualItem.start - scrollMargin}px)` }}>
 				{renderItem(item, virtualItem.index)}
 			</div>
 		);
