@@ -27,7 +27,7 @@ import { readTimelineLayoutAnchor, storedReadingCandidates, type TimelinePaintWi
 import { projectOutlineRailPositions, resolveActiveOutlineItemId } from "./outlineRailActive";
 import { historyPageLead } from "../../../hooks/timeline/autoExpandThreshold";
 import { findTimelineRoot, timelineRevealAncestors, type TimelineNodeLocator } from "./timelineTreeNavigation";
-import { collapseTimelineBranch, type RowId, type TimelineReadingAnchor } from "./timelineVisibleRows";
+import { collapseTimelineBranch, restoreProcessReading, type RowId, type TimelineReadingAnchor } from "./timelineVisibleRows";
 import { ToolCard } from "../ToolCallComponents";
 import { ProcessGroupBodyScrollContext } from "../turn/processGroupScrollContext";
 import { ThinkingStep } from "../turn/ThinkingStep";
@@ -335,7 +335,7 @@ export function SessionTimelineViewport({
 			const atTail = paint && !page.newer && paint.scrollTop + paint.viewportHeight >= paint.layout.height - 1;
 			// The group's own scroll offset cannot reveal its top when the parent
 			// is following the answer below it. Bring the saved reading into view.
-			if (processReadings.has(id)) viewport.current?.scrollToRow(id, "start");
+			if (restoreProcessReading(processReadings, id, composed.parentOf)) viewport.current?.scrollToRow(id, "start");
 			else if (atTail && (storedGroup || material.get(id)?.kind === "execution" || material.get(id)?.kind === "runtime-group")) viewport.current?.followEnd();
 			else viewport.current?.pauseFollow();
 		}
@@ -551,7 +551,7 @@ export function SessionTimelineViewport({
 					}
 					if (row?.kind === "author")
 						return (
-							<div className="pb-3" data-message-id={row.run.id}>
+							<div className={row.foldable ? "pb-3" : undefined} data-message-id={row.run.id}>
 								<TurnAuthorHeader backend={backend} acpToolId={acpToolId} endedAt={row.run.endedAt} />
 								{row.loading && <SessionReplyLoading />}
 							</div>

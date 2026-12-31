@@ -41,6 +41,21 @@ async function openHistory(w: Page) {
 	return timeline;
 }
 
+test.describe("plain history", () => {
+	test.use({ seedSessionFiles: history(false, false) });
+	test("plain answers have a single gap below the author", async ({ window: w }) => {
+		const view = await openHistory(w);
+		const answer = view.locator(".assistant-text").filter({ hasText: "Earlier response 0" });
+		await expect(answer).toBeVisible();
+		const header = await view.locator("[data-turn-author]").first().boundingBox();
+		const body = await answer.boundingBox();
+		expect(header).not.toBeNull();
+		expect(body).not.toBeNull();
+		// The original turn uses gap-3 plus the author's mb-1.
+		expect(Math.abs(body!.y - header!.y - header!.height - 16)).toBeLessThan(1);
+	});
+});
+
 test("interim text separates reasoning and command groups through reopen", async ({ window: w }) => {
 	const view = await openHistory(w);
 	const summary = view.locator(".execution-summary-toggle");

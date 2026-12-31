@@ -12,7 +12,7 @@ import type { RowId, TimelineRowSlot, TimelineTreeSlots } from "./timelineVisibl
 type Run = Extract<RenderMessage, { kind: "agent-run" }>;
 export type StoredHistoryRow =
 	| { kind: "message"; item: Extract<RenderMessage, { kind: "message" }> }
-	| { kind: "author"; run: Run; loading?: boolean }
+	| { kind: "author"; run: Run; foldable: boolean; loading?: boolean }
 	| { kind: "diagnostic"; entry: TurnStandaloneEntry }
 	| { kind: "extension"; messages: readonly ChatMessage[] }
 	| { kind: "execution"; id: RowId; runId: string; summary: ProcessSummary }
@@ -208,7 +208,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		}
 		const total = typeof owner?.historyReplyToolCount === "number" ? Math.max(loaded.size, owner.historyReplyToolCount) : loaded.size;
 		const author = JSON.stringify(["author", reply]);
-		add(author, null, { kind: "author", run, loading: shouldShowReplyLoading(display, live, mount?.id) && !display.some((step) => step.kind !== "process-entry" && hasInlineAttachments(step.message)) });
+		add(author, null, { kind: "author", run, foldable, loading: shouldShowReplyLoading(display, live, mount?.id) && !display.some((step) => step.kind !== "process-entry" && hasInlineAttachments(step.message)) });
 		if (foldable) add(execution, null, { kind: "execution", id: execution, runId: run.id, summary: { ...buildProcessSummary(display, live, mount?.id), toolCount: total } });
 		const ownerMessage = run.items[0];
 		const source = ownerMessage && ("messages" in ownerMessage ? ownerMessage.messages[0] : ownerMessage.message);
@@ -303,7 +303,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 			addRuntime(item, plan.replyId);
 			continue;
 		}
-		add(JSON.stringify(["author", plan.replyId]), null, { kind: "author", run: item });
+		add(JSON.stringify(["author", plan.replyId]), null, { kind: "author", run: item, foldable: true });
 		add(execution, null, { kind: "execution", id: execution, runId: item.id, summary: typeof toolCount === "number" ? { ...plan.summary, toolCount } : plan.summary });
 		deferredReplies.set(execution, plan.replyId);
 		const replyPin = "history-reply:" + plan.replyId;
