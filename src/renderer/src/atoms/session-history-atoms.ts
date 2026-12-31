@@ -130,12 +130,13 @@ function acceptsHistoryPage(current: SessionMessageCacheEntry, expected: number)
 
 // A page must agree with both the prefix and the latest observation, including
 // a runtime flush that grew the file without replacing the retained prefix.
-function observedPageVersion(current: SessionMessageCacheEntry, input: { expectedRevision: number; readVersion?: string; page: SessionMessagePage }) {
+function observedPageVersion(current: SessionMessageCacheEntry, input: { expectedRevision: number; readVersions?: ReadonlySet<string>; page: SessionMessagePage }) {
 	const version = input.page.indexVersion;
 	// acceptsHistoryPage already verified the continuous runtime and seam.
-	// Only an exact read-start version can explain a smaller in-flight result.
+	// Only versions actually observed while this read was pending can explain
+	// an intermediate page. Direct atom callers have no observer.
 	// The continuous boundary permits that read, but must not move backwards.
-	if (current.revision !== input.expectedRevision && version && version === (input.readVersion ?? current.history?.version) && isSameSessionFileGeneration(version, current.historyBoundary?.fileVersion)) return current.historyBoundary?.fileVersion ?? version;
+	if (current.revision !== input.expectedRevision && version && (input.readVersions ? input.readVersions.has(version) : version === current.history?.version) && isSameSessionFileGeneration(version, current.historyBoundary?.fileVersion)) return current.historyBoundary?.fileVersion ?? version;
 	return version;
 }
 function conflictsWithHistory(current: SessionMessageCacheEntry, version?: string) {
@@ -160,7 +161,7 @@ export const appendSessionMessagePageAtom = atom(
 			scrolling?: boolean;
 			visibleMessageIds?: readonly string[];
 			expectedRevision: number;
-			readVersion?: string;
+			readVersions?: ReadonlySet<string>;
 			page: SessionMessagePage;
 			traceCapture?: { commit?: HistoryPageCommitTrace };
 			remainder?: { value?: { cursor: string; revision: number; page: SessionMessagePage } };
@@ -408,7 +409,7 @@ export const prependSessionHistoryPageAtom = atom(
 		input: {
 			sessionId: string;
 			expectedRevision: number;
-			readVersion?: string;
+			readVersions?: ReadonlySet<string>;
 			replace?: boolean;
 			targetEntryId?: string;
 			visibleMessageIds?: readonly string[];

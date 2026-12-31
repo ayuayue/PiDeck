@@ -8,9 +8,10 @@ import { JUMP_PAGE_TURN_SIZE } from "./historyPagePolicy";
 
 export interface JumpPageFetchPorts {
 	revision: number | undefined;
+	readVersions?: ReadonlySet<string>;
 	deferPlainToolBodies?: boolean;
 	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; deferPlainToolBodies?: boolean }) => Promise<SessionMessagePage>;
-	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; page: SessionMessagePage; replace?: boolean; targetEntryId?: string }) => boolean;
+	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; readVersions?: ReadonlySet<string>; before?: number | null; page: SessionMessagePage; replace?: boolean; targetEntryId?: string }) => boolean;
 }
 export function firstPageHistoryOptions(record?: { filePath?: string; backend?: string; locator?: { kind: string } }) {
 	if (!record?.filePath || (record.backend && record.backend !== "pi") || record.locator?.kind === "ssh" || typeof location === "undefined") return undefined;
@@ -22,17 +23,18 @@ export async function readTimelineJumpPage({
 	sessionId,
 	entryId,
 	revision,
+	readVersions,
 	isCurrent,
 	readRecordMessagePage,
 	prependHistoryPage,
 	deferPlainToolBodies,
-}: Pick<JumpPageFetchPorts, "revision" | "readRecordMessagePage" | "prependHistoryPage" | "deferPlainToolBodies"> & { sessionId: string; entryId: string; isCurrent: () => boolean }) {
+}: Pick<JumpPageFetchPorts, "revision" | "readVersions" | "readRecordMessagePage" | "prependHistoryPage" | "deferPlainToolBodies"> & { sessionId: string; entryId: string; isCurrent: () => boolean }) {
 	try {
 		if (!isCurrent()) return "superseded";
 		const page = await readRecordMessagePage(sessionId, undefined, JUMP_PAGE_TURN_SIZE, { beforeEntryId: entryId, includeBeforeEntry: true, ...(deferPlainToolBodies ? { deferPlainToolBodies: true } : {}) });
 		if (!isCurrent()) return "superseded";
 		if (sessionHistoryUnavailableState(page) || !page.messages.some((message) => message.meta?.entryId === entryId)) return "unavailable";
-		return prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, replace: true, page, targetEntryId: entryId }) ? "applied" : "superseded";
+		return prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, readVersions, replace: true, page, targetEntryId: entryId }) ? "applied" : "superseded";
 	} catch (error) {
 		if (!isCurrent()) return "superseded";
 		return String(error).includes("REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT") ? "remote-limit" : "unavailable";

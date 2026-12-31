@@ -43,7 +43,7 @@ function harness(disableAvailability = false) {
 		[SESSION_ID]: { id: SESSION_ID, projectId: "project-a", title: "History", source: "pi", backend: "pi", environment: "native", status: "active", filePath: "C:/project/session.jsonl", messageCount: 1, createdAt: 1, updatedAt: 1 },
 	});
 	store.set(atoms.sessionTabIdsAtom, [SESSION_ID]);
-	const render = () => host.render(() => useSessionTimelineController({ sessionId: SESSION_ID }));
+	const render = (sessionId = SESSION_ID) => host.render(() => useSessionTimelineController({ sessionId }));
 
 	return { atoms, store, host, reads, render };
 }
@@ -295,6 +295,112 @@ for (const [name, change, returned] of [
 				false,
 			);
 			assert.equal(get().historyBoundary.fileVersion, change.fileVersion);
+		} finally {
+			h.host.unmount();
+		}
+	});
+}
+
+const sampleRow = (n) => ({ id: "message-" + n, role: "assistant", text: "sample", meta: { entryId: "entry-" + n } });
+for (const source of ["jump", "button", "scroll"])
+	for (const prefix of ["none", "same", "older"]) {
+		test(`${source}: observed versions survive multiple appends (${prefix})`, async () => {
+			for (const [observed, release] of [
+				[0, 0],
+				[0, 1],
+				[1, 1],
+				[1, 2],
+				[2, 5],
+				[1, 70],
+			]) {
+				const h = harness();
+				try {
+					const { get, send, prepend } = streamingHistory(h);
+					if (prefix !== "none") assert.ok(prepend(get().revision));
+					if (prefix === "older") send({ fileVersion: "2:1000" });
+					const versions = [get().historyBoundary.fileVersion];
+					const append = (i) => {
+						const fileVersion = 2 + i + ":" + (1000 + i * 100);
+						versions.push(fileVersion);
+						send({ fileVersion, totalLength: 12 + i, messages: Array.from({ length: i + 2 }, (_, n) => sampleRow(n + 10)) });
+					};
+					const n = source === "jump" ? 6 : prefix === "none" ? 10 : 8;
+					const v = h.render();
+					let op;
+					if (source === "jump") op = v.loadTimelineEntryPage("entry-4", new AbortController().signal);
+					else if (source === "scroll") v.loadTimelinePage("older", () => ["message-" + n]);
+					else v.loadMoreMessages("button");
+					assert.equal(h.reads.length, 1);
+					for (let i = 1; i <= release; i++) append(i);
+					h.reads[0].resolve({ messages: [sampleRow(n - 2), sampleRow(n - 1)], total: 12 + observed, nextBefore: n - 2, indexVersion: versions[observed], ...(op ? { nextAfterEntryId: "entry-5" } : {}) });
+					if (op) assert.equal(await op, "applied");
+					await flushMicrotasks();
+					if (release < 2) for (let i = release + 1; i <= 2; i++) append(i);
+					const after = h.render();
+					assert.equal(after.visibleMessages[0].id, "message-" + (n - 2));
+					assert.equal(get().historyBoundary.fileVersion, versions.at(-1));
+					assert.equal(get().messages.at(-1).id, "message-" + (11 + Math.max(release, 2)));
+					assert.equal(after.loadMoreError, null);
+				} finally {
+					h.host.unmount();
+				}
+			}
+		});
+	}
+for (const action of ["abort", "wheel", "rewrite", "truncate", "seam", "unknown", "stale", "replace"]) {
+	test("jump cannot cross " + action, async () => {
+		const h = harness();
+		try {
+			const { get, send, prepend } = streamingHistory(h);
+			assert.ok(prepend(get().revision));
+			send({ fileVersion: "2:1000" });
+			const controller = new AbortController(),
+				v = h.render();
+			const op = v.loadTimelineEntryPage("entry-4", controller.signal);
+			if (action === "abort") controller.abort();
+			if (action === "wheel") v.noteScrollDirection("older");
+			send({ fileVersion: action === "truncate" ? "3:700" : action === "rewrite" ? "3:1000" : "3:1100", ...(action === "seam" ? { windowStartFilePos: 11 } : {}) }, action === "replace" ? 2 : 1);
+			h.reads[0].resolve({ messages: [sampleRow(4)], total: 12, nextBefore: 4, nextAfterEntryId: "entry-4", indexVersion: action === "unknown" ? "2:1050" : action === "stale" ? "1:500" : "2:1000" });
+			assert.equal(await op, "superseded");
+			assert.equal(
+				h.render().visibleMessages.some((m) => m.id === "message-4"),
+				false,
+			);
+		} finally {
+			h.host.unmount();
+		}
+	});
+}
+
+for (const action of ["restore", "cancel", "switch", "reverse"]) {
+	test("late reading after continuous appends: " + action, async () => {
+		const h = harness();
+		try {
+			const { get, send } = streamingHistory(h);
+			const ac = new AbortController();
+			const view = h.render();
+			// SessionMessageTimeline supplies this handler to the saved-reading restore path.
+			let pending;
+			if (action === "reverse") view.loadTimelinePage("older", () => ["message-10"]);
+			else pending = view.loadTimelineEntryPage("entry-4", ac.signal);
+			const req = h.reads[0];
+			send({ fileVersion: "2:750", messages: [10, 11, 12].map(sampleRow), totalLength: 13 });
+			if (action === "cancel") ac.abort();
+			if (action === "switch") {
+				h.render("other");
+				h.render();
+			}
+			if (action === "reverse") h.render().noteScrollDirection("newer");
+			send({ fileVersion: "3:1100", messages: [10, 11, 12, 13].map(sampleRow), totalLength: 14 });
+			req.resolve({ indexVersion: "2:750", messages: [sampleRow(4), sampleRow(5)], nextAfterEntryId: "entry-5", nextBefore: 4, total: 13 });
+			if (pending) assert.equal(await pending, action === "restore" ? "applied" : "superseded");
+			await flushMicrotasks();
+			assert.equal(
+				h.render().visibleMessages.some((m) => m.id === "message-4"),
+				action === "restore",
+			);
+			assert.equal(get().messages.at(-1).id, "message-13");
+			assert.equal(get().historyBoundary.fileVersion, "3:1100");
 		} finally {
 			h.host.unmount();
 		}

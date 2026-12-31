@@ -106,6 +106,40 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	ownerKeyRef.current = ownerKey;
 	// 切换恢复时读滚动锚点快照用（不订阅：恢复后滚动写 atom 不打扰已恢复的视口）
 	const store = useStore();
+	// Keep version evidence only for the current read. A later request, session
+	// change or completion releases its subscription and never retains messages.
+	const stopRead = useRef<() => void>(() => {});
+	useLayoutEffect(() => () => stopRead.current(), [store, options.sessionId]);
+	const observeRead = useCallback(
+		(id: string) => {
+			stopRead.current();
+			const entry = store.get(sessionMessagesCacheAtom)[id];
+			const revision = entry?.revision;
+			const versions = new Set<string>();
+			const initial = entry?.historyBoundary;
+			if (initial?.fileVersion) versions.add(initial.fileVersion);
+			let unsubscribe: (() => void) | undefined;
+			const finish = () => {
+				unsubscribe?.();
+				unsubscribe = undefined;
+				if (stopRead.current === finish) stopRead.current = () => {};
+			};
+			if (entry?.source === "runtime" && initial && revision !== undefined) {
+				unsubscribe = store.sub(sessionMessagesCacheAtom, () => {
+					const next = store.get(sessionMessagesCacheAtom)[id];
+					const boundary = next?.historyBoundary;
+					if (!boundary || boundary.since > revision || boundary.generation !== initial.generation || boundary.agentId !== initial.agentId) {
+						finish();
+						return;
+					}
+					if (boundary.fileVersion) versions.add(boundary.fileVersion);
+				});
+			}
+			stopRead.current = finish;
+			return { revision, versions, finish };
+		},
+		[store],
+	);
 	// 从同一份缓存快照读取消息和游标，避免跳转提交时混用新旧两页。
 	const cachedEntry = useAtomValue(options.sessionId ? sessionMessageCacheBySessionIdAtomFamily(options.sessionId) : NO_CACHE_ENTRY_ATOM);
 	const messages = options.messages ?? cachedEntry?.messages ?? [];
@@ -309,6 +343,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		getLatestLoad,
 		isTimelineAtBottom,
 		ports: {
+			observeRead,
 			getRevision: (id) => store.get(sessionMessagesCacheAtom)[id]?.revision,
 			readRecordMessagePage: desktopApi.sessions.readRecordMessagePage,
 			startDshHost: () => desktopApi.sessions.startDshHost(),
@@ -359,9 +394,16 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			const generation = historyBrowseGenerationRef.current;
 			entryIntent.current = signal;
 			const isCurrent = () => entryIntent.current === signal && !signal.aborted && ownerKeyRef.current === ownerKey && generation === historyBrowseGenerationRef.current;
-			return readTimelineJumpPage({ sessionId, entryId, revision: store.get(sessionMessagesCacheAtom)[sessionId]?.revision, isCurrent, readRecordMessagePage: desktopApi.sessions.readRecordMessagePage, prependHistoryPage, deferPlainToolBodies: firstPageHistoryOptions(sessionRecord ?? undefined)?.deferPlainToolBodies });
+			const read = observeRead(sessionId);
+			signal.addEventListener("abort", read.finish, { once: true });
+			return readTimelineJumpPage({ sessionId, entryId, revision: read.revision, readVersions: read.versions, isCurrent, readRecordMessagePage: desktopApi.sessions.readRecordMessagePage, prependHistoryPage, deferPlainToolBodies: firstPageHistoryOptions(sessionRecord ?? undefined)?.deferPlainToolBodies }).finally(
+				() => {
+					signal.removeEventListener("abort", read.finish);
+					read.finish();
+				},
+			);
 		},
-		[store, invalidateHistoryBrowsing, options.sessionId, ownerKey, prependHistoryPage, sessionRecord, setIsLoadingMessagePage, setLoadMoreError],
+		[observeRead, invalidateHistoryBrowsing, options.sessionId, ownerKey, prependHistoryPage, sessionRecord, setIsLoadingMessagePage, setLoadMoreError],
 	);
 
 	const onViewportFollowChange = useCallback(
