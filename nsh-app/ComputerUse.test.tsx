@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import { e2eTest, type PideckDriver } from "./testing/e2e";
 import { coreApi, type ComputerCommand, type ComputerState } from "./ui/api";
 import { createWorkbench } from "./ui/workbench";
+import { markerCenter } from "./ui/ClickImage";
 
 const task = "在记事本中填写发布清单";
 
@@ -38,16 +39,16 @@ e2eTest("通用设置确认一次，停止本轮不影响新会话，全局关�
   await d.app.scroll("id:computer-detail", 800);
   d.expectText("在记事本中输入文本");
   d.expectIncludes("确认回滚步骤并归档测试报告");
-  d.expectText("可能打断你的操作");
+  d.expectText("可能切换焦点，打断你的操作");
   await d.tap("拒绝");
-  await d.waitNoLabel("仅允许一次");
+  await d.waitNoLabel("允许打断一次");
   await d.tap("查看电脑操作记录");
   await d.waitText("已拒绝");
   await d.tap("收起记录");
   await d.waitLabel("输入消息后可发送");
   await d.app.type("id:composer-input", task);
   await d.tap("发送消息");
-  await d.tap("仅允许一次");
+  await d.tap("允许打断一次");
   await d.waitText("正在操作电脑");
   await d.waitText("待核对");
   d.expectIncludes("暂时无法确认输入内容");
@@ -62,17 +63,17 @@ e2eTest("通用设置确认一次，停止本轮不影响新会话，全局关�
   await d.waitText("开始一个新会话");
   await d.app.type("id:composer-input", task);
   await d.tap("发送消息");
-  await d.waitLabel("仅允许一次");
+  await d.waitLabel("允许打断一次");
   await d.tap("打开设置");
   await d.tap("关闭全局电脑操作");
   await d.waitLabel("开启全局电脑操作");
   await d.tap("关闭设置");
-  await d.waitNoLabel("仅允许一次");
+  await d.waitNoLabel("允许打断一次");
   await d.waitLabel("输入消息后可发送");
   await d.app.type("id:composer-input", task);
   await d.tap("发送消息");
   await d.waitIncludes("已收到：" + task);
-  await d.waitNoLabel("仅允许一次");
+  await d.waitNoLabel("允许打断一次");
 }, { width: 1040, height: 640 });
 
 e2eTest("电脑操作等待加载可停止，发现新窗口先核对目标", async (d) => {
@@ -117,14 +118,14 @@ e2eTest("首次开启自动浏览，修改全局权限立即撤销待审批的�
   await d.waitLabel("输入消息后可发送");
   await d.app.type("id:composer-input", task);
   await d.tap("发送消息");
-  await d.waitLabel("仅允许一次");
+  await d.waitLabel("允许打断一次");
   await d.tap("打开设置");
   await d.tap("管理电脑操作权限");
   await d.tap("关闭自动浏览");
   await d.tap("保存权限");
   await d.waitIncludes("先询问 · 权限设置");
   await d.tap("关闭设置");
-  await d.waitNoLabel("仅允许一次");
+  await d.waitNoLabel("允许打断一次");
   await d.waitLabel("输入消息后可发送");
 });
 
@@ -334,6 +335,40 @@ e2eTest("暂停电脑操作保留所选窗口，继续后仍须批准，暂停�
   await d.waitText("当前会话暂无电脑操作");
 }, { width: 1040, height: 640 });
 
+test("落点按图片实际可见区域定位，不把留白算入坐标", () => {
+  const box = { width: 400, height: 200 };
+  const marker = { id: "shot", u: 0.25, v: 0.75 };
+  const portrait = markerCenter(box, { width: 400, height: 800 }, marker);
+  expect(portrait.x).toBe(175);
+  expect(portrait.y).toBe(150);
+  const landscape = markerCenter(box, { width: 800, height: 200 }, marker);
+  expect(landscape.x).toBe(100);
+  expect(landscape.y).toBe(125);
+});
+
+e2eTest("点击过期截图不能批准，前台请求单独提示打断风险", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await enableComputer(d, true);
+  await d.app.type("id:composer-input", "点击过期截图");
+  await d.tap("发送消息");
+  await d.waitText("无法核对落点，请拒绝并重新截图。");
+  await d.waitNoLabel("放大查看点击落点");
+  await d.tap("仅允许一次");
+  await d.tap("拒绝");
+  await d.waitLabel("输入消息后可发送");
+  await d.app.type("id:composer-input", "前台点击记事本");
+  await d.tap("发送消息");
+  await d.tap("在侧栏查看电脑操作");
+  await d.waitLabel("放大查看点击落点");
+  await d.waitText("可能切换焦点，打断你的操作");
+  await d.waitNoLabel("仅允许一次");
+  await d.waitNoLabel("显示截图");
+  await d.tap("允许打断一次");
+  await d.waitText("正在等待应用响应");
+  await d.tap("停止本轮");
+}, { width: 1040, height: 640 });
+
 e2eTest("点击落点和目标在执行与记录中可见，暂停提示已发出的动作仍可能完成", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");
@@ -341,9 +376,15 @@ e2eTest("点击落点和目标在执行与记录中可见，暂停提示已发�
   await enableComputer(d);
   await d.tap("发送消息");
   await d.waitIncludes("横坐标 128，纵坐标 64");
+  await d.waitText("仅尝试后台操作");
+  await d.waitNoLabel("允许打断一次");
+  await d.tap("放大查看点击落点");
+  await d.tap("关闭图片预览");
   await d.tap("暂停电脑操作");
   await d.waitIncludes("点击位置 (128, 64)");
+  await d.waitNoLabel("放大查看点击落点");
   await d.tap("继续电脑操作");
+  await d.waitLabel("放大查看点击落点");
   await d.tap("仅允许一次");
   await d.waitText("正在等待应用响应");
   await d.waitIncludes("点击位置 (128, 64)");
@@ -398,10 +439,10 @@ e2eTest("电脑侧栏按需显示最近截图，可放大，停止后清空", as
   await enableComputer(d, true);
   await d.tap("发送消息");
   await d.tap("在侧栏查看电脑操作");
-  await d.waitLabel("仅允许一次");
+  await d.waitLabel("允许打断一次");
   d.expectIncludes("确认回滚步骤并归档测试报告");
   await d.waitNoIncludes("滚动查看全文");
-  await d.tap("仅允许一次");
+  await d.tap("允许打断一次");
   await d.waitLabel("显示截图");
   await d.waitText("读回不同");
   d.expectIncludes("不要重复输入");

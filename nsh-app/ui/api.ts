@@ -976,6 +976,7 @@ export interface AcpImportReport {
 type ComputerWindow = { window: number; title: string };
 
 type ComputerPoint = { x: number; y: number };
+export type ClickPreview = { id: string; u: number; v: number };
 
 export interface ComputerState {
   pauseId?: number | null;
@@ -983,7 +984,7 @@ export interface ComputerState {
   finishing?: boolean;
   point?: ComputerPoint | null;
   enabled: boolean;
-  pending?: { id: string; title: string; target?: string | null; detail: string; disturb: boolean; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
+  pending?: { id: string; title: string; target?: string | null; detail: string; disturb: boolean; background?: boolean; clickPreview?: ClickPreview; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
   running?: boolean;
   hotkey?: boolean;
   overlay?: boolean | null;

@@ -215,6 +215,19 @@ fn pi_approval_and_image_roundtrip() {
             assert!(input["hint"].as_str().unwrap().contains("不要重复输入"));
             assert!(!state["recent"].to_string().contains("Test"));
         }
+        if title == "点击坐标" {
+            assert_eq!(pending["disturb"], false);
+            assert_eq!(pending["background"], true);
+            assert!(state["previewId"].is_string());
+            assert_eq!(
+                pending["clickPreview"],
+                json!({
+                    "id":state["previewId"], "u":1.0 / 800.0, "v":2.0 / 600.0
+                })
+            );
+        } else {
+            assert!(pending.get("clickPreview").is_none());
+        }
         if title == "发送按键" {
             assert!(state["scroll"].is_null());
             for (i, outcome) in [

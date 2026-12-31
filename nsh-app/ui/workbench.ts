@@ -66,6 +66,7 @@ import {
   type ChatEvent,
   type ChatImage,
   type ChatOpenResponse,
+  type ClickPreview,
   type ComputerCommand,
   type ComputerState,
   type ChatRetryState,
@@ -186,6 +187,7 @@ export interface EditorPickerRequest {
 }
 
 export interface LightboxImageItem {
+  marker?: ClickPreview;
   /** 可直接喂给 `<Image src>` 的地址（data: / https: / 等），本地路径可在打开前/中解析。 */
   src: string;
   /** src 为空时，仅在打开灯箱的项目内继续解析；undefined 表示读取失败。 */
@@ -4972,6 +4974,8 @@ export function createWorkbench(
         const next = targetRuntime !== undefined && !usesAcp() ? res.computer : undefined;
         if (next) {
           if (next.previewId !== computerPreview?.id) computerPreview = null;
+          if (computerLightbox?.marker && (next.paused || next.pending?.clickPreview?.id !== computerLightbox.marker.id)
+            && lightboxImages().includes(computerLightbox)) closeImageLightbox();
           if (!next.enabled && chat.computer()?.enabled) resetComputer();
           if (next.pending?.id !== chat.computerSelection()?.id) chat.computerSelection.set(null);
           chat.computer.set(next);
@@ -6963,8 +6967,10 @@ export function createWorkbench(
   async function controlComputer(command: ComputerCommand, inlinePreview?: (src: string) => void) {
     function showPreview(item: LightboxImageItem) {
       if (inlinePreview) return inlinePreview(item.src);
-      computerLightbox = item;
-      openImageLightbox([item]);
+      const state = chat.computer();
+      const marker = state?.pending?.clickPreview;
+      computerLightbox = marker && !state?.paused && marker.id === state?.previewId ? { ...item, marker } : item;
+      openImageLightbox([computerLightbox]);
     }
     const runtime = chat.runtimeId();
     const state = chat.computer();

@@ -16,11 +16,13 @@ import {
 import { GAP, LAYOUT, SPACE, DARK, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, RADIUS, type Palette } from "./theme";
 import type { LightboxImageItem, Workbench } from "./workbench";
 import { saveLightboxImage } from "./imageSave";
+import { ClickImage } from "./ClickImage";
 import { tip } from "./widgets";
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.25;
+const imageBounds = { width: 720, height: 480, maxWidth: "100%", maxHeight: "100%" } as const;
 
 function clampZoom(value: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(value * 100) / 100));
@@ -397,18 +399,14 @@ export function ImageLightboxView(props: {
                       ...EASE_OUT,
                     }}
                   >
-                    <Image
-                      src={item().src}
-                      accessibilityLabel={item().alt || item().name || tr("图片预览")}
-                      style={{
-                        width: 720,
-                        height: 480,
-                        maxWidth: "100%",
-                        maxHeight: "100%",
-                        objectFit: "contain",
-                        borderRadius: 8,
-                      }}
-                    />
+                    <If when={item().marker} else={
+                      <Image src={item().src} accessibilityLabel={item().alt || item().name || tr("图片预览")}
+                        style={{ ...imageBounds, objectFit: "contain", borderRadius: RADIUS.control }} />
+                    }>
+                      {(marker) => <View style={imageBounds}>
+                        <ClickImage src={item().src} marker={marker()} label={tr("点击落点预览")} />
+                      </View>}
+                    </If>
                   </View>
                 )}
               </If>

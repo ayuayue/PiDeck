@@ -761,7 +761,8 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
     };
     let prompt = json!({"title":title, "level":level, "detail":detail, "target":identity.as_ref().map(window_label),
         "point":(verb=="click").then(|| json!({"x":command["x"],"y":command["y"]})),
-        "disturb":command["mayDisturb"]==true || verb=="click"});
+        "disturb":command["mayDisturb"]==true,
+        "background":fields.contains("mayDisturb") && command["mayDisturb"]!=true});
     let known_windows = identity
         .iter()
         .flat_map(|w| process_windows(w, apps))
@@ -1016,7 +1017,8 @@ pub(super) fn handle(
         let mut action = prepare(&request, &session.apps)?;
         if action.command["do"] == "click" {
             let shot = shot.ok_or("请先获取同一窗口的新截图，再确认点击位置")?;
-            shot.click_point(&action.command)?;
+            let (preview_id, _) = session.preview.as_ref().ok_or(WINDOW_CHANGED)?;
+            action.prompt["clickPreview"] = shot.click_preview(&action.command, preview_id)?;
             action.shot = Some(shot);
         }
         action.wait =
@@ -1440,6 +1442,14 @@ mod tests {
         assert_eq!(action.command["app"], "999999999");
         assert!(action.prompt["detail"].as_str().unwrap().contains("测试"));
         assert_eq!(action.prompt["disturb"], true);
+        assert_eq!(action.prompt["background"], false);
+        let click = check("click", json!({"window":1,"x":0,"y":10,"mayDisturb":true})).unwrap();
+        assert_eq!(click.prompt["disturb"], true);
+        assert_eq!(click.prompt["background"], false);
+        assert_eq!(
+            check("tree", json!({"window":1})).unwrap().prompt["background"],
+            false
+        );
         assert_eq!(
             check("screenshot", json!({"window":1})).unwrap().command["size"],
             960

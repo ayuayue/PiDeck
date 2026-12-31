@@ -102,6 +102,16 @@ impl Shot {
         Ok(())
     }
 
+    // Only complete window images reach this point. Ratios survive thumbnail and lightbox scaling.
+    pub(super) fn click_preview(self, command: &Value, id: &str) -> Result<Value, String> {
+        self.click_point(command)?;
+        Ok(serde_json::json!({
+            "id": id,
+            "u": command["x"].as_f64().ok_or(WINDOW_CHANGED)? / f64::from(self.at[2]),
+            "v": command["y"].as_f64().ok_or(WINDOW_CHANGED)? / f64::from(self.at[3]),
+        }))
+    }
+
     #[cfg(all(windows, not(test)))]
     pub(super) fn verify_dispatch(self, command: &Value) -> Result<(), String> {
         use windows_sys::Win32::{

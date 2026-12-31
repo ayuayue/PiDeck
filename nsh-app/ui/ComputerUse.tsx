@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 import { Check, CircleAlert, Image as ImageIcon, Monitor, PanelRight, Square } from "nsh-icon-lucide";
 import { tr } from "./i18n";
 import { Icon } from "./icon";
+import { ClickImage } from "./ClickImage";
 import { Btn, Card, inputStyle, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
 import type { ComputerDriver, ComputerPolicy, ComputerPreference, ComputerState } from "./api";
@@ -416,6 +417,26 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
               ? tr(browse() ? "本轮浏览 %{count} 个窗口" : "本轮可读 %{count} 个窗口", { count: extras().length + 1 })
               : tr(browse() ? "本轮浏览此窗口" : "本轮可读此窗口");
             const options = computed(() => req().otherWindows ?? []);
+            const marker = req().clickPreview;
+            const src = signal("");
+            const failed = signal(false);
+            const ready = signal(false);
+            const valid = () => !!marker && state()?.previewId === marker.id && state()?.pending?.id === id && !state()?.paused;
+            const canApprove = () => !busy() && state()?.pending?.id === id && !state()?.paused
+              && (!state()?.point || (valid() && ready() && !failed()));
+            if (marker) {
+              let started = false;
+              effect(() => {
+                if (started || !valid() || busy()) return;
+                const timer = setTimeout(() => {
+                  if (!valid() || busy()) return;
+                  started = true;
+                  void wb.controlComputer({ action: "preview", id: marker.id }, image => src.set(image))
+                    .then(() => { if (!src()) failed.set(true); });
+                }, 0);
+                return () => clearTimeout(timer);
+              });
+            }
             return (
               <View style={{ gap: GAP.related }}>
                 <View style={row}>
@@ -430,6 +451,22 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                     <Text style={body}>{approvalDetail(req())}</Text>
                   </View>
                 </Scroll>
+                <If when={!!state()?.point}>
+                  {() => (
+                    <If when={valid() && !failed() ? marker : null} else={<Text style={{ ...body, color: p.warning }}>{tr("无法核对落点，请拒绝并重新截图。")}</Text>}>
+                      {(target) => (
+                        <View role="button" accessible focusable accessibilityLabel={tr(ready() ? "放大查看点击落点" : "正在加载截图…")}
+                          onPress={() => { if (valid() && ready()) preview(); }}
+                          style={{ height: CONTROL.lg * (docked ? 5 : 3), backgroundColor: p.canvas, borderRadius: RADIUS.control, justifyContent: "center" }}>
+                          <If when={src()} else={<Spinner p={p} size={14} color={p.charcoal} />}>
+                            {(image) => <ClickImage src={image()} marker={target()} label={tr("点击落点预览")}
+                              onReady={() => ready.set(true)} onError={() => failed.set(true)} />}
+                          </If>
+                        </View>
+                      )}
+                    </If>
+                  )}
+                </If>
                 <If when={!!req().canAllowScroll}>
                   {() => <Text style={caption}>{tr("本轮仅限这个窗口，方向和幅度不变，含本次共 3 次。")}</Text>}
                 </If>
@@ -476,11 +513,14 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                   )}
                 </If>
                 <View style={{ ...row, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <If when={!!req().background}>
+                    {() => <Text style={{ ...caption, flexGrow: 1 }}>{tr("仅尝试后台操作")}</Text>}
+                  </If>
                   <If when={req().disturb}>
                     {() => (
-                      <View style={{ ...row, flexGrow: 1 }}>
+                      <View style={{ ...row, flexGrow: 1, width: docked ? "100%" : undefined, maxWidth: "100%" }}>
                         <Icon icon={CircleAlert} size={14} style={{ color: p.warning }} />
-                        <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.warning }}>{tr("可能打断你的操作")}</Text>
+                        <Text style={{ ...caption, flexShrink: 1, color: p.warning }}>{tr("可能切换焦点，打断你的操作")}</Text>
                       </View>
                     )}
                   </If>
@@ -493,13 +533,14 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                     {() => <Btn p={p} rawLabel label={grantLabel()} disabled={!!busy()}
                       onPress={() => void wb.controlComputer({ action: browse() ? "allowBrowse" : "allowTree", id, extraWindows: extras() })} />}
                   </If>
-                  <Btn p={p} label="仅允许一次" tone="primary" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allow", id })} />
+                  <Btn p={p} label={req().disturb ? "允许打断一次" : "仅允许一次"} tone="primary" disabled={!canApprove()}
+                    onPress={() => { if (canApprove()) void wb.controlComputer({ action: "allow", id }); }} />
                 </View>
               </View>
             );
           }}
         </Each>
-        <If when={docked && !!state()?.previewId}>
+        <If when={docked && !!state()?.previewId && !state()?.pending?.clickPreview}>
           {() => <ComputerScreenshot wb={wb} p={p} />}
         </If>
         <If when={(docked || !state()?.pending) && recent().length > 0}>
@@ -549,7 +590,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
               {() => <IconButton p={p} icon={PanelRight} tooltip="在侧栏查看电脑操作"
                 onPress={() => { wb.setDrawerTab("computer"); wb.drawerOpen.set(true); }} />}
             </If>
-            <If when={!docked && !!state()?.previewId}>
+            <If when={!docked && !!state()?.previewId && !state()?.pending?.clickPreview}>
               {() => <Btn p={p} label="查看截图" accessibilityLabel="查看最新窗口截图" small icon={ImageIcon} disabled={!!busy()} onPress={preview} />}
             </If>
             {!docked ? <StopOrClose /> : null}

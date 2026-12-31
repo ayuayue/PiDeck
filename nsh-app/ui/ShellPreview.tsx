@@ -2467,7 +2467,7 @@ const api: PideckApi = {
     }
     fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: fixtureComputerEnabled };
     const rule = fixtureComputerPolicy.rules["notepad.exe"];
-    if (fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口", "检查记事本弹窗", "滚动已最小化的记事本", "等待记事本加载"].includes(message)) {
+    if (fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口", "前台点击记事本", "点击过期截图", "检查记事本弹窗", "滚动已最小化的记事本", "等待记事本加载"].includes(message)) {
       const id = `computer-${chatEvents.length}`;
       const read = message === "检查记事本窗口";
       const target = "记事本 · 发布清单.txt";
@@ -2482,15 +2482,18 @@ const api: PideckApi = {
       } else if (autoRead && (read || message === "向下滚动记事本")) {
         fixtureComputer.recent = [{ id, title: read ? "读取控件和文本" : "向下滚动", target,
           outcome: read ? "自动读取" : "自动滚动" }];
-      } else if (message === "点击记事本窗口") {
+      } else if (message === "点击记事本窗口" || message === "前台点击记事本" || message === "点击过期截图") {
+        const disturb = message === "前台点击记事本";
+        fixtureComputer.previewId = "window-" + id;
         fixtureComputer.point = { x: 128, y: 64 };
-        fixtureComputer.pending = { id, title: "点击坐标", level: "逐次确认", disturb: true,
+        fixtureComputer.pending = { id, title: "点击坐标", level: "逐次确认", disturb, background: !disturb,
+          clickPreview: { id: message === "点击过期截图" ? "expired" : fixtureComputer.previewId, u: 128 / 256, v: 64 / 256 },
           detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt\n相对窗口左上角：横坐标 128，纵坐标 64" };
       } else fixtureComputer.pending = read ? {
         id, title: "读取控件和文本", level: "只读", detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt", disturb: false, canAllowTree: !rule,
         otherWindows: [{ window: 8, title: "更新日志.txt" }, { window: 9, title: "内部备忘录.txt" }],
       } : message === "向下滚动记事本" ? {
-        id, title: "向下滚动", level: "滚动", disturb: false, canAllowScroll: !rule,
+        id, title: "向下滚动", level: "滚动", disturb: false, background: true, canAllowScroll: !rule,
         detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt\n向下滚动 96 逻辑点",
       } : { id, title: "在记事本中输入文本", level: "逐次确认", disturb: true,
         detail: "窗口：发布清单.txt · 记事本\n切换到该窗口，在光标处输入以下内容：\n\n发布前检查\n1. 核对版本号和变更记录\n2. 验证全新安装和旧版本升级\n3. 检查深色主题与窄窗口布局\n4. 确认回滚步骤并归档测试报告" };
