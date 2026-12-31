@@ -275,10 +275,40 @@ function orderedProjects(projects, pins) {
 	const ranks = new Map(pins.map((ref, i) => [ref, i]));
 	return projects.slice().sort((a, b) => (ranks.get(a.ref) ?? pins.length) - (ranks.get(b.ref) ?? pins.length));
 }
-function chooseProject(projects, current, saved, select) {
-	const list = el("div", "scroll rows");
+function navigateResults(searchBox, list, selector) {
+	const field = searchBox.querySelector("input");
+	function navigate(event) {
+		if (event.isComposing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		const { key, target } = event;
+		if (target !== field && !target.matches(selector)) return;
+		if (key === "Escape" && target !== field) {
+			event.preventDefault();
+			field.focus();
+			return;
+		}
+		if (key !== "ArrowDown" && key !== "ArrowUp" && !(key === "Enter" && target === field)) return;
+		const rows = [...list.querySelectorAll(selector)].filter(row => !row.closest("[hidden]"));
+		if (!rows.length) return;
+		event.preventDefault();
+		if (key === "Enter") { if (!event.repeat) rows[0].click(); return; }
+		const index = rows.indexOf(target);
+		if (key === "ArrowDown") rows[index + 1]?.focus();
+		else if (index === 0) field.focus();
+		else rows[index < 0 ? rows.length - 1 : index - 1].focus();
+	}
+	field.addEventListener("keydown", navigate);
+	list.addEventListener("keydown", navigate);
+}
+function projectPicker(projects, current, saved, choose, inline = false) {
+	const list = el("div", "scroll rows project-list");
 	function filter(query) {
 		const found = orderedProjects(projects, saved.data.pins).filter(p => display(p.name).toLowerCase().includes(query.toLowerCase()));
+		// Keep the active project on the first page without rendering all preceding pages.
+		const index = found.indexOf(current);
+		if (inline && !query && index >= 50) {
+			found.splice(index, 1);
+			found.splice(saved.data.pins.length, 0, current);
+		}
 		let count = 0;
 		list.replaceChildren();
 		const more = button("更多项目", append, "wide muted");
@@ -286,7 +316,7 @@ function chooseProject(projects, current, saved, select) {
 			more.remove();
 			for (const project of found.slice(count, count + 50)) {
 				const selected = project === current;
-				const open = button(project.name, () => { close(); if (!selected) select(project); }, "grow", icon("folder"), clip(project.name), selected ? icon("check") : null);
+				const open = button(project.name, event => choose(project, event.detail === 0), "grow", icon("folder"), clip(project.name), selected ? icon("check") : null);
 				const pinned = saved.data.pins.includes(project.ref);
 				const label = (pinned ? "取消置顶 · " : "置顶 · ") + project.name;
 				const pin = action("pin", label, () => {
@@ -312,7 +342,9 @@ function chooseProject(projects, current, saved, select) {
 		if (!count) list.append(el("p", "empty", "没有匹配项目"));
 	}
 	filter("");
-	panel("切换项目", search("搜索项目", filter), list);
+	const box = search("搜索项目", filter);
+	navigateResults(box, list, ".project-option > .grow");
+	return [box, list];
 }
 
 function workbench(host) {
@@ -337,7 +369,16 @@ function workbench(host) {
 	const openSettings = () => settingsPanel(health, diagnostics, access, notices);
 	const logo = brand(true);
 	logo.setAttribute("aria-label", "PiDeck");
-	const projects = button("切换项目", () => chooseProject(host.projects, project, saved, select), "row grow");
+	const wide = matchMedia("(min-width: 1120px)");
+	const directory = el("nav", "directory");
+	directory.setAttribute("aria-label", "项目");
+	const projects = button("切换项目", () => {
+		panel("切换项目", ...projectPicker(host.projects, project, saved, next => {
+			close();
+			if (project !== next) select(next);
+		}));
+	}, "row grow");
+	const projectTitle = el("h2", "clip");
 	const shell = action("tool", "项目终端", () => terminal(project));
 	shell.hidden = true;
 	const browse = action("folder", "项目文件", () => files(project));
@@ -357,6 +398,10 @@ function workbench(host) {
 		list.replaceChildren(el("p", "empty", "正在搜索…"));
 		debounce = setTimeout(() => sessions(), 250);
 	});
+	navigateResults(filter, list, ".session");
+	const sessionSearch = filter.querySelector("input");
+	sessionSearch.setAttribute("aria-keyshortcuts", "Control+k Meta+k");
+	filter.append(el("kbd", "meta", /Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K"));
 	const start = button("新建会话", create, "primary grow", icon("add"), "新建会话");
 	const actions = el("nav", "row home-actions", settingsButton(openSettings), button("跨项目任务", monitor, "row", icon("tasks"), "任务"), host.readOnly ? null : start);
 	const tabs = [["", "全部"], ["stars", "收藏"], ["recent", "最近"]].map(([value, name]) => {
@@ -374,7 +419,7 @@ function workbench(host) {
 		if (pending.length === 1) showTask(pending[0]); else taskCenter();
 	}, "outline wide");
 	reminder.hidden = true;
-	const rail = el("aside", "rail", el("header", "bar project", logo, projects, shell, browse), filter, heading, list,
+	const rail = el("aside", "rail", el("header", "bar project", logo, projects, projectTitle, shell, browse), filter, heading, list,
 		el("footer", "stack", reminder, actions, el("div", "row meta", dot, clip(host.name), status)));
 	function applyRights(rights) {
 		if (!rights) return;
@@ -761,6 +806,15 @@ function workbench(host) {
 	}
 	const listeners = new AbortController();
 	const options = { signal: listeners.signal };
+	wide.addEventListener("change", drawDirectory, options);
+	window.addEventListener("keydown", event => {
+		if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+		if (dialog.open || restore.isConnected || !matchMedia("(min-width: 761px)").matches) return;
+		if (event.target.isContentEditable || event.target.closest?.("textarea, input:not([type=search])")) return;
+		event.preventDefault();
+		sessionSearch.focus();
+		sessionSearch.select();
+	}, options);
 	window.addEventListener("pideck-back", event => {
 		if (event.defaultPrevented || !current || !app.classList.contains("in-chat")) return;
 		event.preventDefault();
@@ -818,16 +872,29 @@ function workbench(host) {
 		if (!project) list.append(el("p", "empty", empty));
 		markSelected();
 	}
+	function drawDirectory() {
+		if (!wide.matches || host.projects.length < 2) { directory.remove(); return; }
+		if (dialog.querySelector(".project-list")) close();
+		const header = el("header", "bar", brand(), el("span", "meta", host.projects.length + " 个项目"));
+		directory.replaceChildren(header, ...projectPicker(host.projects, project, saved, (next, keyboard) => {
+			if (project !== next) select(next);
+			if (keyboard) sessionSearch.focus();
+		}, true));
+		rail.before(directory);
+		directory.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+	}
 	function select(next) {
 		leave();
 		project = next;
+		drawDirectory();
 		inboxRequest?.abort();
 		live.clear();
 		folded.clear();
 		shell.hidden = !next?.terminal;
 		scope = "";
 		query = "";
-		filter.querySelector("input").value = "";
+		sessionSearch.value = "";
+		projectTitle.textContent = projectTitle.title = display(next?.name);
 		projects.replaceChildren(clip(next?.name || "暂无项目"), el("span", "meta", "切换项目"), icon("down"));
 		start.disabled = projects.disabled = browse.disabled = !next;
 		placeholder();

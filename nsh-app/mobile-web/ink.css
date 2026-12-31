@@ -121,6 +121,19 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 .workspace { display: flex; }
 .rail, .stage { display: flex; flex-direction: column; flex: 1; height: 100%; }
 .rail { background: var(--paper); }
+.directory {
+	display: flex; flex-direction: column; flex: 0 0 clamp(232px, 19vw, 288px);
+	background: var(--rail); border-right: 1px solid var(--line);
+}
+.directory .bar { padding-right: var(--edge); }
+.directory .rows { padding-bottom: var(--safe); }
+.directory .project-option [aria-current] { background: var(--active); }
+.directory .project-option svg { width: 17px; color: var(--muted); }
+.directory .project-option .square svg { color: inherit; }
+.project > h2, .directory + .rail .project > :is(.brand, button.grow), .search kbd { display: none; }
+.directory + .rail .project > h2 { display: block; }
+.directory + .rail .project { margin: 0; }
+.directory > .search, .directory + .rail > .search { margin-top: var(--gap-related); }
 .rail .brand { flex: none; margin-right: var(--gap-related); }
 .rail .brand svg { width: 20px; height: 20px; }
 .home-actions button { gap: var(--gap-tight); padding: 0 var(--gap-tight); }
@@ -308,6 +321,9 @@ dialog:has(.browser) { width: min(100%, 900px); }
 }
 @media (min-width: 761px) {
 	.rail { flex: 0 0 clamp(264px, 25vw, 320px); border-right: 1px solid var(--line); }
+	.search kbd { display: block; flex: none; margin-right: var(--gap-related); font-family: var(--mono); }
+	.search:focus-within kbd, .search:has(input:not(:placeholder-shown)) kbd { display: none; }
+	.stage > .empty { flex: 1; }
 	.chat-head .square:first-child { display: none; }
 	.stage { --edge: var(--gap-section); }
 	.dock { padding-bottom: calc(var(--gap-block) + var(--gap-tight)); }
