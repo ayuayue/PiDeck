@@ -2446,14 +2446,15 @@ const api: PideckApi = {
     }
     fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: fixtureComputerEnabled };
     const rule = fixtureComputerPolicy.rules["notepad.exe"];
-    if (fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口", "检查记事本弹窗", "等待记事本加载"].includes(message)) {
+    if (fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口", "检查记事本弹窗", "滚动已最小化的记事本", "等待记事本加载"].includes(message)) {
       const id = `computer-${chatEvents.length}`;
       const read = message === "检查记事本窗口";
       const target = "记事本 · 发布清单.txt";
       const autoRead = !rule && fixtureComputerPolicy.autoRead;
-      if (autoRead && message === "检查记事本弹窗") {
+      if (autoRead && (message === "检查记事本弹窗" || message === "滚动已最小化的记事本")) {
         fixtureComputer.recent = [{ id, title: "向下滚动", target, outcome: "失败",
-          hint: "应用出现新窗口，未执行操作。请重新列出窗口并确认目标。" }];
+          hint: message === "检查记事本弹窗" ? "应用出现新窗口，未执行操作。请重新列出窗口并确认目标。"
+            : "窗口已最小化或不在屏幕上，未执行操作。请手动恢复窗口后重新列出并确认目标。" }];
       } else if (autoRead && message === "等待记事本加载") {
         fixtureComputer = { ...fixtureComputer, running: true, operation: "读取控件和文本",
           operationTarget: target, progress: "正在等待应用加载控件" };

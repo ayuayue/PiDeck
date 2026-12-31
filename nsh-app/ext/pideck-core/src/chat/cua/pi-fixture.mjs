@@ -21,7 +21,8 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['apps'], ['key', { window: 7, key: 'PageDown' }], ['tree', { window: 7, waitForLabel: 'Name' }],
   ['type', { window: 7, replace: true, text: 'Test' }], ['tree', { window: 7, waitForTextChange: '' }],
   ['tree', { window: 7, waitUntilGone: 'Loading' }], ['tree', { window: 7, waitForLabel: 'Never' }], null,
-  ['apps'], ['tree', { window: 8, waitForLabel: 'Never' }], null];
+  ['apps'], ['tree', { window: 8, waitForLabel: 'Never' }], null,
+  ['apps'], ['screenshot', { window: 9 }], read, scroll, read, null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -42,6 +43,9 @@ const server = createServer(async (req, res) => {
     waitStatus: tree?.waitStatus,
     y: control?.at[1],
     stale: latest.includes('控件已变化'),
+    offscreen: messages.at(-1).content?.includes('窗口已最小化') === true,
+    relist: messages.at(-1).content?.includes('请先调用 cua_apps') === true,
+    background: description('apps').includes('onScreen') && description('apps').includes('without mayDisturb'),
     popup: latest.includes('出现新窗口') && !latest.includes('Confirm'),
     refreshed: latest.includes('Confirm'),
     empty: elements?.length === 0,

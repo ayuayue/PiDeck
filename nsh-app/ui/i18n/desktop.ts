@@ -1,5 +1,7 @@
 export const desktopMessages: Record<string, string> = {
   // Computer use
+  "窗口已最小化或不在屏幕上，未执行操作。请手动恢复窗口后重新列出并确认目标。": "Window minimized or off screen. No action was taken. Restore it, then list windows again and confirm the target.",
+  "电脑操作驱动：窗口不在屏幕上，请手动恢复并核对结果，不要重复操作": "Computer use driver: The window is off screen. Restore it and check the result. Do not repeat the action.",
   "应用出现新窗口，未执行操作。请重新列出窗口并确认目标。": "A new window appeared in this app. No action was taken. List windows again and confirm the target.",
   "目标窗口已变化，请重新获取应用列表": "The target window changed. Refresh the app list.",
   "正在等待应用加载控件": "Waiting for the app to load controls",

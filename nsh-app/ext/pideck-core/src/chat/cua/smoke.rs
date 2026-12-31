@@ -378,6 +378,12 @@ fn pi_approval_and_image_roundtrip() {
     let state = wait(false);
     assert_eq!(state["recent"][0]["hint"], super::NEW_WINDOW);
 
+    fs::write(dir.join("minimize-after-read"), "").unwrap();
+    send("background read followed by minimization");
+    let state = wait(false);
+    assert_eq!(state["recent"][0]["hint"], super::OFFSCREEN);
+    assert_eq!(state["recent"][1]["outcome"], "自动读取");
+
     // A persistence error must not leave tools or old approvals usable in memory.
     global(true);
     assert_eq!(other.snapshot(), json!({"enabled":false}));
@@ -395,7 +401,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 82];
+    let mut expected = [10; 88];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -415,6 +421,11 @@ fn pi_approval_and_image_roundtrip() {
     }
     assert_eq!(report[78]["waitStatus"], "timedOut");
     assert_eq!(report[81]["popup"], true);
+    assert_eq!(report[82]["background"], true);
+    assert_eq!(report[84]["offscreen"], true);
+    assert_eq!(report[85]["y"], 400);
+    assert_eq!(report[86]["offscreen"], true);
+    assert_eq!(report[87]["relist"], true);
     assert_eq!(report[5]["image"], image);
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
@@ -449,6 +460,8 @@ fn pi_approval_and_image_roundtrip() {
             "apps\ntree\ntype\napps\ntree\napps\ntree\napps\ntree\n",
             "apps\ntree\napps\ntree\napps\ntree\napps\ntree\napps\ntree\n",
             "apps\ntree\napps\ntree\napps\ntree\napps\ntree\n",
+            "apps\napps\ntree\napps\n",
+            // No screenshot approval, scroll dispatch or stale read after minimization.
             "apps\napps\ntree\napps\n"
         )
     );

@@ -91,6 +91,20 @@ e2eTest("电脑操作等待加载可停止，发现新窗口先核对目标", as
   await d.waitNoLabel("仅允许一次");
 }, { width: 1040, height: 640 });
 
+e2eTest("目标窗口最小化时提示手动恢复并重新确认，不请求打断权限", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await enableComputer(d, true);
+  await d.app.type("id:composer-input", "滚动已最小化的记事本");
+  await d.tap("发送消息");
+  await d.waitText("窗口已最小化或不在屏幕上，未执行操作。请手动恢复窗口后重新列出并确认目标。");
+  d.expectText("失败");
+  await d.waitNoLabel("仅允许一次");
+  await d.tap("在侧栏查看电脑操作");
+  await d.waitText("最近步骤");
+  d.expectText("窗口已最小化或不在屏幕上，未执行操作。请手动恢复窗口后重新列出并确认目标。");
+}, { width: 1040, height: 640 });
+
 e2eTest("首次开启自动浏览，修改全局权限立即撤销待审批的输入", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");

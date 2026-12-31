@@ -47,6 +47,8 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 static EMERGENCY_EPOCH: AtomicU64 = AtomicU64::new(0);
 static DESKTOP: Mutex<()> = Mutex::new(());
 const NEW_WINDOW: &str = "应用出现新窗口，未执行操作。请重新列出窗口并确认目标。";
+const OFFSCREEN: &str =
+    "窗口已最小化或不在屏幕上，未执行操作。请手动恢复窗口后重新列出并确认目标。";
 const WINDOW_CHANGED: &str = "目标窗口已变化，请重新获取应用列表";
 
 #[derive(Clone, PartialEq, Debug)]
@@ -156,6 +158,12 @@ impl Session {
             .and_then(|app| self.policy.rule(app));
         if rule == Some(Rule::Block) {
             return Err("目标应用不可用".into());
+        }
+        // Ask-only listings hide even the window's display state until approval.
+        if rule.is_none()
+            && let Some(identity) = &action.identity
+        {
+            action.check_visibility(identity, &self.apps)?;
         }
         let repeat = self.hotkey && rule.is_none();
         let read = action.read_target().filter(|_| repeat);
@@ -507,6 +515,17 @@ struct Action {
 }
 
 impl Action {
+    fn check_visibility(&self, identity: &Value, apps: &Value) -> Result<(), String> {
+        // v3 can still expose controls at invalid coordinates when minimized.
+        if self.command["do"] != "tree"
+            && process_windows(identity, apps)
+                .any(|w| w["window"] == identity["window"] && w["onScreen"] == false)
+        {
+            return Err(OFFSCREEN.into());
+        }
+        Ok(())
+    }
+
     fn verify_window(&self, identity: &Value, apps: &Value, policy: &Policy) -> Result<(), String> {
         if policy.rule(identity) == Some(Rule::Block)
             || target(apps, self.command["window"].as_u64().unwrap()).as_ref() != Some(identity)
@@ -521,8 +540,17 @@ impl Action {
         {
             return Err(NEW_WINDOW.into());
         }
+        self.check_visibility(identity, apps)?;
+        self.verify_native(identity)
+    }
+
+    fn verify_native(&self, identity: &Value) -> Result<(), String> {
         if !apps::available(&identity["pid"], identity) {
             return Err(WINDOW_CHANGED.into());
+        }
+        #[cfg(all(windows, target_arch = "x86_64", not(test)))]
+        if self.command["do"] != "tree" && apps::minimized(identity["window"].as_u64().unwrap()) {
+            return Err(OFFSCREEN.into());
         }
         Ok(())
     }
@@ -802,11 +830,9 @@ fn run(
                 }
                 progress("正在核对控件是否变化".into());
                 let (tree, _) = driver.call(&check.query, stopped)?;
+                // The window can be minimized or disabled while controls are being read.
+                action.verify_native(identity)?;
                 check.verify(&action.command, &identity["title"], &tree)?;
-                // A modal may have disabled the parent while the driver was reading controls.
-                if !apps::available(&identity["pid"], identity) {
-                    return Err(WINDOW_CHANGED.into());
-                }
             }
         }
 
@@ -1130,6 +1156,7 @@ pub(super) fn handle(
                                 | "电脑操作等待超时，请重新发起任务"
                                 | WINDOW_CHANGED
                                 | NEW_WINDOW
+                                | OFFSCREEN
                                 | "其他会话正在操作电脑，请稍后重试"
                                 | "无法确认驱动结果，请先核对窗口，不要重复操作"
                         )
@@ -1173,7 +1200,7 @@ pub(super) fn handle(
                     json!({"result":value, "png":png})
                 }
                 Err(error) => {
-                    if matches!(error.as_str(), NEW_WINDOW | WINDOW_CHANGED) {
+                    if matches!(error.as_str(), NEW_WINDOW | WINDOW_CHANGED | OFFSCREEN) {
                         // No action was sent. Require a fresh apps request; do not transfer grants.
                         session.clear_targets();
                         session.driver = driver;
@@ -1252,6 +1279,59 @@ mod tests {
         current["apps"][0]["windows"][0]["disabled"] = json!(false);
         action.verify_window(dialog, &current, &policy).unwrap();
         assert!(read(1).is_err());
+    }
+
+    #[test]
+    fn offscreen_windows_are_read_only_even_with_permission_to_interrupt() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","bundle":"demo.exe","windows":[
+            {"window":1,"title":"Background","onScreen":true},
+            {"window":2,"title":"Minimized","onScreen":false}
+        ]}]});
+        let mut minimized = apps.clone();
+        minimized["apps"][0]["windows"][0]["onScreen"] = json!(false);
+        let mut session = Session {
+            apps: minimized.clone(),
+            ..Session::default()
+        };
+        for (verb, args) in [
+            ("tree", json!({"window":1})),
+            ("screenshot", json!({"window":1})),
+            ("scroll", json!({"window":1,"dy":96})),
+            ("type", json!({"window":1,"label":"Name","text":"Test"})),
+            ("press", json!({"window":1,"label":"OK"})),
+            ("click", json!({"window":1,"x":1,"y":2,"mayDisturb":true})),
+            ("key", json!({"window":1,"key":"Enter"})),
+            ("close_menu", json!({"window":1})),
+        ] {
+            let action = prepare(&json!({"verb":verb,"args":args}), &apps).unwrap();
+            let verify = |list| {
+                action.verify_window(action.identity.as_ref().unwrap(), list, &session.policy)
+            };
+            verify(&apps).unwrap();
+            let late = verify(&minimized);
+            let early = session.authorize(&action);
+            if verb == "tree" {
+                late.unwrap();
+                early.unwrap();
+            } else {
+                assert_eq!(late.unwrap_err(), OFFSCREEN);
+                assert_eq!(early.err().as_deref(), Some(OFFSCREEN));
+                let mut ask = Session {
+                    apps: minimized.clone(),
+                    policy: Policy::parse(json!({"autoRead":true,"rules":{"demo.exe":"ask"}}))
+                        .unwrap()
+                        .into(),
+                    ..Session::default()
+                };
+                assert!(!ask.authorize(&action).unwrap().0);
+                assert_eq!(
+                    action
+                        .verify_window(action.identity.as_ref().unwrap(), &minimized, &ask.policy)
+                        .unwrap_err(),
+                    OFFSCREEN
+                );
+            }
+        }
     }
 
     #[test]

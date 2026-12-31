@@ -271,6 +271,7 @@ mod wire {
             FAILURE if value["code"].is_string() && value["message"].is_string() => {
                 // Even the message may quote field values, app names or window titles.
                 let reason = match value["code"].as_str() {
+                    Some("not_on_screen") => "窗口不在屏幕上，请手动恢复并核对结果，不要重复操作",
                     Some("no_focus") => "焦点不在指定控件上，未发送按键",
                     Some("unsupported") => "目标不支持此操作，优先使用控件操作",
                     Some("no_match" | "gone") => "目标已变化或未找到，请重新确认窗口和控件",
@@ -581,6 +582,14 @@ mod tests {
         assert_eq!(image.unwrap(), b"\x89PNG\r\n\x1a\n");
         let error = wire::receive(&mut input, 2).unwrap().unwrap_err();
         assert_eq!(error, "电脑操作驱动：焦点不在指定控件上，未发送按键");
+        let offscreen = frame(4, 3, br#"{"code":"not_on_screen","message":"Private"}"#);
+        let error = wire::receive(&mut offscreen.as_slice(), 3)
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "电脑操作驱动：窗口不在屏幕上，请手动恢复并核对结果，不要重复操作"
+        );
         let unknown = frame(4, 3, br#"{"code":"Private","message":"Private"}"#);
         let error = wire::receive(&mut unknown.as_slice(), 3)
             .unwrap()

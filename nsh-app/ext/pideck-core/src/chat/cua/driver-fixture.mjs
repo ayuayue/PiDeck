@@ -36,7 +36,8 @@ for await (const chunk of process.stdin) {
         while (existsSync('validating')) await delay(10);
       }
       frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', bundle: 'Fixture.EXE', windows: [
-        { window: 7, title: 'Example' }, { window: 8, title: 'Notes' }, { window: 9, title: 'Other' },
+        { window: 7, title: 'Example', onScreen: !(listings >= 3 && existsSync('minimize-after-read')) },
+        { window: 8, title: 'Notes' }, { window: 9, title: 'Other', onScreen: false },
         ...(dialog ? [{ window: 12, title: 'Confirm' }] : []),
       ] }, { pid: 999999998, app: 'Restricted', bundle: 'ask.exe', windows: [{ window: 10, title: 'Hidden caption' }] },
         { pid: 999999997, app: 'Blocked', bundle: 'block.exe', windows: [{ window: 11, title: 'Blocked caption' }] }] });

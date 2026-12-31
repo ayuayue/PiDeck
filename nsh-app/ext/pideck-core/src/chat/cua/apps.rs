@@ -28,6 +28,11 @@ pub fn computer_apps() -> Result<Vec<String>, String> {
 pub use native::computer_apps;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub(super) fn minimized(id: u64) -> bool {
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(id as _) != 0 }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
 mod native {
     use super::super::{overlay::cloaked, policy::executable};
     use std::collections::BTreeSet;
@@ -116,9 +121,11 @@ mod native {
 
         #[test]
         fn only_the_enabled_window_of_the_expected_process_is_available() {
-            use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, WS_MINIMIZE,
+            };
             let pid = std::process::id();
-            for style in [0, WS_DISABLED] {
+            for style in [0, WS_DISABLED, WS_MINIMIZE] {
                 let hwnd = unsafe {
                     CreateWindowExW(
                         0,
@@ -137,12 +144,14 @@ mod native {
                 };
                 assert!(!hwnd.is_null());
                 let id = hwnd as u64;
+                let is_minimized = super::super::minimized(id);
                 let own = available(pid, id);
                 let other = available(pid + 1, id);
                 unsafe {
                     DestroyWindow(hwnd);
                 }
-                assert_eq!(own, style == 0);
+                assert_eq!(is_minimized, style == WS_MINIMIZE);
+                assert_eq!(own, style != WS_DISABLED);
                 assert!(!other && !available(pid, id));
             }
         }
