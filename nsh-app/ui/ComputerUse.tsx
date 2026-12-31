@@ -1,12 +1,12 @@
-import { computed, effect, Scroll, signal, Text, View } from "nsh";
-import { Check, CircleAlert, Image as ImageIcon, Monitor, Square } from "nsh-icon-lucide";
-import { tr } from './i18n';
+import { computed, effect, Image, Scroll, signal, Text, View } from "nsh";
+import { Check, CircleAlert, Image as ImageIcon, Monitor, PanelRight, Square } from "nsh-icon-lucide";
+import { tr } from "./i18n";
 import { Icon } from "./icon";
 import { Btn, Card, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
 import type { ComputerPreference } from "./api";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
-import { Spinner } from "./widgets";
+import { IconButton, Spinner } from "./widgets";
 import type { Workbench } from "./workbench";
 
 function scrollStep(step: string) {
@@ -104,17 +104,17 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
   );
 }
 
-export function ComputerPanel(props: { wb: Workbench; p: Palette; history: () => boolean; close: () => void }) {
-  const { wb, p } = props;
+export function computerActive(wb: Workbench) {
+  const state = wb.chat.computer();
+  return !!(state?.running || state?.pending || state?.grant || state?.scroll ||
+    (state?.recent?.length && (wb.chat.streaming() || wb.chat.sending() || wb.chat.compacting())));
+}
+
+export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boolean; history: () => boolean; close: () => void }) {
+  const { wb, p, docked } = props;
   const state = wb.chat.computer;
   const busy = wb.chat.computerBusy;
   const caption = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite } as const;
-  const recent = computed(() => state()?.recent ?? []);
-  const granted = computed(() => state()?.grantedWindows ?? []);
-  const requests = computed(() => {
-    const req = state()?.enabled ? state()?.pending : null;
-    return req ? [req] : [];
-  });
   const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
   const heading = { fontFamily: FONT_SANS, fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong } as const;
   const body = { fontFamily: FONT_SANS, fontSize: TYPE.control, lineHeight: 20, color: p.charcoal } as const;
@@ -124,10 +124,214 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; history: () =>
     const id = state()?.previewId;
     if (id) void wb.controlComputer({ action: "preview", id });
   };
+  const recent = computed(() => state()?.recent ?? []);
+  const granted = computed(() => state()?.grantedWindows ?? []);
+  const requests = computed(() => {
+    const req = state()?.enabled ? state()?.pending : null;
+    return req ? [req] : [];
+  });
+
+  function StopOrClose() {
+    return (
+      <If when={props.history()} else={
+        <Btn p={p} label="停止本轮" small icon={Square} tone="danger" disabled={busy() === "disable"}
+          onPress={() => void wb.controlComputer({ action: "disable" })} />
+      }>
+        {() => <Btn p={p} label="收起记录" small onPress={props.close} />}
+      </If>
+    );
+  }
+
+  function EmergencyHint() {
+    return (
+      <If when={!props.history() && state()?.hotkey !== undefined}>
+        {() => <Text style={{ ...caption, color: state()?.hotkey ? p.graphite : p.warning }}>
+          {state()?.hotkey ? tr("%{key} 停止所有会话并关闭全局开关", { key: emergencyKey }) : tr("快捷键不可用，请使用「停止本轮」或关闭全局开关")}
+        </Text>}
+      </If>
+    );
+  }
+
+  function Details() {
+    return (
+      <View style={{ gap: docked ? GAP.group : GAP.related }}>
+        {!docked ? <EmergencyHint /> : null}
+        <If when={!props.history() && state()?.overlay === false}>
+          {() => <Text style={{ ...caption, color: p.warning }}>{tr("悬浮条不可用，请在这里停止电脑操作。")}</Text>}
+        </If>
+        <If when={!!state()?.running && !!state()?.operationTarget}>
+          {() => <Text style={{ ...body, numberOfLines: docked ? undefined : 2 }}>{state()?.operationTarget}</Text>}
+        </If>
+        <If when={!!state()?.progress}>
+          {() => <Text style={body}>{computerProgress(state()?.progress ?? "")}</Text>}
+        </If>
+        <If when={!!state()?.scroll}>
+          {() => (
+            <View style={row}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={body}>{tr(docked ? "%{step} · 剩余 %{count} 次" : "%{step} · 还可自动执行 %{count} 次", {
+                  step: scrollStep(state()?.scroll?.step ?? ""), count: state()?.scroll?.remaining ?? "",
+                })}</Text>
+                <Text style={{ ...caption, numberOfLines: docked ? undefined : 1 }}>#{state()?.scroll?.window} · {state()?.scroll?.target}</Text>
+              </View>
+              <Btn p={p} label="撤销滚动" small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revokeScroll" })} />
+            </View>
+          )}
+        </If>
+        <If when={!!state()?.grant}>
+          {() => (
+            <View style={{ gap: GAP.tight }}>
+              <View style={row}>
+                <Text style={{ ...body, flex: 1, numberOfLines: docked ? undefined : 1 }}>
+                  {granted().length > 1 ? tr("本轮可读取 %{count} 个窗口", { count: granted().length }) : tr("本轮可读取：%{window}", { window: state()?.grant ?? "" })}
+                </Text>
+                <Btn p={p} label={state()?.browseRemaining != null ? "撤销浏览" : "撤销读取"} small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revoke" })} />
+              </View>
+              <If when={state()?.browseRemaining != null}>
+                {() => <Text style={caption}>{tr("还可上下滚动 %{count} 次，用完后仅保留读取权限。", { count: state()?.browseRemaining ?? 0 })}</Text>}
+              </If>
+              <If when={granted().length > 1}>
+                {() => <Scroll style={{ maxHeight: caption.lineHeight * 2 }}>
+                  <Each of={granted()} key={(w) => w.window}>
+                    {(w) => <Text style={caption}>#{w().window} · {w().title}</Text>}
+                  </Each>
+                </Scroll>}
+              </If>
+            </View>
+          )}
+        </If>
+        <Each of={requests()} key={(req) => req.id}>
+          {(req) => {
+            // 绑定当前可见的请求，不能把上一条的点击用于刚轮询到的下一条。
+            const id = req().id;
+            const detailHeight = body.lineHeight * (docked ? 12 : 5);
+            const overflow = signal(false);
+            const selection = wb.chat.computerSelection;
+            const saved = computed(() => selection()?.id === id ? selection() : null);
+            const extras = () => saved()?.windows ?? [];
+            const browse = () => saved()?.browse ?? false;
+            const grantLabel = () => extras().length
+              ? tr(browse() ? "本轮浏览 %{count} 个窗口" : "本轮可读 %{count} 个窗口", { count: extras().length + 1 })
+              : tr(browse() ? "本轮浏览此窗口" : "本轮可读此窗口");
+            const options = computed(() => req().otherWindows ?? []);
+            return (
+              <View style={{ gap: GAP.related }}>
+                <View style={row}>
+                  <Text style={{ ...heading, flex: 1 }}>{tr(req().title)}</Text>
+                  <If when={!!req().level}>{() => <Text style={caption}>{tr(browse() ? "读取和滚动" : req().level ?? "")}</Text>}</If>
+                  <If when={overflow()}>
+                    <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.graphite }}>{tr("滚动查看全文")}</Text>
+                  </If>
+                </View>
+                <Scroll testID="computer-detail" style={{ maxHeight: detailHeight }}>
+                  <View onLayout={({ bounds }) => overflow.set(bounds.size.height > detailHeight)}>
+                    <Text style={body}>{approvalDetail(req())}</Text>
+                  </View>
+                </Scroll>
+                <If when={!!req().canAllowScroll}>
+                  {() => <Text style={caption}>{tr("本轮仅限这个窗口，方向和幅度不变，含本次共 3 次。")}</Text>}
+                </If>
+                <If when={!!req().canAllowTree && options().length > 0}>
+                  {() => (
+                    <View style={{ gap: GAP.tight }}>
+                      <Text style={caption}>{tr("本轮也可读取同一应用的其他窗口（可选）")}</Text>
+                      <Scroll testID="computer-windows" style={{ maxHeight: CONTROL.sm * 3 }}>
+                        <Each of={options()} key={(w) => w.window}>
+                          {(w) => {
+                            const n = w().window;
+                            const checked = () => extras().includes(n);
+                            return (
+                              <View role="checkbox" focusable accessible accessibilityLabel={tr("同时读取窗口 %{number} %{title}", { number: n, title: w().title })}
+                                onPress={() => {
+                                  if (busy() || state()?.pending?.id !== id) return;
+                                  selection.set({ id, browse: browse(), windows: checked() ? extras().filter(v => v !== n) : [...extras(), n] });
+                                }}
+                                hoverStyle={{ backgroundColor: p.ashHover }}
+                                style={{ ...row, minHeight: CONTROL.sm, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.xs,
+                                  backgroundColor: checked() ? p.accentSoft : p.canvas }}>
+                                <View style={{ width: 16, height: 16, borderRadius: RADIUS.xs, alignItems: "center", justifyContent: "center",
+                                  borderWidth: 1, borderColor: checked() ? p.ink : p.hairlineBold, backgroundColor: checked() ? p.ink : p.paper }}>
+                                  <If when={checked()}><Icon icon={Check} size={11} style={{ color: p.paper }} /></If>
+                                </View>
+                                <Text style={{ ...body, flex: 1, minWidth: 0 }}>#{n} · {w().title}</Text>
+                              </View>
+                            );
+                          }}
+                        </Each>
+                      </Scroll>
+                    </View>
+                  )}
+                </If>
+                <If when={!!req().canAllowTree}>
+                  {() => (
+                    <View style={row}>
+                      <Text style={{ ...body, flex: 1 }}>{tr("本轮浏览：所选窗口共可上下小步滚动 3 次")}</Text>
+                      <Toggle p={p} label="本轮浏览" checked={browse()} disabled={!!busy()}
+                        onChange={(next) => {
+                          if (state()?.pending?.id === id) selection.set({ id, windows: extras(), browse: next });
+                        }} />
+                    </View>
+                  )}
+                </If>
+                <View style={{ ...row, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <If when={req().disturb}>
+                    {() => (
+                      <View style={{ ...row, flexGrow: 1 }}>
+                        <Icon icon={CircleAlert} size={14} style={{ color: p.warning }} />
+                        <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.warning }}>{tr("可能打断你的操作")}</Text>
+                      </View>
+                    )}
+                  </If>
+                  <Btn p={p} label="拒绝" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "deny", id })} />
+                  <If when={!!req().canAllowScroll}>
+                    {() => <Btn p={p} label="允许滚动 3 次" disabled={!!busy()}
+                      onPress={() => void wb.controlComputer({ action: "allowScroll", id })} />}
+                  </If>
+                  <If when={!!req().canAllowTree}>
+                    {() => <Btn p={p} rawLabel label={grantLabel()} disabled={!!busy()}
+                      onPress={() => void wb.controlComputer({ action: browse() ? "allowBrowse" : "allowTree", id, extraWindows: extras() })} />}
+                  </If>
+                  <Btn p={p} label="仅允许一次" tone="primary" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allow", id })} />
+                </View>
+              </View>
+            );
+          }}
+        </Each>
+        <If when={docked && !!state()?.previewId}>
+          {() => <ComputerScreenshot wb={wb} p={p} />}
+        </If>
+        <If when={(docked || !state()?.pending) && recent().length > 0}>
+          {() => (
+            <View style={{ gap: GAP.related }}>
+              <If when={docked}><Text style={heading}>{tr("最近步骤")}</Text></If>
+              <Scroll testID="computer-recent" style={{ maxHeight: docked ? undefined : CONTROL.sm * 3 }}>
+                <Each of={recent()} key={(step) => step.id}>
+                  {(step) => (
+                    <View style={{ gap: GAP.tight, paddingVertical: docked ? SPACE.sm : 0,
+                      borderTopWidth: docked ? 1 : 0, borderTopColor: p.hairline }}>
+                      <View style={{ ...row, minHeight: docked ? body.lineHeight : CONTROL.sm }}>
+                        <Text style={{ ...body, flex: 1, minWidth: 0, numberOfLines: docked ? 2 : 1 }}>
+                          {tr(step().title)}{!docked && step().target ? ` · ${step().target}` : ""}
+                        </Text>
+                        <Text style={{ ...caption, color: step().outcome === "失败" ? p.danger : p.graphite }}>{tr(step().outcome)}</Text>
+                      </View>
+                      <If when={docked && !!step().target}>{() => <Text style={caption}>{step().target}</Text>}</If>
+                      <If when={!!step().hint}>{() => <Text style={body}>{tr(step().hint ?? "")}</Text>}</If>
+                    </View>
+                  )}
+                </Each>
+              </Scroll>
+            </View>
+          )}
+        </If>
+      </View>
+    );
+  }
+
   return (
     <If when={!!state()?.enabled}>
       {() => (
-        <View style={panel}>
+        <View style={docked ? { flex: 1, minHeight: 0, padding: SPACE.md, gap: GAP.group } : panel}>
           <View style={{ ...row, flexWrap: "wrap" }}>
             <If when={!!state()?.running} else={<Icon icon={Monitor} size={14} style={{ color: p.graphite }} />}>
               {() => <Spinner p={p} size={14} color={p.charcoal} />}
@@ -138,183 +342,64 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; history: () =>
             <If when={!!state()?.overlay}>
               {() => <Text style={caption}>{tr("会话 #%{id}", { id: wb.chat.runtimeId() ?? "" })}</Text>}
             </If>
-            <If when={!!state()?.previewId}>
+            <If when={!docked}>
+              {() => <IconButton p={p} icon={PanelRight} tooltip="在侧栏查看电脑操作"
+                onPress={() => { wb.setDrawerTab("computer"); wb.drawerOpen.set(true); }} />}
+            </If>
+            <If when={!docked && !!state()?.previewId}>
               {() => <Btn p={p} label="查看截图" accessibilityLabel="查看最新窗口截图" small icon={ImageIcon} disabled={!!busy()} onPress={preview} />}
             </If>
-            <If when={props.history()} else={
-              <Btn p={p} label="停止本轮" small icon={Square} tone="danger" disabled={busy() === "disable"}
-                onPress={() => void wb.controlComputer({ action: "disable" })} />
-            }>
-              {() => <Btn p={p} label="收起记录" small onPress={props.close} />}
-            </If>
+            {!docked ? <StopOrClose /> : null}
           </View>
-          <If when={!props.history() && state()?.hotkey !== undefined}>
-            {() => <Text style={{ ...caption, color: state()?.hotkey ? p.graphite : p.warning }}>
-              {state()?.hotkey ? tr("%{key} 停止所有会话并关闭全局开关", { key: emergencyKey }) : tr("快捷键不可用，请使用「停止本轮」或关闭全局开关")}
-            </Text>}
-          </If>
-          <If when={!props.history() && state()?.overlay === false}>
-            {() => <Text style={{ ...caption, color: p.warning }}>{tr("悬浮条不可用，请在这里停止电脑操作。")}</Text>}
-          </If>
-          <If when={!!state()?.running && !!state()?.operationTarget}>
-            {() => <Text style={{ ...body, numberOfLines: 2 }}>{state()?.operationTarget}</Text>}
-          </If>
-          <If when={!!state()?.progress}>
-            {() => <Text style={body}>{computerProgress(state()?.progress ?? "")}</Text>}
-          </If>
-          <If when={!!state()?.scroll}>
-            {() => (
-              <View style={row}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={body}>{tr("%{step} · 还可自动执行 %{count} 次", {
-                    step: scrollStep(state()?.scroll?.step ?? ""), count: state()?.scroll?.remaining ?? "",
-                  })}</Text>
-                  <Text style={{ ...caption, numberOfLines: 1 }}>#{state()?.scroll?.window} · {state()?.scroll?.target}</Text>
-                </View>
-                <Btn p={p} label="撤销滚动" small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revokeScroll" })} />
-              </View>
-            )}
-          </If>
-          <If when={!!state()?.grant}>
-            {() => (
-              <View style={{ gap: GAP.tight }}>
-                <View style={row}>
-                  <Text style={{ ...body, flex: 1, numberOfLines: 1 }}>
-                    {granted().length > 1 ? tr("本轮可读取 %{count} 个窗口", { count: granted().length }) : tr("本轮可读取：%{window}", { window: state()?.grant ?? "" })}
-                  </Text>
-                  <Btn p={p} label={state()?.browseRemaining != null ? "撤销浏览" : "撤销读取"} small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revoke" })} />
-                </View>
-                <If when={state()?.browseRemaining != null}>
-                  {() => <Text style={caption}>{tr("还可上下滚动 %{count} 次，用完后仅保留读取权限。", { count: state()?.browseRemaining ?? 0 })}</Text>}
-                </If>
-                <If when={granted().length > 1}>
-                  {() => <Scroll style={{ maxHeight: caption.lineHeight * 2 }}>
-                    <Each of={granted()} key={(w) => w.window}>
-                      {(w) => <Text style={caption}>#{w().window} · {w().title}</Text>}
-                    </Each>
-                  </Scroll>}
-                </If>
-              </View>
-            )}
-          </If>
-          <If when={!state()?.pending && recent().length > 0}>
-            {() => (
-              <Scroll testID="computer-recent" style={{ maxHeight: CONTROL.sm * 3 }}>
-                <Each of={recent()} key={(step) => step.id}>
-                  {(step) => (
-                    <View style={{ gap: GAP.tight }}>
-                      <View style={{ ...row, height: CONTROL.sm }}>
-                        <Text style={{ ...body, flex: 1, numberOfLines: 1 }}>
-                          {tr(step().title)}{step().target ? ` · ${step().target}` : ""}
-                        </Text>
-                        <Text style={{ ...caption, color: step().outcome === "失败" ? p.danger : p.graphite }}>{tr(step().outcome)}</Text>
-                      </View>
-                      <If when={!!step().hint}>{() => <Text style={body}>{tr(step().hint ?? "")}</Text>}</If>
-                    </View>
-                  )}
-                </Each>
-              </Scroll>
-            )}
-          </If>
-          <Each of={requests()} key={(req) => req.id}>
-            {(req) => {
-              // 绑定当前可见的请求，不能把上一条的点击用于刚轮询到的下一条。
-              const id = req().id;
-              const detailHeight = body.lineHeight * 5;
-              const overflow = signal(false);
-              const selection = wb.chat.computerSelection;
-              const saved = computed(() => selection()?.id === id ? selection() : null);
-              const extras = () => saved()?.windows ?? [];
-              const browse = () => saved()?.browse ?? false;
-              const grantLabel = () => extras().length
-                ? tr(browse() ? "本轮浏览 %{count} 个窗口" : "本轮可读 %{count} 个窗口", { count: extras().length + 1 })
-                : tr(browse() ? "本轮浏览此窗口" : "本轮可读此窗口");
-              const options = computed(() => req().otherWindows ?? []);
-              return (
-                <View style={{ gap: GAP.related }}>
-                  <View style={row}>
-                    <Text style={{ ...heading, flex: 1 }}>{tr(req().title)}</Text>
-                    <If when={!!req().level}>{() => <Text style={caption}>{tr(browse() ? "读取和滚动" : req().level ?? "")}</Text>}</If>
-                    <If when={overflow()}>
-                      <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.graphite }}>{tr("滚动查看全文")}</Text>
-                    </If>
-                  </View>
-                  <Scroll testID="computer-detail" style={{ maxHeight: detailHeight }}>
-                    <View onLayout={({ bounds }) => overflow.set(bounds.size.height > detailHeight)}>
-                      <Text style={body}>{approvalDetail(req())}</Text>
-                    </View>
-                  </Scroll>
-                  <If when={!!req().canAllowScroll}>
-                    {() => <Text style={caption}>{tr("本轮仅限这个窗口，方向和幅度不变，含本次共 3 次。")}</Text>}
-                  </If>
-                  <If when={!!req().canAllowTree && options().length > 0}>
-                    {() => (
-                      <View style={{ gap: GAP.tight }}>
-                        <Text style={caption}>{tr("本轮也可读取同一应用的其他窗口（可选）")}</Text>
-                        <Scroll testID="computer-windows" style={{ maxHeight: CONTROL.sm * 3 }}>
-                          <Each of={options()} key={(w) => w.window}>
-                            {(w) => {
-                              const n = w().window;
-                              const checked = () => extras().includes(n);
-                              return (
-                                <View role="checkbox" focusable accessible accessibilityLabel={tr("同时读取窗口 %{number} %{title}", { number: n, title: w().title })}
-                                  onPress={() => {
-                                    if (busy() || state()?.pending?.id !== id) return;
-                                    selection.set({ id, browse: browse(), windows: checked() ? extras().filter(v => v !== n) : [...extras(), n] });
-                                  }}
-                                  hoverStyle={{ backgroundColor: p.ashHover }}
-                                  style={{ ...row, minHeight: CONTROL.sm, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.xs,
-                                    backgroundColor: checked() ? p.accentSoft : p.canvas }}>
-                                  <View style={{ width: 16, height: 16, borderRadius: RADIUS.xs, alignItems: "center", justifyContent: "center",
-                                    borderWidth: 1, borderColor: checked() ? p.ink : p.hairlineBold, backgroundColor: checked() ? p.ink : p.paper }}>
-                                    <If when={checked()}><Icon icon={Check} size={11} style={{ color: p.paper }} /></If>
-                                  </View>
-                                  <Text style={{ ...body, flex: 1, minWidth: 0 }}>#{n} · {w().title}</Text>
-                                </View>
-                              );
-                            }}
-                          </Each>
-                        </Scroll>
-                      </View>
-                    )}
-                  </If>
-                  <If when={!!req().canAllowTree}>
-                    {() => (
-                      <View style={row}>
-                        <Text style={{ ...body, flex: 1 }}>{tr("本轮浏览：所选窗口共可上下小步滚动 3 次")}</Text>
-                        <Toggle p={p} label="本轮浏览" checked={browse()} disabled={!!busy()}
-                          onChange={(next) => {
-                            if (state()?.pending?.id === id) selection.set({ id, windows: extras(), browse: next });
-                          }} />
-                      </View>
-                    )}
-                  </If>
-                  <View style={{ ...row, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                    <If when={req().disturb}>
-                      {() => (
-                        <View style={{ ...row, flexGrow: 1 }}>
-                          <Icon icon={CircleAlert} size={14} style={{ color: p.warning }} />
-                          <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.warning }}>{tr("可能打断你的操作")}</Text>
-                        </View>
-                      )}
-                    </If>
-                    <Btn p={p} label="拒绝" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "deny", id })} />
-                    <If when={!!req().canAllowScroll}>
-                      {() => <Btn p={p} label="允许滚动 3 次" disabled={!!busy()}
-                        onPress={() => void wb.controlComputer({ action: "allowScroll", id })} />}
-                    </If>
-                    <If when={!!req().canAllowTree}>
-                      {() => <Btn p={p} rawLabel label={grantLabel()} disabled={!!busy()}
-                        onPress={() => void wb.controlComputer({ action: browse() ? "allowBrowse" : "allowTree", id, extraWindows: extras() })} />}
-                    </If>
-                    <Btn p={p} label="仅允许一次" tone="primary" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allow", id })} />
-                  </View>
-                </View>
-              );
-            }}
-          </Each>
+          {docked ? (
+            // 新审批从顶部开始，不继承浏览记录时的滚动位置。
+            <Each of={[state()?.pending?.id ?? ""]} key={(id) => id}>
+              {() => <Scroll style={{ flex: 1, minHeight: 0 }}><Details /></Scroll>}
+            </Each>
+          ) : <Details />}
+          {docked ? (
+            <View style={{ ...row, flexShrink: 0, borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.md }}>
+              <View style={{ flex: 1, minWidth: 0 }}><EmergencyHint /></View>
+              <StopOrClose />
+            </View>
+          ) : null}
         </View>
       )}
     </If>
+  );
+}
+
+function ComputerScreenshot(props: { wb: Workbench; p: Palette }) {
+  const { wb, p } = props;
+  const previews = computed(() => {
+    const id = wb.chat.computer()?.previewId;
+    return id ? [id] : [];
+  });
+  return (
+    <Each of={previews()} key={(id) => id}>
+      {(item) => {
+        const id = item();
+        const src = signal("");
+        const command = { action: "preview", id } as const;
+        return (
+          <View style={{ gap: GAP.related }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+              <Text style={{ flex: 1, fontFamily: FONT_SANS, fontSize: TYPE.body, fontWeight: 600, color: p.inkStrong }}>{tr("最近窗口截图")}</Text>
+              <Btn p={p} label={src() ? "隐藏截图" : "显示截图"} small icon={ImageIcon} disabled={!!wb.chat.computerBusy()}
+                onPress={() => src() ? src.set("") : void wb.controlComputer(command, (image) => src.set(image))} />
+            </View>
+            <If when={!!src()}>
+              {() => (
+                <View role="button" focusable accessible accessibilityLabel={tr("放大窗口截图")}
+                  onPress={() => void wb.controlComputer(command)}
+                  style={{ height: CONTROL.lg * 5, backgroundColor: p.canvas, borderRadius: RADIUS.control, overflow: "hidden" }}>
+                  <Image src={src()} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                </View>
+              )}
+            </If>
+          </View>
+        );
+      }}
+    </Each>
   );
 }

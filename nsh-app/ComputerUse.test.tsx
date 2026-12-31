@@ -155,6 +155,64 @@ e2eTest("滚动按窗口和步幅限次授权，显示执行目标并能单独�
   await d.tap("停止本轮");
 }, { width: 1040, height: 640 });
 
+e2eTest("侧栏接管同一份审批，保留所选窗口，关闭抽屉后回到输入区", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "检查记事本窗口");
+  await enableComputer(d);
+  await d.tap("发送消息");
+  await d.tap("同时读取窗口 8 更新日志.txt");
+  await d.tap("本轮浏览");
+  await d.tap("在侧栏查看电脑操作");
+  await d.waitLabel("本轮浏览 2 个窗口");
+  await d.waitNoLabel("在侧栏查看电脑操作");
+  const tab = d.app.layout("text:电脑");
+  const close = d.app.layout("label:关闭抽屉");
+  const approval = d.app.layout("label:本轮浏览 2 个窗口");
+  const stop = d.app.layout("label:停止本轮");
+  if (!tab || !close || !approval || !stop) throw new Error("未找到电脑侧栏或操作按钮");
+  expect(tab.x + tab.width).toBeLessThan(close.x);
+  expect(stop.y).toBeGreaterThan(approval.y + approval.height);
+  expect(stop.y + stop.height).toBeLessThanOrEqual(640);
+  await d.tap("关闭抽屉");
+  await d.waitLabel("在侧栏查看电脑操作");
+  await d.tap("在侧栏查看电脑操作");
+  await d.waitNoLabel("在侧栏查看电脑操作");
+  await d.tap("本轮浏览 2 个窗口");
+  await d.waitText("最近步骤");
+  d.expectText("自动读取");
+  d.expectIncludes("#8 · 更新日志.txt");
+  await d.tap("撤销浏览");
+  await d.tap("停止本轮");
+  await d.waitText("当前会话暂无电脑操作");
+  await d.waitNoIncludes("发布清单.txt");
+}, { width: 1040, height: 640 });
+
+e2eTest("电脑侧栏按需显示最近截图，可放大，停止后清空", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", task);
+  await enableComputer(d);
+  await d.tap("发送消息");
+  await d.tap("在侧栏查看电脑操作");
+  await d.waitLabel("仅允许一次");
+  d.expectIncludes("确认回滚步骤并归档测试报告");
+  await d.waitNoIncludes("滚动查看全文");
+  await d.tap("仅允许一次");
+  await d.waitLabel("显示截图");
+  await d.waitNoLabel("放大窗口截图");
+  await d.tap("显示截图");
+  await d.tap("放大窗口截图");
+  await d.tap("关闭图片预览");
+  await d.tap("隐藏截图");
+  await d.waitNoLabel("放大窗口截图");
+  await d.tap("显示截图");
+  await d.waitLabel("放大窗口截图");
+  await d.tap("停止本轮");
+  await d.waitNoLabel("放大窗口截图");
+  await d.waitNoLabel("显示截图");
+});
+
 const png = "data:image/png;base64,AAAA";
 const pending = { id: "request", title: "输入文本", detail: "文本", disturb: false };
 
@@ -182,8 +240,10 @@ test("无能力不调用，过期审批不提交，窗口截图按 ID 懒加载�
   await wb.controlComputer({ action: "revoke" });
   await wb.controlComputer({ action: "preview", id: "old" });
   expect(calls.length).toBe(0);
-  await wb.controlComputer({ action: "preview", id: "window" });
-  wb.closeImageLightbox();
+  let inline = "";
+  await wb.controlComputer({ action: "preview", id: "window" }, (src) => { inline = src; });
+  expect(inline).toBe(png);
+  expect(wb.lightbox.images().length).toBe(0);
   await wb.controlComputer({ action: "preview", id: "window" });
   expect(calls.length).toBe(1);
   expect(wb.lightbox.images()[0].src).toBe(png);

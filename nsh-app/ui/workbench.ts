@@ -109,7 +109,7 @@ import {
 } from "./api";
 
 export type ViewMode = "home" | "new" | "session";
-export type DrawerTab = "files" | "git" | "terminal" | "context";
+export type DrawerTab = "files" | "git" | "terminal" | "context" | "computer";
 export type WorkspaceScope = "activity" | "chat" | "projects";
 const SETTINGS_CATEGORIES = [
   "general", "plugins", "models", "resources", "acp", "network", "memory", "remote", "imports", "data", "update", "about", "support",
@@ -466,7 +466,7 @@ export interface Workbench {
   answerDialog: (id: string, answer: TaskAnswer) => Promise<void>;
   respondPermission: (optionId: string) => Promise<void>;
   resetComputer: () => void;
-  controlComputer: (command: ComputerCommand) => Promise<void>;
+  controlComputer: (command: ComputerCommand, inlinePreview?: (src: string) => void) => Promise<void>;
   setModel: (provider: string, modelId: string) => Promise<void>;
   setThinking: (level: string) => Promise<void>;
   setConfigOption: (configId: string, value: string | boolean) => Promise<void>;
@@ -6922,7 +6922,12 @@ export function createWorkbench(
     computerLightbox = null;
   }
 
-  async function controlComputer(command: ComputerCommand) {
+  async function controlComputer(command: ComputerCommand, inlinePreview?: (src: string) => void) {
+    function showPreview(item: LightboxImageItem) {
+      if (inlinePreview) return inlinePreview(item.src);
+      computerLightbox = item;
+      openImageLightbox([item]);
+    }
     const runtime = chat.runtimeId();
     const state = chat.computer();
     const busy = chat.computerBusy();
@@ -6941,9 +6946,7 @@ export function createWorkbench(
     if (action === "preview") {
       if (!command.id || state.previewId !== command.id) return;
       if (computerPreview?.id === command.id) {
-        computerLightbox = computerPreview.item;
-        openImageLightbox([computerLightbox]);
-        return;
+        return showPreview(computerPreview.item);
       }
     }
     const revision = ++computerRevision;
@@ -6956,9 +6959,8 @@ export function createWorkbench(
       if (action === "preview") {
         if (command.id !== current.previewId) return;
         if (!result.image?.startsWith("data:image/png;base64,")) throw new Error(tr("窗口截图不可用，请重试"));
-        computerLightbox = { src: result.image, name: tr("最新窗口截图") };
-        computerPreview = { id: command.id, item: computerLightbox };
-        openImageLightbox([computerLightbox]);
+        computerPreview = { id: command.id, item: { src: result.image, name: tr("最新窗口截图") } };
+        showPreview(computerPreview.item);
       } else if (action === "disable") {
         computerPreview = null;
         if (computerLightbox && lightboxImages().includes(computerLightbox)) closeImageLightbox();

@@ -1,5 +1,14 @@
 export const desktopMessages: Record<string, string> = {
   // Computer use
+  "电脑": "Computer",
+  "当前会话暂无电脑操作": "No computer activity in this session",
+  "最近步骤": "Recent steps",
+  "最近窗口截图": "Latest window screenshot",
+  "显示截图": "Show screenshot",
+  "隐藏截图": "Hide screenshot",
+  "放大窗口截图": "Enlarge screenshot",
+  "在侧栏查看电脑操作": "View computer use in the sidebar",
+  "%{step} · 剩余 %{count} 次": "%{step} · %{count} left",
   "查看电脑操作记录": "View computer use history",
   "查看本轮电脑操作记录": "View computer use history for this turn",
   "最近的电脑操作": "Recent computer use",

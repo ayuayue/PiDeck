@@ -36,7 +36,7 @@ import {
 } from "./ComposerPickers";
 import { GoalBanner } from "./GoalPanel";
 import { ComposerUsage } from "./ComposerUsage";
-import { ComputerPanel } from "./ComputerUse";
+import { computerActive, ComputerPanel } from "./ComputerUse";
 import type { Palette } from "./theme";
 import { CONTROL, GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, TABULAR_NUMS, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
@@ -458,8 +458,8 @@ export function Composer(props: {
     void wb.chat.runtimeId();
     return null as string | null;
   });
-  const computerActive = () => !!(computer()?.running || computer()?.pending || computer()?.grant || computer()?.scroll || (running() && lastStep()));
-  const computerHistory = () => !computerActive() && historyStep() === lastStep()?.id;
+  const docked = () => wb.drawerOpen() && wb.drawerTab() === "computer";
+  const computerHistory = () => !computerActive(wb) && historyStep() === lastStep()?.id;
   const toolbarWidth = signal<number>(LAYOUT.contentMax);
   const compact = () => toolbarWidth() < LAYOUT.actionMin * 2;
   const backend = () => wb.usesAcp() ? "ACP" : "pi";
@@ -882,7 +882,7 @@ export function Composer(props: {
 
         {/* 目标模式进度与控制条 */}
         <GoalBanner wb={wb} p={p} scheme={scheme} disabled={props.disabled} />
-        <If when={!props.disabled && (computerActive() || computerHistory())}>
+        <If when={!props.disabled && !docked() && (computerActive(wb) || computerHistory())}>
           {() => <ComputerPanel wb={wb} p={p} history={computerHistory} close={() => historyStep.set(null)} />}
         </If>
 
@@ -1532,7 +1532,7 @@ export function Composer(props: {
             </If>
           </View>
 
-          <If when={!props.disabled && !computerActive() && !!lastStep() && !computerHistory()}>
+          <If when={!props.disabled && !docked() && !computerActive(wb) && !!lastStep() && !computerHistory()}>
             {() => (
               <View role="button" focusable accessible accessibilityLabel={tr("查看电脑操作记录")}
                 tooltip={tip(p, tr("查看本轮电脑操作记录"))} onPress={() => historyStep.set(lastStep()?.id ?? null)}
