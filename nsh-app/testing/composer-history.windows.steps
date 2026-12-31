@@ -1,0 +1,27 @@
+// 普通无头引擎不模拟原生光标上下移动和软折行。在 nsh-app/ 运行：
+// node scripts/win-isolated-nsh.mjs test --offline --target windows --headless testing/ComposerPreview.tsx < testing/composer-history.windows.steps
+await app.setViewport(640, 450)
+const field = 'id:composer-input'
+const key = name => app.keyboard.press(name)
+const check = text => {
+  if (app.value(field) !== text) throw new Error(`预期 ${text}，实际 ${app.value(field)}`)
+}
+await app.type(field, 'ab')
+await key('left')
+await key('up')
+check('最近的问题')
+await key('down')
+await key('x')
+check('axb')
+await key('shift+enter')
+await key('up')
+check('ax\nb')
+await key('up')
+check('最近的问题')
+await key('escape')
+check('ax\nb')
+await key('mod+a')
+const long = '自动折行的内容'.repeat(12)
+await app.paste(field, { text: long })
+await key('up')
+check(long)

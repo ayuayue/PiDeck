@@ -420,7 +420,7 @@ export function Composer(props: {
     void wb.selectedProjectId();
     void wb.selectedSessionId();
     void wb.draft();
-    return null as { entries: string[]; index: number } | null;
+    return null as { entries: string[]; index: number; draftCaret: number } | null;
   });
   const inputText = () => {
     const current = recall();
@@ -607,28 +607,46 @@ export function Composer(props: {
     }, 0);
   };
 
-  function browse(direction: number) {
+  const onFirstLine = computed(() => {
+    const end = caret();
+    if (!end) return true;
+    if (inputText().lastIndexOf("\n", end - 1) >= 0) return false;
+    // 自动折行没有换行符，按原生光标所在的行判断。
+    return (caretBox()?.y ?? SPACE.md) < SPACE.md + INPUT_LINE_HEIGHT / 2;
+  });
+
+  function browse(direction: 1 | -1 | "draft") {
     const current = recall();
-    if (!current && direction < 0) return;
+    if (!current && direction !== 1) return;
     const entries = current?.entries ?? wb.timeline()
       .filter((m) => m.kind === "user" && !!m.text?.trim())
       .map((m) => m.text!)
       .reverse();
     if (!entries.length) return;
-    const index = Math.min(entries.length - 1, (current?.index ?? -1) + direction);
-    recall.set(index < 0 ? null : { entries, index });
-    const position = inputText().length;
+    const index = direction === "draft" ? -1 : Math.min(entries.length - 1, (current?.index ?? -1) + direction);
+    const draftCaret = current?.draftCaret ?? caret();
+    recall.set(index < 0 ? null : { entries, index, draftCaret });
+    // 多行历史停在首行，方便连续按方向键；返回草稿时还原原来的插入点。
+    const position = index < 0 ? draftCaret : inputText().split("\n", 1)[0].length;
     caret.set(position);
     inputRef?.setSelection?.(position, position);
   }
 
   effect(() => {
-    if (!focused() || props.disabled || menuOpen()) return;
+    if (!focused() || props.disabled || composing() || menuOpen()) return;
     const options = { when: "always", overFocused: true } as const;
-    const up = keymap.bind("alt+up", () => browse(1), options);
-    const down = keymap.bind("alt+down", () => browse(-1), options);
-    const escape = recall() ? keymap.bind("escape", () => recall.set(null), options) : null;
-    return () => { up?.(); down?.(); escape?.(); };
+    const current = recall();
+    const arrows = !hasSelection() && onFirstLine();
+    const older = () => browse(1);
+    const newer = () => browse(-1);
+    const offs = [
+      keymap.bind("alt+up", older, options),
+      keymap.bind("alt+down", newer, options),
+      arrows ? keymap.bind("up", older, options) : null,
+      arrows && current ? keymap.bind("down", newer, options) : null,
+      current ? keymap.bind("escape", () => browse("draft"), options) : null,
+    ];
+    return () => { for (const off of offs) off?.(); };
   });
 
   const applySlash = (name: string) => {
@@ -874,7 +892,7 @@ export function Composer(props: {
           )}
         </If>
         <If when={!!recall()}>
-          {() => <Text style={{ fontSize: 12, color: p.graphite }}>{tr('输入历史 · Alt ↑ / ↓ 浏览 · Esc 返回草稿')}</Text>}
+          {() => <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr('输入历史 · 首行 ↑ / ↓ 浏览 · Esc 返回草稿')}</Text>}
         </If>
 
         {/* 目标模式进度与控制条 */}
