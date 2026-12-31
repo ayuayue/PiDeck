@@ -201,8 +201,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
       "mod+,": () => {
         wb.paletteOpen.set(false);
         wb.picker.set(null);
-        if (!wb.settingsOpen()) wb.settingsCategory.set("general");
-        wb.settingsOpen.set(!wb.settingsOpen());
+        if (wb.settingsOpen()) wb.settingsOpen.set(false);
+        else wb.openSettings();
       },
     },
     { when: "always" },

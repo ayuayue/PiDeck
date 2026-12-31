@@ -89,7 +89,7 @@ export function BackendPicker(props: { wb: Workbench; p: Palette }) {
             </Scroll>
             <View style={{ height: 1, backgroundColor: p.hairline }} />
             <View role="button" accessible accessibilityLabel={configure()} style={row} hoverStyle={{ backgroundColor: p.ashHover }}
-              onPress={() => { open.set(false); wb.settingsCategory.set(enabled() ? "acp" : "general"); wb.settingsOpen.set(true); }}>
+              onPress={() => { open.set(false); wb.openSettings(enabled() ? "acp" : "general"); }}>
               <Icon icon={Settings} size={TYPE.body} style={{ color: p.graphite }} />
               <Text style={{ fontSize: TYPE.control, color: p.slate }}>{configure()}</Text>
             </View>

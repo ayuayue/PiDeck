@@ -102,6 +102,8 @@ pub struct SettingsFile {
     /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ dark（暗色）。
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default, deserialize_with = "deserialize_settings_category", skip_serializing_if = "Option::is_none")]
+    pub last_settings_category: Option<String>,
     #[serde(default, deserialize_with = "ui_plugins::deserialize_prefs")]
     pub ui_plugin_prefs: ui_plugins::Prefs,
     /// 用户收藏的模型键列表（格式：`provider/modelId`，保留收藏顺序）。
@@ -148,6 +150,18 @@ fn default_true() -> bool {
 fn default_theme() -> String {
     "bright-white".to_owned()
 }
+fn settings_category(value: &Value) -> Option<&str> {
+    value.as_str().filter(|id| matches!(*id,
+        "general" | "plugins" | "models" | "resources" | "acp" | "network" | "memory" |
+        "remote" | "imports" | "data" | "update" | "about" | "support"
+    ))
+}
+
+// 无效的导航记录不应导致整份设置反序列化失败。
+fn deserialize_settings_category<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(settings_category(&Value::deserialize(d)?).map(str::to_owned))
+}
+
 fn default_editor_open_mode() -> String {
     "builtin".to_owned()
 }
@@ -244,6 +258,7 @@ impl Default for SettingsFile {
             pi_wsl_distro: String::new(),
             pi_wsl_executable_path: String::new(),
             theme: default_theme(),
+            last_settings_category: None,
             ui_plugin_prefs: BTreeMap::new(),
             favorite_models: Vec::new(),
             composer_metric: None,
@@ -681,6 +696,9 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     if let Some(theme) = payload.get("theme").and_then(Value::as_str) {
         settings.theme = ui_plugins::theme_choice(theme.trim()).ok_or("未知主题标识")?.to_owned();
     }
+    if let Some(value) = payload.get("lastSettingsCategory") {
+        settings.last_settings_category = Some(settings_category(value).ok_or("未知设置分类")?.to_owned());
+    }
     if let Some(prefs) = payload.get("uiPluginPrefs") {
         settings.ui_plugin_prefs = ui_plugins::parse_prefs(prefs)?;
     }
@@ -795,6 +813,7 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "piWslDistro": settings.pi_wsl_distro,
             "piWslExecutablePath": settings.pi_wsl_executable_path,
             "theme": settings.theme,
+            "lastSettingsCategory": settings.last_settings_category,
             "uiPluginPrefs": settings.ui_plugin_prefs,
             "favoriteModels": settings.favorite_models,
             "composerMetric": settings.composer_metric.as_deref().unwrap_or("context"),
@@ -841,6 +860,24 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn last_settings_category_survives_reload_and_ignores_invalid_saved_values() {
+        let dir = temp_state();
+        assert_eq!(load(&dir).last_settings_category, None);
+        update_prefs(&dir, &json!({ "lastSettingsCategory": "network" })).unwrap();
+        update_prefs(&dir, &json!({ "theme": "dark" })).unwrap();
+        assert!(update_prefs(&dir, &json!({ "lastSettingsCategory": "unknown" })).is_err());
+        assert_eq!(settings_payload(&dir, &dir)["settings"]["lastSettingsCategory"], "network");
+        for invalid in [json!("removed"), json!(42)] {
+            let raw = json!({ "theme": "dark", "lastSettingsCategory": invalid });
+            fs::write(state_file(&dir), raw.to_string()).unwrap();
+            let loaded = load(&dir);
+            assert_eq!(loaded.last_settings_category, None);
+            assert_eq!(loaded.theme, "dark");
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

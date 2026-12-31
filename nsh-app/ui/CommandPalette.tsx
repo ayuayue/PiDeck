@@ -300,10 +300,9 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
     } else if (id.startsWith("theme:")) {
       wb.setTheme(id.slice("theme:".length) as ThemeId);
     } else if (id === "action:settings" || id === "action:models" || id === "action:acp-tools" || id === "action:imports") {
-      wb.settingsCategory.set(
-        id === "action:models" ? "models" : id === "action:acp-tools" ? "acp" : id === "action:imports" ? "imports" : "general",
+      wb.openSettings(
+        id === "action:models" ? "models" : id === "action:acp-tools" ? "acp" : id === "action:imports" ? "imports" : undefined,
       );
-      wb.settingsOpen.set(true);
     } else if (id === "action:refresh") {
       wb.refresh();
     } else if (id.startsWith("project:")) {

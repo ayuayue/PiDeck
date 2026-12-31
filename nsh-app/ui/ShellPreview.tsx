@@ -1446,6 +1446,7 @@ const api: PideckApi = {
     if (typeof patch.piWslDistro === "string") fixturePrefs.piWslDistro = patch.piWslDistro.trim();
     if (typeof patch.piWslExecutablePath === "string") fixturePrefs.piWslExecutablePath = patch.piWslExecutablePath.trim();
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
+    if (typeof patch.lastSettingsCategory === "string") fixturePrefs.lastSettingsCategory = patch.lastSettingsCategory;
     if (typeof patch.composerMetric === "string") fixturePrefs.composerMetric = patch.composerMetric as AppSettings["composerMetric"];
     if (patch.uiPluginPrefs) fixturePrefs.uiPluginPrefs = patch.uiPluginPrefs as AppSettings["uiPluginPrefs"];
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();

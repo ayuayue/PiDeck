@@ -110,7 +110,10 @@ import {
 export type ViewMode = "home" | "new" | "session";
 export type DrawerTab = "files" | "git" | "terminal" | "context";
 export type WorkspaceScope = "activity" | "chat" | "projects";
-export type SettingsCategory = "plugins" | "general" | "models" | "acp" | "imports" | "data" | "update" | "about";
+const SETTINGS_CATEGORIES = [
+  "general", "plugins", "models", "resources", "acp", "network", "memory", "remote", "imports", "data", "update", "about", "support",
+] as const;
+export type SettingsCategory = typeof SETTINGS_CATEGORIES[number];
 /** 统一会话状态点语义：未启动无点 / 启动与运行中黄色 / 完成或已就绪蓝色 / 启动失败红色。 */
 export type SessionIndicatorState = "none" | "running" | "completed" | "failed";
 
@@ -588,6 +591,7 @@ export interface Workbench {
   settings: Signal<SettingsResponse | null>;
   settingsOpen: Signal<boolean>;
   settingsCategory: Signal<SettingsCategory>;
+  openSettings: (category?: SettingsCategory) => void;
   reloadSettings: (options?: { syncCatalog?: boolean }) => Promise<void>;
   updater: {
     status: Signal<UpdateStatus | null>;
@@ -1142,6 +1146,19 @@ export function createWorkbench(
   const settings = signal<SettingsResponse | null>(null);
   const settingsOpen = signal(false);
   const settingsCategory = signal<SettingsCategory>("general");
+  let categoryInitialized = false;
+  let categorySave = Promise.resolve();
+  function openSettings(category?: SettingsCategory) {
+    if (category && (!categoryInitialized || category !== settingsCategory())) {
+      categoryInitialized = true;
+      settingsCategory.set(category);
+      // 快速切换时串行写入，避免较早的请求最后落盘。
+      categorySave = categorySave.then(async () => {
+        if (category === settingsCategory()) await api.settingsUpdate({ lastSettingsCategory: category });
+      }).catch(() => undefined);
+    }
+    settingsOpen.set(true);
+  }
   const updater = {
     status: signal<UpdateStatus | null>(null),
     busy: signal(""),
@@ -1170,6 +1187,12 @@ export function createWorkbench(
     try {
       const res = await api.settingsGet();
       if (request !== settingsRequest) return;
+      // 弹窗挂载及修改偏好也会刷新设置，只在首次读取时恢复，不能覆盖已发生的跳转。
+      if (!categoryInitialized) {
+        categoryInitialized = true;
+        const saved = SETTINGS_CATEGORIES.find((id) => id === res.settings?.lastSettingsCategory);
+        if (saved) settingsCategory.set(saved);
+      }
       applyLanguage(res.settings?.language);
       settings.set(res);
       if (chat.engineId() === null && view() !== "session") {
@@ -8050,6 +8073,7 @@ export function createWorkbench(
     settings,
     settingsOpen,
     settingsCategory,
+    openSettings,
     reloadSettings,
     updater,
     checkUpdate,

@@ -265,16 +265,12 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
     { type: "separator" },
     {
       label: tr("偏好设置…"),
-      onSelect: wake(() => {
-        wb.settingsCategory.set("general");
-        wb.settingsOpen.set(true);
-      }),
+      onSelect: wake(() => wb.openSettings()),
     },
     {
       label: hasUpdate ? tr("查看可用更新…") : tr("检查更新…"),
       onSelect: wake(() => {
-        wb.settingsCategory.set("about");
-        wb.settingsOpen.set(true);
+        wb.openSettings("about");
         if (!hasUpdate) void wb.checkUpdate();
       }),
     },

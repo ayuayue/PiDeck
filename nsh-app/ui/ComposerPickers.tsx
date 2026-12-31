@@ -822,8 +822,7 @@ export function ModelPickerPanel(props: {
             accessibilityLabel={tr(isAcp() ? "管理 ACP 工具" : "管理模型与供应商")}
             onPress={() => {
               props.onClose();
-              wb.settingsCategory.set(isAcp() ? "acp" : "models");
-              wb.settingsOpen.set(true);
+              wb.openSettings(isAcp() ? "acp" : "models");
             }}
             style={{
               flex: 1,

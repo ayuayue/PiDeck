@@ -477,10 +477,7 @@ function OpenWithEditorButton(props: {
           p={p}
           icon={Settings}
           label={tr("默认编辑器设置…")}
-          onSelect={() => {
-            wb.settingsCategory.set("general");
-            wb.settingsOpen.set(true);
-          }}
+          onSelect={() => wb.openSettings("general")}
         />
       </Menu>
     </View>

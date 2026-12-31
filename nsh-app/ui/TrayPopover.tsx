@@ -476,24 +476,11 @@ export function TrayPopover(props: {
     });
   }
 
-  function handleOpenSettings(category: "general" | "about") {
+  function handleOpenSettings(category?: "about") {
     runAndDismiss(() => {
       actions.showMainWindow();
-      wb.settingsCategory.set(category);
-      wb.settingsOpen.set(true);
-    });
-  }
-
-  function handleCheckUpdate() {
-    if (updateAvailable()) {
-      handleOpenSettings("about");
-      return;
-    }
-    runAndDismiss(() => {
-      actions.showMainWindow();
-      wb.settingsCategory.set("about");
-      wb.settingsOpen.set(true);
-      void wb.checkUpdate();
+      wb.openSettings(category);
+      if (category === "about" && !updateAvailable()) void wb.checkUpdate();
     });
   }
 
@@ -1070,7 +1057,7 @@ export function TrayPopover(props: {
             testID="tray-action-settings"
             icon={Settings}
             label={tr("设置")}
-            onPress={() => handleOpenSettings("general")}
+            onPress={() => handleOpenSettings()}
           />
           <FooterAction
             p={p()}
@@ -1078,7 +1065,7 @@ export function TrayPopover(props: {
             icon={RefreshCw}
             label={updateAvailable() ? tr("有新版本") : tr("检查更新")}
             badgeDot={updateAvailable()}
-            onPress={handleCheckUpdate}
+            onPress={() => handleOpenSettings("about")}
           />
         </View>
         <FooterAction

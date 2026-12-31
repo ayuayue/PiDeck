@@ -183,6 +183,33 @@ async function bootWorkbench(wb: Workbench) {
   await new Promise((resolve) => setTimeout(resolve, 15));
 }
 
+test("设置分类在新工作台恢复，失效分类回退，迟到的读取不覆盖用户选择", async () => {
+  let saved = "removed";
+  const api = makeBaseApi({
+    settingsGet: async () => ({ ...baseSettings, settings: { ...baseSettings.settings, lastSettingsCategory: saved } }),
+    settingsUpdate: async (patch) => {
+      saved = String(patch.lastSettingsCategory);
+      return { ok: true, settings: {} };
+    },
+  });
+  const first = createWorkbench(api);
+  await first.reloadSettings();
+  expect(first.settingsCategory()).toBe("general");
+  first.openSettings("memory");
+  await Promise.resolve();
+  const next = createWorkbench(api);
+  await next.reloadSettings();
+  next.openSettings();
+  expect(next.settingsCategory()).toBe("memory");
+
+  const early = createWorkbench(api);
+  const loading = early.reloadSettings();
+  early.openSettings("general");
+  await loading;
+  expect(early.settingsCategory()).toBe("general");
+  expect(saved).toBe("general");
+});
+
 test("标签打开插件：固定默认、跨项目预览替换、保留与输入提升、切换配置不复活预览", async () => {
   const wb = createWorkbench(makeBaseApi({ settingsUpdate: async () => ({ ok: true, settings: {} }) }));
   try {

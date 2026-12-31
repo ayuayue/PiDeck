@@ -2161,8 +2161,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
             onPress={() => {
               wb.paletteOpen.set(false);
               wb.picker.set(null);
-              wb.settingsCategory.set("general");
-              wb.settingsOpen.set(true);
+              wb.openSettings();
             }}
           />
         </View>

@@ -795,6 +795,7 @@ export interface AppSettings {
   piWslDistro?: string;
   piWslExecutablePath?: string;
   theme?: string;
+  lastSettingsCategory?: string | null;
   favoriteModels?: string[];
   composerMetric?: "context" | "used" | "total" | "cache" | "speed" | "ttft" | "cost" | "ring";
   defaultEditorId?: string;

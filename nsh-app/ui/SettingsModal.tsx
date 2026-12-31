@@ -68,7 +68,7 @@ import { remoteCopy } from "./remoteCopy";
 import type { remoteApi } from "./remoteApi";
 
 const SETTINGS_PAGE = { padding: SPACE.xl, gap: GAP.region } as const;
-const CATEGORIES: { id: Category | "remote" | "memory" | "resources" | "network" | "support"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
+const CATEGORIES: { id: Category; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
   { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
   { id: "plugins", icon: Sparkles,
     get label() { return pluginCopy.category.label; }, get hint() { return pluginCopy.category.hint; },
@@ -241,8 +241,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const api = wb.api;
   const close = () => wb.settingsOpen.set(false);
 
-  const extraCategory = signal<"remote" | "memory" | "resources" | "network" | "support" | null>(null);
-  const category = () => extraCategory() ?? wb.settingsCategory();
+  const category = wb.settingsCategory;
   const categoryOpacity = tabTransition(wb, category);
   const acpTab = signal<"tools" | "presets">("tools");
   const busy = signal("");
@@ -534,7 +533,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     if (!tool) {
       flash("请先在 ACP 工具中添加并启用至少一个工具", "info");
       acpTab.set("tools");
-      wb.settingsCategory.set("acp");
+      wb.openSettings("acp");
       return;
     }
     void act("backend", () => api.settingsUpdate({ defaultBackend: "acp", defaultAcpToolId: tool.id }), "默认聊天后端已切换为 ACP");
@@ -960,11 +959,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   accessibilityLabel={tr("设置分类 %{label}", { label: tr(item.label) })}
                   tooltip={tip(p, tr(item.hint))}
                   onPress={() => {
-                    if (item.id === "remote" || item.id === "memory" || item.id === "resources" || item.id === "network" || item.id === "support") extraCategory.set(item.id);
-                    else {
-                      wb.settingsCategory.set(item.id);
-                      extraCategory.set(null);
-                    }
+                    wb.openSettings(item.id);
                     notice.set(null);
                   }}
                   style={{
@@ -1756,7 +1751,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         accessibilityLabel={defaultAcpTool() ? tr("默认 ACP 工具 %{name}", { name: defaultAcpTool()?.name ?? "" }) : tr("前往 ACP 工具")}
                         onPress={() => {
                           acpTab.set("tools");
-                          wb.settingsCategory.set("acp");
+                          wb.openSettings("acp");
                         }}
                       />
                     </Row>
