@@ -5,7 +5,9 @@ import { createServer } from 'node:http';
 
 const read = ['tree', { window: 7 }];
 const scroll = ['scroll', { window: 7, dy: 96 }];
-const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null];
+const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null,
+  ['apps'], ['type', { window: 7, ref: 'e1', replace: true, text: 'Test' }],
+  ['key', { window: 7, key: 'End' }], ['click', { window: 7, x: 1, y: 2 }], null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -17,7 +19,9 @@ const server = createServer(async (req, res) => {
     active: tools.filter(tool => tool.function.name.startsWith('cua_')).length,
     listed: latest.includes('Fixture'),
     scrolled: latest.includes('scrolled'),
-    leaked: latest.includes('Private scroll content'),
+    leaked: data.includes('Private scroll content') || data.includes('Private echo'),
+    changed: latest.includes('changed'),
+    unsupported: latest.includes('不支持此操作'),
     image: latest.match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)?.[0],
     denied: latest.includes('用户拒绝'),
     stopped: latest.includes('操作已停止'),

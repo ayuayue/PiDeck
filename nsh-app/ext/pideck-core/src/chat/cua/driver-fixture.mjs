@@ -29,6 +29,12 @@ for await (const chunk of process.stdin) {
     } else if (command.do === 'scroll') {
       assert.deepEqual(command, { do: 'scroll', app: '999999999', window: 7, dy: 96 });
       frame(3, id, { did: 'scrolled', element: { value: 'Private scroll content' } });
+    } else if (command.do === 'type') {
+      frame(3, id, { did: 'replaced', arrived: 'changed', element: { value: 'Private echo' } });
+    } else if (command.do === 'key') {
+      frame(3, id, { did: 'sent End', focus: { value: 'Private echo' }, surroundings: { front: 'Private echo' } });
+    } else if (command.do === 'click') {
+      frame(4, id, { code: 'unsupported', message: 'Private echo', element: { label: 'Private echo' } });
     } else if (command.do === 'tree') {
       assert.ok([7, 8].includes(command.window));
       assert.deepEqual(command, { do: 'tree', app: '999999999', window: command.window });

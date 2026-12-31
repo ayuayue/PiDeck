@@ -155,25 +155,38 @@ fn pi_approval_and_image_roundtrip() {
     super::disable_runtime(row.runtime_id, row.generation);
     assert_eq!(wait(false)["enabled"], false);
 
+    control("enable", &Value::Null).unwrap();
+    send("check private replies");
+    for title in ["读取应用列表", "替换控件内容", "发送按键", "点击坐标"] {
+        let pending = wait(true)["pending"].clone();
+        assert!(pending["title"].as_str().unwrap().contains(title));
+        control("allow", &pending["id"]).unwrap();
+    }
+    let failed = wait(false);
+    assert_eq!(failed["recent"][0]["outcome"], "失败");
+    assert!(!failed.to_string().contains("Private echo"));
+
     let report: Vec<Value> =
         serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
     let counts: Vec<_> = report
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    assert_eq!(
-        counts,
-        [0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 0]
-    );
+    let mut expected = [10; 20];
+    expected[0] = 0;
+    expected[14] = 0;
+    assert_eq!(counts, expected);
     assert_eq!(report[2]["listed"], true);
     assert_eq!(report[5]["image"], image);
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
+    assert_eq!(report[17]["changed"], true);
+    assert_eq!(report[19]["unsupported"], true);
     assert_eq!(report[11]["denied"], true);
     assert_eq!(report[13]["stopped"], true);
     // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
-        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\napps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\n"
+        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\napps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\napps\napps\ntype\napps\nkey\napps\nclick\n"
     );
 }

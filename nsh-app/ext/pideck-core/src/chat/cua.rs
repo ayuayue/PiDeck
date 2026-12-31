@@ -617,22 +617,58 @@ fn run(
         return Err("操作已停止".into());
     }
     progress("正在等待应用响应".into());
-    let (mut result, bytes) = driver.call(&action.command, stopped)?;
-    if action.command["do"] == "scroll" {
-        // v3 echoes the control under the pointer, including its text. Scrolling
-        // is not approval to read it, even when the user allows repeated steps.
-        if result["did"] != "scrolled" {
-            return Err("驱动未确认滚动".into());
+    let (result, bytes) = driver.call(&action.command, stopped)?;
+    model_reply(
+        action.command["do"].as_str().unwrap_or_default(),
+        result,
+        bytes,
+    )
+}
+
+// A v3 action can include field values, focus, other windows and even a screenshot.
+// Approval covers the action, not a new read. Construct receipts from known values only.
+fn model_reply(
+    verb: &str,
+    mut result: Value,
+    bytes: Option<Vec<u8>>,
+) -> Result<(Value, Option<Vec<u8>>), String> {
+    let did = result["did"].as_str().unwrap_or_default();
+    let receipt = match verb {
+        "screenshot" if bytes.is_some() => return Ok((result, bytes)),
+        "apps" => {
+            result["apps"]
+                .as_array_mut()
+                .ok_or("驱动没有返回窗口列表")?
+                .retain(eligible);
+            result
         }
-        return Ok((json!({"did":"scrolled"}), None));
-    }
-    if action.command["do"] == "apps" {
-        result["apps"]
-            .as_array_mut()
-            .ok_or("驱动没有返回窗口列表")?
-            .retain(eligible);
-    }
-    Ok((result, bytes))
+        "tree" | "status" => result,
+        "scroll" if did == "scrolled" => json!({"did":"scrolled"}),
+        "click" if did == "clicked" => json!({"did":"clicked"}),
+        "type" if matches!(did, "replaced" | "typed" | "added at the end") => {
+            let arrived = match result["arrived"].as_str() {
+                Some("yes") => "yes",
+                Some("changed") => "changed",
+                _ => "unknown",
+            };
+            json!({"did":did, "arrived":arrived})
+        }
+        "press" | "key" | "close_menu" if !did.is_empty() => {
+            let status = match did {
+                "pressed" | "opened" | "closed" | "selected" => did,
+                "nothing: no menu is open in a window of its own" => "no open menu",
+                _ if did.starts_with("sent ") => "sent",
+                _ => "handled",
+            };
+            let mut receipt = json!({"did":status});
+            if result["slow"] == true {
+                receipt["slow"] = json!(true);
+            }
+            receipt
+        }
+        _ => return Err("无法确认驱动结果，请先核对窗口，不要重复操作".into()),
+    };
+    Ok((receipt, None))
 }
 
 fn reply(pipe: &Mutex<Option<ChildStdin>>, id: &Value, value: String) {
@@ -833,6 +869,32 @@ mod smoke;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn actions_never_grant_a_read_or_screenshot() {
+        for (verb, did, expected) in [
+            ("press", "opened", json!({"did":"opened"})),
+            ("key", "sent Private", json!({"did":"sent"})),
+            ("click", "clicked", json!({"did":"clicked"})),
+            ("scroll", "scrolled", json!({"did":"scrolled"})),
+            ("close_menu", "Private", json!({"did":"handled"})),
+            ("type", "typed", json!({"did":"typed","arrived":"unknown"})),
+        ] {
+            let raw = json!({"did":did,"element":{"value":"Private"},"focus":"Private",
+                "arrived":"Private","surroundings":"Private","screenshot":{"mimeType":"image/png"}});
+            assert_eq!(
+                model_reply(verb, raw, Some(vec![1])).unwrap(),
+                (expected, None)
+            );
+            assert!(model_reply(verb, json!({}), None).is_err());
+        }
+        let tree = json!({"elements":[{"value":"authorized"}]});
+        assert_eq!(
+            model_reply("tree", tree.clone(), Some(vec![1])).unwrap(),
+            (tree, None)
+        );
+        assert!(model_reply("screenshot", json!({}), None).is_err());
+    }
 
     #[test]
     fn only_listed_windows_and_exact_action_fields() {

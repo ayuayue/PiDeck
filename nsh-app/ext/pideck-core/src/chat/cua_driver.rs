@@ -21,7 +21,7 @@ impl Drop for Process {
 }
 
 type Answer = (Value, Option<Vec<u8>>);
-// 外层错误表示连接不可复用；内层错误是驱动的完整 failure JSON。
+// 外层错误表示连接不可复用；内层错误只保留可安全展示的失败原因。
 type Reply = io::Result<Result<Answer, String>>;
 
 struct Client {
@@ -252,7 +252,18 @@ mod wire {
                 }
             }
             FAILURE if value["code"].is_string() && value["message"].is_string() => {
-                return Ok(Err(value.to_string()));
+                // Even the message may quote field values, app names or window titles.
+                let reason = match value["code"].as_str() {
+                    Some("no_focus") => "焦点不在指定控件上，未发送按键",
+                    Some("unsupported") => "目标不支持此操作，优先使用控件操作",
+                    Some("no_match" | "gone") => "目标已变化或未找到，请重新确认窗口和控件",
+                    Some("no_action" | "disabled") => "控件不可用或不支持按下",
+                    Some("may_disturb") => "操作可能打断用户，需要明确授权",
+                    Some("not_typed") => "无法确认文字已输入，请先核对内容",
+                    Some("stopped") => "操作已停止",
+                    _ => "操作失败，请核对窗口状态，不要重复操作",
+                };
+                return Ok(Err(format!("电脑操作驱动：{reason}")));
             }
             ANSWER => {
                 let info = value.get("screenshot").unwrap_or(&value);
@@ -468,8 +479,8 @@ mod tests {
     }
 
     #[test]
-    fn fragmented_png_and_answer_then_structured_failure() {
-        let failure = json!({"code":"stopped","message":"取消","typed":3});
+    fn fragmented_png_and_answer_then_sanitized_failure() {
+        let failure = json!({"code":"no_focus","message":"Private","focus":{"value":"Private"}});
         let bytes = [
             frame(0x85, 1, b"\x89PNG"),
             frame(5, 1, b"\r\n\x1a\n"),
@@ -483,7 +494,12 @@ mod tests {
         assert_eq!(value["screenshot"]["mimeType"], "image/png");
         assert_eq!(image.unwrap(), b"\x89PNG\r\n\x1a\n");
         let error = wire::receive(&mut input, 2).unwrap().unwrap_err();
-        assert_eq!(serde_json::from_str::<Value>(&error).unwrap(), failure);
+        assert_eq!(error, "电脑操作驱动：焦点不在指定控件上，未发送按键");
+        let unknown = frame(4, 3, br#"{"code":"Private","message":"Private"}"#);
+        let error = wire::receive(&mut unknown.as_slice(), 3)
+            .unwrap()
+            .unwrap_err();
+        assert!(!error.contains("Private"));
         assert!(input.is_empty());
     }
 
