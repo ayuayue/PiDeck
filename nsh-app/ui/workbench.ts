@@ -449,7 +449,7 @@ export interface Workbench {
     permission: Signal<PermissionRequest | null>;
     permissionSending: Signal<boolean>;
     computer: Signal<ComputerState | null>;
-    computerSelection: Signal<{ id: string; windows: number[]; browse?: boolean } | null>;
+    computerSelection: Signal<{ id: string; windows: number[]; extended?: boolean } | null>;
     computerBusy: Signal<ComputerCommand["action"] | null>;
     lastSend: Signal<{ seq: number; key: string } | null>;
     stats: Signal<SessionStats | null>;
@@ -1021,7 +1021,7 @@ export function createWorkbench(
     permission: signal<PermissionRequest | null>(null),
     permissionSending: signal(false),
     computer: signal<ComputerState | null>(null),
-    computerSelection: signal<{ id: string; windows: number[]; browse?: boolean } | null>(null),
+    computerSelection: signal<{ id: string; windows: number[]; extended?: boolean } | null>(null),
     computerBusy: signal<ComputerCommand["action"] | null>(null),
     lastSend: signal<{ seq: number; key: string } | null>(null),
     stats: signal<SessionStats | null>(null),

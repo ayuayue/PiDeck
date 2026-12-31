@@ -308,6 +308,31 @@ e2eTest("滚动按窗口和步幅限次授权，显示执行目标并能单独�
   await d.tap("停止本轮");
 }, { width: 1040, height: 640 });
 
+e2eTest("连续滚动须主动选择，侧栏沿用选择且能单独撤销", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "向下滚动记事本");
+  await enableComputer(d);
+  await d.tap("发送消息");
+  await d.waitLabel("允许滚动 3 次");
+  const before = d.app.layout("label:连续滚动");
+  await d.tap("连续滚动");
+  await d.waitLabel("允许滚动 6 次");
+  const after = d.app.layout("label:连续滚动");
+  if (!before || !after) throw new Error("未找到连续滚动开关");
+  expect(after.y).toBe(before.y);
+  await d.waitNoLabel("允许滚动 3 次");
+  await d.tap("在侧栏查看电脑操作");
+  await d.waitNoLabel("在侧栏查看电脑操作");
+  await d.waitIncludes("含本次共 6 次");
+  await d.tap("允许滚动 6 次");
+  await d.waitIncludes("上下小步滚动 · 剩余 4 次");
+  await d.waitNoLabel("撤销读取");
+  await d.tap("撤销滚动");
+  await d.waitNoLabel("撤销滚动");
+  await d.tap("停止本轮");
+}, { width: 1040, height: 640 });
+
 e2eTest("暂停电脑操作保留所选窗口，继续后仍须批准，暂停时可停止本轮", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");

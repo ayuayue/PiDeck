@@ -419,6 +419,37 @@ fn pi_approval_and_image_roundtrip() {
     control("allow", &click["id"]).unwrap();
     assert_eq!(wait(false)["recent"][0]["hint"], super::WINDOW_CHANGED);
 
+    chat::computer_settings(dir, &json!({"policy":{"autoRead":false,"rules":{}}})).unwrap();
+    fs::write(dir.join("flexible-scroll"), "").unwrap();
+    send("six small scrolls with separate read approvals");
+    control("allow", &wait(true)["pending"]["id"]).unwrap();
+    let first = wait(true);
+    assert_eq!(first["pending"]["canAllowScroll"], true);
+    chat::computer(&json!({"runtimeId":runtime,"action":"allowScroll",
+        "id":first["pending"]["id"],"flexible":true}))
+    .unwrap();
+    let read = wait(true);
+    assert_eq!(read["pending"]["canAllowTree"], true);
+    assert_eq!(read["scroll"]["remaining"], 5);
+    control("allowTree", &read["pending"]["id"]).unwrap();
+    let seventh = wait(true);
+    assert_eq!(seventh["pending"]["canAllowScroll"], true);
+    assert!(seventh["scroll"].is_null());
+    assert_eq!(seventh["recent"][0]["outcome"], "自动读取");
+    for i in 1..=5 {
+        assert_eq!(seventh["recent"][i]["outcome"], "自动滚动");
+    }
+    control("deny", &seventh["pending"]["id"]).unwrap();
+    wait(false);
+
+    fs::remove_file(dir.join("flexible-scroll")).unwrap();
+    fs::write(dir.join("short-page"), "").unwrap();
+    save_policy(json!({}));
+    send("verify scrolling against a short page");
+    let state = wait(false);
+    assert_eq!(state["recent"][0]["outcome"], "自动读取");
+    assert!(!state["recent"].to_string().contains("Private"));
+
     // A persistence error must not leave tools or old approvals usable in memory.
     global(true);
     assert_eq!(other.snapshot(), json!({"enabled":false}));
@@ -436,7 +467,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 95];
+    let mut expected = [10; 113];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -478,6 +509,19 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(report[91]["needsShot"], true);
     assert_eq!(report[93]["moved"], true);
     assert_eq!(report[94]["relist"], true);
+    assert_eq!(report[98]["y"], 304);
+    assert_eq!(report[104]["y"], 208);
+    assert_eq!(report[105]["denied"], true);
+    assert_eq!(report[110]["y"], 304);
+    assert_eq!(report[111]["scrolled"], true);
+    assert_eq!(report[112]["y"], 304);
+    assert_eq!(report[112]["scrollObservation"], "controlsUnchanged");
+    assert!(
+        report
+            .iter()
+            .enumerate()
+            .all(|(i, r)| i == 112 || r["scrollObservation"].is_null())
+    );
     // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
@@ -502,7 +546,10 @@ fn pi_approval_and_image_roundtrip() {
             // No screenshot approval, scroll dispatch or stale read after minimization.
             "apps\napps\ntree\napps\n",
             // Only the approved screenshot and window checks, no click after the move.
-            "apps\napps\nscreenshot\napps\n"
+            "apps\napps\nscreenshot\napps\n",
+            "apps\napps\nscroll\napps\ntree\napps\nscroll\napps\nscroll\n",
+            "apps\nscroll\napps\nscroll\napps\nscroll\napps\ntree\n",
+            "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n"
         )
     );
 }

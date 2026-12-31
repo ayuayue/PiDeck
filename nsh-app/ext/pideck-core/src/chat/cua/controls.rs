@@ -14,6 +14,54 @@ fn fingerprint(element: &Value) -> [u8; 32] {
     Sha256::digest(element.to_string().as_bytes()).into()
 }
 
+// Only an adjacent tree → scroll → tree can tell us anything about that step.
+// Window IDs are unique within a listing; a new listing clears this state.
+#[derive(Default)]
+pub(super) enum ScrollCheck {
+    #[default]
+    Idle,
+    Read(u64, [u8; 32]),
+    Scrolled(u64, [u8; 32]),
+}
+
+impl ScrollCheck {
+    pub(super) fn observe(&mut self, command: &Value, result: &mut Value) {
+        let previous = std::mem::take(self);
+        let Some(window) = command["window"].as_u64() else {
+            return;
+        };
+        if command["do"] == "scroll" {
+            if let Self::Read(id, digest) = previous
+                && id == window
+            {
+                *self = Self::Scrolled(id, digest);
+            }
+            return;
+        }
+        if command["do"] != "tree" {
+            return;
+        }
+        if let Some(obj) = result.as_object_mut() {
+            obj.remove("scrollObservation");
+        }
+        if command.get("role").is_some()
+            || command.get("label").is_some()
+            || result["truncated"] == true
+            || !result["elements"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        {
+            return;
+        }
+        // Compare before refs acquire per-call aliases. A changed tree is not proof of motion.
+        let digest = fingerprint(&result["elements"]);
+        if matches!(previous, Self::Scrolled(id, old) if id == window && old == digest) {
+            result["scrollObservation"] = json!("controlsUnchanged");
+        }
+        *self = Self::Read(window, digest);
+    }
+}
+
 struct Control {
     raw: String,
     role: Value,
@@ -315,6 +363,49 @@ impl Action {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scroll_observations_require_adjacent_full_reads_of_the_same_window() {
+        let read = json!({"do":"tree","window":7});
+        let scroll = json!({"do":"scroll","window":7,"dy":96});
+        let tree = json!({"elements":[{"ref":"e1","role":"Button","at":[20,30,10,10]}]});
+        let mut check = ScrollCheck::default();
+        for (query, partial) in [
+            (json!({"do":"tree","window":7,"label":"OK"}), tree.clone()),
+            (
+                json!({"do":"tree","window":7,"role":"Button"}),
+                tree.clone(),
+            ),
+            (json!({"do":"tree","window":8}), tree.clone()),
+            (read.clone(), json!({"elements":[]})),
+            (
+                read.clone(),
+                json!({"elements":tree["elements"],"truncated":true}),
+            ),
+        ] {
+            check.observe(&read, &mut tree.clone());
+            check.observe(&scroll, &mut Value::Null);
+            let mut result = partial;
+            result["scrollObservation"] = json!("untrusted");
+            check.observe(&query, &mut result);
+            assert!(result.get("scrollObservation").is_none());
+            check.observe(&scroll, &mut Value::Null);
+            let mut next = tree.clone();
+            check.observe(&read, &mut next);
+            assert_eq!(next, tree);
+        }
+        for extra in [
+            scroll.clone(),
+            json!({"do":"status"}),
+            json!({"do":"scroll","window":8}),
+        ] {
+            check.observe(&scroll, &mut Value::Null);
+            check.observe(&extra, &mut Value::Null);
+            let mut next = tree.clone();
+            check.observe(&read, &mut next);
+            assert_eq!(next, tree);
+        }
+    }
 
     #[test]
     fn disappearance_needs_two_consecutive_nonempty_complete_reads() {

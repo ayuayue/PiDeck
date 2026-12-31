@@ -12,6 +12,7 @@ import { IconButton, Spinner } from "./widgets";
 import type { Workbench } from "./workbench";
 
 function scrollStep(step: string) {
+  if (step === "上下小步滚动") return tr(step);
   const match = /^向([上下])滚动 (\d+) 逻辑点$/.exec(step);
   return match ? tr(match[1] === "下" ? "向下滚动 %{points} 逻辑点" : "向上滚动 %{points} 逻辑点", { points: match[2] }) : step;
 }
@@ -412,10 +413,10 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
             const selection = wb.chat.computerSelection;
             const saved = computed(() => selection()?.id === id ? selection() : null);
             const extras = () => saved()?.windows ?? [];
-            const browse = () => saved()?.browse ?? false;
+            const extended = () => saved()?.extended ?? false;
             const grantLabel = () => extras().length
-              ? tr(browse() ? "本轮浏览 %{count} 个窗口" : "本轮可读 %{count} 个窗口", { count: extras().length + 1 })
-              : tr(browse() ? "本轮浏览此窗口" : "本轮可读此窗口");
+              ? tr(extended() ? "本轮浏览 %{count} 个窗口" : "本轮可读 %{count} 个窗口", { count: extras().length + 1 })
+              : tr(extended() ? "本轮浏览此窗口" : "本轮可读此窗口");
             const options = computed(() => req().otherWindows ?? []);
             const marker = req().clickPreview;
             const src = signal("");
@@ -441,7 +442,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
               <View style={{ gap: GAP.related }}>
                 <View style={row}>
                   <Text style={{ ...heading, flex: 1 }}>{tr(req().title)}</Text>
-                  <If when={!!req().level}>{() => <Text style={caption}>{tr(browse() ? "读取和滚动" : req().level ?? "")}</Text>}</If>
+                  <If when={!!req().level}>{() => <Text style={caption}>{tr(req().canAllowTree && extended() ? "读取和滚动" : req().level ?? "")}</Text>}</If>
                   <If when={overflow()}>
                     <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.graphite }}>{tr("滚动查看全文")}</Text>
                   </If>
@@ -467,9 +468,6 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                     </If>
                   )}
                 </If>
-                <If when={!!req().canAllowScroll}>
-                  {() => <Text style={caption}>{tr("本轮仅限这个窗口，方向和幅度不变，含本次共 3 次。")}</Text>}
-                </If>
                 <If when={!!req().canAllowTree && options().length > 0}>
                   {() => (
                     <View style={{ gap: GAP.tight }}>
@@ -483,7 +481,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                               <View role="checkbox" focusable accessible accessibilityLabel={tr("同时读取窗口 %{number} %{title}", { number: n, title: w().title })}
                                 onPress={() => {
                                   if (busy() || state()?.pending?.id !== id) return;
-                                  selection.set({ id, browse: browse(), windows: checked() ? extras().filter(v => v !== n) : [...extras(), n] });
+                                  selection.set({ id, extended: extended(), windows: checked() ? extras().filter(v => v !== n) : [...extras(), n] });
                                 }}
                                 hoverStyle={{ backgroundColor: p.ashHover }}
                                 style={{ ...row, minHeight: CONTROL.sm, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.xs,
@@ -501,13 +499,15 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                     </View>
                   )}
                 </If>
-                <If when={!!req().canAllowTree}>
+                <If when={!!req().canAllowTree || !!req().canAllowScroll}>
                   {() => (
                     <View style={row}>
-                      <Text style={{ ...body, flex: 1 }}>{tr("本轮浏览：所选窗口共可上下小步滚动 3 次")}</Text>
-                      <Toggle p={p} label="本轮浏览" checked={browse()} disabled={!!busy()}
+                      <Text style={{ ...body, flex: 1 }}>{req().canAllowTree
+                        ? tr("本轮浏览：所选窗口共可上下小步滚动 3 次")
+                        : tr(extended() ? "连续滚动：仅此窗口，可上下小步滚动，含本次共 6 次。" : "连续滚动关闭：仅此窗口同向同幅，含本次共 3 次。")}</Text>
+                      <Toggle p={p} label={req().canAllowTree ? "本轮浏览" : "连续滚动"} checked={extended()} disabled={!!busy()}
                         onChange={(next) => {
-                          if (state()?.pending?.id === id) selection.set({ id, windows: extras(), browse: next });
+                          if (state()?.pending?.id === id) selection.set({ id, windows: extras(), extended: next });
                         }} />
                     </View>
                   )}
@@ -526,12 +526,12 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                   </If>
                   <Btn p={p} label="拒绝" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "deny", id })} />
                   <If when={!!req().canAllowScroll}>
-                    {() => <Btn p={p} label="允许滚动 3 次" disabled={!!busy()}
-                      onPress={() => void wb.controlComputer({ action: "allowScroll", id })} />}
+                    {() => <Btn p={p} label={extended() ? "允许滚动 6 次" : "允许滚动 3 次"} disabled={!!busy()}
+                      onPress={() => void wb.controlComputer({ action: "allowScroll", id, flexible: extended() })} />}
                   </If>
                   <If when={!!req().canAllowTree}>
                     {() => <Btn p={p} rawLabel label={grantLabel()} disabled={!!busy()}
-                      onPress={() => void wb.controlComputer({ action: browse() ? "allowBrowse" : "allowTree", id, extraWindows: extras() })} />}
+                      onPress={() => void wb.controlComputer({ action: extended() ? "allowBrowse" : "allowTree", id, extraWindows: extras() })} />}
                   </If>
                   <Btn p={p} label={req().disturb ? "允许打断一次" : "仅允许一次"} tone="primary" disabled={!canApprove()}
                     onPress={() => { if (canApprove()) void wb.controlComputer({ action: "allow", id }); }} />

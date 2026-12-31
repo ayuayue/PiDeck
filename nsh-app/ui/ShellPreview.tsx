@@ -2363,7 +2363,7 @@ const api: PideckApi = {
           if (!fixtureComputer.pending.canAllowScroll) throw new Error("不允许重复滚动");
           const target = "记事本 · 发布清单.txt";
           fixtureComputer = { enabled: true, hotkey: true, pauseId: fixtureComputer.pauseId, running: true, operation: "向下滚动", operationTarget: target,
-            progress: "正在等待应用响应", scroll: { target, window: 7, remaining: 1, step: "向下滚动 96 逻辑点" },
+            progress: "正在等待应用响应", scroll: { target, window: 7, remaining: command.flexible ? 4 : 1, step: command.flexible ? "上下小步滚动" : "向下滚动 96 逻辑点" },
             recent: [{ id: command.id, title: "向下滚动", target, outcome: "已发出" }] };
           return { ok: true };
         }

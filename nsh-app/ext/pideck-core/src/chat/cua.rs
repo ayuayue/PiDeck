@@ -60,12 +60,16 @@ struct ScrollStep {
 
 struct ScrollGrant {
     step: ScrollStep,
+    flexible: bool,
     remaining: u8,
 }
 
 impl ScrollGrant {
     fn consume(&mut self, step: &ScrollStep) -> bool {
-        if self.remaining == 0 || self.step != *step {
+        if self.remaining == 0
+            || self.step.window != step.window
+            || (!self.flexible && self.step.dy != step.dy)
+        {
             return false;
         }
         self.remaining -= 1;
@@ -109,6 +113,7 @@ pub(super) struct Session {
     slow_window: Option<u64>,
     controls: Option<controls::Snapshot>,
     replacement: Option<controls::Replacement>,
+    scroll_check: controls::ScrollCheck,
     shot: Option<geometry::Shot>,
     preview: Option<(String, String)>,
     hotkey: bool,
@@ -217,6 +222,7 @@ impl Session {
         self.shot = None;
         self.controls = None;
         self.replacement = None;
+        self.scroll_check = controls::ScrollCheck::Idle;
         self.slow_window = None;
     }
 
@@ -259,7 +265,8 @@ impl Session {
             "browseRemaining":self.browse_remaining,
             "grantedWindows":self.grant.iter().map(window_option).collect::<Vec<_>>(),
             "scroll":self.scroll.as_ref().map(|g|json!({"target":window_label(&g.step.window),
-                "window":g.step.window["window"],"remaining":g.remaining,"step":scroll_label(g.step.dy)})),
+                "window":g.step.window["window"],"remaining":g.remaining,
+                "step":if g.flexible { "上下小步滚动".to_owned() } else { scroll_label(g.step.dy) }})),
             "operationTarget": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["target"]),
             "operation": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["title"]),
             "progress": self.job.as_ref().and_then(|j| j.progress.as_ref()),
@@ -344,9 +351,11 @@ impl Session {
                     if !self.hotkey {
                         return Err("紧急停止快捷键不可用".into());
                     }
+                    let flexible = body["flexible"] == true;
                     Some(ScrollGrant {
                         step: job.scroll_step.clone().ok_or("只能重复小步纵向滚动")?,
-                        remaining: 2,
+                        flexible,
+                        remaining: if flexible { 5 } else { 2 },
                     })
                 } else {
                     None
@@ -1069,19 +1078,21 @@ pub(super) fn handle(
             action,
             replacement,
             session.replacement.take(),
+            std::mem::take(&mut session.scroll_check),
             session.driver.take(),
             session.epoch,
             session.policy.clone(),
         ))
     })();
     drop(shared);
-    let (mut action, replacement, previous, mut driver, emergency_epoch, policy) = match setup {
-        Ok(pair) => pair,
-        Err(error) => {
-            reply(pipe, &id, json!({"error":error}).to_string());
-            return true;
-        }
-    };
+    let (mut action, replacement, previous, mut scroll_check, mut driver, emergency_epoch, policy) =
+        match setup {
+            Ok(pair) => pair,
+            Err(error) => {
+                reply(pipe, &id, json!({"error":error}).to_string());
+                return true;
+            }
+        };
     let (state, pipe, dir) = (state.clone(), pipe.clone(), dir.to_owned());
     // Waiting for approval must never block pi's stdout reader or hold a session lock.
     std::thread::spawn(move || {
@@ -1142,6 +1153,9 @@ pub(super) fn handle(
                 local_apps = Some(raw);
                 Ok((visible, None))
             });
+        }
+        if let Ok((value, _)) = &mut result {
+            scroll_check.observe(&action.command, value);
         }
         // Compare raw refs before the new snapshot replaces them with scoped aliases.
         let readback = previous.and_then(|p| p.compare(query.as_ref()?, &result.as_ref().ok()?.0));
@@ -1224,6 +1238,7 @@ pub(super) fn handle(
                         session.clear_targets();
                         session.apps = local_apps;
                     }
+                    session.scroll_check = scroll_check;
                     session.slow_window =
                         if matches!(verb, "press" | "key") && value["slow"] == true {
                             action.command["window"].as_u64()
@@ -1529,6 +1544,7 @@ mod tests {
         );
         let mut grant = ScrollGrant {
             step: approved.clone(),
+            flexible: false,
             remaining: 2,
         };
         for args in [
@@ -1554,6 +1570,52 @@ mod tests {
         assert!(grant.consume(&approved));
         assert!(grant.consume(&approved));
         assert!(!grant.consume(&approved));
+    }
+
+    #[test]
+    fn flexible_scroll_is_explicit_bounded_and_does_not_grant_reads() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","bundle":"demo.exe","windows":[
+            {"window":1,"title":"Document"},{"window":2,"title":"Document"}]}]});
+        let approve = || {
+            let mut session = last_scroll();
+            session.grant.clear();
+            session.scroll = None;
+            let (tx, rx) = mpsc::channel();
+            let job = session.job.as_mut().unwrap();
+            job.decision = Some(tx);
+            job.scroll_step.as_mut().unwrap().window = target(&apps, 1).unwrap();
+            let request = json!({"action":"allowScroll","id":"last","flexible":true});
+            assert!(session.control(&request).is_err());
+            session.hotkey = true;
+            session.control(&request).unwrap();
+            assert!(rx.recv().unwrap());
+            assert!(session.control(&request).is_err());
+            session
+        };
+        let allowed = |s: &mut Session, verb: &str, args: Value| {
+            let action = prepare(&json!({"verb":verb,"args":args}), &apps).unwrap();
+            s.authorize(&action).unwrap().0
+        };
+        let mut s = approve();
+        assert_eq!(s.snapshot()["scroll"]["remaining"], 5);
+        assert!(!allowed(&mut s, "tree", json!({"window":1})));
+        for dy in [-48, 96, -144, 48, 144] {
+            assert!(allowed(&mut s, "scroll", json!({"window":1,"dy":dy})));
+        }
+        assert!(!allowed(&mut s, "scroll", json!({"window":1,"dy":96})));
+        for (verb, args) in [
+            ("scroll", json!({"window":2,"dy":96})),
+            ("scroll", json!({"window":1,"dy":96,"mayDisturb":true})),
+            ("scroll", json!({"window":1,"dy":96,"dx":1})),
+            ("scroll", json!({"window":1,"dy":192})),
+            ("tree", json!({"window":1,"role":"Button"})),
+            ("screenshot", json!({"window":1})),
+            ("key", json!({"window":1,"key":"Enter"})),
+        ] {
+            let mut s = approve();
+            assert!(!allowed(&mut s, verb, args));
+            assert!(s.scroll.is_none());
+        }
     }
 
     #[test]
@@ -1600,6 +1662,7 @@ mod tests {
             grant: vec![window],
             scroll: Some(ScrollGrant {
                 step: step.clone(),
+                flexible: false,
                 remaining: 0,
             }),
             job: Some(Job {

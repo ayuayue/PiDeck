@@ -20,6 +20,7 @@ const windowInfo = () => ({ window: 7, title: 'Example',
 let reads = 0;
 let fieldValue = 'Private sample';
 let offset = 0;
+const scrollSteps = existsSync('flexible-scroll') ? [96, -48, 96, -144, 96, 96] : null;
 let loading = 0;
 let dialog = false;
 let buffer = Buffer.alloc(0);
@@ -45,9 +46,10 @@ for await (const chunk of process.stdin) {
       ] }, { pid: 999999998, app: 'Restricted', bundle: 'ask.exe', windows: [{ window: 10, title: 'Hidden caption' }] },
         { pid: 999999997, app: 'Blocked', bundle: 'block.exe', windows: [{ window: 11, title: 'Blocked caption' }] }] });
     } else if (command.do === 'scroll') {
-      const step = command.window === 8 ? { window: 8, dy: -48 } : { window: 7, dy: 96 };
+      const step = command.window === 8 ? { window: 8, dy: -48 } : { window: 7, dy: scrollSteps ? scrollSteps.shift() : 96 };
       assert.deepEqual(command, { do: 'scroll', app: '999999999', ...step });
       if (command.window === 7) offset += command.dy;
+      if (existsSync('short-page')) offset = Math.min(offset, 96);
       frame(3, id, { did: 'scrolled', element: { value: 'Private scroll content' } });
     } else if (command.do === 'press') {
       frame(3, id, { did: 'pressed' });

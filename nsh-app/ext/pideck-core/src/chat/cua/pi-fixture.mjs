@@ -24,7 +24,10 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['apps'], ['tree', { window: 8, waitForLabel: 'Never' }], null,
   ['apps'], ['screenshot', { window: 9 }], read, scroll, read, null,
   ['apps'], ['click', { window: 7, x: 1, y: 2 }], ['screenshot', { window: 7 }],
-  ['click', { window: 7, x: 20, y: 30 }], read, null];
+  ['click', { window: 7, x: 20, y: 30 }], read, null,
+  ['apps'], scroll, read, ['scroll', { window: 7, dy: -48 }], scroll,
+  ['scroll', { window: 7, dy: -144 }], scroll, scroll, read, scroll, null,
+  ['apps'], read, scroll, read, scroll, read, null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -40,9 +43,10 @@ const server = createServer(async (req, res) => {
   if (['type', 'press'].includes(call?.[0]) && !call[1].label) call[1].ref = control.ref;
   const description = verb => tools.find(tool => tool.function.name === 'cua_' + verb)?.function.description ?? '';
   report.push({
-    reuse: description('apps').includes('resets') && description('tree').includes('same window') && description('scroll').includes('same step'),
+    reuse: description('apps').includes('resets') && description('tree').includes('same window') && description('scroll').includes('same step') && description('scroll').includes('6'),
     verified: messages.at(-1).content?.includes('Test (normalized)') === true,
     waitStatus: tree?.waitStatus,
+    scrollObservation: tree?.scrollObservation,
     y: control?.at[1],
     needsShot: latest.includes('请先获取同一窗口的新截图'),
     moved: latest.includes('目标窗口已变化'),

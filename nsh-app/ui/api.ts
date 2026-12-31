@@ -1022,7 +1022,8 @@ export type ComputerCommand =
   | { action: "pause" | "resume"; id: number }
   | { action: "disable" | "revoke" | "revokeScroll" }
   | { action: "allowTree" | "allowBrowse"; id: string; extraWindows?: number[] }
-  | { action: "allow" | "allowScroll" | "deny" | "preview"; id: string };
+  | { action: "allowScroll"; id: string; flexible?: boolean }
+  | { action: "allow" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {
   computer?: ComputerState;
