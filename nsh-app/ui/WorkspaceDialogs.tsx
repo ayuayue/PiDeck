@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { dialogAnimation } from "./plugins/motion";
 import { Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input } from "nsh/base";
@@ -52,7 +53,7 @@ function DialogAction(props: {
       role="button"
       focusable
       accessible
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityLabel={tr(props.accessibilityLabel ?? props.label)}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
@@ -71,7 +72,7 @@ function DialogAction(props: {
       }}
     >
       <Text style={{ fontSize: 12.5, lineHeight: 16, fontWeight: 600, color: fg, fontFamily: FONT_SANS }}>
-        {props.label}
+        {tr(props.label)}
       </Text>
     </View>
   );
@@ -105,11 +106,11 @@ function DialogHeader(props: { p: Palette; icon: any; title: string; subtitle?: 
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
         <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
-          {props.title}
+          {tr(props.title)}
         </Text>
         <If when={!!props.subtitle}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-            {props.subtitle}
+            {tr(props.subtitle ?? '')}
           </Text>
         </If>
       </View>
@@ -145,7 +146,7 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
   const chooseFolder = async () => {
     error.set("");
     try {
-      const picked = await FileDialog.openFolder({ title: "选择项目目录" });
+      const picked = await FileDialog.openFolder({ title: tr("选择项目目录") });
       if (picked) {
         path.set(picked);
         if (!name().trim()) {
@@ -154,7 +155,7 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
         }
       }
     } catch (e) {
-      error.set(`无法打开系统文件夹选择器，可直接粘贴目录路径（${String(e)}）`);
+      error.set(tr('无法打开系统文件夹选择器，可直接粘贴目录路径（%{error}）', { error: String(e) }));
     }
   };
 
@@ -162,7 +163,7 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
     if (busy()) return;
     const target = path().trim();
     if (!target) {
-      error.set("请选择或输入本地目录路径");
+      error.set(tr("请选择或输入本地目录路径"));
       return;
     }
     busy.set(true);
@@ -176,7 +177,7 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="添加本地目录"
+      accessibilityLabel={tr("添加本地目录")}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 540)}
       onCancel={props.onClose}
@@ -187,13 +188,13 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
       <DialogHeader
         p={p}
         icon={FolderPlus}
-        title="添加本地目录"
+        title={tr("添加本地目录")}
         subtitle="目录只在 NSH 工作区登记，不会修改旧版 PiDeck 数据"
       />
       <View style={{ padding: SPACE.lg, gap: GAP.block }}>
         <View style={{ gap: GAP.tight }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-            项目目录
+            {tr('项目目录')}
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <Input
@@ -204,14 +205,14 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
                 error.set("");
               }}
               onSubmit={() => void submit()}
-              placeholder={"输入或粘贴目录路径，例如 D:\\work\\project"}
+              placeholder={tr("输入或粘贴目录路径，例如 D:\\work\\project")}
               style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
             />
             <View
               role="button"
               focusable
               accessible
-              accessibilityLabel="选择文件夹"
+              accessibilityLabel={tr("选择文件夹")}
               onPress={() => void chooseFolder()}
               hoverStyle={{ backgroundColor: p.ashHover }}
               activeStyle={{ backgroundColor: p.ashActive }}
@@ -228,19 +229,19 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
               }}
             >
               <Icon icon={FolderOpen} size={14} style={{ color: p.graphite }} />
-              <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_SANS }}>选择…</Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal, fontFamily: FONT_SANS }}>{tr('选择…')}</Text>
             </View>
           </View>
         </View>
         <View style={{ gap: GAP.tight }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-            显示名称（可选）
+            {tr('显示名称（可选）')}
           </Text>
           <Input
             value={name()}
             onChange={({ value }) => name.set(value)}
             onSubmit={() => void submit()}
-            placeholder="默认使用目录名"
+            placeholder={tr("默认使用目录名")}
             style={inputStyle(p)}
           />
         </View>
@@ -261,7 +262,7 @@ export function AddProjectDialog(props: { wb: Workbench; p: Palette; onClose: ()
           backgroundColor: p.canvasRaised,
         }}
       >
-        <DialogAction p={p} label="取消" onPress={props.onClose} />
+        <DialogAction p={p} label={tr("取消")} onPress={props.onClose} />
         <DialogAction p={p} label={busy() ? "添加中…" : "添加项目"} primary disabled={busy()} onPress={() => void submit()} />
       </View>
     </Dialog>
@@ -275,7 +276,7 @@ function ToggleRow(props: { p: Palette; project: Project; checked: boolean; disa
       role="button"
       focusable
       accessible
-      accessibilityLabel={`勾选项目 ${props.project.name}`}
+      accessibilityLabel={tr('勾选项目 %{name}', { name: props.project.name })}
       onPress={props.onPress}
       hoverStyle={{ backgroundColor: p.ashHover }}
       activeStyle={{ backgroundColor: p.ashActive }}
@@ -311,11 +312,11 @@ function ToggleRow(props: { p: Palette; project: Project; checked: boolean; disa
           {props.project.name}
         </Text>
         <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-          {props.project.kind === "chat" ? "PiDeck Chat 项目" : props.project.path}
+          {props.project.kind === "chat" ? tr("PiDeck Chat 项目") : props.project.path}
         </Text>
       </View>
       <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-        {props.project.sessionCount} 会话
+        {tr('%{count} 会话', { count: props.project.sessionCount })}
       </Text>
     </View>
   );
@@ -350,7 +351,7 @@ export function GroupDialog(props: {
     if (busy()) return;
     const title = name().trim();
     if (!title) {
-      error.set("请输入分组名称");
+      error.set(tr("请输入分组名称"));
       return;
     }
     busy.set(true);
@@ -375,7 +376,7 @@ export function GroupDialog(props: {
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel={editing ? "编辑项目分组" : "新建项目分组"}
+      accessibilityLabel={tr(editing ? "编辑项目分组" : "新建项目分组")}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, 560)}
       onCancel={props.onClose}
@@ -392,7 +393,7 @@ export function GroupDialog(props: {
       <View style={{ padding: SPACE.lg, gap: GAP.block }}>
         <View style={{ gap: GAP.tight }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-            分组名称
+            {tr('分组名称')}
           </Text>
           <Input
             autoFocus
@@ -402,17 +403,17 @@ export function GroupDialog(props: {
               error.set("");
             }}
             onSubmit={() => void save()}
-            placeholder="例如：工作项目、客户端、后端服务"
+            placeholder={tr("例如：工作项目、客户端、后端服务")}
             style={inputStyle(p)}
           />
         </View>
         <View style={{ gap: GAP.tight }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-              包含的项目目录
+              {tr('包含的项目目录')}
             </Text>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-              已选 {chosenIds().length} / {candidates().length}
+              {tr('已选 %{selected} / %{total}', { selected: chosenIds().length, total: candidates().length })}
             </Text>
           </View>
           <Scroll
@@ -439,7 +440,7 @@ export function GroupDialog(props: {
             <If when={candidates().length === 0}>
               <View style={{ alignItems: "center", paddingVertical: SPACE.lg }}>
                 <Text style={{ fontSize: 12, lineHeight: 17, color: p.mist, fontFamily: FONT_SANS }}>
-                  还没有项目，先关闭并添加目录
+                  {tr('还没有项目，先关闭并添加目录')}
                 </Text>
               </View>
             </If>
@@ -463,10 +464,10 @@ export function GroupDialog(props: {
         }}
       >
         <If when={editing}>
-          <DialogAction p={p} label="删除分组" accessibilityLabel="删除分组" danger onPress={() => void remove()} />
+          <DialogAction p={p} label={tr("删除分组")} accessibilityLabel={tr("删除分组")} danger onPress={() => void remove()} />
         </If>
         <View style={{ flex: 1 }} />
-        <DialogAction p={p} label="取消" onPress={props.onClose} />
+        <DialogAction p={p} label={tr("取消")} onPress={props.onClose} />
         <DialogAction
           p={p}
           label={busy() ? "保存中…" : editing ? "保存分组" : "创建分组"}
@@ -495,7 +496,7 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
     if (busy()) return;
     error.set("");
     if (!title().trim()) {
-      error.set("会话标题不能为空");
+      error.set(tr("会话标题不能为空"));
       return;
     }
     busy.set(true);
@@ -503,14 +504,14 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
     const ok = await wb.renameSession(stub, title());
     busy.set(false);
     if (ok) close();
-    else error.set("重命名失败，请查看提示");
+    else error.set(tr("重命名失败，请查看提示"));
   };
 
   return (
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="重命名会话"
+      accessibilityLabel={tr("重命名会话")}
       style={dialogStyle(p, 440)}
       onCancel={close}
       onOpenChange={({ open }) => {
@@ -520,12 +521,12 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
       <DialogHeader
         p={p}
         icon={Pencil}
-        title="重命名会话"
+        title={tr("重命名会话")}
         subtitle="只修改 NSH 工作区中的显示标题，不修改旧版会话文件"
       />
       <View style={{ padding: SPACE.lg, gap: GAP.group }}>
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-          当前标题：{target.title || "未命名会话"}
+          {tr('当前标题：%{title}', { title: target.title || tr('未命名会话') })}
         </Text>
         <Input
           autoFocus
@@ -535,7 +536,7 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
             error.set("");
           }}
           onSubmit={() => void submit()}
-          placeholder="输入新的会话标题"
+          placeholder={tr("输入新的会话标题")}
           style={inputStyle(p)}
         />
         <If when={!!error()}>
@@ -555,11 +556,11 @@ export function RenameSessionDialog(props: { wb: Workbench; p: Palette }) {
           backgroundColor: p.canvasRaised,
         }}
       >
-        <DialogAction p={p} label="取消" onPress={close} />
+        <DialogAction p={p} label={tr("取消")} onPress={close} />
         <DialogAction
           p={p}
           label={busy() ? "保存中…" : "保存标题"}
-          accessibilityLabel="保存标题"
+          accessibilityLabel={tr("保存标题")}
           primary
           disabled={busy()}
           onPress={() => void submit()}
@@ -575,21 +576,21 @@ export function RestartAgentDialog(props: { wb: Workbench; p: Palette; onClose: 
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="重启 Agent"
+      accessibilityLabel={tr("重启 Agent")}
       style={dialogStyle(p, 380)}
       onCancel={onClose}
       onOpenChange={({ open }) => {
         if (!open) onClose();
       }}
     >
-      <DialogHeader p={p} icon={RefreshCw} title="停止当前任务并重启 Agent？" />
+      <DialogHeader p={p} icon={RefreshCw} title={tr("停止当前任务并重启 Agent？")} />
       <View style={{ padding: SPACE.lg, gap: GAP.block }}>
         <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal, fontFamily: FONT_SANS }}>
-          重启会中断当前回复，已保存的会话记录会保留。
+          {tr('重启会中断当前回复，已保存的会话记录会保留。')}
         </Text>
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: GAP.related }}>
-          <DialogAction p={p} label="取消" accessibilityLabel="取消重启" onPress={onClose} />
-          <DialogAction p={p} label="停止并重启" danger onPress={onConfirm} />
+          <DialogAction p={p} label={tr("取消")} accessibilityLabel={tr("取消重启")} onPress={onClose} />
+          <DialogAction p={p} label={tr("停止并重启")} danger onPress={onConfirm} />
         </View>
       </View>
     </Dialog>
@@ -617,7 +618,7 @@ export function DeleteSessionDialog(props: { wb: Workbench; p: Palette }) {
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="删除会话"
+      accessibilityLabel={tr("删除会话")}
       style={dialogStyle(p, 440)}
       onCancel={close}
       onOpenChange={({ open }) => {
@@ -627,12 +628,12 @@ export function DeleteSessionDialog(props: { wb: Workbench; p: Palette }) {
       <DialogHeader
         p={p}
         icon={Trash2}
-        title="删除会话"
+        title={tr("删除会话")}
         subtitle="写入 NSH 删除墓碑并从列表隐藏，不会物理删除旧版 PiDeck 会话文件"
       />
       <View style={{ padding: SPACE.lg, gap: GAP.group }}>
         <Text style={{ fontSize: 12, lineHeight: 18, color: p.charcoal, fontFamily: FONT_SANS }}>
-          确认删除「{target.title || "未命名会话"}」？删除后不会出现在活动、聊天与搜索结果中。
+          {tr('确认删除「%{title}」？删除后不会出现在活动、聊天与搜索结果中。', { title: target.title || tr('未命名会话') })}
         </Text>
       </View>
       <View
@@ -648,11 +649,11 @@ export function DeleteSessionDialog(props: { wb: Workbench; p: Palette }) {
           backgroundColor: p.canvasRaised,
         }}
       >
-        <DialogAction p={p} label="取消" onPress={close} />
+        <DialogAction p={p} label={tr("取消")} onPress={close} />
         <DialogAction
           p={p}
           label={busy() ? "删除中…" : "确认删除"}
-          accessibilityLabel="确认删除"
+          accessibilityLabel={tr("确认删除")}
           danger
           disabled={busy()}
           onPress={() => void submit()}
@@ -684,7 +685,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
     const project = current();
     if (!project) return;
     if (!name().trim()) {
-      error.set("项目名称不能为空");
+      error.set(tr("项目名称不能为空"));
       return;
     }
     busy.set(true);
@@ -694,7 +695,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
       name.set("");
       saved.set(true);
     } else {
-      error.set("重命名失败，请查看提示");
+      error.set(tr("重命名失败，请查看提示"));
     }
   };
 
@@ -722,7 +723,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="项目设置"
+      accessibilityLabel={tr("项目设置")}
       style={dialogStyle(p, 480)}
       onCancel={close}
       onOpenChange={({ open }) => {
@@ -732,7 +733,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
       <DialogHeader
         p={p}
         icon={FolderKanban}
-        title="项目设置"
+        title={tr("项目设置")}
         subtitle={
           isLocal()
             ? "只修改 NSH 工作区的本地项目登记，不修改旧版 PiDeck 数据或磁盘目录"
@@ -753,16 +754,16 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
-              {current()?.name ?? "项目"}
+              {current()?.name ?? tr("项目")}
             </Text>
             <View style={{ paddingHorizontal: SPACE.xs, borderRadius: 4, backgroundColor: p.accentSoft }}>
               <Text style={{ fontSize: 9.5, lineHeight: 12, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-                {isLocal() ? "本地目录" : "旧版 PiDeck"}
+                {tr(isLocal() ? "本地目录" : "旧版 PiDeck")}
               </Text>
             </View>
             <If when={!!current()?.pinned}>
               <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-                已固定
+                {tr('已固定')}
               </Text>
             </If>
           </View>
@@ -770,14 +771,14 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
             {current()?.path || "PiDeck Chat"}
           </Text>
           <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-            {current()?.sessionCount ?? 0} 个会话
-            {current() && !current()?.exists && current()?.kind !== "chat" ? " · 目录不存在" : ""}
+            {tr('%{count} 个会话', { count: current()?.sessionCount ?? 0 })}
+            {current() && !current()?.exists && current()?.kind !== "chat" ? tr(" · 目录不存在") : ""}
           </Text>
         </View>
 
         <View style={{ gap: GAP.related }}>
           <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-            重命名
+            {tr('重命名')}
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
             <Input
@@ -788,20 +789,20 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
                 saved.set(false);
               }}
               onSubmit={() => void saveName()}
-              placeholder="输入新的项目名称"
+              placeholder={tr("输入新的项目名称")}
               style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
             />
             <DialogAction
               p={p}
               label={busy() ? "保存中…" : "保存名称"}
-              accessibilityLabel="保存名称"
+              accessibilityLabel={tr("保存名称")}
               primary
               disabled={busy()}
               onPress={() => void saveName()}
             />
           </View>
           <If when={!!saved()}>
-            <Text style={{ fontSize: 11, lineHeight: 15, color: p.success, fontFamily: FONT_SANS }}>项目名称已保存</Text>
+            <Text style={{ fontSize: 11, lineHeight: 15, color: p.success, fontFamily: FONT_SANS }}>{tr('项目名称已保存')}</Text>
           </If>
           <If when={!!error()}>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.danger, fontFamily: FONT_SANS }}>{error()}</Text>
@@ -822,10 +823,10 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
         >
           <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
             <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_SANS }}>
-              固定到顶部
+              {tr('固定到顶部')}
             </Text>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
-              固定后排在项目列表前面，可随时取消。
+              {tr('固定后排在项目列表前面，可随时取消。')}
             </Text>
           </View>
           <DialogAction
@@ -849,20 +850,20 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
         >
           <View style={{ gap: GAP.tight }}>
             <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.danger, fontFamily: FONT_SANS }}>
-              从工作区移除
+              {tr('从工作区移除')}
             </Text>
             <Text style={{ fontSize: 10.5, lineHeight: 15, color: p.graphite, fontFamily: FONT_SANS }}>
-              {isLocal()
+              {tr(isLocal()
                 ? "只移除 NSH 工作区中的项目登记，不删除磁盘目录与会话文件。"
-                : "只在 NSH 中隐藏这个旧版 PiDeck 项目，不修改旧版 projects.json 或磁盘目录。"}
+                : "只在 NSH 中隐藏这个旧版 PiDeck 项目，不修改旧版 projects.json 或磁盘目录。")}
             </Text>
           </View>
           <If when={!confirming()}>
             <View style={{ flexDirection: "row", justifyContent: "flex-start" }}>
               <DialogAction
                 p={p}
-                label="从工作区移除"
-                accessibilityLabel="从工作区移除"
+                label={tr("从工作区移除")}
+                accessibilityLabel={tr("从工作区移除")}
                 danger
                 disabled={busy()}
                 onPress={() => confirming.set(true)}
@@ -872,14 +873,14 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
           <If when={confirming()}>
             <View style={{ gap: GAP.related }}>
               <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.charcoal, fontFamily: FONT_SANS }}>
-                确认移除「{current()?.name ?? "该项目"}」？会话文件仍保留在磁盘上，重新添加同一目录可恢复。
+                {tr('确认移除「%{name}」？会话文件仍保留在磁盘上，重新添加同一目录可恢复。', { name: current()?.name ?? tr('该项目') })}
               </Text>
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: GAP.related }}>
-                <DialogAction p={p} label="取消" onPress={() => confirming.set(false)} />
+                <DialogAction p={p} label={tr("取消")} onPress={() => confirming.set(false)} />
                 <DialogAction
                   p={p}
                   label={busy() ? "移除中…" : "确认移除"}
-                  accessibilityLabel="确认移除"
+                  accessibilityLabel={tr("确认移除")}
                   danger
                   disabled={busy()}
                   onPress={() => void remove()}
@@ -902,7 +903,7 @@ export function ProjectDialog(props: { wb: Workbench; p: Palette }) {
           backgroundColor: p.canvasRaised,
         }}
       >
-        <DialogAction p={p} label="关闭" accessibilityLabel="关闭项目设置" onPress={close} />
+        <DialogAction p={p} label={tr("关闭")} accessibilityLabel={tr("关闭项目设置")} onPress={close} />
       </View>
     </Dialog>
   );

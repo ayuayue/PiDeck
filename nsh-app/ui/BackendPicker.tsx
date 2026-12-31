@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Popover } from "nsh/base";
 import { Check, ChevronDown, Settings } from "nsh-icon-lucide";
@@ -8,12 +9,12 @@ import { tip } from "./widgets";
 import type { Workbench } from "./workbench";
 
 const copy = {
-  label: "选择本次会话后端",
-  heading: "仅用于本次会话",
-  default: "默认",
-  configure: "添加或启用 ACP 工具",
-  enable: "在设置中启用 ACP",
-  manage: "管理 ACP 工具",
+  get label() { return tr('选择本次会话后端'); },
+  get heading() { return tr('仅用于本次会话'); },
+  get default() { return tr('默认'); },
+  get configure() { return tr('添加或启用 ACP 工具'); },
+  get enable() { return tr('在设置中启用 ACP'); },
+  get manage() { return tr('管理 ACP 工具'); },
 };
 
 // 工具可以改名；预设优先于显示名，旧归档缺少配置时再看工具 ID 和 provider。

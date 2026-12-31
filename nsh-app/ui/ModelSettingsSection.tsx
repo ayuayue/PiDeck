@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { computed, List, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { Input, Popover } from "nsh/base";
 import { Icon } from "./icon";
@@ -139,7 +140,7 @@ function Btn(props: {
       role="button"
       focusable
       accessible
-      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      accessibilityLabel={tr(props.accessibilityLabel ?? props.label)}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
@@ -180,7 +181,7 @@ function Btn(props: {
           fontFamily: FONT_SANS,
         }}
       >
-        {props.label}
+        {tr(props.label)}
       </Text>
     </View>
   );
@@ -477,7 +478,7 @@ export function ModelSettingsSection(props: {
     const existing = providers().find((item) => item.id.toLowerCase() === preset.id.toLowerCase());
     if (existing && preset.id !== "custom") {
       loadProviderIntoDraft(existing);
-      props.onNotice(`已打开已配置的供应商「${providerDisplayName(existing.id)}」`, "info");
+      props.onNotice(tr("已打开已配置的供应商「%{name}」", { name: providerDisplayName(existing.id) }), "info");
       return;
     }
     const next = presetToNewDraft(preset, existingProviderIds());
@@ -527,7 +528,7 @@ export function ModelSettingsSection(props: {
         addingMode.set(true);
       }
     } catch (e) {
-      props.onNotice(`读取模型配置失败：${errText(e)}`, "danger");
+      props.onNotice(tr("读取模型配置失败：%{error}", { error: errText(e) }), "danger");
     } finally {
       loading.set(false);
     }
@@ -556,7 +557,7 @@ export function ModelSettingsSection(props: {
     if (!cur || !api.modelConfigSaveProvider) return null;
     const trimmedId = cur.id.trim();
     if (!trimmedId) {
-      props.onNotice("请填写供应商标识（如 deepseek、my-relay）", "danger");
+      props.onNotice(tr("请填写供应商标识（如 deepseek、my-relay）"), "danger");
       return null;
     }
     saving.set(true);
@@ -573,11 +574,11 @@ export function ModelSettingsSection(props: {
         savedFingerprint.set(draftFingerprint(next));
       }
       if (!silent) {
-        props.onNotice(`已保存供应商「${providerDisplayName(savedId)}」`, "success");
+        props.onNotice(tr("已保存供应商「%{name}」", { name: providerDisplayName(savedId) }), "success");
       }
       return savedId;
     } catch (e) {
-      props.onNotice(`保存失败：${errText(e)}`, "danger");
+      props.onNotice(tr("保存失败：%{error}", { error: errText(e) }), "danger");
       return null;
     } finally {
       saving.set(false);
@@ -602,9 +603,9 @@ export function ModelSettingsSection(props: {
         draft.set(null);
         addingMode.set(true);
       }
-      props.onNotice(`已删除供应商「${deletedName}」`, "success");
+      props.onNotice(tr("已删除供应商「%{name}」", { name: deletedName }), "success");
     } catch (e) {
-      props.onNotice(`删除失败：${errText(e)}`, "danger");
+      props.onNotice(tr("删除失败：%{error}", { error: errText(e) }), "danger");
     } finally {
       saving.set(false);
     }
@@ -627,9 +628,9 @@ export function ModelSettingsSection(props: {
       config.set(res.config);
       wb.applyModelCatalog(res.catalog);
       defaultModelPopoverOpen.set(false);
-      props.onNotice(`已将默认模型设为 ${providerDisplayName(effectiveProvider)} / ${modelId}`, "success");
+      props.onNotice(tr("已将默认模型设为 %{provider} / %{model}", { provider: providerDisplayName(effectiveProvider), model: modelId }), "success");
     } catch (e) {
-      props.onNotice(`设置默认模型失败：${errText(e)}`, "danger");
+      props.onNotice(tr("设置默认模型失败：%{error}", { error: errText(e) }), "danger");
     }
   }
 
@@ -641,9 +642,9 @@ export function ModelSettingsSection(props: {
       wb.applyModelCatalog(res.catalog);
       defaultThinkingPopoverOpen.set(false);
       const label = THINKING_LEVELS.find((item) => item.level === level)?.label ?? level;
-      props.onNotice(`默认思考强度已设为「${label}」`, "success");
+      props.onNotice(tr("默认思考强度已设为「%{label}」", { label: tr(label) }), "success");
     } catch (e) {
-      props.onNotice(`设置默认思考强度失败：${errText(e)}`, "danger");
+      props.onNotice(tr("设置默认思考强度失败：%{error}", { error: errText(e) }), "danger");
     }
   }
 
@@ -653,7 +654,7 @@ export function ModelSettingsSection(props: {
     const cur = draft();
     if (!cur) return;
     if (cur.models.some((m) => m.id === id)) {
-      props.onNotice(`模型「${id}」已在列表中`, "info");
+      props.onNotice(tr("模型「%{id}」已在列表中", { id }), "info");
       return;
     }
     const nextModel = completeModel({
@@ -671,7 +672,7 @@ export function ModelSettingsSection(props: {
     if (missing.length === 0) return;
     const toAdd = missing.map((spec) => completeModel(suggestedSpecToModel(spec), draft()?.id ?? "", references()));
     updateDraft((prev) => ({ ...prev, models: mergeFetchedModels(prev.models, toAdd) }));
-    props.onNotice(`已添加 ${toAdd.length} 个推荐模型（记得保存）`, "info");
+    props.onNotice(tr("已添加 %{count} 个推荐模型（记得保存）", { count: toAdd.length }), "info");
   }
 
   function updateModel(modelId: string, updater: (item: ModelDraft) => ModelDraft) {
@@ -714,7 +715,7 @@ export function ModelSettingsSection(props: {
     const effectiveBaseUrl = cur.baseUrl.trim() || preset?.baseUrl || "";
     const effectiveApi = cur.api.trim() || preset?.api || "openai-completions";
     if (!effectiveBaseUrl) {
-      props.onNotice("请先填写接口地址（Base URL）再拉取模型", "danger");
+      props.onNotice(tr("请先填写接口地址（Base URL）再拉取模型"), "danger");
       return;
     }
     fetchOpen.set(true);
@@ -756,7 +757,7 @@ export function ModelSettingsSection(props: {
     const sel = fetchSelected();
     const chosen = fetchedModels().filter((m) => sel[m.id]);
     if (chosen.length === 0) {
-      props.onNotice("请先勾选要导入的模型", "info");
+      props.onNotice(tr("请先勾选要导入的模型"), "info");
       return;
     }
     const suggestedUrl = fetchSuggestedBaseUrl();
@@ -766,7 +767,7 @@ export function ModelSettingsSection(props: {
       models: mergeFetchedModels(prev.models, chosen),
     }));
     fetchOpen.set(false);
-    props.onNotice(`已导入 ${chosen.length} 个模型到列表（点击「保存」生效）`, "success");
+    props.onNotice(tr("已导入 %{count} 个模型到列表（点击「保存」生效）", { count: chosen.length }), "success");
   }
 
   async function runModelTest(modelId: string, modelItem?: ModelConfigItem) {
@@ -774,7 +775,7 @@ export function ModelSettingsSection(props: {
     if (!cur || !api.modelConfigTestModel) return;
     const providerId = cur.id.trim();
     if (!providerId) {
-      props.onNotice("请先填写供应商标识", "danger");
+      props.onNotice(tr("请先填写供应商标识"), "danger");
       return;
     }
     const key = `${providerId}/${modelId}`;
@@ -800,7 +801,7 @@ export function ModelSettingsSection(props: {
       } else {
         testStates.set({
           ...testStates(),
-          [key]: { status: "error", latencyMs: res.latencyMs, error: res.error || "连接失败" },
+          [key]: { status: "error", latencyMs: res.latencyMs, error: res.error || tr("连接失败") },
         });
       }
     } catch (e) {
@@ -874,8 +875,8 @@ export function ModelSettingsSection(props: {
               role="button"
               focusable
               accessible
-              accessibilityLabel="选择默认模型"
-              tooltip={tip(p, "新建 pi 会话时默认选用的模型")}
+              accessibilityLabel={tr("选择默认模型")}
+              tooltip={tip(p, tr("新建 pi 会话时默认选用的模型"))}
               style={{
                 height: 30,
                 paddingHorizontal: SPACE.sm,
@@ -892,7 +893,7 @@ export function ModelSettingsSection(props: {
               }}
               hoverStyle={{ borderColor: p.hairlineBold }}
             >
-              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite, flexShrink: 0 }}>默认模型</Text>
+              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite, flexShrink: 0 }}>{tr("默认模型")}</Text>
               <If when={!!defaultProviderId()}>
                 <ProviderBadge provider={defaultProviderId()} size={15} />
               </If>
@@ -909,7 +910,7 @@ export function ModelSettingsSection(props: {
                   textOverflow: "ellipsis",
                 }}
               >
-                {defaultModelId() ? defaultModelId() : "未设置"}
+                {defaultModelId() ? defaultModelId() : tr("未设置")}
               </Text>
               <Icon icon={ChevronDown} size={11} style={{ color: p.mist, flexShrink: 0 }} />
             </View>
@@ -932,9 +933,9 @@ export function ModelSettingsSection(props: {
                   <Icon icon={Search} size={13} style={{ color: p.mist }} />
                   <Input
                     autoFocus
-                    accessibilityLabel="搜索默认模型"
+                    accessibilityLabel={tr("搜索默认模型")}
                     value={defaultModelSearch()}
-                    placeholder="搜索模型或供应商…"
+                    placeholder={tr("搜索模型或供应商…")}
                     onChange={({ value }) => defaultModelSearch.set(value)}
                     style={{
                       flex: 1,
@@ -954,7 +955,7 @@ export function ModelSettingsSection(props: {
                       when={filteredDefaultModels().length > 0}
                       else={
                         <View style={{ paddingVertical: SPACE.lg, alignItems: "center" }}>
-                          <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist }}>暂无可选模型</Text>
+                          <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist }}>{tr("暂无可选模型")}</Text>
                         </View>
                       }
                     >
@@ -967,7 +968,7 @@ export function ModelSettingsSection(props: {
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel={`设默认模型 ${item().provider}/${item().id}`}
+                              accessibilityLabel={tr("设默认模型 %{model}", { model: `${item().provider}/${item().id}` })}
                               onPress={() => void setDefaultModel(item().provider, item().id)}
                               style={{
                                 flexDirection: "row",
@@ -1048,8 +1049,8 @@ export function ModelSettingsSection(props: {
               role="button"
               focusable
               accessible
-              accessibilityLabel="选择默认思考强度"
-              tooltip={tip(p, "默认推理预算档位")}
+              accessibilityLabel={tr("选择默认思考强度")}
+              tooltip={tip(p, tr("默认推理预算档位"))}
               style={{
                 height: 30,
                 paddingHorizontal: SPACE.sm,
@@ -1066,9 +1067,9 @@ export function ModelSettingsSection(props: {
               hoverStyle={{ borderColor: p.hairlineBold }}
             >
               <Icon icon={Brain} size={12.5} style={{ color: p.graphite }} />
-              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>思考</Text>
+              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("思考")}</Text>
               <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.inkStrong }}>
-                {defaultThinkingLabel()}
+                {tr(defaultThinkingLabel())}
               </Text>
               <Icon icon={ChevronDown} size={11} style={{ color: p.mist }} />
             </View>
@@ -1084,7 +1085,7 @@ export function ModelSettingsSection(props: {
                       role="button"
                       focusable
                       accessible
-                      accessibilityLabel={`默认思考强度 ${lvl.label}`}
+                      accessibilityLabel={tr("默认思考强度 %{label}", { label: tr(lvl.label) })}
                       onPress={() => void setDefaultThinking(lvl.level)}
                       style={{
                         flexDirection: "row",
@@ -1099,9 +1100,9 @@ export function ModelSettingsSection(props: {
                     >
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: p.inkStrong }}>
-                          {lvl.label}
+                          {tr(lvl.label)}
                         </Text>
-                        <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite }}>{lvl.hint}</Text>
+                        <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite }}>{tr(lvl.hint)}</Text>
                       </View>
                       <If when={active()}>
                         <Icon icon={Check} size={13} style={{ color: p.brand }} />
@@ -1121,9 +1122,9 @@ export function ModelSettingsSection(props: {
           small
           tone="ghost"
           icon={RefreshCw}
-          label={wb.catalogSyncing() ? "同步中…" : "同步目录"}
+          label={wb.catalogSyncing() ? tr("同步中…") : tr("同步目录")}
           disabled={wb.catalogSyncing()}
-          accessibilityLabel="同步模型目录"
+          accessibilityLabel={tr("同步模型目录")}
           onPress={() => {
             void (async () => {
               await wb.syncModelCatalog();
@@ -1163,7 +1164,7 @@ export function ModelSettingsSection(props: {
         else={
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: GAP.related }}>
             <Spinner p={p} size={16} />
-            <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>正在读取模型与供应商配置…</Text>
+            <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>{tr("正在读取模型与供应商配置…")}</Text>
           </View>
         }
       >
@@ -1184,7 +1185,7 @@ export function ModelSettingsSection(props: {
                 role="button"
                 focusable
                 accessible
-                accessibilityLabel="添加模型供应商"
+                accessibilityLabel={tr("添加模型供应商")}
                 onPress={openAddGallery}
                 style={{
                   height: 30,
@@ -1204,7 +1205,7 @@ export function ModelSettingsSection(props: {
               >
                 <Icon icon={Plus} size={13} style={{ color: addingMode() ? p.onBrand : p.inkStrong }} />
                 <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: addingMode() ? p.onBrand : p.inkStrong }}>
-                  添加供应商
+                  {tr("添加供应商")}
                 </Text>
               </View>
               <If when={providers().length >= 5}>
@@ -1223,9 +1224,9 @@ export function ModelSettingsSection(props: {
                 >
                   <Icon icon={Search} size={12} style={{ color: p.mist }} />
                   <Input
-                    accessibilityLabel="筛选供应商"
+                    accessibilityLabel={tr("筛选供应商")}
                     value={providerQuery()}
-                    placeholder="筛选供应商…"
+                    placeholder={tr("筛选供应商…")}
                     onChange={({ value }) => providerQuery.set(value)}
                     style={{
                       flex: 1,
@@ -1249,7 +1250,7 @@ export function ModelSettingsSection(props: {
                   else={
                     <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.lg, gap: GAP.tight, alignItems: "center" }}>
                       <Text style={{ fontSize: 12, lineHeight: 16, color: p.mist, textAlign: "center" }}>
-                        {providers().length === 0 ? "尚未配置任何供应商" : "没有匹配的供应商"}
+                        {providers().length === 0 ? tr("尚未配置任何供应商") : tr("没有匹配的供应商")}
                       </Text>
                     </View>
                   }
@@ -1265,7 +1266,7 @@ export function ModelSettingsSection(props: {
                           role="button"
                           focusable
                           accessible
-                          accessibilityLabel={`供应商 ${providerDisplayName(prov().id)}`}
+                          accessibilityLabel={tr("供应商 %{name}", { name: providerDisplayName(prov().id) })}
                           onPress={() => loadProviderIntoDraft(prov())}
                           style={{
                             flexDirection: "row",
@@ -1312,7 +1313,7 @@ export function ModelSettingsSection(props: {
                                 }}
                               />
                               <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, numberOfLines: 1 }}>
-                                {count() > 0 ? `${count()} 模型` : status().label}
+                                {count() > 0 ? tr("%{count} 模型", { count: count() }) : tr(status().label)}
                               </Text>
                             </View>
                           </View>
@@ -1345,10 +1346,10 @@ export function ModelSettingsSection(props: {
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.group }}>
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ fontSize: 14, lineHeight: 19, fontWeight: 600, color: p.inkStrong }}>
-                          选择模型供应商
+                          {tr("选择模型供应商")}
                         </Text>
                         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                          选好预设后自动填入地址与协议，粘贴 API Key 即可使用
+                          {tr("选好预设后自动填入地址与协议，粘贴 API Key 即可使用")}
                         </Text>
                       </View>
                       <If when={draft() !== null}>
@@ -1356,8 +1357,8 @@ export function ModelSettingsSection(props: {
                           p={p}
                           small
                           tone="ghost"
-                          label="返回"
-                          accessibilityLabel="返回供应商详情"
+                          label={tr("返回")}
+                          accessibilityLabel={tr("返回供应商详情")}
                           onPress={() => addingMode.set(false)}
                         />
                       </If>
@@ -1379,9 +1380,9 @@ export function ModelSettingsSection(props: {
                       >
                         <Icon icon={Search} size={13} style={{ color: p.mist }} />
                         <Input
-                          accessibilityLabel="搜索供应商预设"
+                          accessibilityLabel={tr("搜索供应商预设")}
                           value={presetQuery()}
-                          placeholder="搜索 OpenAI、DeepSeek、OpenRouter、Ollama…"
+                          placeholder={tr("搜索 OpenAI、DeepSeek、OpenRouter、Ollama…")}
                           onChange={({ value }) => presetQuery.set(value)}
                           style={{
                             flex: 1,
@@ -1407,7 +1408,7 @@ export function ModelSettingsSection(props: {
                             role="button"
                             focusable
                             accessible
-                            accessibilityLabel={`预设分类 ${tab.label}`}
+                            accessibilityLabel={tr("预设分类 %{label}", { label: tr(tab.label) })}
                             onPress={() => presetCategory.set(tab.id)}
                             style={{
                               height: 25,
@@ -1428,7 +1429,7 @@ export function ModelSettingsSection(props: {
                                 color: active() ? p.paper : p.charcoal,
                               }}
                             >
-                              {tab.label}
+                              {tr(tab.label)}
                             </Text>
                           </View>
                         );
@@ -1447,7 +1448,7 @@ export function ModelSettingsSection(props: {
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel={`预设 ${preset().name}`}
+                              accessibilityLabel={tr("预设 %{name}", { name: tr(preset().name) })}
                               onPress={() => startAddPreset(preset())}
                               style={{
                                 width: 242,
@@ -1474,7 +1475,7 @@ export function ModelSettingsSection(props: {
                                     numberOfLines: 1,
                                   }}
                                 >
-                                  {preset().name}
+                                  {tr(preset().name)}
                                 </Text>
                                 <If when={configured()}>
                                   <View
@@ -1485,13 +1486,13 @@ export function ModelSettingsSection(props: {
                                     }}
                                   >
                                     <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 500, color: p.success }}>
-                                      已添加
+                                      {tr("已添加")}
                                     </Text>
                                   </View>
                                 </If>
                               </View>
                               <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
-                                {preset().description}
+                                {tr(preset().description)}
                               </Text>
                             </View>
                           );
@@ -1536,7 +1537,7 @@ export function ModelSettingsSection(props: {
                               numberOfLines: 1,
                             }}
                           >
-                            {providerDisplayName(cur().id || "自定义供应商")}
+                            {cur().id ? providerDisplayName(cur().id) : tr("自定义供应商")}
                           </Text>
                           <If when={isDirty()}>
                             <View
@@ -1547,13 +1548,13 @@ export function ModelSettingsSection(props: {
                               }}
                             >
                               <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>
-                                {cur().isNew ? "待保存" : "未保存"}
+                                {cur().isNew ? tr("待保存") : tr("未保存")}
                               </Text>
                             </View>
                           </If>
                         </View>
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
-                          {cur().id || "未命名"} · {apiProtocolShort(cur().api || preset()?.api || "")}
+                          {cur().id || tr("未命名")} · {apiProtocolShort(cur().api || preset()?.api || "")}
                         </Text>
                       </View>
 
@@ -1562,8 +1563,8 @@ export function ModelSettingsSection(props: {
                           role="button"
                           focusable
                           accessible
-                          accessibilityLabel="还原未保存修改"
-                          tooltip={tip(p, "放弃未保存修改")}
+                          accessibilityLabel={tr("还原未保存修改")}
+                          tooltip={tip(p, tr("放弃未保存修改"))}
                           onPress={() => {
                             const orig = providers().find((item) => item.id === cur().originalId);
                             if (orig) loadProviderIntoDraft(orig);
@@ -1589,8 +1590,8 @@ export function ModelSettingsSection(props: {
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel="删除供应商"
-                              tooltip={tip(p, "删除该供应商配置")}
+                              accessibilityLabel={tr("删除供应商")}
+                              tooltip={tip(p, tr("删除该供应商配置"))}
                               onPress={() => confirmDelete.set(true)}
                               style={{
                                 width: 28,
@@ -1610,7 +1611,7 @@ export function ModelSettingsSection(props: {
                               p={p}
                               small
                               tone="danger"
-                              label="确认删除"
+                              label={tr("确认删除")}
                               disabled={saving()}
                               onPress={() => void deleteCurrentProvider()}
                             />
@@ -1630,9 +1631,9 @@ export function ModelSettingsSection(props: {
                         small
                         tone={isDirty() || cur().isNew ? "primary" : "outline"}
                         icon={Check}
-                        label={saving() ? "保存中…" : isDirty() || cur().isNew ? "保存" : "已保存"}
+                        label={saving() ? tr("保存中…") : isDirty() || cur().isNew ? tr("保存") : tr("已保存")}
                         disabled={saving() || (!isDirty() && !cur().isNew)}
-                        accessibilityLabel="保存供应商配置"
+                        accessibilityLabel={tr("保存供应商配置")}
                         onPress={() => void saveCurrentProvider()}
                       />
                     </View>
@@ -1656,7 +1657,7 @@ export function ModelSettingsSection(props: {
                           <View style={{ gap: GAP.related }}>
                             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                               <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
-                                {cur().apiKeyMode === "env" ? "环境变量名" : "API 密钥"}
+                                {cur().apiKeyMode === "env" ? tr("环境变量名") : tr("API 密钥")}
                               </Text>
                               <View
                                 style={{
@@ -1677,7 +1678,7 @@ export function ModelSettingsSection(props: {
                                       role="button"
                                       focusable
                                       accessible
-                                      accessibilityLabel={`密钥模式 ${mode.label}`}
+                                      accessibilityLabel={tr("密钥模式 %{label}", { label: tr(mode.label) })}
                                       onPress={() =>
                                         updateDraft((prev) => ({
                                           ...prev,
@@ -1703,7 +1704,7 @@ export function ModelSettingsSection(props: {
                                           color: active() ? p.inkStrong : p.graphite,
                                         }}
                                       >
-                                        {mode.label}
+                                        {tr(mode.label)}
                                       </Text>
                                     </View>
                                   );
@@ -1716,14 +1717,14 @@ export function ModelSettingsSection(props: {
                                 ref={(el) => {
                                   apiKeyInputRef = el;
                                 }}
-                                accessibilityLabel="API 密钥输入"
+                                accessibilityLabel={tr("API 密钥输入")}
                                 value={cur().apiKey}
                                 masked={cur().apiKeyMode === "key" && !showApiKey()}
                                 placeholder={
                                   cur().apiKeyMode === "env"
-                                    ? preset()?.envVarHint ?? "例如 OPENAI_API_KEY"
+                                    ? tr(preset()?.envVarHint ?? "例如 OPENAI_API_KEY")
                                     : isLocal()
-                                      ? "本地服务可留空"
+                                      ? tr("本地服务可留空")
                                       : preset()?.apiKeyPlaceholder ?? "sk-..."
                                 }
                                 onChange={({ value }) =>
@@ -1736,8 +1737,8 @@ export function ModelSettingsSection(props: {
                                   role="button"
                                   focusable
                                   accessible
-                                  accessibilityLabel={showApiKey() ? "隐藏密钥" : "显示密钥"}
-                                  tooltip={tip(p, showApiKey() ? "隐藏密钥" : "显示密钥")}
+                                  accessibilityLabel={showApiKey() ? tr("隐藏密钥") : tr("显示密钥")}
+                                  tooltip={tip(p, showApiKey() ? tr("隐藏密钥") : tr("显示密钥"))}
                                   onPress={() => showApiKey.set(!showApiKey())}
                                   style={{
                                     width: 31,
@@ -1759,12 +1760,12 @@ export function ModelSettingsSection(props: {
 
                             <If when={cur().apiKeySource === "oauth"}>
                               <Text style={{ fontSize: 11, lineHeight: 15, color: p.success }}>
-                                当前已通过 OAuth 登录认证；留空保存将保留 OAuth，填写密钥则会改为 API Key。
+                                {tr("当前已通过 OAuth 登录认证；留空保存将保留 OAuth，填写密钥则会改为 API Key。")}
                               </Text>
                             </If>
                             <If when={isLocal() && cur().apiKeySource !== "oauth"}>
                               <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>
-                                本地引擎默认无需 API Key，保存时会自动写入兼容占位符。
+                                {tr("本地引擎默认无需 API Key，保存时会自动写入兼容占位符。")}
                               </Text>
                             </If>
                           </View>
@@ -1772,14 +1773,14 @@ export function ModelSettingsSection(props: {
                           {/* Base URL */}
                           <View style={{ gap: GAP.related }}>
                             <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
-                              接口地址（Base URL）
+                              {tr("接口地址（Base URL）")}
                             </Text>
                             <Input
-                              accessibilityLabel="接口地址输入"
+                              accessibilityLabel={tr("接口地址输入")}
                               value={cur().baseUrl}
                               placeholder={
                                 isBuiltin()
-                                  ? `默认官方地址（${preset()?.baseUrl ?? ""}），自定义代理时填写`
+                                  ? tr("默认官方地址（%{url}），自定义代理时填写", { url: preset()?.baseUrl ?? "" })
                                   : preset()?.baseUrl ?? "https://api.example.com/v1"
                               }
                               onChange={({ value }) => updateDraft((prev) => ({ ...prev, baseUrl: value }))}
@@ -1790,7 +1791,7 @@ export function ModelSettingsSection(props: {
                           {/* 协议选择 */}
                           <View style={{ gap: GAP.related }}>
                             <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
-                              接口协议
+                              {tr("接口协议")}
                             </Text>
                             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                               <If when={isBuiltin()}>
@@ -1798,7 +1799,7 @@ export function ModelSettingsSection(props: {
                                   role="button"
                                   focusable
                                   accessible
-                                  accessibilityLabel="协议 跟随内置"
+                                  accessibilityLabel={tr("协议 跟随内置")}
                                   onPress={() => updateDraft((prev) => ({ ...prev, api: "" }))}
                                   style={{
                                     paddingHorizontal: SPACE.sm,
@@ -1818,7 +1819,7 @@ export function ModelSettingsSection(props: {
                                       color: !cur().api ? p.inkStrong : p.charcoal,
                                     }}
                                   >
-                                    跟随内置
+                                    {tr("跟随内置")}
                                   </Text>
                                 </View>
                               </If>
@@ -1829,8 +1830,8 @@ export function ModelSettingsSection(props: {
                                     role="button"
                                     focusable
                                     accessible
-                                    accessibilityLabel={`协议 ${proto.short}`}
-                                    tooltip={tip(p, proto.hint)}
+                                    accessibilityLabel={tr("协议 %{label}", { label: tr(proto.short) })}
+                                    tooltip={tip(p, tr(proto.hint))}
                                     onPress={() => updateDraft((prev) => ({ ...prev, api: proto.id }))}
                                     style={{
                                       paddingHorizontal: SPACE.sm,
@@ -1850,7 +1851,7 @@ export function ModelSettingsSection(props: {
                                         color: active() ? p.inkStrong : p.charcoal,
                                       }}
                                     >
-                                      {proto.short}
+                                      {tr(proto.short)}
                                     </Text>
                                   </View>
                                 );
@@ -1864,7 +1865,7 @@ export function ModelSettingsSection(props: {
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel="切换高级选项"
+                              accessibilityLabel={tr("切换高级选项")}
                               onPress={() => advancedOpen.set(!advancedOpen())}
                               style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}
                             >
@@ -1874,7 +1875,7 @@ export function ModelSettingsSection(props: {
                                 style={{ color: p.graphite }}
                               />
                               <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.graphite }}>
-                                高级选项（供应商标识与自定义请求头）
+                                {tr("高级选项（供应商标识与自定义请求头）")}
                               </Text>
                               <If when={cur().headers.length > 0}>
                                 <View
@@ -1885,7 +1886,7 @@ export function ModelSettingsSection(props: {
                                   }}
                                 >
                                   <Text style={{ fontSize: 10, lineHeight: 13, color: p.graphite }}>
-                                    {cur().headers.length} 请求头
+                                    {tr("%{count} 请求头", { count: cur().headers.length })}
                                   </Text>
                                 </View>
                               </If>
@@ -1895,12 +1896,12 @@ export function ModelSettingsSection(props: {
                               <View style={{ gap: GAP.related }}>
                                 <View style={{ gap: GAP.tight }}>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
-                                    供应商标识（写入 models.json / auth.json 的键名）
+                                    {tr("供应商标识（写入 models.json / auth.json 的键名）")}
                                   </Text>
                                   <Input
-                                    accessibilityLabel="供应商标识输入"
+                                    accessibilityLabel={tr("供应商标识输入")}
                                     value={cur().id}
-                                    placeholder="例如 deepseek、my-relay"
+                                    placeholder={tr("例如 deepseek、my-relay")}
                                     onChange={({ value }) => updateDraft((prev) => ({ ...prev, id: value }))}
                                     style={inputStyle(p, true, 29)}
                                   />
@@ -1909,7 +1910,7 @@ export function ModelSettingsSection(props: {
                                 <View style={{ gap: GAP.tight }}>
                                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                                     <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
-                                      自定义 HTTP 请求头
+                                      {tr("自定义 HTTP 请求头")}
                                     </Text>
                                     <Btn
                                       p={p}
@@ -1929,9 +1930,9 @@ export function ModelSettingsSection(props: {
                                     {(row) => (
                                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                         <Input
-                                          accessibilityLabel="请求头名称"
+                                          accessibilityLabel={tr("请求头名称")}
                                           value={row().key}
-                                          placeholder="Header 名（如 User-Agent）"
+                                          placeholder={tr("Header 名（如 User-Agent）")}
                                           onChange={({ value }) =>
                                             updateDraft((prev) => ({
                                               ...prev,
@@ -1943,9 +1944,9 @@ export function ModelSettingsSection(props: {
                                           style={{ ...inputStyle(p, true, 28), width: 156 }}
                                         />
                                         <Input
-                                          accessibilityLabel="请求头值"
+                                          accessibilityLabel={tr("请求头值")}
                                           value={row().value}
-                                          placeholder="值"
+                                          placeholder={tr("值")}
                                           onChange={({ value }) =>
                                             updateDraft((prev) => ({
                                               ...prev,
@@ -1960,7 +1961,7 @@ export function ModelSettingsSection(props: {
                                           role="button"
                                           focusable
                                           accessible
-                                          accessibilityLabel="删除请求头"
+                                          accessibilityLabel={tr("删除请求头")}
                                           onPress={() =>
                                             updateDraft((prev) => ({
                                               ...prev,
@@ -1992,7 +1993,7 @@ export function ModelSettingsSection(props: {
                           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.group }}>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                               <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>
-                                模型列表
+                                {tr("模型列表")}
                               </Text>
                               <View
                                 style={{
@@ -2064,7 +2065,7 @@ export function ModelSettingsSection(props: {
                               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
                                 <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: GAP.tight }}>
                                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
-                                    远端可用模型
+                                    {tr("远端可用模型")}
                                   </Text>
                                   <If when={!!fetchEndpoint()}>
                                     <Text
@@ -2087,7 +2088,7 @@ export function ModelSettingsSection(props: {
                                   role="button"
                                   focusable
                                   accessible
-                                  accessibilityLabel="关闭拉取面板"
+                                  accessibilityLabel={tr("关闭拉取面板")}
                                   onPress={() => fetchOpen.set(false)}
                                   style={{ width: 24, height: 24, borderRadius: 6, alignItems: "center", justifyContent: "center" }}
                                   hoverStyle={{ backgroundColor: p.ashHover }}
@@ -2099,7 +2100,7 @@ export function ModelSettingsSection(props: {
                               <If when={fetchBusy()}>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.md }}>
                                   <Spinner p={p} size={14} />
-                                  <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>正在请求 /models 接口…</Text>
+                                  <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>{tr("正在请求 /models 接口…")}</Text>
                                 </View>
                               </If>
 
@@ -2123,9 +2124,9 @@ export function ModelSettingsSection(props: {
                                 <View style={{ gap: GAP.related }}>
                                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                     <Input
-                                      accessibilityLabel="过滤远端模型"
+                                      accessibilityLabel={tr("过滤远端模型")}
                                       value={fetchFilter()}
-                                      placeholder={`在 ${fetchedModels().length} 个远端模型中筛选…`}
+                                      placeholder={tr("在 %{count} 个远端模型中筛选…", { count: fetchedModels().length })}
                                       onChange={({ value }) => fetchFilter.set(value)}
                                       style={{ ...inputStyle(p, false, 28), flex: 1 }}
                                     />
@@ -2163,7 +2164,7 @@ export function ModelSettingsSection(props: {
                                               role="button"
                                               focusable
                                               accessible
-                                              accessibilityLabel={`选择远端模型 ${m().id}`}
+                                              accessibilityLabel={tr("选择远端模型 %{id}", { id: m().id })}
                                               onPress={() =>
                                                 fetchSelected.set({
                                                   ...fetchSelected(),
@@ -2217,13 +2218,13 @@ export function ModelSettingsSection(props: {
                                                 </Text>
                                               </View>
                                               <If when={m().reasoning}>
-                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.info, flexShrink: 0 }}>推理</Text>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.info, flexShrink: 0 }}>{tr("推理")}</Text>
                                               </If>
                                               <If when={m().input.includes("image")}>
-                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.success, flexShrink: 0 }}>视觉</Text>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.success, flexShrink: 0 }}>{tr("视觉")}</Text>
                                               </If>
                                               <If when={already()}>
-                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, flexShrink: 0 }}>已有</Text>
+                                                <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, flexShrink: 0 }}>{tr("已有")}</Text>
                                               </If>
                                             </View>
                                           );
@@ -2234,13 +2235,13 @@ export function ModelSettingsSection(props: {
 
                                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                                     <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>
-                                      已选 {selectedFetchCount()} 个（已有模型的自定义名称与能力会被保留）
+                                      {tr("已选 %{count} 个（已有模型的自定义名称与能力会被保留）", { count: selectedFetchCount() })}
                                     </Text>
                                     <Btn
                                       p={p}
                                       small
                                       tone="primary"
-                                      label={`导入所选 (${selectedFetchCount()})`}
+                                      label={tr("导入所选 (%{count})", { count: selectedFetchCount() })}
                                       disabled={selectedFetchCount() === 0}
                                       onPress={importSelectedRemoteModels}
                                     />
@@ -2268,18 +2269,18 @@ export function ModelSettingsSection(props: {
                                 ref={(el) => {
                                   newModelInputRef = el;
                                 }}
-                                accessibilityLabel="新模型 ID"
+                                accessibilityLabel={tr("新模型 ID")}
                                 value={newModelId()}
-                                placeholder="模型 ID（如 deepseek-reasoner）"
+                                placeholder={tr("模型 ID（如 deepseek-reasoner）")}
                                 submitBehavior="submit"
                                 onSubmit={addManualModel}
                                 onChange={({ value }) => newModelId.set(value)}
                                 style={{ ...inputStyle(p, true, 28), flex: 1 }}
                               />
                               <Input
-                                accessibilityLabel="新模型显示名称"
+                                accessibilityLabel={tr("新模型显示名称")}
                                 value={newModelName()}
-                                placeholder="显示名（可选）"
+                                placeholder={tr("显示名（可选）")}
                                 submitBehavior="submit"
                                 onSubmit={addManualModel}
                                 onChange={({ value }) => newModelName.set(value)}
@@ -2320,9 +2321,9 @@ export function ModelSettingsSection(props: {
                             >
                               <Icon icon={Search} size={12.5} style={{ color: p.mist }} />
                               <Input
-                                accessibilityLabel="筛选当前供应商模型"
+                                accessibilityLabel={tr("筛选当前供应商模型")}
                                 value={modelFilter()}
-                                placeholder="按名称或 ID 筛选模型…"
+                                placeholder={tr("按名称或 ID 筛选模型…")}
                                 onChange={({ value }) => modelFilter.set(value)}
                                 style={{
                                   flex: 1,
@@ -2358,7 +2359,7 @@ export function ModelSettingsSection(props: {
                                     }}
                                   >
                                     <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.graphite }}>
-                                      {cur().models.length === 0 ? "还没有配置模型" : "没有匹配的模型"}
+                                      {cur().models.length === 0 ? tr("还没有配置模型") : tr("没有匹配的模型")}
                                     </Text>
                                     <If when={cur().models.length === 0}>
                                       <View style={{ flexDirection: "row", gap: GAP.related }}>
@@ -2403,7 +2404,7 @@ export function ModelSettingsSection(props: {
                                     }}
                                   >
                                     <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                                      使用 pi 内置模型目录（{cur().discoveredModels.length} 个），可直接设为默认、测速，或点「自定义」覆写名称与参数
+                                      {tr("使用 pi 内置模型目录（%{count} 个），可直接设为默认、测速，或点「自定义」覆写名称与参数", { count: cur().discoveredModels.length })}
                                     </Text>
                                   </View>
                                   <Each of={cur().discoveredModels.slice(0, 24)} key={(m) => m.id}>
@@ -2442,7 +2443,7 @@ export function ModelSettingsSection(props: {
                                               </Text>
                                               <If when={isDef()}>
                                                 <View style={{ paddingHorizontal: SPACE.xs, borderRadius: 4, backgroundColor: p.brandSoft, flexShrink: 0 }}>
-                                                  <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>默认</Text>
+                                                  <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>{tr("默认")}</Text>
                                                 </View>
                                               </If>
                                               <If when={tState()?.status === "ok"}>
@@ -2452,7 +2453,7 @@ export function ModelSettingsSection(props: {
                                               </If>
                                               <If when={tState()?.status === "error"}>
                                                 <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.danger, numberOfLines: 1, flexShrink: 0 }}>
-                                                  × 失败
+                                                  {tr("× 失败")}
                                                 </Text>
                                               </If>
                                             </View>
@@ -2524,8 +2525,8 @@ export function ModelSettingsSection(props: {
                                     const parts: string[] = [];
                                     const cw = formatTokensCompact(m().contextWindow);
                                     const mt = formatTokensCompact(m().maxTokens);
-                                    if (cw) parts.push(`${cw} 上下文`);
-                                    if (mt) parts.push(`${mt} 输出`);
+                                    if (cw) parts.push(tr("%{tokens} 上下文", { tokens: cw }));
+                                    if (mt) parts.push(tr("%{tokens} 输出", { tokens: mt }));
                                     return parts.join(" · ");
                                   };
 
@@ -2572,7 +2573,7 @@ export function ModelSettingsSection(props: {
                                                 }}
                                               >
                                                 <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: p.brand }}>
-                                                  默认
+                                                  {tr("默认")}
                                                 </Text>
                                               </View>
                                             </If>
@@ -2632,8 +2633,8 @@ export function ModelSettingsSection(props: {
                                             role="button"
                                             focusable
                                             accessible
-                                            accessibilityLabel={`切换推理能力 ${m().id}`}
-                                            tooltip={tip(p, m().reasoning ? "支持思考推理（点击关闭）" : "不支持推理（点击开启）")}
+                                            accessibilityLabel={tr("切换推理能力 %{id}", { id: m().id })}
+                                            tooltip={tip(p, m().reasoning ? tr("支持思考推理（点击关闭）") : tr("不支持推理（点击开启）"))}
                                             onPress={() =>
                                               updateModel(m().id, (prev) => ({ ...prev, reasoning: !prev.reasoning,
                                                 defaultThinkingLevel: prev.reasoning && prev.defaultThinkingLevel ? null : prev.defaultThinkingLevel }))
@@ -2653,15 +2654,15 @@ export function ModelSettingsSection(props: {
                                           >
                                             <Icon icon={Brain} size={11} style={{ color: m().reasoning ? p.info : p.mist }} />
                                             <Text style={{ fontSize: 10.5, lineHeight: 14, color: m().reasoning ? p.info : p.mist }}>
-                                              推理
+                                              {tr("推理")}
                                             </Text>
                                           </View>
                                           <View
                                             role="button"
                                             focusable
                                             accessible
-                                            accessibilityLabel={`切换视觉能力 ${m().id}`}
-                                            tooltip={tip(p, hasVision() ? "支持图片输入（点击关闭）" : "纯文本模型（点击开启图片输入）")}
+                                            accessibilityLabel={tr("切换视觉能力 %{id}", { id: m().id })}
+                                            tooltip={tip(p, hasVision() ? tr("支持图片输入（点击关闭）") : tr("纯文本模型（点击开启图片输入）"))}
                                             onPress={() =>
                                               updateModel(m().id, (prev) => ({
                                                 ...prev,
@@ -2683,7 +2684,7 @@ export function ModelSettingsSection(props: {
                                           >
                                             <Icon icon={ImageIcon} size={11} style={{ color: hasVision() ? p.success : p.mist }} />
                                             <Text style={{ fontSize: 10.5, lineHeight: 14, color: hasVision() ? p.success : p.mist }}>
-                                              视觉
+                                              {tr("视觉")}
                                             </Text>
                                           </View>
                                         </View>
@@ -2694,8 +2695,8 @@ export function ModelSettingsSection(props: {
                                             role="button"
                                             focusable
                                             accessible
-                                            accessibilityLabel={`测试模型 ${m().id}`}
-                                            tooltip={tip(p, "发送真实探针测试该模型连通性")}
+                                            accessibilityLabel={tr("测试模型 %{id}", { id: m().id })}
+                                            tooltip={tip(p, tr("发送真实探针测试该模型连通性"))}
                                             onPress={() => {
                                               if (tState()?.status !== "running") void runModelTest(m().id, m());
                                             }}
@@ -2716,8 +2717,8 @@ export function ModelSettingsSection(props: {
                                             role="button"
                                             focusable
                                             accessible
-                                            accessibilityLabel={`设为默认模型 ${m().id}`}
-                                            tooltip={tip(p, isDef() ? "已是默认模型" : "设为默认模型")}
+                                            accessibilityLabel={tr("设为默认模型 %{id}", { id: m().id })}
+                                            tooltip={tip(p, isDef() ? tr("已是默认模型") : tr("设为默认模型"))}
                                             onPress={() => {
                                               if (!isDef()) void setDefaultModel(cur().id.trim(), m().id);
                                             }}
@@ -2740,8 +2741,8 @@ export function ModelSettingsSection(props: {
                                             role="button"
                                             focusable
                                             accessible
-                                            accessibilityLabel={`编辑模型 ${m().id}`}
-                                            tooltip={tip(p, "编辑显示名、容量与费率")}
+                                            accessibilityLabel={tr("编辑模型 %{id}", { id: m().id })}
+                                            tooltip={tip(p, tr("编辑显示名、容量与费率"))}
                                             onPress={() => editingModelId.set(isEditing() ? null : m().id)}
                                             style={{
                                               width: 26,
@@ -2759,8 +2760,8 @@ export function ModelSettingsSection(props: {
                                             role="button"
                                             focusable
                                             accessible
-                                            accessibilityLabel={`删除模型 ${m().id}`}
-                                            tooltip={tip(p, "从列表移除")}
+                                            accessibilityLabel={tr("删除模型 %{id}", { id: m().id })}
+                                            tooltip={tip(p, tr("从列表移除"))}
                                             onPress={() => removeModel(m().id)}
                                             style={{
                                               width: 26,
@@ -2812,11 +2813,11 @@ export function ModelSettingsSection(props: {
                                         >
                                           <View style={{ flexDirection: "row", gap: GAP.related }}>
                                             <View style={{ flex: 1, gap: GAP.tight }}>
-                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("显示名称")}</Text>
                                               <Input
-                                                accessibilityLabel="模型显示名称"
+                                                accessibilityLabel={tr("模型显示名称")}
                                                 value={m().name}
-                                                placeholder="留空则显示模型 ID"
+                                                placeholder={tr("留空则显示模型 ID")}
                                                 onChange={({ value }) =>
                                                   updateModel(m().id, (prev) => ({ ...prev, name: value }))
                                                 }
@@ -2824,11 +2825,11 @@ export function ModelSettingsSection(props: {
                                               />
                                             </View>
                                             <View style={{ flex: 1, gap: GAP.tight }}>
-                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>上下文窗口</Text>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("上下文窗口")}</Text>
                                               <Input
-                                                accessibilityLabel="上下文窗口"
+                                                accessibilityLabel={tr("上下文窗口")}
                                                 value={m().contextWindow ? String(m().contextWindow) : ""}
-                                                placeholder="如 128000 或 200k"
+                                                placeholder={tr("如 128000 或 200k")}
                                                 onChange={({ value }) =>
                                                   updateModel(m().id, (prev) => ({
                                                     ...prev,
@@ -2839,11 +2840,11 @@ export function ModelSettingsSection(props: {
                                               />
                                             </View>
                                             <View style={{ flex: 1, gap: GAP.tight }}>
-                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>最大输出</Text>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("最大输出")}</Text>
                                               <Input
-                                                accessibilityLabel="最大输出"
+                                                accessibilityLabel={tr("最大输出")}
                                                 value={m().maxTokens ? String(m().maxTokens) : ""}
-                                                placeholder="如 16384 或 64k"
+                                                placeholder={tr("如 16384 或 64k")}
                                                 onChange={({ value }) =>
                                                   updateModel(m().id, (prev) => ({
                                                     ...prev,
@@ -2863,7 +2864,7 @@ export function ModelSettingsSection(props: {
 
                                           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>协议覆盖：</Text>
+                                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("协议覆盖：")}</Text>
                                               {[
                                                 { id: "", label: "跟随供应商" },
                                                 ...API_PROTOCOLS.map((x) => ({ id: x.id, label: x.short })),
@@ -2874,7 +2875,7 @@ export function ModelSettingsSection(props: {
                                                     role="button"
                                                     focusable
                                                     accessible
-                                                    accessibilityLabel={`模型协议 ${opt.label}`}
+                                                    accessibilityLabel={tr("模型协议 %{label}", { label: tr(opt.label) })}
                                                     onPress={() => updateModel(m().id, (prev) => ({ ...prev, api: opt.id }))}
                                                     style={{
                                                       paddingHorizontal: SPACE.sm,
@@ -2886,7 +2887,7 @@ export function ModelSettingsSection(props: {
                                                     }}
                                                   >
                                                     <Text style={{ fontSize: 10.5, lineHeight: 14, color: active() ? p.inkStrong : p.graphite }}>
-                                                      {opt.label}
+                                                      {tr(opt.label)}
                                                     </Text>
                                                   </View>
                                                 );

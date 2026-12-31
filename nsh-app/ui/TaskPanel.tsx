@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { TaskDialog } from "./api";
@@ -13,13 +14,13 @@ function Action(props: {
 }) {
   const { p, primary } = props;
   return (
-    <View role="button" accessible focusable accessibilityLabel={props.label}
+    <View role="button" accessible focusable accessibilityLabel={tr(props.label)}
       onPress={() => { if (!props.disabled()) props.press(); }}
       style={{ minHeight: CONTROL.md, paddingHorizontal: SPACE.md, alignItems: "center", justifyContent: "center",
         borderRadius: RADIUS.control, backgroundColor: primary ? p.accent : p.paper, opacity: props.disabled() ? 0.5 : 1 }}
       hoverStyle={{ backgroundColor: primary ? p.charcoal : p.ash }} activeStyle={{ opacity: 0.8 }}>
       <Text style={{ fontSize: TYPE.control, lineHeight: 18, fontWeight: 500, color: primary ? p.paper : p.charcoal }}>
-        {props.label}
+        {tr(props.label)}
       </Text>
     </View>
   );
@@ -44,7 +45,7 @@ function Request(props: { wb: Workbench; p: Palette; request: TaskDialog }) {
   return (
     <View style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, alignSelf: "center", padding: SPACE.md,
       gap: GAP.related, borderRadius: RADIUS.panel, borderWidth: 1, borderColor: p.hairlineStrong, backgroundColor: p.paper }}>
-      <Text style={caption}>{request.kind === "plan" ? "计划确认 · 批准后将替换当前待办并开始执行" : "等待回答 · 请选择或填写答案"}</Text>
+      <Text style={caption}>{tr(request.kind === "plan" ? "计划确认 · 批准后将替换当前待办并开始执行" : "等待回答 · 请选择或填写答案")}</Text>
       <Scroll style={{ maxHeight: 200 }}>
         <If when={request.kind === "plan"}>
           {() => {
@@ -70,7 +71,7 @@ function Request(props: { wb: Workbench; p: Palette; request: TaskDialog }) {
             const q = question();
             return (
               <View style={{ gap: GAP.related, paddingBottom: SPACE.sm }}>
-                <Text style={heading}>{q.question}{q.multiple ? "（多选）" : ""}</Text>
+                <Text style={heading}>{q.question}{q.multiple ? tr("（多选）") : ""}</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                   <Each of={q.options} key={(option) => option}>
                     {(option) => {
@@ -94,14 +95,14 @@ function Request(props: { wb: Workbench; p: Palette; request: TaskDialog }) {
                     }}
                   </Each>
                 </View>
-                <Input accessibilityLabel={`回答问题 ${i() + 1}`} placeholder={q.options.length ? "其他答案…" : "填写答案…"}
+                <Input accessibilityLabel={tr('回答问题 %{number}', { number: i() + 1 })} placeholder={tr(q.options.length ? "其他答案…" : "填写答案…")}
                   value={custom()} onChange={({ value }) => {
                     if (value.trim() && !q.multiple) selected.set([]);
                     custom.set(value);
                   }}
                   style={{ height: CONTROL.md, borderWidth: 1, borderColor: p.hairline, borderRadius: RADIUS.control,
                     color: p.charcoal, paddingHorizontal: SPACE.sm, backgroundColor: p.paper, fontSize: TYPE.control }} />
-                <If when={custom().trim().length > 500}>{() => <Text style={{ ...caption, color: p.danger }}>答案不能超过 500 字</Text>}</If>
+                <If when={custom().trim().length > 500}>{() => <Text style={{ ...caption, color: p.danger }}>{tr('答案不能超过 500 字')}</Text>}</If>
               </View>
             );
           }}
@@ -129,7 +130,7 @@ export function TaskPanel(props: { wb: Workbench; p: Palette }) {
       <If when={wb.chat.planning() && !current().length}>
         {() => (
           <Text style={{ alignSelf: "center", fontSize: TYPE.caption, lineHeight: 20, color: p.graphite }}>
-            只读规划中 · 发送 /{planCommand()} off 退出
+            {tr('只读规划中 · 发送 /%{command} off 退出', { command: planCommand() })}
           </Text>
         )}
       </If>

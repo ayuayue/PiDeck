@@ -838,6 +838,7 @@ const fixturePrefs: AppSettings = {
   piWslDistro: "",
   piWslExecutablePath: "",
   theme: "bright-white",
+  language: "zh-CN",
   favoriteModels: [],
   defaultEditorId: "",
   editorOpenMode: "default",
@@ -1329,6 +1330,7 @@ const api: PideckApi = {
   },
   settingsGet: async () => fixtureSettings(),
   settingsUpdate: async (patch) => {
+    if (patch.language === "system" || patch.language === "zh-CN" || patch.language === "en") fixturePrefs.language = patch.language;
     if (typeof patch.defaultBackend === "string") fixturePrefs.defaultBackend = patch.defaultBackend;
     if (typeof patch.defaultAcpToolId === "string") fixturePrefs.defaultAcpToolId = patch.defaultAcpToolId;
     if (typeof patch.acpEnabled === "boolean") fixturePrefs.acpEnabled = patch.acpEnabled;

@@ -3,6 +3,9 @@ import { mount, Text, View } from "nsh";
 import { Timeline } from "../ui/Timeline";
 import { LIGHT } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
+import { applyLanguage } from "../ui/i18n";
+
+applyLanguage("zh-CN");
 import type { ToolBlock } from "../ui/api";
 
 const wb = createWorkbench();

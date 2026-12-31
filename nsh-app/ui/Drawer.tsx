@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { computed, effect, List, Scroll, signal, Text, View } from "nsh";
 import { isImageFilePath } from "./fileLinks";
 import { FilePreview } from "./FilePreview";
@@ -88,7 +89,7 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
         <View
           role="button"
           accessible
-          accessibilityLabel={`目录 ${value.name}`}
+          accessibilityLabel={tr('目录 %{name}', { name: value.name })}
           onPress={() => wb.toggleDir(value.path)}
           style={{
             height: 29,
@@ -139,7 +140,7 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
           {() => (
             <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: GAP.tight, paddingLeft: pad + GAP.block }}>
               <Spinner p={p} size={11} />
-              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>加载中…</Text>
+              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>{tr('加载中…')}</Text>
             </View>
           )}
         </If>
@@ -150,9 +151,9 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
     <View
       role="button"
       accessible
-      accessibilityLabel={`文件 ${value.name}`}
+      accessibilityLabel={tr('文件 %{name}', { name: value.name })}
       dragValue={{ projectId: wb.selectedProjectId(), filePath: value.path }}
-      tooltip={tip(p, `${value.path} · 拖到输入框引用`)}
+      tooltip={tip(p, tr('%{path} · 拖到输入框引用', { path: value.path }))}
       onPress={() => {
         if (wb.editors.openMode() === "builtin") {
           const root = wb.selectedProject()?.path ?? "";
@@ -300,11 +301,11 @@ function OpenWithEditorButton(props: {
     );
   };
 
-  const preferredName = () => wb.editors.preferredEditor()?.name ?? "系统默认";
+  const preferredName = () => wb.editors.preferredEditor()?.name ?? tr("系统默认");
   const mainTip = () =>
     wb.editors.openMode() === "ask"
-      ? `打开${props.kind === "directory" ? "项目" : "文件"}（每次打开时选择编辑器）`
-      : `用 ${preferredName()} 打开${props.kind === "directory" ? "项目" : "文件"}`;
+      ? tr(props.kind === 'directory' ? '打开项目（每次打开时选择编辑器）' : '打开文件（每次打开时选择编辑器）')
+      : tr(props.kind === 'directory' ? '用 %{editor} 打开项目' : '用 %{editor} 打开文件', { editor: preferredName() });
 
   return (
     <View
@@ -325,7 +326,7 @@ function OpenWithEditorButton(props: {
         role="button"
         focusable
         accessible
-        accessibilityLabel="以默认编辑器打开"
+        accessibilityLabel={tr("以默认编辑器打开")}
         tooltip={tip(p, mainTip())}
         onPress={openDefault}
         style={{
@@ -342,7 +343,7 @@ function OpenWithEditorButton(props: {
       >
         <Icon icon={ExternalLink} size={11.5} style={{ color: p.slate, flexShrink: 0 }} />
         <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.charcoal }}>
-          打开
+          {tr('打开')}
         </Text>
       </View>
       <View style={{ width: 1, height: 12, backgroundColor: p.hairlineStrong }} />
@@ -357,7 +358,7 @@ function OpenWithEditorButton(props: {
             role="button"
             focusable
             accessible
-            accessibilityLabel="选择编辑器打开"
+            accessibilityLabel={tr("选择编辑器打开")}
             tooltip={tip(p, "选择打开方式与默认编辑器")}
             style={{
               width: 20,
@@ -400,13 +401,13 @@ function OpenWithEditorButton(props: {
             paddingBottom: SPACE.xs,
           }}
         >
-          {props.kind === "directory" ? "用编辑器打开当前项目" : "用编辑器打开当前文件"}
+          {tr(props.kind === "directory" ? "用编辑器打开当前项目" : "用编辑器打开当前文件")}
         </Text>
         <If
           when={wb.editors.list().length > 0}
           else={
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
-              {wb.editors.loading() ? "正在检测本机编辑器…" : "未检测到外部编辑器"}
+              {tr(wb.editors.loading() ? "正在检测本机编辑器…" : "未检测到外部编辑器")}
             </Text>
           }
         >
@@ -440,26 +441,26 @@ function OpenWithEditorButton(props: {
             paddingBottom: SPACE.xs,
           }}
         >
-          打开偏好
+          {tr('打开偏好')}
         </Text>
         <OpenWithEditorMenuItem
           p={p}
           icon={Columns2}
-          label="在内置分屏编辑器中打开"
+          label={tr("在内置分屏编辑器中打开")}
           checked={wb.editors.openMode() === "builtin"}
           onSelect={() => void wb.setEditorOpenMode("builtin")}
         />
         <OpenWithEditorMenuItem
           p={p}
           icon={ExternalLink}
-          label="使用默认编辑器直接打开"
+          label={tr("使用默认编辑器直接打开")}
           checked={wb.editors.openMode() === "default"}
           onSelect={() => void wb.setEditorOpenMode("default")}
         />
         <OpenWithEditorMenuItem
           p={p}
           icon={ExternalLink}
-          label="每次打开时选择"
+          label={tr("每次打开时选择")}
           checked={wb.editors.openMode() === "ask"}
           onSelect={() => void wb.setEditorOpenMode("ask")}
         />
@@ -469,13 +470,13 @@ function OpenWithEditorButton(props: {
         <OpenWithEditorMenuItem
           p={p}
           icon={RefreshCw}
-          label="重新检测已安装编辑器"
+          label={tr("重新检测已安装编辑器")}
           onSelect={() => void wb.refreshEditors()}
         />
         <OpenWithEditorMenuItem
           p={p}
           icon={Settings}
-          label="默认编辑器设置…"
+          label={tr("默认编辑器设置…")}
           onSelect={() => {
             wb.settingsCategory.set("general");
             wb.settingsOpen.set(true);
@@ -513,7 +514,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
             >
               <Icon icon={FolderOpen} size={13} style={{ color: p.graphite, flexShrink: 0 }} />
               <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS, numberOfLines: 1 }} tooltip={tip(p, project()?.path ?? "")}>
-                {!project() ? "未归属项目" : project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在"}
+                {tr(!project() ? "未归属项目" : project()?.exists || project()?.kind === "chat" ? "项目文件" : "目录不存在")}
               </Text>
               <If when={!!project()?.path && (project()?.exists || project()?.kind === "chat")}>
                 {() => (
@@ -530,12 +531,12 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 role="button"
                 focusable
                 accessible
-                accessibilityLabel={wb.watch.enabled() ? "自动刷新已开启" : "自动刷新已关闭"}
-                tooltip={tip(p, wb.watch.enabled() ? "自动刷新已开启：每 3 秒检查项目文件、Git 与会话变化" : "自动刷新已关闭，点击开启")}
+                accessibilityLabel={tr(wb.watch.enabled() ? "自动刷新已开启" : "自动刷新已关闭")}
+                tooltip={tip(p, tr(wb.watch.enabled() ? "自动刷新已开启：每 3 秒检查项目文件、Git 与会话变化" : "自动刷新已关闭，点击开启"))}
                 onPress={() => {
                   const next = !wb.watch.enabled();
                   wb.watch.enabled.set(next);
-                  wb.showToast(next ? "已开启自动刷新" : "已关闭自动刷新");
+                  wb.showToast(tr(next ? "已开启自动刷新" : "已关闭自动刷新"));
                 }}
                 style={{
                   height: 22,
@@ -562,7 +563,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   }}
                 />
                 <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: wb.watch.enabled() ? p.slate : p.mist }}>
-                  {wb.watch.enabled() ? "自动" : "手动"}
+                  {tr(wb.watch.enabled() ? "自动" : "手动")}
                 </Text>
               </View>
               <IconButton
@@ -570,7 +571,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 icon={RefreshCw}
                 size={24}
                 iconSize={12}
-                tooltip="刷新文件树"
+                tooltip={tr("刷新文件树")}
                 onPress={() => wb.refreshFiles()}
               />
             </View>
@@ -605,7 +606,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                       {() => (
                         <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.md }}>
                           <Spinner p={p} size={13} />
-                          <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在读取目录…</Text>
+                          <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>{tr('正在读取目录…')}</Text>
                         </View>
                       )}
                     </If>
@@ -627,7 +628,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                     >
                       <Icon icon={FolderOpen} size={15} style={{ color: p.mist }} />
                     </View>
-                    <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>目录为空。</Text>
+                    <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>{tr('目录为空。')}</Text>
                   </View>
                 </If>
                 <If when={!project() || (project()?.exists === false && project()?.kind !== "chat")}>
@@ -645,10 +646,10 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                       <Icon icon={FolderOpen} size={15} style={{ color: p.mist }} />
                     </View>
                     <Text style={{ fontSize: 12, lineHeight: 18, fontWeight: 500, color: p.charcoal, textAlign: "center" }}>
-                      {!project() ? "未归属项目" : "目录不存在"}
+                      {tr(!project() ? "未归属项目" : "目录不存在")}
                     </Text>
                     <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.mist, textAlign: "center" }}>
-                      {!project() ? "所属项目已不在当前工作区，无法浏览文件。" : "项目目录不在本机，无法浏览文件。"}
+                      {tr(!project() ? "所属项目已不在当前工作区，无法浏览文件。" : "项目目录不在本机，无法浏览文件。")}
                     </Text>
                   </View>
                 </If>
@@ -677,7 +678,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 icon={ArrowLeft}
                 size={24}
                 iconSize={13}
-                tooltip="返回文件树"
+                tooltip={tr("返回文件树")}
                 onPress={() => wb.closePreview()}
               />
               <FileIconTile
@@ -697,7 +698,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
               </View>
               <If when={!!preview()?.truncated && !isImageFilePath(preview()?.name ?? "")}>
                 <Pill p={p} tone="warning">
-                  已截断
+                  {tr('已截断')}
                 </Pill>
               </If>
               <If when={!!previewPath()}>
@@ -707,8 +708,8 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                     icon={Columns2}
                     size={24}
                     iconSize={12.5}
-                    tooltip="在分屏编辑器中打开"
-                    accessibilityLabel="在分屏编辑器中打开当前预览文件"
+                    tooltip={tr("在分屏编辑器中打开")}
+                    accessibilityLabel={tr("在分屏编辑器中打开当前预览文件")}
                     onPress={() => {
                       const rel = previewPath();
                       if (!rel) return;
@@ -739,8 +740,8 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 icon={Copy}
                 size={24}
                 iconSize={12}
-                tooltip="复制文件路径"
-                accessibilityLabel="复制文件路径"
+                tooltip={tr("复制文件路径")}
+                accessibilityLabel={tr("复制文件路径")}
                 onPress={() =>
                   void wb.copyText(
                     joinProjectPath(project()?.path ?? "", previewPath() ?? ""),
@@ -769,7 +770,7 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                 {() => (
                   <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: GAP.related }}>
                     <Spinner p={p} />
-                    <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>正在读取文件…</Text>
+                    <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>{tr('正在读取文件…')}</Text>
                   </View>
                 )}
               </If>
@@ -789,7 +790,7 @@ function ChevronRight_(props: { size: number; color: string }) {
 }
 
 function terminalVisibleOutput(text: string): string {
-  return text.length > 60_000 ? `…（仅显示末尾 60000 字符）\n${text.slice(-60_000)}` : text;
+  return text.length > 60_000 ? tr('…（仅显示末尾 60000 字符）\n%{text}', { text: text.slice(-60_000) }) : text;
 }
 
 function TerminalTab(props: { wb: Workbench; p: Palette }) {
@@ -813,7 +814,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
     const tab = active();
     if (!tab) return;
     if (!tab.running) {
-      wb.showToast("终端进程已退出，请重启终端", "danger");
+      wb.showToast(tr("终端进程已退出，请重启终端"), "danger");
       return;
     }
     const text = wb.terminal.draft();
@@ -860,7 +861,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     role="button"
                     focusable
                     accessible
-                    accessibilityLabel={`终端标签 ${tab.title}`}
+                    accessibilityLabel={tr('终端标签 %{title}', { title: tab.title })}
                     onPress={() => wb.selectTerminal(tab.id)}
                     style={{
                       flex: 1,
@@ -899,7 +900,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     role="button"
                     focusable
                     accessible
-                    accessibilityLabel={`关闭终端 ${tab.title}`}
+                    accessibilityLabel={tr('关闭终端 %{title}', { title: tab.title })}
                     onPress={() => void wb.closeTerminal(tab.id)}
                     style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", flexShrink: 0 }}
                     hoverStyle={{ backgroundColor: p.ashHover }}
@@ -917,8 +918,8 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
           icon={Plus}
           size={22}
           iconSize={13}
-          tooltip="新建终端"
-          accessibilityLabel="新建终端"
+          tooltip={tr("新建终端")}
+          accessibilityLabel={tr("新建终端")}
           disabled={wb.terminal.loading()}
           onPress={() => void wb.newTerminal()}
         />
@@ -927,8 +928,8 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
           icon={ChevronDown}
           size={22}
           iconSize={11}
-          tooltip="选择终端类型"
-          accessibilityLabel="选择终端类型"
+          tooltip={tr("选择终端类型")}
+          accessibilityLabel={tr("选择终端类型")}
           active={wb.terminal.shellPickerOpen()}
           onPress={() => wb.toggleTerminalShellPicker()}
         />
@@ -954,7 +955,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     role="button"
                     focusable
                     accessible
-                    accessibilityLabel={`新建 ${shell.label} 终端`}
+                    accessibilityLabel={tr('新建 %{shell} 终端', { shell: shell.label })}
                     onPress={() => {
                       if (shell.available) void wb.newTerminal(shell.id);
                     }}
@@ -973,7 +974,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     <If when={!!shell.default}>
                       {() => (
                         <Pill p={p} tone="neutral">
-                          默认
+                          {tr('默认')}
                         </Pill>
                       )}
                     </If>
@@ -1027,13 +1028,13 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     <Icon icon={Terminal} size={16} style={{ color: p.graphite }} />
                   </View>
                   <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite, textAlign: "center" }}>
-                    当前项目还没有终端标签
+                    {tr('当前项目还没有终端标签')}
                   </Text>
                   <View
                     role="button"
                     focusable
                     accessible
-                    accessibilityLabel="打开第一个终端"
+                    accessibilityLabel={tr("打开第一个终端")}
                     onPress={() => void wb.newTerminal()}
                     style={{
                       paddingHorizontal: SPACE.sm,
@@ -1043,7 +1044,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     }}
                     hoverStyle={{ opacity: 0.86 }}
                   >
-                    <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.paper }}>新建终端</Text>
+                    <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.paper }}>{tr('新建终端')}</Text>
                   </View>
                 </>
               }
@@ -1051,7 +1052,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
               {() => (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                   <Spinner p={p} size={13} />
-                  <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>正在启动终端…</Text>
+                  <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>{tr('正在启动终端…')}</Text>
                 </View>
               )}
             </If>
@@ -1091,8 +1092,8 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                   icon={Eraser}
                   size={22}
                   iconSize={12}
-                  tooltip="清空终端输出"
-                  accessibilityLabel="清空终端输出"
+                  tooltip={tr("清空终端输出")}
+                  accessibilityLabel={tr("清空终端输出")}
                   onPress={() => wb.clearTerminal(tab().id)}
                 />
                 <If when={tab().running}>
@@ -1102,8 +1103,8 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                       icon={Square}
                       size={22}
                       iconSize={11}
-                      tooltip="停止终端进程"
-                      accessibilityLabel="停止终端进程"
+                      tooltip={tr("停止终端进程")}
+                      accessibilityLabel={tr("停止终端进程")}
                       onPress={() => void wb.stopTerminal(tab().id)}
                     />
                   )}
@@ -1113,8 +1114,8 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                   icon={RotateCcw}
                   size={22}
                   iconSize={12}
-                  tooltip="重启终端"
-                  accessibilityLabel="重启终端"
+                  tooltip={tr("重启终端")}
+                  accessibilityLabel={tr("重启终端")}
                   onPress={() => void wb.restartTerminal(tab().id)}
                 />
               </View>
@@ -1178,8 +1179,8 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                     onChange={({ value }) => wb.terminal.draft.set(value)}
                     onSubmit={() => submit()}
                     submitBehavior="submit"
-                    accessibilityLabel="终端命令输入"
-                    placeholder={tab().running ? "输入命令，Enter 执行" : "进程已退出，点击重启后继续输入"}
+                    accessibilityLabel={tr("终端命令输入")}
+                    placeholder={tr(tab().running ? "输入命令，Enter 执行" : "进程已退出，点击重启后继续输入")}
                     style={{
                       flex: 1,
                       minWidth: 0,
@@ -1242,7 +1243,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
       >
         <Tabs
           orientation="horizontal"
-          accessibilityLabel="抽屉标签"
+          accessibilityLabel={tr("抽屉标签")}
           indicatorStyle={{ height: 1.5, backgroundColor: p.inkStrong, bottom: 0, borderRadius: 999 }}
           style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "stretch", height: 48 }}
         >
@@ -1279,7 +1280,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
                         numberOfLines: 1,
                       }}
                     >
-                      {item().label}
+                      {tr(item().label)}
                     </Text>
                   </View>
                 </Tab>
@@ -1292,8 +1293,8 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
           icon={X}
           size={28}
           iconSize={14}
-          tooltip="关闭抽屉"
-          accessibilityLabel="关闭抽屉"
+          tooltip={tr("关闭抽屉")}
+          accessibilityLabel={tr("关闭抽屉")}
           onPress={() => wb.toggleDrawer()}
         />
       </View>

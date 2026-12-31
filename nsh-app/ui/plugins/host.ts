@@ -1,4 +1,5 @@
 import { computed, reduceMotion, setColorScheme, signal } from "nsh";
+import { tr } from "../i18n";
 import type { PideckApi, SettingsResponse } from "../api";
 import { DEFAULT_THEME, normalizeThemeId, type ThemeId } from "../theme";
 import { preference, registerPlugins, resolvePlugins, THEME_PLUGIN, type Channel, type PluginPrefs } from "./registry";
@@ -55,7 +56,7 @@ export function createPluginHost(api: Pick<PideckApi, "settingsUpdate">, report:
       } catch {
         if (prefs() === next) {
           apply(saved);
-          error.set("插件偏好保存失败，已恢复上次保存的配置");
+          error.set(tr("插件偏好保存失败，已恢复上次保存的配置"));
           report(error());
           break;
         }

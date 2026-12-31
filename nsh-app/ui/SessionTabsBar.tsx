@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { computed, signal, Scroll, Text, View } from "nsh";
 import { ContextMenu, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Icon } from "./icon";
@@ -47,7 +48,7 @@ function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: str
     >
       <View
         role="button" focusable accessible
-        accessibilityLabel={`标签 新会话 ${name()}`}
+        accessibilityLabel={tr('标签 新会话 %{name}', { name: name() })}
         onPress={() => wb.activateSessionTab(id)}
         style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 1, height: "100%" }}
       >
@@ -58,12 +59,12 @@ function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: str
           fontSize: 12.5, lineHeight: 16, fontWeight: active() ? 600 : 500, letterSpacing: -0.1,
           color: active() ? p.inkStrong : p.slate, fontFamily: FONT_SANS, numberOfLines: 1, flexShrink: 1,
         }}>
-          {active() ? wb.newSessionTitle() : `${name()} / 新会话`}
+          {active() ? wb.newSessionTitle() : tr('%{name} / 新会话', { name: name() })}
         </Text>
       </View>
       <View
-        role="button" focusable accessible accessibilityLabel="关闭新会话标签"
-        tooltip={tip(p, "关闭标签 (Ctrl+W)")}
+        role="button" focusable accessible accessibilityLabel={tr("关闭新会话标签")}
+        tooltip={tip(p, tr("关闭标签 (Ctrl+W)"))}
         onPress={() => wb.closeSessionTab(id)}
         style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: 0.72, ...EASE_OUT }}
         hoverStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
@@ -119,7 +120,7 @@ function TabMenuItem(props: {
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
         <Icon icon={props.icon} size={13} style={{ color: fg, flexShrink: 0 }} />
         <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 16, fontWeight: 500, color: fg, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-          {props.label}
+          {tr(props.label)}
         </Text>
       </View>
     </MenuItem>
@@ -139,7 +140,7 @@ function SessionMenuItems(props: { wb: Workbench; p: Palette; session: () => Ses
   };
   return (
     <>
-      <TabMenuItem p={p} icon={Pencil} label="重命名会话" onSelect={() => wb.openSessionDialog("rename", session())} />
+      <TabMenuItem p={p} icon={Pencil} label={tr("重命名会话")} onSelect={() => wb.openSessionDialog("rename", session())} />
       <TabMenuItem
         p={p}
         icon={CopyPlus}
@@ -155,8 +156,8 @@ function SessionMenuItems(props: { wb: Workbench; p: Palette; session: () => Ses
         onSelect={() => void wb.exportSession(session())}
       />
       <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
-      <TabMenuItem p={p} icon={Archive} label="归档会话" onSelect={() => void wb.archiveSession(session(), true)} />
-      <TabMenuItem p={p} icon={Trash2} label="删除会话" danger onSelect={() => wb.openSessionDialog("delete", session())} />
+      <TabMenuItem p={p} icon={Archive} label={tr("归档会话")} onSelect={() => void wb.archiveSession(session(), true)} />
+      <TabMenuItem p={p} icon={Trash2} label={tr("删除会话")} danger onSelect={() => wb.openSessionDialog("delete", session())} />
     </>
   );
 }
@@ -177,8 +178,8 @@ function SessionActions(props: { wb: Workbench; p: Palette; session: () => Sessi
   };
   const button = (icon: typeof Search, label: string, onPress?: () => void) => (
     <View
-      role="button" focusable accessible accessibilityLabel={label}
-      tooltip={tip(p, label)}
+      role="button" focusable accessible accessibilityLabel={tr(label)}
+      tooltip={tip(p, tr(label))}
       onPress={onPress}
       style={{ width: 26, height: 26, borderRadius: 6, alignItems: "center", justifyContent: "center", ...EASE_OUT }}
       hoverStyle={{ backgroundColor: p.ashHover }}
@@ -258,7 +259,7 @@ function SessionTabPill(props: {
     const pid = session()?.projectId;
     return pid ? wb.projects().find((item) => item.id === pid) ?? null : null;
   };
-  const title = () => session()?.title || "未命名会话";
+  const title = () => session()?.title || tr("未命名会话");
   const nonPiBackend = () => {
     const b = session()?.backend;
     return b && b !== "pi" ? b : "";
@@ -267,9 +268,9 @@ function SessionTabPill(props: {
     const parts = [title()];
     const projectName = owner()?.name;
     if (projectName) parts.push(projectName);
-    if (pinned()) parts.push("已固定");
-    if (preview()) parts.push("预览 · 双击保留标签");
-    if (hasDraft()) parts.push("有未发送草稿");
+    if (pinned()) parts.push(tr("已固定"));
+    if (preview()) parts.push(tr("预览 · 双击保留标签"));
+    if (hasDraft()) parts.push(tr("有未发送草稿"));
     return parts.join(" · ");
   };
   const indicator = () => {
@@ -350,8 +351,8 @@ function SessionTabPill(props: {
         role="button"
         focusable
         accessible
-        accessibilityLabel={`标签 ${title()}`}
-        accessibilityHint={preview() ? "预览标签，双击或右键选择保留标签" : undefined}
+        accessibilityLabel={tr('标签 %{title}', { title: title() })}
+        accessibilityHint={preview() ? tr("预览标签，双击或右键选择保留标签") : undefined}
         tooltip={tip(p, tooltipText())}
         onPress={(event) => {
           if (event.clickCount >= 2) wb.keepSessionTab(sessionId);
@@ -419,8 +420,8 @@ function SessionTabPill(props: {
             role="button"
             focusable
             accessible
-            accessibilityLabel={`关闭标签 ${title()}`}
-            tooltip={tip(p, "关闭标签 (Ctrl+W)")}
+            accessibilityLabel={tr('关闭标签 %{title}', { title: title() })}
+            tooltip={tip(p, tr("关闭标签 (Ctrl+W)"))}
             onPress={() => wb.closeSessionTab(sessionId)}
             style={{
               width: 18,
@@ -456,7 +457,7 @@ function SessionTabPill(props: {
       }}
     >
       <If when={preview()}>
-        {() => <TabMenuItem p={p} icon={Pin} label="保留标签" onSelect={() => wb.keepSessionTab(sessionId)} />}
+        {() => <TabMenuItem p={p} icon={Pin} label={tr("保留标签")} onSelect={() => wb.keepSessionTab(sessionId)} />}
       </If>
       <TabMenuItem
         p={p}
@@ -469,7 +470,7 @@ function SessionTabPill(props: {
           <TabMenuItem
             p={p}
             icon={X}
-            label="关闭标签"
+            label={tr("关闭标签")}
             onSelect={() => wb.closeSessionTab(sessionId)}
           />
         )}
@@ -477,7 +478,7 @@ function SessionTabPill(props: {
       <TabMenuItem
         p={p}
         icon={X}
-        label="关闭其他标签"
+        label={tr("关闭其他标签")}
         danger
         disabled={wb.sessionTabIds().length <= 1}
         onSelect={() => wb.closeOtherSessionTabs(sessionId)}
@@ -485,21 +486,21 @@ function SessionTabPill(props: {
       <TabMenuItem
         p={p}
         icon={X}
-        label="关闭非运行中标签"
+        label={tr("关闭非运行中标签")}
         disabled={wb.closableSessionTabIds("idle").length === 0}
         onSelect={() => wb.closeSessionTabsByState("idle")}
       />
       <TabMenuItem
         p={p}
         icon={X}
-        label="关闭未启动标签"
+        label={tr("关闭未启动标签")}
         disabled={wb.closableSessionTabIds("unstarted").length === 0}
         onSelect={() => wb.closeSessionTabsByState("unstarted")}
       />
       <TabMenuItem
         p={p}
         icon={X}
-        label="关闭全部标签"
+        label={tr("关闭全部标签")}
         danger
         onSelect={() => wb.closeAllSessionTabs()}
       />
@@ -536,8 +537,8 @@ function NewTabButton(props: { wb: Workbench; p: Palette }) {
       role="button"
       focusable
       accessible
-      accessibilityLabel="新建标签页"
-      tooltip={tip(p, "新建会话标签 (Ctrl+N)")}
+      accessibilityLabel={tr("新建标签页")}
+      tooltip={tip(p, tr("新建会话标签 (Ctrl+N)"))}
       onPress={onDirectPress}
       style={{
         width: 26,
@@ -586,7 +587,7 @@ function NewTabButton(props: { wb: Workbench; p: Palette }) {
                   <TabMenuItem
                     p={p}
                     icon={Sparkles}
-                    label={`在「${current.name}」新建会话`}
+                    label={tr('在「%{name}」新建会话', { name: current.name })}
                     onSelect={() => void wb.startNewSessionFor(current.id)}
                   />
                   <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
@@ -712,7 +713,7 @@ export function SessionTabsBar(props: {
                     numberOfLines: 1,
                   }}
                 >
-                  {project() ? "项目总览" : "PiDeck"}
+                  {project() ? tr("项目总览") : "PiDeck"}
                 </Text>
               </View>
             )}

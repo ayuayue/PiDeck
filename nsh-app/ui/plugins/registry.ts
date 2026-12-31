@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { DEFAULT_THEME, LAYOUT, MOTION, THEME_OPTIONS, paletteFor, type Palette, type ThemeId } from "../theme";
 
 export const THEME_PLUGIN = "pideck.theme";
@@ -104,6 +105,7 @@ function readChoice(value: unknown): Choice {
 export function registerPlugins(files?: PluginFiles) {
   const plugins = [...builtins];
   const errors = [...(files?.errors ?? [])];
+  const invalid: { id: string | null; index: number; message: string }[] = [];
   for (const [i, raw] of (files?.manifests ?? []).entries()) {
     const id = object(raw) && safeId(raw.id) ? raw.id : null;
     try {
@@ -116,10 +118,13 @@ export function registerPlugins(files?: PluginFiles) {
       if (new Set(choices.map((choice) => choice.id)).size !== choices.length) throw Error("选项标识重复");
       plugins.push({ id, name: raw.name, description: raw.description, builtin: false, choices });
     } catch (error) {
-      errors.push(`${id ?? `插件 ${i + 1}`}：${error instanceof Error ? error.message : "清单无效"}`);
+      invalid.push({ id, index: i + 1, message: error instanceof Error ? error.message : "清单无效" });
     }
   }
-  return { plugins, errors: [...new Set(errors)] };
+  return { plugins, get errors() {
+    return [...new Set([...errors, ...invalid.map(({ id, index, message }) =>
+      tr("%{plugin}：%{error}", { plugin: id ?? tr("插件 %{count}", { count: index }), error: tr(message) }))])];
+  } };
 }
 
 export function preference(plugin: Plugin, prefs: PluginPrefs) {

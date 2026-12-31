@@ -60,6 +60,9 @@ fn default_permission() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsFile {
+    /// UI language only; never changes agent prompts or session content.
+    #[serde(default = "default_language")]
+    pub language: String,
     #[serde(default = "default_version")]
     pub version: u32,
     #[serde(default = "default_backend")]
@@ -125,6 +128,10 @@ pub struct SettingsFile {
     /// 点击关闭主窗口时是否隐藏到系统托盘而非退出应用。
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
+}
+
+fn default_language() -> String {
+    "system".to_owned()
 }
 
 fn default_version() -> u32 {
@@ -218,6 +225,7 @@ pub fn normalize_favorite_models(items: Vec<String>) -> Vec<String> {
 impl Default for SettingsFile {
     fn default() -> Self {
         Self {
+            language: default_language(),
             version: default_version(),
             default_backend: "pi".to_owned(),
             default_acp_tool_id: String::new(),
@@ -622,6 +630,11 @@ pub fn remove_tool(state_dir: &Path, id: &str) -> Result<Value, String> {
 pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> {
     let _guard = SETTINGS_WRITE.lock().unwrap();
     let mut settings = load(state_dir);
+    if let Some(value) = payload.get("language") {
+        let language = value.as_str().filter(|s| matches!(*s, "system" | "zh-CN" | "en"))
+            .ok_or("Unsupported interface language")?;
+        settings.language = language.to_owned();
+    }
     if let Some(tool_id) = payload.get("defaultAcpToolId").and_then(Value::as_str) {
         if tool_id.is_empty() {
             settings.default_acp_tool_id.clear();
@@ -759,6 +772,7 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
     let acp_payload_value = tools_payload(&settings);
     json!({
         "settings": {
+            "language": settings.language,
             "version": settings.version,
             "defaultBackend": settings.default_backend,
             "defaultAcpToolId": settings.default_acp_tool_id,
@@ -817,6 +831,26 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn interface_language_is_validated_and_persisted() {
+        let dir = temp_state();
+        assert_eq!(load(&dir).language, "system");
+        for language in ["en", "zh-CN", "system"] {
+            let result = update_prefs(&dir, &json!({ "language": language })).unwrap();
+            assert_eq!(result["settings"]["language"], language);
+            assert_eq!(load(&dir).language, language);
+            assert_eq!(settings_payload(&dir, &dir)["settings"]["language"], language);
+        }
+        let before = fs::read(state_file(&dir)).unwrap();
+        for invalid in [json!("fr"), json!(null), json!(42)] {
+            assert!(update_prefs(&dir, &json!({ "language": invalid, "theme": "dark" })).is_err());
+            assert_eq!(fs::read(state_file(&dir)).unwrap(), before);
+        }
+        let legacy: SettingsFile = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(legacy.language, "system");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(windows)]

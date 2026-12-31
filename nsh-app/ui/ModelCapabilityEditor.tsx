@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { computed, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ModelConfigItem, ModelCostConfig, ModelInfo, ModelRates } from "./api";
@@ -30,18 +31,18 @@ export function serializeModel({ optionText, ...model }: ModelDraft): ModelConfi
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
       model[key] = value;
     } catch {
-      throw new Error(`${model.id} · ${copy.fields[key]} 必须是 JSON 对象`);
+      throw new Error(tr("%{model} · %{field} 必须是 JSON 对象", { model: model.id, field: tr(copy.fields[key]) }));
     }
   }
   const seen = new Set<number>();
   for (const tier of model.cost?.tiers ?? []) {
     const n = tier.inputTokensAbove;
-    if (!Number.isSafeInteger(n) || n <= 0 || seen.has(n)) throw new Error(`${model.id} · 阶梯阈值必须是互不重复的正整数`);
+    if (!Number.isSafeInteger(n) || n <= 0 || seen.has(n)) throw new Error(tr("%{model} · 阶梯阈值必须是互不重复的正整数", { model: model.id }));
     seen.add(n);
   }
   for (const rates of [model.cost, ...(model.cost?.tiers ?? [])]) {
     if (rates && Object.values(rates).some((n) => typeof n === "number" && (!Number.isFinite(n) || n < 0))) {
-      throw new Error(`${model.id} · 单价必须是非负数`);
+      throw new Error(tr("%{model} · 单价必须是非负数", { model: model.id }));
     }
   }
   return model;
@@ -82,13 +83,13 @@ export function ModelCapabilityEditor(props: {
     fontFamily: FONT_MONO, fontSize: TYPE.caption, height: CONTROL.sm, paddingHorizontal: SPACE.xs,
     borderRadius: RADIUS.xs, borderWidth: 1, borderColor: p.hairlineStrong, minWidth: 0,
   };
-  function chip(label: string, press: () => void, active = () => false, name = label) {
+  function chip(label: string, press: () => void, active = () => false, name = () => tr(label)) {
     return (
-      <View role="button" accessible focusable accessibilityLabel={name} onPress={press}
+      <View role="button" accessible focusable accessibilityLabel={name()} onPress={press}
         style={{ height: CONTROL.sm, justifyContent: "center", alignItems: "center", paddingHorizontal: SPACE.sm,
           borderRadius: RADIUS.control, backgroundColor: active() ? p.accentSoft : p.paper,
           borderWidth: 1, borderColor: active() ? p.accentBorder : p.hairline }} hoverStyle={{ backgroundColor: p.ashHover }}>
-        <Text style={{ ...caption, color: active() ? p.inkStrong : p.graphite, fontWeight: active() ? 600 : 450 }}>{label}</Text>
+        <Text style={{ ...caption, color: active() ? p.inkStrong : p.graphite, fontWeight: active() ? 600 : 450 }}>{tr(label)}</Text>
       </View>
     );
   }
@@ -97,13 +98,13 @@ export function ModelCapabilityEditor(props: {
   }
   function price(field: keyof typeof copy.rates, index?: () => number) {
     const value = () => index ? tiers()[index()]?.[field as keyof ModelRates] : m().cost?.[field];
-    const label = copy.rates[field];
+    const label = () => tr(copy.rates[field]);
     const editing = signal<string | null>(null);
     return (
       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-        <Text style={caption}>{label}</Text>
-        <Input accessibilityLabel={index ? `阶梯 ${index() + 1} ${label}` : `费率 ${label}`}
-          value={editing() ?? String(value() ?? "")} placeholder={field === "imageOutput" ? copy.rates.output : "0"} style={input}
+        <Text style={caption}>{label()}</Text>
+        <Input accessibilityLabel={index ? tr("阶梯 %{index} %{label}", { index: index() + 1, label: label() }) : tr("费率 %{label}", { label: label() })}
+          value={editing() ?? String(value() ?? "")} placeholder={field === "imageOutput" ? tr(copy.rates.output) : "0"} style={input}
           onBlur={() => editing.set(null)}
           onChange={({ value }) => {
             editing.set(value);
@@ -125,12 +126,12 @@ export function ModelCapabilityEditor(props: {
             {chip(copy.reference, () => referencesOpen.set(!referencesOpen()), referencesOpen)}
           </If>
         </View>
-        <If when={!!completionMessage()}><Text style={caption}>{completionMessage()}</Text></If>
+        <If when={!!completionMessage()}><Text style={caption}>{tr(completionMessage())}</Text></If>
         <If when={referencesOpen() && references().length > 0}>
-          <Text style={caption}>{copy.referenceHint}</Text>
+          <Text style={caption}>{tr(copy.referenceHint)}</Text>
           <Each of={references()} key={(ref) => `${ref.provider}/${ref.id}`}>
             {(ref) => (
-              <View role="button" accessible focusable accessibilityLabel={`${copy.reference} ${ref().provider}/${ref().id}`}
+              <View role="button" accessible focusable accessibilityLabel={tr("参考同系列容量 %{model}", { model: `${ref().provider}/${ref().id}` })}
                 onPress={() => update((prev) => ({ ...prev, contextWindow: prev.contextWindow ?? ref().contextWindow, maxTokens: prev.maxTokens ?? ref().maxTokens }))}
                 style={{ flexDirection: "row", gap: GAP.related, padding: SPACE.xs, borderRadius: RADIUS.xs }} hoverStyle={{ backgroundColor: p.ashHover }}>
                 <Text style={{ ...caption, flex: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{`${ref().provider}/${ref().id}`}</Text>
@@ -143,18 +144,18 @@ export function ModelCapabilityEditor(props: {
       <If when={!!m().reasoning && m().type === "chat"}>
         <View style={{ gap: GAP.related }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <Text style={title}>{`${copy.levels} · ${levels().join(" / ")}`}</Text>
+            <Text style={title}>{tr("思考档位 · %{levels}", { levels: levels().join(" / ") })}</Text>
             {chip(copy.reset, () => update((prev) => ({ ...prev, thinkingLevelMap: null, defaultThinkingLevel: null })))}
           </View>
-          <Text style={caption}>{copy.levelHint}</Text>
+          <Text style={caption}>{tr(copy.levelHint)}</Text>
           <View style={{ flexDirection: "row", gap: GAP.tight }}>
             {PI_LEVELS.map((level) => {
               const enabled = () => levels().includes(level);
               return (
                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                  {chip(level, () => update((prev) => editLevel(prev, level, enabled() ? null : level)), enabled, `${copy.levels} ${level}`)}
-                  <If when={enabled()} else={<View style={{ height: CONTROL.sm, justifyContent: "center", alignItems: "center" }}><Text style={caption}>{copy.hidden}</Text></View>}>
-                    <Input accessibilityLabel={`档位映射 ${level}`} placeholder={copy.auto} style={input}
+                  {chip(level, () => update((prev) => editLevel(prev, level, enabled() ? null : level)), enabled, () => tr("思考档位 %{level}", { level }))}
+                  <If when={enabled()} else={<View style={{ height: CONTROL.sm, justifyContent: "center", alignItems: "center" }}><Text style={caption}>{tr(copy.hidden)}</Text></View>}>
+                    <Input accessibilityLabel={tr("档位映射 %{level}", { level })} placeholder={tr(copy.auto)} style={input}
                       value={mappingDraft()?.level === level ? mappingDraft()!.text : m().thinkingLevelMap?.[level] ?? ""}
                       onBlur={() => mappingDraft.set(null)}
                       onChange={({ value }) => {
@@ -168,11 +169,11 @@ export function ModelCapabilityEditor(props: {
             })}
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.tight, alignItems: "center" }}>
-            <Text style={caption}>{copy.defaults}</Text>
+            <Text style={caption}>{tr(copy.defaults)}</Text>
             {chip(copy.inherit, () => update((prev) => ({ ...prev, defaultThinkingLevel: null })), () => !m().defaultThinkingLevel)}
             {PI_LEVELS.map((level) => (
               <If when={levels().includes(level)}>
-                {chip(level, () => update((prev) => ({ ...prev, defaultThinkingLevel: level })), () => m().defaultThinkingLevel === level, `${copy.defaults} ${level}`)}
+                {chip(level, () => update((prev) => ({ ...prev, defaultThinkingLevel: level })), () => m().defaultThinkingLevel === level, () => tr("模型默认 %{level}", { level }))}
               </If>
             ))}
           </View>
@@ -180,7 +181,7 @@ export function ModelCapabilityEditor(props: {
       </If>
       <View style={{ gap: GAP.related }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-          <Text style={title}>{copy.cost}</Text>
+          <Text style={title}>{tr(copy.cost)}</Text>
           <View style={{ flexDirection: "row", gap: GAP.related }}>
             <If when={!!m().cost}>{chip(copy.clear, () => update((prev) => ({ ...prev, cost: null })))}</If>
             {chip(copy.add, () => changeCost((cost) => {
@@ -193,13 +194,13 @@ export function ModelCapabilityEditor(props: {
           {rates.map((field) => price(field))}
           {price("imageOutput")}
         </View>
-        <If when={tiers().length > 0}><Text style={caption}>{copy.tierHint}</Text></If>
+        <If when={tiers().length > 0}><Text style={caption}>{tr(copy.tierHint)}</Text></If>
         <Each of={tiers()} key={(_, i) => String(i)}>
           {(tier, i) => (
             <View style={{ flexDirection: "row", gap: GAP.tight, alignItems: "flex-end" }}>
               <View style={{ flex: 1.25, minWidth: 0, gap: GAP.tight }}>
-                <Text style={caption}>{copy.threshold}</Text>
-                <Input accessibilityLabel={`阶梯 ${i() + 1} 阈值`} value={tier().inputTokensAbove ? String(tier().inputTokensAbove) : ""} placeholder="200000" style={input}
+                <Text style={caption}>{tr(copy.threshold)}</Text>
+                <Input accessibilityLabel={tr("阶梯 %{index} 阈值", { index: i() + 1 })} value={tier().inputTokensAbove ? String(tier().inputTokensAbove) : ""} placeholder="200000" style={input}
                   onChange={({ value }) => changeCost((cost) => ({ ...cost, tiers: cost.tiers?.map((t, n) => n === i() ? { ...t, inputTokensAbove: Number(value) } : t) }))} />
               </View>
               {rates.map((field) => price(field, i))}
@@ -211,11 +212,11 @@ export function ModelCapabilityEditor(props: {
       <View style={{ gap: GAP.related }}>
         <View style={{ flexDirection: "row" }}>{chip(copy.options, () => advanced.set(!advanced()), advanced)}</View>
         <If when={advanced()}>
-          <Text style={caption}>{copy.jsonHint}</Text>
+          <Text style={caption}>{tr(copy.jsonHint)}</Text>
           {options.map((key) => (
             <View style={{ gap: GAP.tight }}>
-              <Text style={caption}>{`${copy.fields[key]} · ${key}`}</Text>
-              <Input accessibilityLabel={copy.fields[key]} style={input} placeholder="{}"
+              <Text style={caption}>{`${tr(copy.fields[key])} · ${key}`}</Text>
+              <Input accessibilityLabel={tr(copy.fields[key])} style={input} placeholder="{}"
                 value={m().optionText?.[key] ?? (m()[key] ? JSON.stringify(m()[key]) : "")}
                 onChange={({ value }) => update((prev) => ({ ...prev, optionText: { ...prev.optionText, [key]: value } }))} />
             </View>

@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { dialogAnimation } from "./plugins/motion";
 import { Scroll, Text, View } from "nsh";
 import { Dialog } from "nsh/base";
@@ -77,7 +78,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
     <Dialog
       open={request() !== null}
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="选择打开方式"
+      accessibilityLabel={tr("选择打开方式")}
       onCancel={close}
       onOpenChange={({ open }) => {
         if (!open) close();
@@ -141,7 +142,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                       fontFamily: FONT_SANS,
                     }}
                   >
-                    选择打开方式
+                    {tr("选择打开方式")}
                   </Text>
                   <Text
                     tooltip={tip(p, targetSummary(req))}
@@ -161,8 +162,8 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                   icon={RefreshCw}
                   size={26}
                   iconSize={13}
-                  tooltip="重新检测编辑器"
-                  accessibilityLabel="重新检测编辑器"
+                  tooltip={tr("重新检测编辑器")}
+                  accessibilityLabel={tr("重新检测编辑器")}
                   onPress={() => void wb.refreshEditors()}
                 />
                 <IconButton
@@ -170,8 +171,8 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                   icon={X}
                   size={26}
                   iconSize={14}
-                  tooltip="关闭 (Esc)"
-                  accessibilityLabel="关闭编辑器选择器"
+                  tooltip={tr("关闭 (Esc)")}
+                  accessibilityLabel={tr("关闭编辑器选择器")}
                   onPress={close}
                 />
               </View>
@@ -184,7 +185,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                       role="button"
                       focusable
                       accessible
-                      accessibilityLabel="在内置分屏编辑器中打开"
+                      accessibilityLabel={tr("在内置分屏编辑器中打开")}
                       onPress={openInSplitEditor}
                       style={{
                         flexDirection: "row",
@@ -204,7 +205,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                       <Icon icon={Columns2} size={14} style={{ color: p.brand, flexShrink: 0 }} />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
-                          在内置分屏编辑器中打开
+                          {tr("在内置分屏编辑器中打开")}
                         </Text>
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
                           {req.target.relativePath || req.target.path}
@@ -218,7 +219,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                       role="button"
                       focusable
                       accessible
-                      accessibilityLabel="在右侧文件抽屉预览"
+                      accessibilityLabel={tr("在右侧文件抽屉预览")}
                       onPress={previewInDrawer}
                       style={{
                         flexDirection: "row",
@@ -238,7 +239,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                       <Icon icon={Eye} size={14} style={{ color: p.brand, flexShrink: 0 }} />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.inkStrong }}>
-                          在右侧文件抽屉中预览
+                          {tr("在右侧文件抽屉中预览")}
                         </Text>
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
                           {req.target.relativePath}
@@ -273,7 +274,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                             role="button"
                             focusable
                             accessible
-                            accessibilityLabel={`使用 ${editor.name} 打开`}
+                            accessibilityLabel={tr("使用 %{name} 打开", { name: editor.name })}
                             onPress={() => openWith(editor.id)}
                             style={{
                               flex: 1,
@@ -302,7 +303,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                                 </Text>
                                 <If when={isDefault()}>
                                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.brand, fontWeight: 500 }}>
-                                    默认
+                                    {tr("默认")}
                                   </Text>
                                 </If>
                               </View>
@@ -326,8 +327,8 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                             role="button"
                             focusable
                             accessible
-                            accessibilityLabel={`设为默认并用 ${editor.name} 打开`}
-                            tooltip={tip(p, "设为默认编辑器并以后直接打开")}
+                            accessibilityLabel={tr("设为默认并用 %{name} 打开", { name: editor.name })}
+                            tooltip={tip(p, tr("设为默认编辑器并以后直接打开"))}
                             onPress={() => openAndRemember(editor.id)}
                             style={{
                               height: 24,
@@ -344,7 +345,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                             hoverStyle={{ backgroundColor: p.ashHover, borderColor: p.hairlineBold }}
                           >
                             <Text style={{ fontSize: 11, lineHeight: 15, color: p.slate }}>
-                              始终使用
+                              {tr("始终使用")}
                             </Text>
                           </View>
                         </View>
@@ -354,7 +355,7 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
 
                   <If when={wb.editors.list().length === 0 && !wb.editors.loading()}>
                     <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist, textAlign: "center", paddingVertical: SPACE.lg }}>
-                      暂未检测到可用编辑器
+                      {tr("暂未检测到可用编辑器")}
                     </Text>
                   </If>
                 </View>
@@ -378,17 +379,17 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                   <Icon icon={Check} size={12} style={{ color: p.graphite }} />
                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                     {wb.editors.openMode() === "builtin"
-                      ? "当前：内置分屏编辑器"
+                      ? tr("当前：内置分屏编辑器")
                       : wb.editors.openMode() === "ask"
-                        ? "当前：每次打开时选择"
-                        : "当前：默认编辑器直接打开"}
+                        ? tr("当前：每次打开时选择")
+                        : tr("当前：默认编辑器直接打开")}
                   </Text>
                 </View>
                 <View
                   role="button"
                   focusable
                   accessible
-                  accessibilityLabel="切换打开方式偏好"
+                  accessibilityLabel={tr("切换打开方式偏好")}
                   onPress={() =>
                     void wb.setEditorOpenMode(
                       wb.editors.openMode() === "ask"
@@ -408,10 +409,10 @@ export function EditorPickerModal(props: { wb: Workbench; p: Palette }) {
                 >
                   <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, color: p.brand }}>
                     {wb.editors.openMode() === "ask"
-                      ? "改为分屏打开"
+                      ? tr("改为分屏打开")
                       : wb.editors.openMode() === "builtin"
-                        ? "改为外部直开"
-                        : "改为每次询问"}
+                        ? tr("改为外部直开")
+                        : tr("改为每次询问")}
                   </Text>
                 </View>
               </View>

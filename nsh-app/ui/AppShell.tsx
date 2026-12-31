@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { Image, keymap, signal, Text, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import markDark from "../assets/pideck-mark-dark.svg";
@@ -127,7 +128,7 @@ function TopSessionStatus(props: { wb: Workbench; p: Palette; scheme: "light" | 
                 color: fg(),
               }}
             >
-              {label()}
+              {tr(label())}
             </Text>
           </View>
         );
@@ -148,9 +149,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
   const view = wb.view;
   const crumb = () =>
     view() === "session"
-      ? `${project()?.name ?? "未归属项目"} / ${session()?.title ?? ""}`
+      ? `${project()?.name ?? tr("未归属项目")} / ${session()?.title ?? ""}`
       : view() === "new"
-        ? `${project()?.name ?? "未归属项目"} / ${wb.newSessionTitle()}`
+        ? `${project()?.name ?? tr("未归属项目")} / ${wb.newSessionTitle()}`
         : project()?.name ?? "PiDeck";
 
   // 应用级快捷键：即使焦点在 Composer 输入框里也生效。
@@ -237,8 +238,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         <View
           role="button"
           accessible
-          accessibilityLabel="回到项目总览"
-          tooltip={tip(p, "回到项目总览")}
+          accessibilityLabel={tr("回到项目总览")}
+          tooltip={tip(p, tr("回到项目总览"))}
           onPress={() => wb.goHome()}
           style={{
             height: CONTROL.sm,
@@ -300,8 +301,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         <View
           role="button"
           accessible
-          accessibilityLabel="打开命令面板"
-          tooltip={tip(p, "命令面板 (Ctrl+K)")}
+          accessibilityLabel={tr("打开命令面板")}
+          tooltip={tip(p, tr("命令面板 (Ctrl+K)"))}
           onPress={() => wb.paletteOpen.set(true)}
           style={{
             height: CONTROL.sm,
@@ -323,7 +324,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         >
           <Icon icon={Search} size={13} style={{ color: p.graphite, flexShrink: 0 }} />
           <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.slate, fontFamily: FONT_SANS }}>
-            命令
+            {tr('命令')}
           </Text>
           <Kbd p={p}>Ctrl K</Kbd>
         </View>
@@ -331,8 +332,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         <View
           role="button"
           accessible
-          accessibilityLabel={wb.editorPane.open() ? "关闭分屏编辑器" : "打开分屏编辑器"}
-          tooltip={tip(p, "分屏编辑器 (Ctrl+E)")}
+          accessibilityLabel={tr(wb.editorPane.open() ? "关闭分屏编辑器" : "打开分屏编辑器")}
+          tooltip={tip(p, tr("分屏编辑器 (Ctrl+E)"))}
           onPress={() => wb.toggleEditorPane()}
           style={{
             height: CONTROL.sm,
@@ -362,8 +363,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         <View
           role="button"
           accessible
-          accessibilityLabel={wb.drawerOpen() ? "关闭右侧抽屉" : "打开右侧抽屉"}
-          tooltip={tip(p, "上下文 / 文件 / Git / 终端 (Ctrl+B)")}
+          accessibilityLabel={tr(wb.drawerOpen() ? "关闭右侧抽屉" : "打开右侧抽屉")}
+          tooltip={tip(p, tr("上下文 / 文件 / Git / 终端 (Ctrl+B)"))}
           onPress={() => wb.toggleDrawer()}
           style={{
             width: CONTROL.sm,
@@ -389,7 +390,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         <ResizablePanelGroup
           axis="horizontal"
           handleStyle={{ backgroundColor: p.hairline }}
-          handleAccessibilityLabel="调整面板宽度"
+          handleAccessibilityLabel={tr("调整面板宽度")}
           style={{ flex: 1, width: "100%", height: "100%" }}
         >
           <ResizablePanel

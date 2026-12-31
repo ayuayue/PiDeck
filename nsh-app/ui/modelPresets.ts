@@ -1,5 +1,6 @@
 import type { ModelConfigItem, ModelCostConfig, ModelInfo, ThinkingLevelMap } from "./api";
 import { PI_LEVELS } from "./modelThinking";
+import { tr } from "./i18n";
 
 export type ProviderCategory = "vendor" | "relay" | "local";
 
@@ -285,13 +286,13 @@ export function findProviderPreset(id: string): ProviderPreset | undefined {
 
 export function providerDisplayName(id: string): string {
   const preset = findProviderPreset(id);
-  return preset ? preset.name : id;
+  return preset ? tr(preset.name) : id;
 }
 
 export function apiProtocolShort(api: string): string {
   const found = API_PROTOCOLS.find((p) => p.id === api);
   if (found) return found.short;
-  return api ? api : "自动";
+  return api ? api : tr("自动");
 }
 
 export function formatTokensCompact(value?: number | null): string {
@@ -655,16 +656,16 @@ export async function fetchProviderRemoteModels(
 ): Promise<FetchRemoteModelsResult> {
   const base = trimTrailingSlash(input.baseUrl);
   if (!base || !/^https?:\/\//i.test(base)) {
-    throw new Error("请先填写有效的接口地址（需以 http:// 或 https:// 开头）");
+    throw new Error(tr("请先填写有效的接口地址（需以 http:// 或 https:// 开头）"));
   }
   const api = (input.api ?? "").trim();
   const rawKey = input.apiKeyMode === "env" ? "" : (input.apiKey ?? "").trim();
   const candidates = buildModelsCandidates(base, api);
   if (candidates.length === 0) {
-    throw new Error("无法构造模型列表接口地址");
+    throw new Error(tr("无法构造模型列表接口地址"));
   }
 
-  let lastError = "拉取模型列表失败";
+  let lastError = tr("拉取模型列表失败");
   const timeoutMs = input.timeoutMs ?? 15_000;
 
   for (const candidate of candidates) {
@@ -690,6 +691,7 @@ export async function fetchProviderRemoteModels(
 
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+    let authenticationFailure = false;
     try {
       const res = await fetchImpl(url, {
         method: "GET",
@@ -700,15 +702,16 @@ export async function fetchProviderRemoteModels(
         const text = await res.text().catch(() => "");
         const detail = text.trim().slice(0, 140);
         if (res.status === 401 || res.status === 403) {
-          throw new Error(`鉴权失败（HTTP ${res.status}），请检查 API Key 是否正确${detail ? `：${detail}` : ""}`);
+          authenticationFailure = true;
+          throw new Error(tr("鉴权失败（HTTP %{status}），请检查 API Key 是否正确%{detail}", { status: res.status, detail: detail ? `: ${detail}` : "" }));
         }
-        lastError = `接口返回 HTTP ${res.status}${detail ? `：${detail}` : ""}`;
+        lastError = tr("接口返回 HTTP %{status}%{detail}", { status: res.status, detail: detail ? `: ${detail}` : "" });
         continue;
       }
       const json = await res.json();
       const models = parseModelsEndpointResponse(json, api, input.provider, input.references);
       if (models.length === 0) {
-        lastError = "接口连接成功，但未返回任何模型条目";
+        lastError = tr("接口连接成功，但未返回任何模型条目");
         continue;
       }
       return {
@@ -718,9 +721,9 @@ export async function fetchProviderRemoteModels(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("鉴权失败")) throw err;
+      if (authenticationFailure) throw err;
       if (msg.toLowerCase().includes("abort")) {
-        lastError = "请求超时，请检查网络或接口地址";
+        lastError = tr("请求超时，请检查网络或接口地址");
       } else {
         lastError = msg;
       }

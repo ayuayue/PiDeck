@@ -6,6 +6,7 @@
  * 社论衬线展示标题 + 清晰系统正文。
  */
 
+import { tr } from "./i18n";
 import geistBold from "../assets/fonts/Geist-Bold.woff2";
 import geistMedium from "../assets/fonts/Geist-Medium.woff2";
 import geistRegular from "../assets/fonts/Geist-Regular.woff2";
@@ -380,10 +381,10 @@ export function relTime(ts: number, now = Date.now()): string {
   if (!ts) return "—";
   const ms = ts < 10_000_000_000 ? ts * 1000 : ts;
   const diff = Math.max(0, now - ms);
-  if (diff < 45_000) return "刚刚";
-  if (diff < 3_600_000) return `${Math.max(1, Math.floor(diff / 60_000))} 分钟前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
+  if (diff < 45_000) return tr("刚刚");
+  if (diff < 3_600_000) return tr("%{count} 分钟前", { count: Math.max(1, Math.floor(diff / 60_000)) });
+  if (diff < 86_400_000) return tr("%{count} 小时前", { count: Math.floor(diff / 3_600_000) });
+  if (diff < 7 * 86_400_000) return tr("%{count} 天前", { count: Math.floor(diff / 86_400_000) });
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { Animated, cleanup, computed, createAnimatedValue, Easing, effect, keymap, linkedSignal, List, Scroll, signal, Text, View } from "nsh";
 import { Input, Popover } from "nsh/base";
 import type { InputRef } from "nsh";
@@ -76,16 +77,16 @@ function detectTrigger(text: string, rawCaret: number): Trigger | null {
 function commandSourceLabel(source: string): string {
   switch (source) {
     case "builtin":
-      return "内置";
+      return tr("内置");
     case "prompt":
-      return "提示词";
+      return tr("提示词");
     case "skill":
-      return "技能";
+      return tr("技能");
     case "extension":
     case "command":
-      return "扩展";
+      return tr("扩展");
     default:
-      return source || "命令";
+      return source || tr("命令");
   }
 }
 
@@ -104,8 +105,8 @@ function ComposerGitBranch(props: { wb: Workbench; p: Palette }) {
   const busy = () => wb.git.actionBusy() !== "";
   const tooltipText = () => {
     const count = dirtyCount();
-    const state = count > 0 ? `${count} 项未提交改动` : "工作区干净";
-    return `Git 分支：${branchName()} · ${state}（点击切换分支或打开 Git 面板）`;
+    const state = count > 0 ? tr('%{count} 项未提交改动', { count }) : tr("工作区干净");
+    return tr('Git 分支：%{branch} · %{state}（点击切换分支或打开 Git 面板）', { branch: branchName(), state });
   };
   const openGitDrawer = () => {
     open.set(false);
@@ -145,7 +146,7 @@ function ComposerGitBranch(props: { wb: Workbench; p: Palette }) {
               testID="composer-git-branch"
               role="button"
               accessible
-              accessibilityLabel="查看或切换 Git 分支"
+              accessibilityLabel={tr("查看或切换 Git 分支")}
               tooltip={tip(p, tooltipText())}
               style={{
                 height: 24,
@@ -231,12 +232,12 @@ function ComposerGitBranch(props: { wb: Workbench; p: Palette }) {
                   }}
                 >
                   <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, color: p.graphite, fontFamily: FONT_SANS }}>
-                    Git 分支
+                    {tr('Git 分支')}
                   </Text>
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel="打开 Git 面板"
+                    accessibilityLabel={tr("打开 Git 面板")}
                     onPress={openGitDrawer}
                     style={{
                       paddingHorizontal: SPACE.xs,
@@ -248,7 +249,7 @@ function ComposerGitBranch(props: { wb: Workbench; p: Palette }) {
                     activeStyle={{ backgroundColor: p.ashActive }}
                   >
                     <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 500, color: p.brand, fontFamily: FONT_SANS }}>
-                      打开 Git 面板
+                      {tr('打开 Git 面板')}
                     </Text>
                   </View>
                 </View>
@@ -258,7 +259,7 @@ function ComposerGitBranch(props: { wb: Workbench; p: Palette }) {
                   else={
                     <View style={{ paddingHorizontal: SPACE.md, paddingVertical: SPACE.md }}>
                       <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>
-                        当前分支：{branchName()}
+                        {tr('当前分支：%{branch}', { branch: branchName() })}
                       </Text>
                     </View>
                   }
@@ -274,7 +275,7 @@ function ComposerGitBranch(props: { wb: Workbench; p: Palette }) {
                               <View
                                 role="button"
                                 accessible
-                                accessibilityLabel={`快捷切换分支 ${name()}`}
+                                accessibilityLabel={tr('快捷切换分支 %{name}', { name: name() })}
                                 onPress={() => {
                                   if (busy()) return;
                                   open.set(false);
@@ -437,7 +438,7 @@ export function Composer(props: {
   const ready = () => !savingPaste() && !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
   const running = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.compacting();
   const canQueue = () => running() && !wb.chat.stopping() && !wb.chat.permission();
-  const interruptLabel = () => wb.usesAcp() ? "打断并发送" : "下次调用";
+  const interruptLabel = () => tr(wb.usesAcp() ? "打断并发送" : "下次调用");
   const sendBlocked = () => running() || wb.chat.stopping() || wb.chat.permission() !== null;
   const submit = () => {
     if (props.disabled || !ready() || (sendBlocked() && !canQueue())) return;
@@ -464,9 +465,10 @@ export function Composer(props: {
   const hasAcpModel = () => wb.chat.models().length > 0 || !!wb.chat.model() || !!wb.selectedSession()?.model;
   const hasAnyAcpPreset = () => hasAcpModel() || hasThinking() || acpExtras().length > 0;
   const placeholder = () => {
-    if (props.disabled) return "该会话不可续聊，请在当前项目新建会话";
-    if (wb.view() === "session") return `给 ${backend()} 发指令…（/ 命令 · @ 引用文件 · Enter 发送）`;
-    return `${project() ? `在 ${project()?.name} 里` : ""}给 ${backend()} 发指令…（/ 命令 · @ 引用文件）`;
+    if (props.disabled) return tr("该会话不可续聊，请在当前项目新建会话");
+    if (wb.view() === "session") return tr('给 %{backend} 发指令…（/ 命令 · @ 引用文件 · Enter 发送）', { backend: backend() });
+    return project() ? tr('在 %{project} 里给 %{backend} 发指令…（/ 命令 · @ 引用文件）', { project: project()?.name ?? '', backend: backend() })
+      : tr('给 %{backend} 发指令…（/ 命令 · @ 引用文件）', { backend: backend() });
   };
 
   // ---------- `/` 命令与 `@` 文件引用建议 ----------
@@ -498,9 +500,9 @@ export function Composer(props: {
     const query = current.query.trim().toLowerCase();
     const seen = new Set<string>();
     const all = [
-      { name: "new", description: "新建会话，回到空白输入", source: "builtin" },
-      { name: "compact", description: "压缩当前会话上下文，可附带重点说明", source: "builtin" },
-      { name: "goal", description: "开启或管理目标模式（支持 pause / resume / restart / done / clear）", source: "builtin" },
+      { name: "new", description: tr("新建会话，回到空白输入"), source: "builtin" },
+      { name: "compact", description: tr("压缩当前会话上下文，可附带重点说明"), source: "builtin" },
+      { name: "goal", description: tr("开启或管理目标模式（支持 pause / resume / restart / done / clear）"), source: "builtin" },
       ...wb.chat.commands().map((command) => ({
         name: command.name,
         description: command.description || "",
@@ -553,7 +555,7 @@ export function Composer(props: {
           name: command.name,
           path: "",
           label: `/${command.name}`,
-          subText: command.description || "直接发送斜杠命令",
+          subText: command.description || tr("直接发送斜杠命令"),
           badge: slashSourceLabel(command),
         }))
       : fileItems().map((file) => ({
@@ -562,8 +564,8 @@ export function Composer(props: {
           name: file.name,
           path: file.path,
           label: file.name,
-          subText: file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "项目根目录",
-          badge: "文件",
+          subText: file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : tr("项目根目录"),
+          badge: tr("文件"),
         })),
   );
 
@@ -644,7 +646,7 @@ export function Composer(props: {
 
   async function pasteText(text: string) {
     if (text.length < PASTE_FILE_MIN_CHARS) return insertPaste(text);
-    if (savingPaste()) return wb.showToast("正在保存粘贴内容，请稍后再试");
+    if (savingPaste()) return wb.showToast(tr("正在保存粘贴内容，请稍后再试"));
     const pending = {};
     const draft = inputText();
     const start = selectionStart;
@@ -659,9 +661,9 @@ export function Composer(props: {
     if (disposed || savingPaste() !== pending) return;
     savingPaste.set(null);
     if (props.disabled || draft !== inputText() || start !== selectionStart || end !== caret()) {
-      return wb.showToast("输入位置已改变，请重新粘贴");
+      return wb.showToast(tr("输入位置已改变，请重新粘贴"));
     }
-    if (!name) wb.showToast("保存文件失败，已直接粘贴原文");
+    if (!name) wb.showToast(tr("保存文件失败，已直接粘贴原文"));
     insertPaste(name ? referenceText(draft, start, end, [name]) : text);
   }
 
@@ -672,7 +674,7 @@ export function Composer(props: {
 
   async function attach(sources?: ImageSource[]) {
     if (props.disabled) return;
-    if (reading()) return wb.showToast("正在读取图片，请稍后再添加");
+    if (reading()) return wb.showToast(tr("正在读取图片，请稍后再添加"));
     const request = wb.beginImageRead();
     const activeRead = () => !disposed && reading() === request;
     reading.set(request);
@@ -698,7 +700,7 @@ export function Composer(props: {
     const root = project()?.path ?? "";
     const paths = uris.map((uri) => projectFilePath(root, uri)).filter((path): path is string => !!path);
     insertFiles([...new Set(paths)]);
-    if (paths.length < uris.length) wb.showToast("已跳过项目外或无法识别的路径，请选择当前项目中的文件");
+    if (paths.length < uris.length) wb.showToast(tr("已跳过项目外或无法识别的路径，请选择当前项目中的文件"));
   }
 
   function drawerPath(value: unknown): string | null {
@@ -778,7 +780,7 @@ export function Composer(props: {
                 icon={X}
                 size={22}
                 iconSize={12}
-                tooltip="关闭"
+                tooltip={tr("关闭")}
                 onPress={() => wb.chat.error.set("")}
               />
             </View>
@@ -790,12 +792,12 @@ export function Composer(props: {
             <View style={{ gap: GAP.tight, paddingHorizontal: SPACE.md }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                 <Text style={{ fontSize: 12, color: p.graphite }}>
-                  {wb.queuePaused() ? "排队已暂停" : "下轮发送"} · {wb.queued().length}
+                  {tr(wb.queuePaused() ? "排队已暂停" : "下轮发送")} · {wb.queued().length}
                 </Text>
                 <If when={wb.queuePaused() && !sendBlocked() && !props.disabled && wb.queued()[0]?.editingText === undefined && !wb.queued().some((row) => row.submitting)}>
                   {() => (
-                    <View role="button" accessible accessibilityLabel="继续发送" onPress={() => void wb.resumeQueue()}>
-                      <Text style={{ fontSize: 12, color: p.brand }}>继续发送</Text>
+                    <View role="button" accessible accessibilityLabel={tr("继续发送")} onPress={() => void wb.resumeQueue()}>
+                      <Text style={{ fontSize: 12, color: p.brand }}>{tr('继续发送')}</Text>
                     </View>
                   )}
                 </If>
@@ -814,9 +816,9 @@ export function Composer(props: {
                             style={{ flex: 1, height: CONTROL.sm, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs,
                               fontSize: TYPE.control, color: p.ink, backgroundColor: p.paper, borderRadius: RADIUS.control,
                               borderWidth: 1, borderColor: p.hairlineStrong }} />
-                          <IconButton p={p} icon={Check} tooltip="保存修改" accessibilityLabel={"保存排队消息 " + (index() + 1)}
+                          <IconButton p={p} icon={Check} tooltip={tr("保存修改")} accessibilityLabel={tr('保存排队消息 %{number}', { number: index() + 1 })}
                             onPress={() => wb.saveQueued(item().id)} />
-                          <IconButton p={p} icon={X} tooltip="放弃修改" accessibilityLabel={"放弃修改 " + (index() + 1)}
+                          <IconButton p={p} icon={X} tooltip={tr("放弃修改")} accessibilityLabel={tr('放弃修改 %{number}', { number: index() + 1 })}
                             onPress={() => wb.editQueued(item().id, undefined)} />
                         </View>
                       )}
@@ -825,25 +827,25 @@ export function Composer(props: {
                       {() => (
                         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                           <Text style={{ flex: 1, fontSize: TYPE.caption, color: p.charcoal, numberOfLines: 1 }}>
-                            {(item().images.length ? item().images.length + " 张图片" + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
+                            {(item().images.length ? tr('%{count} 张图片', { count: item().images.length }) + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
                           </Text>
                           <If when={!!item().submitting}>
-                            <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{wb.usesAcp() ? "等待停止…" : "提交中…"}</Text>
+                            <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(wb.usesAcp() ? "等待停止…" : "提交中…")}</Text>
                           </If>
                           <If when={!props.disabled && wb.canInterruptQueue()}>
                             {() => (
                               <View role="button" accessible accessibilityLabel={interruptLabel() + " " + (index() + 1)}
-                                tooltip={tip(p, wb.usesAcp() ? "停止当前回复后优先发送这条消息" : "立即交给 pi，在下次模型调用前插入")}
+                                tooltip={tip(p, tr(wb.usesAcp() ? "停止当前回复后优先发送这条消息" : "立即交给 pi，在下次模型调用前插入"))}
                                 onPress={() => void wb.interruptQueued(item().id)} hoverStyle={{ backgroundColor: p.ashHover }}
                                 style={{ height: CONTROL.sm, justifyContent: "center", paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}>
                                 <Text style={{ fontSize: TYPE.caption, color: p.brand }}>{interruptLabel()}</Text>
                               </View>
                             )}
                           </If>
-                          <IconButton p={p} icon={Pencil} tooltip="编辑消息" disabled={!!item().submitting}
-                            accessibilityLabel={"编辑排队消息 " + (index() + 1)} onPress={() => wb.editQueued(item().id, item().text)} />
-                          <IconButton p={p} icon={X} tooltip="撤回消息" disabled={!!item().submitting}
-                            accessibilityLabel={"取消排队 " + (index() + 1)} onPress={() => wb.cancelQueued(item().id)} />
+                          <IconButton p={p} icon={Pencil} tooltip={tr("编辑消息")} disabled={!!item().submitting}
+                            accessibilityLabel={tr('编辑排队消息 %{number}', { number: index() + 1 })} onPress={() => wb.editQueued(item().id, item().text)} />
+                          <IconButton p={p} icon={X} tooltip={tr("撤回消息")} disabled={!!item().submitting}
+                            accessibilityLabel={tr('取消排队 %{number}', { number: index() + 1 })} onPress={() => wb.cancelQueued(item().id)} />
                         </View>
                       )}
                     </If>
@@ -854,7 +856,7 @@ export function Composer(props: {
           )}
         </If>
         <If when={!!recall()}>
-          {() => <Text style={{ fontSize: 12, color: p.graphite }}>输入历史 · Alt ↑ / ↓ 浏览 · Esc 返回草稿</Text>}
+          {() => <Text style={{ fontSize: 12, color: p.graphite }}>{tr('输入历史 · Alt ↑ / ↓ 浏览 · Esc 返回草稿')}</Text>}
         </If>
 
         {/* 目标模式进度与控制条 */}
@@ -879,7 +881,7 @@ export function Composer(props: {
             if (props.disabled) return;
             if (uris.length) insertLocalFiles(uris);
             else if (links.length) inputRef?.insertText(links.join(" "));
-            else if (files.some((entry) => !entry.file)) wb.showToast("图片过大，未添加");
+            else if (files.some((entry) => !entry.file)) wb.showToast(tr("图片过大，未添加"));
             else if (files.length) void attach(files.map((entry) => entry.file!));
           }}
           style={{
@@ -934,7 +936,7 @@ export function Composer(props: {
                   }}
                 >
                   <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.3, color: p.graphite }}>
-                    {slashOpen() ? "斜杠命令" : "引用文件"}
+                    {tr(slashOpen() ? "斜杠命令" : "引用文件")}
                   </Text>
                   <If when={!slashOpen() && !!project()}>
                     {() => (
@@ -946,8 +948,8 @@ export function Composer(props: {
                   <View style={{ flex: 1 }} />
                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
                     {!slashOpen() && fileLoading() && entryCount() === 0
-                      ? "正在搜索…"
-                      : !entryCount() ? "Esc 关闭" : `${entryCount()} 项 · ↑↓ 选择 · Enter 确认 · Esc 关闭`}
+                      ? tr("正在搜索…")
+                      : !entryCount() ? tr("Esc 关闭") : tr('%{count} 项 · ↑↓ 选择 · Enter 确认 · Esc 关闭', { count: entryCount() })}
                   </Text>
                 </View>
 
@@ -955,11 +957,11 @@ export function Composer(props: {
                   {() => (
                     <View style={{ paddingVertical: SPACE.lg, alignItems: "center" }}>
                       <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>
-                        {slashOpen()
+                        {tr(slashOpen()
                           ? "没有匹配的命令，直接发送会作为普通消息"
                           : fileLoading()
                             ? "正在搜索项目文件…"
-                            : fileResult()?.failed ? "文件搜索失败，请重新输入关键词" : "没有匹配的文件"}
+                            : fileResult()?.failed ? "文件搜索失败，请重新输入关键词" : "没有匹配的文件")}
                       </Text>
                     </View>
                   )}
@@ -978,7 +980,7 @@ export function Composer(props: {
                               role="button"
                               accessible
                               accessibilityLabel={
-                                row.kind === "slash" ? `使用命令 ${row.name}` : `引用文件 ${row.path}`
+                                row.kind === "slash" ? tr('使用命令 %{name}', { name: row.name }) : tr('引用文件 %{path}', { path: row.path })
                               }
                               onPress={() => {
                                 if (row.kind === "slash") applySlash(row.name);
@@ -1075,7 +1077,7 @@ export function Composer(props: {
             )}
           </If>
           <If when={!!reading()}>
-            <Text style={{ paddingLeft: SPACE.lg, paddingTop: SPACE.sm, color: p.graphite, fontSize: 12 }}>正在读取图片…</Text>
+            <Text style={{ paddingLeft: SPACE.lg, paddingTop: SPACE.sm, color: p.graphite, fontSize: 12 }}>{tr('正在读取图片…')}</Text>
           </If>
           <View style={{ position: "relative", overflow: "hidden" }}>
             <Input
@@ -1116,7 +1118,7 @@ export function Composer(props: {
                 if (props.disabled) return;
                 if (uris.length) return insertLocalFiles(uris, tooLarge.length ? [] : files);
                 if (text) void pasteText(text);
-                if (tooLarge.length) wb.showToast("单张图片不能超过 4 MiB，本次图片未添加");
+                if (tooLarge.length) wb.showToast(tr("单张图片不能超过 4 MiB，本次图片未添加"));
                 else if (files.length) void attach(files);
               }}
               onSelectionChange={({ start, end }) => {
@@ -1246,8 +1248,8 @@ export function Composer(props: {
                   {() => <BackendPicker wb={wb} p={p} />}
                 </If>
                 <If when={!wb.usesAcp()}>
-                  <IconButton p={p} icon={ImagePlus} size={CONTROL.sm} iconSize={15} accessibilityLabel="添加图片"
-                    tooltip="添加图片（也可粘贴或拖入）" onPress={() => void attach()} />
+                  <IconButton p={p} icon={ImagePlus} size={CONTROL.sm} iconSize={15} accessibilityLabel={tr("添加图片")}
+                    tooltip={tr("添加图片（也可粘贴或拖入）")} onPress={() => void attach()} />
                 </If>
               </View>
             </If>
@@ -1286,7 +1288,7 @@ export function Composer(props: {
                                 p={p}
                                 options={acpExtras}
                                 label={() =>
-                                  acpExtras().length === 1 ? acpExtras()[0].name : `预设 · ${acpExtras().length}`
+                                  acpExtras().length === 1 ? acpExtras()[0].name : tr('预设 · %{count}', { count: acpExtras().length })
                                 }
                               />
                             }
@@ -1299,7 +1301,7 @@ export function Composer(props: {
                                     wb={wb}
                                     p={p}
                                     options={() => acpExtras().slice(1)}
-                                    label={() => `预设 · ${acpExtras().length - 1}`}
+                                    label={() => tr('预设 · %{count}', { count: acpExtras().length - 1 })}
                                   />
                                 </If>
                               </View>
@@ -1317,8 +1319,8 @@ export function Composer(props: {
                     <View
                       role="button"
                       accessible
-                      accessibilityLabel={`加载 ${acpTool()} 模型与预设`}
-                      tooltip={tip(p, wb.chat.preparing() ? `正在加载 ${acpTool()} 预设…` : `点击加载 ${acpTool()} 的模型与预设参数`)}
+                      accessibilityLabel={tr('加载 %{tool} 模型与预设', { tool: acpTool() })}
+                      tooltip={tip(p, tr(wb.chat.preparing() ? '正在加载 %{tool} 预设…' : '点击加载 %{tool} 的模型与预设参数', { tool: acpTool() }))}
                       onPress={() => {
                         if (!props.disabled && !wb.chat.preparing()) wb.warmupEngine(true);
                       }}
@@ -1361,15 +1363,15 @@ export function Composer(props: {
                     {() => (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Spinner p={p} size={12} color={p.graphite} />
-                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>启动中…</Text>
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>{tr('启动中…')}</Text>
                       </View>
                     )}
                   </If>
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel={ready() ? "发送消息" : "输入消息后可发送"}
-                    tooltip={tip(p, preparing() ? "发送（Enter · 启动完成后自动发出）" : "发送（Enter）")}
+                    accessibilityLabel={tr(ready() ? "发送消息" : "输入消息后可发送")}
+                    tooltip={tip(p, tr(preparing() ? "发送（Enter · 启动完成后自动发出）" : "发送（Enter）"))}
                     onPress={submit}
                     style={{
                       width: CONTROL.sm,
@@ -1406,23 +1408,23 @@ export function Composer(props: {
                     {() => (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Spinner p={p} size={12} color={p.graphite} pendingSend />
-                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>等待启动…</Text>
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>{tr('等待启动…')}</Text>
                       </View>
                     )}
                   </If>
                   <If when={canQueue() && !props.disabled && ready()}>
                     {() => (
-                      <View role="button" accessible accessibilityLabel="加入队列" tooltip={tip(p, "加入队列（Enter）")}
+                      <View role="button" accessible accessibilityLabel={tr("加入队列")} tooltip={tip(p, tr("加入队列（Enter）"))}
                         onPress={submit} style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
-                        <Text style={{ fontSize: 12, color: p.brand }}>排队</Text>
+                        <Text style={{ fontSize: 12, color: p.brand }}>{tr('排队')}</Text>
                       </View>
                     )}
                   </If>
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel={wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消发送" : "停止生成"}
-                    tooltip={tip(p, wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消待发送消息" : "停止生成")}
+                    accessibilityLabel={tr(wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消发送" : "停止生成")}
+                    tooltip={tip(p, tr(wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消待发送消息" : "停止生成"))}
                     onPress={() => void wb.stop()}
                     style={{
                       width: CONTROL.sm,
@@ -1512,24 +1514,24 @@ export function Composer(props: {
             const tone = () => (goal() ? goalStatusTone(p, goal()!.status) : null);
             const label = () => {
               const g = goal();
-              if (!g) return "目标模式";
+              if (!g) return tr("目标模式");
               const prog = computeGoalProgress(g);
               if (g.status === "active") {
-                return prog.totalSteps > 0 ? `目标 ${prog.doneSteps}/${prog.totalSteps}` : `目标 · ${prog.turnLabel}`;
+                return prog.totalSteps > 0 ? tr('目标 %{done}/%{total}', { done: prog.doneSteps, total: prog.totalSteps }) : tr('目标 · %{turns}', { turns: prog.turnLabel });
               }
               return goalStatusLabel(g.status);
             };
             const tipText = () => {
               const g = goal();
-              if (!g) return "开启目标模式（Ctrl+Shift+G · 或输入 /goal）";
-              return `编辑目标：${g.goal}（${goalStatusLabel(g.status)}）`;
+              if (!g) return tr("开启目标模式（Ctrl+Shift+G · 或输入 /goal）");
+              return tr('编辑目标：%{goal}（%{status}）', { goal: g.goal, status: goalStatusLabel(g.status) });
             };
             return (
               <View
                 testID="composer-goal-trigger"
                 role="button"
                 accessible
-                accessibilityLabel={goal() ? "编辑当前目标" : "开启目标模式"}
+                accessibilityLabel={tr(goal() ? "编辑当前目标" : "开启目标模式")}
                 tooltip={tip(p, tipText())}
                 onPress={() => {
                   if (!props.disabled) wb.openGoalDialog(goal() ? "edit" : "create");

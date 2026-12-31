@@ -778,6 +778,7 @@ export interface TestModelResponse {
 }
 
 export interface AppSettings {
+  language?: import("./i18n/format").Language;
   uiPluginPrefs?: import("./plugins/registry").PluginPrefs;
   version: number;
   defaultBackend: "pi" | "acp" | string;

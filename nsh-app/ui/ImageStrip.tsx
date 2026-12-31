@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { Image, linkedSignal, View } from "nsh";
 import { X } from "nsh-icon-lucide";
 import type { ChatImage } from "./api";
@@ -9,7 +10,7 @@ import { IconButton, tip } from "./widgets";
 function toLightboxItems(images: ChatImage[]): LightboxImageItem[] {
   return images.map((item, i) => ({
     src: `data:${item.mimeType};base64,${item.data}`,
-    name: `图片 ${i + 1}`,
+    name: tr("图片 %{count}", { count: i + 1 }),
   }));
 }
 
@@ -47,8 +48,8 @@ export function ChatImages(props: {
                 role="button"
                 focusable
                 accessible
-                accessibilityLabel={"查看图片 " + (index() + 1)}
-                tooltip={tip(p, "点击预览大图")}
+                accessibilityLabel={tr("查看图片 %{count}", { count: index() + 1 })}
+                tooltip={tip(p, tr("点击预览大图"))}
                 onPress={() => openPreview(index())}
                 style={{
                   borderRadius: 8,
@@ -69,8 +70,8 @@ export function ChatImages(props: {
                     icon={X}
                     size={20}
                     iconSize={12}
-                    tooltip="移除图片"
-                    accessibilityLabel={"移除图片 " + (index() + 1)}
+                    tooltip={tr("移除图片")}
+                    accessibilityLabel={tr("移除图片 %{count}", { count: index() + 1 })}
                     onPress={() => props.remove?.(index())}
                   />
                 </View>

@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { computed, signal } from "nsh";
 import type { ChatRuntime } from "./api";
 
@@ -46,7 +47,7 @@ export function createNotifications() {
     timers.set(item.id, setTimeout(() => dismiss(item.id), ms));
   }
   function post(data: Omit<ToastItem, "id">) {
-    const item = { ...data, id: ++serial };
+    const item = { ...data, get title() { return data.title; }, id: ++serial };
     for (const old of items()) {
       if (data.target ? old.target?.sessionId === data.target.sessionId && old.target?.projectId === data.target.projectId
         : !old.target && old.text === data.text) dismiss(old.id);
@@ -58,7 +59,7 @@ export function createNotifications() {
     return item;
   }
   function showToast(text: string, tone: ToastTone = "info", target?: Destination, title?: string) {
-    post({ text, tone, target, title: title ?? (tone === "danger" ? "操作失败" : tone === "success" ? "操作成功" : "提示") });
+    post({ text, tone, target, get title() { return title ?? tr(tone === "danger" ? "操作失败" : tone === "success" ? "操作成功" : "提示"); } });
   }
   function sync(runtimes: ChatRuntime[], resolve: (rt: ChatRuntime) => { sessionId: string | null; name: string; skip?: boolean }) {
     const current = new Set<string>();
@@ -76,7 +77,7 @@ export function createNotifications() {
       const handled = kind === "completed" && typeof id === "number" && id <= (goalCursors.get(runtime) ?? -1);
       const item = skip || handled ? undefined : post({
         tone: kind === "failed" ? "danger" : kind === "completed" ? "success" : "info",
-        title: titles[kind], name, text: text || name,
+        get title() { return tr(titles[kind]); }, name, text: text || name,
         target: { sessionId, projectId: rt.projectId }, pending: kind !== "completed" && kind !== "failed",
       });
       seen.set(runtime, { key, item });

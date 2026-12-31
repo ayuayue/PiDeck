@@ -6,6 +6,7 @@ import { windowTransition } from "../ui/plugins/motion";
 import { GAP, SPACE } from "../ui/theme";
 import { TrayPopover } from "../ui/TrayPopover";
 import { createWorkbench } from "../ui/workbench";
+import { applyLanguage } from "../ui/i18n";
 
 const NOW = Date.now();
 
@@ -175,6 +176,7 @@ const TRAY_ANCHOR: Bounds = {
 };
 
 function TrayHarness() {
+  applyLanguage("zh-CN");
   const wb = createWorkbench();
   wb.status.set("ready");
   wb.projects.set(MOCK_PROJECTS);

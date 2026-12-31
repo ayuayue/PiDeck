@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { tabTransition } from "./plugins/motion";
 import { computed, linkedSignal, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -79,12 +80,12 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
             else={
               <View style={{ gap: GAP.related, paddingTop: SPACE.empty }}>
                 <Text style={{ fontSize: 26, lineHeight: 34, fontWeight: 600, letterSpacing: -0.4, fontFamily: FONT_SERIF, color: p.inkStrong }}>
-                  还没有项目
+                  {tr('还没有项目')}
                 </Text>
                 <Text style={{ fontSize: 13.5, lineHeight: 22, color: p.graphite }}>
                   {wb.status() === "error"
-                    ? `读取失败：${wb.error()}`
-                    : "正在从 PiDeck 数据目录读取项目列表…"}
+                    ? tr('读取失败：%{error}', { error: wb.error() })
+                    : tr("正在从 PiDeck 数据目录读取项目列表…")}
                 </Text>
               </View>
             }
@@ -94,16 +95,16 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                 <View style={{ gap: GAP.tight }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                     <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
-                      当前项目
+                      {tr('当前项目')}
                     </Text>
                     <If when={proj().pinned}>
                       <Pill p={p} tone="accent">
-                        已置顶
+                        {tr('已置顶')}
                       </Pill>
                     </If>
                     <If when={!proj().exists}>
                       <Pill p={p} tone="warning">
-                        目录缺失
+                        {tr('目录缺失')}
                       </Pill>
                     </If>
                   </View>
@@ -127,8 +128,8 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                         <View
                           role="button"
                           accessible
-                          accessibilityLabel="查看 Git 改动"
-                          tooltip={tip(p, "打开 Git 面板")}
+                          accessibilityLabel={tr("查看 Git 改动")}
+                          tooltip={tip(p, tr("打开 Git 面板"))}
                           onPress={() => {
                             if (!wb.drawerOpen()) wb.toggleDrawer();
                             wb.setDrawerTab("git");
@@ -161,7 +162,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     </If>
                   </View>
                   <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
-                    {proj().path || "（无本地路径）"}
+                    {proj().path || tr("（无本地路径）")}
                   </Text>
                 </View>
 
@@ -181,10 +182,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       <Icon icon={CircleAlert} size={15} style={{ color: p.warning }} />
                       <View style={{ flex: 1, gap: GAP.tight }}>
                         <Text style={{ fontSize: 13, lineHeight: 19, fontWeight: 500, color: p.warning }}>
-                          项目目录不存在
+                          {tr('项目目录不存在')}
                         </Text>
                         <Text style={{ fontSize: 12, lineHeight: 18, color: p.warning }}>
-                          文件、Git 与 pi 会话都无法在这个项目上工作，请检查路径：{proj().path}
+                          {tr('文件、Git 与 pi 会话都无法在这个项目上工作，请检查路径：%{path}', { path: proj().path })}
                         </Text>
                       </View>
                     </View>
@@ -196,10 +197,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel="新建会话"
+                    accessibilityLabel={tr("新建会话")}
                     onPress={() => {
                       if (proj().exists || proj().kind === "chat") void wb.startNewSession();
-                      else wb.showToast("项目目录不存在，无法开始新会话", "danger");
+                      else wb.showToast(tr("项目目录不存在，无法开始新会话"), "danger");
                     }}
                     style={{
                       ...actionStyle,
@@ -224,10 +225,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                       <Text style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
-                        新建会话
+                        {tr('新建会话')}
                       </Text>
                       <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite }}>
-                        在当前项目使用 {wb.usesAcp() ? "ACP" : "pi"}
+                        {tr('在当前项目使用 %{backend}', { backend: wb.usesAcp() ? 'ACP' : 'pi' })}
                       </Text>
                     </View>
                     <Kbd p={p}>Ctrl N</Kbd>
@@ -236,7 +237,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                   <View
                     role="button"
                     accessible
-                    accessibilityLabel="继续最近会话"
+                    accessibilityLabel={tr("继续最近会话")}
                     onPress={() => {
                       if (recent().length > 0) wb.selectSession(recent()[0].id);
                     }}
@@ -259,10 +260,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     </View>
                     <View style={{ flex: 1, gap: GAP.tight, minWidth: 0 }}>
                       <Text style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
-                        继续最近会话
+                        {tr('继续最近会话')}
                       </Text>
                       <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
-                        {recent().length > 0 ? recent()[0].title : "当前项目还没有会话"}
+                        {recent().length > 0 ? recent()[0].title : tr("当前项目还没有会话")}
                       </Text>
                     </View>
                     <Icon icon={ArrowRight} size={14} style={{ color: p.mist }} />
@@ -273,10 +274,10 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                 <View style={{ gap: GAP.related }}>
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                     <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
-                      最近会话
+                      {tr('最近会话')}
                     </Text>
                     <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.graphite }}>
-                      共 {wb.sessionTotal()} 条 · 全部会话在左侧按日期排列
+                      {tr('共 %{count} 条 · 全部会话在左侧按日期排列', { count: wb.sessionTotal() })}
                     </Text>
                   </View>
                   <View
@@ -295,9 +296,9 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       else={
                         <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.lg }}>
                           <Text style={{ fontSize: 12.5, lineHeight: 19, color: p.graphite }}>
-                            {wb.sessionStatus() === "loading"
+                            {tr(wb.sessionStatus() === "loading"
                               ? "正在读取会话目录…"
-                              : "当前项目还没有会话，新建一个开始工作。"}
+                              : "当前项目还没有会话，新建一个开始工作。")}
                           </Text>
                         </View>
                       }
@@ -308,7 +309,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                             <View
                               role="button"
                               accessible
-                              accessibilityLabel={`打开会话 ${session().title}`}
+                              accessibilityLabel={tr('打开会话 %{title}', { title: session().title })}
                               onPress={() => wb.selectSession(session().id)}
                               style={{
                                 flexDirection: "row",
@@ -336,7 +337,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                                   {session().title}
                                 </Text>
                                 <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>
-                                  {session().model || "默认模型"}
+                                  {session().model || tr("默认模型")}
                                   {session().provider ? ` · ${session().provider}` : ""}
                                 </Text>
                               </View>
@@ -367,7 +368,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
 function NewSessionHero(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
-  const backendLabel = () => wb.usesAcp() ? "ACP 工具" : "pi";
+  const backendLabel = () => wb.usesAcp() ? tr("ACP 工具") : "pi";
   const project = wb.selectedProject;
   const preparing = wb.chat.preparing;
   const error = wb.chat.error;
@@ -400,12 +401,12 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                 <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: error() && !preparing() ? p.danger : p.slate, fontFamily: FONT_SANS }}>
                   {project() ? `${project()?.name} · ` : ""}
                   {preparing()
-                    ? "正在准备会话运行时…"
+                    ? tr("正在准备会话运行时…")
                     : error()
-                      ? `${backendLabel()} 启动失败`
+                      ? tr('%{backend} 启动失败', { backend: backendLabel() })
                       : wb.activeViewIndicator() === "completed"
-                        ? `${backendLabel()} 已就绪`
-                        : `输入消息后启动 ${backendLabel()}`}
+                        ? tr('%{backend} 已就绪', { backend: backendLabel() })
+                        : tr('输入消息后启动 %{backend}', { backend: backendLabel() })}
                 </Text>
               </View>
 
@@ -420,12 +421,12 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                   textAlign: "center",
                 }}
               >
-                开始一个新会话
+                {tr('开始一个新会话')}
               </Text>
 
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight }}>
                 <Text style={{ fontSize: 13, lineHeight: 19, color: p.graphite, fontFamily: FONT_SANS }}>
-                  {backendLabel()} 会在
+                  {tr('%{backend} 将在以下目录工作：', { backend: backendLabel() })}
                 </Text>
                 <Text
                   style={{
@@ -440,10 +441,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                     numberOfLines: 1,
                   }}
                 >
-                  {project()?.path ? tailPath(project()?.path ?? "", 2) : "当前目录"}
-                </Text>
-                <Text style={{ fontSize: 13, lineHeight: 19, color: p.graphite, fontFamily: FONT_SANS }}>
-                  里工作。
+                  {project()?.path ? tailPath(project()?.path ?? "", 2) : tr("当前目录")}
                 </Text>
               </View>
             </View>
@@ -466,7 +464,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                 >
                   <Spinner p={p} size={14} />
                   <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>
-                    正在启动 {backendLabel()} 会话运行时…
+                    {tr('正在启动 %{backend} 会话运行时…', { backend: backendLabel() })}
                   </Text>
                 </View>
               )}
@@ -489,7 +487,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                   <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
                   <View style={{ flex: 1, gap: GAP.tight }}>
                     <Text style={{ fontSize: 12.5, lineHeight: 18, fontWeight: 500, color: p.danger }}>
-                      无法启动 {backendLabel()} 会话
+                      {tr('无法启动 %{backend} 会话', { backend: backendLabel() })}
                     </Text>
                     <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.danger }}>
                       {error()}
@@ -501,7 +499,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
 
             <View style={{ gap: GAP.block }}>
               <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, letterSpacing: 0.2, color: p.graphite, fontFamily: FONT_SANS }}>
-                试试这样开场
+                {tr('试试这样开场')}
               </Text>
               <View style={{ flexDirection: "row", gap: GAP.group }}>
                 <Each of={SUGGESTIONS} key={(item) => item.title}>
@@ -509,7 +507,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                     <View
                       role="button"
                       accessible
-                      accessibilityLabel={item().title}
+                      accessibilityLabel={tr(item().title)}
                       onPress={() => wb.draft.set(item().prompt)}
                       style={{
                         flex: 1,
@@ -551,10 +549,10 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                       </View>
                       <View style={{ gap: GAP.tight }}>
                         <Text style={{ fontSize: 13.5, lineHeight: 19, fontWeight: 600, letterSpacing: -0.1, color: p.inkStrong, fontFamily: FONT_SANS }}>
-                          {item().title}
+                          {tr(item().title)}
                         </Text>
                         <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 400, color: p.graphite, fontFamily: FONT_SANS }}>
-                          {item().hint}
+                          {tr(item().hint)}
                         </Text>
                       </View>
                     </View>
@@ -570,13 +568,13 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
 }
 
 function permissionOptionLabel(option: PermissionOption, kind: string): string {
-  if (kind.includes("allow_always") || kind.includes("always_allow")) return "始终允许";
-  if (kind.includes("allow_once")) return "允许本次";
-  if (kind.includes("reject_always") || kind.includes("always_reject")) return "始终拒绝";
-  if (kind.includes("reject_once")) return "拒绝";
-  if (kind.includes("allow") || kind.includes("approve")) return option.name || "允许";
-  if (kind.includes("reject") || kind.includes("deny")) return option.name || "拒绝";
-  return option.name || "确认";
+  if (kind.includes("allow_always") || kind.includes("always_allow")) return tr("始终允许");
+  if (kind.includes("allow_once")) return tr("允许本次");
+  if (kind.includes("reject_always") || kind.includes("always_reject")) return tr("始终拒绝");
+  if (kind.includes("reject_once")) return tr("拒绝");
+  if (kind.includes("allow") || kind.includes("approve")) return option.name || tr("允许");
+  if (kind.includes("reject") || kind.includes("deny")) return option.name || tr("拒绝");
+  return option.name || tr("确认");
 }
 
 function PermissionCard(props: { wb: Workbench; p: Palette }) {
@@ -628,7 +626,7 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
                     {req.title}
                   </Text>
                   <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>
-                    ACP 需要你的确认{req.toolName ? ` · ${req.toolName}` : ""}
+                    {tr('ACP 需要你的确认')}{req.toolName ? ` · ${req.toolName}` : ""}
                   </Text>
                 </View>
               </View>
@@ -637,7 +635,7 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
                   {(opt) => {
                     const option = opt();
                     const kind = (option.kind ?? "").toLowerCase().replace(/-/g, "_");
-                    const label = permissionOptionLabel(option, kind);
+                    const label = () => permissionOptionLabel(option, kind);
                     const primary = kind === "allow_once";
                     const reject = kind.includes("reject") || kind.includes("deny");
                     return (
@@ -645,7 +643,7 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
                         role="button"
                         focusable
                         accessible
-                        accessibilityLabel={label}
+                        accessibilityLabel={label()}
                         onPress={() => {
                           if (!sending()) void wb.respondPermission(option.optionId);
                         }}
@@ -669,7 +667,7 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
                         activeStyle={{ opacity: 0.8 }}
                       >
                         <Text style={{ fontSize: TYPE.control, lineHeight: 18, fontWeight: 500, color: primary ? p.paper : reject ? p.danger : p.charcoal, fontFamily: FONT_SANS }}>
-                          {label}
+                          {label()}
                         </Text>
                       </View>
                     );
@@ -697,8 +695,8 @@ function FindNavButton(props: {
     <View
       role="button"
       accessible
-      accessibilityLabel={props.label}
-      tooltip={tip(p, props.tipText)}
+      accessibilityLabel={tr(props.label)}
+      tooltip={tip(p, tr(props.tipText))}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
@@ -732,8 +730,8 @@ function SessionFindBar(props: {
   const p = props.p;
   const safeIndex = () => Math.min(props.index(), Math.max(0, props.total() - 1));
   const status = () => {
-    if (!props.query().trim()) return "输入关键词";
-    if (props.total() === 0) return "无匹配";
+    if (!props.query().trim()) return tr("输入关键词");
+    if (props.total() === 0) return tr("无匹配");
     return `${safeIndex() + 1} / ${props.total()}`;
   };
   const empty = () => props.total() === 0;
@@ -776,11 +774,11 @@ function SessionFindBar(props: {
           <Icon icon={Search} size={13} style={{ color: p.mist, flexShrink: 0 }} />
           <Input
             autoFocus
-            accessibilityLabel="会话内搜索"
+            accessibilityLabel={tr("会话内搜索")}
             value={props.query()}
             onChange={({ value }) => props.onQuery(value)}
             onSubmit={props.onNext}
-            placeholder="在当前会话中查找…"
+            placeholder={tr("在当前会话中查找…")}
             style={{
               flex: 1,
               minWidth: 0,
@@ -799,7 +797,7 @@ function SessionFindBar(props: {
               <View
                 role="button"
                 accessible
-                accessibilityLabel="清空搜索关键词"
+                accessibilityLabel={tr("清空搜索关键词")}
                 onPress={() => props.onQuery("")}
                 style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center" }}
                 hoverStyle={{ backgroundColor: p.ashHover }}
@@ -826,29 +824,29 @@ function SessionFindBar(props: {
         <FindNavButton
           p={p}
           icon={ChevronUp}
-          label="上一个搜索匹配"
-          tipText="上一个匹配"
+          label={tr("上一个搜索匹配")}
+          tipText={tr("上一个匹配")}
           disabled={empty()}
           onPress={props.onPrev}
         />
         <FindNavButton
           p={p}
           icon={ChevronDown}
-          label="下一个搜索匹配"
-          tipText="下一个匹配（Enter）"
+          label={tr("下一个搜索匹配")}
+          tipText={tr("下一个匹配（Enter）")}
           disabled={empty()}
           onPress={props.onNext}
         />
         <FindNavButton
           p={p}
           icon={X}
-          label="关闭会话内搜索"
-          tipText="关闭搜索（Ctrl+F）"
+          label={tr("关闭会话内搜索")}
+          tipText={tr("关闭搜索（Ctrl+F）")}
           onPress={props.onClose}
         />
         <If when={props.partialHistory}>
           <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-            仅搜索已加载消息
+            {tr('仅搜索已加载消息')}
           </Text>
         </If>
       </View>
@@ -1009,7 +1007,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
                     >
                       <Icon icon={Archive} size={12} style={{ color: p.graphite }} />
                       <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>
-                        {readOnlyLabel()}
+                        {tr(readOnlyLabel())}
                       </Text>
                     </View>
                   </View>

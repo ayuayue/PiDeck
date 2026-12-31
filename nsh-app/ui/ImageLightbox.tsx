@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { cleanup, Clipboard, Image, keymap, linkedSignal, Overlay, Scroll, signal, Text, View } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Icon } from "./icon";
@@ -124,17 +125,17 @@ export function ImageLightboxView(props: {
     try {
       if (item.src.startsWith("data:")) {
         await Clipboard.writeImage(item.src);
-        notify("已复制图片到剪贴板", "success");
+        notify(tr("已复制图片到剪贴板"), "success");
         return;
       }
       await Clipboard.writeText(item.path || item.rawSrc || item.src);
-      notify("已复制图片地址", "success");
+      notify(tr("已复制图片地址"), "success");
     } catch {
       try {
         await Clipboard.writeText(item.path || item.rawSrc || item.src);
-        notify("已复制图片地址", "success");
+        notify(tr("已复制图片地址"), "success");
       } catch {
-        notify("复制图片失败", "danger");
+        notify(tr("复制图片失败"), "danger");
       }
     }
   };
@@ -146,9 +147,9 @@ export function ImageLightboxView(props: {
     actionNotice.set("");
     try {
       const path = await (props.onSave ?? saveLightboxImage)(item);
-      if (path) notify("已保存图片", "success");
+      if (path) notify(tr("已保存图片"), "success");
     } catch (error) {
-      notify(`保存图片失败：${error instanceof Error ? error.message : String(error)}`, "danger");
+      notify(tr("保存图片失败：%{error}", { error: error instanceof Error ? error.message : String(error) }), "danger");
     } finally {
       saving.set(false);
     }
@@ -179,8 +180,8 @@ export function ImageLightboxView(props: {
 
   const titleText = () => {
     const item = current();
-    if (!item) return "图片预览";
-    return item.name || item.alt || item.path || "图片预览";
+    if (!item) return tr("图片预览");
+    return item.name || item.alt || item.path || tr("图片预览");
   };
 
   const zoomPercent = () => `${Math.round(zoom() * 100)}%`;
@@ -257,8 +258,8 @@ export function ImageLightboxView(props: {
             <LightboxToolButton
               p={p}
               icon={ZoomOut}
-              label="缩小图片"
-              tipText="缩小 (-)"
+              label={tr("缩小图片")}
+              tipText={tr("缩小 (-)")}
               disabled={zoom() <= MIN_ZOOM}
               onPress={zoomOut}
             />
@@ -266,8 +267,8 @@ export function ImageLightboxView(props: {
               role="button"
               focusable
               accessible
-              accessibilityLabel={`缩放比例 ${zoomPercent()}`}
-              tooltip={tip(p, "点击重置为 100% (0)")}
+              accessibilityLabel={tr("缩放比例 %{percent}", { percent: zoomPercent() })}
+              tooltip={tip(p, tr("点击重置为 100% (0)"))}
               onPress={resetZoom}
               style={{
                 minWidth: 48,
@@ -297,16 +298,16 @@ export function ImageLightboxView(props: {
             <LightboxToolButton
               p={p}
               icon={ZoomIn}
-              label="放大图片"
-              tipText="放大 (+)"
+              label={tr("放大图片")}
+              tipText={tr("放大 (+)")}
               disabled={zoom() >= MAX_ZOOM}
               onPress={zoomIn}
             />
             <LightboxToolButton
               p={p}
               icon={RotateCcw}
-              label="重置缩放"
-              tipText="重置缩放 (0)"
+              label={tr("重置缩放")}
+              tipText={tr("重置缩放 (0)")}
               disabled={zoom() === 1}
               onPress={resetZoom}
             />
@@ -316,15 +317,15 @@ export function ImageLightboxView(props: {
             <LightboxToolButton
               p={p}
               icon={Copy}
-              label="复制图片"
-              tipText="复制图片"
+              label={tr("复制图片")}
+              tipText={tr("复制图片")}
               onPress={() => void handleCopy()}
             />
             <LightboxToolButton
               p={p}
               icon={Download}
-              label="保存图片"
-              tipText={saving() ? "正在保存图片…" : "保存图片…"}
+              label={tr("保存图片")}
+              tipText={saving() ? tr("正在保存图片…") : tr("保存图片…")}
               disabled={saving()}
               onPress={() => void handleSave()}
             />
@@ -332,8 +333,8 @@ export function ImageLightboxView(props: {
               <LightboxToolButton
                 p={p}
                 icon={ExternalLink}
-                label="打开原图"
-                tipText="用系统应用打开原图"
+                label={tr("打开原图")}
+                tipText={tr("用系统应用打开原图")}
                 onPress={() => {
                   const item = current();
                   if (item) void props.onOpenExternal?.(item);
@@ -346,8 +347,8 @@ export function ImageLightboxView(props: {
             <LightboxToolButton
               p={p}
               icon={X}
-              label="关闭图片预览"
-              tipText="关闭 (Esc)"
+              label={tr("关闭图片预览")}
+              tipText={tr("关闭 (Esc)")}
               onPress={props.onClose}
             />
           </View>
@@ -425,8 +426,8 @@ export function ImageLightboxView(props: {
                 role="button"
                 focusable
                 accessible
-                accessibilityLabel="上一张图片"
-                tooltip={tip(p, hasPrev() ? "上一张 (←)" : "循环到最后一张 (←)")}
+                accessibilityLabel={tr("上一张图片")}
+                tooltip={tip(p, hasPrev() ? tr("上一张 (←)") : tr("循环到最后一张 (←)"))}
                 onPress={() => stepImage(-1)}
                 style={{
                   position: "absolute",
@@ -451,8 +452,8 @@ export function ImageLightboxView(props: {
                 role="button"
                 focusable
                 accessible
-                accessibilityLabel="下一张图片"
-                tooltip={tip(p, hasNext() ? "下一张 (→)" : "循环到第一张 (→)")}
+                accessibilityLabel={tr("下一张图片")}
+                tooltip={tip(p, hasNext() ? tr("下一张 (→)") : tr("循环到第一张 (→)"))}
                 onPress={() => stepImage(1)}
                 style={{
                   position: "absolute",
@@ -501,7 +502,7 @@ export function ImageLightboxView(props: {
                     role="button"
                     focusable
                     accessible
-                    accessibilityLabel={`切换到第 ${idx() + 1} 张图片`}
+                    accessibilityLabel={tr("切换到第 %{count} 张图片", { count: idx() + 1 })}
                     onPress={() => props.onIndexChange(idx())}
                     style={{
                       width: 52,

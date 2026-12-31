@@ -1,3 +1,4 @@
+import { tr, LANGUAGE_OPTIONS, normalizeLanguage } from './i18n';
 import { dialogAnimation, tabTransition } from "./plugins/motion";
 import { computed, effect, Image, List, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Tab, Tabs } from "nsh/base";
@@ -49,7 +50,7 @@ import type {
 } from "./api";
 import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import type { Palette } from "./theme";
-import { CONTROL, GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
+import { CONTROL, GAP, SPACE, RADIUS, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 import { ModelSettingsSection } from "./ModelSettingsSection";
@@ -63,11 +64,15 @@ import type { remoteApi } from "./remoteApi";
 const SETTINGS_PAGE = { padding: SPACE.xl, gap: GAP.region } as const;
 const CATEGORIES: { id: Category | "remote" | "memory"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
   { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
-  { id: "plugins", icon: Sparkles, ...pluginCopy.category },
+  { id: "plugins", icon: Sparkles,
+    get label() { return pluginCopy.category.label; }, get hint() { return pluginCopy.category.hint; },
+    get title() { return pluginCopy.category.title; }, get subtitle() { return pluginCopy.category.subtitle; } },
   { id: "models", label: "模型与供应商", icon: Cpu, hint: "配置模型供应商、API 密钥、模型参数与默认模型", title: "模型与供应商", subtitle: "管理 pi 供应商、API 密钥、自定义模型与默认偏好" },
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
   { id: "memory", icon: Bookmark, label: "记忆", hint: "跨后端共享偏好与项目约定", title: "记忆", subtitle: "管理 Pi 与所有 ACP 工具共享的本地记忆" },
-  { id: "remote", icon: MonitorSmartphone, ...remoteCopy.category },
+  { id: "remote", icon: MonitorSmartphone,
+    get label() { return remoteCopy.category.label; }, get hint() { return remoteCopy.category.hint; },
+    get title() { return remoteCopy.category.title; }, get subtitle() { return remoteCopy.category.subtitle; } },
   { id: "imports", label: "会话导入", icon: Archive, hint: "从外部工具导入历史会话", title: "会话导入", subtitle: "只读扫描外部工具会话，导入后可在 PiDeck 中继续浏览与搜索" },
   { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
   { id: "update", label: "软件更新", icon: CloudDownload, hint: "检查更新与管理发布通道", title: "软件更新", subtitle: "检查 PiDeck 更新，管理发布通道和自动更新偏好" },
@@ -96,7 +101,7 @@ function errText(error: unknown): string {
 }
 
 function bytesText(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "未知大小";
+  if (!Number.isFinite(bytes) || bytes <= 0) return tr("未知大小");
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -134,7 +139,7 @@ function PiProgress(props: { p: Palette; started: number }) {
   });
   return (
     <If when={reduceMotion()} else={<Spinner p={props.p} size={13} />}>
-      <Text style={{ fontSize: 11.5, lineHeight: 15, color: props.p.graphite }}>{seconds()} 秒</Text>
+      <Text style={{ fontSize: 11.5, lineHeight: 15, color: props.p.graphite }}>{tr("%{seconds} 秒", { seconds: seconds() })}</Text>
     </If>
   );
 }
@@ -143,8 +148,8 @@ function SectionTitle(props: { p: Palette; title: string; desc?: string; right?:
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: GAP.group, marginBottom: GAP.group }}>
       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, letterSpacing: -0.1, color: props.p.inkStrong, fontFamily: FONT_SANS }}>{props.title}</Text>
-        {props.desc ? <Text style={{ fontSize: 11.5, lineHeight: 16, color: props.p.graphite, fontFamily: FONT_SANS }}>{props.desc}</Text> : null}
+        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, letterSpacing: -0.1, color: props.p.inkStrong, fontFamily: FONT_SANS }}>{tr(props.title)}</Text>
+        {props.desc ? <Text style={{ fontSize: 11.5, lineHeight: 16, color: props.p.graphite, fontFamily: FONT_SANS }}>{tr(props.desc)}</Text> : null}
       </View>
       {props.right ?? null}
     </View>
@@ -168,9 +173,9 @@ function PermissionChips(props: { p: Palette; presetId?: string | null; value: s
           role="button"
           focusable
           accessible
-          accessibilityLabel={`权限 ${opt.label}`}
+          accessibilityLabel={tr("权限 %{label}", { label: tr(opt.label) })}
           testID={`acp-permission-${opt.value}${current() === opt.value ? "-selected" : ""}`}
-          tooltip={tip(p, opt.hint)}
+          tooltip={tip(p, tr(opt.hint))}
           onPress={() => {
             if (!props.disabled) props.onChange(opt.value);
           }}
@@ -184,7 +189,7 @@ function PermissionChips(props: { p: Palette; presetId?: string | null; value: s
           }}
         >
           <Text style={{ fontSize: 11, lineHeight: 14, color: current() === opt.value ? p.paper : p.graphite }}>
-            {opt.short}
+            {tr(opt.short)}
           </Text>
         </View>
         </If>
@@ -200,7 +205,7 @@ function StatusPill(props: { p: Palette; status: string; label?: string }) {
   const bg = info.tone === "success" ? p.successBg : info.tone === "info" ? "rgba(29,78,216,0.08)" : info.tone === "danger" ? p.dangerBg : info.tone === "warning" ? p.warningBg : p.ash;
   return (
     <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: bg, flexShrink: 0 }}>
-      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: fg }}>{props.label ?? info.label}</Text>
+      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: fg }}>{props.label ? tr(props.label) : tr(info.label)}</Text>
     </View>
   );
 }
@@ -215,7 +220,7 @@ function ImportStatusPill(props: { p: Palette; status: string }) {
   const info = () => map[props.status] ?? { label: "已导入", fg: p.graphite, bg: p.ash };
   return (
     <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: info().bg, flexShrink: 0 }}>
-      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: info().fg }}>{info().label}</Text>
+      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: info().fg }}>{tr(info().label)}</Text>
     </View>
   );
 }
@@ -306,7 +311,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       const res = await api.importsSources();
       importSources.set(res);
     } catch (e) {
-      flash(`读取导入源失败：${errText(e)}`, "danger");
+      flash(tr("读取导入源失败：%{error}", { error: errText(e) }), "danger");
     }
   }
 
@@ -334,7 +339,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       launchAtLoginState.set(next ? "on" : "off");
       flash(next ? "已开启开机自动启动" : "已关闭开机自动启动", "success");
     } catch (e) {
-      flash(`开机自启设置失败：${errText(e)}`, "danger");
+      flash(tr("开机自启设置失败：%{error}", { error: errText(e) }), "danger");
     } finally {
       busy.set("");
     }
@@ -422,13 +427,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       draftStatus.set(result);
       if (saved && wb.pi() === previous) wb.pi.set(result);
       if (result.available) {
-        const ver = result.version ? `v${result.version}` : "已就绪";
-        flash(`pi 检测通过（${ver}${result.sourceLabel ? ` · ${result.sourceLabel}` : ""}）`, "success");
+        const ver = result.version ? `v${result.version}` : tr("已就绪");
+        flash(tr("pi 检测通过（%{version}%{source}）", { version: ver, source: result.sourceLabel ? ` · ${result.sourceLabel}` : "" }), "success");
       } else {
         flash(result.error || "未检测到可用的 pi 可执行文件", "danger");
       }
     } catch (error) {
-      flash(`pi 检测失败：${errText(error)}`, "danger");
+      flash(tr("pi 检测失败：%{error}", { error: errText(error) }), "danger");
     } finally {
       piCheck.set(null);
     }
@@ -470,17 +475,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     try {
       const opts =
         target === "cli"
-          ? { title: "选择 pi cli.js 文件", filters: [{ name: "JavaScript", extensions: ["js", "mjs", "cjs"] }] }
+          ? { title: tr("选择 pi cli.js 文件"), filters: [{ name: "JavaScript", extensions: ["js", "mjs", "cjs"] }] }
           : target === "node"
-            ? { title: "选择 Node 可执行文件", filters: [{ name: "可执行文件", extensions: ["exe", "cmd", "bat"] }] }
-            : { title: "选择 pi 可执行文件或 cli.js", filters: [{ name: "pi 可执行文件", extensions: ["exe", "cmd", "bat", "js", "mjs", "cjs"] }] };
+            ? { title: tr("选择 Node 可执行文件"), filters: [{ name: tr("可执行文件"), extensions: ["exe", "cmd", "bat"] }] }
+            : { title: tr("选择 pi 可执行文件或 cli.js"), filters: [{ name: tr("pi 可执行文件"), extensions: ["exe", "cmd", "bat", "js", "mjs", "cjs"] }] };
       const picked = await FileDialog.openFile(opts);
       if (!picked) return;
       if (target === "exe") piExeDraft.set(picked);
       else if (target === "node") piNodeDraft.set(picked);
       else piCliDraft.set(picked);
     } catch (error) {
-      flash(`选择文件失败：${errText(error)}`, "danger");
+      flash(tr("选择文件失败：%{error}", { error: errText(error) }), "danger");
     }
   }
 
@@ -498,10 +503,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       draftStatus.set(null);
       wb.pi.set(result);
       if (!result.available) {
-        flash(`配置已保存，但当前校验未通过：${result.error || "未找到可用的 pi"}`, "danger");
+        flash(tr("配置已保存，但当前校验未通过：%{error}", { error: result.error || tr("未找到可用的 pi") }), "danger");
         return;
       }
-      flash(`pi 运行时配置已保存（${result.version ? `v${result.version}` : "已就绪"}）`, "success");
+      flash(tr("pi 运行时配置已保存（%{version}）", { version: result.version ? `v${result.version}` : tr("已就绪") }), "success");
     });
   }
 
@@ -585,7 +590,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       if (!prefs()?.defaultAcpToolId && res.tool?.id && res.tool.protocol === "acp") patch.defaultAcpToolId = res.tool.id;
       if (!prefs()?.acpEnabled) patch.acpEnabled = true;
       if (Object.keys(patch).length > 0) await api.settingsUpdate(patch);
-    }, `已添加 ${preset.name}`);
+    }, tr("已添加 %{name}", { name: preset.name }));
   }
 
   function submitCustom() {
@@ -655,7 +660,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     } catch (e) {
       acpScanState.set(null);
       acpSelected.set([]);
-      flash(`扫描 ACP 会话失败：${errText(e)}`, "danger");
+      flash(tr("扫描 ACP 会话失败：%{error}", { error: errText(e) }), "danger");
     } finally {
       acpScanBusy.set(false);
     }
@@ -722,7 +727,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       }
       wb.refresh();
       flash(
-        `已导入 ${total.imported} 个 ACP 会话${total.skipped ? `，跳过 ${total.skipped} 个` : ""}${total.failed ? `，失败 ${total.failed} 个` : ""}`,
+        tr("已导入 %{imported} 个 ACP 会话，跳过 %{skipped} 个，失败 %{failed} 个", { imported: total.imported, skipped: total.skipped, failed: total.failed }),
         total.failed > 0 ? "danger" : "success",
       );
     } finally {
@@ -745,7 +750,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       scanState.set(res);
       selectedPaths.set(res.sessions.filter((item) => item.status !== "current").map((item) => item.sourcePath));
     } catch (e) {
-      flash(`扫描失败：${errText(e)}`, "danger");
+      flash(tr("扫描失败：%{error}", { error: errText(e) }), "danger");
     } finally {
       scanBusy.set(false);
     }
@@ -790,9 +795,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         // 导入后再扫描失败不影响导入结果展示。
       }
       wb.refresh();
-      flash(`已导入 ${report.imported} 个会话${report.skipped ? `，跳过 ${report.skipped} 个` : ""}${report.failed.length ? `，失败 ${report.failed.length} 个` : ""}`, report.failed.length ? "danger" : "success");
+      flash(tr("已导入 %{imported} 个会话，跳过 %{skipped} 个，失败 %{failed} 个", { imported: report.imported, skipped: report.skipped, failed: report.failed.length }), report.failed.length ? "danger" : "success");
     } catch (e) {
-      flash(`导入失败：${errText(e)}`, "danger");
+      flash(tr("导入失败：%{error}", { error: errText(e) }), "danger");
     } finally {
       importBusy.set(false);
     }
@@ -872,7 +877,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     <Dialog
       open
       animation={dialogAnimation(props.wb)}
-      accessibilityLabel="设置"
+      accessibilityLabel={tr("设置")}
       backdropStyle={{ backgroundColor: p.overlay }}
       style={dialogStyle(p, windowSize())}
       onCancel={close}
@@ -911,13 +916,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               <Icon icon={Settings} size={14} style={{ color: p.brand }} />
             </View>
             <View style={{ minWidth: 0, gap: GAP.tight }}>
-              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>设置</Text>
+              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>{tr("设置")}</Text>
               <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck</Text>
             </View>
           </View>
           <Tabs
             orientation="vertical"
-            accessibilityLabel="设置分类"
+            accessibilityLabel={tr("设置分类")}
             indicatorStyle={{
               left: 0,
               right: 0,
@@ -934,8 +939,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               return (
                 <Tab
                   selected={selected()}
-                  accessibilityLabel={`设置分类 ${item.label}`}
-                  tooltip={tip(p, item.hint)}
+                  accessibilityLabel={tr("设置分类 %{label}", { label: tr(item.label) })}
+                  tooltip={tip(p, tr(item.hint))}
                   onPress={() => {
                     if (item.id === "remote" || item.id === "memory") extraCategory.set(item.id);
                     else {
@@ -960,7 +965,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 >
                   <Icon icon={item.icon} size={14} style={{ color: selected() ? p.inkStrong : p.graphite }} />
                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: selected() ? 600 : 500, color: selected() ? p.inkStrong : p.slate }}>
-                    {item.label}
+                    {tr(item.label)}
                   </Text>
                 </Tab>
               );
@@ -969,9 +974,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           <View style={{ flex: 1 }} />
           <View style={{ paddingHorizontal: SPACE.sm, gap: GAP.tight }}>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
-              v{wb.info()?.version ?? "0.1.0"} · 旧版数据只读
+              v{wb.info()?.version ?? "0.1.0"} · {tr("旧版数据只读")}
             </Text>
-            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>Esc 关闭设置</Text>
+            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{tr("Esc 关闭设置")}</Text>
           </View>
         </View>
 
@@ -990,15 +995,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             }}
           >
             <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>{activeCategory().title}</Text>
-              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>{activeCategory().subtitle}</Text>
+              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>{tr(activeCategory().title)}</Text>
+              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>{tr(activeCategory().subtitle)}</Text>
             </View>
             <View
               role="button"
               focusable
               accessible
-              accessibilityLabel="关闭设置"
-              tooltip={tip(p, "关闭 (Esc)")}
+              accessibilityLabel={tr("关闭设置")}
+              tooltip={tip(p, tr("关闭 (Esc)"))}
               onPress={close}
               style={{ width: 28, height: 28, borderRadius: 6, alignItems: "center", justifyContent: "center" }}
               hoverStyle={{ backgroundColor: p.ashHover }}
@@ -1023,7 +1028,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   }}
                 >
                   <Icon icon={notice()?.tone === "success" ? Check : CircleAlert} size={13} style={{ color: noticeFg() }} />
-                  <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, color: noticeFg() }}>{notice()?.text ?? ""}</Text>
+                  <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, color: noticeFg() }}>{tr(notice()?.text ?? "")}</Text>
                 </View>
               </View>
             )}
@@ -1051,13 +1056,33 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             <Scroll style={{ flex: 1, minHeight: 0 }}>
               <View style={SETTINGS_PAGE}>
                 <View>
+                  <SectionTitle p={p} title={tr("界面语言")} desc={tr("选择 PiDeck 的显示语言；跟随系统时使用系统语言，其他语言回退到英语。仅影响界面，不翻译会话内容。")} />
+                  <Card p={p}>
+                    <View style={{ padding: SPACE.lg, flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
+                      {LANGUAGE_OPTIONS.map((option) => (
+                        <View role="button" focusable accessible testID={`language-${option.id}`}
+                          accessibilityLabel={option.id === "system" ? tr("跟随系统") : option.id === "zh-CN" ? "简体中文" : "English"}
+                          onPress={() => void act("language", () => api.settingsUpdate({ language: option.id }))}
+                          style={{ minHeight: CONTROL.md, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control,
+                            borderWidth: 1, borderColor: normalizeLanguage(prefs()?.language) === option.id ? p.accentBorder : p.hairlineStrong,
+                            backgroundColor: normalizeLanguage(prefs()?.language) === option.id ? p.accentSoft : p.paper, opacity: busy() === "language" ? 0.45 : 1 }}
+                          hoverStyle={{ backgroundColor: p.ashHover }}>
+                          <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.control, lineHeight: 20, color: p.charcoal }}>
+                            {option.id === "system" ? tr("跟随系统") : option.id === "zh-CN" ? "简体中文" : "English"}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </Card>
+                </View>
+                <View>
                   <SectionTitle p={p} title="聊天后端" desc="新建会话时默认使用哪个运行时；已有会话仍按各自来源打开" />
                   <View style={{ flexDirection: "row", gap: GAP.group }}>
                     <View
                       role="button"
                       focusable
                       accessible
-                      accessibilityLabel="默认使用 pi 后端"
+                      accessibilityLabel={tr("默认使用 pi 后端")}
                       onPress={() => selectBackend("pi")}
                       style={{
                         flex: 1,
@@ -1072,7 +1097,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Icon icon={Sparkles} size={14} style={{ color: p.ink }} />
-                        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>pi 内置</Text>
+                        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>{tr("pi 内置")}</Text>
                         <If when={piStatus() !== null}>
                           {() => (
                             <View
@@ -1091,8 +1116,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 }}
                               >
                                 {piStatus()?.available
-                                  ? `${piStatus()?.wsl ? "WSL · " : ""}${piStatus()?.version ? `v${piStatus()?.version}` : "已就绪"}`
-                                  : "未就绪"}
+                                  ? `${piStatus()?.wsl ? "WSL · " : ""}${piStatus()?.version ? `v${piStatus()?.version}` : tr("已就绪")}`
+                                  : tr("未就绪")}
                               </Text>
                             </View>
                           )}
@@ -1102,14 +1127,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         </If>
                       </View>
                       <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                        直接驱动 pi 会话文件，零额外依赖，适合日常本地开发。
+                        {tr("直接驱动 pi 会话文件，零额外依赖，适合日常本地开发。")}
                       </Text>
                     </View>
                     <View
                       role="button"
                       focusable
                       accessible
-                      accessibilityLabel="默认使用 ACP 后端"
+                      accessibilityLabel={tr("默认使用 ACP 后端")}
                       onPress={() => selectBackend("acp")}
                       style={{
                         flex: 1,
@@ -1125,13 +1150,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                         <Icon icon={Terminal} size={14} style={{ color: p.ink }} />
-                        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>ACP 代理</Text>
+                        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>{tr("ACP 代理")}</Text>
                         <If when={prefs()?.defaultBackend === "acp"}>
                           <Icon icon={Check} size={14} style={{ color: p.ink }} />
                         </If>
                       </View>
                       <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                        连接 Claude Code、Codex、Gemini、Kimi 等外部 ACP 代理，会话归档在 PiDeck 中。
+                        {tr("连接 Claude Code、Codex、Gemini、Kimi 等外部 ACP 代理，会话归档在 PiDeck 中。")}
                       </Text>
                     </View>
                   </View>
@@ -1153,7 +1178,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             small
                             tone="ghost"
                             disabled={piDetectBusy() || busy() === "piRuntime"}
-                            accessibilityLabel="扫描 pi 路径"
+                            accessibilityLabel={tr("扫描 pi 路径")}
                             onPress={() => void detectPiRuntime(true)}
                           />
                         }
@@ -1161,7 +1186,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         {() => (
                           <View style={{ height: 26, flexDirection: "row", alignItems: "center", gap: GAP.tight, paddingHorizontal: SPACE.sm }}>
                             <PiProgress p={p} started={wb.piScanStarted() ?? Date.now()} />
-                            <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite }}>扫描中…</Text>
+                            <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite }}>{tr("扫描中…")}</Text>
                           </View>
                         )}
                       </If>
@@ -1199,10 +1224,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           }}
                         >
                           {piChecking()
-                            ? "正在检测并校验 pi 运行时…"
+                            ? tr("正在检测并校验 pi 运行时…")
                             : piStatus()?.available
-                              ? `pi 已就绪${piStatus()?.version ? ` · v${piStatus()?.version}` : ""}`
-                              : "未检测到可用的 pi"}
+                              ? tr("pi 已就绪%{version}", { version: piStatus()?.version ? ` · v${piStatus()?.version}` : "" })
+                              : tr("未检测到可用的 pi")}
                         </Text>
                         <If when={!!piStatus()?.sourceLabel}>
                           {() => (
@@ -1239,7 +1264,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             }}
                           >
                             <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>
-                              未保存
+                              {tr("未保存")}
                             </Text>
                           </View>
                         </If>
@@ -1291,7 +1316,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel={`pi 运行方式 ${option.label}`}
+                              accessibilityLabel={tr("pi 运行方式 %{label}", { label: tr(option.label) })}
                               onPress={() => piModeDraft.set(option.id)}
                               style={{
                                 height: 28,
@@ -1318,7 +1343,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   color: active() ? p.inkStrong : p.charcoal,
                                 }}
                               >
-                                {option.label}
+                                {tr(option.label)}
                               </Text>
                             </View>
                           );
@@ -1340,14 +1365,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         >
                           <View style={{ gap: GAP.tight }}>
                             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
-                              pi 可执行文件、.cmd 或安装目录
+                              {tr("pi 可执行文件、.cmd 或安装目录")}
                             </Text>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                               <Input
                                 value={piExeDraft()}
-                                accessibilityLabel="pi 可执行路径"
+                                accessibilityLabel={tr("pi 可执行路径")}
                                 onChange={({ value }) => piExeDraft.set(value)}
-                                placeholder="例如 C:\Users\you\AppData\Roaming\npm\pi.cmd 或 /usr/local/bin/pi"
+                                placeholder={tr("例如 C:\\Users\\you\\AppData\\Roaming\\npm\\pi.cmd 或 /usr/local/bin/pi")}
                                 style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }}
                               />
                               <Btn
@@ -1360,7 +1385,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               />
                             </View>
                             <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
-                              支持直接填写 pi.exe / pi.cmd / cli.js 或包含 pi 的安装目录；也可展开下方分别指定 Node 与 cli.js。
+                              {tr("支持直接填写 pi.exe / pi.cmd / cli.js 或包含 pi 的安装目录；也可展开下方分别指定 Node 与 cli.js。")}
                             </Text>
                           </View>
 
@@ -1369,7 +1394,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel="展开高级 Node 路径"
+                              accessibilityLabel={tr("展开高级 Node 路径")}
                               onPress={() => piAdvancedOpen.set(!piAdvancedOpen())}
                               style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, alignSelf: "flex-start" }}
                             >
@@ -1379,33 +1404,33 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 style={{ color: p.graphite }}
                               />
                               <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.graphite }}>
-                                高级：分别指定 Node 与 cli.js（可选）
+                                {tr("高级：分别指定 Node 与 cli.js（可选）")}
                               </Text>
                             </View>
                             <If when={piAdvancedOpen()}>
                               {() => (
                                 <View style={{ gap: GAP.related, paddingLeft: SPACE.md, borderLeftWidth: 2, borderLeftColor: p.hairline }}>
                                   <View style={{ gap: GAP.tight }}>
-                                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>Node 可执行路径</Text>
+                                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("Node 可执行路径")}</Text>
                                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                       <Input
                                         value={piNodeDraft()}
-                                        accessibilityLabel="pi Node 路径"
+                                        accessibilityLabel={tr("pi Node 路径")}
                                         onChange={({ value }) => piNodeDraft.set(value)}
-                                        placeholder="留空自动使用 PATH 中的 node，例如 D:\mise-data\installs\node\24.13.0\node.exe"
+                                        placeholder={tr("留空自动使用 PATH 中的 node，例如 D:\\mise-data\\installs\\node\\24.13.0\\node.exe")}
                                         style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }}
                                       />
                                       <Btn p={p} label="浏览" icon={FolderOpen} small accessibilityLabel="浏览 Node 可执行文件" onPress={() => void pickPiFile("node")} />
                                     </View>
                                   </View>
                                   <View style={{ gap: GAP.tight }}>
-                                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>pi cli.js 路径</Text>
+                                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("pi cli.js 路径")}</Text>
                                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                       <Input
                                         value={piCliDraft()}
-                                        accessibilityLabel="pi cli.js 路径"
+                                        accessibilityLabel={tr("pi cli.js 路径")}
                                         onChange={({ value }) => piCliDraft.set(value)}
-                                        placeholder="例如 ...\node_modules\@earendil-works\pi-coding-agent\dist\cli.js"
+                                        placeholder={tr("例如 ...\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\cli.js")}
                                         style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }}
                                       />
                                       <Btn p={p} label="浏览" icon={FolderOpen} small accessibilityLabel="浏览 pi cli.js 文件" onPress={() => void pickPiFile("cli")} />
@@ -1445,14 +1470,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             >
                               <Icon icon={CircleAlert} size={13} style={{ color: p.warning }} />
                               <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.warning }}>
-                                当前系统未检测到可用的 WSL 发行版；请确认已安装 Windows Subsystem for Linux 并至少初始化一个发行版。
+                                {tr("当前系统未检测到可用的 WSL 发行版；请确认已安装 Windows Subsystem for Linux 并至少初始化一个发行版。")}
                               </Text>
                             </View>
                           </If>
 
                           <View style={{ gap: GAP.tight }}>
                             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
-                              WSL 发行版
+                              {tr("WSL 发行版")}
                             </Text>
                             <If when={piWslDistros().length > 0}>
                               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
@@ -1460,7 +1485,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   role="button"
                                   focusable
                                   accessible
-                                  accessibilityLabel="选择 WSL 发行版 默认"
+                                  accessibilityLabel={tr("选择 WSL 发行版 默认")}
                                   onPress={() => piDistroDraft.set("")}
                                   style={{
                                     height: 26,
@@ -1485,7 +1510,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                       color: !piDistroDraft().trim() ? p.inkStrong : p.charcoal,
                                     }}
                                   >
-                                    默认发行版
+                                    {tr("默认发行版")}
                                   </Text>
                                 </View>
                                 <Each of={piWslDistros()} key={(item) => item}>
@@ -1497,7 +1522,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                         role="button"
                                         focusable
                                         accessible
-                                        accessibilityLabel={`选择 WSL 发行版 ${distro}`}
+                                        accessibilityLabel={tr("选择 WSL 发行版 %{name}", { name: distro })}
                                         onPress={() => piDistroDraft.set(distro)}
                                         style={{
                                           height: 26,
@@ -1532,26 +1557,26 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </If>
                             <Input
                               value={piDistroDraft()}
-                              accessibilityLabel="pi WSL 发行版"
+                              accessibilityLabel={tr("pi WSL 发行版")}
                               onChange={({ value }) => piDistroDraft.set(value)}
-                              placeholder="留空使用 WSL 默认发行版，或手动填写如 Ubuntu-24.04"
+                              placeholder={tr("留空使用 WSL 默认发行版，或手动填写如 Ubuntu-24.04")}
                               style={inputStyle(p)}
                             />
                           </View>
 
                           <View style={{ gap: GAP.tight }}>
                             <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
-                              WSL 内 pi 命令或路径
+                              {tr("WSL 内 pi 命令或路径")}
                             </Text>
                             <Input
                               value={piWslDraft()}
-                              accessibilityLabel="pi WSL 命令路径"
+                              accessibilityLabel={tr("pi WSL 命令路径")}
                               onChange={({ value }) => piWslDraft.set(value)}
-                              placeholder="留空自动扫描 WSL 内 PATH / mise / nvm / fnm / volta / pnpm / npm / bun"
+                              placeholder={tr("留空自动扫描 WSL 内 PATH / mise / nvm / fnm / volta / pnpm / npm / bun")}
                               style={{ ...inputStyle(p), fontFamily: FONT_MONO }}
                             />
                             <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
-                              例如 /usr/local/bin/pi、~/.local/share/mise/shims/pi 或留空自动探测；工作目录会自动从 Windows 路径转为 /mnt/...。
+                              {tr("例如 /usr/local/bin/pi、~/.local/share/mise/shims/pi 或留空自动探测；工作目录会自动从 Windows 路径转为 /mnt/...。")}
                             </Text>
                           </View>
                         </View>
@@ -1571,10 +1596,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       >
                         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
                           <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
-                            已发现的安装路径（{piCandidates().length}）
+                            {tr("已发现的安装路径（%{count}）", { count: piCandidates().length })}
                           </Text>
                           <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
-                            点击「采用」可快速填入并校验
+                            {tr("点击「采用」可快速填入并校验")}
                           </Text>
                         </View>
                         <View style={{ gap: GAP.related }}>
@@ -1628,7 +1653,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                     label="采用"
                                     small
                                     disabled={piDetectBusy() || busy() === "piRuntime"}
-                                    accessibilityLabel={`采用候选路径 ${cand.sourceLabel}`}
+                                    accessibilityLabel={tr("采用候选路径 %{label}", { label: cand.sourceLabel })}
                                     onPress={() => applyPiCandidate(cand)}
                                   />
                                 </View>
@@ -1658,7 +1683,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             small
                             tone="ghost"
                             disabled={piDetectBusy() || busy() === "piRuntime"}
-                            accessibilityLabel="恢复 pi 自动检测"
+                            accessibilityLabel={tr("恢复 pi 自动检测")}
                             onPress={resetPiRuntimeToAuto}
                           />
                         </If>
@@ -1668,7 +1693,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           icon={Search}
                           small
                           disabled={piDetectBusy() || busy() === "piRuntime"}
-                          accessibilityLabel="检测校验 pi 配置"
+                          accessibilityLabel={tr("检测校验 pi 配置")}
                           onPress={() => void detectPiRuntime()}
                         />
                         <Btn
@@ -1677,7 +1702,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           small
                           tone="primary"
                           disabled={busy() === "piRuntime" || piDetectBusy()}
-                          accessibilityLabel="保存 pi 配置"
+                          accessibilityLabel={tr("保存 pi 配置")}
                           onPress={savePiRuntime}
                         />
                       </View>
@@ -1694,10 +1719,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <Row p={p} title="默认 ACP 工具" desc={defaultAcpTool() ? "使用 ACP 后端新建会话时拉起这一个。换工具在「ACP 工具」里设为默认。" : "尚未设定。在「ACP 工具」里添加并启用后，把其中一个设为默认。"}>
                       <Btn
                         p={p}
-                        label={defaultAcpTool()?.name ?? "前往 ACP 工具"}
+                        label={defaultAcpTool()?.name ?? tr("前往 ACP 工具")}
+                        rawLabel
                         icon={defaultAcpTool() ? Check : undefined}
                         small
-                        accessibilityLabel={defaultAcpTool() ? `默认 ACP 工具 ${defaultAcpTool()?.name}` : "前往 ACP 工具"}
+                        accessibilityLabel={defaultAcpTool() ? tr("默认 ACP 工具 %{name}", { name: defaultAcpTool()?.name ?? "" }) : tr("前往 ACP 工具")}
                         onPress={() => {
                           acpTab.set("tools");
                           wb.settingsCategory.set("acp");
@@ -1709,7 +1735,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, marginTop: SPACE.sm, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.sm, borderRadius: 8, backgroundColor: p.warningBg }}>
                       <Icon icon={CircleAlert} size={13} style={{ color: p.warning }} />
                       <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 16, color: p.warning }}>
-                        默认工具的可执行文件未在 PATH 中找到；首次启动可能失败，请安装 CLI 或在“ACP 工具”中修改启动命令。
+                        {tr("默认工具的可执行文件未在 PATH 中找到；首次启动可能失败，请安装 CLI 或在“ACP 工具”中修改启动命令。")}
                       </Text>
                     </View>
                   </If>
@@ -1731,7 +1757,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel={`外部编辑器打开方式：${modeOpt.label}`}
+                              accessibilityLabel={tr("外部编辑器打开方式：%{label}", { label: tr(modeOpt.label) })}
                               onPress={() => void wb.setEditorOpenMode(modeOpt.id)}
                               style={{
                                 height: 28,
@@ -1751,7 +1777,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 <Icon icon={Check} size={12} style={{ color: p.brand }} />
                               </If>
                               <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: active() ? p.inkStrong : p.charcoal }}>
-                                {modeOpt.label}
+                                {tr(modeOpt.label)}
                               </Text>
                             </View>
                           );
@@ -1761,9 +1787,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group }}>
                       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
                         <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>默认编辑器</Text>
+                          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>{tr("默认编辑器")}</Text>
                           <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                            仅展示本机探测到的已安装编辑器，点击即设为默认
+                            {tr("仅展示本机探测到的已安装编辑器，点击即设为默认")}
                           </Text>
                         </View>
                         <Btn
@@ -1779,7 +1805,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         when={wb.editors.list().length > 0}
                         else={
                           <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist }}>
-                            {wb.editors.loading() ? "正在扫描本机已安装的编辑器…" : "尚未探测到可用编辑器，可点击右上角重新检测。"}
+                            {wb.editors.loading() ? tr("正在扫描本机已安装的编辑器…") : tr("尚未探测到可用编辑器，可点击右上角重新检测。")}
                           </Text>
                         }
                       >
@@ -1793,7 +1819,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   role="button"
                                   focusable
                                   accessible
-                                  accessibilityLabel={`默认编辑器：${editor.name}`}
+                                  accessibilityLabel={tr("默认编辑器：%{name}", { name: editor.name })}
                                   tooltip={tip(p, editor.command || editor.name)}
                                   onPress={() => void wb.setDefaultEditorId(editor.id)}
                                   style={{
@@ -1838,7 +1864,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       title="当前常驻运行时"
                       desc={
                         wb.runtimes().length > 0
-                          ? `共 ${wb.runtimes().length} 个常驻进程（${streamingRuntimeCount()} 个运行中 · ${idleRuntimeCount()} 个空闲）`
+                          ? tr("共 %{total} 个常驻进程（%{running} 个运行中 · %{idle} 个空闲）", { total: wb.runtimes().length, running: streamingRuntimeCount(), idle: idleRuntimeCount() })
                           : "当前无常驻后台进程"
                       }
                       last
@@ -1882,10 +1908,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       >
                         <View style={{ flexDirection: "row", gap: GAP.related }}>
                           {[
-                            { value: 0, label: "0 个", hint: "切走即释放后台空闲进程，最省内存" },
-                            { value: 1, label: "1 个", hint: "仅保留最近 1 个后台空闲会话" },
-                            { value: 2, label: "2 个", hint: "最多保留 2 个后台空闲会话" },
-                            { value: 4, label: "4 个", hint: "最多保留 4 个后台空闲会话（推荐）" },
+                            { value: 0, get label() { return tr("0 个"); }, hint: "切走即释放后台空闲进程，最省内存" },
+                            { value: 1, get label() { return tr("1 个"); }, hint: "仅保留最近 1 个后台空闲会话" },
+                            { value: 2, get label() { return tr("2 个"); }, hint: "最多保留 2 个后台空闲会话" },
+                            { value: 4, get label() { return tr("4 个"); }, hint: "最多保留 4 个后台空闲会话（推荐）" },
                           ].map((opt) => {
                             const active = () => idleKeepCount() === opt.value;
                             return (
@@ -1893,13 +1919,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 role="button"
                                 focusable
                                 accessible
-                                accessibilityLabel={`后台空闲保留上限：${opt.label}`}
-                                tooltip={tip(p, opt.hint)}
+                                accessibilityLabel={tr("后台空闲保留上限：%{label}", { label: tr(opt.label) })}
+                                tooltip={tip(p, tr(opt.hint))}
                                 onPress={() =>
                                   void act(
                                     "idlePolicy",
                                     () => api.settingsUpdate({ idleRuntimeKeepCount: opt.value }),
-                                    `后台空闲保留上限已设为 ${opt.label}`,
+                                    tr("后台空闲保留上限已设为 %{label}", { label: tr(opt.label) }),
                                   )
                                 }
                                 style={{
@@ -1934,10 +1960,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       >
                         <View style={{ flexDirection: "row", gap: GAP.related }}>
                           {[
-                            { value: 5, label: "5 分钟" },
-                            { value: 10, label: "10 分钟" },
-                            { value: 30, label: "30 分钟" },
-                            { value: 60, label: "60 分钟" },
+                            { value: 5, get label() { return tr("5 分钟"); } },
+                            { value: 10, get label() { return tr("10 分钟"); } },
+                            { value: 30, get label() { return tr("30 分钟"); } },
+                            { value: 60, get label() { return tr("60 分钟"); } },
                           ].map((opt) => {
                             const active = () => idleTimeoutMin() === opt.value;
                             return (
@@ -1945,12 +1971,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 role="button"
                                 focusable
                                 accessible
-                                accessibilityLabel={`闲置超时回收：${opt.label}`}
+                                accessibilityLabel={tr("闲置超时回收：%{label}", { label: tr(opt.label) })}
                                 onPress={() =>
                                   void act(
                                     "idlePolicy",
                                     () => api.settingsUpdate({ idleRuntimeTimeoutMin: opt.value }),
-                                    `闲置超时回收已设为 ${opt.label}`,
+                                    tr("闲置超时回收已设为 %{label}", { label: tr(opt.label) }),
                                   )
                                 }
                                 style={{
@@ -2051,15 +2077,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 <View>
                   <SectionTitle p={p} title="外观" desc="内置 4 套主题，默认亮白色，切换后立即生效并自动保存" />
                   <Card p={p}>
-                    <Row p={p} title="快捷切换" desc={`当前主题：${themeOption(wb.theme()).label}（${themeOption(wb.theme()).desc}）`}>
+                    <Row p={p} title="快捷切换" desc={tr("当前主题：%{label}（%{description}）", { label: tr(themeOption(wb.theme()).label), description: tr(themeOption(wb.theme()).desc) })}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                         <Icon icon={scheme === "dark" ? Moon : Sun} size={14} style={{ color: p.graphite }} />
-                        <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>{themeOption(wb.theme()).label}</Text>
+                        <Text style={{ fontSize: 12, lineHeight: 16, color: p.charcoal }}>{tr(themeOption(wb.theme()).label)}</Text>
                         <Btn p={p} label="切换主题" small onPress={() => wb.toggleTheme()} />
                       </View>
                     </Row>
                     <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group }}>
-                      <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>内置主题</Text>
+                      <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>{tr("内置主题")}</Text>
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                         <Each of={THEME_OPTIONS} key={(opt) => opt.id}>
                           {(getOpt) => {
@@ -2070,7 +2096,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 role="button"
                                 focusable
                                 accessible
-                                accessibilityLabel={`主题：${opt.label}`}
+                                accessibilityLabel={tr("主题：%{label}", { label: tr(opt.label) })}
                                 onPress={() => wb.setTheme(opt.id)}
                                 hoverStyle={{ borderColor: active() ? p.brand : p.hairlineBold }}
                                 style={{
@@ -2100,14 +2126,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 </View>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, fontWeight: active() ? 600 : 500, color: active() ? p.inkStrong : p.charcoal }}>
-                                    {opt.label}
+                                    {tr(opt.label)}
                                   </Text>
                                   <If when={active()}>
                                     <Icon icon={Check} size={12} style={{ color: p.brand }} />
                                   </If>
                                 </View>
                                 <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-                                  {opt.desc}
+                                  {tr(opt.desc)}
                                 </Text>
                               </View>
                             );
@@ -2130,24 +2156,24 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     role="button"
                     focusable
                     accessible
-                    accessibilityLabel="已添加的 ACP 工具"
+                    accessibilityLabel={tr("已添加的 ACP 工具")}
                     onPress={() => acpTab.set("tools")}
                     style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, backgroundColor: acpTab() === "tools" ? p.paper : "transparent", boxShadow: acpTab() === "tools" ? p.shadowComposer : undefined }}
                   >
                     <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: acpTab() === "tools" ? p.inkStrong : p.graphite }}>
-                      已添加 · {tools().length}
+                      {tr("已添加 · %{count}", { count: tools().length })}
                     </Text>
                   </View>
                   <View
                     role="button"
                     focusable
                     accessible
-                    accessibilityLabel="ACP 预设库"
+                    accessibilityLabel={tr("ACP 预设库")}
                     onPress={() => acpTab.set("presets")}
                     style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, backgroundColor: acpTab() === "presets" ? p.paper : "transparent", boxShadow: acpTab() === "presets" ? p.shadowComposer : undefined }}
                   >
                     <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: acpTab() === "presets" ? p.inkStrong : p.graphite }}>
-                      预设库 · {presets().length}
+                      {tr("预设库 · %{count}", { count: presets().length })}
                     </Text>
                   </View>
                 </View>
@@ -2167,8 +2193,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <Input
                       value={presetQuery()}
                       onChange={({ value }) => presetQuery.set(value)}
-                      placeholder="筛选预设…"
-                      accessibilityLabel="筛选 ACP 预设"
+                      placeholder={tr("筛选预设…")}
+                      accessibilityLabel={tr("筛选 ACP 预设")}
                       style={{ flex: 1, minWidth: 0, height: 24, paddingHorizontal: 0, borderWidth: 0, backgroundColor: "transparent", color: p.charcoal, fontSize: 12, placeholderColor: p.mist }}
                     />
                   </View>
@@ -2181,23 +2207,23 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <View style={{ gap: GAP.block }}>
                       <If when={addingCustom()}>
                         <Card p={p} style={{ padding: SPACE.md, gap: GAP.group, borderColor: p.hairlineStrong }}>
-                          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>添加自定义 ACP 工具</Text>
+                          <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>{tr("添加自定义 ACP 工具")}</Text>
                           <View style={{ flexDirection: "row", gap: GAP.related }}>
                             <View style={{ flex: 1, gap: GAP.tight }}>
-                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
-                              <Input value={customName()} onChange={({ value }) => customName.set(value)} placeholder="例如：本地 ACP Mock" style={inputStyle(p)} />
+                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("显示名称")}</Text>
+                              <Input value={customName()} onChange={({ value }) => customName.set(value)} placeholder={tr("例如：本地 ACP Mock")} style={inputStyle(p)} />
                             </View>
                             <View style={{ flex: 1, gap: GAP.tight }}>
-                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动命令（可执行文件名或绝对路径）</Text>
-                              <Input value={customCommand()} onChange={({ value }) => customCommand.set(value)} placeholder="例如：node 或 npx" style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
+                              <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("启动命令（可执行文件名或绝对路径）")}</Text>
+                              <Input value={customCommand()} onChange={({ value }) => customCommand.set(value)} placeholder={tr("例如：node 或 npx")} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                             </View>
                           </View>
                           <View style={{ gap: GAP.tight }}>
-                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动参数（以空格分隔）</Text>
-                            <Input value={customArgs()} onChange={({ value }) => customArgs.set(value)} placeholder="例如：-y @agentclientprotocol/claude-agent-acp" style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
+                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("启动参数（以空格分隔）")}</Text>
+                            <Input value={customArgs()} onChange={({ value }) => customArgs.set(value)} placeholder={tr("例如：-y @agentclientprotocol/claude-agent-acp")} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                           </View>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>权限策略</Text>
+                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("权限策略")}</Text>
                             <PermissionChips p={p} value={customPermission()} onChange={(value) => customPermission.set(value)} />
                             <View style={{ flex: 1 }} />
                             <Btn p={p} label="添加" tone="primary" small disabled={busy() === "addCustom"} onPress={submitCustom} />
@@ -2212,8 +2238,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: p.ash, alignItems: "center", justifyContent: "center" }}>
                               <Icon icon={Terminal} size={17} style={{ color: p.graphite }} />
                             </View>
-                            <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.charcoal }}>还没有添加 ACP 工具</Text>
-                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>从预设库一键添加 Claude Agent、Codex ACP、Gemini CLI 等，或添加自定义 CLI。</Text>
+                            <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.charcoal }}>{tr("还没有添加 ACP 工具")}</Text>
+                            <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("从预设库一键添加 Claude Agent、Codex ACP、Gemini CLI 等，或添加自定义 CLI。")}</Text>
                             <View style={{ flexDirection: "row", gap: GAP.block, marginTop: SPACE.xs }}>
                               <Btn p={p} label="浏览预设库" tone="primary" small onPress={() => acpTab.set("presets")} />
                               <Btn p={p} label="添加自定义工具" small onPress={() => addingCustom.set(true)} />
@@ -2232,12 +2258,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   <StatusPill p={p} status={tool().status} />
                                   <If when={prefs()?.defaultAcpToolId === tool().id}>
                                     <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: p.accentSoft }}>
-                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.ink }}>默认工具</Text>
+                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.ink }}>{tr("默认工具")}</Text>
                                     </View>
                                   </If>
                                   <If when={tool().protocol === "codex-app-server"}>
                                     <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: p.warningBg }}>
-                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>仅登记</Text>
+                                      <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>{tr("仅登记")}</Text>
                                     </View>
                                   </If>
                                   <View style={{ flex: 1 }} />
@@ -2254,39 +2280,39 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   </Text>
                                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
                                     {tool().protocol === "codex-app-server"
-                                      ? "仅登记，不参与对话"
+                                      ? tr("仅登记，不参与对话")
                                       : tool().status === "npx-ready"
-                                        ? "首次启动自动下载"
+                                        ? tr("首次启动自动下载")
                                         : tool().status === "installed"
-                                          ? "本地命令可用"
+                                          ? tr("本地命令可用")
                                           : tool().status === "missing"
-                                            ? "未检测到启动命令"
-                                            : "状态待检测"}
+                                            ? tr("未检测到启动命令")
+                                            : tr("状态待检测")}
                                   </Text>
                                 </View>
 
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>审批策略</Text>
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("审批策略")}</Text>
                                   <PermissionChips p={p} presetId={tool().presetId} value={tool().permissionLevel} disabled={!!busy()} onChange={(value) => void act(`perm-${tool().id}`, () => api.acpUpdateTool(tool().id, { permissionLevel: value }))} />
                                   <View style={{ flex: 1 }} />
-                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: tool().enabled ? p.charcoal : p.mist }}>{tool().enabled ? "已启用" : "已停用"}</Text>
-                                  <Toggle p={p} checked={tool().enabled} onChange={(next) => toggleTool(tool(), next)} disabled={busy() === `toggle-${tool().id}`} label={`启用 ${tool().name}`} />
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: tool().enabled ? p.charcoal : p.mist }}>{tool().enabled ? tr("已启用") : tr("已停用")}</Text>
+                                  <Toggle p={p} checked={tool().enabled} onChange={(next) => toggleTool(tool(), next)} disabled={busy() === `toggle-${tool().id}`} label={tr("启用 %{name}", { name: tool().name })} />
                                 </View>
 
                                 <If when={editing()}>
                                   <View style={{ borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.sm, gap: GAP.group }}>
                                     <View style={{ flexDirection: "row", gap: GAP.related }}>
                                       <View style={{ flex: 1, gap: GAP.tight }}>
-                                        <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>显示名称</Text>
+                                        <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("显示名称")}</Text>
                                         <Input value={editName()} onChange={({ value }) => editName.set(value)} style={inputStyle(p)} />
                                       </View>
                                       <View style={{ flex: 1, gap: GAP.tight }}>
-                                        <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动命令</Text>
+                                        <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("启动命令")}</Text>
                                         <Input value={editCommand()} onChange={({ value }) => editCommand.set(value)} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                                       </View>
                                     </View>
                                     <View style={{ gap: GAP.tight }}>
-                                      <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>启动参数（以空格分隔）</Text>
+                                      <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("启动参数（以空格分隔）")}</Text>
                                       <Input value={editArgs()} onChange={({ value }) => editArgs.set(value)} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
                                     </View>
                                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
@@ -2302,7 +2328,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         </Each>
                       </If>
                       <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
-                        点击即保存，对新的审批请求生效。默认由你确认，只读自动拒绝，跳过审批自动允许。其他档位取决于代理支持，当前会话可在输入框单独调整。
+                        {tr("点击即保存，对新的审批请求生效。默认由你确认，只读自动拒绝，跳过审批自动允许。其他档位取决于代理支持，当前会话可在输入框单独调整。")}
                       </Text>
                     </View>
                   </If>
@@ -2313,7 +2339,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         when={filteredPresets().length > 0}
                         else={
                           <View style={{ paddingVertical: SPACE.xl, alignItems: "center" }}>
-                            <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>没有匹配的预设。</Text>
+                            <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>{tr("没有匹配的预设。")}</Text>
                           </View>
                         }
                       >
@@ -2328,18 +2354,18 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 </View>
                                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                    <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>{item.name}</Text>
+                                    <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>{tr(item.name)}</Text>
                                     <StatusPill p={p} status={item.status} />
                                     <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO }}>{item.id}</Text>
                                   </View>
-                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{item.description}</Text>
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr(item.description)}</Text>
                                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>
-                                    {item.installPackage ? `${item.command} ${(item.args ?? []).join(" ")}` : `${item.command} ${(item.args ?? []).join(" ")}  · 需手动安装`}
+                                    {item.installPackage ? `${item.command} ${(item.args ?? []).join(" ")}` : tr("%{command} · 需手动安装", { command: `${item.command} ${(item.args ?? []).join(" ")}` })}
                                   </Text>
                                 </View>
                                 <If
                                   when={!added()}
-                                  else={<Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, flexShrink: 0 }}>已添加</Text>}
+                                  else={<Text style={{ fontSize: 11.5, lineHeight: 16, color: p.mist, flexShrink: 0 }}>{tr("已添加")}</Text>}
                                 >
                                   <Btn p={p} label="添加" tone="primary" small icon={Plus} disabled={busy() === `add-${item.id}`} onPress={() => addPreset(item)} />
                                 </If>
@@ -2349,7 +2375,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         </Each>
                       </If>
                       <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>
-                        预设来自 PiDeck 内置目录；npx 类会在首次启动时自动下载，npm / 手动安装类需要本机已安装对应 CLI 并完成登录。
+                        {tr("预设来自 PiDeck 内置目录；npx 类会在首次启动时自动下载，npm / 手动安装类需要本机已安装对应 CLI 并完成登录。")}
                       </Text>
                     </View>
                   </If>
@@ -2363,7 +2389,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             <View style={{ flex: 1, minHeight: 0 }}>
               <View style={{ paddingHorizontal: SPACE.xl, paddingTop: SPACE.xl, gap: GAP.block, flexShrink: 0 }}>
                 <View style={{ gap: GAP.related }}>
-                  <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>导入到项目</Text>
+                  <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>{tr("导入到项目")}</Text>
                   <List horizontal each={wb.projects()} keyExtractor={(project) => project.id} estimatedItemSize={88}
                     style={{ height: 26 }} contentStyle={{ gap: GAP.related }}>
                     {(item) => {
@@ -2373,7 +2399,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           role="button"
                           focusable
                           accessible
-                          accessibilityLabel={`导入到项目 ${item().name}`}
+                          accessibilityLabel={tr("导入到项目 %{name}", { name: item().name })}
                           onPress={() => chooseImportProject(item().id)}
                           style={{
                             paddingHorizontal: SPACE.sm,
@@ -2389,7 +2415,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           hoverStyle={{ borderColor: p.hairlineBold }}
                         >
                           <Text style={{ fontSize: 12, lineHeight: 16, color: active() ? p.inkStrong : p.charcoal }}>
-                            {item().kind === "chat" ? "Chat · 聊天" : item().name}
+                            {item().kind === "chat" ? tr("Chat · 聊天") : item().name}
                           </Text>
                           <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, fontFamily: FONT_MONO }}>{item().sessionCount}</Text>
                         </View>
@@ -2397,12 +2423,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     }}
                   </List>
                   <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-                    当前目录：{project()?.path || "请选择项目"} · 导入文件保存在 {importSources()?.importDir ?? "本地状态目录"}
+                    {tr("当前目录：%{path} · 导入文件保存在 %{directory}", { path: project()?.path || tr("请选择项目"), directory: importSources()?.importDir ?? tr("本地状态目录") })}
                   </Text>
                 </View>
 
                 <View style={{ gap: GAP.related }}>
-                  <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>选择来源</Text>
+                  <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.graphite }}>{tr("选择来源")}</Text>
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                     {(importSources()?.sources ?? []).map((item) => {
                       const active = () => importSource() === item.id;
@@ -2411,8 +2437,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           role="button"
                           focusable
                           accessible
-                          accessibilityLabel={`导入来源 ${item.name}`}
-                          tooltip={tip(p, `${item.description} · ${item.root}`)}
+                          accessibilityLabel={tr("导入来源 %{name}", { name: tr(item.name) })}
+                          tooltip={tip(p, `${tr(item.description)} · ${item.root}`)}
                           onPress={() => chooseSource(item.id)}
                           style={{
                             paddingHorizontal: SPACE.sm,
@@ -2429,7 +2455,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           hoverStyle={{ borderColor: p.hairlineBold }}
                         >
                           <View style={{ width: 5, height: 5, borderRadius: 999, backgroundColor: item.available ? p.success : p.mist }} />
-                          <Text style={{ fontSize: 11.5, lineHeight: 15, color: active() ? p.inkStrong : p.charcoal }}>{item.name}</Text>
+                          <Text style={{ fontSize: 11.5, lineHeight: 15, color: active() ? p.inkStrong : p.charcoal }}>{tr(item.name)}</Text>
                           <If when={item.imported > 0}>
                             <Text style={{ fontSize: 10, lineHeight: 13, color: p.mist, fontFamily: FONT_MONO }}>{item.imported}</Text>
                           </If>
@@ -2439,8 +2465,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   </View>
                   <If when={!!source()}>
                     <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-                      {source()?.available ? `${source()?.note} · ${source()?.root}` : `未检测到来源目录：${source()?.root}（${source()?.note}）`}
-                      {importSource() === "doubaowork" && project()?.kind !== "chat" ? " · 豆包工作会话未记录项目归属，请切换到 Chat 项目导入" : ""}
+                      {source()?.available ? `${tr(source()?.note ?? "")} · ${source()?.root}` : tr("未检测到来源目录：%{root}（%{note}）", { root: source()?.root ?? "", note: tr(source()?.note ?? "") })}
+                      {importSource() === "doubaowork" && project()?.kind !== "chat" ? tr(" · 豆包工作会话未记录项目归属，请切换到 Chat 项目导入") : ""}
                     </Text>
                   </If>
                 </View>
@@ -2457,14 +2483,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   />
                   <If when={!!scanState()}>
                     <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                      找到 {scanState()?.total ?? 0} 个会话 · 已选 {selectedPaths().length} 个
+                      {tr("找到 %{total} 个会话 · 已选 %{selected} 个", { total: scanState()?.total ?? 0, selected: selectedPaths().length })}
                     </Text>
                     <View style={{ flex: 1 }} />
                     <Btn p={p} label="全选可导入" small tone="ghost" onPress={() => selectAllImport(true)} />
                     <Btn p={p} label="清空" small tone="ghost" onPress={() => selectAllImport(false)} />
                     <Btn
                       p={p}
-                      label={importBusy() ? "正在导入…" : `导入所选 (${selectedPaths().length})`}
+                      label={importBusy() ? tr("正在导入…") : tr("导入所选 (%{count})", { count: selectedPaths().length })}
                       tone="primary"
                       small
                       disabled={importBusy() || scanBusy() || selectedPaths().length === 0}
@@ -2482,7 +2508,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <If when={!!importReport()}>
                     <View style={{ gap: GAP.tight, padding: SPACE.sm, borderRadius: 8, backgroundColor: importReport()?.failed.length ? p.dangerBg : p.successBg }}>
                       <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: importReport()?.failed.length ? p.danger : p.success }}>
-                        导入完成：成功 {importReport()?.imported ?? 0} 个，跳过 {importReport()?.skipped ?? 0} 个，失败 {importReport()?.failed.length ?? 0} 个
+                        {tr("导入完成：成功 %{imported} 个，跳过 %{skipped} 个，失败 %{failed} 个", { imported: importReport()?.imported ?? 0, skipped: importReport()?.skipped ?? 0, failed: importReport()?.failed.length ?? 0 })}
                       </Text>
                       {(importReport()?.failed ?? []).slice(0, 3).map((item) => (
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.danger, numberOfLines: 2 }}>
@@ -2498,9 +2524,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       <If when={!!scanState() && (scanState()?.sessions.length ?? 0) === 0}>
                         <View style={{ paddingVertical: SPACE.xxl, alignItems: "center", gap: GAP.tight }}>
                           <Icon icon={Archive} size={22} style={{ color: p.mist }} />
-                          <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal }}>当前项目在该来源下没有找到会话</Text>
+                          <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.charcoal }}>{tr("当前项目在该来源下没有找到会话")}</Text>
                           <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                            确认来源目录存在且会话属于项目目录 {project()?.path ? tailPath(project()?.path ?? "", 2) : ""}；豆包工作会话请选择 Chat 项目。
+                            {tr("确认来源目录存在且会话属于项目目录 %{path}；豆包工作会话请选择 Chat 项目。", { path: project()?.path ? tailPath(project()?.path ?? "", 2) : "" })}
                           </Text>
                         </View>
                       </If>
@@ -2520,7 +2546,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             role="checkbox"
                             focusable
                             accessible
-                            accessibilityLabel={`选择导入 ${item().title}`}
+                            accessibilityLabel={tr("选择导入 %{title}", { title: item().title })}
                             onPress={() => {
                               if (!importBusy()) toggleImportPath(item().sourcePath);
                             }}
@@ -2558,11 +2584,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item().title}</Text>
                                 <ImportStatusPill p={p} status={item().status} />
                               </View>
-                              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>{item().preview || "（无文本预览）"}</Text>
+                              <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>{item().preview || tr("（无文本预览）")}</Text>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{item().messageCount} 条消息</Text>
+                                <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{tr("%{count} 条消息", { count: item().messageCount })}</Text>
                                 <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{relTime(item().updatedAt)}</Text>
-                                <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item().cwd || "未记录目录"}</Text>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_MONO, numberOfLines: 1 }}>{item().cwd || tr("未记录目录")}</Text>
                               </View>
                             </View>
                           </View>
@@ -2575,15 +2601,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <View style={{ paddingTop: SPACE.lg, borderTopWidth: 1, borderTopColor: p.hairline, gap: GAP.related }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                        <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.charcoal }}>外部 ACP 会话（session/list）</Text>
+                        <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.charcoal }}>{tr("外部 ACP 会话（session/list）")}</Text>
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, numberOfLines: 2 }}>
-                          扫描已启用的标准 ACP 工具在目标项目目录下的外部会话；导入后登记为 PiDeck ACP 会话，可通过 session/load 恢复续聊。
+                          {tr("扫描已启用的标准 ACP 工具在目标项目目录下的外部会话；导入后登记为 PiDeck ACP 会话，可通过 session/load 恢复续聊。")}
                         </Text>
                       </View>
                       <Btn
                         p={p}
                         label={acpScanBusy() ? "正在扫描 ACP…" : "扫描 ACP 会话"}
-                        accessibilityLabel={acpScanBusy() ? "正在扫描 ACP 会话" : "扫描 ACP 会话"}
+                        accessibilityLabel={acpScanBusy() ? tr("正在扫描 ACP 会话") : tr("扫描 ACP 会话")}
                         icon={acpScanBusy() ? undefined : Search}
                         small
                         disabled={acpScanBusy() || acpImportBusy() || !importProjectId()}
@@ -2594,11 +2620,11 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <If when={!!acpReport()}>
                       <View style={{ gap: GAP.tight, padding: SPACE.sm, borderRadius: 8, backgroundColor: (acpReport()?.failed ?? 0) > 0 ? p.dangerBg : p.successBg }}>
                         <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: (acpReport()?.failed ?? 0) > 0 ? p.danger : p.success }}>
-                          ACP 导入完成：成功 {acpReport()?.imported ?? 0} 个，跳过 {acpReport()?.skipped ?? 0} 个，失败 {acpReport()?.failed ?? 0} 个
+                          {tr("ACP 导入完成：成功 %{imported} 个，跳过 %{skipped} 个，失败 %{failed} 个", { imported: acpReport()?.imported ?? 0, skipped: acpReport()?.skipped ?? 0, failed: acpReport()?.failed ?? 0 })}
                         </Text>
                         {(acpReport()?.errors ?? []).slice(0, 3).map((item) => (
                           <Text style={{ fontSize: 11, lineHeight: 15, color: p.danger, numberOfLines: 2 }}>
-                            {item.sessionId || "未知会话"}：{item.error}
+                            {item.sessionId || tr("未知会话")}：{item.error}
                           </Text>
                         ))}
                       </View>
@@ -2607,14 +2633,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <If when={!!acpScanState()}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                         <Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
-                          找到 {(acpScanState()?.sessions ?? []).length} 个会话 · 未导入 {(acpScanState()?.sessions ?? []).filter((item) => !item.imported).length} 个 · 已选 {acpSelected().length} 个
+                          {tr("找到 %{total} 个会话 · 未导入 %{remaining} 个 · 已选 %{selected} 个", { total: (acpScanState()?.sessions ?? []).length, remaining: (acpScanState()?.sessions ?? []).filter((item) => !item.imported).length, selected: acpSelected().length })}
                         </Text>
                         <Btn p={p} label="全选未导入" small tone="ghost" onPress={() => selectAllAcp(true)} />
                         <Btn p={p} label="清空" small tone="ghost" onPress={() => selectAllAcp(false)} />
                         <Btn
                           p={p}
-                          label={acpImportBusy() ? "正在导入 ACP…" : `导入 ACP 会话 (${acpSelected().length})`}
-                          accessibilityLabel={acpImportBusy() ? "正在导入 ACP 会话" : `导入 ACP 会话 (${acpSelected().length})`}
+                          label={acpImportBusy() ? tr("正在导入 ACP…") : tr("导入 ACP 会话 (%{count})", { count: acpSelected().length })}
+                          accessibilityLabel={acpImportBusy() ? tr("正在导入 ACP 会话") : tr("导入 ACP 会话 (%{count})", { count: acpSelected().length })}
                           tone="primary"
                           small
                           disabled={acpImportBusy() || acpScanBusy() || acpSelected().length === 0}
@@ -2628,7 +2654,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
                     {(acpScanState()?.errors ?? []).length > 0 ? (
                       <View style={{ gap: GAP.tight, padding: SPACE.sm, borderRadius: 8, backgroundColor: p.warningBg }}>
-                        <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 600, color: p.warning }}>部分 ACP 工具扫描失败</Text>
+                        <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 600, color: p.warning }}>{tr("部分 ACP 工具扫描失败")}</Text>
                         {(acpScanState()?.errors ?? []).map((item) => (
                           <Text style={{ fontSize: 11, lineHeight: 15, color: p.charcoal, numberOfLines: 3 }}>
                             {item.toolName}：{item.message}
@@ -2639,8 +2665,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
                     <If when={!!acpScanState() && (acpScanState()?.sessions ?? []).length === 0 && (acpScanState()?.errors ?? []).length === 0}>
                       <View style={{ paddingVertical: SPACE.lg, alignItems: "center", gap: GAP.tight }}>
-                        <Text style={{ fontSize: 12, lineHeight: 17, color: p.charcoal }}>没有发现属于当前项目目录的外部 ACP 会话</Text>
-                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>请确认目标项目目录正确，且对应 ACP 工具已添加并启用。</Text>
+                        <Text style={{ fontSize: 12, lineHeight: 17, color: p.charcoal }}>{tr("没有发现属于当前项目目录的外部 ACP 会话")}</Text>
+                        <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>{tr("请确认目标项目目录正确，且对应 ACP 工具已添加并启用。")}</Text>
                       </View>
                     </If>
 
@@ -2650,14 +2676,14 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         const checked = () => !item().imported && acpSelection().has(acpSessionKey(item()));
                         const when = () => {
                           const timestamp = item().updatedAt || item().createdAt;
-                          return timestamp ? relTime(timestamp) : "未知时间";
+                          return timestamp ? relTime(timestamp) : tr("未知时间");
                         };
                         return (
                           <View
                             role="checkbox"
                             focusable
                             accessible
-                            accessibilityLabel={`选择 ACP 会话 ${item().title}`}
+                            accessibilityLabel={tr("选择 ACP 会话 %{title}", { title: item().title })}
                             onPress={() => {
                               if (!item().imported && !acpImportBusy() && !acpScanBusy()) toggleAcpSession(acpSessionKey(item()));
                             }}
@@ -2693,7 +2719,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </View>
                             <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item().title || "（无标题会话）"}</Text>
+                                <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal, numberOfLines: 1 }}>{item().title || tr("（无标题会话）")}</Text>
                                 <StatusPill p={p} status="outline" label={item().toolName} />
                                 <If when={item().imported}>
                                   <StatusPill p={p} status="success" label="已导入" />
@@ -2724,15 +2750,15 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <Card p={p}>
                     <Row p={p} title="索引状态" desc={
                       wb.indexState().indexing
-                        ? `正在后台建立索引：${wb.indexState().indexed} / ${wb.indexState().total}`
+                        ? tr("正在后台建立索引：%{indexed} / %{total}", { indexed: wb.indexState().indexed, total: wb.indexState().total })
                         : wb.indexState().ready
-                          ? `已索引 ${wb.indexState().indexed} / ${wb.indexState().total} 个会话文件${wb.indexState().errors ? `，${wb.indexState().errors} 个失败` : ""}`
+                          ? tr("已索引 %{indexed} / %{total} 个会话文件，%{errors} 个失败", { indexed: wb.indexState().indexed, total: wb.indexState().total, errors: wb.indexState().errors })
                           : "索引尚未建立，首次启动后会在后台自动扫描会话目录。"
                     }>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                         <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: wb.indexState().indexing ? p.info : wb.indexState().ready ? p.success : p.mist }} />
                         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.charcoal }}>
-                          {wb.indexState().indexing ? "索引中" : wb.indexState().ready ? "就绪" : "未建立"}
+                          {wb.indexState().indexing ? tr("索引中") : wb.indexState().ready ? tr("就绪") : tr("未建立")}
                         </Text>
                       </View>
                     </Row>
@@ -2750,13 +2776,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <Card p={p}>
                     <Row p={p} title="自定义 pi 会话目录" desc="来源“PiDeck 外置目录”会同时扫描 ~/.pi/agent/sessions 与此目录下的 JSONL。">
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, width: 330 }}>
-                        <Input value={customPiDir()} onChange={({ value }) => customPiDir.set(value)} placeholder="例如 D:\\pi\\sessions" style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }} />
+                        <Input value={customPiDir()} onChange={({ value }) => customPiDir.set(value)} placeholder={tr("例如 D:\\pi\\sessions")} style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }} />
                         <Btn p={p} label="保存" small tone="primary" disabled={busy() === "piDir"} onPress={savePiDir} />
                       </View>
                     </Row>
                     <Row p={p} title="Kimi Work 共享目录" desc="留空时自动探测 daimon-storage.json 与常见 daimon-share 位置。" last>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, width: 330 }}>
-                        <Input value={kimiShareRoot()} onChange={({ value }) => kimiShareRoot.set(value)} placeholder="例如 D:\\daimon-share" style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }} />
+                        <Input value={kimiShareRoot()} onChange={({ value }) => kimiShareRoot.set(value)} placeholder={tr("例如 D:\\daimon-share")} style={{ ...inputStyle(p), flex: 1, minWidth: 0, fontFamily: FONT_MONO }} />
                         <Btn p={p} label="保存" small tone="primary" disabled={busy() === "kimiShare"} onPress={saveKimiShare} />
                       </View>
                     </Row>
@@ -2791,7 +2817,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           borderTopColor: p.hairline,
                         }}
                       >
-                        <Text style={{ width: 150, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{label}</Text>
+                        <Text style={{ width: 150, fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr(label)}</Text>
                         <Text style={{ flex: 1, minWidth: 0, fontSize: 11, lineHeight: 15, color: p.charcoal, fontFamily: FONT_MONO, numberOfLines: 1 }}>{value}</Text>
                         {dirKind ? (
                           <Btn
@@ -2800,7 +2826,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             tone="ghost"
                             icon={FolderOpen}
                             label="打开"
-                            accessibilityLabel={`打开${label}`}
+                            accessibilityLabel={tr("打开%{label}", { label: tr(label) })}
                             onPress={() => void wb.openAppDir(dirKind)}
                           />
                         ) : null}
@@ -2828,17 +2854,17 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck</Text>
                           <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: isNativeUpdater() ? p.brandSoft : p.ash }}>
                             <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: isNativeUpdater() ? p.brand : p.graphite }}>
-                              {isNativeUpdater() ? "在线更新" : "模拟发布"}
+                              {isNativeUpdater() ? tr("在线更新") : tr("模拟发布")}
                             </Text>
                           </View>
                         </View>
                         <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>
-                          当前版本 v{up()?.currentVersion ?? wb.info()?.version ?? "0.1.0"} · 构建 {up()?.build ?? 1}
+                          {tr("当前版本 v%{version} · 构建 %{build}", { version: up()?.currentVersion ?? wb.info()?.version ?? "0.1.0", build: up()?.build ?? 1 })}
                           <If when={isNativeUpdater() && !!up()?.runningPackage}>
-                            {" · "}热更包已激活（主程序 v{up()?.shellVersion ?? up()?.actualVersion} · b{up()?.shellBuild ?? 1}）
+                            {tr(" · 热更包已激活（主程序 v%{version} · b%{build}）", { version: up()?.shellVersion ?? up()?.actualVersion ?? "", build: up()?.shellBuild ?? 1 })}
                           </If>
                           <If when={!isNativeUpdater() && !!up() && up()?.actualVersion !== up()?.currentVersion}>
-                            {" · "}真实程序版本 v{up()?.actualVersion}
+                            {tr(" · 真实程序版本 v%{version}", { version: up()?.actualVersion ?? "" })}
                           </If>
                         </Text>
                       </View>
@@ -2849,7 +2875,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         icon={RefreshCw}
                         disabled={upBusy() !== "" || upRelease()?.phase === "downloading" || upRelease()?.phase === "ready"}
                         onPress={() => void wb.checkUpdate()}
-                        accessibilityLabel="检测更新"
+                        accessibilityLabel={tr("检测更新")}
                       />
                     </Card>
 
@@ -2858,13 +2884,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                           {isNativeUpdater()
-                            ? (up()?.customFeedUrl ? "自定义更新源" : "GitHub Releases · PiDeck 官方更新源")
-                            : "本地模拟发布通道"}
+                            ? (up()?.customFeedUrl ? tr("自定义更新源") : tr("GitHub Releases · PiDeck 官方更新源"))
+                            : tr("本地模拟发布通道")}
                         </Text>
                         <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: up()?.customFeedUrl ? FONT_MONO : FONT_SANS }}>
                           {isNativeUpdater()
-                            ? (up()?.customFeedUrl || "更新包经过 Ed25519 签名校验，支持增量下载。")
-                            : (up()?.feed ?? "所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。")}
+                            ? (up()?.customFeedUrl || tr("更新包经过 Ed25519 签名校验，支持增量下载。"))
+                            : (up()?.feed ?? tr("所有检测、下载、安装与重启都在本地模拟，不发起网络请求、不下载真实安装包，也不会替换当前程序。"))}
                         </Text>
                       </View>
                     </Card>
@@ -2909,7 +2935,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         <If when={!up()}>
                           <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.lg, flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                             <Spinner p={p} size={13} />
-                            <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.graphite }}>正在读取更新状态…</Text>
+                            <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.graphite }}>{tr("正在读取更新状态…")}</Text>
                           </View>
                         </If>
                         <If when={!!up()}>
@@ -2925,7 +2951,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 role="button"
                                 focusable
                                 accessible
-                                accessibilityLabel="更新通道 稳定版"
+                                accessibilityLabel={tr("更新通道 稳定版")}
                                 onPress={() => {
                                   if (upBusy() === "" && up()?.channel !== "stable") void wb.updateUpdaterPrefs({ channel: "stable" });
                                 }}
@@ -2938,13 +2964,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   borderColor: up()?.channel === "stable" ? p.ink : p.hairline,
                                 }}
                               >
-                                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: up()?.channel === "stable" ? p.paper : p.graphite }}>稳定版</Text>
+                                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: up()?.channel === "stable" ? p.paper : p.graphite }}>{tr("稳定版")}</Text>
                               </View>
                               <View
                                 role="button"
                                 focusable
                                 accessible
-                                accessibilityLabel="更新通道 测试版"
+                                accessibilityLabel={tr("更新通道 测试版")}
                                 onPress={() => {
                                   if (upBusy() === "" && up()?.channel !== "beta") void wb.updateUpdaterPrefs({ channel: "beta" });
                                 }}
@@ -2957,7 +2983,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   borderColor: up()?.channel === "beta" ? p.ink : p.hairline,
                                 }}
                               >
-                                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: up()?.channel === "beta" ? p.paper : p.graphite }}>测试版</Text>
+                                <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: up()?.channel === "beta" ? p.paper : p.graphite }}>{tr("测试版")}</Text>
                               </View>
                             </View>
                           </Row>
@@ -2966,9 +2992,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group, borderTopWidth: 1, borderTopColor: p.hairline }}>
                               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
                                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                                  <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>自定义更新源 URL（本地热更测试）</Text>
+                                  <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 500, color: p.charcoal }}>{tr("自定义更新源 URL（本地热更测试）")}</Text>
                                   <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite }}>
-                                    填入本地脚本输出的 latest.json 地址即可实时测试热更新；留空恢复使用上方 GitHub 通道。
+                                    {tr("填入本地脚本输出的 latest.json 地址即可实时测试热更新；留空恢复使用上方 GitHub 通道。")}
                                   </Text>
                                 </View>
                                 <Btn
@@ -2987,8 +3013,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                 <Input
                                   value={customFeedDraft()}
-                                  placeholder="http://127.0.0.1:4173/latest.json（留空使用 GitHub Release）"
-                                  accessibilityLabel="自定义更新源地址"
+                                  placeholder={tr("http://127.0.0.1:4173/latest.json（留空使用 GitHub Release）")}
+                                  accessibilityLabel={tr("自定义更新源地址")}
                                   onChange={({ value }) => customFeedDraft.set(value)}
                                   style={{ ...inputStyle(p), flex: 1, minWidth: 0, height: 30, fontFamily: FONT_MONO }}
                                 />
@@ -3023,7 +3049,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, borderTopWidth: 1, borderTopColor: p.hairline }}>
                               <Spinner p={p} size={13} />
                               <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>
-                                {isNativeUpdater() ? "正在拉取并验签更新清单…" : "正在检测模拟发布通道…"}
+                                {isNativeUpdater() ? tr("正在拉取并验签更新清单…") : tr("正在检测模拟发布通道…")}
                               </Text>
                             </View>
                           </If>
@@ -3034,13 +3060,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                               <View style={{ flex: 1, gap: GAP.tight }}>
                                 <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                   {isNativeUpdater()
-                                    ? (upRelease()?.kind === "package" ? "正在切换热更代码包并重启…" : "正在安装主程序更新并重启…")
-                                    : "正在安装并重启（模拟）…"}
+                                    ? (upRelease()?.kind === "package" ? tr("正在切换热更代码包并重启…") : tr("正在安装主程序更新并重启…"))
+                                    : tr("正在安装并重启（模拟）…")}
                                 </Text>
                                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                                   {isNativeUpdater()
-                                    ? "应用将自动重启并加载已校验的新版本。"
-                                    : "不会退出或替换当前程序，仅写入模拟安装记录。"}
+                                    ? tr("应用将自动重启并加载已校验的新版本。")
+                                    : tr("不会退出或替换当前程序，仅写入模拟安装记录。")}
                                 </Text>
                               </View>
                             </View>
@@ -3057,22 +3083,22 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   />
                                   <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                     {up()?.lastCheckResult === "installed"
-                                      ? `已通过模拟安装切换到 v${up()?.currentVersion}`
+                                      ? tr("已通过模拟安装切换到 v%{version}", { version: up()?.currentVersion ?? "" })
                                       : up()?.lastCheckAt
-                                        ? "已是最新版本"
-                                        : "尚未检测更新"}
+                                        ? tr("已是最新版本")
+                                        : tr("尚未检测更新")}
                                   </Text>
                                 </View>
                                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                                   {isNativeUpdater()
                                     ? (up()?.lastCheckAt
-                                        ? "当前运行版本已是更新源中的最新版本。"
-                                        : "点击右上角「检测更新」，检查热更新和主程序更新。")
+                                        ? tr("当前运行版本已是更新源中的最新版本。")
+                                        : tr("点击右上角「检测更新」，检查热更新和主程序更新。"))
                                     : (up()?.lastCheckResult === "installed"
-                                        ? "模拟安装记录已保存；再次检测会基于当前模拟版本生成下一版本。"
+                                        ? tr("模拟安装记录已保存；再次检测会基于当前模拟版本生成下一版本。")
                                         : up()?.lastCheckAt
-                                          ? "模拟通道当前没有可用更新。"
-                                          : "点击右上角「检测更新」，按当前通道生成一个模拟新版本。")}
+                                          ? tr("模拟通道当前没有可用更新。")
+                                          : tr("点击右上角「检测更新」，按当前通道生成一个模拟新版本。"))}
                                 </Text>
                               </View>
                             </If>
@@ -3083,8 +3109,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   <View style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 999, backgroundColor: "rgba(29,78,216,0.08)" }}>
                                     <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, color: p.info }}>
                                       {isNativeUpdater()
-                                        ? (upRelease()?.kind === "package" ? "代码热更新" : "主程序更新")
-                                        : "发现新版本"}
+                                        ? (upRelease()?.kind === "package" ? tr("代码热更新") : tr("主程序更新"))
+                                        : tr("发现新版本")}
                                     </Text>
                                   </View>
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_MONO }}>
@@ -3097,9 +3123,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                                   {isNativeUpdater()
                                     ? (upRelease()?.kind === "package"
-                                        ? `完整包 ${bytesText(upRelease()?.size ?? 0)} · 本地已有上一版热更包时，优先下载增量补丁`
-                                        : `主程序更新 · 支持增量下载与签名校验${upRelease()?.shellOnly ? "（仅更新主程序）" : ""}`)
-                                    : `约 ${bytesText(upRelease()?.size ?? 0)} · 模拟发布于 ${new Date(upRelease()?.releasedAt ?? 0).toLocaleDateString("zh-CN")}${up()?.autoDownload ? " · 自动下载已开启" : ""}`}
+                                        ? tr("完整包 %{size} · 本地已有上一版热更包时，优先下载增量补丁", { size: bytesText(upRelease()?.size ?? 0) })
+                                        : tr("主程序更新 · 支持增量下载与签名校验%{suffix}", { suffix: upRelease()?.shellOnly ? tr("（仅更新主程序）") : "" }))
+                                    : tr("约 %{size} · 模拟发布于 %{date}%{suffix}", { size: bytesText(upRelease()?.size ?? 0), date: new Date(upRelease()?.releasedAt ?? 0).toLocaleDateString(), suffix: up()?.autoDownload ? tr(" · 自动下载已开启") : "" })}
                                 </Text>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Btn
@@ -3121,8 +3147,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                     {isNativeUpdater()
-                                      ? `正在下载 v${upRelease()?.version}${upRelease()?.kind === "package" ? "（热更包）" : "（主程序）"}`
-                                      : `正在下载 v${upRelease()?.version}（模拟）`}
+                                      ? tr("正在下载 v%{version}%{kind}", { version: upRelease()?.version ?? "", kind: upRelease()?.kind === "package" ? tr("（热更包）") : tr("（主程序）") })
+                                      : tr("正在下载 v%{version}（模拟）", { version: upRelease()?.version ?? "" })}
                                   </Text>
                                   <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 600, color: p.inkStrong, fontFamily: FONT_MONO }}>
                                     {Math.round(upRelease()?.progress ?? 0)}%
@@ -3130,7 +3156,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                 </View>
                                 <Progress
                                   value={Math.max(0, Math.min(100, upRelease()?.progress ?? 0))}
-                                  accessibilityLabel={`更新下载进度 ${Math.round(upRelease()?.progress ?? 0)}%`}
+                                  accessibilityLabel={tr("更新下载进度 %{percent}%", { percent: Math.round(upRelease()?.progress ?? 0) })}
                                   trackStyle={{ height: 6, borderRadius: 999, backgroundColor: p.ash, overflow: "hidden" }}
                                   indicatorStyle={{
                                     height: 6,
@@ -3146,8 +3172,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                     {isNativeUpdater()
                                       ? (upRelease()?.totalBytes
                                           ? `${bytesText(upRelease()?.receivedBytes ?? 0)} / ${bytesText(upRelease()?.totalBytes ?? 0)}`
-                                          : `已接收 ${bytesText(upRelease()?.receivedBytes ?? 0)}`)
-                                      : "进度由本地状态机推进，不会发起网络请求。"}
+                                          : tr("已接收 %{size}", { size: bytesText(upRelease()?.receivedBytes ?? 0) }))
+                                      : tr("进度由本地状态机推进，不会发起网络请求。")}
                                   </Text>
                                   <If when={!isNativeUpdater() || upRelease()?.kind === "shell"}>
                                     <Btn
@@ -3170,18 +3196,18 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   <Icon icon={PackageCheck} size={15} style={{ color: p.success }} />
                                   <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.charcoal }}>
                                     {isNativeUpdater()
-                                      ? `v${upRelease()?.version}${upRelease()?.build ? ` (build ${upRelease()?.build})` : ""} 已下载并完成 Ed25519 签名校验`
-                                      : `v${upRelease()?.version} 已下载并完成模拟校验`}
+                                      ? tr("v%{version}%{build} 已下载并完成 Ed25519 签名校验", { version: upRelease()?.version ?? "", build: upRelease()?.build ? ` (build ${upRelease()?.build})` : "" })
+                                      : tr("v%{version} 已下载并完成模拟校验", { version: upRelease()?.version ?? "" })}
                                   </Text>
                                 </View>
                                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
                                   {isNativeUpdater()
                                     ? (deltaSavedPercent() !== null
-                                        ? `增量补丁生效：实际仅下载 ${bytesText(upRelease()?.transferredBytes ?? 0)}（完整包 ${bytesText(upRelease()?.size ?? 0)}，节省 ${deltaSavedPercent()}%）。`
+                                        ? tr("增量补丁生效：实际仅下载 %{transferred}（完整包 %{size}，节省 %{percent}%）。", { transferred: bytesText(upRelease()?.transferredBytes ?? 0), size: bytesText(upRelease()?.size ?? 0), percent: deltaSavedPercent() ?? 0 })
                                         : upRelease()?.transferredBytes
-                                          ? `实际下载 ${bytesText(upRelease()?.transferredBytes ?? 0)}，校验通过，重启后立即生效。`
-                                          : "校验通过，重启后立即生效。")
-                                    : "点击「重启并安装」会写入模拟安装记录并切换到新版本号，不会关闭应用或修改真实文件。"}
+                                          ? tr("实际下载 %{size}，校验通过，重启后立即生效。", { size: bytesText(upRelease()?.transferredBytes ?? 0) })
+                                          : tr("校验通过，重启后立即生效。"))
+                                    : tr("点击「重启并安装」会写入模拟安装记录并切换到新版本号，不会关闭应用或修改真实文件。")}
                                 </Text>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Btn
@@ -3220,7 +3246,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                       small
                                       label="稍后安装"
                                       disabled={upBusy() !== ""}
-                                      onPress={() => wb.showToast("已保留下载完成的模拟更新，可随时回来安装", "info")}
+                                      onPress={() => wb.showToast(tr("已保留下载完成的模拟更新，可随时回来安装"), "info")}
                                       accessibilityLabel="稍后安装模拟更新"
                                     />
                                   </If>
@@ -3236,7 +3262,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       <View>
                         <SectionTitle
                           p={p}
-                          title={`更新内容 · v${upRelease()?.version}`}
+                          title={tr("更新内容 · v%{version}", { version: upRelease()?.version ?? "" })}
                           desc={isNativeUpdater() ? "来自已验签的更新清单发布说明。" : "模拟发布说明，仅用于演练更新流程与展示。"}
                         />
                         <Card p={p}>
@@ -3326,7 +3352,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
                     <If when={up()?.lastCheckAt}>
                       <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
-                        上次检查：{relTime(up()?.lastCheckAt ?? 0)} · 上次结果：{up()?.lastCheckResult === "installed" ? "模拟安装完成" : up()?.lastCheckResult === "available" ? "发现可用更新" : "已是最新版本"}
+                        {tr("上次检查：%{time} · 上次结果：%{result}", { time: relTime(up()?.lastCheckAt ?? 0), result: up()?.lastCheckResult === "installed" ? tr("模拟安装完成") : up()?.lastCheckResult === "available" ? tr("发现可用更新") : tr("已是最新版本") })}
                       </Text>
                     </If>
                   </View>
@@ -3345,7 +3371,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   </View>
                   <View style={{ flex: 1, gap: GAP.tight }}>
                     <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck</Text>
-                    <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>版本 {wb.info()?.version ?? "0.1.0"}</Text>
+                    <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>{tr("版本 %{version}", { version: wb.info()?.version ?? "0.1.0" })}</Text>
                   </View>
                 </Card>
 
@@ -3392,7 +3418,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       <Dialog
         open
         animation={dialogAnimation(props.wb)}
-        accessibilityLabel="确认重启并停止会话"
+        accessibilityLabel={tr("确认重启并停止会话")}
         style={{
           width: 420, maxWidth: "92%",
           alignSelf: "center", marginHorizontal: "auto", marginVertical: "auto",
@@ -3408,13 +3434,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         }}
       >
         <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: 650, color: p.inkStrong }}>
-          {`有 ${wb.runningSessionCount()} 个会话正在运行`}
+          {tr("有 %{count} 个会话正在运行", { count: wb.runningSessionCount() })}
         </Text>
         <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.graphite }}>
-          重启会停止这些会话。未完成的回复不会继续，已写入的内容会保留。
+          {tr("重启会停止这些会话。未完成的回复不会继续，已写入的内容会保留。")}
         </Text>
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: GAP.related }}>
-          <Btn p={p} tone="ghost" small label="取消" onPress={() => restartConfirm.set(false)} accessibilityLabel="取消重启" />
+          <Btn p={p} tone="ghost" small label="取消" onPress={() => restartConfirm.set(false)} accessibilityLabel={tr("取消重启")} />
           <Btn
             p={p}
             tone="primary"
@@ -3425,7 +3451,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               restartConfirm.set(false);
               void wb.installUpdate();
             }}
-            accessibilityLabel="确认停止会话并重启"
+            accessibilityLabel={tr("确认停止会话并重启")}
           />
         </View>
       </Dialog>

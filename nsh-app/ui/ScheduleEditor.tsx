@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Check, ChevronDown } from "nsh-icon-lucide";
@@ -13,14 +14,14 @@ export function Action(props: {
   const { p } = props;
   const color = () => props.primary ? p.onBrand : props.danger ? p.danger : props.active ? p.brand : p.charcoal;
   return (
-    <View role="button" accessible focusable accessibilityLabel={props.label} onPress={() => { if (!props.disabled) props.onPress(); }}
+    <View role="button" accessible focusable accessibilityLabel={tr(props.label)} onPress={() => { if (!props.disabled) props.onPress(); }}
       hoverStyle={{ backgroundColor: props.primary ? p.brandHover : p.ashHover }}
       style={{ height: CONTROL.md, paddingHorizontal: SPACE.md, borderRadius: RADIUS.control, flexDirection: "row", gap: GAP.tight,
         alignItems: "center", justifyContent: "center", opacity: props.disabled ? 0.5 : 1,
         backgroundColor: props.primary ? p.brand : props.active ? p.brandSoft : props.danger ? p.dangerBg : p.ash,
         borderWidth: 1, borderColor: props.active ? p.brandBorder : "transparent" }}>
       <If when={!!props.icon}>{() => <Icon icon={props.icon!} size={14} style={{ color: color() }} />}</If>
-      <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.control, fontWeight: 500, color: color() }}>{props.label}</Text>
+      <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.control, fontWeight: 500, color: color() }}>{tr(props.label)}</Text>
     </View>
   );
 }
@@ -56,7 +57,7 @@ export function ScheduleEditor(props: {
     if (s.kind === "interval" && initial?.kind === "interval" && s.minutes === initial.minutes && task?.nextAt) return task.nextAt;
     return preview(s, Date.now());
   };
-  const scheduleError = () => kind() === "interval" ? c.invalidInterval : kind() === "once" ? c.invalidOnce : c.invalidSchedule;
+  const scheduleError = () => tr(kind() === "interval" ? c.invalidInterval : kind() === "once" ? c.invalidOnce : c.invalidSchedule);
   const load = async (sync: boolean) => {
     if (loading()) return;
     loading.set(true);
@@ -73,9 +74,9 @@ export function ScheduleEditor(props: {
   void load(false);
   const save = () => {
     const m = model();
-    if (!name().trim() || name().trim().length > 100) return error.set(c.invalidName);
-    if (!prompt().trim() || prompt().trim().length > 16000) return error.set(c.invalidPrompt);
-    if (!project() || !m) return error.set(c.invalidTarget);
+    if (!name().trim() || name().trim().length > 100) return error.set(tr(c.invalidName));
+    if (!prompt().trim() || prompt().trim().length > 16000) return error.set(tr(c.invalidPrompt));
+    if (!project() || !m) return error.set(tr(c.invalidTarget));
     if (!next()) return error.set(scheduleError());
     error.set("");
     props.save({ action: "save", id: task?.id, enabled: enabled(), task: {
@@ -97,11 +98,11 @@ export function ScheduleEditor(props: {
         {() => <View style={{ flex: 1, minHeight: 0, padding: SPACE.panel, gap: GAP.group }}>
           <View style={row}>
             <Action p={p} label={c.back} onPress={() => picker.set(null)} />
-            <Input autoFocus value={query()} placeholder={c.filter} onChange={({ value }) => query.set(value)} style={{ ...field, flex: 1 }} />
+            <Input autoFocus value={query()} placeholder={tr(c.filter)} onChange={({ value }) => query.set(value)} style={{ ...field, flex: 1 }} />
             <If when={picker() === "model"}><Action p={p} label={c.refresh} disabled={loading()} onPress={() => void load(true)} /></If>
           </View>
           <Scroll style={{ flex: 1, minHeight: 0 }}>
-            <If when={!options().length}><Text style={hint}>{loading() ? c.loading : query() ? c.noMatch : picker() === "project" ? c.noProject : c.noModel}</Text></If>
+            <If when={!options().length}><Text style={hint}>{tr(loading() ? c.loading : query() ? c.noMatch : picker() === "project" ? c.noProject : c.noModel)}</Text></If>
             <Each of={options()} key={(x) => x.id}>{(get) => (
               <View accessible role="button" focusable accessibilityLabel={get().label} hoverStyle={{ backgroundColor: p.ashHover }}
                 style={{ ...row, padding: SPACE.md, borderRadius: RADIUS.control }} onPress={() => {
@@ -122,29 +123,29 @@ export function ScheduleEditor(props: {
           <Scroll style={{ flex: 1, minHeight: 0 }}>
             <View style={{ paddingHorizontal: SPACE.panel, paddingVertical: SPACE.lg, gap: GAP.group }}>
               <View style={{ gap: GAP.tight }}>
-                <Text style={label}>{c.name}</Text>
-                <Input value={name()} placeholder={c.nameHint} accessibilityLabel={c.name} onChange={({ value }) => name.set(value)} style={field} />
+                <Text style={label}>{tr(c.name)}</Text>
+                <Input value={name()} placeholder={tr(c.nameHint)} accessibilityLabel={tr(c.name)} onChange={({ value }) => name.set(value)} style={field} />
               </View>
               <View style={row}>
                 <Each of={["project", "model"]} key={(id) => id}>{(id) => (
                   <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                    <Text style={label}>{id() === "project" ? c.project : c.model}</Text>
-                    <View accessible role="button" focusable accessibilityLabel={id() === "project" ? c.chooseProject : c.chooseModel}
+                    <Text style={label}>{tr(id() === "project" ? c.project : c.model)}</Text>
+                    <View accessible role="button" focusable accessibilityLabel={tr(id() === "project" ? c.chooseProject : c.chooseModel)}
                       onPress={() => { query.set(""); picker.set(id() === "project" ? "project" : "model"); }}
                       hoverStyle={{ backgroundColor: p.ashHover }} style={{ ...field, ...row }}>
-                      <Text style={{ ...label, flex: 1, numberOfLines: 1 }}>{id() === "project" ? project()?.name ?? c.chooseProject : loading() ? c.loading : model() ? modelKey() : c.chooseModel}</Text>
+                      <Text style={{ ...label, flex: 1, numberOfLines: 1 }}>{id() === "project" ? project()?.name ?? tr(c.chooseProject) : loading() ? tr(c.loading) : model() ? modelKey() : tr(c.chooseModel)}</Text>
                       <Icon icon={ChevronDown} size={14} style={{ color: p.graphite }} />
                     </View>
                   </View>
                 )}</Each>
               </View>
               <View style={{ gap: GAP.tight }}>
-                <Text style={label}>{c.instruction}</Text>
-                <Input multiline value={prompt()} placeholder={c.promptHint} accessibilityLabel={c.instruction} onChange={({ value }) => prompt.set(value)}
+                <Text style={label}>{tr(c.instruction)}</Text>
+                <Input multiline value={prompt()} placeholder={tr(c.promptHint)} accessibilityLabel={tr(c.instruction)} onChange={({ value }) => prompt.set(value)}
                   style={{ ...field, height: 76, paddingVertical: SPACE.sm, lineHeight: 19 }} />
               </View>
               <View style={row}>
-                <Text style={label}>{c.frequency}</Text>
+                <Text style={label}>{tr(c.frequency)}</Text>
                 <Action p={p} label={c.weekdays} active={kind() === "weekly" && days().join() === workdays.join()} onPress={() => { days.set(workdays); kind.set("weekly"); }} />
                 <Action p={p} label={c.daily} active={kind() === "weekly" && days().length === 7} onPress={() => { days.set(week); kind.set("weekly"); }} />
                 <Action p={p} label={c.weekly} active={kind() === "weekly" && days().length !== 7 && days().join() !== workdays.join()} onPress={() => { days.set([1]); kind.set("weekly"); }} />
@@ -159,24 +160,24 @@ export function ScheduleEditor(props: {
                   )}</Each>
                 </If>
                 <If when={kind() === "interval"}>
-                  <Text style={label}>{c.minutes}</Text>
-                  <Input value={minutes()} accessibilityLabel={c.minutes} onChange={({ value }) => minutes.set(value)} style={{ ...field, width: 100 }} />
+                  <Text style={label}>{tr(c.minutes)}</Text>
+                  <Input value={minutes()} accessibilityLabel={tr(c.minutes)} onChange={({ value }) => minutes.set(value)} style={{ ...field, width: 100 }} />
                 </If>
                 <If when={kind() === "once"}>
-                  <Text style={label}>{c.date}</Text>
-                  <Input value={date()} placeholder="YYYY-MM-DD" accessibilityLabel={c.date} onChange={({ value }) => date.set(value)} style={{ ...field, width: 140 }} />
+                  <Text style={label}>{tr(c.date)}</Text>
+                  <Input value={date()} placeholder="YYYY-MM-DD" accessibilityLabel={tr(c.date)} onChange={({ value }) => date.set(value)} style={{ ...field, width: 140 }} />
                 </If>
                 <If when={kind() !== "interval"}>
-                  <Text style={label}>{c.time}</Text>
-                  <Input value={time()} placeholder="HH:MM" accessibilityLabel={c.time} onChange={({ value }) => time.set(value)} style={{ ...field, width: 88 }} />
+                  <Text style={label}>{tr(c.time)}</Text>
+                  <Input value={time()} placeholder="HH:MM" accessibilityLabel={tr(c.time)} onChange={({ value }) => time.set(value)} style={{ ...field, width: 88 }} />
                 </If>
               </View>
-              <Text style={hint}>{c.caution}</Text>
+              <Text style={hint}>{tr(c.caution)}</Text>
             </View>
           </Scroll>
           <View style={footer}>
             <Action p={p} label={c.enable} active={enabled()} icon={enabled() ? Check : undefined} onPress={() => enabled.set(!enabled())} />
-            <Text style={{ ...hint, flex: 1, color: next() ? p.graphite : p.danger }}>{!next() ? scheduleError() : enabled() ? `${c.next}  ${stamp(next()!)}` : c.paused}</Text>
+            <Text style={{ ...hint, flex: 1, color: next() ? p.graphite : p.danger }}>{!next() ? scheduleError() : enabled() ? `${tr(c.next)}  ${stamp(next()!)}` : tr(c.paused)}</Text>
             <Action p={p} label={c.cancel} onPress={props.cancel} />
             <Action p={p} label={c.save} disabled={props.busy || loading()} primary onPress={save} />
           </View>

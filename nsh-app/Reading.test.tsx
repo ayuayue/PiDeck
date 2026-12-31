@@ -1,4 +1,7 @@
 import { expect, open, test } from "nsh/test";
+import { applyLanguage } from "./ui/i18n";
+
+applyLanguage("zh-CN");
 import { coreApi } from "./ui/api";
 import {
   buildTimelineEntries,

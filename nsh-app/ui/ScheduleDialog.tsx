@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { cleanup, Scroll, signal, Text, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { dialogAnimation } from "./plugins/motion";
@@ -12,15 +13,24 @@ import { IconButton, tip } from "./widgets";
 type Props = { wb: Workbench; p: Palette };
 const row = { flexDirection: "row" as const, alignItems: "center" as const, gap: GAP.related };
 
+function scheduleFrequency(task: ScheduledTask): string {
+  const s = task.schedule;
+  if (s.kind === 'interval') return tr('每 %{minutes} 分钟', { minutes: s.minutes });
+  if (s.kind === 'once') return frequency(s);
+  const days = s.days.length === 7 ? tr(c.daily) : s.days.join() === '1,2,3,4,5' ? tr(c.weekdays)
+    : tr('每周 %{days}', { days: s.days.map((day) => tr(c.days[day])).join(', ') });
+  return `${days} ${s.time}`;
+}
+
 export function ScheduleEntry(props: Props) {
   const { wb, p } = props;
   const open = signal(false);
   return (
     <View style={{ paddingHorizontal: SPACE.md }}>
-      <View accessible focusable role="button" accessibilityLabel={c.title} onPress={() => open.set(true)}
+      <View accessible focusable role="button" accessibilityLabel={tr(c.title)} onPress={() => open.set(true)}
         style={{ ...row, height: CONTROL.md, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }} hoverStyle={{ backgroundColor: p.ashHover }}>
         <Icon icon={Clock} size={15} style={{ color: p.slate }} />
-        <Text style={{ flex: 1, fontSize: TYPE.control, fontFamily: FONT_SANS, fontWeight: 500, color: p.charcoal }}>{c.title}</Text>
+        <Text style={{ flex: 1, fontSize: TYPE.control, fontFamily: FONT_SANS, fontWeight: 500, color: p.charcoal }}>{tr(c.title)}</Text>
         <Icon icon={ChevronRight} size={14} style={{ color: p.graphite }} />
       </View>
       <If when={open()}>{() => <ScheduleDialog wb={wb} p={p} close={() => open.set(false)} />}</If>
@@ -52,7 +62,7 @@ function ScheduleDialog(props: Props & { close: () => void }) {
       tasks.set(result);
       if (action.action !== "list") reset();
     } catch (err) {
-      if (id === version) error.set(String(err) || c.failed);
+      if (id === version) error.set(String(err) || tr(c.failed));
     } finally {
       if (id === version) { busy.set(false); loaded.set(true); }
     }
@@ -62,10 +72,10 @@ function ScheduleDialog(props: Props & { close: () => void }) {
   const timer = setInterval(() => { if (!editing() && !error() && !confirming()) refresh(); }, 3000);
   cleanup(() => { version++; clearInterval(timer); });
   const ended = (t: ScheduledTask) => !t.nextAt && t.schedule.kind === "once" && t.history.some((h) => !h.manual);
-  const status = (t: ScheduledTask) => t.running ? c.running : t.queued ? c.queued : t.nextAt ? c.active : ended(t) ? c.done : c.paused;
+  const status = (t: ScheduledTask) => tr(t.running ? c.running : t.queued ? c.queued : t.nextAt ? c.active : ended(t) ? c.done : c.paused);
   const disabled = (t: ScheduledTask) => busy() || t.running || t.queued;
   return (
-    <Dialog open animation={dialogAnimation(wb)} accessibilityLabel={c.title} backdropStyle={{ backgroundColor: p.overlay }}
+    <Dialog open animation={dialogAnimation(wb)} accessibilityLabel={tr(c.title)} backdropStyle={{ backgroundColor: p.overlay }}
       onCancel={close} onOpenChange={({ open }) => { if (!open) close(); }}
       style={{ width: 680, height: 552, alignSelf: "center", marginHorizontal: "auto", marginVertical: "auto", backgroundColor: p.paper,
         borderRadius: RADIUS.card, borderCurve: "continuous", overflow: "hidden", boxShadow: p.shadowModal }}>
@@ -73,8 +83,8 @@ function ScheduleDialog(props: Props & { close: () => void }) {
         <View style={{ ...row, paddingHorizontal: SPACE.panel, paddingVertical: SPACE.md, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
           <Icon icon={Clock} size={18} style={{ color: p.brand }} />
           <View style={{ flex: 1, gap: GAP.tight }}>
-            <Text style={{ ...title, fontSize: TYPE.title }}>{editing() ? editing() === "new" ? c.create : c.edit : c.title}</Text>
-            <Text style={hint}>{c.note}</Text>
+            <Text style={{ ...title, fontSize: TYPE.title }}>{tr(editing() ? editing() === "new" ? c.create : c.edit : c.title)}</Text>
+            <Text style={hint}>{tr(c.note)}</Text>
           </View>
           <If when={!editing() && loaded() && !error()}><Action primary p={p} icon={Plus} label={c.create} onPress={() => editing.set("new")} /></If>
           <IconButton p={p} icon={X} tooltip={c.close} accessibilityLabel={c.close} onPress={close} />
@@ -94,8 +104,8 @@ function ScheduleDialog(props: Props & { close: () => void }) {
             <If when={!tasks().length && !error()}>
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: GAP.related }}>
                 <Icon icon={Clock} size={30} style={{ color: p.graphite }} />
-                <Text style={title}>{loaded() ? c.empty : c.loading}</Text>
-                <Text style={hint}>{c.example}</Text>
+                <Text style={title}>{tr(loaded() ? c.empty : c.loading)}</Text>
+                <Text style={hint}>{tr(c.example)}</Text>
               </View>
             </If>
             <If when={tasks().length > 0}>
@@ -118,25 +128,25 @@ function ScheduleDialog(props: Props & { close: () => void }) {
                       </View>
                       <Text tooltip={tip(p, target())} style={{ ...hint, color: p.charcoal, numberOfLines: 1 }}>{target()}</Text>
                       <View style={row}>
-                        <Text style={{ ...hint, flex: 1 }}>{frequency(t().schedule)}{t().nextAt ? `   ·   ${c.next} ${stamp(t().nextAt!)}` : ""}</Text>
+                        <Text style={{ ...hint, flex: 1 }}>{scheduleFrequency(t())}{t().nextAt ? `   ·   ${tr(c.next)} ${stamp(t().nextAt!)}` : ""}</Text>
                         <If when={!!t().history.length && !t().running}>
-                          <Text style={{ ...hint, color: t().history[0]?.ok ? p.success : p.danger }}>{t().history[0]?.ok ? c.success : c.error}</Text>
+                          <Text style={{ ...hint, color: t().history[0]?.ok ? p.success : p.danger }}>{tr(t().history[0]?.ok ? c.success : c.error)}</Text>
                         </If>
                       </View>
                       <If when={confirming() === t().id}>
                         <View style={row}>
-                          <Text style={{ ...hint, flex: 1 }}>{c.deleteHint}</Text>
+                          <Text style={{ ...hint, flex: 1 }}>{tr(c.deleteHint)}</Text>
                           <Action p={p} label={c.cancel} onPress={() => confirming.set("")} />
                           <Action p={p} danger label={c.confirm} disabled={disabled(t())} onPress={() => void request({ action: "delete", id: t().id })} />
                         </View>
                       </If>
                       <If when={history() === t().id}>
                         <View style={{ padding: SPACE.md, backgroundColor: p.canvasRaised, borderRadius: RADIUS.control, gap: GAP.related }}>
-                          <Text style={title}>{c.history}</Text>
-                          <If when={!t().history.length}><Text style={hint}>{c.noRuns}</Text></If>
+                          <Text style={title}>{tr(c.history)}</Text>
+                          <If when={!t().history.length}><Text style={hint}>{tr(c.noRuns)}</Text></If>
                           <Each of={t().history} key={(h) => h.startedAt}>{(run) => (
                             <View style={{ gap: GAP.tight }}>
-                              <Text style={hint}>{stamp(run().startedAt)} · {run().manual ? c.manual : c.auto}</Text>
+                              <Text style={hint}>{stamp(run().startedAt)} · {tr(run().manual ? c.manual : c.auto)}</Text>
                               <Text style={{ ...hint, color: run().ok ? p.charcoal : p.danger }}>{run().message}</Text>
                             </View>
                           )}</Each>

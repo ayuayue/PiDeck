@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { effect, Image, Scroll, signal, Text, View } from "nsh";
 import { Editor, Tab, Tabs, TextView } from "nsh/base";
 import type { FileContent, LocalImageData } from "./api";
@@ -83,15 +84,15 @@ function PicturePreview(props: PreviewProps) {
   return (
     <If when={!failed()} else={
       <View style={{ flex: 1, minHeight: 0 }}>
-        <Text style={{ color: p.graphite, padding: SPACE.md, fontSize: 12 }}>图片无法解码或超过 20 MB，显示原始内容。</Text>
+        <Text style={{ color: p.graphite, padding: SPACE.md, fontSize: 12 }}>{tr("图片无法解码或超过 20 MB，显示原始内容。")}</Text>
         <RawPreview {...props} />
       </View>
     }>
       <If when={!!image()} else={<Spinner p={p} />}>
         {() => (
           <ResourceMenu wb={wb} p={p} url={fileUrl(image()?.path ?? "")} trigger={
-            <View role="button" focusable accessible accessibilityLabel={`预览图片 ${file().name}`}
-              tooltip={tip(p, "点击查看大图")} onPress={open} style={{ padding: SPACE.md, width: "100%", height: 300 }}>
+            <View role="button" focusable accessible accessibilityLabel={tr("预览图片 %{name}", { name: file().name })}
+              tooltip={tip(p, tr("点击查看大图"))} onPress={open} style={{ padding: SPACE.md, width: "100%", height: 300 }}>
               <Image src={image()?.dataUrl} onError={() => failed.set(true)}
                 style={{ width: "100%", height: "100%", objectFit: "contain" }} />
             </View>
@@ -110,14 +111,14 @@ export function FilePreview(props: { wb: Workbench; p: Palette }) {
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={document()}>
-        <Tabs orientation="horizontal" accessibilityLabel="文档显示方式"
+        <Tabs orientation="horizontal" accessibilityLabel={tr("文档显示方式")}
           style={{ height: 32, flexDirection: "row", paddingHorizontal: SPACE.sm, borderBottomWidth: 1, borderBottomColor: p.hairline }}
           indicatorStyle={{ height: 1.5, backgroundColor: p.inkStrong, bottom: 0 }}>
           <Each of={["预览", "源码"]}>
             {label => (
               <Tab selected={raw() === (label() === "源码")} onPress={() => raw.set(label() === "源码")}
                 style={{ paddingHorizontal: SPACE.sm, justifyContent: "center" }}>
-                <Text style={{ fontSize: 12, fontWeight: 500, color: raw() === (label() === "源码") ? p.inkStrong : p.graphite }}>{label()}</Text>
+                <Text style={{ fontSize: 12, fontWeight: 500, color: raw() === (label() === "源码") ? p.inkStrong : p.graphite }}>{tr(label())}</Text>
               </Tab>
             )}
           </Each>

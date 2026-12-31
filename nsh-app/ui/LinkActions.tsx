@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { Text, type JSX } from "nsh";
 import { ContextMenu, MenuItem, type TextViewContextMenuSelectEvent, type TextViewLinkPressEvent, type TextViewMenuItem } from "nsh/base";
 import { isExternalWebUrl, parseFileLinkTarget, type ParsedFileLink } from "./fileLinks";
@@ -20,11 +21,11 @@ const webItems = [
   { id: "link", label: "复制链接" },
 ];
 export const linkMenu: TextViewMenuItem[] = [
-  ...webItems.map(item => ({ ...item, linkSchemes: web })),
-  ...fileItems.map(item => ({ ...item, linkSchemes: local })),
-  { id: "openLink", label: "打开链接", linkSchemes: ["mailto", "tel"] },
-  { id: "copyLink", label: "复制链接", linkSchemes: ["mailto", "tel"] },
-  { id: "copy", label: "复制选中文本" },
+  ...webItems.map(item => ({ ...item, get label() { return tr(item.label); }, linkSchemes: web })),
+  ...fileItems.map(item => ({ ...item, get label() { return tr(item.label); }, linkSchemes: local })),
+  { id: "openLink", get label() { return tr("打开链接"); }, linkSchemes: ["mailto", "tel"] },
+  { id: "copyLink", get label() { return tr("复制链接"); }, linkSchemes: ["mailto", "tel"] },
+  { id: "copy", get label() { return tr("复制选中文本"); } },
 ];
 
 export function fileUrl(path: string): string {
@@ -59,14 +60,14 @@ function fileAction(wb: Workbench, file: ParsedFileLink, id: string) {
       void wb.openTargetInEditor({ path, rawPath, relativePath, line, column, label, kind: "file" },
         id === "editor" ? { forceAsk: true } : { editorId: "file-manager" });
       break;
-    case "path": void wb.copyText(path, "已复制文件路径"); break;
+    case "path": void wb.copyText(path, tr("已复制文件路径")); break;
     case "relative":
-      if (relativePath) void wb.copyText(relativePath, "已复制相对路径");
-      else wb.showToast("文件不在当前项目内", "info");
+      if (relativePath) void wb.copyText(relativePath, tr("已复制相对路径"));
+      else wb.showToast(tr("文件不在当前项目内"), "info");
       break;
     case "link": {
       const hash = line ? `#L${line}${column ? `C${column}` : ""}` : "";
-      void wb.copyText(fileUrl(path) + hash, "已复制链接");
+      void wb.copyText(fileUrl(path) + hash, tr("已复制链接"));
     }
   }
 }
@@ -77,7 +78,7 @@ export function linkActions(wb: Workbench, source?: () => string) {
     if (!url || id === "copy") return;
     const target = resolve(url);
     if (isExternalWebUrl(target)) {
-      if (id === "link") void wb.copyText(target, "已复制链接");
+      if (id === "link") void wb.copyText(target, tr("已复制链接"));
       if (id === "browser") void wb.openFileLink(target);
       return;
     }
@@ -124,7 +125,7 @@ export function ResourceMenu(props: { wb: Workbench; p: Palette; url: string; tr
         {item => (
           <MenuItem onSelect={() => actions.select({ id: item().id, url })}
             style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }} hoverStyle={{ backgroundColor: p.ash }}>
-            <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{item().label}</Text>
+            <Text style={{ fontSize: 12.5, lineHeight: 17, color: p.charcoal }}>{tr(item().label)}</Text>
           </MenuItem>
         )}
       </Each>

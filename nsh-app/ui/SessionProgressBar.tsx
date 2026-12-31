@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { computed, linkedSignal, List, Text, View } from "nsh";
 import { Bot, ChevronDown, ChevronUp, CircleAlert, CircleCheck, ListTodo } from "nsh-icon-lucide";
 import { Icon } from "./icon";
@@ -112,7 +113,7 @@ export function SessionProgressBar(props: {
   );
   const focus = computed(() => {
     const current = focusItem();
-    return current ? `${labels.status[current.status]} · ${current.text}` : "";
+    return current ? `${tr(labels.status[current.status])} · ${current.text}` : "";
   });
   const color = (status: ProgressStatus) => {
     if (status === "running") return p.brand;
@@ -132,7 +133,7 @@ export function SessionProgressBar(props: {
           <View
             role="button"
             accessible
-            accessibilityLabel={expanded() ? labels.collapse : labels.expand}
+            accessibilityLabel={tr(expanded() ? labels.collapse : labels.expand)}
             onPress={() => expanded.set(!expanded())}
             style={{
               flexDirection: "row",
@@ -179,7 +180,7 @@ export function SessionProgressBar(props: {
                           fontVariant: TABULAR_NUMS,
                         }}
                       >
-                        {`${group().label} ${done()}/${total()}`}
+                        {`${tr(group().label)} ${done()}/${total()}`}
                       </Text>
                     </View>
                   );
@@ -314,7 +315,7 @@ export function SessionProgressBar(props: {
                               flexShrink: 0,
                             }}
                           >
-                            {labels.status[status()]}
+                            {tr(labels.status[status()])}
                           </Text>
                         </View>
                       </View>

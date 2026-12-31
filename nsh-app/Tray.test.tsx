@@ -1,4 +1,7 @@
 import { expect, open, test } from "nsh/test";
+import { applyLanguage } from "./ui/i18n";
+
+applyLanguage("zh-CN");
 import type { Display } from "nsh/desktop";
 import type { ChatRuntime, Project, Session } from "./ui/api";
 import {

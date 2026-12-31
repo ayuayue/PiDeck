@@ -1,4 +1,8 @@
 import { expect, open, test } from "nsh/test";
+import { applyLanguage } from "./ui/i18n";
+
+// Existing snapshots intentionally exercise the Chinese interface, independent of OS locale.
+applyLanguage("zh-CN");
 import {
   basename,
   DARK,
@@ -151,6 +155,10 @@ test("formats relative time, durations and path tails", () => {
   expect(relTime(now - 3 * 3600_000, now)).toBe("3 小时前");
   expect(relTime(now - 2 * 86400_000, now)).toBe("2 天前");
   expect(relTime(0, now)).toBe("—");
+  applyLanguage("en");
+  expect(relTime(now - 30_000, now)).toBe("just now");
+  expect(relTime(now - 5 * 60_000, now)).toBe("5 min ago");
+  applyLanguage("zh-CN");
   expect(formatDuration(0)).toBe("");
   expect(formatDuration(42)).toBe("42ms");
   expect(formatDuration(1500)).toBe("1.5s");
