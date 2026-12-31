@@ -1,4 +1,5 @@
 import { net } from "electron";
+import type { ReleaseLines } from "./releaseLines";
 import { compareVersions, normalizeVersion } from "../utils/versionCompare";
 import { GITHUB_RELEASES_API } from "./ChannelSwitchService";
 import { RELEASES_URL, UPDATE_REPO, UPDATE_REPO_OWNER } from "./releaseRepo";
@@ -140,6 +141,7 @@ export function shouldReadJsonBody(url: string, contentType: string): boolean {
  * 不调用 electron-updater：这些组合没有可靠的应用内下载+替换链路。检查结果同时
  * 带上按当前设备匹配的推荐安装包（GitHub/AtomGit Release 资产），UI 据此一键下载。
  *
+ * 优先复用两条发布线的列表结果；以下是列表不可用时的兜底。
  * stable：跟随 `/releases/latest` 的 302，从最终 tag URL 取版本（不打 REST，避开配额）；
  * 发现新版本时再取一次资产（GitHub 走 REST latest，AtomGit 的 OpenAPI 正文已含 assets）。
  * AtomGit 源的网页 `/releases/latest` 是 SPA 壳，地址不会变成 `/releases/tag/vX.Y.Z`，
@@ -166,7 +168,7 @@ export function createManualUpdateChecker(options?: {
 	isAppImage?: boolean;
 	execPath?: string;
 	runningUnderArm64Translation?: boolean;
-}): (currentVersion: string, latestReleaseUrl?: string) => Promise<ManualReleaseCheckResult> {
+}): (currentVersion: string, latestReleaseUrl?: string, lines?: ReleaseLines) => Promise<ManualReleaseCheckResult> {
 	const channel: UpdateChannel = options?.channel ?? "stable";
 	const platform = options?.platform ?? process.platform;
 	const arch = options?.arch ?? process.arch;
@@ -232,19 +234,20 @@ export function createManualUpdateChecker(options?: {
 		} catch {
 			throw new Error("Dev prerelease list response was not valid JSON.");
 		}
-		const newest = selectNewestRelease(releases, "dev");
-		const latestVersion = readLatestReleaseVersion(newest);
-		if (!latestVersion) {
-			return { latestVersion: normalizeVersion(currentVersion), hasUpdate: false, recommendedDownload: null };
-		}
-		return {
-			latestVersion,
-			hasUpdate: compareVersions(latestVersion, currentVersion) > 0,
-			recommendedDownload: tryResolveRecommended(newest, "github"),
-		};
+		return fromList(currentVersion, selectNewestRelease(releases, "dev"), "github");
 	};
 
-	return async (currentVersion: string, latestReleaseUrl?: string): Promise<ManualReleaseCheckResult> => {
+	const fromList = (currentVersion: string, release: GithubReleaseLike | null, source: UpdateSourceId): ManualReleaseCheckResult => {
+		const latestVersion = readLatestReleaseVersion(release);
+		if (!latestVersion || !isElectronUpdateVersion(latestVersion)) {
+			return { latestVersion: normalizeVersion(currentVersion), hasUpdate: false, recommendedDownload: null };
+		}
+		const hasUpdate = compareVersions(latestVersion, currentVersion) > 0;
+		return { latestVersion, hasUpdate, recommendedDownload: hasUpdate ? tryResolveRecommended(release, source) : null };
+	};
+
+	return async (currentVersion, latestReleaseUrl, lines) => {
+		if (lines) return fromList(currentVersion, lines.electron, lines.source);
 		// dev 通道只有官方 GitHub 源需要拉 releases 全量列表选 prerelease；镜像源没有预发布
 		// 产物，按镜像 latest 检查（与 stable 同一路径），避免 dev 用户选镜像后检查直接失败。
 		if (channel === "dev" && !latestReleaseUrl) {

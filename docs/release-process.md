@@ -50,7 +50,12 @@
 
 发版后复核：`node scripts/probe-update-check.mjs`（联网，不属于单测）——校验仓库坐标一致、`/releases/latest` 的 tag 与 latest.yml 版本对齐、latest.yml 声明的安装包真实可下载且字节数一致、AtomGit 的 latest 与 latest.yml 同步，并打印「哪些存量客户端会被提示」的判定矩阵；任一条不成立退出码 1。
 
-Electron 客户端只接受主版本小于 2 的更新。`2.0.0` 起属于 Go 架构，`2.0.0-beta` 等 2.x 预发布也排除；自动更新在提示与下载前过滤，手动检查及发布通道切换使用同一限制。若 GitHub / AtomGit 的 latest 已指向 2.x，Electron 正常检查返回无可用更新；从 releases 列表选取预发布或切换通道时，只选择符合限制的 Electron 发布。
+## Electron 与 NSH 并行发版
+
+- 同一仓库的 `v0.x.y` 继续维护 Electron，`v1.x.y` 用于 NSH。先发布带分流保护的 **0.x 稳定版**，再发布 NSH。此前安装的 Electron 仍可能把 1.x 当更新：**GitHub 和 AtomGit 的 latest 都要保留给 0.x 稳定版**。NSH 正式版应显式设 `--latest=false`，不要复用上面会强制设 latest 的 Electron stable 流程，也不要附带 Electron 的更新清单。镜像同步后复核两端指针。
+- 新 Electron 按所选源的 Release 列表匹配 0.x，按 tag 读取更新清单或推荐安装包。GitHub 区分正式版和开发版，AtomGit 只分发正式版。列表不可用时沿用旧检查路径，仍拒绝 1.x 及更高版本。切换通道同样只允许 0.x。
+- 选定源有公开的 1.x 正式版时，设置 → 版本与更新显示「安装重构版」，打开对应的 GitHub 发布页，不触发 Electron 更新提示或下载。要让默认镜像用户也看到入口，需在 AtomGit 同步同名正式版 tag 和 Release。
+- **共存是 NSH 的打包前提**：独立应用/卸载标识、安装目录、用户数据目录、更新缓存及单实例锁。发布前实际验证两版能同时启动、各自更新，卸载任一版不影响另一版。
 
 ## Issue 自动关闭（发版合并时一次性触发）
 

@@ -1,24 +1,11 @@
-/**
- * 主进程后台更新检查服务。
- *
- * automatic（Windows 安装版 / Linux x64 AppImage 等可自升级发行物）：electron-updater
- * 负责检查、下载和 quitAndInstall；manual（macOS 无签名、Linux arm64、Linux deb/tar.gz）：
- * 检查 GitHub/AtomGit Release 后按当前设备匹配安装包，由 ManualUpdateDelivery 负责
- * 一键下载与打开，绝不承诺无法稳定完成的应用内替换。
- *
- * 更新通道（deps.channel）：dev 构建开启 prerelease（预发布版本号参与比较），更新源
- * 跟随用户设置——镜像源只分发 stable 产物，dev 包选镜像时只可能看到 stable 版本，
- * 不会因为切源把「检查更新」变成不可用；stable 语义与历史行为一致。
- *
- * 生命周期：start() 装配启动调度与事件订阅；stop() 在退出路径清理（配对清理）。
- */
-
-import type { AppSettings } from "../../shared/types/settings";
+/** 主进程后台更新：electron-updater 自动交付，ManualUpdateDelivery 手动交付。 */
+import type { AppSettings, UpdateSourceId } from "../../shared/types/settings";
+import type { ReleaseLines } from "./releaseLines";
 import type { AppUpdateDeliveryMode, AppUpdateDeliveryReason, AppUpdateDownloadState, AppUpdateStatusSnapshot, UpdateChannel } from "../../shared/types/app";
 import type { PiUpdateCheckResult } from "../../shared/types";
 import type { CatalogCheckResult, CatalogUpdateResult } from "../../shared/types/catalog";
 import type { SettingsStore } from "../settings/SettingsStore";
-import { normalizeUpdateSource, normalizeCustomMirrorHost, updateSourceFeedUrl, updateSourceLatestReleaseUrl } from "./updateSources";
+import { normalizeUpdateSource, updateSourceFeedUrl, updateSourceLatestReleaseUrl } from "./updateSources";
 import type { AutoUpdaterLike } from "./autoUpdaterTypes";
 import type { ManualReleaseCheckResult } from "./macManualUpdate";
 import { ManualUpdateDelivery, type ManualUpdateDeliveryDeps } from "./manualUpdateDelivery";
@@ -59,9 +46,8 @@ export type UpdateServiceDeps = {
 	rollbackInstallPreparation?: () => void;
 	/** 等待 Electron 退出并交给安装器的超时；超时后恢复可重试状态。 */
 	installExitTimeoutMs?: number;
-	/** manual 模式的纯检查器（macOS 无签名 / Linux 无法自更新等只检查，不下载/安装）。
-	 * 参数 latestReleaseUrl 为镜像源 URL（null = 官方 GitHub），由 UpdateService 按设置传入。 */
-	checkManualAppUpdate?: (latestReleaseUrl?: string) => Promise<ManualReleaseCheckResult>;
+	checkReleaseLines?: (source: UpdateSourceId, channel: UpdateChannel) => Promise<ReleaseLines>;
+	checkManualAppUpdate?: (latestReleaseUrl?: string, lines?: ReleaseLines) => Promise<ManualReleaseCheckResult>;
 	/** manual 模式的设备推荐目标原因（UI 说明文案选择依据）。 */
 	deliveryReason?: AppUpdateDeliveryReason;
 	/**
@@ -108,6 +94,7 @@ export class UpdateService {
 	private running = false;
 	private unsubscribeUpdater: (() => void) | null = null;
 	private lastApp: AppCheckResult | null = null;
+	private nshTag?: string;
 	private lastPi: PiCheckResult | null = null;
 	private lastCatalog: CatalogCheckResult | null = null;
 	private download: AppUpdateDownloadState = emptyDownloadState();
@@ -311,6 +298,7 @@ export class UpdateService {
 		const hasAppState = this.lastApp !== null || download.phase !== "idle";
 		return {
 			lastCheckAt: settings.updateLastCheckAt,
+			nshTag: this.nshTag,
 			deliveryMode: this.deliveryMode,
 			deliveryReason: this.deliveryReason,
 			autoDownload: this.deliveryMode === "automatic" ? settings.autoDownloadUpdates !== false : null,
@@ -466,21 +454,26 @@ export class UpdateService {
 	}
 
 	private async checkApp(): Promise<AppCheckResult> {
+		const source = normalizeUpdateSource(this.deps.settingsStore.get().updateSource);
+		const lines = await this.deps.checkReleaseLines?.(source, this.channel).catch((error: unknown) => {
+			void this.deps.log?.("warn", "Release list unavailable; using default feed", { error: toErrorMessage(error) });
+		});
+		this.nshTag = lines?.nshTag;
 		if (this.manualDelivery) {
-			const settings = this.deps.settingsStore.get();
-			// 更新源跟随设置；dev 通道仅在官方 GitHub 源下按 prerelease 列表选版本，
-			// 镜像源没有预发布产物，checker 会按镜像 latest 检查（详见 macManualUpdate）。
-			const releaseUrl = updateSourceLatestReleaseUrl(normalizeUpdateSource(settings.updateSource));
-			const result = await this.getManualChecker()(releaseUrl ?? undefined);
+			const result = await this.getManualChecker()(updateSourceLatestReleaseUrl(source) ?? undefined, lines ?? undefined);
 			this.lastApp = { latestVersion: result.latestVersion, hasUpdate: result.hasUpdate };
 			// 状态机（ready 保留、目标版本变化重置）在 ManualUpdateDelivery 内收口。
 			this.manualDelivery.applyCheckResult(result);
 			this.pushSnapshot();
 			return this.lastApp;
 		}
-		// electron-updater：autoDownload=true 时检测到新版本会自动继续下载，
-		// 进度经事件回到 checkApp 所在 checkNow 之外（onEvents 已注册）分发。
-		await this.getAutoUpdater().checkForUpdates();
+		if (lines && !lines.electron) {
+			// 只有 NSH 时没有可供 electron-updater 读取的清单；保留已下载的 0.x。
+			if (this.download.phase === "ready" && this.lastApp) return this.lastApp;
+			this.download = emptyDownloadState();
+			return { latestVersion: this.deps.getCurrentVersion(), hasUpdate: false };
+		}
+		await this.getAutoUpdater().checkForUpdates(lines?.feedUrl);
 		return this.lastApp ?? { latestVersion: this.deps.getCurrentVersion(), hasUpdate: false };
 	}
 
@@ -559,7 +552,7 @@ export class UpdateService {
 		return this.deps.autoUpdater;
 	}
 
-	private getManualChecker(): (latestReleaseUrl?: string) => Promise<ManualReleaseCheckResult> {
+	private getManualChecker(): NonNullable<UpdateServiceDeps["checkManualAppUpdate"]> {
 		if (!this.deps.checkManualAppUpdate) {
 			throw new Error("UpdateService manual delivery requires a checkManualAppUpdate function.");
 		}

@@ -439,6 +439,8 @@ export type ChannelSwitchActionResult = { ok: true; release?: TargetChannelRelea
  * 由主进程 UpdateService 定时检查后通过 app:update-status-changed 推送。
  */
 export type AppUpdateStatusSnapshot = {
+	/** NSH 独立安装入口；不参与 Electron 更新通知或下载。 */
+	nshTag?: string;
 	/** 最后一次后台检查完成时间（毫秒时间戳）；缺省 = 尚未检查。 */
 	lastCheckAt?: number;
 	/** 当前平台的更新交付能力。macOS 无 Developer ID 签名、Linux arm64 / deb / tar.gz 为 manual。 */

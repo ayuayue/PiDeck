@@ -43,7 +43,8 @@ function createFakeUpdater() {
 		isAutoDownload() {
 			return updater.autoDownload !== false;
 		},
-		async checkForUpdates() {
+		async checkForUpdates(feed) {
+			updater.checkedFeed = feed;
 			updater.checkCalls += 1;
 			if (updater.checkImpl) await updater.checkImpl();
 		},
@@ -110,6 +111,7 @@ function createAutomaticService(options = {}) {
 		deliveryMode: "automatic",
 		channel: options.channel,
 		autoUpdater: updater,
+		checkReleaseLines: options.checkReleaseLines,
 		prepareForInstall: options.prepareForInstall,
 		rollbackInstallPreparation: options.rollbackInstallPreparation,
 		installExitTimeoutMs: options.installExitTimeoutMs,
@@ -139,6 +141,89 @@ function createManualService(checkManualAppUpdate, options = {}) {
 function stopAfter(t, service) {
 	t.after(() => service.stop());
 }
+
+const { checkReleaseLines } = loadTsCommonJs("src/main/update/releaseLines.ts");
+
+test("automatic: pin 0.x by tag; 1.x is optional even when latest has no Electron manifest", async (t) => {
+	const requests = [];
+	let releases = [{ tag_name: "v1.10.0" }, { tag_name: "v1.2.0" }, { tag_name: "v0.7.4" }, { tag_name: "v0.8.0-beta.2", prerelease: true }, { tag_name: "v0.7.5" }];
+	const { service, updater } = createAutomaticService({
+		settings: { updateSource: "github" },
+		checkReleaseLines: (source, channel) =>
+			checkReleaseLines(source, channel, async (url) => {
+				requests.push(url);
+				return Response.json(releases);
+			}),
+	});
+	stopAfter(t, service);
+	updater.checkImpl = () => updater.emitAvailable("0.7.5");
+	await service.checkNow();
+	assert.equal(requests.length, 1);
+	assert.equal(updater.checkedFeed, "https://github.com/ayuayue/PiDeck/releases/download/v0.7.5/");
+	assert.equal(service.getSnapshot().nshTag, "v1.10.0");
+	assert.equal(service.getSnapshot().app.latestVersion, "0.7.5");
+	updater.emitNotAvailable();
+	releases = [{ tag_name: "v1.10.0" }];
+	await service.checkNow();
+	assert.equal(updater.checkCalls, 1);
+	assert.equal(service.getSnapshot().app.hasUpdate, false);
+	assert.equal(service.getSnapshot().app.download.phase, "idle");
+	assert.equal(service.getSnapshot().nshTag, "v1.10.0");
+});
+
+test("a full page of NSH releases does not hide the next Electron maintenance release", async () => {
+	const pages = [];
+	const result = await checkReleaseLines("github", "stable", async (url) => {
+		const query = new URL(url).searchParams;
+		pages.push(query.get("page"));
+		return Response.json(pages.length === 1 ? Array.from({ length: Number(query.get("per_page")) }, (_, i) => ({ tag_name: `v1.1.${i}` })) : [{ tag_name: "v0.12.4" }]);
+	});
+	assert.deepEqual(pages, ["1", "2"]);
+	assert.equal(result.electron.tag_name, "v0.12.4");
+	assert.equal(result.nshTag, "v1.1.29");
+});
+
+test("Electron maintenance releases do not hide NSH on the next page", async () => {
+	const result = await checkReleaseLines("github", "stable", async (url) => {
+		const query = new URL(url).searchParams;
+		return Response.json(query.get("page") === "1" ? Array.from({ length: Number(query.get("per_page")) }, (_, i) => ({ tag_name: `v0.12.${i}` })) : [{ tag_name: "v1.0.1" }]);
+	});
+	assert.equal(result.nshTag, "v1.0.1");
+	assert.equal(result.electron.tag_name, "v0.12.29");
+});
+
+test("NSH lookup failure on a later page preserves the pinned Electron feed", async () => {
+	let calls = 0;
+	const result = await checkReleaseLines("atomgit", "stable", async () => {
+		if (++calls > 1) return new Response(null, { status: 429 });
+		return Response.json(Array.from({ length: 30 }, (_, i) => ({ tag_name: `v0.12.${i}` })));
+	});
+	assert.equal(calls, 2);
+	assert.equal(result.nshTag, undefined);
+	assert.equal(result.feedUrl, "https://atomgit.com/ayuayue/PiDeck/releases/download/v0.12.29/");
+});
+
+test("automatic: release list unavailable falls back to ordinary updater without reusing a pinned tag", async (t) => {
+	const { service, updater } = createAutomaticService({
+		checkReleaseLines: async () => {
+			throw new Error("HTTP 429");
+		},
+	});
+	stopAfter(t, service);
+	updater.checkImpl = () => updater.emitNotAvailable();
+	await service.checkNow();
+	assert.equal(updater.checkCalls, 1);
+	assert.equal(updater.checkedFeed, undefined);
+	assert.equal(service.getSnapshot().app.download.phase, "idle");
+	assert.equal(service.getSnapshot().nshTag, undefined);
+});
+
+test("dev uses the 0.x prerelease on GitHub, not a draft, NSH beta or arbitrary tag", async () => {
+	const releases = [{ tag_name: "v0.7.9" }, { tag_name: "v0.8.0-beta.3", prerelease: true }, { tag_name: "v0.9.0", prerelease: true, draft: true }, { tag_name: "v1.2.3", draft: true }, { tag_name: "v1.3.0", prerelease: true }, { tag_name: "1.4.0-beta.1" }, { tag_name: "v1.9.0/other" }, { tag_name: "v2.0.0" }];
+	const result = await checkReleaseLines("github", "dev", async () => Response.json(releases));
+	assert.equal(result.feedUrl, "https://github.com/ayuayue/PiDeck/releases/download/v0.8.0-beta.3/");
+	assert.equal(result.nshTag, undefined);
+});
 
 // --- automatic delivery -------------------------------------------------
 

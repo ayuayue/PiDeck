@@ -11,13 +11,14 @@ import { setPiAiCatalogUserDataDir } from "../pi/piAiBuiltinCatalog";
 import { PiAiCatalogUpdater } from "../pi/PiAiCatalogUpdater";
 import type { SettingsStore } from "../settings/SettingsStore";
 import { installAtomgitNoCacheBypass, UPDATER_PARTITION_NAME } from "../update/atomgitNoCacheBypass";
-import { createRealAutoUpdater } from "../update/createAutoUpdater";
+import { createRealAutoUpdater, UPDATE_FEED_URL_ENV } from "../update/createAutoUpdater";
+import { checkReleaseLines } from "../update/releaseLines";
 import { resolveAppUpdateDeliveryPlan } from "../update/deliveryPlan";
 import { downloadInstallerAsset, type InstallerDownloadProgress } from "../update/installerDownload";
 import { detectMacDeveloperIdSignature } from "../update/macCodeSignature";
 import { createManualUpdateChecker } from "../update/macManualUpdate";
 import { resolveManualUpdateTarget } from "../update/manualUpdateSelection";
-import { UpdateService } from "../update/UpdateService";
+import { UpdateService, type UpdateServiceDeps } from "../update/UpdateService";
 
 /**
  * 本块真正用到的装配输入。`updateService` 是 index.ts 的模块级 `let`（检查更新 IPC、退出清理
@@ -92,7 +93,8 @@ export function startAppUpdate(ctx: AppUpdateContext): AppUpdateServices {
 	// —— updater 的 ElectronHttpExecutor 用 session.fromPartition("electron-updater") 发请求，
 	// 挂在 defaultSession 会拦不到（0.7.5 曾因此漏修）。
 	installAtomgitNoCacheBypass(() => session.fromPartition(UPDATER_PARTITION_NAME, { cache: false }));
-	const updateServiceBase = {
+	const updateServiceBase: UpdateServiceDeps = {
+		checkReleaseLines: process.env[UPDATE_FEED_URL_ENV] || process.env.PIDECK_E2E === "1" ? undefined : (source, channel) => checkReleaseLines(source, channel, (url, init) => net.fetch(url, init)),
 		settingsStore,
 		// 更新通道（dev/stable，启动时已判定）：dev 开启 allowPrerelease，更新源仍跟随设置（见 UpdateService.applyUpdateSource）。
 		channel: updateChannel,
@@ -141,7 +143,7 @@ export function startAppUpdate(ctx: AppUpdateContext): AppUpdateServices {
 			deliveryMode: "manual",
 			deliveryReason: appUpdateDelivery.reason,
 			// latestReleaseUrl（镜像源）由 UpdateService 按设置传入；null = 官方 GitHub。
-			checkManualAppUpdate: (latestReleaseUrl?: string) => checkManualUpdate(app.getVersion(), latestReleaseUrl),
+			checkManualAppUpdate: (latestReleaseUrl, lines) => checkManualUpdate(app.getVersion(), latestReleaseUrl, lines),
 			// 手动交付的安装包落到系统下载目录；文件名/digest 来自检查阶段匹配的 release 资产。
 			downloadManualUpdate: (release: AppManualUpdateRelease, options: { signal?: AbortSignal; onProgress?: (progress: InstallerDownloadProgress) => void }) =>
 				downloadInstallerAsset({

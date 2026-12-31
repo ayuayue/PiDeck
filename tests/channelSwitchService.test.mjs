@@ -90,6 +90,12 @@ function makeService(t, { netFetch, currentChannel = () => "stable", currentVers
 	return { service, tempDir, cleanups, sent, launched, quitRequested: () => quitRequested };
 }
 
+test("channel switch rejects a stale NSH target before starting a download", async (t) => {
+	const { service, sent } = makeService(t, { netFetch: async () => assert.fail("unexpected download") });
+	await assert.rejects(service.downloadInstaller({ version: "1.0.0", notesExcerpt: "", assetUrl: "https://example.com/setup.exe", assetName: "setup.exe", releasePageUrl: RELEASES_URL }), /0\.x/);
+	assert.equal(sent.length, 0);
+});
+
 /** 构造 query 响应桩（text() 供 JSON 解析；下载用不到）。 */
 function makeQueryResponse(releases) {
 	return { ok: true, status: 200, headers: { get: () => null }, text: async () => releases, body: null };

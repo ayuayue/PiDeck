@@ -19,8 +19,8 @@
 import type { AppManualUpdateAssetKind, AppManualUpdateRelease, UpdateChannel } from "../../shared/types/app";
 import type { UpdateSourceId } from "../../shared/types/settings";
 import { ATOMGIT_HOST, UPDATE_REPO, UPDATE_REPO_OWNER, gitHubReleasesBase } from "../../shared/updateSources";
-import { compareVersions, normalizeVersion } from "../utils/versionCompare";
-import { isElectronUpdateVersion, type GithubReleaseLike } from "./releaseSelection";
+import { normalizeVersion } from "../utils/versionCompare";
+import { electronReleases, isElectronUpdateVersion, type GithubReleaseLike } from "./releaseSelection";
 
 export type ManualUpdatePlatform = "darwin" | "win32" | "linux";
 export type ManualUpdateInstallKind = "installed" | "portable" | "appimage" | "deb";
@@ -210,7 +210,5 @@ export function resolveReleasePageUrl(htmlUrl: string | undefined, source: Updat
 
 /** 目标通道最新的 release（不要求有本机资产；无匹配时 UI 退化到发布页）。 */
 export function selectNewestRelease(releases: GithubReleaseLike[], channel: UpdateChannel): GithubReleaseLike | null {
-	const wantPrerelease = channel === "dev";
-	const candidates = releases.filter((release) => typeof release.tag_name === "string" && isElectronUpdateVersion(release.tag_name) && Boolean(release.prerelease) === wantPrerelease).sort((left, right) => compareVersions(normalizeVersion(right.tag_name ?? ""), normalizeVersion(left.tag_name ?? "")));
-	return candidates[0] ?? null;
+	return electronReleases(releases, channel)[0] ?? null;
 }
