@@ -57,13 +57,61 @@ impl Args {
     }
 }
 
-#[derive(Default)]
-pub(super) struct Book(Vec<Session>);
+pub(super) struct Book {
+    pub limit: usize,
+    sessions: Vec<Session>,
+}
 
-#[cfg(test)]
 impl Book {
-    pub(super) fn last_failed(&mut self) -> bool {
-        matches!(*self.0[0].turns[0].progress.state(), State::Failed)
+    pub(super) fn new(limit: Option<&Value>) -> Result<Self, &'static str> {
+        let limit = match limit {
+            None => 64,
+            Some(n) => n
+                .as_u64()
+                .filter(|n| (1..=64).contains(n))
+                .ok_or("发送上限须为 1–64 的整数")?,
+        };
+        Ok(Self {
+            limit: limit as usize,
+            sessions: Vec::new(),
+        })
+    }
+
+    pub(super) fn count(&self) -> usize {
+        self.sessions.iter().map(|s| s.turns.len()).sum()
+    }
+
+    pub(super) fn activity(&self, grant: &Grant) -> Result<Value, &'static str> {
+        let mut rows = Vec::with_capacity(self.count());
+        for session in &self.sessions {
+            let (project, _) = grant.binding(&session.project)?;
+            for turn in &session.turns {
+                let state = turn.progress.state();
+                rows.push((
+                    turn.progress.started,
+                    json!({
+                        "projectId":project, "requestId":turn.request,
+                        "status":status(&state), "elapsedMs":turn.progress.elapsed().as_millis()
+                    }),
+                ));
+            }
+        }
+        rows.sort_by_key(|row| std::cmp::Reverse(row.0));
+        Ok(Value::Array(rows.into_iter().map(|(_, row)| row).collect()))
+    }
+
+    // A request ID is unique across the entire grant, including closed sessions.
+    pub(super) fn cancel(&mut self, request: &str) -> Result<(), &'static str> {
+        self.sessions
+            .iter_mut()
+            .find_map(|s| s.receipt(request, true))
+            .ok_or(NO_HISTORY)?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn last_failed(&self) -> bool {
+        matches!(*self.sessions[0].turns[0].progress.state(), State::Failed)
     }
 }
 
@@ -81,17 +129,32 @@ struct Turn {
     progress: text::Progress,
 }
 
-pub(super) fn snapshot(mut out: Value, state: &State) -> Value {
-    out["status"] = match state {
-        State::Running => json!("running"),
-        State::Failed => json!("failed"),
-        State::Cancelled => json!("cancelled"),
-        State::Done(result) => {
-            out["text"] = json!(result.text);
-            out["truncated"] = json!(result.truncated);
-            json!("done")
+impl Session {
+    fn receipt(&mut self, request: &str, cancel: bool) -> Option<watch::Receiver<State>> {
+        let turn = self.turns.iter().find(|t| t.request == request)?;
+        if cancel && turn.progress.cancel() {
+            // Never reuse an uncertain model context after cancelling a turn.
+            self.runtime = None;
         }
-    };
+        Some(turn.progress.subscribe())
+    }
+}
+
+fn status(state: &State) -> &'static str {
+    match state {
+        State::Running => "running",
+        State::Failed => "failed",
+        State::Cancelled => "cancelled",
+        State::Done(_) => "done",
+    }
+}
+
+pub(super) fn snapshot(mut out: Value, state: &State) -> Value {
+    out["status"] = json!(status(state));
+    if let State::Done(result) = state {
+        out["text"] = json!(result.text);
+        out["truncated"] = json!(result.truncated);
+    }
     out
 }
 
@@ -106,21 +169,11 @@ impl Host {
         let a = Args::parse("reply", args.clone())?;
         self.check_project(grant, &a.project_id)?;
         let mut book = book.lock().map_err(|_| BUSY)?;
-        let session = book
-            .0
+        book.sessions
             .iter_mut()
             .find(|s| s.project == a.project_id && Some(&s.id) == a.session_id.as_ref())
-            .ok_or(NO_HISTORY)?;
-        let turn = session
-            .turns
-            .iter()
-            .find(|t| t.request == a.request_id)
-            .ok_or(NO_HISTORY)?;
-        if cancel && turn.progress.cancel() {
-            // Discard this private process rather than reuse an uncertain model context.
-            session.runtime = None;
-        }
-        Ok(turn.progress.subscribe())
+            .and_then(|s| s.receipt(&a.request_id, cancel))
+            .ok_or(NO_HISTORY)
     }
 
     pub(super) fn conversation(
@@ -138,7 +191,7 @@ impl Host {
         let project = &a.project_id;
         self.check_project(grant, project)?;
         let mut book = book.lock().map_err(|_| BUSY)?;
-        let sessions = &mut book.0;
+        let sessions = &book.sessions;
         let request = &a.request_id;
         let mut out = json!({"projectId":project,"requestId":request,"sessionId":a.session_id});
         let hash = a
@@ -167,7 +220,7 @@ impl Host {
             }
             let id = nonce().map_err(|_| BUSY)?;
             out["sessionId"] = json!(id);
-            sessions.push(Session {
+            book.sessions.push(Session {
                 project: a.project_id,
                 id,
                 created_by: a.request_id,
@@ -176,10 +229,11 @@ impl Host {
             });
             return Ok(out);
         }
-        if sessions.iter().map(|s| s.turns.len()).sum::<usize>() >= 64 {
+        if book.count() >= book.limit {
             return Err(LIMIT);
         }
-        let s = sessions
+        let s = book
+            .sessions
             .iter_mut()
             .find(|s| s.project == *project && Some(&s.id) == a.session_id.as_ref())
             .ok_or(NO_HISTORY)?;

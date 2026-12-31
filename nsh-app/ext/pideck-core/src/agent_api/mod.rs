@@ -51,6 +51,23 @@ impl Grant {
         })
     }
 
+    fn desktop_view(&self, details: bool) -> Result<Value, String> {
+        let mut view = json!({
+            "id":self.id,"name":self.name,"projectIds":self.projects.keys().collect::<Vec<_>>(),
+            "readHistory":self.read_history,"includeToolOutput":self.include_tool_output,
+            "sendMessages":self.conversations.is_some()
+        });
+        if let Some(book) = &self.conversations {
+            let book = book.lock().map_err(|_| "调用状态异常")?;
+            view["messageLimit"] = json!(book.limit);
+            view["messageCount"] = json!(book.count());
+            if details {
+                view["requests"] = book.activity(self)?;
+            }
+        }
+        Ok(view)
+    }
+
     fn issue(body: &Value, catalog: &Catalog<'_>) -> Result<(Self, String), String> {
         let name = body["name"].as_str().unwrap_or_default().trim();
         if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
@@ -66,6 +83,15 @@ impl Grant {
         if include_tool_output && !read_history {
             return Err("包含工具输出需要先允许读取会话正文".into());
         }
+        let conversations = if flag("sendMessages")? {
+            Some(Mutex::new(conversations::Book::new(
+                body.get("messageLimit"),
+            )?))
+        } else if body.get("messageLimit").is_some() {
+            return Err("设置发送上限需要先允许发送消息".into());
+        } else {
+            None
+        };
         let ids = body["projectIds"]
             .as_array()
             .filter(|a| (1..=100).contains(&a.len()))
@@ -98,7 +124,7 @@ impl Grant {
                 projects,
                 read_history,
                 include_tool_output,
-                conversations: flag("sendMessages")?.then(Mutex::default),
+                conversations,
             },
             token,
         ))
@@ -193,7 +219,7 @@ impl Manager {
         match op {
             "stop" => self.0 = None,
             "start" if self.0.is_none() => self.0 = Some(Service::start(root, state)?),
-            "start" | "status" | "grant" | "revoke" => (),
+            "start" | "status" | "grant" | "revoke" | "activity" | "cancelRequest" => (),
             _ => return Err("不支持的 Agent API 操作".into()),
         }
         let Some(service) = &self.0 else {
@@ -211,6 +237,29 @@ impl Manager {
                 .map_err(|_| "授权状态异常，请停止服务")?
                 .retain(|g| g.id != id);
         }
+        // Desktop cancellation must still work if a project has since disappeared.
+        let details = if matches!(op, "activity" | "cancelRequest") {
+            let id = body["id"].as_str().ok_or("授权无效")?;
+            let grant = host
+                .grants
+                .lock()
+                .map_err(|_| "授权状态异常，请停止服务")?
+                .iter()
+                .find(|g| g.id == id)
+                .cloned()
+                .ok_or("授权已失效")?;
+            let book = grant.conversations.as_ref().ok_or("该授权不允许发送消息")?;
+            if op == "cancelRequest" {
+                let request = body["requestId"].as_str().ok_or("请求标识无效")?;
+                book.lock()
+                    .map_err(|_| "调用状态异常")?
+                    .cancel(request)
+                    .map_err(|_| "未找到该授权的请求")?;
+            }
+            Some(id)
+        } else {
+            None
+        };
         let catalog = Catalog::load(root, state, local_project).ok();
         let mut view = json!({"running":true,"origin":format!("http://{}",host.authority),
             "projects":catalog.iter().flat_map(Catalog::projects).map(|p|json!({"id":p.id,"name":p.name})).collect::<Vec<_>>()});
@@ -230,17 +279,13 @@ impl Manager {
             grants.push(Arc::new(grant));
             view["token"] = json!(token);
         }
+        let snapshot = grants.clone();
+        drop(grants);
         view["grants"] = Value::Array(
-            grants
+            snapshot
                 .iter()
-                .map(|g| {
-                    json!({
-                        "id":g.id,"name":g.name,"projectIds":g.projects.keys().collect::<Vec<_>>(),
-                        "readHistory":g.read_history,"includeToolOutput":g.include_tool_output,
-                        "sendMessages":g.conversations.is_some()
-                    })
-                })
-                .collect(),
+                .map(|g| g.desktop_view(details == Some(g.id.as_str())))
+                .collect::<Result<_, _>>()?,
         );
         Ok(view)
     }

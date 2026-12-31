@@ -6,9 +6,12 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{ChildStdin, ChildStdout, Stdio},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc, OnceLock,
+        mpsc::{self, Receiver, Sender},
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{Semaphore, watch};
 
@@ -29,23 +32,35 @@ pub(crate) enum State {
 }
 
 #[derive(Clone)]
-pub(crate) struct Progress(watch::Sender<State>);
+pub(crate) struct Progress {
+    tx: watch::Sender<State>,
+    pub started: Instant,
+    elapsed: Arc<OnceLock<Duration>>,
+}
 
 impl Progress {
     pub fn subscribe(&self) -> watch::Receiver<State> {
-        self.0.subscribe()
+        self.tx.subscribe()
     }
 
     pub fn state(&self) -> watch::Ref<'_, State> {
-        self.0.borrow()
+        self.tx.borrow()
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        self.elapsed
+            .get()
+            .copied()
+            .unwrap_or_else(|| self.started.elapsed())
     }
 
     // The first terminal transition wins, including a reply racing cancellation.
     fn finish(&self, next: State) -> bool {
-        self.0.send_if_modified(|state| {
+        self.tx.send_if_modified(|state| {
             if !matches!(state, State::Running) {
                 return false;
             }
+            self.elapsed.get_or_init(|| self.started.elapsed());
             *state = next;
             true
         })
@@ -122,7 +137,11 @@ impl Session {
     }
 
     pub fn send(&self, message: String) -> Option<Progress> {
-        let progress = Progress(watch::Sender::new(State::Running));
+        let progress = Progress {
+            tx: watch::Sender::new(State::Running),
+            started: Instant::now(),
+            elapsed: Arc::default(),
+        };
         self.queue
             .send(Job {
                 message,

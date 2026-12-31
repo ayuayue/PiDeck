@@ -120,6 +120,11 @@ e2eTest("本机 Agent API · 发送独立于读取，签发时仅授予所选读
   expectAccess(d, false, false, true);
   await d.tap("创建授权");
   await d.waitLabel("撤销授权 Sender");
+  d.expectText("已发送 0 / 64 次");
+  await d.tap("查看调用记录 Sender");
+  await d.waitText("暂无调用记录。");
+  await d.tap("返回授权列表");
+  await d.waitLabel("隐藏令牌");
   d.expectText(summaryOnly);
   d.expectText(mayWrite);
   d.expectNoText(withMessages);
@@ -137,6 +142,53 @@ e2eTest("本机 Agent API · 发送独立于读取，签发时仅授予所选读
   d.expectText(noWrite);
   d.expectNoText(mayWrite);
   await d.waitNoLabel("撤销授权 Sender");
+}, { width: 1040, height: 640 });
+
+e2eTest("本机 Agent API · 额度只允许 1–64，调用记录按授权刷新和取消", async d => {
+  const max = "label:发送上限";
+  const name = "fixture-calls";
+  await startService(d);
+  await d.app.type(field, name);
+  await d.tap("选择项目 Alpha");
+  await d.tap("选择项目 Beta");
+  expect(d.app.shows(max)).toBe(false);
+  await d.tap(send);
+  expect(d.app.value(max)).toBe("64");
+  for (const value of ["0", "65", "1.5", ""]) {
+    await d.app.clear(max);
+    if (value) await d.app.type(max, value);
+    await d.tap("创建授权");
+    d.expectNoText("复制令牌");
+  }
+  await d.app.type(max, "4");
+  await d.tap("创建授权");
+  await d.waitText("已发送 4 / 4 次");
+  await d.tap(`查看调用记录 ${name}`);
+  await d.waitLabel("取消请求 review-42");
+  d.expectNoText("preview-only-grant-1");
+  d.expectText("3.2 s");
+  d.expectText("230 ms");
+  d.expectText("已完成");
+  d.expectText("已失败");
+  d.expectText("已取消");
+  d.expectNoText("创建授权");
+  await d.tap("取消请求 review-42");
+  await d.waitNoLabel("取消请求 review-42");
+  await d.tap("刷新调用记录");
+  await d.waitNoLabel("取消请求 review-42");
+  d.expectText("已发送 4 / 4 次");
+  await d.tap("返回授权列表");
+  await d.waitText("preview-only-grant-1");
+  await d.tap("隐藏令牌");
+  await d.tap(send);
+  expect(d.app.value(max)).toBe("64");
+  await d.app.type(field, "Another");
+  await d.tap(`查看调用记录 ${name}`);
+  await d.waitNoLabel("取消请求 review-42");
+  await d.tap("返回授权列表");
+  await d.waitLabel(send);
+  expect(d.app.value(field)).toBe("Another");
+  d.expectNoText("preview-only-grant-1");
 }, { width: 1040, height: 640 });
 
 e2eTest("本机 Agent API · 名称边界、切换范围、授权失败保留表单及主动隐藏令牌", async d => {

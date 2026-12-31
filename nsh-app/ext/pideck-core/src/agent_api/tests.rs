@@ -96,6 +96,7 @@ fn desktop_controls_and_grant_lifetime() {
         json!({"name":"Agent","projectIds":["a"],"includeToolOutput":true}),
         json!({"name":"Agent","projectIds":["a"],"readHistory":"true"}),
         json!({"name":"Agent","projectIds":["a"],"sendMessages":1}),
+        json!({"name":"Agent","projectIds":["a"],"messageLimit":1}),
         json!({"name":"Agent","projectIds":["a"],"readHistory":true,"includeToolOutput":null}),
     ] {
         assert!(cmd("grant", invalid).is_err());
@@ -557,6 +558,43 @@ fn subscribe(addr: &str, token: &str, args: &Value) -> impl Iterator<Item = Valu
 }
 
 #[test]
+fn desktop_validates_send_limits_and_scopes_activity() {
+    let f = Fixture::new();
+    let mut manager = Manager::default();
+    let mut cmd = |op: &str, b: Value| manager.command(op, &b, &f.0, &f.0);
+    cmd("start", json!({})).unwrap();
+    let issue = |limit: Value| json!({"name":"writer","projectIds":["a"],"sendMessages":true,"messageLimit":limit});
+    for limit in [
+        json!(0),
+        json!(65),
+        json!(-1),
+        json!(1.2),
+        json!("1"),
+        Value::Null,
+    ] {
+        assert!(cmd("grant", issue(limit)).is_err());
+    }
+    for n in [1, 64] {
+        let grant = cmd("grant", issue(json!(n))).unwrap();
+        let g = grant["grants"].as_array().unwrap().last().unwrap();
+        assert_eq!(g["messageLimit"], n);
+        assert_eq!(g["messageCount"], 0);
+        assert!(g.get("requests").is_none());
+        let activity = cmd("activity", json!({"id":g["id"]})).unwrap();
+        assert_eq!(
+            activity["grants"].as_array().unwrap().last().unwrap()["requests"],
+            json!([])
+        );
+        assert!(cmd("cancelRequest", json!({"id":g["id"],"requestId":"missing"})).is_err());
+    }
+    assert!(cmd("activity", json!({"id":"unknown"})).is_err());
+    let reader = cmd("grant", json!({"name":"reader","projectIds":["a"]})).unwrap();
+    let g = &reader["grants"][2];
+    assert!(g.get("messageLimit").is_none());
+    assert!(cmd("activity", json!({"id":g["id"]})).is_err());
+}
+
+#[test]
 fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
     let f = Fixture::new();
     mock_pi(&f);
@@ -576,6 +614,7 @@ fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
         json!({"name":"reader","projectIds":["a"],"readHistory":true}),
     );
     assert_eq!(writer["grants"][0]["sendMessages"], true);
+    assert_eq!(writer["grants"][0]["messageLimit"], 64);
     assert_eq!(writer["grants"][0]["readHistory"], false);
     let token = writer["token"].as_str().unwrap();
     let rest = |t: &str, path: &str, body: Value| request(addr, path, t, "", &body.to_string());
@@ -770,6 +809,25 @@ fn private_conversations_share_receipts_not_permissions_or_desktop_sessions() {
     assert!(!failed.to_string().contains("private"));
     assert_eq!(post(messages, message("four", "fail")).1, failed);
     assert_eq!(post(messages, message("five", "next")).0, 410);
+    let activity = cmd("activity", json!({"id":writer["grants"][0]["id"]}));
+    assert_eq!(activity["grants"][0]["messageCount"], 4);
+    assert_eq!(activity["grants"][1]["messageCount"], 0);
+    assert!(activity["grants"][1].get("requests").is_none());
+    let calls = activity["grants"][0]["requests"].as_array().unwrap();
+    assert_eq!(calls.len(), 4);
+    for (row, id) in calls.iter().zip(["four", "three", "two", "one"]) {
+        let elapsed = row["elapsedMs"].as_u64().unwrap();
+        let status = if id == "four" { "failed" } else { "done" };
+        assert_eq!(
+            *row,
+            json!({"projectId":"a","requestId":id,"status":status,"elapsedMs":elapsed})
+        );
+    }
+    for secret in ["hello", "private", token, session, "界"] {
+        assert!(!activity.to_string().contains(secret));
+    }
+    assert!(post("GET /api/v1/activity", json!({})).0 == 404);
+    assert_eq!(post("POST /api/v1/cancelRequest", json!({})).0, 404);
     for i in 1..=8 {
         assert_eq!(
             post(
@@ -798,9 +856,14 @@ fn cancel_is_scoped_terminal_and_does_not_disable_other_sessions() {
         .unwrap()
         .strip_prefix("http://")
         .unwrap();
-    let grant = json!({"name":"writer","projectIds":["a","b"],"sendMessages":true});
-    let writer = cmd("grant", grant.clone());
-    let other = cmd("grant", grant);
+    let writer = cmd(
+        "grant",
+        json!({"name":"writer","projectIds":["a","b"],"sendMessages":true,"messageLimit":3}),
+    );
+    let other = cmd(
+        "grant",
+        json!({"name":"other","projectIds":["a","b"],"sendMessages":true}),
+    );
     let token = writer["token"].as_str().unwrap();
     let stranger = other["token"].as_str().unwrap();
     let projects = |t: &str| request(addr, "GET /api/v1/projects", t, "", "").1["items"].clone();
@@ -874,7 +937,34 @@ fn cancel_is_scoped_terminal_and_does_not_disable_other_sessions() {
     let (next, _, running) = begin(token, project, "second");
     let mut events = subscribe(addr, token, &next);
     assert_eq!(events.next().unwrap(), running);
-    cmd("revoke", json!({"id":writer["grants"][0]["id"]}));
+    let id = &writer["grants"][0]["id"];
+    let current = cmd("activity", json!({"id":id}));
+    assert_eq!(current["grants"][0]["requests"][0]["status"], "running");
+    let stop = json!({"id":id,"requestId":"second"});
+    let stopped = cmd("cancelRequest", stop.clone());
+    assert_eq!(events.next().unwrap()["status"], "cancelled");
+    let row = &stopped["grants"][0]["requests"][0];
+    assert_eq!(row["status"], "cancelled");
+    assert!(
+        row["elapsedMs"].as_u64().unwrap()
+            >= current["grants"][0]["requests"][0]["elapsedMs"]
+                .as_u64()
+                .unwrap()
+    );
+    let (next, retry, running) = begin(token, project, "third");
+    let mut events = subscribe(addr, token, &next);
+    assert_eq!(events.next().unwrap(), running);
+    let full = cmd("cancelRequest", stop);
+    assert_eq!(full["grants"][0]["messageCount"], 3);
+    assert_eq!(&full["grants"][0]["requests"][1], row);
+    assert_eq!(
+        post(token, "POST /api/v1/messages", retry.clone()).1,
+        running
+    );
+    let mut over = retry;
+    over["requestId"] = json!("over");
+    assert_eq!(post(token, "POST /api/v1/messages", over).0, 429);
+    cmd("revoke", json!({"id":id}));
     assert_eq!(events.next(), None);
     assert_eq!(request(addr, &events_path(&next), token, "", "").0, 401);
     assert_eq!(post(token, cancel, next).0, 401);

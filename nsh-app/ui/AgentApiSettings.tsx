@@ -1,6 +1,6 @@
 import { cleanup, Clipboard, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { AgentApiAction, AgentApiStatus, PideckApi } from "./api";
+import type { AgentApiAction, AgentApiGrant, AgentApiRequest, AgentApiStatus, PideckApi } from "./api";
 import { tr } from "./i18n";
 import { Btn, Card, inputStyle } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
@@ -19,6 +19,16 @@ function writeAccessLabel(sendMessages = false) {
   return sendMessages ? tr("写入权限：创建会话并发送消息") : tr("写入权限：无");
 }
 
+const callStates = { running: "运行中", done: "已完成", failed: "已失败", cancelled: "已取消" } as const;
+
+function usage(grant: AgentApiGrant) {
+  return tr("已发送 %{count} / %{limit} 次", { count: grant.messageCount ?? 0, limit: grant.messageLimit ?? 64 });
+}
+
+function duration(ms: number) {
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
 export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentApi"] }) {
   const p = props.p;
   const status = signal<AgentApiStatus | null>(null);
@@ -30,13 +40,17 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
   const readHistory = () => access() !== "summary";
   const includeToolOutput = () => access() === "tools";
   const sendMessages = signal(false);
+  const limit = signal("64");
+  const validLimit = () => !sendMessages() || (/^[1-9]\d?$/.test(limit()) && Number(limit()) <= 64);
+  const details = () => status()?.grants.find(g => g.requests !== undefined);
+  const stateColor = (s: AgentApiRequest["status"]) => s === "running" ? p.brand : s === "failed" ? p.danger : s === "done" ? p.success : p.graphite;
   const token = signal("");
   const copied = signal("");
   const running = () => !!status()?.running;
   const projects = () => status()?.projects ?? [];
   const scope = (ids: string[]) => ids.map(id => projects().find(item => item.id === id)?.name ?? id).join(", ");
   const tooLong = () => Array.from(name().trim()).length > 64;
-  const canGrant = () => !!name().trim() && !tooLong() && selected().length > 0 && selected().length <= 100;
+  const canGrant = () => !!name().trim() && !tooLong() && validLimit() && selected().length > 0 && selected().length <= 100;
   const hint = { color: p.graphite, fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18 };
   const label = { ...hint, color: p.inkStrong, fontSize: TYPE.control, fontWeight: 500 } as const;
   const mono = { ...hint, flex: 1, minWidth: 0, color: p.charcoal, fontFamily: FONT_MONO };
@@ -53,12 +67,13 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
       const { token: issued, ...state } = await props.request(action);
       if (disposed) return;
       status.set(state);
-      token.set(action.op === "grant" ? issued ?? "" : "");
+      if (action.op === "grant" || !state.running || action.op === "revoke") token.set(issued ?? "");
       if (action.op === "grant" || !state.running) {
         name.set("");
         selected.set([]);
         access.set("summary");
         sendMessages.set(false);
+        limit.set("64");
       } else {
         selected.set(selected().filter(id => state.projects.some(item => item.id === id)));
       }
@@ -82,7 +97,46 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
   void run({ op: "status" });
 
   return (
-    <Scroll testID="agent-api-settings" style={{ flex: 1, minHeight: 0 }}>
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <If when={!!details()}>
+        <View style={{ flex: 1, minHeight: 0, gap: GAP.group }}>
+          <View style={row}>
+            <Btn p={p} label="返回授权列表" disabled={busy()} onPress={() => void run({ op: "status" })} />
+            <View style={{ flex: 1, minWidth: 0 }} tooltip={tip(p, details()?.name ?? "")}>
+              <Text style={{ ...label, fontSize: TYPE.body, fontWeight: 600, numberOfLines: 1 }}>{details()?.name}</Text>
+              <Text style={hint}>{details() ? usage(details()!) : ""}</Text>
+            </View>
+            <Btn p={p} label="刷新" accessibilityLabel={tr("刷新调用记录")} disabled={busy()}
+              onPress={() => void run({ op: "activity", id: details()!.id })} />
+          </View>
+          <Text style={hint}>{tr("仅显示本次授权的发送记录。取消会关闭对应的临时会话，模型仍可能计费。")}</Text>
+          <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()?.message}</Text></If>
+          <If when={!details()?.requests?.length}><Text style={hint}>{tr("暂无调用记录。")}</Text></If>
+          <Scroll style={{ flex: 1, minHeight: 0 }}>
+            <Each of={details()?.requests ?? []} key={call => call.requestId}>
+              {call => (
+                <View style={{ ...row, borderTopWidth: 1, borderColor: p.hairline, paddingVertical: SPACE.sm }}>
+                  <View style={{ flex: 1, minWidth: 0 }} tooltip={tip(p, call().requestId)}>
+                    <Text style={{ ...label, numberOfLines: 1 }}>{scope([call().projectId])}</Text>
+                    <Text style={{ ...hint, fontFamily: FONT_MONO, numberOfLines: 1 }}>{call().requestId}</Text>
+                  </View>
+                  <Text style={{ ...label, color: stateColor(call().status) }}>{tr(callStates[call().status])}</Text>
+                  <Text style={{ ...hint, width: CONTROL.lg * 2, fontFamily: FONT_MONO, textAlign: "right" }}>{duration(call().elapsedMs)}</Text>
+                  <View style={{ width: CONTROL.lg * 3, alignItems: "flex-end" }}>
+                    <If when={call().status === "running"}>
+                      <Btn p={p} tone="danger" small label="取消请求" disabled={busy()}
+                        accessibilityLabel={tr("取消请求 %{id}", { id: call().requestId })}
+                        onPress={() => void run({ op: "cancelRequest", id: details()!.id, requestId: call().requestId })} />
+                    </If>
+                  </View>
+                </View>
+              )}
+            </Each>
+          </Scroll>
+        </View>
+      </If>
+      <If when={!details()}>
+      <Scroll testID="agent-api-settings" style={{ flex: 1, minHeight: 0 }}>
       <View style={{ gap: GAP.group }}>
         <View style={row}>
           <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
@@ -132,6 +186,12 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                 <Text style={label}>{tr("Agent 名称")}</Text>
                 <Input accessibilityLabel={tr("Agent 名称")} placeholder={tr("1–64 个字符")} value={name()} readonly={busy()}
                   style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} onChange={({ value }) => name.set(value)} />
+                <If when={sendMessages()}>
+                  <Text style={{ ...label, color: validLimit() ? p.inkStrong : p.danger }}>{tr("发送上限（1–64 次）")}</Text>
+                  <Input accessibilityLabel={tr("发送上限")} value={limit()} readonly={busy()}
+                    style={{ ...inputStyle(p), width: CONTROL.md * 2, borderColor: validLimit() ? p.hairlineStrong : p.danger }}
+                    onChange={({ value }) => limit.set(value)} />
+                </If>
               </View>
               <If when={tooLong()}><Text style={{ ...hint, color: p.danger }}>{tr("Agent 名称不能超过 64 个字符。")}</Text></If>
               <Text style={hint}>{tr("选择本机项目（已选 %{count}，最多 100 个）", { count: selected().length })}</Text>
@@ -184,7 +244,8 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   </If>
                   <Btn p={p} tone="primary" label="创建授权" disabled={busy() || !canGrant()}
                     onPress={() => void run({ op: "grant", name: name().trim(), projectIds: selected(),
-                      readHistory: readHistory(), includeToolOutput: includeToolOutput(), sendMessages: sendMessages() })} />
+                      readHistory: readHistory(), includeToolOutput: includeToolOutput(), sendMessages: sendMessages(),
+                      ...(sendMessages() ? { messageLimit: Number(limit()) } : {}) })} />
                 </View>
               </View>
             </Card>
@@ -200,6 +261,13 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   <Text style={{ ...hint, color: p.slate }}>{readAccessLabel(item().readHistory, item().includeToolOutput)}</Text>
                   <Text style={{ ...hint, color: p.slate }}>{writeAccessLabel(item().sendMessages)}</Text>
                 </View>
+                <If when={item().sendMessages}>
+                  <View style={{ alignItems: "flex-end", gap: GAP.tight }}>
+                    <Text style={{ ...hint, color: item().messageCount === item().messageLimit ? p.warning : p.graphite }}>{usage(item())}</Text>
+                    <Btn p={p} small label="调用记录" accessibilityLabel={tr("查看调用记录 %{name}", { name: item().name })}
+                      disabled={busy()} onPress={() => void run({ op: "activity", id: item().id })} />
+                  </View>
+                </If>
                 <Btn p={p} tone="danger" label="撤销" accessibilityLabel={tr("撤销授权 %{name}", { name: item().name })}
                   disabled={busy()} onPress={() => void run({ op: "revoke", id: item().id })} />
               </View>
@@ -207,6 +275,8 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
           </Each>
         </If>
       </View>
-    </Scroll>
+      </Scroll>
+      </If>
+    </View>
   );
 }

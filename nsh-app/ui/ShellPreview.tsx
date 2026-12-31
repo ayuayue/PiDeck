@@ -6,6 +6,7 @@ import { AppShell } from "./AppShell";
 import type {
   AcpPresetInfo,
   AcpToolInfo,
+  AgentApiRequest,
   AgentApiStatus,
   AppSettings,
   ChatCloseTarget,
@@ -1218,22 +1219,43 @@ const networkState = () => ({ config: networkConfig, source: "未检测到代理
 let agentPort = 41000;
 let agentGrantSeq = 0;
 let agentState: AgentApiStatus = { running: false, origin: "", projects: [], grants: [] };
+const agentCalls = new Map<string, AgentApiRequest[]>();
 const api: PideckApi = {
   agentApi: async action => {
     if (action.op === "start" && !agentState.running) {
       const local = projects.filter(p => p.kind === "local" && p.exists).map(({ id, name }) => ({ id, name }));
       agentState = { running: true, origin: `http://127.0.0.1:${++agentPort}`, projects: local, grants: [] };
     } else if (action.op === "stop") {
+      agentCalls.clear();
       agentState = { running: false, origin: "", projects: [], grants: [] };
     } else if (action.op === "grant") {
-      const { name, projectIds, readHistory = false, includeToolOutput = false, sendMessages = false } = action;
+      const { name, projectIds, readHistory = false, includeToolOutput = false, sendMessages = false, messageLimit = 64 } = action;
+      if (!Number.isInteger(messageLimit) || messageLimit < 1 || messageLimit > 64 || (!sendMessages && action.messageLimit !== undefined)) throw new Error("发送上限无效");
       if (name === "fixture-error") throw new Error("测试：授权失败，请重试");
       if ((includeToolOutput && !readHistory) || !name.trim() || Array.from(name).length > 64 || !projectIds.length || projectIds.length > 100 ||
           projectIds.some(id => !agentState.projects.some(item => item.id === id))) throw new Error("无效的授权参数");
       const id = `grant-${++agentGrantSeq}`;
-      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput, sendMessages }] };
+      const calls: AgentApiRequest[] = name.startsWith("fixture-calls") ? [
+        { projectId: projectIds[0], requestId: "review-42", status: "running", elapsedMs: 3200 },
+        { projectId: projectIds[1] ?? projectIds[0], requestId: "batch-" + "x".repeat(58), status: "done", elapsedMs: 18350 },
+        { projectId: projectIds[0], requestId: "review-40", status: "failed", elapsedMs: 230 },
+        { projectId: projectIds[0], requestId: "review-39", status: "cancelled", elapsedMs: 1260 },
+      ] : [];
+      if (sendMessages) agentCalls.set(id, calls.slice(0, messageLimit));
+      const usage = sendMessages ? { messageLimit, messageCount: agentCalls.get(id)!.length } : {};
+      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput, sendMessages, ...usage }] };
       return { ...agentState, token: `preview-only-${id}` };
+    } else if (action.op === "activity" || action.op === "cancelRequest") {
+      const calls = agentCalls.get(action.id);
+      if (!calls) throw new Error("授权无效");
+      if (action.op === "cancelRequest") {
+        const call = calls.find(c => c.requestId === action.requestId);
+        if (!call) throw new Error("未找到该授权的请求");
+        if (call.status === "running") call.status = "cancelled";
+      }
+      return { ...agentState, grants: agentState.grants.map(g => g.id === action.id ? { ...g, requests: calls.map(c => ({ ...c })) } : g) };
     } else if (action.op === "revoke") {
+      agentCalls.delete(action.id);
       agentState = { ...agentState, grants: agentState.grants.filter(item => item.id !== action.id) };
     }
     return agentState;

@@ -1078,13 +1078,31 @@ export interface TerminalPollResponse {
 
 export type AgentApiAction =
   | { op: "status" | "start" | "stop" }
-  | { op: "grant"; name: string; projectIds: string[]; readHistory?: boolean; includeToolOutput?: boolean; sendMessages?: boolean }
-  | { op: "revoke"; id: string };
+  | { op: "grant"; name: string; projectIds: string[]; readHistory?: boolean; includeToolOutput?: boolean; sendMessages?: boolean; messageLimit?: number }
+  | { op: "revoke" | "activity"; id: string }
+  | { op: "cancelRequest"; id: string; requestId: string };
+export interface AgentApiRequest {
+  projectId: string;
+  requestId: string;
+  status: "running" | "done" | "failed" | "cancelled";
+  elapsedMs: number;
+}
+export interface AgentApiGrant {
+  id: string;
+  name: string;
+  projectIds: string[];
+  readHistory: boolean;
+  includeToolOutput: boolean;
+  sendMessages: boolean;
+  messageLimit?: number;
+  messageCount?: number;
+  requests?: AgentApiRequest[];
+}
 export interface AgentApiStatus {
   running: boolean;
   origin: string;
   projects: { id: string; name: string }[];
-  grants: { id: string; name: string; projectIds: string[]; readHistory: boolean; includeToolOutput: boolean; sendMessages: boolean }[];
+  grants: AgentApiGrant[];
 }
 
 export type PiResourceKind = "mcp" | "extensions" | "skills" | "prompts";
