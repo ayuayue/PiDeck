@@ -1,8 +1,11 @@
 import { mount, Text, View } from "nsh";
 import { coreApi } from "../ui/api";
 import { Composer } from "../ui/Composer";
+import { applyLanguage } from "../ui/i18n";
 import { LIGHT } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
+
+applyLanguage("zh-CN");
 
 const wb = createWorkbench({
   ...coreApi,

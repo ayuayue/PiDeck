@@ -948,9 +948,21 @@ test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合�
   await app.waitUntil(() => app.shows("正在思考下一步…"));
   expect(app.shows("已完成 3 步")).toBe(true);
 
+  // 中栏收窄时，计时和回到最新入口仍与当前步骤同行。
+  await app.setViewport(420, 380);
+  await app.waitUntil(() => !app.shows("回到最新") && !!app.layout("label:回到最新消息"));
+  const dock = app.layout("id:timeline-status-dock")!;
+  expect(dock.height).toBeLessThanOrEqual(30);
+  for (const selector of ["正在思考下一步…", "已完成 3 步", "id:timeline-live-timing", "label:回到最新消息"]) {
+    const item = app.layout(selector)!;
+    expect(item.clipped).toBe(false);
+    expect(item.y).toBeGreaterThanOrEqual(dock.y);
+    expect(item.y + item.height).toBeLessThanOrEqual(dock.y + dock.height);
+  }
+
   // 点底部「回到最新」恢复跟底，按钮隐藏但运行条保留
   await app.press("label:回到最新消息");
-  await app.waitUntil(() => !app.shows("回到最新"));
+  await app.waitUntil(() => !app.layout("label:回到最新消息"));
   expect(app.shows("正在思考下一步…")).toBe(true);
 
   // 整轮结束后底部运行条自动消失

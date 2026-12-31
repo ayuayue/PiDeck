@@ -4,6 +4,7 @@ import { Bot, ChevronDown, ChevronUp, CircleAlert, CircleCheck, ListTodo } from 
 import { Icon } from "./icon";
 import { type ProgressItem, type ProgressStatus } from "./sessionProgress";
 import {
+  CONTROL,
   EASE_OUT,
   FONT_SANS,
   GAP,
@@ -138,9 +139,9 @@ export function SessionProgressBar(props: {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: GAP.group,
-              minHeight: 36,
-              paddingHorizontal: SPACE.lg,
+              gap: GAP.related,
+              minHeight: CONTROL.sm,
+              paddingHorizontal: SPACE.md,
               paddingVertical: SPACE.xs,
               ...EASE_OUT,
             }}
