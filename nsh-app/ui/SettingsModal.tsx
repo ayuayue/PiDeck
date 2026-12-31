@@ -49,9 +49,10 @@ import type {
   PiRuntimeMode,
   PiStatus,
 } from "./api";
+import { orderedAcpTools } from "./acpToolOrder";
 import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import type { Palette } from "./theme";
-import { CONTROL, GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
+import { CONTROL, GAP, SPACE, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 import { SupportAuthor } from "./Commerce";
@@ -180,7 +181,7 @@ function PermissionChips(props: { p: Palette; presetId?: string | null; value: s
           testID={`acp-permission-${opt.value}${current() === opt.value ? "-selected" : ""}`}
           tooltip={tip(p, opt.hint)}
           onPress={() => {
-            if (!props.disabled) props.onChange(opt.value);
+            if (!props.disabled && current() !== opt.value) props.onChange(opt.value);
           }}
           style={{
             paddingHorizontal: SPACE.sm,
@@ -255,7 +256,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const piChecking = () => piCheck() === "validate" || (!piStatus() && piScanning());
   const piCandidates = () => wb.piDiscovery()?.candidates ?? [];
   const piWslDistros = () => wb.piDiscovery()?.wslDistros ?? piStatus()?.wslDistros ?? [];
-  const notice = signal<{ text: string; tone: "success" | "danger" | "info" } | null>(null);
+  const notice = signal<{ text: string; tone: "success" | "danger" | "info"; action?: string } | null>(null);
+  const toolNotice = () => category() === "acp" && acpTab() === "tools" && notice()?.tone === "success";
   const restartConfirm = signal(false);
 
   const editId = signal("");
@@ -304,6 +306,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const enabledTools = () => tools().filter((tool) => tool.enabled && tool.protocol === "acp");
   const defaultAcpTool = () => enabledTools().find((tool) => tool.id === prefs()?.defaultAcpToolId) ?? enabledTools()[0];
   const presets = () => data()?.presets?.presets ?? [];
+  const listedTools = computed(() => orderedAcpTools(tools(), presets()));
 
   function flash(text: string, tone: "success" | "danger" | "info" = "success") {
     notice.set({ text, tone });
@@ -325,7 +328,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     try {
       await fn();
       await wb.reloadSettings();
-      if (okMessage) flash(okMessage, "success");
+      if (okMessage) notice.set({ text: okMessage, tone: "success", action: key });
     } catch (e) {
       flash(errText(e), "danger");
     } finally {
@@ -561,6 +564,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       });
       editId.set("");
     }, "已保存工具配置");
+  }
+
+  function changePermission(tool: AcpToolInfo, value: string) {
+    const label = PERMISSION_OPTIONS.find((option) => option.value === value)?.label ?? value;
+    void act(`perm-${tool.id}`, () => api.acpUpdateTool(tool.id, { permissionLevel: value }),
+      `${tool.name} 的审批策略已改为「${label}」`);
   }
 
   function toggleTool(tool: AcpToolInfo, enabled: boolean) {
@@ -1017,7 +1026,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             </View>
           </View>
 
-          <If when={notice() !== null}>
+          <If when={notice() !== null && !toolNotice()}>
             {() => (
               <View style={{ paddingHorizontal: SPACE.xl, paddingTop: SPACE.lg, flexShrink: 0 }}>
                 <View
@@ -2172,7 +2181,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </Text>
                   </View>
                 </View>
-                <View style={{ flex: 1 }} />
+                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                  <If when={toolNotice()}>
+                    <Icon icon={CircleCheck} size={TYPE.body} style={{ color: p.success }} />
+                    <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.caption, color: p.success, numberOfLines: 1 }}>{notice()?.text}</Text>
+                  </If>
+                </View>
                 <If when={acpTab() === "tools"}>
                   <Btn
                     p={p}
@@ -2242,11 +2256,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           </Card>
                         }
                       >
-                        <Each of={tools()} key={(tool) => tool.id}>
+                        <Each of={listedTools()} key={(tool) => tool.id}>
                           {(tool) => {
                             const editing = () => editId() === tool().id;
+                            const saved = () => notice()?.action === `perm-${tool().id}`;
                             return (
-                              <Card p={p} style={{ padding: SPACE.md, gap: GAP.group, borderColor: editing() ? p.accentBorder : p.hairline }}>
+                              <Card p={p} style={{ padding: SPACE.md, gap: GAP.group, borderColor: saved() ? p.success : editing() ? p.accentBorder : p.hairline }}>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: tool().enabled ? (tool().status === "installed" ? p.success : tool().status === "npx-ready" ? p.info : p.mist) : p.mist, flexShrink: 0 }} />
                                   <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>{tool().name}</Text>
@@ -2288,8 +2303,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>审批策略</Text>
-                                  <PermissionChips p={p} presetId={tool().presetId} value={tool().permissionLevel} disabled={!!busy()} onChange={(value) => void act(`perm-${tool().id}`, () => api.acpUpdateTool(tool().id, { permissionLevel: value }))} />
-                                  <View style={{ flex: 1 }} />
+                                  <PermissionChips p={p} presetId={tool().presetId} value={tool().permissionLevel} disabled={!!busy()} onChange={(value) => changePermission(tool(), value)} />
+                                  <View style={{ flex: 1, minWidth: 0 }}>
+                                    <If when={saved()}>
+                                      <Text style={{ marginLeft: GAP.tight, fontSize: TYPE.micro, color: p.success, numberOfLines: 1 }}>已保存</Text>
+                                    </If>
+                                  </View>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: tool().enabled ? p.charcoal : p.mist }}>{tool().enabled ? "已启用" : "已停用"}</Text>
                                   <Toggle p={p} checked={tool().enabled} onChange={(next) => toggleTool(tool(), next)} disabled={busy() === `toggle-${tool().id}`} label={`启用 ${tool().name}`} />
                                 </View>

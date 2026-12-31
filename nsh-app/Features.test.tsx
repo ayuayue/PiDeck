@@ -1,4 +1,5 @@
 import { expect, open, test, type App } from "nsh/test";
+import { orderedAcpTools } from "./ui/acpToolOrder";
 import { shareMessages, shareText, wrapShareLine } from "./ui/messageShare";
 import { buildTimelineEntries } from "./ui/timelineModel";
 
@@ -56,6 +57,17 @@ test("消息分享支持单选、逆序多选、取消和切换会话，纯文�
   await app.waitUntil(() => !app.shows("label:生成分享图片"));
 });
 
+test("自动发现的 ACP 工具首次保存后仍在原位，不改变手动工具或默认回退顺序", () => {
+  const presets = [{ id: "claude-agent" }, { id: "gemini" }];
+  const claude = { id: "local-acp-claude-agent" };
+  const gemini = { id: "local-acp-gemini" };
+  const manual = [{ id: "custom-2" }, { id: "custom-1" }];
+  const before = [...manual, claude, gemini];
+  const refreshed = [...manual, gemini, claude];
+  expect(orderedAcpTools(refreshed, presets)).toEqual(before);
+  expect(refreshed[2]).toBe(gemini);
+});
+
 test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows", colorScheme: "light" });
   await app.waitUntil(() => app.texts().includes("Alpha"));
@@ -74,17 +86,28 @@ test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", a
   expect(app.texts()).toContain("默认工具");
   await app.press("label:权限 默认");
   await app.waitUntil(() => app.shows("id:acp-permission-ask-selected"));
+  expect(app.texts()).toContain("Claude Agent 的审批策略已改为「默认」");
+  expect(app.texts()).toContain("已保存");
   await app.press("label:权限 接受编辑");
   await app.waitUntil(() => app.shows("id:acp-permission-accept-edits-selected"));
   await app.press("label:权限 自动");
   await app.waitUntil(() => app.shows("id:acp-permission-auto-selected"));
   await app.press("label:权限 只读");
   await app.waitUntil(() => app.shows("id:acp-permission-read-only-selected"));
+  expect(app.texts()).toContain("Claude Agent 的审批策略已改为「只读」");
   await app.press("label:编辑");
   await app.press("label:权限 跳过审批");
   await app.waitUntil(() => app.shows("id:acp-permission-bypass-selected"));
   await app.press("label:保存");
   await app.waitUntil(() => app.texts().includes("已保存工具配置"));
+  await app.press("ACP 预设库");
+  await app.press("label:添加");
+  await app.waitUntil(() => app.texts().includes("已添加 · 2"));
+  await app.press("已添加的 ACP 工具");
+  await app.press("label:权限 默认 >> nth=1");
+  await app.waitUntil(() => app.texts().includes("Gemini CLI 的审批策略已改为「默认」"));
+  expect(app.shows("id:acp-permission-ask-selected")).toBe(true);
+  expect(app.shows("id:acp-permission-bypass-selected")).toBe(true);
   await app.press("ACP 预设库");
   await app.press("已添加的 ACP 工具");
   await app.waitUntil(() => app.shows("id:acp-permission-bypass-selected"));
