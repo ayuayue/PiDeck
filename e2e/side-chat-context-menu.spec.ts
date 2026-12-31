@@ -189,7 +189,7 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 
 	// 等待主回答落稳
 	const timeline = window.locator(".message-timeline").first();
-	await expect(timeline.locator(".turn-row--complete")).toHaveCount(1, { timeout: 60_000 });
+	await expect(timeline.locator("[data-final-answer]")).toHaveCount(1, { timeout: 60_000 });
 	await expect(timeline.locator("[data-live-answer]")).toHaveCount(0, { timeout: 30_000 });
 	await pause(window, 600);
 
@@ -237,7 +237,7 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await window.keyboard.press("Enter");
 	const sideAnswer = sideSplit.locator(".message-timeline [data-final-answer]").last();
 	await expect(sideAnswer).toContainText("Mock 回复", { timeout: 30_000 });
-	await expect(sideSplit.locator(".turn-row--complete")).toHaveCount(1, { timeout: 60_000 });
+	await expect(sideSplit.locator("[data-final-answer]")).toHaveCount(1, { timeout: 60_000 });
 	await expect(drawer.locator('[data-testid^="side-chat-tab-"]').first()).toContainText("展开解释一下", { timeout: 5_000 });
 	await expect(sideSplit.getByTestId("side-chat-promote")).toBeVisible({ timeout: 5_000 });
 	await expect(sideSplit.getByTestId("side-chat-delete")).toBeVisible({ timeout: 5_000 });
@@ -263,7 +263,7 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await sideComposer.click();
 	await window.keyboard.insertText("再补充一下边界情况");
 	await window.keyboard.press("Enter");
-	await expect(sideSplit.locator(".turn-row--complete")).toHaveCount(2, { timeout: 60_000 });
+	await expect(sideSplit.locator("[data-final-answer]")).toHaveCount(2, { timeout: 60_000 });
 	await expect(sideSplit.locator("[data-live-answer]")).toHaveCount(0, { timeout: 30_000 });
 	await expect(insertBtn).toBeEnabled({ timeout: 10_000 });
 	await expect(insertBtn).toContainText("带回新增 1 轮");
@@ -291,7 +291,7 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	expect(secondQuoteTitle).toContain("再补充一下边界情况");
 	expect(secondQuoteTitle).toContain("Mock 回复");
 	expect(secondQuoteTitle).not.toContain("展开解释一下");
-	await expect(timeline.locator(".turn-row--complete")).toHaveCount(2, { timeout: 60_000 });
+	await expect(timeline.locator("[data-final-answer]")).toHaveCount(2, { timeout: 60_000 });
 	await expect(timeline.locator("[data-live-answer]")).toHaveCount(0, { timeout: 30_000 });
 
 	// 5. 通过右侧边栏「+」启动台打开文件面板，打开 demo.ts，选中第 2-4 行 → 弹出编辑器划选浮条
@@ -328,20 +328,26 @@ test("精简发送菜单 + 划选浮条弹出中间栏一次性侧边提问 + �
 	await editorSideBtn.click();
 	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(2, { timeout: 5_000 });
 	await expect(sideSplit.locator(".composer")).toContainText("demo.ts:2-4", { timeout: 5_000 });
+	const tabIds = await drawer.locator('[data-testid^="side-chat-tab-"]').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("data-testid")));
 	await pause(window, 800);
 	await snap(window, "6-multi-tab-and-editor-ref");
 
-	// 7. 切回第 1 个侧边 Tab 并点击「转为正式会话」→ 移入左侧历史列表并在主区打开，剩余 Tab 2 仍留在右侧边栏
+	// 7. 切回第 1 个侧边 Tab 并点击「转为正式会话」→ 移入左侧历史列表并在主区打开，剩余 Tab 2 仍归原会话
 	await drawer.locator('[data-testid^="side-chat-tab-"]', { hasText: "展开解释一下" }).first().click();
 	await expect(sideSplit.getByTestId("side-chat-promote")).toBeVisible({ timeout: 5_000 });
 	await sideSplit.getByTestId("side-chat-promote").click();
-	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(1, { timeout: 5_000 });
 	await expect(window.locator(".conversation")).toHaveCount(3, { timeout: 10_000 });
 	await expect(window.locator(".conversation", { hasText: "展开解释一下" })).toHaveCount(1, { timeout: 5_000 });
 	await expect(window.locator(".conversation", { hasText: "<quoted_context" })).toHaveCount(0);
 	await expect(timeline).toContainText("展开解释一下", { timeout: 10_000 });
 	await pause(window, 800);
 	await snap(window, "7-promoted-to-sidebar");
+	await window.locator(".conversation", { hasText: "帮我分析一下状态流转" }).click();
+	await expect(drawer.locator('[data-testid^="side-chat-tab-"]')).toHaveCount(1, { timeout: 5_000 });
+	const remainingTab = drawer.locator('[data-testid^="side-chat-tab-"]');
+	expect(tabIds).toContain(await remainingTab.getAttribute("data-testid"));
+	await remainingTab.click();
+	await expect(sideSplit.locator(".composer")).toContainText("demo.ts:2-4");
 
 	// 8. 删除剩余临时 Tab 2（保留已打开的文件 Tab）→ 侧边提问 Tab 清空，已转正的会话仍留在左侧栏
 	await sideSplit.getByTestId("side-chat-delete").click();
