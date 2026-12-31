@@ -1007,9 +1007,11 @@ export interface ComputerPolicy {
 export interface ComputerDriver {
   version: string;
   state: "missing" | "installed" | "ready" | "invalid" | "unreadable" | "installFailed" | "startFailed";
+  reason?: "osVersion" | "dependencies" | "session" | "locked" | "accessibility" | "recording";
 }
 
 export interface ComputerPreference {
+  platform?: "windows" | "macos" | "linux";
   policy: ComputerPolicy;
   policyError: boolean;
   supported: boolean;

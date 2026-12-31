@@ -50,11 +50,21 @@ const driverStates: Record<ComputerDriver["state"], string> = {
   startFailed: "启动检测失败，请检查执行权限和安全软件。",
 };
 
-function DriverSettings(props: { wb: Workbench; p: Palette }) {
+const driverReasons: Record<NonNullable<ComputerDriver["reason"]>, string> = {
+  osVersion: "系统版本过低，请升级后重试。",
+  dependencies: "缺少系统依赖，请安装后重试。",
+  session: "无法连接桌面会话，请在 X11 或 Wayland 桌面中重试。",
+  locked: "屏幕已锁定，请解锁后重试。",
+  accessibility: "尚未授权辅助功能，授权后请重新检测。",
+  recording: "未授权屏幕录制，仅截图不可用，其他操作可用。",
+};
+
+function DriverSettings(props: { wb: Workbench; p: Palette; platform: NonNullable<ComputerPreference["platform"]> }) {
   const { wb, p } = props;
   const info = signal<ComputerDriver | null>(null);
   const busy = signal<string>("");
   const action = () => {
+    if (props.platform === "linux") return info() ? "test" : "status";
     switch (info()?.state) {
       case "missing": case "installFailed": return "install";
       case "installed": case "ready": case "startFailed": return "test";
@@ -63,8 +73,11 @@ function DriverSettings(props: { wb: Workbench; p: Palette }) {
   };
   const description = () => {
     const driver = info();
-    const status = busy() || (driver ? driverStates[driver.state] : "无法获取驱动状态");
-    return driver ? driver.version + " · " + tr(status) : tr(status);
+    const hint = props.platform === "macos" ? "需 macOS 14 或更高版本。请在「系统设置 → 隐私与安全性」中手动授予辅助功能和屏幕录制权限。"
+      : props.platform === "linux" ? "内置 AT-SPI，无需安装驱动。需要系统 Python 3、PyGObject 和 Atspi 2.0。X11 和 Wayland 下仅支持读取控件、按下控件和替换文字。" : "";
+    const status = busy() || (!driver ? "无法获取驱动状态" : driver.reason ? driverReasons[driver.reason]
+      : props.platform === "linux" && driver.state === "installed" ? "已内置" : driverStates[driver.state]);
+    return (driver?.version ? driver.version + " · " : "") + tr(status) + (hint ? "\n" + tr(hint) : "");
   };
   async function run() {
     if (busy()) return;
@@ -100,7 +113,9 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
   const note = { fontFamily: FONT_SANS, fontSize: TYPE.control, lineHeight: 20, color: p.charcoal } as const;
   const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
   const rules = computed(() => Object.entries(draft()?.rules ?? {}));
-  const mode = () => pref()?.policy.autoRead ? "自动浏览" : "先询问";
+  const platform = () => pref()?.platform ?? "windows";
+  const windows = () => platform() === "windows";
+  const mode = () => !windows() ? "逐次批准" : pref()?.policy.autoRead ? "自动浏览" : "先询问";
   const count = () => Object.keys(pref()?.policy.rules ?? {}).length;
   function editPolicy(edit: boolean, enable = false) {
     enabling.set(enable);
@@ -113,14 +128,21 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
   function setRule(name: string, rule?: "ask" | "block") {
     const policy = draft();
     if (!policy) return;
-    const key = name.trim().toLowerCase();
-    if (!key.endsWith(".exe") || key.length <= 4 || key.length > 255 || /[\\/:*?"<>|\x00-\x1f]/.test(key)) {
-      error.set("请输入进程文件名，例如 msedge.exe，不含路径或通配符。");
-      return;
+    const key = windows() ? name.trim().toLowerCase() : name.trim();
+    if (rule) {
+      const invalid = !key || key.length > 255 || /[\\/*?:"<>|\x00-\x1f\x7f-\x9f]/.test(key);
+      if (windows() && (invalid || !key.endsWith(".exe") || key.length <= 4)) {
+        return error.set("请输入进程文件名，例如 msedge.exe，不含路径或通配符。");
+      }
+      if (platform() === "macos" && (invalid || !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(key))) {
+        return error.set("请输入区分大小写的 Bundle ID，例如 com.apple.TextEdit。");
+      }
+      if (platform() === "linux" && (invalid || key === "." || key === "..")) {
+        return error.set("请输入可执行文件名，例如 gedit，不含路径或通配符。");
+      }
     }
-    const next = { ...policy.rules };
-    if (rule) next[key] = rule;
-    else delete next[key];
+    const next = rule ? { ...policy.rules, [key]: rule } : { ...policy.rules };
+    if (!rule) delete next[key];
     draft.set({ ...policy, rules: next });
     picking.set(false);
     appName.set("");
@@ -161,6 +183,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
     const write = enabled !== undefined || !!policy;
     if (write) saving.set(true);
     try {
+      if (policy && !windows()) policy = { ...policy, autoRead: false };
       const next = await wb.api.computerSettings({ enabled, policy, palette: {
         paper: p.paper, ink: p.ink, danger: p.danger, info: p.info, running: p.statusRunning, line: p.inkSoft,
       } });
@@ -179,7 +202,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
   void sync();
   // The native emergency hotkey can turn this off while the settings dialog is open.
   effect(() => {
-    if (!pref()?.enabled || !wb.settingsOpen()) return;
+    if (!windows() || !pref()?.enabled || !wb.settingsOpen()) return;
     const timer = setInterval(() => { if (!saving()) void sync(); }, 1000);
     return () => clearInterval(timer);
   });
@@ -187,7 +210,8 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
     <If when={!!pref()?.supported || !!error()}>
       {() => (
         <Card p={p}>
-          <Row p={p} last title="电脑操作" desc="适用于所有本机原生 pi 会话。截图、点击、输入和按键始终需要确认。">
+          <Row p={p} last title="电脑操作" desc={windows() ? "适用于所有本机原生 pi 会话。截图、点击、输入和按键始终需要确认。"
+            : "适用于所有本机原生 pi 会话。每次操作都需批准，不支持全局快捷键。"}>
             <If when={!!pref() && !pref()?.policyError}>
               {() => <View style={row}>
                 <If when={!draft()}>
@@ -205,17 +229,22 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
           <If when={!!draft()}>
             {() => (
               <View style={{ paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md, gap: GAP.related }}>
-                <View style={row}>
-                  <Text style={{ ...note, flex: 1, fontWeight: 600 }}>{tr("自动浏览")}</Text>
-                  <Toggle p={p} label={draft()?.autoRead ? "关闭自动浏览" : "开启自动浏览"} checked={!!draft()?.autoRead}
-                    disabled={saving()} onChange={(autoRead) => draft.set({ ...draft()!, autoRead })} />
-                </View>
-                <Text style={note}>{tr(draft()?.autoRead
-                  ? "允许自动读取应用列表、窗口标题和控件文本，每轮共可小步滚动 3 次。"
-                  : "读取和滚动前先询问。可按窗口授予本轮读取或有限滚动权限。")}</Text>
+                <If when={windows()}>
+                  {() => <View style={{ gap: GAP.related }}>
+                    <View style={row}>
+                      <Text style={{ ...note, flex: 1, fontWeight: 600 }}>{tr("自动浏览")}</Text>
+                      <Toggle p={p} label={draft()?.autoRead ? "关闭自动浏览" : "开启自动浏览"} checked={!!draft()?.autoRead}
+                        disabled={saving()} onChange={(autoRead) => draft.set({ ...draft()!, autoRead })} />
+                    </View>
+                    <Text style={note}>{tr(draft()?.autoRead
+                      ? "允许自动读取应用列表、窗口标题和控件文本，每轮共可小步滚动 3 次。"
+                      : "读取和滚动前先询问。可按窗口授予本轮读取或有限滚动权限。")}</Text>
+                  </View>}
+                </If>
                 <Text style={{ ...note, color: p.graphite }}>{tr(pref()?.enabled
                   ? "修改权限会停止所有会话的电脑操作。新权限从下一条本地消息起生效。"
-                  : "重启后仍有效。若未安装，首次使用时会下载驱动。窗口内容会发送给模型，并保存在会话中。")}</Text>
+                  : windows() ? "重启后仍有效。若未安装，首次使用时会下载驱动。窗口内容会发送给模型，并保存在会话中。"
+                  : "重启后仍有效。读取的内容会发送给模型，并保存在会话中。")}</Text>
                 <View style={row}>
                   <Btn p={p} small rawLabel label={tr("应用例外（%{count}）", { count: rules().length })} accessibilityLabel="编辑应用例外"
                     onPress={() => { exceptions.set(!exceptions()); picking.set(false); appName.set(""); error.set(""); }} />
@@ -226,15 +255,22 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
                 </View>
                 <If when={exceptions()}>
                   {() => <View style={{ gap: GAP.related, paddingTop: SPACE.xs }}>
-                    <Text style={{ ...note, color: p.graphite }}>{tr("按进程名匹配，同名应用共用规则。「每次询问」隐藏窗口标题，「禁止访问」隐藏整个应用。")}</Text>
+                    <Text style={{ ...note, color: p.graphite }}>{tr(platform() === "macos" ? "按 Bundle ID 禁止访问，区分大小写。"
+                      : platform() === "linux" ? "按可执行文件名禁止访问，同名应用共用规则。"
+                      : "按进程名匹配，同名应用共用规则。「每次询问」隐藏窗口标题，「禁止访问」隐藏整个应用。")}</Text>
                     <View style={row}>
                       <Input testID="computer-app-name" value={appName()} onChange={({ value }) => appName.set(value)}
-                        placeholder={tr(picking() ? "筛选或输入进程名" : "进程名，如 msedge.exe")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} />
-                      <Btn p={p} label={picking() ? "收起应用" : "运行中应用"} disabled={saving()} onPress={() => picking.set(!picking())} />
-                      <Btn p={p} label="每次询问" disabled={saving()} onPress={() => setRule(appName(), "ask")} />
+                        placeholder={tr(platform() === "macos" ? "Bundle ID，如 com.apple.TextEdit" : platform() === "linux" ? "可执行文件名，如 gedit"
+                          : picking() ? "筛选或输入进程名" : "进程名，如 msedge.exe")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} />
+                      <If when={windows()}>
+                        {() => <Btn p={p} label={picking() ? "收起应用" : "运行中应用"} disabled={saving()} onPress={() => picking.set(!picking())} />}
+                      </If>
+                      <If when={windows()}>
+                        {() => <Btn p={p} label="每次询问" disabled={saving()} onPress={() => setRule(appName(), "ask")} />}
+                      </If>
                       <Btn p={p} label="禁止访问" tone="danger" disabled={saving()} onPress={() => setRule(appName(), "block")} />
                     </View>
-                    <If when={picking()}>{() => <RunningApps />}</If>
+                    <If when={windows() && picking()}>{() => <RunningApps />}</If>
                     <Each of={rules()} key={(item) => item[0]}>
                       {(item) => <View style={row}>
                         <Text style={{ ...note, flex: 1, minWidth: 0 }}>{item()[0]}</Text>
@@ -250,7 +286,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
           <If when={!!pref()?.policyError}>
             {() => <Text style={{ ...note, color: p.danger, paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md }}>{tr("无法读取 computer-use-policy.json，电脑操作已停用。请修复权限文件后重启。")}</Text>}
           </If>
-          <If when={!!pref()?.enabled}>
+          <If when={windows() && !!pref()?.enabled}>
             {() => <Text style={{ ...note, paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md, color: pref()?.hotkey ? p.graphite : p.warning }}>
               {pref()?.hotkey ? tr("%{key} 紧急停止所有会话并关闭此开关", { key: emergencyKey }) : tr("紧急快捷键不可用，仅支持逐次批准。关闭此开关可停止所有会话。")}
             </Text>}
@@ -260,7 +296,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
               <If when={!draft()}>{() => <Btn p={p} small label="重试" onPress={() => void sync(pref()?.saveFailed ? false : undefined)} />}</If>
             </Row>}
           </If>
-          <If when={!!pref()?.supported}>{() => <DriverSettings wb={wb} p={p} />}</If>
+          <If when={!!pref()?.supported}>{() => <DriverSettings wb={wb} p={p} platform={platform()} />}</If>
         </Card>
       )}
     </If>

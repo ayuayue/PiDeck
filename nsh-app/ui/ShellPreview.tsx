@@ -15,7 +15,9 @@ import type {
   ChatEvent,
   ChatOpenResponse,
   ChatPollResponse,
+  ComputerDriver,
   ComputerPolicy,
+  ComputerPreference,
   ComputerState,
   ChatRuntime,
   ChatRuntimesResponse,
@@ -549,6 +551,8 @@ let liveState: ChatState = {
 // 夹具里的后台运行时：用于验证切换会话后 Agent 继续运行、活动面板与定向关闭。
 let fixtureActiveRuntimeId: number | null = null;
 let fixtureActiveProjectId = "";
+let fixtureComputerPlatform: ComputerPreference["platform"];
+let fixtureDriverFailures: ComputerDriver["reason"][] = [];
 let fixtureDriverInstalled = false;
 let fixtureComputerEnabled = false;
 let fixtureComputerPolicy: ComputerPolicy = { autoRead: true, rules: {} };
@@ -2384,11 +2388,19 @@ const api: PideckApi = {
   },
   chatRuntimes: async (): Promise<ChatRuntimesResponse> => fixtureRuntimesResponse(),
   computerDriver: async (action) => {
-    if (action === "install") fixtureDriverInstalled = true;
-    return { version: "driver-windows-v3", state: !fixtureDriverInstalled ? "missing" : action === "test" ? "ready" : "installed" };
+    const linux = fixtureComputerPlatform === "linux";
+    if (action === "install") {
+      if (linux) throw new Error("AT-SPI 无需安装驱动");
+      fixtureDriverInstalled = true;
+    }
+    const version = linux ? "linux-atspi-v1" : fixtureComputerPlatform === "macos" ? "driver-v9" : "driver-windows-v3";
+    const reason = action === "test" ? fixtureDriverFailures.shift() : undefined;
+    if (reason) return { version, state: reason === "recording" ? "ready" : "startFailed", reason };
+    return { version, state: !fixtureDriverInstalled ? "missing" : action === "test" ? "ready" : "installed" };
   },
   computerApps: async () => ["msedge.exe", "notepad.exe", "very-long-application-name-for-testing-narrow-window-layout-".repeat(2) + ".exe", "多窗口应用.exe"],
   computerSettings: async ({ enabled, policy }) => {
+    if (fixtureComputerPlatform && policy?.autoRead) throw new Error("仅支持逐次批准");
     if (enabled === false || (policy && JSON.stringify(policy) !== JSON.stringify(fixtureComputerPolicy))) {
       if (fixtureComputer.pending || fixtureComputer.running || fixtureComputer.grant || fixtureComputer.recent?.length) {
         liveState = { ...liveState, streaming: false, status: "ready" };
@@ -2398,7 +2410,8 @@ const api: PideckApi = {
     }
     if (enabled !== undefined) fixtureComputerEnabled = enabled;
     if (policy) fixtureComputerPolicy = policy;
-    return { supported: true, enabled: fixtureComputerEnabled, hotkey: fixtureComputerEnabled, saveFailed: false,
+    return { platform: fixtureComputerPlatform, supported: true, enabled: fixtureComputerEnabled,
+      hotkey: !fixtureComputerPlatform && fixtureComputerEnabled, saveFailed: false,
       policy: fixtureComputerPolicy, policyError: false };
 
   },
@@ -2533,9 +2546,17 @@ const api: PideckApi = {
       liveState = { ...liveState, planning: message !== "/plan off" };
       return { ok: true, disposition: "handled" };
     }
-    fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: fixtureComputerEnabled };
+    // 预览不依赖宿主平台，重复检测依次展示各项诊断，最后返回可用。
+    if (message === "预览电脑操作 macos" || message === "预览电脑操作 linux") {
+      fixtureComputerPlatform = message === "预览电脑操作 macos" ? "macos" : "linux";
+      fixtureComputerEnabled = false;
+      fixtureComputerPolicy = { autoRead: false, rules: {} };
+      fixtureDriverInstalled = fixtureComputerPlatform === "linux";
+      fixtureDriverFailures = fixtureDriverInstalled ? ["dependencies", "session", "locked"] : ["osVersion", "accessibility", "recording"];
+    }
+    fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: !fixtureComputerPlatform && fixtureComputerEnabled };
     const rule = fixtureComputerPolicy.rules["notepad.exe"];
-    if (fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口", "前台点击记事本", "点击过期截图", "检查记事本弹窗", "滚动已最小化的记事本", "等待记事本加载"].includes(message)) {
+    if (!fixtureComputerPlatform && fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口", "前台点击记事本", "点击过期截图", "检查记事本弹窗", "滚动已最小化的记事本", "等待记事本加载"].includes(message)) {
       const id = `computer-${chatEvents.length}`;
       const read = message === "检查记事本窗口";
       const target = "记事本 · 发布清单.txt";

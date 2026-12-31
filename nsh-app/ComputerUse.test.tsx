@@ -145,6 +145,65 @@ e2eTest("电脑操作驱动可先安装并独立检测，不改变权限开关",
   await d.waitLabel("开启全局电脑操作");
 });
 
+for (const platform of ["macos", "linux"] as const) {
+  e2eTest(`电脑操作 ${platform}：检测驱动、逐次批准和手动禁止访问`, async (d) => {
+    const mac = platform === "macos";
+    const app = mac ? "com.apple.TextEdit" : "gedit";
+    const message = `预览电脑操作 ${platform}`;
+    await d.key("mod+n");
+    await d.waitText("开始一个新会话");
+    await d.app.type("id:composer-input", message);
+    await d.tap("发送消息");
+    await d.waitIncludes("已收到：" + message);
+    await d.tap("打开设置");
+    await d.waitIncludes("每次操作都需批准，不支持全局快捷键");
+    await d.app.scroll("id:general-settings", 180);
+    if (mac) {
+      d.expectIncludes("macOS 14");
+      d.expectIncludes("系统设置 → 隐私与安全性");
+      await d.tap("下载并安装");
+      await d.waitIncludes("已安装，校验通过");
+    } else {
+      await d.waitIncludes("内置 AT-SPI，无需安装驱动");
+      d.expectIncludes("系统 Python 3、PyGObject 和 Atspi 2.0");
+      d.expectIncludes("X11 和 Wayland 下仅支持读取控件、按下控件和替换文字");
+      await d.waitNoLabel("下载并安装");
+    }
+    const failures = mac ? ["系统版本过低", "尚未授权辅助功能", "仅截图不可用，其他操作可用"]
+      : ["缺少系统依赖", "无法连接桌面会话", "屏幕已锁定"];
+    for (const status of [...failures, "驱动可用"]) {
+      await d.tap("检测驱动");
+      await d.waitIncludes(status);
+    }
+    await d.tap("开启全局电脑操作");
+    await d.tap("编辑应用例外");
+    await d.waitNoIncludes("自动浏览");
+    await d.waitNoIncludes("首次使用时会下载驱动");
+    await d.waitNoLabel("运行中应用");
+    await d.waitNoLabel("每次询问");
+    await d.app.type("id:computer-app-name", "/invalid");
+    await d.tap("禁止访问");
+    await d.waitIncludes(mac ? "请输入区分大小写的 Bundle ID" : "请输入可执行文件名");
+    await d.app.clear("id:computer-app-name");
+    await d.app.type("id:computer-app-name", app);
+    await d.tap("禁止访问");
+    await d.waitLabel("移除例外 " + app);
+    await d.tap("确认开启");
+    await d.waitLabel("关闭全局电脑操作");
+    await d.waitIncludes("逐次批准 · 1 项例外");
+    await d.waitNoIncludes("F10");
+    await d.tap("管理电脑操作权限");
+    await d.tap("编辑应用例外");
+    await d.tap("移除例外 " + app);
+    await d.tap("保存权限");
+    await d.waitIncludes("逐次批准 · 权限设置");
+    await d.app.scroll("id:general-settings", -400);
+    await d.press("id:language-en");
+    await d.waitIncludes("Each action requires approval");
+    await d.waitIncludes(mac ? "Privacy & Security" : "X11 and Wayland");
+  }, { width: 1040, height: 640 });
+}
+
 e2eTest("从运行中应用筛选进程，选择后仍需指定规则并保存", async (d) => {
   await d.tap("打开设置");
   await d.tap("管理电脑操作权限");
