@@ -162,10 +162,10 @@ Linux 的 stable 与 Dev 发布流水线均须在 `npm ci` 后、打包前按目
 
 ## NSH 重构版打包（`release-nsh.yml`）
 
-`nsh` 分支的 NSH 版 PiDeck（`nsh-app/`）使用独立流水线与 tag 前缀，不改变上面 Electron 的 `v*` 发版链路：
+`nsh` 分支的 NSH 版 PiDeck（`nsh-app/`）使用 `v1.*` 标签，Electron 在 `dev` 维护并使用 `v0.*` 标签：
 
 - 工作流：`.github/workflows/release-nsh.yml`；打包器：`nsh-app/scripts/package.mjs`；说明见 `nsh-app/README.md`。
-- 触发：push tag `nsh-v*`（如 `nsh-v0.1.0`）自动构建全部平台并发布 **Pre-release**（`prerelease=true`、`make_latest=false`，不占用 `/releases/latest`，避免破坏 Electron 客户端更新）；或在 Actions 手动 `Run workflow`（`ref` / `platforms` / `version` / `publish_release` / `require_signing`），默认只上传 Actions Artifacts。
+- 触发：推送 `v1.0.0` 等完整版本标签自动构建全部平台并发布正式版；`v1.0.0-beta.1` 等带后缀的版本发布为预发布版。两者都设 `make_latest=false`，将 GitHub Latest 留给 Electron；或在 Actions 手动 `Run workflow`（`ref` / `platforms` / `version` / `publish_release` / `require_signing`），默认只上传 Actions Artifacts。
 - 矩阵：`windows-latest`（x64，Inno Setup 安装包 + zip）、`macos-latest`（arm64）与 `macos-15-intel`（x64，dmg + zip）、`ubuntu-24.04`（x64）与 `ubuntu-24.04-arm`（arm64，AppImage + deb + tar.gz）。`nsh package` 必须在目标系统本机运行。
 - 签名与证书复用 Electron 链路已有 Secrets：macOS 用 `MAC_CSC_LINK` / `MAC_CSC_KEY_PASSWORD`（或 `MAC_CSC_NAME`）导入临时 keychain，公证用 `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`（固定 Team 用 `vars.MAC_TEAM_ID`）；发布用 `RELEASE_PAT`。工作流只把 Apple secrets 注入 macOS job。Windows 当前没有可用代码签名证书，保持未签名（与 Electron 版一致）；如后续配置 `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD`，脚本会签名 exe、重建并签名安装包。
 - 门禁：`require_signing=true`（tag push 固定开启）时，macOS 缺证书/公证凭据、非 Developer ID、Team 不符、公证未 Accepted、staple/spctl 失败都会使 job 红灯，不产出半成品 Release。Windows/Linux 安装包首次真实分发前仍需在对应平台人工安装 smoke；Linux 首次需在 CI 验证 GTK/AppImage 工具链。

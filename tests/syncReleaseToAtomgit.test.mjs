@@ -19,6 +19,15 @@ test("planLatestCorrection: AtomGit latest 落后于 GitHub latest 时计划提�
 	]);
 });
 
+test("NSH 正式版可镜像，但不能被提升为 Electron latest", () => {
+	assert.equal(isSyncableReleaseTag("v1.0.0"), true);
+	for (const tag of ["v1.0.0", "v0.17.0-beta.1"]) {
+		assert.deepEqual(planLatestCorrection([{ tag_name: tag, release_status: "none" }], tag), []);
+		assert.equal(planLatestTouch("v0.16.0", tag), "");
+		assert.equal(planLatestTouch(tag, "v0.16.0"), "v0.16.0");
+	}
+});
+
 test("planLatestCorrection: 无差异时返回空计划（幂等）", () => {
 	const plan = planLatestCorrection(
 		[

@@ -1,7 +1,7 @@
 name: Release
 
 # 发版链路（tag push 即全自动）：
-#   push tag v* → 本 workflow 5 个安装包构建 job + pack-dsh-runtime job（单 ubuntu
+#   push tag v0.* → 本 workflow 5 个安装包构建 job + pack-dsh-runtime job（单 ubuntu
 #   runner 交叉打包 6 平台 runtime tgz，含 win32-arm64 / darwin-x64 这两个历史缺口）
 #   → softprops 用 RELEASE_PAT 发布（GITHUB_TOKEN 发布不广播 release: published，防递归）
 #   → post-release-sidecars.yml 被触发：只负责触发 sync-atomgit.yml（runtime 补发
@@ -15,13 +15,13 @@ name: Release
 #   stable（默认）：正式 Release，历史行为不变；
 #   dev：PiDeck Dev 预发布 Release（prerelease=true，构建走 dist:*:dev 双品牌包）。
 # dev 发版统一走本入口选 channel=dev（tag 须含 -beta 段，如 v0.8.0-beta.1）；
-# push tag v* 恒按 stable 处理。build-dev.yml 是 dev 的另一手动构建入口，
+# push tag v0.* 恒按 stable 处理。build-dev.yml 是 dev 的另一手动构建入口，
 # 同样恒 prerelease（发布语义与本 workflow 对齐）。
 
 on:
   push:
     tags:
-      - "v*"
+      - "v0.*"
   workflow_dispatch:
     inputs:
       tag:
@@ -54,7 +54,7 @@ on:
       channel:
         # 通道维度：stable = 正式 Release（默认，历史行为）；dev = PiDeck Dev 预发布
         # Release（prerelease=true，构建走 dist:*:dev 双品牌包）。dev 发版统一走本入口，
-        # tag 须含 -beta 段（resolve-version 里校验）；push tag v* 恒按 stable。
+        # tag 须含 -beta 段（resolve-version 里校验）；push tag v0.* 恒按 stable。
         description: "发布通道：stable=正式版；dev=开发版预发布（tag 需形如 v0.8.0-beta.1）"
         required: false
         type: choice
@@ -118,6 +118,12 @@ jobs:
             # softprops 创建/更新 tag 时指到本次构建的 commit
             TARGET_COMMITISH="${GITHUB_SHA}"
             echo "No tag provided: build latest commit as formal release ${TAG} @ ${TARGET_COMMITISH}"
+          fi
+          # 手工重发和 package.json 自动取版也不能越线，stable 不能把 beta 提升为 latest。
+          if ! [[ "$TAG" =~ ^v0\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
+             [[ "${INPUT_CHANNEL:-stable}" != dev && "$TAG" == *-* ]]; then
+            echo "::error::Electron 正式版仅接受 v0.x.y，预发布请手动选择 dev 通道：$TAG"
+            exit 1
           fi
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
           echo "tag=${TAG}" >> $GITHUB_OUTPUT

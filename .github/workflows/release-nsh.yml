@@ -2,17 +2,10 @@ name: Release NSH
 
 # NSH 版 PiDeck 的跨平台安装包流水线（与 Electron 的 Release 工作流并行、互不干扰）。
 #
-# 触发方式：
-#   1. push tag `nsh-v*`（例如 `nsh-v0.1.0`）：自动构建全部平台并发布 GitHub Pre-release
-#      （tag 名 `nsh-v<version>`，产物：Windows setup.exe/zip、macOS dmg/zip x64+arm64、
-#      Linux AppImage/deb/tar.gz x64+arm64）。
-#   2. Actions → Release NSH → Run workflow：可填写 ref / 版本 / 平台 / 是否发布 Pre-release；
-#      产物始终上传为 Actions Artifacts，便于先在分支上验收。
-#
-# 注意：仓库仍由 Electron 的 release.yml 维护 `/releases/latest` 与 latest.yml 自动更新；
-# 因此 NSH 的 Release 固定标记 prerelease=true、make_latest=false，不改变 Electron 客户端的
-# 更新通道。等 NSH 版完全替代 Electron 后，再改为正式 Latest。
-#
+# v1.x.y 发布完整安装包；带预发布后缀走 nsh-beta，纯版本号走 nsh-latest。
+# 手动构建默认只上传制品；hot_only 独立托管更新包，不占用安装包版本的 tag。
+# 所有 NSH Release 均不设为 GitHub Latest，旧 Electron 仍依赖 v0.x.y。
+
 # 复用的仓库 Secrets / Variables（与 Electron 发布链路一致）：
 #   - macOS 签名：MAC_CSC_LINK、MAC_CSC_KEY_PASSWORD、MAC_CSC_NAME（可选）
 #   - Apple 公证：APPLE_ID、APPLE_APP_SPECIFIC_PASSWORD、APPLE_TEAM_ID（或 vars.MAC_TEAM_ID）
@@ -23,7 +16,7 @@ name: Release NSH
 on:
   push:
     tags:
-      - "nsh-v*"
+      - "v1.*"
   workflow_dispatch:
     inputs:
       ref:
@@ -42,12 +35,12 @@ on:
           - macos
           - linux
       version:
-        description: "版本号（留空 = nsh-app/nsh.json 的 version；例如 0.1.0 或 0.2.0-nsh.1）"
+        description: "版本号（留空 = nsh-app/nsh.json 的 version；发布须用 1.x.y 或 1.x.y-beta.N）"
         required: false
         type: string
         default: ""
       publish_release:
-        description: "构建完成后创建/更新 GitHub Pre-release（tag 为 nsh-v<version>；默认只上传 Actions 制品）"
+        description: "构建完成后创建/更新 GitHub Release（安装包 tag 为 v1.x.y；默认只上传 Actions 制品）"
         required: false
         type: boolean
         default: false
@@ -95,6 +88,7 @@ jobs:
       ref: ${{ steps.resolve.outputs.ref }}
       target_commitish: ${{ steps.resolve.outputs.target_commitish }}
       publish: ${{ steps.resolve.outputs.publish }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
       hot_only: ${{ steps.resolve.outputs.hot_only }}
       feed_tag: ${{ steps.resolve.outputs.feed_tag }}
       require_signing: ${{ steps.resolve.outputs.require_signing }}
@@ -125,8 +119,7 @@ jobs:
 
           if [ "$EVENT_NAME" = "push" ]; then
             TAG="$REF_NAME"
-            if [[ "$TAG" != nsh-v* ]]; then echo "tag 必须以 nsh-v 开头：$TAG" >&2; exit 1; fi
-            VERSION="${TAG#nsh-v}"
+            VERSION="${TAG#v}"
             REF="$GITHUB_REF_VALUE"
             PUBLISH="true"
             HOT_ONLY="false"
@@ -140,9 +133,8 @@ jobs:
             else
               VERSION="$(node -p "require('./nsh-app/nsh.json').version")"
             fi
-            VERSION="${VERSION#nsh-v}"
             VERSION="${VERSION#v}"
-            TAG="nsh-v${VERSION}"
+            TAG="v${VERSION}"
             PUBLISH="${INPUT_PUBLISH:-false}"
             HOT_ONLY="${INPUT_HOT_ONLY:-false}"
             CHANNEL_INPUT="${INPUT_CHANNEL:-auto}"
@@ -150,19 +142,24 @@ jobs:
             SELECTED_PLATFORMS="${INPUT_PLATFORMS:-all}"
           fi
 
-          if [ "$CHANNEL_INPUT" = "beta" ]; then
-            FEED_TAG="nsh-beta"
-          elif [ "$CHANNEL_INPUT" = "stable" ]; then
-            FEED_TAG="nsh-latest"
-          elif [[ "$VERSION" == *-* ]]; then
-            FEED_TAG="nsh-beta"
-          else
-            FEED_TAG="nsh-latest"
-          fi
-
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
-            echo "版本号必须是 semver（例如 0.1.0 或 0.2.0-nsh.1），实际为：$VERSION" >&2
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] ||
+             [[ "$PUBLISH" == true && "$TAG" != v1.* ]]; then
+            echo "::error::NSH 发布仅接受 v1.x.y 或 v1.x.y-beta.N：$TAG"
             exit 1
+          fi
+          PRERELEASE=false
+          FEED_TAG=nsh-latest
+          if [[ "$VERSION" == *-* || "$CHANNEL_INPUT" == beta ]]; then
+            if [[ "$CHANNEL_INPUT" == stable ]]; then
+              echo "::error::预发布版本不能写入 nsh-latest"
+              exit 1
+            fi
+            PRERELEASE=true
+            FEED_TAG=nsh-beta
+          fi
+          if [[ "$HOT_ONLY" == true ]]; then
+            TAG="nsh-hot-v${VERSION}"
+            PRERELEASE=true
           fi
 
           MATRIX="$(SELECTED_PLATFORMS="$SELECTED_PLATFORMS" node -e '
@@ -187,6 +184,7 @@ jobs:
             echo "ref=$REF"
             echo "target_commitish=$(git rev-parse HEAD)"
             echo "publish=$PUBLISH"
+            echo "prerelease=$PRERELEASE"
             echo "hot_only=$HOT_ONLY"
             echo "feed_tag=$FEED_TAG"
             echo "require_signing=$REQUIRE_SIGNING"
@@ -198,7 +196,7 @@ jobs:
             echo ""
             echo "- 版本：\`$VERSION\`（tag：\`$TAG\`，build：\`$RUN_NUMBER\`）"
             echo "- 源码 ref：\`$REF\`"
-            echo "- 发布 Pre-release：\`$PUBLISH\`，仅代码热更：\`$HOT_ONLY\`，更新通道 tag：\`$FEED_TAG\`"
+            echo "- 发布 Release：\`$PUBLISH\`，仅代码热更：\`$HOT_ONLY\`，更新通道 tag：\`$FEED_TAG\`"
             echo "- macOS 强制签名/公证：\`$REQUIRE_SIGNING\`"
             echo "- 平台矩阵：\`$MATRIX\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -323,7 +321,7 @@ jobs:
           retention-days: 14
 
   release:
-    name: Publish GitHub Pre-release
+    name: Publish GitHub Release
     needs: [meta, build]
     if: always() && needs.meta.result == 'success' && (needs.build.result == 'success' || (needs.meta.outputs.hot_only == 'true' && needs.build.result == 'skipped')) && (needs.meta.outputs.publish == 'true' || needs.meta.outputs.hot_only == 'true')
     runs-on: ubuntu-latest
@@ -478,7 +476,7 @@ jobs:
             exit 1
           fi
 
-      - name: Create or update GitHub Pre-release
+      - name: Create or update GitHub Release
         if: needs.meta.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
@@ -486,7 +484,7 @@ jobs:
           tag_name: ${{ needs.meta.outputs.tag }}
           target_commitish: ${{ needs.meta.outputs.target_commitish }}
           name: PiDeck NSH ${{ needs.meta.outputs.version }}
-          prerelease: true
+          prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
           make_latest: "false"
           generate_release_notes: true
           files: |

@@ -26,7 +26,7 @@ desktop
 - 会话来源涵盖 pi 原生 JSONL、原生 ACP 归档（含 `session/load` 历史重放与 `session/list` 发现导入），以及 13 类外部工具（Codex CLI、Claude Code、Cursor Agent、OpenCode、Kimi Code/Work、CodeBuddy、MiniMax Code 等）的只读扫描与导入。
 - 桌面三栏工作台长期同时承载：左侧「活动 / 聊天 / 项目」导航与全文搜索、中间项目总览或对话时间线与输入框、右侧可开合抽屉（文件 / Git / 终端 / 上下文），配合系统托盘速控与桌面通知。
 - 支持内置局域网/远程移动 Web，便于在手机或浏览器查看与操作同一工作区。
-- 发行渠道 GitHub（`nsh-v*` 预发布与签名代码热更新），覆盖 Windows / macOS / Linux 安装包。
+- 发行渠道 GitHub（`v1.x.y` 正式版、预发布版与签名代码热更新），覆盖 Windows / macOS / Linux 安装包。
 
 ## Capabilities and Constraints
 

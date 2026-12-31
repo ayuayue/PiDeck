@@ -188,7 +188,7 @@ jobs:
                 --jq '[.assets[] | select(.name | startswith("dsh-runtime-") and endswith(".tgz"))] | length' 2>/dev/null) || runtime_count=0
               need_runtime=1
               case "$TAG" in
-                mobile-stable|mobile-v*) need_runtime=0 ;;
+                v1.*|mobile-stable|mobile-v*) need_runtime=0 ;;
               esac
               if [ -n "$sig" ] && [ "$sig" = "$last_sig" ] && { [ "$need_runtime" -eq 0 ] || [ "$runtime_count" -ge 6 ]; }; then
                 stable=$((stable + 1))

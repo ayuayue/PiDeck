@@ -459,9 +459,9 @@ test("发版自动化链：release → pack-dsh-runtime/sidecars → sync-atomgi
 	assert.doesNotMatch(sidecars, /pack-dsh-runtime\.mjs/);
 	assert.doesNotMatch(sidecars, /gh release upload/);
 
-	// sidecars 上传目标必须来自 release 事件本体且限定 v*（禁止 sidecar tag 抢 latest）。
-	assert.match(sidecars, /github\.event\.release\.tag_name/);
-	assert.match(sidecars, /\^v\[0-9\]/);
+	// 二次触发绕过了 release 事件的预发布过滤，只允许 Electron 正式版。
+	assert.match(sidecars, /!github\.event\.release\.prerelease && startsWith\(github\.event\.release\.tag_name, 'v0\.'\)/);
+	assert.match(sync, /v1\.\*\|mobile-stable\|mobile-v\*\) need_runtime=0/);
 
 	// sync-atomgit 必须等资产清单稳定再同步（release:published 触发时构建 job 还在传资产）。
 	assert.match(sync, /ASSET_WAIT_DEADLINE_SECONDS/);

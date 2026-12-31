@@ -23,6 +23,21 @@ import test from "node:test";
 const RELEASE_WORKFLOW = fileURLToPath(new URL("../.github/workflows/release.yml", import.meta.url));
 const PROBE_SCRIPT = fileURLToPath(new URL("../scripts/probe-update-check.mjs", import.meta.url));
 
+test("NSH 仅接收 v1 安装包标签，版本与滚动通道都不占 GitHub latest", () => {
+	const workflow = readFileSync(new URL("../.github/workflows/release-nsh.yml", import.meta.url), "utf8");
+	assert.match(workflow, /push:\s+tags:\s+- "v1\.\*"/);
+	assert.ok(workflow.includes('"$PUBLISH" == true && "$TAG" != v1.*'));
+	assert.ok(workflow.includes('TAG="nsh-hot-v${VERSION}"'));
+	assert.match(workflow, /prerelease: .*needs\.meta\.outputs\.prerelease/);
+	assert.equal(workflow.match(/make_latest: "false"/g)?.length, 2);
+});
+
+test("Electron 仅自动接收 v0 标签，手工指定的版本也须校验", () => {
+	const workflow = readFileSync(RELEASE_WORKFLOW, "utf8");
+	assert.match(workflow, /push:\s+tags:\s+- "v0\.\*"/);
+	assert.ok(jobBlock(workflow, "resolve-version").includes('"$TAG" =~ ^v0\\.'));
+});
+
 /** 按 2 空格缩进切出某个 job 的 YAML 块（够用即可，不引入 yaml 依赖）。 */
 function jobBlock(source, jobName) {
 	const pattern = new RegExp(`^ {2}${jobName}:\\n([\\s\\S]*?)(?=^ {2}[A-Za-z0-9_-]+:|(?![\\s\\S]))`, "m");
