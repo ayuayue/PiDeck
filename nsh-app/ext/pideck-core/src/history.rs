@@ -257,9 +257,44 @@ struct SessionStats {
     total_ms: Option<f64>,
     cache_hit_sum: f64,
     cache_hit_samples: usize,
+    context_window: Option<u64>,
+    context_percent: Option<f64>,
+    ttft_ms: Option<f64>,
+    tps: Option<f64>,
+    end_to_end_tps: Option<f64>,
+    session_tps: Option<f64>,
 }
 
 impl SessionStats {
+    /// ACP 归档把引擎侧累计的用量/性能快照随会话落盘，历史页优先采用这份快照。
+    fn apply_persisted(&mut self, stats: &Value) {
+        if let Some(n) = stats.get("turns").and_then(Value::as_u64) { self.turns = n as usize; }
+        if let Some(n) = stats.get("modelCalls").and_then(Value::as_u64) { self.model_calls = n as usize; }
+        if let Some(n) = stats.get("inputTokens").and_then(Value::as_u64) { self.has_input = true; self.input_tokens = n; }
+        if let Some(n) = stats.get("outputTokens").and_then(Value::as_u64) { self.has_output = true; self.output_tokens = n; }
+        if let Some(n) = stats.get("cacheRead").and_then(Value::as_u64) { self.has_cache_read = true; self.cache_read = n; }
+        if let Some(n) = stats.get("cacheWrite").and_then(Value::as_u64) { self.has_cache_write = true; self.cache_write = n; }
+        if let Some(c) = stats.get("cost").and_then(Value::as_f64).filter(|c| c.is_finite() && *c >= 0.0) {
+            self.has_cost = true;
+            self.cost = c;
+        }
+        if let Some(n) = stats.get("requestTokens").and_then(Value::as_u64) { self.request_tokens = Some(n); }
+        if let Some(n) = stats.get("contextTokens").and_then(Value::as_u64) { self.context_tokens = Some(n); }
+        if let Some(n) = stats.get("contextMessageTokens").and_then(Value::as_u64) { self.context_message_tokens = n; }
+        if let Some(n) = stats.get("contextWindow").and_then(Value::as_u64).filter(|&n| n > 0) { self.context_window = Some(n); }
+        if let Some(p) = stats.get("contextPercent").and_then(Value::as_f64) { self.context_percent = Some(p); }
+        if let Some(p) = stats.get("cacheHitPercent").and_then(Value::as_f64) { self.cache_hit_latest = Some(p); }
+        if let Some(n) = stats.get("cacheHitSampleCount").and_then(Value::as_u64) { self.cache_hit_samples = n as usize; }
+        if let Some(p) = stats.get("cacheHitAveragePercent").and_then(Value::as_f64) {
+            self.cache_hit_sum = p * self.cache_hit_samples as f64;
+        }
+        if let Some(ms) = stats.get("totalMs").and_then(Value::as_f64) { self.total_ms = Some(ms); }
+        if let Some(ms) = stats.get("ttftMs").and_then(Value::as_f64) { self.ttft_ms = Some(ms); }
+        if let Some(v) = stats.get("tps").and_then(Value::as_f64) { self.tps = Some(v); }
+        if let Some(v) = stats.get("endToEndTps").and_then(Value::as_f64) { self.end_to_end_tps = Some(v); }
+        if let Some(v) = stats.get("sessionTps").and_then(Value::as_f64) { self.session_tps = Some(v); }
+    }
+
     fn record_call(&mut self, message: &Value) {
         self.model_calls += 1;
         let succeeded = !matches!(message["stopReason"].as_str(), Some("aborted" | "error"));
@@ -333,9 +368,15 @@ impl SessionStats {
             "totalTokens": total_tokens,
             "requestTokens": self.request_tokens,
             "contextTokens": self.context_tokens,
+            "contextWindow": self.context_window,
+            "contextPercent": self.context_percent,
             "contextMessageTokens": context_msg,
             "cacheHitPercent": self.cache_hit_latest,
             "totalMs": self.total_ms,
+            "ttftMs": self.ttft_ms,
+            "tps": self.tps,
+            "endToEndTps": self.end_to_end_tps,
+            "sessionTps": self.session_tps,
             "cacheHitAveragePercent": cache_hit_avg,
             "cacheHitSampleCount": self.cache_hit_samples,
             "cost": self.has_cost.then_some(self.cost),
@@ -965,6 +1006,10 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
         }
     }
 
+    if let Some(persisted) = payload.get("stats").filter(|v| v.is_object()) {
+        stats.apply_persisted(persisted);
+    }
+
     let mut acp_meta = serde_json::Map::new();
     if let Some(model) = payload.get("model").filter(|v| v.is_object()) {
         acp_meta.insert("model".to_owned(), model.clone());
@@ -1376,6 +1421,51 @@ mod tests {
         assert_eq!(items[1]["blocks"][1]["args"]["pattern"], json!("foo"));
         assert_eq!(items[2]["blocks"][0]["text"], json!("改好了"));
         assert_eq!(items[3]["kind"], json!("notice"));
+        let _ = fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn acp_archive_merges_persisted_usage_stats_with_message_estimates() {
+        let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-acp-stats", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("acp-stats.json");
+        let payload = json!({
+            "version": 1,
+            "acpSessionId": "acp-stats",
+            "messages": [
+                { "id": "u1", "role": "user", "text": "你好", "timestamp": 1000 },
+                { "id": "a1", "role": "assistant", "text": "收到", "timestamp": 1001 },
+            ],
+            "stats": {
+                "turns": 3, "modelCalls": 4,
+                "inputTokens": 1000, "outputTokens": 200, "cacheRead": 300, "cacheWrite": 100,
+                "contextTokens": 1500, "contextWindow": 200000, "contextPercent": 0.75,
+                "cacheHitPercent": 21.4, "cacheHitAveragePercent": 25.0, "cacheHitSampleCount": 2,
+                "cost": 0.12, "ttftMs": 320.0, "totalMs": 2400.0, "tps": 50.0,
+                "endToEndTps": 41.7, "sessionTps": 45.5,
+            }
+        });
+        fs::write(&file, payload.to_string()).unwrap();
+        let value = read_acp_archive(file.to_str().unwrap(), None, None).unwrap();
+        let stats = &value["stats"];
+        assert_eq!(stats["turns"], json!(3));
+        assert_eq!(stats["modelCalls"], json!(4));
+        assert_eq!(stats["inputTokens"], json!(1000));
+        assert_eq!(stats["outputTokens"], json!(200));
+        assert_eq!(stats["cacheRead"], json!(300));
+        assert_eq!(stats["cacheTotal"], json!(400));
+        assert_eq!(stats["totalTokens"], json!(1600));
+        assert_eq!(stats["contextTokens"], json!(1500));
+        assert_eq!(stats["contextWindow"], json!(200000));
+        assert_eq!(stats["contextPercent"], json!(0.75));
+        assert_eq!(stats["cacheHitAveragePercent"], json!(25.0));
+        assert_eq!(stats["cacheHitSampleCount"], json!(2));
+        assert_eq!(stats["cost"], json!(0.12));
+        assert_eq!(stats["ttftMs"], json!(320.0));
+        assert_eq!(stats["tps"], json!(50.0));
+        assert_eq!(stats["sessionTps"], json!(45.5));
+        // 归档消息仍用于估算对话内容 token。
+        assert!(stats["contextMessageTokens"].as_u64().is_some_and(|n| n > 0));
         let _ = fs::remove_dir_all(file.parent().unwrap());
     }
 }

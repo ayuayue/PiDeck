@@ -28,6 +28,7 @@ const ARCHIVE_DIR: &str = "acp-sessions";
 pub(crate) mod remote;
 mod codex;
 mod rates;
+mod usage;
 use remote::desktop;
 
 static REGISTRY_WRITE: Mutex<()> = Mutex::new(());
@@ -169,6 +170,7 @@ fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String>
         "thinkingLevel": shared.thinking_level,
         "configOptions": shared.config_options,
         "models": shared.models,
+        "stats": shared.usage.to_json(),
         "messages": shared.messages,
     });
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -294,6 +296,7 @@ struct AcpShared {
     created_at: f64,
     replay: ReplayState,
     task_clock: crate::model::TaskClock,
+    usage: usage::AcpUsage,
 }
 
 impl AcpShared {
@@ -335,6 +338,7 @@ impl AcpShared {
             created_at: now_ms(),
             replay: ReplayState::default(),
             task_clock: Default::default(),
+            usage: Default::default(),
         }
     }
 
@@ -384,6 +388,7 @@ impl AcpShared {
             "configOptions": self.config_options,
             "retry": Value::Null,
             "updatedAt": self.updated_at,
+            "stats": self.usage.to_json(),
         })
     }
 }
@@ -907,6 +912,11 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
             apply_available_commands(&mut s, update);
             return;
         }
+        "usage_update" => {
+            s.usage.apply_usage_update(update);
+            s.updated_at = now_ms();
+            return;
+        }
         _ => {}
     }
     if s.replay.active {
@@ -927,6 +937,7 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
             if text.is_empty() {
                 return;
             }
+            s.usage.mark_first_text();
             if let Some(last) = s.turn_blocks.last_mut() {
                 if last.get("type").and_then(Value::as_str) == Some("text") {
                     let merged = format!("{}{}", last.get("text").and_then(Value::as_str).unwrap_or_default(), text);
@@ -947,6 +958,7 @@ fn handle_session_update(shared: &Arc<Mutex<AcpShared>>, params: &Value) {
             if text.is_empty() {
                 return;
             }
+            s.usage.mark_first_text();
             if let Some(last) = s.turn_blocks.last_mut() {
                 if last.get("type").and_then(Value::as_str) == Some("thinking") {
                     let merged = format!("{}{}", last.get("text").and_then(Value::as_str).unwrap_or_default(), text);
@@ -1807,6 +1819,9 @@ fn spawn_engine(
             if let Some(level) = payload.get("thinkingLevel").and_then(Value::as_str).filter(|v| !v.is_empty()) {
                 s.thinking_level = Some(level.to_owned());
             }
+            if let Some(stats) = payload.get("stats") {
+                s.usage.restore(stats);
+            }
             sync_derived_from_config(&mut s);
         }
         if load_supported {
@@ -2031,6 +2046,8 @@ fn finish_prompt(engine: &AcpEngine, response: Result<Value, String>, learning: 
         let _ = learning.commit(&format!("acp:{}", engine.tool.id), Some(&shared.acp_session_id));
     }
     shared.cancelling = true;
+    let succeeded = response.as_ref().is_ok_and(|v| !matches!(v["stopReason"].as_str(), Some("cancelled" | "error")));
+    shared.usage.finish_turn(response.as_ref().ok(), succeeded);
     let assistant_id = shared.assistant_id.clone();
     let blocks = shared.turn_blocks.clone();
     let (stop_reason, error_text) = match response {
@@ -2114,6 +2131,7 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
         shared.streaming = true;
         shared.status = "streaming".to_owned();
         shared.task_clock.begin();
+        shared.usage.begin_turn();
         shared.turn_blocks.clear();
         shared.assistant_id = format!("acp-assistant-{}", NEXT_RID.fetch_add(1, Ordering::Relaxed));
         shared.push(json!({ "kind": "agent_start" }));
@@ -2164,6 +2182,7 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
         let mut shared = engine.shared.lock().unwrap();
         shared.streaming = false;
         shared.task_clock = Default::default();
+        shared.usage.cancel_turn();
         shared.status = "ready".to_owned();
         return Err(err);
     }

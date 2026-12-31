@@ -578,6 +578,24 @@ pub(super) fn handle_notification(shared: &Arc<Mutex<AcpShared>>, message: &Valu
         }
     }
     let Some(thread_id) = thread_id else { return };
+    if method == "thread/tokenUsage/updated" {
+        // total 是线程累计值，inputTokens 已包含缓存读写；换算成 ACP usage_update 的非缓存输入口径。
+        let tu = &params["tokenUsage"];
+        let total = &tu["total"];
+        let cached_read = total["cachedInputTokens"].as_u64().unwrap_or(0);
+        let cache_write = total["cacheWriteInputTokens"].as_u64().unwrap_or(0);
+        let raw_input = total["inputTokens"].as_u64().unwrap_or(0);
+        emit_update(shared, &thread_id, json!({
+            "sessionUpdate": "usage_update",
+            "used": tu["last"]["totalTokens"],
+            "size": tu["modelContextWindow"],
+            "inputTokens": raw_input.saturating_sub(cached_read).saturating_sub(cache_write),
+            "outputTokens": total["outputTokens"],
+            "cachedReadTokens": cached_read,
+            "cachedWriteTokens": cache_write,
+        }));
+        return;
+    }
     let turn_scoped = method.starts_with("item/") || method.starts_with("turn/") || method == "error" || method == "thread/tokenUsage/updated";
     if !turn_scoped {
         return;
@@ -840,16 +858,20 @@ mod tests {
         let cwd = work.to_string_lossy().into_owned();
         let engine = super::super::spawn_engine("p1", &cwd, tool.clone(), None, &state_dir, false).expect("spawn codex app-server");
         assert!(engine.shared.lock().unwrap().models.len() > 0);
+        // 本机默认自定义供应商不可用时改用 model/list 中的可用分组模型，仍验证真实统计链路。
+        if engine.shared.lock().unwrap().models.iter().any(|m| m["id"] == "group/free") {
+            engine.request("session/set_config_option", json!({ "configId": "model", "value": "group/free" }), Duration::from_secs(15)).expect("select group/free");
+        }
         super::super::send_for(engine.clone(), &json!({ "message": "Reply with exactly OK" })).expect("send prompt");
         let mut settled = false;
-        for _ in 0..600 {
+        for _ in 0..1200 {
             std::thread::sleep(Duration::from_millis(100));
             if engine.shared.lock().unwrap().events.iter().any(|e| e["kind"] == "settled") {
                 settled = true;
                 break;
             }
         }
-        assert!(settled, "codex turn did not settle within 60s");
+        assert!(settled, "codex turn did not settle within 120s");
         let (err, acp_sid) = {
             let s = engine.shared.lock().unwrap();
             (s.error.clone(), s.acp_session_id.clone())
@@ -859,6 +881,12 @@ mod tests {
         let messages = engine.shared.lock().unwrap().messages.clone();
         let texts: Vec<&str> = messages.iter().filter_map(|m| m["text"].as_str()).collect();
         assert!(texts.iter().any(|t| t.contains("OK")), "expected OK in assistant archive, got {texts:?}");
+        let stats = engine.shared.lock().unwrap().to_json()["stats"].clone();
+        assert!(stats["contextTokens"].as_u64().is_some_and(|n| n > 0), "missing context usage: {stats}");
+        assert!(stats["contextWindow"].as_u64().is_some_and(|n| n > 0), "missing context window: {stats}");
+        assert!(stats["inputTokens"].as_u64().is_some_and(|n| n > 0), "missing input tokens: {stats}");
+        assert!(stats["outputTokens"].as_u64().is_some_and(|n| n > 0), "missing output tokens: {stats}");
+        assert!(stats["totalMs"].as_f64().is_some_and(|ms| ms > 0.0), "missing turn duration: {stats}");
         engine.stop();
 
         let meta = AcpSessionMeta {
