@@ -38,6 +38,16 @@ class Protocol(unittest.TestCase):
         self.assertEqual(failure[:2], (4, 8))
         self.assertEqual(unsupported[2]['code'], 'unsupported')
 
+    def test_short_pipe_reads(self):
+        class Pipe(io.BytesIO):
+            def read(self, size):
+                return super().read(min(2, size))
+
+        out = io.BytesIO()
+        with patch.object(d, 'Atspi', None):
+            d.serve(Pipe(frame(2, 1, b'{"do":"status"}')), out)
+        self.assertEqual(replies(out.getvalue())[-1][:2], (3, 1))
+
     def test_bad_frames(self):
         for data in (frame(130, 1, b'{') + frame(2, 2, b'}'), frame(3, 1, b'{}'),
                      d.HEADER.pack(2 << 20, 2, 1), frame(130, 1, b'')):

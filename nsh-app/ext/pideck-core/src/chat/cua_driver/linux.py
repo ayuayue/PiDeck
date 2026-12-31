@@ -340,6 +340,17 @@ def send(out, tag, number, value):
     out.flush()
 
 
+def read_exact(source, size):
+    # A pipe read may return only part of a frame, including its header.
+    data = bytearray()
+    while len(data) < size:
+        part = source.read(size - len(data))
+        if not part:
+            break
+        data.extend(part)
+    return data
+
+
 def serve(source, out):
     send(out, 1, 0, dict(protocol=2, version='linux-atspi-v1', system='linux'))
     driver = Driver()
@@ -347,14 +358,14 @@ def serve(source, out):
         previous = None
         body = bytearray()
         while True:
-            header = source.read(HEADER.size)
+            header = read_exact(source, HEADER.size)
             if len(header) != HEADER.size:
                 return
             size, tag, number = HEADER.unpack(header)
             if (tag not in (2, 130) or not number or (body and number != previous)
                     or not 5 < size <= 1 << 20 or len(body) + size - 5 > 1 << 20):
                 return
-            chunk = source.read(size - 5)
+            chunk = read_exact(source, size - 5)
             if len(chunk) != size - 5:
                 return
             body.extend(chunk)
