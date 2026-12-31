@@ -113,6 +113,8 @@ pub(super) struct Session {
     slow_window: Option<u64>,
     controls: Option<controls::Snapshot>,
     replacement: Option<controls::Replacement>,
+    // Only a matching read can lift this restriction. Relisting must not reset it.
+    input_unverified: bool,
     scroll_check: controls::ScrollCheck,
     shot: Option<geometry::Shot>,
     preview: Option<(String, String)>,
@@ -1021,6 +1023,17 @@ pub(super) fn handle(
         if session.job.is_some() {
             return Err("请等待上一项电脑操作结束".into());
         }
+        if session.input_unverified && request["verb"] != "tree" {
+            if session.replacement.is_some() {
+                return Err("请先重新读取原窗口，使用相同筛选条件核对输入，不要重复输入".into());
+            }
+            if !matches!(
+                request["verb"].as_str(),
+                Some("apps" | "status" | "screenshot")
+            ) {
+                return Err("输入未通过核对，本轮只能查看，请停止操作并告知用户".into());
+            }
+        }
         // A preview may outlive a turn, but targeting data is single-use, even on rejection.
         let shot = session.shot.take();
         let mut action = prepare(&request, &session.apps)?;
@@ -1158,9 +1171,17 @@ pub(super) fn handle(
             scroll_check.observe(&action.command, value);
         }
         // Compare raw refs before the new snapshot replaces them with scoped aliases.
-        let readback = previous.and_then(|p| p.compare(query.as_ref()?, &result.as_ref().ok()?.0));
+        let readback = previous
+            .as_ref()
+            .and_then(|p| p.compare(query.as_ref()?, &result.as_ref().ok()?.0));
         let controls = match (query, &mut result) {
-            (Some(query), Ok((tree, _))) => Some(controls::Snapshot::capture(query, &token, tree)),
+            (Some(query), Ok((tree, _))) => {
+                let mut snapshot = controls::Snapshot::capture(query, &token, tree);
+                if readback == Some(true) {
+                    snapshot.verified = previous;
+                }
+                Some(snapshot)
+            }
             _ => None,
         };
         let mut shared = state.lock().unwrap();
@@ -1170,6 +1191,9 @@ pub(super) fn handle(
             .filter(|s| !s.expired() && s.job.as_ref().is_some_and(|j| j.id == token));
         let response = if let Some(session) = session {
             let job = session.job.take().unwrap();
+            if readback == Some(true) {
+                session.input_unverified = false;
+            }
             if let (Some(matches), Some(input)) = (readback, session.recent.front_mut()) {
                 input["outcome"] = json!(if matches {
                     "读回一致"
@@ -1184,6 +1208,7 @@ pub(super) fn handle(
             }
             let receipt = result.as_ref().ok().map(|r| &r.0).unwrap_or(&Value::Null);
             if verb == "type" && receipt["did"] == "replaced" {
+                session.input_unverified = replacement.is_some();
                 session.replacement = replacement;
             }
             let outcome = match decision {

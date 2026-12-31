@@ -19,6 +19,7 @@ const windowInfo = () => ({ window: 7, title: 'Example',
   onScreen: !(listings >= 3 && existsSync('minimize-after-read')) });
 let reads = 0;
 let fieldValue = 'Private sample';
+let saved = false;
 let offset = 0;
 const scrollSteps = existsSync('flexible-scroll') ? [96, -48, 96, -144, 96, 96] : null;
 let loading = 0;
@@ -52,10 +53,14 @@ for await (const chunk of process.stdin) {
       if (existsSync('short-page')) offset = Math.min(offset, 96);
       frame(3, id, { did: 'scrolled', element: { value: 'Private scroll content' } });
     } else if (command.do === 'press') {
+      assert.deepEqual(command, { do: 'press', app: '999999999', window: 7, ref: 'e2' });
+      assert.equal(fieldValue, 'Test');
+      assert.equal(saved, false);
+      saved = true;
       frame(3, id, { did: 'pressed' });
     } else if (command.do === 'type') {
       assert.deepEqual(command, { do: 'type', app: '999999999', window: 7, ref: 'e1', replace: true, text: 'Test' });
-      fieldValue = command.text + ' (normalized)';
+      fieldValue = existsSync('normalize') ? command.text + ' (normalized)' : command.text;
       frame(3, id, { did: 'replaced', arrived: 'changed', element: { value: 'Private echo' } });
     } else if (command.do === 'key') {
       if (command.key === 'Home') loading = 1;
@@ -71,6 +76,10 @@ for await (const chunk of process.stdin) {
       assert.deepEqual(command, { do: 'tree', app: '999999999', window: command.window, ...filter });
       const label = role === 'Button' && ++reads === 2 ? 'Private echo' : 'Name';
       const elements = loading ? [] : [{ role, ref: 'e1', label, value: fieldValue, at: [10, 400 - offset, 120, 32] }];
+      if (existsSync('form') && elements.length) {
+        if (existsSync('edited')) elements[0].value = 'Edited';
+        elements.push({ role: 'Button', ref: 'e2', label: saved ? 'Saved' : 'Submit', at: [10, 450, 120, 32] });
+      }
       if (loading) loading--;
       if (command.window === 8 && existsSync('dialog-after-read')) dialog = true;
       frame(3, id, { window: { window: command.window, title: command.window === 7 ? 'Example' : 'Notes' }, elements });

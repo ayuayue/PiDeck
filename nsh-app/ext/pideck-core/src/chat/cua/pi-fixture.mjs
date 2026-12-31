@@ -5,6 +5,8 @@ import { createServer } from 'node:http';
 
 const read = ['tree', { window: 7 }];
 const scroll = ['scroll', { window: 7, dy: 96 }];
+const fill = ['type', { window: 7, label: 'Name', replace: true, text: 'Test' }];
+const submit = ['press', { window: 7, label: 'Submit' }];
 const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null,
   ['apps'], read, ['type', { window: 7, label: 'Name', replace: true, text: 'Test' }],
   read, scroll, read, scroll, read, scroll, read,
@@ -27,7 +29,10 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['click', { window: 7, x: 20, y: 30 }], read, null,
   ['apps'], scroll, read, ['scroll', { window: 7, dy: -48 }], scroll,
   ['scroll', { window: 7, dy: -144 }], scroll, scroll, read, scroll, null,
-  ['apps'], read, scroll, read, scroll, read, null];
+  ['apps'], read, scroll, read, scroll, read, null,
+  ['apps'], read, fill, read, submit, ['tree', { window: 7, waitForLabel: 'Saved' }], null,
+  ['apps'], read, fill, read, submit, null,
+  ['apps'], read, fill, submit, read, submit, ['apps'], ['key', { window: 7, key: 'Enter' }], null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -44,7 +49,9 @@ const server = createServer(async (req, res) => {
   const description = verb => tools.find(tool => tool.function.name === 'cua_' + verb)?.function.description ?? '';
   report.push({
     reuse: description('apps').includes('resets') && description('tree').includes('same window') && description('scroll').includes('same step') && description('scroll').includes('6'),
-    verified: messages.at(-1).content?.includes('Test (normalized)') === true,
+    verified: elements?.[0]?.value === 'Test',
+    needsRead: latest.includes('请先重新读取原窗口'),
+    blocked: latest.includes('输入未通过核对'),
     waitStatus: tree?.waitStatus,
     scrollObservation: tree?.scrollObservation,
     y: control?.at[1],

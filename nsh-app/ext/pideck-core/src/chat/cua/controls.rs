@@ -75,6 +75,7 @@ pub(super) struct Snapshot {
     query: Value,
     controls: HashMap<String, Option<Control>>,
     complete: bool,
+    pub(super) verified: Option<Replacement>,
 }
 
 impl Snapshot {
@@ -118,6 +119,7 @@ impl Snapshot {
             query,
             controls,
             complete,
+            verified: None,
         }
     }
 }
@@ -225,13 +227,16 @@ impl Selector {
 pub(super) struct Check {
     pub(super) query: Value,
     selector: Option<Selector>,
+    verified: Option<Replacement>,
     digest: [u8; 32],
 }
 
 // Compare only the very next authorized read. Appending text has no known final value.
+#[derive(Clone)]
 pub(super) struct Replacement {
     raw: String,
     field: [u8; 32],
+    at: Value,
     expected: [u8; 32],
 }
 
@@ -245,10 +250,22 @@ impl Replacement {
             query,
             tree["window"]["title"],
             field["role"],
-            field["label"],
-            field["at"]
+            field["label"]
         ]));
         if signature != self.field || !field["value"].is_string() {
+            return None;
+        }
+        // Edge can shift a named field by one logical point after IME input.
+        // Never tolerate resizing, anonymous relocation or a changed role/ref/label.
+        let at = &field["at"];
+        if at != &self.at
+            && (field["label"].as_str()?.trim().is_empty()
+                || at.as_array()?.len() != 4
+                || at[2] != self.at[2]
+                || at[3] != self.at[3]
+                || (at[0].as_f64()? - self.at[0].as_f64()?).abs() > 1.0
+                || (at[1].as_f64()? - self.at[1].as_f64()?).abs() > 1.0)
+        {
             return None;
         }
         Some(fingerprint(&field["value"]) == self.expected)
@@ -330,6 +347,7 @@ impl Action {
         self.check = Some(Check {
             query: snapshot.query.clone(),
             digest: control.digest,
+            verified: snapshot.verified.clone(),
             selector,
         });
         let replacement = self
@@ -351,9 +369,9 @@ impl Action {
                     snapshot.query,
                     w["title"],
                     control.role,
-                    control.label,
-                    control.at
+                    control.label
                 ])),
+                at: control.at.clone(),
                 expected: fingerprint(&self.command["text"]),
             });
         Ok(replacement)
@@ -478,6 +496,15 @@ mod tests {
         assert_eq!(check.compare(&query, &tree), Some(false));
         tree["elements"][0]["value"] = json!("新值");
         assert_eq!(check.compare(&query, &tree), Some(true));
+        for (at, expected) in [
+            (json!([0, -1, 30, 20]), Some(true)),
+            (json!([0, -2, 30, 20]), None),
+            (json!([0, 0, 30, 21]), None),
+        ] {
+            let mut shifted = tree.clone();
+            shifted["elements"][0]["at"] = at;
+            assert_eq!(check.compare(&query, &shifted), expected);
+        }
         for key in ["app", "window", "role"] {
             let mut other = query.clone();
             other[key] = json!("other");
@@ -636,6 +663,14 @@ impl Check {
         tree: &Value,
     ) -> Result<(), String> {
         if tree["window"]["window"] != command["window"] || &tree["window"]["title"] != title {
+            return Err(CHANGED.into());
+        }
+        // The button can stay unchanged while the user or app edits the verified field.
+        if self
+            .verified
+            .as_ref()
+            .is_some_and(|field| field.compare(&self.query, tree) != Some(true))
+        {
             return Err(CHANGED.into());
         }
         if let Some(selector) = &self.selector {
