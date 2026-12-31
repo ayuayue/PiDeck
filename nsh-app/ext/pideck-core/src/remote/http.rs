@@ -225,10 +225,6 @@ async fn sse(
         return Err(ApiError(403, "请从桌面显示的地址打开".into()));
     }
     let token = cookie_token(headers, &host);
-    let (device_id, rights) = {
-        let mut auth = host.access()?;
-        auth.identify(&token)?
-    };
     let params: HashMap<String, String> =
         url::form_urlencoded::parse(query.as_deref().unwrap_or("").as_bytes())
             .into_owned()
@@ -242,13 +238,15 @@ async fn sse(
     let permit = sse_workers
         .try_acquire_owned()
         .map_err(|_| ApiError(503, "推送连接已满".into()))?;
-    // Validate the handle and send a fresh baseline frame before opening the stream.
-    let initial_body = json!({"handle": handle, "since": since});
-    let initial = tokio::task::spawn_blocking({
+    // Bind once (handle lookup + project check) and send a baseline frame before streaming.
+    let (mut binding, initial) = tokio::task::spawn_blocking({
         let host = host.clone();
-        let device_id = device_id.clone();
         let token = token.clone();
-        move || gateway::dispatch(&host, &device_id, rights, "poll", &initial_body, &token)
+        move || {
+            let mut binding = gateway::bind_stream(&host, &token, &handle)?;
+            let initial = binding.poll(&host, &token, since, 0, 50)?;
+            Ok::<_, ApiError>((binding, initial))
+        }
     })
     .await
     .map_err(|_| ApiError(500, "远程推送异常".into()))??;
@@ -267,8 +265,7 @@ async fn sse(
                 }
             }
             let before = cursor;
-            let body = json!({"handle": handle, "since": cursor, "waitMs": 2000, "throttleMs": 50});
-            match gateway::dispatch(&host, &device_id, rights, "poll", &body, &token) {
+            match binding.poll(&host, &token, cursor, 2000, 50) {
                 Ok(mut next) => {
                     cursor = next["cursor"].as_u64().unwrap_or(cursor);
                     let skipped = next["skipped"] == true;

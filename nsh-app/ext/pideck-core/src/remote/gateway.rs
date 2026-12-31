@@ -299,21 +299,24 @@ fn find(catalog: &Catalog<'_>, p: &ProjectEntry, body: &Value) -> ApiResult<Sess
         .find(|s| s.id == id && s.project_id == p.id)
         .ok_or_else(ApiError::gone)
 }
-fn history_page(
-    catalog: &Catalog<'_>,
-    p: &ProjectEntry,
-    body: &Value,
-) -> ApiResult<Value> {
+fn session_history(catalog: &Catalog<'_>, s: &SessionView, before: Option<usize>) -> ApiResult<Value> {
     let loaded_at = super::access::now() as f64;
-    let s = find(catalog, p, body)?;
-    let before = body["beforeIndex"].as_u64().map(|v| v as usize);
-    let (mut out, _) = catalog.history(&s, 60, before)?;
+    let (mut out, _) = catalog.history(s, 60, before)?;
     if let Some(cwd) = out.get_mut("cwd") {
         *cwd = json!("");
     }
     out["sessionId"] = json!(s.id);
     out["loadedAt"] = json!(loaded_at);
     Ok(out)
+}
+
+fn history_page(
+    catalog: &Catalog<'_>,
+    p: &ProjectEntry,
+    body: &Value,
+) -> ApiResult<Value> {
+    let s = find(catalog, p, body)?;
+    session_history(catalog, &s, body["beforeIndex"].as_u64().map(|v| v as usize))
 }
 pub(super) fn safe_path(rel: &str) -> bool {
     !rel.contains(['\\', ':', '\0'])
@@ -404,6 +407,7 @@ fn open(host: &Host, id: &str, body: &Value, token: &str) -> ApiResult<Value> {
     let catalog = catalog(host)?;
     let p = catalog.project(project_id)?;
     let mut request = json!({"projectId":p.id,"cwd":p.path});
+    let mut combined_session = None;
     if !body["sessionId"].is_null() {
         let s = find(&catalog, p, body)?;
         if !writable(&s) {
@@ -416,6 +420,9 @@ fn open(host: &Host, id: &str, body: &Value, token: &str) -> ApiResult<Value> {
             request["acpToolId"] = json!(s.acp_tool_id);
         } else {
             request["sessionFile"] = json!(s.file_path);
+        }
+        if body["withHistory"] == true {
+            combined_session = Some(s);
         }
     } else {
         let backend = field(body, "backend")?;
@@ -446,8 +453,25 @@ fn open(host: &Host, id: &str, body: &Value, token: &str) -> ApiResult<Value> {
     }
     let key = secret()?;
     host.authorize(token, "open")?;
+    let combined_history = match &combined_session {
+        Some(s) => Some(session_history(&catalog, s, None)?),
+        None => None,
+    };
     let mut out = engine::open(&request, &host.state).map_err(engine_error)?;
-    if request["sessionId"].is_string() {
+    if let Some(mut history) = combined_history {
+        // 历史页在服务内先读、运行时随后打开，光标 C 已覆盖历史读取期间的事件。
+        // 若打开期间共享运行时仍有更新，本地补读一次最新页（当前在跑的回合由 liveMessages 覆盖），
+        // 手机端始终只收一次响应，不再为 staleHistory 往返重拉历史。
+        let shared_session = out["reused"] == true || request["backend"] == "acp";
+        if shared_session
+            && let Some(s) = &combined_session
+            && out["state"]["updatedAt"].as_f64().unwrap_or(0.0) > history["loadedAt"].as_f64().unwrap_or(0.0) + 0.5
+        {
+            history = session_history(&catalog, s, None)?;
+        }
+        out["history"] = history;
+        out["staleHistory"] = json!(false);
+    } else if request["sessionId"].is_string() {
         let shared_session = out["reused"] == true || request["backend"] == "acp";
         let stale = match body["historyLoadedAt"].as_f64() {
             Some(since) => out["state"]["updatedAt"].as_f64().unwrap_or(0.0) > since + 0.5,
@@ -536,6 +560,53 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
     result
 }
 
+pub(super) struct StreamSession {
+    owner: String,
+    handle: Handle,
+    project_check: std::time::Instant,
+}
+
+pub(super) fn bind_stream(host: &Host, token: &str, handle_key: &str) -> ApiResult<StreamSession> {
+    let (owner, rights) = host.access()?.identify(token)?;
+    rights.check("poll")?;
+    let handle = host.chat.lock().unwrap().lookup(&owner, handle_key)?;
+    if project(host, &handle.project)?.path != handle.cwd {
+        return Err(ApiError::gone());
+    }
+    Ok(StreamSession { owner, handle, project_check: std::time::Instant::now() })
+}
+
+impl StreamSession {
+    pub(super) fn poll(&mut self, host: &Host, token: &str, since: u64, wait_ms: u64, throttle_ms: u64) -> ApiResult<Value> {
+        host.online()?;
+        // Project visibility rarely changes under a live runtime; verify once per 30s rather than
+        // loading workspace/catalog files on every 50ms stream batch. Token revocation still
+        // takes effect on the very next frame via authorize().
+        if self.project_check.elapsed() >= std::time::Duration::from_secs(30) {
+            if project(host, &self.handle.project)?.path != self.handle.cwd {
+                return Err(ApiError::gone());
+            }
+            self.project_check = std::time::Instant::now();
+        }
+        host.authorize(token, "poll")?;
+        let request = json!({"since": since, "waitMs": wait_ms, "throttleMs": throttle_ms});
+        let mut reply = engine::action(&self.handle.backend, self.handle.engine, "poll", &request).map_err(engine_error)?;
+        if let Some(session) = reply["state"]["sessionId"].as_str().filter(|s| !s.is_empty()) {
+            reply["sessionRef"] = json!(reference(&self.owner, &self.handle.project, session));
+        }
+        if let Some(obj) = reply.as_object_mut() {
+            obj.remove("engineId");
+            obj.remove("runtimeId");
+            obj.remove("commands");
+            obj.remove("models");
+        }
+        if let Some(state) = reply["state"].as_object_mut() {
+            state.remove("sessionFile");
+        }
+        Ok(reply)
+    }
+}
+
 pub(super) fn dispatch(
     host: &Host,
     id: &str,
@@ -607,6 +678,7 @@ pub(super) fn dispatch(
     }?;
     if matches!(op, "projects" | "ping") {
         result["rights"] = json!(rights);
+        result["caps"] = json!({"combinedOpen":true});
     }
     if matches!(op, "open" | "poll" | "model" | "thinking") {
         if let Some(obj) = result.as_object_mut() {

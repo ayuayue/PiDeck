@@ -1,4 +1,4 @@
-import { action, api, button, clip, close, display, el, failure, icon, input, panel, search, uid } from "./ui.js";
+import { action, api, button, clip, close, display, el, failure, icon, input, panel, remoteCaps, search, uid } from "./ui.js";
 import { composerTools } from "./composer.js";
 import { files } from "./files.js";
 import { prepareImages, previewImage } from "./images.js";
@@ -451,7 +451,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		if (es && !sseAvailable()) closeEs();
 		if (es) { timer = setTimeout(checkStream, 8000); return; }
 		if (!background && !document.hidden && sseAvailable() && startEs()) return;
-		const delay = override !== undefined ? override : failures ? Math.min(15000, 2000 * 2 ** (failures - 1)) :
+		const delay = override !== undefined ? override : failures ? Math.min(10000, 400 * 2 ** (failures - 1)) :
 			liveStream && !background && !document.hidden ? 120 :
 			document.hidden ? 4000 : background ? (state.streaming || sending ? 2000 : 4000) : state.streaming || sending ? 650 : 1800;
 		timer = setTimeout(resume, delay);
@@ -550,26 +550,37 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		warning.replaceChildren();
 		update();
 		try {
-			let history;
-			if (id) {
-				history = await historyPage();
-				if (key !== generation) return;
-				start = history.start;
-				earlier.hidden = !history.hasMore;
-				progress(history.todos || []);
-			}
+			const target = id ? { sessionId: id } : { draftId, backend, acpToolId };
 			if (readOnly) {
-				if (history) log.reset(history.items);
+				const history = id ? await historyPage() : null;
+				if (key !== generation) return;
+				if (history) {
+					start = history.start;
+					earlier.hidden = !history.hasMore;
+					progress(history.todos || []);
+					log.reset(history.items);
+				}
 				loaded = true;
 				connected();
 				return;
 			}
-			const target = id ? { sessionId: id } : { draftId, backend, acpToolId };
-			const data = await api("open", { projectId, ...target, historyLoadedAt: history?.loadedAt });
-			if (key !== generation) return;
-			if (data.staleHistory && id) {
-				history = await historyPage();
+			let history, data;
+			if (id && remoteCaps.combinedOpen) {
+				// 服务端一次请求先读历史再打开运行时；老服务未返回 history 时本地兜底补一次。
+				data = await api("open", { projectId, ...target, withHistory: true });
 				if (key !== generation) return;
+				history = data.history || (await historyPage());
+			} else {
+				if (id) {
+					history = await historyPage();
+					if (key !== generation) return;
+				}
+				data = await api("open", { projectId, ...target, historyLoadedAt: history?.loadedAt });
+			}
+			if (key !== generation) return;
+			if (!data.history && data.staleHistory && id) history = await historyPage();
+			if (key !== generation) return;
+			if (history) {
 				start = history.start;
 				earlier.hidden = !history.hasMore;
 				progress(history.todos || []);

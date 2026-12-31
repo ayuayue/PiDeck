@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -551,49 +551,80 @@ struct TimelineCache {
     recent: Mutex<Vec<CachedHistory>>,
 }
 
+fn render_timeline_page(history: &History, path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> (Value, Option<ArchiveOrigin>) {
+    let origin = history.origin.clone();
+    let mut page = history.page(limit, before, turns);
+    if before.is_none() && let Some(model) = &history.branch_model {
+        page["branchModel"] = model.clone();
+    }
+    if !archive && let Ok(meta) = std::fs::metadata(path) {
+        let k = HistoryKey { path: path.to_owned(), archive, size: meta.len(), modified: meta.modified().unwrap_or(std::time::UNIX_EPOCH) };
+        if let Ok(mut last) = LAST_STATS.lock() {
+            *last = Some((k, history.stats.clone()));
+        }
+    }
+    (page, origin)
+}
+
 impl TimelineCache {
+    fn tail_digest(&self, path: &str, size: u64, max_bytes: u64) -> Option<u64> {
+        let mut file = std::fs::File::open(path).ok()?;
+        let take = size.min(max_bytes);
+        file.seek(SeekFrom::End(-(take as i64))).ok()?;
+        let mut bytes = Vec::with_capacity(take as usize);
+        file.take(take).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 == take).then(|| self.hasher.hash_one(&bytes))
+    }
+
     fn page(&self, path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<(Value, Option<ArchiveOrigin>), String> {
         const SNAPSHOT_LIMIT: u64 = 8 * 1024 * 1024;
-        const CACHE_BUDGET: u64 = 32 * 1024 * 1024;
+        const TAIL_HASH_BYTES: u64 = 64 * 1024;
+        const CACHE_BUDGET: u64 = 64 * 1024 * 1024;
         let key = history_key(path, archive);
-        if before.is_some() && let Some(key) = &key {
-            let cached = self.recent.lock().ok().and_then(|recent| recent.last()
-                .filter(|entry| entry.key == *key).map(|entry| Arc::clone(&entry.history)));
-            if let Some(history) = cached { return Ok((history.page(limit, before, turns), history.origin.clone())); }
+        if let Some(key) = &key {
+            // 翻页只在文件元数据未变时复用缓存；在所有已缓存会话里查，不限于最近打开的会话。
+            if before.is_some() {
+                let cached = self.recent.lock().ok().and_then(|recent| recent.iter()
+                    .find(|entry| &entry.key == key).map(|entry| Arc::clone(&entry.history)));
+                if let Some(history) = cached { return Ok((history.page(limit, before, turns), history.origin.clone())); }
+            }
+            // 尾页只读尾部 64 KiB 做校验和（小文件即全文），大文件无需每次读整份 8 MiB 或重新全量解析。
+            let digest = self.tail_digest(path, key.size, TAIL_HASH_BYTES);
+            let cached = digest.and_then(|d| self.recent.lock().ok().and_then(|recent| recent.iter()
+                .find(|entry| entry.key.path == key.path && entry.key.archive == archive
+                    && entry.key.size == key.size && entry.digest == Some(d))
+                .map(|entry| Arc::clone(&entry.history))));
+            if let Some(history) = cached {
+                if let Ok(mut recent) = self.recent.lock() {
+                    if let Some(pos) = recent.iter().position(|e| Arc::ptr_eq(&e.history, &history)) {
+                        let mut entry = recent.remove(pos);
+                        if let Some(fresh) = history_key(path, archive) { entry.key = fresh; }
+                        recent.push(entry);
+                    }
+                }
+                return Ok(render_timeline_page(&history, path, archive, limit, before, turns));
+            }
         }
 
-        // 切回时仍读盘：文件可能被等长改写。用同一份有界快照校验和解析，不缓存原始图片。
+        // 切回且缓存未命中：小文件用有界快照解析，大文件走全量解析但同样写入摘要缓存。
         let snapshot = key.as_ref().filter(|k| k.size <= SNAPSHOT_LIMIT).and_then(|k| {
             let mut bytes = Vec::with_capacity(k.size as usize + 1);
             std::fs::File::open(path).ok()?.take(k.size + 1).read_to_end(&mut bytes).ok()?;
             (bytes.len() as u64 == k.size).then_some(bytes)
         });
-        let digest = snapshot.as_ref().map(|bytes| self.hasher.hash_one(bytes));
-        let cached = if let (Some(key), Some(_)) = (&key, digest) {
-            self.recent.lock().ok().and_then(|recent| recent.iter()
-                .find(|entry| entry.key == *key && entry.digest == digest)
-                .map(|entry| Arc::clone(&entry.history)))
-        } else { None };
-        let history = match (cached, snapshot, archive) {
-            (Some(history), _, _) => history,
-            (_, Some(bytes), true) => Arc::new(parse_acp(&bytes)?),
-            (_, Some(bytes), false) => Arc::new(project_branch(parse_branch(bytes.as_slice(), None)?, true)),
-            (_, None, true) => Arc::new(project_acp(path)?),
-            (_, None, false) => Arc::new(project_session(path, true)?),
+        let history = match (snapshot, archive) {
+            (Some(bytes), true) => Arc::new(parse_acp(&bytes)?),
+            (Some(bytes), false) => Arc::new(project_branch(parse_branch(bytes.as_slice(), None)?, true)),
+            (None, true) => Arc::new(project_acp(path)?),
+            (None, false) => Arc::new(project_session(path, true)?),
         };
-        let origin = history.origin.clone();
-        let mut page = history.page(limit, before, turns);
-        if before.is_none() && let Some(model) = &history.branch_model {
-            page["branchModel"] = model.clone();
-        }
+        let (page, origin) = render_timeline_page(&history, path, archive, limit, before, turns);
         let key = key.filter(|k| history_key(path, archive).as_ref() == Some(k));
-        if !archive && let Some(key) = &key && let Ok(mut last) = LAST_STATS.lock() {
-            *last = Some((key.clone(), history.stats.clone()));
-        }
+        let digest = key.as_ref().and_then(|k| self.tail_digest(path, k.size, TAIL_HASH_BYTES));
         if let Ok(mut recent) = self.recent.lock() {
-            // 最多保留两个会话，按源文件大小限制总预算；超出快照限制的只复用当前翻页。
+            // 最多保留两个会话，按源文件大小限制总预算。
             recent.retain(|entry| entry.digest.is_some() && entry.key.path != path);
-            if let Some(key) = key.filter(|k| k.size <= CACHE_BUDGET && (digest.is_some() || before.is_some() || page["hasMore"] == true)) {
+            if let Some(key) = key.filter(|k| digest.is_some() && k.size <= CACHE_BUDGET) {
                 while recent.len() >= 2 || recent.iter().map(|entry| entry.key.size).sum::<u64>() + key.size > CACHE_BUDGET {
                     recent.remove(0);
                 }
@@ -1155,6 +1186,40 @@ mod tests {
         assert_eq!(open().unwrap()["total"], 2);
         fs::remove_dir_all(file.parent().unwrap()).unwrap();
         assert!(open().is_err());
+    }
+
+    #[test]
+    fn sessions_larger_than_snapshot_limit_use_tail_digest_cache_and_detect_appends() {
+        let cache = TimelineCache::default();
+        let file = temp_file("large-cache");
+        let path = file.to_str().unwrap();
+        let filler = "x".repeat(900);
+        let mut raw = String::from(r#"{"type":"session","id":"big"}"#);
+        let n = 10_000usize;
+        for i in 0..n {
+            let id = format!("m{i:05}");
+            let parent = if i == 0 { String::new() } else { format!(",\x22parentId\x22:\x22m{:05}\x22", i - 1) };
+            raw.push_str(&format!("\n{{\x22type\x22:\x22message\x22,\x22id\x22:\x22{id}\x22{parent},\x22message\x22:{{\x22role\x22:\x22user\x22,\x22content\x22:\x22{filler}\x22}}}}"));
+        }
+        assert!(raw.len() as u64 > 8 * 1024 * 1024);
+        fs::write(&file, &raw).unwrap();
+
+        let (first, _) = cache.page(path, false, Some(60), None, None).unwrap();
+        assert_eq!(first["total"], n);
+        let cached = Arc::clone(&cache.recent.lock().unwrap().last().unwrap().history);
+        let (second, _) = cache.page(path, false, Some(60), None, None).unwrap();
+        assert_eq!(second, first);
+        assert!(Arc::ptr_eq(&cached, &cache.recent.lock().unwrap().last().unwrap().history));
+
+        // 早期 JSONL 翻页在缓存存在时直接命中，且不受其他会话缓存顺序影响。
+        let (earlier, _) = cache.page(path, false, Some(60), Some(30), None).unwrap();
+        assert_eq!(earlier["items"][0]["text"].as_str().unwrap().len(), 900);
+
+        raw.push_str(&format!("\n{{\"type\":\"message\",\"id\":\"tail1\",\"parentId\":\"m{:05}\",\"message\":{{\"role\":\"user\",\"content\":\"appended\"}}}}", n - 1));
+        fs::write(&file, &raw).unwrap();
+        let (third, _) = cache.page(path, false, Some(60), None, None).unwrap();
+        assert_eq!(third["total"], n + 1);
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]

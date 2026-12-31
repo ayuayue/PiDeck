@@ -98,9 +98,11 @@ export function panel(title, ...content) {
 
 // Invalidate all prior requests together when authorization changes (including late 401s).
 let epoch = new AbortController();
+export const remoteCaps = { combinedOpen: false };
 export function invalidate() {
 	epoch.abort();
 	epoch = new AbortController();
+	remoteCaps.combinedOpen = false;
 	close();
 }
 // Leave room on HTTP/1 connections for foreground actions and authorization checks.
@@ -158,10 +160,12 @@ export async function api(op, body = {}, signal) {
 			throw Object.assign(new Error(display(data?.error || `请求失败 (${response.status})`)), { status: response.status });
 		}
 		if (data === null) throw new Error("电脑未返回有效数据");
+		if (data.caps?.combinedOpen) remoteCaps.combinedOpen = true;
 		return data;
 	} catch (error) {
 		if (error instanceof TypeError || controller.signal.aborted) {
-			if (!session.aborted && !signal?.aborted) window.dispatchEvent(new CustomEvent("unreachable", { detail: op }));
+			// 单次轮询超时或网络抖动只由所属会话退避重试，不打断其它会话或触发全工作台重连。
+			if (op !== "poll" && !session.aborted && !signal?.aborted) window.dispatchEvent(new CustomEvent("unreachable", { detail: op }));
 			throw Object.assign(new Error("无法连接电脑，请检查网络"), { disconnected: true });
 		}
 		throw error;

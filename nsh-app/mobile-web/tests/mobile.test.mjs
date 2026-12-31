@@ -44,7 +44,7 @@ async function fixture(t, options = {}) {
 	let current = { ...state };
 	let handle = 0;
 	const api = {
-		projects: () => authorized ? { scope: "one", name: "Studio", projects: [project, ...Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, ref: String(i).padStart(43, "p"), name: `Workshop ${i}` }))], acp: true, acpTools: [{ id: "demo-tool", name: "Demo Tool" }], readOnly: options.readOnly } : 401,
+		projects: () => authorized ? { scope: "one", name: "Studio", projects: [project, ...Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, ref: String(i).padStart(43, "p"), name: `Workshop ${i}` }))], acp: true, acpTools: [{ id: "demo-tool", name: "Demo Tool" }], readOnly: options.readOnly, ...(options.combinedOpen ? { caps: { combinedOpen: true } } : {}) } : 401,
 		pair: () => ({ ticket: "fixture", number: "012345" }),
 		confirm: () => { authorized = true; return { ok: true }; },
 		ping: () => authorized ? { ok: true, scope: "one" } : 401,
@@ -499,6 +499,43 @@ test("切换项目后在目标项目新建，只有 pi 时直达输入框", asyn
 	await expect(page.getByRole("textbox", { name: "消息", exact: true })).toBeEnabled();
 	assert.equal(calls("open")[0].projectId, "p2");
 	assert.equal(calls("open")[0].backend, "pi");
+});
+
+test("合并首屏能力协商后一次 open 完成渲染，不再单独请求 history", async t => {
+	const { page, api, click, calls, button } = await fixture(t, { combinedOpen: true });
+	api.open = ({ sessionId, withHistory }) => ({
+		handle: "merged-handle", cursor: 12, models: [model], state: { ...state, sessionId: sessionId || "s0" }, staleHistory: false,
+		...(withHistory ? { history: { items: [{ kind: "assistant", id: "merged-1", text: "单次往返首屏内容" }], start: 0, hasMore: false } } : {}),
+	});
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await expect(page.locator(".thread")).toContainText("单次往返首屏内容");
+	assert.equal(calls("open").length, 1);
+	assert.equal(calls("open")[0].withHistory, true);
+	assert.equal(calls("history").length, 0);
+});
+
+test("单次 poll 网络中断只在本地退避重试，不触发全工作台断连或重开会话", async t => {
+	const { page, api, click, button, calls } = await fixture(t);
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	const opensBefore = calls("open").length;
+	let failed = 0, delivered = false;
+	api.poll = () => {
+		if (failed < 2) { failed++; return 0; }
+		if (!delivered) {
+			delivered = true;
+			return { cursor: 5, state: { ...state, streaming: false }, events: [{ kind: "assistant_start", id: "rec-a" }, { kind: "text_delta", delta: "局部重试后恢复的内容" }, { kind: "settled" }] };
+		}
+		return { cursor: 5, state: { ...state, streaming: false }, events: [] };
+	};
+	// Trigger a poll immediately; it will hit route.abort() on the next scheduled polls.
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect(page.locator(".thread")).toContainText("局部重试后恢复的内容", { timeout: 9000 });
+	await expect.poll(() => failed).toBe(2);
+	assert.equal(calls("open").length, opensBefore);
+	await expect(page.getByText("未连通，请检查电脑和网络")).toHaveCount(0);
+	await expect(page.locator(".rail footer")).toContainText("已连接");
 });
 
 test("新建 ACP、断线保持请求 ID、410 恢复、401 清空工作台", async t => {
