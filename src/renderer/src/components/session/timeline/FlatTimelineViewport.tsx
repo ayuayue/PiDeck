@@ -58,6 +58,7 @@ export function FlatTimelineViewport({
 	onSubmissionMotion,
 	onViewport,
 	onCommittedPaint,
+	processBody = false,
 }: FlatTimelineViewportProps) {
 	const viewport = useRef<HTMLDivElement>(null);
 	const column = useRef<HTMLDivElement>(null);
@@ -336,6 +337,10 @@ export function FlatTimelineViewport({
 			// unobscured height here, so only the existing viewport transaction scrolls.
 			const reserve = column.current ? Number.parseFloat(getComputedStyle(column.current, "::after").height) || 0 : 0;
 			const height = Math.max(0, panel.clientHeight - reserve);
+			if (processBody) {
+				if (panel.scrollHeight > height + 1) panel.tabIndex = 0;
+				else panel.removeAttribute("tabindex");
+			}
 			// The percentage can change without resizing the viewport. Cache by actual line width.
 			const width = column.current?.getBoundingClientRect().width ?? panel.clientWidth;
 			setMetrics((old) => (old.width === width && old.height === height ? old : { width, height }));
@@ -386,7 +391,7 @@ export function FlatTimelineViewport({
 			stopObserving();
 			observer.current = null;
 		};
-	}, [suspended]);
+	}, [suspended, processBody]);
 
 	useLayoutEffect(() => {
 		parked.current = suspended;
@@ -550,11 +555,20 @@ export function FlatTimelineViewport({
 				}}
 				onWheel={handleWheel}
 				style={{ paddingBlock: 0 }}
-				data-flat-timeline-viewport=""
+				data-process-group-scroller={processBody ? "" : undefined}
+				data-flat-timeline-viewport={processBody ? undefined : ""}
 				data-timeline-following={followingEnd || undefined}
-				className={`message-timeline overflow-y-auto [scrollbar-gutter:stable] [overflow-anchor:none] [scroll-behavior:auto] ${className ?? ""}`}
+				className={processBody ? "max-h-[min(640px,60vh)] overflow-y-auto [scrollbar-width:none] [overflow-anchor:none] focus-visible:-outline-offset-2" : `message-timeline overflow-y-auto [scrollbar-gutter:stable] [overflow-anchor:none] [scroll-behavior:auto] ${className ?? ""}`}
 			>
-				<div ref={column} role="log" aria-live="polite" aria-relevant="additions text" className={`${plainContent ? "min-w-0" : "message-list min-w-0"} ${contentClassName ?? ""}`} style={plainContent || unconstrainedContent ? undefined : chatContentWidthStyle}>
+				<div
+					ref={column}
+					data-process-group-content={processBody ? "" : undefined}
+					role={processBody ? undefined : "log"}
+					aria-live={processBody ? undefined : "polite"}
+					aria-relevant="additions text"
+					className={`${plainContent ? "min-w-0" : "message-list min-w-0"} ${contentClassName ?? ""}`}
+					style={plainContent || unconstrainedContent ? undefined : chatContentWidthStyle}
+				>
 					{rows.length === 0 && emptyContent != null ? emptyContent : <FlatTimelineRows window={paint} renderRow={renderRow} registerRow={registerRow} unloadedTail={renderUnloadedTail} retainedRows={retainedRows} />}
 				</div>
 			</div>

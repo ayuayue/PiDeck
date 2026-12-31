@@ -25,6 +25,10 @@ import type { AgentUiResponse } from "../../../shared/types";
 import { MarkdownStream } from "@/components/session/MarkdownStream";
 import { SingleLinePreview } from "@/components/session/SingleLinePreview";
 import { useTurnExecution } from "@/components/session/turn/useTurnExecution";
+import { activityCountsFromToolNames } from "../../../shared/toolActivityCategory";
+import { ProcessGroupHead } from "@/components/session/turn/ProcessGroupHead";
+import { TimelineProcessBody } from "@/components/session/timeline/TimelineProcessBody";
+import { groupWebProcessSegments } from "./webTimelineGrouping";
 import { TimelineMarker } from "../components/session/TimelineMarker";
 import { LogoMark } from "../components/app/LogoMark";
 import { copyTextToClipboard } from "./webClipboard";
@@ -335,10 +339,38 @@ function ToolValueBlock(props: { label: string; text: string; tone?: "error" }) 
 	);
 }
 
+function WebProcessGroups({ segments, streaming, suppressed, liveTextId, onOpenFile }: { segments: TurnSegment[]; streaming: boolean; suppressed?: string; liveTextId?: string; onOpenFile?: (path: string, line?: number) => void }) {
+	const groups = useMemo(() => groupWebProcessSegments(segments), [segments]);
+	const latest = groups.findLast((g) => g.kind === "group")?.id;
+	const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+	// A manually reopened outer fold starts closed below it. New streaming
+	// groups may still advance the auto-open slot.
+	const renderStep = (segment: Exclude<TurnSegment, { kind: "interim" }>) => (segment.kind === "thinking" ? <WebThinkingBlock key={segment.id} text={segment.texts.join("\n\n")} running={segment.running ?? false} /> : <WebToolCard key={segment.id} part={segment.part} />);
+	return groups.map((g) => {
+		if (g.kind === "interim")
+			return streaming && g.id === liveTextId ? null : (
+				<div key={g.id} className="timeline-inline-text">
+					<WebAssistantText text={g.text} onOpenFile={onOpenFile} />
+				</div>
+			);
+		const active = streaming && g.id === latest;
+		const open = overrides.get(g.id) ?? (active && g.id !== suppressed);
+		const counts = activityCountsFromToolNames(g.steps.flatMap((s) => (s.kind === "tool" ? [s.part.toolName ?? s.part.type.replace(/^tool-/, "")] : [])));
+		return (
+			<div key={g.id} data-process-group-id={g.id}>
+				<ProcessGroupHead group={{ counts, extensionCount: 0, members: [] }} running={active} open={open} onToggle={(value) => setOverrides((before) => new Map(before).set(g.id, value))} />
+				{open && <TimelineProcessBody group={g.id} members={g.steps.map((s, order) => ({ id: s.id, parentId: g.id, order, depth: 2, kind: "header" }))} render={(row) => renderStep(g.steps[row.order])} report={ignoreLocalDemand} />}
+			</div>
+		);
+	});
+}
+function ignoreLocalDemand() {}
+
 /** 桌面和网页共用同一轮的开合规则；流式末段与最终正文都放在过程之外。 */
 export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
 	const { turn } = props;
 	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: turn.id, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
+	const [suppressedGroup, setSuppressedGroup] = useState<string>();
 	const hasProcess = turn.segments.length > 0;
 	// 流式中的末段正文挂折叠容器外常显（打字机，桌面 liveInterimId 同款）：它仍在 segments
 	// 里参与计数，但容器内不再重复渲染；收尾后重分组提升为 finalText，此处自然消失。
@@ -366,7 +398,10 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					<button
 						type="button"
 						className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-control text-text-secondary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:h-9"
-						onClick={toggleSteps}
+						onClick={() => {
+							if (!processOpen) setSuppressedGroup(groupWebProcessSegments(turn.segments).findLast((node) => node.kind === "group")?.id);
+							toggleSteps();
+						}}
 						aria-expanded={processOpen}
 						title={processOpen ? t("common.collapse") : t("common.expand")}
 					>
@@ -396,21 +431,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					</button>
 					{processOpen ? (
 						<div className="execution-fold-details flex flex-col">
-							{turn.segments.map((segment) => {
-								if (props.isStreaming && segment.id === turn.liveTextId) return null; // 已挂容器外，容器内不双显
-								if (segment.kind === "thinking") {
-									// 按段流式状态驱动 sweep：只有真正还在流的思考块转圈，已完成的块即使本轮仍在流式也不闪
-									return <WebThinkingBlock key={segment.id} text={segment.texts.join("\n\n")} running={segment.running ?? false} />;
-								}
-								if (segment.kind === "tool") {
-									return <WebToolCard key={segment.id} part={segment.part} />;
-								}
-								return (
-									<div key={segment.id} className="timeline-inline-text">
-										<WebAssistantText text={segment.text} onOpenFile={props.onOpenFile} />
-									</div>
-								);
-							})}
+							<WebProcessGroups suppressed={suppressedGroup} segments={turn.segments} streaming={props.isStreaming} liveTextId={turn.liveTextId} onOpenFile={props.onOpenFile} />
 							<button
 								type="button"
 								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:min-h-9 pointer-coarse:px-2"

@@ -242,3 +242,27 @@ test("回合时间在缺元数据时退化：无用户时间用首条 assistant�
 	const modelCarried = [withMeta(assistant("c1", [text("答")]), { timestamp: 1, model: { provider: "p", modelId: "m" } }), withMeta(assistant("c2", [text("续")]), { timestamp: 2 })];
 	assert.deepEqual(JSON.parse(JSON.stringify(turnOf(groupTimelineEntries(modelCarried), 0).model)), { provider: "p", modelId: "m" });
 });
+
+test("Web process groups retain prose boundaries and separate the latest automatic group from older tools", () => {
+	const { groupWebProcessSegments } = load("src/renderer/src/web/webTimelineGrouping.ts");
+	const segments = [
+		{ kind: "thinking", id: "plan", texts: ["plan"] },
+		{ kind: "tool", id: "one", part: { type: "tool-read" } },
+		{ kind: "interim", id: "middle", text: "checkpoint" },
+		{ kind: "tool", id: "two", part: { type: "tool-bash" } },
+		{ kind: "tool", id: "three", part: { type: "tool-read" } },
+	];
+	const groups = groupWebProcessSegments(segments);
+	assert.deepEqual(
+		Array.from(groups, (g) => g.id),
+		["web-group:plan", "middle", "web-group:two"],
+	);
+	assert.deepEqual(
+		Array.from(
+			groups.flatMap((group) => group.steps ?? [group]),
+			(step) => step.id,
+		),
+		segments.map((s) => s.id),
+	);
+	assert.equal(groupWebProcessSegments(segments.slice(0, 4)).at(-1).id, groups.at(-1).id);
+});

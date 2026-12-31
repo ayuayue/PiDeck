@@ -28,6 +28,7 @@ export interface FlatTimelineViewportHandle {
 export interface FlatTimelineViewportProps {
 	ref?: Ref<FlatTimelineViewportHandle>;
 	rows: readonly TimelineLayoutRow[];
+	processBody?: boolean;
 	renderRow: (id: RowId) => ReactNode;
 	/** Body versions invalidate cached measures without changing persistent row identity. */
 	measurementVersion?: (id: RowId) => string | number | undefined;

@@ -96,11 +96,29 @@ export function refreshTimelineBranch(tree: TimelineTreeSlots, state: TimelinePr
 	return { expanded: state.expanded, rows: [...before, ...body, ...after] };
 }
 
-export function setTimelineNodeExpanded(tree: TimelineTreeSlots, state: TimelineProjection, id: RowId, open: boolean): TimelineProjection {
+/** Drop only the selected path's descendants. Parent links remain available
+ * when the member is outside the mounted window. Never request child payloads. */
+export function collapseTimelineBranch(expanded: ReadonlySet<RowId>, id: RowId, parentOf: (key: RowId) => RowId | null | undefined) {
+	const next = new Set(expanded);
+	next.delete(id);
+	for (const child of expanded) {
+		const seen = new Set<RowId>();
+		for (let parent = parentOf(child); parent != null; parent = parentOf(parent)) {
+			if (parent === id) {
+				next.delete(child);
+				break;
+			}
+			if (seen.has(parent)) throw new Error("TIMELINE_NAVIGATION_PARENT_CYCLE");
+			seen.add(parent);
+		}
+	}
+	return next.size === expanded.size ? expanded : next;
+}
+
+export function setTimelineNodeExpanded(tree: TimelineTreeSlots & { parentOf?: (key: RowId) => RowId | null | undefined }, state: TimelineProjection, id: RowId, open: boolean): TimelineProjection {
 	if (state.expanded.has(id) === open) return state;
-	const expanded = new Set(state.expanded);
-	if (open) expanded.add(id);
-	else expanded.delete(id);
+	const parents = !open && !tree.parentOf ? new Map(state.rows.map((row) => [row.id, row.parentId])) : undefined;
+	const expanded = open ? new Set(state.expanded).add(id) : collapseTimelineBranch(state.expanded, id, (key) => (tree.parentOf ? tree.parentOf(key) : parents?.get(key)));
 	return refreshTimelineBranch(tree, { expanded, rows: state.rows }, id);
 }
 

@@ -27,7 +27,7 @@ import { readTimelineLayoutAnchor, storedReadingCandidates, type TimelinePaintWi
 import { projectOutlineRailPositions, resolveActiveOutlineItemId } from "./outlineRailActive";
 import { historyPageLead } from "../../../hooks/timeline/autoExpandThreshold";
 import { findTimelineRoot, timelineRevealAncestors, type TimelineNodeLocator } from "./timelineTreeNavigation";
-import type { RowId, TimelineReadingAnchor } from "./timelineVisibleRows";
+import { collapseTimelineBranch, type RowId, type TimelineReadingAnchor } from "./timelineVisibleRows";
 import { ToolCard } from "../ToolCallComponents";
 import { ProcessGroupBodyScrollContext } from "../turn/processGroupScrollContext";
 import { ThinkingStep } from "../turn/ThinkingStep";
@@ -314,6 +314,7 @@ export function SessionTimelineViewport({
 	}, [byMessage, page.latest]);
 	useLayoutEffect(tryPositionSubmission, [tryPositionSubmission]);
 	const [liveOpen, setLiveOpen] = useAtom(liveOpenScope(branchKey));
+	const [bodyReveal, setBodyReveal] = useState<{ group: RowId; member: RowId }>();
 	useLayoutEffect(() => {
 		if (liveExecution) return;
 		setLiveOpen((before) => (before.size ? new Set<RowId>() : before));
@@ -331,7 +332,7 @@ export function SessionTimelineViewport({
 		if (opening) {
 			const paint = previousPaint.current;
 			const atTail = paint && !page.newer && paint.scrollTop + paint.viewportHeight >= paint.layout.height - 1;
-			if (atTail && (storedGroup || material.get(id)?.kind === "runtime-group")) viewport.current?.followEnd();
+			if (atTail && (storedGroup || material.get(id)?.kind === "execution" || material.get(id)?.kind === "runtime-group")) viewport.current?.followEnd();
 			else viewport.current?.pauseFollow();
 		}
 		// Expansions inside the running reply expire when its final answer arrives.
@@ -339,28 +340,21 @@ export function SessionTimelineViewport({
 		let owner: RowId | null | undefined = id;
 		while (owner != null && owner !== liveExecution) owner = composed.parentOf(owner);
 		const setOpen = liveExecution && owner === liveExecution ? setLiveOpen : setManual;
-		setOpen((before) => {
-			const next = new Set(before);
-			if (opening) next.add(id);
-			else {
-				next.delete(id);
-				// Only visit open paths, including offscreen tool bodies. Sibling
-				// replies and the MVCC snapshot remain untouched.
-				for (const child of before) {
-					for (let parent = composed.parentOf(child); parent != null; parent = composed.parentOf(parent))
-						if (parent === id) {
-							next.delete(child);
-							break;
-						}
-				}
-			}
-			return next;
-		});
+		if (opening) setOpen((before) => new Set(before).add(id));
+		else {
+			const clear = (before: ReadonlySet<RowId>) => collapseTimelineBranch(before, id, (key) => composed.parentOf(key));
+			setManual(clear);
+			setLiveOpen(clear);
+			setBodyReveal(undefined);
+		}
 		if (id === liveExecution || id === liveGroup)
 			setClosed((before) => {
 				const next = new Set(before);
 				if (opening) next.delete(id);
 				else next.add(id);
+				// Reopening the execution must not revive its auto-opened child.
+				// A later group has its own identity and can follow normally.
+				if (id === liveExecution && liveGroup) next.add(liveGroup);
 				return next;
 			});
 	};
@@ -431,7 +425,9 @@ export function SessionTimelineViewport({
 				if (!parents) return false;
 				const opening = parents.some((parent) => !expanded.has(parent));
 				const wait = parents.length ? { ancestors: parents, timeoutMs: REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, onTimeout: onRevealTimeout } : undefined;
-				if (!viewport.current?.scrollToRow(row, "start", true, wait)) return false;
+				const group = parents.at(-2);
+				if (!viewport.current?.scrollToRow(group ?? row, "start", !group, wait)) return false;
+				setBodyReveal(group ? { group, member: row } : undefined);
 				if (opening) {
 					// Commit the exact target and its visible path together in the shared viewport.
 					const liveIndex = liveExecution ? parents.indexOf(liveExecution) : -1;
@@ -479,6 +475,8 @@ export function SessionTimelineViewport({
 			) : null}
 			<StoredToolTimeline
 				endAdornment={endAdornment}
+				processGroups
+				bodyReveal={bodyReveal}
 				emptyContent={emptyContent}
 				unconstrainedContent={unconstrainedContent}
 				ref={viewport}

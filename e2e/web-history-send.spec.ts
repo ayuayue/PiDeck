@@ -248,5 +248,26 @@ test("网页版手动查看正在输出的过程，回答完成后自动收起�
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await toggle.click();
 	await expect(page.locator(".execution-fold-details")).toContainText("phase-0");
+	const details = page.locator(".execution-fold-details");
+	const groups = details.locator("[data-process-group-head]");
+	await expect(groups.first()).toBeVisible();
+	const first = groups.first(),
+		last = groups.last();
+	await first.click();
+	await last.click();
+	const card = details.locator(".tool-card").last().locator("button[aria-expanded]").first();
+	await card.click();
+	await expect(card).toHaveAttribute("aria-expanded", "true");
+	await last.click();
+	await expect(first).toHaveAttribute("aria-expanded", "true");
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	await last.click();
+	await expect(card).toHaveAttribute("aria-expanded", "false");
+	await card.click();
+	await toggle.click();
+	await toggle.click();
+	await expect(details.locator("[data-process-group-head][aria-expanded=true]")).toHaveCount(0);
+	await last.click();
+	await expect(card).toHaveAttribute("aria-expanded", "false");
 	await expect(answer).toHaveCount(1);
 });

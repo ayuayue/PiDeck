@@ -1,7 +1,7 @@
 import type { TimelineAssistantPart } from "../../../../../shared/timelineNodeReads";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { RenderMessage } from "../../app/AppUtils";
-import { groupTurnProcess, type TurnProcessNode, type TurnStandaloneEntry } from "./groupTurnProcess";
+import { groupTurnProcess, lastProcessGroup, type TurnProcessNode, type TurnStandaloneEntry } from "./groupTurnProcess";
 import type { TurnDisplayItem, TurnProcessEntry } from "./types";
 import { buildProcessSummary, type ProcessSummary } from "./segmentSummary";
 import { buildTurnDisplay, hasFoldableContent, shouldShowReplyLoading } from "./buildTurnDisplay";
@@ -188,6 +188,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		const groups = new Map<object, Extract<TurnProcessNode, { kind: "group" }>>();
 		const processNodes = groupTurnProcess(display);
 		const lastProcessNode = processNodes.at(-1);
+		const latestGroup = lastProcessGroup(processNodes);
 		const groupAddresses = new Map<TurnProcessNode, string>();
 		const used = new Set<string>();
 		for (const node of processNodes) {
@@ -246,7 +247,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 				const node = groups.get(entry);
 				if (!node) continue;
 				const group = timelineProcessGroupRowId(groupAddresses.get(node) ?? (node.id.startsWith("history-group:") ? node.id.slice("history-group:".length) : node.id));
-				if (live && node === lastProcessNode) liveGroup = group;
+				if (live && node === latestGroup) liveGroup = group;
 				add(group, execution, { kind: "runtime-group", group: node });
 				if (step.entry.kind === "tool-entry") {
 					const first = step.entry.group.messages[0];

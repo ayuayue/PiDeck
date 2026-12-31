@@ -238,3 +238,20 @@ export function sliceEntriesToBoundary(entries: TimelineEntry[], boundary: numbe
 	if (need !== 0) return null;
 	return entries.slice(0, cut);
 }
+
+/** Prose separates tool and reasoning groups; keep it in the original turn. */
+export function groupWebProcessSegments(segments: readonly TurnSegment[]) {
+	type Step = Exclude<TurnSegment, { kind: "interim" }>;
+	type Group = { kind: "group"; id: string; steps: Step[] };
+	const result: Array<Group | Extract<TurnSegment, { kind: "interim" }>> = [];
+	for (const segment of segments) {
+		if (segment.kind === "interim") {
+			result.push(segment);
+			continue;
+		}
+		const last = result.at(-1);
+		if (last?.kind === "group") last.steps.push(segment);
+		else result.push({ kind: "group", id: "web-group:" + segment.id, steps: [segment] });
+	}
+	return result;
+}

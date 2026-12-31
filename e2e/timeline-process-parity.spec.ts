@@ -55,9 +55,20 @@ test("interim text separates reasoning and command groups through reopen", async
 		await expect(view).toContainText(/Visible thought 0[\s\S]*Progress note 0[\s\S]*echo step-0-1[\s\S]*Visible thought 1[\s\S]*Progress note 1[\s\S]*echo step-1-1/, { useInnerText: true });
 		await expect(view.locator(".tool-card")).toHaveCount(4);
 		const tool = view.locator(".tool-card").last();
+		if (pass === 1) await expect(view.locator(".tool-card button[aria-expanded=true]")).toHaveCount(0);
 		await tool.locator("button[aria-expanded]").first().click();
 		await expect(tool).toContainText(/工具：bash\s*状态：完成\s*命令：echo step-1-1\s*结果：\s*Result call-1-1/);
 		await expect(view.getByText("Final conclusion", { exact: true })).toHaveCount(1);
+		if (pass === 0) {
+			const sibling = view.locator(".tool-card").first().locator("button[aria-expanded]").first();
+			await sibling.click();
+			await heads.last().click();
+			await expect(sibling).toHaveAttribute("aria-expanded", "true");
+			await expect(summary).toHaveAttribute("aria-expanded", "true");
+			await heads.last().click();
+			await expect(view.locator(".tool-card").last().locator("button[aria-expanded]").first()).toHaveAttribute("aria-expanded", "false");
+			await expect(sibling).toHaveAttribute("aria-expanded", "true");
+		}
 		await summary.click();
 		await expect(heads).toHaveCount(0);
 		await expect(view).not.toContainText("Progress note");
