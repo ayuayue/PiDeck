@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+const { navigateWebSearch } = loadTsCommonJs("src/renderer/src/web/webSearchNavigation.ts");
+for (const kind of ["control", "switch", "new-target", "failure", "empty-progress", "empty-stuck", "stale-error"]) {
+	test("web search " + kind, async () => {
+		let release;
+		const gate = new Promise((r) => (release = r));
+		let calls = 0,
+			active = true,
+			cursor = 100;
+		const seen = [],
+			errors = [],
+			loaded = new Set(["B"]),
+			intent = { current: 0 };
+		const jump = (id) =>
+			navigateWebSearch({
+				intent,
+				limit: 5,
+				active: () => active,
+				cursor: () => cursor,
+				jump: () => {
+					if (!loaded.has(id)) return false;
+					seen.push(id);
+					return true;
+				},
+				load: async () => {
+					calls++;
+					await gate;
+					if (kind === "failure" || kind === "stale-error") return false;
+					if (kind === "empty-stuck") return true;
+					if (kind === "empty-progress" && calls === 1) {
+						cursor = 50;
+						return true;
+					}
+					cursor = null;
+					loaded.add("A");
+					return true;
+				},
+				frame: async () => {},
+				failed: () => errors.push(id),
+			});
+		const a = jump("A");
+		if (kind === "switch") active = false;
+		const newer = kind === "new-target" || kind === "stale-error";
+		if (newer) await jump("B");
+		release();
+		await a;
+		const failed = ["failure", "empty-stuck"].includes(kind);
+		assert.equal(calls, kind === "empty-progress" ? 2 : 1);
+		assert.deepEqual(seen, newer ? ["B"] : failed || kind === "switch" ? [] : ["A"]);
+		assert.deepEqual(errors, failed ? ["A"] : []);
+	});
+}

@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+const { bindUserEvent } = loadTsCommonJs("src/main/pi/remoteMessageTimestamp.ts");
+const { mergeOutlineRailItems, sessionTurnCountOf } = loadTsCommonJs("src/renderer/src/components/session/timeline/outlineRailTicks.ts");
+const live = (id) => ({ role: "user", text: "same", id, timestamp: 1, meta: { requestId: id } });
+const event = (timestamp) => ({ ...live("event"), timestamp });
+const dir = [{ entryId: "A", persistedTimestamp: 1000, title: "same", time: "22:17" }];
+const outline = (messages) => messages.map((m) => ({ id: m.id, role: "user", title: m.text, time: "22:17", ...m.meta }));
+for (const start of [undefined, 1010, 1000]) {
+	test("final acknowledgement identifies the same submission after start " + start, () => {
+		const runtime = {},
+			messages = [live("first")];
+		bindUserEvent(runtime, messages, "message_start", event(start), start);
+		bindUserEvent(runtime, messages, "message_end", event(1000), 1000);
+		const first = outline(messages);
+		assert.deepEqual(
+			Array.from(mergeOutlineRailItems(first, dir)).map((x) => x.id),
+			["first"],
+		);
+		assert.equal(sessionTurnCountOf(first, dir), 1);
+		messages.push(live("second"));
+		const other = [...dir, { ...dir[0], entryId: "B", persistedTimestamp: 1010 }];
+		bindUserEvent(runtime, messages, "message_start", event(1010), 1010);
+		bindUserEvent(runtime, messages, "message_end", event(1010), 1010);
+		assert.deepEqual(
+			Array.from(mergeOutlineRailItems(outline(messages), other)).map((x) => [x.id, x.entryId]),
+			[
+				["first", "A"],
+				["second", "B"],
+			],
+		);
+		assert.equal(sessionTurnCountOf(outline(messages), other), 2);
+	});
+}
+test("no evidence cannot identify equal text and equal minute", () => {
+	assert.equal(mergeOutlineRailItems(outline([live("unconfirmed")]), dir).length, 2);
+});
+test("a delayed end cannot retarget a replacement or a different runtime", () => {
+	const a = {},
+		b = {},
+		messages = [live("one")];
+	bindUserEvent(a, messages, "message_start", event(1010), 1010);
+	messages.push(live("two"));
+	bindUserEvent(b, messages, "message_end", event(1000), 1000);
+	assert.equal(messages[0].meta.persistedTimestamp, 1010);
+	assert.equal(messages[1].meta.persistedTimestamp, undefined);
+	messages.shift();
+	bindUserEvent(a, messages, "message_end", event(1000), 1000);
+	assert.equal(messages[0].meta.persistedTimestamp, undefined);
+});

@@ -666,12 +666,18 @@ function startStream(userText, options = {}) {
 		return match ? Number(match[1]) : 0;
 	})();
 	const manyToolDelayMs = Math.max(streamIntervalMs, 250);
-	const stagedReplay = Boolean(process.env.PIDECK_REAL_HISTORY_REPLAY && manyToolCount > 0 && userText.includes("WRITE_EACH_TOOL"));
+	const outlineProbe = userText.startsWith("SLOWDRIP OUTLINE_ACK");
+	const stagedReplay = outlineProbe || Boolean(process.env.PIDECK_REAL_HISTORY_REPLAY && manyToolCount > 0 && userText.includes("WRITE_EACH_TOOL"));
 	if (stagedReplay) {
 		// Keep these tool calls in their own user turn, not the preceding historical reply.
 		const relative = resumeSessionPath && path.relative(PROJECT_SESSIONS_DIR, resumeSessionPath);
 		if (!relative || path.isAbsolute(relative) || relative.split(path.sep)[0] === ".." || sessionFile !== resumeSessionPath) throw new Error("Expected to append to the isolated resumed replay file");
 		appendSessionMessages(userText, "", turnStartedAt, undefined, [], "question");
+		if (outlineProbe) {
+			const content = [{ type: "text", text: userText }];
+			emit({ type: "message_start", message: { role: "user", content } });
+			emit({ type: "message_end", message: { role: "user", content, timestamp: turnStartedAt } });
+		}
 	}
 	let manyToolEmitted = 0;
 	// prompt 含 "MDEMO" 时回复富 markdown，用于截图巡检渲染元素（链接/代码/表格/引用）

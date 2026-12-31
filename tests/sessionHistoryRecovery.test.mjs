@@ -231,3 +231,21 @@ test("a jump recovers from an empty detached page without discarding an attached
 	assert.equal(get().history, undefined);
 	assert.equal(prepend(old), false);
 });
+
+for (const [grow, version, keep] of [
+	[false, "3:700", true],
+	[true, "3:700", false],
+	[true, "3:1000", false],
+	[true, "3:1100", true],
+	[false, "3:500", false],
+]) {
+	test(`resident jump checks both prefix and runtime version: ${grow} -> ${version}`, () => {
+		const { get, send, prepend } = streamingHistory();
+		assert.equal(prepend(get().revision), true);
+		if (grow) send({ fileVersion: "2:1000" });
+		const before = get();
+		assert.equal(prepend(before.revision, { replace: true, targetEntryId: "entry-10", page: { messages: [row(10)], total: 12, nextBefore: 10, indexVersion: version } }), true);
+		assert.equal(!!get().history, keep);
+		assert.equal(prepend(before.revision), false);
+	});
+}

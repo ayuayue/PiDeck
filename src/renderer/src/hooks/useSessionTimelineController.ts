@@ -340,6 +340,15 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		[combinedMessages, invalidateHistoryBrowsing, options.sessionId, ownerKey, setIsLoadingMessagePage, setLoadMoreError],
 	);
 
+	// A gesture supersedes a pending reveal, but must not invalidate an ordinary same-direction page.
+	const entryIntent = useRef<AbortSignal | null>(null);
+	const noteNavigation = useCallback(
+		(direction?: "older" | "newer") => {
+			entryIntent.current = null;
+			noteScrollDirection(direction);
+		},
+		[noteScrollDirection],
+	);
 	const loadTimelineEntryPage = useCallback(
 		async (entryId: string, signal: AbortSignal) => {
 			const sessionId = options.sessionId;
@@ -348,7 +357,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			setIsLoadingMessagePage(false);
 			setLoadMoreError(null);
 			const generation = historyBrowseGenerationRef.current;
-			const isCurrent = () => !signal.aborted && ownerKeyRef.current === ownerKey && generation === historyBrowseGenerationRef.current;
+			entryIntent.current = signal;
+			const isCurrent = () => entryIntent.current === signal && !signal.aborted && ownerKeyRef.current === ownerKey && generation === historyBrowseGenerationRef.current;
 			return readTimelineJumpPage({ sessionId, entryId, revision: store.get(sessionMessagesCacheAtom)[sessionId]?.revision, isCurrent, readRecordMessagePage: desktopApi.sessions.readRecordMessagePage, prependHistoryPage, deferPlainToolBodies: firstPageHistoryOptions(sessionRecord ?? undefined)?.deferPlainToolBodies });
 		},
 		[store, invalidateHistoryBrowsing, options.sessionId, ownerKey, prependHistoryPage, sessionRecord, setIsLoadingMessagePage, setLoadMoreError],
@@ -371,8 +381,11 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		hasNewerMessages: hasNewerPages,
 		loadNewerMessages: loadNewerByButton,
 		loadTimelinePage,
-		loadLatestTimelinePage: () => returnToLatest(),
-		noteScrollDirection,
+		loadLatestTimelinePage: () => {
+			noteNavigation();
+			returnToLatest();
+		},
+		noteScrollDirection: noteNavigation,
 		isPagePending,
 		// 下一次「加载更多」是否触发 disk 轮次分页（窗口前还有历史）：
 		// 2026-11 轮次模型：runtime 会话一律按轮补页（无内存扩窗阶段），文案恒为「加载更多对话」

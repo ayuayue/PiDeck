@@ -391,8 +391,8 @@ export const prependSessionHistoryPageAtom = atom(
 		// A detached history hides the runtime tail. Deduplication against that hidden
 		// tail would remove the jump target and could publish an empty page.
 		if (input.replace && input.targetEntryId && current.messages.some((message) => entryIdOf(message) === input.targetEntryId)) {
-			const prior = current.history?.version ?? current.historyBoundary?.fileVersion;
-			const changed = prior && input.page.indexVersion && !isSameSessionFileGeneration(prior, input.page.indexVersion);
+			// A page can be larger than the cached prefix but smaller than the last runtime flush.
+			const changed = [current.history?.version, current.historyBoundary?.fileVersion].some((version) => version && !isSameSessionFileGeneration(version, input.page.indexVersion));
 			const history = changed || current.history?.nextAfterEntryId ? undefined : current.history;
 			if (history !== current.history) releaseSessionOutlineProjection(input.sessionId);
 			// Navigation supersedes queued reads even if the visible prefix survives.

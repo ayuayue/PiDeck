@@ -95,7 +95,7 @@ import { SessionFileEditor } from "./SessionFileEditor";
 import { SessionHistoryReader, applySessionContextEdits, boundTurnWindowStart } from "./SessionHistoryReader";
 import { createTrajectoryFactsReader, type TrajectoryFactsReader } from "../sessions/trajectoryFactsReader";
 import { estimateMessagesPayloadBytes } from "./messagePayloadSize";
-import { bindRemoteUserMessageTimestamp } from "./remoteMessageTimestamp";
+import { bindUserEvent } from "./remoteMessageTimestamp";
 import { StoppedMessageIdentityCache } from "./stoppedMessageIdentity";
 import { currentIndexTree, diffCheckpoints, loadAllCheckpoints, loadCheckpointFromRef, MUTATING_TOOLS, restoreCheckpointWithBackup as applyCheckpointRestore, toCheckpointSummary } from "../rewind/index.ts";
 import { AgentMessageProjector, buildActiveBranchEntryIds as buildActiveBranchEntryIdsForDisplay } from "./AgentMessageProjector";
@@ -3514,9 +3514,9 @@ export class AgentManager {
 		}
 
 		const startMessage = isRecord(typed.message) ? typed.message : undefined;
-		if (typed.type === "message_start" && startMessage?.role === "user" && typeof startMessage.timestamp === "number" && Number.isFinite(startMessage.timestamp) && runtime) {
+		if ((typed.type === "message_start" || typed.type === "message_end") && startMessage?.role === "user" && runtime) {
 			const messages = this.messages.get(agentId) ?? [];
-			const index = bindRemoteUserMessageTimestamp(messages, this.messageProjector.convert("_viewer", [startMessage])[0]);
+			const index = bindUserEvent(runtime, messages, typed.type, this.messageProjector.convert("_viewer", [startMessage])[0], startMessage.timestamp);
 			if (index !== undefined) {
 				this.markMessagesDirtyFrom(agentId, index);
 				this.scheduleMessageEmit(agentId);

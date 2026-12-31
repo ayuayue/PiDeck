@@ -12,6 +12,7 @@
  * UI 层与桌面端对齐：WebSidebar / WebHeader / WebTimeline / WebComposer，
  * 复用桌面设计 token、shadcn 组件、lucide 图标与 timeline/surfaces 样式类。
  */
+import { navigateWebSearch } from "./webSearchNavigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChat } from "@ai-sdk/react";
@@ -256,6 +257,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	}, []);
 
 	const timelineJumpRef = useRef<WebTimelineJumpApi | null>(null);
+	const searchIntentRef = useRef(0);
 
 	/**
 	 * 搜索命中可能在还没加载的历史页；共享视口只接收已知行 ID。
@@ -264,20 +266,21 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	 */
 	const jumpToSearchHit = async (messageId: string) => {
 		if (!activeSessionId) return;
-		for (let page = 0; page <= MAX_SEARCH_JUMP_PAGES; page += 1) {
-			if (activeSessionIdRef.current !== activeSessionId) return;
-			// 虚拟化后离屏行没有 DOM：先问时间线「这条在不在已加载条目里」，再决定要不要继续翻页。
-			if (timelineJumpRef.current?.jumpTo(messageId)) return;
-			const meta = historyMetaRef.current[activeSessionId];
-			if (page === MAX_SEARCH_JUMP_PAGES || !meta || meta.nextBefore == null) return;
-			await loadOlderMessages();
-			// 等 React 提交这一页再检查（同帧内 DOM 还是旧的）
-			await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-		}
+		await navigateWebSearch({
+			intent: searchIntentRef,
+			active: () => activeSessionIdRef.current === activeSessionId,
+			jump: () => timelineJumpRef.current?.jumpTo(messageId) ?? false,
+			cursor: () => historyMetaRef.current[activeSessionId]?.nextBefore,
+			load: loadOlderMessages,
+			failed: () => setCommandError(t("timeline.loadMoreRetryable")),
+			frame: () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+			limit: MAX_SEARCH_JUMP_PAGES,
+		});
 	};
 
 	const shellRef = useDrawerSwipe(mobileSidebarOpen, setMobileSidebarOpen, () => overlayOpenRef.current);
 
+	if (activeSessionIdRef.current !== activeSessionId) searchIntentRef.current++;
 	activeSessionIdRef.current = activeSessionId;
 	useEffect(() => {
 		recoveryLastAttemptRef.current = 0;
@@ -893,7 +896,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	};
 
 	/** 向前翻一页历史（线索按钮与搜索跳转共用）；失败保持现状，返回是否真的加了页。 */
-	const loadOlderMessages = async (): Promise<boolean> => {
+	const loadOlderMessages = async (intent?: number): Promise<boolean> => {
 		if (!activeSessionId || loadingMore) return false;
 		const meta = historyMetaRef.current[activeSessionId];
 		if (!meta || meta.nextBefore == null) return false;
@@ -901,6 +904,9 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		try {
 			const page = await fetchMessagePage(activeSessionId, meta.nextBefore);
 			if (activeSessionIdRef.current !== activeSessionId || historyMetaRef.current[activeSessionId] !== meta) return false;
+			if (intent !== undefined && intent !== searchIntentRef.current) return false;
+			if (page.nextBefore != null && page.nextBefore >= meta.nextBefore) return false;
+			// Empty projections still advance past non-message entries.
 			// 前插更早的消息：更新缓存与游标后，把「旧页 + 当前全部消息」重新注入
 			historyMetaRef.current[activeSessionId] = {
 				paged: true,
@@ -911,7 +917,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			const merged = [...older, ...messagesBySessionRef.current[activeSessionId]];
 			messagesBySessionRef.current[activeSessionId] = merged;
 			setMessages(merged);
-			return older.length > 0;
+			return true;
 		} catch {
 			// 分页失败保持现状
 			return false;
