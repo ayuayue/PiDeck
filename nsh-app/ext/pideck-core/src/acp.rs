@@ -1669,6 +1669,66 @@ fn persist_archive_if_exists(engine: &AcpEngine, shared: &AcpShared) {
     }
 }
 
+fn restore_session_config(engine: &AcpEngine, archive: &Value) -> Result<(), String> {
+    let mut options: Vec<Value> = archive["configOptions"].as_array().into_iter().flatten()
+        .filter_map(normalize_config_option).collect();
+    if !options.iter().any(is_model_option) {
+        if let Some(id) = archive["model"]["id"].as_str().filter(|id| !id.is_empty()) {
+            options.push(json!({"id":"model", "category":"model", "currentValue":id}));
+        }
+    }
+    if !options.iter().any(is_thought_option) {
+        if let Some(level) = archive["thinkingLevel"].as_str().filter(|level| !level.is_empty()) {
+            options.push(json!({"id":"thought_level", "category":"thought_level", "currentValue":level}));
+        }
+    }
+    // 预设可能重置模型，模型可能重置思考档位，按依赖顺序恢复。
+    options.sort_by_key(|opt| if is_model_option(opt) { 1 } else if is_thought_option(opt) { 2 } else { 0 });
+    for saved in options {
+        // 审批模式继续由工具的权限策略同步。
+        if !permission_profile(&engine.tool).is_empty() && is_permission_mode(&saved) { continue; }
+        let model = is_model_option(&saved);
+        let thought = is_thought_option(&saved);
+        let current = {
+            let shared = engine.shared.lock().unwrap();
+            shared.config_options.iter().find(|opt| {
+                if model {
+                    is_model_option(opt)
+                } else if thought {
+                    is_thought_option(opt)
+                } else {
+                    opt["id"] == saved["id"]
+                }
+            }).cloned()
+        };
+        let value = &saved["currentValue"];
+        let config_id = current.as_ref().map(|opt| &opt["id"]).unwrap_or(&saved["id"]);
+        if current.as_ref().is_some_and(|opt| opt["currentValue"] == *value) { continue; }
+        let result = if model {
+            if engine.shared.lock().unwrap().model.as_ref().is_some_and(|m| m["id"] == *value) { continue; }
+            if let Some(reason) = current.as_ref().and_then(|opt| opt["lockedReason"].as_str()) {
+                return Err(reason.to_owned());
+            }
+            model_for(engine, &json!({"modelId":value}))?
+        } else if let Some(opt) = current.as_ref() {
+            set_option(engine, &json!({"configId":opt["id"], "value":value}), false)?
+        } else {
+            continue;
+        };
+        let actual = if model {
+            &result["state"]["model"]["id"]
+        } else {
+            result["state"]["configOptions"].as_array().into_iter().flatten()
+                .find(|opt| opt["id"] == *config_id)
+                .map(|opt| &opt["currentValue"]).unwrap_or(&Value::Null)
+        };
+        if actual != value {
+            return Err(format!("代理未接受配置项 {} 的历史值 {value}", saved["id"]));
+        }
+    }
+    Ok(())
+}
+
 fn initialize_params(tool: &AcpToolConfig) -> Value {
     let mut params = json!({
         "protocolVersion": ACP_PROTOCOL_VERSION,
@@ -1800,29 +1860,17 @@ fn spawn_engine(
     let mut setup_result = Value::Null;
     let mut fallback_notice = false;
     let mut replay_updated = false;
+    let mut saved_config = None;
     if let Some(meta) = resume.as_ref() {
-        // 无论 session/load 是否受支持，先把本地归档消息与上次配置载入内存：
-        // 恢复成功后继续追加，回退到新会话时也不会丢掉旧归档内容。
+        // 归档消息用于继续追加，配置留待握手取得实时状态后向代理恢复。
         if let Some(payload) = load_archive_meta(&meta.archive_path) {
             let messages = payload.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
             let mut s = shared.lock().unwrap();
             s.messages = messages;
-            if let Some(opts) = payload.get("configOptions").and_then(Value::as_array) {
-                s.config_options = opts.iter().filter_map(normalize_config_option).collect();
-            }
-            if let Some(models) = payload.get("models").and_then(Value::as_array) {
-                s.models = models.clone();
-            }
-            if let Some(model) = payload.get("model").filter(|v| v.is_object()) {
-                s.model = Some(model.clone());
-            }
-            if let Some(level) = payload.get("thinkingLevel").and_then(Value::as_str).filter(|v| !v.is_empty()) {
-                s.thinking_level = Some(level.to_owned());
-            }
             if let Some(stats) = payload.get("stats") {
                 s.usage.restore(stats);
             }
-            sync_derived_from_config(&mut s);
+            saved_config = Some(payload);
         }
         if load_supported {
             shared.lock().unwrap().replay = ReplayState { active: true, ..Default::default() };
@@ -1894,11 +1942,26 @@ fn spawn_engine(
         }
     }
 
-    let should_persist_archive = {
+    {
         let mut s = shared.lock().unwrap();
         apply_setup_state(&mut s, &setup_result);
         s.status = "ready".to_owned();
         s.updated_at = now_ms();
+        // 配置恢复完成前暂停归档写入，失败重试仍能读到上次的完整选择。
+        s.archive_path.clear();
+    }
+    *engine.capabilities.lock().unwrap() = caps;
+    if let Err(err) = sync_permission(&engine) {
+        engine.shared.lock().unwrap().push(json!({"kind":"notice", "tone":"warning", "text":err}));
+    }
+    if let Some(archive) = saved_config {
+        if let Err(err) = restore_session_config(&engine, &archive) {
+            engine.stop();
+            return Err(format!("恢复 ACP 会话配置失败：{err}"));
+        }
+    }
+    let should_persist_archive = {
+        let mut s = shared.lock().unwrap();
         s.archive_path = archive_path_for(state_dir, s.session_id.as_deref().unwrap_or_default())
             .to_string_lossy()
             .into_owned();
@@ -1916,10 +1979,6 @@ fn spawn_engine(
         let _ = persist_archive(&engine, &snapshot);
     }
 
-    *engine.capabilities.lock().unwrap() = caps;
-    if let Err(err) = sync_permission(&engine) {
-        engine.shared.lock().unwrap().push(json!({"kind":"notice", "tone":"warning", "text":err}));
-    }
     Ok(engine)
 }
 

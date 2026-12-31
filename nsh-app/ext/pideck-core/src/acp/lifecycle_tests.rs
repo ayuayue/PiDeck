@@ -9,6 +9,10 @@ impl Fixture {
     fn new() -> Self { Self::with_images(false) }
 
     fn with_images(images: bool) -> Self {
+        Self::with_config(images, "")
+    }
+
+    fn with_config(images: bool, config: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("pideck-acp-lifecycle-{}-{}", std::process::id(), NEXT_RID.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("agent.cjs");
@@ -16,12 +20,53 @@ impl Fixture {
 const rl = require('readline').createInterface({ input: process.stdin });
 const send = value => process.stdout.write(JSON.stringify(value) + '\n');
 let promptId;
+const config = process.env.FIXTURE_CONFIG;
+let loaded = false;
+const values = { agent: 'cli', model: 'm1', thought_level: 'low', multitask: false };
+const select = (id, options) => ({ id, type: 'select', currentValue: values[id], options: options.map(value => ({ value, name: value })) });
+const options = () => [select('agent', ['cli', 'plan']), select('model', ['m1', 'm2']), select('thought_level', ['low', 'high']),
+  { id: 'multitask', type: 'boolean', currentValue: values.multitask }];
+const setup = () => config === 'legacy' ? {
+  models: { currentModelId: values.model, availableModels: ['m1', 'm2'].map(modelId => ({ modelId, name: modelId })) },
+  modes: { currentModeId: values.agent, availableModes: ['cli', 'plan'].map(id => ({ id, name: id })) }
+} : { configOptions: options() };
 rl.on('line', line => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: process.env.FIXTURE_IMAGES === 'true' } } } });
-  if (m.method === 'session/new') send({ id: m.id, result: { sessionId: 'fixture-session' } });
+  if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: config !== 'new-fallback', promptCapabilities: { image: process.env.FIXTURE_IMAGES === 'true' } } } });
+  if (m.method === 'session/new' || m.method === 'session/load') {
+    loaded = m.method === 'session/load';
+    if (loaded && config === 'preserved') Object.assign(values, { agent: 'plan', model: 'm2', thought_level: 'high', multitask: true });
+    if (config && config !== 'legacy') send({ method: 'session/update', params: { sessionId: 'fixture-session',
+      update: { sessionUpdate: 'config_option_update', configOptions: options() } } });
+    send({ id: m.id, result: { sessionId: 'fixture-session', ...(config ? setup() : {}) } });
+  }
+  if (['session/set_config_option', 'session/set_model', 'session/set_mode'].includes(m.method)) {
+    const key = m.params.configId || (m.method === 'session/set_model' ? 'model' : 'agent');
+    if (config === 'preserved' && loaded) {
+      send({ id: m.id, error: { code: -32602, message: 'already restored' } });
+      return;
+    }
+    if (config === 'reject' && loaded && key === 'model') {
+      send({ id: m.id, error: { code: -32602, message: 'model unavailable' } });
+      return;
+    }
+    if (config === 'ignored' && loaded && key === 'model') {
+      send({ id: m.id, result: { configOptions: options() } });
+      return;
+    }
+    const value = m.params.value ?? m.params.modelId ?? m.params.modeId;
+    if (key === 'agent') { values.model = 'm1'; values.thought_level = 'low'; }
+    if (key === 'model') values.thought_level = 'low';
+    values[key] = value;
+    send({ id: m.id, result: config === 'legacy' ? {} : { configOptions: options() } });
+  }
   if (m.method === 'session/prompt') {
     require('fs').writeFileSync(process.env.FIXTURE_PROMPT, JSON.stringify(m.params.prompt));
+    if (config) {
+      require('fs').writeFileSync(process.env.FIXTURE_SELECTION, JSON.stringify(values));
+      send({ id: m.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
     promptId = m.id;
     const update = update => send({ method: 'session/update', params: { sessionId: 'fixture-session', update } });
     update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'partial thought' } });
@@ -43,7 +88,10 @@ rl.on('line', line => {
         let tool = AcpToolConfig {
             id: "lifecycle-fixture".into(), name: "Fixture".into(), command: "node".into(),
             args: vec![script.to_string_lossy().into_owned()], protocol: "acp".into(),
-            env: [("FIXTURE_IMAGES".into(), images.to_string()), ("FIXTURE_PROMPT".into(), dir.join("prompt.json").to_string_lossy().into_owned())].into_iter().collect(),
+            env: [("FIXTURE_IMAGES".into(), images.to_string()),
+                ("FIXTURE_CONFIG".into(), config.into()),
+                ("FIXTURE_SELECTION".into(), dir.join("selection.json").to_string_lossy().into_owned()),
+                ("FIXTURE_PROMPT".into(), dir.join("prompt.json").to_string_lossy().into_owned())].into_iter().collect(),
             permission_level: "ask".into(), enabled: true,
             preset_id: None, homepage: None, created_at: 0.0,
         };
@@ -70,6 +118,52 @@ impl Drop for Fixture {
 
 fn screenshot() -> Value {
     json!({ "type": "image", "mimeType": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=" })
+}
+
+#[test]
+fn resumed_acp_restores_selections_before_first_prompt() {
+    for config in ["config", "legacy", "preserved", "new-fallback", "reject", "ignored"] {
+        let mut fixture = Fixture::with_config(false, config);
+        let legacy = config == "legacy";
+        config_option_for(&fixture.engine, &json!({"configId":if legacy { "mode" } else { "agent" },"value":"plan"})).unwrap();
+        model_for(&fixture.engine, &json!({"modelId":"m2"})).unwrap();
+        if !legacy {
+            thinking_for(&fixture.engine, &json!({"level":"high"})).unwrap();
+            config_option_for(&fixture.engine, &json!({"configId":"multitask","value":true})).unwrap();
+        }
+        send_for(fixture.engine.clone(), &json!({"message":"first"})).unwrap();
+        fixture.wait_for(|s| !s.streaming);
+        fixture.engine.stop();
+        let meta = registry_sessions(&fixture.engine.state_dir).pop().unwrap();
+        let saved = std::fs::read(&meta.archive_path).unwrap();
+        let saved_registry = std::fs::read(registry_path(&fixture.engine.state_dir)).unwrap();
+        let mut tool = fixture.engine.tool.clone();
+        let mut resumed = spawn_engine("fixture", &fixture.dir.to_string_lossy(), tool.clone(),
+            Some(meta.clone()), &fixture.engine.state_dir, config != "new-fallback");
+        if matches!(config, "reject" | "ignored") {
+            let err = resumed.err().expect("failed restoration must keep the prompt from using defaults");
+            assert!(err.contains(if config == "reject" { "model unavailable" } else { "代理未接受" }), "{err}");
+            assert_eq!(std::fs::read(&meta.archive_path).unwrap(), saved);
+            assert_eq!(std::fs::read(registry_path(&fixture.engine.state_dir)).unwrap(), saved_registry);
+            tool.env.insert("FIXTURE_CONFIG".into(), "config".into());
+            resumed = spawn_engine("fixture", &fixture.dir.to_string_lossy(), tool,
+                Some(meta.clone()), &fixture.engine.state_dir, true);
+        }
+        fixture.engine = resumed.unwrap();
+        assert_eq!(fixture.engine.state_json()["model"]["id"], "m2", "{config}");
+        send_for(fixture.engine.clone(), &json!({"message":"after restart"})).unwrap();
+        fixture.wait_for(|s| !s.streaming);
+        let actual: Value = serde_json::from_str(&std::fs::read_to_string(fixture.dir.join("selection.json")).unwrap()).unwrap();
+        assert_eq!(actual["agent"], "plan", "{config}");
+        assert_eq!(actual["model"], "m2", "{config}");
+        if !legacy {
+            assert_eq!(actual["thought_level"], "high");
+            assert_eq!(actual["multitask"], true);
+        }
+        let archive = load_archive_meta(&meta.archive_path).unwrap();
+        assert_eq!(archive["model"]["id"], "m2");
+        assert_eq!(archive["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").count(), 2);
+    }
 }
 
 #[test]
