@@ -215,6 +215,15 @@ test("托盘会话与项目排序、状态摘要及右键原生菜单契约正�
     }
   }
   expect(openedDirs).toEqual(["data", "install", "piAgent", "legacyData"]);
+
+  // 托盘「检查更新」直接进入软件更新分类，而不是关于页。
+  wb.checkUpdate = async () => { calls.push("check-update"); };
+  const updateItem = menu.find((item) => "label" in item && item.label === "检查更新…");
+  expect(updateItem && "onSelect" in updateItem).toBe(true);
+  if (updateItem && "onSelect" in updateItem) updateItem.onSelect?.();
+  expect(wb.settingsOpen()).toBe(true);
+  expect(wb.settingsCategory()).toBe("update");
+  expect(calls).toContain("check-update");
 });
 
 test("托盘速控浮窗布局严格满足 4pt 格式塔组内小于组间，且零裁切", async () => {
