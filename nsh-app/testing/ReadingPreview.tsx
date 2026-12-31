@@ -55,6 +55,9 @@ const actions = {
     { id: `answer-${user.id}`, kind: "assistant", blocks: [{ type: "text",
       text: `回答 ${user.id}\n\n${"这一段随正文宽度换行。".repeat(6)}` }] },
   ])),
+  revise: () => wb.timeline.set(wb.timeline().map((message) => message.id === "answer-12"
+    ? { ...message, blocks: [{ type: "text" as const, text: "改写后的回答需要重新测量。".repeat(50) }] }
+    : message)),
   history: () => {
     wb.selectedSessionId.set("history");
     wb.timeline.set([]);

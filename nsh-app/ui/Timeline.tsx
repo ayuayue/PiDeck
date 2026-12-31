@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
+import { cleanup, computed, effect, fontScale, Image, linkedSignal, List, pixelRatio, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
@@ -1761,6 +1761,11 @@ export function TurnFileDiffView(props: {
   );
 }
 
+function canForkTurn(wb: Workbench) {
+  const current = wb.selectedSession();
+  return current?.backend === "pi" && current.source === "pi" && current.provider !== "imported" && !!current.filePath;
+}
+
 function AssistantTurnView(props: {
   wb: Workbench;
   p: Palette;
@@ -1779,16 +1784,6 @@ function AssistantTurnView(props: {
     turnHasRunningTool(turn()) ||
     (!!props.isLast?.() && (props.wb.chat.streaming() || !!props.wb.chat.retry()));
   const session = () => props.wb.selectedSession();
-  const canFork = () => {
-    const current = session();
-    return (
-      !!current &&
-      current.backend === "pi" &&
-      current.source === "pi" &&
-      current.provider !== "imported" &&
-      !!current.filePath
-    );
-  };
   // 回复操作栏可换行，逐个留出按钮的位置，确保窄列测得的行高不变。
   const actionSlot = (render: () => JSX.Element) => (
     <If when={props.actionsReady()} else={<View style={{ width: SPACE.xl, height: SPACE.xl }} />}>
@@ -2003,7 +1998,7 @@ function AssistantTurnView(props: {
             <If when={turn().segments.some(segment => segment.kind === "text")}>
               {() => actionSlot(() => <ShareAction p={p} selection={props.selection} entry={turn()} index={turn().lastIndex} />)}
             </If>
-            <If when={canFork()}>
+            <If when={canForkTurn(props.wb)}>
               {() => actionSlot(() => (
                 <MessageAction
                   p={p}
@@ -2503,8 +2498,30 @@ function canParkRow(entry: TimelineEntry) {
   );
 }
 
+type RowSize = { width: number; height: number };
+// 只在当前时间线保留约四个双页窗口，避免用长篇正文作为常驻键。
+const ROW_SIZE_LIMIT = 384;
+const ROW_TEXT_LIMIT = 4096;
+
+// 只复用布局完全由正文和操作栏决定的行；历史重载后对象会换，同一 id 的正文也可能被改写。
+function rowMeasureKey(entry: TimelineEntry, wb: Workbench) {
+  if (entry.kind === "user") {
+    const { text, timestamp } = entry.message;
+    if (text && text.length <= ROW_TEXT_LIMIT) return `u:${timestamp ?? ""}:${text}`;
+  } else if (entry.kind === "assistant-turn" && !entry.errorMessage && entry.segments.length === 1) {
+    const segment = entry.segments[0];
+    if (segment.kind === "text" && !segment.live && segment.block.text.length <= ROW_TEXT_LIMIT) {
+      return `a:${entry.timestamp ?? ""}:${canForkTurn(wb)}:${entry.stopReason === "length"}:${segment.block.text}`;
+    }
+  }
+  return entry;
+}
+
 // 让命中行在布局完成后自行定位，同时登记轮次坐标供右侧会话刻度跳转与高亮。
 function TimelineRow(props: {
+  sizes: Map<string, RowSize>;
+  measureKey: string | TimelineEntry | undefined;
+  columnWidth: number;
   active: boolean;
   parkable: boolean;
   band: { top: number; bottom: number } | null;
@@ -2517,7 +2534,20 @@ function TimelineRow(props: {
   children: (actionsReady: () => boolean) => JSX.Element;
 }) {
   const bounds = signal<{ y: number; width: number; height: number } | null>(null);
-  const measuredWidth = signal(0);
+  const measured = linkedSignal<RowSize | undefined>(() => {
+    const sizes = props.sizes;
+    const key = props.measureKey;
+    return typeof key === "string" ? sizes.get(key) : undefined;
+  });
+  const measureBody = (size: RowSize) => {
+    if (size.width <= 0 || size.height <= 0) return;
+    measured.set(size);
+    const key = props.measureKey;
+    if (typeof key !== "string") return;
+    const sizes = props.sizes;
+    sizes.set(key, size);
+    if (sizes.size > ROW_SIZE_LIMIT) sizes.delete(sizes.keys().next().value!);
+  };
   // 离屏行仍要实测正文；等坐标落在预渲染区内才创建按钮、图标和提示。
   const actionsReady = computed(() => {
     if (!props.parkable || props.active) return true;
@@ -2525,9 +2555,11 @@ function TimelineRow(props: {
     const rect = bounds();
     return !!rect && (!band || (rect.y + rect.height >= band.top && rect.y <= band.bottom));
   });
-  const parked = computed(() => {
-    const rect = bounds();
-    return !!rect && rect.height > 0 && rect.width === measuredWidth() && !actionsReady();
+  // 历史加载时刻度暂时隐藏，不能沿用空列表的列宽；外层完成布局后按真实行宽复核。
+  const parkedHeight = computed(() => {
+    if (actionsReady()) return 0;
+    const size = measured();
+    return size && size.width === (bounds()?.width ?? props.columnWidth) ? size.height : 0;
   });
   let row: ViewRef | undefined;
   let lastY: number | undefined;
@@ -2568,9 +2600,9 @@ function TimelineRow(props: {
         }
       }}
     >
-      <If when={!parked()} else={<View style={{ height: bounds()?.height }} />}>
+      <If when={!parkedHeight()} else={<View style={{ height: parkedHeight() }} />}>
         {() => (
-          <View onLayout={(e) => measuredWidth.set(e.bounds.size.width)}>
+          <View onLayout={(e) => measureBody(e.bounds.size)}>
             {props.children(actionsReady)}
           </View>
         )}
@@ -3218,6 +3250,11 @@ export function Timeline(props: {
   const viewportHeight = signal(0);
   const containerHeight = signal(0);
   const viewportWidth = signal(0);
+  const rowSizes = computed(() => {
+    void fontScale();
+    void pixelRatio();
+    return new Map<string, RowSize>();
+  });
   const listTopOffset = signal(30);
   const layoutTick = signal(0);
   const scrollReady = signal(0);
@@ -3336,6 +3373,7 @@ export function Timeline(props: {
   const contentPaddingRight = computed(() =>
     computeTimelinePaddingRight(viewportWidth(), turns().length > 0, LAYOUT.contentMax, LAYOUT.gutter),
   );
+  const columnWidth = computed(() => Math.min(LAYOUT.contentMax, viewportWidth() - LAYOUT.gutter - contentPaddingRight()));
   const liveActivity = computed(() =>
     props.readOnly || wb.chat.compacting()
       ? null
@@ -3879,13 +3917,19 @@ export function Timeline(props: {
                       if (current.kind === "assistant-turn") return current.ids.includes(active);
                       return current.id === active;
                     };
-                    const parkable = computed(() => canParkRow(entry()));
+                    const eligible = computed(() => canParkRow(entry()));
+                    const parkable = computed(() => longWindow() && eligible() &&
+                      entry().renderKey !== pinnedSend()?.key &&
+                      !(entry().kind === "assistant-turn" && entryIndex() === shownEntries().length - 1));
+                    const measureKey = computed(() => parkable() && !isMatch() ? rowMeasureKey(entry(), wb) : undefined);
                     return (
                       <TimelineRow
                         active={isMatch()}
                         band={renderBand()}
-                        parkable={longWindow() && parkable() && entry().renderKey !== pinnedSend()?.key &&
-                          !(entry().kind === "assistant-turn" && entryIndex() === shownEntries().length - 1)}
+                        parkable={parkable()}
+                        columnWidth={columnWidth()}
+                        sizes={rowSizes()}
+                        measureKey={measureKey()}
                         anchorId={entry().id}
                         anchorKey={entry().kind === "user" ? entry().renderKey : undefined}
                         onRegisterRef={registerRowRef}
