@@ -2304,7 +2304,7 @@ const api: PideckApi = {
         finishing: paused && fixtureComputer.running, running: false };
       if (!paused && operation && point) {
         fixtureComputer = { ...fixtureComputer, operation: null, operationTarget: null, point: null, progress: null,
-          recent: [{ id: "click", title: operation, target: operationTarget, point, outcome: "已完成" }] };
+          recent: [{ id: "click", title: operation, target: operationTarget, point, outcome: "已发出" }] };
       }
       return { ok: true };
     }
@@ -2320,7 +2320,7 @@ const api: PideckApi = {
           const target = "记事本 · 发布清单.txt";
           fixtureComputer = { enabled: true, hotkey: true, pauseId: fixtureComputer.pauseId, running: true, operation: "向下滚动", operationTarget: target,
             progress: "正在等待应用响应", scroll: { target, window: 7, remaining: 1, step: "向下滚动 96 逻辑点" },
-            recent: [{ id: command.id, title: "向下滚动", target, outcome: "已完成" }] };
+            recent: [{ id: command.id, title: "向下滚动", target, outcome: "已发出" }] };
           return { ok: true };
         }
         if (tree) {
@@ -2337,7 +2337,15 @@ const api: PideckApi = {
           return { ok: true };
         }
         if (command.action === "allow") {
-          fixtureComputer = { enabled: true, hotkey: true, pauseId: fixtureComputer.pauseId, running: true,
+          const { target, title } = fixtureComputer.pending;
+          let recent: ComputerState["recent"];
+          if (title === "在记事本中输入文本") {
+            recent = fixtureComputerPolicy.autoRead && !fixtureComputerPolicy.rules["notepad.exe"] ? [
+              { id: "verify", title: "读取控件和文本", target, outcome: "自动读取" },
+              { id: command.id, title, target, outcome: "读回不同", hint: "文字与输入不符，请核对，不要重复输入。" },
+            ] : [{ id: command.id, title, target, outcome: "待核对", hint: "暂时无法确认输入内容，请先核对，不要重复输入。" }];
+          }
+          fixtureComputer = { enabled: true, hotkey: true, recent, pauseId: fixtureComputer.pauseId, running: true,
             ...(fixtureComputer.point ? { point: fixtureComputer.point, operation: fixtureComputer.pending.title,
               operationTarget: fixtureComputer.pending.target, progress: "正在等待应用响应" } : { previewId: `window-${command.id}` }) };
           return { ok: true };

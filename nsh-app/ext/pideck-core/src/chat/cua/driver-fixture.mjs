@@ -49,7 +49,7 @@ for await (const chunk of process.stdin) {
       fieldValue = command.text + ' (normalized)';
       frame(3, id, { did: 'replaced', arrived: 'changed', element: { value: 'Private echo' } });
     } else if (command.do === 'key') {
-      frame(3, id, { did: 'sent End', focus: { value: 'Private echo' }, surroundings: { front: 'Private echo' } });
+      frame(3, id, { did: 'sent End', slow: true, focus: { value: 'Private echo' }, surroundings: { front: 'Private echo' } });
     } else if (command.do === 'click') {
       frame(4, id, { code: 'unsupported', message: 'Private echo', element: { label: 'Private echo' } });
     } else if (command.do === 'tree') {

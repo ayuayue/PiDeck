@@ -1,5 +1,12 @@
 export const desktopMessages: Record<string, string> = {
   // Computer use
+  "读回一致": "Text matches",
+  "读回不同": "Text differs",
+  "待核对": "Unverified",
+  "已发出": "Sent",
+  "文字与输入不符，请核对，不要重复输入。": "The text differs. Check the field. Do not retype.",
+  "暂时无法确认输入内容，请先核对，不要重复输入。": "Input unconfirmed. Check the field. Do not retype.",
+  "应用响应较慢，请等待并核对结果，不要重复操作。": "The app is slow to respond. Wait and check the result. Do not repeat the action.",
   "暂停电脑操作": "Pause computer use",
   "继续电脑操作": "Resume computer use",
   "电脑操作已暂停": "Computer use paused",

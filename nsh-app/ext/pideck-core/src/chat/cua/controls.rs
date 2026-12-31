@@ -16,6 +16,7 @@ struct Control {
     raw: String,
     role: Value,
     label: Value,
+    at: Value,
     digest: [u8; 32],
 }
 
@@ -38,6 +39,7 @@ impl Snapshot {
                     raw: raw.into(),
                     role: element["role"].clone(),
                     label: element["label"].clone(),
+                    at: element["at"].clone(),
                     digest: fingerprint(element),
                 },
             );
@@ -52,10 +54,49 @@ pub(super) struct Check {
     digest: [u8; 32],
 }
 
+// Compare only the very next authorized read. Appending text has no known final value.
+pub(super) struct Replacement {
+    raw: String,
+    field: [u8; 32],
+    expected: [u8; 32],
+}
+
+impl Replacement {
+    pub(super) fn compare(&self, query: &Value, tree: &Value) -> Option<bool> {
+        if tree["window"]["window"] != query["window"] {
+            return None;
+        }
+        let field = unique_control(tree, &json!(self.raw))?;
+        let signature = fingerprint(&json!([
+            query,
+            tree["window"]["title"],
+            field["role"],
+            field["label"],
+            field["at"]
+        ]));
+        if signature != self.field || !field["value"].is_string() {
+            return None;
+        }
+        Some(fingerprint(&field["value"]) == self.expected)
+    }
+}
+
+fn unique_control<'a>(tree: &'a Value, raw: &Value) -> Option<&'a Value> {
+    let mut matches = tree["elements"]
+        .as_array()?
+        .iter()
+        .filter(|e| &e["ref"] == raw);
+    let field = matches.next()?;
+    matches.next().is_none().then_some(field)
+}
+
 impl Action {
-    pub(super) fn bind_control(&mut self, snapshot: Option<&Snapshot>) -> Result<(), String> {
+    pub(super) fn bind_control(
+        &mut self,
+        snapshot: Option<&Snapshot>,
+    ) -> Result<Option<Replacement>, String> {
         let Some(alias) = self.command["ref"].as_str() else {
-            return Ok(());
+            return Ok(None);
         };
         let snapshot = snapshot
             .filter(|s| {
@@ -89,13 +130,79 @@ impl Action {
             query: snapshot.query.clone(),
             digest: control.digest,
         });
-        Ok(())
+        let replacement = self
+            .identity
+            .as_ref()
+            .filter(|w| {
+                self.command["do"] == "type"
+                    && self.command["replace"] == true
+                    && super::valid_caption(w)
+                    && control.role.is_string()
+                    && control
+                        .at
+                        .as_array()
+                        .is_some_and(|a| a.len() == 4 && a.iter().all(Value::is_number))
+            })
+            .map(|w| Replacement {
+                raw: control.raw.clone(),
+                field: fingerprint(&json!([
+                    snapshot.query,
+                    w["title"],
+                    control.role,
+                    control.label,
+                    control.at
+                ])),
+                expected: fingerprint(&self.command["text"]),
+            });
+        Ok(replacement)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_requires_the_same_query_window_and_unique_field() {
+        let query = json!({"do":"tree","app":"10","window":1});
+        let mut tree = json!({"window":{"window":1,"title":"Document"},"elements":[
+            {"ref":"e1","role":"TextField","label":"Name","at":[0,0,30,20],"value":"old"}
+        ]});
+        let mut sent = tree.clone();
+        let snapshot = Snapshot::capture(query.clone(), "7", &mut sent);
+        let bind = |replace| {
+            let mut action = Action {
+                command: json!({"do":"type","app":"10","window":1,"ref":"7:e1","text":"新值","replace":replace}),
+                prompt: json!({}),
+                identity: Some(json!({"title":"Document"})),
+                check: None,
+            };
+            action.bind_control(Some(&snapshot)).unwrap()
+        };
+        assert!(bind(false).is_none());
+        let check = bind(true).unwrap();
+        assert_eq!(check.compare(&query, &tree), Some(false));
+        tree["elements"][0]["value"] = json!("新值");
+        assert_eq!(check.compare(&query, &tree), Some(true));
+        for key in ["app", "window", "role"] {
+            let mut other = query.clone();
+            other[key] = json!("other");
+            assert_eq!(check.compare(&other, &tree), None);
+        }
+        for key in ["ref", "label", "role", "at", "value"] {
+            let mut other = tree.clone();
+            other["elements"][0][key] = Value::Null;
+            assert_eq!(check.compare(&query, &other), None);
+        }
+        for key in ["title", "window"] {
+            let mut other = tree.clone();
+            other["window"][key] = Value::Null;
+            assert_eq!(check.compare(&query, &other), None);
+        }
+        let fields = tree["elements"].as_array_mut().unwrap();
+        fields.push(fields[0].clone());
+        assert_eq!(check.compare(&query, &tree), None);
+    }
 
     #[test]
     fn refs_are_bound_to_the_read_and_only_match_one_unchanged_control() {
@@ -162,16 +269,7 @@ impl Check {
         if tree["window"]["window"] != command["window"] || &tree["window"]["title"] != title {
             return Err(CHANGED.into());
         }
-        let mut candidates = tree["elements"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|e| e["ref"] == command["ref"]);
-        if candidates
-            .next()
-            .is_none_or(|e| fingerprint(e) != self.digest)
-            || candidates.next().is_some()
-        {
+        if unique_control(tree, &command["ref"]).is_none_or(|e| fingerprint(e) != self.digest) {
             return Err(CHANGED.into());
         }
         Ok(())

@@ -101,6 +101,7 @@ pub(super) struct Session {
     driver: Option<Driver>,
     apps: Value,
     controls: Option<controls::Snapshot>,
+    replacement: Option<controls::Replacement>,
     preview: Option<(String, String)>,
     hotkey: bool,
     overlay: Option<overlay::Lease>,
@@ -118,7 +119,7 @@ impl Session {
         self.enabled && self.epoch != EMERGENCY_EPOCH.load(Ordering::Acquire)
     }
 
-    fn record(&mut self, job: &Job, outcome: &str, hint: Option<&String>) {
+    fn record(&mut self, job: &Job, outcome: &str, hint: Option<&str>) {
         // Only explicit local metadata, never typed text, key values, control contents or images.
         self.recent
             .push_front(json!({"id":job.id, "title":job.prompt["title"],
@@ -204,6 +205,7 @@ impl Session {
         self.job = None;
         self.apps = Value::Null;
         self.controls = None;
+        self.replacement = None;
         self.driver = None;
     }
 
@@ -686,7 +688,7 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
 fn run(
     driver: &mut Option<Driver>,
     dir: &Path,
-    action: Action,
+    action: &Action,
     policy: &Policy,
     started: Instant,
     checkpoint: &dyn Fn(Option<u64>) -> Result<Option<u64>, String>,
@@ -851,7 +853,7 @@ pub(super) fn handle(
             return Err("请等待上一项电脑操作结束".into());
         }
         let mut action = prepare(&request, &session.apps)?;
-        action.bind_control(session.controls.as_ref())?;
+        let replacement = action.bind_control(session.controls.as_ref())?;
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
         let (automatic, read_target, scroll_step) = session.authorize(&action)?;
         action.prompt["canAllowScroll"] = json!(scroll_step.is_some());
@@ -889,13 +891,15 @@ pub(super) fn handle(
         });
         Ok((
             action,
+            replacement,
+            session.replacement.take(),
             session.driver.take(),
             session.epoch,
             session.policy.clone(),
         ))
     })();
     drop(shared);
-    let (action, mut driver, emergency_epoch, policy) = match setup {
+    let (action, replacement, previous, mut driver, emergency_epoch, policy) = match setup {
         Ok(pair) => pair,
         Err(error) => {
             reply(pipe, &id, json!({"error":error}).to_string());
@@ -909,8 +913,9 @@ pub(super) fn handle(
             cancelled.load(Ordering::Acquire)
                 || EMERGENCY_EPOCH.load(Ordering::Acquire) != emergency_epoch
         };
-        let apps = action.command["do"] == "apps";
-        let query = (action.command["do"] == "tree").then(|| action.command.clone());
+        let verb = action.command["do"].as_str().unwrap_or_default();
+        let apps = verb == "apps";
+        let query = (verb == "tree").then(|| action.command.clone());
         let started = Instant::now();
         let checkpoint = |dispatch: Option<u64>| {
             let mut shared = state.lock().unwrap();
@@ -936,7 +941,7 @@ pub(super) fn handle(
             Ok(true) => run(
                 &mut driver,
                 &dir,
-                action,
+                &action,
                 &policy,
                 started,
                 &checkpoint,
@@ -966,6 +971,8 @@ pub(super) fn handle(
                 Ok((visible, None))
             });
         }
+        // Compare raw refs before the new snapshot replaces them with scoped aliases.
+        let readback = previous.and_then(|p| p.compare(query.as_ref()?, &result.as_ref().ok()?.0));
         let controls = match (query, &mut result) {
             (Some(query), Ok((tree, _))) => Some(controls::Snapshot::capture(query, &token, tree)),
             _ => None,
@@ -977,6 +984,22 @@ pub(super) fn handle(
             .filter(|s| !s.expired() && s.job.as_ref().is_some_and(|j| j.id == token));
         let response = if let Some(session) = session {
             let job = session.job.take().unwrap();
+            if let (Some(matches), Some(input)) = (readback, session.recent.front_mut()) {
+                input["outcome"] = json!(if matches {
+                    "读回一致"
+                } else {
+                    "读回不同"
+                });
+                input["hint"] = if matches {
+                    Value::Null
+                } else {
+                    json!("文字与输入不符，请核对，不要重复输入。")
+                };
+            }
+            let receipt = result.as_ref().ok().map(|r| &r.0).unwrap_or(&Value::Null);
+            if verb == "type" && receipt["did"] == "replaced" {
+                session.replacement = replacement;
+            }
             let outcome = match decision {
                 Ok(false) => "已拒绝",
                 Err(mpsc::RecvTimeoutError::Timeout) => "已超时",
@@ -984,19 +1007,32 @@ pub(super) fn handle(
                 Ok(true) if result.is_err() => "失败",
                 Ok(true) if job.automatic && job.scroll_step.is_some() => "自动滚动",
                 Ok(true) if job.automatic => "自动读取",
+                Ok(true) if verb == "type" && receipt["arrived"] != "yes" => "待核对",
+                Ok(true) if matches!(verb, "click" | "key" | "press" | "scroll") => "已发出",
                 Ok(true) => "已完成",
             };
-            let hint = result.as_ref().err().filter(|e| {
-                e.starts_with("电脑操作驱动")
-                    || matches!(
-                        e.as_str(),
-                        controls::CHANGED
-                            | "电脑操作等待超时，请重新发起任务"
-                            | "目标窗口已变化，请重新获取应用列表"
-                            | "其他会话正在操作电脑，请稍后重试"
-                            | "无法确认驱动结果，请先核对窗口，不要重复操作"
-                    )
-            });
+            let hint = result
+                .as_ref()
+                .err()
+                .filter(|e| {
+                    e.starts_with("电脑操作驱动")
+                        || matches!(
+                            e.as_str(),
+                            controls::CHANGED
+                                | "电脑操作等待超时，请重新发起任务"
+                                | "目标窗口已变化，请重新获取应用列表"
+                                | "其他会话正在操作电脑，请稍后重试"
+                                | "无法确认驱动结果，请先核对窗口，不要重复操作"
+                        )
+                })
+                .map(String::as_str)
+                .or(match outcome {
+                    "待核对" => Some("暂时无法确认输入内容，请先核对，不要重复输入。"),
+                    "已发出" if receipt["slow"] == true => {
+                        Some("应用响应较慢，请等待并核对结果，不要重复操作。")
+                    }
+                    _ => None,
+                });
             session.record(&job, outcome, hint);
             // Keep the final step revocable until the driver has returned.
             if session.browse_remaining == Some(0) {

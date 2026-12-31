@@ -119,7 +119,7 @@ fn pi_approval_and_image_roundtrip() {
             if decision == "allow" {
                 assert_eq!(state["recent"][0]["outcome"], "自动滚动");
                 assert_eq!(state["recent"][1]["outcome"], "自动滚动");
-                assert_eq!(state["recent"][2]["outcome"], "已完成");
+                assert_eq!(state["recent"][2]["outcome"], "已发出");
             }
         } else {
             assert!(control("allowScroll", &request["id"]).is_err());
@@ -200,6 +200,10 @@ fn pi_approval_and_image_roundtrip() {
         assert!(pending["title"].as_str().unwrap().contains(title));
         if title == "向下滚动" {
             assert_eq!(state["recent"][0]["outcome"], "自动读取");
+            let input = &state["recent"][1];
+            assert_eq!(input["outcome"], "读回不同");
+            assert!(input["hint"].as_str().unwrap().contains("不要重复输入"));
+            assert!(!state["recent"].to_string().contains("Test"));
         }
         if title == "发送按键" {
             assert!(state["scroll"].is_null());
@@ -209,7 +213,7 @@ fn pi_approval_and_image_roundtrip() {
                 "自动读取",
                 "自动滚动",
                 "自动读取",
-                "已完成",
+                "已发出",
             ]
             .iter()
             .enumerate()
@@ -221,6 +225,13 @@ fn pi_approval_and_image_roundtrip() {
     }
     let failed = wait(false);
     assert_eq!(failed["recent"][0]["outcome"], "失败");
+    assert_eq!(failed["recent"][1]["outcome"], "已发出");
+    assert!(
+        failed["recent"][1]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("不要重复操作")
+    );
     assert_eq!(failed["recent"][0]["point"], json!({"x":1,"y":2}));
     assert!(!failed.to_string().contains("Private echo"));
 

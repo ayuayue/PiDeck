@@ -36,7 +36,7 @@ import {
 } from "./ComposerPickers";
 import { GoalBanner } from "./GoalPanel";
 import { ComposerUsage } from "./ComposerUsage";
-import { computerActive, ComputerPanel } from "./ComputerUse";
+import { computerActive, computerOutcomeColor, ComputerPanel } from "./ComputerUse";
 import type { Palette } from "./theme";
 import { CONTROL, GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, TABULAR_NUMS, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
@@ -1540,7 +1540,7 @@ export function Composer(props: {
                   paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control, ...EASE_OUT }}
                 hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
                 <Icon icon={Monitor} size={12} style={{ color: p.graphite }} />
-                <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.micro, color: lastStep()?.outcome === "失败" ? p.danger : p.slate }}>
+                <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.micro, color: computerOutcomeColor(lastStep()?.outcome, p) }}>
                   {tr(lastStep()?.outcome ?? "")}
                 </Text>
               </View>

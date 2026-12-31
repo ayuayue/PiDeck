@@ -265,6 +265,12 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
   );
 }
 
+export function computerOutcomeColor(outcome: string | undefined, p: Palette) {
+  if (outcome === "失败") return p.danger;
+  if (outcome === "待核对" || outcome === "读回不同") return p.warning;
+  return p.graphite;
+}
+
 export function computerActive(wb: Workbench) {
   const state = wb.chat.computer();
   return !!(state?.paused || state?.running || state?.pending || state?.grant || state?.scroll ||
@@ -509,7 +515,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                         <Text style={{ ...body, flex: 1, minWidth: 0, numberOfLines: docked ? 2 : 1 }}>
                           {tr(step().title)}{!docked && step().target ? ` · ${step().target}` : ""}
                         </Text>
-                        <Text style={{ ...caption, color: step().outcome === "失败" ? p.danger : p.graphite }}>{tr(step().outcome)}</Text>
+                        <Text style={{ ...caption, color: computerOutcomeColor(step().outcome, p) }}>{tr(step().outcome)}</Text>
                       </View>
                       <If when={docked && !!step().target}>{() => <Text style={caption}>{step().target}</Text>}</If>
                       <If when={!!step().point}>{() => <Text style={caption}>{clickPoint(step().point)}</Text>}</If>
