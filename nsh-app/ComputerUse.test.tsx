@@ -75,6 +75,22 @@ e2eTest("通用设置确认一次，停止本轮不影响新会话，全局关�
   await d.waitNoLabel("仅允许一次");
 }, { width: 1040, height: 640 });
 
+e2eTest("电脑操作等待加载可停止，发现新窗口先核对目标", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await enableComputer(d, true);
+  await d.app.type("id:composer-input", "等待记事本加载");
+  await d.tap("发送消息");
+  await d.waitText("正在等待应用加载控件");
+  await d.tap("停止本轮");
+  await d.waitLabel("输入消息后可发送");
+  await d.app.type("id:composer-input", "检查记事本弹窗");
+  await d.tap("发送消息");
+  await d.waitText("应用出现新窗口，未执行操作。请重新列出窗口并确认目标。");
+  d.expectText("失败");
+  await d.waitNoLabel("仅允许一次");
+}, { width: 1040, height: 640 });
+
 e2eTest("首次开启自动浏览，修改全局权限立即撤销待审批的输入", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");

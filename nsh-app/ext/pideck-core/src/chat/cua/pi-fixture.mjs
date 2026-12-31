@@ -13,7 +13,11 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['apps'], read, scroll, ['tree', { window: 8 }], ['scroll', { window: 8, dy: -48 }], read, scroll, read, scroll, null,
   ['apps'], null, ['apps'], null,
   ['apps'], read, scroll, scroll, ['apps'], scroll, scroll, ['screenshot', { window: 7 }], null,
-  ['apps'], ['tree', { window: 10 }], null];
+  ['apps'], ['tree', { window: 10 }], null,
+  ['apps'], ['key', { window: 7, key: 'Home' }], read,
+  ['key', { window: 7, key: 'PageDown' }], read,
+  ['key', { window: 7, key: 'Enter' }], scroll, ['apps'], null,
+  ['apps'], ['key', { window: 7, key: 'Home' }], read, null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -21,8 +25,9 @@ const server = createServer(async (req, res) => {
   const { messages, tools = [] } = JSON.parse(data);
   const call = calls[report.length];
   const latest = JSON.stringify(messages.slice(-2));
-  const control = calls[report.length - 1]?.[0] === 'tree' && !latest.includes('操作已停止')
-    ? JSON.parse(messages.at(-1).content).elements[0] : undefined;
+  const elements = calls[report.length - 1]?.[0] === 'tree' && !latest.includes('操作已停止')
+    ? JSON.parse(messages.at(-1).content).elements : undefined;
+  const control = elements?.[0];
   if (['type', 'press'].includes(call?.[0])) call[1].ref = control.ref;
   const description = verb => tools.find(tool => tool.function.name === 'cua_' + verb)?.function.description ?? '';
   report.push({
@@ -30,6 +35,9 @@ const server = createServer(async (req, res) => {
     verified: messages.at(-1).content?.includes('Test (normalized)') === true,
     y: control?.at[1],
     stale: latest.includes('控件已变化'),
+    popup: latest.includes('出现新窗口') && !latest.includes('Confirm'),
+    refreshed: latest.includes('Confirm'),
+    empty: elements?.length === 0,
     active: tools.filter(tool => tool.function.name.startsWith('cua_')).length,
     listed: latest.includes('Fixture'),
     restricted: latest.includes('Restricted') && !latest.includes('Hidden caption') && !latest.includes('Blocked') && !latest.includes('block.exe'),

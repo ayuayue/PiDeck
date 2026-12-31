@@ -2,6 +2,7 @@
 use super::{Engine, SharedState, cua_driver::Driver, resolve_target};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::ChildStdin;
 use std::sync::{
@@ -45,6 +46,8 @@ fn retire_expired() {
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static EMERGENCY_EPOCH: AtomicU64 = AtomicU64::new(0);
 static DESKTOP: Mutex<()> = Mutex::new(());
+const NEW_WINDOW: &str = "应用出现新窗口，未执行操作。请重新列出窗口并确认目标。";
+const WINDOW_CHANGED: &str = "目标窗口已变化，请重新获取应用列表";
 
 #[derive(Clone, PartialEq, Debug)]
 struct ScrollStep {
@@ -100,6 +103,7 @@ pub(super) struct Session {
     job: Option<Job>,
     driver: Option<Driver>,
     apps: Value,
+    slow_window: Option<u64>,
     controls: Option<controls::Snapshot>,
     replacement: Option<controls::Replacement>,
     preview: Option<(String, String)>,
@@ -195,17 +199,22 @@ impl Session {
         granted_read
     }
 
+    fn clear_targets(&mut self) {
+        self.grant.clear();
+        self.browse_remaining = None;
+        self.scroll = None;
+        self.apps = Value::Null;
+        self.controls = None;
+        self.replacement = None;
+        self.slow_window = None;
+    }
+
     pub(super) fn stop(&mut self) {
         self.local_turn = false;
         self.paused = false;
         self.overlay = None;
-        self.grant.clear();
-        self.browse_remaining = None;
-        self.scroll = None;
         self.job = None;
-        self.apps = Value::Null;
-        self.controls = None;
-        self.replacement = None;
+        self.clear_targets();
         self.driver = None;
     }
 
@@ -421,21 +430,25 @@ fn window_option(identity: &Value) -> Value {
     json!({"window":identity["window"], "title":identity["title"]})
 }
 
-// The approved apps snapshot is immutable while a job is pending. Never accept an
-// identity from the UI, or extend the selection to windows discovered later.
-fn siblings(current: &Value, apps: &Value) -> Vec<Value> {
-    let Some(app) = apps["apps"].as_array().and_then(|list| {
-        list.iter().find(|a| {
+fn process_windows<'a>(current: &'a Value, apps: &'a Value) -> impl Iterator<Item = &'a Value> {
+    apps["apps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(move |a| {
             eligible(a)
                 && ["pid", "app", "bundle"]
                     .iter()
                     .all(|key| a[key] == current[key])
         })
-    }) else {
-        return Vec::new();
-    };
+        .flat_map(|app| app["windows"].as_array().into_iter().flatten())
+}
+
+// The approved apps snapshot is immutable while a job is pending. Never accept an
+// identity from the UI, or extend the selection to windows discovered later.
+fn siblings(current: &Value, apps: &Value) -> Vec<Value> {
     let mut options = Vec::new();
-    for w in app["windows"].as_array().into_iter().flatten() {
+    for w in process_windows(current, apps) {
         let Some(id) = w["window"]
             .as_u64()
             .filter(|&id| id > 0 && id <= 9_007_199_254_740_991)
@@ -481,7 +494,10 @@ fn valid_caption(identity: &Value) -> bool {
         .is_some_and(|title| !title.trim().is_empty() && title.encode_utf16().count() < 511)
 }
 
+#[derive(Default)]
 struct Action {
+    known_windows: HashSet<u64>,
+    wait_for_controls: bool,
     command: Value,
     prompt: Value,
     identity: Option<Value>,
@@ -489,6 +505,23 @@ struct Action {
 }
 
 impl Action {
+    fn verify_window(&self, identity: &Value, apps: &Value, policy: &Policy) -> Result<(), String> {
+        if policy.rule(identity) == Some(Rule::Block)
+            || target(apps, self.command["window"].as_u64().unwrap()).as_ref() != Some(identity)
+        {
+            return Err(WINDOW_CHANGED.into());
+        }
+        // A modal can leave its parent unchanged. Compare all handles, including untitled
+        // windows and those outside the approval picker's 32-item limit. Reveal no new IDs.
+        if process_windows(identity, apps)
+            .filter_map(|w| w["window"].as_u64())
+            .any(|id| id != 0 && !self.known_windows.contains(&id))
+        {
+            return Err(NEW_WINDOW.into());
+        }
+        Ok(())
+    }
+
     fn highlight(&self) -> Option<overlay::Target> {
         let identity = self.identity.as_ref().filter(|w| valid_caption(w))?;
         let title = identity["title"].as_str()?;
@@ -677,11 +710,17 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
     let prompt = json!({"title":title, "level":level, "detail":detail, "target":identity.as_ref().map(window_label),
         "point":(verb=="click").then(|| json!({"x":command["x"],"y":command["y"]})),
         "disturb":command["mayDisturb"]==true || verb=="click"});
+    let known_windows = identity
+        .iter()
+        .flat_map(|w| process_windows(w, apps))
+        .filter_map(|w| w["window"].as_u64())
+        .collect();
     Ok(Action {
         command,
         prompt,
         identity,
-        check: None,
+        known_windows,
+        ..Action::default()
     })
 }
 
@@ -696,6 +735,8 @@ fn run(
     progress: &dyn Fn(String),
 ) -> Result<(Value, Option<Vec<u8>>), String> {
     let mut waited = Duration::ZERO;
+    let mut retries = [250, 500].into_iter();
+    let mut first_read = None;
     loop {
         // Leave room for the last 45 s driver call before pi's 310 s RPC timeout.
         if started.elapsed() >= Duration::from_secs(255) || waited >= Duration::from_secs(90) {
@@ -728,12 +769,7 @@ fn run(
         if let Some(identity) = &action.identity {
             progress("正在核对窗口身份和标题".into());
             let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
-            if policy.rule(identity) == Some(Rule::Block)
-                || target(&apps, action.command["window"].as_u64().unwrap()).as_ref()
-                    != Some(identity)
-            {
-                return Err("目标窗口已变化，请重新获取应用列表".into());
-            }
+            action.verify_window(identity, &apps, policy)?;
             if let Some(check) = &action.check {
                 if checkpoint(None)? != Some(revision) {
                     continue;
@@ -748,7 +784,28 @@ fn run(
         if checkpoint(Some(revision))? != Some(revision) {
             continue;
         }
+        let since = first_read.get_or_insert_with(Instant::now);
         let (result, bytes) = driver.call(&action.command, stopped)?;
+        if action.command["do"] == "tree"
+            && let Some(identity) = &action.identity
+        {
+            if result["window"]["window"] != identity["window"]
+                || result["window"]["title"] != identity["title"]
+            {
+                return Err(WINDOW_CHANGED.into());
+            }
+            // Only a repeat-authorized read can wait for loading. Never replay an action.
+            if action.wait_for_controls
+                && result["elements"].as_array().is_some_and(Vec::is_empty)
+                && let Some(delay) = retries.next()
+                && since.elapsed() + Duration::from_millis(delay) <= Duration::from_secs(2)
+            {
+                drop(_guard);
+                progress("正在等待应用加载控件".into());
+                std::thread::sleep(Duration::from_millis(delay));
+                continue;
+            }
+        }
         return model_reply(
             action.command["do"].as_str().unwrap_or_default(),
             result,
@@ -856,6 +913,11 @@ pub(super) fn handle(
         let replacement = action.bind_control(session.controls.as_ref())?;
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
         let (automatic, read_target, scroll_step) = session.authorize(&action)?;
+        action.wait_for_controls = automatic
+            && read_target.is_some()
+            && session
+                .slow_window
+                .is_some_and(|id| action.command["window"] == id);
         action.prompt["canAllowScroll"] = json!(scroll_step.is_some());
         if !automatic && let Some(current) = &read_target {
             action.prompt["otherWindows"] = json!(
@@ -947,14 +1009,11 @@ pub(super) fn handle(
                 &checkpoint,
                 &stopped,
                 &|message| {
-                    if let Some(job) = state
-                        .lock()
-                        .unwrap()
-                        .computer
-                        .as_mut()
-                        .and_then(|s| s.job.as_mut())
-                        .filter(|j| j.id == token)
+                    if let Some(session) = state.lock().unwrap().computer.as_mut()
+                        && let Some(job) = session.job.as_mut().filter(|j| j.id == token)
                     {
+                        // Progress outside dispatch also covers the gap between two reads.
+                        session.dispatched = false;
                         job.progress = (!message.is_empty()).then_some(message);
                     }
                 },
@@ -1020,7 +1079,8 @@ pub(super) fn handle(
                             e.as_str(),
                             controls::CHANGED
                                 | "电脑操作等待超时，请重新发起任务"
-                                | "目标窗口已变化，请重新获取应用列表"
+                                | WINDOW_CHANGED
+                                | NEW_WINDOW
                                 | "其他会话正在操作电脑，请稍后重试"
                                 | "无法确认驱动结果，请先核对窗口，不要重复操作"
                         )
@@ -1044,12 +1104,16 @@ pub(super) fn handle(
             match result {
                 Ok((value, bytes)) => {
                     if let Some(local_apps) = local_apps {
-                        session.grant.clear();
-                        session.browse_remaining = None;
-                        session.scroll = None;
+                        session.clear_targets();
                         session.apps = local_apps;
                     }
-                    if apps || controls.is_some() {
+                    session.slow_window =
+                        if matches!(verb, "press" | "key") && value["slow"] == true {
+                            action.command["window"].as_u64()
+                        } else {
+                            None
+                        };
+                    if controls.is_some() {
                         session.controls = controls;
                     }
                     session.driver = driver;
@@ -1060,7 +1124,13 @@ pub(super) fn handle(
                     json!({"result":value, "png":png})
                 }
                 Err(error) => {
-                    session.stop();
+                    if matches!(error.as_str(), NEW_WINDOW | WINDOW_CHANGED) {
+                        // No action was sent. Require a fresh apps request; do not transfer grants.
+                        session.clear_targets();
+                        session.driver = driver;
+                    } else {
+                        session.stop();
+                    }
                     json!({"error":error})
                 }
             }
@@ -1104,6 +1174,29 @@ mod tests {
             (tree, None)
         );
         assert!(model_reply("screenshot", json!({}), None).is_err());
+    }
+
+    #[test]
+    fn new_windows_are_scoped_to_the_process_not_the_picker() {
+        let windows: Vec<_> = (1..=35)
+            .map(|id| json!({"window":id,"title":"Doc"}))
+            .collect();
+        let mut apps = json!({"apps":[
+            {"pid":999999999,"app":"Demo","bundle":"demo.exe","windows":windows},
+            {"pid":999999998,"app":"Demo","bundle":"demo.exe","windows":[]}
+        ]});
+        let request = json!({"verb":"click","args":{"window":1,"x":5,"y":5}});
+        let action = prepare(&request, &apps).unwrap();
+        let verify = |list: &Value| {
+            action.verify_window(action.identity.as_ref().unwrap(), list, &Policy::default())
+        };
+        apps["apps"][1]["windows"] = json!([{"window":42,"title":"Other"}]);
+        apps["apps"][0]["windows"].as_array_mut().unwrap().reverse();
+        verify(&apps).unwrap();
+        apps["apps"][0]["windows"][0] = json!({"window":36,"title":""});
+        assert_eq!(verify(&apps).unwrap_err(), NEW_WINDOW);
+        apps["apps"][0]["windows"][34]["title"] = json!("Changed");
+        assert_eq!(verify(&apps).unwrap_err(), WINDOW_CHANGED);
     }
 
     #[test]

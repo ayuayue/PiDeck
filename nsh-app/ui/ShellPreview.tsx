@@ -2423,11 +2423,19 @@ const api: PideckApi = {
     }
     fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: fixtureComputerEnabled };
     const rule = fixtureComputerPolicy.rules["notepad.exe"];
-    if (fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口"].includes(message)) {
+    if (fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口", "检查记事本弹窗", "等待记事本加载"].includes(message)) {
       const id = `computer-${chatEvents.length}`;
       const read = message === "检查记事本窗口";
-      if (!rule && fixtureComputerPolicy.autoRead && (read || message === "向下滚动记事本")) {
-        fixtureComputer.recent = [{ id, title: read ? "读取控件和文本" : "向下滚动", target: "记事本 · 发布清单.txt",
+      const target = "记事本 · 发布清单.txt";
+      const autoRead = !rule && fixtureComputerPolicy.autoRead;
+      if (autoRead && message === "检查记事本弹窗") {
+        fixtureComputer.recent = [{ id, title: "向下滚动", target, outcome: "失败",
+          hint: "应用出现新窗口，未执行操作。请重新列出窗口并确认目标。" }];
+      } else if (autoRead && message === "等待记事本加载") {
+        fixtureComputer = { ...fixtureComputer, running: true, operation: "读取控件和文本",
+          operationTarget: target, progress: "正在等待应用加载控件" };
+      } else if (autoRead && (read || message === "向下滚动记事本")) {
+        fixtureComputer.recent = [{ id, title: read ? "读取控件和文本" : "向下滚动", target,
           outcome: read ? "自动读取" : "自动滚动" }];
       } else if (message === "点击记事本窗口") {
         fixtureComputer.point = { x: 128, y: 64 };
@@ -2442,7 +2450,7 @@ const api: PideckApi = {
       } : { id, title: "在记事本中输入文本", level: "逐次确认", disturb: true,
         detail: "窗口：发布清单.txt · 记事本\n切换到该窗口，在光标处输入以下内容：\n\n发布前检查\n1. 核对版本号和变更记录\n2. 验证全新安装和旧版本升级\n3. 检查深色主题与窄窗口布局\n4. 确认回滚步骤并归档测试报告" };
       fixtureComputer.pauseId = chatEvents.length + 1;
-      if (fixtureComputer.pending) fixtureComputer.pending.target = "记事本 · 发布清单.txt";
+      if (fixtureComputer.pending) fixtureComputer.pending.target = target;
       liveState = { ...liveState, status: "streaming", streaming: true };
       chatEvents.push({ kind: "user_message", id, text: message });
       return { ok: true };

@@ -1,5 +1,8 @@
 export const desktopMessages: Record<string, string> = {
   // Computer use
+  "应用出现新窗口，未执行操作。请重新列出窗口并确认目标。": "A new window appeared in this app. No action was taken. List windows again and confirm the target.",
+  "目标窗口已变化，请重新获取应用列表": "The target window changed. Refresh the app list.",
+  "正在等待应用加载控件": "Waiting for the app to load controls",
   "读回一致": "Text matches",
   "读回不同": "Text differs",
   "待核对": "Unverified",

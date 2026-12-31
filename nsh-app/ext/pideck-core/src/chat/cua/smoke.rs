@@ -335,6 +335,33 @@ fn pi_approval_and_image_roundtrip() {
     assert!(control("allow", &ask["id"]).is_err());
     assert_eq!(wait(false)["enabled"], false);
 
+    global(true);
+    send("slow app, empty tree and late dialog");
+    for key in ["Home", "PageDown", "Enter"] {
+        let pending = wait(true)["pending"].clone();
+        assert!(pending["detail"].as_str().unwrap().contains(key));
+        control("allow", &pending["id"]).unwrap();
+    }
+    let state = wait(false);
+    assert_eq!(state["recent"][0]["title"], "读取应用列表和窗口标题");
+    assert_eq!(state["recent"][1]["outcome"], "失败");
+    assert!(
+        state["recent"][1]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("出现新窗口")
+    );
+    assert!(!state.to_string().contains("Confirm"));
+
+    save_policy(json!({"fixture.exe":"ask"}));
+    send("single read only");
+    for title in ["发送按键", "读取控件和文本"] {
+        let pending = wait(true)["pending"].clone();
+        assert_eq!(pending["title"], title);
+        control("allow", &pending["id"]).unwrap();
+    }
+    wait(false);
+
     // A persistence error must not leave tools or old approvals usable in memory.
     global(true);
     assert_eq!(other.snapshot(), json!({"enabled":false}));
@@ -352,7 +379,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 58];
+    let mut expected = [10; 71];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -361,6 +388,11 @@ fn pi_approval_and_image_roundtrip() {
         assert_eq!(report[i]["restricted"], true);
     }
     assert_eq!(report[57]["stopped"], true);
+    assert_eq!(report[61]["y"], 400);
+    assert_eq!(report[63]["empty"], true);
+    assert_eq!(report[65]["popup"], true);
+    assert_eq!(report[66]["refreshed"], true);
+    assert_eq!(report[70]["empty"], true);
     assert_eq!(report[5]["image"], image);
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
@@ -386,7 +418,11 @@ fn pi_approval_and_image_roundtrip() {
             "apps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n",
             "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
             // The interrupted validation is repeated; the tree itself runs only once.
-            "apps\napps\napps\ntree\napps\nscroll\napps\nscroll\napps\napps\nscroll\napps\nscroll\napps\n"
+            "apps\napps\napps\ntree\napps\nscroll\napps\nscroll\napps\napps\nscroll\napps\nscroll\napps\n",
+            "apps\napps\nkey\napps\ntree\napps\ntree\n",
+            "apps\nkey\napps\ntree\napps\ntree\napps\ntree\n",
+            "apps\nkey\napps\napps\n",
+            "apps\napps\nkey\napps\ntree\n"
         )
     );
 }

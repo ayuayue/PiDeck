@@ -17,6 +17,8 @@ let listings = 0;
 let reads = 0;
 let fieldValue = 'Private sample';
 let offset = 0;
+let loading = 0;
+let dialog = false;
 let buffer = Buffer.alloc(0);
 for await (const chunk of process.stdin) {
   buffer = Buffer.concat([buffer, chunk]);
@@ -35,6 +37,7 @@ for await (const chunk of process.stdin) {
       }
       frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', bundle: 'Fixture.EXE', windows: [
         { window: 7, title: 'Example' }, { window: 8, title: 'Notes' }, { window: 9, title: 'Other' },
+        ...(dialog ? [{ window: 12, title: 'Confirm' }] : []),
       ] }, { pid: 999999998, app: 'Restricted', bundle: 'ask.exe', windows: [{ window: 10, title: 'Hidden caption' }] },
         { pid: 999999997, app: 'Blocked', bundle: 'block.exe', windows: [{ window: 11, title: 'Blocked caption' }] }] });
     } else if (command.do === 'scroll') {
@@ -49,7 +52,10 @@ for await (const chunk of process.stdin) {
       fieldValue = command.text + ' (normalized)';
       frame(3, id, { did: 'replaced', arrived: 'changed', element: { value: 'Private echo' } });
     } else if (command.do === 'key') {
-      frame(3, id, { did: 'sent End', slow: true, focus: { value: 'Private echo' }, surroundings: { front: 'Private echo' } });
+      if (command.key === 'Home') loading = 1;
+      if (command.key === 'PageDown') loading = 3;
+      if (command.key === 'Enter') dialog = true;
+      frame(3, id, { did: 'sent ' + command.key, slow: true, focus: { value: 'Private echo' }, surroundings: { front: 'Private echo' } });
     } else if (command.do === 'click') {
       frame(4, id, { code: 'unsupported', message: 'Private echo', element: { label: 'Private echo' } });
     } else if (command.do === 'tree') {
@@ -58,8 +64,9 @@ for await (const chunk of process.stdin) {
       const filter = role === 'Button' ? { role } : {};
       assert.deepEqual(command, { do: 'tree', app: '999999999', window: command.window, ...filter });
       const label = role === 'Button' && ++reads === 2 ? 'Private echo' : 'Name';
-      frame(3, id, { window: { window: command.window, title: command.window === 7 ? 'Example' : 'Notes' },
-        elements: [{ role, ref: 'e1', label, value: fieldValue, at: [10, 400 - offset, 120, 32] }] });
+      const elements = loading ? [] : [{ role, ref: 'e1', label, value: fieldValue, at: [10, 400 - offset, 120, 32] }];
+      if (loading) loading--;
+      frame(3, id, { window: { window: command.window, title: command.window === 7 ? 'Example' : 'Notes' }, elements });
     } else {
       assert.deepEqual(command, { do: 'screenshot', app: '999999999', window: 7, size: 960 });
       frame(5, id, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));

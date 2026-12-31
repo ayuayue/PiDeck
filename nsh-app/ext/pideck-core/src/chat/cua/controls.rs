@@ -175,7 +175,7 @@ mod tests {
                 command: json!({"do":"type","app":"10","window":1,"ref":"7:e1","text":"新值","replace":replace}),
                 prompt: json!({}),
                 identity: Some(json!({"title":"Document"})),
-                check: None,
+                ..Action::default()
             };
             action.bind_control(Some(&snapshot)).unwrap()
         };
@@ -217,8 +217,7 @@ mod tests {
             let mut action = Action {
                 command: args,
                 prompt: json!({}),
-                identity: None,
-                check: None,
+                ..Action::default()
             };
             action.bind_control(Some(&snapshot))?;
             Ok::<_, String>(action)
