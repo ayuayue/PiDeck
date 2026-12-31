@@ -157,16 +157,37 @@ fn pi_approval_and_image_roundtrip() {
 
     control("enable", &Value::Null).unwrap();
     send("check private replies");
-    for title in [
-        "读取应用列表",
-        "读取控件",
-        "替换控件内容",
-        "发送按键",
-        "点击坐标",
+    for (title, decision) in [
+        ("读取应用列表", "allow"),
+        ("读取控件", "allowTree"),
+        ("替换控件内容", "allow"),
+        ("向下滚动", "allowScroll"),
+        ("发送按键", "allow"),
+        ("点击坐标", "allow"),
     ] {
-        let pending = wait(true)["pending"].clone();
+        let state = wait(true);
+        let pending = &state["pending"];
         assert!(pending["title"].as_str().unwrap().contains(title));
-        control("allow", &pending["id"]).unwrap();
+        if title == "向下滚动" {
+            assert_eq!(state["recent"][0]["outcome"], "自动读取");
+        }
+        if title == "发送按键" {
+            assert!(state["scroll"].is_null());
+            for (i, outcome) in [
+                "自动读取",
+                "自动滚动",
+                "自动读取",
+                "自动滚动",
+                "自动读取",
+                "已完成",
+            ]
+            .iter()
+            .enumerate()
+            {
+                assert_eq!(state["recent"][i]["outcome"], *outcome);
+            }
+        }
+        control(decision, &pending["id"]).unwrap();
     }
     let failed = wait(false);
     assert_eq!(failed["recent"][0]["outcome"], "失败");
@@ -190,7 +211,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 25];
+    let mut expected = [10; 32];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -199,13 +220,25 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
     assert_eq!(report[18]["changed"], true);
-    assert_eq!(report[20]["unsupported"], true);
-    assert_eq!(report[24]["stale"], true);
+    assert_eq!(report[18]["verified"], false);
+    assert_eq!(report[19]["verified"], true);
+    for (i, y) in [(19, 400), (21, 304), (23, 208), (25, 112)] {
+        assert_eq!(report[i]["y"], y);
+    }
+    assert_eq!(report[27]["unsupported"], true);
+    assert_eq!(report[31]["stale"], true);
+    assert_eq!(report[15]["reuse"], true);
     assert_eq!(report[11]["denied"], true);
     assert_eq!(report[13]["stopped"], true);
     // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
-        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\napps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\napps\napps\ntree\napps\ntree\ntype\napps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n"
+        concat!(
+            "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\n",
+            "apps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\n",
+            "apps\napps\ntree\napps\ntree\ntype\napps\ntree\n",
+            "apps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
+            "apps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n"
+        )
     );
 }

@@ -13,6 +13,8 @@ function frame(kind, id, value) {
 
 frame(1, 0, { protocol: 2, system: 'windows', version: 'driver-windows-v3' });
 let reads = 0;
+let fieldValue = 'Private sample';
+let offset = 0;
 let buffer = Buffer.alloc(0);
 for await (const chunk of process.stdin) {
   buffer = Buffer.concat([buffer, chunk]);
@@ -29,11 +31,13 @@ for await (const chunk of process.stdin) {
       ] }] });
     } else if (command.do === 'scroll') {
       assert.deepEqual(command, { do: 'scroll', app: '999999999', window: 7, dy: 96 });
+      offset += command.dy;
       frame(3, id, { did: 'scrolled', element: { value: 'Private scroll content' } });
     } else if (command.do === 'press') {
       frame(3, id, { did: 'pressed' });
     } else if (command.do === 'type') {
       assert.equal(command.ref, 'e1');
+      fieldValue = command.text + ' (normalized)';
       frame(3, id, { did: 'replaced', arrived: 'changed', element: { value: 'Private echo' } });
     } else if (command.do === 'key') {
       frame(3, id, { did: 'sent End', focus: { value: 'Private echo' }, surroundings: { front: 'Private echo' } });
@@ -46,7 +50,7 @@ for await (const chunk of process.stdin) {
       assert.deepEqual(command, { do: 'tree', app: '999999999', window: command.window, ...filter });
       const label = role === 'Button' && ++reads === 2 ? 'Private echo' : 'Name';
       frame(3, id, { window: { window: command.window, title: command.window === 7 ? 'Example' : 'Notes' },
-        elements: [{ role, ref: 'e1', label, value: 'Private sample' }] });
+        elements: [{ role, ref: 'e1', label, value: fieldValue, at: [10, 400 - offset, 120, 32] }] });
     } else {
       assert.deepEqual(command, { do: 'screenshot', app: '999999999', window: 7, size: 960 });
       frame(5, id, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
