@@ -1633,6 +1633,84 @@ test("跨项目任务按状态筛选、显示耗时，唤醒立即同步并提�
 	assert.equal(calls("tasks").length, count);
 });
 
+test("跨项目任务只读展示外部 Agent 委派，按状态筛选并独立更新计数", async t => {
+	const { page, api, click, shot, calls } = await fixture(t);
+	const projects = api.projects;
+	const long = "移动端工作台兼容性验证".repeat(5);
+	api.projects = () => ({ ...projects(), projects: [project, { id: "p7", ref: "p".repeat(43), name: long }] });
+	await page.reload();
+	const tasks = [{ ...sessions[0], status: "running", elapsedMs: 62000 }];
+	const agent = (projectId, status, count) => ({ projectId, source: "agent", status, count });
+	const delegations = [
+		agent("p7", "pending", 8), agent("demo", "running", 2), agent("demo", "done", 12),
+		agent("p7", "failed", 3), agent("demo", "rejected", 1), agent("demo", "cancelled", 4),
+		{ ...agent("demo", "running", 9), source: "other" }, agent("demo", "unknown", 1),
+	];
+	const loading = Promise.withResolvers();
+	api.tasks = () => loading.promise;
+	await click("跨项目任务");
+	const section = page.locator("dialog .delegations");
+	const rows = section.locator("p");
+	const info = page.locator(".monitor-note");
+	await expect(info).toHaveText("正在读取…");
+	await shot("delegations-loading", 320, 640);
+	api.tasks = () => ({ tasks, delegations });
+	loading.resolve(api.tasks());
+	await expect(info).toHaveText("会话任务 1 / 1 · 外部 Agent 委派 30 / 30");
+	await expect(section.getByRole("heading")).toContainText("外部 Agent 委派");
+	await expect(section.getByText("只读")).toBeVisible();
+	await expect(rows.locator(".meta")).toHaveText(["待审批", "运行中", "已完成", "失败", "已拒绝", "已取消"]);
+	await expect(rows.locator(".amount")).toHaveText(["8 项", "2 项", "12 项", "3 项", "1 项", "4 项"]);
+	await expect(rows.first().locator(".clip")).toHaveAttribute("title", long);
+	await expect(rows.nth(1)).toContainText(project.name);
+	await expect(section.locator("button, a, [role=button], [tabindex]")).toHaveCount(0);
+	const session = page.locator("dialog .task-link");
+	await expect(session).not.toContainText("Agent");
+	await expect(session.locator("time")).toHaveText("01:02");
+	await rows.first().click();
+	await expect(section).toBeVisible();
+	for (const op of ["open", "history", "permission", "abort"]) assert.equal(calls(op).length, 0);
+	for (const [width, height, colorScheme] of [[320, 640, "light"], [390, 844, "dark"], [760, 720, "light"], [761, 720, "dark"], [1280, 800, "light"]]) {
+		await page.emulateMedia({ colorScheme });
+		await shot(`delegations-${width}`, width, height);
+		assert.ok(await section.evaluate(node => node.scrollWidth <= node.clientWidth));
+		await expect(rows.last()).toBeInViewport({ ratio: 1 });
+	}
+	await click("已结束任务");
+	await expect(rows).toHaveCount(4);
+	await expect(info).toContainText("委派 20 / 30");
+	await click("待确认任务");
+	await expect(rows).toHaveCount(1);
+	await expect(rows.first()).toContainText("待审批");
+	await expect(page.locator(".monitor .empty")).toBeHidden();
+	await click("运行中任务");
+	await expect(rows).toHaveCount(1);
+	delegations[1].count = 4;
+	await click("刷新任务");
+	await expect(rows.first()).toContainText("4 项");
+	await expect(info).toContainText("委派 4 / 32");
+	await click("全部任务");
+	api.tasks = () => ({ tasks: [], delegations });
+	await click("刷新任务");
+	await expect(info).toContainText("会话任务 0 / 0");
+	await expect(page.locator(".monitor .empty")).toBeHidden();
+	await page.setViewportSize({ width: 390, height: 355 });
+	await rows.last().scrollIntoViewIfNeeded();
+	await expect(rows.last()).toBeInViewport({ ratio: 1 });
+	await shot("delegations-short", 390, 355);
+	api.tasks = () => 500;
+	await click("刷新任务");
+	await expect(info).toContainText("正在重试");
+	await expect(rows).toHaveCount(6);
+	await shot("delegations-retry", 320, 640);
+	api.tasks = () => ({ tasks: [] });
+	await click("刷新任务");
+	await expect(page.locator(".monitor .empty")).toHaveText("暂无任务");
+	await expect(section).toBeHidden();
+	await expect(info).toHaveText("电脑保留的任务 · 0 / 0");
+	await shot("delegations-empty", 320, 640);
+});
+
 test("跨项目任务优先待确认，切换同名会话保留原项目草稿", async t => {
 	const { page, api, click, button, calls } = await fixture(t);
 	const field = page.getByRole("textbox", { name: "消息", exact: true });

@@ -1,6 +1,7 @@
 import { tr } from './i18n';
-import { Image, keymap, signal, Text, View } from "nsh";
-import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
+import { effect, Image, keymap, linkedSignal, signal, Text, View } from "nsh";
+import { Button, ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
+import type { AgentApiPending } from "./api";
 import markDark from "../assets/pideck-mark-dark.svg";
 import markLight from "../assets/pideck-mark-light.svg";
 import { Icon } from "./icon";
@@ -25,7 +26,7 @@ import {
 import { Drawer } from "./Drawer";
 import { Sidebar } from "./Sidebar";
 import type { Palette } from "./theme";
-import { GAP, LAYOUT, SPACE, CONTROL, EASE_OUT, FONT_SANS, RADIUS, TYPE } from "./theme";
+import { GAP, LAYOUT, SPACE, CONTROL, EASE_OUT, FONT_SANS, RADIUS, TABULAR_NUMS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { Dot, Kbd, tip } from "./widgets";
 
@@ -137,10 +138,51 @@ function TopSessionStatus(props: { wb: Workbench; p: Palette; scheme: "light" | 
   );
 }
 
-function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {
+// 设置页自行读取审批详情；关闭后立即重查摘要，不让旧请求覆盖审批或撤销结果。
+function watchAgentPending(wb: Workbench) {
+  const pending = linkedSignal<AgentApiPending | null>(() => {
+    void wb.settingsOpen();
+    return null;
+  });
+  let reading = Promise.resolve();
+  effect(() => {
+    if (wb.settingsOpen()) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function refresh() {
+      if (stopped) return;
+      try {
+        const next = await wb.api.agentApiPending();
+        if (stopped) return;
+        if (next.pendingCount !== (pending()?.pendingCount ?? 0) || next.grantId !== pending()?.grantId) {
+          pending.set(next.pendingCount > 0 ? next : null);
+        }
+      } catch {
+        // 短暂通信失败不弹通知，等待下一次轮询。
+      }
+      if (!stopped) timer = setTimeout(() => { reading = refresh(); }, 3000);
+    }
+    reading = reading.then(refresh);
+    return () => {
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  });
+  return pending;
+}
+
+function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark"; pending: () => AgentApiPending | null }) {
   const wb = props.wb;
   const p = props.p;
   const scheme = props.scheme;
+  const pending = props.pending;
+  const pendingLabel = () => tr("Agent 委派待审 %{count} 项", { count: pending()?.pendingCount ?? 0 });
+  let reviewGrant: string | undefined;
+  function takeReviewGrant() {
+    const id = reviewGrant;
+    reviewGrant = undefined;
+    return id;
+  }
   const leftSize = signal(256);
   const editorSize = signal(460);
   const rightSize = signal(320);
@@ -304,6 +346,23 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           <TopSessionStatus wb={wb} p={p} scheme={scheme} />
         </View>
 
+        <If when={!!pending()}>
+          <Button testID="agent-api-pending" accessibilityLabel={pendingLabel()}
+            onPress={() => {
+              reviewGrant = pending()?.grantId;
+              wb.openSettings("resources");
+            }}
+            style={{ height: CONTROL.sm, paddingHorizontal: SPACE.sm, justifyContent: "center", flexShrink: 0,
+              borderRadius: RADIUS.control, borderCurve: "continuous", borderWidth: 1, borderColor: p.warningBorder,
+              backgroundColor: p.warningBg, ...EASE_OUT }}
+            hoverStyle={{ borderColor: p.warning }} focusVisibleStyle={{ borderColor: p.inkStrong }}
+            activeStyle={{ backgroundColor: p.ashActive }}>
+            <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.caption, fontWeight: 600, color: p.warning, fontVariant: TABULAR_NUMS }}>
+              {pendingLabel()}
+            </Text>
+          </Button>
+        </If>
+
         {/* 命令面板触发 */}
         <View
           role="button"
@@ -454,7 +513,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         {() => <ThinkingPicker wb={wb} p={p} />}
       </If>
       <If when={wb.settingsOpen()}>
-        {() => <SettingsModal wb={wb} p={p} scheme={scheme} />}
+        {() => <SettingsModal wb={wb} p={p} scheme={scheme} takeReviewGrant={takeReviewGrant} />}
       </If>
       <If when={wb.editors.pickerRequest() !== null}>
         {() => <EditorPickerModal wb={wb} p={p} />}
@@ -471,9 +530,10 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
 // Only palette changes remount static NSH style trees. Motion and badges keep focus and scroll.
 export function AppShell(props: { wb: Workbench }) {
   const wb = props.wb;
+  const pending = watchAgentPending(wb);
   return (
     <Each of={[wb.plugins.active()]} key={(item) => item.key}>
-      {(item) => <ShellBody wb={wb} p={item().palette} scheme={wb.scheme()} />}
+      {(item) => <ShellBody wb={wb} p={item().palette} scheme={wb.scheme()} pending={pending} />}
     </Each>
   );
 }

@@ -1109,6 +1109,10 @@ export interface AgentApiGrant {
   messageCount?: number;
   requests?: AgentApiRequest[];
 }
+export interface AgentApiPending {
+  pendingCount: number;
+  grantId?: string;
+}
 export interface AgentApiStatus {
   running: boolean;
   origin: string;
@@ -1234,6 +1238,7 @@ export interface PideckApi {
   network: NetworkApi;
   searchPiMarket(query: string, refresh?: boolean): Promise<MarketResult>;
   piPackage(input: PackageChange): Promise<ResourceList>;
+  agentApiPending(): Promise<AgentApiPending>;
   agentApi(action: AgentApiAction): Promise<AgentApiStatus & { token?: string }>;
   piResources(input: PiResourceAction): Promise<PiResourceReply>;
   piStatus(): Promise<PiStatus>;
@@ -1424,6 +1429,7 @@ export const coreApi: PideckApi = {
   },
   searchPiMarket: (query, refresh) => searchPiMarket(url => request<NetworkReply>("network.market", { url }), query, refresh),
   piPackage: input => request<ResourceList>("pi.package", input),
+  agentApiPending: () => request("agentApi.pending"),
   agentApi: ({ op, ...body }) => request(`agentApi.${op}`, body),
   piResources: (input) => request<PiResourceReply>("pi.resources", input),
   piStatus: () => request<PiStatus>("pi.status"),

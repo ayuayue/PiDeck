@@ -35,7 +35,7 @@ function duration(ms: number) {
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentApi"] }) {
+export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentApi"]; initialGrantId?: string }) {
   const p = props.p;
   const status = signal<AgentApiStatus | null>(null);
   const busy = signal(false);
@@ -50,6 +50,14 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
   const limit = signal("64");
   const validLimit = () => !sendMessages() || (/^[1-9]\d?$/.test(limit()) && Number(limit()) <= 64);
   const details = () => status()?.grants.find(g => g.requests !== undefined || g.delegations !== undefined);
+  const nextGrant = () => {
+    const grants = status()?.grants ?? [];
+    const current = grants.findIndex(g => g.id === details()?.id);
+    return [...grants.slice(current + 1), ...grants.slice(0, current)].find(g => g.pendingCount);
+  };
+  // 仅打开或手动刷新时把待审项置顶，避免审批后下一项按钮立刻移到原处。
+  let pinned = new Set<string>();
+  const tasks = () => [...(details()?.delegations ?? [])].sort((a, b) => Number(pinned.has(b.requestId)) - Number(pinned.has(a.requestId)));
   const stateColor = (s: AgentApiDelegation["status"]) => s === "pending" ? p.warning : s === "running" ? p.brand : s === "failed" ? p.danger : s === "done" ? p.success : p.graphite;
   const token = signal("");
   const copied = signal("");
@@ -73,6 +81,10 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
       // 凭据只属于这次创建结果，不并入可恢复的服务状态。
       const { token: issued, ...state } = await props.request(action);
       if (disposed) return;
+      if (action.op === "activity") {
+        const rows = state.grants.find(g => g.id === action.id)?.delegations ?? [];
+        pinned = new Set(rows.filter(t => t.status === "pending").map(t => t.requestId));
+      }
       status.set(state);
       if (action.op === "grant" || !state.running || action.op === "revoke") token.set(issued ?? "");
       if (action.op === "grant" || !state.running) {
@@ -86,7 +98,16 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
         selected.set(selected().filter(id => state.projects.some(item => item.id === id)));
       }
     } catch (e) {
-      if (!disposed) error.set({ message: e instanceof Error ? e.message : String(e), grant: action.op === "grant" });
+      if (disposed) return;
+      error.set({ message: e instanceof Error ? e.message : String(e), grant: action.op === "grant" });
+      // 入口快照可能已失效。只重新读取授权，不重放任何审批操作。
+      if (action.op === "activity" || "requestId" in action) {
+        status.set(null);
+        try {
+          const current = await props.request({ op: "status" });
+          if (!disposed) status.set(current);
+        } catch { /* 保留原错误和重试入口。 */ }
+      }
     } finally {
       if (!disposed) busy.set(false);
     }
@@ -102,7 +123,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
       if (!disposed) error.set({ message: tr("复制失败，请重试。") });
     }
   }
-  void run({ op: "status" });
+  void run(props.initialGrantId ? { op: "activity", id: props.initialGrantId } : { op: "status" });
 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
@@ -117,16 +138,21 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                 <If when={details()?.sendMessages}><Text style={hint}>{usage(details()!)}</Text></If>
               </View>
             </View>
+            <If when={!!nextGrant()}>
+              <Btn p={p} label="下一待审授权" disabled={busy()} onPress={() => void run({ op: "activity", id: nextGrant()!.id })} />
+            </If>
             <Btn p={p} label="刷新" accessibilityLabel={tr("刷新调用记录")} disabled={busy()}
               onPress={() => void run({ op: "activity", id: details()!.id })} />
           </View>
           <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()?.message}</Text></If>
+          <Each of={details() ? [details()!.id] : []} key={id => id}>
+          {() => (
           <Scroll testID="agent-api-activity" style={{ flex: 1, minHeight: 0 }}>
             <View style={{ paddingRight: SPACE.sm }}>
             <If when={details()?.delegateTasks}>
               <Text style={label}>{tr("项目委派")}</Text>
               <If when={!details()?.delegations?.length}><Text style={hint}>{tr("暂无委派任务。")}</Text></If>
-              <Each of={details()?.delegations ?? []} key={task => task.requestId}>
+              <Each of={tasks()} key={task => task.requestId}>
                 {task => (
                   <View style={{ gap: GAP.related, paddingVertical: SPACE.md, borderTopWidth: 1, borderColor: p.hairline }}>
                     <View style={row}>
@@ -187,6 +213,8 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
             </Each>
             </View>
           </Scroll>
+          )}
+          </Each>
         </View>
       </If>
       <If when={!details()}>

@@ -47,40 +47,55 @@ fn frame(value: &Value) -> Bytes {
     Bytes::from(format!("data: {value}\n\n"))
 }
 
-fn events(host: Arc<Host>, grant: &Grant, args: Value) -> Result<Reply, &'static str> {
-    let mut progress = host.receipt(grant, &args, false)?;
+fn observe(
+    host: &Host,
+    grant: &Grant,
+    args: Value,
+    delegated: bool,
+) -> Result<(Value, Option<delegations::Change>), &'static str> {
+    if delegated {
+        return host.observe_delegation(grant, "delegation", args);
+    }
+    let mut rx = host.receipt(grant, &args, false)?;
+    let data = conversations::snapshot(args, &rx.borrow_and_update());
+    Ok((data, Some(delegations::Change::Progress(rx))))
+}
+
+fn events(
+    host: Arc<Host>,
+    grant: &Grant,
+    args: Value,
+    delegated: bool,
+) -> Result<Reply, &'static str> {
+    let (initial, mut change) = observe(&host, grant, args.clone(), delegated)?;
     let permit = host
         .streams
         .clone()
         .try_acquire_owned()
         .map_err(|_| "Subscription limit reached")?;
-    let (tx, rx) = mpsc::channel(2);
+    let (tx, rx) = mpsc::channel(3);
     let digest = grant.digest;
-    // Observe the initial state and its version together, so a fast finish is never lost.
-    let initial = conversations::snapshot(args.clone(), &progress.borrow_and_update());
     let _ = tx.try_send(frame(&initial));
-    if initial["status"] == "running" {
+    if matches!(initial["status"].as_str(), Some("pending" | "running")) {
         tokio::spawn(async move {
+            let mut previous = initial;
             let mut ticks = 0;
-            loop {
-                let changed = match timeout(Duration::from_secs(1), progress.changed()).await {
-                    Ok(Ok(())) => true,
-                    Ok(Err(_)) => break,
-                    Err(_) => false,
-                };
+            while let Some(mut watch) = change {
+                let changed = timeout(Duration::from_secs(1), watch.wait()).await.is_ok();
                 if tx.is_closed() || host.identify(&digest).is_none() {
                     break;
                 }
                 ticks += 1;
                 if !changed && ticks % 10 != 0 {
+                    change = Some(watch);
                     continue;
                 }
                 let check = host.clone();
                 let ids = args.clone();
-                // Reuse the same grant, project and receipt checks as a fresh GET.
-                let Ok(Some(result)) = tokio::task::spawn_blocking(move || {
+                // Observe the state and its version together across the decision → execution handoff.
+                let Ok(Some((result, next))) = tokio::task::spawn_blocking(move || {
                     let grant = check.identify(&digest)?;
-                    check.query(&grant, "reply", ids).ok()
+                    observe(&check, &grant, ids, delegated).ok()
                 })
                 .await
                 else {
@@ -89,16 +104,18 @@ fn events(host: Arc<Host>, grant: &Grant, args: Value) -> Result<Reply, &'static
                 if host.identify(&digest).is_none() {
                     break;
                 }
-                if result["status"] != "running" {
-                    let _ = tx.try_send(frame(&result));
-                    break;
-                }
-                if tx
-                    .try_send(Bytes::from_static(b": keep-alive\n\n"))
-                    .is_err()
+                let data = if result["status"] == previous["status"] {
+                    Bytes::from_static(b": keep-alive\n\n")
+                } else {
+                    frame(&result)
+                };
+                if tx.try_send(data).is_err()
+                    || !matches!(result["status"].as_str(), Some("pending" | "running"))
                 {
                     break;
                 }
+                previous = result;
+                change = next;
             }
         });
     }
@@ -193,6 +210,7 @@ async fn handle(
         "/api/v1/delegations" if req.method() == Method::GET => (Some("delegation"), "GET"),
         "/api/v1/delegations" if req.method() == Method::POST => (Some("delegate"), "POST"),
         "/api/v1/delegations" => return Ok(method("GET, POST")),
+        "/api/v1/delegations/events" => (Some("delegation_events"), "GET"),
         "/api/v1/delegations/cancel" => (Some("cancel_delegation"), "POST"),
         "/api/v1/conversations" => (Some("create"), "POST"),
         "/api/v1/messages" => (Some("send"), "POST"),
@@ -268,8 +286,8 @@ async fn handle(
         let grant = host.identify(&digest).ok_or(401u16)?;
         let query = |op: &str, args| host.query(&grant, op, args);
         let result = if let Some(op) = op {
-            let response = if op == "events" {
-                events(host.clone(), &grant, args)
+            let response = if matches!(op, "events" | "delegation_events") {
+                events(host.clone(), &grant, args, op == "delegation_events")
             } else {
                 query(op, args).map(|data| reply(200, data))
             };

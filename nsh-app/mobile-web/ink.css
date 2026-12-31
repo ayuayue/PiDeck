@@ -268,7 +268,14 @@ textarea { display: block; outline: none; resize: none; padding: var(--gap-tight
 .monitor .task-link { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--gap-related); }
 .monitor time { grid-area: 1 / 2 / 3; font-variant-numeric: tabular-nums; }
 .monitor [data-status=waiting] .meta.clip { color: var(--info); }
-.monitor [data-status=failed] .meta.clip { color: var(--danger); }
+.monitor [data-status=failed] .meta.clip, .delegations [data-status=failed] .meta { color: var(--danger); }
+.delegations { padding: var(--gap-related); font-size: var(--control); }
+.monitor > :not(:empty) + .delegations { border-top: 1px solid var(--line); margin-top: var(--gap-related); padding-top: var(--gap-block); }
+.delegations h3 { font-size: var(--body); padding-bottom: var(--gap-tight); }
+.delegations h3 .meta { font-weight: 400; }
+.delegations p { padding-block: var(--gap-related); }
+.delegations .amount { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
+.delegations [data-status=pending] .meta { color: var(--info); }
 .previews { padding: var(--gap-related) var(--gap-tight) var(--gap-tight); gap: var(--gap-group); flex-wrap: wrap; }
 .attachment { position: relative; }
 .attachment .square:first-child { width: 52px; }

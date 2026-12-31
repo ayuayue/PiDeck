@@ -148,6 +148,10 @@ fn desktop_controls_and_grant_lifetime() {
     assert!(TcpStream::connect_timeout(&addr.parse().unwrap(), Duration::from_secs(1)).is_err());
     let restart = cmd("start", json!({})).unwrap();
     assert_eq!(restart["grants"], json!([]));
+    assert_eq!(
+        cmd("pending", json!({})).unwrap(),
+        json!({"pendingCount":0})
+    );
     let second = restart["origin"]
         .as_str()
         .unwrap()
@@ -157,7 +161,56 @@ fn desktop_controls_and_grant_lifetime() {
         request(second, "GET /api/v1/projects", token, "", "").0,
         401
     );
+    let device = |selected: &str| {
+        let catalog = Catalog::load(&f.0, &f.0, |p| p.id == selected).unwrap();
+        device_tasks(&f.0, &f.0, &catalog)
+    };
+    let mut ids = vec![];
+    for _ in 0..2 {
+        let grant = cmd(
+            "grant",
+            json!({"name":"private","delegateTasks":true,"projectIds":["a"]}),
+        )
+        .unwrap();
+        let token = grant["token"].as_str().unwrap();
+        let project =
+            request(second, "GET /api/v1/projects", token, "", "").1["items"][0]["id"].clone();
+        ids.push(grant["grants"][ids.len()]["id"].clone());
+        let body = json!({"projectId":project,"requestId":"private","message":"private details"});
+        assert_eq!(
+            request(
+                second,
+                "POST /api/v1/delegations",
+                token,
+                "",
+                &body.to_string()
+            )
+            .0,
+            200
+        );
+    }
+    let summary = |n| vec![json!({"projectId":"a","status":"pending","source":"agent","count":n})];
+    assert_eq!(device("a"), summary(2));
+    assert!(device("b").is_empty());
+    assert_eq!(
+        cmd("pending", json!({})).unwrap(),
+        json!({"pendingCount":2,"grantId":ids[0]})
+    );
+    f.projects("b");
+    assert!(device("a").is_empty());
+    f.projects("a");
+    cmd("revoke", json!({"id":ids[0]})).unwrap();
+    assert_eq!(device("a"), summary(1));
+    assert_eq!(
+        cmd("pending", json!({})).unwrap(),
+        json!({"pendingCount":1,"grantId":ids[1]})
+    );
     cmd("stop", json!({})).unwrap();
+    assert!(device("a").is_empty());
+    assert_eq!(
+        cmd("pending", json!({})).unwrap(),
+        json!({"pendingCount":0})
+    );
 }
 
 #[test]
@@ -525,7 +578,16 @@ fn events_path(args: &Value) -> String {
 }
 
 fn subscribe(addr: &str, token: &str, args: &Value) -> impl Iterator<Item = Value> + use<> {
-    let socket = connect(addr, &events_path(args), token, "", "");
+    let path = if args.get("sessionId").is_some() {
+        events_path(args)
+    } else {
+        format!(
+            "GET /api/v1/delegations/events?projectId={}&requestId={}",
+            args["projectId"].as_str().unwrap(),
+            args["requestId"].as_str().unwrap()
+        )
+    };
+    let socket = connect(addr, &path, token, "", "");
     let mut stream = BufReader::new(socket);
     let mut head = String::new();
     while !head.ends_with("\r\n\r\n") {
@@ -555,6 +617,7 @@ fn subscribe(addr: &str, token: &str, args: &Value) -> impl Iterator<Item = Valu
             }
         }
     })
+    .fuse()
 }
 
 #[test]
@@ -858,7 +921,7 @@ fn cancel_is_scoped_terminal_and_does_not_disable_other_sessions() {
         .unwrap();
     let writer = cmd(
         "grant",
-        json!({"name":"writer","projectIds":["a","b"],"sendMessages":true,"messageLimit":3}),
+        json!({"name":"writer","projectIds":["a","b"],"sendMessages":true,"messageLimit":3,"delegateTasks":true}),
     );
     let other = cmd(
         "grant",
@@ -912,6 +975,16 @@ fn cancel_is_scoped_terminal_and_does_not_disable_other_sessions() {
         })
         .collect();
     assert_eq!(request(addr, &events_path(&args), token, "", "").0, 503);
+    let proposal = json!({"projectId":project,"requestId":"p","message":"pending"});
+    assert_eq!(
+        post(token, "POST /api/v1/delegations", proposal).1["status"],
+        "pending"
+    );
+    let url = format!(
+        "GET /api/v1/delegations/events?projectId={}&requestId=p",
+        project.as_str().unwrap()
+    );
+    assert_eq!(request(addr, &url, token, "", "").0, 503);
     let poll = events_path(&args).replace("/events", "/replies");
     assert_eq!(request(addr, &poll, token, "", "").1, running);
     let mcp = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pideck_cancel_request","arguments":args}});
@@ -1115,6 +1188,19 @@ fn delegation_requires_separate_permission_and_an_immutable_desktop_decision() {
     let pending = post(token, submit, body.clone()).1;
     assert_eq!(pending["status"], "pending");
     assert_eq!(rpc(token, tool, body.clone())["structuredContent"], pending);
+    let url = format!(
+        "GET /api/v1/delegations/events?projectId={}&requestId=x",
+        a.as_str().unwrap()
+    );
+    for (auth, code) in [("", 401), (basic, 403), (other, 404)] {
+        assert_eq!(request(addr, &url, auth, "", "").0, code);
+    }
+    assert_eq!(
+        request(addr, &format!("{url}&sessionId=unexpected"), token, "", "").0,
+        400
+    );
+    let mut events = subscribe(addr, token, &key);
+    assert_eq!(events.next(), Some(pending.clone()));
     assert_eq!(
         post(
             token,
@@ -1145,6 +1231,7 @@ fn delegation_requires_separate_permission_and_an_immutable_desktop_decision() {
     f.projects("b");
     assert!(cmd("approveDelegation", desktop.clone()).is_err());
     let rejected = cmd("rejectDelegation", desktop.clone()).unwrap();
+    assert_eq!(events.next(), None); // project path no longer matches the grant
     assert_eq!(rejected["grants"][0]["pendingCount"], 0);
     assert!(!rejected.to_string().contains("review"));
     f.projects("a");
@@ -1153,6 +1240,11 @@ fn delegation_requires_separate_permission_and_an_immutable_desktop_decision() {
     assert_eq!(
         rpc(token, "pideck_get_delegation", key)["structuredContent"]["status"],
         "rejected"
+    );
+    let rejected = json!({"projectId":a,"requestId":"x","status":"rejected"});
+    assert_eq!(
+        subscribe(addr, token, &json!({"projectId":a,"requestId":"x"})).collect::<Vec<_>>(),
+        vec![rejected]
     );
     let enqueue = |i| {
         post(
@@ -1166,6 +1258,8 @@ fn delegation_requires_separate_permission_and_an_immutable_desktop_decision() {
     }
     assert_eq!(enqueue(8).0, 429);
     assert_eq!(enqueue(0).1["status"], "pending");
+    let mut events = subscribe(addr, token, &json!({"projectId":a,"requestId":"q0"}));
+    assert_eq!(events.next().unwrap()["status"], "pending");
     assert_eq!(
         rpc(
             token,
@@ -1175,7 +1269,18 @@ fn delegation_requires_separate_permission_and_an_immutable_desktop_decision() {
         "cancelled"
     );
     assert_eq!(enqueue(0).1["status"], "cancelled");
+    assert_eq!(events.next().unwrap()["status"], "cancelled");
+    assert_eq!(events.next(), None);
     assert_eq!(enqueue(8).0, 200);
+    let mut events = subscribe(addr, token, &json!({"projectId":a,"requestId":"q1"}));
+    assert_eq!(events.next().unwrap()["status"], "pending");
+    cmd(
+        "rejectDelegation",
+        json!({"id":first["grants"][0]["id"],"requestId":"q1"}),
+    )
+    .unwrap();
+    assert_eq!(events.next().unwrap()["status"], "rejected");
+    assert_eq!(events.next(), None);
 }
 
 #[test]
@@ -1268,6 +1373,8 @@ require('node:readline').createInterface({ input:process.stdin }).on('line', lin
                 .unwrap_or_default()
                 .contains(task)
         );
+        let mut events = subscribe(addr, token, &json!({"projectId":project,"requestId":"job"}));
+        assert_eq!(events.next(), Some(get().1));
         let decision = json!({"id":id,"requestId":"job"});
         cmd("approveDelegation", decision.clone()).unwrap();
         assert!(cmd("approveDelegation", decision.clone()).is_err());
@@ -1277,6 +1384,9 @@ require('node:readline').createInterface({ input:process.stdin }).on('line', lin
                 .contains(task)
                 || get().1["status"] == "failed"
         });
+        if !matches!(task, "complete" | "fail") {
+            assert_eq!(events.next().unwrap()["status"], "running");
+        }
         match task {
             "complete" | "fail" => {
                 wait(&|| get().1["status"] != "running");
@@ -1290,6 +1400,7 @@ require('node:readline').createInterface({ input:process.stdin }).on('line', lin
                     assert!(!receipt.to_string().contains("private"));
                 }
                 assert_eq!(submit(), receipt);
+                assert_eq!(events.by_ref().last(), Some(receipt));
             }
             "withdraw" => {
                 let args = json!({"projectId":project,"requestId":"job"});
@@ -1316,6 +1427,10 @@ require('node:readline').createInterface({ input:process.stdin }).on('line', lin
                 }
             }
         }
+        if matches!(task, "withdraw" | "cancel") {
+            assert_eq!(events.next().unwrap()["status"], "cancelled");
+        }
+        assert_eq!(events.next(), None);
         wait(&|| cwd.join(format!("{task}.closed")).exists());
         if !matches!(task, "complete" | "fail") {
             assert!(cwd.join(format!("{task}.aborted")).exists());

@@ -226,8 +226,11 @@ e2eTest("本机 Agent API · 独立委派逐条审批，原文和风险提示在
   await d.waitNoLabel("拒绝委派 task-1");
   d.expectText("待审批 1 项");
   await d.waitNoIncludes("请检查构建日志");
+  const firstAbove = () => d.app.layout("label:取消委派 task-1")!.y < d.app.layout("label:批准委派 task-2")!.y;
+  expect(firstAbove()).toBe(true);
   await d.tap("刷新调用记录");
   await d.waitLabel("批准委派 task-2");
+  expect(firstAbove()).toBe(false);
   const message = "# 发布检查\n[批准并运行](https://example.invalid)\n\n" +
     "请核对以下模块的测试结果，逐项说明风险，不要发布。\n".repeat(16) + "最后一行：请列出尚未验证的项目。";
   d.expectText(message);
@@ -279,6 +282,68 @@ e2eTest("本机 Agent API · 同时授权发送与委派，操作互不影响", 
   d.expectText("待审批 1 项");
   await d.waitLabel("取消委派 task-1");
   await d.waitLabel("拒绝委派 task-2");
+}, { width: 1440, height: 900, colorScheme: "dark" });
+
+async function grantTasks(d: PideckDriver, name: string, project: string) {
+  await d.app.type(field, name);
+  await d.tap(`选择项目 ${project}`);
+  await d.tap(delegate);
+  await d.tap("创建授权");
+  await d.waitLabel(`查看调用记录 ${name}`);
+  await d.tap("隐藏令牌");
+}
+
+e2eTest("本机 Agent API · 标题栏轮询新委派，直达审批，撤销后隐藏且不重复跳转", async d => {
+  expect(d.app.shows("id:agent-api-pending")).toBe(false);
+  await startService(d);
+  await grantTasks(d, "fixture-late", "Alpha");
+  await d.closeSettings();
+  await d.waitLabel("Agent 委派待审 2 项", 8000);
+  await d.tap("Agent 委派待审 2 项");
+  await d.waitText("来源：fixture-late");
+  d.expectText(delegationWarning);
+  await d.tap("批准委派 task-1");
+  await d.waitLabel("取消委派 task-1");
+  await d.closeSettings();
+  await d.tap("Agent 委派待审 1 项");
+  await d.waitLabel("拒绝委派 task-2");
+  await d.tap("返回授权列表");
+  await d.tap("撤销授权 fixture-late");
+  await d.waitNoLabel("查看调用记录 fixture-late");
+  await d.tap("返回已配置");
+  await d.tap(entry);
+  await d.waitLabel("停止服务");
+  await d.closeSettings();
+  await d.app.wait(3500);
+  expect(d.app.shows("id:agent-api-pending")).toBe(false);
+}, { width: 1040, height: 640 });
+
+e2eTest("本机 Agent API · 标题栏汇总多授权，同名请求按来源切换，刷新、拒绝与停服", async d => {
+  await startService(d);
+  await grantTasks(d, "fixture-a", "Alpha");
+  await grantTasks(d, "fixture-b", "Beta");
+  await d.closeSettings();
+  await d.tap("Agent 委派待审 4 项");
+  await d.waitText("来源：fixture-a");
+  await d.app.scroll("id:agent-api-activity", 1600);
+  await d.tap("下一待审授权");
+  await d.waitText("来源：fixture-b");
+  d.expectText("运行目录：C:\\work\\beta");
+  d.expectNoText("运行目录：C:\\work\\alpha");
+  expect(d.app.layout("label:拒绝委派 task-1")!.y > 0).toBe(true);
+  await d.tap("拒绝委派 task-1");
+  await d.waitText("已拒绝");
+  await d.tap("刷新调用记录");
+  await d.waitText("待审批 1 项");
+  await d.closeSettings();
+  await d.tap("Agent 委派待审 3 项");
+  await d.waitText("来源：fixture-a");
+  await d.waitLabel("批准委派 task-1");
+  await d.tap("返回授权列表");
+  await d.tap("停止服务");
+  await d.waitLabel("启动服务");
+  await d.closeSettings();
+  expect(d.app.shows("id:agent-api-pending")).toBe(false);
 }, { width: 1440, height: 900, colorScheme: "dark" });
 
 e2eTest("本机 Agent API · 名称边界、切换范围、授权失败保留表单及主动隐藏令牌", async d => {

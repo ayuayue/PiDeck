@@ -1,7 +1,7 @@
 //! A submission is an immutable proposal, not a command. Only the desktop can
 //! consume a pending message and hand it to a fresh project session.
 use super::{
-    Grant, Host,
+    Catalog, Grant, Host,
     conversations::{self, Args, CONFLICT},
     query::{INVALID, MISSING as PROJECT},
 };
@@ -11,8 +11,8 @@ use crate::chat::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
-use tokio::sync::Semaphore;
+use std::{collections::BTreeMap, sync::Arc};
+use tokio::sync::{Semaphore, watch};
 
 static SLOTS: Semaphore = Semaphore::const_new(4);
 
@@ -33,8 +33,27 @@ struct Task {
     phase: Phase,
 }
 
+pub(super) enum Change {
+    Decision(watch::Receiver<()>),
+    Progress(watch::Receiver<State>),
+}
+
+impl Change {
+    pub(super) async fn wait(&mut self) {
+        // Replacing the pending phase drops its only sender, waking all subscribers.
+        match self {
+            Self::Decision(rx) => {
+                let _ = rx.changed().await;
+            }
+            Self::Progress(rx) => {
+                let _ = rx.changed().await;
+            }
+        }
+    }
+}
+
 enum Phase {
-    Pending(String),
+    Pending(String, watch::Sender<()>),
     Rejected,
     Cancelled,
     Started(Progress),
@@ -43,7 +62,7 @@ enum Phase {
 impl Phase {
     fn status(&self) -> &'static str {
         match self {
-            Self::Pending(_) => "pending",
+            Self::Pending(..) => "pending",
             Self::Rejected => "rejected",
             Self::Cancelled => "cancelled",
             Self::Started(progress) => conversations::status(&progress.state()),
@@ -52,7 +71,7 @@ impl Phase {
 
     fn cancel(&mut self) {
         match self {
-            Self::Pending(_) => *self = Self::Cancelled,
+            Self::Pending(..) => *self = Self::Cancelled,
             Self::Started(progress) => {
                 progress.cancel();
             }
@@ -65,7 +84,7 @@ impl Book {
     pub(super) fn pending(&self) -> usize {
         self.0
             .iter()
-            .filter(|t| matches!(t.phase, Phase::Pending(_)))
+            .filter(|t| matches!(t.phase, Phase::Pending(..)))
             .count()
     }
 
@@ -77,7 +96,7 @@ impl Book {
                 .map(|t| {
                     let mut row = json!({"requestId":t.request, "projectId":t.project,
                 "projectName":t.name, "projectPath":t.path, "status":t.phase.status()});
-                    if let Phase::Pending(message) = &t.phase {
+                    if let Phase::Pending(message, _) = &t.phase {
                         row["message"] = json!(message);
                     }
                     row
@@ -98,12 +117,64 @@ impl Grant {
 }
 
 impl Host {
+    // Never pass through request IDs, grant-local identifiers or user-provided text.
+    pub(super) fn device_tasks(&self, catalog: &Catalog<'_>) -> Vec<Value> {
+        let Ok(grants) = self.grants.lock().map(|g| g.clone()) else {
+            return vec![];
+        };
+        let mut snapshots = Vec::new();
+        for grant in grants {
+            let Some(book) = &grant.delegations else {
+                continue;
+            };
+            let Ok(mut rows) = book.lock().map(|b| {
+                b.0.iter()
+                    .map(|t| (t.project.clone(), t.phase.status()))
+                    .collect::<Vec<_>>()
+            }) else {
+                continue;
+            };
+            // Path checks may hit disk. Do them outside both locks.
+            let mut visible = BTreeMap::new();
+            rows.retain(|(project, _)| {
+                *visible
+                    .entry(project.clone())
+                    .or_insert_with(|| catalog.project(project).is_ok_and(|p| grant.allows(p)))
+            });
+            if !rows.is_empty() {
+                snapshots.push((grant.digest, rows));
+            }
+        }
+        // A grant can be revoked while another project's directory is being checked.
+        let mut counts = BTreeMap::new();
+        for (digest, rows) in snapshots {
+            if self.identify(&digest).is_some() {
+                for key in rows {
+                    *counts.entry(key).or_insert(0usize) += 1;
+                }
+            }
+        }
+        counts.into_iter().map(|((project, status), count)| {
+            json!({"projectId":project,"source":"agent","status":status,"count":count})
+        }).collect()
+    }
+
     pub(super) fn delegation(
         &self,
         grant: &Grant,
         op: &str,
         args: Value,
     ) -> Result<Value, &'static str> {
+        self.observe_delegation(grant, op, args)
+            .map(|(data, _)| data)
+    }
+
+    pub(super) fn observe_delegation(
+        &self,
+        grant: &Grant,
+        op: &str,
+        args: Value,
+    ) -> Result<(Value, Option<Change>), &'static str> {
         let book = grant.delegations.as_ref().ok_or(DENIED)?;
         let a = Args::parse(op, args)?;
         let (id, _) = grant.binding(&a.project_id)?;
@@ -124,11 +195,17 @@ impl Host {
             if op == "cancel_delegation" {
                 t.phase.cancel();
             }
-            if let Phase::Started(progress) = &t.phase {
-                return Ok(conversations::snapshot(out, &progress.state()));
-            }
+            let change = match &t.phase {
+                Phase::Started(progress) => {
+                    let mut rx = progress.subscribe();
+                    let data = conversations::snapshot(out, &rx.borrow_and_update());
+                    return Ok((data, Some(Change::Progress(rx))));
+                }
+                Phase::Pending(_, tx) => Some(Change::Decision(tx.subscribe())),
+                _ => None,
+            };
             out["status"] = json!(t.phase.status());
-            return Ok(out);
+            return Ok((out, change));
         }
         let message = a.message.ok_or(MISSING)?;
         // Disallow invisible direction overrides and control sequences in review text.
@@ -148,10 +225,10 @@ impl Host {
             name: p.name.clone(),
             path: p.path.clone(),
             digest: Sha256::digest(message.as_bytes()).into(),
-            phase: Phase::Pending(message),
+            phase: Phase::Pending(message, watch::Sender::new(())),
         });
         out["status"] = json!("pending");
-        Ok(out)
+        Ok((out, None))
     }
 
     pub(super) fn review(
@@ -171,7 +248,7 @@ impl Host {
             t.phase.cancel();
             return Ok(());
         }
-        if !matches!(t.phase, Phase::Pending(_)) {
+        if !matches!(t.phase, Phase::Pending(..)) {
             return Err("该委派已处理，请刷新".into());
         }
         if op == "rejectDelegation" {
@@ -188,7 +265,7 @@ impl Host {
             .try_acquire()
             .map_err(|_| "已有四个委派在运行，请稍后再批准")?;
         let progress = Progress::new();
-        let Phase::Pending(message) =
+        let Phase::Pending(message, _) =
             std::mem::replace(&mut t.phase, Phase::Started(progress.clone()))
         else {
             unreachable!()

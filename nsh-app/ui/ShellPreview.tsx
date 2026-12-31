@@ -1238,6 +1238,11 @@ function fixtureDelegations(projectIds: string[]): AgentApiDelegation[] {
   ];
 }
 const api: PideckApi = {
+  agentApiPending: async () => {
+    const grants = agentState.grants.filter(g => g.pendingCount);
+    if (!grants.length) return { pendingCount: 0 };
+    return { pendingCount: grants.reduce((sum, g) => sum + (g.pendingCount ?? 0), 0), grantId: grants[0].id };
+  },
   agentApi: async action => {
     if (action.op === "start" && !agentState.running) {
       const local = projects.filter(p => p.kind === "local" && p.exists).map(({ id, name }) => ({ id, name }));
@@ -1262,6 +1267,14 @@ const api: PideckApi = {
       if (sendMessages) agentCalls.set(id, calls.slice(0, messageLimit));
       const usage = sendMessages ? { messageLimit, messageCount: agentCalls.get(id)!.length } : {};
       const tasks = delegateTasks && name.startsWith("fixture-") ? fixtureDelegations(projectIds) : [];
+      if (name === "fixture-late" && delegateTasks) {
+        tasks.length = 0;
+        setTimeout(() => {
+          if (agentTasks.get(id) !== tasks) return;
+          tasks.push(...fixtureDelegations(projectIds));
+          agentState = { ...agentState, grants: agentState.grants.map(g => g.id === id ? { ...g, pendingCount: 2 } : g) };
+        }, 1500);
+      }
       if (delegateTasks) agentTasks.set(id, tasks);
       const pendingCount = delegateTasks ? tasks.filter(t => t.status === "pending").length : undefined;
       agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput, sendMessages, delegateTasks, pendingCount, ...usage }] };

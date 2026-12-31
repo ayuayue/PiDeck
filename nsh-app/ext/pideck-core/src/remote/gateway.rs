@@ -230,7 +230,8 @@ fn reference(device: &str, project: &str, session: &str) -> String {
     BASE64_URL_SAFE_NO_PAD.encode(hash.finalize())
 }
 fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
-    let tasks: Vec<_> = catalog(host)?
+    let catalog = catalog(host)?;
+    let tasks: Vec<_> = catalog
         .tasks()?
         .into_iter()
         .map(|t| {
@@ -239,7 +240,8 @@ fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
             "updatedAt":t.updated_at,"elapsedMs":t.elapsed_ms})
         })
         .collect();
-    Ok(json!({"tasks":tasks}))
+    let delegations = crate::store::agent_api::device_tasks(&host.root, &host.state, &catalog);
+    Ok(json!({"tasks":tasks,"delegations":delegations}))
 }
 fn list(catalog: &Catalog<'_>, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Value> {
     let offset = body["offset"].as_u64().unwrap_or(0) as usize;

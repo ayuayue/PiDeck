@@ -315,6 +315,9 @@ fn http_enforces_read_only_and_revocation() {
     let data = json!({"projectId":"p","sessionId":"one","path":"note.txt"});
     let projects = req("projects", &data, cookie).2;
     assert_eq!(projects["readOnly"], true);
+    let tasks = req("tasks", &json!({}), cookie).2;
+    assert!(tasks["tasks"].is_array());
+    assert_eq!(tasks["delegations"], json!([]));
     let project_ref = projects["projects"][0]["ref"].as_str().unwrap();
     assert_eq!(project_ref.len(), 43);
     assert_eq!(
@@ -382,6 +385,9 @@ fn http_enforces_read_only_and_revocation() {
         "commit",
         "remote.update",
         "remote.decide",
+        "agentApi.pending",
+        "agentApi.activity",
+        "agentApi.approveDelegation",
         "terminal.open",
         "editRead",
         "editSave",

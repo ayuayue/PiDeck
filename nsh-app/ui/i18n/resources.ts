@@ -145,6 +145,8 @@ export const resourceMessages: Record<string, string> = {
   "写入权限：创建会话并发送消息、逐条审批委派": "Write access: create sessions, send messages and delegate tasks with individual approval",
   "请在调用记录中逐条审批。未经桌面批准，委派任务不会运行。": "Review each task in Requests. Delegated tasks cannot run without approval on the desktop.",
   "批准后，任务说明将保存到新的 pi 会话。工具可写入文件、执行命令，模型调用可能产生费用。最终回复会回传给发起委派的 Agent，可能包含敏感信息。": "Approval saves the instructions in a new pi session. Tools can write files and run commands. Model charges may apply. The final reply goes back to the requesting agent and may contain sensitive information.",
+  "Agent 委派待审 %{count} 项": "Agent tasks to review: %{count}",
+  "下一待审授权": "Next pending grant",
   "待审批 %{count} 项": "Pending approval: %{count}",
   "刷新授权列表": "Refresh grants",
   "来源：%{name}": "From: %{name}",

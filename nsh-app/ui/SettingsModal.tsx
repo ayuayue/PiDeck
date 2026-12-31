@@ -237,7 +237,7 @@ function ImportStatusPill(props: { p: Palette; status: string }) {
   );
 }
 
-export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light" | "dark"; remote?: typeof remoteApi }) {
+export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light" | "dark"; remote?: typeof remoteApi; takeReviewGrant?: () => string | undefined }) {
   const wb = props.wb;
   const p = props.p;
   const scheme = props.scheme;
@@ -1050,7 +1050,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           </If>
 
           <If when={category() === "resources"}>
-            {() => <PiResources p={p} api={api} />}
+            {() => <PiResources p={p} api={api} takeReviewGrant={props.takeReviewGrant} />}
           </If>
 
           <If when={category() === "network"}>

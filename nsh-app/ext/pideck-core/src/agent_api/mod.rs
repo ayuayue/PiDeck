@@ -210,10 +210,37 @@ impl Drop for Service {
     }
 }
 
+static MANAGER: OnceLock<Mutex<Manager>> = OnceLock::new();
+
 #[derive(Default)]
 struct Manager(Option<Service>);
 
 impl Manager {
+    fn host(&self, root: &Path, state: &Path) -> Option<Arc<Host>> {
+        let s = self.0.as_ref()?;
+        (s.host.root == root && s.host.state == state && !s.server.as_ref()?.is_finished())
+            .then(|| s.host.clone())
+    }
+
+    fn pending(&self, root: &Path, state: &Path) -> Result<Value, String> {
+        let mut count = 0;
+        let mut result = json!({});
+        if let Some(host) = self.host(root, state) {
+            let grants = host.grants.lock().map_err(|_| "授权状态异常")?.clone();
+            for grant in grants {
+                if let Some(book) = &grant.delegations {
+                    let n = book.lock().map_err(|_| "委派状态异常")?.pending();
+                    if n > 0 && count == 0 {
+                        result["grantId"] = json!(grant.id);
+                    }
+                    count += n;
+                }
+            }
+        }
+        result["pendingCount"] = json!(count);
+        Ok(result)
+    }
+
     fn command(
         &mut self,
         op: &str,
@@ -221,11 +248,11 @@ impl Manager {
         root: &Path,
         state: &Path,
     ) -> Result<Value, String> {
-        if self.0.as_ref().is_some_and(|s| {
-            s.host.root != root
-                || s.host.state != state
-                || s.server.as_ref().is_some_and(JoinHandle::is_finished)
-        }) {
+        // The shell reads this frequently. Never reload the catalog or alter service state.
+        if op == "pending" {
+            return self.pending(root, state);
+        }
+        if self.0.is_some() && self.host(root, state).is_none() {
             self.0 = None;
         }
         match op {
@@ -320,8 +347,12 @@ impl Manager {
     }
 }
 
+pub(super) fn device_tasks(root: &Path, state: &Path, catalog: &Catalog<'_>) -> Vec<Value> {
+    let host = MANAGER.get().and_then(|m| m.lock().ok()?.host(root, state));
+    host.map(|h| h.device_tasks(catalog)).unwrap_or_default()
+}
+
 pub(super) fn desktop(op: &str, body: &Value, root: &Path, state: &Path) -> Result<Value, String> {
-    static MANAGER: OnceLock<Mutex<Manager>> = OnceLock::new();
     MANAGER
         .get_or_init(Mutex::default)
         .lock()

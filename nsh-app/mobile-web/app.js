@@ -551,12 +551,18 @@ function workbench(host) {
 	}
 	function monitor() {
 		inboxRequest?.abort();
-		const rows = el("div", "scroll rows monitor");
+		const links = el("div");
+		const delegated = el("section", "delegations");
+		const empty = el("p", "empty");
+		delegated.hidden = empty.hidden = true;
+		const rows = el("div", "scroll rows monitor", links, delegated, empty);
 		const info = el("p", "meta monitor-note", "正在读取…");
 		info.role = "status";
 		const refresh = action("refresh", "刷新任务", load);
 		const groups = { "全部": Object.keys(names), "待确认": ["waiting"], "运行中": ["running"], "已结束": ["failed", "stopped", "done"] };
-		let selected = "全部", entries = [], key, timer, previous, pending, message = "";
+		const delegationNames = { pending: "待审批", running: "运行中", done: "已完成", failed: "失败", rejected: "已拒绝", cancelled: "已取消" };
+		const delegationGroups = { "全部": Object.keys(delegationNames), "待确认": ["pending"], "运行中": ["running"], "已结束": ["done", "failed", "rejected", "cancelled"] };
+		let selected = "全部", entries = [], delegations = [], key, timer, previous, pending, message = "";
 		const filters = Object.keys(groups).map(label => button(label + "任务", () => {
 			selected = label;
 			rows.scrollTop = 0;
@@ -572,15 +578,40 @@ function workbench(host) {
 			const hours = Math.floor(seconds / 3600);
 			return (hours ? hours + ":" : "") + two(Math.floor(seconds / 60) % 60) + ":" + two(seconds % 60);
 		}
+		let delegationKey;
+		function drawDelegations(visible) {
+			const next = JSON.stringify(visible);
+			if (delegationKey === next) return;
+			delegationKey = next;
+			delegated.hidden = !visible.length;
+			delegated.replaceChildren();
+			if (!visible.length) return;
+			delegated.append(el("h3", "row", "外部 Agent 委派", el("span", "meta", "只读")));
+			for (const { projectId, status, count } of visible) {
+				const target = host.projects.find(p => p.id === projectId);
+				const row = el("p", "row", clip(target?.name || "未知项目"),
+					el("span", "meta", delegationNames[status]), el("span", "amount", count + " 项"));
+				row.dataset.status = status;
+				delegated.append(row);
+			}
+		}
 		function draw() {
 			for (const [i, name] of Object.keys(groups).entries()) filters[i].setAttribute("aria-pressed", String(name === selected));
 			const shown = entries.filter(t => groups[selected].includes(t.status));
-			info.textContent = message || (previous ? "电脑保留的任务 · " + shown.length + " / " + entries.length : "正在读取…");
+			const visible = delegations.filter(t => delegationGroups[selected].includes(t.status));
+			const total = items => items.reduce((sum, t) => sum + t.count, 0);
+			const counts = delegations.length
+				? `会话任务 ${shown.length} / ${entries.length} · 外部 Agent 委派 ${total(visible)} / ${total(delegations)}`
+				: "电脑保留的任务 · " + shown.length + " / " + entries.length;
+			info.textContent = message || (previous ? counts : "正在读取…");
+			empty.hidden = !previous || shown.length > 0 || visible.length > 0;
+			if (!empty.hidden) empty.textContent = entries.length || delegations.length ? "此状态下暂无任务" : "暂无任务";
+			drawDelegations(visible);
 			const next = JSON.stringify(shown.map(t => [t.projectId, t.id, t.title, t.status, t.backend, t.readOnly]));
 			// Keep touch targets stable when only the elapsed time changes.
-			if (key !== next || !rows.childElementCount) {
+			if (key !== next) {
 				key = next;
-				rows.replaceChildren();
+				links.replaceChildren();
 				for (const t of shown) {
 					const target = host.projects.find(p => p.id === t.projectId);
 					const jump = () => {
@@ -594,9 +625,8 @@ function workbench(host) {
 						el("span", "meta clip", [names[t.status], target?.name || "请刷新项目", t.backend].join(" · ")), el("time", "meta"));
 					row.dataset.status = t.status;
 					row.disabled = !target;
-					rows.append(row);
+					links.append(row);
 				}
-				if (!shown.length && previous) rows.append(el("p", "empty", entries.length ? "此状态下暂无任务" : "暂无任务"));
 			}
 			rows.querySelectorAll("time").forEach((node, i) => { node.textContent = elapsed(shown[i].elapsedMs); });
 		}
@@ -609,6 +639,9 @@ function workbench(host) {
 				const result = await api("tasks", {}, controller.signal);
 				if (!rows.isConnected || controller.signal.aborted) return;
 				updateInbox(result.tasks);
+				delegations = Array.isArray(result.delegations) ? result.delegations.filter(t =>
+					t?.source === "agent" && typeof t.projectId === "string" && delegationGroups["全部"].includes(t.status)
+					&& Number.isSafeInteger(t.count) && t.count > 0) : [];
 				const rank = t => groups["全部"].indexOf(t.status);
 				entries = result.tasks.filter(t => rank(t) >= 0).sort((a,b) => rank(a) - rank(b));
 				const id = t => JSON.stringify([t.projectId, t.backend, t.id]);

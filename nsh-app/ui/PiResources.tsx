@@ -47,14 +47,16 @@ function resourceError(message: string) {
   return pairs ? tr("%{key} 必须是字符串键值对", { key: pairs[1] }) : message;
 }
 
-export function PiResources(props: { p: Palette; api: PideckApi }) {
+export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant?: () => string | undefined }) {
   const { p, api } = props;
   const kind = signal<PiResourceKind>("mcp");
   const section = () => sections.find(s => s.kind === kind()) ?? sections[0];
   const items = signal<PiResource[]>([]);
   const query = signal("");
   const catalog = signal(false);
-  const agentApi = signal(false);
+  const reviewGrant = props.takeReviewGrant?.();
+  const agentApi = signal(!!reviewGrant);
+  let initialGrantId = reviewGrant;
   const updating = signal(false);
   const busy = signal(false);
   const error = signal("");
@@ -124,6 +126,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
     if (busy() || editing() || next === kind()) return;
     clear();
     catalog.set(false);
+    initialGrantId = undefined;
     agentApi.set(false);
     kind.set(next);
     version.set("");
@@ -140,7 +143,14 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
   const submit = () => void run({ action: editing() === "edit" ? "edit" : "add", id: name().trim(), content: content(), description: description(), revision });
   const toggle = (id: string, enabled: boolean) => void run({ action: "toggle", id, enabled });
   const isSource = (item: PiResource) => !!(item.package || item.reference);
-  void run({ action: "list" });
+  if (!reviewGrant) void run({ action: "list" });
+  function backToResources() {
+    agentApi.set(false);
+    if (initialGrantId) {
+      initialGrantId = undefined;
+      void run({ action: "list" });
+    }
+  }
   return (
     <View style={{ flex: 1, minHeight: 0, padding: SPACE.xl, gap: GAP.block }}>
       <View style={row}>
@@ -155,7 +165,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
         </Tabs>
         <View style={{ flex: 1 }} />
         <If when={agentApi()}>
-          <Btn p={p} label="返回已配置" onPress={() => agentApi.set(false)} />
+          <Btn p={p} label="返回已配置" onPress={backToResources} />
         </If>
         <If when={!editing() && !agentApi()}>
           <Btn p={p} icon={RefreshCw} label="刷新" accessibilityLabel="刷新 Pi 资源" tone="ghost" disabled={busy()} onPress={() => void run({ action: "list" })} />
@@ -208,7 +218,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
           onAdd={(id, content) => run({ action: "add", id, content })} />}
       </If>
       <If when={agentApi()}>
-        {() => <AgentApiSettings p={p} request={api.agentApi} />}
+        {() => <AgentApiSettings p={p} request={api.agentApi} initialGrantId={initialGrantId} />}
       </If>
       <If when={!editing() && !catalog() && !agentApi()}>
         <View style={row}>
