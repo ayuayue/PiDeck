@@ -190,3 +190,32 @@ test("更换运行实例、改写文件、窗口边界变化不能放行旧请�
 		assert.equal(prepend(old, { replace: true }), false, JSON.stringify(patch));
 	}
 });
+
+test("an outline jump back into the runtime tail must not publish an empty detached history", () => {
+	const { get, prepend } = streamingHistory();
+	const jump = (n) => prepend(get().revision, { replace: true, targetEntryId: "entry-" + n, page: { messages: [row(n)], total: 12, nextBefore: n, nextAfterEntryId: "entry-" + n, indexVersion: "1:500" } });
+	assert.equal(jump(2), true);
+	assert.equal(get().history.messages[0].id, "message-2");
+	assert.equal(jump(10), true);
+	assert.equal(get().history, undefined);
+	const current = get();
+	const visible = current.history?.nextAfterEntryId ? current.history.messages : [...(current.history?.messages ?? []), ...current.messages];
+	assert.deepEqual(
+		Array.from(visible, (m) => m.id),
+		["message-10", "message-11"],
+	);
+});
+
+test("a jump recovers from an empty detached page without discarding an attached prefix", () => {
+	const { store, get, prepend } = streamingHistory();
+	const jump = () => prepend(get().revision, { replace: true, targetEntryId: "entry-11", page: { messages: [row(11)], total: 12, nextBefore: 11, indexVersion: "1:500" } });
+	assert.equal(prepend(get().revision), true);
+	const attached = get().history;
+	assert.equal(jump(), true);
+	assert.equal(get().history, attached);
+	const old = get().revision;
+	store.set(atoms.sessionMessagesCacheAtom, { [sessionId]: { ...get(), history: { messages: [], nextBefore: null, nextAfterEntryId: "entry-11" } } });
+	assert.equal(jump(), true);
+	assert.equal(get().history, undefined);
+	assert.equal(prepend(old), false);
+});

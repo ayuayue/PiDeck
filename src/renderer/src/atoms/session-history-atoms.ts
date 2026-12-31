@@ -388,6 +388,11 @@ export const prependSessionHistoryPageAtom = atom(
 		// 数值游标与读取方同源：文件位置优先；没有会话文件的 ACP 使用数组窗口下标。
 		if (!current.history && input.before !== undefined && input.before !== (current.windowStartFilePos ?? current.windowStart)) return false;
 
+		// A detached history hides the runtime tail. Deduplication against that hidden
+		// tail would remove the jump target and could publish an empty page.
+		if (input.replace && input.targetEntryId && current.messages.some((message) => entryIdOf(message) === input.targetEntryId)) {
+			return current.history?.nextAfterEntryId ? set(clearSessionHistoryAtom, input.sessionId) : true;
+		}
 		const stalePrefix = Boolean(current.history?.version && input.page.indexVersion && !isSameSessionFileGeneration(current.history.version, input.page.indexVersion));
 		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);
 		const freshMessages = unseenHistoryMessages(input.page.messages, current.messages, baseMessages);
@@ -438,7 +443,7 @@ export const clearSessionHistoryAtom = atom(null, (get, set, sessionId: string) 
 	const current = get(sessionMessagesCacheAtom)[sessionId];
 	if (!current || current.source !== "runtime" || !current.history || current.messages.length === 0) return false;
 	// 无可见历史消息的空前缀只作「文件头已确认」标记，回底不能清掉它。
-	if (current.history.messages.length === 0 && current.history.nextBefore === null && !current.history.nextBeforeEntryId) return false;
+	if (current.history.messages.length === 0 && current.history.nextBefore === null && !current.history.nextBeforeEntryId && !current.history.nextAfterEntryId) return false;
 	releaseSessionOutlineProjection(sessionId);
 	set(sessionMessagesCacheAtom, {
 		...get(sessionMessagesCacheAtom),
