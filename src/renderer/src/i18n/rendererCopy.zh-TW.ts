@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: fb03682efed88a5435138f43594616909f8895ec869cd8a7d5730520cf7439f0（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 142eeae50f65d3168a4d9d77d3ccf9c1d076552f3f3de1cdafe985d0d002b0ee（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -3712,6 +3712,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"editor.reloadDirtyConfirm": "丟棄並重新載入",
 	"editor.diffTooLarge": "檔案過大，無法顯示差異對比",
 	"editor.diffTooLargeDetail": "舊檔案 {old} 行，新檔案 {new} 行，請使用 git diff 檢視",
+	"editor.diffComputing": "正在計算差異…",
+	"editor.diffComputeFailed": "無法計算差異對比",
+	"editor.diffComputeFailedDetail": "差異計算失敗，請重試或使用 git diff 檢視",
+	"editor.diffComputeTimeout": "差異計算超時",
+	"editor.diffComputeTimeoutDetail": "檔案可能過大或改動過多，請使用 git diff 檢視",
 	"editor.dirtyCloseTitle": "關閉未儲存的檔案？",
 	"editor.dirtyCloseMessage": "{file} 有未儲存的更改，關閉後將丟失。仍要關閉嗎？",
 	"editor.saveFailedBanner": "儲存失敗：{error}",
