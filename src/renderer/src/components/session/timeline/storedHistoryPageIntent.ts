@@ -49,3 +49,14 @@ export function historyPagePins(pins: readonly string[], paint: TimelinePaintWin
 	if (!paint || paint.viewportHeight <= 0 || Math.abs(delta) < paint.viewportHeight || paint.layout.height > paint.viewportHeight + 1) return pins;
 	return delta < 0 ? pins.slice(0, 1) : pins.slice(-1);
 }
+
+export function nestedWheelOwner(target: EventTarget | null, viewport: HTMLElement, deltaY: number) {
+	for (let node = target instanceof Element ? target : null; node && node !== viewport; node = node.parentElement) {
+		if (node.scrollHeight <= node.clientHeight) continue;
+		const style = getComputedStyle(node);
+		if (!/^(auto|scroll)$/.test(style.overflowY)) continue;
+		if (style.overscrollBehaviorY === "contain" || style.overscrollBehaviorY === "none") return true;
+		if (!readStoredHistoryClampedWheel(node.scrollTop, node.scrollHeight - node.clientHeight, deltaY)) return true;
+	}
+	return false;
+}

@@ -241,37 +241,33 @@ export function SessionTimelineViewport({
 		}
 		schedulePage(direction);
 	};
-	const onWheel = (event: WheelEvent<HTMLDivElement>) => {
-		if (event.defaultPrevented || event.ctrlKey || event.shiftKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+	const recordInput = (viewport: HTMLElement, deltaY: number, deltaMode: number) => {
+		pendingSubmission.current = null;
 		cancelRestoration();
 		initialShortFill.current = undefined;
-		const viewport = event.currentTarget;
-		const direction = readStoredHistoryClampedWheel(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight, event.deltaY);
-		// Unmigrated rows may still contain their own scrollable panel.
-		for (let node = event.target instanceof Element ? event.target : null; node && node !== viewport; node = node.parentElement) {
-			if (node.scrollHeight <= node.clientHeight) continue;
-			const style = getComputedStyle(node);
-			if (!/^(auto|scroll)$/.test(style.overflowY)) continue;
-			if (style.overscrollBehaviorY === "contain" || style.overscrollBehaviorY === "none") return;
-			if (!readStoredHistoryClampedWheel(node.scrollTop, node.scrollHeight - node.clientHeight, event.deltaY)) return;
-		}
+		const direction = readStoredHistoryClampedWheel(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight, deltaY);
 		// Native scroll may land after the in-flight IPC response. Record user
 		// direction now, even when this wheel can scroll without loading a page.
 		// Chromium may already have applied this wheel to the DOM. Charge
 		// travel against the last committed window, not the clamped destination.
 		const before = previousPaint.current?.scrollTop ?? viewport.scrollTop;
-		const available = event.deltaY < 0 ? before : viewport.scrollHeight - viewport.clientHeight - before;
-		const excess = Math.abs(event.deltaY) - Math.max(0, available);
-		const next = event.deltaY < 0 ? "older" : "newer";
+		const available = deltaY < 0 ? before : viewport.scrollHeight - viewport.clientHeight - before;
+		const excess = Math.abs(deltaY) - Math.max(0, available);
+		const next = deltaY < 0 ? "older" : "newer";
 		page.noteDirection(next);
 		// The loading label may still describe the cancelled page until React commits.
 		// Only the current request can reserve the wheel travel.
 		if (!page.isPagePending()) {
-			carry.current = event.deltaMode === 0 && excess > 1 && page[next] && !page.navigationPending && !page.failure ? { delta: Math.sign(event.deltaY) * excess, direction: next, skipped: 0 } : null;
+			carry.current = deltaMode === 0 && excess > 1 && page[next] && !page.navigationPending && !page.failure ? { delta: Math.sign(deltaY) * excess, direction: next, skipped: 0 } : null;
 		}
 		if (direction) schedulePage(direction);
 		else pageTicket.current++;
 	};
+	const railInput = useRef<typeof recordInput>(recordInput);
+	useLayoutEffect(() => {
+		railInput.current = recordInput;
+	});
+	const onWheel = (event: WheelEvent<HTMLDivElement>) => recordInput(event.currentTarget, event.deltaY, event.deltaMode);
 	const project = useMemo(createHistoryProjector, []);
 	const liveTextActive = useAtomValue(liveTextActiveBySessionAtom(sessionId));
 	const { tree, material, deferredReplies: replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup, autoGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
@@ -386,7 +382,11 @@ export function SessionTimelineViewport({
 		() => ({
 			hasSavedReadingPosition: () => readingStore.get(timelineReadingByBranchAtom).has(branchKey),
 			wheelBy(deltaY) {
-				if (deltaY !== 0) pendingSubmission.current = null;
+				if (!Number.isFinite(deltaY) || !deltaY) return;
+				const node = selectionRoot.current?.querySelector<HTMLElement>("[data-flat-timeline-viewport]");
+				if (!node) return;
+				// No scroll event fires at a clamped edge. Share the native page ticket.
+				railInput.current(node, deltaY, 0);
 				viewport.current?.wheelBy(deltaY);
 			},
 			followLatest() {

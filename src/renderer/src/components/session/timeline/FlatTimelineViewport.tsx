@@ -1,3 +1,4 @@
+import { nestedWheelOwner } from "./storedHistoryPageIntent";
 import { createTimelineMeasurements, type Measurement, mergeTimelineMeasurements, observeTimelineTypography, readTimelineHeightCorrections } from "./timelineMeasurements";
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type UIEvent, type WheelEventHandler } from "react";
 import { flushSync } from "react-dom";
@@ -520,23 +521,24 @@ export function FlatTimelineViewport({
 	);
 
 	const handleWheel: WheelEventHandler<HTMLDivElement> = (event) => {
-		if (event.deltaY !== 0 && !event.ctrlKey && !event.shiftKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX)) {
-			interruptSubmissionMotion(true);
-			navigationAnchor.current = null;
-			setNavigation(null);
-			restoredReadingAnchor.current = null;
-			reflowAnchor.current = null;
-			initialReadingApplied.current = true;
-			const now = event.timeStamp;
-			if (event.deltaY > 0 || now - lastWheel.current > 180) upwardTravel.current = 0;
-			lastWheel.current = now;
-			if (event.deltaY < 0) {
-				upwardTravel.current -= event.deltaY;
-				if (upwardTravel.current > 1) stopFollowing();
-			} else if (!renderUnloadedTail && event.currentTarget.scrollHeight - event.currentTarget.clientHeight - event.currentTarget.scrollTop < 1) {
-				followEndIntent.current = true;
-				setFollowingEnd(true);
-			}
+		if (event.defaultPrevented || event.nativeEvent.defaultPrevented || event.ctrlKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+		// Establish ownership before cancelling a jump, restoration or tail follow.
+		if (nestedWheelOwner(event.target, event.currentTarget, event.deltaY)) return;
+		interruptSubmissionMotion(true);
+		navigationAnchor.current = null;
+		setNavigation(null);
+		restoredReadingAnchor.current = null;
+		reflowAnchor.current = null;
+		initialReadingApplied.current = true;
+		const now = event.timeStamp;
+		if (event.deltaY > 0 || now - lastWheel.current > 180) upwardTravel.current = 0;
+		lastWheel.current = now;
+		if (event.deltaY < 0) {
+			upwardTravel.current -= event.deltaY;
+			if (upwardTravel.current > 1) stopFollowing();
+		} else if (!renderUnloadedTail && event.currentTarget.scrollHeight - event.currentTarget.clientHeight - event.currentTarget.scrollTop < 1) {
+			followEndIntent.current = true;
+			setFollowingEnd(true);
 		}
 		onWheel?.(event);
 	};
