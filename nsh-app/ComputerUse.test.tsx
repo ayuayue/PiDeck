@@ -275,6 +275,57 @@ e2eTest("滚动按窗口和步幅限次授权，显示执行目标并能单独�
   await d.tap("停止本轮");
 }, { width: 1040, height: 640 });
 
+e2eTest("暂停电脑操作保留所选窗口，继续后仍须批准，暂停时可停止本轮", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "检查记事本窗口");
+  await enableComputer(d);
+  await d.tap("发送消息");
+  await d.tap("同时读取窗口 8 更新日志.txt");
+  await d.waitLabel("本轮可读 2 个窗口");
+  await d.tap("暂停电脑操作");
+  await d.waitText("电脑操作已暂停");
+  await d.waitNoLabel("仅允许一次");
+  await d.waitNoLabel("本轮可读 2 个窗口");
+  await d.tap("在侧栏查看电脑操作");
+  await d.waitNoLabel("在侧栏查看电脑操作");
+  await d.tap("继续电脑操作");
+  await d.waitLabel("本轮可读 2 个窗口");
+  await d.tap("本轮可读 2 个窗口");
+  await d.waitText("自动读取");
+  await d.tap("暂停电脑操作");
+  await d.waitLabel("继续电脑操作");
+  await d.tap("撤销读取");
+  await d.waitNoLabel("撤销读取");
+  await d.tap("停止本轮");
+  await d.waitNoLabel("继续电脑操作");
+  await d.waitText("当前会话暂无电脑操作");
+}, { width: 1040, height: 640 });
+
+e2eTest("点击落点和目标在执行与记录中可见，暂停提示已发出的动作仍可能完成", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "点击记事本窗口");
+  await enableComputer(d);
+  await d.tap("发送消息");
+  await d.waitIncludes("横坐标 128，纵坐标 64");
+  await d.tap("暂停电脑操作");
+  await d.waitIncludes("点击位置 (128, 64)");
+  await d.tap("继续电脑操作");
+  await d.tap("仅允许一次");
+  await d.waitText("正在等待应用响应");
+  await d.waitIncludes("点击位置 (128, 64)");
+  await d.tap("暂停电脑操作");
+  await d.waitIncludes("已发出的动作仍可能完成");
+  d.expectText("记事本 · 发布清单.txt");
+  await d.tap("在侧栏查看电脑操作");
+  await d.tap("继续电脑操作");
+  await d.waitText("最近步骤");
+  await d.waitText("已完成");
+  d.expectIncludes("点击位置 (128, 64)");
+  await d.tap("停止本轮");
+}, { width: 1040, height: 640 });
+
 e2eTest("侧栏接管同一份审批，保留所选窗口，关闭抽屉后回到输入区", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");

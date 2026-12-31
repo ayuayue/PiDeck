@@ -9,7 +9,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod apps;
 mod controls;
@@ -91,6 +91,9 @@ pub(super) struct Session {
     pub(super) enabled: bool,
     epoch: u64,
     generation: u64,
+    pause_id: u64,
+    paused: bool,
+    dispatched: bool,
     local_turn: bool,
     policy: Arc<Policy>,
     auto_scrolls: u8,
@@ -116,10 +119,10 @@ impl Session {
     }
 
     fn record(&mut self, job: &Job, outcome: &str, hint: Option<&String>) {
-        // Never retain request parameters, returned text or images in the activity list.
+        // Only explicit local metadata, never typed text, key values, control contents or images.
         self.recent
             .push_front(json!({"id":job.id, "title":job.prompt["title"],
-            "target":job.prompt["target"], "outcome":outcome, "hint":hint}));
+            "target":job.prompt["target"], "point":job.prompt["point"], "outcome":outcome, "hint":hint}));
         self.recent.truncate(6);
     }
 
@@ -132,6 +135,7 @@ impl Session {
             self.policy = permit.policy;
             self.auto_scrolls = 3;
             self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
+            self.pause_id = self.generation;
             self.enabled = true;
             self.local_turn = true;
         }
@@ -192,6 +196,7 @@ impl Session {
 
     pub(super) fn stop(&mut self) {
         self.local_turn = false;
+        self.paused = false;
         self.overlay = None;
         self.grant.clear();
         self.browse_remaining = None;
@@ -224,6 +229,10 @@ impl Session {
         }
         json!({"enabled":self.enabled, "hotkey":self.hotkey, "recent":self.recent,
             "overlay":self.local_turn.then_some(self.overlay.is_some()),
+            "pauseId":self.local_turn.then_some(self.pause_id),
+            "paused":self.paused,
+            "finishing":self.paused && self.dispatched && self.job.is_some(),
+            "point":self.job.as_ref().map(|j| &j.prompt["point"]),
             "grant":self.grant.first().map(window_label),
             "browseRemaining":self.browse_remaining,
             "grantedWindows":self.grant.iter().map(window_option).collect::<Vec<_>>(),
@@ -232,7 +241,7 @@ impl Session {
             "operationTarget": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["target"]),
             "operation": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["title"]),
             "progress": self.job.as_ref().and_then(|j| j.progress.as_ref()),
-            "running":self.job.as_ref().is_some_and(|j| j.decision.is_none()),
+            "running":!self.paused && self.job.as_ref().is_some_and(|j| j.decision.is_none()),
             "pending":self.job.as_ref().filter(|j| j.decision.is_some()).map(|j| &j.prompt),
             "previewId":self.preview.as_ref().map(|(id,_)|id)})
     }
@@ -243,12 +252,27 @@ impl Session {
         std::mem::take(self)
     }
 
+    fn set_paused(&mut self, id: u64, paused: bool) -> Result<(), String> {
+        if !self.local_turn || self.expired() || self.pause_id != id || self.paused == paused {
+            return Err("操作已过期".into());
+        }
+        self.paused = paused;
+        self.pause_id = NEXT.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
     fn control(&mut self, body: &Value) -> Result<Value, String> {
         if self.expired() {
             *self = Self::default();
             return Err("电脑操作已紧急停止".into());
         }
         match body["action"].as_str() {
+            Some("pause" | "resume") => {
+                self.set_paused(
+                    body["id"].as_u64().ok_or("操作已过期")?,
+                    body["action"] == "pause",
+                )?;
+            }
             Some("revoke") => {
                 let grant = std::mem::take(&mut self.grant);
                 let browsing = self.browse_remaining.take().is_some();
@@ -278,6 +302,9 @@ impl Session {
                     .as_mut()
                     .filter(|j| j.id == body["id"])
                     .ok_or("操作已过期")?;
+                if self.paused && body["action"] != "deny" {
+                    return Err("电脑操作已暂停".into());
+                }
                 let browse = body["action"] == "allowBrowse";
                 let grant = if browse || body["action"] == "allowTree" {
                     if !self.hotkey {
@@ -646,6 +673,7 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
         _ => "逐次确认",
     };
     let prompt = json!({"title":title, "level":level, "detail":detail, "target":identity.as_ref().map(window_label),
+        "point":(verb=="click").then(|| json!({"x":command["x"],"y":command["y"]})),
         "disturb":command["mayDisturb"]==true || verb=="click"});
     Ok(Action {
         command,
@@ -660,44 +688,71 @@ fn run(
     dir: &Path,
     action: Action,
     policy: &Policy,
+    started: Instant,
+    checkpoint: &dyn Fn(Option<u64>) -> Result<Option<u64>, String>,
     stopped: &dyn Fn() -> bool,
     progress: &dyn Fn(String),
 ) -> Result<(Value, Option<Vec<u8>>), String> {
-    let _guard = DESKTOP
-        .try_lock()
-        .map_err(|_| "其他会话正在操作电脑，请稍后重试")?;
-    if stopped() {
-        return Err("操作已停止".into());
-    }
-    if driver.is_none() {
-        *driver = Some(super::cua_driver::start(dir, stopped, progress)?);
-        progress(String::new());
-    }
-    let driver = driver.as_mut().unwrap();
-    if let Some(identity) = &action.identity {
-        progress("正在核对窗口身份和标题".into());
-        let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
-        if policy.rule(identity) == Some(Rule::Block)
-            || target(&apps, action.command["window"].as_u64().unwrap()).as_ref() != Some(identity)
-        {
-            return Err("目标窗口已变化，请重新获取应用列表".into());
+    let mut waited = Duration::ZERO;
+    loop {
+        // Leave room for the last 45 s driver call before pi's 310 s RPC timeout.
+        if started.elapsed() >= Duration::from_secs(255) || waited >= Duration::from_secs(90) {
+            return Err("电脑操作等待超时，请重新发起任务".into());
         }
-        if let Some(check) = &action.check {
-            progress("正在核对控件是否变化".into());
-            let (tree, _) = driver.call(&check.query, stopped)?;
-            check.verify(&action.command, &identity["title"], &tree)?;
+        let Some(revision) = checkpoint(None)? else {
+            // Never hold DESKTOP or the session lock while paused.
+            if waited.is_zero() {
+                progress(String::new());
+            }
+            let since = Instant::now();
+            std::thread::sleep(Duration::from_millis(50));
+            waited += since.elapsed();
+            continue;
+        };
+        let _guard = DESKTOP
+            .try_lock()
+            .map_err(|_| "其他会话正在操作电脑，请稍后重试")?;
+        if stopped() {
+            return Err("操作已停止".into());
         }
+        if driver.is_none() {
+            *driver = Some(super::cua_driver::start(dir, stopped, progress)?);
+            progress(String::new());
+        }
+        let driver = driver.as_mut().unwrap();
+        if checkpoint(None)? != Some(revision) {
+            continue;
+        }
+        if let Some(identity) = &action.identity {
+            progress("正在核对窗口身份和标题".into());
+            let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
+            if policy.rule(identity) == Some(Rule::Block)
+                || target(&apps, action.command["window"].as_u64().unwrap()).as_ref()
+                    != Some(identity)
+            {
+                return Err("目标窗口已变化，请重新获取应用列表".into());
+            }
+            if let Some(check) = &action.check {
+                if checkpoint(None)? != Some(revision) {
+                    continue;
+                }
+                progress("正在核对控件是否变化".into());
+                let (tree, _) = driver.call(&check.query, stopped)?;
+                check.verify(&action.command, &identity["title"], &tree)?;
+            }
+        }
+
+        // A pause/resume during validation invalidates *all* checks, even if already resumed.
+        if checkpoint(Some(revision))? != Some(revision) {
+            continue;
+        }
+        let (result, bytes) = driver.call(&action.command, stopped)?;
+        return model_reply(
+            action.command["do"].as_str().unwrap_or_default(),
+            result,
+            bytes,
+        );
     }
-    if stopped() {
-        return Err("操作已停止".into());
-    }
-    progress("正在等待应用响应".into());
-    let (result, bytes) = driver.call(&action.command, stopped)?;
-    model_reply(
-        action.command["do"].as_str().unwrap_or_default(),
-        result,
-        bytes,
-    )
 }
 
 // A v3 action can include field values, focus, other windows and even a screenshot.
@@ -819,6 +874,7 @@ pub(super) fn handle(
         if session.overlay.is_none() {
             session.overlay = overlay::acquire().ok();
         }
+        session.dispatched = false;
         session.job = Some(Job {
             id: token.clone(),
             highlight: (!automatic).then(|| action.highlight()).flatten(),
@@ -855,20 +911,49 @@ pub(super) fn handle(
         };
         let apps = action.command["do"] == "apps";
         let query = (action.command["do"] == "tree").then(|| action.command.clone());
+        let started = Instant::now();
+        let checkpoint = |dispatch: Option<u64>| {
+            let mut shared = state.lock().unwrap();
+            let session = shared
+                .computer
+                .as_mut()
+                .filter(|s| !s.expired() && s.job.as_ref().is_some_and(|j| j.id == token))
+                .ok_or("操作已停止")?;
+            if session.paused {
+                return Ok(None);
+            }
+            if dispatch == Some(session.pause_id) {
+                if started.elapsed() >= Duration::from_secs(255) {
+                    return Err("电脑操作等待超时，请重新发起任务".into());
+                }
+                session.dispatched = true;
+                session.job.as_mut().unwrap().progress = Some("正在等待应用响应".into());
+            }
+            Ok(Some(session.pause_id))
+        };
         let decision = rx.recv_timeout(Duration::from_secs(90));
         let mut result = match decision {
-            Ok(true) => run(&mut driver, &dir, action, &policy, &stopped, &|message| {
-                if let Some(job) = state
-                    .lock()
-                    .unwrap()
-                    .computer
-                    .as_mut()
-                    .and_then(|s| s.job.as_mut())
-                    .filter(|j| j.id == token)
-                {
-                    job.progress = (!message.is_empty()).then_some(message);
-                }
-            }),
+            Ok(true) => run(
+                &mut driver,
+                &dir,
+                action,
+                &policy,
+                started,
+                &checkpoint,
+                &stopped,
+                &|message| {
+                    if let Some(job) = state
+                        .lock()
+                        .unwrap()
+                        .computer
+                        .as_mut()
+                        .and_then(|s| s.job.as_mut())
+                        .filter(|j| j.id == token)
+                    {
+                        job.progress = (!message.is_empty()).then_some(message);
+                    }
+                },
+            ),
             Ok(false) => Err("用户拒绝了操作，请停止，不要重试".into()),
             Err(mpsc::RecvTimeoutError::Timeout) => Err("操作已取消或审批超时".into()),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err("操作已取消".into()),
@@ -906,6 +991,7 @@ pub(super) fn handle(
                     || matches!(
                         e.as_str(),
                         controls::CHANGED
+                            | "电脑操作等待超时，请重新发起任务"
                             | "目标窗口已变化，请重新获取应用列表"
                             | "其他会话正在操作电脑，请稍后重试"
                             | "无法确认驱动结果，请先核对窗口，不要重复操作"

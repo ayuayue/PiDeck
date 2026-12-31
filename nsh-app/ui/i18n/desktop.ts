@@ -1,5 +1,13 @@
 export const desktopMessages: Record<string, string> = {
   // Computer use
+  "暂停电脑操作": "Pause computer use",
+  "继续电脑操作": "Resume computer use",
+  "电脑操作已暂停": "Computer use paused",
+  "电脑操作等待超时，请重新发起任务": "Computer use timed out. Start the task again.",
+  "已发出的动作仍可能完成，后续操作已暂停。": "The current action may still finish. Further actions are paused.",
+  "暂停期间不执行新动作，单步等待最多 90 秒。": "No new actions while paused. Each step can wait up to 90 seconds.",
+  "继续后仍需批准，90 秒审批时限不变。": "Resuming still requires approval. The 90-second deadline is unchanged.",
+  "点击位置 (%{x}, %{y}) · 相对窗口左上角": "Click at (%{x}, %{y}) from the window’s top left",
   "电脑操作驱动": "Computer use driver",
   "未安装，可从 GitHub 下载": "Not installed. Download from GitHub.",
   "已安装，校验通过": "Installed and verified",

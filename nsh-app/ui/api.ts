@@ -957,9 +957,15 @@ export interface AcpImportReport {
 
 type ComputerWindow = { window: number; title: string };
 
+type ComputerPoint = { x: number; y: number };
+
 export interface ComputerState {
+  pauseId?: number | null;
+  paused?: boolean;
+  finishing?: boolean;
+  point?: ComputerPoint | null;
   enabled: boolean;
-  pending?: { id: string; title: string; detail: string; disturb: boolean; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
+  pending?: { id: string; title: string; target?: string | null; detail: string; disturb: boolean; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
   running?: boolean;
   hotkey?: boolean;
   overlay?: boolean | null;
@@ -970,7 +976,7 @@ export interface ComputerState {
   grant?: string | null;
   grantedWindows?: ComputerWindow[];
   browseRemaining?: number | null;
-  recent?: { id: string; title: string; target?: string | null; outcome: string; hint?: string | null }[];
+  recent?: { id: string; title: string; target?: string | null; point?: ComputerPoint | null; outcome: string; hint?: string | null }[];
   previewId?: string | null;
 }
 
@@ -994,6 +1000,7 @@ export interface ComputerPreference {
 }
 
 export type ComputerCommand =
+  | { action: "pause" | "resume"; id: number }
   | { action: "disable" | "revoke" | "revokeScroll" }
   | { action: "allowTree" | "allowBrowse"; id: string; extraWindows?: number[] }
   | { action: "allow" | "allowScroll" | "deny" | "preview"; id: string };

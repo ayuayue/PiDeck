@@ -97,6 +97,21 @@ fn pi_approval_and_image_roundtrip() {
         );
         assert!(chat::poll(&target).unwrap().get("computer").is_none());
         assert!(chat::answer(&json!({"runtimeId":runtime,"id":request["id"]})).is_err());
+        if title == "截取窗口" {
+            let key = &state["pauseId"];
+            assert!(key.is_u64());
+            control("pause", key).unwrap();
+            let paused = wait(true);
+            assert_eq!(paused["paused"], true);
+            assert!(control("allow", &request["id"]).is_err());
+            assert!(control("resume", key).is_err());
+            let (rows, mark) = super::overlay_snapshot().unwrap();
+            assert_eq!(rows[0].status, "已暂停");
+            assert!(mark.is_none());
+            assert_eq!(other.snapshot()["paused"], false);
+            control("resume", &paused["pauseId"]).unwrap();
+            assert_eq!(wait(true)["pending"]["id"], request["id"]);
+        }
         if title == "向下滚动" {
             assert_eq!(request["canAllowScroll"], true);
             assert!(state["scroll"].is_null());
@@ -157,7 +172,11 @@ fn pi_approval_and_image_roundtrip() {
     send("cancel pending approval");
     let pending = wait(true)["pending"]["id"].clone();
     assert!(pending.is_string());
+    let state = wait(true);
+    control("pause", &state["pauseId"]).unwrap();
+    let paused = wait(true);
     super::emergency_stop();
+    assert!(control("resume", &paused["pauseId"]).is_err());
     assert_eq!(other.snapshot(), json!({"enabled":false}));
     assert!(control("allow", &pending).is_err());
     assert!(control("preview", &preview).is_err());
@@ -202,6 +221,7 @@ fn pi_approval_and_image_roundtrip() {
     }
     let failed = wait(false);
     assert_eq!(failed["recent"][0]["outcome"], "失败");
+    assert_eq!(failed["recent"][0]["point"], json!({"x":1,"y":2}));
     assert!(!failed.to_string().contains("Private echo"));
 
     send("stale control");
@@ -262,7 +282,31 @@ fn pi_approval_and_image_roundtrip() {
     };
     save_policy(json!({"ask.exe":"ask","block.exe":"block"}));
     global(true);
+    fs::write(dir.join("hold-next-validation"), "").unwrap();
     send("global automatic browsing");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !dir.join("validating").exists() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let (rows, _) = super::overlay_snapshot().unwrap();
+    let row = &rows[0];
+    super::overlay_state::pause_runtime(row.runtime_id, row.pause_id, true);
+    fs::remove_file(dir.join("validating")).unwrap();
+    let paused = loop {
+        let state = chat::desktop_poll(&target).unwrap()["computer"].clone();
+        assert_eq!(state["paused"], true);
+        assert_eq!(state["running"], false);
+        assert_eq!(state["operation"], "读取控件和文本");
+        if state["progress"].is_null() {
+            break state;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(super::DESKTOP.try_lock().is_ok());
+    assert_eq!(paused["recent"][0]["title"], "读取应用列表和窗口标题");
+    control("resume", &paused["pauseId"]).unwrap();
     let fourth = wait(true);
     assert_eq!(fourth["pending"]["title"], "向下滚动");
     assert_eq!(fourth["recent"][0]["outcome"], "自动滚动");
@@ -330,7 +374,8 @@ fn pi_approval_and_image_roundtrip() {
             "apps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
             "apps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n",
             "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
-            "apps\napps\ntree\napps\nscroll\napps\nscroll\napps\napps\nscroll\napps\nscroll\napps\n"
+            // The interrupted validation is repeated; the tree itself runs only once.
+            "apps\napps\napps\ntree\napps\nscroll\napps\nscroll\napps\napps\nscroll\napps\nscroll\napps\n"
         )
     );
 }

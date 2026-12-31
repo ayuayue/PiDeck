@@ -5,7 +5,7 @@ import { tr } from "./i18n";
 import { Icon } from "./icon";
 import { Btn, Card, inputStyle, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
-import type { ComputerDriver, ComputerPolicy, ComputerPreference } from "./api";
+import type { ComputerDriver, ComputerPolicy, ComputerPreference, ComputerState } from "./api";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { IconButton, Spinner } from "./widgets";
 import type { Workbench } from "./workbench";
@@ -23,6 +23,10 @@ function approvalDetail({ title, detail }: { title: string; detail: string }) {
     return detail.slice(0, -notice.length) + tr(notice);
   }
   return detail;
+}
+
+function clickPoint(point: ComputerState["point"]) {
+  return point ? tr("点击位置 (%{x}, %{y}) · 相对窗口左上角", point) : "";
 }
 
 function computerProgress(progress: string) {
@@ -263,7 +267,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
 
 export function computerActive(wb: Workbench) {
   const state = wb.chat.computer();
-  return !!(state?.running || state?.pending || state?.grant || state?.scroll ||
+  return !!(state?.paused || state?.running || state?.pending || state?.grant || state?.scroll ||
     (state?.recent?.length && (wb.chat.streaming() || wb.chat.sending() || wb.chat.compacting())));
 }
 
@@ -284,15 +288,36 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
   const recent = computed(() => state()?.recent ?? []);
   const granted = computed(() => state()?.grantedWindows ?? []);
   const requests = computed(() => {
-    const req = state()?.enabled ? state()?.pending : null;
+    const req = state()?.enabled && !state()?.paused ? state()?.pending : null;
     return req ? [req] : [];
+  });
+
+  const pauseKeys = computed(() => {
+    const id = state()?.pauseId;
+    return id ? [id] : [];
   });
 
   function StopOrClose() {
     return (
       <If when={props.history()} else={
-        <Btn p={p} label="停止本轮" small icon={Square} tone="danger" disabled={busy() === "disable"}
-          onPress={() => void wb.controlComputer({ action: "disable" })} />
+        <View style={row}>
+          <Each of={pauseKeys()} key={(id) => id}>
+            {(key) => {
+              const id = key();
+              return (
+                <If when={!!state()?.paused} else={
+                  <Btn p={p} label="暂停" accessibilityLabel="暂停电脑操作" small disabled={!!busy()}
+                    onPress={() => void wb.controlComputer({ action: "pause", id })} />
+                }>
+                  {() => <Btn p={p} label="继续" accessibilityLabel="继续电脑操作" small disabled={!!busy()}
+                    onPress={() => void wb.controlComputer({ action: "resume", id })} />}
+                </If>
+              );
+            }}
+          </Each>
+          <Btn p={p} label="停止本轮" small icon={Square} tone="danger" disabled={busy() === "disable"}
+            onPress={() => void wb.controlComputer({ action: "disable" })} />
+        </View>
       }>
         {() => <Btn p={p} label="收起记录" small onPress={props.close} />}
       </If>
@@ -316,10 +341,24 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
         <If when={!props.history() && state()?.overlay === false}>
           {() => <Text style={{ ...caption, color: p.warning }}>{tr("悬浮条不可用，请在这里停止电脑操作。")}</Text>}
         </If>
-        <If when={!!state()?.running && !!state()?.operationTarget}>
-          {() => <Text style={{ ...body, numberOfLines: docked ? undefined : 2 }}>{state()?.operationTarget}</Text>}
+        <If when={!!state()?.paused}>
+          {() => (
+            <View style={{ gap: GAP.tight }}>
+              <Text style={{ ...body, color: p.warning }}>{tr(state()?.finishing ? "已发出的动作仍可能完成，后续操作已暂停。"
+                : state()?.pending ? "继续后仍需批准，90 秒审批时限不变。" : "暂停期间不执行新动作，单步等待最多 90 秒。")}</Text>
+              <If when={!!(state()?.pending || state()?.operation)}>
+                {() => <Text style={heading}>{tr(state()?.pending?.title ?? state()?.operation ?? "")}</Text>}
+              </If>
+            </View>
+          )}
         </If>
-        <If when={!!state()?.progress}>
+        <If when={!!state()?.operationTarget || (!!state()?.paused && !!state()?.pending?.target)}>
+          {() => <Text style={{ ...body, numberOfLines: docked ? undefined : 2 }}>{state()?.operationTarget ?? state()?.pending?.target}</Text>}
+        </If>
+        <If when={!!state()?.point && (!state()?.pending || !!state()?.paused)}>
+          {() => <Text style={caption}>{clickPoint(state()?.point)}</Text>}
+        </If>
+        <If when={!state()?.paused && !!state()?.progress}>
           {() => <Text style={body}>{computerProgress(state()?.progress ?? "")}</Text>}
         </If>
         <If when={!!state()?.scroll}>
@@ -473,6 +512,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                         <Text style={{ ...caption, color: step().outcome === "失败" ? p.danger : p.graphite }}>{tr(step().outcome)}</Text>
                       </View>
                       <If when={docked && !!step().target}>{() => <Text style={caption}>{step().target}</Text>}</If>
+                      <If when={!!step().point}>{() => <Text style={caption}>{clickPoint(step().point)}</Text>}</If>
                       <If when={!!step().hint}>{() => <Text style={body}>{tr(step().hint ?? "")}</Text>}</If>
                     </View>
                   )}
@@ -494,7 +534,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
               {() => <Spinner p={p} size={14} color={p.charcoal} />}
             </If>
             <Text style={{ ...body, flex: 1, fontWeight: 500 }}>
-              {tr(state()?.running ? state()?.operation || "正在操作电脑" : state()?.pending ? "电脑操作待批准" : props.history() ? "最近的电脑操作" : "本轮电脑操作")}
+              {tr(state()?.paused ? "电脑操作已暂停" : state()?.running ? state()?.operation || "正在操作电脑" : state()?.pending ? "电脑操作待批准" : props.history() ? "最近的电脑操作" : "本轮电脑操作")}
             </Text>
             <If when={!!state()?.overlay}>
               {() => <Text style={caption}>{tr("会话 #%{id}", { id: wb.chat.runtimeId() ?? "" })}</Text>}
@@ -510,7 +550,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
           </View>
           {docked ? (
             // 新审批从顶部开始，不继承浏览记录时的滚动位置。
-            <Each of={[state()?.pending?.id ?? ""]} key={(id) => id}>
+            <Each of={[state()?.paused ? "paused" : state()?.pending?.id ?? ""]} key={(id) => id}>
               {() => <Scroll style={{ flex: 1, minHeight: 0 }}><Details /></Scroll>}
             </Each>
           ) : <Details />}

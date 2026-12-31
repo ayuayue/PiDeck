@@ -60,6 +60,13 @@ fn collect<'a>(sessions: impl Iterator<Item = (u64, &'a Session)>) -> (Vec<Row>,
             continue;
         }
         let status = match &session.job {
+            _ if session.paused => {
+                if session.job.is_some() && session.dispatched {
+                    "收尾中"
+                } else {
+                    "已暂停"
+                }
+            }
             Some(job) if job.decision.is_some() => {
                 // Count even status/apps. A second prompt makes any single border ambiguous.
                 pending += 1;
@@ -72,6 +79,8 @@ fn collect<'a>(sessions: impl Iterator<Item = (u64, &'a Session)>) -> (Vec<Row>,
         rows.push(Row {
             runtime_id,
             generation: session.generation,
+            pause_id: session.pause_id,
+            paused: session.paused,
             status,
             hotkey: session.hotkey,
             palette: session.palette,
@@ -98,6 +107,15 @@ pub(super) fn overlay_snapshot() -> Option<(Vec<Row>, Option<Target>)> {
 fn detach_current(session: &mut Session, generation: u64) -> Option<Session> {
     (session.enabled && !session.expired() && session.generation == generation)
         .then(|| session.detach())
+}
+
+pub(super) fn pause_runtime(runtime_id: u64, id: u64, paused: bool) {
+    let engine = runtime_slot().lock().unwrap().get(runtime_id);
+    if let Some(engine) = engine
+        && let Some(session) = engine.shared.lock().unwrap().computer.as_mut()
+    {
+        let _ = session.set_paused(id, paused);
+    }
 }
 
 pub(super) fn disable_runtime(runtime_id: u64, generation: u64) {

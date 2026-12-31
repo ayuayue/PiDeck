@@ -1,6 +1,7 @@
 // Synthetic protocol-2 peer. No desktop APIs, downloads or user data.
 import assert from 'node:assert/strict';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, renameSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 
 function frame(kind, id, value) {
   const body = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
@@ -12,6 +13,7 @@ function frame(kind, id, value) {
 }
 
 frame(1, 0, { protocol: 2, system: 'windows', version: 'driver-windows-v3' });
+let listings = 0;
 let reads = 0;
 let fieldValue = 'Private sample';
 let offset = 0;
@@ -26,6 +28,11 @@ for await (const chunk of process.stdin) {
     buffer = buffer.subarray(end);
     appendFileSync('commands.txt', command.do + '\n');
     if (command.do === 'apps') {
+      // Let the smoke test pause an automatic read during its window validation.
+      if (++listings === 2 && existsSync('hold-next-validation')) {
+        renameSync('hold-next-validation', 'validating');
+        while (existsSync('validating')) await delay(10);
+      }
       frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', bundle: 'Fixture.EXE', windows: [
         { window: 7, title: 'Example' }, { window: 8, title: 'Notes' }, { window: 9, title: 'Other' },
       ] }, { pid: 999999998, app: 'Restricted', bundle: 'ask.exe', windows: [{ window: 10, title: 'Hidden caption' }] },

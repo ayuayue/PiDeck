@@ -5,6 +5,8 @@ use super::OverlayPalette;
 pub(super) struct Row {
     pub(super) runtime_id: u64,
     pub(super) generation: u64,
+    pub(super) pause_id: u64,
+    pub(super) paused: bool,
     pub(super) status: &'static str,
     pub(super) hotkey: bool,
     pub(super) palette: OverlayPalette,
@@ -40,7 +42,7 @@ pub(super) use native::cloaked;
 
 #[cfg(windows)]
 mod native {
-    use super::super::{disable_runtime, overlay_snapshot};
+    use super::super::{disable_runtime, overlay_snapshot, overlay_state::pause_runtime};
     use super::{Lease, Row, Target};
     use std::cell::RefCell;
     use std::ptr::{null, null_mut};
@@ -554,7 +556,7 @@ mod native {
         })
     }
 
-    const WIDTH: i32 = 364;
+    const WIDTH: i32 = 428;
     const ROW: i32 = 40;
     const PAGE: usize = 8;
 
@@ -578,6 +580,10 @@ mod native {
             }
         }
 
+        fn pause(self, row: usize) -> RECT {
+            self.rect(row, WIDTH - 128, WIDTH - 72, 6)
+        }
+
         fn stop(self, row: usize) -> RECT {
             self.rect(row, WIDTH - 64, WIDTH - 8, 6)
         }
@@ -586,6 +592,7 @@ mod native {
     #[derive(Clone, Copy, PartialEq)]
     enum Action {
         Stop(u64, u64),
+        Pause(u64, u64, bool),
         Next,
     }
 
@@ -610,6 +617,9 @@ mod native {
             let y = (lparam >> 16) as i16 as i32;
             let inside = |r: RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
             for (i, row) in self.visible().enumerate() {
+                if inside(self.layout.pause(i)) {
+                    return Some(Action::Pause(row.runtime_id, row.pause_id, !row.paused));
+                }
                 if inside(self.layout.stop(i)) {
                     return Some(Action::Stop(row.runtime_id, row.generation));
                 }
@@ -673,7 +683,10 @@ mod native {
                     } else {
                         ("快捷键不可用", p.danger)
                     };
-                    text(dc, l.rect(i, 168, WIDTH - 68, 0), ink, hint);
+                    text(dc, l.rect(i, 168, WIDTH - 132, 0), ink, hint);
+                    let pause = l.pause(i);
+                    fill(dc, pause, p.line);
+                    text(dc, pause, p.ink, if row.paused { "继续" } else { "暂停" });
                     let stop = l.stop(i);
                     fill(dc, stop, p.danger);
                     text(dc, stop, p.paper, "停止");
@@ -758,6 +771,11 @@ mod native {
                 let clicked =
                     VIEW.with_borrow_mut(|v| v.pressed.take().filter(|a| Some(*a) == v.hit(l)));
                 match clicked {
+                    Some(Action::Pause(id, key, pause)) => {
+                        let _ = thread::Builder::new()
+                            .name("cua-pause".into())
+                            .spawn(move || pause_runtime(id, key, pause));
+                    }
                     Some(Action::Stop(id, generation)) => {
                         let _ = thread::Builder::new()
                             .name("cua-stop".into())
@@ -789,6 +807,8 @@ mod native {
         let row = Row {
             runtime_id: 42,
             generation: 7,
+            pause_id: 7,
+            paused: false,
             status: "待批准",
             hotkey: true,
             palette: super::OverlayPalette::default(),
@@ -840,6 +860,19 @@ mod native {
                 SendMessageW(windows.handles[MARK], WM_NCHITTEST, 0, 0),
                 HTTRANSPARENT as isize
             );
+            let pause = VIEW.with_borrow(|v| v.layout.pause(0));
+            let center =
+                ((pause.bottom + pause.top) / 2 << 16 | (pause.left + pause.right) / 2) as isize;
+            assert!(VIEW.with_borrow(|v| v.hit(center) == Some(Action::Pause(42, 7, true))));
+            let paused = Row {
+                paused: true,
+                pause_id: 9,
+                status: "已暂停",
+                ..row
+            };
+            windows.refresh(Some((vec![paused], None)));
+            assert!(VIEW.with_borrow(|v| v.hit(center) == Some(Action::Pause(42, 9, false))));
+            assert!(windows.shown.is_none());
             let stop = VIEW.with_borrow(|v| v.layout.stop(0));
             let pos = ((stop.top + 1) << 16 | (stop.left + 1)) as isize;
             SendMessageW(bar, WM_LBUTTONDOWN, 1, pos);
