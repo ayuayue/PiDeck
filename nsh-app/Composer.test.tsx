@@ -159,6 +159,45 @@ test("生成时 Enter 加入队列，可以单独取消，不影响新草稿", a
   expect(app.value(field)).toBe("未写完");
 });
 
+test("首行方向键浏览用户消息，到底恢复原稿，编辑历史后退出浏览", async () => {
+  const app = await preview();
+  await app.type(input, "ab");
+  await app.keyboard.press("up");
+  expect(app.value(field)).toBe("最近的问题");
+  await app.keyboard.press("up");
+  expect(app.value(field)).toBe("第一条");
+  await app.keyboard.press("down");
+  expect(app.value(field)).toBe("最近的问题");
+  await app.keyboard.press("down");
+  await app.keyboard.press("x");
+  expect(app.value(field)).toBe("abx");
+  await app.keyboard.press("up");
+  await app.keyboard.press("x");
+  await app.keyboard.press("down");
+  expect(app.value(field)).toBe("最近的问题x");
+});
+
+test("第二行按上不切换历史，Alt 上仍可浏览并还原多行草稿", async () => {
+  const app = await preview();
+  await app.type(input, "abc");
+  await app.keyboard.press("shift+enter");
+  await app.keyboard.press("x");
+  await app.keyboard.press("up");
+  expect(app.value(field)).toBe("abc\nx");
+  await app.keyboard.press("alt+up");
+  expect(app.value(field)).toBe("最近的问题");
+  await app.keyboard.press("escape");
+  expect(app.value(field)).toBe("abc\nx");
+});
+
+test("选中文字时按上不替换草稿", async () => {
+  const app = await preview();
+  await app.type(input, "x");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("up");
+  expect(app.value(field)).toBe("x");
+});
+
 test("Alt 上下键只浏览用户输入，回到底部还原草稿，普通方向键不接管多行编辑", async () => {
   const app = await preview();
   await app.type(input, "原草稿");

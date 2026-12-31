@@ -429,7 +429,7 @@ export const coreMessages: Record<string, string> = {
   '编辑排队消息 %{number}': 'Edit queued message %{number}',
   '撤回消息': 'Withdraw message',
   '取消排队 %{number}': 'Remove message %{number} from the queue',
-  '输入历史 · Alt ↑ / ↓ 浏览 · Esc 返回草稿': 'Input history · Alt ↑ / ↓ to browse · Esc to return to draft',
+  '输入历史 · 首行 ↑ / ↓ 浏览 · Esc 返回草稿': 'Input history · ↑ / ↓ on first line · Esc to return to draft',
   '图片过大，未添加': 'Image not added: file too large',
   '斜杠命令': 'Slash commands',
   '引用文件': 'Reference files',
