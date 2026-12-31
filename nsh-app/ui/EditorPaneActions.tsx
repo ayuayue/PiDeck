@@ -3,7 +3,6 @@ import { signal, Text, View } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { X } from "nsh-icon-lucide";
 import { isEditorTabDirty } from "./editorPaneState";
-import { Icon } from "./icon";
 import { dialogAnimation } from "./plugins/motion";
 import { CONTROL, EASE_OUT, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import type { Workbench } from "./workbench";
@@ -34,7 +33,6 @@ export function EditorPaneActions(props: { wb: Workbench; p: Palette }) {
         focusVisibleStyle={{ backgroundColor: p.ashHover }}
         disabledStyle={{ opacity: 0.4 }}
       >
-        <Icon icon={X} size={12} style={{ color: p.graphite }} />
         <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.caption, color: p.slate }}>{tr("关闭全部")}</Text>
       </Button>
       <IconButton p={p} icon={X} size={24} iconSize={13}

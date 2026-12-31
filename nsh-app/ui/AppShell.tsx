@@ -337,6 +337,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
         </View>
 
         <View
+          testID="titlebar-editor-toggle"
           role="button"
           accessible
           accessibilityLabel={tr(wb.editorPane.open() ? "关闭分屏编辑器" : "打开分屏编辑器")}
@@ -345,7 +346,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           style={{
             height: CONTROL.sm,
             minWidth: CONTROL.sm,
-            paddingHorizontal: wb.editorPane.tabs().length > 0 ? SPACE.xs : 0,
+            paddingHorizontal: wb.editorPane.open() && wb.editorPane.tabs().length > 0 ? SPACE.xs : 0,
             borderRadius: RADIUS.control,
             borderCurve: "continuous",
             flexDirection: "row",
@@ -360,8 +361,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
           activeStyle={{ backgroundColor: p.ashActive }}
         >
           <Icon icon={Columns2} size={14} style={{ color: wb.editorPane.open() ? p.inkStrong : p.graphite }} />
-          <If when={wb.editorPane.tabs().length > 0}>
-            <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, color: wb.editorPane.open() ? p.inkStrong : p.slate, fontVariant: ["tabular-nums"] }}>
+          <If when={wb.editorPane.open() && wb.editorPane.tabs().length > 0}>
+            <Text testID="titlebar-editor-count" style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, color: wb.editorPane.open() ? p.inkStrong : p.slate, fontVariant: ["tabular-nums"] }}>
               {wb.editorPane.tabs().length}
             </Text>
           </If>

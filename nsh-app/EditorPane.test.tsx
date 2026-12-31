@@ -91,3 +91,21 @@ for (const dark of [false, true]) {
     expect(app.texts()).toContain("标签数 0");
   });
 }
+
+test("顶栏编辑器计数只在分屏打开时显示，收起隐藏、重开恢复", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1440, height: 900, platform: "windows" });
+  await app.press("label:新建会话");
+  await app.waitFor("text:开始一个新会话");
+  await app.type("id:composer-input", "帮我看看 README.md");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:README.md");
+  await app.rightClick("text:README.md >> nth=0");
+  await app.waitFor("在分屏编辑器中打开");
+  await app.press("label:在分屏编辑器中打开");
+  await app.waitFor("label:关闭分屏编辑器");
+  expect(app.shows("id:titlebar-editor-count")).toBe(true);
+  await app.press("label:关闭分屏编辑器");
+  expect(app.shows("id:titlebar-editor-count")).toBe(false);
+  await app.press("label:打开分屏编辑器");
+  expect(app.shows("id:titlebar-editor-count")).toBe(true);
+});
