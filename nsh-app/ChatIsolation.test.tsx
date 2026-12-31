@@ -1220,6 +1220,51 @@ test("提交普通消息同步接管草稿，不把紧接着输入的内容当�
 const picked = { provider: "p", id: "chosen", name: "选择的模型", reasoning: true };
 const fallback = { ...picked, id: "default", name: "默认模型" };
 
+test("分组同名模型：切换未获确认后，选回原组也必须重新确认", async () => {
+  const calls: string[] = [];
+  const { wb, select } = setup({
+    chatSetModel: async (provider) => {
+      calls.push(provider);
+      return { ok: true, state: { ...ready, model: picked } };
+    },
+  });
+  try {
+    await select("a");
+    await wb.setModel(picked.provider, picked.id);
+    await wb.setModel("other", picked.id);
+    await wb.setModel(picked.provider, picked.id);
+    expect(calls).toEqual([picked.provider, "other", picked.provider]);
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("分组同名模型：旧历史不能猜账号，明确选择后只向指定分组发送", async () => {
+  const first = { ...picked, provider: "a", providerName: "中转", groupName: "默认分组" };
+  const other = { ...first, provider: "b", groupName: "轻享" };
+  const calls: string[] = [];
+  const { wb } = setup({
+    chatSetModel: async (provider) => {
+      calls.push(provider);
+      return { ok: true, state: { ...ready, model: { ...picked, provider } } };
+    },
+    chatSend: async (text) => { calls.push(text); return { ok: true }; },
+  });
+  try {
+    wb.sessions.set([{ ...session("a"), model: picked.id }]);
+    wb.applyModelCatalog({ models: [first, other], thinkingLevels: [], syncedAt: 1 });
+    wb.selectSession("a");
+    await Promise.resolve();
+    await Promise.resolve();
+    wb.draft.set("保留草稿");
+    await wb.send();
+    expect(calls).toEqual([]);
+    expect(wb.draft()).toBe("保留草稿");
+    await wb.setModel("b", picked.id);
+    await wb.send();
+    expect(calls).toEqual(["b", "保留草稿"]);
+    expect(wb.presentedModel({ ...picked, provider: "b" }).groupName).toBe("轻享");
+  } finally { wb.goHome(); }
+}, 3000);
+
 test("结算和轮询的旧快照不能覆盖手选模型，下一条发送等待模型切换成功", async () => {
   const change = deferred<Awaited<ReturnType<PideckApi["chatSetModel"]>>>();
   const sync = deferred<{ state: typeof ready & { model: typeof fallback } }>();

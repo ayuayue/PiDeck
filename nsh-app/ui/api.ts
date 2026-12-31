@@ -498,6 +498,9 @@ export interface ChatImage {
 }
 
 export interface ModelInfo {
+  providerName?: string;
+  groupName?: string;
+  groupDisabled?: boolean;
   supportsImages?: boolean | null;
   provider: string;
   id: string;
@@ -667,6 +670,8 @@ export interface AcpPresetInfo {
 }
 
 export interface ModelCatalogResponse {
+  unavailableProviders?: string[];
+  ambiguousDefault?: boolean;
   models: ModelInfo[];
   thinkingLevels: string[];
   defaultModel?: ModelInfo | null;
@@ -708,7 +713,17 @@ export interface ModelConfigItem {
   cost?: ModelCostConfig | null;
 }
 
+export interface ProviderGroup {
+  parentId: string;
+  name: string;
+  disabled?: boolean;
+  inheritBaseUrl?: boolean;
+  inheritApi?: boolean;
+  inheritHeaders?: boolean;
+}
+
 export interface ModelConfigProvider {
+  group?: ProviderGroup;
   id: string;
   source: "both" | "models" | "auth" | string;
   baseUrl: string;
@@ -766,6 +781,7 @@ export interface ModelConfigResponse {
 }
 
 export interface SaveProviderInput {
+  group?: ProviderGroup | null;
   id: string;
   originalId?: string;
   baseUrl: string;

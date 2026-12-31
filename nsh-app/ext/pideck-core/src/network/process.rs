@@ -146,7 +146,7 @@ impl Config {
                 let value: Value = serde_json::from_slice(&bytes).ok()?;
                 value["defaultProvider"].as_str().map(str::to_owned)
             });
-        provider.map_or_else(|| "pi".into(), |id| format!("provider:{id}"))
+        provider.map_or_else(|| "pi".into(), |id| format!("provider:{}", crate::model_config::routing_provider(&id)))
     }
 }
 

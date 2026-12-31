@@ -18,6 +18,8 @@ use content::content_text;
 pub(crate) mod pi_auth;
 pub(crate) mod remote;
 pub(crate) mod scheduled;
+mod selection;
+use selection::provider_scope;
 pub(crate) mod text;
 
 const MAX_EVENT_BUFFER: usize = 4000;
@@ -3126,6 +3128,8 @@ impl SharedState {
 }
 
 struct Engine {
+    // 串行化切模、状态同步与发送；RPC 失败时不能再信任上次缓存的模型。
+    model_confirmed: Mutex<bool>,
     network: crate::network::Snapshot,
     state_dir: PathBuf,
     id: u64,
@@ -3151,8 +3155,9 @@ pub(crate) fn network_stale(dir: &Path, cfg: &crate::network::Config) -> usize {
 
 impl Engine {
     fn network_scope(&self) -> String {
-        self.shared.lock().unwrap().model.as_ref().and_then(|m| m["provider"].as_str())
-            .map(|id| format!("provider:{id}")).unwrap_or_else(|| "pi".into())
+        let model = self.shared.lock().unwrap().model.clone();
+        model.as_ref().and_then(|m| m["provider"].as_str())
+            .map(provider_scope).unwrap_or_else(|| "pi".into())
     }
 
     fn check_network(&self, scope: &str) -> Result<(), String> {
@@ -3332,7 +3337,9 @@ fn spawn_engine(
         false,
     );
     let cfg = crate::network::load(state_dir)?;
-    let network = cfg.launch(&mut cmd, &cfg.pi_scope(provider, session_file), cli.wsl)?;
+    let provider = provider.filter(|s| !s.trim().is_empty());
+    let intended = selection::launch_provider(provider, session_file, cli.wsl)?;
+    let network = cfg.launch(&mut cmd, &cfg.pi_scope(intended.as_deref(), None), cli.wsl)?;
     let extension = crate::todo::materialize(state_dir)
         .map_err(|e| format!("无法准备 NSH 会话工具：{e}"))?;
     let path = extension.to_string_lossy();
@@ -3437,6 +3444,7 @@ fn spawn_engine(
     }
 
     let engine = Engine {
+        model_confirmed: Mutex::new(true),
         network,
         state_dir: state_dir.to_owned(),
         id: engine_id,
@@ -3467,6 +3475,10 @@ fn spawn_engine(
         }
     };
 
+    if let Err(err) = engine.check_open(provider, intended.as_deref(), state["model"]["provider"].as_str()) {
+        engine.stop();
+        return Err(err);
+    }
     let models_raw = engine
         .request(json!({ "type": "get_available_models" }), Duration::from_secs(15))
         .ok()
@@ -3792,6 +3804,7 @@ pub fn open_with_settings(
     if cwd.is_empty() {
         return Err("缺少项目工作目录".to_owned());
     }
+    let provider = body["provider"].as_str().filter(|s| !s.trim().is_empty());
     let wanted_file = key_of(session_file.as_deref());
     let history_loaded_at = body.get("historyLoadedAt").and_then(Value::as_f64);
 
@@ -3800,6 +3813,7 @@ pub fn open_with_settings(
         find_reusable(&mut reg, &project_id, &cwd, &wanted_file)
     };
     if let Some(engine) = existing {
+        engine.check_reuse(provider)?;
         let (cursor, state, stale, live_messages) = {
             let shared = engine.shared.lock().unwrap();
             let stale = history_loaded_at.map(|t| shared.updated_at > t + 0.5).unwrap_or(false);
@@ -3819,7 +3833,7 @@ pub fn open_with_settings(
         }));
     }
 
-    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings, state_dir, true, body["provider"].as_str())?;
+    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings, state_dir, true, provider)?;
     let (cursor, state) = {
         let shared = engine.shared.lock().unwrap();
         (shared.cursor, shared.to_json())
@@ -3843,6 +3857,7 @@ pub fn open_with_settings(
     };
     if let Some((existing, duplicate_cursor, duplicate_state)) = duplicate {
         engine.stop();
+        existing.check_reuse(provider)?;
         let (stale, live_messages) = {
             let shared = existing.shared.lock().unwrap();
             let stale = history_loaded_at.map(|t| shared.updated_at > t + 0.5).unwrap_or(false);
@@ -4036,6 +4051,7 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
     if !engine.alive() {
         return Err("pi 进程已退出".to_owned());
     }
+    let _selection = engine.check_selection()?;
     let model = engine.shared.lock().unwrap().model.clone();
     let mut prompt = make_prompt(body, model.as_ref())?;
     // 轮内插话沿用当前任务，不能重置计时、学习状态或 live_turn。只在 pi 回送 user_message 时展示。
@@ -4135,6 +4151,7 @@ pub fn compact(body: &Value) -> Result<Value, String> {
     if !engine.alive() {
         return Err("pi 进程已退出".to_owned());
     }
+    let selection = engine.check_selection()?;
     engine.check_network(&engine.network_scope())?;
     {
         let mut shared = engine.shared.lock().unwrap();
@@ -4146,6 +4163,7 @@ pub fn compact(body: &Value) -> Result<Value, String> {
         }
         shared.compaction = Compaction::Requested;
     }
+    drop(selection);
     let mut command = json!({ "type": "compact" });
     if let Some(instructions) = instructions {
         command["customInstructions"] = json!(instructions);
@@ -4157,26 +4175,30 @@ pub fn compact(body: &Value) -> Result<Value, String> {
     Ok(json!({ "ok": true, "compaction": data, "state": engine.state_json() }))
 }
 
-// set_model 只返回模型，set_thinking_level 不返回最终档位。以 Pi 调整后的状态为准。
-fn read_thinking_level(engine: &Engine) -> Result<String, String> {
-    let state = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
+fn thinking_level(state: &Value) -> Result<String, String> {
     state.get("thinkingLevel").and_then(Value::as_str).map(str::to_owned)
         .ok_or_else(|| "Pi 未返回实际思考强度".to_owned())
 }
 
 pub fn set_model(body: &Value) -> Result<Value, String> {
-    let provider = body.get("provider").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let model_id = body.get("modelId").and_then(Value::as_str).unwrap_or_default().to_owned();
-    if provider.is_empty() || model_id.is_empty() {
+    let provider = body["provider"].as_str().unwrap_or_default();
+    let model_id = body["modelId"].as_str().unwrap_or_default();
+    if provider.trim().is_empty() || model_id.trim().is_empty() {
         return Err("缺少模型 provider 或 modelId".to_owned());
     }
     let Some(engine) = resolve_target(body)? else {
         return Err("还没有打开会话".to_owned());
     };
-    engine.check_network(&format!("provider:{provider}"))?;
-    let data = engine.request(json!({ "type": "set_model", "provider": provider, "modelId": model_id }), Duration::from_secs(15))?;
-    let model = normalize_model(Some(&data)).or_else(|| Some(json!({ "provider": provider, "id": model_id, "name": model_id, "reasoning": false })));
-    let level = read_thinking_level(&engine)?;
+    let mut confirmed = engine.model_confirmed.lock().unwrap();
+    if engine.shared.lock().unwrap().busy() {
+        return Err("当前任务尚未结束，无法切换模型".into());
+    }
+    engine.check_network(&provider_scope(provider))?;
+    *confirmed = false;
+    let state = selection::select_model(provider, model_id, |cmd, secs| engine.request(cmd, Duration::from_secs(secs)))?;
+    let model = normalize_model(state.get("model"));
+    let level = thinking_level(&state)?;
+    *confirmed = true;
     {
         let mut shared = engine.shared.lock().unwrap();
         shared.thinking_level = Some(level);
@@ -4196,7 +4218,8 @@ pub fn set_thinking(body: &Value) -> Result<Value, String> {
         return Err("还没有打开会话".to_owned());
     };
     engine.request(json!({ "type": "set_thinking_level", "level": level }), Duration::from_secs(10))?;
-    let level = read_thinking_level(&engine)?;
+    let state = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
+    let level = thinking_level(&state)?;
     {
         let mut shared = engine.shared.lock().unwrap();
         shared.thinking_level = Some(level);
@@ -4211,7 +4234,16 @@ pub fn sync(body: &Value) -> Result<Value, String> {
     let Some(engine) = engine else {
         return Ok(json!({ "state": idle_state() }));
     };
+    let mut confirmed = engine.model_confirmed.lock().unwrap();
     let data = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
+    let previous = engine.shared.lock().unwrap().model.clone();
+    if let Some(provider) = previous.as_ref().and_then(|m| m["provider"].as_str())
+        && !provider.is_empty() && data["model"]["provider"] != provider {
+        // sync 不能把已删除账号的自动回退变成一次隐式切模。
+        crate::model_config::check_group(provider)?;
+        *confirmed = false;
+        return Err("pi 实际供应商发生变化，请重新选择模型".into());
+    }
     {
         let mut shared = engine.shared.lock().unwrap();
         if let Some(file) = data.get("sessionFile").and_then(Value::as_str) {
@@ -5232,6 +5264,7 @@ rl.on("line", (line) => {
         s.has_user_activity = has_user_activity;
         s.updated_at = updated_at;
         Arc::new(Engine {
+            model_confirmed: Mutex::new(true),
             network: Default::default(),
             state_dir: PathBuf::new(),
             id,

@@ -125,7 +125,7 @@ fn endpoint(kind: &str, body: &Value) -> Result<(Url, String, String), String> {
         "models" if url.path().ends_with("/models") || url.path().ends_with("/api/tags") => {
             let scope = match body.get("provider").and_then(Value::as_str).map(str::trim) {
                 None | Some("") => "models".into(),
-                Some(id) => format!("provider:{id}"),
+                Some(id) => format!("provider:{}", crate::model_config::routing_provider(id)),
             };
             let headers = body.get("headers").map(model_headers).transpose()?;
             Ok((url, scope, headers.unwrap_or_default()))

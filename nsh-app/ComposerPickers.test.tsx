@@ -8,6 +8,7 @@ import {
   formatAcpConfigOptionValue,
   formatModelRate,
   modelFavoriteKey,
+  modelDetails,
   providerMark,
   shortAcpOptionLabel,
   shortModelName,
@@ -29,6 +30,20 @@ const sampleModels: ModelInfo[] = [
   { provider: "openai", id: "gpt-5.4", name: "GPT-5.4", reasoning: true },
   { provider: "anthropic", id: "claude-sonnet", name: "Claude Sonnet", reasoning: false },
 ];
+
+test("同名模型按分组检索、收藏，完整提示保留名称与原始模型 ID", () => {
+  const paired = [
+    { ...sampleModels[1], providerName: "接口", groupName: "默认分组" },
+    { ...sampleModels[1], provider: "pd-test", providerName: "接口", groupName: "轻享", name: "Long/Name-That-Is-Longer-Than-The-Button" },
+    { ...sampleModels[1], provider: "pd-old", groupDisabled: true },
+  ];
+  const favorites = [modelFavoriteKey("pd-test", "gpt-5.4")];
+  const sections = buildModelSections(paired, favorites, "", false);
+  expect(sections.map(s => s.title)).toEqual(["已收藏", "接口 · 默认分组"]);
+  expect(sections[0].items.map(m => m.provider)).toEqual(["pd-test"]);
+  expect(buildModelSections(paired, [], "接口 轻享 gpt", false).map(s => s.title)).toEqual(["接口 · 轻享"]);
+  expect(modelDetails(paired[1])).toBe("Long/Name-That-Is-Longer-Than-The-Button\ngpt-5.4\n接口 · 轻享");
+});
 
 test("buildModelSections 置顶已收藏模型并保持收藏顺序，支持搜索与仅看收藏", () => {
   const favorites = [

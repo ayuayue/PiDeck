@@ -31,6 +31,7 @@ import type {
   ModelConfigProvider,
   ModelConfigResponse,
   ModelInfo,
+  ProviderGroup,
   SaveProviderInput,
   TestModelResponse,
 } from "./api";
@@ -54,6 +55,7 @@ import {
 import { PiAuthPanel } from "./PiAuthPanel";
 import { TokenDancePanel } from "./Commerce";
 import { ProviderNetwork } from "./NetworkSettings";
+import { canGroup, groupName, newGroupId, ProviderGroupMenu } from "./ProviderGroupMenu";
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
 import { clampLevel, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
@@ -68,6 +70,7 @@ interface HeaderDraftRow {
 }
 
 interface ProviderDraft {
+  group?: ProviderGroup | null;
   isNew: boolean;
   originalId: string;
   id: string;
@@ -196,13 +199,14 @@ function Btn(props: {
 
 function providerToDraft(prov: ModelConfigProvider): ProviderDraft {
   const preset = findProviderPreset(prov.id);
-  const headers: HeaderDraftRow[] = Object.entries(prov.headers ?? {}).map(([key, value]) => ({
+  const headers: HeaderDraftRow[] = Object.entries(prov.group?.inheritHeaders ? {} : prov.headers ?? {}).map(([key, value]) => ({
     uid: nextHeaderUid++,
     key,
     value,
   }));
   return {
     isNew: false,
+    group: prov.group,
     originalId: prov.id,
     id: prov.id,
     baseUrl: prov.baseUrl ?? "",
@@ -267,13 +271,14 @@ function headersToRecord(rows: HeaderDraftRow[]): Record<string, string> {
 function draftFingerprint(d: ProviderDraft | null): string {
   if (!d) return "";
   return JSON.stringify({
+    group: d.group,
     id: d.id.trim(),
     baseUrl: d.baseUrl.trim(),
     api: d.api.trim(),
     apiKey: d.apiKey.trim(),
     apiKeyMode: d.apiKeyMode,
     authHeader: d.authHeader,
-    headers: headersToRecord(d.headers),
+    headers: d.headers.map(({ key, value }) => [key, value]),
     models: d.models,
   });
 }
@@ -346,6 +351,7 @@ export function ModelSettingsSection(props: {
   const fetchSelected = signal<Record<string, boolean>>({});
 
   const testStates = signal<Record<string, TestState>>({});
+  let fetchRequest = 0;
 
   const defaultModelPopoverOpen = signal(false);
   const defaultModelSearch = signal("");
@@ -381,14 +387,38 @@ export function ModelSettingsSection(props: {
     return set;
   });
 
+  const byId = computed(() => new Map(providers().map(item => [item.id, item])));
+  const families = computed(() => {
+    const groups = new Map<string, ModelConfigProvider[]>();
+    for (const item of providers()) {
+      const parent = byId().get(item.group?.parentId ?? "");
+      if (!parent || !canGroup(parent) || !canGroup(item) || parent.id === item.id) continue;
+      if (!groups.has(parent.id)) groups.set(parent.id, [parent]);
+      groups.get(parent.id)!.push(item);
+    }
+    return groups;
+  });
+  const rootId = (id: string) => {
+    const parent = byId().get(id)?.group?.parentId;
+    return parent && families().get(parent)?.some(item => item.id === id) ? parent : id;
+  };
+  const groupLabel = (id: string) => {
+    const item = byId().get(id);
+    return item && (item.group || families().has(id)) ? groupName(item) : "";
+  };
+  const providerLabel = (id: string) => [providerDisplayName(rootId(id)), groupLabel(id)].filter(Boolean).join(" · ");
+  const root = computed(() => byId().get(draft()?.group?.parentId ?? rootId(selectedId())));
+  const members = computed(() => {
+    const parent = root();
+    return parent ? families().get(parent.id) ?? [parent] : [];
+  });
+  const grouped = () => !!draft()?.group || members().length > 1;
+  const child = () => !!draft()?.group && draft()?.id !== root()?.id;
+  const candidates = computed(() => providers().filter(item => item.id !== root()?.id && !item.group && !families().has(item.id) && canGroup(item)));
   const filteredProviders = computed(() => {
     const q = providerQuery().trim().toLowerCase();
-    const list = providers();
-    if (!q) return list;
-    return list.filter((prov) => {
-      const label = providerDisplayName(prov.id).toLowerCase();
-      return prov.id.toLowerCase().includes(q) || label.includes(q);
-    });
+    return providers().filter(prov => rootId(prov.id) === prov.id && (!q ||
+      (families().get(prov.id) ?? [prov]).some(item => `${item.id} ${providerLabel(item.id)}`.toLowerCase().includes(q))));
   });
 
   const filteredPresets = computed(() => {
@@ -420,6 +450,7 @@ export function ModelSettingsSection(props: {
     const out: ModelInfo[] = [];
     const seen = new Set<string>();
     for (const prov of providers()) {
+      if (prov.group?.disabled) continue;
       for (const m of prov.models ?? []) {
         const key = `${prov.id}/${m.id}`;
         if (seen.has(key)) continue;
@@ -434,6 +465,7 @@ export function ModelSettingsSection(props: {
       }
     }
     for (const m of wb.chat.models()) {
+      if (byId().get(m.provider)?.group?.disabled) continue;
       const key = `${m.provider}/${m.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -446,7 +478,7 @@ export function ModelSettingsSection(props: {
     const q = defaultModelSearch().trim().toLowerCase();
     const list = allSelectableDefaultModels();
     if (!q) return list;
-    return list.filter((m) => `${m.provider} ${providerDisplayName(m.provider)} ${m.name} ${m.id}`.toLowerCase().includes(q));
+    return list.filter((m) => `${m.provider} ${providerLabel(m.provider)} ${m.name} ${m.id}`.toLowerCase().includes(q));
   });
 
   const missingPresetModels = computed(() => {
@@ -457,14 +489,10 @@ export function ModelSettingsSection(props: {
     return preset.suggestedModels.filter((s) => !existing.has(s.id));
   });
 
-  function resetEditorTransient() {
-    showApiKey.set(false);
-    confirmDelete.set(false);
-    addingModel.set(false);
-    newModelId.set("");
-    newModelName.set("");
-    editingModelId.set(null);
-    modelFilter.set("");
+  function resetRequests() {
+    fetchRequest++;
+    fetchBusy.set(false);
+    fetchEndpoint.set("");
     fetchOpen.set(false);
     fetchError.set("");
     fetchedModels.set([]);
@@ -472,6 +500,86 @@ export function ModelSettingsSection(props: {
     fetchFilter.set("");
     fetchSuggestedBaseUrl.set(undefined);
     testStates.set({});
+  }
+
+  function resetEditorTransient() {
+    resetRequests();
+    showApiKey.set(false);
+    confirmDelete.set(false);
+    addingModel.set(false);
+    newModelId.set("");
+    newModelName.set("");
+    editingModelId.set(null);
+    modelFilter.set("");
+  }
+
+  function canLeaveDraft() {
+    if (saving()) return false;
+    if (!isDirty() && !(addingModel() && (newModelId().trim() || newModelName().trim()))) return true;
+    props.onNotice(tr("请先保存或撤销当前修改"), "info");
+    return false;
+  }
+
+  function switchProvider(item: ModelConfigProvider) {
+    if (canLeaveDraft()) loadProviderIntoDraft(item);
+  }
+
+  function changeGroup(patch: Partial<ProviderGroup>) {
+    const parent = root();
+    if (!parent) return;
+    updateDraft(prev => ({ ...prev, group: { parentId: parent.id, name: groupName(parent), ...prev.group, ...patch } }));
+  }
+
+  function createGroup(copy: boolean) {
+    const parent = root();
+    const source = draft();
+    if (!parent || !source || !canLeaveDraft()) return;
+    const names = new Set(members().map(groupName));
+    let n = names.size + 1;
+    while (names.has(tr("分组 %{n}", { n }))) n++;
+    const next: ProviderDraft = {
+      isNew: true, originalId: "", id: newGroupId(existingProviderIds()),
+      group: { parentId: parent.id, name: tr("分组 %{n}", { n }),
+        inheritBaseUrl: !copy || !child() || !!source.group?.inheritBaseUrl,
+        inheritApi: !copy || !child() || !!source.group?.inheritApi, inheritHeaders: false },
+      baseUrl: copy ? source.baseUrl : parent.baseUrl, api: copy ? source.api : parent.api,
+      authHeader: copy ? source.authHeader : null, headers: [], apiKey: "", apiKeyMode: "key",
+      apiKeySource: "none", authType: "", localPlaceholderKey: "", discoveredModels: [],
+      models: copy ? source.models.map(serializeModel) : [],
+    };
+    galleryOrigin.set(null);
+    selectedId.set(parent.id);
+    draft.set(next);
+    savedFingerprint.set("");
+    advancedOpen.set(false);
+    resetEditorTransient();
+  }
+
+  function mergeProvider(item: ModelConfigProvider) {
+    const parent = root();
+    if (!parent || !canLeaveDraft()) return;
+    loadProviderIntoDraft(item);
+    updateDraft(prev => ({ ...prev, group: { parentId: parent.id, name: providerDisplayName(item.id),
+      inheritApi: false, inheritBaseUrl: false, inheritHeaders: false } }));
+  }
+
+  function importModels(item: ModelConfigProvider) {
+    const missing = item.models.filter(model => !draftModelIds().has(model.id));
+    if (!missing.length) return props.onNotice(tr("本组已包含这些模型"), "info");
+    updateDraft(prev => ({ ...prev, models: [...prev.models, ...missing.map(serializeModel)] }));
+    props.onNotice(tr("已导入 %{count} 个模型到列表（点击「保存」生效）", { count: missing.length }), "success");
+  }
+
+  // 保留本组的覆盖草稿。继承时仅在展示和发起请求时读取父配置。
+  function effective(cur: ProviderDraft) {
+    const parent = root();
+    if (!parent || !cur.group || cur.id === parent.id) return cur;
+    const baseUrl = cur.group.inheritBaseUrl ? parent.baseUrl : cur.baseUrl;
+    return { ...cur, baseUrl,
+      api: cur.group.inheritApi ? parent.api : cur.api,
+      headers: cur.group.inheritHeaders && baseUrl.trim() === parent.baseUrl.trim()
+        ? Object.entries(parent.headers).map(([key, value], uid) => ({ uid: -1 - uid, key, value })) : cur.headers,
+    };
   }
 
   function loadProviderIntoDraft(prov: ModelConfigProvider, fromGallery = false) {
@@ -487,6 +595,7 @@ export function ModelSettingsSection(props: {
   }
 
   function startAddPreset(preset: ProviderPreset) {
+    if (!canLeaveDraft()) return;
     authOpen.set(false);
     const existing = providers().find((item) => item.id.toLowerCase() === preset.id.toLowerCase());
     if (!addingMode() && !galleryOrigin()) openAddGallery();
@@ -511,7 +620,7 @@ export function ModelSettingsSection(props: {
 
   function backToGallery() {
     const origin = galleryOrigin();
-    if (!origin) return;
+    if (!origin || saving() || (!draft()?.isNew && !canLeaveDraft())) return;
     addingMode.set(true);
     draft.set(origin.draft);
     selectedId.set(origin.draft?.originalId ?? "");
@@ -522,6 +631,7 @@ export function ModelSettingsSection(props: {
   }
 
   function openAddGallery() {
+    if (!canLeaveDraft()) return;
     authOpen.set(false);
     if (galleryOrigin()) return backToGallery();
     addingMode.set(true);
@@ -532,8 +642,16 @@ export function ModelSettingsSection(props: {
 
   function updateDraft(updater: (prev: ProviderDraft) => ProviderDraft) {
     const prev = draft();
-    if (!prev) return;
-    draft.set(updater(prev));
+    if (!prev || saving()) return;
+    const next = updater(prev);
+    if (next.group?.inheritHeaders && !next.group.inheritBaseUrl && next.baseUrl.trim() !== root()?.baseUrl.trim()) {
+      next.group = { ...next.group, inheritHeaders: false };
+      props.onNotice(tr("接口地址不同，已取消共享请求头"), "info");
+    }
+    if (next.id !== prev.id || next.baseUrl !== prev.baseUrl || next.api !== prev.api || next.apiKey !== prev.apiKey ||
+        next.apiKeyMode !== prev.apiKeyMode || next.headers !== prev.headers || next.group !== prev.group) resetRequests();
+    confirmDelete.set(false);
+    draft.set(next);
   }
 
   async function loadConfig(preferProviderId?: string) {
@@ -571,6 +689,7 @@ export function ModelSettingsSection(props: {
     return {
       id: cur.id.trim(),
       ...(cur.isNew ? {} : { originalId: cur.originalId }),
+      ...(cur.group === undefined ? {} : { group: cur.group && { ...cur.group, name: cur.group.name.trim() } }),
       baseUrl: cur.baseUrl.trim(),
       api: cur.api.trim(),
       apiKey: cur.apiKey.trim(),
@@ -585,7 +704,15 @@ export function ModelSettingsSection(props: {
 
   async function saveCurrentProvider(silent = false): Promise<string | null> {
     const cur = draft();
-    if (!cur || !api.modelConfigSaveProvider) return null;
+    if (!cur || saving() || !api.modelConfigSaveProvider) return null;
+    if (cur.group && !cur.group.name.trim()) {
+      props.onNotice(tr("请填写分组名称"), "danger");
+      return null;
+    }
+    if (grouped() && !effective(cur).baseUrl.trim()) {
+      props.onNotice(tr("分组需要填写接口地址"), "danger");
+      return null;
+    }
     const trimmedId = cur.id.trim();
     if (!trimmedId) {
       props.onNotice(tr("请填写供应商标识（如 deepseek、my-relay）"), "danger");
@@ -593,20 +720,22 @@ export function ModelSettingsSection(props: {
     }
     saving.set(true);
     try {
-      const res = await api.modelConfigSaveProvider(buildSavePayload(cur));
+      const res = await api.modelConfigSaveProvider(buildSavePayload(effective(cur)));
       config.set(res.config);
       wb.applyModelCatalog(res.catalog);
       const savedId = res.providerId || trimmedId;
       const updated = res.config.providers.find((item) => item.id === savedId);
       if (updated) {
         const next = providerToDraft(updated);
+        if (cur.group !== undefined || grouped()) resetRequests();
+        showApiKey.set(false);
         galleryOrigin.set(null);
         selectedId.set(updated.id);
         draft.set(next);
         savedFingerprint.set(draftFingerprint(next));
       }
       if (!silent) {
-        props.onNotice(tr("已保存供应商「%{name}」", { name: providerDisplayName(savedId) }), "success");
+        props.onNotice(tr("已保存供应商「%{name}」", { name: providerLabel(savedId) }), "success");
       }
       return savedId;
     } catch (e) {
@@ -619,16 +748,16 @@ export function ModelSettingsSection(props: {
 
   async function deleteCurrentProvider() {
     const cur = draft();
-    if (!cur || cur.isNew || !api.modelConfigDeleteProvider) return;
+    if (!cur || cur.isNew || !api.modelConfigDeleteProvider || families().has(cur.id) || !canLeaveDraft()) return;
     saving.set(true);
     try {
-      const deletedName = providerDisplayName(cur.originalId);
+      const deletedName = providerLabel(cur.originalId);
       const res = await api.modelConfigDeleteProvider(cur.originalId);
       config.set(res.config);
       wb.applyModelCatalog(res.catalog);
       confirmDelete.set(false);
       galleryOrigin.set(null);
-      const nextProv = res.config.providers[0] ?? null;
+      const nextProv = res.config.providers.find(item => item.id === cur.group?.parentId) ?? res.config.providers[0];
       if (nextProv) {
         loadProviderIntoDraft(nextProv);
       } else {
@@ -648,7 +777,12 @@ export function ModelSettingsSection(props: {
     if (!api.modelConfigSetDefaults) return;
     const cur = draft();
     let effectiveProvider = providerId;
-    if (cur && (cur.isNew || (cur.id === providerId && isDirty()))) {
+    if (saving() || byId().get(providerId)?.group?.disabled || (cur?.id === providerId && cur.group?.disabled)) return;
+    if (cur?.id.trim() === providerId && isDirty() && (grouped() || cur.group === null)) {
+      props.onNotice(tr("请先保存分组再设置默认模型"), "info");
+      return;
+    }
+    if (cur && cur.id.trim() === providerId && isDirty()) {
       const savedId = await saveCurrentProvider(true);
       if (!savedId) return;
       effectiveProvider = savedId;
@@ -661,7 +795,7 @@ export function ModelSettingsSection(props: {
       config.set(res.config);
       wb.applyModelCatalog(res.catalog);
       defaultModelPopoverOpen.set(false);
-      props.onNotice(tr("已将默认模型设为 %{provider} / %{model}", { provider: providerDisplayName(effectiveProvider), model: modelId }), "success");
+      props.onNotice(tr("已将默认模型设为 %{provider} / %{model}", { provider: providerLabel(effectiveProvider), model: modelId }), "success");
     } catch (e) {
       props.onNotice(tr("设置默认模型失败：%{error}", { error: errText(e) }), "danger");
     }
@@ -742,8 +876,8 @@ export function ModelSettingsSection(props: {
   }
 
   async function fetchRemoteModels() {
-    const cur = draft();
-    if (!cur) return;
+    if (!draft()) return;
+    const cur = effective(draft()!);
     const preset = findProviderPreset(cur.id);
     const effectiveBaseUrl = cur.baseUrl.trim() || preset?.baseUrl || "";
     const effectiveApi = cur.api.trim() || preset?.api || "openai-completions";
@@ -751,6 +885,8 @@ export function ModelSettingsSection(props: {
       props.onNotice(tr("请先填写接口地址（Base URL）再拉取模型"), "danger");
       return;
     }
+    const request = ++fetchRequest;
+    fetchEndpoint.set("");
     fetchOpen.set(true);
     fetchBusy.set(true);
     fetchError.set("");
@@ -768,6 +904,7 @@ export function ModelSettingsSection(props: {
         apiKeyMode: cur.apiKeyMode,
         headers: headersToRecord(cur.headers),
       }, api.network.models);
+      if (request !== fetchRequest) return;
       fetchedModels.set(result.models);
       fetchEndpoint.set(result.endpoint);
       fetchSuggestedBaseUrl.set(result.suggestedBaseUrl);
@@ -780,9 +917,9 @@ export function ModelSettingsSection(props: {
       }
       fetchSelected.set(initialSel);
     } catch (e) {
-      fetchError.set(errText(e));
+      if (request === fetchRequest) fetchError.set(errText(e));
     } finally {
-      fetchBusy.set(false);
+      if (request === fetchRequest) fetchBusy.set(false);
     }
   }
 
@@ -793,7 +930,7 @@ export function ModelSettingsSection(props: {
       props.onNotice(tr("请先勾选要导入的模型"), "info");
       return;
     }
-    const suggestedUrl = fetchSuggestedBaseUrl();
+    const suggestedUrl = !draft()?.group?.inheritBaseUrl && fetchSuggestedBaseUrl();
     updateDraft((prev) => ({
       ...prev,
       baseUrl: suggestedUrl && !prev.baseUrl.trim().endsWith("/v1") && !prev.baseUrl.trim().endsWith("/v1beta") ? suggestedUrl : prev.baseUrl,
@@ -804,15 +941,16 @@ export function ModelSettingsSection(props: {
   }
 
   async function runModelTest(modelId: string, modelItem?: ModelConfigItem) {
-    const cur = draft();
-    if (!cur || !api.modelConfigTestModel) return;
+    if (!draft() || !api.modelConfigTestModel || saving()) return;
+    const cur = effective(draft()!);
     const providerId = cur.id.trim();
     if (!providerId) {
       props.onNotice(tr("请先填写供应商标识"), "danger");
       return;
     }
     const key = `${providerId}/${modelId}`;
-    testStates.set({ ...testStates(), [key]: { status: "running" } });
+    const running = { status: "running" } as const;
+    testStates.set({ ...testStates(), [key]: running });
     try {
       const preset = findProviderPreset(providerId);
       const res: TestModelResponse = await api.modelConfigTestModel({
@@ -826,6 +964,7 @@ export function ModelSettingsSection(props: {
         headers: headersToRecord(cur.headers),
         ...(modelItem ? { model: serializeModel(modelItem) } : {}),
       });
+      if (testStates()[key] !== running) return;
       if (res.success) {
         testStates.set({
           ...testStates(),
@@ -838,11 +977,28 @@ export function ModelSettingsSection(props: {
         });
       }
     } catch (e) {
+      if (testStates()[key] !== running) return;
       testStates.set({
         ...testStates(),
         [key]: { status: "error", latencyMs: 0, error: errText(e) },
       });
     }
+  }
+
+  function Inheritance(props: { field: "inheritApi" | "inheritBaseUrl" | "inheritHeaders"; label: string }) {
+    const inherited = () => !!draft()?.group?.[props.field];
+    return (
+      <If when={child()}>
+        <View style={{ flexDirection: "row", gap: GAP.related, alignItems: "center", flexShrink: 1, minWidth: 0 }}>
+          <Text style={{ color: p.graphite, fontSize: TYPE.caption, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
+            {inherited() ? tr("继承自 %{name}", { name: root() ? groupName(root()!) : "" }) : tr("本组覆盖")}
+          </Text>
+          <Btn p={p} small label={inherited() ? "改为覆盖" : props.field === "inheritHeaders" ? "共享父组请求头" : "改为继承"}
+            accessibilityLabel={`${tr(inherited() ? "覆盖" : "继承")}${tr(props.label)}`}
+            onPress={() => changeGroup({ [props.field]: !inherited() })} />
+        </View>
+      </If>
+    );
   }
 
   void loadConfig();
@@ -928,7 +1084,7 @@ export function ModelSettingsSection(props: {
             >
               <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite, flexShrink: 0 }}>{tr("默认模型")}</Text>
               <If when={!!defaultProviderId()}>
-                <ProviderBadge provider={defaultProviderId()} size={15} />
+                <ProviderBadge provider={rootId(defaultProviderId())} size={15} />
               </If>
               <Text
                 style={{
@@ -943,7 +1099,7 @@ export function ModelSettingsSection(props: {
                   textOverflow: "ellipsis",
                 }}
               >
-                {defaultModelId() ? defaultModelId() : tr("未设置")}
+                {defaultModelId() ? [defaultModelId(), groupLabel(defaultProviderId())].filter(Boolean).join(" · ") : tr("未设置")}
               </Text>
               <Icon icon={ChevronDown} size={11} style={{ color: p.mist, flexShrink: 0 }} />
             </View>
@@ -1014,7 +1170,7 @@ export function ModelSettingsSection(props: {
                               }}
                               hoverStyle={{ backgroundColor: isActive() ? p.accentSoft : p.ashHover }}
                             >
-                              <ProviderBadge provider={item().provider} size={16} />
+                              <ProviderBadge provider={rootId(item().provider)} size={16} />
                               <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: GAP.tight }}>
                                 <Text
                                   style={{
@@ -1040,7 +1196,7 @@ export function ModelSettingsSection(props: {
                                     textOverflow: "ellipsis",
                                   }}
                                 >
-                                  {providerDisplayName(item().provider)} · {item().id}
+                                  {providerLabel(item().provider)} · {item().id}
                                 </Text>
                               </View>
                               <If when={isActive()}>
@@ -1160,8 +1316,9 @@ export function ModelSettingsSection(props: {
           accessibilityLabel={tr("同步模型目录")}
           onPress={() => {
             void (async () => {
+              if (!canLeaveDraft()) return;
               await wb.syncModelCatalog();
-              await loadConfig(selectedId() || undefined);
+              if (canLeaveDraft()) await loadConfig(selectedId() || undefined);
             })();
           }}
         />
@@ -1244,7 +1401,7 @@ export function ModelSettingsSection(props: {
               <If when={!!api.piAuth}>
                 <Btn p={p} small label="pi Auth · OAuth" tone={authOpen() ? "primary" : "outline"} disabled={saving()}
                   onPress={() => {
-                    if (isDirty() && !draft()?.isNew) return props.onNotice(tr("请先保存或撤销供应商修改"), "info");
+                    if (!canLeaveDraft()) return;
                     authOpen.set(true);
                   }} />
               </If>
@@ -1300,8 +1457,9 @@ export function ModelSettingsSection(props: {
                 >
                   <List viewport="parent" estimatedItemSize={52} each={filteredProviders()} keyExtractor={(prov) => prov.id}>
                     {(prov) => {
-                      const active = () => !authOpen() && !addingMode() && selectedId() === prov().id;
-                      const isDef = () => defaultProviderId() === prov().id;
+                      const active = () => !authOpen() && !addingMode() && root()?.id === prov().id;
+                      const isDef = () => rootId(defaultProviderId()) === prov().id;
+                      const family = () => families().get(prov().id);
                       const status = () => providerStatusMeta(prov(), p);
                       const count = () => prov().models.length || prov().discoveredModels.length;
                       return (
@@ -1310,7 +1468,7 @@ export function ModelSettingsSection(props: {
                           focusable
                           accessible
                           accessibilityLabel={tr("供应商 %{name}", { name: providerDisplayName(prov().id) })}
-                          onPress={() => loadProviderIntoDraft(prov())}
+                          onPress={() => switchProvider(prov())}
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
@@ -1356,7 +1514,8 @@ export function ModelSettingsSection(props: {
                                 }}
                               />
                               <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.graphite, numberOfLines: 1 }}>
-                                {count() > 0 ? tr(count() === 1 ? "1 模型" : "%{count} 模型", { count: count() }) : tr(status().label)}
+                                {family() ? tr("%{count} 个分组", { count: family()!.length }) : prov().group?.disabled ? tr("已停用") :
+                                  count() > 0 ? tr(count() === 1 ? "1 模型" : "%{count} 模型", { count: count() }) : tr(status().label)}
                               </Text>
                             </View>
                           </View>
@@ -1580,6 +1739,10 @@ export function ModelSettingsSection(props: {
             >
               {() => {
                 const cur = () => draft()!;
+                const resolved = computed(() => effective(cur()));
+                const titleId = () => grouped() ? root()?.id ?? cur().id : cur().id;
+                const groupTitle = () => cur().group?.name || tr("默认分组");
+                const lockedId = () => grouped() || cur().group === null;
                 const preset = () => activePreset();
                 const isLocal = () => Boolean(preset()?.localNoKey);
                 const isBuiltin = () => Boolean(preset()?.builtinVendor);
@@ -1604,11 +1767,12 @@ export function ModelSettingsSection(props: {
                         <Btn p={p} small tone="ghost" icon={ArrowLeft} label="返回"
                           accessibilityLabel={tr("返回供应商选择")} disabled={saving()} onPress={backToGallery} />
                       </If>
-                      <ProviderBadge provider={cur().id || "custom"} size={28} />
+                      <ProviderBadge provider={titleId() || "custom"} size={28} />
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                           <Text
                             style={{
+                              flexShrink: 1,
                               fontSize: 14.5,
                               lineHeight: 19,
                               fontWeight: 600,
@@ -1616,7 +1780,7 @@ export function ModelSettingsSection(props: {
                               numberOfLines: 1,
                             }}
                           >
-                            {cur().id ? providerDisplayName(cur().id) : tr("自定义供应商")}
+                            {titleId() ? providerDisplayName(titleId()) : tr("自定义供应商")}
                           </Text>
                           <If when={isDirty()}>
                             <View
@@ -1633,11 +1797,16 @@ export function ModelSettingsSection(props: {
                           </If>
                         </View>
                         <Text style={{ fontSize: 11, lineHeight: 15, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
-                          {cur().id || tr("未命名")} · {apiProtocolShort(cur().api || preset()?.api || "")}
+                          {cur().id || tr("未命名")} · {apiProtocolShort(resolved().api || preset()?.api || "")}
                         </Text>
                       </View>
 
-                      <If when={!cur().isNew && isDirty()}>
+                      <If when={!!root() && canGroup(root()!) && cur().group !== null && !confirmDelete()}>
+                        {() => <ProviderGroupMenu p={p} title={grouped() ? groupTitle() : tr("密钥分组")} id={cur().id}
+                          members={members()} candidates={candidates()} onSwitch={switchProvider} onCreate={createGroup}
+                          onMerge={mergeProvider} onImport={importModels} />}
+                      </If>
+                      <If when={(!cur().isNew || child()) && isDirty()}>
                         <View
                           role="button"
                           focusable
@@ -1645,7 +1814,8 @@ export function ModelSettingsSection(props: {
                           accessibilityLabel={tr("还原未保存修改")}
                           tooltip={tip(p, tr("放弃未保存修改"))}
                           onPress={() => {
-                            const orig = providers().find((item) => item.id === cur().originalId);
+                            if (saving()) return;
+                            const orig = cur().isNew ? root() : byId().get(cur().originalId);
                             if (orig) loadProviderIntoDraft(orig, !!galleryOrigin());
                           }}
                           style={{
@@ -1661,7 +1831,7 @@ export function ModelSettingsSection(props: {
                         </View>
                       </If>
 
-                      <If when={!cur().isNew}>
+                      <If when={!cur().isNew && !families().has(cur().originalId) && !isDirty()}>
                         <If
                           when={confirmDelete()}
                           else={
@@ -1669,8 +1839,8 @@ export function ModelSettingsSection(props: {
                               role="button"
                               focusable
                               accessible
-                              accessibilityLabel={tr("删除供应商")}
-                              tooltip={tip(p, tr("删除该供应商配置"))}
+                              accessibilityLabel={tr(child() ? "删除分组" : "删除供应商")}
+                              tooltip={tip(p, tr(child() ? "删除该分组和独立供应商配置" : "删除该供应商配置"))}
                               onPress={() => confirmDelete.set(true)}
                               style={{
                                 width: 28,
@@ -1722,6 +1892,32 @@ export function ModelSettingsSection(props: {
                     {/* 滚动编辑区 */}
                     <Scroll style={{ flex: 1, minHeight: 0 }}>
                       <View style={{ padding: SPACE.xl, gap: GAP.section }}>
+                        <If when={grouped() && cur().group !== null}>
+                          <View style={{ gap: GAP.related }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                              <Text style={{ color: p.inkStrong, fontSize: TYPE.control }}>{tr("分组名称")}</Text>
+                              <Input accessibilityLabel={tr("分组名称输入")} value={cur().group?.name ?? tr("默认分组")}
+                                placeholder={tr("分组名称")} onChange={({ value }) => changeGroup({ name: value })}
+                                style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} />
+                              <Btn p={p} small label={cur().group?.disabled ? "启用分组" : "停用分组"}
+                                onPress={() => changeGroup({ disabled: !cur().group?.disabled })} />
+                              <If when={child() && !!byId().get(cur().originalId)?.group}>
+                                <Btn p={p} small label="解除关联" onPress={() => {
+                                  if (canLeaveDraft()) updateDraft(prev => ({ ...effective(prev), group: null }));
+                                }} />
+                              </If>
+                            </View>
+                            <If when={cur().group?.disabled || cur().isNew || (child() && !byId().get(cur().originalId)?.group)}>
+                              <Text style={{ fontSize: TYPE.caption, color: cur().group?.disabled ? p.warning : p.graphite }}>
+                                {cur().group?.disabled ? tr("分组已停用，不参与模型选择。") : cur().isNew
+                                  ? tr("请单独配置密钥。默认不共享请求头。") : tr("保存后合并为分组，原供应商标识和配置不变。")}
+                              </Text>
+                            </If>
+                          </View>
+                        </If>
+                        <If when={cur().group === null}>
+                          <Text style={{ fontSize: TYPE.caption, color: p.warning }}>{tr("保存后将恢复为独立供应商，保留当前生效的配置。")}</Text>
+                        </If>
                         <If when={tokenDance()}>
                           {() => <TokenDancePanel p={p} api={api.commerce!} connected={cur().apiKeySource !== "none"} dirty={isDirty()}
                             onInstalled={(count) => {
@@ -1730,7 +1926,7 @@ export function ModelSettingsSection(props: {
                               void loadConfig(TOKEN_DANCE.id);
                             }} />}
                         </If>
-                        <If when={!cur().isNew && cur().originalId === cur().id}>
+                        <If when={!cur().isNew && cur().originalId === cur().id && !child() && cur().group !== null}>
                           {() => <ProviderNetwork wb={wb} p={p} provider={cur().originalId} />}
                         </If>
                         {/* 1. 连接与凭据 */}
@@ -1865,9 +2061,11 @@ export function ModelSettingsSection(props: {
 
                           {/* Base URL */}
                           <View style={{ gap: GAP.related }}>
-                            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
-                              {tr("接口地址（Base URL）")}
-                            </Text>
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                              <Text style={{ fontSize: TYPE.control, fontWeight: 600, color: p.inkStrong }}>{tr("接口地址（Base URL）")}</Text>
+                              <Inheritance field="inheritBaseUrl" label="接口地址" />
+                            </View>
+                            <If when={child() && cur().group?.inheritBaseUrl} else={
                             <Input
                               accessibilityLabel={tr("接口地址输入")}
                               value={cur().baseUrl}
@@ -1879,13 +2077,18 @@ export function ModelSettingsSection(props: {
                               onChange={({ value }) => updateDraft((prev) => ({ ...prev, baseUrl: value }))}
                               style={inputStyle(p, true)}
                             />
+                            }>
+                              <Text style={{ fontFamily: FONT_MONO, fontSize: TYPE.caption, color: p.charcoal }}>{resolved().baseUrl}</Text>
+                            </If>
                           </View>
 
                           {/* 协议选择 */}
                           <View style={{ gap: GAP.related }}>
-                            <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, color: p.inkStrong }}>
-                              {tr("接口协议")}
-                            </Text>
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                              <Text style={{ fontSize: TYPE.control, fontWeight: 600, color: p.inkStrong }}>{tr("接口协议")}</Text>
+                              <Inheritance field="inheritApi" label="接口协议" />
+                            </View>
+                            <If when={child() && cur().group?.inheritApi} else={
                             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                               <If when={isBuiltin()}>
                                 <View
@@ -1950,7 +2153,16 @@ export function ModelSettingsSection(props: {
                                 );
                               })}
                             </View>
+                            }>
+                              <Text style={{ fontSize: TYPE.caption, color: p.charcoal }}>{apiProtocolShort(resolved().api) || tr("跟随内置")}</Text>
+                            </If>
                           </View>
+                          <If when={child()}>
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                              <Text style={{ fontSize: TYPE.control, fontWeight: 600, color: p.inkStrong }}>{tr("自定义请求头")}</Text>
+                              <Inheritance field="inheritHeaders" label="请求头" />
+                            </View>
+                          </If>
 
                           {/* 高级选项折叠 */}
                           <View style={{ borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.md, gap: GAP.group }}>
@@ -1970,7 +2182,7 @@ export function ModelSettingsSection(props: {
                               <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.graphite }}>
                                 {tr("高级选项（供应商标识与自定义请求头）")}
                               </Text>
-                              <If when={cur().headers.length > 0}>
+                              <If when={resolved().headers.length > 0}>
                                 <View
                                   style={{
                                     paddingHorizontal: SPACE.sm,
@@ -1979,7 +2191,7 @@ export function ModelSettingsSection(props: {
                                   }}
                                 >
                                   <Text style={{ fontSize: 10, lineHeight: 13, color: p.graphite }}>
-                                    {tr("%{count} 请求头", { count: cur().headers.length })}
+                                    {tr("%{count} 请求头", { count: resolved().headers.length })}
                                   </Text>
                                 </View>
                               </If>
@@ -1991,6 +2203,7 @@ export function ModelSettingsSection(props: {
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
                                     {tr("供应商标识（写入 models.json / auth.json 的键名）")}
                                   </Text>
+                                  <If when={lockedId()} else={
                                   <Input
                                     accessibilityLabel={tr("供应商标识输入")}
                                     value={cur().id}
@@ -1998,8 +2211,12 @@ export function ModelSettingsSection(props: {
                                     onChange={({ value }) => updateDraft((prev) => ({ ...prev, id: value }))}
                                     style={inputStyle(p, true, 29)}
                                   />
+                                  }>
+                                    <Text style={{ fontSize: TYPE.caption, fontFamily: FONT_MONO, color: p.graphite }}>{cur().id}</Text>
+                                  </If>
                                 </View>
 
+                                <If when={!cur().group?.inheritHeaders}>
                                 <View style={{ gap: GAP.tight }}>
                                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                                     <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>
@@ -2076,6 +2293,7 @@ export function ModelSettingsSection(props: {
                                     )}
                                   </Each>
                                 </View>
+                                </If>
                               </View>
                             </If>
                           </View>
@@ -2186,7 +2404,7 @@ export function ModelSettingsSection(props: {
                                   focusable
                                   accessible
                                   accessibilityLabel={tr("关闭拉取面板")}
-                                  onPress={() => fetchOpen.set(false)}
+                                  onPress={() => { fetchRequest++; fetchBusy.set(false); fetchOpen.set(false); }}
                                   style={{ width: 24, height: 24, borderRadius: 6, alignItems: "center", justifyContent: "center" }}
                                   hoverStyle={{ backgroundColor: p.ashHover }}
                                 >
@@ -2396,7 +2614,7 @@ export function ModelSettingsSection(props: {
                                 small
                                 tone="ghost"
                                 label="取消"
-                                onPress={() => addingModel.set(false)}
+                                onPress={() => { addingModel.set(false); newModelId.set(""); newModelName.set(""); }}
                               />
                             </View>
                           </If>
@@ -2583,7 +2801,7 @@ export function ModelSettingsSection(props: {
                                             small
                                             tone="ghost"
                                             label={isDef() ? "已默认" : "设为默认"}
-                                            disabled={isDef()}
+                                            disabled={isDef() || cur().group?.disabled}
                                             onPress={() => void setDefaultModel(cur().id, m().id)}
                                           />
                                           <Btn
@@ -2815,7 +3033,8 @@ export function ModelSettingsSection(props: {
                                             focusable
                                             accessible
                                             accessibilityLabel={tr("设为默认模型 %{id}", { id: m().id })}
-                                            tooltip={tip(p, isDef() ? tr("已是默认模型") : tr("设为默认模型"))}
+                                            disabled={!!cur().group?.disabled}
+                                            tooltip={tip(p, cur().group?.disabled ? tr("分组已停用") : isDef() ? tr("已是默认模型") : tr("设为默认模型"))}
                                             onPress={() => {
                                               if (!isDef()) void setDefaultModel(cur().id.trim(), m().id);
                                             }}
@@ -2831,7 +3050,7 @@ export function ModelSettingsSection(props: {
                                             <Icon
                                               icon={isDef() ? StarFilled : Star}
                                               size={12.5}
-                                              style={{ color: isDef() ? p.brand : p.graphite }}
+                                              style={{ color: cur().group?.disabled ? p.mist : isDef() ? p.brand : p.graphite }}
                                             />
                                           </View>
                                           <View

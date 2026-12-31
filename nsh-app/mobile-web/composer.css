@@ -4,6 +4,18 @@
 .quick-replies:empty { display: none; }
 .quick-replies button { background: var(--paper); min-width: var(--hit); }
 .tools .compose-action { padding: 0; }
+.stage { position: relative; }
+.model-tip {
+	display: none; position: absolute; pointer-events: none; bottom: calc(var(--safe) + var(--hit) + var(--gap-group));
+	inset-inline: var(--edge); margin-inline: auto; width: fit-content; max-width: min(440px, 100% - 2 * var(--edge));
+	padding: var(--gap-related) var(--gap-group); border-radius: var(--r); background: var(--ink); color: var(--inverse);
+	white-space: pre-line; font-size: var(--control); line-height: 20px;
+}
+.model-tip::first-line { font-weight: 600; }
+@media (hover: hover) {
+	.model:is(:hover, :focus-visible) + .model-tip { display: block; }
+}
+.model-options button:disabled { color: var(--muted); opacity: 1; }
 .tools .thinking { min-width: var(--hit); }
 .compose-list { padding: 12px 8px var(--safe); }
 .compose-list h3 { padding: 0 8px 4px; font-size: var(--body); }

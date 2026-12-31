@@ -104,8 +104,15 @@ impl<'a> Target<'a> {
 pub(crate) fn open(body: &Value, state_dir: &Path) -> Result<Value, String> {
     let target = Target::parse(body)?;
     ensure_reaper_started();
-    if let Some(response) = target.attach(&mut runtime_slot().lock().unwrap(), None)? {
-        return Ok(response);
+    let provider = body["provider"].as_str().filter(|s| !s.trim().is_empty());
+    let check_reuse = |response: Value| {
+        let engine = resolve_target(&response)?.ok_or("410:pi 运行时已关闭")?;
+        engine.check_reuse(provider)?;
+        Ok(response)
+    };
+    let attached = target.attach(&mut runtime_slot().lock().unwrap(), None)?;
+    if let Some(response) = attached {
+        return check_reuse(response);
     }
     // 不在握手期间持有桌面进程表锁，也不并发预热无界数量的子进程。
     let _opening = OPENING.try_lock().map_err(|_| "正在打开 pi 会话，请稍后重试")?;
@@ -117,14 +124,14 @@ pub(crate) fn open(body: &Value, state_dir: &Path) -> Result<Value, String> {
         &settings,
         state_dir,
         false,
-        body["provider"].as_str(),
+        provider,
     )?);
     let result = target.attach(&mut runtime_slot().lock().unwrap(), Some(engine.clone()));
     match result {
         Ok(Some(response)) if response["engineId"] == engine.id => Ok(response),
         other => {
             engine.stop();
-            other?.ok_or_else(|| "410:pi 运行时已关闭".into())
+            check_reuse(other?.ok_or("410:pi 运行时已关闭")?)
         }
     }
 }
@@ -327,6 +334,7 @@ mod engine {
         let mut state = SharedState::new();
         state.status = "ready".into();
         let engine = Arc::new(Engine {
+            model_confirmed: Mutex::new(true),
             network: Default::default(),
             state_dir: PathBuf::new(),
             id: 11,
@@ -381,6 +389,7 @@ mod engine {
         state.status = "ready".into();
         state.session_id = Some("s-test".into());
         Arc::new(Engine {
+            model_confirmed: Mutex::new(true),
             network: Default::default(),
             state_dir: PathBuf::new(),
             id,

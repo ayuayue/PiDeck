@@ -7,6 +7,7 @@ import {
   findAcpThoughtOption,
   formatAcpConfigOptionValue,
   ProviderBadge,
+  providerLabel,
   THINKING_LEVELS,
 } from "./ComposerPickers";
 import { Icon } from "./icon";
@@ -235,8 +236,8 @@ export function resolveContextViewModel(input: ContextViewModelInput): ContextVi
       }
     } else if (input.chatModel) {
       modelDisplay = formatModelDisplay(input.chatModel.name || input.chatModel.id);
-      modelFull = `${input.chatModel.provider} / ${input.chatModel.name || input.chatModel.id}`;
-      modelProvider = input.chatModel.provider;
+      modelFull = `${providerLabel(input.chatModel)} / ${input.chatModel.name || input.chatModel.id}`;
+      modelProvider = input.chatModel.providerName || input.chatModel.provider;
       modelId = input.chatModel.id;
     } else if (session?.model) {
       modelDisplay = formatModelDisplay(session.model);
@@ -838,7 +839,7 @@ export function ContextTab(props: { wb: Workbench; p: Palette }) {
       usesAcp: wb.usesAcp(),
       acpTools: wb.settings()?.acp.tools ?? [],
       draftToolId: wb.draftToolId(),
-      chatModel: wb.chat.model(),
+      chatModel: wb.chat.model() ? wb.presentedModel(wb.chat.model()!) : null,
       hasModels: wb.chat.models().length > 0,
       chatThinkingLevel: wb.chat.thinkingLevel(),
       chatConfigOptions: wb.chat.configOptions(),

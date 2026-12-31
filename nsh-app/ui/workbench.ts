@@ -400,6 +400,7 @@ export interface Workbench {
   draftToolId: (projectId?: string) => string;
   chooseBackend: (acpToolId: string) => void;
   usesAcp: () => boolean;
+  presentedModel: (model: ModelInfo) => ModelInfo;
   refresh: () => void;
   selectProject: (id: string) => void;
   selectSession: (id: string) => void;
@@ -936,6 +937,18 @@ export function createWorkbench(
   const failedSessionIds = signal<Record<string, boolean>>({});
   const newSessionCompleted = signal(false);
   const catalogModels = signal<ModelInfo[]>([]);
+  const unavailableProviders = signal<string[]>([]);
+  let ambiguousDefault = false;
+  let ambiguousHistory = false;
+  // pi RPC returns raw IDs. Presentation metadata always comes from the latest local catalog.
+  const groupedProviders = computed(() => new Map(catalogModels().filter(m => m.groupName).map(m => [m.provider, m] as const)));
+  function presentedModel(model: ModelInfo): ModelInfo {
+    if (usesAcp()) return model;
+    const source = groupedProviders().get(model.provider);
+    if (!source && !model.groupName && !unavailableProviders().includes(model.provider)) return model;
+    return { ...model, providerName: source?.providerName, groupName: source?.groupName,
+      groupDisabled: unavailableProviders().includes(model.provider) };
+  }
   const favoriteModels = signal<string[]>([]);
   const thinkingLevels = signal<string[]>(PI_LEVELS);
   const catalogDefaultModel = signal<ModelInfo | null>(null);
@@ -1024,14 +1037,9 @@ export function createWorkbench(
     } else if (!resolvedModel) {
       const ses = selectedSession();
       if (ses?.model) {
-        resolvedModel =
-          chat
-            .models()
-            .find(
-              (m) =>
-                (ses.provider ? m.provider === ses.provider : true) &&
-                (m.id === ses.model || m.name === ses.model),
-            ) ?? null;
+        const candidates = chat.models().filter((m) =>
+          (!ses.provider || m.provider === ses.provider) && (m.id === ses.model || m.name === ses.model));
+        resolvedModel = candidates.length === 1 ? candidates[0] : null;
       }
     }
     const list = timeline();
@@ -1804,6 +1812,7 @@ export function createWorkbench(
   // 当前挂载的显式选择和运行时快照分开保存；结算、轮询都可能带回旧模型。
   let modelChoice: ModelInfo | null = null;
   let runtimeModel: ModelInfo | null = null;
+  let needsModelConfirmation = false;
   let selectionChange: Promise<boolean> | null = null;
   let pendingThinkingSelection: string | null = null;
   const draftSelections = new Map<string, { model: ModelInfo | null; thinking: string | null }>();
@@ -2607,10 +2616,12 @@ export function createWorkbench(
     const id = latest || session.model;
     if (!id) return false;
     const models = catalogModels();
-    const provider = branchModel?.provider || session.provider || "";
+    const provider = branchModel?.provider || (id === session.model ? session.provider : "") || "";
+    const candidates = provider ? [] : models.filter((m) => m.id === id);
+    ambiguousHistory = candidates.length > 1;
     const matched = models.find((m) => m.provider === provider && m.id === id) ??
-      models.find((m) => `${m.provider}/${m.id}` === id) ??
-      models.find((m) => m.id === id && (!provider || (!branchModel?.provider && id !== session.model)));
+      (!provider && !candidates.length ? models.find((m) => `${m.provider}/${m.id}` === id) : undefined) ??
+      (!ambiguousHistory ? candidates[0] : undefined);
     chat.model.set(matched ?? { provider, id, name: id });
     if (!usesAcp()) previewThinking(chat.model());
     return true;
@@ -2618,6 +2629,8 @@ export function createWorkbench(
 
   function applyCatalog(res: ModelCatalogResponse, force = false) {
     const isAcp = usesAcp();
+    unavailableProviders.set(res.unavailableProviders ?? []);
+    ambiguousDefault = !!res.ambiguousDefault;
     if (Array.isArray(res.models) && (force || res.models.length > 0)) {
       catalogModels.set(res.models);
       if (!isAcp && (force || chat.engineId() === null || chat.models().length === 0)) {
@@ -3817,7 +3830,7 @@ export function createWorkbench(
     chat.streaming.set(!!state.streaming);
     chat.error.set(state.error ?? "");
     if (state.model) {
-      runtimeModel = state.model;
+      if (!needsModelConfirmation) runtimeModel = state.model;
       if (!modelChoice || sameModel(state.model, modelChoice)) chat.model.set(state.model);
     } else if (usesAcp() && state.model === null && !modelChoice) {
       runtimeModel = null;
@@ -4091,6 +4104,8 @@ export function createWorkbench(
     warmupAttemptedKey = "";
     selectedHistoryLoadedAt = undefined;
     modelChoice = null;
+    ambiguousHistory = false;
+    needsModelConfirmation = false;
     runtimeModel = null;
     selectionChange = null;
     pendingThinkingSelection = null;
@@ -4198,6 +4213,7 @@ export function createWorkbench(
     const job: EngineOpening = {};
     engineOpening = job;
     selectionChange = null;
+    needsModelConfirmation = false;
     runtimeModel = null;
     const targetSessionId = acpSession?.id ?? (view() === "session" ? selectedSessionId() : null);
     if (targetSessionId) keepSessionTab(targetSessionId);
@@ -6119,6 +6135,18 @@ export function createWorkbench(
   }
 
   function canSubmit(text: string, attached: ChatImage[]) {
+    if (!usesAcp()) {
+      const session = selectedSession();
+      const provider = modelChoice?.provider || branchModel?.provider || session?.provider || chat.model()?.provider;
+      if (provider && unavailableProviders().includes(provider)) {
+        showToast(tr("密钥分组已停用或删除，请重新选择模型"), "danger");
+        return false;
+      }
+      if (!modelChoice && (session ? ambiguousHistory : ambiguousDefault)) {
+        showToast(tr("存在多个同名模型，请先选择供应商和分组"), "danger");
+        return false;
+      }
+    }
     if (!attached.length) return !!text;
     const error = text.startsWith("/") ? tr("斜杠命令不能携带图片") : imageError();
     if (error) showToast(error, "danger");
@@ -7101,7 +7129,7 @@ export function createWorkbench(
   }
 
   function checkedModelState(res: { ok: boolean; state: ChatState }, desired: ModelInfo) {
-    if (!res.ok || (res.state.model && !sameModel(res.state.model, desired))) {
+    if (!res.ok || (!res.state.model ? !usesAcp() : !sameModel(res.state.model, desired))) {
       throw new Error(res.state.error || tr("运行时未切换到所选模型"));
     }
     return { ...res.state, model: res.state.model ?? desired };
@@ -7145,6 +7173,7 @@ export function createWorkbench(
           if (job?.result) job.result.state = { ...job.result.state, ...state };
           if (seq !== openSeq) return true;
           if (desired) {
+            needsModelConfirmation = false;
             runtimeModel = state.model ?? desired;
             if (modelChoice !== desired) continue;
             chat.model.set(runtimeModel);
@@ -7179,6 +7208,12 @@ export function createWorkbench(
         } catch (e) {
           if (seq !== openSeq) return false;
           if (desired) {
+            // pi may have applied the change even when confirmation failed. Polls can still
+            // contain the old snapshot; reselecting the old group also needs a fresh RPC.
+            if (!usesAcp()) {
+              needsModelConfirmation = true;
+              runtimeModel = null;
+            }
             if (modelChoice !== desired) continue;
             showToast(tr("切换模型失败：%{error}", { error: errorMessage(e) }), "danger");
             return false;
@@ -8049,6 +8084,7 @@ export function createWorkbench(
     draftToolId,
     chooseBackend,
     usesAcp,
+    presentedModel,
     refresh: () => void refreshShell(),
     selectProject,
     selectSession,

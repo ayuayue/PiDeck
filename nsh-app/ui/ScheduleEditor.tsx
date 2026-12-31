@@ -3,6 +3,7 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Check, ChevronDown } from "nsh-icon-lucide";
 import type { ModelInfo } from "./api";
+import { providerLabel } from "./ComposerPickers";
 import { Icon } from "./icon";
 import { copy as c, dateOf, preview, stamp, week, workdays, type Schedule, type ScheduledTask, type ScheduleAction } from "./schedules";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
@@ -35,6 +36,7 @@ export function ScheduleEditor(props: {
   const project = () => projects().find((x) => x.id === projectId());
   const models = signal<ModelInfo[]>([]);
   const key = (m: ModelInfo) => `${m.provider}/${m.id}`;
+  const modelLabel = (m: ModelInfo) => m.groupName ? `${providerLabel(m)} / ${m.id}` : key(m);
   const modelKey = signal(task ? `${task.provider}/${task.modelId}` : "");
   const model = () => models().find((m) => key(m) === modelKey());
   const loading = signal(false);
@@ -65,7 +67,7 @@ export function ScheduleEditor(props: {
     try {
       const data = await (sync ? wb.api.modelCatalogSync?.() : wb.api.modelCatalog?.());
       models.set(data?.models ?? []);
-      if (!modelKey() && models().length) {
+      if (!modelKey() && models().length && !data?.ambiguousDefault && !data?.defaultModel?.groupDisabled) {
         const preferred = data?.defaultModel;
         modelKey.set(key(preferred && models().some((m) => key(m) === key(preferred)) ? preferred : models()[0]));
       }
@@ -84,7 +86,7 @@ export function ScheduleEditor(props: {
     } });
   };
   const options = () => (picker() === "project" ? projects().map((x) => ({ id: x.id, label: x.name, detail: x.path }))
-    : models().map((x) => ({ id: key(x), label: x.name || x.id, detail: key(x) })))
+    : models().map((x) => ({ id: key(x), label: x.name || x.id, detail: modelLabel(x) })))
     .filter((x) => `${x.label} ${x.detail}`.toLowerCase().includes(query().trim().toLowerCase()));
   const label = { fontFamily: FONT_SANS, fontSize: TYPE.control, color: p.charcoal, fontWeight: 500 as const };
   const hint = { fontFamily: FONT_SANS, fontSize: TYPE.caption, color: p.graphite };
@@ -133,7 +135,7 @@ export function ScheduleEditor(props: {
                     <View accessible role="button" focusable accessibilityLabel={tr(id() === "project" ? c.chooseProject : c.chooseModel)}
                       onPress={() => { query.set(""); picker.set(id() === "project" ? "project" : "model"); }}
                       hoverStyle={{ backgroundColor: p.ashHover }} style={{ ...field, ...row }}>
-                      <Text style={{ ...label, flex: 1, numberOfLines: 1 }}>{id() === "project" ? project()?.name ?? tr(c.chooseProject) : loading() ? tr(c.loading) : model() ? modelKey() : tr(c.chooseModel)}</Text>
+                      <Text style={{ ...label, flex: 1, numberOfLines: 1 }}>{id() === "project" ? project()?.name ?? tr(c.chooseProject) : loading() ? tr(c.loading) : model() ? modelLabel(model()!) : tr(c.chooseModel)}</Text>
                       <Icon icon={ChevronDown} size={14} style={{ color: p.graphite }} />
                     </View>
                   </View>

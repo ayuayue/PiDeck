@@ -20,6 +20,9 @@ use crate::catalog::{self, THINKING_LEVELS};
 use crate::chat;
 use crate::paths::pi_agent_dir;
 
+mod groups;
+pub(crate) use groups::{Groups, check_group, decorate_models, routing_provider};
+
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -534,6 +537,7 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
         providers.push(json!({
             "id": id,
             "source": source,
+            "group": models_val.as_ref().and_then(|root| root["pideckGroups"].get(&id)),
             "baseUrl": base_url,
             "api": api,
             "apiKey": if lower == "tokendance" && api_key_mode != "env" { "" } else { &api_key },
@@ -645,6 +649,7 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
 
+    if !diag.is_empty() { return Err("请先修复 models.json 或 auth.json，未保存".into()); }
     // TokenDance 的凭据由专用授权流程维护；通用模型编辑器拿不到原值，也不能把它迁到别的地址。
     let managed = original_id.eq_ignore_ascii_case("tokendance") || id.eq_ignore_ascii_case("tokendance");
     if managed && (original_id != id || id != "tokendance" || !crate::commerce::official_gateway(base_url)
@@ -731,6 +736,7 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
     }
 
     let should_write_models = !sync_auth_only
+        || payload.get("group").is_some_and(Value::is_object)
         || providers_map.contains_key(original_id)
         || !base_url.is_empty()
         || !normalized_models.is_empty()
@@ -788,6 +794,7 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
             providers_map.remove(original_id);
         }
         providers_map.insert(id.to_owned(), Value::Object(prov_obj));
+        groups::update(&mut models_root, &mut providers_map, &auth_map, payload, original_id, id)?;
         models_root.insert("providers".to_owned(), Value::Object(providers_map));
         write_json_atomic(&agent_dir.join("models.json"), &Value::Object(models_root))?;
     }
@@ -874,6 +881,7 @@ pub fn delete_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -
     if let Some(mut models_root) = read_json_file(&models_path, "models.json", &mut diag)
         .and_then(|v| v.as_object().cloned())
     {
+        groups::remove(&mut models_root, id)?;
         if let Some(providers) = models_root.get_mut("providers").and_then(Value::as_object_mut) {
             if providers.remove(id).is_some() {
                 write_json_atomic(&models_path, &Value::Object(models_root))?;
@@ -881,6 +889,7 @@ pub fn delete_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -
         }
     }
 
+    if !diag.is_empty() { return Err("请先修复 models.json，未删除供应商".into()); }
     let auth_path = agent_dir.join("auth.json");
     if let Some(mut auth_map) = read_json_file(&auth_path, "auth.json", &mut diag)
         .and_then(|v| v.as_object().cloned())
@@ -916,6 +925,7 @@ pub fn set_defaults_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> R
         if trimmed.is_empty() {
             root.remove("defaultProvider");
         } else {
+            groups::load(agent_dir)?.check(trimmed)?;
             root.insert("defaultProvider".to_owned(), json!(trimmed));
         }
     }
@@ -1180,7 +1190,7 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         .stderr(Stdio::piped());
 
     let network = crate::network::load(state_dir)?;
-    let provider = format!("provider:{provider_id}");
+    let provider = format!("provider:{}", routing_provider(provider_id));
     let scope = if network.overrides(&provider) { &provider } else { "models" };
     network.launch(&mut cmd, scope, cli.wsl)?;
     let mut child = match cmd.spawn() {
@@ -1357,6 +1367,72 @@ mod tests {
             model.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
             assert!(normalize_model_item(&model, None).is_err(), "{model}");
         }
+    }
+
+    #[test]
+    fn same_model_two_keys_preserves_native_ids_and_blocks_removed_groups() {
+        let (agent, state, _guard) = make_tmp("group-isolation");
+        let save = |p: &Value| save_provider_in(&agent, &state, p);
+        let mut root = json!({"id":"relay","apiKey":"fixture-a","baseUrl":"https://relay.invalid/v1",
+            "api":"openai-completions","models":[{"id":"shared","defaultThinkingLevel":"low"}]});
+        save(&root).unwrap();
+        let mut child = json!({"id":"pd-b","apiKey":"fixture-b","models":[{"id":"shared","defaultThinkingLevel":"high"}],
+            "group":{"parentId":"relay","name":"轻享","inheritBaseUrl":true,"inheritApi":true}});
+        let result = save(&child).unwrap();
+        let list = result["catalog"]["models"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|m| m["providerName"] == "relay" && m["id"] == "shared"));
+        assert!(list.iter().any(|m| m["groupName"] == "轻享" && m["defaultThinkingLevel"] == "high"));
+        assert!(list.iter().any(|m| m["groupName"] == "默认分组" && m["defaultThinkingLevel"] == "low"));
+        let read = |name: &str| read_json_file(&agent.join(name), name, &mut vec![]).unwrap();
+        let auth = read("auth.json");
+        assert_eq!(auth["relay"]["key"], "fixture-a");
+        assert_eq!(auth["pd-b"]["key"], "fixture-b");
+        assert!(!read("models.json").to_string().contains("fixture-"));
+        assert!(save(&child).is_err());
+        root["originalId"] = json!("relay");
+        root["baseUrl"] = json!("https://relay.invalid/v2");
+        save(&root).unwrap();
+        assert_eq!(read("models.json")["providers"]["pd-b"]["baseUrl"], root["baseUrl"]);
+        child["originalId"] = json!("pd-b");
+        child["group"]["name"] = json!("已改名");
+        save(&child).unwrap();
+        assert_eq!(read("auth.json"), auth);
+        let ambiguous = set_defaults_in(&agent, &state, &json!({"defaultModel":"shared"})).unwrap();
+        assert_eq!(ambiguous["catalog"]["ambiguousDefault"], true);
+        assert!(ambiguous["catalog"]["defaultModel"].is_null());
+        child["group"]["disabled"] = json!(true);
+        let disabled = save(&child).unwrap();
+        assert_eq!(disabled["catalog"]["models"].as_array().unwrap().len(), 1);
+        assert!(groups::load(&agent).unwrap().check("pd-b").is_err());
+        assert!(set_defaults_in(&agent, &state, &json!({"defaultProvider":"pd-b"})).is_err());
+        assert!(delete_provider_in(&agent, &state, &json!({"id":"relay"})).is_err());
+        delete_provider_in(&agent, &state, &json!({"id":"pd-b"})).unwrap();
+        assert!(groups::load(&agent).unwrap().check("pd-b").is_err());
+        assert!(save(&child).is_err());
+        assert_eq!(read("auth.json")["relay"]["key"], "fixture-a");
+    }
+
+    #[test]
+    fn merging_existing_providers_is_reversible_and_does_not_share_keys() {
+        let (agent, state, _guard) = make_tmp("existing-groups");
+        let save = |p: &Value| save_provider_in(&agent, &state, p);
+        let base = json!({"id":"base","baseUrl":"https://a.invalid","apiKey":"a","models":[{"id":"one"}]});
+        let mut other = json!({"id":"other","baseUrl":"https://b.invalid","apiKey":"b","models":[{"id":"two"}]});
+        save(&base).unwrap();
+        save(&other).unwrap();
+        let before = fs::read(agent.join("auth.json")).unwrap();
+        other["originalId"] = json!("other");
+        other["group"] = json!({"parentId":"base","name":"第二组","inheritHeaders":true});
+        assert!(save(&other).is_err());
+        other["group"]["inheritHeaders"] = json!(false);
+        let linked = save(&other).unwrap();
+        assert!(linked["catalog"]["models"].as_array().unwrap().iter().any(|m|
+            m["provider"] == "other" && m["providerName"] == "base" && m["groupName"] == "第二组"));
+        other["group"] = Value::Null;
+        let split = save(&other).unwrap();
+        assert!(split["catalog"]["models"].as_array().unwrap().iter().all(|m| m.get("groupName").is_none()));
+        assert_eq!(fs::read(agent.join("auth.json")).unwrap(), before);
     }
 
     #[test]

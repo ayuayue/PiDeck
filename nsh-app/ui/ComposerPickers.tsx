@@ -258,13 +258,21 @@ function modelRateSearchText(rate?: AcpModelRate | null): string {
   return parts.join(" ");
 }
 
+export function providerLabel(model: ModelInfo): string {
+  return [model.providerName || model.provider, model.groupName].filter(Boolean).join(" · ");
+}
+
+export function modelDetails(model: ModelInfo): string {
+  return [model.name, model.id !== model.name ? model.id : "", providerLabel(model)].filter(Boolean).join("\n");
+}
+
 function matchesModel(model: ModelInfo, needle: string): boolean {
   if (!needle) return true;
   const key = modelFavoriteKey(model.provider, model.id);
   const haystack = [
     model.name || "",
     model.id,
-    model.provider,
+    providerLabel(model),
     model.description || "",
     modelRateSearchText(model.rate),
     key,
@@ -282,7 +290,7 @@ export function buildModelSections(
   favoritesOnly: boolean,
 ): ModelSection[] {
   const needle = query.trim().toLowerCase();
-  const matched = models.filter((model) => matchesModel(model, needle));
+  const matched = models.filter((model) => !model.groupDisabled && matchesModel(model, needle));
   const favOrder = new Map<string, number>();
   favorites.forEach((key, index) => {
     if (!favOrder.has(key)) favOrder.set(key, index);
@@ -313,9 +321,16 @@ export function buildModelSections(
       if (list) list.push(model);
       else byProvider.set(provider, [model]);
     }
+    const families = new Map<string, ModelSection[]>();
     for (const [provider, items] of byProvider) {
-      sections.push({ id: `provider:${provider}`, title: provider, isFavorites: false, items });
+      const family = items[0].providerName || provider;
+      const list = families.get(family) ?? [];
+      const section = { id: `provider:${provider}`, title: providerLabel(items[0]) || provider, isFavorites: false, items };
+      if (provider === family) list.unshift(section);
+      else list.push(section);
+      families.set(family, list);
     }
+    for (const list of families.values()) sections.push(...list);
   }
   return sections;
 }
@@ -394,7 +409,7 @@ export function ModelPickerPanel(props: {
   const isAcp = () => wb.usesAcp();
   const sections = computed(() =>
     buildModelSections(
-      wb.chat.models(),
+      wb.chat.models().map(wb.presentedModel),
       isAcp() ? [] : wb.favoriteModels(),
       query(),
       isAcp() ? false : favoritesOnly(),
@@ -641,8 +656,8 @@ export function ModelPickerPanel(props: {
                         }}
                       >
                         <If when={section().isFavorites} else={
-                          <If when={!!providerMark(section().title).logo} else={<Icon icon={Layers} size={14} style={{ color: p.graphite }} />}>
-                            <ProviderBadge provider={section().title} size={14} />
+                          <If when={!!providerMark(section().items[0]?.providerName || section().title).logo} else={<Icon icon={Layers} size={14} style={{ color: p.graphite }} />}>
+                            <ProviderBadge provider={section().items[0]?.providerName || section().title} size={14} />
                           </If>
                         }>
                           <Icon icon={StarFilled} size={10.5} style={{ color: p.warning, flexShrink: 0 }} />
@@ -653,7 +668,9 @@ export function ModelPickerPanel(props: {
                             lineHeight: 14,
                             fontWeight: 600,
                             letterSpacing: 0.3,
-                            color: section().isFavorites ? p.warning : p.mist,
+                            color: section().isFavorites ? p.warning : p.graphite,
+                            flexShrink: 1,
+                            numberOfLines: 1,
                             fontFamily: FONT_SANS,
                           }}
                         >
@@ -709,7 +726,8 @@ export function ModelPickerPanel(props: {
                               <View
                                 role="button"
                                 accessible
-                                accessibilityLabel={label()}
+                                accessibilityLabel={model().groupName ? label() + " · " + providerLabel(model()) : label()}
+                                tooltip={tip(p, modelDetails(model()))}
                                 onPress={() => pick(model())}
                                 style={{
                                   flex: 1,
@@ -722,7 +740,7 @@ export function ModelPickerPanel(props: {
                                   paddingVertical: SPACE.xs,
                                 }}
                               >
-                                <ProviderBadge provider={model().provider} modelId={model().id} name={label()} />
+                                <ProviderBadge provider={model().providerName || model().provider} modelId={model().id} name={label()} />
                                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                                   <Text
                                     style={{
@@ -745,7 +763,7 @@ export function ModelPickerPanel(props: {
                                       numberOfLines: 1,
                                     }}
                                   >
-                                    {`${section().isFavorites ? `${model().provider} · ` : ""}${model().id}${model().reasoning ? tr(" · 推理") : ""}`}
+                                    {`${section().isFavorites ? `${providerLabel(model())} · ` : ""}${model().id}${model().reasoning ? tr(" · 推理") : ""}`}
                                   </Text>
                                   <If when={!!model().description}>
                                     <Text
@@ -856,6 +874,10 @@ export function ModelDropdown(props: {
   const wb = props.wb;
   const p = props.p;
   const open = signal(false);
+  const current = computed(() => {
+    const model = wb.chat.model();
+    return model ? wb.presentedModel(model) : null;
+  });
   let searchRef: InputRef | null = null;
 
   return (
@@ -895,7 +917,7 @@ export function ModelDropdown(props: {
           role="button"
           accessible
           accessibilityLabel={tr("切换模型")}
-          tooltip={tip(p, tr("切换模型"))}
+          tooltip={tip(p, current() ? modelDetails(current()!) : props.displayName() || tr("切换模型"), { placement: "top" })}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -914,7 +936,7 @@ export function ModelDropdown(props: {
           activeStyle={{ backgroundColor: p.ashActive }}
         >
           <ProviderBadge
-            provider={wb.chat.model()?.provider || props.fallbackProvider?.() || ""}
+            provider={current()?.providerName || current()?.provider || props.fallbackProvider?.() || ""}
             modelId={wb.chat.model()?.id ?? props.fallbackProvider?.()}
             name={props.displayName()}
             size={16}
@@ -932,6 +954,11 @@ export function ModelDropdown(props: {
           >
             {shortModelName(props.displayName())}
           </Text>
+          <If when={!!current()?.groupName || !!current()?.groupDisabled}>
+            <Text style={{ fontSize: TYPE.caption, color: p.graphite, numberOfLines: 1, flexShrink: 0, maxWidth: CONTROL.lg * 2 }}>
+              {current()?.groupDisabled ? tr("不可用") : "· " + current()?.groupName}
+            </Text>
+          </If>
           <ModelRateBadge p={p} rate={() => wb.chat.model()?.rate} />
           <Icon
             icon={open() ? ChevronUp : ChevronDown}

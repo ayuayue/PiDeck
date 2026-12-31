@@ -151,6 +151,7 @@ fn merge_models(primary: Vec<Value>, secondary: Vec<Value>) -> Vec<Value> {
 }
 
 struct LocalSnapshot {
+    groups: crate::model_config::Groups,
     models: Vec<Value>,
     default_provider: String,
     default_model_id: String,
@@ -186,7 +187,9 @@ fn read_local_snapshot(agent_dir: &Path) -> LocalSnapshot {
     let mut seen: HashSet<String> = HashSet::new();
     let mut configured_providers: HashSet<String> = HashSet::new();
 
+    let mut groups = crate::model_config::Groups::default();
     if let Some(models_file) = read_json_value(&agent_dir.join("models.json")) {
+        groups = crate::model_config::Groups::parse(models_file.get("pideckGroups")).unwrap_or_default();
         if let Some(providers) = models_file.get("providers").and_then(Value::as_object) {
             let mut provider_names: Vec<&String> = providers.keys().collect();
             provider_names.sort();
@@ -260,6 +263,7 @@ fn read_local_snapshot(agent_dir: &Path) -> LocalSnapshot {
         }
     }
     LocalSnapshot {
+        groups,
         models,
         default_provider,
         default_model_id,
@@ -274,11 +278,13 @@ fn resolve_default_model(
     fallback: Option<&Value>,
 ) -> Option<Value> {
     if !default_model_id.is_empty() {
-        if let Some(found) = models.iter().find(|m| {
+        let mut candidates = models.iter().filter(|m| {
             let mid = m.get("id").and_then(Value::as_str).unwrap_or_default();
             let mp = m.get("provider").and_then(Value::as_str).unwrap_or_default();
             mid == default_model_id && (default_provider.is_empty() || mp == default_provider)
-        }) {
+        });
+        if let Some(found) = candidates.next() {
+            if default_provider.is_empty() && candidates.next().is_some() { return None; }
             return Some(found.clone());
         }
         if !default_provider.is_empty() {
@@ -322,13 +328,18 @@ fn store_cached(state_dir: &Path, cached: CachedCatalog) {
 
 fn build_response(cached: &CachedCatalog, local: &LocalSnapshot, syncing: bool) -> Value {
     // 本地修改的能力和模型偏好不能被上一次探测的旧快照盖住。
-    let models = merge_models(local.models.clone(), cached.models.clone());
-    let default_model = resolve_default_model(
+    let mut models = merge_models(local.models.clone(), cached.models.clone());
+    local.groups.decorate(&mut models);
+    let mut default_model = resolve_default_model(
         &models,
         &local.default_provider,
         &local.default_model_id,
         cached.default_model.as_ref(),
     );
+    if let Some(default) = default_model.as_mut() {
+        local.groups.decorate(std::slice::from_mut(default));
+    }
+    models.retain(|m| m["groupDisabled"] != true);
     let default_thinking = if THINKING_LEVELS.contains(&local.default_thinking.as_str()) {
         local.default_thinking.clone()
     } else {
@@ -340,6 +351,8 @@ fn build_response(cached: &CachedCatalog, local: &LocalSnapshot, syncing: bool) 
     };
     json!({
         "models": models,
+        "unavailableProviders": local.groups.unavailable(),
+        "ambiguousDefault": default_model.is_none() && !local.default_model_id.is_empty() && !models.is_empty(),
         "thinkingLevels": THINKING_LEVELS,
         "defaultModel": default_model,
         "defaultThinkingLevel": default_thinking,

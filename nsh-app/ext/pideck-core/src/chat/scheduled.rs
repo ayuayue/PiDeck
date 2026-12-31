@@ -54,15 +54,7 @@ fn run_in(
         response
     };
     check_engine(engine)?;
-    let selected = request(json!({"type":"set_model", "provider":provider, "modelId":model_id}), 15)?;
-    let matches = |m: &Value| m["provider"] == provider && m["id"] == model_id;
-    if !matches(&selected) {
-        return Err("pi set_model 返回的模型与指定模型不一致".into());
-    }
-    let state = request(json!({"type":"get_state"}), 10)?;
-    if !matches(&state["model"]) {
-        return Err("pi 回读的实际模型与指定模型不一致".into());
-    }
+    let state = super::selection::select_model(provider, model_id, &request)?;
     if state["isStreaming"] == true || state["isCompacting"] == true || state["messageCount"].as_u64().unwrap_or(0) > 0 {
         return Err("pi 未提供空闲的新会话".into());
     }
@@ -175,13 +167,15 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (cmd.type === 'set_model') {
     if (cmd.provider !== model.provider || cmd.modelId !== model.id) return reply(null, 'wrong selection');
     selected = true;
+    if (mode === 'empty-ack' || mode === 'unconfirmed') return reply(null);
+    if (mode === 'wrong-provider') return reply({...model, provider:'other'});
     return reply(mode === 'wrong-ack' ? {...model, id:'other'} : model);
   }
   if (cmd.type === 'get_state') {
     const current = selected ? {...model} : {provider:'default', id:'default'};
-    if (mode === 'provider') current.provider = 'other';
+    if (mode === 'provider' || mode === 'unconfirmed') current.provider = 'other';
     if (mode === 'id') current.id = 'other';
-    return reply({isStreaming:false, model:mode === 'missing' ? null : current});
+    return reply({isStreaming:false, thinkingLevel:'medium', model:mode === 'missing' ? null : current});
   }
   if (cmd.type !== 'prompt') return reply({});
   if (cmd.message !== '执行一次' || mode === 'reject') return reply(null, 'rejected');
@@ -284,11 +278,69 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
     #[test]
     fn verifies_both_model_fields_before_prompt() {
-        for case in ["wrong-ack", "provider", "id", "missing"] {
+        assert_eq!(Fixture::new().run("empty-ack").unwrap(), "最终 答复 完成");
+        for case in ["wrong-ack", "wrong-provider", "unconfirmed", "provider", "id", "missing"] {
             let fixture = Fixture::new();
             assert!(fixture.run(case).unwrap_err().contains("模型"), "{case}");
             assert!(!fixture.read("log").contains("prompt"));
         }
+    }
+
+    #[test]
+    fn groups_isolate_restore_switch_and_send() {
+        // 独立测试进程提供临时 pi 配置，既不读取本机账号也不改并行测试的环境。
+        const CHILD: &str = "PIDECK_TEST_GROUP_CHAT";
+        if std::env::var_os(CHILD).is_none() {
+            let fixture = Fixture::new();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "chat::scheduled::tests::groups_isolate_restore_switch_and_send"])
+                .env(CHILD, &fixture.0).env("PI_CODING_AGENT_DIR", &fixture.0)
+                .env("PIDECK_NSH_STATE_DIR", fixture.0.join("state"))
+                .status().unwrap();
+            assert!(status.success());
+            assert!(fixture.0.join("checked").exists());
+            return;
+        }
+        let dir = PathBuf::from(std::env::var_os(CHILD).unwrap());
+        assert_eq!(crate::paths::pi_agent_dir(), dir);
+        let groups = |value: Value| fs::write(dir.join("models.json"), json!({
+            "pideckGroups":{"scheduled":value}
+        }).to_string()).unwrap();
+        let session = dir.join("old.jsonl");
+        fs::write(&session, "{\"type\":\"model_change\",\"id\":\"a\",\"provider\":\"scheduled\",\"modelId\":\"test/model\"}\n").unwrap();
+        let mut settings = SettingsFile::default();
+        settings.pi_runtime_mode = "native".into();
+        settings.pi_cli_path = dir.join("fake.cjs").to_str().unwrap().into();
+        let open = |provider: Value| crate::chat::open_with_settings(&json!({
+            "cwd":dir, "projectId":"p", "sessionFile":session, "provider":provider
+        }), &settings, &dir.join("state"));
+        groups(Value::Null);
+        assert!(open(Value::Null).unwrap_err().contains("删除"));
+        groups(json!({"parentId":"parent", "name":"子账号", "disabled":true}));
+        assert!(open(json!("scheduled")).unwrap_err().contains("停用"));
+        assert!(run_in(&settings, "p", dir.to_str().unwrap(), ("scheduled", "test/model"), "执行一次",
+            &dir.join("state"), Duration::from_secs(5)).unwrap_err().contains("停用"));
+        fs::write(dir.join("settings.json"), r#"{"defaultProvider":"scheduled","defaultModel":"test/model"}"#).unwrap();
+        assert!(super::super::selection::launch_provider(None, None, false).unwrap_err().contains("停用"));
+        assert!(!dir.join("args").exists());
+        groups(json!({"parentId":"parent", "name":"子账号"}));
+        assert_eq!(super::super::provider_scope("scheduled"), "provider:parent");
+        fs::write(dir.join("case"), "empty-ack").unwrap();
+        let runtime = open(json!("scheduled")).unwrap()["runtimeId"].clone();
+        let send = || crate::chat::send(&json!({"runtimeId":runtime,"message":"执行一次"}));
+        assert!(send().is_err()); // 启动时仍是默认供应商
+        let changed = crate::chat::set_model(&json!({"runtimeId":runtime,"provider":"scheduled","modelId":"test/model"})).unwrap();
+        assert_eq!(changed["state"]["model"]["provider"], "scheduled");
+        assert!(crate::chat::set_model(&json!({"runtimeId":runtime,"provider":"parent","modelId":"test/model"})).is_err());
+        assert!(send().is_err()); // 切模失败后不能用上一次成功的缓存继续发送
+        crate::chat::set_model(&json!({"runtimeId":runtime,"provider":"scheduled","modelId":"test/model"})).unwrap();
+        groups(json!({"parentId":"parent", "name":"子账号", "disabled":true}));
+        assert!(send().unwrap_err().contains("停用"));
+        groups(Value::Null);
+        assert!(send().unwrap_err().contains("删除"));
+        assert!(!fs::read_to_string(dir.join("log")).unwrap().contains("prompt"));
+        crate::chat::close_all().unwrap();
+        fs::write(dir.join("checked"), "ok").unwrap();
     }
 
     #[test]

@@ -6,6 +6,14 @@ import { timeline } from "./timeline.js";
 
 const levels = { off: "关闭", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最大" };
 
+function sameModel(a, b) {
+	return !!a?.provider && !!a.id && a.provider === b?.provider && a.id === b?.id;
+}
+
+function modelSource(m) {
+	return [m.providerName || m.provider, m.groupName, m.groupDisabled && "已禁用"].filter(Boolean).join(" · ");
+}
+
 function promptCard(request, send) {
 	const plan = request.kind === "plan";
 	const box = el("div", "stack", el("strong", "", plan ? request.title : "需要你的回答"));
@@ -103,7 +111,12 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	});
 	const previews = el("div", "previews row");
 	const modelLabel = clip("");
-	const model = button("选择模型", modelsPanel, "model", modelLabel, icon("down"));
+	const modelGroup = clip("");
+	modelGroup.classList.add("meta");
+	const model = button("选择模型", modelsPanel, "model", el("span", "grow", modelLabel, modelGroup), icon("down"));
+	model.removeAttribute("title");
+	const modelTip = el("span", "model-tip wrap");
+	modelTip.setAttribute("aria-hidden", "true");
 	const thinking = button("思考强度", thinkingPanel, "thinking");
 	const send = action("up", "发送", submit);
 	const stop = action("stop", "停止生成", () => command("abort", {}, () => { stopping = state.streaming; }));
@@ -112,7 +125,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	stop.classList.add("primary");
 	const tools = composerTools(text, reuse);
 	log.feed.after(tools.replies);
-	const controls = el("div", "row tools", add, tools.quick, model, thinking, tools.voice, send, stop);
+	const controls = el("div", "row tools", add, tools.quick, model, modelTip, thinking, tools.voice, send, stop);
 	const composer = el("div", "composer", previews, images, text, controls);
 	const viewer = el("p", "meta empty", "只读 · 仅可查看历史消息");
 	const dock = el("footer", "column dock", warning, steps, status, prompt, readOnly ? viewer : composer);
@@ -185,24 +198,42 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		if (m.rate.free) return "免费";
 		return typeof m.rate.rate === "number" ? `${m.rate.rate}×` : "";
 	}
+	function applyModelState(data) {
+		if (Array.isArray(data.models)) models = data.models;
+		if (!data.state) return;
+		state = data.state;
+		// Older runtimes and polls may return only the exact identity. Never join by name or id alone.
+		const current = state.model;
+		const entry = models.find(m => sameModel(m, current));
+		if (!entry) return;
+		if (current.groupName || current.groupDisabled) {
+			entry.providerName = current.providerName;
+			entry.groupName = current.groupName;
+			entry.groupDisabled = current.groupDisabled === true;
+		}
+		state.model = { ...entry, ...current };
+		if (entry.name && (!current.name || current.name === current.id)) state.model.name = entry.name;
+	}
 	function modelsPanel() {
+		const key = generation;
 		const list = el("div", "scroll rows model-options");
 		const ordered = [...models].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite));
 		function filter(query) {
 			list.replaceChildren();
 			for (const m of ordered) {
-				const rate = modelRate(m);
-				if (!`${m.provider} ${m.name} ${m.id} ${m.description || ""} ${rate}`.toLowerCase().includes(query.toLowerCase())) continue;
-				const active = m.id === state.model?.id && m.provider === state.model.provider;
-				const detail = [m.provider, rate].filter(Boolean).join(" · ");
+				const detail = [modelSource(m), modelRate(m)].filter(Boolean).join(" · ");
+				if (![m.provider, m.name, m.id, m.description, detail].join(" ").toLowerCase().includes(query.toLowerCase())) continue;
+				const active = sameModel(m, state.model);
 				const name = m.name || m.id;
 				const id = name !== m.id ? m.id : "";
 				const label = [m.favorite && "已收藏", name, detail, id].filter(Boolean).join(" · ");
 				const choice = button(label, () => {
 					close();
-					command("model", { provider: m.provider, modelId: m.id }, result => { state.model = result.state?.model || m; });
+					if (key !== generation || model.disabled || !models.includes(m) || m.groupDisabled) return;
+					command("model", { provider: m.provider, modelId: m.id });
 				}, "row wide", el("span", "stack tight grow", el("span", "row", m.favorite ? icon("star") : null, el("span", "grow", name)),
 					detail && el("span", "meta", detail), id && el("span", "meta model-id", id)), active ? icon("check") : null);
+				choice.disabled = !!m.groupDisabled || !m.provider || !m.id;
 				choice.setAttribute("aria-pressed", String(active));
 				list.append(choice);
 			}
@@ -258,7 +289,15 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const locked = busy || pendingSend || !handle || offline || running || readOnly;
 		empty.hidden = opening || !!log.feed.childElementCount || !handle && !readOnly;
 		subtitle.textContent = display(`${project.name} · ${backend === "acp" ? "ACP" : backend}`);
-		modelLabel.textContent = display(state.model?.name || state.model?.id || "默认模型");
+		const current = state.model;
+		const name = current?.name || current?.id || "默认模型";
+		const group = [current?.groupDisabled && "已禁用", current?.groupName].filter(Boolean).join(" · ");
+		modelLabel.textContent = display(name);
+		modelGroup.hidden = !group;
+		modelGroup.textContent = display(group);
+		const info = [name, current && modelSource(current), current?.id !== name && current?.id].filter(Boolean);
+		modelTip.textContent = info.map(display).join("\n");
+		model.setAttribute("aria-description", modelTip.textContent);
 		model.disabled = locked || !models.length;
 		thinking.replaceChildren(icon("think"), levels[state.thinkingLevel || chosenLevel] || "思考");
 		thinking.disabled = locked || backend === "pi" && state.model?.reasoning === false;
@@ -297,9 +336,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const settled = events.findLast(ev => ev.kind === "settled") || missedSettlement;
 		missedSettlement = undefined;
 		const wasStreaming = state.streaming;
-		if (data.state) state = data.state;
+		applyModelState(data);
 		const ended = !state.streaming && (wasStreaming || !!settled);
-		if (data.models?.length) models = data.models;
 		cursor = data.cursor;
 		if (!id && state.sessionId && (sending || state.streaming || ended || log.feed.childElementCount)) id = state.sessionId;
 		if (state.todos) progress(state.todos);
@@ -539,6 +577,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		closeEs();
 		esRecovering = false;
 		handle = null;
+		models = [];
 		permissions.clear();
 		retry = null;
 		pendingPoll?.abort();
@@ -614,8 +653,12 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			if (key !== generation) return;
 			const result = await api(op, { handle, ...payload });
 			if (key !== generation) return;
-			if (result.state) state = result.state;
-			done(result, payload);
+			if (op === "model" && (result.ok === false || result.state?.model?.groupDisabled ||
+				!sameModel(result.state?.model, { provider: payload.provider, id: payload.modelId }))) {
+				throw new Error("电脑未确认目标模型，请核对当前模型后再试");
+			}
+			applyModelState(result);
+			done?.(result, payload);
 		} catch (e) {
 			if (key !== generation) return;
 			if (e.status === 410) { attach(); return; }

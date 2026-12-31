@@ -467,7 +467,15 @@ function rebuildFixtureModels() {
       out.push(m);
     }
   }
-  models = out;
+  for (const m of out) {
+    const group = fixtureModelProviders.find((p) => p.id === m.provider)?.group;
+    if (group || fixtureModelProviders.some((p) => p.group?.parentId === m.provider)) {
+      m.providerName = group?.parentId ?? m.provider;
+      m.groupName = group?.name ?? "默认分组";
+      m.groupDisabled = group?.disabled;
+    }
+  }
+  models = out.filter((m) => !m.groupDisabled);
 }
 
 function fixtureModelCatalog(): ModelCatalogResponse {
@@ -477,6 +485,7 @@ function fixtureModelCatalog(): ModelCatalogResponse {
     models[0] ??
     null;
   return {
+    unavailableProviders: fixtureModelProviders.filter((p) => p.group?.disabled).map((p) => p.id),
     models: models.map((m) => ({ ...m })),
     defaultModel: def ? { ...def } : null,
     defaultThinkingLevel: fixtureDefaultThinking,
@@ -1237,7 +1246,7 @@ const api: PideckApi = {
       message: "服务可达（HTTP 401）", ms: 23, steps: ["TCP 连接：2 ms", "TLS 握手：15 ms"],
     }),
     models: async (url, _headers, provider) => {
-      if (url !== "https://api.deepseek.com/v1/models" || provider !== "deepseek") throw new Error("未配置此供应商的模型列表夹具");
+      if (url !== "https://api.deepseek.com/v1/models" || (provider !== "deepseek" && !fixtureModelProviders.some(p => p.id === provider && p.group?.parentId === "deepseek"))) throw new Error("未配置此供应商的模型列表夹具");
       return { status: 200, text: JSON.stringify({ object: "list", data: [
         { id: "deepseek-v4", owned_by: "deepseek" }, { id: "deepseek-r2-preview", owned_by: "deepseek" },
       ] }) };
@@ -2858,17 +2867,19 @@ const api: PideckApi = {
     const id = input.id.trim();
     const originalId = input.originalId?.trim() || id;
     const prev = fixtureModelProviders.find((p) => p.id === originalId);
+    const group = input.group === undefined ? prev?.group : input.group ?? undefined;
+    const parent = fixtureModelProviders.find((p) => p.id === group?.parentId);
     const nextProv: ModelConfigProvider = {
-      id,
+      id, group,
       source: input.syncAuthOnly ? "auth" : input.apiKey && input.apiKeyMode !== "env" ? "both" : "models",
-      baseUrl: input.baseUrl ?? "",
-      api: input.api ?? "",
+      baseUrl: group?.inheritBaseUrl && parent ? parent.baseUrl : input.baseUrl ?? "",
+      api: group?.inheritApi && parent ? parent.api : input.api ?? "",
       apiKey: input.apiKey ?? "",
       apiKeyMode: input.apiKeyMode === "env" ? "env" : "key",
       apiKeySource: input.apiKey ? (input.apiKeyMode === "env" ? "models" : "auth") : "none",
       authType: input.apiKey && input.apiKeyMode !== "env" ? "api_key" : "",
       authHeader: input.authHeader ?? null,
-      headers: { ...(input.headers ?? {}) },
+      headers: { ...(group?.inheritHeaders && parent ? parent.headers : input.headers ?? {}) },
       models: (input.models ?? []).map((m: ModelConfigItem) => ({
         ...m,
         input: [...(m.input ?? ["text"])],
@@ -2877,6 +2888,12 @@ const api: PideckApi = {
       discoveredModels: prev?.discoveredModels ?? [],
     };
     const filtered = fixtureModelProviders.filter((p) => p.id !== originalId && p.id !== id);
+    for (const p of filtered) {
+      if (p.group?.parentId !== id) continue;
+      if (p.group.inheritBaseUrl) p.baseUrl = nextProv.baseUrl;
+      if (p.group.inheritApi) p.api = nextProv.api;
+      if (p.group.inheritHeaders) p.headers = { ...nextProv.headers };
+    }
     fixtureModelProviders = [...filtered, nextProv].sort((a, b) => a.id.localeCompare(b.id));
     if (fixtureDefaultProvider === originalId) fixtureDefaultProvider = id;
     return { ok: true, providerId: id, config: fixtureModelConfig(), catalog: fixtureModelCatalog() };

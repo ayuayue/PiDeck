@@ -765,6 +765,72 @@ test("并发轮询留出心跳通道，取消排队和在途轮询均释放名�
 	assert.equal(calls("poll").at(-1).handle, 5);
 });
 
+test("分组模型按真实身份回填旧状态、悬停展示全名、禁用不可选、收藏不串组", async t => {
+	const { page, api, click, button, calls, shot } = await fixture(t);
+	const name = "Atlas Reasoning Extended · 多语言代码分析与长上下文预览版";
+	const id = "team/atlas-reasoning-extended-2026-12-01-preview";
+	const a = { name, id, provider: "demo-a", providerName: "Demo Cloud", groupName: "研发组" };
+	const b = { ...a, provider: "demo-b", groupName: "备用组", favorite: true };
+	const disabled = { ...a, provider: "demo-c", groupName: "归档组", groupDisabled: true };
+	let current = { ...state, model: { provider: a.provider, id, name: id } };
+	api.poll = () => ({ cursor: 0, events: [], state: current });
+	api.open = () => ({ ...api.poll(), handle: "groups", models: [a, disabled, b] });
+	api.model = ({ provider, modelId }) => ({ state: current = { ...state, model: { provider, id: modelId } } });
+	await click(sessions[0].title);
+	const picker = button("选择模型");
+	await expect(picker).toContainText(a.groupName);
+	await shot("group-current", 320, 640);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await picker.hover();
+	const tip = page.locator(".model-tip");
+	await expect(tip).toBeInViewport({ ratio: 1 });
+	await expect(tip).toHaveText(`${name}\nDemo Cloud · 研发组\n${id}`);
+	await shot("group-hover", 1280, 800);
+	await page.mouse.move(0, 0);
+	await expect(tip).toBeHidden();
+	await picker.click();
+	const rows = page.locator("dialog .model-options button");
+	await expect(rows.first()).toHaveAccessibleName(/已收藏.*Demo Cloud · 备用组/);
+	await expect(rows.nth(1)).toHaveAttribute("aria-pressed", "true");
+	await expect(rows.nth(1)).not.toHaveAccessibleName(/收藏/);
+	await expect(rows.last()).toBeDisabled();
+	await expect(rows.last()).toContainText("已禁用");
+	await expect(rows.first()).toContainText(name);
+	await expect(rows.first()).toContainText(id);
+	for (const [width, height] of [[320, 640], [390, 844], [760, 640], [761, 640]]) {
+		await page.emulateMedia({ colorScheme: [390, 761].includes(width) ? "dark" : "light" });
+		await shot(`group-list-${width}`, width, height);
+		assert.ok(await rows.evaluateAll(nodes => nodes.every(n => [n, ...n.querySelectorAll("span")].every(s => s.scrollWidth <= s.clientWidth + 1))));
+	}
+	await page.getByRole("searchbox", { name: "搜索模型" }).fill("备用组");
+	await expect(rows).toHaveCount(1);
+	await page.keyboard.press("Tab");
+	await expect(rows.first()).toBeFocused();
+	await shot("group-search", 390, 355);
+	await rows.first().click();
+	await expect(picker).toContainText(b.groupName);
+	assert.deepEqual(calls("model"), [{ handle: "groups", provider: b.provider, modelId: id }]);
+	await picker.click();
+	await expect(rows.first()).toHaveAttribute("aria-pressed", "true");
+	await expect(rows.nth(1)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("分组模型切换不从空确认、同名异组或错误 ID 推断成功", async t => {
+	const { api, page, click, button } = await fixture(t);
+	const a = { ...model, providerName: "Demo", groupName: "研发组" };
+	const b = { ...a, provider: "demo-b", groupName: "备用组" };
+	api.poll = () => ({ cursor: 0, events: [], state: { ...state, model: a } });
+	api.open = () => ({ ...api.poll(), handle: "groups", models: [a, b] });
+	await click(sessions[0].title);
+	for (const result of [{}, { state: {} }, { state: { model: a } }, { state: { model: { ...b, id: "wrong" } } }]) {
+		api.model = () => result;
+		await click("选择模型");
+		await page.locator("dialog .model-options button").last().click();
+		await expect(page.getByText(/电脑未确认目标模型/)).toBeVisible();
+		await expect(button("选择模型")).toContainText(a.groupName);
+	}
+});
+
 test("模型选择完整区分同名长供应商与模型 ID，收藏置顶且按完整标识切换", async t => {
 	const { page, api, click, button, calls, shot } = await fixture(t);
 	const name = "Atlas-".repeat(9) + "Long";
