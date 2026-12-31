@@ -48,7 +48,8 @@ public final class MainActivity extends Activity {
     private Workspace workspace;
     private TaskReminders reminders;
     private boolean stopped;
-    private int pendingStatus;
+    private TaskReminders.Notice pendingNotice;
+    private String tappedTask;
     private AlertDialog dialog;
     private int saveRequest = DocumentSave.FIRST_REQUEST;
 
@@ -72,10 +73,6 @@ public final class MainActivity extends Activity {
         shell.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            if (workspace != null) {
-                View settingsButton = content.findViewById(R.id.settings);
-                if (settingsButton != null) settingsButton.setVisibility(insets.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
-            }
             return WindowInsets.CONSUMED;
         });
         content = new FrameLayout(this);
@@ -328,9 +325,8 @@ public final class MainActivity extends Activity {
         save(recent.size() > 10 ? recent.remove(10) : null);
         shell.getWindowInsetsController().hide(WindowInsets.Type.ime());
         workspace = new Workspace(this, target);
-        View frame = getLayoutInflater().inflate(R.layout.workspace, content, false);
-        frame.findViewById(R.id.settings).setOnClickListener(v -> showSettings(true));
-        ((FrameLayout) frame.findViewById(R.id.workbench)).addView(workspace.view);
+        FrameLayout frame = (FrameLayout) getLayoutInflater().inflate(R.layout.workspace, content, false);
+        frame.addView(workspace.view);
         content.addView(frame);
         installSettings();
         workspace.resume();
@@ -351,11 +347,19 @@ public final class MainActivity extends Activity {
         }
     }
 
-    void taskTitle(Workspace source, String title) {
+    void taskNotice(Workspace source, TaskReminders.Notice notice) {
         if (workspace != source || isFinishing()) return;
-        // The page already suppresses notices for the visible chat, not for the session list.
-        pendingStatus = TaskReminders.status(title);
-        if (foreground || stopped) reminders.show(pendingStatus);
+        pendingNotice = notice;
+        if (foreground || stopped) reminders.show(notice);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String key = intent.getIdentifier();
+        if (key != null && pendingNotice != null && key.equals(pendingNotice.key())) {
+            tappedTask = key;
+            deliver();
+        }
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
@@ -371,7 +375,8 @@ public final class MainActivity extends Activity {
 
     private void clear() {
         reminders.clear();
-        pendingStatus = 0;
+        pendingNotice = null;
+        tappedTask = null;
         afterUnlock = null;
         if (dialog != null) dialog.dismiss();
         content.removeAllViews();
@@ -444,10 +449,15 @@ public final class MainActivity extends Activity {
     }
 
     private void deliver() {
-        if (!unlocked() || afterUnlock == null) return;
+        if (!unlocked()) return;
         Runnable pending = afterUnlock;
         afterUnlock = null;
-        pending.run();
+        if (pending != null) pending.run();
+        if (tappedTask != null && workspace != null) {
+            showSettings(false);
+            workspace.showTask(tappedTask);
+            tappedTask = null;
+        }
     }
 
     @Override protected void onStart() {
@@ -460,7 +470,8 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
-        pendingStatus = 0;
+        // A transient pause (e.g. notification shade) doesn't clear the posted tap target.
+        pendingNotice = reminders.posted();
         reminders.refresh();
         if (!unlocked()) authenticate();
         else {
@@ -478,7 +489,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() {
         foreground = false;
         stopped = true;
-        if (workspace != null && !isFinishing()) reminders.show(pendingStatus);
+        if (workspace != null && !isFinishing()) reminders.show(pendingNotice);
         if (prefs.getBoolean("lock", false)) {
             if (dialog != null) dialog.dismiss();
             setLocked(true);

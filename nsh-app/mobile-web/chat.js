@@ -185,17 +185,25 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		return typeof m.rate.rate === "number" ? `${m.rate.rate}×` : "";
 	}
 	function modelsPanel() {
-		const list = el("div", "scroll rows");
+		const list = el("div", "scroll rows model-options");
+		const ordered = [...models].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite));
 		function filter(query) {
 			list.replaceChildren();
-			for (const m of models) {
+			for (const m of ordered) {
 				const rate = modelRate(m);
 				if (!`${m.provider} ${m.name} ${m.id} ${m.description || ""} ${rate}`.toLowerCase().includes(query.toLowerCase())) continue;
 				const active = m.id === state.model?.id && m.provider === state.model.provider;
-				list.append(button(m.name || m.id, () => {
+				const detail = [m.provider, rate].filter(Boolean).join(" · ");
+				const name = m.name || m.id;
+				const id = name !== m.id ? m.id : "";
+				const label = [m.favorite && "已收藏", name, detail, id].filter(Boolean).join(" · ");
+				const choice = button(label, () => {
 					close();
 					command("model", { provider: m.provider, modelId: m.id }, result => { state.model = result.state?.model || m; });
-				}, "row wide", clip(m.name || m.id), el("span", "meta", [m.provider, rate].filter(Boolean).join(" · ")), active ? icon("check") : null));
+				}, "row wide", el("span", "stack tight grow", el("span", "row", m.favorite ? icon("star") : null, el("span", "grow", name)),
+					detail && el("span", "meta", detail), id && el("span", "meta model-id", id)), active ? icon("check") : null);
+				choice.setAttribute("aria-pressed", String(active));
+				list.append(choice);
 			}
 			if (!list.childElementCount) list.append(el("p", "empty", "没有匹配模型"));
 		}
@@ -246,7 +254,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	function update() {
 		approval();
 		const running = !!(state.streaming || sending || permissions.size || retry);
-		const locked = busy || !handle || offline || running || readOnly;
+		const locked = busy || pendingSend || !handle || offline || running || readOnly;
 		empty.hidden = opening || !!log.feed.childElementCount || !handle && !readOnly;
 		subtitle.textContent = display(`${project.name} · ${backend === "acp" ? "ACP" : backend}`);
 		modelLabel.textContent = display(state.model?.name || state.model?.id || "默认模型");
@@ -255,7 +263,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		thinking.disabled = locked || backend === "pi" && state.model?.reasoning === false;
 		text.disabled = readOnly || busy && !running;
 		tools.disable(text.disabled || composer.classList.contains("waiting"));
-		tools.suggest(locked || opening || preparing || stopping || pendingSend || prompt.key || state.error ? undefined : log.lastReply());
+		tools.suggest(locked || opening || preparing || stopping || prompt.key || state.error ? undefined : log.lastReply());
 		add.disabled = readOnly || preparing || busy || backend === "acp" || state.model?.supportsImages === false;
 		for (const btn of previews.querySelectorAll("button")) btn.disabled = busy || preparing;
 		stop.hidden = !running;
@@ -363,10 +371,18 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const before = mutation;
 		const controller = pendingPoll = new AbortController();
 		try {
-			const data = await api("poll", { handle, since: cursor }, controller.signal);
+			const requestId = backend === "acp" && request?.awaitEcho ? request.requestId : undefined;
+			const data = await api("poll", { handle, since: cursor, requestId }, controller.signal);
 			// A poll started before a write can report stale model, dialog and stream state.
 			// Discard it without advancing the cursor; the next batch still contains its events.
 			if (generation !== key || before !== mutation) return;
+			if (requestId && data.pendingRequestId === requestId) {
+				pendingSend = true;
+				connected();
+				update();
+				return; // Keep the cursor until the write is confirmed or rejected.
+			}
+			if (requestId && data.acceptedRequestId === requestId) accepted(request);
 			if (data.skipped) {
 				// Re-open for a complete history, but keep a confirmed ending, not the partial deltas.
 				if (!data.state.streaming && active()) {
@@ -474,20 +490,24 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		resize();
 		setImages([]);
 	}
+	function accepted({ message, requestId, images }) {
+		log.finder.close(false);
+		log.append({ kind: "user", id: requestId, text: message, pending: true, imageCount: images?.length || 0, images });
+		if (!id && message) title.title = title.textContent = display(message.split("\n")[0].slice(0, 48));
+		if (backend === "acp" && !id) id = state.sessionId;
+		sending = true;
+		warning.replaceChildren();
+		if (request.message === text.value.trim() && request.files === picked) clearDraft();
+		else request = null;
+		bottom();
+	}
 	function submit() {
 		if (send.disabled || send.hidden) return;
 		const message = text.value.trim();
 		if (!request || request.message !== message || request.files !== picked) request = { requestId: uid(), message, files: picked };
 		request.awaitEcho = true;
 		const { requestId } = request;
-		command("send", async () => ({ message, requestId, images: picked.length ? await Promise.all(picked.map(encodeImage)) : undefined }), (_, payload) => {
-			log.finder.close(false);
-			log.append({ kind: "user", id: requestId, text: message, pending: true, imageCount: picked.length, images: payload.images });
-			if (!id && message) title.title = title.textContent = display(message.split("\n")[0].slice(0, 48));
-			sending = true;
-			clearDraft();
-			bottom();
-		});
+		command("send", async () => ({ message, requestId, images: picked.length ? await Promise.all(picked.map(encodeImage)) : undefined }), (_, payload) => accepted(payload));
 	}
 	// attach invalidates in-flight reads and writes. Keep local draft data and the request ID for manual retries only.
 	function setReadOnly(next) {
@@ -519,7 +539,9 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			if (!log.finder.bar.hidden) log.finder.close();
 			else goBack();
 		},
-		get id() { return id; },
+		// A new ACP archive can appear in the list before the first send returns.
+		get id() { return id || (backend === "acp" && request?.awaitEcho ? state.sessionId : undefined); },
+		get notificationTitle() { return title.textContent; },
 		get title() {
 			if (!id && text.value.trim()) return display(text.value.trim().split("\n")[0].slice(0, 48));
 			return title.textContent;

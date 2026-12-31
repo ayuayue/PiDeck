@@ -1,9 +1,10 @@
-import { action, api, button, clip, close, display, el, failure, icon, input, invalidate, panel, search, uid } from "./ui.js";
+import { action, api, button, clip, close, dialog, display, el, failure, icon, input, invalidate, panel, search, uid } from "./ui.js";
 import { chat } from "./chat.js";
 import { terminal } from "./console.js";
 import { files } from "./files.js";
 
 const app = document.querySelector("#app");
+const nativeTask = / PiDeckTask\/1\b/.test(navigator.userAgent);
 const nativeSettings = / PiDeckSettings\/1\b/.test(navigator.userAgent);
 const root = document.documentElement;
 const theme = matchMedia("(prefers-color-scheme: dark)");
@@ -32,7 +33,18 @@ function appearance() {
 	return el("div", "stack tight", el("h3", "", "工作台外观"), options);
 }
 const settingsButton = open => button("设置", open, "row", icon("settings"), "设置");
-const brand = () => el("strong", "brand", Object.assign(el("img"), { src: "/icon.svg", alt: "" }), "PiDeck");
+function brand() {
+	const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+	mark.setAttribute("viewBox", "2.5 2.5 11 11");
+	mark.setAttribute("aria-hidden", "true");
+	// The desktop header uses the unboxed PiDeck mark, not the launcher tile.
+	for (const d of ["M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z", "M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"]) {
+		const path = document.createElementNS(mark.namespaceURI, "path");
+		path.setAttribute("d", d);
+		mark.append(path);
+	}
+	return el("strong", "brand", mark, "PiDeck");
+}
 
 // Bookmarks contain only opaque, pairing-specific references. Never persist titles, paths or tokens.
 const libraryKey = "pideck.sessions";
@@ -203,7 +215,7 @@ function pairing(scanned = "", issue = "") {
 	const form = el("form", "stack", el("h1", "", "连接电脑"), el("p", "meta", "用手机相机扫描电脑端二维码，或输入配对码。"),
 		el("label", "stack tight", "设备名称", name), el("label", "stack tight", "配对码", code), error, submit, button("连接与安装指南", guide, "muted"));
 	const content = el("section", "pair", form);
-	const shell = el("section", "welcome scroll", el("header", "bar", brand(), settingsButton(() => settingsPanel())), content);
+	const shell = el("section", "welcome scroll", el("header", "bar", brand()), content, settingsButton(() => settingsPanel()));
 	app.append(shell);
 	async function send(value) {
 		if (submit.disabled || !/^\d{8}$/.test(value)) return;
@@ -301,7 +313,7 @@ function workbench(host) {
 	const diagnostics = el("div", "stack tight", el("div", "row", el("div", "grow", el("p", "", via), resultLine), testConnection),
 		tailnet ? el("p", "meta", "同一局域网内，Tailscale 会尝试直连。外出时保持两端在线即可，无需换地址。") : null);
 	const openSettings = () => settingsPanel(health, diagnostics, access, notices);
-	const top = el("header", "bar", brand(), button("跨项目任务", monitor, "row", icon("tasks"), "任务"), settingsButton(openSettings));
+	const top = el("header", "bar", brand());
 	const projects = button("切换项目", () => chooseProject(host.projects, project, saved, select), "row grow");
 	const shell = action("tool", "项目终端", () => terminal(project));
 	shell.hidden = true;
@@ -317,7 +329,8 @@ function workbench(host) {
 		list.replaceChildren(el("p", "empty", "正在搜索…"));
 		debounce = setTimeout(() => sessions(), 250);
 	});
-	const start = button("新建会话", create, "primary wide", icon("add"), "新建会话");
+	const start = button("新建会话", create, "primary grow", icon("add"), "新建会话");
+	const actions = el("nav", "row home-actions", settingsButton(openSettings), button("跨项目任务", monitor, "row", icon("tasks"), "任务"), host.readOnly ? null : start);
 	const tabs = [["", "全部"], ["stars", "收藏"], ["recent", "最近"]].map(([value, name]) => {
 		const tab = button(name + "会话", () => { scope = value; sessions(); }, "scope", name);
 		tab.value = value;
@@ -334,7 +347,7 @@ function workbench(host) {
 	}, "outline wide");
 	reminder.hidden = true;
 	const rail = el("aside", "rail", top, el("div", "row project", projects, shell, browse), filter, heading, list,
-		el("footer", "stack", reminder, host.readOnly ? null : start, el("div", "row meta", dot, clip(host.name), status)));
+		el("footer", "stack", reminder, actions, el("div", "row meta", dot, clip(host.name), status)));
 	function applyRights(rights) {
 		if (!rights) return;
 		const readOnly = rights.readOnly === true;
@@ -354,7 +367,7 @@ function workbench(host) {
 		close();
 		host.readOnly = readOnly;
 		if (readOnly) { start.remove(); notices?.dispose(); notices = null; }
-		else { reminder.after(start); notices = alerts(); }
+		else { actions.append(start); notices = alerts(); }
 		for (const task of tasks) task.chat.setReadOnly(readOnly || !!task.session.readOnly);
 	}
 	applyRights(host.rights);
@@ -438,6 +451,7 @@ function workbench(host) {
 				window.dispatchEvent(new Event("connectionready"));
 			}
 			finishCheck();
+			if (reachable) retryPage?.();
 			report(true);
 		} catch (error) {
 			if (!rail.isConnected || controller.signal.aborted) return;
@@ -570,7 +584,9 @@ function workbench(host) {
 			if (otherTask.parentNode !== stage) stage.firstElementChild.after(otherTask);
 			otherTask.replaceChildren(icon("chat"), clip(other.chat.title), other.notice || other.chat.activity);
 		}
-		document.title = unseen ? unseen.notice + " · PiDeck" : "PiDeck";
+		if (nativeTask) rail.dataset.taskTitle = unseen ? unseen.chat.notificationTitle.slice(0, 100) : "";
+		const title = unseen ? unseen.notice + " · PiDeck" + (nativeTask ? " #" + unseen.key : "") : "PiDeck";
+		if (document.title !== title) document.title = title;
 		if (!taskSheet?.isConnected) { taskSheet = null; return; }
 		// Keep focus and touch targets stable during background polling.
 		const key = JSON.stringify(pending.map(t => [t.key, t.chat.title, summary(t), !!t.chat.activity]));
@@ -648,8 +664,7 @@ function workbench(host) {
 			}));
 		}
 		rows.append(button("跨项目任务", monitor, "row wide", icon("tasks"), clip("跨项目任务")),
-			button("查看会话列表", () => { close(); app.classList.remove("in-chat"); sessions(); }, "row wide", icon("chat"), clip("查看会话列表")),
-			button("设置", openSettings, "row wide", icon("settings"), clip("设置")));
+			button("查看会话列表", () => { close(); app.classList.remove("in-chat"); sessions(0, true); }, "row wide", icon("chat"), clip("查看会话列表")));
 		panel("切换对话", rows);
 	}
 	function showTask(task) {
@@ -711,6 +726,15 @@ function workbench(host) {
 		event.preventDefault();
 		current.chat.back();
 	}, options);
+	if (nativeTask) window.addEventListener("pideck-task", event => {
+		const openNotice = () => {
+			const target = [...tasks].find(t => t.key === event.detail && t.notice);
+			if (target && !dialog.open) showTask(target);
+		};
+		// Do not discard edits or bypass a pending confirmation in another panel.
+		if (dialog.open) dialog.addEventListener("close", openNotice, { ...options, once: true });
+		else openNotice();
+	}, options);
 	window.addEventListener("pagehide", hideSnapshot, options);
 	window.addEventListener("pageshow", event => {
 		if (!event.persisted) return;
@@ -720,7 +744,11 @@ function workbench(host) {
 	document.addEventListener("freeze", freeze, options);
 	document.addEventListener("resume", resume, options);
 	window.addEventListener("offline", () => { cancelCheck(); disconnected(); }, options);
-	window.addEventListener("unreachable", disconnected, options);
+	window.addEventListener("unreachable", event => {
+		// A failed list refresh alone is not evidence that an in-flight turn was lost.
+		if (event.detail === "sessions" && [...tasks].some(t => t.chat.syncing)) return; // Retry on the next heartbeat.
+		disconnected();
+	}, options);
 	window.addEventListener("online", resume, options);
 	window.addEventListener("pideck-network", event => {
 		event.preventDefault();
@@ -789,13 +817,13 @@ function workbench(host) {
 			() => {
 				app.classList.remove("in-chat");
 				changed();
-				sessions();
+				sessions(0, true);
 			}, ref => {
 				if (!session.ref && ref) {
 					session.ref = ref;
 					saved.update("recent", ref);
 				}
-				if (project === task.project) sessions();
+				if (project === task.project) sessions(0, true);
 			}, report, message => notify(task, message), changed, switchChat);
 		if (slow) task.chat.setSlow(true);
 		if (syncing) task.chat.disconnect();
@@ -805,7 +833,7 @@ function workbench(host) {
 	function markSelected() {
 		for (const row of list.querySelectorAll(".session")) row.classList.toggle("active", row.sessionId === current?.chat.id);
 	}
-	async function sessions(offset = 0) {
+	async function sessions(offset = 0, refresh = false) {
 		if (!project) return;
 		clearTimeout(debounce);
 		for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.value === scope));
@@ -813,13 +841,15 @@ function workbench(host) {
 		listing = new AbortController();
 		const { signal } = listing;
 		retryPage = null;
-		if (!offset) { list.replaceChildren(); count.textContent = ""; }
+		if (!offset && !refresh) { list.replaceChildren(); count.textContent = ""; }
+		if (refresh) list.querySelectorAll(":scope > .feedback, :scope > .empty").forEach(row => row.remove());
 		const loading = el("p", "empty", "加载会话…");
 		list.append(loading);
 		try {
 			const data = await api("sessions", { projectId: project.id, query, offset, selected: scope ? saved.data[scope] : undefined }, signal);
 			if (signal.aborted) return;
 			loading.remove();
+			if (refresh) list.replaceChildren();
 			count.textContent = String(data.total);
 			count.title = `共 ${data.total} 个会话`;
 			for (const s of data.sessions) {
@@ -855,7 +885,7 @@ function workbench(host) {
 			const retry = () => {
 				if (signal.aborted) return;
 				feedback.remove();
-				sessions(offset);
+				sessions(offset, refresh);
 			};
 			const feedback = failure(e, retry);
 			if (e.disconnected) retryPage = retry;

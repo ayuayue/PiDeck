@@ -59,7 +59,7 @@
     <string name="choose_failed">无法选取文件，请重新选择。聊天图片支持 PNG、JPEG 或 WebP。</string>
     <string name="capture_failed">无法拍照，请检查相机权限或从相册选择图片。</string>
     <string name="reminders">后台任务提醒</string>
-    <string name="reminders_hint">离开对话后，提醒你回答提问、确认操作和查看结果。退到后台时，已打开的任务最多同步 15 分钟。</string>
+    <string name="reminders_hint">通知栏显示会话标题和状态，锁屏时隐藏。点通知返回对话。退到后台时，已打开的任务最多同步 15 分钟。</string>
     <string name="syncing">正在同步任务进度</string>
     <string name="test_notification">发送测试通知</string>
     <string name="test_message">测试通知 · 任务提醒已开启</string>

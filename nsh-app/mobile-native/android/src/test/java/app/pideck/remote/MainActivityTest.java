@@ -370,6 +370,9 @@ public class MainActivityTest {
             ScrollView scroll = (ScrollView) activity.findViewById(R.id.connect).getParent().getParent();
             layoutHome(root, scroll, width, height);
             screenshot(root, name + "-first");
+            View gear = activity.findViewById(R.id.settings);
+            assertTrue(gear.getHeight() >= 48 && gear.getRight() <= help.getLeft());
+            assertTrue(((View) gear.getParent()).getBottom() >= height - 32);
             for (int id : new int[]{R.id.connection_help, R.id.scan, R.id.address, R.id.connect}) {
                 View action = activity.findViewById(id);
                 assertTrue(action.isShown() && action.getWidth() >= 48 && action.getHeight() >= 48);
@@ -436,31 +439,26 @@ public class MainActivityTest {
             var client = web.getWebViewClient();
             String url = shadowOf(web).getLastLoadedUrl();
             client.onPageFinished(web, url);
-            View settings = activity.findViewById(R.id.settings);
-            layoutHome(root, settings, width, height);
-            assertTrue(settings.isShown());
+            assertNull(activity.findViewById(R.id.settings));
+            layoutHome(root, web, width, height);
             screenshot(root, name + "-connected");
             // ShadowWebView does not lay out a renderer. Check its actual native viewport.
             View viewport = activity.findViewById(R.id.workbench);
             assertSame(viewport, web.getParent());
             assertEquals(0, viewport.getTop());
-            assertTrue(settings.getTop() >= viewport.getBottom());
-            assertTrue(settings.getHeight() >= 48);
-            assertEquals(activity.getString(R.string.settings), ((TextView) settings).getText().toString());
-            assertTrue(viewport.getHeight() > height / 2);
+            assertEquals(height, viewport.getHeight());
             if (width < 760) {
                 View shell = ((ViewGroup) root).getChildAt(0);
                 var ime = new WindowInsets.Builder().setVisible(WindowInsets.Type.ime(), true)
                         .setInsets(WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, 240));
                 shell.dispatchApplyWindowInsets(ime.build());
                 layoutHome(root, viewport, width, height);
-                assertFalse(settings.isShown());
                 assertEquals(height - 240, viewport.getHeight());
                 shell.dispatchApplyWindowInsets(new WindowInsets.Builder().setVisible(WindowInsets.Type.ime(), false).build());
                 layoutHome(root, viewport, width, height);
-                assertTrue(settings.isShown());
+                assertEquals(height, viewport.getHeight());
             }
-            settings.performClick();
+            activity.showSettings(true);
             shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("\"\"");
             layoutHome(root, activity.findViewById(R.id.current_pc), width, height);
             assertTrue(activity.findViewById(R.id.automatic).isShown());

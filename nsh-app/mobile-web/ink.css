@@ -106,9 +106,13 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 .feedback { padding: var(--gap-related); display: flex; align-items: center; justify-content: center; gap: var(--gap-group); }
 .bar { min-height: 56px; flex: none; gap: 0; padding: var(--gap-tight) var(--gap-related) var(--gap-tight) var(--edge); }
 .brand { font: 700 18px/24px var(--mono); letter-spacing: .02em; display: flex; gap: var(--gap-related); align-items: center; flex: 1; }
-.brand img { width: 24px; height: 24px; border-radius: 6px; }
+.brand svg { width: 22px; height: 22px; stroke: none; fill: #15222e; }
+.brand svg path:last-child { fill: #e04a1d; }
+:root:is([data-theme="dark"], .auto-dark) .brand svg { fill: #faf8f2; }
+:root:is([data-theme="dark"], .auto-dark) .brand svg path:last-child { fill: #ff7445; }
 .welcome { display: flex; flex-direction: column; align-items: center; height: 100%; background: var(--paper); padding-bottom: var(--safe); }
 .welcome .bar { width: 100%; }
+.welcome > button { align-self: flex-start; margin-left: var(--gap-related); }
 .pair { width: min(100%, 408px); display: grid; gap: var(--gap-block); margin: auto; padding: var(--gap-section); }
 .pair form > .meta { font-size: var(--body); line-height: 22px; margin-bottom: var(--gap-group); }
 .pair label { font-size: var(--control); font-weight: 500; }
@@ -117,7 +121,8 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 .workspace { display: flex; }
 .rail, .stage { display: flex; flex-direction: column; flex: 1; height: 100%; }
 .rail { background: var(--rail); }
-.rail > .bar button { gap: var(--gap-tight); padding: 0 var(--gap-related); }
+.home-actions button { gap: var(--gap-tight); padding: 0 var(--gap-tight); }
+.home-actions .primary { min-height: var(--hit); min-width: calc(2 * var(--hit)); margin-left: var(--gap-tight); }
 .project { margin: var(--gap-related) var(--gap-related) var(--gap-block) var(--edge); gap: var(--gap-tight); }
 .project > .grow { min-height: var(--hit); justify-content: flex-start; padding: 0; font-size: var(--heading); font-weight: 600; line-height: 28px; }
 .project .meta { flex: none; font-size: var(--control); font-weight: 500; }
@@ -245,6 +250,10 @@ dialog::backdrop { background: rgb(9 9 11 / 38%); }
 .panel > .bar { border-bottom: 1px solid var(--line); }
 .panel > .search { margin: var(--gap-group) var(--edge) var(--gap-related); background: var(--ash); }
 .panel > .rows { padding-bottom: var(--safe); }
+.model-options > .row { padding-block: var(--gap-group); text-align: left; }
+.model-options [aria-pressed=true] { background: var(--ash); }
+.model-options .row .row svg { width: 16px; height: 16px; fill: currentColor; }
+.model-id { font-family: var(--mono); font-weight: 400; }
 dialog:has(.browser) { width: min(100%, 900px); }
 .browser { height: calc(var(--view) * .88); }
 .tabs { margin: var(--gap-group) var(--edge) var(--gap-tight); padding: var(--gap-tight); border-radius: var(--r); background: var(--ash); }

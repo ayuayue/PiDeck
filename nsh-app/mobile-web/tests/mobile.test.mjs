@@ -585,6 +585,70 @@ test("并发轮询留出心跳通道，取消排队和在途轮询均释放名�
 	assert.equal(calls("poll").at(-1).handle, 5);
 });
 
+test("模型选择完整区分同名长供应商与模型 ID，收藏置顶且按完整标识切换", async t => {
+	const { page, api, click, button, calls, shot } = await fixture(t);
+	const name = "Atlas-".repeat(9) + "Long";
+	const provider = "shared-provider-".repeat(3);
+	const id = "team/atlas-reasoning-model-2026-12-01";
+	const a = { name, provider: provider + "CN", id };
+	const b = { name, provider: provider + "EU", id, favorite: true };
+	api.open = () => ({ handle: "models", cursor: 0, state: { ...state, model: a }, models: [a, b, { ...b, favorite: false, id: id + "-fast" }] });
+	await click(sessions[0].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await click("选择模型");
+	const rows = page.locator("dialog .rows button");
+	await expect(rows.first()).toContainText(b.provider);
+	await expect(rows.first()).toHaveAccessibleName(/收藏.*EU/);
+	await expect(rows.nth(1)).toHaveAttribute("aria-pressed", "true");
+	for (const width of [320, 390, 760, 761]) {
+		await page.emulateMedia({ colorScheme: width === 390 ? "dark" : "light" });
+		await shot("models-" + width, width, 640);
+		assert.ok(await rows.evaluateAll(nodes => nodes.every(n => [n, ...n.querySelectorAll("span")].every(s => s.scrollWidth <= s.clientWidth + 1))));
+	}
+	await page.getByRole("searchbox", { name: "搜索模型" }).fill("-fast");
+	await expect(rows).toHaveCount(1);
+	await rows.first().click();
+	await expect.poll(() => calls("model")).toEqual([{ handle: "models", provider: b.provider, modelId: id + "-fast" }]);
+});
+
+test("首页操作固定在左下，点击原生任务通知按任务定位且不覆盖另一会话草稿", async t => {
+	const { page, api, click, button, calls, shot } = await fixture(t);
+	await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Android PiDeckSettings/1 PiDeckRemote/2 PiDeckTask/1" }));
+	await page.reload();
+	for (const width of [320, 390, 760, 761]) {
+		await expect(button("新建会话")).toBeVisible();
+		await shot("home-" + width, width, 640);
+		const [settings, tasks, create] = await Promise.all(["设置", "跨项目任务", "新建会话"].map(label => button(label).boundingBox()));
+		assert.ok(settings.x < 28 && settings.y > 500 && settings.height >= 44);
+		assert.ok(settings.x + settings.width <= tasks.x && tasks.x + tasks.width <= create.x && create.y === settings.y);
+	}
+	await page.setViewportSize({ width: 390, height: 844 });
+	const running = { ...state, status: "streaming", streaming: true };
+	api.open = ({ sessionId }) => ({ handle: sessionId, cursor: 0, models: [model], state: sessionId === "s1" ? running : state });
+	const done = Promise.withResolvers();
+	api.poll = ({ handle }) => handle === "s1" ? done.promise : { state, cursor: 0 };
+	await click(sessions[1].title);
+	await expect(button("停止生成")).toBeEnabled();
+	await click("返回会话");
+	await click(sessions[2].title);
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("草稿不进入通知");
+	done.resolve({ state, cursor: 1, events: [{ kind: "settled" }] });
+	await expect(page).toHaveTitle(/^回复已完成 · PiDeck #[a-f0-9]{32}$/);
+	const key = (await page.title()).split("#")[1];
+	await expect(page.locator(".rail")).toHaveAttribute("data-task-title", sessions[1].title);
+	const tap = detail => page.evaluate(detail => window.dispatchEvent(new CustomEvent("pideck-task", { detail })), detail);
+	await tap("0".repeat(32));
+	await expect(field).toHaveValue("草稿不进入通知");
+	await tap(key);
+	await expect(button("切换对话")).toContainText(sessions[1].title);
+	await expect(page).toHaveTitle("PiDeck");
+	await click("返回会话");
+	await click(sessions[2].title);
+	await expect(field).toHaveValue("草稿不进入通知");
+	assert.equal(calls("open").length, 2);
+});
+
 test("Android 返回逐层收起设置和聊天，不丢草稿；主题独立于系统并可恢复", async t => {
 	const { page, click, button, shot } = await fixture(t);
 	const back = () => page.evaluate(() => window.dispatchEvent(new Event("pideck-back", { cancelable: true })));
@@ -603,6 +667,9 @@ test("Android 返回逐层收起设置和聊天，不丢草稿；主题独立于
 	assert.equal(await back(), false);
 	await expect(button("关闭查找")).toBeHidden();
 	await click("切换对话");
+	await expect(button("设置")).toHaveCount(0);
+	assert.equal(await back(), false);
+	assert.equal(await back(), false);
 	await click("设置");
 	await click("亮色");
 	await page.emulateMedia({ colorScheme: "dark" });
@@ -611,12 +678,122 @@ test("Android 返回逐层收起设置和聊天，不丢草稿；主题独立于
 	await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
 	await shot("settings-keyboard", 390, 355);
 	assert.equal(await back(), false);
-	await expect(field).toHaveValue("保留草稿");
-	assert.equal(await back(), false);
 	await expect(button("新建会话")).toBeVisible();
 	assert.equal(await back(), true);
 	await click("返回当前对话");
 	await expect(field).toHaveValue("保留草稿");
+});
+
+test("ACP 发送中返回，列表繁忙不打断任务或清空可用会话", async t => {
+	const { api, page, click, button, calls } = await fixture(t);
+	const ack = Promise.withResolvers();
+	api.send = () => ack.promise;
+	api.poll = () => ({ state, cursor: 1, events: [{ kind: "settled" }] });
+	await click(sessions[1].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await page.getByRole("textbox", { name: "消息", exact: true }).fill("检查打包");
+	await click("发送");
+	const list = api.sessions;
+	api.sessions = () => 503;
+	await click("返回会话");
+	await expect(button("重试")).toBeVisible();
+	await expect(page.locator(".rail footer")).toContainText("已连接");
+	await expect(button(sessions[2].title)).toBeVisible();
+	api.sessions = () => 0;
+	await click("重试");
+	await expect(page.getByText("无法连接电脑，请检查网络")).toBeVisible();
+	await expect(page.locator(".rail footer")).toContainText("已连接");
+	api.sessions = list;
+	ack.resolve({ ok: true });
+	await expect(button("返回当前对话")).toContainText("回复已完成");
+	assert.equal(calls("send").length, 1);
+	assert.equal(calls("ping").length, 0);
+});
+
+test("新建 ACP 归档早于发送回执，立即重入只保留一个任务", async t => {
+	const { api, page, click, button, calls } = await fixture(t);
+	const ack = Promise.withResolvers();
+	api.open = () => ({ handle: "new", cursor: 0, models: [model], state: { ...state, sessionId: "s1" } });
+	api.send = () => ack.promise;
+	await click("新建会话");
+	await click("Demo Tool");
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("只发送一次");
+	await click("发送");
+	await click("返回会话");
+	await click(sessions[1].title);
+	await expect(field).toHaveValue("只发送一次");
+	ack.resolve({ ok: true });
+	await expect(field).toHaveValue("");
+	assert.equal(calls("open").length, 1);
+	assert.equal(calls("send").length, 1);
+});
+
+test("ACP 回执丢失后在另一对话按原请求核对，无用户回显也能恢复且不重发", async t => {
+	const { api, page, click, button, calls } = await fixture(t);
+	const ack = Promise.withResolvers();
+	api.send = () => ack.promise;
+	api.open = ({ sessionId }) => ({ handle: sessionId, state, models: [model], cursor: 0 });
+	let confirming = true;
+	api.poll = ({ handle, requestId }) => handle !== "s1" ? { state, cursor: 0 } : confirming ? {
+		state, cursor: 2, pendingRequestId: requestId, events: [{ kind: "agent_start" }],
+	} : {
+		state, cursor: 4, acceptedRequestId: requestId, events: [{ kind: "agent_start" }, { kind: "assistant_start", id: "a" },
+			{ kind: "text_delta", delta: "任务完成" }, { kind: "settled" }],
+	};
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await click(sessions[1].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await field.fill("这条回执会丢失");
+	await click("发送");
+	await click("返回会话");
+	await click(sessions[2].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await field.fill("保留另一个会话的输入");
+	ack.resolve(0);
+	await expect(page.locator(".dock .status")).toContainText("连接中断");
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect.poll(() => calls("poll").some(p => p.handle === "s1" && p.requestId)).toBe(true);
+	confirming = false;
+	await expect(button("查看其他任务")).toContainText("回复已完成");
+	await expect(field).toHaveValue("保留另一个会话的输入");
+	await click("查看其他任务");
+	await click(sessions[1].title);
+	await expect(field).toHaveValue("");
+	await expect(page.getByText("这条回执会丢失", { exact: true })).toHaveCount(1);
+	await expect(page.getByText(/未收到电脑确认/)).toHaveCount(0);
+	assert.deepEqual(calls("poll").filter(p => p.handle === "s1" && p.requestId).map(p => [p.requestId, p.since]),
+		Array(2).fill([calls("send")[0].requestId, 0]));
+	assert.equal(calls("send").length, 1);
+});
+
+test("ACP 发出立即切换会话，迟到的发送确认归原会话且只提交一次", async t => {
+	const { api, page, click, button, calls } = await fixture(t);
+	const ack = Promise.withResolvers();
+	api.send = () => ack.promise;
+	api.open = ({ sessionId }) => ({ handle: sessionId, state, models: [model], cursor: 0 });
+	api.poll = ({ handle }) => handle === "s1" ? { state, cursor: 3, events: [
+		{ kind: "assistant_start", id: "reply" }, { kind: "text_delta", delta: "原会话已完成" }, { kind: "settled" },
+	] } : { state, cursor: 0 };
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await click(sessions[1].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await field.fill("发给 ACP 的任务");
+	await click("发送");
+	await click("返回会话");
+	await click(sessions[2].title);
+	await expect(button("选择模型")).toBeEnabled();
+	await field.fill("第二个对话的草稿");
+	ack.resolve({ ok: true });
+	await expect(button("查看其他任务")).toContainText("回复已完成");
+	await expect(field).toHaveValue("第二个对话的草稿");
+	await click("查看其他任务");
+	await click(sessions[1].title);
+	await expect(page.getByText("原会话已完成", { exact: true })).toBeVisible();
+	await expect(field).toHaveValue("");
+	assert.deepEqual(calls("send").map(s => s.handle), ["s1"]);
+	assert.equal(calls("open").length, 2);
 });
 
 test("Android ACP 点发送即 Home，冻结后在后台补回执，列表显示完成且不重发", async t => {

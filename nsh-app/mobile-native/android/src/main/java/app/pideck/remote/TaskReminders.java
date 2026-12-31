@@ -13,7 +13,7 @@ import android.provider.Settings;
 import android.widget.Switch;
 import android.widget.Toast;
 
-/** Opt-in local status only. Never put the raw page title, origin or session in a notification. */
+/** Opt-in, local-only. The tap intent contains only a random, page-local task key. */
 final class TaskReminders {
     static final int PERMISSION = 4;
     private static final String CHANNEL = "tasks";
@@ -21,7 +21,8 @@ final class TaskReminders {
     private final MainActivity activity;
     private final SharedPreferences prefs;
     private final NotificationManager manager;
-    private int posted;
+    record Notice(int status, String key, String title) {}
+    private Notice posted;
 
     TaskReminders(MainActivity activity, SharedPreferences prefs) {
         this.activity = activity;
@@ -42,7 +43,7 @@ final class TaskReminders {
     void bind(Switch toggle) {
         activity.findViewById(R.id.test_notification).setOnClickListener(v -> {
             if (!activity.unlocked()) return;
-            if (enabled()) post(R.string.test_message);
+            if (enabled()) post(new Notice(R.string.test_message, null, null));
             else refresh();
         });
         activity.findViewById(R.id.notification_settings).setOnClickListener(v -> {
@@ -102,31 +103,37 @@ final class TaskReminders {
         };
     }
 
-    void show(int status) {
-        if (status == posted || !enabled()) return;
-        if (status == 0) { clear(); return; }
-        post(status);
+    Notice posted() { return posted; }
+
+    void show(Notice notice) {
+        if (notice == null) { clear(); return; }
+        if (!notice.equals(posted) && enabled()) post(notice);
     }
 
     static Notification.Builder notification(android.content.Context context, int status) {
-        Intent open = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return notification(context, new Notice(status, null, null));
+    }
+
+    private static Notification.Builder notification(android.content.Context context, Notice notice) {
+        Intent open = new Intent(context, MainActivity.class).setIdentifier(notice.key()).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.notification)
-                .setContentTitle(context.getString(R.string.app_name)).setContentText(context.getString(status))
+                .setContentTitle(notice.title() == null ? context.getString(R.string.app_name) : notice.title())
+                .setContentText(context.getString(notice.status()))
                 .setVisibility(Notification.VISIBILITY_SECRET).setLocalOnly(true).setContentIntent(tap);
     }
 
-    private void post(int status) {
-        Notification.Builder builder = notification(activity, status).setAutoCancel(true);
-        if (status == R.string.test_message) builder.setTimeoutAfter(15000);
+    private void post(Notice notice) {
+        Notification.Builder builder = notification(activity, notice).setAutoCancel(true);
+        if (notice.status() == R.string.test_message) builder.setTimeoutAfter(15000);
         try {
             manager.notify(ID, builder.build());
-            if (status != R.string.test_message) posted = status;
+            if (notice.status() != R.string.test_message) posted = notice;
         } catch (SecurityException ignored) { /* Permission can change while in the background. */ }
     }
 
     void clear() {
         manager.cancel(ID);
-        posted = 0;
+        posted = null;
     }
 }

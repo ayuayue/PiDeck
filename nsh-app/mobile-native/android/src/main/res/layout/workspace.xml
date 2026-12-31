@@ -1,8 +1,2 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
-    <FrameLayout android:id="@+id/workbench" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1" />
-    <Button android:id="@id/settings" style="@style/TextAction" android:layout_gravity="center_horizontal"
-        android:drawableStart="@drawable/settings" android:drawablePadding="@dimen/gap_related"
-        android:paddingHorizontal="@dimen/gap_section" android:text="@string/settings" />
-</LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/workbench" android:layout_width="match_parent" android:layout_height="match_parent" />

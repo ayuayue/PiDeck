@@ -198,12 +198,11 @@ public class WorkspaceTest {
         assertEquals(0, manager.getActiveNotifications().length);
     }
 
-    @Test public void connectedSettingsDoNotRequireDesktopPageSupport() {
+    @Test public void connectedSettingsUseOnlyTheHomePageAction() {
         open();
-        var button = activity.findViewById(R.id.settings);
-        assertNotNull("Connected workspaces need a native settings button", button);
-        assertTrue(button.isShown());
-        button.performClick();
+        assertNull(activity.findViewById(R.id.settings));
+        assertTrue(shadowOf(web).getLastEvaluatedJavascript().contains("pideck-settings://open"));
+        navigate("pideck-settings://open", true, true, false);
         shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("\"dark\"");
         assertTrue(((android.widget.RadioButton) activity.findViewById(R.id.dark)).isChecked());
         activity.findViewById(R.id.light).performClick();
@@ -294,7 +293,7 @@ public class WorkspaceTest {
         controller.pause().stop();
         assertNull(shadowOf(activity).getNextStartedService());
         controller.restart().start().resume();
-        activity.findViewById(R.id.settings).performClick();
+        navigate("pideck-settings://open", true, true, false);
         activity.findViewById(R.id.reminders).performClick();
         activity.findViewById(R.id.back).performClick();
         controller.pause();
@@ -408,6 +407,37 @@ public class WorkspaceTest {
         controller.pause().stop();
         title("回复中断 · PiDeck");
         assertEquals(0, manager.getActiveNotifications().length);
+    }
+
+    @Test public void taskTapUsesOnlyTheLiveOpaqueKeyAndNeverCarriesTitleOrUrl() {
+        shadowOf(activity.getApplication()).grantPermissions(POST);
+        toggle.performClick();
+        open();
+        String key = "a".repeat(32);
+        title("回复已完成 · PiDeck #bad");
+        assertEquals(0, manager.getActiveNotifications().length);
+        title("回复已完成 · PiDeck #" + key);
+        var stale = shadowOf(web).getLastEvaluatedJavascriptCallback();
+        title("PiDeck");
+        stale.onReceiveValue("\"旧会话\"");
+        assertEquals(0, manager.getActiveNotifications().length);
+        title("回复已完成 · PiDeck #" + key);
+        shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("\"复查布局\"");
+        Notification notice = manager.getActiveNotifications()[0].getNotification();
+        assertEquals("复查布局", notice.extras.getCharSequence(Notification.EXTRA_TITLE));
+        assertEquals("回复已完成", notice.extras.getCharSequence(Notification.EXTRA_TEXT));
+        assertEquals(Notification.VISIBILITY_SECRET, notice.visibility);
+        Intent tap = shadowOf(notice.contentIntent).getSavedIntent();
+        assertNull(tap.getExtras());
+        assertNull(tap.getData());
+        assertEquals(key, tap.getIdentifier());
+        // Opening and closing the notification shade must not invalidate a still-visible notification.
+        controller.pause().resume();
+        controller.pause().newIntent(tap).resume();
+        String script = shadowOf(web).getLastEvaluatedJavascript();
+        assertTrue(script.contains("pideck-task"));
+        assertTrue(script.contains(key));
+        assertFalse(script.contains("复查布局"));
     }
 
     @Test public void notificationReturnKeepsDeviceLockAndExistingWorkspace() {

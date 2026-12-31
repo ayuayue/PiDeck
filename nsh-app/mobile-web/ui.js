@@ -146,9 +146,13 @@ export async function api(op, body = {}, signal) {
 			headers: { "Content-Type": "application/json" }, body: json, keepalive: reserved > 0, signal: controller.signal,
 		});
 		const data = await response.json().catch(() => null);
+		if (op === "send" && response.ok && data === null) throw new TypeError(); // Lost response body; reconcile, never resend.
 		if (session.aborted || signal?.aborted) throw new Error("连接已关闭");
 		if (!response.ok) {
-			if (response.status === 503) throw new TypeError();
+			if (response.status === 503) {
+				if (op === "sessions" || op === "send") throw new Error(display(data?.error || "电脑忙，请稍后重试"));
+				throw new TypeError();
+			}
 			if (response.status === 403 && op !== "pair" && op !== "confirm" && op !== "ping") window.dispatchEvent(new Event("permissionchange"));
 			if (response.status === 401 && op !== "pair" && op !== "confirm") window.dispatchEvent(new Event("unauthorized"));
 			throw Object.assign(new Error(display(data?.error || `请求失败 (${response.status})`)), { status: response.status });
@@ -157,7 +161,7 @@ export async function api(op, body = {}, signal) {
 		return data;
 	} catch (error) {
 		if (error instanceof TypeError || controller.signal.aborted) {
-			if (!session.aborted && !signal?.aborted) window.dispatchEvent(new Event("unreachable"));
+			if (!session.aborted && !signal?.aborted) window.dispatchEvent(new CustomEvent("unreachable", { detail: op }));
 			throw Object.assign(new Error("无法连接电脑，请检查网络"), { disconnected: true });
 		}
 		throw error;

@@ -3,13 +3,9 @@
     android:fillViewport="true" android:clipToPadding="false">
     <LinearLayout android:orientation="vertical" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:padding="@dimen/page_edge">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:gravity="center_vertical" android:orientation="horizontal">
-            <TextView style="@style/Heading" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_marginTop="0dp" android:textSize="18sp" android:accessibilityHeading="true"
-                android:drawableStart="@drawable/icon" android:drawablePadding="@dimen/gap_related" android:text="@string/app_name" />
-            <Button android:id="@+id/settings" style="@style/TextAction" android:text="@string/settings" />
-        </LinearLayout>
+        <TextView style="@style/Heading" android:layout_marginTop="0dp" android:textSize="18sp"
+            android:gravity="center_vertical" android:minHeight="@dimen/touch_target" android:accessibilityHeading="true"
+            android:drawableStart="@drawable/mark" android:drawablePadding="@dimen/gap_related" android:text="@string/app_name" />
         <TextView android:id="@+id/last_pc" style="@style/Heading" android:text="@string/last_pc" android:visibility="gone" />
         <Button android:id="@+id/reconnect" style="@style/Action" android:layout_marginTop="@dimen/gap_related"
             android:textSize="14sp" android:padding="@dimen/gap_group" android:visibility="gone" />
@@ -32,7 +28,13 @@
         <Button android:id="@+id/retry" style="@style/Action" android:layout_marginTop="@dimen/gap_group"
             android:visibility="gone" android:text="@string/retry" />
         <Button android:id="@+id/connect" style="@style/Action" android:layout_marginTop="@dimen/gap_group" android:text="@string/connect" />
-        <Button android:id="@+id/connection_help" style="@style/TextAction" android:layout_gravity="center_horizontal"
-            android:layout_marginTop="@dimen/gap_block" android:text="@string/connection_help" />
+        <Space android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_block" android:orientation="horizontal">
+            <Button android:id="@+id/settings" style="@style/TextAction" android:drawableStart="@drawable/settings"
+                android:drawablePadding="@dimen/gap_related" android:text="@string/settings" />
+            <Button android:id="@+id/connection_help" style="@style/TextAction" android:layout_marginStart="@dimen/gap_related"
+                android:text="@string/connection_help" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>
