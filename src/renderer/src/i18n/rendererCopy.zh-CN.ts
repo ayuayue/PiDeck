@@ -6242,6 +6242,9 @@ export const zhCN = {
 	"settings.portableUpdateNotice": "便携版应用内更新会运行 NSIS 安装包并变成安装版（开始菜单/桌面快捷方式，数据目录可能改变）。若要保持便携，请到 GitHub Release 手动下载 portable 包。",
 	"settings.portableUpdateOpenRelease": "前往 GitHub 下 portable",
 	"settings.updateGithubFailHint": "官方 GitHub 直连失败时，可在下方「更新源」切换到国内镜像。",
+	"settings.nshVersion": "PiDeck 重构版 {tag}",
+	"settings.nshDescription": "更快、更小，可与当前版本共存。当前版本仍会独立更新。",
+	"settings.installNsh": "安装重构版",
 	"settings.updateUpToDate": "已是最新版本",
 	// 构建来源（与更新通道正交，2026-10）：本机打包/源码运行的版本号抄 package.json，
 	// 与发布版同号，「已是最新」只比版本字符串——不标出来会被误认为官方发布版。

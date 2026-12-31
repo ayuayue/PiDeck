@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 46cd3db11f7bb9efe82693cd1eb362932befe1f98ade3cd7092a6cbd8098fcd0（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: fe108bddcda3640b7ad638abdef65d3676adbe4d836cd2225f745670dfc25752（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6249,6 +6249,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.portableUpdateNotice": "便攜版應用內更新會執行 NSIS 安裝包並變成安裝版（開始選單/桌面快捷方式，資料目錄可能改變）。若要保持便攜，請到 GitHub Release 手動下載 portable 包。",
 	"settings.portableUpdateOpenRelease": "前往 GitHub 下 portable",
 	"settings.updateGithubFailHint": "官方 GitHub 直連失敗時，可在下方「更新源」切換到國內映象。",
+	"settings.nshVersion": "PiDeck 重構版 {tag}",
+	"settings.nshDescription": "更快、更小，可與當前版本共存。當前版本仍會獨立更新。",
+	"settings.installNsh": "安裝重構版",
 	"settings.updateUpToDate": "已是最新版本",
 	// 构建来源（与更新通道正交，2026-10）：本机打包/源码运行的版本号抄 package.json，
 	// 与发布版同号，「已是最新」只比版本字符串——不标出来会被误认为官方发布版。

@@ -5,8 +5,8 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 /** Render the real card against a host capability snapshot, without opening dialogs. */
-function renderCard(deliveryMode, phase = "ready") {
-	const snapshot = deliveryMode ? { deliveryMode, autoDownload: false, app: { hasUpdate: true, latestVersion: "0.12.1", download: { phase, version: "0.12.1" } } } : null;
+function renderCard(deliveryMode, phase = "ready", nshTag) {
+	const snapshot = deliveryMode ? { deliveryMode, nshTag, autoDownload: false, app: { hasUpdate: phase !== "idle", latestVersion: "0.12.1", download: { phase, version: "0.12.1" } } } : null;
 	const { AppUpdateCard } = loadTsCommonJs("src/renderer/src/components/app/settings/AppUpdateCard.tsx", {
 		stubs: {
 			jotai: { useAtomValue: () => snapshot },
@@ -20,6 +20,17 @@ function renderCard(deliveryMode, phase = "ready") {
 	const html = renderToStaticMarkup(createElement(AppUpdateCard, { appVersion: "0.12.0", platform: "darwin", channel: "stable", buildOrigin: "release", releasesUrl: "https://github.com/ayuayue/PiDeck/releases", checking: false, onCheckUpdate() {}, onDownloadUpdate() {}, onInstallUpdate() {} }));
 	return html;
 }
+
+test("NSH is an optional, separate action, not an Electron update", () => {
+	assert.doesNotMatch(renderCard("automatic", "idle"), /settings\.installNsh/);
+	const idle = renderCard("automatic", "idle", "v1.0.0");
+	assert.match(idle, /settings\.installNsh/);
+	assert.match(idle, /settings\.nshDescription/);
+	assert.doesNotMatch(idle, /settings\.update(Available|InstallNow|DownloadNow)/);
+	const ready = renderCard("manual", "ready", "v1.0.0");
+	assert.match(ready, /settings\.installNsh/);
+	assert.match(ready, /settings\.updateOpenInstaller/);
+});
 
 const { createDefaultAppSettings } = loadTsCommonJs("src/shared/types/settings.ts");
 

@@ -90,28 +90,28 @@ test("资产匹配：mac arm64 选 arm64.dmg，mac x64 排除 arm64.dmg，linux 
 test("win 匹配排除 portable/zip 等非 NSIS 资产", () => {
 	const releases = [
 		{
-			tag_name: "v1.0.0",
+			tag_name: "v0.10.0",
 			prerelease: false,
 			assets: [
-				{ name: "PiDeck-1.0.0-portable.exe", browser_download_url: "https://github.com/a/portable.exe" },
-				{ name: "PiDeck-1.0.0-win.zip", browser_download_url: "https://github.com/a/win.zip" },
-				{ name: "PiDeck-1.0.0-setup.exe", browser_download_url: "https://github.com/a/setup.exe" },
+				{ name: "PiDeck-0.10.0-portable.exe", browser_download_url: "https://github.com/a/portable.exe" },
+				{ name: "PiDeck-0.10.0-win.zip", browser_download_url: "https://github.com/a/win.zip" },
+				{ name: "PiDeck-0.10.0-setup.exe", browser_download_url: "https://github.com/a/setup.exe" },
 			],
 		},
 	];
 	const release = selectTargetRelease(releases, "stable", "win32", "x64");
 	assert.ok(release);
-	assert.equal(release.assetName, "PiDeck-1.0.0-setup.exe");
+	assert.equal(release.assetName, "PiDeck-0.10.0-setup.exe");
 });
 
 test("无匹配：通道内无 release / 有 release 但无平台资产 / 空 releases → null", () => {
 	assert.equal(selectTargetRelease(MOCK_RELEASES, "dev", "linux", "arm64"), null);
 	assert.equal(selectTargetRelease([], "stable", "win32", "x64"), null);
-	assert.equal(selectTargetRelease([{ tag_name: "v1.0.0", prerelease: false, assets: [{ name: "other.txt", browser_download_url: "https://github.com/a.txt" }] }], "stable", "win32", "x64"), null);
+	assert.equal(selectTargetRelease([{ tag_name: "v0.10.0", prerelease: false, assets: [{ name: "other.txt", browser_download_url: "https://github.com/a.txt" }] }], "stable", "win32", "x64"), null);
 });
 
 test("digest 缺失 → digestSha256 undefined；html_url 缺失回退仓库 releases 页", () => {
-	const release = selectTargetRelease([{ tag_name: "v1.2.3", prerelease: false, body: "note", assets: [{ name: "PiDeck-1.2.3-setup.exe", browser_download_url: "https://github.com/a/setup.exe" }] }], "stable", "win32", "x64");
+	const release = selectTargetRelease([{ tag_name: "v0.12.3", prerelease: false, body: "note", assets: [{ name: "PiDeck-0.12.3-setup.exe", browser_download_url: "https://github.com/a/setup.exe" }] }], "stable", "win32", "x64");
 	assert.ok(release);
 	assert.equal(release.digestSha256, undefined);
 	assert.equal(release.releasePageUrl, RELEASES_URL);
@@ -119,16 +119,16 @@ test("digest 缺失 → digestSha256 undefined；html_url 缺失回退仓库 rel
 
 test("notesExcerpt 截断 300 字符", () => {
 	const longBody = "x".repeat(500);
-	const release = selectTargetRelease([{ tag_name: "v1.0.0", prerelease: false, body: longBody, assets: [{ name: "PiDeck-1.0.0-setup.exe", browser_download_url: "https://github.com/a/setup.exe" }] }], "stable", "win32", "x64");
+	const release = selectTargetRelease([{ tag_name: "v0.10.0", prerelease: false, body: longBody, assets: [{ name: "PiDeck-0.10.0-setup.exe", browser_download_url: "https://github.com/a/setup.exe" }] }], "stable", "win32", "x64");
 	assert.ok(release);
 	assert.equal(release.notesExcerpt.length, 301); // 300 + 截断省略号
 	assert.ok(release.notesExcerpt.startsWith("x".repeat(300)));
 });
 
-test("stable/dev 目标仅选 Electron 发布，即使 2.x+ 有同名安装包", () => {
+test("stable/dev 目标仅选 Electron 发布，即使 1.x+ 有同名安装包", () => {
 	for (const channel of ["stable", "dev"]) {
 		const prerelease = channel === "dev";
-		const versions = prerelease ? ["1.9.9-beta.2", "2.0.0-beta.1", "3.0.0-beta.1"] : ["1.9.9", "2.0.0", "2.0.1", "3.0.0"];
+		const versions = prerelease ? ["0.9.9-beta.2", "1.0.0-beta.1", "2.0.0-beta.1", "3.0.0-beta.1"] : ["0.9.9", "1.0.0", "1.1.0-beta.1", "2.0.0", "2.0.1", "3.0.0"];
 		const releases = versions.map((version) => ({
 			tag_name: `v${version}`,
 			prerelease,
