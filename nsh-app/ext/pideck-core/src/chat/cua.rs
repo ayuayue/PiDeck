@@ -415,7 +415,8 @@ impl Action {
         if self.command["do"] != "scroll"
             || self.command["mayDisturb"] == true
             || self.command.get("dx").is_some_and(|dx| dx != 0)
-            || !(1..=3).contains(&dy.unsigned_abs())
+            // v3 takes logical points, not wheel ticks. Tiny deltas can round to zero lines.
+            || !matches!(dy.unsigned_abs(), 48 | 96 | 144)
         {
             return None;
         }
@@ -440,7 +441,7 @@ impl Action {
 
 fn scroll_label(dy: i64) -> String {
     format!(
-        "向{}滚动 {}",
+        "向{}滚动 {} 逻辑点",
         if dy > 0 { "下" } else { "上" },
         dy.unsigned_abs()
     )
@@ -480,9 +481,9 @@ fn details(command: &Value, identity: &Value) -> String {
         )),
         Some("scroll") => {
             for (key, positive, negative) in [("dy", "下", "上"), ("dx", "右", "左")] {
-                if let Some(n) = command[key].as_f64() {
+                if let Some(n) = command[key].as_f64().filter(|n| *n != 0.0) {
                     lines.push(format!(
-                        "向{}滚动 {}",
+                        "向{}滚动 {} 逻辑点",
                         if n < 0.0 { negative } else { positive },
                         n.abs()
                     ));
@@ -535,7 +536,11 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
         "type" => element && has("text"),
         "key" => has("key"),
         "click" => has("x") && has("y"),
-        "scroll" => has("dx") || has("dy"),
+        "scroll" => ["dx", "dy"].iter().any(|k| {
+            args.get(*k)
+                .and_then(Value::as_f64)
+                .is_some_and(|n| n != 0.0)
+        }),
         _ => true,
     } {
         return Err("操作参数不完整，请先读取控件树".into());
@@ -560,8 +565,13 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
         "press" if has("menu") => "选择菜单项",
         "press" => "按下控件",
         "tree" if element => "筛选控件和文本",
-        "scroll" if !has("dx") && command["dy"].as_f64().unwrap_or_default() > 0.0 => "向下滚动",
-        "scroll" if !has("dx") && command["dy"].as_f64().unwrap_or_default() < 0.0 => "向上滚动",
+        "scroll" if command["dx"].as_f64().unwrap_or_default() == 0.0 => {
+            if command["dy"].as_f64().unwrap_or_default() > 0.0 {
+                "向下滚动"
+            } else {
+                "向上滚动"
+            }
+        }
         _ => title,
     };
     let level = match verb {
@@ -608,6 +618,14 @@ fn run(
     }
     progress("正在等待应用响应".into());
     let (mut result, bytes) = driver.call(&action.command, stopped)?;
+    if action.command["do"] == "scroll" {
+        // v3 echoes the control under the pointer, including its text. Scrolling
+        // is not approval to read it, even when the user allows repeated steps.
+        if result["did"] != "scrolled" {
+            return Err("驱动未确认滚动".into());
+        }
+        return Ok((json!({"did":"scrolled"}), None));
+    }
     if action.command["do"] == "apps" {
         result["apps"]
             .as_array_mut()
@@ -849,31 +867,44 @@ mod tests {
     fn only_repeat_the_approved_vertical_step_twice() {
         let apps = json!({"apps":[{"pid":999999999,"app":"Demo","windows":[
             {"window":1,"title":"Same"},{"window":2,"title":"Same"},{"window":3,"title":" "}]}]});
-        let step = |args: Value| {
-            prepare(&json!({"verb":"scroll","args":args}), &apps)
+        let scroll = |args: Value| prepare(&json!({"verb":"scroll","args":args}), &apps);
+        let step = |args| scroll(args).ok().and_then(|a| a.scroll_step());
+        assert!(scroll(json!({"window":1,"dy":0,"dx":0})).is_err());
+        let action = scroll(json!({"window":1,"dy":-96,"dx":0})).unwrap();
+        assert_eq!(action.prompt["title"], "向上滚动");
+        assert!(
+            action.prompt["detail"]
+                .as_str()
                 .unwrap()
-                .scroll_step()
-        };
-        let approved = step(json!({"window":1,"dy":2})).unwrap();
+                .ends_with("向上滚动 96 逻辑点")
+        );
+        assert_eq!(action.command["dy"], -96);
+        let approved = step(json!({"window":1,"dy":96})).unwrap();
+        assert_eq!(
+            step(json!({"window":1,"dy":96,"dx":0})),
+            Some(approved.clone())
+        );
         let mut grant = ScrollGrant {
             step: approved.clone(),
             remaining: 2,
         };
         for args in [
-            json!({"window":1,"dy":2,"mayDisturb":true}),
+            json!({"window":1,"dy":96,"mayDisturb":true}),
             json!({"window":1,"dy":0}),
-            json!({"window":1,"dy":4}),
-            json!({"window":1,"dy":0.5}),
-            json!({"window":1,"dy":1,"dx":1}),
+            json!({"window":1,"dy":2}),
+            json!({"window":1,"dy":145}),
+            json!({"window":1,"dy":48.5}),
+            json!({"window":1,"dy":96,"dx":1}),
             json!({"window":1,"dx":1}),
-            json!({"window":3,"dy":2}),
+            json!({"window":3,"dy":96}),
         ] {
             assert!(step(args).is_none());
         }
         for args in [
-            json!({"window":1,"dy":-2}),
-            json!({"window":2,"dy":2}),
-            json!({"window":1,"dy":3}),
+            json!({"window":1,"dy":-96}),
+            json!({"window":2,"dy":96}),
+            json!({"window":1,"dy":48}),
+            json!({"window":1,"dy":144}),
         ] {
             assert!(!grant.consume(&step(args).unwrap()));
         }
@@ -887,7 +918,7 @@ mod tests {
         let window = json!({"window":1,"pid":999999999,"app":"Demo","title":"Document"});
         let step = ScrollStep {
             window: window.clone(),
-            dy: 2,
+            dy: 96,
         };
         let cancelled = Arc::new(AtomicBool::new(false));
         let mut session = Session {

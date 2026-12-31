@@ -2275,7 +2275,7 @@ const api: PideckApi = {
           if (!fixtureComputer.pending.canAllowScroll) throw new Error("不允许重复滚动");
           const target = "记事本 · 发布清单.txt";
           fixtureComputer = { enabled: true, hotkey: true, running: true, operation: "向下滚动", operationTarget: target,
-            progress: "正在等待应用响应", scroll: { target, window: 7, remaining: 1, step: "向下滚动 2" },
+            progress: "正在等待应用响应", scroll: { target, window: 7, remaining: 1, step: "向下滚动 96 逻辑点" },
             recent: [{ id: command.id, title: "向下滚动", target, outcome: "已完成" }] };
           return { ok: true };
         }
@@ -2371,7 +2371,7 @@ const api: PideckApi = {
         otherWindows: [{ window: 8, title: "更新日志.txt" }, { window: 9, title: "内部备忘录.txt" }],
       } : message === "向下滚动记事本" ? {
         id, title: "向下滚动", level: "滚动", disturb: false, canAllowScroll: true,
-        detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt\n向下滚动 2",
+        detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt\n向下滚动 96 逻辑点",
       } : { id, title: "在记事本中输入文本", level: "逐次确认", disturb: true,
         detail: "窗口：发布清单.txt · 记事本\n切换到该窗口，在光标处输入以下内容：\n\n发布前检查\n1. 核对版本号和变更记录\n2. 验证全新安装和旧版本升级\n3. 检查深色主题与窄窗口布局\n4. 确认回滚步骤并归档测试报告" } };
       liveState = { ...liveState, status: "streaming", streaming: true };

@@ -27,8 +27,8 @@ for await (const chunk of process.stdin) {
         { window: 7, title: 'Example' }, { window: 8, title: 'Notes' }, { window: 9, title: 'Other' },
       ] }] });
     } else if (command.do === 'scroll') {
-      assert.deepEqual(command, { do: 'scroll', app: '999999999', window: 7, dy: 2 });
-      frame(3, id, { ok: true });
+      assert.deepEqual(command, { do: 'scroll', app: '999999999', window: 7, dy: 96 });
+      frame(3, id, { did: 'scrolled', element: { value: 'Private scroll content' } });
     } else if (command.do === 'tree') {
       assert.ok([7, 8].includes(command.window));
       assert.deepEqual(command, { do: 'tree', app: '999999999', window: command.window });

@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const read = ['tree', { window: 7 }];
-const scroll = ['scroll', { window: 7, dy: 2 }];
+const scroll = ['scroll', { window: 7, dy: 96 }];
 const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null];
 const report = [];
 const server = createServer(async (req, res) => {
@@ -16,6 +16,8 @@ const server = createServer(async (req, res) => {
   report.push({
     active: tools.filter(tool => tool.function.name.startsWith('cua_')).length,
     listed: latest.includes('Fixture'),
+    scrolled: latest.includes('scrolled'),
+    leaked: latest.includes('Private scroll content'),
     image: latest.match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)?.[0],
     denied: latest.includes('用户拒绝'),
     stopped: latest.includes('操作已停止'),

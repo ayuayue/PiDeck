@@ -96,7 +96,7 @@ e2eTest("滚动按窗口和步幅限次授权，显示执行目标并能单独�
   await d.tap("启用电脑操作");
   await d.tap("发送消息");
   await d.waitIncludes("含本次共 3 次");
-  d.expectIncludes("向下滚动 2");
+  d.expectIncludes("向下滚动 96 逻辑点");
   await d.waitNoLabel("本轮可读此窗口");
   await d.tap("允许滚动 3 次");
   await d.waitText("正在等待应用响应");

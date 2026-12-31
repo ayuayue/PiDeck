@@ -167,6 +167,8 @@ fn pi_approval_and_image_roundtrip() {
     );
     assert_eq!(report[2]["listed"], true);
     assert_eq!(report[5]["image"], image);
+    assert_eq!(report[7]["scrolled"], true);
+    assert!(report.iter().all(|r| r["leaked"] == false));
     assert_eq!(report[11]["denied"], true);
     assert_eq!(report[13]["stopped"], true);
     // Every window action, including automatic repeats, must revalidate identity.
