@@ -15,8 +15,10 @@ mod controls;
 mod hotkey;
 mod overlay;
 mod overlay_state;
+mod policy;
 mod preference;
 use overlay_state::{OverlayPalette, disable_runtime, overlay_snapshot};
+use policy::{Policy, Rule};
 pub use preference::computer_settings;
 #[cfg(windows)]
 use preference::emergency_stop;
@@ -88,6 +90,8 @@ pub(super) struct Session {
     epoch: u64,
     generation: u64,
     local_turn: bool,
+    policy: Arc<Policy>,
+    auto_scrolls: u8,
     job: Option<Job>,
     driver: Option<Driver>,
     apps: Value,
@@ -123,10 +127,41 @@ impl Session {
             self.epoch = permit.epoch;
             self.palette = permit.palette;
             self.hotkey = permit.hotkey;
+            self.policy = permit.policy;
+            self.auto_scrolls = 3;
             self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
             self.enabled = true;
             self.local_turn = true;
         }
+    }
+
+    fn authorize(
+        &mut self,
+        action: &Action,
+    ) -> Result<(bool, Option<Value>, Option<ScrollStep>), String> {
+        let rule = action
+            .identity
+            .as_ref()
+            .and_then(|app| self.policy.rule(app));
+        if rule == Some(Rule::Block) {
+            return Err("目标应用不可用".into());
+        }
+        let repeat = self.hotkey && rule.is_none();
+        let read = action.read_target().filter(|_| repeat);
+        let step = action.scroll_step().filter(|_| repeat);
+        let mut automatic = self.automatic(read.as_ref(), step.as_ref());
+        if !automatic && repeat && self.policy.auto_read {
+            automatic = match action.command["do"].as_str() {
+                Some("apps") => true,
+                Some("tree") => action.identity.as_ref().is_some_and(valid_caption),
+                Some("scroll") if step.is_some() && self.auto_scrolls > 0 => {
+                    self.auto_scrolls -= 1;
+                    true
+                }
+                _ => false,
+            };
+        }
+        Ok((automatic, read, step))
     }
 
     fn automatic(&mut self, read: Option<&Value>, step: Option<&ScrollStep>) -> bool {
@@ -622,6 +657,7 @@ fn run(
     driver: &mut Option<Driver>,
     dir: &Path,
     action: Action,
+    policy: &Policy,
     stopped: &dyn Fn() -> bool,
     progress: &dyn Fn(String),
 ) -> Result<(Value, Option<Vec<u8>>), String> {
@@ -639,7 +675,9 @@ fn run(
     if let Some(identity) = &action.identity {
         progress("正在核对窗口身份和标题".into());
         let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
-        if target(&apps, action.command["window"].as_u64().unwrap()).as_ref() != Some(identity) {
+        if policy.rule(identity) == Some(Rule::Block)
+            || target(&apps, action.command["window"].as_u64().unwrap()).as_ref() != Some(identity)
+        {
             return Err("目标窗口已变化，请重新获取应用列表".into());
         }
         if let Some(check) = &action.check {
@@ -664,20 +702,13 @@ fn run(
 // Approval covers the action, not a new read. Construct receipts from known values only.
 fn model_reply(
     verb: &str,
-    mut result: Value,
+    result: Value,
     bytes: Option<Vec<u8>>,
 ) -> Result<(Value, Option<Vec<u8>>), String> {
     let did = result["did"].as_str().unwrap_or_default();
     let receipt = match verb {
         "screenshot" if bytes.is_some() => return Ok((result, bytes)),
-        "apps" => {
-            result["apps"]
-                .as_array_mut()
-                .ok_or("驱动没有返回窗口列表")?
-                .retain(eligible);
-            result
-        }
-        "tree" | "status" => result,
+        "apps" | "tree" | "status" => result,
         "scroll" if did == "scrolled" => json!({"did":"scrolled"}),
         "click" if did == "clicked" => json!({"did":"clicked"}),
         "type" if matches!(did, "replaced" | "typed" | "added at the end") => {
@@ -764,10 +795,8 @@ pub(super) fn handle(
         }
         let mut action = prepare(&request, &session.apps)?;
         action.bind_control(session.controls.as_ref())?;
-        let read_target = action.read_target().filter(|_| session.hotkey);
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
-        let scroll_step = action.scroll_step().filter(|_| session.hotkey);
-        let automatic = session.automatic(read_target.as_ref(), scroll_step.as_ref());
+        let (automatic, read_target, scroll_step) = session.authorize(&action)?;
         action.prompt["canAllowScroll"] = json!(scroll_step.is_some());
         if !automatic && let Some(current) = &read_target {
             action.prompt["otherWindows"] = json!(
@@ -800,10 +829,15 @@ pub(super) fn handle(
             progress: None,
             cancelled: cancelled.clone(),
         });
-        Ok((action, session.driver.take(), session.epoch))
+        Ok((
+            action,
+            session.driver.take(),
+            session.epoch,
+            session.policy.clone(),
+        ))
     })();
     drop(shared);
-    let (action, mut driver, emergency_epoch) = match setup {
+    let (action, mut driver, emergency_epoch, policy) = match setup {
         Ok(pair) => pair,
         Err(error) => {
             reply(pipe, &id, json!({"error":error}).to_string());
@@ -821,7 +855,7 @@ pub(super) fn handle(
         let query = (action.command["do"] == "tree").then(|| action.command.clone());
         let decision = rx.recv_timeout(Duration::from_secs(90));
         let mut result = match decision {
-            Ok(true) => run(&mut driver, &dir, action, &stopped, &|message| {
+            Ok(true) => run(&mut driver, &dir, action, &policy, &stopped, &|message| {
                 if let Some(job) = state
                     .lock()
                     .unwrap()
@@ -837,6 +871,14 @@ pub(super) fn handle(
             Err(mpsc::RecvTimeoutError::Timeout) => Err("操作已取消或审批超时".into()),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err("操作已取消".into()),
         };
+        let mut local_apps = None;
+        if apps {
+            result = result.and_then(|(mut raw, _)| {
+                let visible = policy.list(&mut raw)?;
+                local_apps = Some(raw);
+                Ok((visible, None))
+            });
+        }
         let controls = match (query, &mut result) {
             (Some(query), Ok((tree, _))) => Some(controls::Snapshot::capture(query, &token, tree)),
             _ => None,
@@ -877,11 +919,11 @@ pub(super) fn handle(
             }
             match result {
                 Ok((value, bytes)) => {
-                    if apps {
+                    if let Some(local_apps) = local_apps {
                         session.grant.clear();
                         session.browse_remaining = None;
                         session.scroll = None;
-                        session.apps = value.clone();
+                        session.apps = local_apps;
                     }
                     if apps || controls.is_some() {
                         session.controls = controls;
@@ -967,6 +1009,56 @@ mod tests {
             check("screenshot", json!({"window":1})).unwrap().command["size"],
             960
         );
+    }
+
+    #[test]
+    fn automatic_policy_requires_hotkey_and_never_approves_sensitive_actions() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","bundle":"DEMO.EXE","windows":[{"window":1,"title":"Demo"}]}]});
+        let mut session = Session::default();
+        session.begin(Some(preference::Permit {
+            policy: Arc::new(Policy::parse(json!({"autoRead":true,"rules":{}})).unwrap()),
+            hotkey: true,
+            ..Default::default()
+        }));
+        for (verb, args, expected) in [
+            ("apps", json!({}), true),
+            ("tree", json!({"window":1,"role":"Button"}), true),
+            ("screenshot", json!({"window":1}), false),
+            (
+                "type",
+                json!({"window":1,"label":"Name","text":"abc"}),
+                false,
+            ),
+            ("key", json!({"window":1,"key":"End"}), false),
+            ("press", json!({"window":1,"label":"Save"}), false),
+            ("click", json!({"window":1,"x":2,"y":3}), false),
+            (
+                "scroll",
+                json!({"window":1,"dy":96,"mayDisturb":true}),
+                false,
+            ),
+            ("scroll", json!({"window":1,"dx":96}), false),
+        ] {
+            let action = prepare(&json!({"verb":verb,"args":args}), &apps).unwrap();
+            assert_eq!(session.authorize(&action).unwrap().0, expected);
+            session.hotkey = false;
+            assert_eq!(session.authorize(&action).unwrap(), (false, None, None));
+            session.hotkey = true;
+        }
+        let scroll = prepare(&json!({"verb":"scroll","args":{"window":1,"dy":96}}), &apps).unwrap();
+        for allowed in [true, true, true, false] {
+            assert_eq!(session.authorize(&scroll).unwrap().0, allowed);
+        }
+        for rule in ["ask", "block"] {
+            session.policy = Arc::new(
+                Policy::parse(json!({"autoRead":true,"rules":{"demo.exe":rule}})).unwrap(),
+            );
+            if rule == "ask" {
+                assert_eq!(session.authorize(&scroll).unwrap(), (false, None, None));
+            } else {
+                assert!(session.authorize(&scroll).is_err());
+            }
+        }
     }
 
     #[test]

@@ -1,10 +1,11 @@
 import { computed, effect, Image, Scroll, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
 import { Check, CircleAlert, Image as ImageIcon, Monitor, PanelRight, Square } from "nsh-icon-lucide";
 import { tr } from "./i18n";
 import { Icon } from "./icon";
-import { Btn, Card, Row } from "./SettingsControls";
+import { Btn, Card, inputStyle, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
-import type { ComputerPreference } from "./api";
+import type { ComputerPolicy, ComputerPreference } from "./api";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { IconButton, Spinner } from "./widgets";
 import type { Workbench } from "./workbench";
@@ -36,23 +37,54 @@ const emergencyKey = "Ctrl + Alt + Shift + F10";
 export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const pref = signal<ComputerPreference | null>(null);
-  const confirming = signal(false);
+  const draft = signal<ComputerPolicy | null>(null);
+  const enabling = signal(false);
+  const exceptions = signal(false);
+  const appName = signal("");
   const saving = signal(false);
   const error = signal("");
   const note = { fontFamily: FONT_SANS, fontSize: TYPE.control, lineHeight: 20, color: p.charcoal } as const;
+  const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
+  const rules = computed(() => Object.entries(draft()?.rules ?? {}));
+  const mode = () => pref()?.policy.autoRead ? "自动浏览" : "先询问";
+  const count = () => Object.keys(pref()?.policy.rules ?? {}).length;
+  function editPolicy(edit: boolean, enable = false) {
+    enabling.set(enable);
+    appName.set("");
+    error.set("");
+    exceptions.set(false);
+    draft.set(edit ? pref()?.policy ?? null : null);
+  }
+  function setRule(name: string, rule?: "ask" | "block") {
+    const policy = draft();
+    if (!policy) return;
+    const key = name.trim().toLowerCase();
+    if (!key.endsWith(".exe") || key.length <= 4 || key.length > 255 || /[\\/:*?"<>|\x00-\x1f]/.test(key)) {
+      error.set("请输入进程文件名，例如 msedge.exe，不含路径或通配符。");
+      return;
+    }
+    const next = { ...policy.rules };
+    if (rule) next[key] = rule;
+    else delete next[key];
+    draft.set({ ...policy, rules: next });
+    appName.set("");
+    error.set("");
+  }
   let revision = 0;
-  async function sync(enabled?: boolean) {
+  async function sync(enabled?: boolean, policy?: ComputerPolicy) {
     const request = ++revision;
-    if (enabled !== undefined) saving.set(true);
+    const write = enabled !== undefined || !!policy;
+    if (write) saving.set(true);
     try {
-      const next = await wb.api.computerSettings({ enabled, palette: {
+      const next = await wb.api.computerSettings({ enabled, policy, palette: {
         paper: p.paper, ink: p.ink, danger: p.danger, info: p.info, running: p.statusRunning, line: p.inkSoft,
       } });
       if (request !== revision) return;
-      if (!next.enabled && (enabled === false || pref()?.enabled)) wb.resetComputer();
+      const stopped = !next.enabled && (enabled === false || pref()?.enabled);
+      if (stopped || (policy && pref()?.enabled && JSON.stringify(pref()?.policy) !== JSON.stringify(next.policy))) wb.resetComputer();
       pref.set(next);
-      error.set("");
-      if (enabled !== undefined) confirming.set(false);
+      if (write || stopped) editPolicy(false);
+      else if (!draft()) error.set("");
     } catch {
       if (request === revision) error.set("无法同步电脑操作设置，请重试。");
     } finally {
@@ -70,23 +102,66 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
     <If when={!!pref()?.supported || !!error()}>
       {() => (
         <Card p={p}>
-          <Row p={p} last title="电脑操作" desc="所有本机原生 pi 会话均可请求读取窗口、点击和输入。操作仍需批准。">
-            <If when={!confirming() && !!pref()}>
-              {() => <Toggle p={p} label={pref()?.enabled ? "关闭全局电脑操作" : "开启全局电脑操作"}
-                checked={!!pref()?.enabled} disabled={saving()}
-                onChange={(next) => next ? confirming.set(true) : void sync(false)} />}
+          <Row p={p} last title="电脑操作" desc="适用于所有本机原生 pi 会话。截图、点击、输入和按键始终需要确认。">
+            <If when={!!pref() && !pref()?.policyError}>
+              {() => <View style={row}>
+                <If when={!draft()}>
+                  {() => <Btn p={p} small rawLabel label={count() ? tr("%{mode} · %{count} 项例外", { mode: tr(mode()), count: count() }) : tr("%{mode} · 权限设置", { mode: tr(mode()) })}
+                    accessibilityLabel="管理电脑操作权限" disabled={saving()} onPress={() => editPolicy(true)} />}
+                </If>
+                <If when={!draft() || !!pref()?.enabled}>
+                  {() => <Toggle p={p} label={pref()?.enabled ? "关闭全局电脑操作" : "开启全局电脑操作"}
+                    checked={!!pref()?.enabled} disabled={saving()}
+                    onChange={(next) => next ? editPolicy(true, true) : void sync(false)} />}
+                </If>
+              </View>}
             </If>
           </Row>
-          <If when={confirming()}>
+          <If when={!!draft()}>
             {() => (
               <View style={{ paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md, gap: GAP.related }}>
-                <Text style={note}>{tr("开启后重启仍有效。首次批准时会下载驱动。窗口内容会发送给模型，并保存在会话中。")}</Text>
-                <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: GAP.related }}>
-                  <Btn p={p} label="取消" tone="ghost" disabled={saving()} onPress={() => confirming.set(false)} />
-                  <Btn p={p} label="确认开启" tone="primary" disabled={saving()} onPress={() => void sync(true)} />
+                <View style={row}>
+                  <Text style={{ ...note, flex: 1, fontWeight: 600 }}>{tr("自动浏览")}</Text>
+                  <Toggle p={p} label={draft()?.autoRead ? "关闭自动浏览" : "开启自动浏览"} checked={!!draft()?.autoRead}
+                    disabled={saving()} onChange={(autoRead) => draft.set({ ...draft()!, autoRead })} />
                 </View>
+                <Text style={note}>{tr(draft()?.autoRead
+                  ? "允许自动读取应用列表、窗口标题和控件文本，每轮共可小步滚动 3 次。"
+                  : "读取和滚动前先询问。可按窗口授予本轮读取或有限滚动权限。")}</Text>
+                <Text style={{ ...note, color: p.graphite }}>{tr(pref()?.enabled
+                  ? "修改权限会停止所有会话的电脑操作。新权限从下一条本地消息起生效。"
+                  : "重启后仍有效，首次使用时会下载驱动。窗口内容会发送给模型，并保存在会话中。")}</Text>
+                <View style={row}>
+                  <Btn p={p} small rawLabel label={tr("应用例外（%{count}）", { count: rules().length })} accessibilityLabel="编辑应用例外"
+                    onPress={() => { exceptions.set(!exceptions()); appName.set(""); error.set(""); }} />
+                  <View style={{ flex: 1 }} />
+                  <Btn p={p} label="取消" tone="ghost" disabled={saving()} onPress={() => editPolicy(false)} />
+                  <Btn p={p} label={enabling() ? "确认开启" : "保存权限"} tone="primary" disabled={saving() || !!appName().trim()}
+                    onPress={() => void sync(enabling() ? true : undefined, draft()!)} />
+                </View>
+                <If when={exceptions()}>
+                  {() => <View style={{ gap: GAP.related, paddingTop: SPACE.xs }}>
+                    <Text style={{ ...note, color: p.graphite }}>{tr("按任务管理器「详细信息」里的进程名匹配。应用列表中，「每次询问」隐藏标题，「禁止访问」隐藏整个应用。")}</Text>
+                    <View style={row}>
+                      <Input testID="computer-app-name" value={appName()} onChange={({ value }) => appName.set(value)}
+                        placeholder={tr("进程名，如 msedge.exe")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} />
+                      <Btn p={p} label="每次询问" disabled={saving()} onPress={() => setRule(appName(), "ask")} />
+                      <Btn p={p} label="禁止访问" tone="danger" disabled={saving()} onPress={() => setRule(appName(), "block")} />
+                    </View>
+                    <Each of={rules()} key={(item) => item[0]}>
+                      {(item) => <View style={row}>
+                        <Text style={{ ...note, flex: 1, minWidth: 0 }}>{item()[0]}</Text>
+                        <Text style={{ ...note, color: item()[1] === "block" ? p.danger : p.graphite }}>{tr(item()[1] === "block" ? "禁止访问" : "每次询问")}</Text>
+                        <Btn p={p} small label="移除" accessibilityLabel={tr("移除例外 %{app}", { app: item()[0] })} tone="ghost" disabled={saving()} onPress={() => setRule(item()[0])} />
+                      </View>}
+                    </Each>
+                  </View>}
+                </If>
               </View>
             )}
+          </If>
+          <If when={!!pref()?.policyError}>
+            {() => <Text style={{ ...note, color: p.danger, paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md }}>{tr("无法读取 computer-use-policy.json，电脑操作已停用。请修复权限文件后重启。")}</Text>}
           </If>
           <If when={!!pref()?.enabled}>
             {() => <Text style={{ ...note, paddingHorizontal: SPACE.lg, paddingBottom: SPACE.md, color: pref()?.hotkey ? p.graphite : p.warning }}>
@@ -95,7 +170,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
           </If>
           <If when={!!error() || !!pref()?.saveFailed}>
             {() => <Row p={p} title={error() || "已停止，但未能保存关闭状态。请在重启前重试。"}>
-              <Btn p={p} small label="重试" onPress={() => void sync(pref()?.saveFailed ? false : undefined)} />
+              <If when={!draft()}>{() => <Btn p={p} small label="重试" onPress={() => void sync(pref()?.saveFailed ? false : undefined)} />}</If>
             </Row>}
           </If>
         </Card>

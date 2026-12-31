@@ -1080,7 +1080,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
           {/* 通用 */}
           <If when={category() === "general"}>
-            <Scroll style={{ flex: 1, minHeight: 0 }}>
+            <Scroll testID="general-settings" style={{ flex: 1, minHeight: 0 }}>
               <View style={SETTINGS_PAGE}>
                 <View>
                   <SectionTitle p={p} title={tr("界面语言")} desc={tr("选择 PiDeck 的显示语言；跟随系统时使用系统语言，其他语言回退到英语。仅影响界面，不翻译会话内容。")} />

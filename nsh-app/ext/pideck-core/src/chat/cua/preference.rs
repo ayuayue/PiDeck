@@ -1,12 +1,17 @@
 //! Desktop opt-in lives separately so a stale settings save cannot undo an emergency stop.
+use super::policy::Policy;
 use super::{EMERGENCY_EPOCH, Mutex, Ordering, OverlayPalette, Path, Value, hotkey, json};
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, sync::Arc};
+
+const POLICY: &str = "computer-use-policy.json";
 
 const SUPPORTED: bool = cfg!(all(windows, target_arch = "x86_64"));
 static GLOBAL: Mutex<Option<Preference>> = Mutex::new(None);
 
 struct Preference {
     file: PathBuf,
+    policy: Arc<Policy>,
+    policy_error: bool,
     enabled: bool,
     hotkey: Option<hotkey::Lease>,
     palette: OverlayPalette,
@@ -17,13 +22,44 @@ impl Preference {
     fn load(dir: &Path) -> Self {
         let file = dir.join("computer-use.enabled");
         let enabled = SUPPORTED && fs::read(&file).is_ok_and(|v| v == b"enabled");
+        let policy = match fs::read(dir.join(POLICY)) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .ok()
+                .and_then(|v| Policy::parse(v).ok()),
+            // Existing installations opted into prompts, not automatic desktop reads.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut policy = Policy::default();
+                policy.auto_read = !enabled;
+                Some(policy)
+            }
+            Err(_) => None,
+        };
+        let policy_error = policy.is_none();
+        let enabled = enabled && !policy_error;
         Self {
             file,
+            policy: Arc::new(policy.unwrap_or_default()),
+            policy_error,
             enabled,
             hotkey: enabled.then(hotkey::Lease::acquire).and_then(Result::ok),
             palette: OverlayPalette::default(),
             save_failed: false,
         }
+    }
+
+    fn save_policy(&mut self, policy: Policy) -> Result<(), String> {
+        let path = self.file.with_file_name(POLICY);
+        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+        let data = serde_json::to_vec(&policy).map_err(|e| e.to_string())?;
+        fs::create_dir_all(path.parent().unwrap())
+            .and_then(|_| fs::write(&tmp, data))
+            .and_then(|_| fs::rename(&tmp, &path))
+            .map_err(|_| {
+                let _ = fs::remove_file(&tmp);
+                "无法保存电脑操作权限，原权限未变"
+            })?;
+        self.policy = Arc::new(policy);
+        Ok(())
     }
 
     fn set(&mut self, enabled: bool) -> Result<(), String> {
@@ -63,17 +99,37 @@ pub fn computer_settings(dir: &Path, body: &Value) -> Result<Value, String> {
     if let Some(palette) = OverlayPalette::parse(&body["palette"]) {
         pref.palette = palette;
     }
-    if let Some(value) = body.get("enabled") {
-        let enabled = value.as_bool().ok_or("无效的电脑操作设置")?;
-        if enabled && !SUPPORTED {
-            return Err("电脑操作仅支持 Windows x64".into());
+    let mut retire = false;
+    if body["enabled"] == false {
+        pref.set(false)?;
+        retire = true;
+    } else if body.get("enabled").is_some() || body.get("policy").is_some() {
+        if !SUPPORTED || pref.policy_error || body.get("enabled").is_some_and(|v| v != true) {
+            return Err("无法应用电脑操作设置".into());
         }
-        pref.set(enabled)?;
+        let enable = body["enabled"] == true && !pref.enabled;
+        if let Some(value) = body.get("policy") {
+            let policy = Policy::parse(value.clone())?;
+            if enable || policy != *pref.policy {
+                pref.save_policy(policy)?;
+                if pref.enabled {
+                    EMERGENCY_EPOCH.fetch_add(1, Ordering::AcqRel);
+                    retire = true;
+                }
+            }
+        } else if enable && !dir.join(POLICY).try_exists().map_err(|e| e.to_string())? {
+            // Older clients have no disclosure for automatic reads.
+            pref.save_policy(Policy::default())?;
+        }
+        if enable {
+            pref.set(true)?;
+        }
     }
     let status = json!({"supported":SUPPORTED, "enabled":pref.enabled,
-        "hotkey":pref.hotkey.is_some(), "saveFailed":pref.save_failed});
+        "hotkey":pref.hotkey.is_some(), "saveFailed":pref.save_failed,
+        "policy":*pref.policy,"policyError":pref.policy_error});
     drop(slot);
-    if body["enabled"] == false {
+    if retire {
         super::retire_expired();
     }
     Ok(status)
@@ -90,6 +146,7 @@ pub(super) fn emergency_stop() {
 #[cfg_attr(test, derive(Default))]
 pub(in crate::chat) struct Permit {
     pub(super) epoch: u64,
+    pub(super) policy: Arc<Policy>,
     pub(super) hotkey: bool,
     pub(super) palette: OverlayPalette,
 }
@@ -102,6 +159,7 @@ pub(in crate::chat) fn permit(dir: &Path, desktop: bool) -> Option<Permit> {
     let pref = preference(&mut slot, dir);
     pref.enabled.then(|| Permit {
         epoch: EMERGENCY_EPOCH.load(Ordering::Acquire),
+        policy: pref.policy.clone(),
         hotkey: pref.hotkey.is_some(),
         palette: pref.palette,
     })
@@ -115,9 +173,24 @@ mod tests {
     fn only_explicit_persisted_opt_in_survives_reload() {
         let dir = std::env::temp_dir().join(format!("cua-pref-{}", getrandom::u64().unwrap()));
         let mut pref = Preference::load(&dir);
-        assert!(!pref.enabled);
+        assert!(!pref.enabled && pref.policy.auto_read);
         pref.set(true).unwrap();
-        assert!(Preference::load(&dir).enabled);
+        let legacy = Preference::load(&dir);
+        assert!(legacy.enabled && !legacy.policy.auto_read);
+        let policy = Policy::parse(json!({"autoRead":true,"rules":{"demo.exe":"block"}})).unwrap();
+        pref.save_policy(policy.clone()).unwrap();
+        assert_eq!(*Preference::load(&dir).policy, policy);
+        let tmp = dir
+            .join(POLICY)
+            .with_extension(format!("{}.tmp", std::process::id()));
+        fs::create_dir(&tmp).unwrap();
+        assert!(pref.save_policy(Policy::default()).is_err());
+        assert_eq!(*pref.policy, policy);
+        assert_eq!(*Preference::load(&dir).policy, policy);
+        fs::write(dir.join(POLICY), b"{}").unwrap();
+        let broken = Preference::load(&dir);
+        assert!(broken.policy_error && !broken.enabled);
+        fs::remove_file(dir.join(POLICY)).unwrap();
         fs::write(&pref.file, b"enable").unwrap();
         assert!(!Preference::load(&dir).enabled);
         fs::remove_file(&pref.file).unwrap();

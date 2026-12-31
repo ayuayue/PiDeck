@@ -12,6 +12,7 @@ import type {
   ChatEvent,
   ChatOpenResponse,
   ChatPollResponse,
+  ComputerPolicy,
   ComputerState,
   ChatRuntime,
   ChatRuntimesResponse,
@@ -537,6 +538,7 @@ let liveState: ChatState = {
 let fixtureActiveRuntimeId: number | null = null;
 let fixtureActiveProjectId = "";
 let fixtureComputerEnabled = false;
+let fixtureComputerPolicy: ComputerPolicy = { autoRead: true, rules: {} };
 let fixtureComputer: ComputerState = { enabled: false };
 let fixtureBackgroundRuntime: ChatRuntime | null = null;
 let fixtureBackgroundPollTicks = 0;
@@ -2268,18 +2270,19 @@ const api: PideckApi = {
     };
   },
   chatRuntimes: async (): Promise<ChatRuntimesResponse> => fixtureRuntimesResponse(),
-  computerSettings: async ({ enabled }) => {
-    if (enabled !== undefined) {
-      fixtureComputerEnabled = enabled;
-      if (!enabled) {
-        if (fixtureComputer.pending || fixtureComputer.running || fixtureComputer.grant) {
-          liveState = { ...liveState, streaming: false, status: "ready" };
-          chatEvents.push({ kind: "settled", aborted: false });
-        }
-        fixtureComputer = { enabled: false };
+  computerSettings: async ({ enabled, policy }) => {
+    if (enabled === false || (policy && JSON.stringify(policy) !== JSON.stringify(fixtureComputerPolicy))) {
+      if (fixtureComputer.pending || fixtureComputer.running || fixtureComputer.grant || fixtureComputer.recent?.length) {
+        liveState = { ...liveState, streaming: false, status: "ready" };
+        chatEvents.push({ kind: "settled", aborted: false });
       }
+      fixtureComputer = { enabled: false };
     }
-    return { supported: true, enabled: fixtureComputerEnabled, hotkey: fixtureComputerEnabled, saveFailed: false };
+    if (enabled !== undefined) fixtureComputerEnabled = enabled;
+    if (policy) fixtureComputerPolicy = policy;
+    return { supported: true, enabled: fixtureComputerEnabled, hotkey: fixtureComputerEnabled, saveFailed: false,
+      policy: fixtureComputerPolicy, policyError: false };
+
   },
   chatComputer: async (runtimeId, command) => {
     if (runtimeId !== fixtureActiveRuntimeId || fixtureActiveProjectId !== "p1") throw new Error("当前会话不支持电脑操作");
@@ -2390,13 +2393,18 @@ const api: PideckApi = {
       return { ok: true, disposition: "handled" };
     }
     fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: fixtureComputerEnabled };
-    if (fixtureComputer.enabled && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本"].includes(message)) {
+    const rule = fixtureComputerPolicy.rules["notepad.exe"];
+    if (fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本"].includes(message)) {
       const id = `computer-${chatEvents.length}`;
-      fixtureComputer = { enabled: true, hotkey: true, pending: message === "检查记事本窗口" ? {
-        id, title: "读取控件和文本", level: "只读", detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt", disturb: false, canAllowTree: true,
+      const read = message === "检查记事本窗口";
+      if (!rule && fixtureComputerPolicy.autoRead && (read || message === "向下滚动记事本")) {
+        fixtureComputer.recent = [{ id, title: read ? "读取控件和文本" : "向下滚动", target: "记事本 · 发布清单.txt",
+          outcome: read ? "自动读取" : "自动滚动" }];
+      } else fixtureComputer = { enabled: true, hotkey: true, pending: read ? {
+        id, title: "读取控件和文本", level: "只读", detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt", disturb: false, canAllowTree: !rule,
         otherWindows: [{ window: 8, title: "更新日志.txt" }, { window: 9, title: "内部备忘录.txt" }],
       } : message === "向下滚动记事本" ? {
-        id, title: "向下滚动", level: "滚动", disturb: false, canAllowScroll: true,
+        id, title: "向下滚动", level: "滚动", disturb: false, canAllowScroll: !rule,
         detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt\n向下滚动 96 逻辑点",
       } : { id, title: "在记事本中输入文本", level: "逐次确认", disturb: true,
         detail: "窗口：发布清单.txt · 记事本\n切换到该窗口，在光标处输入以下内容：\n\n发布前检查\n1. 核对版本号和变更记录\n2. 验证全新安装和旧版本升级\n3. 检查深色主题与窄窗口布局\n4. 确认回滚步骤并归档测试报告" } };

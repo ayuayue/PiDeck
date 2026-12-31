@@ -5,9 +5,10 @@ import { createWorkbench } from "./ui/workbench";
 
 const task = "在记事本中填写发布清单";
 
-async function enableComputer(d: PideckDriver) {
+async function enableComputer(d: PideckDriver, auto = false) {
   await d.tap("打开设置");
   await d.tap("开启全局电脑操作");
+  if (!auto) await d.tap("关闭自动浏览");
   await d.tap("确认开启");
   await d.waitLabel("关闭全局电脑操作");
   await d.waitIncludes("Ctrl + Alt + Shift + F10");
@@ -21,7 +22,8 @@ e2eTest("通用设置确认一次，停止本轮不影响新会话，全局关�
   await d.waitNoLabel("电脑操作");
   await d.tap("打开设置");
   await d.tap("开启全局电脑操作");
-  await d.waitIncludes("首次批准时会下载驱动");
+  await d.waitIncludes("首次使用时会下载驱动");
+  d.expectIncludes("允许自动读取应用列表、窗口标题和控件文本");
   d.expectIncludes("窗口内容会发送给模型，并保存在会话中");
   await d.tap("取消");
   await d.waitNoLabel("确认开启");
@@ -64,6 +66,71 @@ e2eTest("通用设置确认一次，停止本轮不影响新会话，全局关�
   await d.waitLabel("开启全局电脑操作");
   await d.tap("关闭设置");
   await d.waitNoLabel("仅允许一次");
+  await d.waitLabel("输入消息后可发送");
+  await d.app.type("id:composer-input", task);
+  await d.tap("发送消息");
+  await d.waitIncludes("已收到：" + task);
+  await d.waitNoLabel("仅允许一次");
+}, { width: 1040, height: 640 });
+
+e2eTest("首次开启自动浏览，修改全局权限立即撤销待审批的输入", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await enableComputer(d, true);
+  await d.app.type("id:composer-input", "检查记事本窗口");
+  await d.tap("发送消息");
+  await d.waitText("自动读取");
+  await d.waitNoLabel("仅允许一次");
+  await d.tap("停止本轮");
+  await d.waitLabel("输入消息后可发送");
+  await d.app.type("id:composer-input", task);
+  await d.tap("发送消息");
+  await d.waitLabel("仅允许一次");
+  await d.tap("打开设置");
+  await d.tap("管理电脑操作权限");
+  await d.tap("关闭自动浏览");
+  await d.tap("保存权限");
+  await d.waitIncludes("先询问 · 权限设置");
+  await d.tap("关闭设置");
+  await d.waitNoLabel("仅允许一次");
+  await d.waitLabel("输入消息后可发送");
+});
+
+e2eTest("先设例外不会开启电脑操作，每次询问禁止重复授权，禁止访问隐藏应用", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.tap("打开设置");
+  await d.tap("管理电脑操作权限");
+  await d.tap("编辑应用例外");
+  const name = "id:computer-app-name";
+  await d.app.scroll("id:general-settings", 180);
+  await d.app.type(name, "Notepad.EXE");
+  await d.tap("每次询问");
+  await d.waitLabel("移除例外 notepad.exe");
+  await d.tap("保存权限");
+  await d.waitLabel("开启全局电脑操作");
+  await d.tap("开启全局电脑操作");
+  await d.waitIncludes("应用例外（1）");
+  await d.tap("确认开启");
+  await d.waitLabel("关闭全局电脑操作");
+  await d.tap("关闭设置");
+  await d.app.type("id:composer-input", "检查记事本窗口");
+  await d.tap("发送消息");
+  await d.waitLabel("仅允许一次");
+  await d.waitNoLabel("本轮可读此窗口");
+  await d.waitNoLabel("本轮浏览");
+  await d.tap("打开设置");
+  await d.tap("管理电脑操作权限");
+  await d.tap("编辑应用例外");
+  await d.app.scroll("id:general-settings", 180);
+  await d.tap("移除例外 notepad.exe");
+  await d.waitNoLabel("移除例外 notepad.exe");
+  await d.app.type(name, "notepad.exe");
+  await d.tap("禁止访问");
+  await d.waitLabel("移除例外 notepad.exe");
+  await d.tap("保存权限");
+  await d.waitLabel("关闭全局电脑操作");
+  await d.tap("关闭设置");
   await d.waitLabel("输入消息后可发送");
   await d.app.type("id:composer-input", task);
   await d.tap("发送消息");

@@ -26,9 +26,10 @@ for await (const chunk of process.stdin) {
     buffer = buffer.subarray(end);
     appendFileSync('commands.txt', command.do + '\n');
     if (command.do === 'apps') {
-      frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', windows: [
+      frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', bundle: 'Fixture.EXE', windows: [
         { window: 7, title: 'Example' }, { window: 8, title: 'Notes' }, { window: 9, title: 'Other' },
-      ] }] });
+      ] }, { pid: 999999998, app: 'Restricted', bundle: 'ask.exe', windows: [{ window: 10, title: 'Hidden caption' }] },
+        { pid: 999999997, app: 'Blocked', bundle: 'block.exe', windows: [{ window: 11, title: 'Blocked caption' }] }] });
     } else if (command.do === 'scroll') {
       const step = command.window === 8 ? { window: 8, dy: -48 } : { window: 7, dy: 96 };
       assert.deepEqual(command, { do: 'scroll', app: '999999999', ...step });

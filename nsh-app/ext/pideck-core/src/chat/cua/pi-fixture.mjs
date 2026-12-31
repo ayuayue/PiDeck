@@ -11,7 +11,9 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['key', { window: 7, key: 'End' }], ['click', { window: 7, x: 1, y: 2 }], null,
   ['apps'], ['tree', { window: 7, role: 'Button' }], ['press', { window: 7 }], null,
   ['apps'], read, scroll, ['tree', { window: 8 }], ['scroll', { window: 8, dy: -48 }], read, scroll, read, scroll, null,
-  ['apps'], null, ['apps'], null];
+  ['apps'], null, ['apps'], null,
+  ['apps'], read, scroll, scroll, ['apps'], scroll, scroll, ['screenshot', { window: 7 }], null,
+  ['apps'], ['tree', { window: 10 }], null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -19,7 +21,7 @@ const server = createServer(async (req, res) => {
   const { messages, tools = [] } = JSON.parse(data);
   const call = calls[report.length];
   const latest = JSON.stringify(messages.slice(-2));
-  const control = calls[report.length - 1]?.[0] === 'tree'
+  const control = calls[report.length - 1]?.[0] === 'tree' && !latest.includes('操作已停止')
     ? JSON.parse(messages.at(-1).content).elements[0] : undefined;
   if (['type', 'press'].includes(call?.[0])) call[1].ref = control.ref;
   const description = verb => tools.find(tool => tool.function.name === 'cua_' + verb)?.function.description ?? '';
@@ -30,6 +32,7 @@ const server = createServer(async (req, res) => {
     stale: latest.includes('控件已变化'),
     active: tools.filter(tool => tool.function.name.startsWith('cua_')).length,
     listed: latest.includes('Fixture'),
+    restricted: latest.includes('Restricted') && !latest.includes('Hidden caption') && !latest.includes('Blocked') && !latest.includes('block.exe'),
     scrolled: latest.includes('scrolled'),
     leaked: data.includes('Private scroll content') || data.includes('Private echo'),
     changed: latest.includes('changed'),

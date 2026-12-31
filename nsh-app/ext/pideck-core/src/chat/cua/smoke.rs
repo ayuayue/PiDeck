@@ -257,6 +257,29 @@ fn pi_approval_and_image_roundtrip() {
     assert!(control("allow", &pending).is_err());
     assert_eq!(wait(false)["enabled"], false);
 
+    let save_policy = |rules: Value| {
+        chat::computer_settings(dir, &json!({"policy":{"autoRead":true,"rules":rules}})).unwrap()
+    };
+    save_policy(json!({"ask.exe":"ask","block.exe":"block"}));
+    global(true);
+    send("global automatic browsing");
+    let fourth = wait(true);
+    assert_eq!(fourth["pending"]["title"], "向下滚动");
+    assert_eq!(fourth["recent"][0]["outcome"], "自动滚动");
+    assert_eq!(fourth["recent"][1]["outcome"], "自动读取");
+    control("allow", &fourth["pending"]["id"]).unwrap();
+    let shot = wait(true);
+    assert_eq!(shot["pending"]["title"], "截取窗口并发送给模型");
+    control("deny", &shot["pending"]["id"]).unwrap();
+    wait(false);
+    send("restricted window");
+    let ask = wait(true)["pending"].clone();
+    assert_eq!(ask["canAllowTree"], false);
+    assert!(control("allowBrowse", &ask["id"]).is_err());
+    assert_eq!(save_policy(json!({"ask.exe":"block"}))["enabled"], true);
+    assert!(control("allow", &ask["id"]).is_err());
+    assert_eq!(wait(false)["enabled"], false);
+
     // A persistence error must not leave tools or old approvals usable in memory.
     global(true);
     assert_eq!(other.snapshot(), json!({"enabled":false}));
@@ -274,11 +297,15 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 46];
+    let mut expected = [10; 58];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
     assert_eq!(report[2]["listed"], true);
+    for i in [47, 51, 56] {
+        assert_eq!(report[i]["restricted"], true);
+    }
+    assert_eq!(report[57]["stopped"], true);
     assert_eq!(report[5]["image"], image);
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
@@ -302,7 +329,8 @@ fn pi_approval_and_image_roundtrip() {
             "apps\napps\ntree\napps\ntree\ntype\napps\ntree\n",
             "apps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
             "apps\nkey\napps\nclick\napps\napps\ntree\napps\ntree\n",
-            "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n"
+            "apps\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\napps\nscroll\napps\ntree\n",
+            "apps\napps\ntree\napps\nscroll\napps\nscroll\napps\napps\nscroll\napps\nscroll\napps\n"
         )
     );
 }

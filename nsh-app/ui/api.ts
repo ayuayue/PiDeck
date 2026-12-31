@@ -974,7 +974,14 @@ export interface ComputerState {
   previewId?: string | null;
 }
 
+export interface ComputerPolicy {
+  autoRead: boolean;
+  rules: Record<string, "ask" | "block">;
+}
+
 export interface ComputerPreference {
+  policy: ComputerPolicy;
+  policyError: boolean;
   supported: boolean;
   enabled: boolean;
   hotkey: boolean;
@@ -1164,7 +1171,7 @@ export interface PideckApi {
     options?: { backend?: string; provider?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
-  computerSettings(input: { enabled?: boolean; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }): Promise<ComputerPreference>;
+  computerSettings(input: { enabled?: boolean; policy?: ComputerPolicy; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }): Promise<ComputerPreference>;
   chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp", streamingBehavior?: "steer"): Promise<{ ok: boolean; disposition?: unknown }>;
   chatAbort(runtimeId?: number, acpEngineId?: number): Promise<{ ok: boolean }>;
