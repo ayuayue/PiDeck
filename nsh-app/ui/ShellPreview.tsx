@@ -537,6 +537,7 @@ let liveState: ChatState = {
 // 夹具里的后台运行时：用于验证切换会话后 Agent 继续运行、活动面板与定向关闭。
 let fixtureActiveRuntimeId: number | null = null;
 let fixtureActiveProjectId = "";
+let fixtureDriverInstalled = false;
 let fixtureComputerEnabled = false;
 let fixtureComputerPolicy: ComputerPolicy = { autoRead: true, rules: {} };
 let fixtureComputer: ComputerState = { enabled: false };
@@ -2270,6 +2271,10 @@ const api: PideckApi = {
     };
   },
   chatRuntimes: async (): Promise<ChatRuntimesResponse> => fixtureRuntimesResponse(),
+  computerDriver: async (action) => {
+    if (action === "install") fixtureDriverInstalled = true;
+    return { version: "driver-windows-v3", state: !fixtureDriverInstalled ? "missing" : action === "test" ? "ready" : "installed" };
+  },
   computerApps: async () => ["msedge.exe", "notepad.exe", "very-long-application-name-for-testing-narrow-window-layout-".repeat(2) + ".exe", "多窗口应用.exe"],
   computerSettings: async ({ enabled, policy }) => {
     if (enabled === false || (policy && JSON.stringify(policy) !== JSON.stringify(fixtureComputerPolicy))) {

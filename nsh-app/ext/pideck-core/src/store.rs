@@ -1782,6 +1782,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             );
             Ok(settings::settings_payload(state_dir, root).to_string())
         }
+        "settings.computerDriver" => Ok(chat::computer_driver(state_dir, &payload)?.to_string()),
         "settings.computerApps" => Ok(json!(chat::computer_apps()?).to_string()),
         "settings.computer" => Ok(chat::computer_settings(state_dir, &payload)?.to_string()),
         "settings.update" => {

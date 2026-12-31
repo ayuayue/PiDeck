@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 mod content;
 mod cua;
 mod cua_driver;
+pub use cua_driver::computer_driver;
 pub use cua::{computer, computer_apps, computer_settings};
 use content::content_text;
 pub(crate) mod pi_auth;

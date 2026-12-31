@@ -979,6 +979,11 @@ export interface ComputerPolicy {
   rules: Record<string, "ask" | "block">;
 }
 
+export interface ComputerDriver {
+  version: string;
+  state: "missing" | "installed" | "ready" | "invalid" | "unreadable" | "installFailed" | "startFailed";
+}
+
 export interface ComputerPreference {
   policy: ComputerPolicy;
   policyError: boolean;
@@ -1171,6 +1176,7 @@ export interface PideckApi {
     options?: { backend?: string; provider?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
+  computerDriver(action: "status" | "install" | "test"): Promise<ComputerDriver>;
   computerApps(): Promise<string[]>;
   computerSettings(input: { enabled?: boolean; policy?: ComputerPolicy; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }): Promise<ComputerPreference>;
   chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
@@ -1364,6 +1370,7 @@ export const coreApi: PideckApi = {
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
       ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),
+  computerDriver: (action) => request<ComputerDriver>("settings.computerDriver", { action }),
   computerApps: () => request<string[]>("settings.computerApps"),
   computerSettings: (input) => request<ComputerPreference>("settings.computer", input),
   chatComputer: (runtimeId, command) => request<{ ok: true; image?: string }>("chat.computer", { runtimeId, ...command }),

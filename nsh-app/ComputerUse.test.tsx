@@ -96,6 +96,22 @@ e2eTest("首次开启自动浏览，修改全局权限立即撤销待审批的�
   await d.waitLabel("输入消息后可发送");
 });
 
+e2eTest("电脑操作驱动可先安装并独立检测，不改变权限开关", async (d) => {
+  await d.tap("打开设置");
+  await d.waitIncludes("driver-windows-v3 · 未安装");
+  await d.waitNoLabel("检测驱动");
+  await d.tap("下载并安装");
+  await d.waitIncludes("已安装，校验通过");
+  await d.waitNoLabel("下载并安装");
+  await d.tap("检测驱动");
+  await d.waitIncludes("驱动可用");
+  await d.waitLabel("开启全局电脑操作");
+  await d.tap("关闭设置");
+  await d.tap("打开设置");
+  await d.waitIncludes("已安装，校验通过");
+  await d.waitLabel("开启全局电脑操作");
+});
+
 e2eTest("从运行中应用筛选进程，选择后仍需指定规则并保存", async (d) => {
   await d.tap("打开设置");
   await d.tap("管理电脑操作权限");

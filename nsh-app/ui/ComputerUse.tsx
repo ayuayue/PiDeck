@@ -5,7 +5,7 @@ import { tr } from "./i18n";
 import { Icon } from "./icon";
 import { Btn, Card, inputStyle, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
-import type { ComputerPolicy, ComputerPreference } from "./api";
+import type { ComputerDriver, ComputerPolicy, ComputerPreference } from "./api";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { IconButton, Spinner } from "./widgets";
 import type { Workbench } from "./workbench";
@@ -33,6 +33,53 @@ function computerProgress(progress: string) {
 }
 
 const emergencyKey = "Ctrl + Alt + Shift + F10";
+
+const driverStates: Record<ComputerDriver["state"], string> = {
+  missing: "未安装，可从 GitHub 下载",
+  installed: "已安装，校验通过",
+  ready: "驱动可用",
+  invalid: "文件校验失败，请替换为官方版本后重新检查。",
+  unreadable: "无法读取驱动，请检查文件权限和占用。",
+  installFailed: "安装失败，请检查网络代理和目录写入权限。",
+  startFailed: "启动检测失败，请检查执行权限和安全软件。",
+};
+
+function DriverSettings(props: { wb: Workbench; p: Palette }) {
+  const { wb, p } = props;
+  const info = signal<ComputerDriver | null>(null);
+  const busy = signal<string>("");
+  const action = () => {
+    switch (info()?.state) {
+      case "missing": case "installFailed": return "install";
+      case "installed": case "ready": case "startFailed": return "test";
+      default: return "status";
+    }
+  };
+  const description = () => {
+    const driver = info();
+    const status = busy() || (driver ? driverStates[driver.state] : "无法获取驱动状态");
+    return driver ? driver.version + " · " + tr(status) : tr(status);
+  };
+  async function run() {
+    if (busy()) return;
+    const request = action();
+    busy.set(request === "install" ? "安装中…" : "正在检测…");
+    try {
+      info.set(await wb.api.computerDriver(request));
+    } catch {
+      info.set(null);
+    } finally {
+      busy.set("");
+    }
+  }
+  void run();
+  return (
+    <Row p={p} title="电脑操作驱动" desc={description()}>
+      <Btn p={p} small disabled={!!busy()} label={action() === "install" ? "下载并安装" : action() === "test" ? "检测驱动" : "重新检查"}
+        onPress={() => void run()} />
+    </Row>
+  );
+}
 
 export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
@@ -162,7 +209,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
                   : "读取和滚动前先询问。可按窗口授予本轮读取或有限滚动权限。")}</Text>
                 <Text style={{ ...note, color: p.graphite }}>{tr(pref()?.enabled
                   ? "修改权限会停止所有会话的电脑操作。新权限从下一条本地消息起生效。"
-                  : "重启后仍有效，首次使用时会下载驱动。窗口内容会发送给模型，并保存在会话中。")}</Text>
+                  : "重启后仍有效。若未安装，首次使用时会下载驱动。窗口内容会发送给模型，并保存在会话中。")}</Text>
                 <View style={row}>
                   <Btn p={p} small rawLabel label={tr("应用例外（%{count}）", { count: rules().length })} accessibilityLabel="编辑应用例外"
                     onPress={() => { exceptions.set(!exceptions()); picking.set(false); appName.set(""); error.set(""); }} />
@@ -207,6 +254,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
               <If when={!draft()}>{() => <Btn p={p} small label="重试" onPress={() => void sync(pref()?.saveFailed ? false : undefined)} />}</If>
             </Row>}
           </If>
+          <If when={!!pref()?.supported}>{() => <DriverSettings wb={wb} p={p} />}</If>
         </Card>
       )}
     </If>
