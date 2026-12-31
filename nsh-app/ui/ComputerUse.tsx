@@ -40,6 +40,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
   const draft = signal<ComputerPolicy | null>(null);
   const enabling = signal(false);
   const exceptions = signal(false);
+  const picking = signal(false);
   const appName = signal("");
   const saving = signal(false);
   const error = signal("");
@@ -53,6 +54,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
     appName.set("");
     error.set("");
     exceptions.set(false);
+    picking.set(false);
     draft.set(edit ? pref()?.policy ?? null : null);
   }
   function setRule(name: string, rule?: "ask" | "block") {
@@ -67,8 +69,38 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
     if (rule) next[key] = rule;
     else delete next[key];
     draft.set({ ...policy, rules: next });
+    picking.set(false);
     appName.set("");
     error.set("");
+  }
+  function RunningApps() {
+    // Keep the snapshot inside this opening of the picker, independent of settings polling.
+    const apps = signal<string[] | null>(null);
+    const failed = signal(false);
+    void wb.api.computerApps().then(names => apps.set(names), () => failed.set(true));
+    const matches = computed(() => {
+      const query = appName().trim().toLowerCase();
+      return apps()?.filter(name => name.includes(query)) ?? [];
+    });
+    return (
+      <View style={{ backgroundColor: p.canvas, borderRadius: RADIUS.control, padding: SPACE.xs, borderWidth: 1, borderColor: p.hairline }}>
+        <If when={!matches().length}>
+          {() => <Text style={{ ...note, padding: SPACE.sm, color: failed() ? p.warning : p.graphite }}>
+            {tr(failed() ? "无法读取运行中应用，请手动输入进程名或重新展开。" : !apps() ? "正在读取运行中应用…" : "没有匹配的运行中应用，可手动输入进程名。")}
+          </Text>}
+        </If>
+        <Scroll style={{ maxHeight: CONTROL.sm * 5 }}>
+          <Each of={matches()} key={(name) => name}>
+            {(name) => <View role="button" accessible focusable accessibilityLabel={tr("选择 %{app}", { app: name() })}
+              hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}
+              style={{ ...row, paddingHorizontal: SPACE.sm, minHeight: CONTROL.sm, borderRadius: RADIUS.xs }}
+              onPress={() => { appName.set(name()); picking.set(false); error.set(""); }}>
+              <Text style={{ ...note, flex: 1, minWidth: 0 }}>{name()}</Text>
+            </View>}
+          </Each>
+        </Scroll>
+      </View>
+    );
   }
   let revision = 0;
   async function sync(enabled?: boolean, policy?: ComputerPolicy) {
@@ -133,7 +165,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
                   : "重启后仍有效，首次使用时会下载驱动。窗口内容会发送给模型，并保存在会话中。")}</Text>
                 <View style={row}>
                   <Btn p={p} small rawLabel label={tr("应用例外（%{count}）", { count: rules().length })} accessibilityLabel="编辑应用例外"
-                    onPress={() => { exceptions.set(!exceptions()); appName.set(""); error.set(""); }} />
+                    onPress={() => { exceptions.set(!exceptions()); picking.set(false); appName.set(""); error.set(""); }} />
                   <View style={{ flex: 1 }} />
                   <Btn p={p} label="取消" tone="ghost" disabled={saving()} onPress={() => editPolicy(false)} />
                   <Btn p={p} label={enabling() ? "确认开启" : "保存权限"} tone="primary" disabled={saving() || !!appName().trim()}
@@ -141,13 +173,15 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
                 </View>
                 <If when={exceptions()}>
                   {() => <View style={{ gap: GAP.related, paddingTop: SPACE.xs }}>
-                    <Text style={{ ...note, color: p.graphite }}>{tr("按任务管理器「详细信息」里的进程名匹配。应用列表中，「每次询问」隐藏标题，「禁止访问」隐藏整个应用。")}</Text>
+                    <Text style={{ ...note, color: p.graphite }}>{tr("按进程名匹配，同名应用共用规则。「每次询问」隐藏窗口标题，「禁止访问」隐藏整个应用。")}</Text>
                     <View style={row}>
                       <Input testID="computer-app-name" value={appName()} onChange={({ value }) => appName.set(value)}
-                        placeholder={tr("进程名，如 msedge.exe")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} />
+                        placeholder={tr(picking() ? "筛选或输入进程名" : "进程名，如 msedge.exe")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} />
+                      <Btn p={p} label={picking() ? "收起应用" : "运行中应用"} disabled={saving()} onPress={() => picking.set(!picking())} />
                       <Btn p={p} label="每次询问" disabled={saving()} onPress={() => setRule(appName(), "ask")} />
                       <Btn p={p} label="禁止访问" tone="danger" disabled={saving()} onPress={() => setRule(appName(), "block")} />
                     </View>
+                    <If when={picking()}>{() => <RunningApps />}</If>
                     <Each of={rules()} key={(item) => item[0]}>
                       {(item) => <View style={row}>
                         <Text style={{ ...note, flex: 1, minWidth: 0 }}>{item()[0]}</Text>

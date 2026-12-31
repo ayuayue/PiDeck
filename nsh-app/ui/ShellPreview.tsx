@@ -2270,6 +2270,7 @@ const api: PideckApi = {
     };
   },
   chatRuntimes: async (): Promise<ChatRuntimesResponse> => fixtureRuntimesResponse(),
+  computerApps: async () => ["msedge.exe", "notepad.exe", "very-long-application-name-for-testing-narrow-window-layout-".repeat(2) + ".exe", "多窗口应用.exe"],
   computerSettings: async ({ enabled, policy }) => {
     if (enabled === false || (policy && JSON.stringify(policy) !== JSON.stringify(fixtureComputerPolicy))) {
       if (fixtureComputer.pending || fixtureComputer.running || fixtureComputer.grant || fixtureComputer.recent?.length) {

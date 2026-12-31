@@ -11,12 +11,14 @@ use std::sync::{
 };
 use std::time::Duration;
 
+mod apps;
 mod controls;
 mod hotkey;
 mod overlay;
 mod overlay_state;
 mod policy;
 mod preference;
+pub use apps::computer_apps;
 use overlay_state::{OverlayPalette, disable_runtime, overlay_snapshot};
 use policy::{Policy, Rule};
 pub use preference::computer_settings;

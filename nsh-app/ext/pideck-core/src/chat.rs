@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 mod content;
 mod cua;
 mod cua_driver;
-pub use cua::{computer, computer_settings};
+pub use cua::{computer, computer_apps, computer_settings};
 use content::content_text;
 pub(crate) mod pi_auth;
 pub(crate) mod remote;

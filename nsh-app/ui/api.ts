@@ -1171,6 +1171,7 @@ export interface PideckApi {
     options?: { backend?: string; provider?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
+  computerApps(): Promise<string[]>;
   computerSettings(input: { enabled?: boolean; policy?: ComputerPolicy; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }): Promise<ComputerPreference>;
   chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
   chatSend(message: string, images?: ChatImage[], runtimeId?: number, backend?: "pi" | "acp", streamingBehavior?: "steer"): Promise<{ ok: boolean; disposition?: unknown }>;
@@ -1363,6 +1364,7 @@ export const coreApi: PideckApi = {
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
       ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),
+  computerApps: () => request<string[]>("settings.computerApps"),
   computerSettings: (input) => request<ComputerPreference>("settings.computer", input),
   chatComputer: (runtimeId, command) => request<{ ok: true; image?: string }>("chat.computer", { runtimeId, ...command }),
   chatPoll: (since, runtimeId) =>

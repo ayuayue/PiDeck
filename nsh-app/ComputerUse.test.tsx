@@ -96,6 +96,43 @@ e2eTest("首次开启自动浏览，修改全局权限立即撤销待审批的�
   await d.waitLabel("输入消息后可发送");
 });
 
+e2eTest("从运行中应用筛选进程，选择后仍需指定规则并保存", async (d) => {
+  await d.tap("打开设置");
+  await d.tap("管理电脑操作权限");
+  await d.tap("编辑应用例外");
+  await d.app.scroll("id:general-settings", 196);
+  await d.waitNoLabel("选择 notepad.exe");
+  await d.tap("运行中应用");
+  await d.waitLabel("选择 msedge.exe");
+  const name = "id:computer-app-name";
+  await d.app.type(name, "NOTE");
+  await d.waitNoLabel("选择 msedge.exe");
+  await d.tap("选择 notepad.exe");
+  await d.waitNoLabel("选择 notepad.exe");
+  expect(d.app.value(name)).toBe("notepad.exe");
+  await d.waitNoLabel("移除例外 notepad.exe");
+  await d.tap("每次询问");
+  await d.waitLabel("移除例外 notepad.exe");
+  await d.tap("运行中应用");
+  await d.app.type(name, "unlisted.exe");
+  await d.waitIncludes("没有匹配的运行中应用");
+  await d.tap("收起应用");
+  expect(d.app.value(name)).toBe("unlisted.exe");
+  await d.tap("取消");
+  await d.tap("管理电脑操作权限");
+  await d.tap("编辑应用例外");
+  await d.waitNoLabel("移除例外 notepad.exe");
+  await d.waitNoLabel("选择 msedge.exe");
+  await d.tap("运行中应用");
+  await d.tap("选择 msedge.exe");
+  await d.tap("禁止访问");
+  await d.tap("保存权限");
+  await d.waitLabel("开启全局电脑操作");
+  await d.tap("管理电脑操作权限");
+  await d.tap("编辑应用例外");
+  await d.waitLabel("移除例外 msedge.exe");
+}, { width: 1040, height: 640 });
+
 e2eTest("先设例外不会开启电脑操作，每次询问禁止重复授权，禁止访问隐藏应用", async (d) => {
   await d.key("mod+n");
   await d.waitText("开始一个新会话");

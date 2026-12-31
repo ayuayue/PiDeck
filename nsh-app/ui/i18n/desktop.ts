@@ -1,5 +1,6 @@
 export const desktopMessages: Record<string, string> = {
   // Computer use
+  "筛选或输入进程名": "Filter or enter a process name",
   "自动浏览": "Auto-browse",
   "先询问": "Ask first",
   "%{mode} · %{count} 项例外": "%{mode} · Exceptions: %{count}",
@@ -15,7 +16,13 @@ export const desktopMessages: Record<string, string> = {
   "应用例外（%{count}）": "Exceptions (%{count})",
   "编辑应用例外": "Edit app exceptions",
   "保存权限": "Save permissions",
-  "按任务管理器「详细信息」里的进程名匹配。应用列表中，「每次询问」隐藏标题，「禁止访问」隐藏整个应用。": "Match process names in Task Manager → Details. In the app list, Ask every time hides window titles. Block hides the entire app.",
+  "按进程名匹配，同名应用共用规则。「每次询问」隐藏窗口标题，「禁止访问」隐藏整个应用。": "Apps with the same process name share a rule. Ask every time hides window titles. Block hides the entire app.",
+  "运行中应用": "Running apps",
+  "收起应用": "Hide apps",
+  "选择 %{app}": "Select %{app}",
+  "正在读取运行中应用…": "Loading running apps…",
+  "无法读取运行中应用，请手动输入进程名或重新展开。": "Couldn't list running apps. Enter a process name or reopen the list.",
+  "没有匹配的运行中应用，可手动输入进程名。": "No matching apps. You can enter a process name manually.",
   "进程名，如 msedge.exe": "Process, e.g. msedge.exe",
   "每次询问": "Ask every time",
   "禁止访问": "Block",

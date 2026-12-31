@@ -17,7 +17,7 @@ pub(super) struct Policy {
     rules: BTreeMap<String, Rule>,
 }
 
-fn executable(name: &str) -> Option<String> {
+pub(super) fn executable(name: &str) -> Option<String> {
     let name = name.to_lowercase();
     (name.ends_with(".exe")
         && name.len() > 4
