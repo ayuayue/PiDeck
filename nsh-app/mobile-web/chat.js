@@ -123,7 +123,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	const permissions = new Map();
 	let paused = false, opening = false, offline = false, sending = false, stopping = false, busy = false;
 	let picked = [], request, retry, chosenLevel, lastPrompt;
-	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false;
+	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false, slow = false;
+	let missedSettlement;
 	// Only read layout on scroll or resize. An idle poll must not measure the entire thread.
 	let following = true;
 	function bottom() {
@@ -262,7 +263,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		stop.disabled = busy || stopping || offline || !handle;
 		send.disabled = preparing || locked || (!text.value.trim() && !picked.length) || picked.length && add.disabled;
 		changed();
-		status.textContent = preparing ? "正在处理图片…" : opening ? "正在连接…" : offline ? "连接中断，正在恢复…" : stopping ? "正在停止…" : retry ? `正在重试 ${retry.attempt}/${retry.maxAttempts}` :
+		status.textContent = slow ? "网络不稳定，正在检测…" : preparing ? "正在处理图片…" : opening ? "正在连接…" : offline ? "连接中断，正在自动重连…" : stopping ? "正在停止…" : retry ? `正在重试 ${retry.attempt}/${retry.maxAttempts}` :
 			prompt.status || (running ? state.planning ? "正在规划…" : "正在回复…" : display(state.error || ""));
 	}
 	function historyPage(beforeIndex) { return api("history", { projectId, sessionId: id, beforeIndex }); }
@@ -284,7 +285,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	}
 	function snapshot(data) {
 		const events = data.events || [];
-		const settled = events.findLast(ev => ev.kind === "settled");
+		const settled = events.findLast(ev => ev.kind === "settled") || missedSettlement;
+		missedSettlement = undefined;
 		const ended = !data.state.streaming && (state.streaming || !!settled);
 		if (data.models?.length) models = data.models;
 		cursor = data.cursor;
@@ -365,7 +367,15 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			// A poll started before a write can report stale model, dialog and stream state.
 			// Discard it without advancing the cursor; the next batch still contains its events.
 			if (generation !== key || before !== mutation) return;
-			if (data.skipped) { attach(); return; }
+			if (data.skipped) {
+				// Re-open for a complete history, but keep a confirmed ending, not the partial deltas.
+				if (!data.state.streaming && active()) {
+					missedSettlement = data.events?.findLast(ev => ev.kind === "settled");
+					if (missedSettlement && !id) id = data.state.sessionId;
+				}
+				attach();
+				return;
+			}
 			connected();
 			snapshot(data);
 		} catch (e) {
@@ -487,6 +497,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		if (request) request.awaitEcho = false;
 		pendingSend = false;
 		state = {};
+		missedSettlement = undefined;
 		answered = lastPrompt = uncertainPrompt = undefined;
 		progress([]);
 		log.reset([]);
@@ -540,6 +551,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			else resume();
 		},
 		setReadOnly,
+		setSlow(value) { slow = value; update(); },
 		disconnect() {
 			// Ignore any outstanding poll, but let an in-flight write acknowledge its own result.
 			paused = offline = true;

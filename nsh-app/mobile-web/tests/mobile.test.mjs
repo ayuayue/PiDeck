@@ -9,7 +9,7 @@ const files = {
 	"/": "text/html", "/ink.css": "text/css", "/timeline.css": "text/css", "/files.css": "text/css", "/editor.css": "text/css", "/git-sync.css": "text/css", "/composer.css": "text/css", "/manifest.webmanifest": "application/manifest+json", "/icon.svg": "image/svg+xml",
 	...Object.fromEntries(["app", "ui", "chat", "timeline", "images", "files", "composer", "editor", "git-sync", "console"].map(key => [`/${key}.js`, "text/javascript"])),
 };
-const base = "https://workbench.invalid";
+const defaultOrigin = "https://workbench.invalid";
 const model = { provider: "Demo", name: "Atlas", id: "atlas", reasoning: true };
 const other = { ...model, name: "Lumen", id: "lumen" };
 const state = { status: "ready", streaming: false, model, thinkingLevel: "medium" };
@@ -29,6 +29,7 @@ const sessions = Array.from({ length: 53 }, (_, i) => ({
 
 // All HTTP(S), including assets, is fulfilled in-process. No server, browser profile or real account.
 async function fixture(t, options = {}) {
+	const base = options.origin || defaultOrigin;
 	const assets = new Map(await Promise.all(Object.keys(files).map(async path => [path, await readFile(new URL(`..${path === "/" ? "/index.html" : path}`, import.meta.url))])));
 	const browser = await chromium.launch({ headless: true });
 	const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "zh-CN", serviceWorkers: "block" });
@@ -116,7 +117,7 @@ async function fixture(t, options = {}) {
 test("扫码清除片段、核对、退出、手动配对，收藏只存 origin", async t => {
 	const { page, click, shot, calls, api } = await fixture(t, { pair: true, hash: "/#pair=00112233" });
 	await expect(page.getByText("012345")).toBeVisible();
-	assert.equal(page.url(), base + "/");
+	assert.equal(page.url(), defaultOrigin + "/");
 	assert.equal(calls("pair")[0].code, "00112233");
 	await expect(page.getByText("列表页的加载逻辑")).toBeVisible();
 	await click("设置");
@@ -939,6 +940,71 @@ test("手机冻结或离线时取消旧心跳，唤醒即复核，迟到的旧�
 	assert.equal(calls("send").length, 0);
 });
 
+test("Android 保持在线切换网络时替换卡住的检测，慢网提醒后自动恢复，不重发", async t => {
+	const { page, api, click, calls, button, shot } = await fixture(t);
+	await click(sessions[1].title);
+	await expect(button("选择模型")).toBeEnabled();
+	const field = page.getByRole("textbox", { name: "消息", exact: true });
+	await field.fill("切换到流量");
+	const old = Promise.withResolvers(), slow = Promise.withResolvers();
+	const ping = api.ping;
+	api.ping = () => old.promise;
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await expect.poll(() => calls("ping").length).toBe(1);
+	api.ping = () => slow.promise;
+	const handled = await page.evaluate(() => !window.dispatchEvent(new Event("pideck-network", { cancelable: true })));
+	assert.equal(handled, true);
+	await expect.poll(() => calls("ping").length).toBe(2);
+	old.resolve(401);
+	await expect(page.locator(".dock .status")).toContainText("网络不稳定");
+	await expect(button("发送")).toBeDisabled();
+	await shot("slow-network", 320, 640);
+	api.ping = ping;
+	slow.resolve(0);
+	await expect(page.locator(".dock .status")).toContainText("自动重连");
+	await expect(button("发送")).toBeEnabled({ timeout: 3200 });
+	await expect(field).toHaveValue("切换到流量");
+	await expect(page.locator(".dock .status")).toBeHidden();
+	assert.equal(calls("ping").length, 3);
+	assert.equal(calls("send").length, 0);
+	assert.equal(calls("open").length, 1);
+});
+
+test("Tailscale 心跳变慢提示网络不稳，正常响应后清除且不换地址", async t => {
+	const origin = "https://desk.lab.ts.net:18443";
+	const { page, api, click, shot } = await fixture(t, { origin });
+	const slow = Promise.withResolvers();
+	api.ping = () => slow.promise;
+	await click("设置");
+	await click("检测连接");
+	await expect(page.getByRole("dialog")).toContainText("网络不稳定");
+	await expect(page.getByRole("dialog")).toContainText("Tailscale 会尝试直连");
+	await shot("slow-tailnet", 320, 640);
+	await page.emulateMedia({ colorScheme: "dark" });
+	await shot("slow-settings");
+	await click("关闭");
+	await expect(page.locator(".rail footer")).toContainText("网络不稳定");
+	slow.resolve({ scope: "one" });
+	await expect(page.locator(".rail footer")).toContainText("已连接");
+	assert.equal(page.url(), origin + "/");
+});
+
+test("ACP 切网错过首轮轮询，补历史保留已停止事件，不把旧增量重复写入对话", async t => {
+	const { page, api, click, calls, button } = await fixture(t);
+	await click(sessions[1].title);
+	await expect(button("选择模型")).toBeEnabled();
+	api.send = () => ({ ok: true });
+	api.poll = () => ({ skipped: true, cursor: 3000, state, events: [{ kind: "text_delta", delta: "过期片段" }, { kind: "settled", aborted: true }] });
+	await page.getByRole("textbox", { name: "消息", exact: true }).fill("重新运行");
+	await click("发送");
+	await click("返回会话");
+	await expect(page).toHaveTitle("已停止生成 · PiDeck");
+	await expect(button("返回当前对话")).toContainText("已停止生成");
+	assert.equal(calls("send").length, 1);
+	assert.equal(calls("open").length, 2);
+	await expect(page.locator(".stage")).not.toContainText("过期片段");
+});
+
 test("切网时废弃旧轮询，先核验授权再恢复游标，保留草稿", async t => {
 	const { page, api, click, button, calls } = await fixture(t);
 	const pending = Promise.withResolvers(), old = Promise.withResolvers();
@@ -1122,9 +1188,9 @@ test("拍照使用后置相机，重新选相册恢复多选并清除 capture", 
 
 test("通知 worker 只接受同源隐藏窗口的固定状态，点击聚焦原窗口，不接管网络", async () => {
 	const handlers = {}, shown = [], focus = [], cleared = [];
-	const client = { type: "window", id: "demo", url: base + "/", visibilityState: "hidden", focus: () => focus.push("focus"), postMessage: v => focus.push(v) };
+	const client = { type: "window", id: "demo", url: defaultOrigin + "/", visibilityState: "hidden", focus: () => focus.push("focus"), postMessage: v => focus.push(v) };
 	const self = {
-		location: { origin: base }, clients: { get: id => id === client.id ? client : null },
+		location: { origin: defaultOrigin }, clients: { get: id => id === client.id ? client : null },
 		registration: {
 			showNotification: (title, { body, tag, data }) => shown.push([title, body, tag, data]),
 			getNotifications: async ({ tag }) => [{ close: () => cleared.push(tag) }],

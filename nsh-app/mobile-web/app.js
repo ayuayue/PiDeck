@@ -293,11 +293,13 @@ function workbench(host) {
 	let notices = host.readOnly ? null : alerts();
 	const access = el("p", "meta");
 	const health = el("span");
-	const via = location.protocol === "http:" ? "局域网 · HTTP 明文" : location.hostname.endsWith(".ts.net") ? "Tailscale · HTTPS" : "HTTPS";
+	const tailnet = location.protocol === "https:" && location.hostname.endsWith(".ts.net");
+	const via = location.protocol === "http:" ? "局域网 · HTTP 明文" : tailnet ? "Tailscale · HTTPS" : "HTTPS";
 	const resultLine = el("span", "meta", "尚未检测");
 	resultLine.role = "status";
 	const testConnection = button("检测连接", check, "outline");
-	const diagnostics = el("div", "row", el("div", "grow", el("p", "", via), resultLine), testConnection);
+	const diagnostics = el("div", "stack tight", el("div", "row", el("div", "grow", el("p", "", via), resultLine), testConnection),
+		tailnet ? el("p", "meta", "同一局域网内，Tailscale 会尝试直连。外出时保持两端在线即可，无需换地址。") : null);
 	const openSettings = () => settingsPanel(health, diagnostics, access, notices);
 	const top = el("header", "bar", brand(), button("跨项目任务", monitor, "row", icon("tasks"), "任务"), settingsButton(openSettings));
 	const projects = button("切换项目", () => chooseProject(host.projects, project, saved, select), "row grow");
@@ -361,8 +363,21 @@ function workbench(host) {
 	app.className = "workspace";
 	// A browser history snapshot may belong to an expired or replaced pairing.
 	const restore = el("div", "restore");
-	let checking, heartbeat, reachable = true, syncing = false, failures = 0;
+	let checking, heartbeat, slowTimer, slow = false, reachable = true, syncing = false, failures = 0;
+	function showHealth() {
+		status.textContent = health.textContent = !reachable ? "连接中断，正在自动重连…" : slow ? "网络不稳定，正在检测…" : host.readOnly ? "只读 · 已连接" : "已连接";
+		dot.hidden = !reachable || slow;
+		status.classList.toggle("danger", !reachable || slow);
+	}
+	function setSlow(value) {
+		if (slow === value) return;
+		slow = value;
+		showHealth();
+		for (const task of tasks) task.chat.setSlow(value);
+	}
 	function finishCheck() {
+		clearTimeout(slowTimer);
+		setSlow(false);
 		checking = null;
 		testConnection.disabled = false;
 		testConnection.textContent = "检测连接";
@@ -379,13 +394,11 @@ function workbench(host) {
 		const recovered = !reachable && ok;
 		if (reachable && !ok) { clearTimeout(heartbeat); heartbeat = null; }
 		reachable = ok;
-		status.textContent = health.textContent = ok ? host.readOnly ? "只读 · 已连接" : "已连接" : "连接中断，正在恢复…";
-		dot.hidden = !ok;
-		status.classList.toggle("danger", !ok);
+		showHealth();
 		// Successful chat polls must not postpone the permission and expiry check indefinitely.
-		if (recovered || !heartbeat) {
+		if (!checking && (recovered || !heartbeat)) {
 			clearTimeout(heartbeat);
-			heartbeat = setTimeout(check, ok ? 15000 : Math.min(30000, 4000 * 2 ** failures));
+			heartbeat = setTimeout(check, ok ? 15000 : Math.min(15000, 1000 * 2 ** failures));
 		}
 		if (recovered) retryPage?.();
 	}
@@ -405,6 +418,7 @@ function workbench(host) {
 		clearTimeout(heartbeat);
 		heartbeat = null;
 		const controller = checking = new AbortController();
+		slowTimer = setTimeout(() => { if (reachable && !document.hidden) setSlow(true); }, 2500);
 		testConnection.disabled = true;
 		testConnection.textContent = "检测中…";
 		const started = performance.now();
@@ -423,14 +437,14 @@ function workbench(host) {
 				refreshMonitor?.();
 				window.dispatchEvent(new Event("connectionready"));
 			}
+			finishCheck();
 			report(true);
 		} catch (error) {
 			if (!rail.isConnected || controller.signal.aborted) return;
+			finishCheck();
 			if (restore.isConnected) restore.replaceChildren(failure(error, check));
 			disconnected();
 			failures++;
-		} finally {
-			if (checking === controller) finishCheck();
 		}
 	}
 	function tracked() {
@@ -708,6 +722,11 @@ function workbench(host) {
 	window.addEventListener("offline", () => { cancelCheck(); disconnected(); }, options);
 	window.addEventListener("unreachable", disconnected, options);
 	window.addEventListener("online", resume, options);
+	window.addEventListener("pideck-network", event => {
+		event.preventDefault();
+		cancelCheck();
+		resume();
+	}, options);
 	window.addEventListener("permissionchange", check, options);
 	document.addEventListener("visibilitychange", resume, options);
 	navigator.serviceWorker?.addEventListener("message", onMessage, options);
@@ -778,6 +797,7 @@ function workbench(host) {
 				}
 				if (project === task.project) sessions();
 			}, report, message => notify(task, message), changed, switchChat);
+		if (slow) task.chat.setSlow(true);
 		if (syncing) task.chat.disconnect();
 		tasks.add(task);
 		showTask(task);

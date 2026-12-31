@@ -9,6 +9,8 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.provider.MediaStore;
 import android.webkit.WebChromeClient.FileChooserParams;
@@ -224,6 +226,39 @@ public class WorkspaceTest {
         confirm.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick();
         assertTrue(web.isShown());
         assertFalse(activity.isFinishing());
+    }
+
+    @Test public void networkHandoffRechecksLoadedPageOnlyAndUnregistersOnExit() {
+        var manager = shadowOf(activity.getSystemService(ConnectivityManager.class));
+        var before = new java.util.HashSet<>(manager.getNetworkCallbacks());
+        open();
+        var callback = manager.getNetworkCallbacks().stream().filter(c -> !before.contains(c)).findFirst().orElseThrow();
+        var vpn = org.robolectric.shadows.ShadowNetwork.newInstance(42);
+        var wifi = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+        shadowOf(wifi).addTransportType(NetworkCapabilities.TRANSPORT_VPN);
+        shadowOf(wifi).addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
+        var cell = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+        shadowOf(cell).addTransportType(NetworkCapabilities.TRANSPORT_VPN);
+        shadowOf(cell).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR);
+        var main = shadowOf(android.os.Looper.getMainLooper());
+        String initial = shadowOf(web).getLastEvaluatedJavascript();
+        callback.onCapabilitiesChanged(vpn, wifi);
+        callback.onCapabilitiesChanged(vpn, wifi);
+        main.idleFor(java.time.Duration.ofSeconds(1));
+        assertEquals(initial, shadowOf(web).getLastEvaluatedJavascript());
+        callback.onCapabilitiesChanged(vpn, cell);
+        main.idleFor(java.time.Duration.ofSeconds(1));
+        String script = shadowOf(web).getLastEvaluatedJavascript();
+        assertTrue(script.contains("pideck-network"));
+        assertTrue(script.contains("'online'"));
+        assertEquals(ORIGIN, web.getUrl());
+        activity.onBackPressed();
+        callback.onCapabilitiesChanged(vpn, wifi);
+        web.loadUrl("https://other.lab.ts.net:18443/");
+        main.idleFor(java.time.Duration.ofSeconds(1));
+        assertTrue(shadowOf(web).getLastEvaluatedJavascript().contains("pideck-back"));
+        controller.pause().stop().destroy();
+        assertFalse(manager.getNetworkCallbacks().contains(callback));
     }
 
     @Test public void settingsKeepTheWebViewAndDoNotExposeComputerControlsInChat() {

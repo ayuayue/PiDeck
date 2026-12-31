@@ -7,7 +7,12 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
@@ -41,6 +46,33 @@ final class Workspace {
     private boolean closed, loaded;
     DocumentSave save;
     private final Runnable deadline;
+
+    // A VPN may keep the same default Network while its underlying transport changes.
+    private final Runnable recheck = this::recheckNetwork;
+    private ConnectivityManager networks;
+    private final ConnectivityManager.NetworkCallback route = new ConnectivityManager.NetworkCallback() {
+        private Network current;
+        private int transports;
+
+        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            int next = (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? 1 : 0)
+                    | (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? 2 : 0)
+                    | (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? 4 : 0);
+            if (!closed && current != null && (!network.equals(current) || next != transports)) {
+                view.removeCallbacks(recheck);
+                view.postDelayed(recheck, 350);
+            }
+            current = network;
+            transports = next;
+        }
+    };
+
+    private void recheckNetwork() {
+        if (closed || !loaded || !activity.unlocked() || !endpoint.allowsPage(view.getUrl())) return;
+        // Older desktops already revalidate the current pairing on 'online'. Never reload or switch origins.
+        view.evaluateJavascript("if (window.dispatchEvent(new Event('pideck-network',{cancelable:true}))) "
+                + "window.dispatchEvent(new Event('online'));", null);
+    }
 
     boolean canDownload() {
         return !closed && loaded && activity.unlocked() && !activity.isFinishing() && picker == null && endpoint.allowsPage(view.getUrl());
@@ -183,6 +215,15 @@ final class Workspace {
         };
         view = new WebView(activity);
         view.setSaveEnabled(false);
+        if (!target.lan) {
+            ConnectivityManager manager = activity.getSystemService(ConnectivityManager.class);
+            try {
+                manager.registerDefaultNetworkCallback(route, new Handler(Looper.getMainLooper()));
+                networks = manager;
+            } catch (RuntimeException unavailable) {
+                // The system can deny a callback at its per-app limit. Web heartbeats still run.
+            }
+        }
         view.setBackgroundColor(activity.getColor(R.color.paper));
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         WebSettings settings = view.getSettings();
@@ -386,6 +427,11 @@ final class Workspace {
 
     void close() {
         closed = true;
+        if (networks != null) {
+            networks.unregisterNetworkCallback(route);
+            networks = null;
+        }
+        view.removeCallbacks(recheck);
         stopSync();
         view.removeCallbacks(deadline);
         if (save != null) save.finish(0);
