@@ -21,7 +21,7 @@ test("desktop timeline hooks route programmatic scrolling to the viewport", () =
 test("viewport paging uses the warmed history paths without pilot branching", () => {
 	const paging = read("hooks/session/timeline/useTimelineHistoryPaging.ts");
 	assert.doesNotMatch(paging, /\bpilot\b|noteLegacyScrollDirection|notePilotScrollDirection/);
-	assert.match(paging, /const page = [^;\n]*readOlderDiskScrollPage\(/);
+	assert.match(paging, /const page = [^;\n]*readOlderPage\(/);
 	assert.match(paging, /const read = getNewerPage\(/);
 });
 test("the session timeline has one mounted viewport and no legacy route", () => {

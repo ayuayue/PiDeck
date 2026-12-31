@@ -27,7 +27,7 @@ test("long-session window governance stays via turn-based history loading", () =
 	assert.match(controller, /resolveHistoryPageSize\(source\)/);
 	assert.match(controller, /const before = diskPage \? diskPage.nextBefore : earlierHistoryCursor\?\.before;/);
 	assert.match(controller, /const beforeEntryId = diskPage \? diskPage.nextBeforeEntryId : earlierHistoryCursor\?\.beforeEntryId;/);
-	assert.match(controller, /readRecordMessagePage\(sessionId, before \?\? undefined, pageSize, pageOptions\)/);
+	assert.match(controller, /readOlderPage\(sessionId, before \?\? undefined, beforeEntryId, expectedRevision, source, source === "scroll" && !!diskPage\)/);
 });
 
 test("closed history does not resolve or mount process children until expansion", () => {

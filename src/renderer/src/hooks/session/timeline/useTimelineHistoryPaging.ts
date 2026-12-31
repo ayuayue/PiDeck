@@ -210,12 +210,13 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 
 	// Prefetch is data-only; the edge still owns the page request and the commit.
 	const warmedOlder = useRef<{ owner: string; generation: number; revision: number; before: number; entryId?: string; page: Promise<SessionMessagePage> }>(undefined);
-	const readOlderDiskScrollPage = useCallback(
-		(id: string, before: number, entryId: string | undefined, revision: number) => {
+	const readOlderPage = useCallback(
+		(id: string, before: number | undefined, entryId: string | undefined, revision: number, source: "scroll" | "button" | "backfill", cache: boolean) => {
 			const generation = historyBrowseGenerationRef.current;
-			const current = warmedOlder.current;
+			const current = cache ? warmedOlder.current : undefined;
 			if (current?.owner === ownerKey && current.generation === generation && current.revision === revision && current.before === before && current.entryId === entryId) return current.page;
-			const page = readRecordMessagePage(id, before, resolveHistoryPageSize("scroll"), { beforeEntryId: entryId, deferPlainToolBodies: true });
+			const page = readRecordMessagePage(id, before, resolveHistoryPageSize(source), { beforeEntryId: entryId, deferPlainToolBodies: true });
+			if (!cache || before === undefined) return page;
 			warmedOlder.current = { owner: ownerKey, generation, revision, before, entryId, page };
 			void page.catch(() => {
 				if (warmedOlder.current?.page === page) warmedOlder.current = undefined;
@@ -228,8 +229,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		const revision = cachedEntry?.revision;
 		const before = diskPage?.nextBefore;
 		if (!sessionId || ownerKeyRef.current !== ownerKey || !hasEarlierPages || isPagePending() || revision === undefined || typeof before !== "number" || ports.getRevision(sessionId) !== revision) return;
-		void readOlderDiskScrollPage(sessionId, before, diskPage?.nextBeforeEntryId, revision);
-	}, [cachedEntry?.revision, diskPage, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, ports.getRevision, readOlderDiskScrollPage, sessionId]);
+		void readOlderPage(sessionId, before, diskPage?.nextBeforeEntryId, revision, "scroll", true);
+	}, [cachedEntry?.revision, diskPage, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, ports.getRevision, readOlderPage, sessionId]);
 
 	const loadMoreMessages = useCallback(
 		(source: "scroll" | "button" | "backfill" = "scroll", readVisibleMessageIds?: () => readonly string[], onApplied?: () => void) => {
@@ -240,13 +241,13 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			const expectedRevision = cachedEntry?.revision ?? 0;
 			// 连续手势可能早于 React 提交拿到上一页闭包。等新快照接管，不重复读旧游标。
 			if (source === "scroll" && ports.getRevision(sessionId) !== expectedRevision) return;
-			const pageSize = resolveHistoryPageSize(source);
+
 			if (source !== "scroll") escapeAutoScroll();
 			const request = beginPage(sessionId, "older", source === "scroll");
-			const pageOptions = { beforeEntryId, deferPlainToolBodies: true };
+
 			const trace = diskPage && typeof before === "number" ? beginHistoryPageTrace({ direction: "older", cursor: beforeEntryId ?? before, beforeOffset: before, revision: expectedRevision, ownerKey }) : undefined;
 			const traceCapture: { commit?: HistoryPageCommitTrace } | undefined = trace ? {} : undefined;
-			const page = source === "scroll" && diskPage && typeof before === "number" ? readOlderDiskScrollPage(sessionId, before, beforeEntryId, expectedRevision) : readRecordMessagePage(sessionId, before ?? undefined, pageSize, pageOptions);
+			const page = readOlderPage(sessionId, before ?? undefined, beforeEntryId, expectedRevision, source, source === "scroll" && !!diskPage);
 			if (warmedOlder.current?.page === page) warmedOlder.current = undefined;
 			void page
 				.then((page) => {
@@ -274,7 +275,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				.catch(request.fail)
 				.finally(request.finish);
 		},
-		[beginPage, ports.getRevision, cachedEntry?.revision, diskPage, earlierHistoryCursor, escapeAutoScroll, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, prependHistoryPage, prependMessagePage, readOlderDiskScrollPage, readRecordMessagePage, sessionId, t],
+		[beginPage, ports.getRevision, cachedEntry?.revision, diskPage, earlierHistoryCursor, escapeAutoScroll, hasEarlierPages, isPagePending, ownerKey, ownerKeyRef, prependHistoryPage, prependMessagePage, readOlderPage, sessionId, t],
 	);
 
 	const warmedNewer = useRef(new Map<string, { ownerKey: string; revision: number; page: Promise<SessionMessagePage> }>());

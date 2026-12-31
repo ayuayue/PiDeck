@@ -6,12 +6,13 @@ import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 
 const SESSION_ID = "session-a";
 /** 确定性宿主：mock React 槽位 + 真实 Jotai store（读走 store.get，写走 store.set）。 */
-function harness() {
+function harness(disableAvailability = false) {
 	const store = createStore();
 	const host = quickMessageHookHost();
 	const setters = new Map();
 	const reads = [];
 	const stubs = {
+		...(disableAvailability ? { "../../../utils/sessionHistoryAvailability": { sessionHistoryUnavailableState: () => null } } : {}),
 		// 被动 effect 关闭：只跑 layout effect（初始读盘决策就在 layout effect 里）。
 		react: { ...host.react, useEffect: () => {}, useLayoutEffect: host.react.useEffect, useMemo: (factory, deps) => host.react.useCallback(factory, deps)() },
 		jotai: {
@@ -33,7 +34,7 @@ function harness() {
 			},
 		},
 	};
-	const load = createTsSandbox({ stubs, globals: { window: {} } });
+	const load = createTsSandbox({ stubs, globals: { window: { setTimeout, clearTimeout } } });
 	const atoms = load("src/renderer/src/atoms/session-atoms.ts");
 	const selectors = load("src/renderer/src/atoms/session-selectors.ts");
 	stubs["../atoms"] = { ...atoms, ...selectors };
@@ -126,5 +127,111 @@ test("independent jump replies respect the last intent across renders", async ()
 			} else k++;
 		}
 		assert.fail(JSON.stringify({ seed: 811, i, result, small }));
+	}
+});
+
+function streamingHistory({ store, atoms }) {
+	const sessionId = SESSION_ID;
+	const row = (n) => ({ id: "message-" + n, role: "assistant", text: "sample", meta: { entryId: "entry-" + n } });
+	const get = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const send = (payload = {}, runtimeGeneration = 1) =>
+		store.set(atoms.applySessionRuntimeEventAtom, { sessionId, agentId: "agent", runtimeGeneration, sourceChannel: "agents:message", payload: { agentId: "agent", windowStart: 10, windowStartFilePos: 10, totalLength: 12, messages: [row(10), row(11)], fileVersion: "1:500", ...payload } });
+	send();
+	const page = { messages: [row(8), row(9)], total: 12, nextBefore: 8, indexVersion: "1:500" };
+	const prepend = (expectedRevision, extra = {}) => store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision, page, ...extra });
+	return { store, get, send, prepend };
+}
+
+for (const source of ["scroll", "button"]) {
+	for (const [grow, version, retain] of [
+		[false, "3:700", true],
+		[true, "3:700", false],
+		[true, "3:1000", false],
+		[true, "3:1100", true],
+	]) {
+		test(`older ${source}: after growth=${grow}, page ${version}`, async () => {
+			const h = harness();
+			try {
+				const { get, send, prepend } = streamingHistory(h);
+				assert.equal(prepend(get().revision), true);
+				if (grow) send({ fileVersion: "2:1000" });
+				const revision = get().revision;
+				const v = h.render();
+				if (source === "scroll") v.loadTimelinePage("older", () => ["message-8", "message-9"]);
+				else v.loadMoreMessages("button");
+				assert.equal(h.reads.at(-1).args[1], 8);
+				const older = (n) => ({ id: "message-" + n, role: "assistant", text: "sample", meta: { entryId: "entry-" + n } });
+				h.reads.at(-1).resolve({ messages: [older(6), older(7)], total: 12, nextBefore: 6, indexVersion: version });
+				await flushMicrotasks();
+				const ids = h.render().visibleMessages.map((m) => m.id);
+				assert.deepEqual(
+					Array.from(ids),
+					(retain ? [6, 7, 8, 9, 10, 11] : [6, 7, 10, 11]).map((n) => "message-" + n),
+				);
+				assert.equal(prepend(revision), false);
+				const next = get().revision;
+				assert.equal(prepend(next, { before: 6, page: { messages: [older(5)], total: 12, nextBefore: 5, indexVersion: version } }), true);
+				assert.deepEqual(
+					Array.from(get().history.messages, (m) => m.id),
+					(retain ? [5, 6, 7, 8, 9] : [5, 6, 7]).map((n) => "message-" + n),
+				);
+			} finally {
+				h.host.unmount();
+			}
+		});
+	}
+}
+for (const source of ["prefetch", "scroll", "button"]) {
+	async function verifyStopped(disableAvailability = false) {
+		const h = harness(disableAvailability);
+		try {
+			const read = () => h.store.get(h.atoms.sessionMessagesCacheAtom)[SESSION_ID];
+			h.store.set(h.atoms.sessionMessagesCacheAtom, { [SESSION_ID]: { messages: [row("current")], source: "disk", revision: 5, updatedAt: 1, page: { total: 100, nextBefore: 35 } } });
+			const cached = read();
+			let v = h.render();
+			if (source === "prefetch") {
+				v.warmTimelinePage("older");
+				assert.equal(h.reads.length, 1);
+			}
+			const request = () => (source === "button" ? v.loadMoreMessages("button") : v.loadTimelinePage("older", () => ["current"]));
+			request();
+			assert.equal(h.reads.length, 1);
+			h.reads[0].resolve({ messages: [], total: 0, nextBefore: null, unavailable: "dsh-host-stopped" });
+			await flushMicrotasks();
+			v = h.render();
+			assert.equal(read(), cached, "stopped page replaced the cache");
+			assert.equal(v.loadMoreError?.reason, "timeline.dshHostStopped");
+			request();
+			assert.equal(h.reads.length, 2);
+			h.reads[1].resolve({ messages: [row("earlier")], total: 100, nextBefore: 34 });
+			await flushMicrotasks();
+			v = h.render();
+			assert.equal(v.loadMoreError, null);
+			assert.deepEqual(
+				Array.from(v.visibleMessages, (m) => m.id),
+				["earlier", "current"],
+			);
+		} finally {
+			h.host.unmount();
+		}
+	}
+	test("DSH stopped " + source + " keeps the existing page and permits retry", async () => verifyStopped());
+	test("stopped-page assertion detects a missing availability check: " + source, async () => {
+		await assert.rejects(verifyStopped(true), /stopped page replaced the cache/);
+	});
+}
+test("a runtime rewrite after growth also drops the prefix and rejects late pages", () => {
+	const h = harness();
+	try {
+		const { get, send, prepend } = streamingHistory(h);
+		assert.equal(prepend(get().revision), true);
+		send({ fileVersion: "2:1000" });
+		const rev = get().revision;
+		assert.equal(get().history.messages.length, 2);
+		send({ fileVersion: "3:700" });
+		assert.equal(get().history, undefined);
+		assert.equal(prepend(rev), false);
+	} finally {
+		h.host.unmount();
 	}
 });

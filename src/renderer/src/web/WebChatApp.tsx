@@ -12,7 +12,7 @@
  * UI 层与桌面端对齐：WebSidebar / WebHeader / WebTimeline / WebComposer，
  * 复用桌面设计 token、shadcn 组件、lucide 图标与 timeline/surfaces 样式类。
  */
-import { navigateWebSearch } from "./webSearchNavigation";
+import { navigateWebSearch, shareOlderRead, type OlderRead } from "./webSearchNavigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChat } from "@ai-sdk/react";
@@ -71,6 +71,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	const [creatingProjectId, setCreatingProjectId] = useState<string>("");
 	const [connected, setConnected] = useState(false);
 	const [loadingMore, setLoadingMore] = useState(false);
+	const olderRead = useRef<OlderRead<Awaited<ReturnType<typeof fetchMessagePage>>> | undefined>(undefined);
 	// 时间线首屏加载态：切换会话且本地无缓存时显示骨架，而不是闪一帧空问候页。
 	// ACP 冷会话要等 runtime 激活（session/load 重放 agent 侧历史）后才拿得到内容。
 	const [historyPhase, setHistoryPhase] = useState<{ sessionId: string; phase: WebHistoryPhase } | null>(null);
@@ -897,12 +898,13 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 
 	/** 向前翻一页历史（线索按钮与搜索跳转共用）；失败保持现状，返回是否真的加了页。 */
 	const loadOlderMessages = async (intent?: number): Promise<boolean> => {
-		if (!activeSessionId || loadingMore) return false;
+		if (!activeSessionId) return false;
 		const meta = historyMetaRef.current[activeSessionId];
 		if (!meta || meta.nextBefore == null) return false;
+		const pending = shareOlderRead(olderRead, activeSessionId, meta, meta.nextBefore, fetchMessagePage);
 		setLoadingMore(true);
 		try {
-			const page = await fetchMessagePage(activeSessionId, meta.nextBefore);
+			const page = await pending.result;
 			if (activeSessionIdRef.current !== activeSessionId || historyMetaRef.current[activeSessionId] !== meta) return false;
 			if (intent !== undefined && intent !== searchIntentRef.current) return false;
 			if (page.nextBefore != null && page.nextBefore >= meta.nextBefore) return false;
@@ -922,7 +924,10 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			// 分页失败保持现状
 			return false;
 		} finally {
-			setLoadingMore(false);
+			if (olderRead.current === pending) {
+				olderRead.current = undefined;
+				setLoadingMore(false);
+			}
 		}
 	};
 

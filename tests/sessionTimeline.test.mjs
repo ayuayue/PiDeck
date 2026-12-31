@@ -69,7 +69,7 @@ test("timeline auto-scroll only sticks while the reader remains near the bottom"
 
 test("timeline owns paging, delegated scroll follow, and outline jump lifecycle", () => {
 	assert.match(source, /selectAtom\([\s\S]*sessionMessagesCacheAtom/);
-	assert.match(source, /readRecordMessagePage\(sessionId/);
+	assert.match(source, /readRecordMessagePage\(id, before, resolveHistoryPageSize\(source\), \{ beforeEntryId: entryId, deferPlainToolBodies: true \}\)/);
 	assert.match(source, /prependHistoryPage/);
 	// 激活分页（2026-08）：runtime 窗口会话的显示总数 = disk 前缀 + 窗口段的组合长度
 	assert.match(source, /totalMessageCount: diskPage \? diskPage\.total : combinedMessages\.length/);
@@ -172,7 +172,7 @@ test("only the shared viewport turns scroll intent into history paging", () => {
 	assert.match(viewport, /page\.noteDirection\(direction\)/);
 	assert.match(viewport, /distance <= historyPageLead\([^;\n]+\)\) page\.warm\(direction\)/);
 	assert.match(paging, /const warmNewerPage = useCallback[\s\S]*?return getNewerPage\(/);
-	assert.match(paging, /const warmOlderPage = useCallback[\s\S]*?readOlderDiskScrollPage\(/);
+	assert.match(paging, /const warmOlderPage = useCallback[\s\S]*?readOlderPage\(/);
 	assert.doesNotMatch(source, /setUserScrollIntent|checkForwardBoundary|forwardIntentRef|timeline\.addEventListener\("scroll", onScroll/);
 });
 

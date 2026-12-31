@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
-const { navigateWebSearch } = loadTsCommonJs("src/renderer/src/web/webSearchNavigation.ts");
+const { navigateWebSearch, shareOlderRead } = loadTsCommonJs("src/renderer/src/web/webSearchNavigation.ts");
 for (const kind of ["control", "switch", "new-target", "failure", "empty-progress", "empty-stuck", "stale-error"]) {
 	test("web search " + kind, async () => {
 		let release;
@@ -52,3 +52,15 @@ for (const kind of ["control", "switch", "new-target", "failure", "empty-progres
 		assert.deepEqual(errors, failed ? ["A"] : []);
 	});
 }
+
+test("only consumers of the same session, snapshot and cursor share an in-flight read", async () => {
+	let reads = 0;
+	const slot = { current: undefined },
+		snapshot = {};
+	const read = async () => ++reads;
+	const initial = shareOlderRead(slot, "one", snapshot, 30, read);
+	assert.equal(shareOlderRead(slot, "one", snapshot, 30, read), initial);
+	assert.notEqual(shareOlderRead(slot, "two", snapshot, 30, read), initial);
+	assert.equal(await shareOlderRead(slot, "two", snapshot, 20, read).result, 3);
+	assert.equal(await shareOlderRead(slot, "two", {}, 20, read).result, 4);
+});

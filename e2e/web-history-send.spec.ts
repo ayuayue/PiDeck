@@ -272,52 +272,55 @@ test("网页版手动查看正在输出的过程，回答完成后自动收起�
 	await expect(answer).toHaveCount(1);
 });
 
-test("web search: a late missing hit cannot displace the newer loaded target", async ({ app }) => {
-	test.setTimeout(90000);
-	expect(await waitForHealthy()).toBe(true);
-	const page = await app.firstWindow();
-	await page.goto(BASE);
-	await expect(page.locator("textarea#prompt")).toBeVisible({ timeout: 20000 });
-	const id = await seedSessionWithReply(page);
-	const row = (n: number) => ({ id: "m" + n, role: "user", text: "search-row-" + n + "!", timestamp: 1700000000000 + n });
-	let release!: () => void;
-	const gate = new Promise<void>((r) => {
-		release = r;
+for (const newer of [44, 12, 1])
+	test("web search: newest hit wins at row " + newer, async ({ app }) => {
+		test.setTimeout(90000);
+		expect(await waitForHealthy()).toBe(true);
+		const page = await app.firstWindow();
+		await page.goto(BASE);
+		await expect(page.locator("textarea#prompt")).toBeVisible({ timeout: 20000 });
+		const id = await seedSessionWithReply(page);
+		const row = (n: number) => ({ id: "m" + n, role: "user", text: "search-row-" + n + "!", timestamp: 1700000000000 + n });
+		let release!: () => void;
+		const gate = new Promise<void>((r) => {
+			release = r;
+		});
+		let reads = 0;
+		await page.route("**/api/sessions/" + id + "/messages/page**", async (route) => {
+			const before = new URL(route.request().url()).searchParams.get("before");
+			const older = before !== null;
+			if (older) {
+				reads++;
+				await gate;
+			}
+			await route.fulfill({ json: { messages: Array.from({ length: older ? 12 : 24 }, (_, i) => row(i + (older ? Number(before) - 12 : 24))), total: 48, nextBefore: older ? (before === "24" ? 12 : null) : 24 } });
+		});
+		await page.route("**/api/sessions/" + id + "/search?**", async (route) => {
+			const q = new URL(route.request().url()).searchParams.get("q");
+			const m = row(q === "old" ? 22 : newer);
+			await route.fulfill({ json: { result: { sessions: [{ matches: [{ messageId: m.id, role: "user", snippet: m.text }], hitCount: 1 }] } } });
+		});
+		await page.reload();
+		await expect(page.locator(".user-bubble", { hasText: row(47).text })).toBeInViewport({ timeout: 18000 });
+		const jump = async (q: string, n: number) => {
+			await page.keyboard.press("Control+k");
+			const dialog = page.getByRole("dialog");
+			await dialog.locator("input").fill(q);
+			await dialog
+				.getByRole("button")
+				.filter({ hasText: row(n).text })
+				.click();
+			await expect(dialog).toHaveCount(0);
+		};
+		await jump("old", 22);
+		await expect.poll(() => reads).toBe(1);
+		await jump("new", newer);
+		const target = page.locator(".user-bubble", { hasText: row(newer).text });
+		if (newer === 44) await expect(target).toBeInViewport();
+		release();
+		await page.waitForTimeout(1200);
+		await expect(target).toBeInViewport();
+		await expect(page.locator(".user-bubble", { hasText: row(22).text })).not.toBeInViewport();
+		await expect(page.getByText("会话在翻页期间有新内容，再点一次即可")).toHaveCount(0);
+		expect(reads).toBe(newer === 1 ? 2 : 1);
 	});
-	let reads = 0;
-	await page.route("**/api/sessions/" + id + "/messages/page**", async (route) => {
-		const older = new URL(route.request().url()).searchParams.has("before");
-		if (older) {
-			reads++;
-			await gate;
-		}
-		await route.fulfill({ json: { messages: Array.from({ length: 24 }, (_, i) => row(i + (older ? 0 : 24))), total: 48, nextBefore: older ? null : 24 } });
-	});
-	await page.route("**/api/sessions/" + id + "/search?**", async (route) => {
-		const q = new URL(route.request().url()).searchParams.get("q");
-		const m = row(q === "old" ? 2 : 44);
-		await route.fulfill({ json: { result: { sessions: [{ matches: [{ messageId: m.id, role: "user", snippet: m.text }], hitCount: 1 }] } } });
-	});
-	await page.reload();
-	await expect(page.locator(".user-bubble", { hasText: row(47).text })).toBeInViewport({ timeout: 18000 });
-	const jump = async (q: string, n: number) => {
-		await page.keyboard.press("Control+k");
-		const dialog = page.getByRole("dialog");
-		await dialog.locator("input").fill(q);
-		await dialog
-			.getByRole("button")
-			.filter({ hasText: row(n).text })
-			.click();
-		await expect(dialog).toHaveCount(0);
-	};
-	await jump("old", 2);
-	await expect.poll(() => reads).toBe(1);
-	await jump("new", 44);
-	const target = page.locator(".user-bubble", { hasText: row(44).text });
-	await expect(target).toBeInViewport();
-	release();
-	await page.waitForTimeout(1200);
-	await expect(target).toBeInViewport();
-	await expect(page.locator(".user-bubble", { hasText: row(2).text })).not.toBeInViewport();
-	expect(reads).toBe(1);
-});
