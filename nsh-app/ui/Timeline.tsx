@@ -2816,7 +2816,7 @@ function TurnRuler(props: {
               onMouseLeave={() => hoverPos.set(null)}
               style={{ alignItems: "flex-end", gap: 0 }}
             >
-              <Each of={ticks()} key={(item) => item.renderKey}>
+              <Each of={ticks()} key="index">
                 {(item, tickIndex) => {
                   const visual = computed(() => {
                     const count = ticks().length;
@@ -3287,13 +3287,14 @@ export function Timeline(props: {
   const windowStart = computed(() => Math.min(readingStart() ?? lastStart(), lastStart()));
   const hasNewer = () => windowStart() < lastStart();
   const shownEntries = computed(() => entries().slice(windowStart(), windowStart() + pageSize * 2));
-  // 保留定位外壳，用实测行高占位。按整屏移动预渲染范围，不让每次滚轮事件唤醒所有行。
-  const renderBand = computed(() => {
+  // 保留六屏正文，视口小幅折返时沿用上次范围，避免在整屏分界反复挂卸同一批行。
+  const renderBand = computed<{ top: number; bottom: number; height: number } | null>((prev) => {
     const height = viewportHeight();
     if (!height || shownEntries().length <= pageSize) return null;
-    const top = Math.floor((scrollOffset() - listTopOffset()) / height) * height;
-    return { top: top - 2 * height, bottom: top + 4 * height };
-  }, { equals: (a, b) => a?.top === b?.top && a?.bottom === b?.bottom });
+    const top = scrollOffset() - listTopOffset() - 2.5 * height;
+    if (prev?.height === height && Math.abs(prev.top - top) < 0.75 * height) return prev;
+    return { top, bottom: top + 6 * height, height };
+  });
   const focusEntry = (index: number) => {
     if (index < 0 || (index >= windowStart() && index < windowStart() + shownEntries().length)) return false;
     readingStart.set(Math.min(lastStart(), Math.max(0, index - pageSize)));

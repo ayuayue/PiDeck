@@ -235,6 +235,27 @@ test("长会话只保留视口附近的消息正文，滚回同一行不改变�
   expect(app.layout("消息 300")!.y).toBe(y);
 });
 
+test("长会话在预渲染边界小幅折返时复用消息正文，点击刻度仍定位到当前轮", async () => {
+  const app = await preview();
+  await app.press("label:many");
+  await app.waitUntil(() => visible(app, 300));
+  const mounted = () => app.texts().filter((s) => /^消息 \d+$/.test(s));
+  const current = () => Number(app.texts().find((s) => /^\d+\n300$/.test(s))?.split("\n")[0]);
+  await app.wheel("id:reader", { y: -1110 });
+  await app.waitUntil(() => app.shows("回到最新"));
+  await app.wheel("id:reader", { y: -160 });
+  const start = current();
+  await app.wheel("id:reader", { y: -160 });
+  await app.waitUntil(() => current() < start);
+  const rows = mounted();
+  await app.wheel("id:reader", { y: 160 });
+  await app.waitUntil(() => current() === start);
+  expect(mounted()).toEqual(rows);
+  expect(visible(app, start)).toBe(false);
+  await app.press(`label:跳到第 ${start} 轮：消息 ${start}`);
+  await app.waitUntil(() => visible(app, start));
+});
+
 test("长会话变窄后重新测量离屏回答，跳转和发送仍对齐", async () => {
   const app = await preview();
   await app.press("label:mixed");
