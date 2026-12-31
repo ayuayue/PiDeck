@@ -1,8 +1,11 @@
 import { mount, platform, signal, Text, View, type NotificationPress } from "nsh";
 import { currentWindow, Window } from "nsh/desktop";
 import { installDesktopNotifications } from "../ui/desktopNotifications";
+import { applyLanguage } from "../ui/i18n";
 import { NotificationCards } from "../ui/NotificationCards";
 import { createWorkbench } from "../ui/workbench";
+
+applyLanguage("zh-CN");
 
 function Preview() {
   const wb = createWorkbench();

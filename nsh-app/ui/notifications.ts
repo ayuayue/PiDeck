@@ -24,29 +24,47 @@ export function createNotifications() {
   const items = signal<ToastItem[]>([]);
   const latest = computed(() => items()[0] ?? null);
   const timers = new Map<number, number>();
+  const pauseTimers = new Map<number, number>();
   const seen = new Map<string, { key: string; item?: ToastItem }>();
   const goalCursors = new Map<string, number>();
   let serial = 0;
   let desktop: { show: (item: ToastItem) => void; remove: (id: number) => void } | undefined;
 
+  function clearTimer(id: number) {
+    const timer = timers.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    timers.delete(id);
+    const paused = pauseTimers.get(id);
+    if (paused !== undefined) clearTimeout(paused);
+    pauseTimers.delete(id);
+  }
   function pause(id: number) {
     const timer = timers.get(id);
     if (timer !== undefined) clearTimeout(timer);
     timers.delete(id);
+    // 悬停/聚焦可暂停计时，但焦点或悬停事件丢失时也必须兜底关闭，不能永久停留。
+    if (!pauseTimers.has(id) && items().some(item => item.id === id)) {
+      pauseTimers.set(id, setTimeout(() => dismiss(id), 15000));
+    }
   }
   function dismiss(id: number) {
-    pause(id);
+    clearTimer(id);
     if (!items().some(item => item.id === id)) return;
     items.set(items().filter(item => item.id !== id));
     desktop?.remove(id);
   }
   function resume(item: ToastItem) {
-    pause(item.id);
-    if (!items().includes(item)) return;
-    const ms = item.tone === "danger" ? 20000 : item.pending ? 15000 : item.target ? 8000 : 3500;
+    clearTimer(item.id);
+    if (!items().some(current => current.id === item.id)) return;
+    const ms = item.tone === "danger" ? 8000 : item.pending ? 15000 : item.target ? 8000 : 3500;
     timers.set(item.id, setTimeout(() => dismiss(item.id), ms));
   }
   function post(data: Omit<ToastItem, "id">) {
+    // 同一普通文案重复出现时不重建卡片，避免连续失败不断重置寿命导致一直显示。
+    if (!data.target) {
+      const duplicate = items().find(old => !old.target && old.text === data.text && old.tone === data.tone);
+      if (duplicate) return duplicate;
+    }
     const item = { ...data, get title() { return data.title; }, id: ++serial };
     for (const old of items()) {
       if (data.target ? old.target?.sessionId === data.target.sessionId && old.target?.projectId === data.target.projectId
