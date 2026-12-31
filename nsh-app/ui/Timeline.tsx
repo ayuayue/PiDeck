@@ -1766,6 +1766,7 @@ function AssistantTurnView(props: {
   p: Palette;
   turn: () => AssistantTurnEntry;
   selection: ReturnType<typeof createShareSelection>;
+  actionsReady: () => boolean;
   isLast?: () => boolean;
   readOnly?: boolean;
   activeMatch?: boolean;
@@ -1788,6 +1789,12 @@ function AssistantTurnView(props: {
       !!current.filePath
     );
   };
+  // 回复操作栏可换行，逐个留出按钮的位置，确保窄列测得的行高不变。
+  const actionSlot = (render: () => JSX.Element) => (
+    <If when={props.actionsReady()} else={<View style={{ width: SPACE.xl, height: SPACE.xl }} />}>
+      {render}
+    </If>
+  );
   const forkBusy = () => {
     const action = props.wb.sessionAction();
     return !!action && action.sessionId === session()?.id && action.kind === "fork";
@@ -1984,18 +1991,20 @@ function AssistantTurnView(props: {
                 {formatMessageTime(turn().timestamp)}
               </Text>
             </If>
-            <MessageAction
-              p={p}
-              icon={Copy}
-              label={`复制回复 ${turn().lastIndex + 1}`}
-              tipText="复制这条回复的正文"
-              onPress={() => void props.wb.copyText(turnCopyText(turn()), "已复制回复")}
-            />
+            {actionSlot(() => (
+              <MessageAction
+                p={p}
+                icon={Copy}
+                label={`复制回复 ${turn().lastIndex + 1}`}
+                tipText="复制这条回复的正文"
+                onPress={() => void props.wb.copyText(turnCopyText(turn()), "已复制回复")}
+              />
+            ))}
             <If when={turn().segments.some(segment => segment.kind === "text")}>
-              {() => <ShareAction p={p} selection={props.selection} entry={turn()} index={turn().lastIndex} />}
+              {() => actionSlot(() => <ShareAction p={p} selection={props.selection} entry={turn()} index={turn().lastIndex} />)}
             </If>
             <If when={canFork()}>
-              {() => (
+              {() => actionSlot(() => (
                 <MessageAction
                   p={p}
                   icon={GitBranch}
@@ -2010,7 +2019,7 @@ function AssistantTurnView(props: {
                     if (current) void props.wb.forkSessionAt(current, turn().id);
                   }}
                 />
-              )}
+              ))}
             </If>
           </View>
 
@@ -2331,8 +2340,8 @@ function MessageAction(props: {
         if (!props.disabled && !props.busy) props.onPress();
       }}
       style={{
-        width: 24,
-        height: 24,
+        width: SPACE.xl,
+        height: SPACE.xl,
         borderRadius: 6,
         alignItems: "center",
         justifyContent: "center",
@@ -2505,15 +2514,20 @@ function TimelineRow(props: {
   onRebindAnchor?: (prevId: string, nextId: string, ref: ViewRef | undefined, y: number | undefined) => void;
   onMeasureRow?: (id: string | undefined, key: string | undefined, y: number, height: number) => void;
   onUnmountKey?: (key: string) => void;
-  children: () => JSX.Element;
+  children: (actionsReady: () => boolean) => JSX.Element;
 }) {
   const bounds = signal<{ y: number; width: number; height: number } | null>(null);
   const measuredWidth = signal(0);
-  const parked = computed(() => {
+  // 离屏行仍要实测正文；等坐标落在预渲染区内才创建按钮、图标和提示。
+  const actionsReady = computed(() => {
+    if (!props.parkable || props.active) return true;
     const band = props.band;
     const rect = bounds();
-    return !!band && !!rect && rect.height > 0 && (rect.y + rect.height < band.top || rect.y > band.bottom)
-      && rect.width === measuredWidth() && !props.active && props.parkable;
+    return !!rect && (!band || (rect.y + rect.height >= band.top && rect.y <= band.bottom));
+  });
+  const parked = computed(() => {
+    const rect = bounds();
+    return !!rect && rect.height > 0 && rect.width === measuredWidth() && !actionsReady();
   });
   let row: ViewRef | undefined;
   let lastY: number | undefined;
@@ -2557,7 +2571,7 @@ function TimelineRow(props: {
       <If when={!parked()} else={<View style={{ height: bounds()?.height }} />}>
         {() => (
           <View onLayout={(e) => measuredWidth.set(e.bounds.size.width)}>
-            {props.children()}
+            {props.children(actionsReady)}
           </View>
         )}
       </If>
@@ -3287,10 +3301,11 @@ export function Timeline(props: {
   const windowStart = computed(() => Math.min(readingStart() ?? lastStart(), lastStart()));
   const hasNewer = () => windowStart() < lastStart();
   const shownEntries = computed(() => entries().slice(windowStart(), windowStart() + pageSize * 2));
+  const longWindow = computed(() => shownEntries().length > pageSize);
   // 保留六屏正文，视口小幅折返时沿用上次范围，避免在整屏分界反复挂卸同一批行。
   const renderBand = computed<{ top: number; bottom: number; height: number } | null>((prev) => {
     const height = viewportHeight();
-    if (!height || shownEntries().length <= pageSize) return null;
+    if (!height || !longWindow()) return null;
     const top = scrollOffset() - listTopOffset() - 2.5 * height;
     if (prev?.height === height && Math.abs(prev.top - top) < 0.75 * height) return prev;
     return { top, bottom: top + 6 * height, height };
@@ -3869,7 +3884,7 @@ export function Timeline(props: {
                       <TimelineRow
                         active={isMatch()}
                         band={renderBand()}
-                        parkable={parkable() && entry().renderKey !== pinnedSend()?.key &&
+                        parkable={longWindow() && parkable() && entry().renderKey !== pinnedSend()?.key &&
                           !(entry().kind === "assistant-turn" && entryIndex() === shownEntries().length - 1)}
                         anchorId={entry().id}
                         anchorKey={entry().kind === "user" ? entry().renderKey : undefined}
@@ -3878,7 +3893,7 @@ export function Timeline(props: {
                         onMeasureRow={recordRowLayout}
                         onUnmountKey={unregisterRowKey}
                       >
-                        {() => <If
+                        {(actionsReady) => <If
                           when={entry().kind !== "notice"}
                           else={
                             <If when={!!notice().historyGap} else={<NoticeRow p={p} message={notice} />}>
@@ -3897,6 +3912,7 @@ export function Timeline(props: {
                                 p={p}
                                 turn={() => entry() as AssistantTurnEntry}
                                 selection={shareSelection}
+                                actionsReady={actionsReady}
                                 isLast={() => !hasNewer() && entryIndex() === shownEntries().length - 1}
                                 readOnly={props.readOnly}
                                 activeMatch={isMatch()}
@@ -3979,7 +3995,7 @@ export function Timeline(props: {
                                       />
                                     </If>
                                   </View>
-                                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginRight: -SPACE.xs }}>
+                                  <View style={{ flexDirection: "row", minHeight: SPACE.xl, alignItems: "center", gap: GAP.tight, marginRight: -SPACE.xs }}>
                                     <If when={!!formatMessageTime(message().timestamp)}>
                                       <Text
                                         style={{
@@ -3993,7 +4009,7 @@ export function Timeline(props: {
                                         {formatMessageTime(message().timestamp)}
                                       </Text>
                                     </If>
-                                    <If when={!!message().text}>
+                                    <If when={actionsReady() && !!message().text}>
                                       {() => (
                                         <MessageAction
                                           p={p}
@@ -4004,7 +4020,9 @@ export function Timeline(props: {
                                         />
                                       )}
                                     </If>
-                                    <ShareAction p={p} selection={shareSelection} entry={userEntry()} index={userEntry().messageIndex} />
+                                    <If when={actionsReady()}>
+                                      {() => <ShareAction p={p} selection={shareSelection} entry={userEntry()} index={userEntry().messageIndex} />}
+                                    </If>
                                   </View>
                                 </View>
                               );

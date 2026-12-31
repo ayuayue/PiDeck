@@ -235,6 +235,24 @@ test("长会话只保留视口附近的消息正文，滚回同一行不改变�
   expect(app.layout("消息 300")!.y).toBe(y);
 });
 
+test("长会话首屏只挂载附近的操作按钮，滚回历史后仍能选择分享", async () => {
+  const app = await preview();
+  const before = app.workCounts();
+  await app.press("label:many");
+  await app.waitUntil(() => visible(app, 300));
+  await app.waitFor("label:复制消息 300");
+  // 统计到跟底完成，避免仅把 96 行按钮的挂载推到下一帧。
+  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(6000);
+  await app.press("label:分享消息 300");
+  await app.wheel("id:reader", { y: -30000 });
+  await app.waitUntil(() => visible(app, 205));
+  await app.press("label:加入分享 205");
+  await app.waitFor("label:取消选择 205");
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 300));
+  await app.waitFor("label:取消选择 300");
+});
+
 test("长会话在预渲染边界小幅折返时复用消息正文，点击刻度仍定位到当前轮", async () => {
   const app = await preview();
   await app.press("label:many");
@@ -266,6 +284,8 @@ test("长会话变窄后重新测量离屏回答，跳转和发送仍对齐", as
   await app.press("label:跳到第 1 轮：消息 1");
   await app.waitUntil(() => visible(app, 1) && app.layout("回答 1")?.clipped === false);
   expect(app.texts()).not.toContain("回答 16");
+  await app.waitFor("label:复制回复 2");
+  await app.waitFor("label:分享消息 2");
   await app.press("label:send");
   await app.waitUntil(() => {
     const sent = app.layout("新发消息 1");
