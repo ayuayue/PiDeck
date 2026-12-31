@@ -452,7 +452,16 @@ struct SessionBranch {
     todos: Option<Vec<Value>>,
 }
 
+// Keep archive ownership attached to the parsed snapshot, never to a serialized UI page.
+#[derive(Clone)]
+pub(crate) struct ArchiveOrigin {
+    pub project_id: Option<String>,
+    pub session_id: Option<String>,
+    pub cwd: Option<String>,
+}
+
 struct History {
+    origin: Option<ArchiveOrigin>,
     branch_model: Option<Value>,
     acp_state: Option<Value>,
     todos: Option<Vec<Value>>,
@@ -543,14 +552,14 @@ struct TimelineCache {
 }
 
 impl TimelineCache {
-    fn page(&self, path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<Value, String> {
+    fn page(&self, path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<(Value, Option<ArchiveOrigin>), String> {
         const SNAPSHOT_LIMIT: u64 = 8 * 1024 * 1024;
         const CACHE_BUDGET: u64 = 32 * 1024 * 1024;
         let key = history_key(path, archive);
         if before.is_some() && let Some(key) = &key {
             let cached = self.recent.lock().ok().and_then(|recent| recent.last()
                 .filter(|entry| entry.key == *key).map(|entry| Arc::clone(&entry.history)));
-            if let Some(history) = cached { return Ok(history.page(limit, before, turns)); }
+            if let Some(history) = cached { return Ok((history.page(limit, before, turns), history.origin.clone())); }
         }
 
         // 切回时仍读盘：文件可能被等长改写。用同一份有界快照校验和解析，不缓存原始图片。
@@ -572,6 +581,7 @@ impl TimelineCache {
             (_, None, true) => Arc::new(project_acp(path)?),
             (_, None, false) => Arc::new(project_session(path, true)?),
         };
+        let origin = history.origin.clone();
         let mut page = history.page(limit, before, turns);
         if before.is_none() && let Some(model) = &history.branch_model {
             page["branchModel"] = model.clone();
@@ -590,11 +600,15 @@ impl TimelineCache {
                 recent.push(CachedHistory { key, digest, history });
             }
         }
-        Ok(page)
+        Ok((page, origin))
     }
 }
 
 pub fn read_timeline(path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<Value, String> {
+    Ok(read_timeline_with_origin(path, archive, limit, before, turns)?.0)
+}
+
+pub(crate) fn read_timeline_with_origin(path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<(Value, Option<ArchiveOrigin>), String> {
     static CACHE: LazyLock<TimelineCache> = LazyLock::new(TimelineCache::default);
     CACHE.page(path, archive, limit, before, turns)
 }
@@ -881,7 +895,7 @@ fn project_branch(branch: SessionBranch, with_items: bool) -> History {
         }
     }
 
-    History { session_id, cwd, items, stats, todos, branch_model, acp_state: None }
+    History { session_id, cwd, items, stats, todos, branch_model, acp_state: None, origin: None }
 }
 
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
@@ -1041,7 +1055,11 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
         Some(Value::Object(acp_meta))
     };
 
-    Ok(History { session_id, cwd: String::new(), items, stats, todos: None, branch_model: None, acp_state })
+    let field = |key: &str| payload.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+    let origin = Some(ArchiveOrigin {
+        project_id: field("projectId"), session_id: field("pideckSessionId"), cwd: field("cwd"),
+    });
+    Ok(History { session_id, cwd: String::new(), items, stats, todos: None, branch_model: None, acp_state, origin })
 }
 
 #[cfg(test)]
@@ -1098,7 +1116,7 @@ mod tests {
         fs::write(&pi, format!("{first}\n{reply}")).unwrap();
         fs::write(&acp, json!({"thinkingLevel":"high","messages":[{"role":"user","text":"archive"}]}).to_string()).unwrap();
         fs::write(&third, first.to_string()).unwrap();
-        let open = |file: &Path, limit| cache.page(file.to_str().unwrap(), file == acp, Some(limit), None, None).unwrap();
+        let open = |file: &Path, limit| cache.page(file.to_str().unwrap(), file == acp, Some(limit), None, None).unwrap().0;
         let current = || Arc::clone(&cache.recent.lock().unwrap().last().unwrap().history);
         assert_eq!(open(&pi, 1)["start"], 1);
         let original = current();
@@ -1123,7 +1141,7 @@ mod tests {
         let cache = TimelineCache::default();
         let file = temp_file("switch-edit");
         let path = file.to_str().unwrap();
-        let open = || cache.page(path, false, None, None, None);
+        let open = || cache.page(path, false, None, None, None).map(|(page, _)| page);
         let raw = json!({"type":"message","id":"a","message":{"role":"user","content":"first"}}).to_string();
         fs::write(&file, &raw).unwrap();
         let modified = fs::metadata(&file).unwrap().modified().unwrap();
@@ -1312,6 +1330,7 @@ mod tests {
         let mut items = vec![json!({"kind":"user", "id":"first", "imageCount":1})];
         items.extend((1..=1200).map(|i| json!({"kind":"assistant", "id":i})));
         let history = History {
+            origin: None,
             branch_model: None,
             acp_state: None,
             todos: None,

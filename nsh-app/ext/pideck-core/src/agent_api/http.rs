@@ -51,8 +51,10 @@ fn params(raw: &str) -> Result<Value, u16> {
     let mut args = serde_json::Map::new();
     for (key, value) in url::form_urlencoded::parse(raw.as_bytes()) {
         let value = match key.as_ref() {
-            "offset" | "limit" => json!(value.parse::<usize>().map_err(|_| 400u16)?),
-            "projectId" | "query" => Value::String(value.into_owned()),
+            "offset" | "limit" | "beforeIndex" => {
+                json!(value.parse::<usize>().map_err(|_| 400u16)?)
+            }
+            "projectId" | "sessionId" | "query" => Value::String(value.into_owned()),
             _ => return Err(400),
         };
         if args.insert(key.into_owned(), value).is_some() {
@@ -145,6 +147,7 @@ async fn handle(
             "/api/v1/projects" => "projects",
             "/api/v1/sessions" => "sessions",
             "/api/v1/tasks" => "tasks",
+            "/api/v1/history" => "history",
             _ => return Err(404),
         };
         if req.method() != Method::GET {
@@ -162,14 +165,15 @@ async fn handle(
                 Err(msg) => reply(
                     match msg {
                         query::INVALID => 400,
-                        query::MISSING => 404,
+                        query::FORBIDDEN => 403,
+                        query::MISSING | query::NO_HISTORY => 404,
                         _ => 503,
                     },
                     json!({"error":msg}),
                 ),
             }
         } else {
-            match mcp::handle(args, query) {
+            match mcp::handle(args, grant.read_history, query) {
                 Some(data) => reply(200, data),
                 None => reply(202, Value::Null),
             }

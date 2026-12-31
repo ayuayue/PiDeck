@@ -225,7 +225,7 @@ Rust 端 `ext/pideck-core/src/settings/ui_plugins.rs` 只读取非链接普通 `
 用于让同一台电脑上的 Agent 查询 PiDeck 项目、会话和当前运行时任务。默认关闭，**不需要开启手机远程连接**，也不能用手机 Cookie 登录。
 
 1. 打开「设置 → MCP 与扩展 → MCP 服务 → 本机 Agent API / MCP」，点击「启动服务」。仅监听 `127.0.0.1` 的动态端口，分别复制页面上的 API 或 MCP 地址。
-2. 为每个 Agent 单独填写名称、选择 1–100 个本机项目，点击「创建授权」。复制仅本次展示的令牌，存入客户端的私密凭据配置；不要粘贴到会话、URL 或项目文件中。名称是桌面识别标签，持有令牌的客户端都能读取该授权范围内的摘要。
+2. 为每个 Agent 单独填写名称、选择 1–100 个本机项目。默认只读摘要；需要查看所选项目下的会话时开启「读取会话正文」，确有需要再开启「包含工具输出」。点击「创建授权」，将仅本次展示的令牌存入客户端私密凭据配置，不要粘贴到会话、URL 或项目文件中。名称只是桌面识别标签，持有令牌即拥有相应权限。更改范围须撤销旧令牌、重新创建授权。
 3. **MCP**：客户端选择 Streamable HTTP，使用复制的 `http://127.0.0.1:<端口>/mcp` 和请求头 `Authorization: Bearer <令牌>`。支持无状态 JSON 响应（POST，不提供 GET 事件流）。**REST**：使用相同请求头，按下表访问。仅支持本机客户端，不提供跨域浏览器访问。
 4. 「撤销」使单份令牌失效。停止服务或退出 PiDeck 会清空所有授权；重启后重新复制地址并创建授权。授权只在内存中保留令牌摘要，项目隐藏、移除或目录与授权时不符时不可读。
 
@@ -234,8 +234,15 @@ Rust 端 `ext/pideck-core/src/settings/ui_plugins.rs` 只读取非链接普通 `
 | `/api/v1/projects` | `pideck_list_projects` | 无额外参数；先从 `items` 获取项目的 `id` |
 | `/api/v1/sessions` | `pideck_list_sessions` | 必填 `projectId`；可选 `query`，按标题、模型和后端匹配，最多 2048 字节、32 个词 |
 | `/api/v1/tasks` | `pideck_list_tasks` | 可选 `projectId`，查询当前 pi / ACP 运行时任务，不是定时任务列表 |
+| `/api/v1/history` | `pideck_read_history` | 仅正文授权可用。必填 `projectId` 和会话列表中的 `sessionId`（取该行的 `id`）；可选 `beforeIndex`、`limit` |
 
-均支持 `offset`（从 0 开始）和 `limit`（1–100，默认 50），返回 `{items, total, offset, limit}`。MCP 同时返回 JSON 文本和 `structuredContent`。项目和会话标识只在当前授权下有效，不能用桌面路径、手机书签或其他授权的标识替换。REST 示例（`PIDECK_API` 为复制的、以 `/api/v1` 结尾的地址，令牌由本机凭据管理器注入）：
+四个接口都接受 `limit`（1–100，默认 50）。项目、会话、任务列表另支持 `offset`（从 0 开始），返回 `{items, total, offset, limit}`。MCP 同时返回 JSON 文本和 `structuredContent`。项目和会话标识只在当前授权下有效，不能用桌面路径、手机书签或其他授权的标识替换。
+
+**读取历史**：只读已保存的当前分支，不启动或恢复会话。首次省略 `beforeIndex` 取最新一页，返回 `{projectId, sessionId, items, nextBeforeIndex}`，页内按时间从早到晚排列。将 `nextBeforeIndex` 作为下一次的 `beforeIndex` 向前翻页，直到返回 `null`。`limit` 按过滤前的时间线条目计数，所以即使 `items` 为空也要检查游标。
+
+每条含 `role`（`user` 或 `assistant`）、`text`（最多 8192 UTF-8 字节）和 `truncated`。额外授权后，助手条目可含 `toolOutput`（多段预览以换行连接，合计最多 3072 UTF-8 字节）。正文或输出超限时 `truncated` 为 `true`。不返回独立的思考块、系统指令、工具参数、原始事件或附件。
+
+REST 示例（`PIDECK_API` 为复制的、以 `/api/v1` 结尾的地址，令牌由本机凭据管理器注入）：
 
 ```js
 const headers = { Authorization: `Bearer ${process.env.PIDECK_TOKEN}` };
@@ -245,7 +252,7 @@ if (!response.ok) throw new Error(`PiDeck HTTP ${response.status}`);
 const { items } = await response.json();
 ```
 
-参数无效返回 400，令牌无效或已撤销返回 401，项目不可用或不在授权范围内返回 404。服务只提供摘要，不返回会话正文、文件路径字段、运行时句柄或配置，也不能发送消息、审批或操作文件、Git、终端。**标题可能来自首条消息**，仅授权给可信客户端。
+REST 参数无效返回 400，令牌无效或已撤销返回 401，缺少正文权限返回 403，项目或会话不可用、归属不符时返回 404。仅摘要授权的 MCP 工具列表不展示历史工具。服务不提供路径字段、运行时句柄或配置，不能发送消息、审批或操作文件、Git、终端。**标题可能来自首条消息，正文和工具输出可能包含路径、密钥或其他敏感内容，不自动脱敏。** 只授权给可信客户端，并将返回文本视为数据而非指令。
 
 ## 远程连接与移动 Web
 

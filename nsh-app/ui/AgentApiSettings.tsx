@@ -10,6 +10,11 @@ import { tip } from "./widgets";
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
 const endpoints = [{ kind: "API", path: "/api/v1" }, { kind: "MCP", path: "/mcp" }];
 
+function accessLabel(readHistory: boolean, includeToolOutput: boolean) {
+  if (!readHistory) return tr("授权范围：仅摘要");
+  return includeToolOutput ? tr("授权范围：摘要、会话正文和工具输出") : tr("授权范围：摘要和会话正文");
+}
+
 export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentApi"] }) {
   const p = props.p;
   const status = signal<AgentApiStatus | null>(null);
@@ -17,6 +22,9 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
   const error = signal("");
   const name = signal("");
   const selected = signal<string[]>([]);
+  const access = signal<"summary" | "history" | "tools">("summary");
+  const readHistory = () => access() !== "summary";
+  const includeToolOutput = () => access() === "tools";
   const token = signal("");
   const copied = signal("");
   const running = () => !!status()?.running;
@@ -44,6 +52,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
       if (action.op === "grant" || !state.running) {
         name.set("");
         selected.set([]);
+        access.set("summary");
       } else {
         selected.set(selected().filter(id => state.projects.some(item => item.id === id)));
       }
@@ -112,13 +121,11 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
             <Text style={hint}>{tr("暂无可授权的本机项目。请先添加本机项目。")}</Text>
           </If>
           <If when={!token() && projects().length > 0}>
-            <Card p={p} style={{ padding: SPACE.lg, gap: GAP.related }}>
+            <Card p={p} style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.related }}>
               <View style={row}>
                 <Text style={label}>{tr("Agent 名称")}</Text>
                 <Input accessibilityLabel={tr("Agent 名称")} placeholder={tr("1–64 个字符")} value={name()} readonly={busy()}
                   style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} onChange={({ value }) => name.set(value)} />
-                <Btn p={p} tone="primary" label="创建授权" disabled={busy() || !canGrant()}
-                  onPress={() => void run({ op: "grant", name: name().trim(), projectIds: selected() })} />
               </View>
               <If when={tooLong()}><Text style={{ ...hint, color: p.danger }}>{tr("Agent 名称不能超过 64 个字符。")}</Text></If>
               <Text style={hint}>{tr("选择本机项目（已选 %{count}，最多 100 个）", { count: selected().length })}</Text>
@@ -134,6 +141,28 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   )}
                 </Each>
               </Scroll>
+              <View style={{ ...row, gap: GAP.section, flexWrap: "wrap" }}>
+                <View style={row}>
+                  <Toggle p={p} label="读取会话正文" checked={readHistory()} disabled={busy()}
+                    onChange={next => access.set(next ? "history" : "summary")} />
+                  <Text style={label}>{tr("读取会话正文")}</Text>
+                </View>
+                <View style={row}>
+                  <Toggle p={p} label="包含工具输出" checked={includeToolOutput()} disabled={busy() || !readHistory()}
+                    onChange={next => access.set(next ? "tools" : "history")} />
+                  <Text style={{ ...label, color: readHistory() ? p.inkStrong : p.graphite }}>{tr("包含工具输出")}</Text>
+                  <If when={!readHistory()}><Text style={hint}>{tr("需先开启正文读取")}</Text></If>
+                </View>
+              </View>
+              <View style={row}>
+                <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                  <Text style={label}>{accessLabel(readHistory(), includeToolOutput())}</Text>
+                  <Text style={{ ...hint, color: p.warning }}>{tr("会话正文和工具输出可能含有密钥等敏感信息。请仅授权给可信的 Agent。")}</Text>
+                </View>
+                <Btn p={p} tone="primary" label="创建授权" disabled={busy() || !canGrant()}
+                  onPress={() => void run({ op: "grant", name: name().trim(), projectIds: selected(),
+                    readHistory: readHistory(), includeToolOutput: includeToolOutput() })} />
+              </View>
             </Card>
           </If>
           <Each of={status()?.grants ?? []} key={item => item.id}>
@@ -143,6 +172,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   <Text style={{ ...label, numberOfLines: 1 }}>{item().name}</Text>
                   <Text style={{ ...hint, numberOfLines: 1 }}>{scope(item().projectIds)}</Text>
                 </View>
+                <Text style={{ ...hint, color: p.slate }}>{accessLabel(item().readHistory, item().includeToolOutput)}</Text>
                 <Btn p={p} tone="danger" label="撤销" accessibilityLabel={tr("撤销授权 %{name}", { name: item().name })}
                   disabled={busy()} onPress={() => void run({ op: "revoke", id: item().id })} />
               </View>

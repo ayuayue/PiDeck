@@ -34,6 +34,8 @@ struct Grant {
     name: String,
     digest: [u8; 32],
     projects: BTreeMap<String, Binding>,
+    read_history: bool,
+    include_tool_output: bool,
 }
 
 impl Grant {
@@ -51,6 +53,16 @@ impl Grant {
         let name = body["name"].as_str().unwrap_or_default().trim();
         if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
             return Err("请输入 1–64 个字符的 Agent 名称".into());
+        }
+        let flag = |key: &str| match body.get(key) {
+            None => Ok(false),
+            Some(Value::Bool(value)) => Ok(*value),
+            _ => Err("授权选项无效"),
+        };
+        let read_history = flag("readHistory")?;
+        let include_tool_output = flag("includeToolOutput")?;
+        if include_tool_output && !read_history {
+            return Err("包含工具输出需要先允许读取会话正文".into());
         }
         let ids = body["projectIds"]
             .as_array()
@@ -82,6 +94,8 @@ impl Grant {
                 name: name.into(),
                 digest: Sha256::digest(token.as_bytes()).into(),
                 projects,
+                read_history,
+                include_tool_output,
             },
             token,
         ))
@@ -215,7 +229,8 @@ impl Manager {
                 .iter()
                 .map(|g| {
                     json!({
-                        "id":g.id,"name":g.name,"projectIds":g.projects.keys().collect::<Vec<_>>()
+                        "id":g.id,"name":g.name,"projectIds":g.projects.keys().collect::<Vec<_>>(),
+                        "readHistory":g.read_history,"includeToolOutput":g.include_tool_output
                     })
                 })
                 .collect(),

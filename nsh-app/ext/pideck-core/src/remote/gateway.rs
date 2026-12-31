@@ -6,9 +6,9 @@ use super::{
     edit, engine, git_write, transfer,
 };
 use crate::{
-    chat, files, git, history,
+    chat, files, git,
     model::SessionView,
-    paths, settings,
+    settings,
     store::{
         ProjectEntry,
         shared_catalog::{Catalog, ReadError, writable},
@@ -299,76 +299,18 @@ fn find(catalog: &Catalog<'_>, p: &ProjectEntry, body: &Value) -> ApiResult<Sess
         .find(|s| s.id == id && s.project_id == p.id)
         .ok_or_else(ApiError::gone)
 }
-fn allowed_session(host: &Host, p: &ProjectEntry, s: &SessionView) -> ApiResult<()> {
-    // Discovered ACP sessions have only a registry entry until the first successful session/load.
-    if s.backend == "acp"
-        && s.archive_path.is_empty()
-        && s.acp_resumable
-        && crate::acp::registry_sessions(&host.state)
-            .iter()
-            .any(|m| m.id == s.id && m.project_id == p.id && m.archive_path.is_empty())
-    {
-        return Ok(());
-    }
-    let archive = !s.archive_path.is_empty();
-    let file = Path::new(if archive {
-        &s.archive_path
-    } else {
-        &s.file_path
-    })
-    .canonicalize()
-    .map_err(|_| ApiError::gone())?;
-    let dirs = if archive {
-        vec![
-            host.root.join("acp-sessions"),
-            crate::acp::archive_dir(&host.state),
-        ]
-    } else {
-        vec![
-            paths::pi_sessions_dir(),
-            Path::new(&p.path).join(".pi/sessions"),
-            host.state.join("imported-sessions"),
-        ]
-    };
-    let ext = if archive { "json" } else { "jsonl" };
-    if file.is_file()
-        && file.extension().is_some_and(|e| e == ext)
-        && dirs
-            .iter()
-            .any(|dir| dir.canonicalize().is_ok_and(|d| file.starts_with(d)))
-    {
-        Ok(())
-    } else {
-        Err(ApiError::gone())
-    }
-}
 fn history_page(
-    host: &Host,
     catalog: &Catalog<'_>,
     p: &ProjectEntry,
     body: &Value,
 ) -> ApiResult<Value> {
     let loaded_at = super::access::now() as f64;
     let s = find(catalog, p, body)?;
-    allowed_session(host, p, &s)?;
-    let archive = !s.archive_path.is_empty();
-    if !archive && s.backend == "acp" && s.acp_resumable {
-        return Ok(json!({"sessionId":s.id,"items":[],"start":0,"hasMore":false,"loadedAt":loaded_at}));
-    }
     let before = body["beforeIndex"].as_u64().map(|v| v as usize);
-    let mut out = history::read_timeline(
-        if archive {
-            &s.archive_path
-        } else {
-            &s.file_path
-        },
-        archive,
-        Some(60),
-        before,
-        None,
-    )
-    .map_err(unavailable)?;
-    out["cwd"] = json!("");
+    let (mut out, _) = catalog.history(&s, 60, before)?;
+    if let Some(cwd) = out.get_mut("cwd") {
+        *cwd = json!("");
+    }
     out["sessionId"] = json!(s.id);
     out["loadedAt"] = json!(loaded_at);
     Ok(out)
@@ -467,7 +409,7 @@ fn open(host: &Host, id: &str, body: &Value, token: &str) -> ApiResult<Value> {
         if !writable(&s) {
             return Err(ApiError(403, "此会话仅支持阅读".into()));
         }
-        allowed_session(host, p, &s)?;
+        catalog.session_path(&s)?;
         request["backend"] = json!(s.backend);
         request["sessionId"] = json!(s.id);
         if s.backend == "acp" {
@@ -614,7 +556,7 @@ pub(super) fn dispatch(
             match op {
                 "sessions" => list(&catalog, p, b, id),
                 "gitInfo" | "gitLog" => git_write::sync(Path::new(&p.path), op, b, || Ok(())),
-                "history" => history_page(host, &catalog, p, b),
+                "history" => history_page(&catalog, p, b),
                 "search" | "download" => transfer::read(Path::new(&p.path), op, b),
                 "git" if rights.git_write => {
                     let mut status = inspect(p, op, b)?;

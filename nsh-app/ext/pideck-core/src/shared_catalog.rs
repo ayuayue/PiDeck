@@ -4,11 +4,16 @@ use super::{
     ProjectEntry, collect_selected_sessions, normalize_path_key, placeholder_title, visible_entries,
 };
 use crate::{
-    acp, chat,
+    acp, chat, history,
     model::{RuntimeTask, SessionView},
+    paths,
     workspace::{self, WorkspaceFile},
 };
-use std::{collections::HashSet, path::Path};
+use serde_json::{Value, json};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug)]
 pub(super) enum ReadError {
@@ -117,6 +122,69 @@ impl<'a> Catalog<'a> {
             });
         }
         Ok(list)
+    }
+
+    // Only an ACP discovery record may exist before the first successful session/load.
+    pub(super) fn session_path(&self, s: &SessionView) -> Result<Option<PathBuf>, ReadError> {
+        let p = self.project(&s.project_id)?;
+        let archive = !s.archive_path.is_empty();
+        if !archive
+            && s.backend == "acp"
+            && s.acp_resumable
+            && acp::registry_sessions(self.state)
+                .iter()
+                .any(|m| m.id == s.id && m.project_id == p.id && m.archive_path.is_empty())
+        {
+            return Ok(None);
+        }
+        let file = Path::new(if archive {
+            &s.archive_path
+        } else {
+            &s.file_path
+        })
+        .canonicalize()
+        .map_err(|_| ReadError::Gone)?;
+        let dirs = if archive {
+            vec![self.root.join("acp-sessions"), acp::archive_dir(self.state)]
+        } else {
+            vec![
+                paths::pi_sessions_dir(),
+                Path::new(&p.path).join(".pi/sessions"),
+                self.state.join("imported-sessions"),
+            ]
+        };
+        let ext = if archive { "json" } else { "jsonl" };
+        if !file.is_file()
+            || !file.extension().is_some_and(|e| e == ext)
+            || !dirs
+                .iter()
+                .any(|dir| dir.canonicalize().is_ok_and(|d| file.starts_with(d)))
+        {
+            return Err(ReadError::Gone);
+        }
+        Ok(Some(file))
+    }
+
+    pub(super) fn history(
+        &self,
+        s: &SessionView,
+        limit: usize,
+        before: Option<usize>,
+    ) -> Result<(Value, Option<history::ArchiveOrigin>), ReadError> {
+        let Some(file) = self.session_path(s)? else {
+            return Ok((
+                json!({"sessionId":s.acp_session_id,"items":[],"start":0,"hasMore":false}),
+                None,
+            ));
+        };
+        history::read_timeline_with_origin(
+            file.to_str().ok_or(ReadError::Gone)?,
+            !s.archive_path.is_empty(),
+            Some(limit),
+            before,
+            None,
+        )
+        .map_err(|_| ReadError::Unavailable)
     }
 
     pub(super) fn tasks(&self) -> Result<Vec<TaskSummary>, ReadError> {

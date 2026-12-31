@@ -1058,13 +1058,13 @@ export interface TerminalPollResponse {
 
 export type AgentApiAction =
   | { op: "status" | "start" | "stop" }
-  | { op: "grant"; name: string; projectIds: string[] }
+  | { op: "grant"; name: string; projectIds: string[]; readHistory?: boolean; includeToolOutput?: boolean }
   | { op: "revoke"; id: string };
 export interface AgentApiStatus {
   running: boolean;
   origin: string;
   projects: { id: string; name: string }[];
-  grants: { id: string; name: string; projectIds: string[] }[];
+  grants: { id: string; name: string; projectIds: string[]; readHistory: boolean; includeToolOutput: boolean }[];
 }
 
 export type PiResourceKind = "mcp" | "extensions" | "skills" | "prompts";
