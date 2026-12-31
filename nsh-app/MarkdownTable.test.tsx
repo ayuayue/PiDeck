@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { TextView, type TextViewTable } from "nsh/base";
 import {
   computeTableLayout,
+  createStreamingDocumentParser,
   MARKDOWN_TABLE_NODE,
   parseManagedDocument,
 } from "./ui/markdownTable";
@@ -44,6 +45,35 @@ test("parseManagedDocument 只接管真实表格和文字链接，普通正文�
   expect(tableBlock).toBeDefined();
   const quote = doc!.blocks.find((b) => b.type === "blockquote");
   expect(quote && quote.type === "blockquote" && quote.children[0]?.type === "custom").toBe(true);
+});
+
+test("流式正文走原生 Markdown，收尾恢复工作台链接，表格仅重解析未闭合部分", () => {
+  const parse = createStreamingDocumentParser();
+  const link = "[变更](https://example.com)";
+  expect(parse(link, true)).toBeNull();
+  expect(parse(link, false)).toEqual(parseManagedDocument(link));
+  const table = `| 项目 | 值 |\n| --- | --- |\n| ${link} | 1 |\n\n`;
+  const prefix = parse(table, true)!;
+  expect(prefix).toEqual(parseManagedDocument(table, { tables: true, streaming: true }));
+  for (const tail of ["后文", "后文\n\n", "后文\n\n| 新表 |\n| --- |\n| 正在", `后文\n\n${table}`]) {
+    const doc = parse(table + tail, true)!;
+    expect(doc).toEqual(parseManagedDocument(table + tail, { tables: true, streaming: true }));
+    expect(doc.blocks[0]).toBe(prefix.blocks[0]);
+  }
+  const replaced = table + "修订第一段";
+  expect(parse(replaced, true)).toEqual(parseManagedDocument(replaced, { tables: true, streaming: true }));
+  expect(parse(table, false)).toEqual(parseManagedDocument(table, { tables: true }));
+  expect(parse(table, true)!.blocks[0]).not.toBe(prefix.blocks[0]);
+});
+
+test("流式表格前文被替换、引用回填和跨段结构与整篇解析一致", () => {
+  const parse = createStreamingDocumentParser();
+  const table = "| 项目 | 值 |\n| --- | --- |\n| [文件][id] | 1 |\n\n";
+  for (const text of [table, table + "[id]: src/main.ts", table.replace("1", "2"),
+    "```md\n" + table, "```md\n" + table + "```\n\n" + table,
+    "- 第一项\n\n  第二段\n\n" + table, table + "[^1]\n\n[^1]: 注释", table + "<details>\n\n正文\n\n</details>"]) {
+    expect(parse(text, true)).toEqual(parseManagedDocument(text, { tables: true, streaming: true }));
+  }
 });
 
 test("链接菜单保留嵌套路径和表格内联代码的复制文本，锚点和图片由 TextView 处理", () => {

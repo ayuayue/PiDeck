@@ -25,7 +25,7 @@ import {
 import { Drawer } from "./Drawer";
 import { Sidebar } from "./Sidebar";
 import type { Palette } from "./theme";
-import { GAP, SPACE, CONTROL, EASE_OUT, FONT_SANS, RADIUS, TYPE } from "./theme";
+import { GAP, LAYOUT, SPACE, CONTROL, EASE_OUT, FONT_SANS, RADIUS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { Dot, Kbd, tip } from "./widgets";
 
@@ -222,8 +222,8 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" 
       {/* 自绘标题栏：系统按钮由 NSH 绘制，TitleBar 自动避让 */}
       <TitleBar
         style={{
-          height: 42,
-          minHeight: 42,
+          height: LAYOUT.titleBarHeight,
+          minHeight: LAYOUT.titleBarHeight,
           flexShrink: 0,
           backgroundColor: p.rail,
           borderBottomWidth: 1,

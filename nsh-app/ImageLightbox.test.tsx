@@ -1,5 +1,25 @@
 import { expect, open, test } from "nsh/test";
 
+test("会话直接点开第二张后，大图随前后翻页、缩略图和方向键切换", async () => {
+  const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  const expectImage = (index: number) => {
+    expect(app.texts()).toContain(`${index} / 2`);
+    expect(app.shows(`label:图片 ${index}`)).toBe(true);
+  };
+  await app.press("label:查看图片 2");
+  expectImage(2);
+  await app.press("label:上一张图片");
+  expectImage(1);
+  await app.press("label:下一张图片");
+  expectImage(2);
+  await app.press("label:切换到第 1 张图片");
+  expectImage(1);
+  await app.keyboard.press("left");
+  expectImage(2);
+  await app.keyboard.press("right");
+  expectImage(1);
+});
+
 for (const dark of [false, true]) {
   test(`图片工具栏避开原生标题栏且每个按钮独立工作（${dark ? "暗色" : "浅色"}）`, async () => {
     const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });

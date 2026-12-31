@@ -51,6 +51,7 @@ import {
   type ProviderPreset,
 } from "./modelPresets";
 import { TokenDancePanel } from "./Commerce";
+import { ProviderNetwork } from "./NetworkSettings";
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
 import { clampLevel, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
@@ -739,7 +740,7 @@ export function ModelSettingsSection(props: {
         apiKey: cur.apiKey,
         apiKeyMode: cur.apiKeyMode,
         headers: headersToRecord(cur.headers),
-      });
+      }, api.network.models);
       fetchedModels.set(result.models);
       fetchEndpoint.set(result.endpoint);
       fetchSuggestedBaseUrl.set(result.suggestedBaseUrl);
@@ -1678,6 +1679,9 @@ export function ModelSettingsSection(props: {
                               void wb.syncModelCatalog({ silent: true });
                               void loadConfig(TOKEN_DANCE.id);
                             }} />}
+                        </If>
+                        <If when={!cur().isNew && cur().originalId === cur().id}>
+                          {() => <ProviderNetwork wb={wb} p={p} provider={cur().originalId} />}
                         </If>
                         {/* 1. 连接与凭据 */}
                         <If when={!tokenDance()}>

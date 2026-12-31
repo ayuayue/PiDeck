@@ -25,7 +25,7 @@ try {
 	console.log(await page.locator(".digits").textContent());
 	await expect(button("Sample session")).toBeVisible();
 	await expect(button("新建会话")).toHaveCount(0);
-	await button("管理电脑").tap();
+	await button("设置").tap();
 	await button("检测连接").tap();
 	const diagnostic = page.getByRole("dialog");
 	await expect(diagnostic).toContainText("局域网 · HTTP 明文");

@@ -1,5 +1,5 @@
 // Local notifications only: no fetch handler, caches, push subscription or session data.
-const messages = new Set(["等待确认", "回复已完成", "回复中断", "已停止生成"]);
+const messages = new Set(["等待回答", "等待确认", "回复已完成", "回复中断", "已停止生成"]);
 self.addEventListener("message", event => {
 	const client = event.source;
 	if (client?.type !== "window" || new URL(client.url).origin !== self.location.origin) return;

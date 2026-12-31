@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Worker, isMainThread, workerData } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
+import { checkNsh } from "./nsh-version.mjs";
 import { buildHotManifest, cmdPublishHot, cmdServe, initSigningKeys, readFeedState, requireRestartCapability } from "./updater.mjs";
 
 const script = fileURLToPath(import.meta.url);
@@ -167,6 +168,8 @@ export function createDevShortcut(exe, desktop = "", previousExe = "") {
 }
 
 async function packageBase() {
+  const nsh = process.env.NSH_BIN || "nsh";
+  checkNsh(nsh);
   const config = prepareApp(true);
   const temp = mkdtempSync(join(home, "base-check-"));
   const outDir = join(temp, "windows");
@@ -176,7 +179,7 @@ async function packageBase() {
       keysDir, feedDir: temp, build: config.build, previousPackages: [], verifyRoot,
     }, app);
     const parts = packageParts(pkg);
-    execFileSync(process.env.NSH_BIN || "nsh", ["package", "--target", "windows", "--out", outDir],
+    execFileSync(nsh, ["package", "--target", "windows", "--out", outDir],
       { cwd: app, stdio: "inherit", env: { ...process.env, PIDECK_NSH_LOCAL_BASE: "1" } });
     const sha256 = await exeHash(exePath(outDir));
     writeFileSync(join(outDir, "base-runtime.json"), `${JSON.stringify({ sha256, parts })}\n`);

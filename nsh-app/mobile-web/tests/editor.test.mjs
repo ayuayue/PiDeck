@@ -98,6 +98,9 @@ test("关闭按钮、遮罩、Esc、返回都先确认丢弃草稿，退出后�
 	await field.fill("草稿");
 	await click("关闭");
 	await expect(button("放弃草稿")).toBeVisible();
+	await click("取消");
+	assert.equal(await page.evaluate(() => window.dispatchEvent(new Event("pideck-back", { cancelable: true }))), false);
+	await expect(button("放弃草稿")).toBeVisible();
 	await shot("discard", 320, 640, "dark");
 	await click("取消");
 	await page.mouse.click(10, 10);

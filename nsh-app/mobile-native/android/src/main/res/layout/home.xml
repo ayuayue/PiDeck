@@ -2,48 +2,39 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:fillViewport="true" android:clipToPadding="false">
     <LinearLayout android:orientation="vertical" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:padding="24dp" android:layout_gravity="center_horizontal">
-        <TextView android:layout_width="wrap_content" android:layout_height="48dp"
-            android:gravity="center_vertical" android:drawableStart="@drawable/icon" android:drawablePadding="12dp"
-            android:text="@string/app_name" android:textSize="18sp" android:textStyle="bold" android:textColor="@color/ink" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp" android:gravity="center_vertical" android:orientation="horizontal">
-            <TextView style="@style/Heading" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_marginTop="0dp" android:textSize="20sp" android:text="@string/connect" android:accessibilityHeading="true" />
-            <Button android:id="@+id/connection_help" style="?android:attr/borderlessButtonStyle"
-                android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp"
-                android:textColor="@color/ink" android:text="@string/connection_help" />
-        </LinearLayout>
-        <TextView style="@style/Hint" android:text="@string/how" />
-        <LinearLayout android:id="@+id/guide" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:visibility="gone">
-            <TextView style="@style/Hint" android:layout_marginTop="12dp" android:text="@string/networks" />
-            <TextView style="@style/Hint" android:layout_marginTop="12dp" android:text="@string/verify" />
-        </LinearLayout>
-        <Button android:id="@+id/scan" style="@style/Action" android:layout_marginTop="16dp"
+        android:layout_height="wrap_content" android:padding="@dimen/page_edge">
+        <TextView style="@style/Heading" android:layout_marginTop="0dp" android:textSize="18sp"
+            android:gravity="center_vertical" android:minHeight="@dimen/touch_target" android:accessibilityHeading="true"
+            android:drawableStart="@drawable/mark" android:drawablePadding="@dimen/gap_related" android:text="@string/app_name" />
+        <TextView android:id="@+id/last_pc" style="@style/Heading" android:text="@string/last_pc" android:visibility="gone" />
+        <Button android:id="@+id/reconnect" style="@style/Action" android:layout_marginTop="@dimen/gap_related"
+            android:textSize="14sp" android:padding="@dimen/gap_group" android:visibility="gone" />
+        <TextView style="@style/Heading" android:text="@string/connect" android:textSize="20sp" />
+        <TextView android:id="@+id/guide" style="@style/Hint" android:layout_marginTop="@dimen/gap_related"
+            android:text="@string/how" android:visibility="gone" />
+        <Button android:id="@+id/scan" style="@style/Action" android:layout_marginTop="@dimen/gap_group"
             android:background="@drawable/primary" android:textColor="@color/paper" android:text="@string/scan" />
-        <TextView style="@style/Heading" android:layout_marginTop="20dp" android:text="@string/address" android:labelFor="@id/address" />
-        <TextView android:id="@+id/manual" style="@style/Hint" android:layout_marginTop="4dp"
+        <TextView style="@style/Hint" android:layout_marginTop="@dimen/gap_related" android:text="@string/verify" />
+        <TextView style="@style/Heading" android:text="@string/address" android:labelFor="@id/address" />
+        <TextView android:id="@+id/manual" style="@style/Hint" android:layout_marginTop="@dimen/gap_tight"
             android:text="@string/manual" android:visibility="gone" />
         <EditText android:id="@+id/address" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:minHeight="50dp" android:inputType="textUri|textNoSuggestions"
+            android:layout_marginTop="@dimen/gap_related" android:minHeight="@dimen/touch_target" android:inputType="textUri|textNoSuggestions"
             android:imeOptions="actionGo|flagNoPersonalizedLearning" android:importantForAutofill="no" android:saveEnabled="false"
             android:singleLine="true" android:textSize="16sp" android:maxLength="320" android:hint="@string/address_hint"
             android:textColor="@color/ink" android:textColorHint="@color/muted" />
         <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textColor="@color/danger" android:accessibilityLiveRegion="polite" android:visibility="gone" />
-        <Button android:id="@+id/retry" style="@style/Action" android:layout_marginTop="12dp"
+        <Button android:id="@+id/retry" style="@style/Action" android:layout_marginTop="@dimen/gap_group"
             android:visibility="gone" android:text="@string/retry" />
-        <Button android:id="@+id/connect" style="@style/Action" android:layout_marginTop="12dp" android:text="@string/connect" />
-        <LinearLayout android:id="@+id/history" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical">
-            <TextView style="@style/Heading" android:text="@string/recent" />
+        <Button android:id="@+id/connect" style="@style/Action" android:layout_marginTop="@dimen/gap_group" android:text="@string/connect" />
+        <Space android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_block" android:orientation="horizontal">
+            <Button android:id="@+id/settings" style="@style/TextAction" android:drawableStart="@drawable/settings"
+                android:drawablePadding="@dimen/gap_related" android:text="@string/settings" />
+            <Button android:id="@+id/connection_help" style="@style/TextAction" android:layout_marginStart="@dimen/gap_related"
+                android:text="@string/connection_help" />
         </LinearLayout>
-        <Switch android:id="@+id/lock" style="@style/Preference" android:layout_marginTop="24dp"
-            android:text="@string/device_lock" />
-        <Switch android:id="@+id/reminders" style="@style/Preference" android:text="@string/reminders" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="@string/reminders_hint" android:textSize="14sp" android:lineSpacingExtra="4dp"
-            android:textColor="@color/muted" />
     </LinearLayout>
 </ScrollView>

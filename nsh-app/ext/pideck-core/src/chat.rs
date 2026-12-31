@@ -1324,6 +1324,10 @@ case "$p" in
     ;;
 esac
 export PI_OFFLINE=1 NO_COLOR=1
+if [ -n "$NODE_USE_ENV_PROXY" ]; then
+    export HTTP_PROXY="${HTTP_PROXY-}" HTTPS_PROXY="${HTTPS_PROXY-}"
+    export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="${ALL_PROXY-}" no_proxy="${NO_PROXY-}"
+fi
 exec "$p" "$@"
 "#;
 
@@ -1592,6 +1596,7 @@ pub(crate) fn locate_pi_for(settings: &crate::settings::SettingsFile) -> Result<
 pub(crate) fn run_package_command(settings: &crate::settings::SettingsFile, root: &Path, verb: &str, source: &str) -> Result<(), String> {
     let cli = resolve_pi(&PiRuntimeConfig::from_settings(settings), false, false)?;
     let mut cmd = build_pi_command(&cli, Some(root), None, &[verb, source], true);
+    crate::network::apply(&mut cmd, "packages", cli.wsl)?;
     cmd.env_remove("PI_OFFLINE").env("PI_CODING_AGENT_DIR", root).env("GIT_TERMINAL_PROMPT", "0");
     let out = run_command_with_timeout(cmd, Duration::from_secs(120))
         .map_err(|_| "无法启动本机 Pi，请检查运行方式和 CLI 路径。")?;
@@ -2909,6 +2914,7 @@ struct SharedState {
     error: Option<String>,
     session_file: Option<String>,
     session_id: Option<String>,
+    task_title: String,
     model: Option<Value>,
     thinking_level: Option<String>,
     retry: Option<Value>,
@@ -2942,6 +2948,7 @@ impl SharedState {
             error: None,
             session_file: None,
             session_id: None,
+            task_title: String::new(),
             model: None,
             thinking_level: None,
             retry: None,
@@ -2976,6 +2983,11 @@ impl SharedState {
                 if self.todos.as_ref() == Some(&event["todos"]) { return; }
                 // 事件只留变更标记，轮询批次最多返回一次最新清单。
                 self.todos = event.as_object_mut().and_then(|obj| obj.remove("todos"));
+            }
+            Some("session_renamed") => {
+                if let Some(name) = event["name"].as_str().filter(|s| !crate::store::placeholder_title(s)) {
+                    self.task_title = name.trim().to_owned();
+                }
             }
             Some("user_message") => {
                 self.has_user_activity = true;
@@ -3107,6 +3119,7 @@ impl SharedState {
 }
 
 struct Engine {
+    network: crate::network::Snapshot,
     state_dir: PathBuf,
     id: u64,
     key: String,
@@ -3124,7 +3137,24 @@ struct Engine {
     commands: Vec<Value>,
 }
 
+pub(crate) fn network_stale(dir: &Path, cfg: &crate::network::Config) -> usize {
+    let engines = runtime_slot().lock().unwrap().runtimes.clone();
+    engines.iter().filter(|e| e.state_dir == dir && e.alive() && e.network.stale(cfg, &e.network_scope())).count()
+}
+
 impl Engine {
+    fn network_scope(&self) -> String {
+        self.shared.lock().unwrap().model.as_ref().and_then(|m| m["provider"].as_str())
+            .map(|id| format!("provider:{id}")).unwrap_or_else(|| "pi".into())
+    }
+
+    fn check_network(&self, scope: &str) -> Result<(), String> {
+        if self.network.stale(&crate::network::load(&self.state_dir)?, scope) {
+            return Err("网络策略已变化，请重启 Agent 后再试".into());
+        }
+        Ok(())
+    }
+
     fn alive(&self) -> bool {
         let mut child = self.child.lock().unwrap();
         matches!(child.try_wait(), Ok(None))
@@ -3272,6 +3302,7 @@ fn spawn_engine(
     settings: &crate::settings::SettingsFile,
     state_dir: &Path,
     desktop: bool,
+    provider: Option<&str>,
 ) -> Result<Engine, String> {
     let cwd_path = Path::new(cwd);
     if !cwd_path.is_dir() {
@@ -3292,6 +3323,8 @@ fn spawn_engine(
         &["--mode", "rpc", "--no-themes", "--offline", "--approve"],
         false,
     );
+    let cfg = crate::network::load(state_dir)?;
+    let network = cfg.launch(&mut cmd, &cfg.pi_scope(provider, session_file), cli.wsl)?;
     let extension = crate::todo::materialize(state_dir)
         .map_err(|e| format!("无法准备 NSH 会话工具：{e}"))?;
     let path = extension.to_string_lossy();
@@ -3396,6 +3429,7 @@ fn spawn_engine(
     }
 
     let engine = Engine {
+        network,
         state_dir: state_dir.to_owned(),
         id: engine_id,
         key,
@@ -3529,6 +3563,7 @@ pub(crate) fn probe_catalog_for(settings: &crate::settings::SettingsFile) -> Res
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
 
+    crate::network::apply(&mut cmd, "models", cli.wsl)?;
     let mut child = cmd.spawn().map_err(|e| format!("无法启动 pi 探测模型：{e}"))?;
     #[cfg(windows)]
     let _job = win_job::JobHandle::for_child(&child);
@@ -3735,11 +3770,6 @@ fn prune_excess(exclude: u64) -> Vec<Arc<Engine>> {
 
 /// 打开（或复用）一个 pi RPC 会话，并把它设为当前激活运行时；
 /// 其他会话的 pi 进程继续在后台运行，不会被关闭。
-#[cfg(test)]
-pub fn open(body: &Value) -> Result<Value, String> {
-    open_with_settings(body, &crate::settings::SettingsFile::default(), &crate::paths::nsh_state_dir())
-}
-
 pub fn open_with_settings(
     body: &Value, settings: &crate::settings::SettingsFile, state_dir: &Path,
 ) -> Result<Value, String> {
@@ -3781,7 +3811,7 @@ pub fn open_with_settings(
         }));
     }
 
-    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings, state_dir, true)?;
+    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings, state_dir, true, body["provider"].as_str())?;
     let (cursor, state) = {
         let shared = engine.shared.lock().unwrap();
         (shared.cursor, shared.to_json())
@@ -4013,6 +4043,7 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
         let data = engine.request(prompt, Duration::from_secs(30))?;
         return Ok(json!({"ok": true, "disposition": data["disposition"]}));
     }
+    engine.check_network(&engine.network_scope())?;
     let prompt_text = prompt.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
     let prompt_images = prompt.get("images").and_then(Value::as_array).map_or(0, Vec::len);
     let (wire, learning) = crate::memory::prepare(&engine.state_dir, &engine.project_id, &prompt_text);
@@ -4042,6 +4073,12 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
     // /todo 等扩展命令就地处理，不会收到 agent_settled。
     if response.as_ref().map_or(true, |data| data["disposition"] == "handled") {
         engine.shared.lock().unwrap().finish_local_prompt();
+    } else {
+        // 只缓存已接受的原始首问摘要，避免记忆注入内容进入标题，也不随 live_turn 结算清空。
+        let mut shared = engine.shared.lock().unwrap();
+        if crate::store::placeholder_title(&shared.task_title) {
+            shared.task_title = crate::store::compact_title(&prompt_text);
+        }
     }
     response.map(|data| json!({ "ok": true, "disposition": data["disposition"] }))
 }
@@ -4087,6 +4124,7 @@ pub fn compact(body: &Value) -> Result<Value, String> {
     if !engine.alive() {
         return Err("pi 进程已退出".to_owned());
     }
+    engine.check_network(&engine.network_scope())?;
     {
         let mut shared = engine.shared.lock().unwrap();
         if shared.streaming {
@@ -4124,6 +4162,7 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
     let Some(engine) = resolve_target(body)? else {
         return Err("还没有打开会话".to_owned());
     };
+    engine.check_network(&format!("provider:{provider}"))?;
     let data = engine.request(json!({ "type": "set_model", "provider": provider, "modelId": model_id }), Duration::from_secs(15))?;
     let model = normalize_model(Some(&data)).or_else(|| Some(json!({ "provider": provider, "id": model_id, "name": model_id, "reasoning": false })));
     let level = read_thinking_level(&engine)?;
@@ -4168,6 +4207,9 @@ pub fn sync(body: &Value) -> Result<Value, String> {
             shared.session_file = Some(file.to_owned());
         }
         if let Some(id) = data.get("sessionId").and_then(Value::as_str) {
+            if shared.session_id.as_deref().is_some_and(|old| old != id) {
+                shared.task_title.clear();
+            }
             shared.session_id = Some(id.to_owned());
         }
         if let Some(model) = normalize_model(data.get("model")) {
@@ -4856,6 +4898,14 @@ rl.on("line", (line) => {
         let _guard = EnvGuard::set("node", &mock_cli.to_string_lossy());
         let _ = close_all();
 
+        let state_dir = tmp.join("state");
+        let open = |request: &Value| open_with_settings(request, &Default::default(), &state_dir);
+        let save_route = |mode: &str| crate::network::dispatch(&state_dir, "save", &json!({"config": {
+            "mode": mode, "active":"p-test", "local":true, "bypass":"",
+            "profiles":[{"id":"p-test", "name":"test", "url":"http://127.0.0.1:7890"}],
+            "rules":{"provider:other":"manual"}
+        }})).unwrap();
+        save_route("direct");
         let a_cwd = cwd_a.to_string_lossy().to_string();
         let b_cwd = cwd_b.to_string_lossy().to_string();
         let file_a = tmp.join("sessions").join("alpha.jsonl").to_string_lossy().to_string();
@@ -4915,6 +4965,8 @@ rl.on("line", (line) => {
             }),
             "missing live assistant chunk-0: {live_msgs:?}"
         );
+        // 改变路由不能中断在途回复，但两个旧进程均需重启。
+        assert_eq!(save_route("manual")["stale"], 2);
         // 从 reopen 返回的光标继续轮询，能实时拿到后续 chunk-1 / chunk-2，直到结算清空 liveMessages。
         let mut cursor_a = reopen_a["cursor"].as_u64().unwrap();
         let mut tail_text = String::new();
@@ -4929,11 +4981,17 @@ rl.on("line", (line) => {
             !polled["state"]["streaming"].as_bool().unwrap_or(true)
         }));
         assert!(tail_text.contains("chunk-2"), "expected live tail chunk-2, got: {tail_text:?}");
+        assert!(send(&json!({"runtimeId": id_a, "message": "stale"})).unwrap_err().contains("重启 Agent"));
+        assert_eq!(save_route("direct")["stale"], 0);
+        assert!(set_model(&json!({"runtimeId": id_a, "provider":"other", "modelId":"model"})).unwrap_err().contains("重启 Agent"));
         let reopen_a_settled = open(&json!({
             "projectId": "p", "cwd": a_cwd, "sessionFile": file_a, "historyLoadedAt": now_ms() + 10_000.0
         }))
         .expect("reopen settled A");
         assert!(reopen_a_settled["liveMessages"].as_array().unwrap().is_empty());
+        let tasks = remote::tasks();
+        let task = tasks.iter().find(|t| t.cwd == a_cwd).unwrap();
+        assert_eq!(task.title, "slow task A");
         let reopen_a_fresh = open(&json!({
             "projectId": "p", "cwd": a_cwd, "sessionFile": file_a, "historyLoadedAt": now_ms() + 1000.0
         }))
@@ -5163,6 +5221,7 @@ rl.on("line", (line) => {
         s.has_user_activity = has_user_activity;
         s.updated_at = updated_at;
         Arc::new(Engine {
+            network: Default::default(),
             state_dir: PathBuf::new(),
             id,
             key: format!("pi:{project_id}:{session_key}:{id}"),

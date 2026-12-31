@@ -326,6 +326,8 @@ export const auxiliaryMessages: Record<string, string> = {
   "未找到可用的私网 IPv4 地址，请检查网络连接。": "No available private IPv4 address found. Check your network connection.",
   "复制地址": "Copy address",
   "已复制地址": "Address copied",
+  "复制配对码": "Copy pairing code",
+  "已复制配对码": "Pairing code copied",
   "复制失败，请重试。": "Copy failed. Please try again.",
   "无法打开浏览器，请访问：": "Could not open the browser. Visit:",
   "配对手机": "Pair phone",

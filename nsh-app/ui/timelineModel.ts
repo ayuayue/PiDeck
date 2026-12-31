@@ -214,7 +214,8 @@ function buildAssistantTurn(
   messages: UiMessage[],
   firstIndex: number,
   lastIndex: number,
-  activeTail = false,
+  activeTail: boolean,
+  previous?: AssistantTurnEntry,
 ): AssistantTurnEntry {
   const first = messages[0];
   const last = messages[messages.length - 1];
@@ -261,8 +262,16 @@ function buildAssistantTurn(
 
     const live = (groupActive && isTail) || runningTool !== null;
     const isPureThinking = toolCount === 0 && thinkingCount > 0;
-    const key = `${renderKey}:pg-${groupSeq}`;
-    groupSeq += 1;
+    const key = `${renderKey}:pg-${groupSeq++}`;
+    const prev = previous?.segments[segments.length];
+    // 同轮正文追加不应唤醒已展开的工具列表。尾组即使块不变，也可能切换为非活动状态。
+    if (prev?.kind === "process-group" && prev.key === key && prev.live === live &&
+        prev.steps.length === steps.length && prev.steps.every((step, i) =>
+          step.block === steps[i].block && step.key === steps[i].key &&
+          step.messageId === steps[i].messageId && step.blockIndex === steps[i].blockIndex)) {
+      segments.push(prev);
+      return;
+    }
     segments.push({
       kind: "process-group",
       key,
@@ -304,13 +313,17 @@ function buildAssistantTurn(
         continue;
       }
       flushGroup(false);
-      segments.push({
+      const prev = previous?.segments[segments.length];
+      const key = `${renderKey}:txt-${segments.length}`;
+      const live = item.messageStreaming && isLast;
+      segments.push(prev?.kind === "text" && prev.key === key && prev.live === live &&
+        prev.block === item.block && prev.messageId === item.messageId && prev.blockIndex === item.blockIndex ? prev : {
         kind: "text",
-        key: `${renderKey}:txt-${segments.length}`,
+        key,
         messageId: item.messageId,
         blockIndex: item.blockIndex,
         block: item.block,
-        live: item.messageStreaming && isLast,
+        live,
       });
     }
   }
@@ -343,16 +356,18 @@ function buildAssistantTurn(
  */
 export function buildTimelineEntries(
   messages: readonly UiMessage[],
-  options?: { activeTurn?: boolean },
+  options?: { activeTurn?: boolean; previous?: readonly TimelineEntry[] },
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
+  const previous = options?.previous;
   let turnIndex = 0;
   let i = 0;
 
   while (i < messages.length) {
     const msg = messages[i];
+    const prev = previous?.[entries.length];
     if (msg.kind === "user") {
-      entries.push({
+      entries.push(prev?.kind === "user" && prev.message === msg && prev.messageIndex === i && prev.turnIndex === turnIndex ? prev : {
         kind: "user",
         id: msg.id,
         renderKey: msg.renderKey ?? msg.id,
@@ -365,7 +380,7 @@ export function buildTimelineEntries(
       continue;
     }
     if (msg.kind === "notice") {
-      entries.push({
+      entries.push(prev?.kind === "notice" && prev.message === msg && prev.messageIndex === i ? prev : {
         kind: "notice",
         id: msg.id,
         renderKey: msg.renderKey ?? msg.id,
@@ -377,13 +392,17 @@ export function buildTimelineEntries(
     }
 
     const start = i;
-    const run: UiMessage[] = [];
-    while (i < messages.length && messages[i].kind === "assistant") {
-      run.push(messages[i]);
-      i += 1;
+    while (i < messages.length && messages[i].kind === "assistant") i += 1;
+    // 增量替换的是消息对象。前后任一版本的尾轮都可能仅因 activeTurn 改变而切换状态。
+    if (prev?.kind === "assistant-turn" && prev.firstIndex === start && prev.lastIndex === i - 1 &&
+        i < messages.length && previous?.[entries.length + 1] &&
+        prev.messages.every((m, index) => m === messages[start + index])) {
+      entries.push(prev);
+    } else {
+      const isActiveTail = Boolean(options?.activeTurn) && i === messages.length;
+      entries.push(buildAssistantTurn(messages.slice(start, i), start, i - 1, isActiveTail,
+        prev?.kind === "assistant-turn" ? prev : undefined));
     }
-    const isActiveTail = Boolean(options?.activeTurn) && i === messages.length;
-    entries.push(buildAssistantTurn(run, start, i - 1, isActiveTail));
   }
 
   return entries;
@@ -395,6 +414,22 @@ function userPreview(message: UiMessage): string {
   const images = message.images?.length ?? message.imageCount ?? 0;
   if (images > 0) return images > 1 ? tr("[图片 ×%{count}]", { count: images }) : tr("[图片]");
   return tr("空消息");
+}
+
+/** 仅用于各轮独立、结果按顺序拼接的计算。末轮的工具和通知可随正文一起变化。 */
+export function createTurnProjection<T extends UiMessage | TimelineEntry, R>(project: (rows: readonly T[]) => R[]) {
+  let history: readonly T[] = [];
+  let result: R[] = [];
+  return (rows: readonly T[]) => {
+    let start = Math.max(0, rows.length - 1);
+    while (start > 0 && rows[start].kind !== "user") start -= 1;
+    // 同 ID 的消息也会被修订；只有整个前缀引用未变才可复用。
+    if (start !== history.length || !history.every((row, i) => row === rows[i])) {
+      history = rows.slice(0, start);
+      result = project(history);
+    }
+    return start === 0 ? project(rows) : result.concat(project(rows.slice(start)));
+  };
 }
 
 /** 提取右侧会话刻度的每一轮次锚点（每个用户发言开启一轮）。 */
@@ -433,6 +468,7 @@ export function extractTurnAnchors(entries: readonly TimelineEntry[]): TurnAncho
 export function sameTurnAnchors(previous: TurnAnchor[], next: TurnAnchor[]): boolean {
   return previous.length === next.length && previous.every((a, i) => {
     const b = next[i];
+    if (a === b) return true;
     return a.id === b.id && a.renderKey === b.renderKey && a.preview === b.preview &&
       a.timestamp === b.timestamp && a.streaming === b.streaming && a.hasError === b.hasError;
   });
@@ -612,6 +648,7 @@ export interface LiveActivityState {
   label: string;
   detail?: string;
   progress?: string;
+  runningToolIds?: string[];
   tone: "info" | "thinking" | "warning" | "neutral";
   /** 运行中的步骤不在时间线最末尾（如被后续正文压住），即使未溢出视口也应在底部提示 */
   hiddenAboveTail?: boolean;
@@ -685,6 +722,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
     return {
       kind: "tool",
       label: info.activeLabel,
+      runningToolIds: runningTools.map(({ block }) => block.id),
       detail,
       progress: progressParts.join(" · ") || undefined,
       tone: "info",

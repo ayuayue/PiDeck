@@ -44,6 +44,70 @@ e2eTest("首条消息前启用电脑操作，逐次审批、查看截图与停�
   await d.waitIncludes("已收到：继续聊天");
 }, { width: 1040, height: 640 });
 
+e2eTest("本轮可读单个窗口，显示自动读取记录并能撤销", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "检查记事本窗口");
+  await d.tap("电脑操作");
+  await d.tap("启用电脑操作");
+  await d.waitIncludes("Ctrl + Alt + Shift + F10");
+  await d.waitIncludes("会话 #");
+  await d.tap("发送消息");
+  await d.tap("本轮可读此窗口");
+  await d.waitIncludes("本轮可读取：记事本");
+  await d.waitText("自动读取");
+  await d.tap("撤销读取");
+  await d.waitNoLabel("撤销读取");
+  await d.tap("停止并关闭");
+  await d.waitLabel("电脑操作");
+  await d.waitNoIncludes("会话 #");
+}, { width: 1040, height: 640 });
+
+e2eTest("勾选同一应用的其他窗口，仅授权选中项并能整体撤销", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "检查记事本窗口");
+  await d.tap("电脑操作");
+  await d.tap("启用电脑操作");
+  await d.tap("发送消息");
+  await d.waitLabel("本轮可读此窗口");
+  await d.tap("同时读取窗口 8 更新日志.txt");
+  await d.waitLabel("本轮可读 2 个窗口");
+  await d.tap("同时读取窗口 9 内部备忘录.txt");
+  await d.waitLabel("本轮可读 3 个窗口");
+  await d.tap("同时读取窗口 9 内部备忘录.txt");
+  await d.tap("切换主题");
+  await d.tap("本轮可读 2 个窗口");
+  await d.waitIncludes("本轮可读取 2 个窗口");
+  await d.waitIncludes("#7 · 发布清单.txt");
+  await d.waitIncludes("#8 · 更新日志.txt");
+  await d.waitNoIncludes("内部备忘录.txt");
+  await d.tap("撤销读取");
+  await d.waitNoIncludes("更新日志.txt");
+  await d.tap("停止并关闭");
+  await d.waitLabel("电脑操作");
+}, { width: 1040, height: 640 });
+
+e2eTest("滚动按窗口和步幅限次授权，显示执行目标并能单独撤销", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await d.app.type("id:composer-input", "向下滚动记事本");
+  await d.tap("电脑操作");
+  await d.tap("启用电脑操作");
+  await d.tap("发送消息");
+  await d.waitIncludes("含本次共 3 次");
+  d.expectIncludes("向下滚动 96 逻辑点");
+  await d.waitNoLabel("本轮可读此窗口");
+  await d.tap("允许滚动 3 次");
+  await d.waitText("正在等待应用响应");
+  d.expectText("记事本 · 发布清单.txt");
+  d.expectIncludes("还可自动执行 1 次");
+  await d.tap("撤销滚动");
+  await d.waitNoLabel("撤销滚动");
+  await d.waitNoIncludes("还可自动执行");
+  await d.tap("停止并关闭");
+}, { width: 1040, height: 640 });
+
 const png = "data:image/png;base64,AAAA";
 const pending = { id: "request", title: "输入文本", detail: "文本", disturb: false };
 
@@ -64,6 +128,10 @@ test("无能力不调用，过期审批不提交，窗口截图按 ID 懒加载�
   await wb.controlComputer({ action: "enable" });
   wb.chat.computer.set(state);
   await wb.controlComputer({ action: "allow", id: "old" });
+  await wb.controlComputer({ action: "allowTree", id: pending.id });
+  await wb.controlComputer({ action: "allowScroll", id: pending.id });
+  await wb.controlComputer({ action: "revokeScroll" });
+  await wb.controlComputer({ action: "revoke" });
   await wb.controlComputer({ action: "preview", id: "old" });
   expect(calls.length).toBe(0);
   await wb.controlComputer({ action: "preview", id: "window" });
@@ -71,7 +139,9 @@ test("无能力不调用，过期审批不提交，窗口截图按 ID 懒加载�
   await wb.controlComputer({ action: "preview", id: "window" });
   expect(calls.length).toBe(1);
   expect(wb.lightbox.images()[0].src).toBe(png);
+  wb.chat.computerSelection.set({ id: pending.id, windows: [8] });
   wb.goHome();
+  expect(wb.chat.computerSelection()).toBe(null);
   expect(wb.chat.computer()).toBe(null);
   expect(wb.lightbox.images().length).toBe(0);
 });

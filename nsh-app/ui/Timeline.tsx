@@ -1,10 +1,13 @@
 import { tr } from "./i18n";
-import { cleanup, computed, effect, Image, linkedSignal, List, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
+import { cleanup, computed, effect, fontScale, Image, linkedSignal, List, pixelRatio, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { ChatImages } from "./ImageStrip";
 import { matchQuickReplies } from "./quickReplies";
 import { quickReplyRules } from "./quickReplyRules";
+import { createActivityClock, formatElapsed } from "./activityClock";
+import { createShareSelection, MessageShareBar, ShareAction } from "./MessageShareBar";
+import { turnCopyText } from "./messageShare";
 import { TaskPanel } from "./TaskPanel";
 import { SessionProgressBar } from "./SessionProgressBar";
 import { deriveSessionProgress, progressEvents } from "./sessionProgress";
@@ -17,6 +20,7 @@ import {
 } from "./fileLinks";
 import {
   computeTableLayout,
+  createStreamingDocumentParser,
   MARKDOWN_TABLE_NODE,
   parseManagedDocument,
 } from "./markdownTable";
@@ -62,8 +66,10 @@ import {
   computeRulerTickVisual,
   computeSendPinSpacer,
   computeTimelinePaddingRight,
+  createTurnProjection,
   deriveLiveActivity,
   estimateFileChipWidth,
+  extractToolFileChanges,
   extractTurnAnchors,
   fitOneRow,
   mergeTurnAnchors,
@@ -78,6 +84,7 @@ import {
   type ProcessGroupSegment,
   type ProcessStep,
   type TextSegment,
+  type TimelineEntry,
   type ToolCategory,
   type TurnAnchor,
   type TurnFileChange,
@@ -139,8 +146,27 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   const expanded = signal(false);
   const showAll = signal(false);
   const output = () => block().result ?? "";
-  const lines = computed(() => output().split(/\r?\n/));
-  const preview = () => showAll() || lines().length <= 12 ? output() : `${lines().slice(0, 12).join("\n")}\n…`;
+  const imageSession = computed(() => expanded() && block().done !== false && !block().isError
+    && block().name === "read" && /(?:^|\n)\[图片\](?:\r?\n|$)/.test(output())
+    ? props.wb.selectedSessionId() : null);
+  const callId = computed(() => block().id);
+  const images = linkedSignal<ChatImage[]>(() => {
+    void imageSession();
+    void callId();
+    return [];
+  });
+  effect(() => {
+    const session = imageSession();
+    const id = callId();
+    if (!session || !id || !props.wb.api.toolImages) return;
+    // 只取会话中实际返回的图片，绝不根据工具输出里的路径重新打开本地文件。
+    void props.wb.api.toolImages(session, id).then((items) => {
+      if (session === imageSession() && id === callId()) images.set(items);
+    }).catch(() => { /* 无可用图片时保留原始工具输出。 */ });
+  });
+  const displayed = computed(() => images().length ? output().replace(/(?:^|\r?\n)\[图片\](?=\r?\n|$)/g, "").trim() : output());
+  const lines = computed(() => displayed().split(/\r?\n/));
+  const preview = () => showAll() || lines().length <= 12 ? displayed() : `${lines().slice(0, 12).join("\n")}\n…`;
   const meta = () => toolMeta(block().name);
   const done = () => block().done ?? true;
   const failed = () => !!block().isError;
@@ -318,18 +344,17 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                   borderRadius: 6,
                   paddingHorizontal: SPACE.sm,
                   paddingVertical: SPACE.xs,
+                  gap: GAP.related,
                 }}
               >
-                <Text
-                  style={{
-                    fontSize: 11.5,
-                    lineHeight: 17,
-                    fontFamily: FONT_MONO,
-                    color: p.slate,
-                  }}
-                >
-                  {output().trim() ? preview() : running() ? tr("等待工具返回…") : tr("（无输出）")}
-                </Text>
+                <If when={!!displayed().trim() || !images().length}>
+                  <Text style={{ fontSize: 11.5, lineHeight: 17, fontFamily: FONT_MONO, color: p.slate }}>
+                    {displayed().trim() ? preview() : running() ? tr("等待工具返回…") : tr("（无输出）")}
+                  </Text>
+                </If>
+                <If when={images().length > 0}>
+                  {() => <ChatImages wb={props.wb} p={p} images={images()} toolPreview onError={() => images.set([])} />}
+                </If>
               </View>
             </View>
           </View>
@@ -344,11 +369,16 @@ function ProcessGroupView(props: {
   wb: Workbench;
   p: Palette;
   segment: () => ProcessGroupSegment;
+  onInspect: () => void;
 }) {
   const p = props.p;
   const seg = props.segment;
   const override = signal<boolean | null>(null);
   const open = () => override() ?? seg().live;
+  const setOpen = (value: boolean) => {
+    props.onInspect();
+    override.set(value);
+  };
   const stepLimit = signal(24);
   const hiddenSteps = () => Math.max(0, seg().steps.length - stepLimit());
   const pureThinking = () => seg().isPureThinking;
@@ -373,9 +403,9 @@ function ProcessGroupView(props: {
         accessible
         accessibilityLabel={pureThinking() ? tr("思考过程") : tr("执行过程 %{summary}", { summary: seg().summary })}
         accessibilityState={{ expanded: open() }}
-        onPress={() => override.set(!open())}
+        onPress={() => setOpen(!open())}
         style={{
-          minHeight: 32,
+          minHeight: CONTROL.md,
           flexDirection: "row",
           alignItems: "center",
           gap: GAP.tight,
@@ -475,7 +505,10 @@ function ProcessGroupView(props: {
                 accessible
                 focusable
                 accessibilityLabel={tr("显示更早的执行步骤")}
-                onPress={() => stepLimit.set(stepLimit() + 24)}
+                onPress={() => {
+                  props.onInspect();
+                  stepLimit.set(stepLimit() + 24);
+                }}
                 style={{ alignItems: "center", paddingVertical: SPACE.xs, borderRadius: RADIUS.control }}
                 hoverStyle={{ backgroundColor: p.ashHover }}
               >
@@ -491,7 +524,7 @@ function ProcessGroupView(props: {
                       wb={props.wb}
                       p={p}
                       block={() => (step() as Extract<ProcessStep, { kind: "tool" }>).block}
-                      onInspect={() => override.set(true)}
+                      onInspect={() => setOpen(true)}
                     />
                   }
                 >
@@ -759,9 +792,11 @@ function MarkdownSegmentView(props: {
   onOpenImage: (image: TextViewImage, rawMarkdown: string) => void;
 }) {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
+  const live = computed(() => props.segment().live);
   const linkify = createStreamingFileLinker();
-  const linked = computed(() => linkify(props.segment().block.text, props.segment().live));
-  const managedDoc = computed(() => parseManagedDocument(linked(), { streaming: props.segment().live, tables: true }));
+  const linked = computed(() => linkify(props.segment().block.text, live()));
+  const parse = createStreamingDocumentParser();
+  const managedDoc = computed(() => parse(linked(), live()));
 
   const renderImage = (image: TextViewImage, context: TextViewImageContext) => (
     <MarkdownImageNode
@@ -792,11 +827,11 @@ function MarkdownSegmentView(props: {
         markdown={managedDoc() ? undefined : linked()}
         document={managedDoc() ?? undefined}
         selectable
-        options={{ streaming: props.segment().live }}
+        options={{ streaming: live() }}
         renderCodeBlock={(block) => <MarkdownCodeBlock wb={props.wb} p={props.p} block={block} />}
         styles={textViewStyles(props.p)}
         streamingCaret={
-          props.segment().live ? (
+          live() ? (
             <View
               style={{
                 width: 7,
@@ -967,16 +1002,34 @@ function turnHasRunningTool(turn: AssistantTurnEntry): boolean {
 }
 
 const FILE_CHIP_GAP = GAP.related;
+const FILE_BAR_LAYOUT = { borderWidth: 1, paddingVertical: SPACE.sm, marginTop: SPACE.xs, gap: GAP.related };
+const FILE_CHIP_LAYOUT = { borderWidth: 1, paddingVertical: SPACE.xs };
+const FILE_LABEL = { fontSize: TYPE.caption, lineHeight: 16, fontFamily: FONT_SANS };
 const DIFF_INITIAL_LINE_CAP = 600;
 
 function openTurnFile(wb: Workbench, entry: TurnFileChange) {
   void wb.openInEditorPane({ path: entry.absolutePath, relativePath: entry.relativePath, label: entry.label });
 }
 
+// 收起态只有标题和一行文件。离屏实测沿用同一行高，不做差异统计或创建文件菜单。
+function MeasureTurnFileChanges(props: { turn: () => AssistantTurnEntry }) {
+  const hasChanges = () => props.turn().messages.some((m) =>
+    m.blocks?.some((b) => b.type === "tool" && extractToolFileChanges(b).length > 0));
+  return (
+    <If when={hasChanges()}>
+      <View style={{ ...FILE_BAR_LAYOUT, opacity: 0 }}>
+        <Text style={FILE_LABEL}>{" "}</Text>
+        <View style={FILE_CHIP_LAYOUT}><Text style={FILE_LABEL}>{" "}</Text></View>
+      </View>
+    </If>
+  );
+}
+
 function TurnFileChangesBar(props: {
   wb: Workbench;
   p: Palette;
   turn: () => AssistantTurnEntry;
+  onInspect: () => void;
 }) {
   const { wb, p } = props;
   const files = computed(() => collectTurnFileChanges(props.turn(), wb.selectedProject()?.path));
@@ -1022,13 +1075,10 @@ function TurnFileChangesBar(props: {
           style={{
             borderRadius: RADIUS.panel,
             borderCurve: "continuous",
-            borderWidth: 1,
+            ...FILE_BAR_LAYOUT,
             borderColor: p.hairline,
             backgroundColor: p.canvasRaised,
             paddingHorizontal: SPACE.md,
-            paddingVertical: SPACE.sm,
-            marginTop: SPACE.xs,
-            gap: GAP.related,
             minWidth: 0,
           }}
         >
@@ -1036,11 +1086,9 @@ function TurnFileChangesBar(props: {
             <Icon icon={FileDiff} size={12.5} style={{ color: p.mist, flexShrink: 0 }} />
             <Text
               style={{
-                fontSize: TYPE.caption,
-                lineHeight: 16,
+                ...FILE_LABEL,
                 fontWeight: 400,
                 color: p.graphite,
-                fontFamily: FONT_SANS,
                 fontVariant: ["tabular-nums"],
               }}
             >
@@ -1156,11 +1204,10 @@ function TurnFileChangesBar(props: {
                       minWidth: 0,
                       maxWidth: 260,
                       flexShrink: files().length === 1 ? 1 : 0,
+                      ...FILE_CHIP_LAYOUT,
                       paddingHorizontal: SPACE.sm,
-                      paddingVertical: SPACE.xs,
                       borderRadius: RADIUS.control,
                       borderCurve: "continuous",
-                      borderWidth: 1,
                       borderColor: p.hairline,
                       backgroundColor: p.paper,
                       ...EASE_OUT,
@@ -1190,11 +1237,9 @@ function TurnFileChangesBar(props: {
                         style={{
                           flexShrink: 1,
                           minWidth: 0,
-                          fontSize: TYPE.caption,
-                          lineHeight: 16,
+                          ...FILE_LABEL,
                           fontWeight: 500,
                           color: p.charcoal,
-                          fontFamily: FONT_SANS,
                           numberOfLines: 1,
                           textOverflow: "ellipsis",
                         }}
@@ -1347,7 +1392,10 @@ function TurnFileChangesBar(props: {
                   accessible
                   accessibilityLabel={tr("展开更多修改的文件，剩余 %{count} 个", { count: hiddenCount() })}
                   tooltip={tip(p, tr("还有 %{count} 个文件，点击展开", { count: hiddenCount() }))}
-                  onPress={() => expandedLimit.set(shown().length + 24)}
+                  onPress={() => {
+                    props.onInspect();
+                    expandedLimit.set(shown().length + 24);
+                  }}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -1741,10 +1789,18 @@ export function TurnFileDiffView(props: {
   );
 }
 
+function canForkTurn(wb: Workbench) {
+  const current = wb.selectedSession();
+  return current?.backend === "pi" && current.source === "pi" && current.provider !== "imported" && !!current.filePath;
+}
+
 function AssistantTurnView(props: {
   wb: Workbench;
   p: Palette;
   turn: () => AssistantTurnEntry;
+  selection: ReturnType<typeof createShareSelection>;
+  actionsReady: () => boolean;
+  onInspect: () => void;
   isLast?: () => boolean;
   readOnly?: boolean;
   activeMatch?: boolean;
@@ -1757,16 +1813,12 @@ function AssistantTurnView(props: {
     turnHasRunningTool(turn()) ||
     (!!props.isLast?.() && (props.wb.chat.streaming() || !!props.wb.chat.retry()));
   const session = () => props.wb.selectedSession();
-  const canFork = () => {
-    const current = session();
-    return (
-      !!current &&
-      current.backend === "pi" &&
-      current.source === "pi" &&
-      current.provider !== "imported" &&
-      !!current.filePath
-    );
-  };
+  // 回复操作栏可换行，逐个留出按钮的位置，确保窄列测得的行高不变。
+  const actionSlot = (render: () => JSX.Element) => (
+    <If when={props.actionsReady()} else={<View style={{ width: SPACE.xl, height: SPACE.xl }} />}>
+      {render}
+    </If>
+  );
   const forkBusy = () => {
     const action = props.wb.sessionAction();
     return !!action && action.sessionId === session()?.id && action.kind === "fork";
@@ -1892,7 +1944,17 @@ function AssistantTurnView(props: {
                   />
                 }
               >
-                {() => <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment} />}
+                {() => (
+                  <If
+                    when={props.actionsReady() || fontScale() !== 1}
+                    else={<View style={{ borderWidth: 1, opacity: 0 }}><View style={{ height: CONTROL.md }} /></View>}
+                  >
+                    {() => (
+                      <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment}
+                        onInspect={props.onInspect} />
+                    )}
+                  </If>
+                )}
               </If>
             )}
           </Each>
@@ -1930,11 +1992,9 @@ function AssistantTurnView(props: {
 
       <If when={!turnInProgress()}>
         {() => (
-          <TurnFileChangesBar
-            wb={props.wb}
-            p={p}
-            turn={turn}
-          />
+          <If when={props.actionsReady()} else={<MeasureTurnFileChanges turn={turn} />}>
+            {() => <TurnFileChangesBar wb={props.wb} p={p} turn={turn} onInspect={props.onInspect} />}
+          </If>
         )}
       </If>
 
@@ -1963,15 +2023,20 @@ function AssistantTurnView(props: {
                 {formatMessageTime(turn().timestamp)}
               </Text>
             </If>
-            <MessageAction
-              p={p}
-              icon={Copy}
-              label={tr("复制回复 %{index}", { index: turn().lastIndex + 1 })}
-              tipText={tr("复制这条回复的正文")}
-              onPress={() => void props.wb.copyText(turnCopyText(turn()), tr("已复制回复"))}
-            />
-            <If when={canFork()}>
-              {() => (
+            {actionSlot(() => (
+              <MessageAction
+                p={p}
+                icon={Copy}
+                label={tr("复制回复 %{index}", { index: turn().lastIndex + 1 })}
+                tipText={tr("复制这条回复的正文")}
+                onPress={() => void props.wb.copyText(turnCopyText(turn()), tr("已复制回复"))}
+              />
+            ))}
+            <If when={turn().segments.some(segment => segment.kind === "text")}>
+              {() => actionSlot(() => <ShareAction p={p} selection={props.selection} entry={turn()} index={turn().lastIndex} />)}
+            </If>
+            <If when={canForkTurn(props.wb)}>
+              {() => actionSlot(() => (
                 <MessageAction
                   p={p}
                   icon={GitBranch}
@@ -1986,7 +2051,7 @@ function AssistantTurnView(props: {
                     if (current) void props.wb.forkSessionAt(current, turn().id);
                   }}
                 />
-              )}
+              ))}
             </If>
           </View>
 
@@ -2085,7 +2150,7 @@ export function formatRetryStatus(retry: ChatRetryState, now = Date.now()): stri
   return tr("连接异常，%{seconds} 秒后重试%{progress}", { seconds, progress });
 }
 
-function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
+function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => ActivityTiming | null }) {
   const p = props.p;
   const now = signal(Date.now());
   const retryActive = computed(() => props.wb.chat.retry() !== null);
@@ -2123,7 +2188,7 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
     <If
       when={retryActive()}
       else={
-        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
           <Spinner p={p} color={p.graphite} size={13} pendingSend />
           <Text
             style={{
@@ -2135,6 +2200,9 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette }) {
           >
             {props.wb.chat.preparing() ? tr("正在启动 Agent，就绪后自动发送…") : tr("正在思考…")}
           </Text>
+          <If when={!!props.timing?.()}>
+            {() => <LiveTimingRow p={p} timing={() => props.timing!()!} />}
+          </If>
         </View>
       }
     >
@@ -2286,15 +2354,6 @@ function formatMessageTime(timestamp?: number): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-function turnCopyText(turn: AssistantTurnEntry): string {
-  return turn.messages
-    .flatMap((msg) => msg.blocks ?? [])
-    .filter((block): block is TextBlock => block.type === "text")
-    .map((block) => block.text.trim())
-    .filter(Boolean)
-    .join("\n\n");
-}
-
 function MessageAction(props: {
   p: Palette;
   icon: any;
@@ -2315,8 +2374,8 @@ function MessageAction(props: {
         if (!props.disabled && !props.busy) props.onPress();
       }}
       style={{
-        width: 24,
-        height: 24,
+        width: SPACE.xl,
+        height: SPACE.xl,
         borderRadius: 6,
         alignItems: "center",
         justifyContent: "center",
@@ -2466,17 +2525,81 @@ function ReeditRequest(props: { wb: Workbench; p: Palette; readOnly?: boolean })
   );
 }
 
+// 有独立滚动位置、异步图片或仍在更新的行不能销毁；过程和文件卡片在首次交互后常驻。
+function canParkRow(entry: TimelineEntry) {
+  const interactive = /!\[|<|\||```|~~~/;
+  if (entry.kind === "user") {
+    const m = entry.message;
+    return !m.images?.length && !m.imageCount && !interactive.test(m.text ?? "");
+  }
+  return entry.kind === "assistant-turn" && !entry.streaming && entry.segments.every(
+    (seg) => !seg.live && (seg.kind === "process-group" || !interactive.test(seg.block.text)),
+  );
+}
+
+type RowSize = { width: number; height: number };
+// 只在当前时间线保留约四个双页窗口，避免用长篇正文作为常驻键。
+const ROW_SIZE_LIMIT = 384;
+const ROW_TEXT_LIMIT = 4096;
+
+// 只复用布局完全由正文和操作栏决定的行；历史重载后对象会换，同一 id 的正文也可能被改写。
+function rowMeasureKey(entry: TimelineEntry, wb: Workbench) {
+  if (entry.kind === "user") {
+    const { text, timestamp } = entry.message;
+    if (text && text.length <= ROW_TEXT_LIMIT) return `u:${timestamp ?? ""}:${text}`;
+  } else if (entry.kind === "assistant-turn" && !entry.errorMessage && entry.segments.length === 1) {
+    const segment = entry.segments[0];
+    if (segment.kind === "text" && !segment.live && segment.block.text.length <= ROW_TEXT_LIMIT) {
+      return `a:${entry.timestamp ?? ""}:${canForkTurn(wb)}:${entry.stopReason === "length"}:${segment.block.text}`;
+    }
+  }
+  return entry;
+}
+
 // 让命中行在布局完成后自行定位，同时登记轮次坐标供右侧会话刻度跳转与高亮。
 function TimelineRow(props: {
+  sizes: Map<string, RowSize>;
+  measureKey: string | TimelineEntry | undefined;
+  columnWidth: number;
   active: boolean;
+  parkable: boolean;
+  band: { top: number; bottom: number } | null;
   anchorId?: string;
   anchorKey?: string;
   onRegisterRef?: (id: string, ref: ViewRef | undefined) => void;
   onRebindAnchor?: (prevId: string, nextId: string, ref: ViewRef | undefined, y: number | undefined) => void;
   onMeasureRow?: (id: string | undefined, key: string | undefined, y: number, height: number) => void;
   onUnmountKey?: (key: string) => void;
-  children?: JSX.Element;
+  children: (actionsReady: () => boolean) => JSX.Element;
 }) {
+  const bounds = signal<{ y: number; width: number; height: number } | null>(null);
+  const measured = linkedSignal<RowSize | undefined>(() => {
+    const sizes = props.sizes;
+    const key = props.measureKey;
+    return typeof key === "string" ? sizes.get(key) : undefined;
+  });
+  const measureBody = (size: RowSize) => {
+    if (size.width <= 0 || size.height <= 0) return;
+    measured.set(size);
+    const key = props.measureKey;
+    if (typeof key !== "string") return;
+    const sizes = props.sizes;
+    sizes.set(key, size);
+    if (sizes.size > ROW_SIZE_LIMIT) sizes.delete(sizes.keys().next().value!);
+  };
+  // 离屏行仍要实测正文；等坐标落在预渲染区内才创建按钮、图标和提示。
+  const actionsReady = computed(() => {
+    if (!props.parkable || props.active) return true;
+    const band = props.band;
+    const rect = bounds();
+    return !!rect && (!band || (rect.y + rect.height >= band.top && rect.y <= band.bottom));
+  });
+  // 历史加载时刻度暂时隐藏，不能沿用空列表的列宽；外层完成布局后按真实行宽复核。
+  const parkedHeight = computed(() => {
+    if (actionsReady()) return 0;
+    const size = measured();
+    return size && size.width === (bounds()?.width ?? props.columnWidth) ? size.height : 0;
+  });
   let row: ViewRef | undefined;
   let lastY: number | undefined;
   let lastAnchorId: string | undefined;
@@ -2510,12 +2633,19 @@ function TimelineRow(props: {
       }}
       onLayout={(e) => {
         lastY = e.bounds.origin.y;
+        bounds.set({ y: lastY, width: e.bounds.size.width, height: e.bounds.size.height });
         if (props.anchorId || props.anchorKey) {
           props.onMeasureRow?.(props.anchorId, props.anchorKey, lastY, e.bounds.size.height);
         }
       }}
     >
-      {props.children}
+      <If when={!parkedHeight()} else={<View style={{ height: parkedHeight() }} />}>
+        {() => (
+          <View onLayout={(e) => measureBody(e.bounds.size)}>
+            {props.children(actionsReady)}
+          </View>
+        )}
+      </If>
     </View>
   );
 }
@@ -2771,7 +2901,7 @@ function TurnRuler(props: {
               onMouseLeave={() => hoverPos.set(null)}
               style={{ alignItems: "flex-end", gap: 0 }}
             >
-              <Each of={ticks()} key={(item) => item.renderKey}>
+              <Each of={ticks()} key="index">
                 {(item, tickIndex) => {
                   const visual = computed(() => {
                     const count = ticks().length;
@@ -2863,6 +2993,32 @@ function HistoryButton(props: { p: Palette; busy: boolean; gap?: HistoryGap; new
   );
 }
 
+type ActivityTiming = { totalStart: number; stepStart: number };
+
+function LiveTimingRow(props: {
+  p: Palette;
+  timing: () => ActivityTiming;
+  progress?: () => string | undefined;
+}) {
+  const { p } = props;
+  const now = signal(Date.now());
+  const tick = setInterval(() => now.set(Date.now()), 1000);
+  cleanup(() => clearInterval(tick));
+  const elapsed = (start: number) => formatElapsed(now() - start);
+  const timeStyle = { fontSize: TYPE.caption, fontFamily: FONT_SANS, fontVariant: TABULAR_NUMS, color: p.slate };
+  return (
+    <View testID="timeline-live-timing" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center",
+      flexShrink: 1, paddingHorizontal: props.progress ? SPACE.lg : 0, paddingVertical: props.progress ? SPACE.xs : 0,
+      columnGap: GAP.group, rowGap: GAP.tight }}>
+      <Text style={timeStyle}>{tr("总计 %{time}", { time: elapsed(props.timing().totalStart) })}</Text>
+      <Text style={{ ...timeStyle, color: p.inkStrong, fontWeight: 500 }}>{tr("当前 %{time}", { time: elapsed(props.timing().stepStart) })}</Text>
+      <If when={!!props.progress?.()}>
+        {() => <Text style={{ ...timeStyle, fontSize: TYPE.micro, color: p.graphite, marginLeft: "auto" }}>{props.progress?.()}</Text>}
+      </If>
+    </View>
+  );
+}
+
 function LiveActivityBar(props: {
   wb: Workbench;
   p: Palette;
@@ -2911,7 +3067,6 @@ function LiveActivityBar(props: {
     return current.label;
   };
   const detailText = () => props.activity().detail ?? "";
-  const progressText = () => props.activity().progress ?? "";
   const isMonoDetail = () => props.activity().kind === "tool" || props.activity().kind === "retry";
   const jumpable = () => !props.following();
 
@@ -3011,22 +3166,6 @@ function LiveActivityBar(props: {
       </View>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
-        <If when={!!progressText()}>
-          {() => (
-            <Text
-              style={{
-                fontSize: TYPE.micro,
-                lineHeight: 15,
-                color: p.graphite,
-                fontFamily: FONT_SANS,
-                fontVariant: TABULAR_NUMS,
-                flexShrink: 0,
-              }}
-            >
-              {progressText()}
-            </Text>
-          )}
-        </If>
         <If when={jumpable()}>
           {() => (
             <View
@@ -3120,6 +3259,7 @@ export function Timeline(props: {
     prevFirstRowKey = firstKey;
     return `${contextEpoch}`;
   });
+  const shareSelection = createShareSelection(contextKey);
   const sendSeqSig = computed(() => wb.chat.lastSend?.()?.seq ?? 0);
   const follow = linkedSignal(() => {
     void contextKey();
@@ -3149,6 +3289,11 @@ export function Timeline(props: {
   const viewportHeight = signal(0);
   const containerHeight = signal(0);
   const viewportWidth = signal(0);
+  const rowSizes = computed(() => {
+    void fontScale();
+    void pixelRatio();
+    return new Map<string, RowSize>();
+  });
   const listTopOffset = signal(30);
   const layoutTick = signal(0);
   const scrollReady = signal(0);
@@ -3218,8 +3363,8 @@ export function Timeline(props: {
     });
   });
 
-  const entries = computed(() =>
-    buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() && !wb.chat.compacting() }),
+  const entries = computed<TimelineEntry[]>((previous) =>
+    buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() && !wb.chat.compacting(), previous }),
   );
   // 正文只挂载相邻两页。上翻后固定起点，避免新增消息挤走正在读的行。
   const pageSize = 48;
@@ -3232,6 +3377,15 @@ export function Timeline(props: {
   const windowStart = computed(() => Math.min(readingStart() ?? lastStart(), lastStart()));
   const hasNewer = () => windowStart() < lastStart();
   const shownEntries = computed(() => entries().slice(windowStart(), windowStart() + pageSize * 2));
+  const longWindow = computed(() => shownEntries().length > pageSize);
+  // 保留六屏正文，视口小幅折返时沿用上次范围，避免在整屏分界反复挂卸同一批行。
+  const renderBand = computed<{ top: number; bottom: number; height: number } | null>((prev) => {
+    const height = viewportHeight();
+    if (!height || !longWindow()) return null;
+    const top = scrollOffset() - listTopOffset() - 2.5 * height;
+    if (prev?.height === height && Math.abs(prev.top - top) < 0.75 * height) return prev;
+    return { top, bottom: top + 6 * height, height };
+  });
   const focusEntry = (index: number) => {
     if (index < 0 || (index >= windowStart() && index < windowStart() + shownEntries().length)) return false;
     readingStart.set(Math.min(lastStart(), Math.max(0, index - pageSize)));
@@ -3251,13 +3405,14 @@ export function Timeline(props: {
     cleanup(() => cancelAnimationFrame(frame));
   });
 
-  // 流式正文变化时只检查已加载的轮次，刻度信息变化后才重建完整目录。
-  const anchors = computed(() => extractTurnAnchors(entries()), { equals: sameTurnAnchors });
+  const readAnchors = createTurnProjection(extractTurnAnchors);
+  const anchors = computed(() => readAnchors(entries()), { equals: sameTurnAnchors });
   const turns = computed(() => mergeTurnAnchors(anchors(), wb.historyTurns()));
   const turnIndex = computed(() => new Map(turns().map((turn) => [turn.id, turn.index])));
   const contentPaddingRight = computed(() =>
     computeTimelinePaddingRight(viewportWidth(), turns().length > 0, wb.plugins.active().layout.contentMax ?? Infinity, LAYOUT.gutter),
   );
+  const columnWidth = computed(() => Math.min(LAYOUT.contentMax, viewportWidth() - LAYOUT.gutter - contentPaddingRight()));
   const liveActivity = computed(() =>
     props.readOnly || wb.chat.compacting()
       ? null
@@ -3271,11 +3426,14 @@ export function Timeline(props: {
         }),
   );
 
+  const clock = createActivityClock();
+  const timing = computed(() => clock(contextKey(), entries(), liveActivity(), wb.chat.retry(), Date.now()), {
+    equals: (a, b) => a?.totalStart === b?.totalStart && a?.stepStart === b?.stepStart,
+  });
+  const showTiming = computed(() => !!timing() && !wb.chat.dialog() && !props.activeMatchId?.());
   const showLiveBar = computed(() => {
-    if (wb.chat.dialog()) return false;
-    const activity = liveActivity();
-    if (!activity) return false;
-    if (props.activeMatchId?.()) return false;
+    if (!showTiming()) return false;
+    const activity = liveActivity()!;
     if (!follow()) return true;
     if (activity.hiddenAboveTail) return true;
     const ch = containerHeight();
@@ -3286,14 +3444,14 @@ export function Timeline(props: {
     return ch > 0 && naturalContentHeight() > ch + 24 && sendSpacerHeight() === 0;
   });
 
-  const progressEventList = computed(() => progressEvents(wb.timeline()), {
+  const readProgress = createTurnProjection(progressEvents);
+  const progressEventList = computed(() => readProgress(wb.timeline()), {
     equals: (a, b) => a.length === b.length && a.every((event, i) => event === b[i]),
   });
   const sessionProgress = computed(() => deriveSessionProgress(progressEventList(), wb.todos()));
   const showSessionProgress = computed(
     () => !wb.chat.dialog() && (sessionProgress().todos.length > 0 || sessionProgress().agents.length > 0),
   );
-  const showStatusDock = computed(() => showLiveBar() || showSessionProgress());
   const statusDockWarning = computed(() => showLiveBar() && liveActivity()?.tone === "warning");
 
   const showPendingThinking = computed(() => {
@@ -3312,6 +3470,11 @@ export function Timeline(props: {
     }
     return true;
   });
+
+  // 等待首块时复用思考行，不额外挤占发送置顶的视口。
+  const inlineTiming = computed(() => showTiming() && !showLiveBar() && !hasNewer() && showPendingThinking() && !wb.chat.retry());
+  const dockTiming = computed(() => showTiming() && !inlineTiming());
+  const showStatusDock = computed(() => dockTiming() || showSessionProgress());
 
   const activeTurnIndex = computed(() => {
     void layoutTick();
@@ -3370,7 +3533,7 @@ export function Timeline(props: {
       clearShortPinCheck();
     }
 
-    void wb.timeline();
+    // 同行续写不改变滚动目标；换行、增删消息由下方的内容高度和布局信号驱动。
     void wb.chat.retry();
     void wb.chat.sending();
     void wb.chat.streaming();
@@ -3793,9 +3956,20 @@ export function Timeline(props: {
                       if (current.kind === "assistant-turn") return current.ids.includes(active);
                       return current.id === active;
                     };
+                    const inspected = signal(false);
+                    const eligible = computed(() => canParkRow(entry()));
+                    const parkable = computed(() => longWindow() && !inspected() && eligible() &&
+                      entry().renderKey !== pinnedSend()?.key &&
+                      !(entry().kind === "assistant-turn" && entryIndex() === shownEntries().length - 1));
+                    const measureKey = computed(() => parkable() && !isMatch() ? rowMeasureKey(entry(), wb) : undefined);
                     return (
                       <TimelineRow
                         active={isMatch()}
+                        band={renderBand()}
+                        parkable={parkable()}
+                        columnWidth={columnWidth()}
+                        sizes={rowSizes()}
+                        measureKey={measureKey()}
                         anchorId={entry().id}
                         anchorKey={entry().kind === "user" ? entry().renderKey : undefined}
                         onRegisterRef={registerRowRef}
@@ -3803,7 +3977,7 @@ export function Timeline(props: {
                         onMeasureRow={recordRowLayout}
                         onUnmountKey={unregisterRowKey}
                       >
-                        <If
+                        {(actionsReady) => <If
                           when={entry().kind !== "notice"}
                           else={
                             <If when={!!notice().historyGap} else={<NoticeRow p={p} message={notice} />}>
@@ -3821,6 +3995,9 @@ export function Timeline(props: {
                                 wb={wb}
                                 p={p}
                                 turn={() => entry() as AssistantTurnEntry}
+                                selection={shareSelection}
+                                actionsReady={actionsReady}
+                                onInspect={() => inspected.set(true)}
                                 isLast={() => !hasNewer() && entryIndex() === shownEntries().length - 1}
                                 readOnly={props.readOnly}
                                 activeMatch={isMatch()}
@@ -3903,7 +4080,7 @@ export function Timeline(props: {
                                       />
                                     </If>
                                   </View>
-                                  <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, marginRight: -SPACE.xs }}>
+                                  <View style={{ flexDirection: "row", minHeight: SPACE.xl, alignItems: "center", gap: GAP.tight, marginRight: -SPACE.xs }}>
                                     <If when={!!formatMessageTime(message().timestamp)}>
                                       <Text
                                         style={{
@@ -3917,7 +4094,7 @@ export function Timeline(props: {
                                         {formatMessageTime(message().timestamp)}
                                       </Text>
                                     </If>
-                                    <If when={!!message().text}>
+                                    <If when={actionsReady() && !!message().text}>
                                       {() => (
                                         <MessageAction
                                           p={p}
@@ -3928,12 +4105,15 @@ export function Timeline(props: {
                                         />
                                       )}
                                     </If>
+                                    <If when={actionsReady()}>
+                                      {() => <ShareAction p={p} selection={shareSelection} entry={userEntry()} index={userEntry().messageIndex} />}
+                                    </If>
                                   </View>
                                 </View>
                               );
                             }}
                           </If>
-                        </If>
+                        </If>}
                       </TimelineRow>
                     );
                   }}
@@ -3945,7 +4125,7 @@ export function Timeline(props: {
               {() => <HistoryButton p={p} newer busy={false} onPress={() => shiftWindow(1)} />}
             </If>
             <If when={!hasNewer() && showPendingThinking()}>
-              {() => <PendingThinkingRow wb={wb} p={p} />}
+              {() => <PendingThinkingRow wb={wb} p={p} timing={() => inlineTiming() ? timing() : null} />}
             </If>
 
             <If when={!hasNewer()}>
@@ -4034,7 +4214,10 @@ export function Timeline(props: {
                   />
                 )}
               </If>
-              <If when={showLiveBar() && showSessionProgress()}>
+              <If when={dockTiming()}>
+                {() => <LiveTimingRow p={p} timing={() => timing()!} progress={() => liveActivity()?.progress} />}
+              </If>
+              <If when={dockTiming() && showSessionProgress()}>
                 {() => <View style={{ height: 1, backgroundColor: p.hairline }} />}
               </If>
               <If when={showSessionProgress()}>
@@ -4043,6 +4226,9 @@ export function Timeline(props: {
             </View>
           </View>
         )}
+      </If>
+      <If when={shareSelection.keys().size > 0}>
+        {() => <MessageShareBar p={p} wb={wb} selection={shareSelection} entries={entries} />}
       </If>
       <TaskPanel wb={wb} p={p} />
     </View>

@@ -24,6 +24,8 @@ android {
 }
 
 dependencies {
+    // CaptureManager calls ContextCompat and ActivityCompat when opening the camera.
+    implementation 'androidx.core:core:1.13.0'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     implementation 'com.google.zxing:core:3.5.3'
     testImplementation 'junit:junit:4.13.2'

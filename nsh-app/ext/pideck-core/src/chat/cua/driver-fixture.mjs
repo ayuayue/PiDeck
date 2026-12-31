@@ -23,7 +23,16 @@ for await (const chunk of process.stdin) {
     buffer = buffer.subarray(end);
     appendFileSync('commands.txt', command.do + '\n');
     if (command.do === 'apps') {
-      frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', windows: [{ window: 7, title: 'Example' }] }] });
+      frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', windows: [
+        { window: 7, title: 'Example' }, { window: 8, title: 'Notes' }, { window: 9, title: 'Other' },
+      ] }] });
+    } else if (command.do === 'scroll') {
+      assert.deepEqual(command, { do: 'scroll', app: '999999999', window: 7, dy: 96 });
+      frame(3, id, { did: 'scrolled', element: { value: 'Private scroll content' } });
+    } else if (command.do === 'tree') {
+      assert.ok([7, 8].includes(command.window));
+      assert.deepEqual(command, { do: 'tree', app: '999999999', window: command.window });
+      frame(3, id, { elements: [{ role: 'TextField', ref: 'e1', value: 'Private sample' }] });
     } else {
       assert.deepEqual(command, { do: 'screenshot', app: '999999999', window: 7, size: 960 });
       frame(5, id, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));

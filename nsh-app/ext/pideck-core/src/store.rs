@@ -290,7 +290,7 @@ pub(crate) fn compact_title(text: &str) -> String {
     out
 }
 
-fn placeholder_title(title: &str) -> bool {
+pub(crate) fn placeholder_title(title: &str) -> bool {
     matches!(title.trim(), "" | "新会话" | "新 ACP 会话" | "未命名会话")
 }
 
@@ -1149,6 +1149,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         serde_json::from_str(body).map_err(|e| format!("请求体不是合法 JSON: {e}"))?
     };
 
+    if let Some(action) = route.strip_prefix("network.") {
+        return crate::network::dispatch(state_dir, action, &payload).map(|v| v.to_string());
+    }
     if let Some(action) = route.strip_prefix("commerce.") {
         return crate::commerce::dispatch(action, &payload, &pi_agent_dir(), state_dir).map(|v| v.to_string());
     }
@@ -1506,15 +1509,21 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "sessions.messageImages" => {
             let session_id = payload["sessionId"].as_str().unwrap_or_default();
-            let message_id = payload["messageId"].as_str().unwrap_or_default();
+            let target = match payload["toolCallId"].as_str() {
+                Some(id) => history::ImageTarget::Tool(id),
+                None => history::ImageTarget::User(payload["messageId"].as_str().unwrap_or_default()),
+            };
             let session = find_session_any(root, state_dir, session_id)?;
             if session.backend == "acp" && !session.archive_path.trim().is_empty() {
+                let history::ImageTarget::User(message_id) = target else {
+                    return Err("ACP 归档仅支持查看用户消息图片".into());
+                };
                 return Ok(Value::Array(history::read_acp_message_images(&session.archive_path, message_id)?).to_string());
             }
             if session.backend != "pi" || session.file_path.trim().is_empty() {
                 return Err("仅支持查看本地 pi 或 ACP 会话图片".into());
             }
-            Ok(Value::Array(history::read_message_images(&session.file_path, message_id)?).to_string())
+            Ok(Value::Array(history::read_message_images(&session.file_path, target)?).to_string())
         }
         "sessions.history" => {
             let limit = payload.get("limit").and_then(Value::as_u64).map(|n| n as usize);

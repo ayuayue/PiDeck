@@ -1,4 +1,72 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
+import { orderedAcpTools } from "./ui/acpToolOrder";
+import { shareMessages, shareText, wrapShareLine } from "./ui/messageShare";
+import { buildTimelineEntries } from "./ui/timelineModel";
+
+// 多次操作可叠放通知；断言反馈后再关闭，避免挡住右上角的下一次点击。
+async function dismissNotifications(app: App) {
+  while (app.shows("label:关闭通知")) {
+    await app.press("label:关闭通知 >> nth=0");
+  }
+}
+
+test("多条分享保留对话顺序和正文，附件仅标数量，图片换行不截断 Unicode 码点", () => {
+  const entries = buildTimelineEntries([
+    { id: "u", kind: "user", imageCount: 2 },
+    { id: "a", kind: "assistant", blocks: [
+      { type: "thinking", text: "内部推理" },
+      { type: "tool", id: "t", name: "read", result: "本机内容", done: true },
+      { type: "text", text: "**结论**" },
+    ] },
+    { id: "n", kind: "notice", text: "系统通知" },
+  ]);
+  const selected = shareMessages(entries, new Set(entries.map(entry => entry.renderKey).reverse()));
+  expect(shareText(selected, true)).toBe("## 我\n\n[图片 ×2]\n\n## 助手\n\n**结论**");
+  expect(wrapShareLine("甲🚀乙", part => part.length <= 2)).toEqual(["甲", "🚀", "乙"]);
+  expect(wrapShareLine("", () => true)).toEqual([""]);
+});
+
+test("消息分享支持单选、逆序多选、取消和切换会话，纯文本不包含 Markdown 标记或工具输出", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1440, height: 900, platform: "windows" });
+  await app.waitFor("label:会话 重构 PiDeck");
+  await app.press("label:会话 重构 PiDeck");
+  await app.waitFor("label:分享消息 2");
+  await app.press("label:分享消息 2");
+  expect(app.shows("已选 1 条")).toBe(true);
+  expect(app.shows("label:生成分享图片")).toBe(true);
+  await app.press("label:复制Markdown");
+  await app.waitFor("label:分享消息 2");
+  expect(app.clipboard()).toContain("已读取 `ui/AppShell.tsx`");
+  expect(app.clipboard()).not.toContain("## 助手");
+  await app.press("label:分享消息 2");
+  await app.press("label:加入分享 1");
+  expect(app.shows("已选 2 条")).toBe(true);
+  await app.press("label:复制纯文本");
+  await app.waitFor("label:分享消息 2");
+  expect(app.clipboard()).toContain("我：\n继续重构 PiDeck 的 NSH 外壳，先把会话视图补齐。\n\n助手：\n已读取 ui/AppShell.tsx");
+  expect(app.clipboard()).not.toContain("nsh check");
+  expect(app.clipboard()).not.toContain("`");
+  await app.press("label:分享消息 1");
+  await app.press("label:加入分享 2");
+  await app.press("label:取消选择 1");
+  expect(app.shows("已选 1 条")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("label:取消分享")).toBe(false);
+  await app.press("label:分享消息 2");
+  await app.press("label:会话 修复登录");
+  await app.waitUntil(() => !app.shows("label:生成分享图片"));
+});
+
+test("自动发现的 ACP 工具首次保存后仍在原位，不改变手动工具或默认回退顺序", () => {
+  const presets = [{ id: "claude-agent" }, { id: "gemini" }];
+  const claude = { id: "local-acp-claude-agent" };
+  const gemini = { id: "local-acp-gemini" };
+  const manual = [{ id: "custom-2" }, { id: "custom-1" }];
+  const before = [...manual, claude, gemini];
+  const refreshed = [...manual, gemini, claude];
+  expect(orderedAcpTools(refreshed, presets)).toEqual(before);
+  expect(refreshed[2]).toBe(gemini);
+});
 
 test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows", colorScheme: "light" });
@@ -18,17 +86,28 @@ test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", a
   expect(app.texts()).toContain("默认工具");
   await app.press("label:权限 默认");
   await app.waitUntil(() => app.shows("id:acp-permission-ask-selected"));
+  expect(app.texts()).toContain("Claude Agent 的审批策略已改为「默认」");
+  expect(app.texts()).toContain("已保存");
   await app.press("label:权限 接受编辑");
   await app.waitUntil(() => app.shows("id:acp-permission-accept-edits-selected"));
   await app.press("label:权限 自动");
   await app.waitUntil(() => app.shows("id:acp-permission-auto-selected"));
   await app.press("label:权限 只读");
   await app.waitUntil(() => app.shows("id:acp-permission-read-only-selected"));
+  expect(app.texts()).toContain("Claude Agent 的审批策略已改为「只读」");
   await app.press("label:编辑");
   await app.press("label:权限 跳过审批");
   await app.waitUntil(() => app.shows("id:acp-permission-bypass-selected"));
   await app.press("label:保存");
   await app.waitUntil(() => app.texts().includes("已保存工具配置"));
+  await app.press("ACP 预设库");
+  await app.press("label:添加");
+  await app.waitUntil(() => app.texts().includes("已添加 · 2"));
+  await app.press("已添加的 ACP 工具");
+  await app.press("label:权限 默认 >> nth=1");
+  await app.waitUntil(() => app.texts().includes("Gemini CLI 的审批策略已改为「默认」"));
+  expect(app.shows("id:acp-permission-ask-selected")).toBe(true);
+  expect(app.shows("id:acp-permission-bypass-selected")).toBe(true);
   await app.press("ACP 预设库");
   await app.press("已添加的 ACP 工具");
   await app.waitUntil(() => app.shows("id:acp-permission-bypass-selected"));
@@ -54,6 +133,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("label:保存标题");
   await app.waitUntil(() => !app.shows("label:保存标题"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().includes("NSH 外壳改版"), { timeout: 4000 });
+  await dismissNotifications(app);
 
   await app.press("label:更多会话操作");
   await app.press("归档会话");
@@ -63,6 +143,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.waitUntil(() => app.shows("label:恢复已归档会话 NSH 外壳改版"), { timeout: 4000 });
   await app.press("label:恢复已归档会话 NSH 外壳改版");
   await app.waitUntil(() => !app.shows("label:恢复已归档会话 NSH 外壳改版"), { timeout: 4000 });
+  await dismissNotifications(app);
 
   await app.press("label:打开会话 NSH 外壳改版");
   await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
@@ -130,6 +211,7 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   // 关闭设置，打开 Git 面板：切换分支 → 两步确认丢弃单个文件 → 全部暂存 → 提交 → 干净
   await app.press("关闭设置");
   await app.waitUntil(() => !app.shows("label:关闭设置"));
+  await dismissNotifications(app);
   await app.press("Git");
   await app.waitUntil(() => app.texts().includes("全部暂存"), { timeout: 4000 });
 
@@ -138,16 +220,19 @@ test("settings, imports, permissions and git flows work end to end", async () =>
   await app.press("label:切换到分支 main");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已切换到分支 main")), { timeout: 4000 });
   await app.waitUntil(() => !app.shows("label:切换到分支 main"));
+  await dismissNotifications(app);
 
   await app.press("label:切换分支");
   await app.waitUntil(() => app.shows("label:切换到分支 nsh"), { timeout: 4000 });
   await app.press("label:切换到分支 nsh");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已切换到分支 nsh")), { timeout: 4000 });
+  await dismissNotifications(app);
 
   await app.press("label:丢弃 ui/AppShell.tsx");
   await app.waitUntil(() => app.shows("label:确认丢弃"), { timeout: 4000 });
   await app.press("label:确认丢弃");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已丢弃工作区改动")), { timeout: 4000 });
+  await dismissNotifications(app);
 
   await app.waitUntil(() => app.texts().includes("全部暂存"), { timeout: 4000 });
   await app.press("全部暂存");
@@ -231,6 +316,7 @@ test("git branch creation and discard all changes work end to end", async () => 
   await app.waitUntil(() => app.texts().some((text) => text.includes("已创建并切换到分支 feature/demo")), { timeout: 4000 });
   await app.waitUntil(() => !app.shows("label:创建并切换分支"), { timeout: 4000 });
   await app.waitUntil(() => app.texts().includes("feature/demo"), { timeout: 4000 });
+  await dismissNotifications(app);
 
   // 全部丢弃：两步确认 → 清空暂存与工作区并删除未跟踪文件
   await app.press("label:全部丢弃");
@@ -388,6 +474,7 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await menuClosed();
   await app.waitUntil(() => app.texts().some((text) => text.includes("已复制会话：重构 PiDeck 副本")), { timeout: 4000 });
   await app.waitUntil(() => app.shows("label:会话 重构 PiDeck 副本"), { timeout: 4000 });
+  await dismissNotifications(app);
   await app.press("label:会话 重构 PiDeck 副本");
   await app.waitUntil(() => app.shows("label:更多会话操作"), { timeout: 4000 });
   await app.press("label:更多会话操作");
@@ -413,6 +500,7 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await app.waitUntil(() => app.texts().includes("已复制回复"), { timeout: 4000 });
   expect(app.clipboard()).toContain("已读取 `ui/AppShell.tsx`，三栏结构确认完毕。");
   expect(app.clipboard()).not.toContain("nsh check");
+  await dismissNotifications(app);
 
   // 会话内搜索：Ctrl+F 打开，统计命中并在匹配消息间循环切换
   await app.keyboard.press("mod+f");
@@ -438,7 +526,7 @@ test("session context menu supports pin, rename, copy path, archive, stop, close
   await app.waitUntil(() => app.texts().some((text) => text.includes("已从此处分叉：重构 PiDeck · 分叉")), { timeout: 4000 });
   await app.waitUntil(() => app.shows("label:会话 重构 PiDeck · 分叉"), { timeout: 4000 });
   await app.waitUntil(
-    () => app.texts().some((text) => text.includes("已读取 ui/AppShell.tsx，三栏结构确认完毕。")),
+    () => app.texts("id:timeline-column").some((text) => text.includes("已读取 ui/AppShell.tsx，三栏结构确认完毕。")),
     { timeout: 4000 },
   );
   expect(app.texts()).toContain("重构 PiDeck · 分叉");
@@ -541,10 +629,12 @@ test("terminal drawer runs commands, manages tabs, and file watcher refreshes ch
   await app.paste("label:终端命令输入", { text: "" });
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().some((text) => text.includes("已退出，请重启终端")), { timeout: 4000 });
+  await dismissNotifications(app);
 
   // 重启终端：清空旧输出并可继续执行
   await app.press("label:重启终端");
   await app.waitUntil(() => app.shows("label:停止终端进程"), { timeout: 4000 });
+  await dismissNotifications(app);
   expect(app.texts().some((text) => text.includes("PiDeck Terminal Fixture 1.0"))).toBe(false);
   await app.paste("label:终端命令输入", { text: "version" });
   await app.keyboard.press("enter");

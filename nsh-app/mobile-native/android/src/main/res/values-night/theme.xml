@@ -11,4 +11,6 @@
     <color name="muted">#bcbcbc</color>
     <color name="ash">#282828</color>
     <color name="danger">#ffaaa1</color>
+    <color name="mark_d">#FAF8F2</color>
+    <color name="mark_p">#FF7445</color>
 </resources>

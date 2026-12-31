@@ -90,6 +90,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.resolve.outputs.version }}
+      nsh_version: ${{ steps.resolve.outputs.nsh_version }}
       tag: ${{ steps.resolve.outputs.tag }}
       ref: ${{ steps.resolve.outputs.ref }}
       target_commitish: ${{ steps.resolve.outputs.target_commitish }}
@@ -178,7 +179,9 @@ jobs:
             process.stdout.write(JSON.stringify(entries));
           ')"
 
+          NSH_VERSION=$(node nsh-app/scripts/nsh-version.mjs)
           {
+            echo "nsh_version=$NSH_VERSION"
             echo "version=$VERSION"
             echo "tag=$TAG"
             echo "ref=$REF"
@@ -222,7 +225,7 @@ jobs:
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: "v0.12.0"
+          version: ${{ needs.meta.outputs.nsh_version }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -336,7 +339,7 @@ jobs:
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: "v0.12.0"
+          version: ${{ needs.meta.outputs.nsh_version }}
 
       - name: Setup Node
         uses: actions/setup-node@v4

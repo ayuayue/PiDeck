@@ -56,7 +56,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	const latest = action("up", "回到最新", () => { log.finder.close(false); bottom(); });
 	latest.classList.add("latest-message");
 	latest.hidden = true;
-	const header = el("header", "bar chat-head", action("back", "返回会话", () => { tools.reset(); log.finder.close(false); back(); }),
+	function goBack() { tools.reset(); log.finder.close(false); back(); }
+	const header = el("header", "bar chat-head", action("back", "返回会话", goBack),
 		button("切换对话", switchChat, "grow", el("span", "grow", title, subtitle), icon("chevrons")), latest, log.finder.toggle,
 		action("git", "Git 变更", () => files(project, "git")), action("folder", "项目文件", () => files(project)));
 	function reuse(value) {
@@ -122,7 +123,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	const permissions = new Map();
 	let paused = false, opening = false, offline = false, sending = false, stopping = false, busy = false;
 	let picked = [], request, retry, chosenLevel, lastPrompt;
-	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false;
+	let failures = 0, retryOpen = false, uncertainPrompt, pendingSend = false, slow = false;
+	let missedSettlement;
 	// Only read layout on scroll or resize. An idle poll must not measure the entire thread.
 	let following = true;
 	function bottom() {
@@ -183,17 +185,25 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		return typeof m.rate.rate === "number" ? `${m.rate.rate}×` : "";
 	}
 	function modelsPanel() {
-		const list = el("div", "scroll rows");
+		const list = el("div", "scroll rows model-options");
+		const ordered = [...models].sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite));
 		function filter(query) {
 			list.replaceChildren();
-			for (const m of models) {
+			for (const m of ordered) {
 				const rate = modelRate(m);
 				if (!`${m.provider} ${m.name} ${m.id} ${m.description || ""} ${rate}`.toLowerCase().includes(query.toLowerCase())) continue;
 				const active = m.id === state.model?.id && m.provider === state.model.provider;
-				list.append(button(m.name || m.id, () => {
+				const detail = [m.provider, rate].filter(Boolean).join(" · ");
+				const name = m.name || m.id;
+				const id = name !== m.id ? m.id : "";
+				const label = [m.favorite && "已收藏", name, detail, id].filter(Boolean).join(" · ");
+				const choice = button(label, () => {
 					close();
 					command("model", { provider: m.provider, modelId: m.id }, result => { state.model = result.state?.model || m; });
-				}, "row wide", clip(m.name || m.id), el("span", "meta", [m.provider, rate].filter(Boolean).join(" · ")), active ? icon("check") : null));
+				}, "row wide", el("span", "stack tight grow", el("span", "row", m.favorite ? icon("star") : null, el("span", "grow", name)),
+					detail && el("span", "meta", detail), id && el("span", "meta model-id", id)), active ? icon("check") : null);
+				choice.setAttribute("aria-pressed", String(active));
+				list.append(choice);
 			}
 			if (!list.childElementCount) list.append(el("p", "empty", "没有匹配模型"));
 		}
@@ -222,6 +232,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const key = task ? `task:${task.id}` : permission ? `permission:${permission.id}` : "";
 		if (prompt.key !== key) {
 			prompt.key = key;
+			prompt.status = task?.kind === "ask" ? "等待回答" : key ? "等待确认" : "";
 			prompt.replaceChildren();
 			if (task) prompt.append(promptCard(task, answer => command("answer", { id: task.id, answer }, () => { answered = task.id; })));
 			else if (permission) {
@@ -243,7 +254,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	function update() {
 		approval();
 		const running = !!(state.streaming || sending || permissions.size || retry);
-		const locked = busy || !handle || offline || running || readOnly;
+		const locked = busy || pendingSend || !handle || offline || running || readOnly;
 		empty.hidden = opening || !!log.feed.childElementCount || !handle && !readOnly;
 		subtitle.textContent = display(`${project.name} · ${backend === "acp" ? "ACP" : backend}`);
 		modelLabel.textContent = display(state.model?.name || state.model?.id || "默认模型");
@@ -252,7 +263,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		thinking.disabled = locked || backend === "pi" && state.model?.reasoning === false;
 		text.disabled = readOnly || busy && !running;
 		tools.disable(text.disabled || composer.classList.contains("waiting"));
-		tools.suggest(locked || opening || preparing || stopping || pendingSend || prompt.key || state.error ? undefined : log.lastReply());
+		tools.suggest(locked || opening || preparing || stopping || prompt.key || state.error ? undefined : log.lastReply());
 		add.disabled = readOnly || preparing || busy || backend === "acp" || state.model?.supportsImages === false;
 		for (const btn of previews.querySelectorAll("button")) btn.disabled = busy || preparing;
 		stop.hidden = !running;
@@ -260,8 +271,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		stop.disabled = busy || stopping || offline || !handle;
 		send.disabled = preparing || locked || (!text.value.trim() && !picked.length) || picked.length && add.disabled;
 		changed();
-		status.textContent = preparing ? "正在处理图片…" : opening ? "正在连接…" : offline ? "连接中断，正在恢复…" : stopping ? "正在停止…" : retry ? `正在重试 ${retry.attempt}/${retry.maxAttempts}` :
-			prompt.key ? "等待确认" : running ? state.planning ? "正在规划…" : "正在回复…" : display(state.error || "");
+		status.textContent = slow ? "网络不稳定，正在检测…" : preparing ? "正在处理图片…" : opening ? "正在连接…" : offline ? "连接中断，正在自动重连…" : stopping ? "正在停止…" : retry ? `正在重试 ${retry.attempt}/${retry.maxAttempts}` :
+			prompt.status || (running ? state.planning ? "正在规划…" : "正在回复…" : display(state.error || ""));
 	}
 	function historyPage(beforeIndex) { return api("history", { projectId, sessionId: id, beforeIndex }); }
 	async function loadEarlier() {
@@ -282,7 +293,8 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	}
 	function snapshot(data) {
 		const events = data.events || [];
-		const settled = events.findLast(ev => ev.kind === "settled");
+		const settled = events.findLast(ev => ev.kind === "settled") || missedSettlement;
+		missedSettlement = undefined;
 		const ended = !data.state.streaming && (state.streaming || !!settled);
 		if (data.models?.length) models = data.models;
 		cursor = data.cursor;
@@ -323,7 +335,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			uncertainPrompt.message.remove();
 			uncertainPrompt = null;
 		}
-		if (prompt.key && prompt.key !== lastPrompt) notify("等待确认");
+		if (prompt.key && prompt.key !== lastPrompt) notify(prompt.status);
 		else if (ended || exited) {
 			const failed = exited || state.error || events.some(ev => ev.kind === "stream_error" || ev.errorMessage);
 			notify(settled?.aborted ? "已停止生成" : failed ? "回复中断" : "回复已完成");
@@ -359,11 +371,27 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		const before = mutation;
 		const controller = pendingPoll = new AbortController();
 		try {
-			const data = await api("poll", { handle, since: cursor }, controller.signal);
+			const requestId = backend === "acp" && request?.awaitEcho ? request.requestId : undefined;
+			const data = await api("poll", { handle, since: cursor, requestId }, controller.signal);
 			// A poll started before a write can report stale model, dialog and stream state.
 			// Discard it without advancing the cursor; the next batch still contains its events.
 			if (generation !== key || before !== mutation) return;
-			if (data.skipped) { attach(); return; }
+			if (requestId && data.pendingRequestId === requestId) {
+				pendingSend = true;
+				connected();
+				update();
+				return; // Keep the cursor until the write is confirmed or rejected.
+			}
+			if (requestId && data.acceptedRequestId === requestId) accepted(request);
+			if (data.skipped) {
+				// Re-open for a complete history, but keep a confirmed ending, not the partial deltas.
+				if (!data.state.streaming && active()) {
+					missedSettlement = data.events?.findLast(ev => ev.kind === "settled");
+					if (missedSettlement && !id) id = data.state.sessionId;
+				}
+				attach();
+				return;
+			}
 			connected();
 			snapshot(data);
 		} catch (e) {
@@ -462,20 +490,24 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		resize();
 		setImages([]);
 	}
+	function accepted({ message, requestId, images }) {
+		log.finder.close(false);
+		log.append({ kind: "user", id: requestId, text: message, pending: true, imageCount: images?.length || 0, images });
+		if (!id && message) title.title = title.textContent = display(message.split("\n")[0].slice(0, 48));
+		if (backend === "acp" && !id) id = state.sessionId;
+		sending = true;
+		warning.replaceChildren();
+		if (request.message === text.value.trim() && request.files === picked) clearDraft();
+		else request = null;
+		bottom();
+	}
 	function submit() {
 		if (send.disabled || send.hidden) return;
 		const message = text.value.trim();
 		if (!request || request.message !== message || request.files !== picked) request = { requestId: uid(), message, files: picked };
 		request.awaitEcho = true;
 		const { requestId } = request;
-		command("send", async () => ({ message, requestId, images: picked.length ? await Promise.all(picked.map(encodeImage)) : undefined }), (_, payload) => {
-			log.finder.close(false);
-			log.append({ kind: "user", id: requestId, text: message, pending: true, imageCount: picked.length, images: payload.images });
-			if (!id && message) title.title = title.textContent = display(message.split("\n")[0].slice(0, 48));
-			sending = true;
-			clearDraft();
-			bottom();
-		});
+		command("send", async () => ({ message, requestId, images: picked.length ? await Promise.all(picked.map(encodeImage)) : undefined }), (_, payload) => accepted(payload));
 	}
 	// attach invalidates in-flight reads and writes. Keep local draft data and the request ID for manual retries only.
 	function setReadOnly(next) {
@@ -485,6 +517,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 		if (request) request.awaitEcho = false;
 		pendingSend = false;
 		state = {};
+		missedSettlement = undefined;
 		answered = lastPrompt = uncertainPrompt = undefined;
 		progress([]);
 		log.reset([]);
@@ -502,13 +535,21 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 	function active() { return !!(state.streaming || sending || permissions.size || retry || stopping || pendingSend); }
 	attach();
 	return {
-		get id() { return id; },
+		back() {
+			if (!log.finder.bar.hidden) log.finder.close();
+			else goBack();
+		},
+		// A new ACP archive can appear in the list before the first send returns.
+		get id() { return id || (backend === "acp" && request?.awaitEcho ? state.sessionId : undefined); },
+		get notificationTitle() { return title.textContent; },
 		get title() {
 			if (!id && text.value.trim()) return display(text.value.trim().split("\n")[0].slice(0, 48));
 			return title.textContent;
 		},
 		get draft() { return !!(text.value || picked.length || preparing); },
-		get activity() { return prompt.key ? "等待确认" : active() ? "正在回复" : opening ? "正在连接" : busy ? "处理中" : ""; },
+		get waiting() { return !!prompt.key; },
+		get syncing() { return busy || !prompt.key && active(); },
+		get activity() { return prompt.status || (active() ? "正在回复" : opening ? "正在连接" : busy ? "处理中" : ""); },
 		get offline() { return offline; },
 		hide() {
 			tools.reset();
@@ -532,6 +573,7 @@ export function chat(stage, project, session, readOnly, back, refresh, report, n
 			else resume();
 		},
 		setReadOnly,
+		setSlow(value) { slow = value; update(); },
 		disconnect() {
 			// Ignore any outstanding poll, but let an in-flight write acknowledge its own result.
 			paused = offline = true;

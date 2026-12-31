@@ -33,10 +33,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Resolve NSH CLI version
+        id: nsh
+        shell: bash
+        run: |
+          version=$(node nsh-app/scripts/nsh-version.mjs)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Setup NSH
         uses: native-shell/setup-nsh@v1
         with:
-          version: "v0.12.0"
+          version: ${{ steps.nsh.outputs.version }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -45,6 +52,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24.13.0
+
+      - name: Test NSH version checks
+        working-directory: nsh-app
+        run: node --test scripts/nsh-version.test.mjs
 
       - name: Run PiDeck NSH test gate
         working-directory: nsh-app

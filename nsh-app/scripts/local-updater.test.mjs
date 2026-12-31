@@ -18,6 +18,12 @@ function fixture(t) {
   return root;
 }
 
+function copyUpdaterScripts(dir) {
+  for (const file of ["local-updater.mjs", "updater.mjs", "nsh-version.mjs"]) {
+    copyFileSync(join(import.meta.dirname, file), join(dir, file));
+  }
+}
+
 test("热更包文件名不含空格，避免更新器拒绝 URI", () => {
   assert.equal(packageFileName({ name: "PiDeck Dev" }, "0.1.0", 11), "PiDeck-Dev-0.1.0-b11.nshpkg");
   assert.equal(packageFileName({}, "0.1.0", 1), "PiDeck-0.1.0-b1.nshpkg");
@@ -77,12 +83,21 @@ test("基座打包副本包含 mobile-web 和 UI 依赖的测试夹具，不复�
   const root = fixture(t);
   const keys = join(root, ".nsh-updater-keys/local");
   for (const dir of ["scripts", "ext", "mobile-web", "testing/.nsh", ".nsh-updater-keys/local"]) mkdirSync(join(root, dir), { recursive: true });
-  for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(root, "scripts", file));
+  copyUpdaterScripts(join(root, "scripts"));
   for (const file of ["App.tsx", "nsh.lock", "tsconfig.json", "mobile-web/index.html", "testing/fixtureMemory.ts", "testing/fixtureSchedules.ts", "testing/.nsh/cache"]) writeFileSync(join(root, file), "fixture");
   writeFileSync(join(root, "nsh.json"), JSON.stringify({ capabilities: { application: true } }));
   for (const file of ["manifest.pub", "root.pub"]) writeFileSync(join(keys, file), "fixture");
-  // 在复制后、调用 NSH 前停于缺失签名材料，不做真正的打包。
-  const result = childProcess.spawnSync(process.execPath, ["scripts/local-updater.mjs", "base"], {
+  mkdirSync(join(root, "ext/pideck-core"));
+  writeFileSync(join(root, "ext/pideck-core/Cargo.lock"), '[[package]]\nname = "nsh-core"\nversion = "1.2.3"\n');
+  // 只模拟 CLI 版本查询；复制后停于缺失签名材料，不做真正的打包。
+  writeFileSync(join(root, "cli.mjs"), `import cp from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    cp.execFileSync = (_, args) => {
+      if (args.join(" ") !== "--version") throw new Error("unexpected CLI call");
+      return "nsh 1.2.3 (fixture)";
+    };
+    syncBuiltinESMExports();`);
+  const result = childProcess.spawnSync(process.execPath, ["--import", "./cli.mjs", "scripts/local-updater.mjs", "base"], {
     cwd: root, encoding: "utf8", env: { ...process.env, NSH_BIN: join(root, "no-nsh") },
   });
   assert.equal(result.status, 1);
@@ -106,7 +121,7 @@ test("serve 在启动服务前拒绝旧基座、过期记录和已有的不兼�
   const windows = join(home, "windows");
   const current = join(home, "local/current");
   mkdirSync(scripts);
-  for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(scripts, file));
+  copyUpdaterScripts(scripts);
   mkdirSync(join(windows, "PiDeck NSH"), { recursive: true });
   mkdirSync(current, { recursive: true });
   writeFileSync(join(current, "latest.json"), JSON.stringify({ package: { build: 13, parts: ["crypto"] } }));
@@ -142,7 +157,7 @@ async function stagedBase(t, oldName = "PiDeck Dev", newName = "PiDeck Dev") {
   const exe = join(newName, `${newName}.exe`);
   const oldExe = join(oldName, `${oldName}.exe`);
   for (const dir of [scripts, keys, join(home, "local"), join(live, oldName), join(resources, "assets")]) mkdirSync(dir, { recursive: true });
-  for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(scripts, file));
+  copyUpdaterScripts(scripts);
   for (const file of ["manifest.pub", "root.pub"]) writeFileSync(join(keys, file), "fixture");
   writeFileSync(join(live, oldExe), "old");
   writeFileSync(join(next, exe), "new");
@@ -236,7 +251,7 @@ test("同一工作区的更新命令互斥，释放后可以重新取得锁", as
   try {
     await assert.rejects(lockUpdater(root), /已有.*更新/);
     mkdirSync(join(root, "scripts"));
-    for (const file of ["local-updater.mjs", "updater.mjs"]) copyFileSync(join(import.meta.dirname, file), join(root, "scripts", file));
+    copyUpdaterScripts(join(root, "scripts"));
     for (const args of [[], ["watch"], ["hot"], ["base"], ["base", "--retry"]]) {
       const result = childProcess.spawnSync(process.execPath, ["scripts/local-updater.mjs", ...args], {
         cwd: root, encoding: "utf8", timeout: 4000,

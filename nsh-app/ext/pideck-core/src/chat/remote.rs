@@ -117,6 +117,7 @@ pub(crate) fn open(body: &Value, state_dir: &Path) -> Result<Value, String> {
         &settings,
         state_dir,
         false,
+        body["provider"].as_str(),
     )?);
     let result = target.attach(&mut runtime_slot().lock().unwrap(), Some(engine.clone()));
     match result {
@@ -142,6 +143,7 @@ pub(crate) fn tasks() -> Vec<crate::model::RuntimeTask> {
         };
         Some(crate::model::RuntimeTask {
             project: e.project_id.clone(), cwd: e.cwd.clone(), session, backend: "pi", status, updated: state.updated_at,
+            title: state.task_title.clone(),
             elapsed_ms: state.task_clock.elapsed_ms(),
         })
     }).collect()
@@ -216,6 +218,7 @@ mod engine {
         let mut state = SharedState::new();
         state.status = "ready".into();
         let engine = Arc::new(Engine {
+            network: Default::default(),
             state_dir: PathBuf::new(),
             id: 11,
             key: String::new(),

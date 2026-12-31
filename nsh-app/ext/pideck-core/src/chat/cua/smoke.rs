@@ -68,15 +68,65 @@ fn pi_approval_and_image_roundtrip() {
     send("read fixture");
     for (title, decision) in [
         ("应用列表", "allow"),
+        ("读取控件", "allowTree"),
         ("截取窗口", "allow"),
+        ("读取控件", "allow"),
+        ("向下滚动", "allowScroll"),
+        ("向下滚动", "allow"),
         ("锁屏", "deny"),
     ] {
         let state = wait(true);
         let request = &state["pending"];
         assert!(request["title"].as_str().unwrap().contains(title));
+        let (rows, mark) = super::overlay_snapshot().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].runtime_id, runtime.as_u64().unwrap());
+        assert_eq!(rows[0].status, "待批准");
+        assert_eq!(
+            mark.map(|m| m.hwnd),
+            matches!(title, "读取控件" | "截取窗口" | "向下滚动").then_some(7)
+        );
         assert!(chat::poll(&target).unwrap().get("computer").is_none());
         assert!(chat::answer(&json!({"runtimeId":runtime,"id":request["id"]})).is_err());
-        control(decision, &request["id"]).unwrap();
+        if title == "向下滚动" {
+            assert_eq!(request["canAllowScroll"], true);
+            assert!(state["scroll"].is_null());
+            assert!(control("allowTree", &request["id"]).is_err());
+            if decision == "allow" {
+                assert_eq!(state["recent"][0]["outcome"], "自动滚动");
+                assert_eq!(state["recent"][1]["outcome"], "自动滚动");
+                assert_eq!(state["recent"][2]["outcome"], "已完成");
+            }
+        } else {
+            assert!(control("allowScroll", &request["id"]).is_err());
+        }
+        if title == "截取窗口" {
+            assert_eq!(state["grant"], "Fixture · Example");
+            assert_eq!(
+                state["grantedWindows"],
+                json!([{"window":7,"title":"Example"},{"window":8,"title":"Notes"}])
+            );
+            assert_eq!(state["recent"][0]["target"], "Fixture · Notes");
+            assert_eq!(state["recent"][0]["outcome"], "自动读取");
+            assert!(!state.to_string().contains("Private sample"));
+            assert!(control("allowTree", &request["id"]).is_err());
+            control("revoke", &Value::Null).unwrap();
+        }
+        if decision == "allowTree" {
+            assert_eq!(
+                request["otherWindows"],
+                json!([{"window":8,"title":"Notes"},{"window":9,"title":"Other"}])
+            );
+            let select = |window: u64| {
+                chat::computer(
+                    &json!({"runtimeId":runtime,"action":decision,"id":request["id"],"extraWindows":[window]}),
+                )
+            };
+            assert!(select(10).is_err());
+            select(8).unwrap();
+        } else {
+            control(decision, &request["id"]).unwrap();
+        }
         assert!(control("allow", &request["id"]).is_err());
     }
     let preview = wait(false)["previewId"].clone();
@@ -91,11 +141,18 @@ fn pi_approval_and_image_roundtrip() {
     send("cancel pending approval");
     let pending = wait(true)["pending"]["id"].clone();
     assert!(pending.is_string());
-    control("disable", &Value::Null).unwrap();
+    super::emergency_stop();
     assert!(control("allow", &pending).is_err());
     assert!(control("preview", &preview).is_err());
     assert_eq!(wait(false)["enabled"], false);
     send("disabled again");
+    assert_eq!(wait(false)["enabled"], false);
+    control("enable", &Value::Null).unwrap();
+    let (rows, _) = super::overlay_snapshot().unwrap();
+    let row = &rows[0];
+    super::disable_runtime(row.runtime_id, row.generation.wrapping_sub(1));
+    assert_eq!(wait(false)["enabled"], true);
+    super::disable_runtime(row.runtime_id, row.generation);
     assert_eq!(wait(false)["enabled"], false);
 
     let report: Vec<Value> =
@@ -104,14 +161,19 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    assert_eq!(counts, [0, 10, 10, 10, 10, 10, 10, 0]);
+    assert_eq!(
+        counts,
+        [0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 0]
+    );
     assert_eq!(report[2]["listed"], true);
-    assert_eq!(report[3]["image"], image);
-    assert_eq!(report[4]["denied"], true);
-    assert_eq!(report[6]["stopped"], true);
-    // The second apps call revalidates identity. Rejected status never reaches the driver.
+    assert_eq!(report[5]["image"], image);
+    assert_eq!(report[7]["scrolled"], true);
+    assert!(report.iter().all(|r| r["leaked"] == false));
+    assert_eq!(report[11]["denied"], true);
+    assert_eq!(report[13]["stopped"], true);
+    // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
-        "apps\napps\nscreenshot\n"
+        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\napps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\n"
     );
 }

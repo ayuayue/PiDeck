@@ -37,6 +37,8 @@ export const remoteCopy = {
   get noAddress() { return tr("未找到可用的私网 IPv4 地址，请检查网络连接。"); },
   get copy() { return tr("复制地址"); },
   get copied() { return tr("已复制地址"); },
+  get copyCode() { return tr("复制配对码"); },
+  get copiedCode() { return tr("已复制配对码"); },
   get copyFailed() { return tr("复制失败，请重试。"); },
   get openFailed() { return tr("无法打开浏览器，请访问："); },
   get pair() { return tr("配对手机"); },

@@ -17,6 +17,7 @@ import {
   CloudDownload,
   Cpu,
   FolderOpen,
+  Globe,
   History,
   Heart,
   Info,
@@ -49,6 +50,7 @@ import type {
   PiRuntimeMode,
   PiStatus,
 } from "./api";
+import { orderedAcpTools } from "./acpToolOrder";
 import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import type { Palette } from "./theme";
 import { CONTROL, GAP, SPACE, RADIUS, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
@@ -58,6 +60,7 @@ import { SupportAuthor } from "./Commerce";
 import { ModelSettingsSection } from "./ModelSettingsSection";
 import { Btn, Card, inputStyle, Row } from "./SettingsControls";
 import { PiResources } from "./PiResources";
+import { NetworkSettings } from "./NetworkSettings";
 import { MemorySettings } from "./MemorySettings";
 import { RemoteSettings } from "./RemoteSettings";
 import { PluginSettings, pluginCopy } from "./plugins/PluginSettings";
@@ -65,7 +68,7 @@ import { remoteCopy } from "./remoteCopy";
 import type { remoteApi } from "./remoteApi";
 
 const SETTINGS_PAGE = { padding: SPACE.xl, gap: GAP.region } as const;
-const CATEGORIES: { id: Category | "remote" | "memory" | "resources" | "support"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
+const CATEGORIES: { id: Category | "remote" | "memory" | "resources" | "network" | "support"; label: string; icon: any; hint: string; title: string; subtitle: string }[] = [
   { id: "general", label: "通用", icon: Settings, hint: "默认后端、外部编辑器、外观与 ACP", title: "通用", subtitle: "默认聊天后端、外部编辑器与全局偏好" },
   { id: "plugins", icon: Sparkles,
     get label() { return pluginCopy.category.label; }, get hint() { return pluginCopy.category.hint; },
@@ -73,6 +76,7 @@ const CATEGORIES: { id: Category | "remote" | "memory" | "resources" | "support"
   { id: "models", label: "模型与供应商", icon: Cpu, hint: "配置模型供应商、API 密钥、模型参数与默认模型", title: "模型与供应商", subtitle: "管理 pi 供应商、API 密钥、自定义模型与默认偏好" },
   { id: "resources", icon: PackageCheck, label: "MCP 与扩展", title: "MCP 与扩展", hint: "配置 MCP 服务、Pi 扩展、技能和提示词", subtitle: "本机 Pi 用户配置 · 重新启动 Agent 后生效，项目配置可能覆盖这些设置" },
   { id: "acp", label: "ACP 工具", icon: Terminal, hint: "管理 ACP 代理、预设与权限", title: "ACP 工具", subtitle: "连接外部 Agent Client Protocol 代理，或添加自定义 CLI" },
+  { id: "network", label: "网络", icon: Globe, title: "网络", hint: "管理代理、绕过规则与连接测试", subtitle: "配置 Agent 和应用的网络连接" },
   { id: "memory", icon: Bookmark, label: "记忆", hint: "跨后端共享偏好与项目约定", title: "记忆", subtitle: "管理 Pi 与所有 ACP 工具共享的本地记忆" },
   { id: "remote", icon: MonitorSmartphone,
     get label() { return remoteCopy.category.label; }, get hint() { return remoteCopy.category.hint; },
@@ -182,7 +186,7 @@ function PermissionChips(props: { p: Palette; presetId?: string | null; value: s
           testID={`acp-permission-${opt.value}${current() === opt.value ? "-selected" : ""}`}
           tooltip={tip(p, tr(opt.hint))}
           onPress={() => {
-            if (!props.disabled) props.onChange(opt.value);
+            if (!props.disabled && current() !== opt.value) props.onChange(opt.value);
           }}
           style={{
             paddingHorizontal: SPACE.sm,
@@ -237,7 +241,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const api = wb.api;
   const close = () => wb.settingsOpen.set(false);
 
-  const extraCategory = signal<"remote" | "memory" | "resources" | "support" | null>(null);
+  const extraCategory = signal<"remote" | "memory" | "resources" | "network" | "support" | null>(null);
   const category = () => extraCategory() ?? wb.settingsCategory();
   const categoryOpacity = tabTransition(wb, category);
   const acpTab = signal<"tools" | "presets">("tools");
@@ -257,7 +261,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const piChecking = () => piCheck() === "validate" || (!piStatus() && piScanning());
   const piCandidates = () => wb.piDiscovery()?.candidates ?? [];
   const piWslDistros = () => wb.piDiscovery()?.wslDistros ?? piStatus()?.wslDistros ?? [];
-  const notice = signal<{ text: string; tone: "success" | "danger" | "info" } | null>(null);
+  const notice = signal<{ text: string; tone: "success" | "danger" | "info"; action?: string } | null>(null);
+  const toolNotice = () => category() === "acp" && acpTab() === "tools" && notice()?.tone === "success";
   const restartConfirm = signal(false);
 
   const editId = signal("");
@@ -306,6 +311,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const enabledTools = () => tools().filter((tool) => tool.enabled && tool.protocol === "acp");
   const defaultAcpTool = () => enabledTools().find((tool) => tool.id === prefs()?.defaultAcpToolId) ?? enabledTools()[0];
   const presets = () => data()?.presets?.presets ?? [];
+  const listedTools = computed(() => orderedAcpTools(tools(), presets()));
 
   function flash(text: string, tone: "success" | "danger" | "info" = "success") {
     notice.set({ text, tone });
@@ -327,7 +333,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
     try {
       await fn();
       await wb.reloadSettings();
-      if (okMessage) flash(okMessage, "success");
+      if (okMessage) notice.set({ text: okMessage, tone: "success", action: key });
     } catch (e) {
       flash(errText(e), "danger");
     } finally {
@@ -563,6 +569,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
       });
       editId.set("");
     }, "已保存工具配置");
+  }
+
+  function changePermission(tool: AcpToolInfo, value: string) {
+    const label = PERMISSION_OPTIONS.find((option) => option.value === value)?.label ?? value;
+    void act(`perm-${tool.id}`, () => api.acpUpdateTool(tool.id, { permissionLevel: value }),
+      `${tool.name} 的审批策略已改为「${label}」`);
   }
 
   function toggleTool(tool: AcpToolInfo, enabled: boolean) {
@@ -948,7 +960,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   accessibilityLabel={tr("设置分类 %{label}", { label: tr(item.label) })}
                   tooltip={tip(p, tr(item.hint))}
                   onPress={() => {
-                    if (item.id === "remote" || item.id === "memory" || item.id === "resources" || item.id === "support") extraCategory.set(item.id);
+                    if (item.id === "remote" || item.id === "memory" || item.id === "resources" || item.id === "network" || item.id === "support") extraCategory.set(item.id);
                     else {
                       wb.settingsCategory.set(item.id);
                       extraCategory.set(null);
@@ -1019,7 +1031,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             </View>
           </View>
 
-          <If when={notice() !== null}>
+          <If when={notice() !== null && !toolNotice()}>
             {() => (
               <View style={{ paddingHorizontal: SPACE.xl, paddingTop: SPACE.lg, flexShrink: 0 }}>
                 <View
@@ -1046,6 +1058,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
           <If when={category() === "resources"}>
             {() => <PiResources p={p} api={api} />}
+          </If>
+
+          <If when={category() === "network"}>
+            {() => <NetworkSettings wb={wb} p={p} />}
           </If>
 
           <If when={category() === "memory"}>
@@ -2191,7 +2207,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     </Text>
                   </View>
                 </View>
-                <View style={{ flex: 1 }} />
+                <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                  <If when={toolNotice()}>
+                    <Icon icon={CircleCheck} size={TYPE.body} style={{ color: p.success }} />
+                    <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.caption, color: p.success, numberOfLines: 1 }}>{notice()?.text}</Text>
+                  </If>
+                </View>
                 <If when={acpTab() === "tools"}>
                   <Btn
                     p={p}
@@ -2261,11 +2282,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           </Card>
                         }
                       >
-                        <Each of={tools()} key={(tool) => tool.id}>
+                        <Each of={listedTools()} key={(tool) => tool.id}>
                           {(tool) => {
                             const editing = () => editId() === tool().id;
+                            const saved = () => notice()?.action === `perm-${tool().id}`;
                             return (
-                              <Card p={p} style={{ padding: SPACE.md, gap: GAP.group, borderColor: editing() ? p.accentBorder : p.hairline }}>
+                              <Card p={p} style={{ padding: SPACE.md, gap: GAP.group, borderColor: saved() ? p.success : editing() ? p.accentBorder : p.hairline }}>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: tool().enabled ? (tool().status === "installed" ? p.success : tool().status === "npx-ready" ? p.info : p.mist) : p.mist, flexShrink: 0 }} />
                                   <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: 600, color: p.inkStrong }}>{tool().name}</Text>
@@ -2307,8 +2329,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
 
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("审批策略")}</Text>
-                                  <PermissionChips p={p} presetId={tool().presetId} value={tool().permissionLevel} disabled={!!busy()} onChange={(value) => void act(`perm-${tool().id}`, () => api.acpUpdateTool(tool().id, { permissionLevel: value }))} />
-                                  <View style={{ flex: 1 }} />
+                                  <PermissionChips p={p} presetId={tool().presetId} value={tool().permissionLevel} disabled={!!busy()} onChange={(value) => changePermission(tool(), value)} />
+                                  <View style={{ flex: 1, minWidth: 0 }}>
+                                    <If when={saved()}>
+                                      <Text style={{ marginLeft: GAP.tight, fontSize: TYPE.micro, color: p.success, numberOfLines: 1 }}>{tr("已保存")}</Text>
+                                    </If>
+                                  </View>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: tool().enabled ? p.charcoal : p.mist }}>{tool().enabled ? tr("已启用") : tr("已停用")}</Text>
                                   <Toggle p={p} checked={tool().enabled} onChange={(next) => toggleTool(tool(), next)} disabled={busy() === `toggle-${tool().id}`} label={tr("启用 %{name}", { name: tool().name })} />
                                 </View>

@@ -26,10 +26,16 @@ struct Handle {
     backend: String,
     engine: u64,
 }
+struct SendReceipt {
+    owner: String,
+    handle: String,
+    request: String,
+    result: Option<Value>,
+}
 #[derive(Default)]
 pub(super) struct Bindings {
     handles: VecDeque<Handle>,
-    sends: VecDeque<(String, String, Option<Value>)>,
+    sends: VecDeque<SendReceipt>,
 }
 impl Bindings {
     fn attach(&mut self, h: Handle) -> String {
@@ -56,13 +62,14 @@ impl Bindings {
             .ok_or_else(ApiError::gone)
     }
     // A retry can arrive before the first HTTP response, even after reattaching to the runtime.
-    fn begin(&mut self, id: &str, request: &str) -> ApiResult<Option<Value>> {
-        if let Some((_, _, result)) = self
+    fn begin(&mut self, id: &str, handle: &str, request: &str) -> ApiResult<Option<Value>> {
+        if let Some(send) = self
             .sends
             .iter()
-            .find(|(owner, key, _)| owner == id && key == request)
+            .find(|s| s.owner == id && s.request == request)
         {
-            return result
+            return send
+                .result
                 .clone()
                 .map(Some)
                 .ok_or_else(|| ApiError(409, "消息正在发送，请稍后查看".into()));
@@ -71,21 +78,33 @@ impl Bindings {
             let n = self
                 .sends
                 .iter()
-                .position(|(_, _, r)| r.is_some())
+                .position(|s| s.result.is_some())
                 .ok_or_else(|| ApiError(429, "消息队列已满".into()))?;
             self.sends.remove(n);
         }
-        self.sends.push_back((id.into(), request.into(), None));
+        self.sends.push_back(SendReceipt {
+            owner: id.into(),
+            handle: handle.into(),
+            request: request.into(),
+            result: None,
+        });
         Ok(None)
+    }
+    // ACP has no user_message echo. Only confirm a lost HTTP reply to its original device and chat.
+    fn receipt(&self, h: &Handle, request: &str) -> Option<bool> {
+        self.sends
+            .iter()
+            .find(|s| s.owner == h.owner && s.handle == h.key && s.request == request)
+            .map(|s| s.result.is_some())
     }
     fn finish(&mut self, id: &str, request: &str, result: Option<Value>) {
         if let Some(i) = self
             .sends
             .iter()
-            .position(|(owner, key, _)| owner == id && key == request)
+            .position(|s| s.owner == id && s.request == request)
         {
             if result.is_some() {
-                self.sends[i].2 = result;
+                self.sends[i].result = result;
             } else {
                 self.sends.remove(i);
             }
@@ -108,20 +127,44 @@ fn tabs_share_a_handle_but_devices_do_not_share_handles_or_send_results() {
     assert_eq!(
         bindings.attach(Handle {
             key: "second".into(),
-            ..h
+            ..h.clone()
         }),
         "first"
     );
     assert!(bindings.lookup("phone", "first").is_ok());
     assert!(bindings.lookup("tablet", "first").is_err());
-    assert!(bindings.begin("phone", "request").unwrap().is_none());
-    assert_eq!(bindings.begin("phone", "request").unwrap_err().0, 409);
-    bindings.finish("phone", "request", Some(json!({"ok":true})));
+    assert!(
+        bindings
+            .begin("phone", "first", "request")
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(bindings.receipt(&h, "request"), Some(false));
     assert_eq!(
-        bindings.begin("phone", "request").unwrap(),
+        bindings.begin("phone", "first", "request").unwrap_err().0,
+        409
+    );
+    bindings.finish("phone", "request", Some(json!({"ok":true})));
+    assert_eq!(bindings.receipt(&h, "request"), Some(true));
+    assert_eq!(bindings.receipt(&h, "unknown"), None);
+    let mut other = h.clone();
+    other.key = "other".into();
+    assert_eq!(bindings.receipt(&other, "request"), None);
+    let mut tablet = h;
+    tablet.owner = "tablet".into();
+    assert_eq!(bindings.receipt(&tablet, "request"), None);
+    assert_eq!(
+        bindings.begin("phone", "reattached", "request").unwrap(),
         Some(json!({"ok":true}))
     );
-    assert!(bindings.begin("tablet", "request").unwrap().is_none());
+    assert!(
+        bindings
+            .begin("tablet", "first", "request")
+            .unwrap()
+            .is_none()
+    );
+    bindings.finish("tablet", "request", None);
+    assert_eq!(bindings.receipt(&tablet, "request"), None);
 }
 
 fn field<'a>(body: &'a Value, key: &str) -> ApiResult<&'a str> {
@@ -191,8 +234,10 @@ fn writable(s: &SessionView) -> bool {
 }
 fn sessions(host: &Host, p: &ProjectEntry) -> ApiResult<Vec<SessionView>> {
     let ws = workspace_for(host)?;
-    store::collect_selected_sessions(&host.root, &host.state, &ws, Some(false), false, |id| id == p.id)
-        .map_err(unavailable)
+    store::collect_selected_sessions(&host.root, &host.state, &ws, Some(false), false, |id| {
+        id == p.id
+    })
+    .map_err(unavailable)
 }
 // Keep bookmarks local to a pairing without storing names, paths or session IDs on the phone.
 fn reference(device: &str, project: &str, session: &str) -> String {
@@ -203,6 +248,22 @@ fn reference(device: &str, project: &str, session: &str) -> String {
     }
     BASE64_URL_SAFE_NO_PAD.encode(hash.finalize())
 }
+fn task_title<'a>(catalog: &'a str, runtime: &'a str, renamed: bool) -> &'a str {
+    if !renamed && store::placeholder_title(catalog) && !store::placeholder_title(runtime) {
+        runtime
+    } else {
+        catalog
+    }
+}
+
+#[test]
+fn task_title_only_fills_catalog_placeholders() {
+    assert_eq!(task_title("新会话", "首问", false), "首问");
+    assert_eq!(task_title("未命名会话", "新 ACP 会话", false), "未命名会话");
+    assert_eq!(task_title("目录名称", "首问", false), "目录名称");
+    assert_eq!(task_title("新会话", "首问", true), "新会话");
+}
+
 fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
     let ws = workspace_for(host)?;
     let projects = visible(host, &ws)?;
@@ -232,7 +293,8 @@ fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
         else {
             continue;
         };
-        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":s.title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated,"elapsedMs":t.elapsed_ms}));
+        let title = task_title(&s.title, &t.title, ws.session_titles.contains_key(&s.id));
+        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated,"elapsedMs":t.elapsed_ms}));
     }
     Ok(json!({"tasks":result}))
 }
@@ -427,6 +489,29 @@ fn inspect(p: &ProjectEntry, op: &str, body: &Value) -> ApiResult<Value> {
         _ => Err(ApiError::bad()),
     }
 }
+fn mark_favorites(models: &mut [Value], favorites: Vec<String>) {
+    let keys: std::collections::HashSet<_> = favorites.into_iter().collect();
+    for model in models {
+        if let (Some(provider), Some(id)) = (model["provider"].as_str(), model["id"].as_str())
+            && keys.contains(&format!("{provider}/{id}"))
+        {
+            model["favorite"] = json!(true);
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn mobile_model_favorites_match_full_provider_and_id_without_exposing_other_keys() {
+    let mut models = json!([{"provider":"a","id":"lab/x"},{"provider":"b","id":"lab/x"}]);
+    mark_favorites(
+        models.as_array_mut().unwrap(),
+        vec!["b/lab/x".into(), "private/other".into()],
+    );
+    assert_eq!(
+        models,
+        json!([{"provider":"a","id":"lab/x"},{"provider":"b","id":"lab/x","favorite":true}])
+    );
+}
 fn open(host: &Host, p: &ProjectEntry, id: &str, body: &Value, token: &str) -> ApiResult<Value> {
     let mut request = json!({"projectId":p.id,"cwd":p.path});
     if !body["sessionId"].is_null() {
@@ -475,6 +560,11 @@ fn open(host: &Host, p: &ProjectEntry, id: &str, body: &Value, token: &str) -> A
     if request["sessionId"].is_string() && (out["reused"] == true || request["backend"] == "acp") {
         out["staleHistory"] = json!(true);
     }
+    if request["backend"] == "pi"
+        && let Some(models) = out["models"].as_array_mut()
+    {
+        mark_favorites(models, settings::load(&host.state).favorite_models);
+    }
     let engine = out["engineId"].as_u64().ok_or_else(ApiError::gone)?;
     let h = Handle {
         key,
@@ -517,6 +607,17 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
         host.authorize(token, op)?;
         let mut reply = engine::action(&h.backend, h.engine, op, &request).map_err(engine_error)?;
         if op == "poll"
+            && h.backend == "acp"
+            && let Some(req) = b["requestId"].as_str()
+            && let Some(accepted) = host.chat.lock().unwrap().receipt(&h, req)
+        {
+            reply[if accepted {
+                "acceptedRequestId"
+            } else {
+                "pendingRequestId"
+            }] = json!(req);
+        }
+        if op == "poll"
             && let Some(session) = reply["state"]["sessionId"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -529,7 +630,7 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
         return execute();
     }
     let req = field(b, "requestId")?;
-    if let Some(previous) = host.chat.lock().unwrap().begin(id, req)? {
+    if let Some(previous) = host.chat.lock().unwrap().begin(id, &h.key, req)? {
         return Ok(previous);
     }
     let result = execute();

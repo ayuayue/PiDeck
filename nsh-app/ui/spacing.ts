@@ -22,6 +22,7 @@ export const GAP = {
 } as const;
 
 export const LAYOUT = {
+  titleBarHeight: 42,
   contentMax: 720,
   contentWide: 960,
   sessionTabWidths: {

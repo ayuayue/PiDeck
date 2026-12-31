@@ -20,6 +20,7 @@ mod index;
 mod memory;
 mod model;
 mod model_config;
+mod network;
 mod paste;
 mod paths;
 mod pi_resources;

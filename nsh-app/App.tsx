@@ -3,6 +3,7 @@ import { windowTransition } from "./ui/plugins/motion";
 import { currentWindow, Window } from "nsh/desktop";
 import { installDesktopNotifications } from "./ui/desktopNotifications";
 import { installDesktopTray } from "./ui/desktopTray";
+import { LAYOUT } from "./ui/spacing";
 import { AppShell } from "./ui/AppShell";
 import { createWorkbench } from "./ui/workbench";
 
@@ -39,7 +40,7 @@ mount(() => (
     closeOnPress={false}
     defaultSize={{ width: 1440, height: 900 }}
     minSize={{ width: 1040, height: 640 }}
-    titleBar={{ style: "hidden", height: 42 }}
+    titleBar={{ style: "hidden", height: LAYOUT.titleBarHeight }}
   >
     <App />
   </Window>

@@ -1192,7 +1192,25 @@ async function fixtureInstall() {
   return { count: 1 };
 }
 
+let networkConfig: import("./network").NetworkConfig = {
+  mode: "auto", active: "", profiles: [], bypass: "", local: true, rules: {},
+};
+const networkState = () => ({ config: networkConfig, source: "未检测到代理", stale: 0 });
 const api: PideckApi = {
+  network: {
+    get: async () => networkState(),
+    save: async config => { networkConfig = config; return networkState(); },
+    test: async (config, _url, _scope, direct) => ({
+      ok: true, route: direct || config.mode !== "manual" ? "直接连接" : "手动代理",
+      message: "服务可达（HTTP 401）", ms: 23, steps: ["TCP 连接：2 ms", "TLS 握手：15 ms"],
+    }),
+    models: async (url, _headers, provider) => {
+      if (url !== "https://api.deepseek.com/v1/models" || provider !== "deepseek") throw new Error("未配置此供应商的模型列表夹具");
+      return { status: 200, text: JSON.stringify({ object: "list", data: [
+        { id: "deepseek-v4", owned_by: "deepseek" }, { id: "deepseek-r2-preview", owned_by: "deepseek" },
+      ] }) };
+    },
+  },
   commerce: {
     start: async (manual) => ({ flow: manual ? "manual" : "auto" }),
     finish: async (flow, code) => {
@@ -1928,6 +1946,7 @@ const api: PideckApi = {
     return { ok: true, sessionId: newId, projectId, filePath: newFile, title, forkedFrom: messageId };
   },
   messageImages: async () => { throw new Error("预览会话没有图片附件"); },
+  toolImages: async () => [{ type: "image", mimeType: "image/png", data: FIXTURE_PNG_DATA_URL.split(",")[1] }],
   history: async (filePath, _limit, _archivePath, beforeIndex) => {
     const res = historyByFile[filePath];
     if (!res) throw new Error(`fixture 中没有历史：${filePath}`);
@@ -2249,16 +2268,38 @@ const api: PideckApi = {
       if (command.id !== fixtureComputer.previewId) throw new Error("截图已过期");
       return { ok: true, image: FIXTURE_PNG_DATA_URL };
     }
-    if (command.action === "enable") fixtureComputer = { enabled: true };
+    if (command.action === "enable") fixtureComputer = { enabled: true, hotkey: true };
+    else if (command.action === "revokeScroll") fixtureComputer = { ...fixtureComputer, scroll: null, running: false, progress: null };
+    else if (command.action === "revoke") fixtureComputer = { ...fixtureComputer, grant: null, grantedWindows: [] };
     else {
-      if (command.action === "allow" || command.action === "deny") {
+      if (command.action === "allow" || command.action === "deny" || command.action === "allowScroll" || command.action === "allowTree") {
         if (command.id !== fixtureComputer.pending?.id) throw new Error("审批已过期");
+        if (command.action === "allowScroll") {
+          if (!fixtureComputer.pending.canAllowScroll) throw new Error("不允许重复滚动");
+          const target = "记事本 · 发布清单.txt";
+          fixtureComputer = { enabled: true, hotkey: true, running: true, operation: "向下滚动", operationTarget: target,
+            progress: "正在等待应用响应", scroll: { target, window: 7, remaining: 1, step: "向下滚动 96 逻辑点" },
+            recent: [{ id: command.id, title: "向下滚动", target, outcome: "已完成" }] };
+          return { ok: true };
+        }
+        if (command.action === "allowTree") {
+          if (!fixtureComputer.pending.canAllowTree) throw new Error("只能授权读取");
+          const target = "记事本 · 发布清单.txt";
+          const extras = fixtureComputer.pending.otherWindows?.filter(w => command.extraWindows?.includes(w.window)) ?? [];
+          fixtureComputer = { enabled: true, hotkey: true, grant: target,
+            grantedWindows: [{ window: 7, title: "发布清单.txt" }, ...extras], recent: [
+            { id: "auto", title: "读取控件和文本", target, outcome: "自动读取" },
+            { id: command.id, title: "读取控件和文本", target, outcome: "已完成" },
+            { id: "apps", title: "读取应用列表和窗口标题", outcome: "已完成" },
+          ] };
+          return { ok: true };
+        }
         if (command.action === "allow") {
-          fixtureComputer = { enabled: true, running: true, previewId: `window-${command.id}` };
+          fixtureComputer = { enabled: true, hotkey: true, running: true, previewId: `window-${command.id}` };
           return { ok: true };
         }
       }
-      if (fixtureComputer.pending || fixtureComputer.running) {
+      if (fixtureComputer.pending || fixtureComputer.running || fixtureComputer.recent?.length) {
         liveState = { ...liveState, streaming: false, status: "ready" };
         chatEvents.push({ kind: "settled", aborted: false });
       }
@@ -2306,7 +2347,8 @@ const api: PideckApi = {
     }
     const events = chatEvents.slice(since);
     return {
-      computer: runtimeId === fixtureActiveRuntimeId && fixtureActiveProjectId === "p1" ? fixtureComputer : undefined,
+      computer: runtimeId === fixtureActiveRuntimeId && fixtureActiveProjectId === "p1"
+        ? { ...fixtureComputer, overlay: fixtureComputer.enabled } : undefined,
       cursor: chatEvents.length,
       events,
       skipped: false,
@@ -2325,9 +2367,15 @@ const api: PideckApi = {
       liveState = { ...liveState, planning: message !== "/plan off" };
       return { ok: true, disposition: "handled" };
     }
-    if (fixtureComputer.enabled && message === "在记事本中填写发布清单") {
+    if (fixtureComputer.enabled && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本"].includes(message)) {
       const id = `computer-${chatEvents.length}`;
-      fixtureComputer = { enabled: true, pending: { id, title: "在记事本中输入文本", disturb: true,
+      fixtureComputer = { enabled: true, hotkey: true, pending: message === "检查记事本窗口" ? {
+        id, title: "读取控件和文本", level: "只读", detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt", disturb: false, canAllowTree: true,
+        otherWindows: [{ window: 8, title: "更新日志.txt" }, { window: 9, title: "内部备忘录.txt" }],
+      } : message === "向下滚动记事本" ? {
+        id, title: "向下滚动", level: "滚动", disturb: false, canAllowScroll: true,
+        detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt\n向下滚动 96 逻辑点",
+      } : { id, title: "在记事本中输入文本", level: "逐次确认", disturb: true,
         detail: "窗口：发布清单.txt · 记事本\n切换到该窗口，在光标处输入以下内容：\n\n发布前检查\n1. 核对版本号和变更记录\n2. 验证全新安装和旧版本升级\n3. 检查深色主题与窄窗口布局\n4. 确认回滚步骤并归档测试报告" } };
       liveState = { ...liveState, status: "streaming", streaming: true };
       chatEvents.push({ kind: "user_message", id, text: message });

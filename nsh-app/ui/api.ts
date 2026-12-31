@@ -1,4 +1,5 @@
-import { searchPiMarket } from "./piMarket";
+import { searchPiMarket, type MarketResult } from "./piMarket";
+import type { NetworkApi, NetworkReply } from "./network";
 import { randomBytes } from "crypto";
 import { Core } from "pideck-core";
 import type { SessionGoal } from "./goalMode";
@@ -922,16 +923,29 @@ export interface AcpImportReport {
   errors: Array<{ sessionId: string; error: string }>;
 }
 
+type ComputerWindow = { window: number; title: string };
+
 export interface ComputerState {
   enabled: boolean;
-  pending?: { id: string; title: string; detail: string; disturb: boolean } | null;
+  pending?: { id: string; title: string; detail: string; disturb: boolean; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
   running?: boolean;
+  hotkey?: boolean;
+  overlay?: boolean;
+  operation?: string | null;
+  operationTarget?: string | null;
+  scroll?: { target: string; window: number; remaining: number; step: string } | null;
+  progress?: string | null;
+  grant?: string | null;
+  grantedWindows?: ComputerWindow[];
+  recent?: { id: string; title: string; target?: string | null; outcome: string; hint?: string | null }[];
   previewId?: string | null;
 }
 
 export type ComputerCommand =
-  | { action: "enable" | "disable" }
-  | { action: "allow" | "deny" | "preview"; id: string };
+  | { action: "enable"; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }
+  | { action: "disable" | "revoke" | "revokeScroll" }
+  | { action: "allowTree"; id: string; extraWindows?: number[] }
+  | { action: "allow" | "allowScroll" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {
   computer?: ComputerState;
@@ -1066,6 +1080,7 @@ export interface PideckApi {
   exportSessionMarkdown(sessionId: string): Promise<SessionExportResponse>;
   forkSession(sessionId: string, messageId: string): Promise<SessionForkResponse>;
   messageImages(sessionId: string, messageId: string): Promise<ChatImage[]>;
+  toolImages?(sessionId: string, toolCallId: string): Promise<ChatImage[]>;
   history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number, turnLimit?: number): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
@@ -1097,7 +1112,8 @@ export interface PideckApi {
   gitLog(projectId: string, limit?: number, skip?: number): Promise<GitLogResponse>;
   gitCommitDetail(projectId: string, hash: string): Promise<GitCommitDetail>;
   gitCommitDiff(projectId: string, hash: string, path?: string): Promise<GitDiff>;
-  searchPiMarket: typeof searchPiMarket;
+  network: NetworkApi;
+  searchPiMarket(query: string, refresh?: boolean): Promise<MarketResult>;
   piPackage(input: PackageChange): Promise<ResourceList>;
   piResources(input: PiResourceAction): Promise<PiResourceReply>;
   piStatus(): Promise<PiStatus>;
@@ -1105,7 +1121,7 @@ export interface PideckApi {
   chatOpen(
     projectId: string,
     sessionFile?: string,
-    options?: { backend?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
+    options?: { backend?: string; provider?: string; sessionId?: string; acpToolId?: string; historyLoadedAt?: number; reuseOnly?: boolean },
   ): Promise<ChatOpenResponse>;
   chatPoll(since: number, runtimeId?: number): Promise<ChatPollResponse>;
   chatComputer(runtimeId: number, command: ComputerCommand): Promise<{ ok: true; image?: string }>;
@@ -1224,6 +1240,7 @@ export const coreApi: PideckApi = {
   exportSessionMarkdown: (sessionId) => request<SessionExportResponse>("sessions.exportMarkdown", { sessionId }),
   forkSession: (sessionId, messageId) => request<SessionForkResponse>("sessions.fork", { sessionId, messageId }),
   messageImages: (sessionId, messageId) => request<ChatImage[]>("sessions.messageImages", { sessionId, messageId }),
+  toolImages: (sessionId, toolCallId) => request<ChatImage[]>("sessions.messageImages", { sessionId, toolCallId }),
   history: (filePath, limit, archivePath, beforeIndex, turnLimit) =>
     request<HistoryResponse>("sessions.history", {
       filePath,
@@ -1269,7 +1286,13 @@ export const coreApi: PideckApi = {
     request<GitCommitDetail>("git.commitDetail", { projectId, hash }),
   gitCommitDiff: (projectId, hash, path) =>
     request<GitDiff>("git.commitDiff", { projectId, hash, ...(path ? { path } : {}) }),
-  searchPiMarket,
+  network: {
+    get: () => request("network.get"),
+    save: config => request("network.save", { config }),
+    test: (config, url, scope, direct) => request("network.test", { config, url, scope, direct }),
+    models: (url, headers, provider) => request("network.models", { url, headers, provider }),
+  },
+  searchPiMarket: (query, refresh) => searchPiMarket(url => request<NetworkReply>("network.market", { url }), query, refresh),
   piPackage: input => request<ResourceList>("pi.package", input),
   piResources: (input) => request<PiResourceReply>("pi.resources", input),
   piStatus: () => request<PiStatus>("pi.status"),
@@ -1281,6 +1304,7 @@ export const coreApi: PideckApi = {
       ...(options?.backend ? { backend: options.backend } : {}),
       ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options?.acpToolId ? { acpToolId: options.acpToolId } : {}),
+      ...(options?.provider ? { provider: options.provider } : {}),
       ...(options?.historyLoadedAt !== undefined ? { historyLoadedAt: options.historyLoadedAt } : {}),
       ...(options?.reuseOnly ? { reuseOnly: true } : {}),
     }),

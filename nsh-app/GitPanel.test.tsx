@@ -102,10 +102,15 @@ test("file drawer mounts only nearby entries and opens the recycled row's path",
   await app.waitUntil(() => app.shows("label:目录 ui"));
   await app.press("label:目录 ui");
   await app.waitUntil(() => app.shows("label:文件 Panel000.tsx"));
+  expect(app.texts()).toContain("Panel001.tsx");
   expect(app.texts()).not.toContain("Panel239.tsx");
   await app.scroll("id:file-tree", 7200);
   await app.waitUntil(() => app.shows("label:文件 Panel239.tsx"));
-  expect(app.texts()).not.toContain("Panel000.tsx");
+  // NSH 可保留首行的回收槽。首行必须完全滚出视口，相邻行应已回收。
+  const first = app.layout("label:文件 Panel000.tsx");
+  if (first) expect(first.y + first.height).toBeLessThanOrEqual(app.layout("id:file-tree")!.y);
+  expect(app.layout("label:文件 Panel239.tsx")!.clipped).toBe(false);
+  expect(app.texts()).not.toContain("Panel001.tsx");
   await app.press("label:文件 Panel239.tsx");
   await app.waitUntil(() => app.texts().some((text) => text.includes("preview: ui/Panel239.tsx")));
 });

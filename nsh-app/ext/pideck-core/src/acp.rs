@@ -201,16 +201,16 @@ fn persist_archive(engine: &AcpEngine, shared: &AcpShared) -> Result<(), String>
 }
 
 fn archive_title(shared: &AcpShared) -> String {
-    if let Some(title) = shared.title.as_deref().filter(|t| !t.trim().is_empty()) {
+    if let Some(title) = shared.title.as_deref().filter(|t| !crate::store::placeholder_title(t)) {
         return title.to_owned();
     }
     shared
         .messages
         .iter()
-        .find(|m| m.get("role").and_then(Value::as_str) == Some("user"))
-        .and_then(|m| m.get("text").and_then(Value::as_str))
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["text"].as_str())
         .map(compact_title)
-        .filter(|t| !t.is_empty())
+        .find(|t| !crate::store::placeholder_title(t))
         .unwrap_or_else(|| "新 ACP 会话".to_owned())
 }
 
@@ -389,6 +389,7 @@ impl AcpShared {
 }
 
 struct AcpEngine {
+    network: crate::network::Snapshot,
     id: u64,
     project_id: String,
     cwd: String,
@@ -1649,6 +1650,7 @@ fn spawn_engine(
         return Err(format!("项目目录不存在：{cwd}"));
     }
     let mut cmd = build_process(&tool, cwd_path);
+    let network = crate::network::load(state_dir)?.launch(&mut cmd, &format!("acp:{}", tool.id), false)?;
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("无法启动 ACP 工具「{}」（{}）：{e}", tool.name, tool.command))?;
@@ -1704,6 +1706,7 @@ fn spawn_engine(
         .unwrap_or_else(|| cwd.to_owned());
 
     let engine = Arc::new(AcpEngine {
+        network,
         id: NEXT_ENGINE_ID.fetch_add(1, Ordering::Relaxed),
         project_id: project_id.to_owned(),
         cwd: cwd.to_owned(),
@@ -2042,6 +2045,9 @@ fn send_for_with_timeout(engine: Arc<AcpEngine>, body: &Value, timeout: Duration
         return Err("消息不能为空".to_owned());
     }
     if engine.shared.lock().unwrap().streaming { return Err("当前回复尚未结束".into()); }
+    if engine.network.stale(&crate::network::load(&engine.state_dir)?, &format!("acp:{}", engine.tool.id)) {
+        return Err("网络策略已变化，请重启 Agent 后再试".into());
+    }
     sync_permission(&engine)?;
     let (wire, learning) = crate::memory::prepare(&engine.state_dir, &engine.project_id, &message);
     // 独立锁约束 prompt/cancel 线序；管道写入不能持有 reader 处理通知所需的 shared 锁。
@@ -2617,8 +2623,9 @@ struct DiscoveryProc {
 }
 
 impl DiscoveryProc {
-    fn spawn(tool: &AcpToolConfig, cwd: &Path) -> Result<Self, String> {
+    fn spawn(tool: &AcpToolConfig, cwd: &Path, state_dir: &Path) -> Result<Self, String> {
         let mut cmd = build_process(tool, cwd);
+        crate::network::load(state_dir)?.launch(&mut cmd, &format!("acp:{}", tool.id), false)?;
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("无法启动 ACP 工具「{}」（{}）：{e}", tool.name, tool.command))?;
@@ -2719,8 +2726,8 @@ impl DiscoveryProc {
     }
 }
 
-fn discover_tool(project_dir: &Path, tool: &AcpToolConfig) -> Result<Vec<Value>, String> {
-    let mut proc = DiscoveryProc::spawn(tool, project_dir)?;
+fn discover_tool(state_dir: &Path, project_dir: &Path, tool: &AcpToolConfig) -> Result<Vec<Value>, String> {
+    let mut proc = DiscoveryProc::spawn(tool, project_dir, state_dir)?;
     let result = (|| -> Result<Vec<Value>, String> {
         let init = proc.request(
             "initialize",
@@ -2825,7 +2832,7 @@ pub fn discover_sessions(state_dir: &Path, project_id: &str, project_cwd: &str, 
     let mut sessions: Vec<Value> = Vec::new();
     let mut errors: Vec<Value> = Vec::new();
     for tool in tools {
-        match discover_tool(project_dir, &tool) {
+        match discover_tool(state_dir, project_dir, &tool) {
             Ok(found) => {
                 for mut item in found {
                     let session_id = item.get("sessionId").and_then(Value::as_str).unwrap_or_default();
@@ -2952,6 +2959,21 @@ mod lifecycle_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_title_skips_restored_placeholders_and_empty_messages() {
+        let mut state = AcpShared::new();
+        state.title = Some("新 ACP 会话".into());
+        state.messages = vec![
+            json!({"role":"user", "text":""}),
+            json!({"role":"assistant", "text":"不是标题"}),
+            json!({"role":"user", "text":"检查  构建"}),
+            json!({"role":"user", "text":"后续问题"}),
+        ];
+        assert_eq!(archive_title(&state), "检查 构建");
+        state.title = Some("已有标题".into());
+        assert_eq!(archive_title(&state), "已有标题");
+    }
 
     #[test]
     fn memory_pi_to_acp_replay_preserves_input() {

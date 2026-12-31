@@ -1,14 +1,15 @@
 import { expect, open, test } from "nsh/test";
+import { createActivityClock, formatElapsed } from "./ui/activityClock";
 import { applyLanguage } from "./ui/i18n";
-
-applyLanguage("zh-CN");
 import { coreApi } from "./ui/api";
+import { progressEvents } from "./ui/sessionProgress";
 import {
   buildTimelineEntries,
   buildTurnFileDiffLines,
   collectTurnFileChanges,
   computeRulerTickVisual,
   computeSendPinSpacer,
+  createTurnProjection,
   deriveLiveActivity,
   extractTurnAnchors,
   fitOneRow,
@@ -17,7 +18,9 @@ import {
   SEND_PIN_TOP_GAP,
   type AssistantTurnEntry,
 } from "./ui/timelineModel";
-import { createWorkbench } from "./ui/workbench";
+import { createWorkbench, type UiMessage } from "./ui/workbench";
+
+applyLanguage("zh-CN");
 
 function visible(app: Awaited<ReturnType<typeof preview>>, n: number) {
   const row = app.layout(`消息 ${n}`);
@@ -63,6 +66,44 @@ test("从长会话切到较短溢出会话时，不会因原生夹紧误判上�
   await app.wait(80);
   expect(visible(app, 116)).toBe(true);
   expect(app.shows("回到最新")).toBe(false);
+});
+
+async function revisit(app: Awaited<ReturnType<typeof preview>>, target: "switchLong" | "mixed") {
+  await app.press("label:switchShort");
+  await app.waitUntil(() => visible(app, 116));
+  const before = app.workCounts();
+  await app.press(`label:${target}`);
+  await app.waitUntil(() => visible(app, target === "switchLong" ? 60 : 32) && !app.shows("回到最新"));
+  const { height, y } = app.layout("id:timeline-column")!;
+  return { height, y, layouts: app.workCounts().layouts - before.layouts };
+}
+
+test("回访长会话复用实测行高，保持总高度和跟底位置", async () => {
+  const app = await preview();
+  const first = await revisit(app, "switchLong");
+  const again = await revisit(app, "switchLong");
+  expect(again.height).toBe(first.height);
+  expect(again.y).toBe(first.y);
+  expect(again.layouts).toBeLessThan(first.layouts * 0.8);
+});
+
+test("回访混合会话不复用改写前或旧列宽下的离屏回答高度", async () => {
+  const app = await preview();
+  const height = () => app.layout("id:timeline-column")!.height;
+  const first = await revisit(app, "mixed");
+  const again = await revisit(app, "mixed");
+  expect(again.layouts).toBeLessThan(first.layouts * 0.8);
+  expect(again.height).toBe(first.height);
+  await app.press("label:revise");
+  await app.waitUntil(() => height() > first.height && visible(app, 32));
+  expect((await revisit(app, "mixed")).height).toBe(first.height);
+  await app.setViewport(440, 490);
+  await app.waitUntil(() => height() > first.height && visible(app, 32));
+  const narrow = height();
+  expect((await revisit(app, "mixed")).height).toBe(narrow);
+  await app.press("label:跳到第 1 轮：消息 1");
+  await app.waitUntil(() => visible(app, 1) && app.layout("回答 1")?.clipped === false);
+  expect(height()).toBe(narrow);
 });
 
 test("上翻后追加消息不打断阅读，回到最新后继续跟随", async () => {
@@ -186,6 +227,39 @@ test("多步思考与工具调用合并为一个可折叠过程组，展开后�
   await app.waitUntil(() => app.shows("第一步先读配置。") && app.shows("第二步修改字段。"));
 });
 
+test("长工具会话只挂载附近的历史卡片，跳转往返保留已展开的结果和文件", async () => {
+  const app = await preview();
+  const before = app.workCounts();
+  await app.press("label:toolHistory");
+  await app.waitUntil(() => app.layout("module-32-0.ts")?.clipped === false);
+  const height = () => app.layout("id:timeline-column")!.height;
+  const initial = height();
+  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(8000);
+  expect(app.shows("module-1-0.ts")).toBe(false);
+  const jumpToFirst = async () => {
+    await app.press("label:跳到第 1 轮：消息 1");
+    await app.waitUntil(() => visible(app, 1));
+  };
+  await jumpToFirst();
+  await app.waitUntil(() => app.layout("module-1-0.ts")?.clipped === false);
+  expect(height()).toBe(initial);
+  // 分别操作两轮，避免一种卡片的常驻掩盖另一种卡片的状态丢失。
+  await app.press("label:展开更多修改的文件，剩余 6 个");
+  await app.wheel("id:reader", { y: app.layout("消息 2")!.y - app.layout("消息 1")!.y });
+  await app.waitUntil(() => visible(app, 2));
+  await app.press("label:执行过程 读取文件 1 · 编辑文件 7");
+  await app.press("label:读取文件 input-2.ts");
+  await app.waitUntil(() => app.shows("读取结果 2") && app.shows("module-1-7.ts"));
+  const expanded = height();
+  expect(expanded).toBeGreaterThan(initial);
+  await app.press("回到最新");
+  await app.waitUntil(() => app.layout("module-32-0.ts")?.clipped === false && !app.shows("module-3-0.ts"));
+  await jumpToFirst();
+  expect(app.shows("读取结果 2")).toBe(true);
+  expect(app.shows("module-1-7.ts")).toBe(true);
+  expect(height()).toBe(expanded);
+});
+
 test("长执行过程先展示最近 24 步，按批补齐更早的步骤", async () => {
   const app = await preview();
   await app.press("label:manySteps");
@@ -216,6 +290,157 @@ test("多步工具往返空窗期保持过程卡片稳定展开，不闪折且�
   await app.press("label:toolDone");
   await app.waitUntil(() => app.shows("全部更新完成。"));
   expect(app.shows("第一步先读配置。")).toBe(false);
+});
+
+test("长会话只保留视口附近的消息正文，滚回同一行不改变位置", async () => {
+  const app = await preview();
+  await app.press("label:many");
+  await app.waitUntil(() => visible(app, 300));
+  const y = app.layout("消息 300")!.y;
+  const mounted = () => app.texts().filter((s) => /^消息 \d+$/.test(s)).length;
+  await app.wait(80);
+  expect(mounted()).toBeLessThan(32);
+  expect(app.texts()).not.toContain("消息 250");
+  await app.wheel("id:reader", { y: -30000 });
+  await app.waitUntil(() => visible(app, 205));
+  expect(app.texts()).not.toContain("消息 300");
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 300));
+  expect(app.layout("消息 300")!.y).toBe(y);
+});
+
+test("长会话首屏只挂载附近的操作按钮，滚回历史后仍能选择分享", async () => {
+  const app = await preview();
+  const before = app.workCounts();
+  await app.press("label:many");
+  await app.waitUntil(() => visible(app, 300));
+  await app.waitFor("label:复制消息 300");
+  // 统计到跟底完成，避免仅把 96 行按钮的挂载推到下一帧。
+  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(6000);
+  await app.press("label:分享消息 300");
+  await app.wheel("id:reader", { y: -30000 });
+  await app.waitUntil(() => visible(app, 205));
+  await app.press("label:加入分享 205");
+  await app.waitFor("label:取消选择 205");
+  await app.press("label:回到最新消息");
+  await app.waitUntil(() => visible(app, 300));
+  await app.waitFor("label:取消选择 300");
+});
+
+test("长会话在预渲染边界小幅折返时复用消息正文，点击刻度仍定位到当前轮", async () => {
+  const app = await preview();
+  await app.press("label:many");
+  await app.waitUntil(() => visible(app, 300));
+  const mounted = () => app.texts().filter((s) => /^消息 \d+$/.test(s));
+  const current = () => Number(app.texts().find((s) => /^\d+\n300$/.test(s))?.split("\n")[0]);
+  await app.wheel("id:reader", { y: -1110 });
+  await app.waitUntil(() => app.shows("回到最新"));
+  await app.wheel("id:reader", { y: -160 });
+  const start = current();
+  await app.wheel("id:reader", { y: -160 });
+  await app.waitUntil(() => current() < start);
+  const rows = mounted();
+  await app.wheel("id:reader", { y: 160 });
+  await app.waitUntil(() => current() === start);
+  expect(mounted()).toEqual(rows);
+  expect(visible(app, start)).toBe(false);
+  await app.press(`label:跳到第 ${start} 轮：消息 ${start}`);
+  await app.waitUntil(() => visible(app, start));
+});
+
+test("长会话变窄后重新测量离屏回答，跳转和发送仍对齐", async () => {
+  const app = await preview();
+  await app.press("label:mixed");
+  await app.waitUntil(() => visible(app, 32));
+  await app.waitUntil(() => !app.texts().includes("回答 1"));
+  await app.setViewport(440, 490);
+  await app.waitUntil(() => visible(app, 32));
+  await app.press("label:跳到第 1 轮：消息 1");
+  await app.waitUntil(() => visible(app, 1) && app.layout("回答 1")?.clipped === false);
+  expect(app.texts()).not.toContain("回答 16");
+  await app.waitFor("label:复制回复 2");
+  await app.waitFor("label:分享消息 2");
+  await app.press("label:send");
+  await app.waitUntil(() => {
+    const sent = app.layout("新发消息 1");
+    return !!sent && Math.abs(sent.y - app.layout("id:reader")!.y - SEND_PIN_TOP_GAP) <= 18;
+  });
+});
+
+test("流式更新复用未变轮次，历史修订与活跃尾轮变化仍重新计算", () => {
+  const history: UiMessage[] = [
+    { kind: "user", id: "u", text: "问题" },
+    { kind: "assistant", id: "a", blocks: [{ type: "text", text: "正文" }] },
+    { kind: "assistant", id: "b", blocks: [{ type: "thinking", text: "思路" }] },
+    { kind: "user", id: "v", text: "继续" },
+  ];
+  const first = buildTimelineEntries([...history, { kind: "assistant", id: "c", errorMessage: "中断" }], { activeTurn: true });
+  const messages = [...history, { kind: "assistant" as const, id: "c", errorMessage: "失败" }];
+  const next = buildTimelineEntries(messages, { activeTurn: true, previous: first });
+  expect(next[0]).toBe(first[0]);
+  expect(next[1]).toBe(first[1]);
+  expect(next[3]).not.toBe(first[3]);
+  expect(buildTimelineEntries(messages, { previous: next })).toEqual(buildTimelineEntries(messages));
+  const revised = messages.map((m) => m.id === "b" ? { ...m, blocks: [{ type: "text" as const, text: "修订" }] } : m);
+  expect(buildTimelineEntries(revised, { previous: next })).toEqual(buildTimelineEntries(revised));
+  expect(buildTimelineEntries(messages.slice(1), { previous: next })).toEqual(buildTimelineEntries(messages.slice(1)));
+});
+
+test("同轮续写只更新尾段，工具修订和流式结束仍刷新对应段", () => {
+  const intro = { type: "text" as const, text: "检查配置" };
+  const tool = { type: "tool" as const, id: "r", name: "read", done: true };
+  const tail = { type: "text" as const, text: "已读取" };
+  const message: UiMessage = { kind: "assistant", id: "a", streaming: true, blocks: [intro, tool, tail] };
+  const first = buildTimelineEntries([message])[0] as AssistantTurnEntry;
+  const updated = { ...message, blocks: [intro, tool, { ...tail, text: "已读取配置" }] };
+  const next = buildTimelineEntries([updated], { previous: [first] })[0] as AssistantTurnEntry;
+  expect(next.segments[0]).toBe(first.segments[0]);
+  expect(next.segments[1]).toBe(first.segments[1]);
+  expect(next.segments[2]).not.toBe(first.segments[2]);
+  for (const revision of [
+    { ...updated, streaming: false },
+    { ...updated, blocks: [intro, { ...tool, isError: true }, updated.blocks[2]] },
+    { ...updated, blocks: [intro, tool] },
+    { ...updated, id: "confirmed", renderKey: "a" },
+  ]) {
+    expect(buildTimelineEntries([revision], { previous: [next] })).toEqual(buildTimelineEntries([revision]));
+  }
+});
+
+test("流式追加复用历史刻度和进度，修订、前插和截断后仍与全量一致", () => {
+  const anchors = createTurnProjection(extractTurnAnchors);
+  const scanned: number[] = [];
+  const events = createTurnProjection((rows: readonly UiMessage[]) => {
+    scanned.push(rows.length);
+    return progressEvents(rows);
+  });
+  const history: UiMessage[] = [
+    { kind: "user", id: "u", text: "第一问" },
+    { kind: "assistant", id: "a", blocks: [{ type: "tool", id: "t", name: "todo", done: true }] },
+    { kind: "user", id: "v", text: "继续" },
+  ];
+  let previous = buildTimelineEntries(history);
+  const first = anchors(previous);
+  const verify = (messages: UiMessage[]) => {
+    previous = buildTimelineEntries(messages, { previous });
+    const next = anchors(previous);
+    expect(next).toEqual(extractTurnAnchors(previous));
+    expect(events(messages)).toEqual(progressEvents(messages));
+    return next;
+  };
+  const live: UiMessage = { kind: "assistant", id: "b", streaming: true, blocks: [{ type: "text", text: "回复" }] };
+  expect(verify([...history, live])[0]).toBe(first[0]);
+  const done: UiMessage = { ...live, streaming: false, blocks: [{ type: "tool", id: "b1", name: "Agent", done: true }] };
+  const rows: UiMessage[] = [...history, done, { kind: "notice", id: "n", tone: "danger", text: "失败" }];
+  scanned.length = 0;
+  expect(verify(rows)[1].hasError).toBe(true);
+  expect(scanned).toEqual([3]);
+  const revised = [{ ...history[0], text: "修订问题" }, { ...history[1], blocks: [] }, ...rows.slice(2)];
+  verify(revised);
+  verify([{ kind: "user", id: "older", text: "更早" }, ...revised]);
+  verify(history);
+  verify([done]);
+  verify([]);
 });
 
 test("长会话只挂载相邻两页，前后翻页保留交界消息", async () => {
@@ -297,7 +522,11 @@ test("目录可跨页跳到未加载的轮次，点中间加载后保留两边�
   await app.press(gap);
   await app.waitUntil(() => visible(app, 80) && visible(app, 81));
   expect(app.shows("加载中间消息（还剩 30 条）")).toBe(true);
+  await app.wheel("id:reader", { y: -30000 });
+  await app.waitUntil(() => visible(app, 3));
   expect(app.texts().filter((item) => item === "消息 3").length).toBe(1);
+  await app.wheel("id:reader", { y: 30000 });
+  await app.waitUntil(() => visible(app, 98));
   expect(app.texts().filter((item) => item === "消息 98").length).toBe(1);
 });
 
@@ -590,6 +819,7 @@ test("deriveLiveActivity 准确提取运行中工具、并行计数、工具空�
   expect(deriveLiveActivity({ ...base, entries: runningEntries })).toEqual({
     kind: "tool",
     label: "正在搜索内容",
+    runningToolIds: ["t2", "t3"],
     detail: "deriveLiveActivity",
     progress: "2 项运行中 · 已完成 1 步",
     tone: "info",
@@ -663,12 +893,39 @@ test("deriveLiveActivity 准确提取运行中工具、并行计数、工具空�
   expect(deriveLiveActivity({ ...base, streaming: false, entries: gapEntries })).toBe(null);
 });
 
+test("整轮计时跨步骤连续，流式更新不重置当前计时，并行工具各自计时", () => {
+  expect(formatElapsed(-20)).toBe("0秒");
+  expect(formatElapsed(59999)).toBe("59秒");
+  expect(formatElapsed(60000)).toBe("1分0秒");
+  expect(formatElapsed(3723000)).toBe("1小时2分3秒");
+  const clock = createActivityClock();
+  const t = 1_800_000_000_000;
+  const entries = buildTimelineEntries([{ id: "a", kind: "user", timestamp: t }]);
+  const thinking = { kind: "thinking", label: "思考", tone: "thinking" } as const;
+  const tool = { kind: "tool", label: "搜索", tone: "info" } as const;
+  const tick = (ms: number, ...runningToolIds: string[]) => clock("s", entries,
+    runningToolIds.length ? { ...tool, runningToolIds } : thinking, null, t + ms);
+  expect(tick(1000)).toEqual({ totalStart: t, stepStart: t + 1000 });
+  expect(tick(3000)?.stepStart).toBe(t + 1000);
+  expect(tick(4000, "1")?.stepStart).toBe(t + 4000);
+  expect(tick(7000, "1", "2")?.stepStart).toBe(t + 7000);
+  expect(tick(10000, "1", "2")?.stepStart).toBe(t + 7000);
+  expect(tick(12000, "1")).toEqual({ totalStart: t, stepStart: t + 4000 });
+  expect(tick(15000)).toEqual({ totalStart: t, stepStart: t + 15000 });
+  expect(clock("s", entries, null, null, t + 16000)).toBeNull();
+  expect(clock("next", [], thinking, null, t + 17000)).toEqual({ totalStart: t + 17000, stepStart: t + 17000 });
+});
+
 test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合并回到最新入口，结束后自动收起", async () => {
   const app = await preview();
   // 短会话工具空窗期不重复弹出底部常驻条
   await app.press("label:toolGap");
   await app.waitUntil(() => app.shows("已思考 · 读取文件 1 · 思考中…"));
   expect(app.layout("id:timeline-live-activity-bar")).toBeNull();
+
+  expect(app.shows("当前 0秒")).toBe(true);
+  await app.waitUntil(() => app.shows("总计 1秒"), { timeout: 2500 });
+  expect(app.shows("当前 1秒")).toBe(true);
 
   // 长回复运行工具：底部常驻条固定在视口最下方且展示当前步骤与已完成步数
   await app.press("label:longTool");
@@ -699,6 +956,35 @@ test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合�
   // 整轮结束后底部运行条自动消失
   await app.press("label:longDone");
   await app.waitUntil(() => !app.layout("id:timeline-live-activity-bar"));
+  expect(app.layout("id:timeline-live-timing")).toBeNull();
+});
+
+test("工具之后续写正文跟底，上翻后继续追加不抢回滚动位置", async () => {
+  const app = await preview();
+  await app.press("label:longGap");
+  await app.waitUntil(() => app.shows("正在思考下一步…"));
+  await app.press("label:extendReply");
+  // TextView 用对象占位符表示行内光标，结束后只应留下正文。
+  const liveText = (n: number) => app.layout("继续。".repeat(n) + "\uFFFC");
+  await app.waitUntil(() => liveText(1)?.clipped === false);
+  expect(app.shows("正在生成回复…")).toBe(true);
+  const first = liveText(1)!;
+  for (let i = 1; i < 32; i++) await app.press("label:extendReply");
+  await app.waitUntil(() => {
+    const wrapped = liveText(32);
+    return !!wrapped && !wrapped.clipped && wrapped.height > first.height &&
+      Math.abs(wrapped.y + wrapped.height - first.y - first.height) < 1;
+  });
+  await app.wheel("id:reader", { y: -360 });
+  await app.waitUntil(() => app.shows("回到最新"));
+  const y = app.layout("id:timeline-column")!.y;
+  await app.press("label:extendReply");
+  await app.wait(60);
+  expect(app.layout("id:timeline-column")!.y).toBe(y);
+  await app.press("label:回到最新消息");
+  await app.press("label:longDone");
+  await app.waitUntil(() => app.layout("继续。".repeat(33))?.clipped === false);
+  expect(app.layout("id:timeline-live-activity-bar")).toBeNull();
 });
 
 test("已有正文后开启下一条空 assistant 消息时，末尾立即显示等待思考提示", async () => {

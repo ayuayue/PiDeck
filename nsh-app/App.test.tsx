@@ -176,6 +176,31 @@ test("formats relative time, durations and path tails", () => {
   expect(tailPath("", 2)).toBe("");
 });
 
+test("读取图片：流式结果到达后显示缩略图，可放大，缺图保留原文", async () => {
+  const app = await open("./testing/TimelinePreview.tsx", { width: 660, height: 820, platform: "windows" });
+  const read = "label:读取文件 C:/Temp/preview.png";
+  const note = "Read image file C:/Temp/preview.png [image/png]";
+  await app.press("label:read-start");
+  await app.press(read);
+  expect(app.shows("label:查看图片 1")).toBe(false);
+  await app.press("label:read-done");
+  await app.waitFor("label:查看图片 1");
+  expect(app.texts()).toContain(note);
+  await app.press("label:查看图片 1");
+  await app.waitFor("label:关闭图片预览");
+  await app.press("label:关闭图片预览");
+  await app.press("label:复制工具结果");
+  await app.waitUntil(() => app.clipboard() === note + "\n[图片]");
+  await app.press(read);
+  expect(app.shows("label:查看图片 1")).toBe(false);
+  await app.press(read);
+  await app.waitFor("label:查看图片 1");
+  await app.press("label:read-missing");
+  await app.press(read);
+  await app.waitUntil(() => app.texts().includes(note + "\n[图片]"));
+  expect(app.shows("label:查看图片 1")).toBe(false);
+});
+
 test("流式工具切换正式消息 ID 后保持展开，可查看和复制预览以外的结果", async () => {
   const app = await open("./testing/TimelinePreview.tsx", { width: 660, height: 820, platform: "windows" });
   await app.press("运行命令");

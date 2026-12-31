@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.ScrollView;
@@ -68,17 +69,30 @@ public class MainActivityTest {
             assertFalse(activity.findViewById(R.id.guide).isShown());
             assertFalse(activity.findViewById(R.id.manual).isShown());
             View root = activity.findViewById(android.R.id.content);
-            root.findViewWithTag(origin).performClick();
+            activity.findViewById(R.id.reconnect).performClick();
             WebView web = findWebView(root);
             assertEquals(origin + "/", shadowOf(web).getLastLoadedUrl());
             web.getWebViewClient().onRenderProcessGone(web, null);
             activity.findViewById(R.id.connection_help).performClick();
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
             assertTrue(activity.findViewById(R.id.retry).isShown());
+            activity.findViewById(R.id.settings).performClick();
             root.findViewWithTag("remove:" + origin).performClick();
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
             assertTrue(activity.findViewById(R.id.guide).isShown());
             assertTrue(activity.findViewById(R.id.manual).isShown());
+        }
+    }
+
+    @Test public void scannerLaunchesAndRequestsCamera() {
+        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            activity.findViewById(R.id.scan).performClick();
+            Intent intent = shadowOf(activity).getNextStartedActivityForResult().intent;
+            try (var scan = Robolectric.buildActivity(com.journeyapps.barcodescanner.CaptureActivity.class, intent).setup()) {
+                assertArrayEquals(new String[]{android.Manifest.permission.CAMERA},
+                        shadowOf(scan.get()).getLastRequestedPermission().requestedPermissions);
+            }
         }
     }
 
@@ -112,11 +126,11 @@ public class MainActivityTest {
             View root = activity.findViewById(android.R.id.content);
             assertEquals(link, shadowOf(findWebView(root)).getLastLoadedUrl());
             assertEquals(origin, activity.getSharedPreferences("remote", 0).getString("recent", ""));
-            activity.onBackPressed();
+            activity.showSettings(true);
+            activity.findViewById(R.id.switch_pc).performClick();
             ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             shadowOf(android.os.Looper.getMainLooper()).idle();
-            ViewGroup history = activity.findViewById(R.id.history);
-            ((ViewGroup) history.getChildAt(1)).getChildAt(0).performClick();
+            activity.findViewById(R.id.reconnect).performClick();
             assertEquals(origin + "/", shadowOf(findWebView(root)).getLastLoadedUrl());
         }
     }
@@ -155,7 +169,8 @@ public class MainActivityTest {
             assertEquals(url, shadowOf(web).getLastLoadedUrl());
             assertFalse(web.getSettings().getAllowFileAccess());
             assertFalse(web.getSettings().getAllowContentAccess());
-            activity.onBackPressed();
+            activity.showSettings(true);
+            activity.findViewById(R.id.switch_pc).performClick();
             ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             shadowOf(android.os.Looper.getMainLooper()).idle();
             assertNotNull(activity.findViewById(R.id.scan));
@@ -196,6 +211,7 @@ public class MainActivityTest {
             MainActivity activity = controller.get();
             activity.getSharedPreferences("remote", 0).edit().putString("recent", SAMPLE).commit();
             controller.setup();
+            activity.findViewById(R.id.settings).performClick();
             ViewGroup history = activity.findViewById(R.id.history);
             TextView entry = history.findViewWithTag(SAMPLE);
             TextView check = (TextView) history.getChildAt(history.getChildCount() - 1);
@@ -213,6 +229,7 @@ public class MainActivityTest {
 
     private AlertDialog rename(MainActivity activity, String origin) {
         ViewGroup history = activity.findViewById(R.id.history);
+        if (!history.isShown()) activity.findViewById(R.id.settings).performClick();
         history.findViewWithTag("rename:" + origin).performClick();
         AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
         assertTrue(dialog.isShowing());
@@ -255,7 +272,8 @@ public class MainActivityTest {
             assertNull(findWebView(root));
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
             assertEquals(SAMPLE + "/", shadowOf(findWebView(root)).getLastLoadedUrl());
-            activity.onBackPressed();
+            activity.showSettings(true);
+            activity.findViewById(R.id.switch_pc).performClick();
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
             controller.recreate();
             activity = controller.get();
@@ -303,13 +321,16 @@ public class MainActivityTest {
                 ((EditText) dialog.findViewById(R.id.computer_name)).setText(origin.equals(first) ? "Office" : "Home");
                 accept(dialog, AlertDialog.BUTTON_POSITIVE);
             }
+            activity.findViewById(R.id.back).performClick();
             ((EditText) activity.findViewById(R.id.address)).setText("https://new.lab.ts.net:18443/#pair=12345678");
             activity.findViewById(R.id.connect).performClick();
             assertFalse(prefs.getAll().toString().contains("12345678"));
             assertFalse(prefs.getAll().containsValue("Home"));
             assertTrue(prefs.getAll().containsValue("Office"));
-            activity.onBackPressed();
+            activity.showSettings(true);
+            activity.findViewById(R.id.switch_pc).performClick();
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
+            activity.findViewById(R.id.settings).performClick();
             activity.findViewById(R.id.history).findViewWithTag("remove:" + first).performClick();
             accept(ShadowAlertDialog.getLatestAlertDialog(), AlertDialog.BUTTON_POSITIVE);
             assertFalse(prefs.getAll().containsValue("Office"));
@@ -346,9 +367,12 @@ public class MainActivityTest {
             controller.setup();
             View root = activity.findViewById(android.R.id.content);
             View help = activity.findViewById(R.id.connection_help);
-            ScrollView scroll = (ScrollView) activity.findViewById(R.id.history).getParent().getParent();
+            ScrollView scroll = (ScrollView) activity.findViewById(R.id.connect).getParent().getParent();
             layoutHome(root, scroll, width, height);
             screenshot(root, name + "-first");
+            View gear = activity.findViewById(R.id.settings);
+            assertTrue(gear.getHeight() >= 48 && gear.getRight() <= help.getLeft());
+            assertTrue(((View) gear.getParent()).getBottom() >= height - 32);
             for (int id : new int[]{R.id.connection_help, R.id.scan, R.id.address, R.id.connect}) {
                 View action = activity.findViewById(id);
                 assertTrue(action.isShown() && action.getWidth() >= 48 && action.getHeight() >= 48);
@@ -410,16 +434,40 @@ public class MainActivityTest {
             activity.getSharedPreferences("remote", 0).edit().putString("recent", "https://long-desktop-name.large-network.ts.net:18443\n" + SAMPLE).commit();
             controller.setup();
             View root = activity.findViewById(android.R.id.content);
-            ViewGroup history = activity.findViewById(R.id.history);
-            ((ViewGroup) history.getChildAt(1)).getChildAt(0).performClick();
+            activity.findViewById(R.id.reconnect).performClick();
             WebView web = findWebView(root);
             var client = web.getWebViewClient();
             String url = shadowOf(web).getLastLoadedUrl();
             client.onPageFinished(web, url);
-            activity.onBackPressed();
+            assertNull(activity.findViewById(R.id.settings));
+            layoutHome(root, web, width, height);
+            screenshot(root, name + "-connected");
+            // ShadowWebView does not lay out a renderer. Check its actual native viewport.
+            View viewport = activity.findViewById(R.id.workbench);
+            assertSame(viewport, web.getParent());
+            assertEquals(0, viewport.getTop());
+            assertEquals(height, viewport.getHeight());
+            if (width < 760) {
+                View shell = ((ViewGroup) root).getChildAt(0);
+                var ime = new WindowInsets.Builder().setVisible(WindowInsets.Type.ime(), true)
+                        .setInsets(WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, 240));
+                shell.dispatchApplyWindowInsets(ime.build());
+                layoutHome(root, viewport, width, height);
+                assertEquals(height - 240, viewport.getHeight());
+                shell.dispatchApplyWindowInsets(new WindowInsets.Builder().setVisible(WindowInsets.Type.ime(), false).build());
+                layoutHome(root, viewport, width, height);
+                assertEquals(height, viewport.getHeight());
+            }
+            activity.showSettings(true);
+            shadowOf(web).getLastEvaluatedJavascriptCallback().onReceiveValue("\"\"");
+            layoutHome(root, activity.findViewById(R.id.current_pc), width, height);
+            assertTrue(activity.findViewById(R.id.automatic).isShown());
+            screenshot(root, name + "-connected-settings");
+            activity.findViewById(R.id.switch_pc).performClick();
             ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             shadowOf(android.os.Looper.getMainLooper()).idle();
-            history = activity.findViewById(R.id.history);
+            ViewGroup history = activity.findViewById(R.id.history);
+            activity.findViewById(R.id.settings).performClick();
             ((ViewGroup) history.getChildAt(2)).getChildAt(0).performClick();
             ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
             shadowOf(android.os.Looper.getMainLooper()).idle();
@@ -429,6 +477,12 @@ public class MainActivityTest {
             history = activity.findViewById(R.id.history);
             assertTrue(((TextView)((ViewGroup) history.getChildAt(1)).getChildAt(0)).getText().toString().endsWith(activity.getString(R.string.last_failed)));
             assertTrue(((TextView)((ViewGroup) history.getChildAt(2)).getChildAt(0)).getText().toString().endsWith(activity.getString(R.string.last_opened)));
+            ScrollView home = (ScrollView) activity.findViewById(R.id.connect).getParent().getParent();
+            layoutHome(root, home, width, height);
+            View connect = activity.findViewById(R.id.connect);
+            assertTrue(connect.getWidth() <= Math.min(width, 521) && connect.getHeight() >= 48);
+            if (width < 760) screenshot(root, name);
+            activity.findViewById(R.id.settings).performClick();
             RecentButton entry = history.findViewWithTag(SAMPLE);
             entry.setCheck("10:20 · " + activity.getString(R.string.online));
             AlertDialog editor = rename(activity, SAMPLE);
@@ -440,10 +494,7 @@ public class MainActivityTest {
             assertTrue(entry.getText().toString().endsWith(activity.getString(R.string.last_failed)));
             ScrollView scroll = (ScrollView) history.getParent().getParent();
             layoutHome(root, scroll, width, height);
-            View connect = activity.findViewById(R.id.connect);
-            assertTrue(connect.getWidth() <= Math.min(width, 521) && connect.getHeight() >= 48);
-            if (width < 760) screenshot(root, name);
-            scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+            assertFalse(activity.findViewById(R.id.scan).isShown());
             android.widget.Switch reminders = activity.findViewById(R.id.reminders);
             assertTrue(reminders.getHeight() >= 48);
             assertTrue(reminders.getBottom() - scroll.getScrollY() <= height);
@@ -460,6 +511,8 @@ public class MainActivityTest {
             }
             for (int line = 0; line < entry.getLineCount(); line++) assertEquals(0, entry.getLayout().getEllipsisCount(line));
             screenshot(root, name + "-settings");
+            scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+            screenshot(root, name + "-history");
             if (width < 760) {
                 editor = rename(activity, SAMPLE);
                 View panel = editor.getWindow().getDecorView();

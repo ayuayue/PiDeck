@@ -39,6 +39,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requireRestartCapability } from "./updater.mjs";
+import { checkNsh } from "./nsh-version.mjs";
 import { localizeInnoScript, resolveChineseLanguageFile } from "./installer-languages.mjs";
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -171,7 +172,7 @@ function run(command, args = [], options = {}) {
 	if (result.error) {
 		if (allowFailure) return { ...result, stdout, stderr };
 		if (result.error.code === "ENOENT") {
-			throw new Error(`找不到命令 ${command}。${command === NSH_BIN ? "请先安装 NSH 0.11 并把 $(dirname nsh) 加入 PATH。" : ""}`);
+			throw new Error(`找不到命令 ${command}。`);
 		}
 		throw result.error;
 	}
@@ -180,14 +181,6 @@ function run(command, args = [], options = {}) {
 		throw new Error(`命令失败（退出码 ${result.status}）：${formatCommand(command, args)}${detail}`);
 	}
 	return { ...result, stdout, stderr };
-}
-
-function checkNsh() {
-	const result = run(NSH_BIN, ["--version"], { capture: true, quiet: true, allowFailure: true });
-	if (result.status !== 0) {
-		throw new Error(`找不到可用的 nsh（${NSH_BIN}）。请安装 NSH 0.11（https://nsh.dev/docs/installation）并加入 PATH。`);
-	}
-	console.log(`nsh: ${result.stdout.trim()}`);
 }
 
 function runNshPackage(target, out, extraArgs = []) {
@@ -699,6 +692,7 @@ async function main() {
 		throw new Error(`当前主机架构是 ${hostArch()}，不能在本机打包 ${opts.arch}（macOS 双架构 / Linux 双架构由工作流矩阵分别构建）。`);
 	}
 
+	checkNsh(NSH_BIN);
 	outDir = isAbsolute(opts.out) ? opts.out : resolve(process.cwd(), opts.out);
 	stageRoot = join(APP_DIR, ".nsh", "package", `${opts.platform}-${opts.arch}`);
 	rmSync(stageRoot, { recursive: true, force: true });
@@ -707,7 +701,6 @@ async function main() {
 
 	console.log(`PiDeck NSH packager: ${APP_NAME} ${opts.version} (build ${opts.build}) for ${opts.platform}-${opts.arch}`);
 	console.log(`app: ${APP_DIR}\nstage: ${stageRoot}\nout: ${outDir}`);
-	checkNsh();
 
 	let result;
 	if (opts.platform === "windows") result = packageWindows();

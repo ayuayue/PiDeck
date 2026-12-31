@@ -16,7 +16,6 @@ if-addrs = "0.14"
 png = "0.18"
 qrcodegen = "1.8"
 sha2 = "0.11"
-ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 url = "2"
 tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
 nsh-core = "0.12.0"
@@ -25,4 +24,8 @@ serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

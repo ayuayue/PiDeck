@@ -1,4 +1,6 @@
 export const timelineMessages: Record<string, string> = {
+  "总计 %{time}": "Total %{time}",
+  "当前 %{time}": "Current %{time}",
   "展开工具结果": "Expand tool output",
   "收起工具结果": "Collapse tool output",
   "收起": "Collapse",

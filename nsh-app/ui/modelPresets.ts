@@ -618,7 +618,6 @@ export interface FetchRemoteModelsInput {
   apiKey?: string;
   apiKeyMode?: "key" | "env" | string;
   headers?: Record<string, string>;
-  timeoutMs?: number;
 }
 
 export interface FetchRemoteModelsResult {
@@ -671,10 +670,10 @@ function buildModelsCandidates(baseUrl: string, api: string): Array<{ url: strin
   return out;
 }
 
-/** 直连供应商 `/models` 拉取可用模型列表（支持 OpenAI / Anthropic / Gemini / Ollama） */
+/** 通过桌面网络策略从供应商 `/models` 拉取可用模型列表（支持 OpenAI / Anthropic / Gemini / Ollama） */
 export async function fetchProviderRemoteModels(
   input: FetchRemoteModelsInput,
-  fetchImpl: typeof fetch = fetch,
+  get: import("./network").NetworkApi["models"],
 ): Promise<FetchRemoteModelsResult> {
   const base = trimTrailingSlash(input.baseUrl);
   if (!base || !/^https?:\/\//i.test(base)) {
@@ -688,7 +687,6 @@ export async function fetchProviderRemoteModels(
   }
 
   let lastError = tr("拉取模型列表失败");
-  const timeoutMs = input.timeoutMs ?? 15_000;
 
   for (const candidate of candidates) {
     const headers: Record<string, string> = {
@@ -711,18 +709,11 @@ export async function fetchProviderRemoteModels(
       headers["anthropic-version"] = "2023-06-01";
     }
 
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
     let authenticationFailure = false;
     try {
-      const res = await fetchImpl(url, {
-        method: "GET",
-        headers,
-        ...(controller ? { signal: controller.signal } : {}),
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        const detail = text.trim().slice(0, 140);
+      const res = await get(url, headers, input.provider);
+      if (res.status < 200 || res.status >= 300) {
+        const detail = res.text.trim().slice(0, 140);
         if (res.status === 401 || res.status === 403) {
           authenticationFailure = true;
           throw new Error(tr("鉴权失败（HTTP %{status}），请检查 API Key 是否正确%{detail}", { status: res.status, detail: detail ? `: ${detail}` : "" }));
@@ -730,7 +721,7 @@ export async function fetchProviderRemoteModels(
         lastError = tr("接口返回 HTTP %{status}%{detail}", { status: res.status, detail: detail ? `: ${detail}` : "" });
         continue;
       }
-      const json = await res.json();
+      const json = JSON.parse(res.text);
       const models = parseModelsEndpointResponse(json, api, input.provider, input.references);
       if (models.length === 0) {
         lastError = tr("接口连接成功，但未返回任何模型条目");
@@ -744,13 +735,7 @@ export async function fetchProviderRemoteModels(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (authenticationFailure) throw err;
-      if (msg.toLowerCase().includes("abort")) {
-        lastError = tr("请求超时，请检查网络或接口地址");
-      } else {
-        lastError = msg;
-      }
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
+      lastError = msg;
     }
   }
 

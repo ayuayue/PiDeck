@@ -14,7 +14,7 @@ const definitions = [
   ["type", "Type into a named field. Never enter secrets.", { ...target, ...element, text: { ...string, maxLength: 2000 }, replace: flag }, "text"],
   ["key", "Send a shortcut to the target app, optionally to a control.", { ...target, ...element, key: string }, "key"],
   ["click", "Click at window-relative points, not screenshot pixels. May raise a background window.", { ...target, ...point }, "x", "y"],
-  ["scroll", "Scroll the window down/right by positive dy/dx or up/left by negative values.", { ...target, dx: { type: "number" }, dy: { type: "number" } }],
+  ["scroll", "Scroll in logical points, not wheel ticks. Positive dy/dx moves down/right; negative moves up/left. For a small vertical step prefer dy 96 (or 48 or 144). The app may round or ignore the request; success does not confirm movement.", { ...target, dx: { type: "number" }, dy: { type: "number" } }],
   ["close_menu", "Close the menu opened in this window.", { ...target }],
 ];
 

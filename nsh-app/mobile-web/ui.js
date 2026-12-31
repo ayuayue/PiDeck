@@ -18,6 +18,7 @@ const paths = {
 	tasks: "M9 5h12M9 12h12M9 19h12M2 5l2 2 3-4M2 12l2 2 3-4M2 19l2 2 3-4",
 	pin: "M9 3h6m-5 0-1 8-3 3v2h12v-2l-3-3-1-8M12 16v5",
 	star: "M12 3l2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9z",
+	settings: "M9 4V2h6v2l2 1 2-1 3 5-2 1v4l2 1-3 5-2-1-2 1v2H9v-2l-2-1-2 1-3-5 2-1v-4L2 9l3-5 2 1zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0",
 	computer: "M3 4h18v13H3z M8 21h8 M12 17v4",
 	chevrons: "m8 9 4-4 4 4m-8 6 4 4 4-4",
 	back: "M20 12H4m7-7-7 7 7 7",
@@ -80,6 +81,12 @@ export function close() {
 	dialog.replaceChildren();
 }
 dialog.oncancel = () => dialog.replaceChildren();
+window.addEventListener("pideck-back", event => {
+	if (!dialog.open) return;
+	event.preventDefault();
+	// Use the same dismiss action as the visible button, including unsaved-edit checks.
+	dialog.querySelector(".panel > .bar button")?.click();
+});
 export function panel(title, ...content) {
 	const h = el("h2", "clip", title);
 	h.id = "panel-title";
@@ -98,6 +105,8 @@ export function invalidate() {
 }
 // Leave room on HTTP/1 connections for foreground actions and authorization checks.
 let polling = 0;
+// Fetch limits all outstanding keepalive bodies in a page to 64 KiB combined.
+let sendingBytes = 0;
 const waiting = new Set();
 async function pollSlot(session, signal) {
 	if (polling < 3) { polling++; return; }
@@ -117,6 +126,7 @@ async function pollSlot(session, signal) {
 export async function api(op, body = {}, signal) {
 	const controller = new AbortController();
 	const session = epoch.signal;
+	let reserved = 0;
 	if (signal?.aborted) throw new Error("连接已关闭");
 	if (op === "poll") await pollSlot(session, signal);
 	const cancel = () => controller.abort();
@@ -125,14 +135,24 @@ export async function api(op, body = {}, signal) {
 	const timer = setTimeout(cancel, ["open", "commit", "stage", "unstage", "gitPull", "gitPush"].includes(op) ? 90000 : op === "ping" || op === "poll" ? 8000 : 30000);
 	try {
 		if (session.aborted || signal?.aborted) throw new Error("连接已关闭");
+		const json = JSON.stringify(body);
+		const bytes = op === "send" && json.length <= 65536 ? new TextEncoder().encode(json).length : 0;
+		if (bytes && sendingBytes + bytes <= 65536) {
+			reserved = bytes;
+			sendingBytes += bytes;
+		}
 		const response = await fetch(`/api/${op}`, {
 			method: "POST", mode: "same-origin", referrerPolicy: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
-			headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal,
+			headers: { "Content-Type": "application/json" }, body: json, keepalive: reserved > 0, signal: controller.signal,
 		});
 		const data = await response.json().catch(() => null);
+		if (op === "send" && response.ok && data === null) throw new TypeError(); // Lost response body; reconcile, never resend.
 		if (session.aborted || signal?.aborted) throw new Error("连接已关闭");
 		if (!response.ok) {
-			if (response.status === 503) throw new TypeError();
+			if (response.status === 503) {
+				if (op === "sessions" || op === "send") throw new Error(display(data?.error || "电脑忙，请稍后重试"));
+				throw new TypeError();
+			}
 			if (response.status === 403 && op !== "pair" && op !== "confirm" && op !== "ping") window.dispatchEvent(new Event("permissionchange"));
 			if (response.status === 401 && op !== "pair" && op !== "confirm") window.dispatchEvent(new Event("unauthorized"));
 			throw Object.assign(new Error(display(data?.error || `请求失败 (${response.status})`)), { status: response.status });
@@ -141,11 +161,12 @@ export async function api(op, body = {}, signal) {
 		return data;
 	} catch (error) {
 		if (error instanceof TypeError || controller.signal.aborted) {
-			if (!session.aborted && !signal?.aborted) window.dispatchEvent(new Event("unreachable"));
+			if (!session.aborted && !signal?.aborted) window.dispatchEvent(new CustomEvent("unreachable", { detail: op }));
 			throw Object.assign(new Error("无法连接电脑，请检查网络"), { disconnected: true });
 		}
 		throw error;
 	} finally {
+		sendingBytes -= reserved;
 		if (op === "poll") {
 			const next = waiting.values().next().value;
 			if (next) next(); else polling--;
