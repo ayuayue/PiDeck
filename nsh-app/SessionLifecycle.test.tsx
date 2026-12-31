@@ -256,10 +256,10 @@ test("标签打开插件：固定默认、跨项目预览替换、保留与输�
 test("按状态批量关闭：保护固定、后台运行/启动及 ACP 标签，未启动与空闲 Agent 区分", async () => {
   const closed: Array<{ runtimeId?: number; onlyIfIdle?: boolean } | undefined> = [];
   const wb = createWorkbench(makeBaseApi({
-    chatRuntimes: async () => ({ runtimes: [], acpRuntime: {
+    chatRuntimes: async () => ({ runtimes: [], acpRuntimes: [{
       runtimeId: 90, backend: "acp", projectId: "p1", sessionId: "acp", alive: true,
       status: "streaming", streaming: true,
-    } }),
+    }] }),
     chatClose: async (target) => { closed.push(target); return { ok: true }; },
   }));
   try {
@@ -499,10 +499,10 @@ test("ACP 等待启动只发一次，确认后立即显示增量，首轮归档�
       return { ...emptyPoll, reused, engineId: 9, cursor: events.length, state: { ...state, streaming: reused && !settled } };
     },
     chatSync: async () => ({ state }),
-    chatRuntimes: async () => ({ runtimes: [], acpRuntime: {
+    chatRuntimes: async () => ({ runtimes: [], acpRuntimes: [{
       runtimeId: 9, backend: "acp", projectId: "p1", sessionId: state.sessionId,
       alive: true, status: "ready", streaming: false, updatedAt: 1,
-    } }),
+    }] }),
     chatSend: async (text) => {
       sent.push(text);
       events.push({ kind: "agent_start" }, { kind: "assistant_start", id: "answer" }, { kind: "text_delta", delta: "已收到" });

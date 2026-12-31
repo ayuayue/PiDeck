@@ -600,7 +600,7 @@ export interface IdleRuntimePolicy {
 }
 
 export interface ChatRuntimesResponse {
-  acpRuntime?: ChatRuntime | null;
+  acpRuntimes?: ChatRuntime[];
   runtimes: ChatRuntime[];
   activeRuntimeId?: number | null;
   maxRuntimes?: number;

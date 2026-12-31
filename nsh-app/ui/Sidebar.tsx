@@ -954,8 +954,7 @@ function ActivityContent(props: {
   const runningItems = (): RunningItem[] => {
     const items: RunningItem[] = [];
     const active = activeSession();
-    const acp = wb.acpRuntime();
-    const runtimeList = acp && acp.alive !== false && acp.sessionId ? [...wb.runtimes(), acp] : wb.runtimes();
+    const runtimeList = [...wb.runtimes(), ...wb.acpRuntimes().filter((rt) => rt.alive !== false && !!rt.sessionId)];
     const activeRid = wb.chat.runtimeId();
     const hasActiveRuntime = activeRid !== null && runtimeList.some((rt) => rt.runtimeId === activeRid);
     const activeConnected = () => {
@@ -1363,9 +1362,8 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
   const selected = () => activeProject() && wb.view() === "home";
   const missing = () => !project().exists && project().kind !== "chat";
   const liveCount = () => {
-    const acp = wb.acpRuntime();
-    const acpLive = acp && acp.alive !== false && acp.projectId === projectId &&
-      (acp.streaming || acp.status === "starting" || acp.status === "streaming") ? 1 : 0;
+    const acpLive = wb.acpRuntimes().filter((acp) => acp.alive !== false && acp.projectId === projectId &&
+      (acp.streaming || acp.status === "starting" || acp.status === "streaming")).length;
     return wb.runtimes().filter((rt) => rt.projectId === projectId && rt.streaming).length + acpLive;
   };
 

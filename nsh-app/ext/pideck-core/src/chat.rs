@@ -3945,7 +3945,7 @@ pub fn runtimes() -> Result<Value, String> {
     drop(reg);
     Ok(json!({
         "runtimes": list,
-        "acpRuntime": crate::acp::notification_runtime(),
+        "acpRuntimes": crate::acp::desktop_runtimes(),
         "activeRuntimeId": active_id,
         "maxRuntimes": MAX_RUNTIMES,
         "streamingCount": streaming_count,

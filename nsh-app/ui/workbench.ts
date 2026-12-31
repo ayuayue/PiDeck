@@ -324,7 +324,7 @@ export interface Workbench {
   forkSessionAt: (session: Session, messageId: string) => Promise<Session | null>;
   copyText: (text: string, successMessage: string) => Promise<boolean>;
   runtimes: Signal<ChatRuntime[]>;
-  acpRuntime: Signal<ChatRuntime | null>;
+  acpRuntimes: Signal<ChatRuntime[]>;
   runtimeForSession: (sessionId: string) => ChatRuntime | null;
   sessionIndicator: (sessionId: string) => SessionIndicatorState;
   activeViewIndicator: () => SessionIndicatorState;
@@ -924,7 +924,7 @@ export function createWorkbench(
 
   // ---------- chat ----------
   const runtimes = signal<ChatRuntime[]>([]);
-  const acpRuntime = signal<ChatRuntime | null>(null);
+  const acpRuntimes = signal<ChatRuntime[]>([]);
   const completedSessionIds = signal<Record<string, boolean>>({});
   const failedSessionIds = signal<Record<string, boolean>>({});
   const newSessionCompleted = signal(false);
@@ -1497,8 +1497,8 @@ export function createWorkbench(
 
   function runningSessionCount(): number {
     const ids = new Set<string>();
-    for (const rt of runtimes()) {
-      if (rt.streaming) ids.add(rt.sessionId || `runtime:${rt.runtimeId}`);
+    for (const rt of [...runtimes(), ...acpRuntimes()]) {
+      if (rt.streaming && rt.alive !== false) ids.add(rt.sessionId || `runtime:${rt.runtimeId}`);
     }
     if (sendBlocked()) {
       const selected = view() === "session" ? selectedSessionId() : "";
@@ -3919,11 +3919,14 @@ export function createWorkbench(
     return rt.sessionId || null;
   }
 
+  function acpRuntimeForSession(sessionId: string): ChatRuntime | null {
+    return acpRuntimes().find((rt) => rt.sessionId === sessionId && rt.alive !== false) ?? null;
+  }
+
   function acpRuntimeRunning(sessionId: string): boolean {
-    const acp = acpRuntime();
-    if (acp?.sessionId === sessionId && acp.alive !== false &&
-      (acp.streaming || acp.status === "starting" || acp.status === "streaming")) return true;
-    return acpTurn?.sessionId === sessionId && acp?.sessionId !== sessionId;
+    const acp = acpRuntimeForSession(sessionId);
+    if (acp && (acp.streaming || acp.status === "starting" || acp.status === "streaming")) return true;
+    return acpTurn?.sessionId === sessionId && !acp;
   }
 
   /** 统一会话状态点语义：未启动无状态，运行/启动中黄色，完成/就绪蓝色，启动失败红色。 */
@@ -3942,6 +3945,10 @@ export function createWorkbench(
       return "failed";
     }
     if (rt && (rt.status === "error" || !!rt.error)) {
+      return "failed";
+    }
+    const acp = acpRuntimeForSession(sessionId);
+    if (acp && (acp.status === "error" || !!acp.error)) {
       return "failed";
     }
     if (failedSessionIds()[sessionId]) {
@@ -3983,20 +3990,24 @@ export function createWorkbench(
       const res = await api.chatRuntimes();
       const list = Array.isArray(res.runtimes) ? res.runtimes : [];
       runtimes.set(list);
-      acpRuntime.set(res.acpRuntime ?? null);
-      if (res.acpRuntime?.sessionId) {
+      const acpList = Array.isArray(res.acpRuntimes) ? res.acpRuntimes : [];
+      acpRuntimes.set(acpList);
+      if (acpList.length > 0) {
         const next = new Map(connectedAcpSessions());
-        if (res.acpRuntime.alive === false) next.delete(res.acpRuntime.sessionId);
-        else next.set(res.acpRuntime.sessionId, res.acpRuntime.runtimeId);
+        for (const rt of acpList) {
+          if (!rt.sessionId) continue;
+          if (rt.alive === false) next.delete(rt.sessionId);
+          else next.set(rt.sessionId, rt.runtimeId);
+        }
         connectedAcpSessions.set(next);
       }
-      notifications.sync(res.acpRuntime ? [...list, res.acpRuntime] : list, rt => {
+      notifications.sync([...list, ...acpList], rt => {
         const sessionId = resolveRuntimeSessionId(rt);
         const name = (sessionId && sessionById(sessionId)?.title) || projects().find(p => p.id === rt.projectId)?.name || tr("新会话");
         const goal = sessionId ? goalForSession(sessionId) : goals()[`draft:${rt.projectId}`];
         return { sessionId, name, skip: rt.attention?.kind === "completed" && goal?.status === "active" };
       });
-      if (res.acpRuntime?.streaming) scheduleRuntimePolling();
+      if (acpList.some((rt) => rt.streaming)) scheduleRuntimePolling();
       const seen = new Set<number>();
       for (const rt of list) {
         seen.add(rt.runtimeId);
@@ -4029,7 +4040,7 @@ export function createWorkbench(
     } finally {
       runtimesBusy = false;
     }
-    if (runtimes().length > 0 || chat.engineId() !== null) scheduleRuntimePolling();
+    if (runtimes().length > 0 || acpRuntimes().length > 0 || chat.engineId() !== null) scheduleRuntimePolling();
   }
 
   function ensureRuntimePolling() {
@@ -5634,9 +5645,8 @@ export function createWorkbench(
       (rt.key?.startsWith(`pi:${projectId}:__new__:`) || (!rt.sessionId && !rt.sessionFile)) &&
       (!rt.sessionId || !sessionById(rt.sessionId)));
     if (pi) return pi;
-    const acp = acpRuntime();
-    return acp?.projectId === projectId && acp.alive !== false && acp.status !== "stopped" &&
-      (!acp.sessionId || !sessionById(acp.sessionId)) ? acp : null;
+    return acpRuntimes().find((acp) => acp.projectId === projectId && acp.alive !== false && acp.status !== "stopped" &&
+      (!acp.sessionId || !sessionById(acp.sessionId))) ?? null;
   }
 
   function collectIdleRuntimeTargets(tabIds: string[]): ChatCloseTarget[] {
@@ -5714,21 +5724,21 @@ export function createWorkbench(
 
   function tabIsRunning(id: string): boolean {
     const projectId = draftTabProject(id);
-    const acp = acpRuntime();
+    const acp = projectId ? null : acpRuntimeForSession(id);
     const runtime = projectId ? runtimeForDraft(projectId) : runtimeForSession(id);
     const requiresAnswer = (rt: ChatRuntime | null) =>
       !!rt?.attention && ["ask", "plan", "permission"].includes(rt.attention.kind);
-    const acpRunning = acp?.sessionId === id && acp.alive !== false &&
+    const acpRunning = !!acp &&
       (acp.streaming || acp.status === "starting" || acp.status === "streaming" || requiresAnswer(acp));
     // A pre-send ready snapshot cannot disprove a locally submitted ACP turn.
     const turn = acpTurn?.sessionId === id ? acpTurn : null;
-    const turnSettled = turn && acp?.sessionId === id && (acp.updatedAt ?? 0) > turn.startedAt &&
+    const turnSettled = turn && acp && (acp.updatedAt ?? 0) > turn.startedAt &&
       !acp.streaming && ["ready", "error", "stopped"].includes(acp.status) && !requiresAnswer(acp);
     const draftRunning = runtime && (runtime.streaming || runtime.status === "starting" || requiresAnswer(runtime));
     return projectId
       ? startupSends.has(`new:${projectId}`) || (activeTab() === id && busy()) || !!draftRunning
       : sessionIndicator(id) === "running" || acpRunning || requiresAnswer(runtime) ||
-        (!!turn && !turnSettled) || (connectedAcpSessions().has(id) && acp?.sessionId !== id);
+        (!!turn && !turnSettled) || (connectedAcpSessions().has(id) && !acp);
   }
 
   function tabIsStarted(id: string): boolean {
@@ -7885,7 +7895,7 @@ export function createWorkbench(
     forkSessionAt,
     copyText,
     runtimes,
-    acpRuntime,
+    acpRuntimes,
     runtimeForSession,
     sessionIndicator,
     activeViewIndicator,

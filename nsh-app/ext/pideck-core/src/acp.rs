@@ -1919,15 +1919,24 @@ fn prepare(body: &Value, state_dir: &Path, session_id: Option<&str>, catalog: Op
 }
 
 /// ACP 桌面引擎独立于 pi 的运行时池，不能参与 pi 的回收或定向操作。
-pub(super) fn notification_runtime() -> Option<Value> {
-    let engine = desktop()?;
+fn runtime_json(engine: &AcpEngine) -> Value {
     let alive = engine.alive();
     let s = engine.shared.lock().unwrap();
-    Some(json!({
+    json!({
         "runtimeId": engine.id, "backend": "acp", "projectId": engine.project_id, "alive": alive,
         "sessionId": s.session_id, "status": s.status, "streaming": s.streaming,
-        "attention": s.attention(),
-    }))
+        "attention": s.attention(), "error": s.error, "updatedAt": s.updated_at,
+    })
+}
+
+pub(super) fn notification_runtime() -> Option<Value> {
+    let engine = desktop()?;
+    Some(runtime_json(&engine))
+}
+
+/// 全部常驻桌面 ACP 引擎快照（含后台会话），供 tab / 侧栏按会话展示状态。
+pub(crate) fn desktop_runtimes() -> Vec<Value> {
+    remote::retained_desktop().iter().map(|e| runtime_json(e)).collect()
 }
 
 pub fn poll(body: &Value) -> Result<Value, String> {

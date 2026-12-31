@@ -131,7 +131,7 @@ function setup(gate?: Promise<void>, scenario: { images?: Record<string, boolean
     chatPoll: async (since) => { polls.push(since); return { cursor: 5000, skipped: false, events: [], models: [],
       state: states.get(active) || { status: snapshots.get(active)?.length ? "streaming" : "ready", streaming: !!snapshots.get(active)?.length, sessionId: active } }; },
     chatSync: async () => ({ state: states.get(active) || { status: "ready", streaming: false, sessionId: active } }),
-    chatRuntimes: async () => ({ runtimes: [], acpRuntime: listedAcp }),
+    chatRuntimes: async () => ({ runtimes: [], acpRuntimes: listedAcp ? [listedAcp] : [] }),
     chatClose: async (target) => { closes.push(target); return { ok: true }; },
   };
   const wb = createWorkbench(api);
