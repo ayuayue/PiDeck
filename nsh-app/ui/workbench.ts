@@ -1036,6 +1036,7 @@ export function createWorkbench(
   const lightboxImages = signal<LightboxImageItem[]>([]);
   const lightboxIndex = signal(0);
   const localImageCache = new Map<string, LocalImageData>();
+  const localImageReads = new Map<string, Promise<LocalImageData>>();
   const editorPane = createEditorPaneState();
   const {
     open: editorPaneOpen,
@@ -7629,21 +7630,32 @@ export function createWorkbench(
     const isRawRelativeOrHome =
       parsed.path.startsWith("~") ||
       (!/^[A-Za-z]:[\\/]/.test(parsed.path) && !parsed.path.startsWith("/") && !parsed.path.startsWith("\\\\"));
-    const key = isRawRelativeOrHome ? `${projectId ?? ""}:${parsed.path}` : parsed.absolutePath;
+    const payload = projectOnly
+      ? scoped!
+      : isRawRelativeOrHome && projectId
+        ? { projectId, path: parsed.path, projectOnly: false }
+        : scoped ?? { path: parsed.absolutePath, projectOnly: false };
+    // 项目文档和普通消息可能引用同一路径，只复用读取范围相同的请求。
+    const key = JSON.stringify(payload);
     const cached = localImageCache.get(key);
-    if (cached) return cached;
+    if (cached) {
+      localImageCache.delete(key);
+      localImageCache.set(key, cached);
+      return cached;
+    }
+    const pending = localImageReads.get(key);
+    if (pending) return pending.catch(() => null);
     try {
-      const payload = projectOnly
-        ? scoped!
-        : isRawRelativeOrHome && projectId
-          ? { projectId, path: parsed.path, projectOnly: false }
-          : scoped ?? { path: parsed.absolutePath, projectOnly: false };
-      const data = await api.readLocalImage(payload);
-      if (localImageCache.size >= 8) localImageCache.clear();
+      const request = api.readLocalImage(payload);
+      localImageReads.set(key, request);
+      const data = await request;
       localImageCache.set(key, data);
+      if (localImageCache.size > 8) localImageCache.delete(localImageCache.keys().next().value!);
       return data;
     } catch {
       return null;
+    } finally {
+      localImageReads.delete(key);
     }
   }
 
