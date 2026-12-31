@@ -1,4 +1,4 @@
-//! 一次性定时任务；独占一个 pi 新会话，不经过聊天运行时注册表。
+//! 一次性定时任务和人工批准的委派；独占一个 pi 新会话，不经过聊天运行时注册表。
 use super::{Engine, content_text, make_prompt, spawn_engine, truncate_chars};
 use crate::settings::SettingsFile;
 use serde_json::{Value, json};
@@ -64,7 +64,47 @@ fn run_in(
     if ack["disposition"] != "started" {
         return Err("pi 未启动定时任务对话".into());
     }
-    wait_for_settlement(engine, cursor, deadline)
+    let answer = wait_for_settlement(engine, cursor, deadline, || false)?;
+    Ok(truncate_chars(&answer.split_whitespace().collect::<Vec<_>>().join(" "), 200))
+}
+
+/// Only the desktop-approved message reaches this private engine. It cannot adopt a
+/// foreground conversation or receive further prompts while the result is collected.
+pub(crate) fn delegated(
+    state_dir: &Path,
+    project_id: &str,
+    cwd: &str,
+    message: &str,
+    allowed: impl Fn() -> bool,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, String> {
+    let settings = crate::settings::load(state_dir);
+    let command = make_prompt(&json!({"message":message}), None)?;
+    if super::locate_pi_for(&settings)?.wsl || !allowed() || cancelled() {
+        return Err("本机委派不可用".into());
+    }
+    let session = Session(spawn_engine(project_id, cwd, None, &settings, state_dir, false, None)?);
+    let engine = &session.0;
+    check_engine(engine)?;
+    if cancelled() {
+        return Err("委派已取消".into());
+    }
+    let _selection = engine.check_selection()?;
+    engine.check_network(&engine.network_scope())?;
+    let state = engine.request(json!({"type":"get_state"}), Duration::from_secs(10))?;
+    if state["isStreaming"] == true || state["isCompacting"] == true || state["messageCount"] != 0 {
+        return Err("pi 未提供空闲的新会话".into());
+    }
+    check_engine(engine)?;
+    let cursor = engine.shared.lock().unwrap().cursor;
+    if !allowed() || cancelled() {
+        return Err("委派已失效".into());
+    }
+    let ack = engine.request(command, Duration::from_secs(30))?;
+    if ack["disposition"] != "started" {
+        return Err("pi 未启动委派".into());
+    }
+    wait_for_settlement(engine, cursor, Instant::now() + Duration::from_secs(30 * 60), cancelled)
 }
 
 /// 不将进程 stderr 带入任务记录，也不代替用户回答或批准请求。
@@ -83,10 +123,14 @@ fn check_engine(engine: &Engine) -> Result<(), String> {
 }
 
 /// 只有 agent_settled 结束整个回合；工具中间消息和被重试的错误都不是最终结果。
-fn wait_for_settlement(engine: &Engine, mut cursor: u64, deadline: Instant) -> Result<String, String> {
+fn wait_for_settlement(engine: &Engine, mut cursor: u64, deadline: Instant, cancelled: impl Fn() -> bool) -> Result<String, String> {
     let mut answer = None;
     let mut failure = None;
     while Instant::now() < deadline {
+        if cancelled() {
+            let _ = engine.write_command(&json!({"type":"abort"}));
+            return Err("任务已取消".into());
+        }
         check_engine(engine)?;
         {
             let shared = engine.shared.lock().unwrap();
@@ -126,7 +170,7 @@ fn wait_for_settlement(engine: &Engine, mut cursor: u64, deadline: Instant) -> R
     Err("定时任务执行超时".into())
 }
 
-/// 只提取最终助手消息的正文，排除思考和工具参数，按字符截断。
+/// 只提取最终助手消息的正文，排除思考和工具参数，由调用方按各自的回执上限截断。
 fn final_text(event: &Value) -> Result<String, String> {
     if let Some(error) = event["errorMessage"].as_str().filter(|s| !s.is_empty()) {
         return Err(error.to_owned());
@@ -136,11 +180,11 @@ fn final_text(event: &Value) -> Result<String, String> {
         Some("aborted" | "cancelled") => return Err("定时任务已中止".into()),
         _ => return Err("模型未正常完成答复".into()),
     }
-    let text = content_text(&event["blocks"]).split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.is_empty() {
+    let text = content_text(&event["blocks"]);
+    if text.trim().is_empty() {
         return Err("pi 最终答复为空".into());
     }
-    Ok(truncate_chars(&text, 200))
+    Ok(text)
 }
 
 #[cfg(test)]

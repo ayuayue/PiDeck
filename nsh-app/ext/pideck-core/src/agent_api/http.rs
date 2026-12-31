@@ -1,5 +1,5 @@
 //! Loopback only. No browser CORS, device cookies, URL credentials or desktop routes.
-use super::{Grant, Host, conversations, mcp, query};
+use super::{Grant, Host, conversations, delegations, mcp, query};
 use http_body_util::{BodyExt, Either, Full, Limited};
 use hyper::{
     Method, Request, Response,
@@ -190,6 +190,10 @@ async fn handle(
     let permit = workers.try_acquire_owned().map_err(|_| 503u16)?;
     let (op, method_name) = match req.uri().path() {
         "/mcp" => (None, "POST"),
+        "/api/v1/delegations" if req.method() == Method::GET => (Some("delegation"), "GET"),
+        "/api/v1/delegations" if req.method() == Method::POST => (Some("delegate"), "POST"),
+        "/api/v1/delegations" => return Ok(method("GET, POST")),
+        "/api/v1/delegations/cancel" => (Some("cancel_delegation"), "POST"),
         "/api/v1/conversations" => (Some("create"), "POST"),
         "/api/v1/messages" => (Some("send"), "POST"),
         "/api/v1/replies" => (Some("reply"), "GET"),
@@ -274,11 +278,11 @@ async fn handle(
                 Err(msg) => reply(
                     match msg {
                         query::INVALID => 400,
-                        query::FORBIDDEN | conversations::DENIED => 403,
+                        query::FORBIDDEN | conversations::DENIED | delegations::DENIED => 403,
                         conversations::CONFLICT => 409,
                         conversations::CLOSED => 410,
-                        conversations::LIMIT => 429,
-                        query::MISSING | query::NO_HISTORY => 404,
+                        conversations::LIMIT | delegations::LIMIT => 429,
+                        query::MISSING | query::NO_HISTORY | delegations::MISSING => 404,
                         _ => 503,
                     },
                     json!({"error":msg}),
@@ -287,8 +291,11 @@ async fn handle(
         } else {
             match mcp::handle(
                 args,
-                grant.read_history,
-                grant.conversations.is_some(),
+                mcp::Permissions {
+                    read_history: grant.read_history,
+                    send_messages: grant.conversations.is_some(),
+                    delegate_tasks: grant.delegations.is_some(),
+                },
                 query,
             ) {
                 Some(data) => reply(200, data),

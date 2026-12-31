@@ -19,15 +19,15 @@ const BUSY: &str = "Text runtime unavailable";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Args {
-    project_id: String,
-    request_id: String,
+pub(super) struct Args {
+    pub project_id: String,
+    pub request_id: String,
     session_id: Option<String>,
-    message: Option<String>,
+    pub message: Option<String>,
 }
 
 impl Args {
-    fn parse(op: &str, value: Value) -> Result<Self, &'static str> {
+    pub(super) fn parse(op: &str, value: Value) -> Result<Self, &'static str> {
         if !value
             .as_object()
             .is_some_and(|o| o.values().all(|v| !v.is_null()))
@@ -41,9 +41,9 @@ impl Args {
                 .request_id
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            || (op != "create") != a.session_id.is_some()
+            || matches!(op, "send" | "reply" | "cancel") != a.session_id.is_some()
             || a.session_id.as_ref().is_some_and(|s| s.trim().is_empty())
-            || (op == "send") != a.message.is_some()
+            || matches!(op, "send" | "delegate") != a.message.is_some()
             || a.message.as_ref().is_some_and(|s| {
                 s.len() > 8192
                     || s.trim().is_empty()
@@ -140,7 +140,7 @@ impl Session {
     }
 }
 
-fn status(state: &State) -> &'static str {
+pub(super) fn status(state: &State) -> &'static str {
     match state {
         State::Running => "running",
         State::Failed => "failed",

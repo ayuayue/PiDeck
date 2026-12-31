@@ -39,6 +39,14 @@ pub(crate) struct Progress {
 }
 
 impl Progress {
+    pub(crate) fn new() -> Self {
+        Self {
+            tx: watch::Sender::new(State::Running),
+            started: Instant::now(),
+            elapsed: Arc::default(),
+        }
+    }
+
     pub fn subscribe(&self) -> watch::Receiver<State> {
         self.tx.subscribe()
     }
@@ -55,7 +63,7 @@ impl Progress {
     }
 
     // The first terminal transition wins, including a reply racing cancellation.
-    fn finish(&self, next: State) -> bool {
+    pub(crate) fn finish(&self, next: State) -> bool {
         self.tx.send_if_modified(|state| {
             if !matches!(state, State::Running) {
                 return false;
@@ -137,11 +145,7 @@ impl Session {
     }
 
     pub fn send(&self, message: String) -> Option<Progress> {
-        let progress = Progress {
-            tx: watch::Sender::new(State::Running),
-            started: Instant::now(),
-            elapsed: Arc::default(),
-        };
+        let progress = Progress::new();
         self.queue
             .send(Job {
                 message,

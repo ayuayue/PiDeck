@@ -1,10 +1,10 @@
 import { cleanup, Clipboard, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { AgentApiAction, AgentApiGrant, AgentApiRequest, AgentApiStatus, PideckApi } from "./api";
+import type { AgentApiAction, AgentApiDelegation, AgentApiGrant, AgentApiStatus, PideckApi } from "./api";
 import { tr } from "./i18n";
 import { Btn, Card, inputStyle } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
-import { CONTROL, FONT_MONO, FONT_SANS, GAP, SPACE, TYPE, type Palette } from "./theme";
+import { CONTROL, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { tip } from "./widgets";
 
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
@@ -15,11 +15,17 @@ function readAccessLabel(readHistory: boolean, includeToolOutput: boolean) {
   return includeToolOutput ? tr("读取权限：摘要、会话正文和工具输出") : tr("读取权限：摘要和会话正文");
 }
 
-function writeAccessLabel(sendMessages = false) {
+function writeAccessLabel(sendMessages: boolean, delegateTasks: boolean) {
+  if (delegateTasks) return sendMessages ? tr("写入权限：创建会话并发送消息、逐条审批委派") : tr("写入权限：仅限逐条审批的委派");
   return sendMessages ? tr("写入权限：创建会话并发送消息") : tr("写入权限：无");
 }
 
-const callStates = { running: "运行中", done: "已完成", failed: "已失败", cancelled: "已取消" } as const;
+const callStates = { pending: "待审批", rejected: "已拒绝", running: "运行中", done: "已完成", failed: "已失败", cancelled: "已取消" } as const;
+const delegationWarning = "批准后，任务说明将保存到新的 pi 会话。工具可写入文件、执行命令，模型调用可能产生费用。最终回复会回传给发起委派的 Agent，可能包含敏感信息。";
+
+function pending(grant: AgentApiGrant) {
+  return tr("待审批 %{count} 项", { count: grant.pendingCount ?? 0 });
+}
 
 function usage(grant: AgentApiGrant) {
   return tr("已发送 %{count} / %{limit} 次", { count: grant.messageCount ?? 0, limit: grant.messageLimit ?? 64 });
@@ -40,10 +46,11 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
   const readHistory = () => access() !== "summary";
   const includeToolOutput = () => access() === "tools";
   const sendMessages = signal(false);
+  const delegateTasks = signal(false);
   const limit = signal("64");
   const validLimit = () => !sendMessages() || (/^[1-9]\d?$/.test(limit()) && Number(limit()) <= 64);
-  const details = () => status()?.grants.find(g => g.requests !== undefined);
-  const stateColor = (s: AgentApiRequest["status"]) => s === "running" ? p.brand : s === "failed" ? p.danger : s === "done" ? p.success : p.graphite;
+  const details = () => status()?.grants.find(g => g.requests !== undefined || g.delegations !== undefined);
+  const stateColor = (s: AgentApiDelegation["status"]) => s === "pending" ? p.warning : s === "running" ? p.brand : s === "failed" ? p.danger : s === "done" ? p.success : p.graphite;
   const token = signal("");
   const copied = signal("");
   const running = () => !!status()?.running;
@@ -73,6 +80,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
         selected.set([]);
         access.set("summary");
         sendMessages.set(false);
+        delegateTasks.set(false);
         limit.set("64");
       } else {
         selected.set(selected().filter(id => state.projects.some(item => item.id === id)));
@@ -103,16 +111,61 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
           <View style={row}>
             <Btn p={p} label="返回授权列表" disabled={busy()} onPress={() => void run({ op: "status" })} />
             <View style={{ flex: 1, minWidth: 0 }} tooltip={tip(p, details()?.name ?? "")}>
-              <Text style={{ ...label, fontSize: TYPE.body, fontWeight: 600, numberOfLines: 1 }}>{details()?.name}</Text>
-              <Text style={hint}>{details() ? usage(details()!) : ""}</Text>
+              <Text style={{ ...label, fontSize: TYPE.body, fontWeight: 600 }}>{tr("来源：%{name}", { name: details()?.name ?? "" })}</Text>
+              <View style={{ ...row, flexWrap: "wrap" }}>
+                <If when={details()?.delegateTasks}><Text style={hint}>{pending(details()!)}</Text></If>
+                <If when={details()?.sendMessages}><Text style={hint}>{usage(details()!)}</Text></If>
+              </View>
             </View>
             <Btn p={p} label="刷新" accessibilityLabel={tr("刷新调用记录")} disabled={busy()}
               onPress={() => void run({ op: "activity", id: details()!.id })} />
           </View>
-          <Text style={hint}>{tr("仅显示本次授权的发送记录。取消会关闭对应的临时会话，模型仍可能计费。")}</Text>
           <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()?.message}</Text></If>
-          <If when={!details()?.requests?.length}><Text style={hint}>{tr("暂无调用记录。")}</Text></If>
-          <Scroll style={{ flex: 1, minHeight: 0 }}>
+          <Scroll testID="agent-api-activity" style={{ flex: 1, minHeight: 0 }}>
+            <View style={{ paddingRight: SPACE.sm }}>
+            <If when={details()?.delegateTasks}>
+              <Text style={label}>{tr("项目委派")}</Text>
+              <If when={!details()?.delegations?.length}><Text style={hint}>{tr("暂无委派任务。")}</Text></If>
+              <Each of={details()?.delegations ?? []} key={task => task.requestId}>
+                {task => (
+                  <View style={{ gap: GAP.related, paddingVertical: SPACE.md, borderTopWidth: 1, borderColor: p.hairline }}>
+                    <View style={row}>
+                      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                        <Text style={label}>{task().projectName}</Text>
+                        <Text style={{ ...hint, color: p.charcoal, fontFamily: FONT_MONO }}>{task().projectPath}</Text>
+                        <Text style={hint}>{tr("请求 ID：%{id}", { id: task().requestId })}</Text>
+                      </View>
+                      <Text style={{ ...label, color: stateColor(task().status) }}>{tr(callStates[task().status])}</Text>
+                      <If when={task().status === "running"}>
+                        <Btn p={p} tone="danger" label="取消委派" disabled={busy()}
+                          accessibilityLabel={tr("取消委派 %{id}", { id: task().requestId })}
+                          onPress={() => void run({ op: "cancelDelegation", id: details()!.id, requestId: task().requestId })} />
+                      </If>
+                    </View>
+                    <If when={task().status === "pending"}>
+                      <View style={{ gap: GAP.tight, padding: SPACE.md, backgroundColor: p.codeSurface, borderWidth: 1, borderColor: p.hairlineStrong, borderRadius: RADIUS.control }}>
+                        <Text style={label}>{tr("任务说明（Agent 原文，未经审核）")}</Text>
+                        <Text style={{ fontFamily: FONT_MONO, fontSize: TYPE.body, lineHeight: TYPE.chatLine, color: p.codeInk, numberOfLines: 0 }}>{task().message}</Text>
+                      </View>
+                      <Text style={{ ...hint, color: p.warning }}>{tr(delegationWarning)}</Text>
+                      <View style={{ ...row, justifyContent: "flex-end" }}>
+                        <Text style={mono}>{tr("运行目录：%{path}", { path: task().projectPath })}</Text>
+                        <Btn p={p} label="拒绝" disabled={busy()} accessibilityLabel={tr("拒绝委派 %{id}", { id: task().requestId })}
+                          onPress={() => void run({ op: "rejectDelegation", id: details()!.id, requestId: task().requestId })} />
+                        <Btn p={p} label="批准并运行" tone="primary" disabled={busy() || !task().message?.trim() || !task().projectPath}
+                          accessibilityLabel={tr("批准委派 %{id}", { id: task().requestId })}
+                          onPress={() => void run({ op: "approveDelegation", id: details()!.id, requestId: task().requestId })} />
+                      </View>
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </If>
+            <If when={details()?.sendMessages}>
+              <Text style={label}>{tr("发送记录")}</Text>
+              <Text style={hint}>{tr("仅显示本次授权的发送记录。取消会关闭对应的临时会话，模型仍可能计费。")}</Text>
+              <If when={!details()?.requests?.length}><Text style={hint}>{tr("暂无调用记录。")}</Text></If>
+            </If>
             <Each of={details()?.requests ?? []} key={call => call.requestId}>
               {call => (
                 <View style={{ ...row, borderTopWidth: 1, borderColor: p.hairline, paddingVertical: SPACE.sm }}>
@@ -132,12 +185,13 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                 </View>
               )}
             </Each>
+            </View>
           </Scroll>
         </View>
       </If>
       <If when={!details()}>
       <Scroll testID="agent-api-settings" style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ gap: GAP.group }}>
+      <View style={{ gap: GAP.group, paddingRight: SPACE.sm }}>
         <View style={row}>
           <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
             <Text style={{ ...label, fontSize: TYPE.body, fontWeight: 600 }}>{tr("本机 Agent API / MCP")}</Text>
@@ -151,6 +205,9 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
           </If>
           <If when={running()}>
             <Text style={{ ...hint, color: p.success }}>{tr("运行中")}</Text>
+            <If when={status()?.grants.some(g => g.delegateTasks)}>
+              <Btn p={p} label="刷新" accessibilityLabel={tr("刷新授权列表")} disabled={busy()} onPress={() => void run({ op: "status" })} />
+            </If>
             <Btn p={p} tone="danger" disabled={busy()} label="停止服务" onPress={() => void run({ op: "stop" })} />
           </If>
         </View>
@@ -207,7 +264,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   )}
                 </Each>
               </Scroll>
-              <View style={{ ...row, gap: GAP.section, flexWrap: "wrap" }}>
+              <View style={{ ...row, columnGap: GAP.group, flexWrap: "wrap" }}>
                 <View style={row}>
                   <Toggle p={p} label="读取会话正文" checked={readHistory()} disabled={busy()}
                     onChange={next => access.set(next ? "history" : "summary")} />
@@ -223,17 +280,25 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   <Toggle p={p} label="创建会话并发送消息" checked={sendMessages()} disabled={busy()} onChange={next => sendMessages.set(next)} />
                   <Text style={label}>{tr("创建会话并发送消息")}</Text>
                 </View>
+                <View style={row}>
+                  <Toggle p={p} label="委派任务" checked={delegateTasks()} disabled={busy()} onChange={next => delegateTasks.set(next)} />
+                  <Text style={label}>{tr("委派任务")}</Text>
+                </View>
               </View>
               <View style={row}>
                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                   <View style={{ ...row, flexWrap: "wrap" }}>
                     <Text style={label}>{readAccessLabel(readHistory(), includeToolOutput())}</Text>
-                    <Text style={label}>{writeAccessLabel(sendMessages())}</Text>
+                    <Text style={label}>{writeAccessLabel(sendMessages(), delegateTasks())}</Text>
                   </View>
                   <View>
                     <If when={sendMessages()}>
                       <Text style={hint}>{tr("可新建 pi 纯文本会话，但只能在本令牌创建的会话中发送消息并获取本轮回复。")}</Text>
                       <Text style={{ ...hint, color: p.warning }}>{tr("使用桌面端配置的模型，可能产生费用。撤销授权不保证取消已发出的请求。")}</Text>
+                    </If>
+                    <If when={delegateTasks()}>
+                      <Text style={hint}>{tr("请在调用记录中逐条审批。未经桌面批准，委派任务不会运行。")}</Text>
+                      <Text style={{ ...hint, color: p.warning }}>{tr(delegationWarning)}</Text>
                     </If>
                     <Text style={{ ...hint, color: p.warning }}>{tr("会话正文和工具输出可能含有密钥等敏感信息。请仅授权给可信的 Agent。")}</Text>
                   </View>
@@ -244,7 +309,7 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                   </If>
                   <Btn p={p} tone="primary" label="创建授权" disabled={busy() || !canGrant()}
                     onPress={() => void run({ op: "grant", name: name().trim(), projectIds: selected(),
-                      readHistory: readHistory(), includeToolOutput: includeToolOutput(), sendMessages: sendMessages(),
+                      readHistory: readHistory(), includeToolOutput: includeToolOutput(), sendMessages: sendMessages(), delegateTasks: delegateTasks(),
                       ...(sendMessages() ? { messageLimit: Number(limit()) } : {}) })} />
                 </View>
               </View>
@@ -259,11 +324,16 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={{ ...hint, color: p.slate }}>{readAccessLabel(item().readHistory, item().includeToolOutput)}</Text>
-                  <Text style={{ ...hint, color: p.slate }}>{writeAccessLabel(item().sendMessages)}</Text>
+                  <Text style={{ ...hint, color: p.slate }}>{writeAccessLabel(item().sendMessages, item().delegateTasks)}</Text>
                 </View>
-                <If when={item().sendMessages}>
+                <If when={item().sendMessages || item().delegateTasks}>
                   <View style={{ alignItems: "flex-end", gap: GAP.tight }}>
-                    <Text style={{ ...hint, color: item().messageCount === item().messageLimit ? p.warning : p.graphite }}>{usage(item())}</Text>
+                    <If when={item().delegateTasks}>
+                      <Text style={{ ...hint, color: item().pendingCount ? p.warning : p.graphite }}>{pending(item())}</Text>
+                    </If>
+                    <If when={item().sendMessages}>
+                      <Text style={{ ...hint, color: item().messageCount === item().messageLimit ? p.warning : p.graphite }}>{usage(item())}</Text>
+                    </If>
                     <Btn p={p} small label="调用记录" accessibilityLabel={tr("查看调用记录 %{name}", { name: item().name })}
                       disabled={busy()} onPress={() => void run({ op: "activity", id: item().id })} />
                   </View>

@@ -1045,3 +1045,284 @@ fn project_rechecked_between_acceptance_and_pi_prompt() {
         "failed"
     );
 }
+
+#[test]
+fn delegation_requires_separate_permission_and_an_immutable_desktop_decision() {
+    let f = Fixture::new();
+    let mut manager = Manager::default();
+    let mut cmd = |op: &str, b: Value| manager.command(op, &b, &f.0, &f.0);
+    let start = cmd("start", json!({})).unwrap();
+    let addr = start["origin"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap();
+    let issue = json!({"name":"delegate","projectIds":["a","b"],"delegateTasks":true});
+    let first = cmd("grant", issue.clone()).unwrap();
+    let second = cmd("grant", issue).unwrap();
+    let basic = cmd(
+        "grant",
+        json!({"name":"text","projectIds":["a"],"sendMessages":true}),
+    )
+    .unwrap();
+    assert_eq!(basic["grants"][2]["delegateTasks"], false);
+    let token = first["token"].as_str().unwrap();
+    let other = second["token"].as_str().unwrap();
+    let basic = basic["token"].as_str().unwrap();
+    let post = |t: &str, route: &str, body: Value| request(addr, route, t, "", &body.to_string());
+    let rpc = |t: &str, name: &str, args: Value| {
+        post(t,"POST /mcp",json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})).1["result"].clone()
+    };
+    let projects = request(addr, "GET /api/v1/projects", token, "", "").1;
+    let a = &projects["items"][0]["id"];
+    let b = &projects["items"][1]["id"];
+    let submit = "POST /api/v1/delegations";
+    let tool = "pideck_delegate_task";
+    let body = json!({"projectId":a,"requestId":"x","message":"review\nthis task"});
+    let key = json!({"projectId":a,"requestId":"x"});
+    let desktop = json!({"id":first["grants"][0]["id"],"requestId":"x"});
+    let tools = post(
+        token,
+        "POST /mcp",
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+    )
+    .1;
+    let list = tools["result"]["tools"].as_array().unwrap();
+    assert_eq!(list.len(), 6);
+    assert!(list.iter().any(|t| t["name"] == tool));
+    assert_eq!(post(basic, submit, body.clone()).0, 403);
+    assert_eq!(rpc(basic, tool, body.clone())["isError"], true);
+    assert_eq!(post(other, submit, body.clone()).0, 404);
+    assert_eq!(
+        post(token, "POST /api/v1/conversations", key.clone()).0,
+        403
+    );
+    assert_eq!(
+        post(token, "POST /api/v1/approveDelegation", desktop.clone()).0,
+        404
+    );
+    for (field, value) in [
+        ("approved", json!(true)),
+        ("sessionId", json!("existing")),
+        ("message", json!(" /plan")),
+        ("message", json!("a\u{202e}b")),
+        ("requestId", json!("")),
+    ] {
+        let mut bad = body.clone();
+        bad[field] = value;
+        assert_eq!(post(token, submit, bad).0, 400);
+    }
+    let pending = post(token, submit, body.clone()).1;
+    assert_eq!(pending["status"], "pending");
+    assert_eq!(rpc(token, tool, body.clone())["structuredContent"], pending);
+    assert_eq!(
+        post(
+            token,
+            submit,
+            json!({"projectId":a,"requestId":"x","message":"replace"})
+        )
+        .0,
+        409
+    );
+    assert_eq!(
+        post(
+            token,
+            "POST /api/v1/delegations/cancel",
+            json!({"projectId":b,"requestId":"x"})
+        )
+        .0,
+        404
+    );
+    let view = cmd("status", json!({})).unwrap();
+    assert_eq!(view["grants"][0]["pendingCount"], 1);
+    assert!(!view.to_string().contains("review"));
+    let review = cmd("activity", desktop.clone()).unwrap();
+    assert_eq!(
+        review["grants"][0]["delegations"][0]["message"],
+        body["message"]
+    );
+    assert!(review["grants"][1].get("delegations").is_none());
+    f.projects("b");
+    assert!(cmd("approveDelegation", desktop.clone()).is_err());
+    let rejected = cmd("rejectDelegation", desktop.clone()).unwrap();
+    assert_eq!(rejected["grants"][0]["pendingCount"], 0);
+    assert!(!rejected.to_string().contains("review"));
+    f.projects("a");
+    assert!(cmd("approveDelegation", desktop).is_err());
+    assert_eq!(post(token, submit, body).1["status"], "rejected");
+    assert_eq!(
+        rpc(token, "pideck_get_delegation", key)["structuredContent"]["status"],
+        "rejected"
+    );
+    let enqueue = |i| {
+        post(
+            token,
+            submit,
+            json!({"projectId":a,"requestId":format!("q{i}"),"message":"queued"}),
+        )
+    };
+    for i in 0..8 {
+        assert_eq!(enqueue(i).0, 200);
+    }
+    assert_eq!(enqueue(8).0, 429);
+    assert_eq!(enqueue(0).1["status"], "pending");
+    assert_eq!(
+        rpc(
+            token,
+            "pideck_cancel_delegation",
+            json!({"projectId":a,"requestId":"q0"})
+        )["structuredContent"]["status"],
+        "cancelled"
+    );
+    assert_eq!(enqueue(0).1["status"], "cancelled");
+    assert_eq!(enqueue(8).0, 200);
+}
+
+#[test]
+fn approved_delegations_use_isolated_project_engines_and_stop_on_revocation() {
+    let f = Fixture::new();
+    let script = f.0.join("delegate.cjs");
+    fs::write(&script,r#"
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args.includes('--session') || args.includes('--no-session') || !args.includes('--approve')) process.exit(2);
+const emit = event => console.log(JSON.stringify(event));
+let task;
+process.stdin.on('end', () => { if (task) fs.writeFileSync(task+'.closed', '1'); });
+require('node:readline').createInterface({ input:process.stdin }).on('line', line => {
+  const cmd = JSON.parse(line);
+  const reply = data => emit({type:'response',command:cmd.type,id:cmd.id,success:true,data});
+  if (cmd.type === 'get_state') return reply({messageCount:0,isStreaming:false,model:{provider:'fixture',id:'test'}});
+  if (cmd.type === 'abort') return fs.writeFileSync(task+'.aborted','1');
+  if (cmd.type !== 'prompt') return reply({});
+  task = cmd.message;
+  fs.appendFileSync('calls',task+'\n');
+  reply({disposition:'started'});
+  emit({type:'agent_start'});
+  if (task === 'fail') return emit({type:'extension_error',error:'private detail'});
+  if (task !== 'complete') return;
+  emit({type:'message_end',message:{role:'assistant',stopReason:'toolUse',content:'intermediate'}});
+  emit({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[
+    {type:'thinking',thinking:'private detail'}, {type:'text',text:'界'.repeat(6000)}, {type:'toolCall',name:'private tool'}
+  ]}});
+  emit({type:'agent_settled',aborted:false});
+});
+"#).unwrap();
+    let mut settings = crate::settings::load(&f.0);
+    settings.pi_runtime_mode = "native".into();
+    settings.pi_cli_path = script.to_string_lossy().into_owned();
+    crate::settings::save(&f.0, &settings).unwrap();
+    let mut manager = Manager::default();
+    let mut cmd = |op: &str, b: Value| manager.command(op, &b, &f.0, &f.0);
+    let start = cmd("start", json!({})).unwrap();
+    let addr = start["origin"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap();
+    let cwd = f.0.join("a");
+    let wait = |check: &dyn Fn() -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(12);
+        while !check() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "mock delegation timeout"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+    for task in ["complete", "fail", "withdraw", "cancel", "revoke", "stop"] {
+        let grant = cmd(
+            "grant",
+            json!({"name":task,"projectIds":["a"],"delegateTasks":true}),
+        )
+        .unwrap();
+        let token = grant["token"].as_str().unwrap();
+        let id = &grant["grants"].as_array().unwrap().last().unwrap()["id"];
+        let project = request(addr, "GET /api/v1/projects", token, "", "").1["items"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let get = || {
+            request(
+                addr,
+                &format!("GET /api/v1/delegations?projectId={project}&requestId=job"),
+                token,
+                "",
+                "",
+            )
+        };
+        let submit = || {
+            request(
+                addr,
+                "POST /api/v1/delegations",
+                token,
+                "",
+                &json!({"projectId":project,"requestId":"job","message":task}).to_string(),
+            )
+            .1
+        };
+        assert_eq!(submit()["status"], "pending");
+        assert!(
+            !fs::read_to_string(cwd.join("calls"))
+                .unwrap_or_default()
+                .contains(task)
+        );
+        let decision = json!({"id":id,"requestId":"job"});
+        cmd("approveDelegation", decision.clone()).unwrap();
+        assert!(cmd("approveDelegation", decision.clone()).is_err());
+        wait(&|| {
+            fs::read_to_string(cwd.join("calls"))
+                .unwrap_or_default()
+                .contains(task)
+                || get().1["status"] == "failed"
+        });
+        match task {
+            "complete" | "fail" => {
+                wait(&|| get().1["status"] != "running");
+                let receipt = get().1;
+                if task == "complete" {
+                    assert_eq!(receipt["status"], "done");
+                    assert_eq!(receipt["text"], "界".repeat(16384 / 3));
+                    assert_eq!(receipt["truncated"], true);
+                } else {
+                    assert_eq!(receipt["status"], "failed");
+                    assert!(!receipt.to_string().contains("private"));
+                }
+                assert_eq!(submit(), receipt);
+            }
+            "withdraw" => {
+                let args = json!({"projectId":project,"requestId":"job"});
+                assert_eq!(
+                    request(
+                        addr,
+                        "POST /api/v1/delegations/cancel",
+                        token,
+                        "",
+                        &args.to_string()
+                    )
+                    .1["status"],
+                    "cancelled"
+                );
+            }
+            "cancel" => {
+                cmd("cancelDelegation", decision).unwrap();
+                assert_eq!(get().1["status"], "cancelled");
+            }
+            _ => {
+                cmd(task, decision).unwrap();
+                if task == "revoke" {
+                    assert_eq!(get().0, 401);
+                }
+            }
+        }
+        wait(&|| cwd.join(format!("{task}.closed")).exists());
+        if !matches!(task, "complete" | "fail") {
+            assert!(cwd.join(format!("{task}.aborted")).exists());
+        }
+    }
+    assert_eq!(
+        fs::read_to_string(cwd.join("calls")).unwrap(),
+        "complete\nfail\nwithdraw\ncancel\nrevoke\nstop\n"
+    );
+}

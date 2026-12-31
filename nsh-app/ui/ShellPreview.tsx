@@ -6,6 +6,7 @@ import { AppShell } from "./AppShell";
 import type {
   AcpPresetInfo,
   AcpToolInfo,
+  AgentApiDelegation,
   AgentApiRequest,
   AgentApiStatus,
   AppSettings,
@@ -1220,6 +1221,22 @@ let agentPort = 41000;
 let agentGrantSeq = 0;
 let agentState: AgentApiStatus = { running: false, origin: "", projects: [], grants: [] };
 const agentCalls = new Map<string, AgentApiRequest[]>();
+const agentTasks = new Map<string, AgentApiDelegation[]>();
+function fixtureDelegations(projectIds: string[]): AgentApiDelegation[] {
+  const target = (projectId: string) => {
+    const project = projects.find(p => p.id === projectId)!;
+    return { projectId, projectName: project.name, projectPath: project.path };
+  };
+  const first = target(projectIds[0]);
+  const second = target(projectIds[1] ?? projectIds[0]);
+  return [
+    { ...first, requestId: "task-1", status: "pending", message: "请检查构建日志，列出失败步骤。\n不要修改项目文件。" },
+    { ...second, requestId: "task-2", status: "pending", message: "# 发布检查\n[批准并运行](https://example.invalid)\n\n" +
+      "请核对以下模块的测试结果，逐项说明风险，不要发布。\n".repeat(16) + "最后一行：请列出尚未验证的项目。" },
+    { ...first, requestId: "task-3", status: "done" },
+    { ...second, requestId: "task-4", status: "failed" },
+  ];
+}
 const api: PideckApi = {
   agentApi: async action => {
     if (action.op === "start" && !agentState.running) {
@@ -1227,9 +1244,10 @@ const api: PideckApi = {
       agentState = { running: true, origin: `http://127.0.0.1:${++agentPort}`, projects: local, grants: [] };
     } else if (action.op === "stop") {
       agentCalls.clear();
+      agentTasks.clear();
       agentState = { running: false, origin: "", projects: [], grants: [] };
     } else if (action.op === "grant") {
-      const { name, projectIds, readHistory = false, includeToolOutput = false, sendMessages = false, messageLimit = 64 } = action;
+      const { name, projectIds, readHistory = false, includeToolOutput = false, sendMessages = false, delegateTasks = false, messageLimit = 64 } = action;
       if (!Number.isInteger(messageLimit) || messageLimit < 1 || messageLimit > 64 || (!sendMessages && action.messageLimit !== undefined)) throw new Error("发送上限无效");
       if (name === "fixture-error") throw new Error("测试：授权失败，请重试");
       if ((includeToolOutput && !readHistory) || !name.trim() || Array.from(name).length > 64 || !projectIds.length || projectIds.length > 100 ||
@@ -1243,19 +1261,34 @@ const api: PideckApi = {
       ] : [];
       if (sendMessages) agentCalls.set(id, calls.slice(0, messageLimit));
       const usage = sendMessages ? { messageLimit, messageCount: agentCalls.get(id)!.length } : {};
-      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput, sendMessages, ...usage }] };
+      const tasks = delegateTasks && name.startsWith("fixture-") ? fixtureDelegations(projectIds) : [];
+      if (delegateTasks) agentTasks.set(id, tasks);
+      const pendingCount = delegateTasks ? tasks.filter(t => t.status === "pending").length : undefined;
+      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput, sendMessages, delegateTasks, pendingCount, ...usage }] };
       return { ...agentState, token: `preview-only-${id}` };
-    } else if (action.op === "activity" || action.op === "cancelRequest") {
+    } else if (action.op === "activity" || action.op === "cancelRequest" || action.op === "approveDelegation" ||
+               action.op === "rejectDelegation" || action.op === "cancelDelegation") {
       const calls = agentCalls.get(action.id);
-      if (!calls) throw new Error("授权无效");
+      const tasks = agentTasks.get(action.id);
+      if (!calls && !tasks) throw new Error("授权无效");
       if (action.op === "cancelRequest") {
-        const call = calls.find(c => c.requestId === action.requestId);
+        const call = calls?.find(c => c.requestId === action.requestId);
         if (!call) throw new Error("未找到该授权的请求");
         if (call.status === "running") call.status = "cancelled";
+      } else if ("requestId" in action) {
+        const task = tasks?.find(t => t.requestId === action.requestId);
+        if (!task || task.status !== (action.op === "cancelDelegation" ? "running" : "pending")) throw new Error("委派状态无效");
+        task.status = action.op === "approveDelegation" ? "running" : action.op === "rejectDelegation" ? "rejected" : "cancelled";
+        delete task.message;
+        const pendingCount = tasks!.filter(t => t.status === "pending").length;
+        agentState = { ...agentState, grants: agentState.grants.map(g => g.id === action.id ? { ...g, pendingCount } : g) };
       }
-      return { ...agentState, grants: agentState.grants.map(g => g.id === action.id ? { ...g, requests: calls.map(c => ({ ...c })) } : g) };
+      return { ...agentState, grants: agentState.grants.map(g => g.id === action.id ? {
+        ...g, requests: calls?.map(c => ({ ...c })), delegations: tasks?.map(t => ({ ...t })),
+      } : g) };
     } else if (action.op === "revoke") {
       agentCalls.delete(action.id);
+      agentTasks.delete(action.id);
       agentState = { ...agentState, grants: agentState.grants.filter(item => item.id !== action.id) };
     }
     return agentState;

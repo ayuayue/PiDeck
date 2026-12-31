@@ -1078,14 +1078,22 @@ export interface TerminalPollResponse {
 
 export type AgentApiAction =
   | { op: "status" | "start" | "stop" }
-  | { op: "grant"; name: string; projectIds: string[]; readHistory?: boolean; includeToolOutput?: boolean; sendMessages?: boolean; messageLimit?: number }
+  | { op: "grant"; name: string; projectIds: string[]; readHistory?: boolean; includeToolOutput?: boolean; sendMessages?: boolean; delegateTasks?: boolean; messageLimit?: number }
   | { op: "revoke" | "activity"; id: string }
-  | { op: "cancelRequest"; id: string; requestId: string };
+  | { op: "cancelRequest" | "approveDelegation" | "rejectDelegation" | "cancelDelegation"; id: string; requestId: string };
 export interface AgentApiRequest {
   projectId: string;
   requestId: string;
   status: "running" | "done" | "failed" | "cancelled";
   elapsedMs: number;
+}
+export interface AgentApiDelegation {
+  requestId: string;
+  projectId: string;
+  projectName: string;
+  projectPath: string;
+  status: AgentApiRequest["status"] | "pending" | "rejected";
+  message?: string;
 }
 export interface AgentApiGrant {
   id: string;
@@ -1094,6 +1102,9 @@ export interface AgentApiGrant {
   readHistory: boolean;
   includeToolOutput: boolean;
   sendMessages: boolean;
+  delegateTasks: boolean;
+  pendingCount?: number;
+  delegations?: AgentApiDelegation[];
   messageLimit?: number;
   messageCount?: number;
   requests?: AgentApiRequest[];

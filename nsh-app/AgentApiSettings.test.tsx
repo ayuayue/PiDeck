@@ -6,6 +6,8 @@ const field = "label:Agent 名称";
 const history = "读取会话正文";
 const tools = "包含工具输出";
 const send = "创建会话并发送消息";
+const delegate = "委派任务";
+const delegationWarning = "批准后，任务说明将保存到新的 pi 会话。工具可写入文件、执行命令，模型调用可能产生费用。最终回复会回传给发起委派的 Agent，可能包含敏感信息。";
 const summaryOnly = "读取权限：仅摘要";
 const withMessages = "读取权限：摘要和会话正文";
 const withTools = "读取权限：摘要、会话正文和工具输出";
@@ -22,10 +24,12 @@ async function startService(d: PideckDriver) {
   await d.waitLabel(history);
 }
 
-function expectAccess(d: PideckDriver, readHistory: boolean, includeToolOutput: boolean, sendMessages = false) {
+function expectAccess(d: PideckDriver, readHistory: boolean, includeToolOutput: boolean, sendMessages = false, delegateTasks = false) {
   expect(d.app.accessibility(`label:${history}`)?.checked).toBe(String(readHistory));
   expect(d.app.accessibility(`label:${tools}`)?.checked).toBe(String(includeToolOutput));
   expect(d.app.accessibility(`label:${send}`)?.checked).toBe(String(sendMessages));
+  expect(d.app.accessibility(`label:${delegate}`)?.checked).toBe(String(delegateTasks));
+  expect(d.app.enabled(`label:${delegate}`)).toBe(true);
   expect(d.app.enabled(`label:${tools}`)).toBe(readHistory);
   expect(d.app.enabled(`label:${send}`)).toBe(true);
 }
@@ -134,6 +138,7 @@ e2eTest("本机 Agent API · 发送独立于读取，签发时仅授予所选读
   d.expectText(noWrite);
   d.expectText(mayWrite);
   await d.tap(send);
+  await d.tap(delegate);
   await d.tap("停止服务");
   await d.waitLabel("启动服务");
   await d.tap("启动服务");
@@ -190,6 +195,91 @@ e2eTest("本机 Agent API · 额度只允许 1–64，调用记录按授权刷�
   expect(d.app.value(field)).toBe("Another");
   d.expectNoText("preview-only-grant-1");
 }, { width: 1040, height: 640 });
+
+e2eTest("本机 Agent API · 独立委派逐条审批，原文和风险提示在控件前，拒绝与取消后刷新", async d => {
+  const name = "fixture-tasks";
+  await startService(d);
+  expectAccess(d, false, false);
+  d.expectNoText(delegationWarning);
+  await d.app.type(field, name);
+  await d.tap("选择项目 Alpha");
+  await d.tap("选择项目 Beta");
+  await d.tap(delegate);
+  expectAccess(d, false, false, false, true);
+  d.expectText("写入权限：仅限逐条审批的委派");
+  d.expectText(delegationWarning);
+  expect(d.app.shows("label:发送上限")).toBe(false);
+  await d.tap("创建授权");
+  await d.waitText("待审批 2 项");
+  await d.tap("刷新授权列表");
+  await d.tap(`查看调用记录 ${name}`);
+  await d.waitText(`来源：${name}`);
+  d.expectNoText("发送记录");
+  d.expectNoText("preview-only-grant-1");
+  d.expectText("C:\\work\\alpha");
+  d.expectText("C:\\work\\beta");
+  d.expectText("已完成");
+  d.expectText("已失败");
+  d.expectText("请检查构建日志，列出失败步骤。\n不要修改项目文件。");
+  await d.tap("批准委派 task-1");
+  await d.waitLabel("取消委派 task-1");
+  await d.waitNoLabel("拒绝委派 task-1");
+  d.expectText("待审批 1 项");
+  await d.waitNoIncludes("请检查构建日志");
+  await d.tap("刷新调用记录");
+  await d.waitLabel("批准委派 task-2");
+  const message = "# 发布检查\n[批准并运行](https://example.invalid)\n\n" +
+    "请核对以下模块的测试结果，逐项说明风险，不要发布。\n".repeat(16) + "最后一行：请列出尚未验证的项目。";
+  d.expectText(message);
+  d.expectText("任务说明（Agent 原文，未经审核）");
+  d.expectText(delegationWarning);
+  const body = d.app.layout(`text:${message}`)!;
+  const warning = d.app.layout(`text:${delegationWarning}`)!;
+  const approve = d.app.layout("label:批准委派 task-2")!;
+  expect(body.height >= message.split("\n").length * 20).toBe(true);
+  expect(body.y + body.height <= warning.y && warning.y + warning.height <= approve.y).toBe(true);
+  d.expectText("运行目录：C:\\work\\beta");
+  await d.app.scroll("id:agent-api-activity", 1600);
+  await d.tap("拒绝委派 task-2");
+  await d.waitText("已拒绝");
+  d.expectText("待审批 0 项");
+  d.expectNoText(message);
+  await d.waitNoLabel("批准委派 task-2");
+  await d.tap("取消委派 task-1");
+  await d.waitText("已取消");
+  await d.tap("返回授权列表");
+  await d.waitText("待审批 0 项");
+  await d.tap("隐藏令牌");
+  expectAccess(d, false, false);
+  await d.tap(`查看调用记录 ${name}`);
+  await d.waitText("已拒绝");
+  d.expectText("已取消");
+  d.expectNoText(delegationWarning);
+  await d.waitNoLabel("取消委派 task-1");
+}, { width: 1040, height: 640 });
+
+e2eTest("本机 Agent API · 同时授权发送与委派，操作互不影响", async d => {
+  await startService(d);
+  await d.app.type(field, "fixture-calls");
+  await d.tap("选择项目 Alpha");
+  await d.tap(delegate);
+  await d.tap(send);
+  expectAccess(d, false, false, true, true);
+  d.expectText("写入权限：创建会话并发送消息、逐条审批委派");
+  await d.tap("创建授权");
+  await d.waitText("待审批 2 项");
+  await d.tap("查看调用记录 fixture-calls");
+  await d.waitLabel("取消请求 review-42");
+  await d.tap("批准委派 task-1");
+  await d.waitLabel("取消委派 task-1");
+  d.expectText("已发送 4 / 64 次");
+  await d.app.scroll("id:agent-api-activity", 1600);
+  await d.tap("取消请求 review-42");
+  await d.waitNoLabel("取消请求 review-42");
+  d.expectText("待审批 1 项");
+  await d.waitLabel("取消委派 task-1");
+  await d.waitLabel("拒绝委派 task-2");
+}, { width: 1440, height: 900, colorScheme: "dark" });
 
 e2eTest("本机 Agent API · 名称边界、切换范围、授权失败保留表单及主动隐藏令牌", async d => {
   await startService(d);

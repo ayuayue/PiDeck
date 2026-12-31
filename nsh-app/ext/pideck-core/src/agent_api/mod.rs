@@ -1,6 +1,7 @@
 //! Ephemeral, desktop-controlled grants. Neither the mobile listener nor the agent
 //! listener can invoke the desktop control plane.
 mod conversations;
+mod delegations;
 mod http;
 mod mcp;
 mod query;
@@ -38,6 +39,7 @@ struct Grant {
     read_history: bool,
     include_tool_output: bool,
     conversations: Option<Mutex<conversations::Book>>,
+    delegations: Option<Mutex<delegations::Book>>,
 }
 
 impl Grant {
@@ -55,7 +57,7 @@ impl Grant {
         let mut view = json!({
             "id":self.id,"name":self.name,"projectIds":self.projects.keys().collect::<Vec<_>>(),
             "readHistory":self.read_history,"includeToolOutput":self.include_tool_output,
-            "sendMessages":self.conversations.is_some()
+            "sendMessages":self.conversations.is_some(),"delegateTasks":self.delegations.is_some()
         });
         if let Some(book) = &self.conversations {
             let book = book.lock().map_err(|_| "调用状态异常")?;
@@ -63,6 +65,13 @@ impl Grant {
             view["messageCount"] = json!(book.count());
             if details {
                 view["requests"] = book.activity(self)?;
+            }
+        }
+        if let Some(book) = &self.delegations {
+            let book = book.lock().map_err(|_| "委派状态异常")?;
+            view["pendingCount"] = json!(book.pending());
+            if details {
+                view["delegations"] = book.activity();
             }
         }
         Ok(view)
@@ -125,6 +134,7 @@ impl Grant {
                 read_history,
                 include_tool_output,
                 conversations,
+                delegations: flag("delegateTasks")?.then(Mutex::default),
             },
             token,
         ))
@@ -187,7 +197,9 @@ impl Service {
 impl Drop for Service {
     fn drop(&mut self) {
         if let Ok(mut grants) = self.host.grants.lock() {
-            grants.clear();
+            for grant in grants.drain(..) {
+                grant.cancel_delegations();
+            }
         }
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -219,11 +231,12 @@ impl Manager {
         match op {
             "stop" => self.0 = None,
             "start" if self.0.is_none() => self.0 = Some(Service::start(root, state)?),
-            "start" | "status" | "grant" | "revoke" | "activity" | "cancelRequest" => (),
+            "start" | "status" | "grant" | "revoke" | "activity" | "cancelRequest"
+            | "approveDelegation" | "rejectDelegation" | "cancelDelegation" => (),
             _ => return Err("不支持的 Agent API 操作".into()),
         }
         let Some(service) = &self.0 else {
-            if op == "grant" {
+            if !matches!(op, "stop" | "status" | "revoke") {
                 return Err("请先启动本机服务".into());
             }
             return Ok(json!({"running":false,"origin":"","projects":[],"grants":[]}));
@@ -232,13 +245,22 @@ impl Manager {
         // Revoke before touching disk, even if a project directory is slow or unavailable.
         if op == "revoke" {
             let id = body["id"].as_str().ok_or("授权无效")?;
-            host.grants
-                .lock()
-                .map_err(|_| "授权状态异常，请停止服务")?
-                .retain(|g| g.id != id);
+            let mut grants = host.grants.lock().map_err(|_| "授权状态异常，请停止服务")?;
+            if let Some(index) = grants.iter().position(|g| g.id == id) {
+                let grant = grants.remove(index);
+                drop(grants);
+                grant.cancel_delegations();
+            }
         }
         // Desktop cancellation must still work if a project has since disappeared.
-        let details = if matches!(op, "activity" | "cancelRequest") {
+        let details = if matches!(
+            op,
+            "activity"
+                | "cancelRequest"
+                | "approveDelegation"
+                | "rejectDelegation"
+                | "cancelDelegation"
+        ) {
             let id = body["id"].as_str().ok_or("授权无效")?;
             let grant = host
                 .grants
@@ -248,13 +270,20 @@ impl Manager {
                 .find(|g| g.id == id)
                 .cloned()
                 .ok_or("授权已失效")?;
-            let book = grant.conversations.as_ref().ok_or("该授权不允许发送消息")?;
-            if op == "cancelRequest" {
+            if op == "activity" {
+                if grant.conversations.is_none() && grant.delegations.is_none() {
+                    return Err("该授权没有调用记录".into());
+                }
+            } else if op == "cancelRequest" {
+                let book = grant.conversations.as_ref().ok_or("该授权不允许发送消息")?;
                 let request = body["requestId"].as_str().ok_or("请求标识无效")?;
                 book.lock()
                     .map_err(|_| "调用状态异常")?
                     .cancel(request)
                     .map_err(|_| "未找到该授权的请求")?;
+            } else {
+                let request = body["requestId"].as_str().ok_or("请求标识无效")?;
+                host.review(&grant, op, request)?;
             }
             Some(id)
         } else {

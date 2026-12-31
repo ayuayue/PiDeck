@@ -250,6 +250,9 @@ impl Host {
         if matches!(op, "create" | "send" | "reply" | "cancel") {
             return self.conversation(grant, op, args);
         }
+        if matches!(op, "delegate" | "delegation" | "cancel_delegation") {
+            return self.delegation(grant, op, args);
+        }
         if op == "history" && !grant.read_history {
             return Err(FORBIDDEN);
         }
