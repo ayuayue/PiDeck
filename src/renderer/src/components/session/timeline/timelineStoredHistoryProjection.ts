@@ -127,6 +127,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 	const indexed = new Map<Run, IndexedReply>();
 	let liveExecution: RowId | undefined;
 	let liveGroup: RowId | undefined;
+	let autoGroup: RowId | undefined;
 	const hasTools = new Set<string>();
 	const useRuntimeFacts = new Set<string>();
 
@@ -247,7 +248,9 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 				const node = groups.get(entry);
 				if (!node) continue;
 				const group = timelineProcessGroupRowId(groupAddresses.get(node) ?? (node.id.startsWith("history-group:") ? node.id.slice("history-group:".length) : node.id));
-				if (live && node === latestGroup) liveGroup = group;
+				// Text after a tool ends its activity indicator, not its auto-expansion.
+				if (live && node === latestGroup) autoGroup = group;
+				if (live && node === lastProcessNode) liveGroup = group;
 				add(group, execution, { kind: "runtime-group", group: node });
 				if (step.entry.kind === "tool-entry") {
 					const first = step.entry.group.messages[0];
@@ -351,7 +354,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		children: (id) => children.get(id) ?? [],
 		parentOf: (id) => parents.get(id),
 	};
-	return { tree, liveExecution, liveGroup, material: rows, replies, deferredReplies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow };
+	return { tree, liveExecution, liveGroup, autoGroup, material: rows, replies, deferredReplies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow };
 }
 
 type Projection = ReturnType<typeof projectStoredHistory>;
@@ -447,6 +450,7 @@ export function createHistoryProjector() {
 			projectedTools: overlay(head.projectedTools, tail.projectedTools),
 			liveExecution: tail.liveExecution,
 			liveGroup: tail.liveGroup,
+			autoGroup: tail.autoGroup,
 		};
 	};
 }

@@ -83,6 +83,13 @@ test("an ACP-style source without live text streams only its pending final proce
 	assert.equal(rowFor(running, "tail")?.process, true);
 	assert.equal(rowFor(running, "tail")?.streaming, true);
 	assert.equal(running.liveGroup, undefined, "the previous tool group is no longer active");
+	assert.ok(running.autoGroup, "the latest group remains available for automatic expansion");
+	const active = withUser([text("interim", "Settled checkpoint", "toolUse"), tool("tool")]);
+	const activeRun = active.find((item) => item.kind === "agent-run");
+	const atTool = projectStoredHistory(active, true, activeRun.id, false);
+	assert.ok(atTool.liveGroup);
+	assert.equal(atTool.autoGroup, atTool.liveGroup);
+	assert.equal(atTool.liveGroup, running.autoGroup);
 	const idle = projectStoredHistory(facts, true);
 	assert.equal(rowFor(idle, "tail")?.streaming, false);
 });

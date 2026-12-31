@@ -274,7 +274,7 @@ export function SessionTimelineViewport({
 	};
 	const project = useMemo(createHistoryProjector, []);
 	const liveTextActive = useAtomValue(liveTextActiveBySessionAtom(sessionId));
-	const { tree, material, deferredReplies: replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
+	const { tree, material, deferredReplies: replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup, autoGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
 	const outlinePositions = useMemo(() => {
 		const byLayout = new WeakMap<TimelinePaintWindow["layout"], ReturnType<typeof projectOutlineRailPositions>>();
 		return (layout: TimelinePaintWindow["layout"]) => {
@@ -320,9 +320,9 @@ export function SessionTimelineViewport({
 		if (!liveExecution) return manual;
 		const next = new Set([...manual, ...liveOpen]);
 		if (flow.expandInterimDuringStream && !closed.has(liveExecution)) next.add(liveExecution);
-		if (liveGroup && next.has(liveExecution) && flow.expandLatestProcessGroup && !closed.has(liveGroup)) next.add(liveGroup);
+		if (autoGroup && next.has(liveExecution) && flow.expandLatestProcessGroup && !closed.has(autoGroup)) next.add(autoGroup);
 		return next;
-	}, [liveOpen, manual, closed, flow, liveExecution, liveGroup]);
+	}, [liveOpen, manual, closed, flow, liveExecution, autoGroup]);
 	const toggle = (id: RowId, composed: Pick<typeof tree, "parentOf">, storedGroup: boolean) => {
 		const opening = !expanded.has(id);
 		if (opening) {
@@ -346,14 +346,14 @@ export function SessionTimelineViewport({
 			setLiveOpen(clear);
 			setBodyReveal(undefined);
 		}
-		if (id === liveExecution || id === liveGroup)
+		if (id === liveExecution || id === autoGroup)
 			setClosed((before) => {
 				const next = new Set(before);
 				if (opening) next.delete(id);
 				else next.add(id);
 				// Reopening the execution must not revive its auto-opened child.
 				// A later group has its own identity and can follow normally.
-				if (id === liveExecution && liveGroup) next.add(liveGroup);
+				if (id === liveExecution && autoGroup) next.add(autoGroup);
 				return next;
 			});
 	};
