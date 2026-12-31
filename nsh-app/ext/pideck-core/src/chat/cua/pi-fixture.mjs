@@ -17,7 +17,11 @@ const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { w
   ['apps'], ['key', { window: 7, key: 'Home' }], read,
   ['key', { window: 7, key: 'PageDown' }], read,
   ['key', { window: 7, key: 'Enter' }], scroll, ['apps'], null,
-  ['apps'], ['key', { window: 7, key: 'Home' }], read, null];
+  ['apps'], ['key', { window: 7, key: 'Home' }], ['tree', { window: 7, waitForLabel: 'Name' }], null,
+  ['apps'], ['key', { window: 7, key: 'PageDown' }], ['tree', { window: 7, waitForLabel: 'Name' }],
+  ['type', { window: 7, replace: true, text: 'Test' }], ['tree', { window: 7, waitForTextChange: '' }],
+  ['tree', { window: 7, waitUntilGone: 'Loading' }], ['tree', { window: 7, waitForLabel: 'Never' }], null,
+  ['apps'], ['tree', { window: 8, waitForLabel: 'Never' }], null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';
@@ -25,14 +29,17 @@ const server = createServer(async (req, res) => {
   const { messages, tools = [] } = JSON.parse(data);
   const call = calls[report.length];
   const latest = JSON.stringify(messages.slice(-2));
-  const elements = calls[report.length - 1]?.[0] === 'tree' && !latest.includes('操作已停止')
-    ? JSON.parse(messages.at(-1).content).elements : undefined;
+  const tree = calls[report.length - 1]?.[0] === 'tree' && messages.at(-1).content?.startsWith('{')
+    ? JSON.parse(messages.at(-1).content) : undefined;
+  const elements = tree?.elements;
+  if (call?.[1]?.waitForTextChange === '') call[1].waitForTextChange = calls[report.length - 1][1].ref;
   const control = elements?.[0];
   if (['type', 'press'].includes(call?.[0])) call[1].ref = control.ref;
   const description = verb => tools.find(tool => tool.function.name === 'cua_' + verb)?.function.description ?? '';
   report.push({
     reuse: description('apps').includes('resets') && description('tree').includes('same window') && description('scroll').includes('same step'),
     verified: messages.at(-1).content?.includes('Test (normalized)') === true,
+    waitStatus: tree?.waitStatus,
     y: control?.at[1],
     stale: latest.includes('控件已变化'),
     popup: latest.includes('出现新窗口') && !latest.includes('Confirm'),

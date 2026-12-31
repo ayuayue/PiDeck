@@ -66,6 +66,7 @@ for await (const chunk of process.stdin) {
       const label = role === 'Button' && ++reads === 2 ? 'Private echo' : 'Name';
       const elements = loading ? [] : [{ role, ref: 'e1', label, value: fieldValue, at: [10, 400 - offset, 120, 32] }];
       if (loading) loading--;
+      if (command.window === 8 && existsSync('dialog-after-read')) dialog = true;
       frame(3, id, { window: { window: command.window, title: command.window === 7 ? 'Example' : 'Notes' }, elements });
     } else {
       assert.deepEqual(command, { do: 'screenshot', app: '999999999', window: 7, size: 960 });

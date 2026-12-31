@@ -498,7 +498,8 @@ fn valid_caption(identity: &Value) -> bool {
 #[derive(Default)]
 struct Action {
     known_windows: HashSet<u64>,
-    wait_for_controls: bool,
+    wait: Option<controls::Wait>,
+    repeat_tree: bool,
     command: Value,
     prompt: Value,
     identity: Option<Value>,
@@ -633,7 +634,10 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
     let (title, fields) = match verb {
         "status" => ("检查桌面与锁屏状态", ""),
         "apps" => ("读取应用列表和窗口标题", ""),
-        "tree" => ("读取控件和文本", "window role label"),
+        "tree" => (
+            "读取控件和文本",
+            "window role label waitForLabel waitUntilGone waitForTextChange",
+        ),
         "screenshot" => ("截取窗口并发送给模型", "window"),
         "press" => ("按下控件或菜单", "window ref role label menu mayDisturb"),
         "type" => ("输入文字", "window ref role label text replace mayDisturb"),
@@ -678,6 +682,17 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
         return Err("操作参数不完整，请先读取控件树".into());
     }
     let mut command = request["args"].clone();
+    // Wait predicates are local metadata, never driver parameters or part of a ref query.
+    if verb == "tree" {
+        let params = command.as_object_mut().unwrap();
+        let count = ["waitForLabel", "waitUntilGone", "waitForTextChange"]
+            .into_iter()
+            .filter(|k| params.remove(*k).is_some())
+            .count();
+        if count > 1 || (count == 1 && element) {
+            return Err("仅完整读取可指定一个等待条件，不能与筛选同时使用".into());
+        }
+    }
     command["do"] = json!(verb);
     if verb == "screenshot" {
         command["size"] = json!(960);
@@ -739,7 +754,14 @@ fn run(
     progress: &dyn Fn(String),
 ) -> Result<(Value, Option<Vec<u8>>), String> {
     let mut waited = Duration::ZERO;
-    let mut retries = [250, 500].into_iter();
+    let (max_retries, budget) = if action.wait.is_some() {
+        (8, Duration::from_secs(5))
+    } else {
+        (2, Duration::from_secs(2))
+    };
+    let mut retries =
+        (0..max_retries).map(|i| Duration::from_millis(if i == 0 { 250 } else { 500 }));
+    let mut previous_absence = false;
     let mut first_read = None;
     loop {
         // Leave room for the last 45 s driver call before pi's 310 s RPC timeout.
@@ -793,7 +815,7 @@ fn run(
             continue;
         }
         let since = first_read.get_or_insert_with(Instant::now);
-        let (result, bytes) = driver.call(&action.command, stopped)?;
+        let (mut result, bytes) = driver.call(&action.command, stopped)?;
         if action.command["do"] == "tree"
             && let Some(identity) = &action.identity
         {
@@ -803,15 +825,28 @@ fn run(
                 return Err(WINDOW_CHANGED.into());
             }
             // Only a repeat-authorized read can wait for loading. Never replay an action.
-            if action.wait_for_controls
-                && result["elements"].as_array().is_some_and(Vec::is_empty)
+            let pending = match &action.wait {
+                Some(wait) => !wait.matched(&result, &mut previous_absence),
+                None => result["elements"].as_array().is_some_and(Vec::is_empty),
+            };
+            if pending
+                && action.repeat_tree
                 && let Some(delay) = retries.next()
-                && since.elapsed() + Duration::from_millis(delay) <= Duration::from_secs(2)
+                && since.elapsed() + delay <= budget
             {
                 drop(_guard);
                 progress("正在等待应用加载控件".into());
-                std::thread::sleep(Duration::from_millis(delay));
+                std::thread::sleep(delay);
                 continue;
+            }
+            if action.wait.is_some() {
+                result["waitStatus"] = json!(if !pending {
+                    "matched"
+                } else if action.repeat_tree {
+                    "timedOut"
+                } else {
+                    "singleRead"
+                });
             }
         }
         return model_reply(
@@ -918,14 +953,17 @@ pub(super) fn handle(
             return Err("请等待上一项电脑操作结束".into());
         }
         let mut action = prepare(&request, &session.apps)?;
+        action.wait =
+            controls::Wait::bind(&request["args"], &action.command, session.controls.as_ref())?;
         let replacement = action.bind_control(session.controls.as_ref())?;
         let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
         let (automatic, read_target, scroll_step) = session.authorize(&action)?;
-        action.wait_for_controls = automatic
+        action.repeat_tree = automatic
             && read_target.is_some()
-            && session
-                .slow_window
-                .is_some_and(|id| action.command["window"] == id);
+            && (action.wait.is_some()
+                || session
+                    .slow_window
+                    .is_some_and(|id| action.command["window"] == id));
         action.prompt["canAllowScroll"] = json!(scroll_step.is_some());
         if !automatic && let Some(current) = &read_target {
             action.prompt["otherWindows"] = json!(
@@ -1072,6 +1110,9 @@ pub(super) fn handle(
                 Err(mpsc::RecvTimeoutError::Timeout) => "已超时",
                 Err(mpsc::RecvTimeoutError::Disconnected) => "已取消",
                 Ok(true) if result.is_err() => "失败",
+                Ok(true) if action.wait.is_some() && receipt["waitStatus"] == "timedOut" => {
+                    "已超时"
+                }
                 Ok(true) if job.automatic && job.scroll_step.is_some() => "自动滚动",
                 Ok(true) if job.automatic => "自动读取",
                 Ok(true) if verb == "type" && receipt["arrived"] != "yes" => "待核对",
@@ -1248,6 +1289,26 @@ mod tests {
             assert!(check("tree", json!({"window":n})).is_err());
         }
         assert!(check("view", json!({})).is_err());
+        for args in [
+            json!({"window":1,"waitForLabel":"Save","role":"Button"}),
+            json!({"window":1,"waitUntilGone":"Save","label":"Save"}),
+            json!({"window":1,"waitForLabel":"Save","waitUntilGone":"Load"}),
+            json!({"window":1,"waitForTextChange":""}),
+        ] {
+            assert!(check("tree", args).is_err());
+        }
+        let waiting = check("tree", json!({"window":1,"waitForLabel":"Save"})).unwrap();
+        assert_eq!(
+            waiting.command,
+            json!({"do":"tree","app":"999999999","window":1})
+        );
+        assert!(
+            check(
+                "press",
+                json!({"window":1,"label":"Save","waitForLabel":"Save"})
+            )
+            .is_err()
+        );
         assert!(check("tree", json!({"window":1,"see":"screenshot"})).is_err());
         assert!(check("click", json!({"window":1,"x":0})).is_err());
         assert!(check("type", json!({"window":1,"text":"秘密"})).is_err());

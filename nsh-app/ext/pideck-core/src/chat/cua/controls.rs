@@ -18,14 +18,19 @@ struct Control {
     label: Value,
     at: Value,
     digest: [u8; 32],
+    value: Option<[u8; 32]>,
 }
 
 pub(super) struct Snapshot {
     query: Value,
-    controls: HashMap<String, Control>,
+    controls: HashMap<String, Option<Control>>,
 }
 
 impl Snapshot {
+    fn get(&self, alias: &str) -> Option<&Control> {
+        self.controls.get(alias)?.as_ref()
+    }
+
     pub(super) fn capture(query: Value, token: &str, tree: &mut Value) -> Self {
         let mut controls = HashMap::new();
         for element in tree["elements"].as_array_mut().into_iter().flatten() {
@@ -33,19 +38,113 @@ impl Snapshot {
                 continue;
             };
             let alias = format!("{token}:{raw}");
-            controls.insert(
-                alias.clone(),
-                Control {
-                    raw: raw.into(),
-                    role: element["role"].clone(),
-                    label: element["label"].clone(),
-                    at: element["at"].clone(),
-                    digest: fingerprint(element),
-                },
-            );
+            // A duplicated driver ref has no unique baseline for a later wait or action.
+            controls
+                .entry(alias.clone())
+                .and_modify(|entry| *entry = None)
+                .or_insert_with(|| {
+                    Some(Control {
+                        raw: raw.into(),
+                        role: element["role"].clone(),
+                        label: element["label"].clone(),
+                        at: element["at"].clone(),
+                        digest: fingerprint(element),
+                        value: element["value"]
+                            .as_str()
+                            .map(|_| fingerprint(&element["value"])),
+                    })
+                });
             element["ref"] = json!(alias);
         }
         Self { query, controls }
+    }
+}
+
+// Match locally against complete reads only. A driver filter is not a wait condition.
+pub(super) enum Wait {
+    Present(String),
+    Gone(String),
+    Text {
+        raw: Value,
+        role: Value,
+        at: Value,
+        label: Value,
+        value: Option<[u8; 32]>,
+    },
+}
+
+impl Wait {
+    pub(super) fn bind(
+        args: &Value,
+        query: &Value,
+        snapshot: Option<&Snapshot>,
+    ) -> Result<Option<Self>, String> {
+        if let Some(label) = args["waitForLabel"].as_str() {
+            return Ok(Some(Self::Present(label.into())));
+        }
+        if let Some(label) = args["waitUntilGone"].as_str() {
+            return Ok(Some(Self::Gone(label.into())));
+        }
+        let Some(alias) = args["waitForTextChange"].as_str() else {
+            return Ok(None);
+        };
+        let control = snapshot
+            .filter(|s| s.query == *query)
+            .and_then(|s| s.get(alias))
+            .filter(|c| {
+                c.role.is_string()
+                    && c.at[0].is_number()
+                    && c.at[1].is_number()
+                    && (c.label.is_string() || c.value.is_some())
+            })
+            .ok_or(EXPIRED)?;
+        Ok(Some(Self::Text {
+            raw: json!(control.raw),
+            role: control.role.clone(),
+            at: control.at.clone(),
+            label: control.label.clone(),
+            value: control.value,
+        }))
+    }
+
+    pub(super) fn matched(&self, tree: &Value, previous_absence: &mut bool) -> bool {
+        let Some(elements) = tree["elements"].as_array() else {
+            *previous_absence = false;
+            return false;
+        };
+        match self {
+            Self::Present(label) => elements.iter().any(|e| e["label"] == label.as_str()),
+            Self::Gone(label) => {
+                // A loading/partial tree is not evidence that a control disappeared.
+                let absent = !elements.is_empty()
+                    && tree["truncated"] != true
+                    && elements
+                        .iter()
+                        .all(|e| e["role"].is_string() && e["label"] != label.as_str());
+                let confirmed = absent && *previous_absence;
+                *previous_absence = absent;
+                confirmed
+            }
+            Self::Text {
+                raw,
+                role,
+                at,
+                label,
+                value,
+            } => {
+                let Some(e) = unique_control(tree, raw) else {
+                    return false;
+                };
+                // Text can resize the control. Do not treat relocation, focus or a missing value as a change.
+                e["role"] == *role
+                    && e["at"][0] == at[0]
+                    && e["at"][1] == at[1]
+                    && ((label.is_string() && e["label"].is_string() && e["label"] != *label)
+                        || value.is_some_and(|old| {
+                            e["value"].is_string() && fingerprint(&e["value"]) != old
+                        }))
+            }
+        }
     }
 }
 
@@ -103,7 +202,7 @@ impl Action {
                 s.query["window"] == self.command["window"] && s.query["app"] == self.command["app"]
             })
             .ok_or(EXPIRED)?;
-        let control = snapshot.controls.get(alias).ok_or(EXPIRED)?;
+        let control = snapshot.get(alias).ok_or(EXPIRED)?;
         if self.command.get("menu").is_some()
             || self.command.get("role").is_some_and(|v| v != &control.role)
             || self
@@ -161,6 +260,55 @@ impl Action {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disappearance_needs_two_consecutive_nonempty_complete_reads() {
+        let wait = Wait::Gone("Loading".into());
+        let absent = json!({"elements":[{"role":"Button","label":"Done"}]});
+        let mut previous = false;
+        for interrupted in [
+            json!({"elements":[]}),
+            json!({"elements":[{"role":"Button"}],"truncated":true}),
+            json!({"elements":[{"role":"Button","label":"Loading"}]}),
+        ] {
+            assert!(!wait.matched(&absent, &mut previous));
+            assert!(!wait.matched(&interrupted, &mut previous));
+        }
+        assert!(!wait.matched(&absent, &mut previous));
+        assert!(wait.matched(&absent, &mut previous));
+    }
+
+    #[test]
+    fn text_wait_requires_a_unique_current_ref_and_a_readable_change() {
+        let query = json!({"do":"tree","window":7});
+        let args = json!({"waitForTextChange":"1:e1"});
+        let field =
+            json!({"ref":"e1","role":"Button","at":[10,5,60,30],"label":"Load","value":"old"});
+        let mut tree = json!({"elements":[field]});
+        let baseline = Snapshot::capture(query.clone(), "1", &mut tree.clone());
+        let bind = |snapshot: &Snapshot| Wait::bind(&args, &query, Some(snapshot));
+        let wait = bind(&baseline).unwrap().unwrap();
+        assert!(Wait::bind(&args, &json!({"do":"tree","window":8}), Some(&baseline)).is_err());
+        assert!(bind(&Snapshot::capture(query.clone(), "2", &mut tree.clone())).is_err());
+        let matches = |tree: &Value| wait.matched(tree, &mut false);
+        for (key, value) in [
+            ("at", json!([11, 5, 60, 30])),
+            ("role", json!("TextField")),
+            ("ref", json!("e2")),
+        ] {
+            let mut other = tree.clone();
+            other["elements"][0][key] = value;
+            other["elements"][0]["label"] = json!("Done");
+            assert!(!matches(&other));
+        }
+        tree["elements"][0]["value"] = Value::Null;
+        assert!(!matches(&tree));
+        tree["elements"][0]["label"] = json!("Done");
+        assert!(matches(&tree));
+        tree["elements"].as_array_mut().unwrap().push(field);
+        assert!(!matches(&tree));
+        assert!(bind(&Snapshot::capture(query.clone(), "1", &mut tree)).is_err());
+    }
 
     #[test]
     fn replacement_requires_the_same_query_window_and_unique_field() {

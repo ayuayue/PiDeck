@@ -362,6 +362,22 @@ fn pi_approval_and_image_roundtrip() {
     }
     wait(false);
 
+    save_policy(json!({}));
+    send("wait for controls and text without replaying actions");
+    for title in ["发送按键", "替换控件内容"] {
+        let pending = wait(true)["pending"].clone();
+        assert_eq!(pending["title"], title);
+        control("allow", &pending["id"]).unwrap();
+    }
+    let state = wait(false);
+    assert_eq!(state["recent"][0]["outcome"], "已超时");
+    assert_eq!(state["recent"][3]["outcome"], "读回不同");
+    assert!(!state.to_string().contains("normalized"));
+    fs::write(dir.join("dialog-after-read"), "").unwrap();
+    send("dialog interrupts a wait");
+    let state = wait(false);
+    assert_eq!(state["recent"][0]["hint"], super::NEW_WINDOW);
+
     // A persistence error must not leave tools or old approvals usable in memory.
     global(true);
     assert_eq!(other.snapshot(), json!({"enabled":false}));
@@ -379,7 +395,7 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    let mut expected = [10; 71];
+    let mut expected = [10; 82];
     expected[0] = 0;
     expected[14] = 0;
     assert_eq!(counts, expected);
@@ -393,6 +409,12 @@ fn pi_approval_and_image_roundtrip() {
     assert_eq!(report[65]["popup"], true);
     assert_eq!(report[66]["refreshed"], true);
     assert_eq!(report[70]["empty"], true);
+    assert_eq!(report[70]["waitStatus"], "singleRead");
+    for i in [74, 76, 77] {
+        assert_eq!(report[i]["waitStatus"], "matched");
+    }
+    assert_eq!(report[78]["waitStatus"], "timedOut");
+    assert_eq!(report[81]["popup"], true);
     assert_eq!(report[5]["image"], image);
     assert_eq!(report[7]["scrolled"], true);
     assert!(report.iter().all(|r| r["leaked"] == false));
@@ -422,7 +444,12 @@ fn pi_approval_and_image_roundtrip() {
             "apps\napps\nkey\napps\ntree\napps\ntree\n",
             "apps\nkey\napps\ntree\napps\ntree\napps\ntree\n",
             "apps\nkey\napps\napps\n",
-            "apps\napps\nkey\napps\ntree\n"
+            "apps\napps\nkey\napps\ntree\n",
+            "apps\napps\nkey\napps\ntree\napps\ntree\napps\ntree\napps\ntree\n",
+            "apps\ntree\ntype\napps\ntree\napps\ntree\napps\ntree\n",
+            "apps\ntree\napps\ntree\napps\ntree\napps\ntree\napps\ntree\n",
+            "apps\ntree\napps\ntree\napps\ntree\napps\ntree\n",
+            "apps\napps\ntree\napps\n"
         )
     );
 }
