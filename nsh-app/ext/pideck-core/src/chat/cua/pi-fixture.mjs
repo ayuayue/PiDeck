@@ -4,7 +4,8 @@ import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const read = ['tree', { window: 7 }];
-const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, ['status'], null, ['apps'], null, null];
+const scroll = ['scroll', { window: 7, dy: 2 }];
+const calls = [null, ['apps'], read, ['tree', { window: 8 }], ['screenshot', { window: 7 }], read, scroll, scroll, scroll, scroll, ['status'], null, ['apps'], null, null];
 const report = [];
 const server = createServer(async (req, res) => {
   let data = '';

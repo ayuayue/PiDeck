@@ -38,6 +38,27 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 static EMERGENCY_EPOCH: AtomicU64 = AtomicU64::new(0);
 static DESKTOP: Mutex<()> = Mutex::new(());
 
+#[derive(Clone, PartialEq, Debug)]
+struct ScrollStep {
+    window: Value,
+    dy: i64,
+}
+
+struct ScrollGrant {
+    step: ScrollStep,
+    remaining: u8,
+}
+
+impl ScrollGrant {
+    fn consume(&mut self, step: &ScrollStep) -> bool {
+        if self.remaining == 0 || self.step != *step {
+            return false;
+        }
+        self.remaining -= 1;
+        true
+    }
+}
+
 struct Job {
     id: String,
     highlight: Option<overlay::Target>,
@@ -45,6 +66,7 @@ struct Job {
     prompt: Value,
     decision: Option<mpsc::Sender<bool>>,
     read_target: Option<Value>,
+    scroll_step: Option<ScrollStep>,
     automatic: bool,
     progress: Option<String>,
     cancelled: Arc<AtomicBool>,
@@ -70,6 +92,7 @@ pub(super) struct Session {
     overlay: Option<overlay::Lease>,
     palette: OverlayPalette,
     grant: Vec<Value>,
+    scroll: Option<ScrollGrant>,
     recent: std::collections::VecDeque<Value>,
 }
 
@@ -96,6 +119,7 @@ impl Session {
     pub(super) fn stop(&mut self) {
         self.local_turn = false;
         self.grant.clear();
+        self.scroll = None;
         self.job = None;
         self.apps = Value::Null;
         self.driver = None;
@@ -125,6 +149,9 @@ impl Session {
             "overlay":self.overlay.is_some(),
             "grant":self.grant.first().map(window_label),
             "grantedWindows":self.grant.iter().map(window_option).collect::<Vec<_>>(),
+            "scroll":self.scroll.as_ref().map(|g|json!({"target":window_label(&g.step.window),
+                "window":g.step.window["window"],"remaining":g.remaining,"step":scroll_label(g.step.dy)})),
+            "operationTarget": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["target"]),
             "operation": self.job.as_ref().filter(|j| j.decision.is_none()).map(|j| &j.prompt["title"]),
             "progress": self.job.as_ref().and_then(|j| j.progress.as_ref()),
             "running":self.job.as_ref().is_some_and(|j| j.decision.is_none()),
@@ -171,10 +198,21 @@ impl Session {
                     self.record(&job, "已取消", None);
                 }
             }
+            Some("revokeScroll") => {
+                if self.scroll.take().is_some()
+                    && self
+                        .job
+                        .as_ref()
+                        .is_some_and(|j| j.decision.is_none() && j.scroll_step.is_some())
+                    && let Some(job) = self.job.take()
+                {
+                    self.record(&job, "已取消", None);
+                }
+            }
             Some("disable") => {
                 self.detach();
             }
-            Some("allow" | "allowTree" | "deny") => {
+            Some("allow" | "allowTree" | "allowScroll" | "deny") => {
                 let job = self
                     .job
                     .as_mut()
@@ -192,6 +230,17 @@ impl Session {
                 } else {
                     None
                 };
+                let scroll = if body["action"] == "allowScroll" {
+                    if self.hotkey.is_none() {
+                        return Err("紧急停止快捷键不可用".into());
+                    }
+                    Some(ScrollGrant {
+                        step: job.scroll_step.clone().ok_or("只能重复小步纵向滚动")?,
+                        remaining: 2,
+                    })
+                } else {
+                    None
+                };
                 job.decision
                     .take()
                     .ok_or("操作已处理")?
@@ -199,6 +248,9 @@ impl Session {
                     .map_err(|_| "操作已取消")?;
                 if let Some(grant) = grant {
                     self.grant = grant;
+                }
+                if scroll.is_some() {
+                    self.scroll = scroll;
                 }
             }
             Some("preview") => {
@@ -358,6 +410,21 @@ impl Action {
         })
     }
 
+    fn scroll_step(&self) -> Option<ScrollStep> {
+        let dy = self.command["dy"].as_i64()?;
+        if self.command["do"] != "scroll"
+            || self.command["mayDisturb"] == true
+            || self.command.get("dx").is_some_and(|dx| dx != 0)
+            || !(1..=3).contains(&dy.unsigned_abs())
+        {
+            return None;
+        }
+        Some(ScrollStep {
+            window: self.identity.clone().filter(valid_caption)?,
+            dy,
+        })
+    }
+
     // A filtered query must never silently become consent to read the entire window.
     fn read_target(&self) -> Option<Value> {
         if self.command["do"] == "tree"
@@ -369,6 +436,63 @@ impl Action {
             None
         }
     }
+}
+
+fn scroll_label(dy: i64) -> String {
+    format!(
+        "向{}滚动 {}",
+        if dy > 0 { "下" } else { "上" },
+        dy.unsigned_abs()
+    )
+}
+
+fn details(command: &Value, identity: &Value) -> String {
+    let mut lines = vec![format!(
+        "窗口 #{} · PID {}\n{} · {}",
+        identity["window"],
+        identity["pid"],
+        identity["app"].as_str().unwrap_or("应用"),
+        identity["title"].as_str().unwrap_or("无标题")
+    )];
+    for (key, label) in [
+        ("ref", "控件编号"),
+        ("role", "类型"),
+        ("label", "名称"),
+        ("menu", "菜单路径"),
+        ("key", "按键"),
+    ] {
+        if let Some(value) = command.get(key) {
+            lines.push(format!("{label}：{value}"));
+        }
+    }
+    match command["do"].as_str() {
+        Some("type") => {
+            let mode = if command["replace"] == true {
+                "替换已有内容"
+            } else {
+                "输入内容"
+            };
+            lines.push(format!("{mode}：{}", command["text"]));
+        }
+        Some("click") => lines.push(format!(
+            "相对窗口左上角：横坐标 {}，纵坐标 {}",
+            command["x"], command["y"]
+        )),
+        Some("scroll") => {
+            for (key, positive, negative) in [("dy", "下", "上"), ("dx", "右", "左")] {
+                if let Some(n) = command[key].as_f64() {
+                    lines.push(format!(
+                        "向{}滚动 {}",
+                        if n < 0.0 { negative } else { positive },
+                        n.abs()
+                    ));
+                }
+            }
+        }
+        Some("screenshot") => lines.push("截图将发送给模型并保留在对话中。".into()),
+        _ => {}
+    }
+    lines.join("\n")
 }
 
 fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
@@ -428,13 +552,24 @@ fn prepare(request: &Value, apps: &Value) -> Result<Action, String> {
         let identity = target(apps, window)
             .ok_or("请先调用 cua_apps 确认目标，不能操作 PiDeck 或管理员窗口")?;
         command["app"] = json!(identity["pid"].to_string());
-        let detail = format!(
-            "{} · {} (PID {})\n{}",
-            identity["app"], identity["title"], identity["pid"], request["args"]
-        );
+        let detail = details(&command, &identity);
         (Some(identity), detail)
     };
-    let prompt = json!({"title":title, "detail":detail, "target":identity.as_ref().map(window_label),
+    let title = match verb {
+        "type" if command["replace"] == true => "替换控件内容",
+        "press" if has("menu") => "选择菜单项",
+        "press" => "按下控件",
+        "tree" if element => "筛选控件和文本",
+        "scroll" if !has("dx") && command["dy"].as_f64().unwrap_or_default() > 0.0 => "向下滚动",
+        "scroll" if !has("dx") && command["dy"].as_f64().unwrap_or_default() < 0.0 => "向上滚动",
+        _ => title,
+    };
+    let level = match verb {
+        "apps" | "tree" | "status" => "只读",
+        "scroll" if command["mayDisturb"] != true => "滚动",
+        _ => "逐次确认",
+    };
+    let prompt = json!({"title":title, "level":level, "detail":detail, "target":identity.as_ref().map(window_label),
         "disturb":command["mayDisturb"]==true || verb=="click"});
     Ok(Action {
         command,
@@ -462,6 +597,7 @@ fn run(
     }
     let driver = driver.as_mut().unwrap();
     if let Some(identity) = action.identity {
+        progress("正在核对窗口身份和标题".into());
         let (apps, _) = driver.call(&json!({"do":"apps"}), stopped)?;
         if target(&apps, action.command["window"].as_u64().unwrap()).as_ref() != Some(&identity) {
             return Err("目标窗口已变化，请重新获取应用列表".into());
@@ -470,6 +606,7 @@ fn run(
     if stopped() {
         return Err("操作已停止".into());
     }
+    progress("正在等待应用响应".into());
     let (mut result, bytes) = driver.call(&action.command, stopped)?;
     if action.command["do"] == "apps" {
         result["apps"]
@@ -538,9 +675,24 @@ pub(super) fn handle(
         }
         let mut action = prepare(&request, &session.apps)?;
         let read_target = action.read_target().filter(|_| session.hotkey.is_some());
+        let call = request["call"].as_str().ok_or("缺少调用编号")?.into();
+        let scroll_step = action.scroll_step().filter(|_| session.hotkey.is_some());
         let automatic = read_target
             .as_ref()
-            .is_some_and(|w| session.grant.contains(w));
+            .is_some_and(|w| session.grant.contains(w))
+            || scroll_step
+                .as_ref()
+                .is_some_and(|step| session.scroll.as_mut().is_some_and(|g| g.consume(step)));
+        // Never resume a series after switching the operation or the window.
+        if session
+            .scroll
+            .as_ref()
+            .is_some_and(|g| read_target.as_ref() != Some(&g.step.window))
+            && !(automatic && scroll_step.is_some())
+        {
+            session.scroll = None;
+        }
+        action.prompt["canAllowScroll"] = json!(scroll_step.is_some());
         if !automatic && let Some(current) = &read_target {
             action.prompt["otherWindows"] = json!(
                 siblings(current, &session.apps)
@@ -560,7 +712,8 @@ pub(super) fn handle(
         session.job = Some(Job {
             id: token.clone(),
             highlight: (!automatic).then(|| action.highlight()).flatten(),
-            call: request["call"].as_str().ok_or("缺少调用编号")?.into(),
+            call,
+            scroll_step,
             prompt: action.prompt.take(),
             decision,
             read_target,
@@ -616,6 +769,7 @@ pub(super) fn handle(
                 Err(mpsc::RecvTimeoutError::Timeout) => "已超时",
                 Err(mpsc::RecvTimeoutError::Disconnected) => "已取消",
                 Ok(true) if result.is_err() => "失败",
+                Ok(true) if job.automatic && job.scroll_step.is_some() => "自动滚动",
                 Ok(true) if job.automatic => "自动读取",
                 Ok(true) => "已完成",
             };
@@ -624,10 +778,14 @@ pub(super) fn handle(
                 .err()
                 .filter(|e| e.starts_with("电脑操作驱动"));
             session.record(&job, outcome, hint);
+            if session.scroll.as_ref().is_some_and(|g| g.remaining == 0) {
+                session.scroll = None;
+            }
             match result {
                 Ok((value, bytes)) => {
                     if apps {
                         session.grant.clear();
+                        session.scroll = None;
                         session.apps = value.clone();
                     }
                     session.driver = driver;
@@ -685,6 +843,113 @@ mod tests {
             check("screenshot", json!({"window":1})).unwrap().command["size"],
             960
         );
+    }
+
+    #[test]
+    fn only_repeat_the_approved_vertical_step_twice() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","windows":[
+            {"window":1,"title":"Same"},{"window":2,"title":"Same"},{"window":3,"title":" "}]}]});
+        let step = |args: Value| {
+            prepare(&json!({"verb":"scroll","args":args}), &apps)
+                .unwrap()
+                .scroll_step()
+        };
+        let approved = step(json!({"window":1,"dy":2})).unwrap();
+        let mut grant = ScrollGrant {
+            step: approved.clone(),
+            remaining: 2,
+        };
+        for args in [
+            json!({"window":1,"dy":2,"mayDisturb":true}),
+            json!({"window":1,"dy":0}),
+            json!({"window":1,"dy":4}),
+            json!({"window":1,"dy":0.5}),
+            json!({"window":1,"dy":1,"dx":1}),
+            json!({"window":1,"dx":1}),
+            json!({"window":3,"dy":2}),
+        ] {
+            assert!(step(args).is_none());
+        }
+        for args in [
+            json!({"window":1,"dy":-2}),
+            json!({"window":2,"dy":2}),
+            json!({"window":1,"dy":3}),
+        ] {
+            assert!(!grant.consume(&step(args).unwrap()));
+        }
+        assert!(grant.consume(&approved));
+        assert!(grant.consume(&approved));
+        assert!(!grant.consume(&approved));
+    }
+
+    #[test]
+    fn revoking_the_last_scroll_cancels_it_without_revoking_reads() {
+        let window = json!({"window":1,"pid":999999999,"app":"Demo","title":"Document"});
+        let step = ScrollStep {
+            window: window.clone(),
+            dy: 2,
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let mut session = Session {
+            grant: vec![window.clone()],
+            scroll: Some(ScrollGrant {
+                step: step.clone(),
+                remaining: 0,
+            }),
+            job: Some(Job {
+                id: "last".into(),
+                call: "call".into(),
+                highlight: None,
+                prompt: json!({"title":"向下滚动"}),
+                decision: None,
+                read_target: None,
+                scroll_step: Some(step),
+                automatic: true,
+                progress: None,
+                cancelled: cancelled.clone(),
+            }),
+            ..Session::default()
+        };
+        session.control(&json!({"action":"revokeScroll"})).unwrap();
+        assert!(cancelled.load(Ordering::Acquire));
+        assert!(session.job.is_none() && session.scroll.is_none());
+        assert_eq!(session.grant, vec![window]);
+        assert_eq!(session.recent[0]["outcome"], "已取消");
+    }
+
+    #[test]
+    fn approval_shows_parameters_but_history_does_not() {
+        let apps = json!({"apps":[{"pid":999999999,"app":"Demo","windows":[{"window":1,"title":"Document"}]}]});
+        let action = prepare(
+            &json!({"verb":"type","args":{"window":1,"ref":"e5","replace":true,"text":"secret"}}),
+            &apps,
+        )
+        .unwrap();
+        let detail = action.prompt["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("窗口 #1")
+                && detail.contains("控件编号")
+                && detail.contains("替换已有内容")
+                && detail.contains("secret")
+        );
+        assert!(action.scroll_step().is_none());
+        let mut session = Session::default();
+        session.job = Some(Job {
+            id: "j".into(),
+            highlight: None,
+            call: "c".into(),
+            prompt: action.prompt,
+            decision: None,
+            read_target: None,
+            scroll_step: None,
+            automatic: false,
+            progress: None,
+            cancelled: Arc::default(),
+        });
+        assert_eq!(session.snapshot()["operationTarget"], "Demo · Document");
+        let job = session.job.take().unwrap();
+        session.record(&job, "已完成", None);
+        assert!(!session.snapshot().to_string().contains("secret"));
     }
 
     #[test]
@@ -781,6 +1046,7 @@ mod tests {
                 prompt: json!({"title":"读取控件树","target":"A · same"}),
                 decision: None,
                 read_target: Some(target_b),
+                scroll_step: None,
                 automatic: false,
                 progress: None,
                 cancelled: cancelled.clone(),
@@ -804,6 +1070,7 @@ mod tests {
             prompt: json!({"title":"读取控件树","target":"A · same"}),
             decision: None,
             read_target: Some(target_a),
+            scroll_step: None,
             automatic: true,
             progress: None,
             cancelled: cancelled.clone(),

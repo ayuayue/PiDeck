@@ -26,6 +26,9 @@ for await (const chunk of process.stdin) {
       frame(3, id, { apps: [{ pid: 999999999, app: 'Fixture', windows: [
         { window: 7, title: 'Example' }, { window: 8, title: 'Notes' }, { window: 9, title: 'Other' },
       ] }] });
+    } else if (command.do === 'scroll') {
+      assert.deepEqual(command, { do: 'scroll', app: '999999999', window: 7, dy: 2 });
+      frame(3, id, { ok: true });
     } else if (command.do === 'tree') {
       assert.ok([7, 8].includes(command.window));
       assert.deepEqual(command, { do: 'tree', app: '999999999', window: command.window });

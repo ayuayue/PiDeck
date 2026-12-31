@@ -137,6 +137,7 @@ mod tests {
             highlight: action.highlight(),
             decision: Some(mpsc::channel().0),
             read_target: None,
+            scroll_step: None,
             automatic: false,
             progress: None,
             cancelled: Arc::default(),

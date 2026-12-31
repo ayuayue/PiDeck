@@ -71,6 +71,8 @@ fn pi_approval_and_image_roundtrip() {
         ("读取控件", "allowTree"),
         ("截取窗口", "allow"),
         ("读取控件", "allow"),
+        ("向下滚动", "allowScroll"),
+        ("向下滚动", "allow"),
         ("锁屏", "deny"),
     ] {
         let state = wait(true);
@@ -82,10 +84,22 @@ fn pi_approval_and_image_roundtrip() {
         assert_eq!(rows[0].status, "待批准");
         assert_eq!(
             mark.map(|m| m.hwnd),
-            matches!(title, "读取控件" | "截取窗口").then_some(7)
+            matches!(title, "读取控件" | "截取窗口" | "向下滚动").then_some(7)
         );
         assert!(chat::poll(&target).unwrap().get("computer").is_none());
         assert!(chat::answer(&json!({"runtimeId":runtime,"id":request["id"]})).is_err());
+        if title == "向下滚动" {
+            assert_eq!(request["canAllowScroll"], true);
+            assert!(state["scroll"].is_null());
+            assert!(control("allowTree", &request["id"]).is_err());
+            if decision == "allow" {
+                assert_eq!(state["recent"][0]["outcome"], "自动滚动");
+                assert_eq!(state["recent"][1]["outcome"], "自动滚动");
+                assert_eq!(state["recent"][2]["outcome"], "已完成");
+            }
+        } else {
+            assert!(control("allowScroll", &request["id"]).is_err());
+        }
         if title == "截取窗口" {
             assert_eq!(state["grant"], "Fixture · Example");
             assert_eq!(
@@ -147,14 +161,17 @@ fn pi_approval_and_image_roundtrip() {
         .iter()
         .map(|v| v["active"].as_u64().unwrap())
         .collect();
-    assert_eq!(counts, [0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 0]);
+    assert_eq!(
+        counts,
+        [0, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 0]
+    );
     assert_eq!(report[2]["listed"], true);
     assert_eq!(report[5]["image"], image);
-    assert_eq!(report[7]["denied"], true);
-    assert_eq!(report[9]["stopped"], true);
-    // Each read, including the automatic one, must revalidate identity.
+    assert_eq!(report[11]["denied"], true);
+    assert_eq!(report[13]["stopped"], true);
+    // Every window action, including automatic repeats, must revalidate identity.
     assert_eq!(
         fs::read_to_string(dir.join("commands.txt")).unwrap(),
-        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\n"
+        "apps\napps\ntree\napps\ntree\napps\nscreenshot\napps\ntree\napps\nscroll\napps\nscroll\napps\nscroll\napps\nscroll\n"
     );
 }

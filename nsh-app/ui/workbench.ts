@@ -6770,9 +6770,11 @@ export function createWorkbench(
     if (busy && (action !== "disable" || busy === "disable")) return;
     if (action === "enable" && state.enabled) return;
     if (action === "revoke" && !state.grant) return;
-    if (action === "allow" || action === "allowTree" || action === "deny") {
+    if (action === "revokeScroll" && !state.scroll) return;
+    if (action === "allow" || action === "allowTree" || action === "allowScroll" || action === "deny") {
       if (!state.enabled || !command.id || state.pending?.id !== command.id) return;
       if (action === "allowTree" && !state.pending.canAllowTree) return;
+      if (action === "allowScroll" && !state.pending.canAllowScroll) return;
     }
     if (action === "preview") {
       if (!command.id || state.previewId !== command.id) return;
@@ -6800,6 +6802,8 @@ export function createWorkbench(
         if (computerLightbox && lightboxImages().includes(computerLightbox)) closeImageLightbox();
         chat.computerSelection.set(null);
         chat.computer.set({ enabled: false });
+      } else if (action === "revokeScroll") {
+        chat.computer.set({ ...current, scroll: null });
       } else if (action === "revoke") {
         chat.computer.set({ ...current, grant: null, grantedWindows: [] });
       } else if (action === "enable") {

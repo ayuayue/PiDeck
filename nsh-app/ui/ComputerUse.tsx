@@ -75,8 +75,22 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
           <If when={!!state()?.enabled && state()?.overlay === false}>
             {() => <Text style={{ ...caption, color: p.warning }}>悬浮条不可用，请在这里停止电脑操作。</Text>}
           </If>
+          <If when={!!state()?.running && !!state()?.operationTarget}>
+            {() => <Text style={{ ...body, numberOfLines: 2 }}>{state()?.operationTarget}</Text>}
+          </If>
           <If when={!!state()?.progress}>
             {() => <Text style={body}>{state()?.progress}</Text>}
+          </If>
+          <If when={!!state()?.scroll}>
+            {() => (
+              <View style={row}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={body}>{state()?.scroll?.step} · 还可自动执行 {state()?.scroll?.remaining} 次</Text>
+                  <Text style={{ ...caption, numberOfLines: 1 }}>#{state()?.scroll?.window} · {state()?.scroll?.target}</Text>
+                </View>
+                <Btn p={p} label="撤销滚动" small disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revokeScroll" })} />
+              </View>
+            )}
           </If>
           <If when={!!state()?.grant}>
             {() => (
@@ -132,6 +146,7 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                 <View style={{ gap: GAP.related }}>
                   <View style={row}>
                     <Text style={{ ...heading, flex: 1 }}>{req().title}</Text>
+                    <If when={!!req().level}>{() => <Text style={caption}>{req().level}</Text>}</If>
                     <If when={overflow()}>
                       <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.graphite }}>滚动查看全文</Text>
                     </If>
@@ -141,6 +156,9 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                       <Text style={body}>{req().detail}</Text>
                     </View>
                   </Scroll>
+                  <If when={!!req().canAllowScroll}>
+                    {() => <Text style={caption}>本轮仅限这个窗口，方向和幅度不变，含本次共 3 次。</Text>}
+                  </If>
                   <If when={!!req().canAllowTree && options().length > 0}>
                     {() => (
                       <View style={{ gap: GAP.tight }}>
@@ -182,6 +200,10 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; confirming: ()
                       )}
                     </If>
                     <Btn p={p} label="拒绝" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "deny", id })} />
+                    <If when={!!req().canAllowScroll}>
+                      {() => <Btn p={p} label="允许滚动 3 次" disabled={!!busy()}
+                        onPress={() => void wb.controlComputer({ action: "allowScroll", id })} />}
+                    </If>
                     <If when={!!req().canAllowTree}>
                       {() => <Btn p={p} label={extras().length ? `本轮可读 ${extras().length + 1} 个窗口` : "本轮可读此窗口"}
                         disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "allowTree", id, extraWindows: extras() })} />}

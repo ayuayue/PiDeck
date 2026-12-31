@@ -924,11 +924,13 @@ type ComputerWindow = { window: number; title: string };
 
 export interface ComputerState {
   enabled: boolean;
-  pending?: { id: string; title: string; detail: string; disturb: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
+  pending?: { id: string; title: string; detail: string; disturb: boolean; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
   running?: boolean;
   hotkey?: boolean;
   overlay?: boolean;
   operation?: string | null;
+  operationTarget?: string | null;
+  scroll?: { target: string; window: number; remaining: number; step: string } | null;
   progress?: string | null;
   grant?: string | null;
   grantedWindows?: ComputerWindow[];
@@ -938,9 +940,9 @@ export interface ComputerState {
 
 export type ComputerCommand =
   | { action: "enable"; palette?: Record<"paper" | "ink" | "danger" | "info" | "running" | "line", string> }
-  | { action: "disable" | "revoke" }
+  | { action: "disable" | "revoke" | "revokeScroll" }
   | { action: "allowTree"; id: string; extraWindows?: number[] }
-  | { action: "allow" | "deny" | "preview"; id: string };
+  | { action: "allow" | "allowScroll" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {
   computer?: ComputerState;
