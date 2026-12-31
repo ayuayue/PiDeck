@@ -84,7 +84,7 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
 
 - **MCP 与扩展**：在设置中管理本机 Pi 用户级的 MCP 服务、扩展来源、技能和提示词。默认目录为 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。重启 Agent 后生效；项目配置可能覆盖用户配置。
 - **Pi 扩展 → 发现 Pi 包**：打开后向 npm 查询带 `pi-package` 标签的包，按月下载量展示；搜索词会发送至 npm。Windows 上若系统 curl 的 TLS 握手中断，会尝试用本机 Node.js 按原路由重试；HTTP(S) 代理要求 Node.js 22.21+（22.x）或 24.5+，不支持时不会改为直连。第二页失败仍显示首批结果，可点「重试」。也可输入 `npm:@scope/name` 或公开 GitHub 仓库地址直接安装。确认后调用本机 Pi CLI，安装和加载可能执行第三方代码。仅将 Pi 用户目录下检测到的副本标为已安装，可启停、更新未指定版本的包或卸载；有自定义筛选的包请用 `pi config` 管理。仅配置来源可用「添加扩展」，不启动 WSL。
-- **内置服务**：「MCP 服务 → 内置服务」收录原版目录的 25 个第三方服务，列表和配置页使用本地品牌标志或功能图标，可按开发、协作、出行、搜索、商业数据和设计筛选。免密钥服务可直接添加；GitHub、飞书等提供凭证表单；OAuth 服务保存后需在终端运行 `pi mcp login <服务名>`。不包含原版的 PiDeck 本机 MCP 宿主。
+- **内置服务**：「MCP 服务 → 内置服务」收录原版目录的 25 个第三方服务，列表和配置页使用本地品牌标志或功能图标，可按开发、协作、出行、搜索、商业数据和设计筛选。免密钥服务可直接添加；GitHub、飞书等提供凭证表单；OAuth 服务保存后需在终端运行 `pi mcp login <服务名>`。不依赖这些第三方服务的[本机 Agent API / MCP](#本机-agent-api--mcp)可单独启用。
 - **权限与凭证**：添加才写入 `mcp.json`，不覆盖同名服务。输入框遮蔽凭证，文件以明文保存，编辑 JSON 时可见。远程服务会接收查询内容；本地 npx / uvx 会下载并执行第三方软件，需要 Node.js / uv。可在已配置列表中禁用或移除。
 
 - **输入模式**：在输入框输入 `/` 选择常规（`/normal`）、计划（`/plan`）或目标（`/goal`）命令，选中即切换，也可直接输入 `/normal`、`/plan` 回车。pi 的计划模式只读分析，批准后执行，暂不执行则保持只读。常规与计划切换不提供 ACP 入口。切换不发送草稿。
@@ -217,6 +217,33 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
 内置插件先应用，本地插件按文件名排序，插件 ID 重复时只注册首个有效清单，同一颜色、动效通道或标题标记以后应用的为准。停用或移除会重新计算界面，不残留覆盖。未知字段、版本或无效值会使该清单被跳过，错误显示在插件页。
 
 Rust 端 `ext/pideck-core/src/settings/ui_plugins.rs` 只读取非链接普通 `.json` 文件，不递归；目录超过 256 项会跳过，上限 64 个文件、每个 64 KiB、合计 1 MiB。偏好保存在 `uiPluginPrefs`。NSH 端 `ui/plugins/registry.ts` 校验并合并声明，`host.ts` 管理偏好，`motion.ts` 调用原生动画。插件不能执行脚本、加载动态库或调用宿主命令。
+
+## 本机 Agent API / MCP
+
+用于让同一台电脑上的 Agent 查询 PiDeck 项目、会话和当前运行时任务。默认关闭，**不需要开启手机远程连接**，也不能用手机 Cookie 登录。
+
+1. 打开「设置 → MCP 与扩展 → MCP 服务 → 本机 Agent API / MCP」，点击「启动服务」。仅监听 `127.0.0.1` 的动态端口，分别复制页面上的 API 或 MCP 地址。
+2. 为每个 Agent 单独填写名称、选择 1–100 个本机项目，点击「创建授权」。复制仅本次展示的令牌，存入客户端的私密凭据配置；不要粘贴到会话、URL 或项目文件中。名称是桌面识别标签，持有令牌的客户端都能读取该授权范围内的摘要。
+3. **MCP**：客户端选择 Streamable HTTP，使用复制的 `http://127.0.0.1:<端口>/mcp` 和请求头 `Authorization: Bearer <令牌>`。支持无状态 JSON 响应（POST，不提供 GET 事件流）。**REST**：使用相同请求头，按下表访问。仅支持本机客户端，不提供跨域浏览器访问。
+4. 「撤销」使单份令牌失效。停止服务或退出 PiDeck 会清空所有授权；重启后重新复制地址并创建授权。授权只在内存中保留令牌摘要，项目隐藏、移除或目录与授权时不符时不可读。
+
+| REST GET | MCP 工具 | 查询参数 |
+|---|---|---|
+| `/api/v1/projects` | `pideck_list_projects` | 无额外参数；先从 `items` 获取项目的 `id` |
+| `/api/v1/sessions` | `pideck_list_sessions` | 必填 `projectId`；可选 `query`，按标题、模型和后端匹配，最多 2048 字节、32 个词 |
+| `/api/v1/tasks` | `pideck_list_tasks` | 可选 `projectId`，查询当前 pi / ACP 运行时任务，不是定时任务列表 |
+
+均支持 `offset`（从 0 开始）和 `limit`（1–100，默认 50），返回 `{items, total, offset, limit}`。MCP 同时返回 JSON 文本和 `structuredContent`。项目和会话标识只在当前授权下有效，不能用桌面路径、手机书签或其他授权的标识替换。REST 示例（`PIDECK_API` 为复制的、以 `/api/v1` 结尾的地址，令牌由本机凭据管理器注入）：
+
+```js
+const headers = { Authorization: `Bearer ${process.env.PIDECK_TOKEN}` };
+const url = new URL(`${process.env.PIDECK_API}/projects`);
+const response = await fetch(url, { headers, redirect: "error" });
+if (!response.ok) throw new Error(`PiDeck HTTP ${response.status}`);
+const { items } = await response.json();
+```
+
+参数无效返回 400，令牌无效或已撤销返回 401，项目不可用或不在授权范围内返回 404。服务只提供摘要，不返回会话正文、文件路径字段、运行时句柄或配置，也不能发送消息、审批或操作文件、Git、终端。**标题可能来自首条消息**，仅授权给可信客户端。
 
 ## 远程连接与移动 Web
 

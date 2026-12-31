@@ -6,6 +6,7 @@ import { AppShell } from "./AppShell";
 import type {
   AcpPresetInfo,
   AcpToolInfo,
+  AgentApiStatus,
   AppSettings,
   ChatCloseTarget,
   ChatCommandInfo,
@@ -1201,7 +1202,29 @@ let networkConfig: import("./network").NetworkConfig = {
   mode: "auto", active: "", profiles: [], bypass: "", local: true, rules: {},
 };
 const networkState = () => ({ config: networkConfig, source: "未检测到代理", stale: 0 });
+let agentPort = 41000;
+let agentGrantSeq = 0;
+let agentState: AgentApiStatus = { running: false, origin: "", projects: [], grants: [] };
 const api: PideckApi = {
+  agentApi: async action => {
+    if (action.op === "start" && !agentState.running) {
+      const local = projects.filter(p => p.kind === "local" && p.exists).map(({ id, name }) => ({ id, name }));
+      agentState = { running: true, origin: `http://127.0.0.1:${++agentPort}`, projects: local, grants: [] };
+    } else if (action.op === "stop") {
+      agentState = { running: false, origin: "", projects: [], grants: [] };
+    } else if (action.op === "grant") {
+      const { name, projectIds } = action;
+      if (name === "fixture-error") throw new Error("测试：授权失败，请重试");
+      if (!name.trim() || Array.from(name).length > 64 || !projectIds.length || projectIds.length > 100 ||
+          projectIds.some(id => !agentState.projects.some(item => item.id === id))) throw new Error("无效的授权参数");
+      const id = `grant-${++agentGrantSeq}`;
+      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds }] };
+      return { ...agentState, token: `preview-only-${id}` };
+    } else if (action.op === "revoke") {
+      agentState = { ...agentState, grants: agentState.grants.filter(item => item.id !== action.id) };
+    }
+    return agentState;
+  },
   network: {
     get: async () => networkState(),
     save: async config => { networkConfig = config; return networkState(); },

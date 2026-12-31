@@ -1,0 +1,234 @@
+//! Ephemeral, desktop-controlled grants. Neither the mobile listener nor the agent
+//! listener can invoke the desktop control plane.
+mod http;
+mod mcp;
+mod query;
+#[cfg(test)]
+mod tests;
+
+use super::{ProjectEntry, shared_catalog::Catalog};
+use crate::codes::nonce;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    net::{Ipv4Addr, TcpListener},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    thread::JoinHandle,
+};
+use tokio::sync::oneshot;
+
+fn local_project(p: &ProjectEntry) -> bool {
+    p.kind == "local" && p.environment == "native" && Path::new(&p.path).is_dir()
+}
+
+struct Binding {
+    path: String,
+    target: PathBuf,
+    public_id: String,
+}
+
+struct Grant {
+    id: String,
+    name: String,
+    digest: [u8; 32],
+    projects: BTreeMap<String, Binding>,
+}
+
+impl Grant {
+    fn allows(&self, p: &ProjectEntry) -> bool {
+        self.projects.get(&p.id).is_some_and(|b| {
+            b.path == p.path
+                && local_project(p)
+                && Path::new(&p.path)
+                    .canonicalize()
+                    .is_ok_and(|path| path == b.target)
+        })
+    }
+
+    fn issue(body: &Value, catalog: &Catalog<'_>) -> Result<(Self, String), String> {
+        let name = body["name"].as_str().unwrap_or_default().trim();
+        if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+            return Err("请输入 1–64 个字符的 Agent 名称".into());
+        }
+        let ids = body["projectIds"]
+            .as_array()
+            .filter(|a| (1..=100).contains(&a.len()))
+            .ok_or("请选择 1–100 个项目")?;
+        let mut projects = BTreeMap::new();
+        for id in ids {
+            let p = catalog
+                .project(id.as_str().ok_or("项目无效")?)
+                .map_err(|_| "项目已不可用")?;
+            let target = Path::new(&p.path)
+                .canonicalize()
+                .ok()
+                .filter(|path| path.is_dir())
+                .ok_or("项目目录不可用")?;
+            projects.insert(
+                p.id.clone(),
+                Binding {
+                    path: p.path.clone(),
+                    target,
+                    public_id: nonce()?,
+                },
+            );
+        }
+        let token = nonce()?;
+        Ok((
+            Self {
+                id: nonce()?,
+                name: name.into(),
+                digest: Sha256::digest(token.as_bytes()).into(),
+                projects,
+            },
+            token,
+        ))
+    }
+}
+
+struct Host {
+    root: PathBuf,
+    state: PathBuf,
+    authority: String,
+    grants: Mutex<Vec<Arc<Grant>>>,
+}
+
+impl Host {
+    fn identify(&self, digest: &[u8; 32]) -> Option<Arc<Grant>> {
+        self.grants
+            .lock()
+            .ok()?
+            .iter()
+            .find(|g| &g.digest == digest)
+            .cloned()
+    }
+}
+
+struct Service {
+    host: Arc<Host>,
+    stop: Option<oneshot::Sender<()>>,
+    server: Option<JoinHandle<()>>,
+}
+
+impl Service {
+    fn start(root: &Path, state: &Path) -> Result<Self, String> {
+        let listener =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| "无法监听本机地址")?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|_| "初始化本机监听失败")?;
+        let host = Arc::new(Host {
+            root: root.into(),
+            state: state.into(),
+            authority: listener
+                .local_addr()
+                .map_err(|_| "无法读取监听地址")?
+                .to_string(),
+            grants: Mutex::default(),
+        });
+        let (stop, rx) = oneshot::channel();
+        let server = http::listen(listener, host.clone(), rx)?;
+        Ok(Self {
+            host,
+            stop: Some(stop),
+            server: Some(server),
+        })
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        if let Ok(mut grants) = self.host.grants.lock() {
+            grants.clear();
+        }
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Manager(Option<Service>);
+
+impl Manager {
+    fn command(
+        &mut self,
+        op: &str,
+        body: &Value,
+        root: &Path,
+        state: &Path,
+    ) -> Result<Value, String> {
+        if self.0.as_ref().is_some_and(|s| {
+            s.host.root != root
+                || s.host.state != state
+                || s.server.as_ref().is_some_and(JoinHandle::is_finished)
+        }) {
+            self.0 = None;
+        }
+        match op {
+            "stop" => self.0 = None,
+            "start" if self.0.is_none() => self.0 = Some(Service::start(root, state)?),
+            "start" | "status" | "grant" | "revoke" => (),
+            _ => return Err("不支持的 Agent API 操作".into()),
+        }
+        let Some(service) = &self.0 else {
+            if op == "grant" {
+                return Err("请先启动本机服务".into());
+            }
+            return Ok(json!({"running":false,"origin":"","projects":[],"grants":[]}));
+        };
+        let host = &service.host;
+        // Revoke before touching disk, even if a project directory is slow or unavailable.
+        if op == "revoke" {
+            let id = body["id"].as_str().ok_or("授权无效")?;
+            host.grants
+                .lock()
+                .map_err(|_| "授权状态异常，请停止服务")?
+                .retain(|g| g.id != id);
+        }
+        let catalog = Catalog::load(root, state, local_project).ok();
+        let mut view = json!({"running":true,"origin":format!("http://{}",host.authority),
+            "projects":catalog.iter().flat_map(Catalog::projects).map(|p|json!({"id":p.id,"name":p.name})).collect::<Vec<_>>()});
+        let issued = if op == "grant" {
+            Some(Grant::issue(
+                body,
+                catalog.as_ref().ok_or("项目列表不可用")?,
+            )?)
+        } else {
+            None
+        };
+        let mut grants = host.grants.lock().map_err(|_| "授权状态异常，请停止服务")?;
+        if let Some((grant, token)) = issued {
+            if grants.len() >= 100 {
+                return Err("请先撤销不再使用的授权".into());
+            }
+            grants.push(Arc::new(grant));
+            view["token"] = json!(token);
+        }
+        view["grants"] = Value::Array(
+            grants
+                .iter()
+                .map(|g| {
+                    json!({
+                        "id":g.id,"name":g.name,"projectIds":g.projects.keys().collect::<Vec<_>>()
+                    })
+                })
+                .collect(),
+        );
+        Ok(view)
+    }
+}
+
+pub(super) fn desktop(op: &str, body: &Value, root: &Path, state: &Path) -> Result<Value, String> {
+    static MANAGER: OnceLock<Mutex<Manager>> = OnceLock::new();
+    MANAGER
+        .get_or_init(Mutex::default)
+        .lock()
+        .map_err(|_| "本机服务异常")?
+        .command(op, body, root, state)
+}

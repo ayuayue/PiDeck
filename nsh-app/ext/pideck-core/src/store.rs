@@ -42,6 +42,10 @@ fn current_chat_backend() -> String {
 }
 
 const DEFAULT_SESSION_LIMIT: usize = 200;
+#[path = "agent_api/mod.rs"]
+mod agent_api;
+#[path = "shared_catalog.rs"]
+mod shared_catalog;
 #[path = "remote/mod.rs"]
 mod remote;
 #[path = "schedules/mod.rs"]
@@ -549,7 +553,9 @@ fn collect_sessions(
     project_filter: Option<&str>,
     archived_filter: Option<bool>,
 ) -> Result<Vec<SessionView>, String> {
-    collect_selected_sessions(root, state_dir, &workspace::load(state_dir), archived_filter, true, |id| {
+    let ws = workspace::load(state_dir);
+    let entries = visible_entries(root, &ws)?;
+    collect_selected_sessions(root, state_dir, &ws, &entries, archived_filter, true, |id| {
         project_filter.is_none_or(|filter| filter == id)
     })
 }
@@ -558,11 +564,11 @@ fn collect_selected_sessions(
     root: &Path,
     state_dir: &Path,
     ws: &WorkspaceFile,
+    entries: &[ProjectEntry],
     archived_filter: Option<bool>,
     desktop: bool,
     include: impl Fn(&str) -> bool,
 ) -> Result<Vec<SessionView>, String> {
-    let entries = visible_entries(root, ws)?;
     let hidden: HashSet<&str> = ws.hidden_project_ids.iter().map(String::as_str).collect();
     let mut acp_tool_names = settings::legacy_acp_tool_names(root);
     let nsh_settings = settings::load(state_dir);
@@ -573,7 +579,7 @@ fn collect_selected_sessions(
     let mut sessions: Vec<SessionView> = load_sessions(root)?
         .into_iter()
         .filter_map(|raw| {
-            let (mut view, cwd) = catalog_view(raw, &entries);
+            let (mut view, cwd) = catalog_view(raw, entries);
             if hidden.contains(view.project_id.as_str()) {
                 return None;
             }
@@ -606,7 +612,7 @@ fn collect_selected_sessions(
         .map(|session| normalize_path_key(&session.file_path))
         .collect();
 
-    for entry in &entries {
+    for entry in entries {
         if !include(&entry.id) {
             continue;
         }
@@ -2006,6 +2012,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::close(&payload)?.to_string())
             }
         }
+        name if name.starts_with("agentApi.") => agent_api::desktop(&name[9..], &payload, root, state_dir).map(|v| v.to_string()),
         name if name.starts_with("remote.") => remote::desktop(&name[7..], &payload, root, state_dir).map(|v| v.to_string()),
         "updater.status" => updater::status(state_dir).map(|value| value.to_string()),
         "updater.check" => updater::check(state_dir).map(|value| value.to_string()),
@@ -2221,7 +2228,8 @@ mod tests {
             let id = session["id"].as_str().unwrap();
             assert_eq!(session["acpResumable"], matches!(id, "catalog-1" | "no-archive"), "{id}");
         }
-        assert!(collect_selected_sessions(&root, &state, &workspace::load(&state), Some(false), false, |id| id == "p1").unwrap().iter().all(|s| !s.acp_resumable));
+        let catalog = shared_catalog::Catalog::load(&root, &state, |_| true).unwrap();
+        assert!(catalog.sessions("p1", "").unwrap().iter().all(|s| !s.acp_resumable));
         assert!(acp::registry_sessions(&state).is_empty());
         fs::remove_dir_all(root).unwrap();
     }

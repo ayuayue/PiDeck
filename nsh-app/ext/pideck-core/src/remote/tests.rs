@@ -180,21 +180,115 @@ fn selected_projects_limit_catalog_and_local_discovery() {
     .unwrap();
     ws.hidden_project_ids.push("hidden".into());
     ws.archived_sessions.push("p".into());
+    let entries = super::super::visible_entries(&f.0, &ws).unwrap();
     let selected = |ids: &[&str]| {
-        let mut sessions: Vec<_> =
-            super::super::collect_selected_sessions(&f.0, &f.0, &ws, Some(false), false, |id| {
-                ids.contains(&id)
-            })
-            .unwrap()
-            .into_iter()
-            .map(|s| s.id)
-            .collect();
+        let mut sessions: Vec<_> = super::super::collect_selected_sessions(
+            &f.0,
+            &f.0,
+            &ws,
+            &entries,
+            Some(false),
+            false,
+            |id| ids.contains(&id),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
         sessions.sort();
         sessions
     };
     assert_eq!(selected(&["p", "busy", "hidden"]), ["busy", "one"]);
     assert_eq!(selected(&["idle"]), ["idle"]);
     assert!(selected(&[]).is_empty());
+}
+
+#[test]
+fn shared_catalog_scopes_projects_sessions_and_live_tasks_together() {
+    use crate::{
+        model::RuntimeTask,
+        store::shared_catalog::{Catalog, ReadError},
+        workspace,
+    };
+    let f = Fixture::new();
+    let root = &f.0;
+    let mut projects = Vec::new();
+    let mut sessions = Vec::new();
+    for id in [
+        "p",
+        "other",
+        "hidden",
+        "ssh",
+        "relative",
+        "duplicate",
+        "duplicate",
+    ] {
+        let path = if id == "relative" {
+            PathBuf::from(id)
+        } else {
+            root.join(id)
+        };
+        projects.push(json!({"id":id,"name":id,"locator":{"localPath":path},
+            "kind":if id == "ssh" { "ssh" } else { "local" }}));
+        sessions.push(json!({"id":id,"projectId":id,"title":"Sample session","backend":"pi"}));
+    }
+    fs::write(
+        root.join("projects.json"),
+        json!({"projects":projects}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("session-catalog.json"),
+        json!({"sessions":sessions}).to_string(),
+    )
+    .unwrap();
+    let state = workspace::state_file(root);
+    fs::write(&state, r#"{"hiddenProjectIds":["hidden"]}"#).unwrap();
+    let catalog = Catalog::load(root, root, |p| p.id != "other").unwrap();
+    let visible: Vec<_> = catalog
+        .projects()
+        .into_iter()
+        .map(|p| p.id.as_str())
+        .collect();
+    assert_eq!(visible, ["p"]);
+    for id in ["other", "hidden", "ssh", "relative", "duplicate", "unknown"] {
+        assert!(matches!(catalog.sessions(id, ""), Err(ReadError::Gone)));
+    }
+    assert_eq!(catalog.sessions("p", "PI sample").unwrap().len(), 1);
+    assert!(catalog.sessions("p", "not-found").unwrap().is_empty());
+    let task = |id: &str, cwd: &str| RuntimeTask {
+        project: id.into(),
+        cwd: root.join(cwd).to_string_lossy().into_owned(),
+        session: id.into(),
+        title: "Runtime title".into(),
+        backend: "pi",
+        status: "running",
+        updated: 123.0,
+        elapsed_ms: Some(30),
+    };
+    let tasks = catalog
+        .tasks_from(vec![
+            task("p", "p"),
+            task("p", "other"),
+            task("other", "other"),
+            task("hidden", "hidden"),
+            RuntimeTask {
+                backend: "acp",
+                ..task("p", "p")
+            },
+        ])
+        .unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].project_id, "p");
+    assert_eq!(tasks[0].title, "Sample session");
+    let denied = Catalog::load(root, root, |_| false).unwrap();
+    assert!(denied.projects().is_empty());
+    assert!(denied.tasks_from(vec![task("p", "p")]).unwrap().is_empty());
+    fs::write(state, "{").unwrap();
+    assert!(matches!(
+        Catalog::load(root, root, |_| true),
+        Err(ReadError::Gone)
+    ));
 }
 
 #[test]

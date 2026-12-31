@@ -9,8 +9,10 @@ use crate::{
     chat, files, git, history,
     model::SessionView,
     paths, settings,
-    store::{self, ProjectEntry},
-    workspace,
+    store::{
+        ProjectEntry,
+        shared_catalog::{Catalog, ReadError, writable},
+    },
 };
 use base64::prelude::*;
 use serde_json::{Value, json};
@@ -174,7 +176,7 @@ fn field<'a>(body: &'a Value, key: &str) -> ApiResult<&'a str> {
         .ok_or_else(ApiError::bad)
 }
 fn unavailable(_: String) -> ApiError {
-    ApiError(404, "项目或内容不可用，请在电脑上检查".into())
+    ReadError::Unavailable.into()
 }
 fn engine_error(msg: String) -> ApiError {
     if msg.starts_with("410:") {
@@ -183,31 +185,24 @@ fn engine_error(msg: String) -> ApiError {
         ApiError(409, msg)
     }
 }
-fn visible(host: &Host, ws: &workspace::WorkspaceFile) -> ApiResult<Vec<ProjectEntry>> {
-    let mut list = store::visible_entries(&host.root, ws).map_err(unavailable)?;
-    list.retain(|p| {
-        !p.path.trim().is_empty() && p.kind != "ssh" && Path::new(&p.path).is_absolute()
-    });
-    Ok(list)
-}
-// A corrupt workspace cannot safely be replaced by an empty hidden-project list.
-fn workspace_for(host: &Host) -> ApiResult<workspace::WorkspaceFile> {
-    match std::fs::read(workspace::state_file(&host.state)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ApiError::gone()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
-        Err(_) => Err(ApiError::gone()),
+impl From<ReadError> for ApiError {
+    fn from(error: ReadError) -> Self {
+        match error {
+            ReadError::Gone => ApiError::gone(),
+            ReadError::Unavailable => ApiError(404, "项目或内容不可用，请在电脑上检查".into()),
+        }
     }
 }
+fn catalog(host: &Host) -> ApiResult<Catalog<'_>> {
+    // Paired devices retain the existing desktop-visible local project scope.
+    Ok(Catalog::load(&host.root, &host.state, |_| true)?)
+}
 fn project(host: &Host, id: &str) -> ApiResult<ProjectEntry> {
-    visible(host, &workspace_for(host)?)?
-        .into_iter()
-        .find(|p| p.id == id)
-        .ok_or_else(ApiError::gone)
+    Ok(catalog(host)?.project(id)?.clone())
 }
 fn projects(host: &Host, read_only: bool, id: &str) -> ApiResult<Value> {
-    let ws = workspace_for(host)?;
-    let mut entries = visible(host, &ws)?;
-    entries.sort_by_key(|p| (!p.pinned, p.sort_order));
+    let catalog = catalog(host)?;
+    let entries = catalog.projects();
     let projects: Vec<_> = entries
         .into_iter()
         .map(|p| json!({"id":p.id,"name":p.name,"ref":reference(id, &p.id, "")}))
@@ -222,22 +217,8 @@ fn projects(host: &Host, read_only: bool, id: &str) -> ApiResult<Value> {
         .map(|t| json!({"id":t.id,"name":t.name}))
         .collect();
     Ok(
-        json!({"scope":reference(id,"",""),"name":ws.device.name,"projects":projects,"readOnly":read_only,"acp":!tools.is_empty(),"acpTools":tools}),
+        json!({"scope":reference(id,"",""),"name":catalog.device_name(),"projects":projects,"readOnly":read_only,"acp":!tools.is_empty(),"acpTools":tools}),
     )
-}
-fn writable(s: &SessionView) -> bool {
-    match s.backend.as_str() {
-        "pi" => !s.file_path.is_empty(),
-        "acp" => s.acp_resumable,
-        _ => false,
-    }
-}
-fn sessions(host: &Host, p: &ProjectEntry) -> ApiResult<Vec<SessionView>> {
-    let ws = workspace_for(host)?;
-    store::collect_selected_sessions(&host.root, &host.state, &ws, Some(false), false, |id| {
-        id == p.id
-    })
-    .map_err(unavailable)
 }
 // Keep bookmarks local to a pairing without storing names, paths or session IDs on the phone.
 fn reference(device: &str, project: &str, session: &str) -> String {
@@ -248,57 +229,19 @@ fn reference(device: &str, project: &str, session: &str) -> String {
     }
     BASE64_URL_SAFE_NO_PAD.encode(hash.finalize())
 }
-fn task_title<'a>(catalog: &'a str, runtime: &'a str, renamed: bool) -> &'a str {
-    if !renamed && store::placeholder_title(catalog) && !store::placeholder_title(runtime) {
-        runtime
-    } else {
-        catalog
-    }
-}
-
-#[test]
-fn task_title_only_fills_catalog_placeholders() {
-    assert_eq!(task_title("新会话", "首问", false), "首问");
-    assert_eq!(task_title("未命名会话", "新 ACP 会话", false), "未命名会话");
-    assert_eq!(task_title("目录名称", "首问", false), "目录名称");
-    assert_eq!(task_title("新会话", "首问", true), "新会话");
-}
-
 fn tasks(host: &Host, id: &str) -> ApiResult<Value> {
-    let ws = workspace_for(host)?;
-    let projects = visible(host, &ws)?;
-    let mut live = chat::remote::tasks();
-    live.extend(crate::acp::remote::tasks());
-    live.retain(|t| {
-        projects.iter().any(|p| {
-            p.id == t.project
-                && store::normalize_path_key(&p.path) == store::normalize_path_key(&t.cwd)
+    let tasks: Vec<_> = catalog(host)?
+        .tasks()?
+        .into_iter()
+        .map(|t| {
+            json!({"id":t.id,"ref":reference(id,&t.project_id,&t.id),"projectId":t.project_id,
+            "title":t.title,"backend":t.backend,"readOnly":t.read_only,"status":t.status,
+            "updatedAt":t.updated_at,"elapsedMs":t.elapsed_ms})
         })
-    });
-    if live.is_empty() {
-        return Ok(json!({"tasks":[]}));
-    }
-    live.sort_by(|a, b| b.updated.total_cmp(&a.updated));
-    let active: std::collections::HashSet<_> = live.iter().map(|t| t.project.as_str()).collect();
-    let catalog =
-        store::collect_selected_sessions(&host.root, &host.state, &ws, Some(false), false, |id| {
-            active.contains(id)
-        })
-        .map_err(unavailable)?;
-    let mut result = Vec::new();
-    for t in live {
-        let Some(s) = catalog
-            .iter()
-            .find(|s| s.project_id == t.project && s.backend == t.backend && s.id == t.session)
-        else {
-            continue;
-        };
-        let title = task_title(&s.title, &t.title, ws.session_titles.contains_key(&s.id));
-        result.push(json!({"id":s.id,"ref":reference(id,&s.project_id,&s.id),"projectId":s.project_id,"title":title,"backend":s.backend,"readOnly":!writable(s),"status":t.status,"updatedAt":t.updated,"elapsedMs":t.elapsed_ms}));
-    }
-    Ok(json!({"tasks":result}))
+        .collect();
+    Ok(json!({"tasks":tasks}))
 }
-fn list(host: &Host, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Value> {
+fn list(catalog: &Catalog<'_>, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Value> {
     let offset = body["offset"].as_u64().unwrap_or(0) as usize;
     let q = body["query"]
         .as_str()
@@ -324,13 +267,7 @@ fn list(host: &Host, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Valu
     if selected.as_ref().is_some_and(|keys| keys.is_empty()) {
         return Ok(json!({"total":0, "sessions":[]}));
     }
-    let mut list = sessions(host, p)?;
-    if !q.is_empty() {
-        list.retain(|s| {
-            let fields = format!("{} {} {}", s.title, s.model, s.backend).to_lowercase();
-            q.split_whitespace().all(|term| fields.contains(term))
-        });
-    }
+    let mut list = catalog.sessions(&p.id, &q)?;
     if let Some(ranks) = selected {
         let mut matches: Vec<_> = list
             .into_iter()
@@ -354,9 +291,10 @@ fn list(host: &Host, p: &ProjectEntry, body: &Value, id: &str) -> ApiResult<Valu
         .collect();
     Ok(json!({"total":total,"sessions":page}))
 }
-fn find(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<SessionView> {
+fn find(catalog: &Catalog<'_>, p: &ProjectEntry, body: &Value) -> ApiResult<SessionView> {
     let id = field(body, "sessionId")?;
-    sessions(host, p)?
+    catalog
+        .sessions(&p.id, "")?
         .into_iter()
         .find(|s| s.id == id && s.project_id == p.id)
         .ok_or_else(ApiError::gone)
@@ -404,9 +342,14 @@ fn allowed_session(host: &Host, p: &ProjectEntry, s: &SessionView) -> ApiResult<
         Err(ApiError::gone())
     }
 }
-fn history_page(host: &Host, p: &ProjectEntry, body: &Value) -> ApiResult<Value> {
+fn history_page(
+    host: &Host,
+    catalog: &Catalog<'_>,
+    p: &ProjectEntry,
+    body: &Value,
+) -> ApiResult<Value> {
     let loaded_at = super::access::now() as f64;
-    let s = find(host, p, body)?;
+    let s = find(catalog, p, body)?;
     allowed_session(host, p, &s)?;
     let archive = !s.archive_path.is_empty();
     if !archive && s.backend == "acp" && s.acp_resumable {
@@ -514,10 +457,13 @@ fn mobile_model_favorites_match_full_provider_and_id_without_exposing_other_keys
         json!([{"provider":"a","id":"lab/x"},{"provider":"b","id":"lab/x","favorite":true}])
     );
 }
-fn open(host: &Host, p: &ProjectEntry, id: &str, body: &Value, token: &str) -> ApiResult<Value> {
+fn open(host: &Host, id: &str, body: &Value, token: &str) -> ApiResult<Value> {
+    let project_id = field(body, "projectId")?;
+    let catalog = catalog(host)?;
+    let p = catalog.project(project_id)?;
     let mut request = json!({"projectId":p.id,"cwd":p.path});
     if !body["sessionId"].is_null() {
-        let s = find(host, p, body)?;
+        let s = find(&catalog, p, body)?;
         if !writable(&s) {
             return Err(ApiError(403, "此会话仅支持阅读".into()));
         }
@@ -662,14 +608,16 @@ pub(super) fn dispatch(
         "tasks" => tasks(host, id),
         "sessions" | "history" | "tree" | "read" | "git" | "diff" | "download" | "search"
         | "gitInfo" | "gitLog" => {
-            let p = project(host, field(b, "projectId")?)?;
+            let project_id = field(b, "projectId")?;
+            let catalog = catalog(host)?;
+            let p = catalog.project(project_id)?;
             match op {
-                "sessions" => list(host, &p, b, id),
+                "sessions" => list(&catalog, p, b, id),
                 "gitInfo" | "gitLog" => git_write::sync(Path::new(&p.path), op, b, || Ok(())),
-                "history" => history_page(host, &p, b),
+                "history" => history_page(host, &catalog, p, b),
                 "search" | "download" => transfer::read(Path::new(&p.path), op, b),
                 "git" if rights.git_write => {
-                    let mut status = inspect(&p, op, b)?;
+                    let mut status = inspect(p, op, b)?;
                     if status["isRepo"] == true {
                         match git_write::summary(Path::new(&p.path)) {
                             Ok(summary) => status["write"] = summary,
@@ -678,7 +626,7 @@ pub(super) fn dispatch(
                     }
                     Ok(status)
                 }
-                _ => inspect(&p, op, b),
+                _ => inspect(p, op, b),
             }
         }
         "termOpen" | "termPoll" | "termInput" | "termClose" => {
@@ -709,7 +657,7 @@ pub(super) fn dispatch(
             }
         }
         _ if rights.read_only => Err(ApiError(403, "此设备只有查看权限".into())),
-        "open" => open(host, &project(host, field(b, "projectId")?)?, id, b, token),
+        "open" => open(host, id, b, token),
         "poll" | "send" | "abort" | "permission" | "answer" | "model" | "thinking" => {
             action(host, id, op, b, token)
         }

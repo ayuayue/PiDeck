@@ -1,0 +1,238 @@
+//! Loopback only. No browser CORS, device cookies, URL credentials or desktop routes.
+use super::{Host, mcp, query};
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::{
+    Method, Request, Response,
+    body::{Bytes, Incoming},
+    header,
+    service::service_fn,
+};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{convert::Infallible, net::TcpListener, sync::Arc, thread, time::Duration};
+use tokio::{
+    sync::{Semaphore, oneshot},
+    time::timeout,
+};
+
+type Reply = Response<Full<Bytes>>;
+fn reply(status: u16, body: Value) -> Reply {
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff");
+    if status == 401 {
+        builder = builder.header(header::WWW_AUTHENTICATE, "Bearer");
+    }
+    let bytes = if status == 202 {
+        Bytes::new()
+    } else {
+        Bytes::from(body.to_string())
+    };
+    builder.body(Full::new(bytes)).unwrap()
+}
+fn error(status: u16) -> Reply {
+    let reason = hyper::StatusCode::from_u16(status)
+        .ok()
+        .and_then(|s| s.canonical_reason())
+        .unwrap_or("Error");
+    reply(status, json!({"error":reason}))
+}
+fn method(allowed: &'static str) -> Reply {
+    let mut response = error(405);
+    response
+        .headers_mut()
+        .insert(header::ALLOW, header::HeaderValue::from_static(allowed));
+    response
+}
+fn params(raw: &str) -> Result<Value, u16> {
+    let mut args = serde_json::Map::new();
+    for (key, value) in url::form_urlencoded::parse(raw.as_bytes()) {
+        let value = match key.as_ref() {
+            "offset" | "limit" => json!(value.parse::<usize>().map_err(|_| 400u16)?),
+            "projectId" | "query" => Value::String(value.into_owned()),
+            _ => return Err(400),
+        };
+        if args.insert(key.into_owned(), value).is_some() {
+            return Err(400);
+        }
+    }
+    Ok(Value::Object(args))
+}
+
+async fn handle(
+    host: Arc<Host>,
+    req: Request<Incoming>,
+    workers: Arc<Semaphore>,
+) -> Result<Reply, u16> {
+    let headers = req.headers();
+    let one = |name: &str| {
+        let mut values = headers.get_all(name).iter();
+        let value = values.next().and_then(|v| v.to_str().ok());
+        value.filter(|_| values.next().is_none())
+    };
+    if one("host") != Some(host.authority.as_str())
+        || req.uri().authority().is_some()
+        || (headers.contains_key(header::ORIGIN)
+            && one("origin") != Some(format!("http://{}", host.authority).as_str()))
+    {
+        return Err(403);
+    }
+    let token = one("authorization")
+        .and_then(|v| v.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .ok_or(401u16)?
+        .1;
+    let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+    host.identify(&digest).ok_or(401u16)?;
+    let permit = workers.try_acquire_owned().map_err(|_| 503u16)?;
+    let path = req.uri().path();
+    let (op, args) = if path == "/mcp" {
+        if req.method() != Method::POST {
+            return Ok(method("POST"));
+        }
+        if req.uri().query().is_some()
+            || (headers.contains_key("mcp-protocol-version")
+                && !matches!(
+                    one("mcp-protocol-version"),
+                    Some("2025-03-26" | "2025-06-18" | "2025-11-25")
+                ))
+        {
+            return Err(400);
+        }
+        if !one("content-type").is_some_and(|v| {
+            v.split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("application/json")
+        }) {
+            return Err(415);
+        }
+        if headers.contains_key(header::ACCEPT)
+            && !headers.get_all(header::ACCEPT).iter().any(|value| {
+                value.to_str().is_ok_and(|v| {
+                    v.split(',').any(|mime| {
+                        matches!(
+                            mime.split(';').next().unwrap_or_default().trim(),
+                            "application/json" | "*/*"
+                        )
+                    })
+                })
+            })
+        {
+            return Err(406);
+        }
+        let bytes = timeout(
+            Duration::from_secs(10),
+            Limited::new(req.into_body(), 64 * 1024).collect(),
+        )
+        .await
+        .map_err(|_| 408u16)?
+        .map_err(|_| 413u16)?
+        .to_bytes();
+        let Ok(message) = serde_json::from_slice(&bytes) else {
+            return Ok(reply(
+                400,
+                json!({"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}),
+            ));
+        };
+        (None, message)
+    } else {
+        let op = match path {
+            "/api/v1/projects" => "projects",
+            "/api/v1/sessions" => "sessions",
+            "/api/v1/tasks" => "tasks",
+            _ => return Err(404),
+        };
+        if req.method() != Method::GET {
+            return Ok(method("GET"));
+        }
+        (Some(op), params(req.uri().query().unwrap_or_default())?)
+    };
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let grant = host.identify(&digest).ok_or(401u16)?;
+        let query = |op: &str, args| host.query(&grant, op, args);
+        let result = if let Some(op) = op {
+            match query(op, args) {
+                Ok(data) => reply(200, data),
+                Err(msg) => reply(
+                    match msg {
+                        query::INVALID => 400,
+                        query::MISSING => 404,
+                        _ => 503,
+                    },
+                    json!({"error":msg}),
+                ),
+            }
+        } else {
+            match mcp::handle(args, query) {
+                Some(data) => reply(200, data),
+                None => reply(202, Value::Null),
+            }
+        };
+        // A slow catalog scan must not release results after desktop revocation.
+        host.identify(&digest).ok_or(401u16)?;
+        Ok(result)
+    })
+    .await
+    .map_err(|_| 500u16)?
+}
+
+pub(super) fn listen(
+    listener: TcpListener,
+    host: Arc<Host>,
+    mut stop: oneshot::Receiver<()>,
+) -> Result<thread::JoinHandle<()>, String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "无法创建网络线程")?;
+    let listener = {
+        let _enter = rt.enter();
+        tokio::net::TcpListener::from_std(listener).map_err(|_| "无法创建监听器")?
+    };
+    thread::Builder::new()
+        .name("agent-api".into())
+        .spawn(move || {
+            rt.block_on(async move {
+                let connections = Arc::new(Semaphore::new(32));
+                let workers = Arc::new(Semaphore::new(8));
+                while matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty)) {
+                    let Ok(accepted) = timeout(Duration::from_millis(100), listener.accept()).await
+                    else {
+                        continue;
+                    };
+                    let Ok((stream, peer)) = accepted else { break };
+                    if !peer.ip().is_loopback() {
+                        continue;
+                    }
+                    let Ok(slot) = connections.clone().try_acquire_owned() else {
+                        continue;
+                    };
+                    let (host, workers) = (host.clone(), workers.clone());
+                    tokio::spawn(async move {
+                        let _slot = slot;
+                        let service = service_fn(move |req| {
+                            let response = handle(host.clone(), req, workers.clone());
+                            async move { Ok::<_, Infallible>(response.await.unwrap_or_else(error)) }
+                        });
+                        let mut http = hyper::server::conn::http1::Builder::new();
+                        http.timer(TokioTimer::new())
+                            .header_read_timeout(Duration::from_secs(10))
+                            .max_buf_size(32768);
+                        let _ = timeout(
+                            Duration::from_secs(120),
+                            http.serve_connection(TokioIo::new(stream), service),
+                        )
+                        .await;
+                    });
+                }
+            });
+            rt.shutdown_timeout(Duration::from_millis(250));
+        })
+        .map_err(|_| "启动网络线程失败".into())
+}

@@ -1056,6 +1056,17 @@ export interface TerminalPollResponse {
   dropped: boolean;
 }
 
+export type AgentApiAction =
+  | { op: "status" | "start" | "stop" }
+  | { op: "grant"; name: string; projectIds: string[] }
+  | { op: "revoke"; id: string };
+export interface AgentApiStatus {
+  running: boolean;
+  origin: string;
+  projects: { id: string; name: string }[];
+  grants: { id: string; name: string; projectIds: string[] }[];
+}
+
 export type PiResourceKind = "mcp" | "extensions" | "skills" | "prompts";
 export interface PiResource { id: string; name: string; detail: string; enabled?: boolean | null; package?: boolean; reference?: boolean; identity?: string; installed?: boolean; updatable?: boolean }
 export type PackageChange = { source: string; action: "install" | "update" | "remove"; version: string };
@@ -1174,6 +1185,7 @@ export interface PideckApi {
   network: NetworkApi;
   searchPiMarket(query: string, refresh?: boolean): Promise<MarketResult>;
   piPackage(input: PackageChange): Promise<ResourceList>;
+  agentApi(action: AgentApiAction): Promise<AgentApiStatus & { token?: string }>;
   piResources(input: PiResourceAction): Promise<PiResourceReply>;
   piStatus(): Promise<PiStatus>;
   piDetect?(input?: PiDetectInput): Promise<PiStatus>;
@@ -1363,6 +1375,7 @@ export const coreApi: PideckApi = {
   },
   searchPiMarket: (query, refresh) => searchPiMarket(url => request<NetworkReply>("network.market", { url }), query, refresh),
   piPackage: input => request<ResourceList>("pi.package", input),
+  agentApi: ({ op, ...body }) => request(`agentApi.${op}`, body),
   piResources: (input) => request<PiResourceReply>("pi.resources", input),
   piStatus: () => request<PiStatus>("pi.status"),
   piDetect: (input = {}) => request<PiStatus>("pi.detect", input as Record<string, unknown>),

@@ -6,6 +6,7 @@ import { tr } from './i18n';
 import { resourceErrors } from './i18n/resources';
 import { PiMarket } from "./PiPackageCatalog";
 import { McpCatalog } from "./McpCatalog";
+import { AgentApiSettings } from "./AgentApiSettings";
 import type { PackageChange, PideckApi, PiResource, PiResourceAction, PiResourceKind } from "./api";
 import { Btn, Card, inputStyle } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
@@ -53,6 +54,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
   const items = signal<PiResource[]>([]);
   const query = signal("");
   const catalog = signal(false);
+  const agentApi = signal(false);
   const updating = signal(false);
   const busy = signal(false);
   const error = signal("");
@@ -122,6 +124,7 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
     if (busy() || editing() || next === kind()) return;
     clear();
     catalog.set(false);
+    agentApi.set(false);
     kind.set(next);
     version.set("");
     query.set("");
@@ -151,7 +154,10 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
           ))}
         </Tabs>
         <View style={{ flex: 1 }} />
-        <If when={!editing()}>
+        <If when={agentApi()}>
+          <Btn p={p} label="返回已配置" onPress={() => agentApi.set(false)} />
+        </If>
+        <If when={!editing() && !agentApi()}>
           <Btn p={p} icon={RefreshCw} label="刷新" accessibilityLabel="刷新 Pi 资源" tone="ghost" disabled={busy()} onPress={() => void run({ action: "list" })} />
           <Btn p={p} icon={FolderOpen} label="配置目录" tone="ghost" disabled={!api.openAppDir} onPress={() => void api.openAppDir?.("piAgent").catch(e => error.set(String(e)))} />
         </If>
@@ -201,11 +207,15 @@ export function PiResources(props: { p: Palette; api: PideckApi }) {
           onBack={() => { clear(); catalog.set(false); }}
           onAdd={(id, content) => run({ action: "add", id, content })} />}
       </If>
-      <If when={!editing() && !catalog()}>
+      <If when={agentApi()}>
+        {() => <AgentApiSettings p={p} request={api.agentApi} />}
+      </If>
+      <If when={!editing() && !catalog() && !agentApi()}>
         <View style={row}>
           <Input accessibilityLabel={tr("搜索 Pi 资源")} placeholder={tr("搜索名称或来源")} value={query()} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
             onChange={({ value }) => { query.set(value); removing.set(null); }} />
           <If when={kind() === "mcp"}>
+            <Btn p={p} label="本机 Agent API / MCP" disabled={busy()} onPress={() => { clear(); agentApi.set(true); }} />
             <Btn p={p} icon={PackageCheck} label="内置服务" disabled={busy() || !version()} onPress={() => { clear(); catalog.set(true); }} />
           </If>
           <If when={kind() === "extensions"}>

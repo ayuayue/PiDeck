@@ -1,0 +1,155 @@
+import { cleanup, Clipboard, Scroll, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
+import type { AgentApiAction, AgentApiStatus, PideckApi } from "./api";
+import { tr } from "./i18n";
+import { Btn, Card, inputStyle } from "./SettingsControls";
+import { Toggle } from "./SettingsToggle";
+import { CONTROL, FONT_MONO, FONT_SANS, GAP, SPACE, TYPE, type Palette } from "./theme";
+import { tip } from "./widgets";
+
+const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
+const endpoints = [{ kind: "API", path: "/api/v1" }, { kind: "MCP", path: "/mcp" }];
+
+export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentApi"] }) {
+  const p = props.p;
+  const status = signal<AgentApiStatus | null>(null);
+  const busy = signal(false);
+  const error = signal("");
+  const name = signal("");
+  const selected = signal<string[]>([]);
+  const token = signal("");
+  const copied = signal("");
+  const running = () => !!status()?.running;
+  const projects = () => status()?.projects ?? [];
+  const scope = (ids: string[]) => ids.map(id => projects().find(item => item.id === id)?.name ?? id).join(", ");
+  const tooLong = () => Array.from(name().trim()).length > 64;
+  const canGrant = () => !!name().trim() && !tooLong() && selected().length > 0 && selected().length <= 100;
+  const hint = { color: p.graphite, fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18 };
+  const label = { ...hint, color: p.inkStrong, fontSize: TYPE.control, fontWeight: 500 } as const;
+  const mono = { ...hint, flex: 1, minWidth: 0, color: p.charcoal, fontFamily: FONT_MONO };
+  let disposed = false;
+  cleanup(() => { disposed = true; token.set(""); });
+
+  async function run(action: AgentApiAction) {
+    if (busy() || disposed || (action.op === "grant" && !canGrant())) return;
+    busy.set(true);
+    error.set("");
+    copied.set("");
+    try {
+      // 凭据只属于这次创建结果，不并入可恢复的服务状态。
+      const { token: issued, ...state } = await props.request(action);
+      if (disposed) return;
+      status.set(state);
+      token.set(action.op === "grant" ? issued ?? "" : "");
+      if (action.op === "grant" || !state.running) {
+        name.set("");
+        selected.set([]);
+      } else {
+        selected.set(selected().filter(id => state.projects.some(item => item.id === id)));
+      }
+    } catch (e) {
+      if (!disposed) error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (!disposed) busy.set(false);
+    }
+  }
+  async function copy(kind: string, value: string) {
+    if (!value || disposed || busy()) return;
+    error.set("");
+    copied.set("");
+    try {
+      if (await Clipboard.writeText(value) === "failed") throw new Error();
+      if (!disposed) copied.set(kind);
+    } catch {
+      if (!disposed) error.set(tr("复制失败，请重试。"));
+    }
+  }
+  void run({ op: "status" });
+
+  return (
+    <Scroll testID="agent-api-settings" style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ gap: GAP.group }}>
+        <View style={row}>
+          <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+            <Text style={{ ...label, fontSize: TYPE.body, fontWeight: 600 }}>{tr("本机 Agent API / MCP")}</Text>
+            <Text style={hint}>{tr("仅允许本机 Agent 只读访问所选项目。停止服务或退出 PiDeck 后，所有授权失效。")}</Text>
+          </View>
+          <If when={status() === null}>
+            <Btn p={p} disabled={busy()} label={busy() ? "处理中…" : "重试"} onPress={() => void run({ op: "status" })} />
+          </If>
+          <If when={!!status() && !running()}>
+            <Btn p={p} tone="primary" disabled={busy()} label="启动服务" onPress={() => void run({ op: "start" })} />
+          </If>
+          <If when={running()}>
+            <Text style={{ ...hint, color: p.success }}>{tr("运行中")}</Text>
+            <Btn p={p} tone="danger" disabled={busy()} label="停止服务" onPress={() => void run({ op: "stop" })} />
+          </If>
+        </View>
+        <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()}</Text></If>
+        <If when={running()}>
+          <Card p={p} style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm, gap: GAP.tight }}>
+            {endpoints.map(({ kind, path }) => (
+              <View style={row}>
+                <Text style={label}>{kind}</Text>
+                <Text style={mono}>{(status()?.origin ?? "") + path}</Text>
+                <Btn p={p} small label={copied() === kind ? "已复制" : "复制地址"} accessibilityLabel={tr("复制 %{kind} 地址", { kind })}
+                  disabled={busy()} onPress={() => void copy(kind, (status()?.origin ?? "") + path)} />
+              </View>
+            ))}
+          </Card>
+          <If when={!!token()}>
+            <Card p={p} style={{ padding: SPACE.lg, gap: GAP.related }}>
+              <Text style={label}>{tr("Bearer 令牌仅显示一次，请立即复制并妥善保管。")}</Text>
+              <View style={row}>
+                <Text style={mono}>{token()}</Text>
+                <Btn p={p} label="隐藏令牌" onPress={() => { token.set(""); copied.set(""); }} />
+                <Btn p={p} tone="primary" label={copied() === "token" ? "已复制" : "复制令牌"} disabled={busy()}
+                  onPress={() => void copy("token", token())} />
+              </View>
+            </Card>
+          </If>
+          <If when={!token() && !projects().length}>
+            <Text style={hint}>{tr("暂无可授权的本机项目。请先添加本机项目。")}</Text>
+          </If>
+          <If when={!token() && projects().length > 0}>
+            <Card p={p} style={{ padding: SPACE.lg, gap: GAP.related }}>
+              <View style={row}>
+                <Text style={label}>{tr("Agent 名称")}</Text>
+                <Input accessibilityLabel={tr("Agent 名称")} placeholder={tr("1–64 个字符")} value={name()} readonly={busy()}
+                  style={{ ...inputStyle(p), flex: 1, minWidth: 0 }} onChange={({ value }) => name.set(value)} />
+                <Btn p={p} tone="primary" label="创建授权" disabled={busy() || !canGrant()}
+                  onPress={() => void run({ op: "grant", name: name().trim(), projectIds: selected() })} />
+              </View>
+              <If when={tooLong()}><Text style={{ ...hint, color: p.danger }}>{tr("Agent 名称不能超过 64 个字符。")}</Text></If>
+              <Text style={hint}>{tr("选择本机项目（已选 %{count}，最多 100 个）", { count: selected().length })}</Text>
+              <Scroll style={{ maxHeight: CONTROL.sm * 5 }}>
+                <Each of={projects()} key={item => item.id}>
+                  {item => (
+                    <View style={{ ...row, height: CONTROL.sm }} tooltip={tip(p, item().name)}>
+                      <Toggle p={p} label={tr("选择项目 %{name}", { name: item().name })} checked={selected().includes(item().id)}
+                        disabled={busy() || (selected().length >= 100 && !selected().includes(item().id))}
+                        onChange={next => selected.set(next ? [...selected(), item().id] : selected().filter(id => id !== item().id))} />
+                      <Text style={{ ...label, flex: 1, minWidth: 0, numberOfLines: 1 }}>{item().name}</Text>
+                    </View>
+                  )}
+                </Each>
+              </Scroll>
+            </Card>
+          </If>
+          <Each of={status()?.grants ?? []} key={item => item.id}>
+            {item => (
+              <View style={row}>
+                <View style={{ flex: 1, minWidth: 0 }} tooltip={tip(p, `${item().name} · ${scope(item().projectIds)}`)}>
+                  <Text style={{ ...label, numberOfLines: 1 }}>{item().name}</Text>
+                  <Text style={{ ...hint, numberOfLines: 1 }}>{scope(item().projectIds)}</Text>
+                </View>
+                <Btn p={p} tone="danger" label="撤销" accessibilityLabel={tr("撤销授权 %{name}", { name: item().name })}
+                  disabled={busy()} onPress={() => void run({ op: "revoke", id: item().id })} />
+              </View>
+            )}
+          </Each>
+        </If>
+      </View>
+    </Scroll>
+  );
+}
