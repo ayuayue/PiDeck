@@ -35,54 +35,85 @@ function replyText(message: UIMessage) {
 		.trim();
 }
 
-/** 判断一条历史 assistant 是否已经包含外部流的同一轮内容。 */
-function matchesExternalReply(candidate: UIMessage, live: UIMessage) {
-	if (candidate.role !== "assistant") return false;
-	if (candidate.id === live.id) return true;
-	const candidateText = replyText(candidate);
-	const liveText = replyText(live);
-	if (candidateText && liveText && (candidateText.startsWith(liveText) || liveText.startsWith(candidateText))) return true;
-	const liveToolCallIds = new Set(live.parts.flatMap((part) => ("toolCallId" in part && typeof part.toolCallId === "string" ? [part.toolCallId] : [])));
-	return liveToolCallIds.size > 0 && candidate.parts.some((part) => "toolCallId" in part && typeof part.toolCallId === "string" && liveToolCallIds.has(part.toolCallId));
+type ReplyPart = UIMessage["parts"][number];
+function toolKey(part: ReplyPart) {
+	return "toolCallId" in part ? part.toolCallId : undefined;
 }
-
-/** 找本轮历史中与外部流重叠的 assistant，允许它后面还有工具卡或另一条 assistant。 */
-function externalReplyMatchIndex(messages: UIMessage[], live: UIMessage, priorId?: string) {
-	const priorIndex = priorId ? messages.findIndex((message) => message.id === priorId) : -1;
-	for (let index = messages.length - 1; index > priorIndex; index -= 1) {
-		if (matchesExternalReply(messages[index], live)) return index;
+function replyTools(message: UIMessage) {
+	const tools = new Map<string, ReplyPart>();
+	for (const part of message.parts) {
+		const id = toolKey(part);
+		if (id) tools.set(id, part);
 	}
-	return -1;
+	return tools;
+}
+function toolResult(part: ReplyPart) {
+	return "state" in part && (part.state === "output-available" || part.state === "output-error") ? part.state : undefined;
 }
 
-/** SSE id 常与落盘 id 不同；只在 priorId 之后核对本轮，避免把前一轮相同的回答算作已落盘。 */
+// An evicted subscription boundary invalidates text fallback. Exact IDs
+// still identify a replay, even when the cached frame was the boundary.
+function externalReplyMatch(messages: UIMessage[], live: UIMessage, priorId?: string) {
+	const prior = priorId ? messages.findIndex((m) => m.id === priorId) : -1;
+	const exact = live.id ? messages.findIndex((m) => m.role === "assistant" && m.id === live.id) : -1;
+	const text = replyText(live);
+	const tools = replyTools(live);
+	let index = exact;
+	if (index < 0) {
+		if (priorId && prior < 0) return;
+		let answered = false;
+		let fallback = -1;
+		for (let i = prior + 1; i < messages.length; i++) {
+			const row = messages[i];
+			if (row.role === "user" && answered) break;
+			if (row.role !== "assistant") continue;
+			answered = true;
+			if (tools.size && row.parts.some((part) => tools.has(toolKey(part) ?? ""))) {
+				index = i;
+				break;
+			}
+			const candidate = replyText(row);
+			if (text && candidate && (text.startsWith(candidate) || candidate.startsWith(text))) fallback = i;
+		}
+		if (index < 0) index = fallback;
+	}
+	if (index < 0) return;
+	const row = messages[index];
+	const stored = replyText(row);
+	const diskTools = replyTools(row);
+	const complete =
+		stored.startsWith(text) &&
+		[...tools].every(([id, part]) => {
+			const disk = diskTools.get(id);
+			return disk && (!toolResult(part) || toolResult(part) === toolResult(disk));
+		});
+	const longer = stored.length > text.length && stored.startsWith(text);
+	return { index, complete, longer, tools, diskTools };
+}
+
 export function historyContainsReply(messages: UIMessage[], live: UIMessage, priorId?: string) {
-	return externalReplyMatchIndex(messages, live, priorId) >= 0;
+	return externalReplyMatch(messages, live, priorId)?.complete ?? false;
 }
 
 export function withExternalReply(messages: UIMessage[], live: UIMessage | null, priorId?: string) {
-	if (!live || !live.parts.length) return messages;
-	// 切回时本地残帧可能就是订阅边界本身。它和重放流共用一个消息身份，不能生成两个同名的行。
-	if (live.id && live.id === priorId) {
-		const index = messages.findIndex((message) => message.role === "assistant" && message.id === live.id);
-		if (index >= 0) {
-			const previous = replyText(messages[index]);
-			const incoming = replyText(live);
-			if (previous.length > incoming.length && previous.startsWith(incoming)) return messages;
-			return messages.map((message, i) => (i === index ? live : message));
-		}
-	}
-	const matchIndex = externalReplyMatchIndex(messages, live, priorId);
-	if (matchIndex < 0) return [...messages, live];
-
-	// priorId 是订阅开始时历史尾部的边界。它之后的内容都属于当前外部回合，
-	// 即使历史快照已经落了工具卡或另一条中间 assistant，也要整体交给 live 聚合，避免过程内容双显。
-	const priorIndex = priorId ? messages.findIndex((message) => message.id === priorId) : -1;
-	// 从匹配消息向前保留当前回合的用户消息，assistant 形态的工具/中间消息全部由
-	// live 聚合替代。priorId 只作为安全边界，防止回溯进上一轮 assistant。
-	let baseIndex = matchIndex - 1;
-	while (baseIndex > priorIndex && messages[baseIndex].role === "assistant") baseIndex -= 1;
-	return [...messages.slice(0, baseIndex + 1), live];
+	if (!live?.parts.length) return messages;
+	const match = externalReplyMatch(messages, live, priorId);
+	if (!match) return [...messages, live];
+	if (match.longer && match.complete) return messages;
+	// Only empty placeholders are expendable. Separate tool output, system
+	// records and later turns survive even if the stream arrives late.
+	let end = match.index + 1;
+	while (messages[end]?.role === "assistant" && !messages[end].parts.length) end++;
+	const row = messages[match.index];
+	const base = match.longer ? row : live;
+	const other = match.longer ? match.tools : match.diskTools;
+	const retained = [...other].filter(([id]) => !(match.longer ? match.diskTools : match.tools).has(id)).map(([, part]) => part);
+	const parts = base.parts.map((part) => {
+		const stored = other.get(toolKey(part) ?? "");
+		return stored && toolResult(stored) && !toolResult(part) ? stored : part;
+	});
+	const merged = retained.length || parts.some((part, i) => part !== base.parts[i]) ? { ...base, parts: [...retained, ...parts] } : base;
+	return [...messages.slice(0, match.index), merged, ...messages.slice(end)];
 }
 
 /** 时间线首屏阶段：loading 显示骨架，error 显示重试入口。 */

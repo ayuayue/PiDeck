@@ -139,3 +139,49 @@ test("外部流只替换 priorId 之后的当前回合，保留之前的历史",
 	);
 	assert.equal(merged[2], live);
 });
+
+test("a delayed reply cannot erase a later user turn", () => {
+	const prior = user("u1", "one"),
+		live = assistant("a1", "same"),
+		u2 = user("u2", "two"),
+		a2 = assistant("a2", "other");
+	const rows = withExternalReply([prior, assistant("a1", "sa"), u2, a2], live, prior.id);
+	assert.deepEqual(
+		Array.from(rows, (m) => m.id),
+		["u1", "a1", "u2", "a2"],
+	);
+});
+test("a missing subscription boundary cannot credit old matching text", () => {
+	const old = assistant("old", "same"),
+		live = assistant("new", "same");
+	assert.equal(historyContainsReply([old], live, "gone"), false);
+	assert.deepEqual(
+		Array.from(withExternalReply([old], live, "gone"), (m) => m.id),
+		["old", "new"],
+	);
+});
+
+test("partial history can merge without clearing the stream or losing tools", () => {
+	const live = assistant("live", "answer");
+	const tool = { id: "t", role: "assistant", parts: [{ type: "dynamic-tool", toolCallId: "call" }] };
+	const rows = [user("u", "one"), assistant("disk", "ans"), tool, user("u2", "two"), assistant("a2", "answer")];
+	assert.equal(historyContainsReply(rows, live, "u"), false);
+	assert.deepEqual([...withExternalReply(rows, live, "u")], [rows[0], live, ...rows.slice(2)]);
+	assert.equal(historyContainsReply(rows, live, "gone"), false);
+	assert.equal(historyContainsReply(rows, rows[4], "gone"), true);
+});
+
+test("one row keeps stored tool outputs and waits for live results", () => {
+	const tool = { type: "dynamic-tool", toolCallId: "call", state: "output-available", output: 42 };
+	const pending = { type: "dynamic-tool", toolCallId: "call", state: "input-available" };
+	const disk = assistant("same", "ans"),
+		live = assistant("same", "answer");
+	disk.parts.unshift(tool);
+	const [merged] = withExternalReply([disk], live);
+	assert.deepEqual([...merged.parts], [tool, ...live.parts]);
+	live.parts.unshift(tool);
+	disk.parts = [pending, ...live.parts.slice(1)];
+	assert.equal(historyContainsReply([disk], live), false);
+	assert.equal(withExternalReply([disk], live)[0].parts[0], tool);
+	assert.equal(historyContainsReply([live], live), true);
+});
