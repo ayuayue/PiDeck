@@ -1,0 +1,666 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PiDeck 本机 Agent REST API",
+    "version": "1.0.0",
+    "description": "仅供本机客户端使用。用桌面显示的动态端口替换 port，路径已包含 /api/v1。HTTP 请求目标使用路径和查询串，Host 必须与服务地址一致；如带 Origin，必须同源。\n\nGET 只接受列出的查询参数，同名参数不得重复。POST 不带查询串，请发送不超过 64 KiB 的 application/json 对象，不接受未知字段或 null。若设置 Accept，POST 须包含 application/json 或 */*。\n\n标题、正文、工具输出和模型回复可能含敏感信息，按不可信数据处理。所有响应均为 no-store。HTTP 200 表示成功取得数据或回执，任务是否成功取决于 status。\n\n两个 SSE 接口共用 12 条订阅额度。使用能设置 Authorization 请求头的流式客户端；按空行分帧，解析 data: 后的 JSON，忽略 : keep-alive 注释。首帧是当前回执，随后只推送状态变化，不逐字推送。终态后关闭。连接有 210 秒时限，撤销授权、项目失效或停服也会断流。未收到终态时可用原参数重连或查询；断流不取消请求。"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:{port}",
+      "variables": {
+        "port": { "default": "0", "description": "0 仅为占位符，必须替换为本次启动后桌面显示的端口。" }
+      }
+    }
+  ],
+  "security": [{ "bearerAuth": [] }],
+  "tags": [
+    { "name": "Catalog", "description": "当前授权可见的项目、会话、运行时任务和已保存的历史。" },
+    { "name": "Conversations", "description": "需「创建会话并发送消息」权限，与读取历史无关。创建和发送共用请求 ID 空间。连接中断时保留原 ID 和全部参数重试，不会重复执行。" },
+    { "name": "Delegations", "description": "需独立的「委派任务」权限。委派单独记录请求 ID 和额度。发起方无需读取历史权限即可取得最终回复。" }
+  ],
+  "paths": {
+    "/api/v1/projects": {
+      "get": {
+        "tags": ["Catalog"],
+        "operationId": "listProjects",
+        "summary": "列出已授权且仍可访问的本机项目",
+        "parameters": [
+          { "$ref": "#/components/parameters/Offset" },
+          { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "项目列表。后续调用使用 items 中的 id，不使用本机路径。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectPage" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/sessions": {
+      "get": {
+        "tags": ["Catalog"],
+        "operationId": "listSessions",
+        "summary": "搜索指定项目的会话摘要",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectId" },
+          {
+            "name": "query", "in": "query",
+            "description": "最多 2048 个 UTF-8 字节、32 个空白分隔的词。所有词均须在标题、模型或后端中匹配，不区分大小写。省略或留空表示不筛选。",
+            "schema": { "type": "string", "maxLength": 2048 }
+          },
+          { "$ref": "#/components/parameters/Offset" },
+          { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "匹配的会话摘要，不含临时文本会话。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SessionPage" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "tags": ["Catalog"],
+        "operationId": "listTasks",
+        "summary": "列出当前 pi 和 ACP 运行时任务",
+        "description": "按更新时间从新到旧排列。不是定时任务列表，也不用于跟踪临时会话或委派。",
+        "parameters": [
+          {
+            "name": "projectId", "in": "query", "required": false,
+            "description": "省略时查询所有可见项目。",
+            "schema": { "$ref": "#/components/schemas/ProjectId" }
+          },
+          { "$ref": "#/components/parameters/Offset" },
+          { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "运行时任务快照。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TaskPage" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/history": {
+      "get": {
+        "tags": ["Catalog"],
+        "operationId": "readHistory",
+        "summary": "向前翻阅已保存的会话正文",
+        "description": "需「读取会话正文」权限。仅读取当前分支，不启动或恢复会话。limit 按过滤前的时间线条目计数；即使 items 为空也要检查 nextBeforeIndex。",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectId" },
+          {
+            "name": "sessionId", "in": "query", "required": true,
+            "description": "使用 listSessions 返回的 id，不是临时会话标识。",
+            "schema": { "$ref": "#/components/schemas/SessionId" }
+          },
+          {
+            "name": "beforeIndex", "in": "query",
+            "description": "首次省略以取最新一页，后续传入上页非空的 nextBeforeIndex。",
+            "schema": { "type": "integer", "minimum": 0 }
+          },
+          { "$ref": "#/components/parameters/Limit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "页内按时间从早到晚排列。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HistoryPage" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/conversations": {
+      "post": {
+        "tags": ["Conversations"],
+        "operationId": "createConversation",
+        "summary": "创建临时纯文本会话",
+        "description": "使用新的 requestId。只创建内存会话，不调用模型。每份授权累计最多创建 8 个。",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "返回临时 sessionId 和创建时的 requestId。重试返回原会话标识。",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConversationRequest" } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "406": { "$ref": "#/components/responses/NotAcceptable" },
+          "408": { "$ref": "#/components/responses/RequestTimeout" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/ContentTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "429": { "$ref": "#/components/responses/QuotaExceeded" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/messages": {
+      "post": {
+        "tags": ["Conversations"],
+        "operationId": "sendMessage",
+        "summary": "在临时会话中发送一轮消息",
+        "description": "使用新的 requestId，不可沿用创建 ID。消息和临时会话上下文交给本机 pi 默认模型，可能产生费用。不加载工具或项目内容。新发送返回 running；重试返回当前回执。每份授权累计可受理 1–64 次（默认 64），受理后即使失败或取消也计数。全局最多同时保留 4 个临时 pi 进程。单轮超时 180 秒；仅在 done 后续聊，空闲 5 分钟、失败或取消后需新建会话。",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SendMessageRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Reply" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "406": { "$ref": "#/components/responses/NotAcceptable" },
+          "408": { "$ref": "#/components/responses/RequestTimeout" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "410": { "$ref": "#/components/responses/SessionClosed" },
+          "413": { "$ref": "#/components/responses/ContentTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "429": { "$ref": "#/components/responses/QuotaExceeded" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/replies": {
+      "get": {
+        "tags": ["Conversations"],
+        "operationId": "getReply",
+        "summary": "查询单次发送的回执",
+        "description": "状态为 running 时可间隔 1 秒轮询。查询不消耗发送额度。",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectId" },
+          { "$ref": "#/components/parameters/ConversationId" },
+          { "$ref": "#/components/parameters/SendRequestId" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Reply" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "tags": ["Conversations"],
+        "operationId": "streamReply",
+        "summary": "订阅单次发送的回执（SSE）",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectId" },
+          { "$ref": "#/components/parameters/ConversationId" },
+          { "$ref": "#/components/parameters/SendRequestId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "UTF-8 事件流。每帧 data 是与 getReply 相同的 ReplyReceipt JSON。若首帧已是终态，只返回该帧。",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" },
+                "x-sse-data-schema": { "$ref": "#/components/schemas/ReplyReceipt" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/cancel": {
+      "post": {
+        "tags": ["Conversations"],
+        "operationId": "cancelRequest",
+        "summary": "取消单次发送",
+        "description": "传入发送时的 requestId，不生成新 ID。取消运行中的请求会关闭临时会话，不保证上游停止处理或计费。重复取消或取消已结束的请求返回原终态，不影响后续轮次。",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConversationRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Reply" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "406": { "$ref": "#/components/responses/NotAcceptable" },
+          "408": { "$ref": "#/components/responses/RequestTimeout" },
+          "413": { "$ref": "#/components/responses/ContentTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/delegations": {
+      "post": {
+        "tags": ["Delegations"],
+        "operationId": "delegateTask",
+        "summary": "提交项目任务，等待桌面逐项审批",
+        "description": "使用新的 requestId，首次提交返回 pending；重试须保留原 ID、项目和说明，返回当前回执。每份授权累计最多 32 项，同时最多 8 项待审。全局最多同时运行 4 项。批准后才启动独立 pi 会话，可能执行命令、修改文件并产生费用；项目目录不是沙箱。等待模型完成的上限为 30 分钟。",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DelegateTaskRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Delegation" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "406": { "$ref": "#/components/responses/NotAcceptable" },
+          "408": { "$ref": "#/components/responses/RequestTimeout" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "413": { "$ref": "#/components/responses/ContentTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "429": { "$ref": "#/components/responses/QuotaExceeded" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      },
+      "get": {
+        "tags": ["Delegations"],
+        "operationId": "getDelegation",
+        "summary": "查询单次委派的审批和执行状态",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectId" },
+          { "$ref": "#/components/parameters/DelegationRequestId" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Delegation" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/delegations/events": {
+      "get": {
+        "tags": ["Delegations"],
+        "operationId": "streamDelegation",
+        "summary": "订阅单次委派的回执（SSE）",
+        "parameters": [
+          { "$ref": "#/components/parameters/ProjectId" },
+          { "$ref": "#/components/parameters/DelegationRequestId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "UTF-8 事件流。每帧 data 是与 getDelegation 相同的 DelegationReceipt JSON。快速完成时可能跳过 running；终态即断流。",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string" },
+                "x-sse-data-schema": { "$ref": "#/components/schemas/DelegationReceipt" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/api/v1/delegations/cancel": {
+      "post": {
+        "tags": ["Delegations"],
+        "operationId": "cancelDelegation",
+        "summary": "撤回待审委派或请求中止执行",
+        "description": "传入提交委派时的 requestId。已结束的委派保留原回执。取消不会回滚文件修改或删除历史，也不保证上游停止计费。",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectRequest" } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Delegation" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "406": { "$ref": "#/components/responses/NotAcceptable" },
+          "408": { "$ref": "#/components/responses/RequestTimeout" },
+          "413": { "$ref": "#/components/responses/ContentTooLarge" },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http", "scheme": "bearer",
+        "description": "所有请求（含 SSE）只发送一个 Authorization: Bearer <令牌> 请求头。令牌由桌面创建，不放入 URL 或项目文件，不使用 Cookie。标识和回执仅在本份授权内有效；撤销、停服或退出后失效。"
+      }
+    },
+    "parameters": {
+      "ProjectId": {
+        "name": "projectId", "in": "query", "required": true,
+        "schema": { "$ref": "#/components/schemas/ProjectId" }
+      },
+      "ConversationId": {
+        "name": "sessionId", "in": "query", "required": true,
+        "schema": { "$ref": "#/components/schemas/ConversationId" }
+      },
+      "SendRequestId": {
+        "name": "requestId", "in": "query", "required": true,
+        "description": "发送消息时使用的 requestId，不是创建会话的 ID。",
+        "schema": { "$ref": "#/components/schemas/RequestId" }
+      },
+      "DelegationRequestId": {
+        "name": "requestId", "in": "query", "required": true,
+        "description": "提交委派时使用的 requestId。",
+        "schema": { "$ref": "#/components/schemas/RequestId" }
+      },
+      "Offset": {
+        "name": "offset", "in": "query",
+        "schema": { "$ref": "#/components/schemas/Offset" }
+      },
+      "Limit": {
+        "name": "limit", "in": "query",
+        "schema": { "$ref": "#/components/schemas/Limit" }
+      }
+    },
+    "responses": {
+      "Reply": {
+        "description": "本次发送的当前回执。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplyReceipt" } } }
+      },
+      "Delegation": {
+        "description": "本次委派的当前回执，不含会话句柄、工具记录或内部错误。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DelegationReceipt" } } }
+      },
+      "BadRequest": {
+        "description": "参数缺失、重复的查询参数、未知字段、格式或取值无效、JSON 无效，或 POST 带查询串。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "Unauthorized": {
+        "description": "缺少有效的 Bearer 令牌或授权已撤销。",
+        "headers": { "WWW-Authenticate": { "required": true, "schema": { "type": "string", "const": "Bearer" } } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "Forbidden": {
+        "description": "Host、Origin 或请求目标不符合本机访问要求，或未授予所需权限。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "NotFound": {
+        "description": "项目、会话或请求回执不存在、超出授权范围或已不可用。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "MethodNotAllowed": {
+        "description": "该路径不支持所用方法。",
+        "headers": { "Allow": { "required": true, "schema": { "type": "string", "enum": ["GET", "POST", "GET, POST"] } } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "NotAcceptable": {
+        "description": "POST 的 Accept 不包含 application/json 或 */*。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "RequestTimeout": {
+        "description": "读取请求体超过 10 秒。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "Conflict": {
+        "description": "已使用的 requestId 与本次操作或参数冲突，或临时会话上一轮仍在运行。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "SessionClosed": {
+        "description": "临时会话已关闭，需新建会话。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "ContentTooLarge": {
+        "description": "请求体超过 64 KiB 或读取失败。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "UnsupportedMediaType": {
+        "description": "POST 需要唯一的 Content-Type: application/json 请求头。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "QuotaExceeded": {
+        "description": "达到本份授权的会话数、发送次数、委派总数或待审数上限。原请求的同参数重试不额外计数。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "InternalError": {
+        "description": "服务内部请求处理异常。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "Unavailable": {
+        "description": "服务忙、目录或运行时不可用、委派队列不可用，或 SSE 订阅已达上限。",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      }
+    },
+    "schemas": {
+      "ApiError": {
+        "type": "object", "required": ["error"],
+        "properties": {
+          "error": { "type": "string", "description": "HTTP 原因短语或服务错误信息。客户端按 HTTP 状态码处理。", "examples": ["Invalid query", "Project not available"] }
+        }
+      },
+      "ProjectId": {
+        "type": "string", "minLength": 1, "pattern": "\\S",
+        "description": "listProjects 返回的项目 id，仅在当前授权内有效。"
+      },
+      "SessionId": {
+        "type": "string", "minLength": 1, "pattern": "\\S",
+        "description": "当前授权下的目录会话标识，可用于读取历史。"
+      },
+      "ConversationId": {
+        "type": "string", "minLength": 1, "pattern": "\\S",
+        "description": "createConversation 返回的临时 sessionId，不可与目录会话标识混用。"
+      },
+      "RequestId": {
+        "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$",
+        "description": "客户端生成的请求标识，不要包含敏感信息。重试、查询、订阅和取消时保留原 ID。"
+      },
+      "Offset": {
+        "type": "integer", "minimum": 0, "default": 0, "description": "跳过的条目数。"
+      },
+      "Limit": {
+        "type": "integer", "minimum": 1, "maximum": 100, "default": 50, "description": "每页最多读取的条目数。"
+      },
+      "Total": {
+        "type": "integer", "minimum": 0, "description": "分页前匹配的总条目数。"
+      },
+      "UpdatedAt": {
+        "type": "number", "format": "double", "description": "更新时间，Unix 时间戳（毫秒）。"
+      },
+      "Project": {
+        "type": "object", "required": ["id", "name"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ProjectId" },
+          "name": { "type": "string" }
+        }
+      },
+      "Session": {
+        "type": "object", "required": ["id", "projectId", "title", "backend", "updatedAt"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/SessionId" },
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "title": { "type": "string" },
+          "backend": { "type": "string", "description": "会话后端，例如 pi 或 acp。" },
+          "updatedAt": { "$ref": "#/components/schemas/UpdatedAt" }
+        }
+      },
+      "Task": {
+        "type": "object", "required": ["sessionId", "projectId", "title", "backend", "status", "updatedAt", "elapsedMs"],
+        "properties": {
+          "sessionId": { "$ref": "#/components/schemas/SessionId" },
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "title": { "type": "string" },
+          "backend": { "type": "string", "enum": ["pi", "acp"] },
+          "status": { "type": "string", "enum": ["running", "waiting", "done", "failed", "stopped"] },
+          "updatedAt": { "$ref": "#/components/schemas/UpdatedAt" },
+          "elapsedMs": { "type": ["integer", "null"], "minimum": 0, "description": "本轮耗时（毫秒），未计时时为 null。" }
+        }
+      },
+      "ProjectPage": {
+        "type": "object", "required": ["items", "total", "offset", "limit"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Project" } },
+          "total": { "$ref": "#/components/schemas/Total" },
+          "offset": { "$ref": "#/components/schemas/Offset" },
+          "limit": { "$ref": "#/components/schemas/Limit" }
+        }
+      },
+      "SessionPage": {
+        "type": "object", "required": ["items", "total", "offset", "limit"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Session" } },
+          "total": { "$ref": "#/components/schemas/Total" },
+          "offset": { "$ref": "#/components/schemas/Offset" },
+          "limit": { "$ref": "#/components/schemas/Limit" }
+        }
+      },
+      "TaskPage": {
+        "type": "object", "required": ["items", "total", "offset", "limit"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Task" } },
+          "total": { "$ref": "#/components/schemas/Total" },
+          "offset": { "$ref": "#/components/schemas/Offset" },
+          "limit": { "$ref": "#/components/schemas/Limit" }
+        }
+      },
+      "HistoryPage": {
+        "type": "object", "required": ["projectId", "sessionId", "items", "nextBeforeIndex"],
+        "properties": {
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "sessionId": { "$ref": "#/components/schemas/SessionId" },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/HistoryMessage" } },
+          "nextBeforeIndex": { "type": ["integer", "null"], "minimum": 0, "description": "下一页的 beforeIndex；仅 null 表示没有更早的数据。" }
+        }
+      },
+      "HistoryMessage": {
+        "type": "object", "required": ["role", "text", "truncated"],
+        "properties": {
+          "role": { "type": "string", "enum": ["user", "assistant"] },
+          "text": { "type": "string", "maxLength": 8192, "description": "最多 8192 个 UTF-8 字节。只有工具输出时可为空字符串。" },
+          "toolOutput": { "type": "string", "minLength": 1, "maxLength": 3072, "description": "仅开启「包含工具输出」后，助手消息可含非空工具预览。多段以换行连接，合计最多 3072 个 UTF-8 字节。" },
+          "truncated": { "type": "boolean", "description": "正文或工具输出是否被截断。" }
+        }
+      },
+      "Message": {
+        "type": "string", "minLength": 1, "maxLength": 8192,
+        "description": "非空白纯文本，最多 8192 个 UTF-8 字节，不含 NUL；跳过开头空白后不能以 / 或 ! 开头。"
+      },
+      "ProjectRequest": {
+        "type": "object", "additionalProperties": false, "required": ["projectId", "requestId"],
+        "properties": {
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "requestId": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "ConversationRequest": {
+        "type": "object", "additionalProperties": false, "required": ["projectId", "sessionId", "requestId"],
+        "properties": {
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "sessionId": { "$ref": "#/components/schemas/ConversationId" },
+          "requestId": { "$ref": "#/components/schemas/RequestId" }
+        }
+      },
+      "SendMessageRequest": {
+        "type": "object", "additionalProperties": false, "required": ["projectId", "sessionId", "requestId", "message"],
+        "properties": {
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "sessionId": { "$ref": "#/components/schemas/ConversationId" },
+          "requestId": { "$ref": "#/components/schemas/RequestId" },
+          "message": { "$ref": "#/components/schemas/Message" }
+        }
+      },
+      "DelegateTaskRequest": {
+        "type": "object", "additionalProperties": false, "required": ["projectId", "requestId", "message"],
+        "properties": {
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "requestId": { "$ref": "#/components/schemas/RequestId" },
+          "message": {
+            "$ref": "#/components/schemas/Message",
+            "description": "供桌面审批的任务说明。除普通消息限制外，不得含控制字符（TAB、LF、CR 除外）及 U+202A–U+202E、U+2066–U+2069。"
+          }
+        }
+      },
+      "ResultText": {
+        "type": "string", "maxLength": 16384, "description": "仅 done 时返回最终回复，最多 16384 个 UTF-8 字节。"
+      },
+      "ReplyReceipt": {
+        "type": "object", "required": ["projectId", "sessionId", "requestId", "status"],
+        "properties": {
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "sessionId": { "$ref": "#/components/schemas/ConversationId" },
+          "requestId": { "$ref": "#/components/schemas/RequestId" },
+          "status": { "type": "string", "enum": ["running", "done", "failed", "cancelled"], "description": "running 表示已受理，其余为终态。" },
+          "text": { "$ref": "#/components/schemas/ResultText" },
+          "truncated": { "type": "boolean", "description": "仅 done 时返回，表示最终回复是否被截断。" }
+        },
+        "if": { "properties": { "status": { "const": "done" } } },
+        "then": { "required": ["text", "truncated"] },
+        "else": { "not": { "anyOf": [{ "required": ["text"] }, { "required": ["truncated"] }] } }
+      },
+      "DelegationReceipt": {
+        "type": "object", "required": ["projectId", "requestId", "status"],
+        "properties": {
+          "projectId": { "$ref": "#/components/schemas/ProjectId" },
+          "requestId": { "$ref": "#/components/schemas/RequestId" },
+          "status": { "type": "string", "enum": ["pending", "running", "done", "failed", "rejected", "cancelled"], "description": "pending 等待审批，running 已批准并开始执行，其余为终态。" },
+          "text": { "$ref": "#/components/schemas/ResultText" },
+          "truncated": { "type": "boolean", "description": "仅 done 时返回，表示最终回复是否被截断。" }
+        },
+        "if": { "properties": { "status": { "const": "done" } } },
+        "then": { "required": ["text", "truncated"] },
+        "else": { "not": { "anyOf": [{ "required": ["text"] }, { "required": ["truncated"] }] } }
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pideck": {
+      "url": "http://127.0.0.1:<port>/mcp",
+      "headers": { "Authorization": "Bearer ${PIDECK_TOKEN}" }
+    }
+  }
+}

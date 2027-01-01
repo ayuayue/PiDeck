@@ -214,6 +214,76 @@ fn desktop_controls_and_grant_lifetime() {
 }
 
 #[test]
+fn openapi_operations_match_agent_listener() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/agent-api");
+    let spec: Value = serde_json::from_slice(&fs::read(dir.join("openapi.json")).unwrap()).unwrap();
+    let f = Fixture::new();
+    let mut manager = Manager::default();
+    let mut cmd = |op: &str, body: Value| manager.command(op, &body, &f.0, &f.0).unwrap();
+    let started = cmd("start", json!({}));
+    let addr = started["origin"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap();
+    let grant = cmd("grant", json!({"name":"Reader","projectIds":["a"]}));
+    let token = grant["token"].as_str().unwrap();
+    let mut operations = std::collections::HashSet::new();
+    for (path, item) in spec["paths"].as_object().unwrap() {
+        assert!(path.starts_with("/api/v1/"));
+        for method in ["get", "post"] {
+            let Some(op) = item.get(method) else { continue };
+            assert!(operations.insert(op["operationId"].as_str().unwrap()));
+            let target = format!("{} {path}", method.to_uppercase());
+            // No write grants or valid mutation parameters. A missing route/method is 404/405.
+            let data = if method == "post" { "{}" } else { "" };
+            let status = request(addr, &target, token, "", data).0;
+            assert!(matches!(status, 200 | 400 | 403), "{target}: {status}");
+            let media = if path.ends_with("/events") {
+                "text/event-stream"
+            } else {
+                "application/json"
+            };
+            let response = &op["responses"]["200"];
+            let response = match response["$ref"].as_str() {
+                Some(id) => spec.pointer(id.strip_prefix('#').unwrap()).unwrap(),
+                None => response,
+            };
+            assert!(
+                response["content"].get(media).is_some(),
+                "{target}: {media}"
+            );
+        }
+    }
+    assert_eq!(operations.len(), 13);
+}
+
+#[test]
+#[ignore = "requires Node, Python 3 and the repository MCP SDK; see examples/agent-api"]
+fn external_agent_clients() {
+    let f = Fixture::new();
+    let mut manager = Manager::default();
+    let mut cmd = |op: &str, b: Value| manager.command(op, &b, &f.0, &f.0).unwrap();
+    let service = cmd("start", json!({}));
+    let grant = cmd(
+        "grant",
+        json!({"name":"Examples","projectIds":["a"],"delegateTasks":true}),
+    );
+    let reader = cmd("grant", json!({"name":"Reader","projectIds":["b"]}));
+    let result = std::process::Command::new("node")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/agent-api"))
+        .arg("smoke.mjs")
+        .env("FIXTURE_ORIGIN", service["origin"].as_str().unwrap())
+        .env("FIXTURE_AGENT", grant["token"].as_str().unwrap())
+        .env("FIXTURE_READER", reader["token"].as_str().unwrap())
+        .status()
+        .unwrap();
+    assert!(result.success());
+    assert_eq!(cmd("pending", json!({}))["pendingCount"], 0);
+    cmd("stop", json!({}));
+}
+
+#[test]
 fn rest_and_mcp_share_project_scope_and_summaries() {
     let f = Fixture::new();
     let mut manager = Manager::default();

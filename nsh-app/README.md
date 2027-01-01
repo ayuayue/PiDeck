@@ -258,15 +258,7 @@ Rust 端 `ext/pideck-core/src/settings/ui_plugins.rs` 只读取非链接普通 `
 
 每条含 `role`（`user` 或 `assistant`）、`text`（最多 8192 UTF-8 字节）和 `truncated`。额外授权后，助手条目可含 `toolOutput`（多段预览以换行连接，合计最多 3072 UTF-8 字节）。正文或输出超限时 `truncated` 为 `true`。不返回独立的思考块、系统指令、工具参数、原始事件或附件。
 
-REST 示例（`PIDECK_API` 为复制的、以 `/api/v1` 结尾的地址，令牌由本机凭据管理器注入）：
-
-```js
-const headers = { Authorization: `Bearer ${process.env.PIDECK_TOKEN}` };
-const url = new URL(`${process.env.PIDECK_API}/projects`);
-const response = await fetch(url, { headers, redirect: "error" });
-if (!response.ok) throw new Error(`PiDeck HTTP ${response.status}`);
-const { items } = await response.json();
-```
+**快速接入**：[Python / Node.js 示例与连接自检](examples/agent-api/README.md) · [pi MCP 模板](examples/agent-api/pi.mcp.json) · [OpenAPI 3.1](examples/agent-api/openapi.json)。向客户端进程注入 `PIDECK_API`（复制的、以 `/api/v1` 结尾的地址）和 `PIDECK_TOKEN` 后，在 `nsh-app/` 下运行 `node examples/agent-api/client.mjs check`，可以只读核对 REST 与 MCP 的可见项目和工具，不调用模型。
 
 ### Agent 临时文本会话
 
