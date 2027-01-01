@@ -80,6 +80,8 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	const [advancedOpen, setAdvancedOpen] = useState(Boolean(task && (task.backend === "dsh" || task.model || task.thinkingLevel || (task.mode && task.mode !== "normal") || task.budget?.timeoutMs || task.budget?.maxTokens || task.budget?.maxCostUsd)));
 	const [modelPickerOpen, setModelPickerOpen] = useState(false);
 	const [rewriting, setRewriting] = useState(false);
+	// Editing either input or submitting the draft supersedes a pending rewrite, even after undo or a failed save.
+	const rewriteRevision = useRef(0);
 	const [favoriteModels, setFavoriteModels] = useState<string[]>([]);
 	const [recentProviders, setRecentProviders] = useState<string[]>([]);
 	const [providerOrder, setProviderOrder] = useState<string[]>([]);
@@ -188,18 +190,21 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	};
 
 	const handleRewritePrompt = async () => {
-		if (rewriting) return;
+		if (rewriting || submittingRef.current) return;
 		const source = prompt.trim() || name.trim();
 		if (!source) {
 			showNotice(t("automation.promptPlaceholder"), 2000);
 			return;
 		}
+		const revision = ++rewriteRevision.current;
+		const isCurrent = () => mounted.current && rewriteRevision.current === revision;
 		setRewriting(true);
 		try {
 			const result = await desktopApi.automation.rewritePrompt({
 				prompt: source,
 				...(name.trim() ? { name: name.trim() } : {}),
 			});
+			if (!isCurrent()) return;
 			if (!result.ok) {
 				showNotice(result.message, 3500);
 				return;
@@ -207,7 +212,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 			setPrompt(result.prompt);
 			showNotice(t("automation.aiRewritten"), 2000);
 		} catch (error) {
-			showNotice(error instanceof Error ? error.message : String(error), 3500);
+			if (isCurrent()) showNotice(error instanceof Error ? error.message : String(error), 3500);
 		} finally {
 			setRewriting(false);
 		}
@@ -232,6 +237,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 			return;
 		}
 
+		rewriteRevision.current++;
 		submittingRef.current = true;
 		setIsSubmitting(true);
 		try {
@@ -314,7 +320,17 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 					<Label htmlFor="task-name" className="text-caption font-medium">
 						{t("automation.name")} <span className="text-destructive">*</span>
 					</Label>
-					<Input id="task-name" size="sm" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("automation.namePlaceholder")} required />
+					<Input
+						id="task-name"
+						size="sm"
+						value={name}
+						onChange={(e) => {
+							rewriteRevision.current++;
+							setName(e.target.value);
+						}}
+						placeholder={t("automation.namePlaceholder")}
+						required
+					/>
 				</div>
 
 				<div className="flex flex-col gap-1">
@@ -351,7 +367,18 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 						{rewriting ? t("automation.aiRewriting") : t("automation.aiRewritePrompt")}
 					</Button>
 				</div>
-				<Textarea id="task-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t("automation.promptPlaceholder")} rows={4} className="font-mono text-control" required />
+				<Textarea
+					id="task-prompt"
+					value={prompt}
+					onChange={(e) => {
+						rewriteRevision.current++;
+						setPrompt(e.target.value);
+					}}
+					placeholder={t("automation.promptPlaceholder")}
+					rows={4}
+					className="font-mono text-control"
+					required
+				/>
 			</div>
 
 			<div className="flex flex-col gap-2">

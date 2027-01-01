@@ -537,3 +537,36 @@ test("changing project during AI generation releases the composer without accept
 	assert.equal(onDraftChange.mock.callCount(), 0);
 	assert.equal(input().props.disabled, false);
 });
+
+for (const action of ["prompt", "name", "undo", "submit", "closed", "closed error", "normal", "error"]) {
+	test("AI rewrite receipt: " + action, async (t) => {
+		const answer = deferred();
+		const updateTask = t.mock.fn(async () => {
+			throw new Error("save failed");
+		});
+		const h = harness("AutomationTaskEditor", { rewritePrompt: () => answer.promise, updateTask });
+		h.props.task = { ...h.tasks[0], schedule: { type: "manual" } };
+		const field = (id) => elements(h.render(), (n) => n.props?.id === id)[0].props;
+		const change = (id, value) => field(id).onChange({ target: { value } });
+		const rewrite = () => elements(h.render(), (n) => n.type === "Button" && n.props.children?.includes?.("automation.aiRewritePrompt"))[0];
+		rewrite().props.onClick();
+		if (action === "prompt" || action === "undo") change("task-prompt", "manual text");
+		if (action === "undo") change("task-prompt", h.props.task.prompt);
+		if (action === "name") change("task-name", "updated");
+		if (action === "submit") {
+			await h.render().props.onSubmit({ preventDefault() {} });
+			assert.equal(updateTask.mock.calls[0].arguments[1].prompt, h.props.task.prompt);
+			assert.ok(h.notices.includes("save failed"));
+		}
+		if (action.startsWith("closed")) h.unmount();
+		if (action.endsWith("error")) answer.reject(new Error("rewrite failed"));
+		else answer.resolve({ ok: true, prompt: "AI output" });
+		await new Promise((resolve) => setImmediate(resolve));
+		if (!action.startsWith("closed")) {
+			assert.equal(field("task-prompt").value, action === "normal" ? "AI output" : action === "prompt" ? "manual text" : h.props.task.prompt);
+			assert.equal(rewrite().props.disabled, false);
+		}
+		assert.equal(h.notices.includes("automation.aiRewritten"), action === "normal");
+		assert.equal(h.notices.includes("rewrite failed"), action === "error");
+	});
+}
