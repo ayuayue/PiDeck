@@ -746,9 +746,9 @@ test("子代理会话父子嵌套组装与 ACP 会话标签展示", () => {
   expect(acpBadgeLabel(parent)).toBe("");
 });
 
-test("4 套内置主题：默认亮白色、调色板区分及明暗记忆切换", () => {
+test("5 套内置主题：默认亮白色、调色板区分及明暗记忆切换", () => {
   expect(DEFAULT_THEME).toBe("bright-white");
-  expect(THEME_OPTIONS.map((t) => t.id)).toEqual(["bright-white", "light", "parchment", "dark"]);
+  expect(THEME_OPTIONS.map((t) => t.id)).toEqual(["bright-white", "light", "parchment", "spring-red", "dark"]);
   expect(normalizeThemeId(undefined)).toBe("bright-white");
   expect(normalizeThemeId("unknown")).toBe("bright-white");
   expect(normalizeThemeId("parchment")).toBe("parchment");
@@ -757,6 +757,8 @@ test("4 套内置主题：默认亮白色、调色板区分及明暗记忆切换
   const light = paletteFor("light");
   const parchment = paletteFor("parchment");
   const dark = paletteFor("dark");
+  expect(normalizeThemeId("spring-red")).toBe("spring-red");
+  expect(paletteFor("spring-red").brand).not.toBe(parchment.brand);
   expect(bright.paper).toBe("#ffffff");
   expect(bright.rail).not.toBe(parchment.rail);
   expect(light.rail).not.toBe(parchment.rail);

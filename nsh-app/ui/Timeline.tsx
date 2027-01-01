@@ -2,6 +2,7 @@ import { tr } from "./i18n";
 import { cleanup, computed, effect, fontScale, Image, linkedSignal, List, pixelRatio, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
+import { ReadingSurface } from "./ReadingSurface";
 import { ChatImages } from "./ImageStrip";
 import { matchQuickReplies } from "./quickReplies";
 import { quickReplyRules } from "./quickReplyRules";
@@ -3906,6 +3907,7 @@ export function Timeline(props: {
               }}
               style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, gap: GAP.section }}
             >
+              <ReadingSurface wb={wb} />
             <If when={windowStart() > 0 || wb.historyStart() > 0}>
               <HistoryButton p={p} busy={wb.historyLoadingMore()} onPress={() => windowStart() > 0 ? shiftWindow(-1) : void loadEarlier()} />
             </If>

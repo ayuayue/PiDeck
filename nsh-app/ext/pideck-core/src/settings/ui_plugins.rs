@@ -25,7 +25,7 @@ pub struct Preference {
 
 /// 旧 theme 字段由调用方去空格或回退；插件 choice 必须原样匹配。
 pub(super) fn theme_choice(raw: &str) -> Option<&'static str> {
-    ["bright-white", "light", "parchment", "dark"]
+    ["bright-white", "light", "parchment", "spring-red", "dark"]
         .into_iter()
         .find(|&choice| choice == raw)
 }
@@ -48,9 +48,25 @@ fn valid_font_choice(choice: &str) -> bool {
         && !choice.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\' | ';' | '{' | '}'))
 }
 
+fn valid_background(path: &str) -> bool {
+    if path == "none" {
+        return true;
+    }
+    let local = (path.starts_with('/') && !path.starts_with("//"))
+        || matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic());
+    local && path.encode_utf16().count() <= 4096
+        && !path.chars().any(|c| c.is_ascii_control())
+        && path.rsplit_once('.').is_some_and(|(stem, ext)| {
+            stem.len() > if path.starts_with('/') { 1 } else { 3 }
+                && matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp")
+        })
+}
+
 fn valid_choice(id: &str, choice: &str) -> bool {
     match id {
         "pideck.theme" | "pideck.appearance.theme" => theme_choice(choice).is_some(),
+        "pideck.appearance.background" => valid_background(choice),
+        "pideck.appearance.transparency" => choice.parse::<u8>().is_ok_and(|v| v <= 100 && v.to_string() == choice),
         "pideck.motion" | "pideck.appearance.motion" => matches!(choice, "off" | "normal" | "ultimate"),
         "pideck.appearance.font-sans" | "pideck.appearance.font-mono" => valid_font_choice(choice),
         _ => valid_key(choice),
@@ -283,7 +299,16 @@ mod tests {
             assert!(parse_prefs(&json!({(bad): pref("a")})).is_err(), "id: {bad}");
             assert!(parse_prefs(&json!({"x": pref(bad)})).is_err(), "choice: {bad}");
         }
-        for choice in ["bright-white", "light", "parchment", "dark"] {
+        for path in ["none", r"C:\图片\迎春.JPG", "/tmp/梅花.webp"] {
+            assert!(parse_prefs(&json!({"pideck.appearance.background": pref(path)})).is_ok());
+        }
+        for path in ["", "a.png", "https://example.org/a.png", "//host/a.png", "/tmp/a.svg", "/tmp/\na.png"] {
+            assert!(parse_prefs(&json!({"pideck.appearance.background": pref(path)})).is_err());
+        }
+        for value in ["0", "88", "100", "101", "-1", "05", "", "30.5"] {
+            assert_eq!(parse_prefs(&json!({"pideck.appearance.transparency": pref(value)})).is_ok(), matches!(value, "0" | "88" | "100"));
+        }
+        for choice in ["bright-white", "light", "parchment", "spring-red", "dark"] {
             assert!(parse_prefs(&json!({"pideck.theme": pref(choice)})).is_ok());
         }
         for choice in ["off", "normal", "ultimate"] {

@@ -5,7 +5,7 @@ import { DEFAULT_THEME, normalizeThemeId, setFontFamilies, type ThemeId } from "
 import { fetchSystemFonts } from "./systemFonts";
 import type { FontTarget } from "./fontModel";
 import {
-  THEME_PLUGIN, canonicalPrefId, cleanAppearanceChoice, defaultAppearanceChoice,
+  BACKGROUND_PLUGIN, THEME_PLUGIN, canonicalPrefId, cleanAppearanceChoice, defaultAppearanceChoice,
   isAppearancePrefKey, migratePluginPrefs, preference, registerPlugins, resolveAppearance,
   resolvePlugins, type Channel, type PluginPrefs,
 } from "./registry";
@@ -16,7 +16,7 @@ function sortFontNames(names: string[]): string[] {
 
 /** One instance per workbench. Writes are ordered; a late settings.get never undoes a click. */
 export function createPluginHost(
-  api: Pick<PideckApi, "settingsUpdate">,
+  api: Pick<PideckApi, "settingsUpdate" | "readLocalImage">,
   report: (error: string) => void,
   listFonts: () => Promise<string[]> = fetchSystemFonts,
 ) {
@@ -28,6 +28,11 @@ export function createPluginHost(
   const level = (channel: Channel) => reduceMotion() ? "off" as const : active().motion[channel];
   const ready = signal(false);
   const error = signal("");
+  const backgroundSrc = signal("");
+  const backgroundLoading = signal(false);
+  const backgroundError = signal(false);
+  let backgroundRequest = 0;
+  let loadedBackgroundPath = "";
   const systemFonts = signal<string[]>([]);
   const fontsLoading = signal(false);
   const fontsError = signal("");
@@ -41,13 +46,44 @@ export function createPluginHost(
   let filesKey = "";
   setColorScheme("light");
 
+  // 图片仅驻留在当前工作台。恢复、替换和移除共用请求序号，避免旧读取覆盖新选择。
+  async function loadBackground(path: string, select = false) {
+    const request = ++backgroundRequest;
+    backgroundError.set(false);
+    backgroundLoading.set(!!path);
+    if (!select) {
+      loadedBackgroundPath = "";
+      backgroundSrc.set("");
+    }
+    if (!path) return;
+    try {
+      if (!api.readLocalImage || path === "none" || !cleanAppearanceChoice(BACKGROUND_PLUGIN, path)) throw Error();
+      const image = await api.readLocalImage({ path });
+      if (request !== backgroundRequest) return;
+      if (!/^data:image\/(png|jpeg|webp);base64,./.test(image.dataUrl)) throw Error();
+      loadedBackgroundPath = path;
+      backgroundSrc.set(image.dataUrl);
+      if (select) configure(BACKGROUND_PLUGIN, true, path);
+    } catch {
+      if (request === backgroundRequest) backgroundError.set(true);
+    } finally {
+      if (request === backgroundRequest) backgroundLoading.set(false);
+    }
+  }
+
   function apply(next: PluginPrefs) {
     const appearance = resolveAppearance(next);
-    setFontFamilies(appearance.fontSans, appearance.fontMono);
+    if (appearance.backgroundPath !== active().backgroundPath && appearance.backgroundPath !== loadedBackgroundPath) {
+      void loadBackground(appearance.backgroundPath);
+    }
+    const current = active();
+    if (appearance.fontSans !== current.fontSans || appearance.fontMono !== current.fontMono) {
+      setFontFamilies(appearance.fontSans, appearance.fontMono);
+    }
     prefs.set(next);
     const selected = appearance.theme;
     if (selected !== "dark") lastLight = selected;
-    setColorScheme(scheme());
+    if (current.theme !== theme()) setColorScheme(scheme());
   }
 
   function load(res: Pick<SettingsResponse, "uiPlugins"> & { settings: Pick<SettingsResponse["settings"], "uiPluginPrefs" | "theme"> }) {
@@ -128,6 +164,18 @@ export function createPluginHost(
   const toggleTheme = () => setTheme(theme() === "dark" ? lastLight : "dark");
   return {
     catalog, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme,
+    backgroundSrc, backgroundLoading, backgroundError,
+    rejectBackground: (src: string) => {
+      if (src !== backgroundSrc()) return;
+      loadedBackgroundPath = "";
+      backgroundError.set(true);
+      backgroundSrc.set("");
+    },
+    selectBackground: (path: string) => loadBackground(path, true),
+    removeBackground: () => {
+      void loadBackground("");
+      configure(BACKGROUND_PLUGIN, true, "none");
+    },
     systemFonts, fontsLoading, fontsError, loadFonts, fontTarget, fontPickerOpen, fontFilter,
   };
 }

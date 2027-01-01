@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 import { Check, ChevronDown, Download, RefreshCw } from "nsh-icon-lucide";
 import { tr } from "../i18n";
 import { Icon } from "../icon";
+import { BackgroundSettings } from "./BackgroundSettings";
 import { Btn, inputStyle } from "../SettingsControls";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, THEME_OPTIONS, TYPE, type Palette, type ThemeId } from "../theme";
 import type { Workbench } from "../workbench";
@@ -231,6 +232,9 @@ export function AppearancePluginCard(props: { wb: Workbench; p: Palette }) {
         onSelect={(id) => host.setTheme(id as ThemeId)}
       />
 
+      <View style={{ height: 1, backgroundColor: p.hairline }} />
+
+      <BackgroundSettings wb={wb} p={p} />
       <View style={{ height: 1, backgroundColor: p.hairline }} />
 
       {/* 字体 */}

@@ -80,7 +80,7 @@ export interface Palette {
   overlay: string;
 }
 
-export type ThemeId = "bright-white" | "light" | "parchment" | "dark";
+export type ThemeId = "bright-white" | "light" | "parchment" | "spring-red" | "dark";
 
 export interface ThemeOption {
   id: ThemeId;
@@ -97,14 +97,12 @@ export const THEME_OPTIONS: ThemeOption[] = [
   { id: "bright-white", label: "亮白色", desc: "纯净白底，清晰利落", scheme: "light", swatch: "#ffffff", railSwatch: "#f7f7f8" },
   { id: "light", label: "亮色", desc: "柔和中性灰白，层次分明", scheme: "light", swatch: "#f8f9fb", railSwatch: "#eef0f4" },
   { id: "parchment", label: "羊毛纸", desc: "温润纸白，柔和护眼", scheme: "light", swatch: "#faf9f6", railSwatch: "#f3f2ee" },
+  { id: "spring-red", label: "春节红", desc: "朱红点金，暖白宣纸", scheme: "light", swatch: "#fff8ec", railSwatch: "#ffe2d4" },
   { id: "dark", label: "暗色", desc: "曜石黑墨阶，低眩光", scheme: "dark", swatch: "#1a1917", railSwatch: "#141413" },
 ];
 
 export function normalizeThemeId(value?: string | null): ThemeId {
-  if (value === "bright-white" || value === "light" || value === "parchment" || value === "dark") {
-    return value;
-  }
-  return DEFAULT_THEME;
+  return THEME_OPTIONS.find((item) => item.id === value)?.id ?? DEFAULT_THEME;
 }
 
 export function themeOption(id: ThemeId): ThemeOption {
@@ -264,6 +262,42 @@ export const PARCHMENT: Palette = {
   overlay: "rgba(20,20,19,0.26)",
 };
 
+export const SPRING_RED: Palette = {
+  ...PARCHMENT,
+  paper: "#fffdf8",
+  rail: "#ffe2d4",
+  canvas: "#fff8ec",
+  canvasRaised: "#ffefdd",
+  ash: "#f9dac9",
+  ashHover: "#f8ceba",
+  ashActive: "#f4bea7",
+  ink: "#a51116",
+  inkStrong: "#890e14",
+  inkSoft: "#ffdfc5",
+  charcoal: "#40201b",
+  slate: "#603631",
+  graphite: "#704942",
+  mist: "#80544b",
+  hairline: "rgba(138,67,14,0.14)",
+  hairlineStrong: "rgba(138,67,14,0.24)",
+  hairlineBold: "rgba(138,67,14,0.42)",
+  accent: "#951419",
+  accentSoft: "rgba(179,21,24,0.09)",
+  accentBorder: "rgba(179,21,24,0.28)",
+  brand: "#b8171c",
+  brandHover: "#961116",
+  onBrand: "#fff3cf",
+  brandSoft: "rgba(197,24,25,0.10)",
+  brandBorder: "rgba(192,36,18,0.36)",
+  danger: "#9c1241",
+  dangerBg: "rgba(156,18,65,0.09)",
+  codeSurface: "#faeddc",
+  codeInk: "#40201b",
+  bubbleBorder: "rgba(174,105,16,0.32)",
+  bubbleBg: "#ffebbf",
+  scrollThumb: "rgba(117,38,16,0.24)",
+};
+
 export const DARK: Palette = {
   paper: "#272623",
   rail: "#141413",
@@ -373,14 +407,12 @@ export const THEMES: Record<ThemeId, Palette> = {
   "bright-white": BRIGHT_WHITE,
   light: LIGHT,
   parchment: PARCHMENT,
+  "spring-red": SPRING_RED,
   dark: DARK,
 };
 
 export function paletteFor(themeOrScheme: ThemeId | "light" | "dark"): Palette {
-  if (themeOrScheme === "dark") return DARK;
-  if (themeOrScheme === "light") return LIGHT;
-  if (themeOrScheme === "parchment") return PARCHMENT;
-  return BRIGHT_WHITE;
+  return THEMES[normalizeThemeId(themeOrScheme)];
 }
 
 /** 相对时间（毫秒或秒时间戳兼容）。 */

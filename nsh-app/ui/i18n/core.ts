@@ -384,7 +384,7 @@ export const coreMessages: Record<string, string> = {
   '跨项目搜索标题与已索引的会话内容': 'Search titles and indexed session content across projects',
   '%{device} · %{count} 个项目': '%{device} · %{count} projects',
   '本机': 'This device',
-  '主题：%{name}（点击切换明暗，右键选 4 套主题）': 'Theme: %{name} (click to switch light/dark; right-click to choose from 4 themes)',
+  '主题：%{name}（点击切换明暗，右键选择主题）': 'Theme: %{name} (click to switch light/dark; right-click to choose a theme)',
   '设置 (Ctrl+,)': 'Settings (Ctrl+,)',
   '提示词': 'Prompt',
   '技能': 'Skill',

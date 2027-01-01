@@ -722,7 +722,7 @@ export const settingsMessages: Record<string, string> = {
   '开机自动启动': 'Launch at login',
   '登录系统后自动启动 PiDeck 以便随时从托盘唤起工作台': 'Start PiDeck when you sign in so the workbench is always available from the tray',
   '外观': 'Appearance',
-  '内置 4 套主题，默认亮白色，切换后立即生效并自动保存': 'Four built-in themes, with a bright white default. Changes apply immediately and are saved automatically.',
+  '默认亮白色，更改立即生效并自动保存': 'Bright white by default. Changes apply immediately and are saved automatically.',
   '快捷切换': 'Quick switch',
   '切换主题': 'Switch theme',
   '内置主题': 'Built-in themes',

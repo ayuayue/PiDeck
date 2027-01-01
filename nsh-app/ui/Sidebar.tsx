@@ -2132,7 +2132,7 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
                 icon={scheme === "dark" ? Sun : Moon}
                 size={26}
                 iconSize={14}
-                tooltip={tr('主题：%{name}（点击切换明暗，右键选 4 套主题）', { name: tr(themeOption(wb.theme()).label) })}
+                tooltip={tr('主题：%{name}（点击切换明暗，右键选择主题）', { name: tr(themeOption(wb.theme()).label) })}
                 accessibilityLabel={tr("切换主题")}
                 onPress={() => wb.toggleTheme()}
               />

@@ -1,6 +1,6 @@
 import { tr } from './i18n';
 import { tabTransition } from "./plugins/motion";
-import { computed, linkedSignal, Scroll, Text, View } from "nsh";
+import { computed, Image, linkedSignal, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -20,6 +20,7 @@ import {
 import type { Palette } from "./theme";
 import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, LAYOUT, RADIUS, relTime, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
 import type { PermissionOption, Workbench } from "./workbench";
+import { ReadingSurface } from "./ReadingSurface";
 import { Composer } from "./Composer";
 import { SessionTabsBar } from "./SessionTabsBar";
 import { Timeline } from "./Timeline";
@@ -76,6 +77,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
     <Scroll style={{ flex: 1, minHeight: 0 }}>
       <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.lg, paddingBottom: SPACE.xxl }}>
         <View style={{ width: "100%", maxWidth: LAYOUT.contentMax, gap: GAP.section }}>
+          <ReadingSurface wb={wb} />
           <If
             when={project()}
             else={
@@ -379,6 +381,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
       <Scroll style={{ flex: 1, minHeight: 0 }}>
         <View style={{ width: "100%", alignItems: "center", paddingHorizontal: LAYOUT.gutter, paddingTop: SPACE.xxl * 2, paddingBottom: SPACE.xl }}>
           <View style={{ width: "100%", maxWidth: wb.plugins.active().layout.contentMax, gap: GAP.region }}>
+            <ReadingSurface wb={wb} />
             {/* 社论风居首引导：克制、呼吸感、与下方 Composer 构成一体焦点 */}
             <View style={{ alignItems: "center", gap: GAP.group }}>
               <View
@@ -965,6 +968,20 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
 
       {/* 主体 */}
       <View testID="session-tab-content" style={{ flex: 1, minHeight: 0, flexDirection: "column", opacity: tabOpacity }}>
+        <Each of={wb.plugins.backgroundSrc() ? [wb.plugins.backgroundSrc()] : []} key={(src) => src}>
+          {(src) => (
+            <View
+              testID="chat-background"
+              style={{
+                position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+                pointerEvents: "none", opacity: 1 - wb.plugins.active().transparency / 100,
+              }}
+            >
+              <Image src={src()} fadeDuration={0} onError={() => wb.plugins.rejectBackground(src())}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            </View>
+          )}
+        </Each>
         <If when={view() === "home"}>
           {() => (
             <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>

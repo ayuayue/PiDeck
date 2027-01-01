@@ -4,7 +4,7 @@ import { applyLanguage } from "./ui/i18n";
 import { createPluginHost } from "./ui/plugins/host";
 import { pluginCopy } from "./ui/plugins/PluginSettings";
 import {
-  APPEARANCE_PLUGIN, CONTENT_WIDTH_PLUGIN, FONT_SANS_PLUGIN, MOTION_PLUGIN, TABS_PLUGIN,
+  APPEARANCE_PLUGIN, BACKGROUND_PLUGIN, TRANSPARENCY_PLUGIN, CONTENT_WIDTH_PLUGIN, FONT_SANS_PLUGIN, MOTION_PLUGIN, TABS_PLUGIN,
   TAB_WIDTH_PLUGIN, THEME_PLUGIN, durations, migratePluginPrefs, registerPlugins, resolvePlugins, type PluginPrefs,
 } from "./ui/plugins/registry";
 import { cleanFontFamilyInput, fontStack } from "./ui/plugins/fontModel";
@@ -161,6 +161,80 @@ test("内置外观合并旧偏好迁移、字体输入清洗与字体偏好持�
   expect(reloaded.active().fontSansFamily).toBe("霞鹜文楷");
   reloaded.configure(FONT_SANS_PLUGIN, true, "default");
   expect(reloaded.active().fontSansFamily).toBe("default");
+});
+
+test("背景图与春节红分别持久化，调整透明度不重读图片", async () => {
+  const goodPath = "C:\\图片\\春联.png";
+  const readPaths: string[] = [];
+  const writes: Record<string, unknown>[] = [];
+  const image = { path: goodPath, name: "春联.png", mimeType: "image/png", dataUrl: "data:image/png;base64,AA==", size: 1 };
+  const api = {
+    settingsUpdate: async (patch: Record<string, unknown>) => {
+      writes.push(patch);
+      return { ok: true, settings: {} };
+    },
+    readLocalImage: async ({ path }: { path: string }) => {
+      readPaths.push(path);
+      if (path !== goodPath) throw Error("missing");
+      return image;
+    },
+  };
+  const host = createPluginHost(api, () => {});
+  host.load({ settings: { theme: "spring-red" } });
+  expect(host.active().transparency).toBe(88);
+  await host.selectBackground(goodPath);
+  expect(host.active().backgroundPath).toBe(goodPath);
+  expect(host.backgroundSrc()).toBe(image.dataUrl);
+  host.configure(TRANSPARENCY_PLUGIN, true, "100");
+  host.configure(TRANSPARENCY_PLUGIN, true, "101");
+  expect(host.active().transparency).toBe(100);
+  host.toggleTheme();
+  expect(host.theme()).toBe("dark");
+  host.toggleTheme();
+  expect(host.theme()).toBe("spring-red");
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(readPaths).toEqual([goodPath]);
+
+  const saved = writes.at(-1)!;
+  const restored = createPluginHost(api, () => {});
+  restored.load({ settings: { theme: saved.theme as string, uiPluginPrefs: saved.uiPluginPrefs as PluginPrefs } });
+  await Promise.resolve();
+  expect(restored.theme()).toBe("spring-red");
+  expect(restored.backgroundSrc()).toBe(image.dataUrl);
+  expect(restored.active().transparency).toBe(100);
+  expect(readPaths).toEqual([goodPath, goodPath]);
+
+  await restored.selectBackground("https://example.org/unsafe.png");
+  expect(readPaths).toEqual([goodPath, goodPath]);
+  await restored.selectBackground("/tmp/missing.png");
+  expect(restored.backgroundError()).toBe(true);
+  expect(restored.active().backgroundPath).toBe(goodPath);
+  expect(restored.backgroundSrc()).toBe(image.dataUrl);
+  restored.removeBackground();
+  expect(restored.backgroundSrc()).toBe("");
+  expect(restored.backgroundError()).toBe(false);
+  expect(restored.active().backgroundPath).toBe("");
+  expect((writes.at(-1)?.uiPluginPrefs as PluginPrefs)[BACKGROUND_PLUGIN].choice).toBe("none");
+});
+
+test("先移除背景时，不应用尚未读完的替换图", async () => {
+  let finish = () => {};
+  const host = createPluginHost({
+    settingsUpdate: async () => ({ ok: true, settings: {} }),
+    readLocalImage: ({ path }) => new Promise(resolve => {
+      finish = () => resolve({ path, name: "a.png", mimeType: "image/png", size: 1, dataUrl: "data:image/png;base64,AA==" });
+    }),
+  }, () => {});
+  host.load({ settings: { theme: "bright-white" } });
+  const pending = host.selectBackground("/tmp/a.png");
+  expect(host.backgroundLoading()).toBe(true);
+  host.removeBackground();
+  finish();
+  await pending;
+  expect(host.backgroundLoading()).toBe(false);
+  expect(host.backgroundSrc()).toBe("");
+  expect(host.active().backgroundPath).toBe("");
 });
 
 test("开发指南模板可直接注册，两个选项分别设置徽标和标签动效", () => {

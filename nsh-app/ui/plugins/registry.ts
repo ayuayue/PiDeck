@@ -5,6 +5,8 @@ import { DEFAULT_FONT_CHOICE, fontStack, normalizeFontChoice } from "./fontModel
 /** 合并后的唯一内置插件「外观」，以及它各设置项在 uiPluginPrefs 中的存储键。 */
 export const APPEARANCE_PLUGIN = "pideck.appearance";
 export const THEME_PLUGIN = "pideck.appearance.theme";
+export const BACKGROUND_PLUGIN = "pideck.appearance.background";
+export const TRANSPARENCY_PLUGIN = "pideck.appearance.transparency";
 export const MOTION_PLUGIN = "pideck.appearance.motion";
 export const TABS_PLUGIN = "pideck.appearance.tabs";
 export const TAB_WIDTH_PLUGIN = "pideck.appearance.tab-width";
@@ -14,6 +16,8 @@ export const FONT_MONO_PLUGIN = "pideck.appearance.font-mono";
 
 export const APPEARANCE_PREF_KEYS = [
   THEME_PLUGIN,
+  BACKGROUND_PLUGIN,
+  TRANSPARENCY_PLUGIN,
   MOTION_PLUGIN,
   TABS_PLUGIN,
   TAB_WIDTH_PLUGIN,
@@ -85,7 +89,7 @@ export function migratePluginPrefs(raw: PluginPrefs): PluginPrefs {
 const choiceIds = (values: readonly string[]) => new Set(values);
 
 const VALID_CHOICES: Record<string, Set<string>> = {
-  [THEME_PLUGIN]: choiceIds(["bright-white", "light", "parchment", "dark"]),
+  [THEME_PLUGIN]: choiceIds(THEME_OPTIONS.map(({ id }) => id)),
   [MOTION_PLUGIN]: choiceIds(["off", "normal", "ultimate"]),
   [TABS_PLUGIN]: choiceIds(["fixed", "preview"]),
   [TAB_WIDTH_PLUGIN]: choiceIds(["standard", "compact", "wide"]),
@@ -98,6 +102,12 @@ export function isAppearancePrefKey(id: string): boolean {
 
 /** 校验外观子键的 choice；字体键接受 "default" 或清洗后的字体族名（返回清洗后的字符串）。 */
 export function cleanAppearanceChoice(key: string, choice: string): string | null {
+  if (key === TRANSPARENCY_PLUGIN) return /^(100|[1-9]?\d)$/.test(choice) ? choice : null;
+  if (key === BACKGROUND_PLUGIN) {
+    if (choice === "none") return choice;
+    return choice.length <= 4096 && !/[\x00-\x1f\x7f]/.test(choice)
+      && /^(?:[a-z]:[\\/]|\/(?!\/)).+\.(?:png|jpe?g|webp)$/i.test(choice) ? choice : null;
+  }
   if (key === FONT_SANS_PLUGIN || key === FONT_MONO_PLUGIN) {
     const value = normalizeFontChoice(choice);
     // normalizeFontChoice 对非法输入回退 default；显式输入非法值时应拒绝而非静默改默认。
@@ -108,6 +118,8 @@ export function cleanAppearanceChoice(key: string, choice: string): string | nul
 }
 
 export function defaultAppearanceChoice(key: string): string {
+  if (key === BACKGROUND_PLUGIN) return "none";
+  if (key === TRANSPARENCY_PLUGIN) return "88";
   if (key === MOTION_PLUGIN) return "normal";
   if (key === THEME_PLUGIN) return DEFAULT_THEME;
   if (key === FONT_SANS_PLUGIN || key === FONT_MONO_PLUGIN) return DEFAULT_FONT_CHOICE;
@@ -193,6 +205,8 @@ export function preference(plugin: Plugin, prefs: PluginPrefs) {
 
 export function resolveAppearance(prefs: PluginPrefs) {
   const theme = normalizeThemeId(subChoice(prefs, THEME_PLUGIN, DEFAULT_THEME));
+  const background = subChoice(prefs, BACKGROUND_PLUGIN, "none");
+  const transparency = Number(subChoice(prefs, TRANSPARENCY_PLUGIN, defaultAppearanceChoice(TRANSPARENCY_PLUGIN)));
   const motionLevel = subChoice(prefs, MOTION_PLUGIN, "normal") as MotionLevel;
   const motionEnabled = prefs[MOTION_PLUGIN]?.enabled !== false && motionLevel !== "off";
   const motion: Record<Channel, MotionLevel> = motionEnabled
@@ -207,6 +221,8 @@ export function resolveAppearance(prefs: PluginPrefs) {
   const fontMonoFamily = normalizeFontChoice(prefs[FONT_MONO_PLUGIN]?.choice);
   return {
     theme,
+    backgroundPath: background === "none" ? "" : background,
+    transparency,
     motion,
     motionEnabled,
     tabOpenMode: (tabMode === "preview" ? "preview" : "fixed") as TabOpenMode,
@@ -239,6 +255,8 @@ export function resolvePlugins(plugins: Plugin[], prefs: PluginPrefs) {
   return {
     theme,
     palette: { ...paletteFor(theme), ...colors },
+    backgroundPath: base.backgroundPath,
+    transparency: base.transparency,
     key,
     titleBadge,
     motion,

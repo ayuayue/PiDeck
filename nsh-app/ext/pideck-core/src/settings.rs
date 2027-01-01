@@ -103,7 +103,7 @@ pub struct SettingsFile {
     /// WSL 内 pi 命令或绝对路径；为空时使用 pi。
     #[serde(default)]
     pub pi_wsl_executable_path: String,
-    /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ dark（暗色）。
+    /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ spring-red（春节红）/ dark（暗色）。
     #[serde(default = "default_theme")]
     pub theme: String,
     #[serde(default, deserialize_with = "deserialize_settings_category", skip_serializing_if = "Option::is_none")]

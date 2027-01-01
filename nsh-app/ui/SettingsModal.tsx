@@ -55,6 +55,7 @@ import { orderedAcpTools } from "./acpToolOrder";
 import { UpdateSourceSettings } from "./UpdateSourceSettings";
 import { updateFeeds } from "./updateSources";
 import type { Palette } from "./theme";
+import { BackgroundSettings } from "./plugins/BackgroundSettings";
 import { CONTROL, GAP, SPACE, RADIUS, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
 import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
@@ -2100,7 +2101,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                 </View>
 
                 <View>
-                  <SectionTitle p={p} title="外观" desc="内置 4 套主题，默认亮白色，切换后立即生效并自动保存" />
+                  <SectionTitle p={p} title="外观" desc="默认亮白色，更改立即生效并自动保存" />
                   <Card p={p}>
                     <Row p={p} title="快捷切换" desc={tr("当前主题：%{label}（%{description}）", { label: tr(themeOption(wb.theme()).label), description: tr(themeOption(wb.theme()).desc) })}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
@@ -2165,6 +2166,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                           }}
                         </Each>
                       </View>
+                      <View style={{ height: 1, backgroundColor: p.hairline }} />
+                      <BackgroundSettings wb={wb} p={p} />
                     </View>
                   </Card>
                 </View>

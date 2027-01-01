@@ -1458,6 +1458,8 @@ export function Composer(props: {
         <View
           testID="composer-context-bar"
           style={{
+            backgroundColor: wb.plugins.backgroundSrc() && wb.plugins.active().transparency < 90 ? p.canvas : "transparent",
+            borderRadius: RADIUS.control,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
