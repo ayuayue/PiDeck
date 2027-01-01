@@ -285,7 +285,8 @@ for (const fails of [false, true]) {
 			const request = deferred();
 			let calls = 0;
 			const save = (...args) => {
-				assert.deepEqual(structuredClone(args.at(-1).schedule), create ? { type: "cron", expression: "0 9 * * 1-5" } : h.props.task.schedule);
+				if (!create) assert.equal(args[2], h.props.task.projectId);
+				assert.deepEqual(structuredClone(args[create ? 0 : 1].schedule), create ? { type: "cron", expression: "0 9 * * 1-5" } : h.props.task.schedule);
 				calls++;
 				return request.promise;
 			};
@@ -395,3 +396,65 @@ test("a delayed desktop run request cannot follow a task to a different project"
 	await chatApi.automation.runNow("a");
 	assert.deepEqual(calls, ["current", "later"]);
 });
+
+test("task edit keeps the original project across a task refresh", async (t) => {
+	const updateTask = t.mock.fn(async () => ({}));
+	const h = harness("AutomationTaskEditor", { updateTask });
+	h.props.task.schedule = { type: "manual" };
+	h.render();
+	h.props.task = { ...h.props.task, projectId: "moved" };
+	await h.render().props.onSubmit({ preventDefault() {} });
+	assert.equal(updateTask.mock.calls[0].arguments[2], "project");
+});
+test("task toggle and deletion keep the project shown before confirmation", async () => {
+	const calls = [];
+	const h = harness("AutomationTaskList", { updateTask: async (...args) => calls.push(args), deleteTask: async (...args) => calls.push(args) });
+	const toggle = elements(h.render(), (node) => node.type === "Switch")[0];
+	button(h, "automation.deleteTask").props.onClick();
+	h.values.tasks = [{ ...h.tasks[0], projectId: "moved" }];
+	await toggle.props.onCheckedChange(false);
+	await elements(h.render(), (node) => node.type === "Button" && node.props.children === "automation.delete")[0].props.onClick();
+	assert.deepEqual(structuredClone(calls), [
+		["a", { enabled: false }, "project"],
+		["a", "project"],
+	]);
+});
+for (const action of ["edit", "toggle", "delete"])
+	test("queued project move rejects stale " + action, async (t) => {
+		const { mkdtemp, rm } = await import("node:fs/promises");
+		const { join } = await import("node:path");
+		const { tmpdir } = await import("node:os");
+		const root = await mkdtemp(join(tmpdir(), "pideck-queued-task-"));
+		const { AutomationStore } = loadTsCommonJs("src/main/automation/AutomationStore.ts");
+		const file = join(root, "tasks.json");
+		const store = new AutomationStore(file);
+		t.after(async () => {
+			await store.flush();
+			await rm(root, { recursive: true, force: true, maxRetries: 3 });
+		});
+		await store.load();
+		const task = await store.createTask({ name: "original", projectId: "p1", prompt: "sample", enabled: true, schedule: { type: "manual" } });
+		const handlers = new Map();
+		const ipcChannels = { automationUpdateTask: "edit", automationDeleteTask: "delete" };
+		const ipcMain = { handle: (key, fn) => handlers.set(key, fn) };
+		const ipcRenderer = { invoke: (key, ...args) => handlers.get(key)({}, ...args) };
+		const stubs = { electron: { ipcMain, ipcRenderer }, "../../shared/ipc": { ipcChannels }, "./ipcHelpers": { subscribe: () => {} } };
+		const { chatApi } = loadTsCommonJs("src/preload/api/chat.ts", { stubs });
+		const { registerAutomationIpc } = loadTsCommonJs("src/main/ipc/automationIpc.ts", { stubs });
+
+		registerAutomationIpc({ automationStore: store, onNotifyChanged() {}, automationScheduler: { tick() {} }, appLogger: { info() {}, error() {} } });
+		const api = chatApi.automation;
+		const moved = api.updateTask(task.id, { projectId: "p2" }, "p1");
+		assert.equal(store.getTask(task.id).projectId, "p1");
+		const stale = action === "delete" ? api.deleteTask(task.id, "p1") : api.updateTask(task.id, action === "edit" ? { projectId: "p1", name: "stale" } : { enabled: false }, "p1");
+		await Promise.all([moved, assert.rejects(stale, /project/i)]);
+		const reopened = new AutomationStore(file);
+		await reopened.load();
+		const saved = reopened.getTask(task.id);
+		assert.deepEqual([saved.projectId, saved.name, saved.enabled], ["p2", "original", true]);
+		await reopened.flush();
+		await api.updateTask(task.id, { name: "second" }, "p2");
+		await api.updateTask(task.id, { enabled: false }, "p2");
+		assert.equal(store.getTask(task.id).name, "second");
+		assert.equal(await api.deleteTask(task.id, "p2"), true);
+	});

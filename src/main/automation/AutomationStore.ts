@@ -131,8 +131,8 @@ export class AutomationStore {
 		return cloneSerializable(task);
 	}
 
-	async updateTask(taskId: string, patch: UpdateAutomationTaskInput, now = Date.now()): Promise<AutomationTask> {
-		const updated = await this.commitTask(taskId, (current) => current && this.mergeTask(current, patch, now));
+	async updateTask(taskId: string, patch: UpdateAutomationTaskInput, now = Date.now(), expectedProjectId?: string): Promise<AutomationTask> {
+		const updated = await this.commitTask(taskId, (current) => current && this.mergeTask(current, patch, now), expectedProjectId);
 		if (!updated) throw new Error("Automation task not found");
 		return updated;
 	}
@@ -171,8 +171,8 @@ export class AutomationStore {
 		};
 	}
 
-	async deleteTask(taskId: string): Promise<boolean> {
-		return Boolean(await this.commitTask(taskId, () => undefined));
+	async deleteTask(taskId: string, expectedProjectId?: string): Promise<boolean> {
+		return Boolean(await this.commitTask(taskId, () => undefined, expectedProjectId));
 	}
 
 	async updateSettings(patch: UpdateAutomationSettingsInput): Promise<AutomationSettings> {
@@ -364,11 +364,15 @@ export class AutomationStore {
 	}
 
 	/** 在写队列头读取最新任务，落盘前不向调度器公开候选定义。 */
-	private async commitTask(taskId: string, edit: TaskEdit): Promise<AutomationTask | undefined> {
+	private async commitTask(taskId: string, edit: TaskEdit, expectedProjectId?: string): Promise<AutomationTask | undefined> {
 		this.assertLoaded();
 		let committed: AutomationTask | undefined;
 		await this.enqueueWrite(async () => {
-			committed = await persistTask(this.filePath, this.state, taskId, edit);
+			committed = await persistTask(this.filePath, this.state, taskId, (current) => {
+				// A move queued ahead of this edit may still be invisible at request time.
+				if (expectedProjectId !== undefined && current && current.projectId !== expectedProjectId) throw new Error("Automation task changed projects. Reopen the task and try again.");
+				return edit(current);
+			});
 			if (committed) this.emitChanged();
 		});
 		return committed && cloneSerializable(committed);

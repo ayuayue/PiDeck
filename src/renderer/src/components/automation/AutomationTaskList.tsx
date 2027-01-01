@@ -64,7 +64,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask, onSele
 		pendingUpdates.current.add(task.id);
 		setUpdatingTaskIds((current) => new Set(current).add(task.id));
 		try {
-			await desktopApi.automation.updateTask(task.id, { enabled });
+			await desktopApi.automation.updateTask(task.id, { enabled }, task.projectId);
 			showNotice(t("automation.taskSaved"), 2000);
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3000);
@@ -104,7 +104,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask, onSele
 		setDeletingTaskId(deletingTask.id);
 		setIsDeleting(true);
 		try {
-			await desktopApi.automation.deleteTask(deletingTask.id);
+			await desktopApi.automation.deleteTask(deletingTask.id, deletingTask.projectId);
 			showNotice(t("automation.taskDeleted"), 2000);
 			setDeletingTask(null);
 		} catch (error) {

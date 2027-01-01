@@ -169,7 +169,7 @@ export class AutomationAgentService {
 		}
 
 		if (request.action === "delete") {
-			const deleted = await this.deps.store.deleteTask(existing.id);
+			const deleted = await this.deps.store.deleteTask(existing.id, projectId);
 			this.deps.log?.("info", "Agent deleted automation task", { agentId, projectId, taskId: existing.id, deleted });
 			return { ok: true, data: { taskId: existing.id, deleted } };
 		}
@@ -220,7 +220,7 @@ export class AutomationAgentService {
 		if (Object.keys(patch).length === 0) {
 			return { ok: false, error: "automation-patch-empty" };
 		}
-		const updated = await this.deps.store.updateTask(existing.id, patch);
+		const updated = await this.deps.store.updateTask(existing.id, patch, undefined, projectId);
 		this.deps.log?.("info", "Agent updated automation task", { agentId, projectId, taskId: updated.id });
 		void this.deps.scheduler.tick().catch((err) => {
 			this.deps.log?.("warn", "Scheduler tick after agent update failed", { error: err instanceof Error ? err.message : String(err) });

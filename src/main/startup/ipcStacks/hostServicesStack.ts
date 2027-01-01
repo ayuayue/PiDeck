@@ -208,13 +208,13 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 				if (!automationStore) throw new Error("operation-failed");
 				return automationStore.createTask(input);
 			},
-			updateTask: async (taskId, patch) => {
+			updateTask: async (taskId, patch, expectedProjectId) => {
 				if (!automationStore) throw new Error("operation-failed");
-				return automationStore.updateTask(taskId, patch);
+				return automationStore.updateTask(taskId, patch, undefined, expectedProjectId);
 			},
-			deleteTask: async (taskId) => {
+			deleteTask: async (taskId, expectedProjectId) => {
 				if (!automationStore) throw new Error("operation-failed");
-				return automationStore.deleteTask(taskId);
+				return automationStore.deleteTask(taskId, expectedProjectId);
 			},
 			runNow: async (taskId) => {
 				if (!automationRunCoordinator) throw new Error("operation-failed");

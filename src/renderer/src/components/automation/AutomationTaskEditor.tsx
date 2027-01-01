@@ -59,6 +59,8 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	const agents = useAtomValue(agentProfilesAtom);
 	const automationSettings = useAtomValue(automationSettingsAtom);
 	const seed = task ?? initialDraft ?? null;
+	// The draft keeps its source project even when a background refresh replaces the task prop.
+	const sourceProjectId = useRef(task?.projectId);
 	const defaultQuietWhenClean = automationSettings?.quietWhenClean ?? true;
 
 	const [name, setName] = useState(seed?.name ?? "");
@@ -249,7 +251,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 					enabled,
 					budget,
 				};
-				saved = await desktopApi.automation.updateTask(task.id, patch);
+				saved = await desktopApi.automation.updateTask(task.id, patch, sourceProjectId.current);
 			} else {
 				const input: CreateAutomationTaskInput = {
 					name: name.trim(),
