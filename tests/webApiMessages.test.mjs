@@ -127,3 +127,62 @@ test("carries timestamp/endedAt/model in UIMessage metadata for the timeline", (
 	assert.equal(toolMessage.metadata.timestamp, 1300);
 	assert.equal("model" in toolMessage.metadata, false);
 });
+
+function acpToolSnapshots() {
+	const { initialAcpProjection, projectAcpSessionUpdate } = loadTsCommonJs("src/main/acp/AcpEventProjector.ts");
+	let s = initialAcpProjection();
+	return [
+		{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "question" } },
+		{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "checking" } },
+		{ sessionUpdate: "tool_call", title: "read", toolCallId: "call", status: "in_progress", rawInput: { path: "test" } },
+		{ sessionUpdate: "tool_call_update", toolCallId: "call", status: "completed", content: [{ type: "content", content: { type: "text", text: "result body" } }] },
+		{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } },
+	].map((update) => {
+		s = projectAcpSessionUpdate(s, update, "agent");
+		return s.messages;
+	});
+}
+test("ACP history keeps pending tool calls open", () => {
+	const rows = chatMessagesToUiMessages(acpToolSnapshots()[2]);
+	assert.equal(rows.at(-1).parts[0].state, "input-available");
+});
+test("ACP history retains content-only output after the live tool loop settles", () => {
+	const { AcpChannelToPiEvents } = loadTsCommonJs("src/main/web/AcpChannelToPiEvents.ts");
+	const { PiEventToUiMessageStream } = loadTsCommonJs("src/main/web/WebEventStream.ts");
+	const { ExternalReplyMerger } = loadTsCommonJs("src/renderer/src/web/webExternalStream.ts");
+	const { withExternalReply, historyContainsReply } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+	const translator = new AcpChannelToPiEvents(),
+		adapter = new PiEventToUiMessageStream(),
+		merger = new ExternalReplyMerger();
+	const snapshots = acpToolSnapshots();
+	for (const messages of snapshots) for (const event of translator.push("agents:message", { agentId: "agent", deckSessionId: "session", messages, totalLength: messages.length })) for (const frame of adapter.push(event)) merger.applyFrame(frame);
+	const live = merger.finish().message;
+	const rows = chatMessagesToUiMessages(snapshots.at(-1));
+	assert.equal(live.id, rows[1].id);
+	assert.equal(live.parts.find((p) => p.toolCallId === "call").output.text, "result body");
+	const pending = chatMessagesToUiMessages(snapshots[2]);
+	assert.equal(historyContainsReply(pending, live, rows[0].id), false);
+	assert.equal(withExternalReply(pending, live, rows[0].id)[2].parts[0].output.text, "result body");
+	assert.equal(historyContainsReply(rows, live, rows[0].id), true);
+	const merged = withExternalReply(rows, live, rows[0].id);
+	assert.equal(
+		Array.from(merged, (r) =>
+			r.parts
+				.filter((p) => p.type === "text")
+				.map((p) => p.text)
+				.join(""),
+		).join(""),
+		"questioncheckingdone",
+	);
+	assert.equal(merged[2].parts[0].output, "result body");
+});
+
+test("ACP history keeps explicit output and errors ahead of text fallback", () => {
+	for (const result of [0, false, "", { ok: true }]) {
+		const [row] = chatMessagesToUiMessages([message({ role: "tool", meta: { toolName: "read", status: "completed", result, fullText: "fallback" } })]);
+		assert.equal(row.parts[0].output, result);
+	}
+	const [row] = chatMessagesToUiMessages([message({ role: "tool", meta: { toolName: "read", status: "error", fullText: "failed" } })]);
+	assert.equal(row.parts[0].state, "output-error");
+	assert.equal(row.parts[0].output, "failed");
+});
