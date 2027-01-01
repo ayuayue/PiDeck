@@ -157,6 +157,9 @@ export class AutomationRunCoordinator {
 	private async interruptRun(runId: string, status: "aborted" | "timed-out" | "budget-exhausted", message: string, budgetReason?: AutomationRun["budgetReason"]): Promise<boolean> {
 		const tracker = this.activeTrackers.get(runId);
 		if (this.disposed || this.finalizing.has(runId) || tracker?.completed || tracker?.settling) return false;
+		// Acceptance fixes ownership before its write finishes. Preserve a decisive event
+		// already observed for this binding, including a budget edge awaiting settlement.
+		if (tracker?.target && tracker.pending?.get(bindingKey(tracker.target))?.decision) return false;
 		// 排队中的运行尚无 tracker，仍允许手动取消。
 		if (!tracker && status !== "aborted") return false;
 		if (tracker) {

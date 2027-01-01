@@ -1268,3 +1268,50 @@ for (const result of ["early", "wrong-generation", "wrong-agent", "reject", "unk
 		}
 	});
 }
+
+for (const first of ["idle", "error", "budget", "cancel", "stale"]) {
+	test("first owned decision during prompt-accepted persistence: " + first, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pideck-accepting-"));
+		const store = new AutomationStore(join(dir, "automation.json"));
+		await store.load();
+		const deps = createMockDeps(store);
+		const runner = new AutomationRunCoordinator(deps);
+		const entered = Promise.withResolvers(),
+			release = Promise.withResolvers();
+		const update = store.updateRun.bind(store);
+		const save = t.mock.method(deps.catalog, "saveAutomationTurn");
+		t.mock.method(store, "updateRun", async (id, patch, event) => {
+			if (event?.type === "prompt-accepted") {
+				entered.resolve();
+				await release.promise;
+			}
+			return update(id, patch, event);
+		});
+		try {
+			const task = await store.createTask({ projectId: "p1", name: "settle", prompt: "run", schedule: { type: "manual" }, budget: { maxTokens: 10 } });
+			const run = await runner.runNow(task.id);
+			await entered.promise;
+			const sid = store.getRun(run.id).sessionId;
+			const emit = (event) => runner.observeRuntimeEvent(event);
+			emit(tabStateEvent(sid, "running"));
+			if (first === "stale") emit({ ...tabStateEvent(sid, "idle"), runtimeGeneration: 0 });
+			if (first === "budget") emit(runtimeStateEvent(sid, { inputTokens: 10, outputTokens: 1 }));
+			if (first === "error" || first === "idle") emit(tabStateEvent(sid, first));
+			const cancelled = runner.abortRun(run.id);
+			emit(tabStateEvent(sid, "idle"));
+			release.resolve();
+			const expected = { idle: "succeeded", error: "failed", budget: "budget-exhausted", cancel: "aborted", stale: "aborted" }[first];
+			assert.equal(await cancelled, expected === "aborted");
+			assert.ok(await waitFor(() => store.getRun(run.id).status === expected), store.getRun(run.id).status);
+			await store.flush();
+			assert.equal(save.mock.calls.length, 1);
+			assert.equal(deps.stoppedTargets.length, 1);
+			assert.equal(deps.abortedTargets.length, Number(["aborted", "budget-exhausted"].includes(expected)));
+		} finally {
+			release.resolve();
+			runner.dispose();
+			await store.flush();
+			await removeFixtureDir(dir);
+		}
+	});
+}
