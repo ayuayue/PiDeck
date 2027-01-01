@@ -1,6 +1,6 @@
 import type { ChatMessage } from "../../shared/types";
 import { stripAnsiCsi as stripAnsi } from "../../shared/ansiText";
-import { stoppedMessageFingerprint, type RetainedMessageIdentity } from "./stoppedMessageIdentity";
+import { ambiguousPromptRows, stoppedMessageFingerprint, type RetainedMessageIdentity } from "./stoppedMessageIdentity";
 
 // Object identity ties a late RPC result to its own optimistic row, even if a
 // retry reuses the request ID. No payload or queue state is serialized to IPC.
@@ -22,11 +22,57 @@ let nextDequeue = 0;
 
 // A response and a user event can share an RPC read. Promise continuation
 // runs after event dispatch, so reserve the event order, not the receipt order.
-const earlyStarts = new WeakMap<ChatMessage, { order: number; start: number; end?: number }>();
+type EarlyStart = { order: number; start: number; end?: number; candidates?: Set<ChatMessage> };
+const earlyStarts = new WeakMap<ChatMessage, EarlyStart>();
+
+// When no receipt identifies an event, freeze its original candidates. A
+// later ACK cannot turn one of them into the owner of the *next* event.
+export function reserveAmbiguousStart(rows: ChatMessage[], timestamp: number) {
+	const candidates = new Set(rows.filter((row) => promptHistory.get(row) === "pending" && !acknowledged.has(row) && !earlyStarts.has(row) && !dequeueOrder.has(row)));
+	if (candidates.size < 2) return;
+	const early = { order: ++nextDequeue, start: timestamp, candidates };
+	for (const row of candidates) {
+		ambiguousPromptRows.add(row);
+		earlyStarts.set(row, early);
+	}
+	return candidates;
+}
+
+function commitEarlyStart(row: ChatMessage, early: EarlyStart) {
+	if (promptHistory.get(row) !== "pending" || persistedEntryId(row)) return;
+	dequeueOrder.set(row, early.order);
+	rememberPromptStart(row, early.start);
+	if (early.end !== undefined) row.meta = { ...row.meta, persistedTimestamp: early.end };
+}
+
+function releaseCandidate(row: ChatMessage, early: EarlyStart) {
+	const group = early.candidates;
+	if (!group) return;
+	group.delete(row);
+	if (group.size !== 1) return;
+	const [survivor] = group;
+	ambiguousPromptRows.delete(survivor);
+	early.candidates = undefined;
+	if (acknowledged.has(survivor)) {
+		earlyStarts.delete(survivor);
+		commitEarlyStart(survivor, early);
+	}
+}
 
 export function bufferPromptStart(row: ChatMessage, timestamp: number) {
 	if (promptHistory.get(row) !== "pending" || acknowledged.has(row) || earlyStarts.has(row)) return false;
 	earlyStarts.set(row, { order: ++nextDequeue, start: timestamp });
+	return true;
+}
+
+export function isExcludedPrompt(row: ChatMessage) {
+	return promptHistory.get(row) === "excluded";
+}
+
+export function bufferSharedEnd(rows: ChatMessage[], timestamp: number) {
+	const early = earlyStarts.get(rows[0]);
+	if (!early?.candidates || !rows.every((row) => earlyStarts.get(row) === early)) return false;
+	early.end = timestamp;
 	return true;
 }
 
@@ -42,7 +88,7 @@ export function bufferPromptEnd(row: ChatMessage, timestamp: number) {
 export function claimPromptStart<T extends { message: ChatMessage }>(candidates: T[]): T | undefined {
 	const eligible = candidates.filter(({ message }) => {
 		const state = promptHistory.get(message);
-		return !state || (state === "pending" && acknowledged.has(message) && !dequeueOrder.has(message));
+		return !state || (state === "pending" && acknowledged.has(message) && !ambiguousPromptRows.has(message) && !dequeueOrder.has(message));
 	});
 	let winner = eligible.length === 1 ? eligible[0] : undefined;
 	if (!winner && eligible.every(({ message }) => promptHistory.has(message))) {
@@ -64,18 +110,17 @@ export function trackPromptHistory(row: ChatMessage) {
 	promptHistory.set(row, "pending");
 	return (accepted: boolean, data?: unknown) => {
 		const early = earlyStarts.get(row);
-		earlyStarts.delete(row);
 		if (accepted) acknowledged.add(row);
 		const disposition = (data as { disposition?: unknown } | undefined)?.disposition;
 		if (!accepted || disposition === "handled") {
 			promptHistory.set(row, "excluded");
+			earlyStarts.delete(row);
+			if (early) releaseCandidate(row, early);
 			return;
 		}
-		if (early && promptHistory.get(row) === "pending" && !persistedEntryId(row)) {
-			dequeueOrder.set(row, early.order);
-			rememberPromptStart(row, early.start);
-			// A lone early event stays provisional until the end or an exact disk match.
-			if (early.end !== undefined) row.meta = { ...row.meta, persistedTimestamp: early.end };
+		if (early && !early.candidates) {
+			earlyStarts.delete(row);
+			commitEarlyStart(row, early);
 		}
 		if (disposition === "started") dispatch.set(row, { kind: "started", order: ++nextDispatch });
 		else if (disposition === "queued") dispatch.set(row, { kind: row.meta?.streamingBehavior === "followUp" ? "followUp" : "steer", order: ++nextDispatch });
@@ -279,7 +324,7 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 		for (const historyIndex of timeTolerantCandidates) {
 			if (!consumedHistory.has(historyIndex)) {
 				consumedHistory.add(historyIndex);
-				if (state) claimed.set(historyIndex, message.id);
+				if (state && !ambiguousPromptRows.has(message)) claimed.set(historyIndex, message.id);
 				return false;
 			}
 		}
@@ -373,7 +418,7 @@ export function stabilizeReloadedMessageIds(previousMessages: ChatMessage[], pro
 			bound.set(entry, message.id);
 			return;
 		}
-		if (retained.has(message.id) || promptHistory.get(message) === "excluded") return;
+		if (ambiguousPromptRows.has(message) || retained.has(message.id) || promptHistory.get(message) === "excluded") return;
 		const fingerprint = messageFingerprint(message);
 		const indices = fingerprintToPrevIndices.get(fingerprint);
 		if (indices) indices.push(index);

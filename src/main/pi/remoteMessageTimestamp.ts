@@ -1,5 +1,5 @@
 import type { ChatMessage } from "../../shared/types";
-import { bufferPromptEnd, bufferPromptStart, claimPromptStart, rememberPromptStart } from "./historyMessages";
+import { bufferSharedEnd, isExcludedPrompt, bufferPromptEnd, bufferPromptStart, claimPromptStart, rememberPromptStart, reserveAmbiguousStart } from "./historyMessages";
 import { stoppedMessageFingerprint } from "./stoppedMessageIdentity";
 function unclaimedCandidates(messages: ChatMessage[], persisted: ChatMessage) {
 	const fingerprint = stoppedMessageFingerprint(persisted);
@@ -11,12 +11,22 @@ const pendingUserEvents = new WeakMap<object, Set<ChatMessage>>();
 export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "message_start" | "message_end", event: ChatMessage | undefined, timestamp: unknown): number | undefined {
 	if (event?.role !== "user") return;
 	const pending = pendingUserEvents.get(runtime) ?? new Set<ChatMessage>();
-	for (const row of pending) if (!messages.includes(row)) pending.delete(row);
+	for (const row of pending) if (!messages.includes(row) || isExcludedPrompt(row)) pending.delete(row);
 	if (phase === "message_start") {
 		const available = unclaimedCandidates(messages, event);
 		const candidate = claimPromptStart(available);
 		if (!candidate) {
-			if (available.length === 1 && typeof timestamp === "number" && Number.isFinite(timestamp) && bufferPromptStart(available[0].message, timestamp)) {
+			if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
+			const reserved =
+				available.length > 1 &&
+				reserveAmbiguousStart(
+					available.map((item) => item.message),
+					timestamp,
+				);
+			if (reserved) {
+				for (const row of reserved) pending.add(row);
+				pendingUserEvents.set(runtime, pending);
+			} else if (available.length === 1 && bufferPromptStart(available[0].message, timestamp)) {
 				pending.add(available[0].message);
 				pendingUserEvents.set(runtime, pending);
 			}
@@ -32,6 +42,9 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 	const fingerprint = stoppedMessageFingerprint(event);
 	const candidates = [...pending].filter((row) => stoppedMessageFingerprint(row) === fingerprint);
 	const previous = candidates.length === 1 ? candidates[0] : candidates.find((row) => row.meta?.persistedTimestamp === timestamp);
+	if (!previous && candidates.length > 1 && typeof timestamp === "number" && Number.isFinite(timestamp) && bufferSharedEnd(candidates, timestamp)) {
+		for (const row of candidates) pending.delete(row);
+	}
 	if (previous) pending.delete(previous);
 	if (!previous || previous.meta?.entryId !== undefined || typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp === previous.meta?.persistedTimestamp) return;
 	if (bufferPromptEnd(previous, timestamp)) return;

@@ -66,3 +66,77 @@ test("interleaved user events correct their own original rows", () => {
 		[21, 22],
 	);
 });
+
+for (const outcome of ["both", "reverse", "reject", "handled"]) {
+	test("an unacknowledged same-text event cannot be stolen by the next start: " + outcome, () => {
+		const {
+			bindUserEvent,
+			trackPromptHistory,
+			mergeHistoryWithPreservedMessages: merge,
+			stabilizeReloadedMessageIds: stable,
+			StoppedMessageIdentityCache: Cache,
+		} = loadTsCommonJs("src/main/pi/remoteMessageTimestamp.ts", {
+			rewriteSource: (s, p) => (p.endsWith("remoteMessageTimestamp.ts") ? s + '\nexport {trackPromptHistory,mergeHistoryWithPreservedMessages,stabilizeReloadedMessageIds} from "./historyMessages"; export {StoppedMessageIdentityCache} from "./stoppedMessageIdentity";' : s),
+		});
+		const runtime = {},
+			a = live("A"),
+			b = live("B"),
+			rows = [a, b],
+			ackA = trackPromptHistory(a),
+			ackB = trackPromptHistory(b);
+		const history = [0, 1].map((i) => ({ ...persisted, id: "disk" + i, timestamp: a.timestamp + 100 + i, meta: { entryId: "e" + i } }));
+		const emit = (i) => {
+			for (const phase of ["message_start", "message_end"]) bindUserEvent(runtime, rows, phase, history[i], history[i].timestamp);
+		};
+		emit(0);
+		if (outcome === "reject" || outcome === "handled") {
+			ackA(outcome === "handled", { disposition: "handled" });
+			rows.shift();
+			ackB(true, { disposition: "queued" });
+			const retry = live("A");
+			rows.push(retry);
+			trackPromptHistory(retry)(true, { disposition: "queued" });
+			emit(1);
+			assert.deepEqual(
+				rows.map((r) => r.meta.persistedTimestamp),
+				history.map((r) => r.timestamp),
+			);
+			assert.deepEqual(
+				Array.from(stable(rows, merge(history, rows, 1)), (r) => r.id),
+				["B", "A"],
+			);
+		} else {
+			const [first, last] = outcome === "both" ? [ackA, ackB] : [ackB, ackA];
+			first(true, { disposition: "started" });
+			emit(1);
+			last(true, { disposition: "started" });
+			assert.deepEqual(
+				rows.map((r) => r.meta.persistedTimestamp),
+				[undefined, undefined],
+			);
+			assert.deepEqual(
+				Array.from(stable(rows, merge(history, rows, 1)), (r) => r.id),
+				["disk0", "disk1"],
+			);
+			const cache = new Cache();
+			cache.capture("session", rows);
+			assert.equal(cache.list("session").length, 0);
+		}
+	});
+}
+
+test("elimination between start and end corrects only the surviving request", () => {
+	const { bindUserEvent, trackPromptHistory } = loadTsCommonJs("src/main/pi/remoteMessageTimestamp.ts", { rewriteSource: (s, p) => (p.endsWith("remoteMessageTimestamp.ts") ? s + '\nexport {trackPromptHistory} from "./historyMessages";' : s) });
+	const owner = {},
+		a = live("A"),
+		b = live("B"),
+		rows = [a, b],
+		ackA = trackPromptHistory(a),
+		ackB = trackPromptHistory(b);
+	bindUserEvent(owner, rows, "message_start", persisted, 100);
+	ackB(true, { disposition: "queued" });
+	ackA(true, { disposition: "handled" });
+	bindUserEvent(owner, rows, "message_end", persisted, 101);
+	assert.equal(a.meta.persistedTimestamp, undefined);
+	assert.equal(b.meta.persistedTimestamp, 101);
+});
