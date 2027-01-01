@@ -2321,6 +2321,39 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   </Text>
                                 </View>
 
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexWrap: "wrap" }}>
+                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("默认模型")}</Text>
+                                  <View
+                                    role="button"
+                                    focusable
+                                    accessible
+                                    accessibilityLabel={tr("跟随工具默认")}
+                                    onPress={() => void act(`model-${tool().id}`, () => api.acpUpdateTool(tool().id, { defaultModelId: "" }), tr("已设为跟随工具默认"))}
+                                    style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, borderWidth: 1, borderColor: !tool().defaultModelId ? p.accentBorder : p.hairlineStrong, backgroundColor: !tool().defaultModelId ? p.accentSoft : p.paper }}
+                                  >
+                                    <Text style={{ fontSize: 11, lineHeight: 14, color: !tool().defaultModelId ? p.ink : p.graphite }}>{tr("跟随工具默认")}</Text>
+                                  </View>
+                                  <Each of={tool().sessionPreview?.models ?? []} key={(model) => `${model.provider}:${model.id}`}>
+                                    {(model) => (
+                                      <View
+                                        role="button"
+                                        focusable
+                                        accessible
+                                        accessibilityLabel={model().name}
+                                        onPress={() => void act(`model-${tool().id}`, () => api.acpUpdateTool(tool().id, { defaultModelId: model().id }), tr("默认模型已更新"))}
+                                        style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, borderWidth: 1, borderColor: tool().defaultModelId === model().id ? p.accentBorder : p.hairlineStrong, backgroundColor: tool().defaultModelId === model().id ? p.accentSoft : p.paper }}
+                                      >
+                                        <Text style={{ fontSize: 11, lineHeight: 14, color: tool().defaultModelId === model().id ? p.ink : p.graphite }}>{model().name}</Text>
+                                      </View>
+                                    )}
+                                  </Each>
+                                  <If when={!tool().sessionPreview?.models?.length}>
+                                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>{tr("模型目录尚未获取")}</Text>
+                                  </If>
+                                  <View style={{ flex: 1 }} />
+                                  <Btn p={p} label="刷新模型" icon={RefreshCw} small disabled={!api.acpRefreshModels || busy() === `models-${tool().id}`} onPress={() => void act(`models-${tool().id}`, async () => { const preview = await api.acpRefreshModels?.(tool().id, tool().sessionPreview?.revision ?? ""); if (preview) await wb.reloadSettings(); }, "模型目录已刷新")} />
+                                </View>
+
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                   <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("审批策略")}</Text>
                                   <PermissionChips p={p} presetId={tool().presetId} value={tool().permissionLevel} disabled={!!busy()} onChange={(value) => changePermission(tool(), value)} />

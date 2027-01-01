@@ -628,6 +628,13 @@ export interface ChatCloseTarget {
   keepActive?: boolean;
 }
 
+export interface AcpPreview {
+  revision?: string;
+  defaultModelId?: string | null;
+  models: ModelInfo[];
+  configOptions: AcpConfigOption[];
+}
+
 export interface AcpToolInfo {
   id: string;
   name: string;
@@ -643,7 +650,8 @@ export interface AcpToolInfo {
   status: "installed" | "missing" | "npx-ready" | "unknown" | string;
   statusDetail?: string;
   isDefault?: boolean;
-  sessionPreview?: { models: ModelInfo[]; configOptions: AcpConfigOption[] };
+  defaultModelId?: string;
+  sessionPreview?: AcpPreview;
 }
 
 export interface AcpToolState {
@@ -1289,6 +1297,7 @@ export interface PideckApi {
   updaterReset(): Promise<UpdateStatus>;
   acpPresets(): Promise<{ presets: AcpPresetInfo[] }>;
   acpTools(): Promise<AcpToolState>;
+  acpRefreshModels?(id: string, revision: string): Promise<AcpPreview>;
   acpAddPreset(presetId: string): Promise<{ ok: boolean; tool: AcpToolInfo }>;
   acpAddCustom(input: { name: string; command: string; args: string[]; env?: Record<string, string>; permissionLevel?: string }): Promise<{ ok: boolean; tool: AcpToolInfo }>;
   acpUpdateTool(id: string, patch: Record<string, unknown>): Promise<{ ok: boolean; tool: AcpToolInfo }>;
@@ -1497,6 +1506,7 @@ export const coreApi: PideckApi = {
   updaterReset: () => request<UpdateStatus>("updater.reset"),
   acpPresets: () => request<{ presets: AcpPresetInfo[] }>("acp.presets"),
   acpTools: () => request<AcpToolState>("acp.tools"),
+  acpRefreshModels: (id, revision) => request<AcpPreview>("acp.tools.refreshModels", { id, revision }),
   acpAddPreset: (presetId) => request<{ ok: boolean; tool: AcpToolInfo }>("acp.tools.addPreset", { presetId }),
   acpAddCustom: (input) => request<{ ok: boolean; tool: AcpToolInfo }>("acp.tools.addCustom", input),
   acpUpdateTool: (id, patch) => request<{ ok: boolean; tool: AcpToolInfo }>("acp.tools.update", { id, ...patch }),

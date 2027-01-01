@@ -2796,9 +2796,23 @@ impl DiscoveryProc {
     }
 
     fn request(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        self.request_with_protocol(method, params, timeout, true)
+    }
+
+    fn request_with_protocol(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        jsonrpc: bool,
+    ) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id += 1;
-        let payload = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let payload = if jsonrpc {
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+        } else {
+            json!({ "id": id, "method": method, "params": params })
+        };
         let line = serde_json::to_string(&payload).map_err(|e| format!("序列化 ACP 请求失败：{e}"))?;
         writeln!(self.stdin, "{line}").map_err(|e| format!("写入 ACP stdin 失败：{e}"))?;
         self.stdin.flush().map_err(|e| format!("刷新 ACP stdin 失败：{e}"))?;
@@ -2812,7 +2826,7 @@ impl DiscoveryProc {
             }
             match self.rx.recv_timeout(remaining) {
                 Ok(message) => {
-                    if message.get("id").and_then(Value::as_u64) == Some(id) {
+                    if message.get("method").is_none() && message.get("id").and_then(Value::as_u64) == Some(id) {
                         if let Some(error) = message.get("error") {
                             let detail = error
                                 .get("message")
@@ -2823,11 +2837,16 @@ impl DiscoveryProc {
                         return Ok(message.get("result").cloned().unwrap_or(Value::Null));
                     }
                     if message.get("method").is_some() && message.get("id").is_some() {
-                        let reply = json!({
-                            "jsonrpc": "2.0",
-                            "id": message.get("id").cloned().unwrap_or(Value::Null),
-                            "error": { "code": -32601, "message": "PiDeck 会话发现阶段不支持该方法" }
-                        });
+                        let mut reply = if message["method"] == "session/request_permission" {
+                            json!({"id":message["id"], "result":{"outcome":{"outcome":"cancelled"}}})
+                        } else if message["method"].as_str().is_some_and(codex::is_approval_method) {
+                            json!({"id":message["id"], "result":{"decision":"decline"}})
+                        } else {
+                            json!({"id":message["id"], "error":{"code":-32601,"message":"PiDeck 发现阶段不支持该方法"}})
+                        };
+                        if jsonrpc {
+                            reply["jsonrpc"] = json!("2.0");
+                        }
                         let _ = writeln!(self.stdin, "{}", reply);
                         let _ = self.stdin.flush();
                     }
@@ -3308,6 +3327,7 @@ require('readline').createInterface({input:process.stdin}).on('line', line => {
             id: "mock".into(),
             name: "Mock ACP".into(),
             command: "node".into(),
+            default_model_id: String::new(),
             args: vec![],
             protocol: "acp".into(),
             env: Default::default(),
@@ -3386,6 +3406,7 @@ rl.on('line', (line) => {
 "#;
         std::fs::write(&script, source).unwrap();
         let tool = AcpToolConfig {
+            default_model_id: String::new(),
             id: "mock-disc".into(),
             name: "Mock Discovery".into(),
             command: "node".into(),
@@ -3492,6 +3513,7 @@ rl.on('line', (line) => {
 "#;
         std::fs::write(&script, source).unwrap();
         let tool = AcpToolConfig {
+            default_model_id: String::new(),
             id: "mock".into(),
             name: "Mock ACP".into(),
             command: "node".into(),

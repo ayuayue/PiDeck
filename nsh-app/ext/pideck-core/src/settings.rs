@@ -40,6 +40,8 @@ pub struct AcpToolConfig {
     pub env: BTreeMap<String, String>,
     #[serde(default = "default_permission")]
     pub permission_level: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_model_id: String,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
@@ -447,6 +449,7 @@ pub fn tool_status(tool: &AcpToolConfig) -> (&'static str, String) {
 
 pub fn preset_status(preset: &AcpPreset) -> (&'static str, String) {
     let tool = AcpToolConfig {
+        default_model_id: String::new(),
         id: String::new(),
         name: preset.name.to_owned(),
         command: preset.command.to_owned(),
@@ -464,6 +467,7 @@ pub fn preset_status(preset: &AcpPreset) -> (&'static str, String) {
 
 pub fn preset_to_tool(preset: &AcpPreset) -> AcpToolConfig {
     AcpToolConfig {
+        default_model_id: String::new(),
         id: format!("acp-{}", preset.id),
         name: preset.name.to_owned(),
         command: preset.command.to_owned(),
@@ -558,6 +562,7 @@ pub fn add_custom(state_dir: &Path, name: &str, command: &str, args: Vec<String>
         id = format!("custom-{seq}");
     }
     let tool = AcpToolConfig {
+        default_model_id: String::new(),
         id,
         name,
         command,
@@ -595,8 +600,21 @@ pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         .get("env")
         .and_then(Value::as_object)
         .map(|map| map.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned()))).collect::<BTreeMap<_, _>>())
-        .unwrap_or(current.env);
+        .unwrap_or_else(|| current.env.clone());
+    let launch_changed = command != current.command
+        || args != current.args
+        || protocol != current.protocol
+        || env != current.env;
+    let default_model_id = match payload.get("defaultModelId") {
+        Some(Value::String(id)) if id.len() <= 1024 && !id.chars().any(char::is_control) => {
+            id.trim().to_owned()
+        }
+        Some(_) => return Err("无效的 ACP 默认模型".to_owned()),
+        None if launch_changed => String::new(),
+        None => current.default_model_id,
+    };
     let updated = AcpToolConfig {
+        default_model_id,
         id: current.id,
         name,
         command,
@@ -928,6 +946,28 @@ mod tests {
         assert_eq!(find_with_ext(&base), Some(exe));
         assert_eq!(find_with_ext(&cmd), Some(cmd));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn acp_default_model_belongs_to_one_launch_configuration() {
+        let dir = temp_state();
+        let one = add_preset(&dir, "claude-agent").unwrap();
+        let id = &one["id"];
+        let two = add_custom(&dir, "Two", "node", vec![], BTreeMap::new(), "ask").unwrap();
+        update_tool(&dir, &json!({"id":id,"defaultModelId":"vendor/m2"})).unwrap();
+        update_tool(&dir, &json!({"id":id,"permissionLevel":"ask"})).unwrap();
+        let tools = tools_payload(&load(&dir), &dir);
+        assert_eq!(tools["tools"][0]["defaultModelId"], "vendor/m2");
+        assert_eq!(tools["tools"][1]["id"], two["id"]);
+        assert!(tools["tools"][1]["defaultModelId"].is_null());
+        assert!(update_tool(&dir, &json!({"id":id,"defaultModelId":42})).is_err());
+        for patch in [json!({"defaultModelId":""}), json!({"command":"other"})] {
+            update_tool(&dir, &json!({"id":id,"defaultModelId":"m2"})).unwrap();
+            let mut patch = patch;
+            patch["id"] = id.clone();
+            assert!(update_tool(&dir, &patch).unwrap()["defaultModelId"].is_null());
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -13,6 +13,7 @@ import {
 } from "./nativeUpdater";
 import { selectedUpdateSource, sameUpdateTarget, tryUpdateFeeds, updateFeed, updateFeeds, type UpdateFeed, type UpdateSourcePrefs } from "./updateSources";
 import type { ThemeId } from "./theme";
+import { createAcpCatalog, acpDefaultModel } from "./acpCatalog";
 import { createPluginHost } from "./plugins/host";
 import { TABS_PLUGIN, type PluginPrefs } from "./plugins/registry";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
@@ -1164,6 +1165,14 @@ export function createWorkbench(
     }
   }
   const settings = signal<SettingsResponse | null>(null);
+  const acpCatalog = createAcpCatalog(api, (id, preview) => {
+    const current = settings();
+    if (!current) return;
+    const tool = current.acp.tools.find((item) => item.id === id);
+    if (!tool || tool.sessionPreview?.revision !== preview.revision) return;
+    settings.set({ ...current, acp: { ...current.acp, tools: current.acp.tools.map((item) => item.id === id ? { ...item, sessionPreview: preview } : item) } });
+    if (view() !== "session" && draftToolId() === id && chat.engineId() === null) previewAcp();
+  });
   const settingsOpen = signal(false);
   const settingsCategory = signal<SettingsCategory>("general");
   let categoryInitialized = false;
@@ -1215,6 +1224,7 @@ export function createWorkbench(
       }
       applyLanguage(res.settings?.language);
       settings.set(res);
+      acpCatalog.sync(res.acp);
       if (chat.engineId() === null && view() !== "session") {
         if (usesAcp()) {
           previewAcp();
@@ -2280,7 +2290,7 @@ export function createWorkbench(
     detachEngine();
     restoreDraftSelection();
     if (runtimeId !== null) releaseIdleTabRuntimes([{ runtimeId, onlyIfIdle: true }]);
-    if (draft().trim()) warmupEngine();
+    if (draft().trim() && !(usesAcp() && view() !== "session" && chat.engineId() === null)) warmupEngine();
   }
 
   const sessionGroups = computed(() => groupSessionsByDate(sessions(), Date.now()));
@@ -6165,6 +6175,8 @@ export function createWorkbench(
 
   /** 用户开始在输入框键入内容或粘贴图片时触发热加载预启动（同一会话/草稿默认只自动预热一次；显式点击可传 force=true 重试）。 */
   function warmupEngine(force = false) {
+    // 新建 ACP 会话只保留草稿选择；真正发送时由 send() 直接 attachEngine。
+    if (usesAcp() && view() !== "session" && chat.engineId() === null && !startupSends.has(drafts.key())) return;
     const sessionId = selectedSessionId();
     if (sessionId) keepSessionTab(sessionId);
     if (chat.engineId() !== null || chat.preparing() || startupSends.has(drafts.key())) return;
@@ -7091,12 +7103,13 @@ export function createWorkbench(
   let acpPreviewTool = "";
 
   function previewAcp() {
-    if (chat.engineId() !== null) return;
-    const toolId = view() === "session" ? selectedSession()?.acpToolId : draftToolId();
+    // 工具目录只用于新草稿，归档只能从自身快照或已连接的运行时恢复。
+    if (view() === "session" || chat.engineId() !== null) return;
+    const toolId = draftToolId();
     const tool = settings()?.acp.tools.find((item) => item.id === toolId);
     if (!tool) return;
     const preview = acpPreviews.get(tool.id) ?? tool.sessionPreview ?? { models: [], configOptions: [] };
-    if (!acpPreviewTool && view() !== "session") {
+    if (!acpPreviewTool) {
       if (!modelChoice) chat.model.set(null);
       if (!pendingThinkingSelection) chat.thinkingLevel.set("");
     }
@@ -7109,6 +7122,13 @@ export function createWorkbench(
     }
     acpPreviewTool = tool.id;
     chat.models.set(preview.models);
+    if (!modelChoice) {
+      const selected = acpDefaultModel(tool, preview);
+      if (selected) {
+        chat.model.set(selected);
+        if (tool.defaultModelId) modelChoice = selected;
+      }
+    }
     const defaults = tool.sessionPreview?.configOptions ?? [];
     const permissionNames: Record<string, string> = {
       ask: tr("默认"), default: tr("默认"), "read-only": tr("只读"), auto: tr("自动"),
@@ -7268,7 +7288,7 @@ export function createWorkbench(
     chat.model.set(choice);
     if (chat.engineId() === null || chat.preparing()) {
       if (!usesAcp()) previewThinking(choice);
-      else if (!chat.preparing()) warmupEngine(true);
+      else if (view() === "session" && !chat.preparing()) warmupEngine(true);
       rememberDraftSelection();
       showToast(tr("已选择模型"), "success");
       return;
@@ -7284,7 +7304,7 @@ export function createWorkbench(
     pendingThinkingSelection = level;
     rememberDraftSelection();
     if (chat.engineId() === null || chat.preparing()) {
-      if (level && usesAcp() && !chat.preparing()) warmupEngine(true);
+      if (level && usesAcp() && view() === "session" && !chat.preparing()) warmupEngine(true);
       return;
     }
     await syncSelection();
@@ -7302,7 +7322,7 @@ export function createWorkbench(
     }
     pendingConfigOptions.set(configId, value);
     if (chat.engineId() === null || chat.preparing()) {
-      if (!chat.preparing()) warmupEngine(true);
+      if (!chat.preparing() && view() === "session") warmupEngine(true);
       return;
     }
     const ok = await syncSelection();

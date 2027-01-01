@@ -54,6 +54,23 @@ test("ACP 启动期间选择预设、模型和思考档位，首条消息等待�
   } finally { resolve(); wb.goHome(); }
 }, 3000);
 
+test("ACP 新草稿优先工具配置模型，预选和手动换模均不启动运行时", async () => {
+  const { wb, calls } = makeAcpWorkbench();
+  try {
+    const settings = wb.settings()!;
+    const tool = settings.acp.tools.find((item) => item.id === "buddy")!;
+    tool.defaultModelId = "m2";
+    tool.sessionPreview = { ...tool.sessionPreview!, defaultModelId: "m1" };
+    wb.settings.set(settings);
+    wb.chooseBackend("codex");
+    wb.chooseBackend("buddy");
+    expect(wb.chat.model()?.id).toBe("m2");
+    await wb.setModel("CodeBuddy", "m1");
+    expect(wb.chat.model()?.id).toBe("m1");
+    expect(calls).toEqual([]);
+  } finally { wb.goHome(); }
+});
+
 test("ACP 新会话直接显示默认模型和预设，缓存目录可立即打开", async () => {
   const app = await open("./testing/AcpDefaultsPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   expect(app.shows("label:切换模型")).toBe(true);

@@ -438,14 +438,14 @@ function backendSettings(defaultBackend: "pi" | "acp"): SettingsResponse {
   };
 }
 
-test("项目首页可临时选非默认 ACP 工具，预热与首发复用，正式会话锁定，下一次仍用 pi", async () => {
+test("项目首页可临时选非默认 ACP 工具，首发时启动，正式会话锁定，下一次仍用 pi", async () => {
   const calls: string[] = [];
   const wb = createWorkbench(makeBaseApi({
     settingsGet: async () => backendSettings("pi"),
     chatOpen: async (_, file, options) => {
       calls.push(options?.acpToolId ?? options?.backend ?? "");
       return { reused: false, engineId: 7, cursor: 0, models: [], events: [],
-        state: { ...readyState, sessionFile: file, sessionId: "new-acp" } };
+        state: { ...readyState, sessionFile: file, sessionId: "new-acp", supportsImages: false } };
     },
     chatSync: async () => ({ state: readyState }),
   }));
@@ -454,18 +454,23 @@ test("项目首页可临时选非默认 ACP 工具，预热与首发复用，正
     wb.chooseBackend("off");
     expect(wb.usesAcp()).toBe(false);
     wb.chooseBackend("two");
-    expect(wb.imageError()).toContain("ACP");
+    expect(wb.usesAcp()).toBe(true);
+    expect(wb.chat.supportsImages()).toBe(undefined);
+    expect(wb.imageError()).toBe("");
     expect(calls.length).toBe(0);
     wb.draft.set("临时提问");
     wb.warmupEngine();
+    expect(calls).toEqual([]);
     await wb.startNewSession();
     await wb.send();
     expect(calls).toEqual(["two"]);
     expect(wb.selectedSession()?.acpToolId).toBe("two");
+    expect(wb.imageError()).toContain("ACP");
     expect(wb.canChooseBackend()).toBe(false);
     wb.chooseBackend("");
     expect(wb.usesAcp()).toBe(true);
     await wb.startNewSession();
+    expect(wb.usesAcp()).toBe(false);
     expect(wb.imageError()).toBe("");
     wb.warmupEngine();
     expect(calls).toEqual(["two", "pi"]);
@@ -593,6 +598,7 @@ test("默认 ACP 时切回 pi 保留草稿，不影响其他项目、历史会�
     await wb.startNewSession();
     wb.draft.set("未发送");
     wb.warmupEngine();
+    expect(calls).toEqual([]);
     wb.chooseBackend("");
     expect(wb.draft()).toBe("未发送");
     expect(wb.usesAcp()).toBe(false);
@@ -609,7 +615,7 @@ test("默认 ACP 时切回 pi 保留草稿，不影响其他项目、历史会�
     await Promise.resolve();
     expect(wb.canChooseBackend()).toBe(false);
     wb.warmupEngine();
-    expect(calls).toEqual(["one", "pi", "a1.jsonl"]);
+    expect(calls).toEqual(["pi", "a1.jsonl"]);
   } finally {
     wb.goHome();
   }
@@ -1046,6 +1052,9 @@ test("打开 ACP 归档恢复自身模型/思考/预设，不因旧归档缺少�
     wb.selectSession("acp-legacy");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(chatOpenCalls).toEqual(["acp-hydrated"]);
+    expect(wb.chat.model()?.id).toBe(acpLegacy.model);
+    expect(wb.chat.models()).toEqual([]);
+    expect(wb.chat.thinkingLevel()).toBe("");
     expect(wb.chat.configOptions()).toEqual([]);
     wb.warmupEngine();
     await new Promise((resolve) => setTimeout(resolve, 20));

@@ -7,6 +7,42 @@ const MODEL_LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const TURN_START_ACK_TIMEOUT: Duration = Duration::from_secs(60);
 const MODE_VALUES: [&str; 3] = ["read-only", "ask", "bypass"];
 
+fn client_params() -> Value {
+    json!({ "clientInfo": { "name": "codex_cli_rs", "title": "PiDeck", "version": "0.12" } })
+}
+
+fn list_models(mut request: impl FnMut(Value) -> Result<Value, String>) -> Result<CodexConfig, String> {
+    let mut config = CodexConfig::default();
+    let mut seen = HashSet::new();
+    let mut params = json!({"limit":100});
+    for _ in 0..DISCOVERY_MAX_PAGES {
+        let page = request(params.clone())?;
+        config.add_models(page["data"].as_array().ok_or("Codex model/list 缺少 data")?);
+        if page["nextCursor"].is_null() {
+            return Ok(config);
+        }
+        let cursor = non_empty(&page["nextCursor"]).ok_or("Codex model/list 游标无效")?;
+        if !seen.insert(cursor.to_owned()) {
+            return Err("Codex model/list 返回重复游标".into());
+        }
+        params["cursor"] = json!(cursor);
+    }
+    Err("Codex model/list 分页超限".into())
+}
+
+pub(super) fn preview_setup(proc: &mut DiscoveryProc, deadline: Instant) -> Result<Value, String> {
+    proc.request_with_protocol("initialize", client_params(), deadline.saturating_duration_since(Instant::now()), false)?;
+    writeln!(proc.stdin, "{}", json!({"method":"initialized","params":null})).map_err(|e| e.to_string())?;
+    let mut config = list_models(|params| {
+        proc.request_with_protocol("model/list", params, deadline.saturating_duration_since(Instant::now()), false)
+    })?;
+    if let Some(model) = config.models.iter().find(|model| model.is_default) {
+        config.model = model.id.clone();
+        config.effort = model.default_effort.clone();
+    }
+    Ok(json!({"configOptions":config.options()}))
+}
+
 pub(super) fn is_codex(tool: &AcpToolConfig) -> bool {
     tool.protocol == "codex-app-server"
 }
@@ -400,32 +436,12 @@ pub(super) fn session_request(engine: &AcpEngine, method: &str, params: Value, t
     let cx = engine.codex.as_ref().expect("codex state");
     match method {
         "initialize" => {
-            engine.wire_request(
-                "initialize",
-                json!({ "clientInfo": { "name": "codex_cli_rs", "title": "PiDeck", "version": "0.12" } }),
-                timeout,
-            )?;
+            engine.wire_request("initialize", client_params(), timeout)?;
             engine.notify("initialized", Value::Null)?;
-            let mut cursor: Option<String> = None;
-            let mut seen = HashSet::new();
-            loop {
-                let mut req = json!({ "limit": 100 });
-                if let Some(c) = &cursor {
-                    req["cursor"] = json!(c);
-                }
-                let page = engine.wire_request("model/list", req, MODEL_LIST_TIMEOUT.min(timeout))?;
-                if let Some(data) = page["data"].as_array() {
-                    cx.config.lock().unwrap().add_models(data);
-                }
-                let next = page.get("nextCursor").and_then(non_empty).map(str::to_owned);
-                if next.as_ref().is_some_and(|c| !seen.insert(c.clone())) {
-                    return Err("Codex model/list 返回重复游标".into());
-                }
-                cursor = next;
-                if cursor.is_none() {
-                    break;
-                }
-            }
+            let config = list_models(|params| {
+                engine.wire_request("model/list", params, MODEL_LIST_TIMEOUT.min(timeout))
+            })?;
+            *cx.config.lock().unwrap() = config;
             Ok(json!({
                 "protocolVersion": ACP_PROTOCOL_VERSION,
                 "agentCapabilities": { "loadSession": true, "promptCapabilities": { "image": true } },
@@ -843,6 +859,7 @@ mod tests {
         let work = state_dir.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let tool = AcpToolConfig {
+            default_model_id: String::new(),
             id: "acp-codex-app-server".into(),
             name: "Codex App Server".into(),
             command: "codex".into(),

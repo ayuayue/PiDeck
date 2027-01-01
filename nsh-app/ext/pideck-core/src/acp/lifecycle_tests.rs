@@ -163,6 +163,7 @@ rl.on('line', line => {
 });
 "#).unwrap();
         let tool = AcpToolConfig {
+            default_model_id: String::new(),
             id: "lifecycle-fixture".into(), name: "Fixture".into(), command: "node".into(),
             args: vec![script.to_string_lossy().into_owned()], protocol: "acp".into(),
             env: [("FIXTURE_IMAGES".into(), images.to_string()),

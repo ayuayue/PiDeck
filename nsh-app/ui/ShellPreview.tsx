@@ -1030,7 +1030,7 @@ function fixtureSettings(): SettingsResponse {
       tools: fixtureTools.map((tool) => ({
         ...tool,
         isDefault: tool.id === fixturePrefs.defaultAcpToolId,
-        sessionPreview: tool.sessionPreview ?? { models: [], configOptions: [] },
+        sessionPreview: tool.sessionPreview ?? { revision: tool.command, models: [], configOptions: [] },
       })),
     },
   };
@@ -1621,6 +1621,16 @@ const api: PideckApi = {
     })),
   }),
   acpTools: async () => fixtureSettings().acp,
+  acpRefreshModels: async (id, revision) => {
+    const tool = fixtureTools.find((item) => item.id === id);
+    if (!tool) throw new Error("未知工具");
+    const models = tool.presetId === "claude-agent" ? [
+      { provider: tool.name, name: "Claude Sonnet 4.6", id: "claude-sonnet-4-6" },
+      { provider: tool.name, name: "Claude Opus 4.6", id: "claude-opus-4-6" },
+    ] : [];
+    tool.sessionPreview = { revision, defaultModelId: models[0]?.id, models, configOptions: [] };
+    return tool.sessionPreview;
+  },
   acpAddPreset: async (presetId) => {
     const preset = fixturePresetBase.find((item) => item.id === presetId);
     if (!preset) throw new Error(`未知 ACP 预设：${presetId}`);
@@ -1654,6 +1664,7 @@ const api: PideckApi = {
     if (typeof patch.command === "string") found.command = patch.command;
     if (Array.isArray(patch.args)) found.args = patch.args.map(String);
     if (typeof patch.permissionLevel === "string") found.permissionLevel = patch.permissionLevel;
+    if (typeof patch.defaultModelId === "string") found.defaultModelId = patch.defaultModelId;
     if (typeof patch.enabled === "boolean") found.enabled = patch.enabled;
     return { ok: true, tool: found };
   },
