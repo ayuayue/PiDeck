@@ -109,7 +109,7 @@ function createMockDeps(store) {
 /**
  * 建任务 + 启动 coordinator + 排队并等待 dispatch 完成，返回常用句柄。
  *
- * 等待方式：轮询直到 prompt 真正发出（sentPrompts 非空），而不是固定 setTimeout(20)。
+ * 等待方式：轮询直到绑定进入 running 并等写队列完成，而不是固定 setTimeout(20)。
  * 固定等待在多测试文件并发/CI 负载高时会偶发不达标（dispatch 含 createDraft await、
  * lease 获取等异步步骤），表现为「sentPrompts.length 0 !== 1」的随机失败。
  * 轮询是确定性的：只要 dispatch 最终发生就会通过，且不会白等。
@@ -135,6 +135,12 @@ async function removeFixtureDir(dir) {
 	await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 }
 
+// A send can complete before the accepted binding reaches the write queue.
+async function waitForRun(store, id, status) {
+	assert.ok(await waitFor(() => store.getRun(id)?.status === status), "Expected " + status + ", got " + store.getRun(id)?.status);
+	await store.flush();
+}
+
 async function createStartedCoordinator(store, taskOverrides = {}) {
 	const task = await store.createTask(
 		{
@@ -150,7 +156,7 @@ async function createStartedCoordinator(store, taskOverrides = {}) {
 	const deps = createMockDeps(store);
 	const coordinator = new AutomationRunCoordinator(deps);
 	const run = await coordinator.enqueueRun(task, undefined, "manual", 1_050);
-	await waitFor(() => deps.sentPrompts.length > 0);
+	await waitForRun(store, run.id, "running");
 	return { task, deps, coordinator, run, sessionId: deps.createdSessions[0].id };
 }
 test("a replaced runtime cannot supply another run's transcript or report a successful save", async (t) => {
@@ -215,14 +221,14 @@ test("AutomationRunCoordinator marks success only on agents:state idle, not on s
 			}),
 		);
 
-		await new Promise((r) => setTimeout(r, 20));
+		await store.flush();
 		// 关键断言：补丁不得触发终态
 		assert.equal(store.getRun(run.id).status, "running");
 
 		// pi agent_settled → emitState idle：唯一合法的成功终态
 		deps.setRuntimeState({ inputTokens: 120, outputTokens: 80, cost: 0.005 });
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
-		await new Promise((r) => setTimeout(r, 20));
+		await waitForRun(store, run.id, "succeeded");
 
 		const finishedRun = store.getRun(run.id);
 		assert.equal(finishedRun.status, "succeeded");
@@ -268,12 +274,12 @@ test("AutomationRunCoordinator marks failed on error even after isTurnActive=fal
 				isExecutingTool: false,
 			}),
 		);
-		await new Promise((r) => setTimeout(r, 20));
+		await store.flush();
 		assert.equal(store.getRun(run.id).status, "running");
 
 		// 紧随其后的 error 状态才是真实终态
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "error", { error: "Model returned 500" }));
-		await new Promise((r) => setTimeout(r, 20));
+		await waitForRun(store, run.id, "failed");
 
 		const failedRun = store.getRun(run.id);
 		assert.equal(failedRun.status, "failed");
@@ -297,7 +303,7 @@ test("AutomationRunCoordinator ignores idle snapshot before the turn starts", as
 
 		// dispatch 后残留的空闲快照（attach/重启竞态）：不能误判为完成
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
-		await new Promise((r) => setTimeout(r, 20));
+		await store.flush();
 		assert.equal(store.getRun(run.id).status, "running");
 
 		// 回合真正开始
@@ -310,7 +316,7 @@ test("AutomationRunCoordinator ignores idle snapshot before the turn starts", as
 
 		// 此时的 idle 才是回合结束
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
-		await new Promise((r) => setTimeout(r, 20));
+		await waitForRun(store, run.id, "succeeded");
 
 		assert.equal(store.getRun(run.id).status, "succeeded");
 
@@ -336,7 +342,7 @@ test("AutomationRunCoordinator marks failed when runtime closes before finishing
 		);
 		// pi 进程中途退出：立即判失败，避免 run 空挂到 timeoutMs
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "closed"));
-		await new Promise((r) => setTimeout(r, 20));
+		await waitForRun(store, run.id, "failed");
 
 		const closedRun = store.getRun(run.id);
 		assert.equal(closedRun.status, "failed");
@@ -373,7 +379,7 @@ test("AutomationRunCoordinator preserves token metrics when metric-less patches 
 		await new Promise((r) => setTimeout(r, 1_100));
 		coordinator.observeRuntimeEvent(runtimeStateEvent(sessionId, { isExecutingTool: true }));
 		coordinator.observeRuntimeEvent(runtimeStateEvent(sessionId, { isExecutingTool: false }));
-		await new Promise((r) => setTimeout(r, 20));
+		await store.flush();
 
 		const midRun = store.getRun(run.id);
 		assert.equal(midRun.stepCount, 1);
@@ -384,7 +390,7 @@ test("AutomationRunCoordinator preserves token metrics when metric-less patches 
 		// 正常收尾：终态指标不应回退
 		deps.setRuntimeState({ inputTokens: 300, outputTokens: 200, cost: 0.02 });
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
-		await new Promise((r) => setTimeout(r, 20));
+		await waitForRun(store, run.id, "succeeded");
 
 		const finishedRun = store.getRun(run.id);
 		assert.equal(finishedRun.status, "succeeded");
@@ -420,7 +426,7 @@ test("AutomationRunCoordinator enforces token budget and aborts runtime when bud
 			}),
 		);
 
-		await new Promise((r) => setTimeout(r, 20));
+		await waitForRun(store, run.id, "budget-exhausted");
 
 		assert.equal(deps.abortedTargets.length, 1);
 		assert.equal(deps.abortedTargets[0].sessionId, sessionId);
@@ -684,18 +690,18 @@ test("DSH run succeeds via agents:state running then idle without isTurnActive",
 
 		// dispatch 后、任何事件前的 idle 快照（模拟触发前残留快照）不得判成功
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
-		await new Promise((r) => setTimeout(r, 20));
+		await store.flush();
 		assert.equal(store.getRun(run.id).status, "running");
 
 		// DSH 回合开始：applyControl turn/start → 状态切 running 并必发 agents:state
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "running"));
-		await new Promise((r) => setTimeout(r, 20));
+		await store.flush();
 		assert.equal(store.getRun(run.id).status, "running");
 
 		// 回合结束：DSH runtime-state 无 isTurnActive（状态里根本没有这个字段）
 		coordinator.observeRuntimeEvent(runtimeStateEvent(sessionId, { status: "idle" }));
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
-		await new Promise((r) => setTimeout(r, 20));
+		await store.flush();
 
 		const finished = await waitFor(() => {
 			const status = store.getRun(run.id).status;
@@ -738,7 +744,7 @@ test("AutomationRunCoordinator 默认不限制预算：未显式给上限的任�
 
 		deps.setRuntimeState({ inputTokens: 10_000_000, outputTokens: 10_000_000, cost: 999 });
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
-		await new Promise((r) => setTimeout(r, 20));
+		await waitForRun(store, run.id, "succeeded");
 		assert.equal(store.getRun(run.id).status, "succeeded");
 
 		coordinator.dispose();

@@ -1547,11 +1547,11 @@ for (const evicted of [false, true])
 			});
 		}
 
-for (const mode of ["handled", "plain", "queued", "started", "persisted", "legacy", "expanded", "different args", "different name", "busy retry"]) {
+for (const mode of ["handled", "plain", "queued", "started", "persisted", "legacy", "expanded", "padded early", "padded args", "padded empty", "inner spaces", "different args", "different name", "busy retry"]) {
 	test("prompt consumption and persisted skill: " + mode, async () => {
 		const { manager, directory, sessionPath } = await createHarness();
 		const id = "agent-1",
-			text = mode === "plain" ? "plain input" : "/skill:demo args";
+			text = mode === "plain" ? "plain input" : mode === "padded args" || mode === "padded early" ? "/skill:demo   args  " : mode === "padded empty" ? "/skill:demo    " : mode === "inner spaces" ? "/skill:demo one  two" : "/skill:demo args";
 		try {
 			const runtime = manager.agents.get(id);
 			runtime.process.isRunning = () => true;
@@ -1565,8 +1565,10 @@ for (const mode of ["handled", "plain", "queued", "started", "persisted", "legac
 			manager.onOutput((ch, p) => {
 				if (ch === "agents:message" && p.messages) visible = [...visible.slice(0, p.upsertFrom ?? 0), ...structuredClone(p.messages)];
 			});
-			const expansion = mode === "expanded" || mode.startsWith("different");
-			const real = expansion ? '<skill name="' + (mode === "different name" ? "other" : "demo") + '" location="sample/SKILL.md">\nReferences are relative to sample.\n\nExample\n</skill>\n\n' + (mode === "different args" ? "other" : "args") : text;
+			const expansion = mode.startsWith("padded") || mode === "inner spaces" || mode === "expanded" || mode.startsWith("different");
+			const real = expansion
+				? '<skill name="' + (mode === "different name" ? "other" : "demo") + '" location="sample/SKILL.md">\nReferences are relative to sample.\n\nExample\n</skill>' + (mode === "padded empty" ? "" : "\n\n" + (mode === "different args" ? "other" : mode === "inner spaces" ? "one two" : "args"))
+				: text;
 			async function save() {
 				const entry = JSON.parse(entryLine("saved", "e12", "user", real));
 				entry.message.timestamp = Date.now();
@@ -1578,6 +1580,7 @@ for (const mode of ["handled", "plain", "queued", "started", "persisted", "legac
 			const handled = ["handled", "plain", "persisted", "busy retry"].includes(mode);
 			runtime.process.client.request = async (req, timeout, register) => {
 				if (req.type !== "prompt") return { success: true, data: {} };
+				if (mode === "padded early") await save();
 				calls++;
 				if (mode === "busy retry" && calls === 1) return { success: false, error: "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message." };
 				if (mode === "persisted") {
@@ -1603,11 +1606,11 @@ for (const mode of ["handled", "plain", "queued", "started", "persisted", "legac
 			assert.deepEqual(pick(manager.messages.get(id)), expected);
 			assert.deepEqual(pick(visible), expected);
 			if (mode === "busy retry") assert.equal(calls, 2);
-			if (!handled && mode !== "legacy") await save();
+			if (!handled && mode !== "legacy" && mode !== "padded early") await save();
 			for (let pass = 0; pass < 2; pass++) {
 				await manager.loadMessages(id, true);
 				const rows = pick(manager.messages.get(id));
-				if (mode.startsWith("different")) {
+				if (mode.startsWith("different") || mode === "inner spaces") {
 					assert.equal(rows.length, 2);
 					assert.deepEqual(rows[1], ["client", undefined]);
 				} else assert.deepEqual(rows, handled || mode === "legacy" ? expected : [["client", "saved"]]);

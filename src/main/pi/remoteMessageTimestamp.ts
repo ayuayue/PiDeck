@@ -2,9 +2,17 @@ import type { ChatMessage } from "../../shared/types";
 import { parseExpandedSkillBlocks } from "../../shared/expandedRefBlocks";
 import { rememberExpandedDelivery, bufferSharedEnd, isExcludedPrompt, bufferPromptEnd, bufferPromptStart, claimPromptStart, rememberPromptStart, reserveAmbiguousStart } from "./historyMessages";
 import { stoppedMessageFingerprint } from "./stoppedMessageIdentity";
-function unclaimedCandidates(messages: ChatMessage[], persisted: ChatMessage) {
+// Pi splits at the first ASCII space and trims only the argument boundary.
+// Preserve the original command, interior whitespace and image identity.
+function skillFingerprint(row: ChatMessage) {
+	const at = row.text?.indexOf(" ") ?? -1;
+	if (at < 0 || !row.text.startsWith("/skill:")) return stoppedMessageFingerprint(row);
+	const args = row.text.slice(at + 1).trim();
+	return stoppedMessageFingerprint({ ...row, text: row.text.slice(0, at) + (args ? " " + args : "") });
+}
+function unclaimedCandidates(messages: ChatMessage[], persisted: ChatMessage, identify = stoppedMessageFingerprint) {
 	const fingerprint = stoppedMessageFingerprint(persisted);
-	return messages.map((message, index) => ({ message, index })).filter(({ message }) => message.role === "user" && message.meta?.entryId === undefined && message.meta?.persistedTimestamp === undefined && stoppedMessageFingerprint(message) === fingerprint);
+	return messages.map((message, index) => ({ message, index })).filter(({ message }) => message.role === "user" && message.meta?.entryId === undefined && message.meta?.persistedTimestamp === undefined && identify(message) === fingerprint);
 }
 // Pi expands a skill after input hooks, before the user event. Preserve the
 // exact event fingerprint for disk matching, including the body and images.
@@ -27,7 +35,7 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 	if (phase === "message_start") {
 		let available = unclaimedCandidates(messages, event);
 		const invocation = available.length ? undefined : skillInvocation(event);
-		if (invocation) available = unclaimedCandidates(messages, invocation);
+		if (invocation) available = unclaimedCandidates(messages, invocation, skillFingerprint);
 		const candidate = claimPromptStart(available, typeof timestamp === "number" ? timestamp : undefined);
 		if (!candidate) {
 			if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
@@ -41,6 +49,9 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 				for (const row of reserved) pending.add(row);
 				pendingUserEvents.set(runtime, pending);
 			} else if (available.length === 1 && bufferPromptStart(available[0].message, timestamp)) {
+				// The event can precede its RPC receipt. Retain the expanded identity on
+				// this one buffered row, never on a group of ambiguous candidates.
+				if (invocation) rememberExpandedDelivery(available[0].message, event);
 				pending.add(available[0].message);
 				pendingUserEvents.set(runtime, pending);
 			}
@@ -60,7 +71,7 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 		const invocation = skillInvocation(event);
 		if (invocation) {
 			const command = stoppedMessageFingerprint(invocation);
-			candidates = [...pending].filter((row) => stoppedMessageFingerprint(row) === command);
+			candidates = [...pending].filter((row) => skillFingerprint(row) === command);
 		}
 	}
 	const previous = candidates.length === 1 ? candidates[0] : candidates.find((row) => row.meta?.persistedTimestamp === timestamp);

@@ -1,3 +1,4 @@
+/// <reference path="../src/renderer/src/types.d.ts" />
 import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject } from "./open-session";
 
@@ -65,4 +66,28 @@ test("automation reuses a persisted session while each trigger has an independen
 	await expect.poll(async () => (await catalog()).length).toBe(2);
 	await showProject();
 	await expect(w.locator(".conversation:visible").filter({ hasText: "Recurring check" })).toHaveCount(2);
+});
+
+test("open run details survive completion and refresh the final transcript", async ({ window: w, app }) => {
+	test.setTimeout(75000);
+	await expect(w.locator("#boot-overlay")).toHaveCount(0, { timeout: 30000 });
+	expect(await app.evaluate(({ app }) => app.getPath("userData").includes("pideck-mockpi-"))).toBe(true);
+	const runId = await w.evaluate(async (projectId) => {
+		const task = await window.piDesktop.automation.createTask({ projectId, name: "Live detail check", prompt: "SLOWDRIP live-probe", schedule: { type: "manual" }, backend: "pi" });
+		return (await window.piDesktop.automation.runNow(task.id)).id;
+	}, project.id);
+	const status = () => w.evaluate(async (id) => (await window.piDesktop.automation.getSnapshot()).runs.find((r) => r.id === id)?.status, runId);
+	await expect.poll(status, { timeout: 15000 }).toBe("running");
+	await w.getByRole("button", { name: "更多", exact: true }).first().click();
+	await w.getByText("定时任务", { exact: true }).first().click({ timeout: 8000 });
+	const inbox = w.locator('[data-close-id="automation"]:visible');
+	await inbox.getByRole("tab", { name: /收件箱/ }).click();
+	const details = inbox.locator("details").filter({ hasText: "详情" });
+	await details.locator("summary").click();
+	await expect(details).toHaveJSProperty("open", true);
+	expect(await status()).toBe("running");
+	await expect.poll(status, { timeout: 40000 }).toBe("succeeded");
+	await expect(inbox.getByRole("checkbox", { name: "Live detail check" })).toBeVisible();
+	await expect(details).toHaveJSProperty("open", true);
+	await expect(details).toContainText("live-probe");
 });

@@ -354,7 +354,7 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 							<div className="flex min-w-0 flex-col gap-2">
 								<span className="text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("automation.inboxSummaryHeading")}</span>
 								<div className="break-words [overflow-wrap:anywhere] rounded-md border border-border-subtle bg-surface-ink-subtle p-3 text-caption leading-6 whitespace-pre-wrap text-foreground">{activeRun.summary || t("automation.inboxNoSummary")}</div>
-								{activeRun.sessionId && <RunMessages key={JSON.stringify([activeRun.sessionId, activeRun.id, isAutomationRunTerminal(activeRun.status)])} active={!isAutomationRunTerminal(activeRun.status)} runId={activeRun.id} sessionId={activeRun.sessionId} />}
+								{activeRun.sessionId && <RunMessages key={JSON.stringify([activeRun.sessionId, activeRun.id])} active={!isAutomationRunTerminal(activeRun.status)} runId={activeRun.id} sessionId={activeRun.sessionId} />}
 							</div>
 
 							<div className="grid grid-cols-2 gap-2 rounded-md border border-border-subtle bg-surface-ink-subtle p-3 sm:grid-cols-4">
@@ -409,8 +409,19 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 	);
 }
 
-function RunMessages({ runId, sessionId, active }: { runId: string; sessionId: string; active: boolean }) {
+type RunMessagesProps = { runId: string; sessionId: string; active: boolean };
+function RunMessages(props: RunMessagesProps) {
 	const [open, setOpen] = useState(false);
+	// Keep the disclosure open, but restart paging when live rows become a durable snapshot.
+	return (
+		<details onToggle={(e) => setOpen(e.currentTarget.open)}>
+			<summary className="cursor-pointer text-caption">{t("common.details")}</summary>
+			{open && <RunMessagePages key={props.active ? "live" : "saved"} {...props} />}
+		</details>
+	);
+}
+
+function RunMessagePages({ runId, sessionId, active }: RunMessagesProps) {
 	const [text, setText] = useState("");
 	const [before, setBefore] = useState<number>();
 	const [earlier, setEarlier] = useState<number | null>(null);
@@ -418,7 +429,6 @@ function RunMessages({ runId, sessionId, active }: { runId: string; sessionId: s
 	const [failed, setFailed] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
-		if (!open) return;
 		let cancelled = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const load = async () => {
@@ -447,36 +457,21 @@ function RunMessages({ runId, sessionId, active }: { runId: string; sessionId: s
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [open, before, sessionId, runId, attempt, active]);
+	}, [before, sessionId, runId, attempt, active]);
 	return (
-		<details
-			onToggle={(e) => {
-				setOpen(e.currentTarget.open);
-				if (!e.currentTarget.open) {
-					setText("");
-					setBefore(undefined);
-					setEarlier(null);
-					setFailed(false);
-				}
-			}}
-		>
-			<summary className="cursor-pointer text-caption">{t("common.details")}</summary>
-			{open && (
-				<div className="my-2 text-caption whitespace-pre-wrap [overflow-wrap:anywhere]">
-					{failed ? (
-						<Button type="button" size="sm" onClick={() => setAttempt((a) => a + 1)}>
-							{t("common.retry")}
-						</Button>
-					) : (
-						earlier !== null && (
-							<Button type="button" size="sm" disabled={busy} onClick={() => setBefore(earlier)}>
-								{t("timeline.loadMoreHistory", { count: earlier })}
-							</Button>
-						)
-					)}
-					<div>{text || (busy ? t("common.loading") : failed ? t("timeline.loadFailed") : t("automation.historyEmpty"))}</div>
-				</div>
+		<div className="my-2 text-caption whitespace-pre-wrap [overflow-wrap:anywhere]">
+			{failed ? (
+				<Button type="button" size="sm" onClick={() => setAttempt((a) => a + 1)}>
+					{t("common.retry")}
+				</Button>
+			) : (
+				earlier !== null && (
+					<Button type="button" size="sm" disabled={busy} onClick={() => setBefore(earlier)}>
+						{t("timeline.loadMoreHistory", { count: earlier })}
+					</Button>
+				)
 			)}
-		</details>
+			<div>{text || (busy ? t("common.loading") : failed ? t("timeline.loadFailed") : t("automation.historyEmpty"))}</div>
+		</div>
 	);
 }
