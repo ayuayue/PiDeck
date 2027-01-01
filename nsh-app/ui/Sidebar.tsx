@@ -1398,11 +1398,10 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
           dragValue={{ kind: "sidebar-project", id: projectId }}
           accessibilityLabel={tr('项目 %{name}', { name: project().name })}
           accessibilityState={{ expanded: expanded() }}
-          tooltip={tip(p, tr("%{path}\n点击%{action}会话列表（%{count} 个）%{local} · 拖动排序", {
-            path: project().path || "PiDeck Chat", action: tr(expanded() ? "收起" : "展开"),
+          tooltip={tip(p, tr("点击切换项目；使用箭头展开会话列表（%{count} 个）%{local} · 拖动排序", {
             count: project().sessionCount, local: project().origin === "local" ? tr(" · 本地目录") : "",
           }))}
-          onPress={() => wb.toggleProjectExpanded(projectId)}
+          onPress={() => wb.selectProject(projectId)}
           style={{
             flex: 1,
             minWidth: 0,
@@ -1414,11 +1413,6 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
             paddingVertical: SPACE.sm,
           }}
         >
-          <Icon
-            icon={expanded() ? ChevronDown : ChevronRight}
-            size={12}
-            style={{ color: p.mist, flexShrink: 0 }}
-          />
           <Icon
             icon={expanded() ? FolderOpen : Folder}
             size={14}
@@ -1472,6 +1466,24 @@ function ProjectRow(props: ProjectRowsProps & { project: Project }) {
               {missing() ? tr("目录不存在") : `${tailPath(project().path, 22)} · ${project().sessionCount}`}
             </Text>
           </View>
+        </View>
+        <View
+          role="button"
+          focusable
+          accessible
+          accessibilityLabel={tr(expanded() ? "收起项目会话" : "展开项目会话") + ` ${project().name}`}
+          accessibilityState={{ expanded: expanded() }}
+          tooltip={tip(p, tr(expanded() ? "收起项目会话列表" : "展开项目会话列表"))}
+          onPress={() => wb.toggleProjectExpanded(projectId)}
+          style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center", borderRadius: 5, flexShrink: 0 }}
+          hoverStyle={{ backgroundColor: p.ashHover }}
+          activeStyle={{ backgroundColor: p.ashActive }}
+        >
+          <Icon
+            icon={expanded() ? ChevronDown : ChevronRight}
+            size={12}
+            style={{ color: p.mist, flexShrink: 0 }}
+          />
         </View>
         <IconButton
           p={p}
