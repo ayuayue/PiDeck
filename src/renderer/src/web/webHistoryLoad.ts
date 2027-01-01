@@ -11,6 +11,7 @@
  * 覆盖了本地已有缓存，切走再切回就会一直空白。历史在 ACP 里不可删除，所以空结果
  * 永远不是「历史被清空」的权威信号。
  */
+import { stripThinkingTags } from "../components/session/TimelineFormat";
 import { historyDifference, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 import type { AgentBackend } from "../../../shared/types";
 import type { UIMessage } from "ai";
@@ -47,11 +48,8 @@ export function reconcileHistoryWindow(previous: UIMessage[], meta: HistoryMeta 
 	return latest;
 }
 
-function replyText(message: UIMessage) {
-	return message.parts
-		.flatMap((part) => (part.type === "text" ? [part.text] : []))
-		.join("")
-		.trim();
+function visibleParts(parts: UIMessage["parts"]) {
+	return parts.flatMap((part) => (part.type === "text" ? [stripThinkingTags(part.text)] : [])).join("");
 }
 
 type ReplyPart = UIMessage["parts"][number];
@@ -81,7 +79,26 @@ function replyTime(row: UIMessage) {
 function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number, prior: number, tools: Map<string, ReplyPart>) {
 	let start = index,
 		end = index + 1;
-	while (start > prior + 1 && messages[start - 1].role === "assistant") start--;
+	// A clipped page can begin with the preceding turn's assistant tail.
+	// Only consume the text immediately preceding the matching tool, from right to left.
+	const anchor = messages[index].parts.map(toolKey).find((id) => id && tools.has(id));
+	const anchorIndex = anchor ? live.parts.findIndex((part) => toolKey(part) === anchor) : -1;
+	const prefix = anchorIndex < 0 ? "" : visibleParts(live.parts.slice(0, anchorIndex));
+	let cursor = prefix.length;
+	while (start > prior + 1 && messages[start - 1].role === "assistant") {
+		const previous = messages[start - 1];
+		if (
+			previous.parts.some((part) => {
+				const key = toolKey(part);
+				return key && !tools.has(key);
+			})
+		)
+			break;
+		const chunk = visibleParts(previous.parts);
+		if (chunk && !prefix.endsWith(chunk, cursor)) break;
+		cursor -= chunk.length;
+		start--;
+	}
 	while (end < messages.length && messages[end].role === "assistant") end++;
 	if (end - start < 2) return;
 	const rows = messages.slice(start, end);
@@ -93,14 +110,14 @@ function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number
 	if (!stored.size) return;
 	// Trim at the same part boundaries on both sides. A tool call
 	// separates text chunks even when the producer leaves trailing spaces.
-	const normalize = (row: UIMessage) => row.parts.flatMap((part) => (part.type === "text" ? [part.text.trim()] : [])).join("");
-	const text = normalize(live);
-	const disk = rows.map(normalize).join("");
+	const text = visibleParts(live.parts);
+	const disk = rows.map((row) => visibleParts(row.parts)).join("");
+	if (!text.startsWith(disk) && !disk.startsWith(text)) return { complete: false, projected: messages };
 	const complete = disk.startsWith(text) && toolsCovered(tools, stored);
 	if (complete) return { complete, projected: messages };
 	// During persistence keep the original entries (including empty ones)
 	// and append only the part of the stream that has not been recorded.
-	let remaining = text.startsWith(disk) ? disk.length : disk.startsWith(text) ? text.length : 0;
+	let remaining = Math.min(text.length, disk.length);
 	const parts: ReplyPart[] = [];
 	const reasoning = rows.flatMap((row) => row.parts.filter((p) => p.type === "reasoning").map((p) => p.text)).join("");
 	let thought = 0;
@@ -112,8 +129,8 @@ function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number
 			continue;
 		}
 		if (part.type === "text" && remaining) {
-			const content = part.text.trim();
-			const suffix = remaining < content.length ? part.text.slice(part.text.length - part.text.trimStart().length + remaining) : "";
+			const content = stripThinkingTags(part.text);
+			const suffix = remaining < content.length ? content.slice(remaining) : "";
 			remaining = Math.max(0, remaining - content.length);
 			if (suffix) parts.push({ ...part, text: suffix });
 		} else parts.push(part);
@@ -154,7 +171,7 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 	const exact = entry ? messages.findIndex((m) => m.role === "assistant" && webKey(m) === webKey(live)) : live.id ? messages.findIndex((m) => m.role === "assistant" && m.id === live.id) : -1;
 	if (entry && exact < 0) return;
 	if (!entry && exact >= 0 && !uniqueMessage(messages, live.id)) return;
-	const text = replyText(live);
+	const text = visibleParts(live.parts);
 	const tools = replyTools(live);
 	let index = exact;
 	if (index < 0) {
@@ -172,7 +189,7 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 				index = i;
 				break;
 			}
-			const candidate = replyText(row);
+			const candidate = visibleParts(row.parts);
 			if (!text || !candidate || !(text.startsWith(candidate) || candidate.startsWith(text))) continue;
 			// A moving window or a delayed refresh can span several turns.
 			// Require unique corroboration outside the subscription turn.
@@ -187,7 +204,7 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 		if (turn) return turn;
 	}
 	const row = messages[index];
-	const stored = replyText(row);
+	const stored = visibleParts(row.parts);
 	const diskTools = replyTools(row);
 	const complete = stored.startsWith(text) && toolsCovered(tools, diskTools);
 	const longer = stored.length > text.length && stored.startsWith(text);

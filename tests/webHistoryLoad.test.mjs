@@ -370,3 +370,73 @@ test("parallel tool order, pending output, missing IDs and later turns remain di
 	const [unknown] = chatMessagesToUiMessages([tool(undefined)]);
 	assert.equal(unknown.parts[0].toolCallId, "hist-row-undefined");
 });
+
+function projectedFixture(thinking = true) {
+	const { AgentMessageProjector } = loadTsCommonJs("src/main/pi/AgentMessageProjector.ts");
+	const { chatMessagesToUiMessages } = loadTsCommonJs("src/renderer/src/web/webApi.ts");
+	const { ExternalReplyMerger } = loadTsCommonJs("src/renderer/src/web/webExternalStream.ts");
+	const projector = new AgentMessageProjector({ translate: (key) => key, isAskAborted: () => false });
+	const prose = (text) => [...(thinking ? [{ type: "thinking", thinking: "synthetic" }] : []), { type: "text", text }];
+	const messages = projector.convert(
+		"agent",
+		[
+			{ role: "user", content: "question", timestamp: 1 },
+			{ role: "assistant", content: [...prose("checking"), { type: "toolCall", name: "read", id: "call_1", arguments: {} }], timestamp: 2, stopReason: "toolUse" },
+			{ role: "toolResult", toolName: "read", toolCallId: "call_1", content: [{ type: "text", text: "ok" }], timestamp: 3, isError: false },
+			{ role: "assistant", content: prose("done"), timestamp: 4, stopReason: "stop" },
+		],
+		["user", "before", "tool", "after"],
+	);
+	const rows = chatMessagesToUiMessages(messages);
+	const merger = new ExternalReplyMerger();
+	for (const frame of [
+		{ type: "start", messageId: "sse" },
+		{ type: "text-delta", delta: "checking" },
+		{ type: "tool-input-available", toolName: "read", toolCallId: "call_1", input: {} },
+		{ type: "tool-output-available", toolCallId: "call_1", output: "ok" },
+		{ type: "text-delta", delta: "done" },
+	])
+		merger.applyFrame(frame);
+	return { rows, live: merger.finish().message };
+}
+function visibleReply(rows) {
+	return Array.from(rows)
+		.filter((r) => r.role === "assistant")
+		.flatMap((r) => Array.from(r.parts))
+		.filter((p) => p.type === "text")
+		.map((p) => p.text.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "").trim())
+		.join("");
+}
+test("pi projection with reasoning settles once at every persisted prefix", () => {
+	const { rows, live } = projectedFixture();
+	assert.equal(rows.length, 4);
+	assert.ok(rows[1].parts.some((p) => p.type === "text" && p.text.includes("<thinking>")));
+	assert.equal(rows[2].parts[0].toolCallId, "call_1");
+	for (let n = 1; n <= 4; n++) {
+		const partial = rows.slice(0, n);
+		const merged = withExternalReply(partial, live, rows[0].id);
+		assert.equal(visibleReply(merged), "checkingdone", "prefix " + n);
+		assert.equal(
+			Array.from(merged)
+				.flatMap((r) => Array.from(r.parts))
+				.filter((p) => p.toolCallId).length,
+			1,
+		);
+		assert.equal(historyContainsReply(partial, live, rows[0].id), n === 4);
+	}
+});
+test("a missing subscription boundary does not fold the previous tail into an anchored tool run", () => {
+	const { rows, live } = projectedFixture(false);
+	const tail = { role: "assistant", id: "previous", parts: [{ type: "text", text: "old" }] };
+	for (const n of [3, 4]) {
+		const slice = [tail, ...rows.slice(1, n)];
+		const merged = withExternalReply(slice, live, "evicted");
+		assert.equal(merged[0], tail);
+		assert.equal(visibleReply(merged), "oldcheckingdone");
+		assert.equal(historyContainsReply(slice, live, "evicted"), n === 4);
+	}
+});
+test("plain pi text with a reasoning block settles against visible text", () => {
+	const { rows } = projectedFixture();
+	assert.equal(historyContainsReply([rows[0], rows[3]], { role: "assistant", id: "sse", parts: [{ type: "text", text: "done" }] }, rows[0].id), true);
+});
