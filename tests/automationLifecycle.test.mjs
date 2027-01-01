@@ -48,6 +48,7 @@ function harness(component, automation = {}) {
 			});
 		},
 	};
+	react.useLayoutEffect = react.useEffect;
 	const tasks = ["a", "b"].map((id) => ({ id, name: `Task ${id}`, projectId: "project", prompt: "Keep this prompt", enabled: true, schedule: { type: "cron", expression: "0 9 * * *" } }));
 	const atoms = { automationTasksAtom: "tasks", automationRunningTaskIdsAtom: "running", automationRunsAtom: "runs", automationSettingsAtom: "settings" };
 	const values = { tasks, running: new Set(), runs: [], settings: { maxConcurrentRuns: 1, historyLimit: 200, quietWhenClean: true }, projects: [{ id: "project", name: "Project" }], agents: [], dsh: { state: "ready" } };
@@ -97,6 +98,9 @@ function harness(component, automation = {}) {
 		notices,
 		tasks,
 		props,
+		unmount() {
+			for (const slot of slots) slot?.cleanup?.();
+		},
 		get saves() {
 			return saves;
 		},
@@ -458,3 +462,24 @@ for (const action of ["edit", "toggle", "delete"])
 		assert.equal(store.getTask(task.id).name, "second");
 		assert.equal(await api.deleteTask(task.id, "p2"), true);
 	});
+
+for (const outcome of ["save", "run", "run failure"]) {
+	test("closed editor cannot dismiss a newer draft after " + outcome, async (t) => {
+		const request = deferred();
+		const runNow = t.mock.fn(async () => {
+			if (outcome === "run failure") throw new Error("offline");
+			return { status: "queued" };
+		});
+		const h = harness("AutomationTaskEditor", { updateTask: () => request.promise, runNow });
+		h.props.task = { ...h.tasks[0], schedule: { type: "manual" } };
+		h.props.onSaveAndRun = h.props.onSave;
+		const form = h.render();
+		if (outcome === "save") void form.props.onSubmit({ preventDefault() {} });
+		else elements(form, (node) => node.type === "Button" && node.props.children?.includes?.("automation.saveAndRun"))[0].props.onClick();
+		h.unmount();
+		request.resolve(h.props.task);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(runNow.mock.callCount(), outcome === "save" ? 0 : 1);
+		assert.equal(h.saves, 0);
+	});
+}

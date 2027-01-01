@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { ChevronDown, ChevronUp, Loader2, Play, Sparkles, X } from "lucide-react";
 import { dshSendBlockReason } from "../../../../shared/types/dshRuntime";
@@ -100,6 +100,14 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	const hasMissingProject = !lockProject && Boolean(projectId) && !projects.some((p) => p.id === projectId);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const submittingRef = useRef(false);
+	// A late save may finish after the user has closed this editor and opened another.
+	const mounted = useRef(false);
+	useLayoutEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 
 	useEffect(() => {
 		if (task || projectId) return;
@@ -270,21 +278,22 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 				saved = await desktopApi.automation.createTask(input);
 			}
 
+			let ran = false;
 			if (runAfterSave && saved) {
 				try {
 					const run = await desktopApi.automation.runNow(saved.id, saved.projectId);
 					showNotice(run?.status === "skipped" ? t("automation.runSkippedAlreadyRunning") : t("automation.runStarted"), 2500);
-					if (onSaveAndRun) onSaveAndRun(saved);
-					else onSave(saved);
+					ran = true;
 				} catch (runError) {
 					// 任务本身已成功落盘：关闭抽屉并走已保存回调，避免留在新建态重试时重复建任务。
 					showNotice(t("automation.savedButRunFailed", { error: runError instanceof Error ? runError.message : String(runError) }), 4000);
-					onSave(saved);
 				}
 			} else {
 				showNotice(t("automation.taskSaved"), 2000);
-				onSave(saved);
 			}
+			if (!mounted.current) return;
+			if (ran && onSaveAndRun) onSaveAndRun(saved);
+			else onSave(saved);
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3500);
 		} finally {
