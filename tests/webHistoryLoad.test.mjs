@@ -185,3 +185,11 @@ test("one row keeps stored tool outputs and waits for live results", () => {
 	assert.equal(withExternalReply([disk], live)[0].parts[0], tool);
 	assert.equal(historyContainsReply([live], live), true);
 });
+
+test("moving windows require corroboration and reject tied timestamps", () => {
+	const at = (id, timestamp) => ({ ...assistant(id, "answer"), metadata: { timestamp } });
+	const live = at("live", 4);
+	assert.equal(historyContainsReply([at("old", 2)], live, "gone"), false);
+	assert.equal(historyContainsReply([at("old", 4), user("u", "q"), at("disk", 4)], live, "gone"), false);
+	assert.equal(historyContainsReply([at("old", 2), user("u", "q"), at("disk", 4)], live, "gone"), true);
+});

@@ -51,7 +51,12 @@ function toolResult(part: ReplyPart) {
 	return "state" in part && (part.state === "output-available" || part.state === "output-error") ? part.state : undefined;
 }
 
-// An evicted subscription boundary invalidates text fallback. Exact IDs
+function replyTime(row: UIMessage) {
+	const value = (row.metadata as { timestamp?: unknown } | undefined)?.timestamp;
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+// An evicted subscription boundary invalidates text-only fallback. Exact IDs
 // still identify a replay, even when the cached frame was the boundary.
 function externalReplyMatch(messages: UIMessage[], live: UIMessage, priorId?: string) {
 	const prior = priorId ? messages.findIndex((m) => m.id === priorId) : -1;
@@ -60,12 +65,14 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, priorId?: st
 	const tools = replyTools(live);
 	let index = exact;
 	if (index < 0) {
-		if (priorId && prior < 0) return;
+		const time = replyTime(live);
+		let allowText = !priorId || prior >= 0;
+		let timed = -1;
 		let answered = false;
 		let fallback = -1;
 		for (let i = prior + 1; i < messages.length; i++) {
 			const row = messages[i];
-			if (row.role === "user" && answered) break;
+			if (row.role === "user" && answered) allowText = false;
 			if (row.role !== "assistant") continue;
 			answered = true;
 			if (tools.size && row.parts.some((part) => tools.has(toolKey(part) ?? ""))) {
@@ -73,9 +80,13 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, priorId?: st
 				break;
 			}
 			const candidate = replyText(row);
-			if (text && candidate && (text.startsWith(candidate) || candidate.startsWith(text))) fallback = i;
+			if (!text || !candidate || !(text.startsWith(candidate) || candidate.startsWith(text))) continue;
+			// A moving window or a delayed refresh can span several turns.
+			// Require unique corroboration outside the subscription turn.
+			if (time !== undefined && replyTime(row) === time) timed = timed === -1 ? i : -2;
+			if (allowText) fallback = i;
 		}
-		if (index < 0) index = fallback;
+		if (index < 0) index = timed === -1 ? fallback : timed;
 	}
 	if (index < 0) return;
 	const row = messages[index];
