@@ -20,7 +20,7 @@ import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveT
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
 import { readIndexedLineBatch } from "./sessionReader/readIndexedLineBatch";
-import { fileGeneration, historyWindowHash, indexedArchives, recentHistoryResponse, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
+import { fileGeneration, historyVersion, historyWindowHash, indexedArchives, recentHistoryResponse, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
 import { SessionDisplayPaging, appendActiveMessages, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
 import { appendSnapshot, type AppendTable } from "./sessionReader/appendSnapshot";
 import { extractEntryResultText } from "./sessionReader/sessionToolText";
@@ -334,7 +334,7 @@ export class SessionHistoryReader {
 		this.paging = new SessionDisplayPaging({
 			getDisplayIndex: (sessionPath) => this.getSessionDisplayIndex(sessionPath),
 			convertMessages: (agentId, rawMessages, activeEntryIds) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds),
-			readSessionMessages: (hostPath, entries) => this.readIndexedSessionMessages(hostPath, entries),
+			readSessionMessages: (hostPath, entries, index) => (index ? this.readVerifiedPage(index, entries) : this.readIndexedSessionMessages(hostPath, entries)),
 			scanCompactions: (sessionPath, sessionContent) => this.scanCompactions(sessionPath, sessionContent),
 			cards: this.cards,
 			translate: (key) => this.deps.translate(key),
@@ -431,7 +431,8 @@ export class SessionHistoryReader {
 	 * Viewer 必须复用 AgentManager 的压缩归档与消息转换规则，避免维护第二套显示模型。
 	 */
 	async readMessageFullText(sessionPath: string, messageId: string, entryId?: string): Promise<{ text: string }> {
-		const cacheKey = `${sessionPath}#${messageId}`;
+		const index = await this.getSessionDisplayIndex(sessionPath);
+		const cacheKey = JSON.stringify([sessionPath, historyVersion(index), messageId, entryId]);
 		const cached = this.fullTextCache.get(cacheKey);
 		if (cached !== undefined) {
 			// LRU 刷新：先删后插，保持 Map 迭代序 = 最近使用序
@@ -440,7 +441,6 @@ export class SessionHistoryReader {
 			return { text: cached };
 		}
 		// 走会 yield 的显示索引 + offset 读单行，禁止整文件 split+JSON.parse。
-		const index = await this.getSessionDisplayIndex(sessionPath);
 		const syntheticId = syntheticHistoryEntryId(messageId);
 		const entry = index.activeMessageEntries.find((candidate) => {
 			if (entryId && candidate.id === entryId) return true;
@@ -479,7 +479,13 @@ export class SessionHistoryReader {
 	}
 
 	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount = SessionHistoryReader.DEFAULT_TURN_PAGE_SIZE, beforeEntryId?: string, options?: SessionDisplayReadOptions): Promise<SessionMessagePage> {
-		return this.paging.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, options);
+		const read = () => this.paging.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, options);
+		try {
+			return await read();
+		} catch (error) {
+			if (!(error instanceof Error) || error.message !== "history-changed") throw error;
+			return read();
+		}
 	}
 
 	async resolveEntryPosition(sessionPath: string, entryId: string): Promise<number | undefined> {
@@ -611,10 +617,10 @@ export class SessionHistoryReader {
 		return (await this.getSessionDisplayIndex(sessionPath)).contextEdits;
 	}
 
-	/** 会话文件版本（mtime:size），与分页页面 indexVersion 同口径；供缓存命中页透传。 */
+	/** 会话文件版本（mtime:代际:size），与分页页面 indexVersion 同口径；供缓存命中页透传。 */
 	async getSessionIndexVersion(sessionPath: string): Promise<string> {
 		const index = await this.getSessionDisplayIndex(sessionPath);
-		return `${index.mtimeMs}:${index.size}`;
+		return historyVersion(index);
 	}
 
 	/**
@@ -700,11 +706,11 @@ export class SessionHistoryReader {
 		// 预算按次请求重置：同一 guard 不得跨请求累积剩余额度。
 		if (guard) guard.remaining = { bytes: guard.maxScanBytes, entries: guard.maxEntries };
 		const index = await this.getSessionDisplayIndexInner(sessionPath, 0, new Set(), guard);
-		const version = JSON.stringify([index.mtimeMs, index.size, ...(index.chainSources ?? []).map((source) => [source.mtimeMs, source.size])]);
+		const version = historyVersion(index);
 		const page = await readBoundedEntryPage(index.hostPath, index.activeBranch, version, cursor);
 		// A rewrite/append during IO invalidates the whole page, not just its next cursor.
 		const current = await stat(index.hostPath);
-		if (current.mtimeMs !== index.mtimeMs || current.size !== index.size || !(await this.chainSourcesUnchanged(index))) throw new Error("history-changed");
+		if (fileGeneration(current) !== index.generation || !(await this.chainSourcesUnchanged(index))) throw new Error("history-changed");
 		return page;
 	}
 
@@ -754,8 +760,9 @@ export class SessionHistoryReader {
 		}
 
 		// A sidecar keyed by mtime and size cannot resolve a collision.
-		const build = () => this.buildOwnIndex(hostPath, version, guard, !!sameStamp && cached.generation !== generation);
-		const built = await (guard ? build() : this.coldBuilds.read(hostPath, version, build));
+		const forceScan = !!sameStamp && cached.generation !== generation;
+		const build = () => this.buildOwnIndex(hostPath, version, guard, forceScan);
+		const built = await (guard ? build() : this.coldBuilds.read(hostPath, version, build, forceScan));
 		const index = await this.mergeForkChain(hostPath, version, built.index, depth, visited, guard);
 		if (source) source.value = built.source;
 		return publish({ ...index, generation });
@@ -1270,6 +1277,15 @@ export class SessionHistoryReader {
 		} finally {
 			await handle.close();
 		}
+	}
+
+	private async readVerifiedPage(index: SessionDisplayIndex, entries: SessionDisplayEntry[]) {
+		const body = historyWindowHash();
+		const messages = await this.readIndexedSessionMessages(index.hostPath, entries, body.add);
+		const check = historyWindowHash();
+		await this.readIndexedValues(index.hostPath, entries, check.add);
+		if (body.finish() !== check.finish() || fileGeneration(await stat(index.hostPath)) !== index.generation || !(await this.chainSourcesUnchanged(index))) throw new Error("history-changed");
+		return messages;
 	}
 
 	private readIndexedSessionMessages(hostPath: string, entries: SessionDisplayEntry[], observe?: (line: string) => void): Promise<unknown[]> {

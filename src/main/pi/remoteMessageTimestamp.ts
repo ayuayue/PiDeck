@@ -1,28 +1,34 @@
 import type { ChatMessage } from "../../shared/types";
-import { claimPromptStart } from "./historyMessages";
+import { claimPromptStart, rememberPromptStart } from "./historyMessages";
 import { stoppedMessageFingerprint } from "./stoppedMessageIdentity";
 function unclaimedCandidates(messages: ChatMessage[], persisted: ChatMessage) {
 	const fingerprint = stoppedMessageFingerprint(persisted);
 	return messages.map((message, index) => ({ message, index })).filter(({ message }) => message.role === "user" && message.meta?.entryId === undefined && message.meta?.persistedTimestamp === undefined && stoppedMessageFingerprint(message) === fingerprint);
 }
-const pendingUserEvents = new WeakMap<object, ChatMessage>();
+const pendingUserEvents = new WeakMap<object, Set<ChatMessage>>();
 /** Only the start of a user event can claim an optimistic message. The final
  * event may correct that same object's source timestamp, never a replacement. */
 export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "message_start" | "message_end", event: ChatMessage | undefined, timestamp: unknown): number | undefined {
-	const previous = pendingUserEvents.get(runtime);
-	pendingUserEvents.delete(runtime);
 	if (event?.role !== "user") return;
+	const pending = pendingUserEvents.get(runtime) ?? new Set<ChatMessage>();
+	for (const row of pending) if (!messages.includes(row)) pending.delete(row);
 	if (phase === "message_start") {
 		const candidate = claimPromptStart(unclaimedCandidates(messages, event));
 		if (!candidate) return;
-		pendingUserEvents.set(runtime, candidate.message);
+		pending.add(candidate.message);
+		pendingUserEvents.set(runtime, pending);
 		if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
+		rememberPromptStart(candidate.message, timestamp);
 		candidate.message.meta = { ...candidate.message.meta, persistedTimestamp: timestamp };
 		return candidate.index;
 	}
+	const fingerprint = stoppedMessageFingerprint(event);
+	const candidates = [...pending].filter((row) => stoppedMessageFingerprint(row) === fingerprint);
+	const previous = candidates.length === 1 ? candidates[0] : candidates.find((row) => row.meta?.persistedTimestamp === timestamp);
+	if (previous) pending.delete(previous);
 	if (!previous || previous.meta?.entryId !== undefined || typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp === previous.meta?.persistedTimestamp) return;
 	const index = messages.indexOf(previous);
-	if (index < 0 || stoppedMessageFingerprint(previous) !== stoppedMessageFingerprint(event)) return;
+	if (index < 0) return;
 	previous.meta = { ...previous.meta, persistedTimestamp: timestamp };
 	return index;
 }

@@ -37,6 +37,6 @@ export async function readTimelineJumpPage({
 		return prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, readVersions, replace: true, page, targetEntryId: entryId }) ? "applied" : "superseded";
 	} catch (error) {
 		if (!isCurrent()) return "superseded";
-		return String(error).includes("REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT") ? "remote-limit" : "unavailable";
+		return /(?:REMOTE|DSH)_TIMELINE_ADDRESS_WINDOW_LIMIT/.test(String(error)) ? "remote-limit" : "unavailable";
 	}
 }

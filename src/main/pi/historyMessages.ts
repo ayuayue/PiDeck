@@ -10,6 +10,18 @@ const promptHistory = new WeakMap<ChatMessage, "pending" | "excluded" | "settled
 // can finish in a different order from the optimistic sends.
 const dispatch = new WeakMap<ChatMessage, { kind: "started" | "steer" | "followUp"; order: number }>();
 let nextDispatch = 0;
+const acknowledged = new WeakSet<ChatMessage>();
+const rejected = new WeakSet<ChatMessage>();
+const startTimes = new WeakMap<ChatMessage, number>();
+
+export function rememberPromptStart(row: ChatMessage, timestamp: number) {
+	startTimes.set(row, timestamp);
+}
+
+export function withoutRejectedAttempt(rows: ChatMessage[], requestId: string) {
+	const index = rows.findIndex((row) => row.id === requestId && rejected.has(row));
+	return index === -1 ? rows : rows.toSpliced(index, 1);
+}
 const dequeueOrder = new WeakMap<ChatMessage, number>();
 let nextDequeue = 0;
 
@@ -18,7 +30,7 @@ let nextDequeue = 0;
 export function claimPromptStart<T extends { message: ChatMessage }>(candidates: T[]): T | undefined {
 	const eligible = candidates.filter(({ message }) => {
 		const state = promptHistory.get(message);
-		return !state || (state === "pending" && !dequeueOrder.has(message));
+		return !state || (state === "pending" && acknowledged.has(message) && !dequeueOrder.has(message));
 	});
 	let winner = eligible.length === 1 ? eligible[0] : undefined;
 	if (!winner && eligible.every(({ message }) => promptHistory.has(message))) {
@@ -39,6 +51,8 @@ export function claimPromptStart<T extends { message: ChatMessage }>(candidates:
 export function trackPromptHistory(row: ChatMessage) {
 	promptHistory.set(row, "pending");
 	return (accepted: boolean, data?: unknown) => {
+		if (!accepted) rejected.add(row);
+		else acknowledged.add(row);
 		const disposition = (data as { disposition?: unknown } | undefined)?.disposition;
 		if (!accepted || disposition === "handled") promptHistory.set(row, "excluded");
 		else if (disposition === "started") dispatch.set(row, { kind: "started", order: ++nextDispatch });
@@ -110,26 +124,54 @@ const FINGERPRINT_MATCH_TIME_TOLERANCE_MS = 5_000;
 function deliveredEntries(observed: ChatMessage[], source: ChatMessage[], bound: Set<string | undefined>) {
 	const groups = new Map<string, { requests: ChatMessage[]; entries: string[] }>();
 	const matches = new Map<ChatMessage, string>();
+	const alternatives = new Map<string, ChatMessage[]>();
+	const used = new Set<string>();
 	for (const row of observed) {
 		const time = row.meta?.persistedTimestamp;
 		if (typeof time !== "number" || !Number.isFinite(time) || persistedEntryId(row) || promptHistory.get(row) === "excluded") continue;
-		const key = time + ":" + stoppedMessageFingerprint(row);
+		const fingerprint = stoppedMessageFingerprint(row);
+		const start = startTimes.get(row);
+		if (start !== undefined && start !== time) {
+			const key = start + ":" + fingerprint;
+			const requests: ChatMessage[] = alternatives.get(key) ?? [];
+			requests.push(row);
+			alternatives.set(key, requests);
+		}
+		const key = time + ":" + fingerprint;
 		const group = groups.get(key) ?? { requests: [], entries: [] };
 		group.requests.push(row);
 		groups.set(key, group);
 	}
 	if (!groups.size) return matches;
+	const otherEntries = new Map<string, string[]>();
 	for (const row of source) {
 		const entry = persistedEntryId(row);
 		if (row.role !== "user" || !entry || bound.has(entry)) continue;
-		groups.get(row.timestamp + ":" + stoppedMessageFingerprint(row))?.entries.push(entry);
+		const key = row.timestamp + ":" + stoppedMessageFingerprint(row);
+		groups.get(key)?.entries.push(entry);
+		if (alternatives.has(key)) {
+			const ids: string[] = otherEntries.get(key) ?? [];
+			ids.push(entry);
+			otherEntries.set(key, ids);
+		}
 	}
-	for (const { requests, entries } of groups.values()) {
+	function assign(requests: ChatMessage[], entries: string[]) {
 		// Ignore older identical copies, then consume equal-time deliveries
 		// in dequeue order, including a partially written prefix.
 		const start = Math.max(0, entries.length - requests.length);
-		for (let i = start; i < entries.length; i++) matches.set(requests[i - start], entries[i]);
+		for (let i = start; i < entries.length; i++) {
+			matches.set(requests[i - start], entries[i]);
+			used.add(entries[i]);
+		}
 	}
+	// The final event may correct the start, or itself be wrong. Match a
+	// conflicting start only against disk entries no other request claimed.
+	for (const { requests, entries } of groups.values()) assign(requests, entries);
+	for (const [key, requests] of alternatives)
+		assign(
+			requests.filter((r) => !matches.has(r)),
+			(otherEntries.get(key) ?? []).filter((id) => !used.has(id)),
+		);
 	return matches;
 }
 

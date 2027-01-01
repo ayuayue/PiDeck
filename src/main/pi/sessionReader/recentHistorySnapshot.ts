@@ -4,9 +4,16 @@ import type { RpcResponse } from "../PiRpcClient";
 import type { SessionArchiveData, SessionDisplayIndex } from "../SessionHistoryReader";
 import { isRoleMessageRole } from "../sessionEntryIds";
 
-// Internal only. The paging IPC keeps the public mtime:size cursor.
+// File identity stays in the main process; expose only a generation token.
 export function fileGeneration(st: Stats) {
 	return [st.dev, st.ino, st.ctimeMs, st.mtimeMs, st.size].join(":");
+}
+export function historyVersion(index: Pick<SessionDisplayIndex, "mtimeMs" | "size" | "generation" | "chainSources">) {
+	if (!index.generation) return `${index.mtimeMs}:${index.size}`;
+	const token = createHash("sha256")
+		.update(JSON.stringify([index.generation, ...(index.chainSources ?? []).map((source) => source.generation)]))
+		.digest("hex");
+	return `${index.mtimeMs}:g${token}:${index.size}`;
 }
 // Recheck only the indexed window. Frame each decoded line separately so
 // changing batch boundaries never changes which rows are authenticated.
@@ -63,7 +70,7 @@ export function recentHistoryResponse(sessionPath: string, messages: unknown[], 
 		entryCount: entries.length,
 		generation: index?.generation,
 		verifyWindow,
-		fileVersion: index ? `${index.mtimeMs}:${index.size}` : undefined,
+		fileVersion: index ? historyVersion(index) : undefined,
 		contextEdits: index?.contextEdits,
 		archives: index ? indexedArchives(index) : { compactions: [] },
 	});

@@ -8,18 +8,18 @@ export type BuiltIndex = { index: SessionDisplayIndex; source: "sidecar" | "rebu
  * 换版不等旧任务，旧任务结算也不能清掉新任务。成功与失败都不在这里留缓存。
  */
 export class SessionIndexBuilds {
-	private readonly active = new Map<string, { version: Stats; result: Promise<BuiltIndex> }>();
+	private readonly active = new Map<string, { version: Stats; forceScan?: boolean; build: () => Promise<BuiltIndex>; result: Promise<BuiltIndex> }>();
 
-	read(path: string, version: Stats, build: () => Promise<BuiltIndex>): Promise<BuiltIndex> {
+	read(path: string, version: Stats, build: () => Promise<BuiltIndex>, forceScan?: boolean): Promise<BuiltIndex> {
 		const current = this.active.get(path);
-		if (current) {
+		if (current && (forceScan === undefined ? current.build === build : current.forceScan === true || current.forceScan === forceScan)) {
 			const old = current.version;
 			if (old.size === version.size && old.mtimeMs === version.mtimeMs && old.ctimeMs === version.ctimeMs && old.dev === version.dev && old.ino === version.ino) return current.result;
 		}
 		const result = build().finally(() => {
 			if (this.active.get(path)?.result === result) this.active.delete(path);
 		});
-		this.active.set(path, { version, result });
+		this.active.set(path, { version, forceScan, build, result });
 		return result;
 	}
 }

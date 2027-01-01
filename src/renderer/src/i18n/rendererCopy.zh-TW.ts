@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 23e75c2185ddc10793a175ea1b99dc9b0199b558643c73a1969f290d02a43b3a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: e9f327101c49033131f662aa9261f4eb216dec7b92b98a7329ac261310fd3a4d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -7519,7 +7519,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"tool.diff": "diff",
 	"tool.viewDiff": "檢視本次 diff",
 	"editor.unsavedMarker": " · 未儲存",
-	"timeline.remoteJumpLimit": "遠端歷史超出單次定位讀取範圍。已保留當前頁，請逐頁檢視更早的訊息。",
+	"timeline.remoteJumpLimit": "歷史記錄超出單次定位讀取範圍。已保留當前頁，請逐頁檢視更早的訊息。",
 	"timeline.loadFailed": "會話歷史載入失敗",
 	"timeline.loadFailedHint": "暫時無法載入會話歷史。請根據下方錯誤詳情重試或反饋問題；此提示不代表會話檔案已丟失。",
 	// DSH host 被手动停止：不是文件失效（DSH 会话没有 pi 会话文件），而是运行时没在跑，

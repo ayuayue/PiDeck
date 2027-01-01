@@ -283,7 +283,7 @@ function unseenHistoryMessages(incoming: readonly ChatMessage[], ...resident: (r
 /**
  * 历史前缀是否仍与当前会话文件同代。
  *
- * 版本串：本机为 `mtime:size`，远端为 `remote:<inode>:<mtime>:<size>`。普通追加会增大体积并允许续页；远端 inode 变化、体积缩小，或同体积 mtime 变化时必须丢弃旧前缀。
+ * 版本串：本机为 `mtime:代际:size`（兼容旧 `mtime:size`），远端为 `remote:<inode>:<mtime>:<size>`。普通追加会增大体积并允许续页；远端 inode 变化、体积缩小，或同体积 mtime 变化时必须丢弃旧前缀。
  */
 export function isSameSessionFileGeneration(prefixVersion: string | undefined, flushVersion: string | undefined): boolean {
 	if (!flushVersion) return true;
@@ -314,7 +314,10 @@ export function isSameSessionFileGeneration(prefixVersion: string | undefined, f
 		if (prefix.identity !== undefined && flush.identity !== undefined && prefix.identity !== flush.identity) return false;
 		if (prefix.size === flush.size && prefix.modifiedAt !== undefined && flush.modifiedAt !== undefined && prefix.modifiedAt !== flush.modifiedAt) return false;
 	}
-	if (!prefixRemote && !flushRemote && prefixSize === flushSize && prefixVersion !== flushVersion) return false;
+	if (!prefixRemote && !flushRemote && prefixSize === flushSize) {
+		// A stamped page can upgrade a legacy observation, never downgrade it.
+		return flushVersion.replace(/:g[a-f0-9]{64}:/, ":") === prefixVersion;
+	}
 	// 普通追加允许继续；同体积重写拒绝。
 	return flushSize >= prefixSize;
 }

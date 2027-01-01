@@ -1172,3 +1172,20 @@ test("无 context_edit 时消息原样展示", async () => {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("force scans cannot join a weaker sidecar read, and matching scans still share", async () => {
+	const { SessionIndexBuilds } = loadTsCommonJs("src/main/pi/sessionReader/sessionIndexBuild.ts");
+	const pool = new SessionIndexBuilds(),
+		v = { dev: 1, ino: 2, mtimeMs: 3, ctimeMs: 4, size: 5 };
+	const slow = Promise.withResolvers();
+	const side = pool.read("file", v, () => slow.promise, false);
+	const strong = pool.read("file", v, async () => ({ source: "rebuild" }), true);
+	assert.notEqual(strong, side);
+	assert.equal(
+		pool.read("file", v, async () => assert.fail(), true),
+		strong,
+	);
+	slow.resolve({ source: "sidecar" });
+	assert.equal((await strong).source, "rebuild");
+	assert.equal((await side).source, "sidecar");
+});

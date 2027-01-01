@@ -262,7 +262,48 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeLessThan(1);
 		await expect(first).toHaveAttribute("aria-expanded", "true");
 		await expect(first).toBeInViewport();
+		const outerTop = () => timeline.evaluate((el) => el.scrollTop);
+		const anchor = await outerTop();
 		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "false");
+		await expect.poll(outerTop).toBeCloseTo(anchor, 0);
+		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "true");
+		await window.waitForTimeout(300);
+		expect(await outerTop()).toBeCloseTo(anchor, 0);
+		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "false");
+		await body.focus();
+		await expect.poll(() => body.evaluate((el) => getComputedStyle(el).maskImage)).toContain("linear-gradient");
+		await window.keyboard.press("PageDown");
+		await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(40);
+		expect(await outerTop()).toBeCloseTo(anchor, 0);
+		await window.keyboard.press("Home");
+		await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeLessThan(1);
+		// Start a new touch gesture at the inner top. Chromium should chain
+		// the downward finger movement to the conversation.
+		const cdp = await window.context().newCDPSession(window);
+		try {
+			const point = await body.evaluate((el) => {
+				const box = el.getBoundingClientRect(),
+					parent = el.closest(".message-timeline")!.getBoundingClientRect();
+				return { x: box.left + 40, y: Math.max(box.top, parent.top) + 20, room: Math.min(box.bottom, parent.bottom) - Math.max(box.top, parent.top) };
+			});
+			expect(point.room).toBeGreaterThan(80);
+			await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+			const beforeTouch = await outerTop();
+			expect(beforeTouch).toBeGreaterThan(20);
+			for (let i = 0; i <= 7; i++) {
+				await cdp.send("Input.dispatchTouchEvent", { type: i ? "touchMove" : "touchStart", touchPoints: [{ x: point.x, y: point.y + i * Math.min(15, (point.room - 30) / 7) }] });
+				await window.waitForTimeout(18);
+			}
+			await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+			await expect.poll(outerTop).toBeLessThan(beforeTouch - 10);
+			expect(await body.evaluate((el) => el.scrollTop)).toBeLessThan(1);
+		} finally {
+			await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+			await cdp.detach();
+		}
 		const head = timeline.locator("[data-process-group-head]").first();
 		await head.click();
 		await expect(body).toHaveCount(0);

@@ -83,7 +83,7 @@ import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCop
 import { remotePiDiscoveryCopyKey } from "../remote/remotePiDiscoveryCopy";
 // 会话身份稳定码的可读文案：与探测码同一套路，避免用户只看到一个裸码。
 import { remoteSessionCodeCopyKey } from "../remote/remoteSessionCopy";
-import { finishPromptHistory, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
+import { withoutRejectedAttempt, finishPromptHistory, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
 import { buildAgentSessionKey, type AgentSessionIdentityDefaults } from "./agentSessionIdentity";
 // 远端 pi 的会话文件可能是相对 cwd 的（项目级 `sessionDir`）：归一化只允许这一份实现。
 import { isAbsoluteRemoteSessionPath, resolveRemoteReportedSessionPath } from "./remoteSessionPath";
@@ -4260,8 +4260,11 @@ export class AgentManager {
 	}
 
 	private addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]) {
-		const list = this.messages.get(agentId) ?? [];
+		const current = this.messages.get(agentId) ?? [];
 		const requestId = typeof meta?.requestId === "string" ? meta.requestId.trim() : "";
+		// Replace only the rejected instance before publishing the retry.
+		// Unknown delivery and independent identical prompts remain untouched.
+		const list = role === "user" && requestId ? withoutRejectedAttempt(current, requestId) : current;
 		const row: ChatMessage = {
 			// 有上层 requestId 时复用，让乐观气泡 / 编辑删除 / 主进程缓存对上同一条
 			id: requestId || randomUUID(),

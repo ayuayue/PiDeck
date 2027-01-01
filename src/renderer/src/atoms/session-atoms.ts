@@ -597,11 +597,14 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 				stopMessageSpan();
 				return;
 			}
-			const fileVersion = sameRuntime && runtimeVersion === prior.runtimeVersion ? prior.fileVersion : runtimeVersion;
+			// A full legacy capture has no generation proof. Revalidate an upgraded
+			// same-size page instead of retaining it across an ambiguous rewrite.
+			const unverified = loadStamp && upsertFrom === undefined && runtimeVersion && prior?.fileVersion && prior.fileVersion !== runtimeVersion && prior.fileVersion.replace(/:g[a-f0-9]{64}:/, ":") === runtimeVersion;
+			const fileVersion = !unverified && sameRuntime && runtimeVersion === prior.runtimeVersion ? prior.fileVersion : runtimeVersion;
 			// Growth and even a new tail ID cannot distinguish an append from
 			// a simultaneous edit. Streaming repeats the same loader stamp.
 			const reloaded = loadStamp && runtimeVersion && prior?.runtimeVersion && runtimeVersion !== prior.runtimeVersion && runtimeVersion !== prior.fileVersion;
-			const invalidatePrefix = reloaded && (totalLength === (current.windowStart ?? 0) + current.messages.length - (current.cardCount ?? 0) || !confirmsPrefix(current.history, payload.prefixWitness));
+			const invalidatePrefix = unverified || (reloaded && (totalLength === (current.windowStart ?? 0) + current.messages.length - (current.cardCount ?? 0) || !confirmsPrefix(current.history, payload.prefixWitness)));
 			const isolated = current?.history?.isolated ? current.history : undefined;
 			// An unverified observation offers a fresh read, never a fabricated cursor.
 			const changed = !sameRuntime || runtimeVersion !== prior.runtimeVersion || totalLength !== (current.windowStart ?? 0) + current.messages.length - (current.cardCount ?? 0);

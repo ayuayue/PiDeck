@@ -249,3 +249,19 @@ for (const [grow, version, keep] of [
 		assert.equal(prepend(before.revision), false);
 	});
 }
+
+test("a new local generation drops the retained page even when mtime and size repeat", () => {
+	const { get, send, prepend } = streamingHistory();
+	const version = (letter) => "1:g" + letter.repeat(64) + ":500";
+	const page = { messages: [row(8), row(9)], total: 12, nextBefore: 8, indexVersion: version("a") };
+	send({ fileVersion: version("a"), fileVersionSource: "runtime-load", snapshotSequence: 1 });
+	assert.ok(prepend(get().revision, { page }));
+	const old = get().revision;
+	send({ fileVersion: version("b"), fileVersionSource: "runtime-load", snapshotSequence: 2 });
+	assert.equal(get().history, undefined);
+	assert.equal(prepend(old, { page }), false);
+	assert.ok(prepend(get().revision, { page: { ...page, indexVersion: version("b"), messages: [{ ...row(8), text: "corrected" }, row(9)] } }));
+	assert.equal(get().history.messages[0].text, "corrected");
+	send({ fileVersion: version("a"), fileVersionSource: "runtime-load", snapshotSequence: 1 });
+	assert.equal(get().history.messages[0].text, "corrected");
+});

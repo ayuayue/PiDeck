@@ -165,7 +165,8 @@ test("tryReadRuntimeTurnPage cache pages carry the file indexVersion and cursor 
 		});
 		assert.ok(page, "cache hit expected");
 		// 与文件路径同口径的版本串：渲染层据此检测压缩/外部改写
-		assert.equal(page.indexVersion, `${version.mtimeMs}:${version.size}`);
+		assert.equal(page.indexVersion, await manager.sessionHistoryReader.getSessionIndexVersion(sessionPath));
+		assert.equal(page.indexVersion.replace(/:g[a-f0-9]{64}:/, ":"), `${version.mtimeMs}:${version.size}`);
 		// 数值游标（文件消息下标）与 entryId 游标解析到同一页；
 		// 注意：before 落在缓存最旧条目（pos===0）时正确行为是返回 null 交给文件路径。
 		const byBefore = await manager.tryReadRuntimeTurnPage(sessionPath, "agent-1", {
@@ -761,8 +762,7 @@ test("loadMessages applies context_edit so deleted messages stay deleted after r
 test("a resident runtime anchor no longer on disk cannot label an obsolete prefix with the active index version", async () => {
 	const { manager, sessionPath, directory } = await createHarness();
 	try {
-		const before = await stat(sessionPath);
-		manager.sessionFileVersionByAgent.set("agent-1", before.mtimeMs + ":" + before.size);
+		manager.sessionFileVersionByAgent.set("agent-1", await manager.sessionHistoryReader.getSessionIndexVersion(sessionPath));
 		const valid = await manager.tryReadRuntimeTurnPage(sessionPath, "agent-1", { beforeEntryId: "e9", turnCount: 2 });
 		assert.ok(valid);
 		await writeFile(sessionPath, entryLine("new-root", "e3", "user", "branch") + "\n" + entryLine("new-end", "new-root", "assistant", "done") + "\n", { flag: "a" });
@@ -829,7 +829,8 @@ for (const scenario of ["overlap", "prefetch", "single", "append", "shorten", "f
 			const list = m.messages.get(id);
 			assert.equal(list.filter((x) => x.meta?.entryId).at(-1)?.text, expected);
 			if (scenario === "single") assert.equal(list.at(-1)?.text, "unsaved");
-			assert.deepEqual(frames, [[st.mtimeMs + ":" + st.size, scenario === "single" ? "unsaved" : expected]]);
+			assert.equal(frames[0][0].replace(/:g[a-f0-9]{64}:/, ":"), st.mtimeMs + ":" + st.size);
+			assert.deepEqual(frames, [[await reader.getSessionIndexVersion(file), scenario === "single" ? "unsaved" : expected]]);
 			assert.equal(m.sessionFileVersionByAgent.get(id), frames[0][0]);
 		} finally {
 			gate.resolve();
@@ -1153,6 +1154,103 @@ for (const count of [31, 32, 40, "deleted", "edited"]) {
 					expected,
 				);
 			}
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
+
+test("same-stamp rewrites invalidate runtime cache and both page directions", async () => {
+	const { manager: m, sessionPath: file, directory } = await createHarness(),
+		id = "agent-1",
+		reader = m.sessionHistoryReader;
+	try {
+		const stamp = 1700000000;
+		await utimes(file, stamp, stamp);
+		const versions = [];
+		m.onOutput((ch, p) => {
+			if (ch === "agents:message" && p.messages) versions.push(p.fileVersion);
+		});
+		await m.loadMessages(id);
+		const before = await reader.getSessionIndexVersion(file);
+		const page = () => reader.readSessionDisplayTurnPage(file, id, undefined, 1, undefined, { afterEntryId: "e6" });
+		const earlier = () => reader.readSessionDisplayTurnPage(file, id, 8, 1);
+		assert.equal((await page()).indexVersion, before);
+		await reader.readSessionDisplayTurnPage(file, id, 10, 1);
+		assert.equal((await earlier()).indexVersion, before);
+		const old = await stat(file);
+		await writeFile(file, (await readFile(file, "utf8")).replace("e7 text", "E7 TEXT"));
+		await utimes(file, stamp, stamp);
+		const now = await stat(file);
+		assert.equal(now.mtimeMs, old.mtimeMs);
+		assert.equal(now.size, old.size);
+		const after = await reader.getSessionIndexVersion(file);
+		assert.notEqual(before, after);
+		assert.equal(await m.tryReadRuntimeTurnPage(file, id, { beforeEntryId: "e9", turnCount: 1 }), null);
+		for (const result of [await earlier(), await page()]) {
+			assert.equal(result.indexVersion, after);
+			assert.equal(result.messages.find((row) => row.meta?.entryId === "e7")?.text, "E7 TEXT");
+		}
+		await m.loadMessages(id);
+		assert.deepEqual(versions, [before, after]);
+		assert.equal((await m.tryReadRuntimeTurnPage(file, id, { beforeEntryId: "e9", turnCount: 1 })).indexVersion, after);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+for (const mode of ["wrong start", "wrong end", "early event", "reject", "defer", "unknown"]) {
+	test("prompt identity across RPC and user events: " + mode, async () => {
+		const { manager: m, sessionPath: file, directory } = await createHarness(),
+			id = "agent-1";
+		try {
+			const runtime = m.agents.get(id);
+			runtime.process.isRunning = () => true;
+			await m.loadMessages(id, true);
+			const stamp = Date.now();
+			const event = (type, timestamp) => m.handlePiEvent(id, { type, message: { role: "user", content: [{ type: "text", text: "same" }], timestamp } });
+			const frames = [];
+			let visible = m.messages.get(id).slice();
+			m.onOutput((ch, p) => {
+				if (ch === "agents:message" && p.messages) {
+					visible = [...visible.slice(0, p.upsertFrom ?? 0), ...p.messages];
+					frames.push(visible.filter((x) => x.text === "same").map((x) => [x.id, x.meta?.entryId]));
+				}
+			});
+			let attempt = 0;
+			runtime.process.client.request = async (r) => {
+				if (r.type !== "prompt") return { success: true, data: { isStreaming: true } };
+				if (++attempt === 1) {
+					if (mode === "reject") return { success: false, error: "unsupported" };
+					if (mode === "defer") return { success: false, error: "Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry." };
+					if (mode === "unknown") throw Error("delivery uncertain");
+					if (mode === "early event") event("message_start", 12345);
+				}
+				return { success: true, data: { disposition: "queued" } };
+			};
+			const send = () => m.sendPrompt({ agentId: id, requestId: "first", message: "same", streamingBehavior: "steer" });
+			const initial = await send();
+			if (mode === "unknown") {
+				assert.equal(initial.delivery, "unknown");
+				assert.equal(visible.filter((x) => x.id === "first").length, 1);
+				return;
+			}
+			if (mode === "reject" || mode === "defer") {
+				assert.equal(initial.accepted, false);
+				assert.ok((await send()).accepted);
+			} else assert.ok(initial.accepted);
+			assert.equal(m.messages.get(id).find((x) => x.id === "first").meta.persistedTimestamp, undefined);
+			event("message_start", stamp + (mode === "wrong start" ? 777 : 0));
+			const line = JSON.parse(entryLine("saved", "e12", "user", "same"));
+			line.message.timestamp = stamp;
+			line.timestamp = new Date(stamp).toISOString();
+			await writeFile(file, JSON.stringify(line) + "\n", { flag: "a" });
+			event("message_end", stamp + (mode === "wrong end" ? 777 : 0));
+			await m.loadMessages(id);
+			assert.ok(frames.length);
+			for (const frame of frames) assert.equal(frame.length, 1);
+			assert.deepEqual(frames.at(-1), [["first", "saved"]]);
+			assert.equal(m.messages.get(id).filter((x) => x.id === "first").length, 1);
 		} finally {
 			await rm(directory, { recursive: true, force: true });
 		}

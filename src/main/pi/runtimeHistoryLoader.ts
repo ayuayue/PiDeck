@@ -1,4 +1,4 @@
-import { fileGeneration, HistoryLoadCancelled, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
+import { fileGeneration, historyVersion, HistoryLoadCancelled, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
 import { stat } from "node:fs/promises";
 import type { AgentTab, ChatMessage, SessionMessagePage } from "../../shared/types";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
@@ -402,9 +402,9 @@ export class RuntimeHistoryLoader {
 				return undefined;
 			});
 			assertCurrentRuntime();
-			const version = current && `${current.mtimeMs}:${current.size}`;
-			if (snapshot && (version !== fileVersion || (current && fileGeneration(current) !== snapshot.generation))) return;
-			if (!snapshot) fileVersion = version;
+			const generation = current && Number.isFinite(current.ctimeMs) ? fileGeneration(current) : undefined;
+			if (snapshot && (generation !== snapshot.generation || Boolean(current) !== Boolean(fileVersion))) return;
+			if (!snapshot && current) fileVersion = historyVersion({ mtimeMs: current.mtimeMs, size: current.size, generation });
 		}
 		const t2 = Date.now();
 		this.host.recordTiming("session.history.load", t0, {

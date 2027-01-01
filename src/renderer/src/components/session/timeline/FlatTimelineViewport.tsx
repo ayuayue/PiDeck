@@ -520,6 +520,10 @@ export function FlatTimelineViewport({
 		[suspended, stopFollowing, fixedOverscan, liteMode, userScroll, renderUnloadedTail, interruptSubmissionMotion],
 	);
 
+	// Hint at clipped rows without reserving scrollbar space or intercepting input.
+	const fadeTop = processBody && paint.scrollTop > 1;
+	const fadeBottom = processBody && naturalTail - paint.scrollTop > 1;
+	const maskImage = fadeTop || fadeBottom ? `linear-gradient(to bottom, ${fadeTop ? "transparent, black 10px" : "black"}, ${fadeBottom ? "black calc(100% - 10px), transparent" : "black"})` : undefined;
 	const handleWheel: WheelEventHandler<HTMLDivElement> = (event) => {
 		if (event.defaultPrevented || event.nativeEvent.defaultPrevented || event.ctrlKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
 		// Establish ownership before cancelling a jump, restoration or tail follow.
@@ -572,7 +576,7 @@ export function FlatTimelineViewport({
 					}
 				}}
 				onWheel={handleWheel}
-				style={{ paddingBlock: 0 }}
+				style={{ paddingBlock: 0, maskImage }}
 				data-process-group-scroller={processBody ? "" : undefined}
 				data-flat-timeline-viewport={processBody ? undefined : ""}
 				data-timeline-following={followingEnd || undefined}

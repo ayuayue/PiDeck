@@ -27,6 +27,7 @@ function ports({ page, read, accepted = true, deferPlainToolBodies } = {}) {
 test("remote address limit preserves the page and never masquerades as a local failure", async () => {
 	for (const [error, expected] of [
 		["REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT", "remote-limit"],
+		["DSH_TIMELINE_ADDRESS_WINDOW_LIMIT", "remote-limit"],
 		["local file too large", "unavailable"],
 	]) {
 		const { input, calls } = ports({
@@ -77,4 +78,16 @@ test("response from a superseded request does not write and a changed revision n
 		assert.equal(calls.read.length, 1);
 		assert.equal(calls.writes.length, Number(rejectAtCommit));
 	}
+});
+
+test("late DSH limit does not notify after a new jump", async () => {
+	let current = true;
+	const { input, calls } = ports({
+		read: () => {
+			current = false;
+			throw Error("DSH_TIMELINE_ADDRESS_WINDOW_LIMIT");
+		},
+	});
+	assert.equal(await readTimelineJumpPage({ ...input, isCurrent: () => current }), "superseded");
+	assert.equal(calls.writes.length, 0);
 });

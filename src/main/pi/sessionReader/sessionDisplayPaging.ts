@@ -1,3 +1,4 @@
+import { historyVersion } from "./recentHistorySnapshot";
 import { appendSnapshot } from "./appendSnapshot";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import type { SessionArchiveData, SessionDisplayEntry, SessionDisplayIndex } from "../SessionHistoryReader";
@@ -177,7 +178,7 @@ export type SessionDisplayPagingHost = {
 	/** 原始消息 → 显示消息（运行时/离线共用同一投影器）。 */
 	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[]) => ChatMessage[];
 	/** 按条目 offset/byteLength 定向读行并取 `message` 体（并发与字节预算由宿主统一）。 */
-	readSessionMessages: (hostPath: string, entries: SessionDisplayEntry[]) => Promise<unknown[]>;
+	readSessionMessages: (hostPath: string, entries: SessionDisplayEntry[], index?: SessionDisplayIndex) => Promise<unknown[]>;
 	/** 压缩归档扫描（离线 viewer 已持有全文时直接走全文分支）。 */
 	scanCompactions: (sessionPath: string, sessionContent?: string) => Promise<SessionArchiveData>;
 	/** 合成卡片（通知卡/扩展输出卡/压缩摘要卡）。 */
@@ -234,7 +235,7 @@ export class SessionDisplayPaging {
 
 	private getForwardPage(sessionPath: string, index: SessionDisplayIndex, agentId: string, start: number, count: number, rendererTypes: readonly string[]): Promise<SessionMessagePage> {
 		// Index version and viewer identity are both part of the projection key.
-		const key = JSON.stringify([sessionPath, index.mtimeMs, index.size, agentId, start, count, rendererTypes]);
+		const key = JSON.stringify([sessionPath, historyVersion(index), agentId, start, count, rendererTypes]);
 		const cached = this.forwardPrefetch.get(key);
 		if (cached) return cached;
 		const read = this.readRange(index, agentId, start, this.forwardPageEnd(index, start, count), rendererTypes);
@@ -263,7 +264,7 @@ export class SessionDisplayPaging {
 	private async readRange(index: SessionDisplayIndex, agentId: string, start: number, end: number, entryRendererTypes: readonly string[], sourceMode?: SessionDisplayReadOptions): Promise<SessionMessagePage> {
 		const total = index.activeMessageEntries.length;
 		const entries = index.activeMessageEntries.slice(start, end);
-		const readRanges = (selected: SessionDisplayEntry[]) => this.host.readSessionMessages(index.hostPath, selected);
+		const readRanges = (selected: SessionDisplayEntry[]) => this.host.readSessionMessages(index.hostPath, selected, index);
 		const source =
 			(sourceMode?.deferPlainToolBodies || sourceMode?.deferAssistantBodies) && !index.hasCompaction && index.contextEdits.excludedEntryIds.length === 0 && index.contextEdits.replacedEntryIds.length === 0
 				? await readTimelinePageMessageSource(
@@ -296,7 +297,7 @@ export class SessionDisplayPaging {
 			nextBefore: start > 0 ? start : null,
 			nextBeforeEntryId: start > 0 ? entries[0]?.id : undefined,
 			...(nextAfterEntryId ? { nextAfterEntryId } : {}),
-			indexVersion: `${index.mtimeMs}:${index.size}`,
+			indexVersion: historyVersion(index),
 			...index.metadata,
 		};
 	}
@@ -431,7 +432,7 @@ export class SessionDisplayPaging {
 		const total = index.activeMessageEntries.length;
 		const windowStart = boundTurnWindowStart(index.activeMessageEntries, total, turnCount, maxEntries);
 		const entries = index.activeMessageEntries.slice(windowStart);
-		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
+		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries, index);
 		// 窗口 = 条目切片：压缩插入点（绝对下标）必须换算成本窗口内下标，
 		// 否则压缩卡片会插进窗口内部靠前处/被挤到窗口末尾（readLoadWindow 是 Web 整量读入口）。
 		const finalRaw = this.host.cards.insertCompactionSummaryRaw(index, rawMessages, windowStart);
@@ -461,12 +462,12 @@ export class SessionDisplayPaging {
 		const index = await this.host.getDisplayIndex(sessionPath);
 		const total = index.activeMessageEntries.length;
 		if (options?.entryOnly) {
-			const empty = { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+			const empty = { messages: [], total, nextBefore: null, indexVersion: historyVersion(index), ...index.metadata };
 			const position = beforeEntryId ? index.activeMessagePositionById.get(beforeEntryId) : undefined;
 			const entry = position === undefined ? undefined : index.activeMessageEntries[position];
 			if (entry?.role !== "toolResult" || entry.id !== beforeEntryId || position === undefined) return empty;
 			if (index.contextEdits.excludedEntryIds.includes(entry.id)) return empty;
-			const raw = await this.host.readSessionMessages(index.hostPath, [entry]);
+			const raw = await this.host.readSessionMessages(index.hostPath, [entry], index);
 			const latest = await this.host.getDisplayIndex(sessionPath);
 			if (latest.activeMessageEntries[position] !== entry || latest.contextEdits !== index.contextEdits) return empty;
 			const messages = this.host.convertMessages(agentId, raw, roleMessageEntryIds([entry]));
@@ -476,13 +477,13 @@ export class SessionDisplayPaging {
 		// 解析为该 entry 在活跃分支的绝对下标（运行时窗口与 JSONL 是两个下标空间，
 		// entryId 是唯一的对齐锚点）。失效的身份不能回退到旧分支的数字下标，也不表示读尽。
 		const targetPosition = beforeEntryId ? this.resolveMessageBoundary(index, beforeEntryId, false) : undefined;
-		const lost = { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, anchorLost: true, ...index.metadata };
+		const lost = { messages: [], total, nextBefore: null, indexVersion: historyVersion(index), anchorLost: true, ...index.metadata };
 		if (beforeEntryId && !options?.afterEntryId && targetPosition === undefined) return lost;
 		const boundedTurnCount = Number.isFinite(turnCount) ? Math.min(Math.max(1, Math.floor(turnCount)), this.host.maxTurnPageSize) : this.host.defaultTurnPageSize;
 		if (options?.afterEntryId) {
 			const start = this.resolveMessageBoundary(index, options.afterEntryId, true);
 			if (start === undefined) return lost;
-			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: historyVersion(index), ...index.metadata };
 			const rendererTypes = options.entryRendererTypes ?? [];
 			if (options.deferPlainToolBodies || options.deferAssistantBodies) return this.readRange(index, agentId, start, this.forwardPageEnd(index, start, boundedTurnCount), rendererTypes, options);
 			const read = this.getForwardPage(sessionPath, index, agentId, start, boundedTurnCount, rendererTypes);
@@ -513,7 +514,7 @@ export class SessionDisplayPaging {
 		const boundedBefore = beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById);
 		// 锚点解析失败且没有数值游标：明确回「没有更早历史」，不能静默回退到尾部（#474）。
 		if (boundedBefore === null) {
-			return { messages: [], total, nextBefore: null, nextBeforeEntryId: undefined, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+			return { messages: [], total, nextBefore: null, nextBeforeEntryId: undefined, indexVersion: historyVersion(index), ...index.metadata };
 		}
 
 		// 预取命中：直接返回缓存页（键 = 文件版本 + 游标 + 页大小，版本变化即失效）。
@@ -552,7 +553,7 @@ export class SessionDisplayPaging {
 	private buildPrefetchKey(sessionPath: string, index: SessionDisplayIndex, before: number, turnCount: number, entryRendererTypes: readonly string[]): string | undefined {
 		if (!index.hostPath) return undefined;
 		// 注册集合参与键：用户改扩展配置后（类型集合变化），旧缓存页的扩展输出卡口径随之失效。
-		return `${sessionPath}|${index.mtimeMs}:${index.size}|${before}|${turnCount}|${entryRendererTypes.join(",")}`;
+		return `${sessionPath}|${historyVersion(index)}|${before}|${turnCount}|${entryRendererTypes.join(",")}`;
 	}
 
 	/**

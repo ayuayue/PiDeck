@@ -50,3 +50,19 @@ test("invalid persisted meta timestamps do not poison local identity capture", (
 		assert.equal(cache.get("local", message.id).timestamp, message.timestamp);
 	}
 });
+
+test("interleaved user events correct their own original rows", () => {
+	const { bindUserEvent } = loadTsCommonJs("src/main/pi/remoteMessageTimestamp.ts");
+	const owner = {},
+		a = live("one"),
+		b = { ...live("two"), text: "other" },
+		rows = [a, b];
+	bindUserEvent(owner, rows, "message_start", a, 11);
+	bindUserEvent(owner, rows, "message_start", b, 12);
+	bindUserEvent(owner, rows, "message_end", a, 21);
+	bindUserEvent(owner, rows, "message_end", b, 22);
+	assert.deepEqual(
+		rows.map((r) => r.meta.persistedTimestamp),
+		[21, 22],
+	);
+});
