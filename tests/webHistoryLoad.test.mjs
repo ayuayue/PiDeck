@@ -293,3 +293,80 @@ test("an explicit SSE entry survives projection, resets, and cannot authorize an
 	merger.applyFrame({ type: "start", messageId: "next" });
 	assert.equal(merger.applyFrame({ type: "text-delta", delta: "same" }).message.metadata.entryId, undefined);
 });
+
+test("a tool turn settles across real projected rows and never consumes the next turn", () => {
+	const { chatMessagesToUiMessages } = loadTsCommonJs("src/renderer/src/web/webApi.ts");
+	const { ExternalReplyMerger } = loadTsCommonJs("src/renderer/src/web/webExternalStream.ts");
+	const merger = new ExternalReplyMerger();
+	for (const frame of [
+		{ type: "start", messageId: "live" },
+		{ type: "text-delta", delta: "before" },
+		{ type: "tool-input-available", toolName: "read", toolCallId: "call_1", input: {} },
+		{ type: "tool-output-available", toolCallId: "call_1", output: 1 },
+	])
+		merger.applyFrame(frame);
+	const live = merger.applyFrame({ type: "text-delta", delta: "after" }).message;
+	const messages = [
+		["user", "question"],
+		["assistant", "before"],
+		["tool", "result"],
+		["assistant", "after"],
+		["user", "next"],
+		["assistant", "after"],
+	].map(([role, text], i) => ({ role, text, id: "row" + i, meta: { entryId: "e" + i, ...(role === "tool" ? { toolCallId: "call_1", toolName: "read", result: 1 } : {}) } }));
+	const rows = chatMessagesToUiMessages(messages);
+	assert.equal(historyContainsReply(rows, live, "row0"), true);
+	assert.equal(rows[2].parts[0].toolCallId, "call_1");
+	assert.deepEqual([...withExternalReply(rows, live, "row0")], [...rows]);
+	for (const n of [2, 3]) {
+		const partial = rows.slice(0, n);
+		assert.equal(historyContainsReply(partial, live, "row0"), false);
+		const parts = withExternalReply(partial, live, "row0")
+			.slice(1)
+			.flatMap((row) => row.parts);
+		assert.equal(parts.filter((p) => p.toolCallId).length, 1);
+		assert.equal(
+			parts
+				.filter((p) => p.type === "text")
+				.map((p) => p.text)
+				.join(""),
+			"beforeafter",
+		);
+	}
+	assert.equal(historyContainsReply([...rows.slice(0, 3), ...rows.slice(4)], live, "row0"), false);
+});
+
+test("parallel tool order, pending output, missing IDs and later turns remain distinct", () => {
+	const { chatMessagesToUiMessages } = loadTsCommonJs("src/renderer/src/web/webApi.ts");
+	const { ExternalReplyMerger } = loadTsCommonJs("src/renderer/src/web/webExternalStream.ts");
+	const tool = (toolCallId) => ({ role: "tool", id: "row-" + toolCallId, text: "ok", meta: { toolCallId, toolName: "read", result: 1 } });
+	const text = (id, value) => ({ id, role: "assistant", text: value });
+	for (const reverse of [true, false])
+		for (const prose of [false, true]) {
+			const merger = new ExternalReplyMerger();
+			merger.applyFrame({ type: "start", messageId: "sse" });
+			if (prose) merger.applyFrame({ type: "text-delta", delta: "first  " });
+			for (const id of ["one", "two"]) merger.applyFrame({ type: "tool-input-available", toolCallId: id, toolName: "read" });
+			for (const id of ["two", "one"]) merger.applyFrame({ type: "tool-output-available", toolCallId: id, output: 1 });
+			if (prose) merger.applyFrame({ type: "text-delta", delta: " second" });
+			const live = merger.finish().message;
+			const cards = [tool("one"), tool("two")];
+			if (reverse) cards.reverse();
+			const rows = chatMessagesToUiMessages(prose ? [text("a", "first"), ...cards, text("b", "second")] : cards);
+			assert.equal(historyContainsReply(rows, live), true);
+			assert.equal(withExternalReply(rows, live), rows);
+			const partial = rows.slice(0, prose ? 2 : 1);
+			assert.equal(historyContainsReply(partial, live), false);
+			const merged = withExternalReply(partial, live);
+			assert.deepEqual(
+				Array.from(merged)
+					.flatMap((m) => Array.from(m.parts, (p) => p.toolCallId))
+					.filter(Boolean)
+					.sort(),
+				["one", "two"],
+			);
+			assert.equal(historyContainsReply([...partial, user("next", "q"), ...rows.slice(partial.length)], live), false);
+		}
+	const [unknown] = chatMessagesToUiMessages([tool(undefined)]);
+	assert.equal(unknown.parts[0].toolCallId, "hist-row-undefined");
+});

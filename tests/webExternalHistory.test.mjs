@@ -383,3 +383,22 @@ test("deleting after an exit animation must still address the same session and e
 		assert.deepEqual(writes, scenario === "unchanged" ? ["local", "remote"] : [], scenario);
 	}
 });
+
+for (const outcome of ["error", "abort", "finish"])
+	test("external settle exhaustion: " + outcome, async (context) => {
+		context.mock.timers.enable({ apis: ["setTimeout"] });
+		const app = await mount(context);
+		app.start();
+		app.stream.emit({ type: outcome, errorText: "interrupted" });
+		const overlay = [...ids(old), "live"];
+		assert.deepEqual(await app.render(), overlay);
+		for (const delay of [300, 600, 1200]) {
+			context.mock.timers.tick(delay);
+			assert.deepEqual(await app.render(), overlay);
+		}
+		context.mock.timers.tick(2400);
+		assert.deepEqual(await app.render(), outcome === "finish" ? overlay : ids(old));
+		app.start("new", "successor", 9);
+		context.mock.timers.tick(5000);
+		assert.deepEqual(await app.render(), [...ids(old), "successor"]);
+	});

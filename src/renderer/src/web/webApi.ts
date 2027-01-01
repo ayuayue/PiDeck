@@ -307,7 +307,7 @@ export function chatMessagesToUiMessages(messages: ChatMessage[]): UIMessage[] {
 				// 与 WebTimeline:151 对 SSE part 的同型转换保持一致。
 				const toolPart = {
 					type: `tool-${toolName}` as `tool-${string}`,
-					toolCallId: `hist-${message.id}`,
+					toolCallId: typeof meta?.toolCallId === "string" && meta.toolCallId ? meta.toolCallId : "hist-" + message.id,
 					state: isError ? "output-error" : "output-available",
 					input,
 					output: meta?.result,

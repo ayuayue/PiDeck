@@ -184,7 +184,7 @@ export class ExternalReplyMerger {
 			return this.snapshot();
 		}
 
-		if (type === "error") {
+		if (type === "error" || type === "abort" || (type === "finish" && (frame.finishReason === "error" || frame.finishReason === "abort"))) {
 			this.errorText = typeof frame.errorText === "string" ? frame.errorText : "Agent 运行失败";
 			return this.finish();
 		}
@@ -278,24 +278,27 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 		let settled = false;
 		let revision = 0;
 		let retry: ReturnType<typeof setTimeout> | undefined;
-		const catchUp = async (request: number, attempt = 0) => {
+		const catchUp = async (request: number, attempt = 0, interrupted = false) => {
 			const live = lastReply.current;
-			const history = await onSettledRef.current(sessionId);
+			const history = await onSettledRef.current(sessionId).catch(() => undefined);
 			if (closed || revision !== request || lastReply.current !== live) return;
-			if (history && (!live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, boundary.current?.priorBoundary)))) {
+			// A successful refresh after an explicit error/abort is authoritative
+			// once retries are spent. Silence or a failed read is not a deletion.
+			const exhausted = attempt >= 4;
+			if (history && ((interrupted && exhausted) || !live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, boundary.current?.priorBoundary)))) {
 				lastReply.current = null;
 				setReply(null);
-			} else if (attempt < 4) {
-				retry = setTimeout(() => void catchUp(request, attempt + 1), 300 * 2 ** attempt);
+			} else if (!exhausted) {
+				retry = setTimeout(() => void catchUp(request, attempt + 1, interrupted), 300 * 2 ** attempt);
 			}
 		};
 		const settle = () => {
 			if (closed || settled) return;
 			settled = true;
-			merger.finish();
+			const snapshot = merger.finish();
 			setReply((current) => (current ? { ...current, streaming: false } : null));
 			clearTimeout(retry);
-			void catchUp(++revision);
+			void catchUp(++revision, 0, snapshot?.errorText != null);
 		};
 		settleRef.current = settle;
 		invalidateRef.current = () => {

@@ -89,7 +89,8 @@ const NS_LIST_SHA256 = "1b8de9e7e9ac0c6d041807a15938938ee3bf3a608228fbec3cb4e19f
 // 2026-12-24 browser.annotation 新增 inspect / setPins / scrollAt / capture（内置浏览器批注，命名空间数不变）。
 // 2026-12-27 技能沉淀项目级覆盖：projects 新增 setSkillSedimentAuto（项目三态覆盖），命名空间数与数量锚点不变。
 // 2026-12-28 自动任务重构：automation 新增 markRunsRead / generateDraft / rewritePrompt，命名空间数与数量锚点不变。
-const FULL_METHODS_SHA256 = "3c1dbd65aaa498bed8f12cef76ba1ac44b1134cfbf02ab0e0dc77ce5920a968d";
+const FULL_METHODS_SHA256 = "a7a918b362305a4ece9cf81ed36b4b27c76295a3808174ec738b4cbfad5f30d6";
+const BEFORE_TIMELINE_SHA256 = "3c1dbd65aaa498bed8f12cef76ba1ac44b1134cfbf02ab0e0dc77ce5920a968d";
 const NAMESPACE_COUNT = 88;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -134,7 +135,9 @@ const namespaces = sortedKeys(api);
 const priorNamespaces = namespaces.filter((ns) => ns !== "doubaoworkSessions" && ns !== "skillSediment");
 const priorAllNamespaces = namespaces.filter((ns) => ns !== "skillSediment");
 const annotationMethods = ["browser.annotation", "sessions.treeRewindRuntimeSession"];
+const timelineMethod = "sessions.readTimelineNode";
 const postDevMethods = [
+	timelineMethod,
 	"sessions.forkIndependentRuntimeSession",
 	"pi.onRuntimeInstallProgress",
 	"customThemes.listIconThemePacks",
@@ -169,6 +172,8 @@ test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => 
 	assert.equal(typeof api.automation.generateDraft, "function");
 	assert.equal(typeof api.automation.rewritePrompt, "function");
 	assert.equal(sha256(methodLines.join(";")), FULL_METHODS_SHA256, "方法清单摘要漂移：任一命名空间的方法暴露面发生变化（A10 红线）");
+	assert.equal(typeof api.sessions.readTimelineNode, "function");
+	assert.equal(sha256(snapshotLines(namespaces, [timelineMethod]).join(";")), BEFORE_TIMELINE_SHA256);
 	assert.equal(typeof api.sessions.touchUiRequest, "function");
 	assert.equal(typeof api.browser?.annotation?.inspect, "function");
 	assert.equal(typeof api.browser?.annotation?.setPins, "function");
@@ -178,7 +183,7 @@ test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => 
 	for (const method of ["status", "list", "trigger", "materialize", "approve", "dismiss", "deleteProposal", "unmuteAll", "cancel", "resetCooldown", "listManaged", "archive", "restore", "proposeFromMemory", "onChanged"]) {
 		assert.equal(typeof api.skillSediment[method], "function", `skillSediment.${method}`);
 	}
-	assert.equal(sha256(snapshotLines(namespaces, ["skillSediment.deleteProposal", "skillSediment.unmuteAll"]).join(";")), "1dffb5a178451c6acfc9c70f1829aaedd97726c98afc907f4cdfffd0d9727c7e");
+	assert.equal(sha256(snapshotLines(namespaces, [timelineMethod, "skillSediment.deleteProposal", "skillSediment.unmuteAll"]).join(";")), "1dffb5a178451c6acfc9c70f1829aaedd97726c98afc907f4cdfffd0d9727c7e");
 	const touch = "sessions.touchUiRequest";
 	assert.equal(sha256(snapshotLines(priorAllNamespaces, [...annotationMethods.slice(1), ...postDevMethods]).join(";")), "30a4d5483c771da97f1fbdae4cafd2e38a52247d931470d6eab37689d250d8b3", "仅剔除 skillSediment、treeRewind 与并行分叉/安装进度后必须回到上一快照");
 	assert.equal(sha256(snapshotLines(priorAllNamespaces, [touch, ...annotationMethods, ...postDevMethods]).join(";")), "20da39c2804b34e31af6a04e6e5a013933c3c534fc409caf4aeab6b8604e09f2", "仅剔除 touch 后必须回到 dev 暴露面");
@@ -210,8 +215,8 @@ test("F8-2 逐批剔除新增方法后恢复 dev、#748 与历史快照", () => 
 	checkBaseline([...mobile, "acp.fetchToolUsage"], "919a40a6e389c3881073153758523d8e89a6762156e9863141c5fe3795fa4ba8", "f7e3f67023d4b640dfef2e572b1310940fa0634615f44cda1c664de0f6e175bf");
 });
 
-test("F8-3 数量锚点：sessions 126 / config 56 / git 71 / app 34", () => {
-	assert.equal(Object.keys(api.sessions).length, 126, "sessions 方法数漂移");
+test("F8-3 数量锚点：sessions 127 / config 56 / git 71 / app 34", () => {
+	assert.equal(Object.keys(api.sessions).length, 127, "sessions 方法数漂移");
 	assert.equal(Object.keys(api.config).length, 56, "config 方法数漂移");
 	assert.equal(Object.keys(api.git).length, 71, "git 方法数漂移");
 	assert.equal(Object.keys(api.app).length, 34, "app 方法数漂移");

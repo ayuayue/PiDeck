@@ -75,6 +75,73 @@ function replyTime(row: UIMessage) {
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+// Disk pages store separate assistant and tool rows. The stream bundles
+// their parts. Compare only a contiguous assistant run anchored by a real
+// call ID and leave all stored rows addressable during partial catch-up.
+function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number, prior: number, tools: Map<string, ReplyPart>) {
+	let start = index,
+		end = index + 1;
+	while (start > prior + 1 && messages[start - 1].role === "assistant") start--;
+	while (end < messages.length && messages[end].role === "assistant") end++;
+	if (end - start < 2) return;
+	const rows = messages.slice(start, end);
+	const stored = new Map<string, ReplyPart>();
+	for (const row of rows)
+		for (const [id, part] of replyTools(row)) {
+			if (tools.has(id)) stored.set(id, part);
+		}
+	if (!stored.size) return;
+	// Trim at the same part boundaries on both sides. A tool call
+	// separates text chunks even when the producer leaves trailing spaces.
+	const normalize = (row: UIMessage) => row.parts.flatMap((part) => (part.type === "text" ? [part.text.trim()] : [])).join("");
+	const text = normalize(live);
+	const disk = rows.map(normalize).join("");
+	const complete = disk.startsWith(text) && toolsCovered(tools, stored);
+	if (complete) return { complete, projected: messages };
+	// During persistence keep the original entries (including empty ones)
+	// and append only the part of the stream that has not been recorded.
+	let remaining = text.startsWith(disk) ? disk.length : disk.startsWith(text) ? text.length : 0;
+	const parts: ReplyPart[] = [];
+	const reasoning = rows.flatMap((row) => row.parts.filter((p) => p.type === "reasoning").map((p) => p.text)).join("");
+	let thought = 0;
+	for (const part of live.parts) {
+		const key = toolKey(part);
+		if (key && stored.has(key)) continue;
+		if (part.type === "reasoning" && reasoning.startsWith(part.text, thought)) {
+			thought += part.text.length;
+			continue;
+		}
+		if (part.type === "text" && remaining) {
+			const content = part.text.trim();
+			const suffix = remaining < content.length ? part.text.slice(part.text.length - part.text.trimStart().length + remaining) : "";
+			remaining = Math.max(0, remaining - content.length);
+			if (suffix) parts.push({ ...part, text: suffix });
+		} else parts.push(part);
+	}
+	const projected = messages.slice();
+	for (let i = start; i < end; i++) {
+		const row = messages[i];
+		const upgraded = row.parts.map((part) => {
+			const key = toolKey(part);
+			const next = key && tools.get(key);
+			return next && toolResult(next) && !toolResult(part) ? next : part;
+		});
+		if (upgraded.some((part, n) => part !== row.parts[n])) projected[i] = { ...row, parts: upgraded };
+	}
+	if (parts.length) {
+		const tail = projected[end - 1];
+		projected[end - 1] = { ...tail, parts: [...tail.parts, ...parts] };
+	}
+	return { complete, projected };
+}
+
+function toolsCovered(tools: Map<string, ReplyPart>, diskTools: Map<string, ReplyPart>) {
+	return [...tools].every(([id, part]) => {
+		const disk = diskTools.get(id);
+		return disk && (!toolResult(part) || toolResult(part) === toolResult(disk));
+	});
+}
+
 // An evicted subscription boundary invalidates text-only fallback. Exact IDs
 // still identify a replay, even when the cached frame was the boundary.
 function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: string | { key: string }) {
@@ -115,15 +182,14 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 		if (index < 0) index = timed === -1 ? fallback : timed;
 	}
 	if (index < 0) return;
+	if (tools.size) {
+		const turn = projectedToolTurn(messages, live, index, prior, tools);
+		if (turn) return turn;
+	}
 	const row = messages[index];
 	const stored = replyText(row);
 	const diskTools = replyTools(row);
-	const complete =
-		stored.startsWith(text) &&
-		[...tools].every(([id, part]) => {
-			const disk = diskTools.get(id);
-			return disk && (!toolResult(part) || toolResult(part) === toolResult(disk));
-		});
+	const complete = stored.startsWith(text) && toolsCovered(tools, diskTools);
 	const longer = stored.length > text.length && stored.startsWith(text);
 	return { index, complete, longer, tools, diskTools };
 }
@@ -136,6 +202,7 @@ export function withExternalReply(messages: UIMessage[], live: UIMessage | null,
 	if (!live?.parts.length) return messages;
 	const match = externalReplyMatch(messages, live, boundary);
 	if (!match) return [...messages, live];
+	if ("projected" in match) return match.projected;
 	if (match.longer && match.complete) return messages;
 	// Only empty placeholders are expendable. Separate tool output, system
 	// records and later turns survive even if the stream arrives late.
