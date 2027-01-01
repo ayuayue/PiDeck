@@ -4428,7 +4428,10 @@ export class AgentManager {
 		this.setAgentTurnActive(agentId, false);
 		runtime.tab.status = "idle";
 		this.finalizeThinkingIntoMessage(agentId);
-		this.flushMessageEmit(agentId);
+		// A slow compaction read owns the next full snapshot. The idle timer
+		// may still flush real changes, but must not replay an unchanged old window.
+		if (!this.historyLoader.isReloadingAfterCompaction(agentId) || this.messageEmit.hasPendingChanges(agentId)) this.flushMessageEmit(agentId);
+		else this.emitStreamingStatePatch(agentId);
 		// 兜底确认空闲同样视为一轮结束：重算尾部 9 轮窗口并裁剪运行期缓存。
 		this.trimRuntimeCache(agentId);
 		this.liveStream.finishThinkingChannel(agentId);

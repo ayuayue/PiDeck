@@ -61,6 +61,10 @@ interface HistoryRead {
 export class RuntimeHistoryLoader {
 	/** 压缩成功后的在途重载集合（单飞锁），语义见 reloadMessagesAfterCompaction 注释。 */
 	private readonly compactionReloadInFlight = new Set<string>();
+
+	isReloadingAfterCompaction(agentId: string): boolean {
+		return this.compactionReloadInFlight.has(agentId);
+	}
 	// Keep the latest owner even if its read fails. An older result must not
 	// acquire authority again after a failed refresh.
 	private readonly latestLoad = new WeakMap<object, symbol>();

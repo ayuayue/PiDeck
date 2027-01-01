@@ -1218,6 +1218,47 @@ test("same-stamp rewrites invalidate runtime cache and both page directions", as
 	}
 });
 
+test("idle confirmation during compaction does not republish the previous window or swallow pending updates", async () => {
+	const { manager, directory } = await createHarness();
+	const id = "agent-1";
+	const gate = Promise.withResolvers();
+	try {
+		const runtime = manager.agents.get(id);
+		runtime.process.isRunning = () => true;
+		await manager.loadMessages(id, true);
+		const frames = [];
+		manager.onOutput((channel, payload) => {
+			if (channel === "agents:message" && payload.messages) frames.push(payload);
+		});
+		const loader = manager.historyLoader;
+		const load = loader.loadMessages.bind(loader);
+		loader.loadMessages = async (...args) => {
+			await gate.promise;
+			return load(...args);
+		};
+		loader.reloadMessagesAfterCompaction(id);
+		runtime.tab.status = "running";
+		await manager.markIdleIfPiReportsNoWork(id);
+		assert.equal(runtime.tab.status, "idle");
+		assert.equal(frames.length, 0);
+		runtime.tab.status = "running";
+		const rows = manager.messages.get(id);
+		rows.at(-1).text = "pending edit";
+		manager.messageEmit.markDirtyFrom(id, rows.length - 1);
+		await manager.markIdleIfPiReportsNoWork(id);
+		assert.equal(frames.at(-1).messages.at(-1).text, "pending edit");
+		gate.resolve();
+		for (let j = 0; j < 400 && loader.compactionReloadInFlight.has(id); j++) await new Promise((resolve) => setTimeout(resolve, 5));
+		assert.ok(!loader.compactionReloadInFlight.has(id));
+		assert.equal(frames.at(-1).upsertFrom, undefined);
+		assert.equal(frames.at(-1).messages.at(-1).meta.entryId, "e12");
+	} finally {
+		gate.resolve();
+		for (let j = 0; j < 400 && manager.historyLoader.compactionReloadInFlight.has(id); j++) await new Promise((resolve) => setTimeout(resolve, 5));
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("deferred tenth prompt restores the nine-turn window with a full snapshot", async () => {
 	const { manager, sessionPath, directory } = await createHarness();
 	const id = "agent-1";
