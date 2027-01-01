@@ -1639,6 +1639,9 @@ const api: PideckApi = {
     const models = tool.presetId === "claude-agent" ? [
       { provider: tool.name, name: "Claude Sonnet 4.6", id: "claude-sonnet-4-6" },
       { provider: tool.name, name: "Claude Opus 4.6", id: "claude-opus-4-6" },
+      ...Array.from({ length: 100 }, (_, i) => ({
+        provider: tool.name, name: `Claude Sonnet 4.6 · remote-magpie › workspace-${i + 1}`, id: `remote-sonnet-${i + 1}`,
+      })),
     ] : [];
     tool.sessionPreview = { revision, defaultModelId: models[0]?.id, models, configOptions: [] };
     return tool.sessionPreview;

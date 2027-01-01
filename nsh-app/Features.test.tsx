@@ -74,7 +74,7 @@ test("自动发现的 ACP 工具首次保存后仍在原位，不改变手动工
   expect(refreshed[2]).toBe(gemini);
 });
 
-test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", async () => {
+async function openClaudeToolSettings() {
   const app = await open("./ui/ShellPreview.tsx", { width: 1280, height: 820, platform: "windows", colorScheme: "light" });
   await app.waitUntil(() => app.texts().includes("Alpha"));
   await app.keyboard.press("mod+,");
@@ -88,6 +88,36 @@ test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", a
   expect(app.texts()).toContain("已添加 Claude Agent");
   await app.press("已添加的 ACP 工具");
   await app.waitUntil(() => app.texts().includes("Claude Agent"));
+  return app;
+}
+
+test("ACP 大模型目录默认收起，可搜索选择并恢复工具默认", async () => {
+  const app = await openClaudeToolSettings();
+  await app.press("label:刷新模型");
+  await app.waitUntil(() => app.shows("模型目录已刷新"));
+  expect(app.texts()).toContain("跟随工具默认");
+  expect(app.texts()).not.toContain("Claude Opus 4.6");
+  const picker = "label:选择 Claude Agent 的默认模型";
+  await app.press(picker);
+  await app.type("label:搜索默认模型", "REMOTE-SONNET-100");
+  await app.waitUntil(() => app.shows("label:设默认模型 remote-sonnet-100"));
+  await app.press("label:设默认模型 remote-sonnet-100");
+  await app.waitUntil(() => app.shows("默认模型已更新"));
+  expect(app.shows("label:搜索默认模型")).toBe(false);
+  expect(app.texts()).toContain("Claude Sonnet 4.6 · remote-magpie › workspace-100");
+  await app.press(picker);
+  await app.type("label:搜索默认模型", "no-such-model");
+  await app.waitUntil(() => app.shows("没有匹配的模型"));
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:搜索默认模型"));
+  await app.press(picker);
+  await app.press("label:跟随工具默认");
+  await app.waitUntil(() => app.shows("已设为跟随工具默认"));
+  expect(app.texts()).toContain("跟随工具默认");
+});
+
+test("ACP 审批列表切换后即时回显，编辑和重新进入不回退", async () => {
+  const app = await openClaudeToolSettings();
   await app.waitUntil(() => app.shows("id:acp-permission-bypass-selected"));
   expect(app.texts()).toContain("默认工具");
   await app.press("label:权限 默认");

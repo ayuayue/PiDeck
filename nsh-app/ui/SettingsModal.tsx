@@ -1,7 +1,7 @@
 import { tr, LANGUAGE_OPTIONS, normalizeLanguage } from './i18n';
 import { dialogAnimation, tabTransition } from "./plugins/motion";
 import { computed, effect, Image, List, platform, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Dialog, Input, Progress, Tab, Tabs } from "nsh/base";
+import { Dialog, Input, Popover, Progress, Tab, Tabs } from "nsh/base";
 import { Toggle } from "./SettingsToggle";
 import { ComputerSettings } from "./ComputerUse";
 import { Application, FileDialog } from "nsh/desktop";
@@ -167,6 +167,89 @@ function SectionTitle(props: { p: Palette; title: string; desc?: string; right?:
       </View>
       {props.right ?? null}
     </View>
+  );
+}
+
+function AcpModelPicker(props: { p: Palette; tool: AcpToolInfo; disabled: boolean; onChange: (id: string) => void }) {
+  const { p } = props;
+  const open = signal(false);
+  const search = signal("");
+  const width = CONTROL.md * 12;
+  const models = () => props.tool.sessionPreview?.models ?? [];
+  const selected = () => props.tool.defaultModelId || "";
+  const follow = () => tr("跟随工具默认");
+  const title = computed(() => selected() ? models().find(m => m.id === selected())?.name || selected() : follow());
+  const options = computed(() => {
+    const query = search().trim().toLowerCase();
+    if (!query) return [{ id: "", name: follow(), provider: "" }, ...models()];
+    return models().filter(m => `${m.name} ${m.id} ${m.provider} ${m.providerName ?? ""}`.toLowerCase().includes(query));
+  });
+  const row = { flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.sm } as const;
+  const text = { flex: 1, minWidth: 0, fontSize: TYPE.caption, color: p.charcoal, numberOfLines: 1, textOverflow: "ellipsis" } as const;
+
+  function setOpen(next: boolean) {
+    if (next && props.disabled) return;
+    open.set(next);
+    if (!next) search.set("");
+  }
+
+  function choose(id: string) {
+    if (props.disabled) return;
+    setOpen(false);
+    if (id !== selected()) props.onChange(id);
+  }
+
+  return (
+    <Popover open={open()} placement="bottom" align="start" offset={SPACE.xs} margin={SPACE.md}
+      closeOnEscape closeOnPressOutside onOpenChange={({ open }) => setOpen(open)}
+      popupStyle={{ width, backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairlineStrong,
+        borderRadius: RADIUS.panel, boxShadow: p.shadowPopover, overflow: "hidden" }}
+      trigger={
+        <View role="button" accessible focusable accessibilityLabel={tr("选择 %{name} 的默认模型", { name: props.tool.name })}
+          tooltip={tip(p, [title(), selected()].filter(Boolean).join("\n"))}
+          style={{ ...row, width, height: CONTROL.sm, borderRadius: RADIUS.control, borderWidth: 1,
+            borderColor: open() ? p.accentBorder : p.hairlineStrong, backgroundColor: open() ? p.accentSoft : p.canvas,
+            opacity: props.disabled ? 0.45 : 1 }} hoverStyle={{ borderColor: p.hairlineBold }}>
+          <Text style={text}>{title()}</Text>
+          <Icon icon={ChevronDown} size={TYPE.caption} style={{ color: p.graphite }} />
+        </View>
+      }>
+      <If when={open()}>
+        {() => (
+          <View>
+            <View style={{ ...row, height: CONTROL.lg, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
+              <Icon icon={Search} size={TYPE.control} style={{ color: p.graphite }} />
+              <Input autoFocus accessibilityLabel={tr("搜索默认模型")} placeholder={tr("搜索模型或供应商…")}
+                value={search()} onChange={({ value }) => search.set(value)}
+                onSubmit={() => { if (search().trim() && options().length === 1) choose(options()[0].id); }}
+                style={{ flex: 1, height: CONTROL.sm, fontSize: TYPE.caption, color: p.inkStrong, placeholderColor: p.graphite, backgroundColor: "transparent" }} />
+            </View>
+            <Scroll style={{ maxHeight: CONTROL.md * 7 }}>
+              <View style={{ padding: SPACE.xs }}>
+                <If when={!options().length}>
+                  <Text style={{ padding: SPACE.md, fontSize: TYPE.caption, color: p.graphite }}>{tr("没有匹配的模型")}</Text>
+                </If>
+                <List viewport="parent" estimatedItemSize={CONTROL.md} each={options()} keyExtractor={m => `${m.provider}:${m.id}`}>
+                  {(item) => {
+                    const active = () => item().id === selected();
+                    return (
+                      <View role="button" accessible focusable onPress={() => choose(item().id)}
+                        accessibilityLabel={item().id ? tr("设默认模型 %{model}", { model: item().id }) : follow()}
+                        tooltip={tip(p, [item().name, item().id].filter(Boolean).join("\n"))}
+                        style={{ ...row, height: CONTROL.md, borderRadius: RADIUS.control, backgroundColor: active() ? p.accentSoft : "transparent" }}
+                        hoverStyle={{ backgroundColor: p.ashHover }}>
+                        <Text style={text}>{item().name || item().id}</Text>
+                        <If when={active()}><Icon icon={Check} size={TYPE.body} style={{ color: p.ink }} /></If>
+                      </View>
+                    );
+                  }}
+                </List>
+              </View>
+            </Scroll>
+          </View>
+        )}
+      </If>
+    </Popover>
   );
 }
 
@@ -2321,41 +2404,22 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                   </Text>
                                 </View>
 
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexWrap: "wrap" }}>
-                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("默认模型")}</Text>
-                                  <View
-                                    role="button"
-                                    focusable
-                                    accessible
-                                    accessibilityLabel={tr("跟随工具默认")}
-                                    onPress={() => void act(`model-${tool().id}`, () => api.acpUpdateTool(tool().id, { defaultModelId: "" }), tr("已设为跟随工具默认"))}
-                                    style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, borderWidth: 1, borderColor: !tool().defaultModelId ? p.accentBorder : p.hairlineStrong, backgroundColor: !tool().defaultModelId ? p.accentSoft : p.paper }}
-                                  >
-                                    <Text style={{ fontSize: 11, lineHeight: 14, color: !tool().defaultModelId ? p.ink : p.graphite }}>{tr("跟随工具默认")}</Text>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                                  <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr("默认模型")}</Text>
+                                  <AcpModelPicker p={p} tool={tool()} disabled={!!busy()}
+                                    onChange={(defaultModelId) => void act(`model-${tool().id}`, () => api.acpUpdateTool(tool().id, { defaultModelId }),
+                                      defaultModelId ? tr("默认模型已更新") : tr("已设为跟随工具默认"))} />
+                                  <View style={{ flex: 1, minWidth: 0 }}>
+                                    <If when={!tool().sessionPreview?.models?.length}>
+                                      <Text style={{ fontSize: TYPE.micro, color: p.graphite, numberOfLines: 1 }}>{tr("模型目录尚未获取")}</Text>
+                                    </If>
                                   </View>
-                                  <Each of={tool().sessionPreview?.models ?? []} key={(model) => `${model.provider}:${model.id}`}>
-                                    {(model) => (
-                                      <View
-                                        role="button"
-                                        focusable
-                                        accessible
-                                        accessibilityLabel={model().name}
-                                        onPress={() => void act(`model-${tool().id}`, () => api.acpUpdateTool(tool().id, { defaultModelId: model().id }), tr("默认模型已更新"))}
-                                        style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6, borderWidth: 1, borderColor: tool().defaultModelId === model().id ? p.accentBorder : p.hairlineStrong, backgroundColor: tool().defaultModelId === model().id ? p.accentSoft : p.paper }}
-                                      >
-                                        <Text style={{ fontSize: 11, lineHeight: 14, color: tool().defaultModelId === model().id ? p.ink : p.graphite }}>{model().name}</Text>
-                                      </View>
-                                    )}
-                                  </Each>
-                                  <If when={!tool().sessionPreview?.models?.length}>
-                                    <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>{tr("模型目录尚未获取")}</Text>
-                                  </If>
-                                  <View style={{ flex: 1 }} />
-                                  <Btn p={p} label="刷新模型" icon={RefreshCw} small disabled={!api.acpRefreshModels || busy() === `models-${tool().id}`} onPress={() => void act(`models-${tool().id}`, async () => { const preview = await api.acpRefreshModels?.(tool().id, tool().sessionPreview?.revision ?? ""); if (preview) await wb.reloadSettings(); }, "模型目录已刷新")} />
+                                  <Btn p={p} label="刷新模型" icon={RefreshCw} small disabled={!api.acpRefreshModels || !!busy()}
+                                    onPress={() => void act(`models-${tool().id}`, async () => { await api.acpRefreshModels?.(tool().id, tool().sessionPreview?.revision ?? ""); }, tr("模型目录已刷新"))} />
                                 </View>
 
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                                  <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("审批策略")}</Text>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                                  <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr("审批策略")}</Text>
                                   <PermissionChips p={p} presetId={tool().presetId} value={tool().permissionLevel} disabled={!!busy()} onChange={(value) => changePermission(tool(), value)} />
                                   <View style={{ flex: 1, minWidth: 0 }}>
                                     <If when={saved()}>
