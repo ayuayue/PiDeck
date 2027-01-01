@@ -179,7 +179,16 @@ pub(super) fn start(
 
 impl Driver {
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-    fn connect(mut process: Process, stopped: &dyn Fn() -> bool) -> Result<Self, String> {
+    fn connect(process: Process, stopped: &dyn Fn() -> bool) -> Result<Self, String> {
+        Self::connect_peer(process, stopped, (wire::SYSTEM, wire::VERSION))
+    }
+
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    fn connect_peer(
+        mut process: Process,
+        stopped: &dyn Fn() -> bool,
+        peer: (&'static str, &'static str),
+    ) -> Result<Self, String> {
         let mut input = process.0.stdin.take().ok_or(CLOSED)?;
         let mut output = process.0.stdout.take().ok_or(CLOSED)?;
         let (requests, rx) = mpsc::channel::<Vec<u8>>();
@@ -188,7 +197,7 @@ impl Driver {
         std::thread::Builder::new()
             .spawn(move || {
                 let mut id = 0u32;
-                let mut reply = wire::receive(&mut output, id);
+                let mut reply = wire::hello(&mut output, peer);
                 loop {
                     let fatal = reply.is_err();
                     if tx.send(reply).is_err() || fatal {
@@ -333,6 +342,15 @@ mod wire {
         }
     }
 
+    pub(super) fn hello(input: &mut impl Read, (system, version): (&str, &str)) -> Reply {
+        let (_, body) = message(input, 0)?;
+        let value: Value = serde_json::from_slice(&body).map_err(|_| invalid())?;
+        if value["protocol"] != 2 || value["system"] != system || value["version"] != version {
+            return Err(invalid());
+        }
+        Ok(Ok((value, None)))
+    }
+
     pub(super) fn receive(input: &mut impl Read, id: u32) -> Reply {
         let (mut kind, mut body) = message(input, id)?;
         let mut image = None;
@@ -351,14 +369,6 @@ mod wire {
             return Err(invalid());
         }
         match kind {
-            HELLO => {
-                if value["protocol"] != 2
-                    || value["system"] != SYSTEM
-                    || value["version"] != VERSION
-                {
-                    return Err(invalid());
-                }
-            }
             FAILURE if value["code"].is_string() && value["message"].is_string() => {
                 // Even the message may quote field values, app names or window titles.
                 let reason = match value["code"].as_str() {
@@ -721,8 +731,12 @@ mod tests {
         fn send<T: Send>() {}
         send::<Driver>();
         let mut hello = json!({"protocol":2,"version":wire::VERSION,"system":wire::SYSTEM});
-        let check =
-            |v: &Value| wire::receive(&mut frame(1, 0, v.to_string().as_bytes()).as_slice(), 0);
+        let check = |v: &Value| {
+            wire::hello(
+                &mut frame(1, 0, v.to_string().as_bytes()).as_slice(),
+                (wire::SYSTEM, wire::VERSION),
+            )
+        };
         assert_eq!(check(&hello).unwrap().unwrap(), (hello.clone(), None));
         hello["system"] = json!("other");
         assert!(check(&hello).is_err());
@@ -732,6 +746,61 @@ mod tests {
         hello["protocol"] = json!(2);
         hello["version"] = json!("driver-windows-v4");
         assert!(check(&hello).is_err());
+    }
+
+    // Windows: set PIDECK_CUA_TEST_WSL to the test distribution. No display or session bus.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    #[ignore = "requires Linux system Python (native or isolated WSL)"]
+    fn linux_embedded_protocol() {
+        use std::process::{Command, Stdio};
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut wsl = Command::new("wsl.exe");
+            wsl.arg("-d")
+                .arg(std::env::var_os("PIDECK_CUA_TEST_WSL").expect("test distribution"))
+                .args([
+                    "--cd",
+                    "/",
+                    "--exec",
+                    "/usr/bin/env",
+                    "-i",
+                    "/usr/bin/python3",
+                ]);
+            wsl
+        };
+        #[cfg(target_os = "linux")]
+        let mut cmd = {
+            let mut python = Command::new("/usr/bin/python3");
+            python.current_dir("/").env_clear();
+            python
+        };
+        // -S makes the missing PyGObject case deterministic even on a full desktop.
+        let child = cmd
+            .args([
+                "-S",
+                "-I",
+                "-B",
+                "-u",
+                "-c",
+                include_str!("cua_driver/linux.py"),
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut driver =
+            Driver::connect_peer(Process(child), &|| false, ("linux", "linux-atspi-v1")).unwrap();
+        let status = json!({"do":"status"});
+        let expected = json!({"ready":false,"locked":false,"reason":"dependencies"});
+        assert_eq!(driver.call(&status, &|| false).unwrap().0, expected);
+        let error = driver.call(&json!({"do":"apps"}), &|| false).unwrap_err();
+        assert!(error.contains("PyGObject"), "{error}");
+        // After a refusal the same connection still handles a multi-frame request.
+        let large = json!({"do":"status", "padding":"测试".repeat(12000)});
+        assert_eq!(driver.call(&large, &|| false).unwrap().0, expected);
+        assert_eq!(driver.call(&status, &|| true).unwrap_err(), STOPPED);
+        assert_eq!(driver.call(&status, &|| false).unwrap_err(), CLOSED);
     }
 
     #[test]
