@@ -14,7 +14,7 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 	for (const row of pending) if (!messages.includes(row) || isExcludedPrompt(row)) pending.delete(row);
 	if (phase === "message_start") {
 		const available = unclaimedCandidates(messages, event);
-		const candidate = claimPromptStart(available);
+		const candidate = claimPromptStart(available, typeof timestamp === "number" ? timestamp : undefined);
 		if (!candidate) {
 			if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
 			const reserved =

@@ -140,3 +140,57 @@ test("elimination between start and end corrects only the surviving request", ()
 	assert.equal(a.meta.persistedTimestamp, undefined);
 	assert.equal(b.meta.persistedTimestamp, 101);
 });
+
+for (const mode of ["same", "reverse", "tied", "steer overtakes", "unknown", "reload", "between", "between reverse"]) {
+	test("an unresolved earlier delivery reserves queue capacity across prefixes: " + mode, () => {
+		const {
+			bindUserEvent,
+			trackPromptHistory,
+			mergeHistoryWithPreservedMessages: merge,
+			stabilizeReloadedMessageIds: stable,
+		} = loadTsCommonJs("src/main/pi/remoteMessageTimestamp.ts", { rewriteSource: (s, p) => (p.endsWith("remoteMessageTimestamp.ts") ? s + '\nexport {trackPromptHistory,mergeHistoryWithPreservedMessages,stabilizeReloadedMessageIds} from "./historyMessages";' : s) });
+		const runtime = {},
+			a = live("A"),
+			b = live("B"),
+			c = live("C");
+		const overtakes = mode === "steer overtakes";
+		a.meta.streamingBehavior = b.meta.streamingBehavior = overtakes ? "followUp" : "steer";
+		c.meta.streamingBehavior = "steer";
+		let rows = [a, b];
+		const accept = rows.map((row) => trackPromptHistory(row));
+		const history = [0, 1, 2].map((i) => ({ ...persisted, id: "disk" + i, timestamp: a.timestamp + 100 + (mode === "tied" ? 0 : i), meta: { entryId: "e" + i } }));
+		const emit = (i) => {
+			for (const phase of ["message_start", "message_end"]) bindUserEvent(runtime, rows, phase, history[i], history[i].timestamp);
+		};
+		const snapshot = (n) => {
+			const page = history.slice(0, n);
+			const next = stable(rows, merge(page, rows, 1, page));
+			assert.equal(next.length, 3);
+			const third = next.find((r) => r.id === "C");
+			if (n === 1 || (!overtakes && n === 2)) {
+				assert.ok(third, "C must remain live");
+				assert.equal(third.meta.entryId, undefined);
+			} else if (!mode.startsWith("between") && mode !== "unknown") assert.equal(third?.meta.entryId, overtakes ? "e1" : "e2");
+			else assert.equal(third, undefined);
+			assert.equal(next[0].id, "disk0");
+			if (mode === "reload") rows = next;
+		};
+		emit(0);
+		if (mode.endsWith("reverse")) accept.reverse();
+		const between = mode.startsWith("between");
+		const receipt = mode === "unknown" ? {} : { disposition: "queued" };
+		accept[0](true, receipt);
+		if (!between) accept[1](true, receipt);
+		rows.push(c);
+		trackPromptHistory(c)(true, receipt);
+		if (between) accept[1](true, receipt);
+		snapshot(1);
+		emit(1);
+		snapshot(2);
+		emit(2);
+		if (mode !== "reload") snapshot(2);
+		snapshot(3);
+		assert.equal(c.meta.persistedTimestamp, between || mode === "unknown" ? undefined : history[overtakes ? 1 : 2].timestamp);
+		assert.deepEqual([a.meta.persistedTimestamp, b.meta.persistedTimestamp], [undefined, undefined]);
+	});
+}

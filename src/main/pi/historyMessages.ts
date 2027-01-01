@@ -35,7 +35,19 @@ export function reserveAmbiguousStart(rows: ChatMessage[], timestamp: number) {
 		ambiguousPromptRows.add(row);
 		earlyStarts.set(row, early);
 	}
+	// One event consumed one slot, even though its request ID is unknown.
+	// This representative is only used for counting and never supplies a UI ID.
+	reserveSlot(candidates, early);
 	return candidates;
+}
+
+function reserveSlot(group: Set<ChatMessage>, early: EarlyStart) {
+	for (const row of group) {
+		if (dequeueOrder.has(row)) continue;
+		dequeueOrder.set(row, early.order);
+		startTimes.set(row, early.start);
+		break;
+	}
 }
 
 function commitEarlyStart(row: ChatMessage, early: EarlyStart) {
@@ -49,6 +61,11 @@ function releaseCandidate(row: ChatMessage, early: EarlyStart) {
 	const group = early.candidates;
 	if (!group) return;
 	group.delete(row);
+	if (dequeueOrder.get(row) === early.order) {
+		dequeueOrder.delete(row);
+		startTimes.delete(row);
+		reserveSlot(group, early);
+	}
 	if (group.size !== 1) return;
 	const [survivor] = group;
 	ambiguousPromptRows.delete(survivor);
@@ -85,10 +102,46 @@ export function bufferPromptEnd(row: ChatMessage, timestamp: number) {
 
 // The event fixes the order among requests that existed at that instant.
 // A later steering request cannot overtake a follow-up that already started.
-export function claimPromptStart<T extends { message: ChatMessage }>(candidates: T[]): T | undefined {
+export function claimPromptStart<T extends { message: ChatMessage }>(candidates: T[], timestamp?: number): T | undefined {
+	// Unidentified requests still occupy queue slots. Only compare priorities
+	// when every possible survivor has the same confirmed queue kind.
+	const waiting = candidates.filter(({ message }) => ambiguousPromptRows.has(message) && promptHistory.get(message) === "pending" && !dequeueOrder.has(message));
+	if (waiting.length) {
+		const groups = new Set(waiting.map(({ message }) => earlyStarts.get(message)?.candidates));
+		const other = candidates.filter(({ message }) => !ambiguousPromptRows.has(message) && promptHistory.get(message) === "pending" && !dequeueOrder.has(message));
+		const known = [...groups].every((group) => {
+			if (!group) return false;
+			let first = Infinity,
+				last = -Infinity;
+			const kind = dispatch.get(group.values().next().value!)?.kind;
+			if (kind !== "steer" && kind !== "followUp") return false;
+			for (const row of group) {
+				const receipt = dispatch.get(row);
+				if (receipt?.kind !== kind) return false;
+				first = Math.min(first, receipt.order);
+				last = Math.max(last, receipt.order);
+			}
+			// If a peer's receipt falls inside the group, different survivors
+			// would place that peer on opposite sides of the next event.
+			return other.every(({ message }) => {
+				const receipt = dispatch.get(message);
+				return receipt && (receipt.kind !== kind || receipt.order < first || receipt.order > last);
+			});
+		});
+		if (!known) {
+			// Without comparable receipts even the later request cannot inherit an ID.
+			for (const { message } of other) ambiguousPromptRows.add(message);
+			if (typeof timestamp === "number" && Number.isFinite(timestamp)) {
+				const row = waiting[0].message;
+				dequeueOrder.set(row, ++nextDequeue);
+				startTimes.set(row, timestamp);
+			}
+			return;
+		}
+	}
 	const eligible = candidates.filter(({ message }) => {
 		const state = promptHistory.get(message);
-		return !state || (state === "pending" && acknowledged.has(message) && !ambiguousPromptRows.has(message) && !dequeueOrder.has(message));
+		return !state || (state === "pending" && acknowledged.has(message) && !dequeueOrder.has(message));
 	});
 	let winner = eligible.length === 1 ? eligible[0] : undefined;
 	if (!winner && eligible.every(({ message }) => promptHistory.has(message))) {
@@ -103,6 +156,10 @@ export function claimPromptStart<T extends { message: ChatMessage }>(candidates:
 		}
 	}
 	if (winner && promptHistory.has(winner.message)) dequeueOrder.set(winner.message, ++nextDequeue);
+	if (winner && ambiguousPromptRows.has(winner.message)) {
+		if (typeof timestamp === "number" && Number.isFinite(timestamp)) startTimes.set(winner.message, timestamp);
+		return;
+	}
 	return winner;
 }
 
@@ -287,15 +344,14 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 	observed.sort((a, b) => dequeueOrder.get(a)! - dequeueOrder.get(b)!);
 	const delivered = deliveredEntries(observed, sourceMessages, persisted);
 	if (delivered.size) {
-		const byEntry = new Map<string, string>();
-		for (const [row, entry] of delivered) byEntry.set(entry, row.id);
+		const byEntry = new Map<string, string | undefined>();
+		for (const [row, entry] of delivered) byEntry.set(entry, ambiguousPromptRows.has(row) ? undefined : row.id);
 		historyMessages.forEach((row, index) => {
 			const entry = persistedEntryId(row);
-			const id = entry && byEntry.get(entry);
-			if (id) {
-				claimed.set(index, id);
-				consumedHistory.add(index);
-			}
+			if (!entry || !byEntry.has(entry)) return;
+			const id = byEntry.get(entry);
+			if (id) claimed.set(index, id);
+			consumedHistory.add(index);
 		});
 	}
 	const claimOrder = observed.length || deferred.length ? [...observed, ...ordinary, ...deferred] : currentMessages;
