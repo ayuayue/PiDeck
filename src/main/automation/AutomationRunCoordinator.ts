@@ -87,7 +87,7 @@ export class AutomationRunCoordinator {
 	private readonly finalizing = new Set<string>();
 	// A failed capture remains inspectable until this same task runs again.
 	// Ownership is pinned to the exact runtime generation, never just a session.
-	private readonly retained = new Map<string, { runId: string; projectId: string; target: SessionRuntimeTarget; saved: boolean }>();
+	private readonly retained = new Map<string, { runId: string; projectId: string; target: SessionRuntimeTarget; saved: boolean; captured: boolean }>();
 	private draining = false;
 	/**
 	 * 已 dispose（应用退出路径）。置位后不再启动新 run、不再建会话、不再派发提示词、不再落库：
@@ -325,10 +325,17 @@ export class AutomationRunCoordinator {
 		}
 		const run = this.store.getRun(runId);
 		if (run && !isAutomationRunTerminal(run.status)) throw new Error("Automation session is busy");
-		if (!prior.saved && run && run.sessionId === target.sessionId && run.projectId === task.projectId && run.taskId === task.id) {
+		const state = await this.sessionRuntimeCoordinator.getRuntimeState(target);
+		if (this.disposed) return;
+		if (!state.ok || bindingKey(state.value.target) !== bindingKey(target) || state.value.value.isTurnActive || state.value.value.isExecutingTool) throw new Error("Automation session is busy");
+		if (!prior.saved) {
+			if (!run || run.sessionId !== target.sessionId || run.projectId !== task.projectId || run.taskId !== task.id) throw new Error("Automation transcript ownership unavailable");
 			const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
 			if (snapshot && bindingKey(snapshot.target) !== bindingKey(target)) throw new Error("Automation runtime changed");
+			// A failed write proves there was content. An empty retry cannot certify its recovery.
+			if (prior.captured && !snapshot?.value.length) throw new Error("Automation transcript unavailable for retry");
 			if (snapshot?.value.length) {
+				prior.captured = true;
 				await this.catalog.saveAutomationTurn(target.sessionId, runId, snapshot.value);
 				prior.saved = true;
 			}
@@ -608,9 +615,11 @@ export class AutomationRunCoordinator {
 			if (tracker?.target) {
 				const target = tracker.target;
 				let saved = false;
+				let captured = false;
 				try {
 					const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
 					if (snapshot && snapshot.target.sessionId === target.sessionId && snapshot.target.agentId === target.agentId && snapshot.target.runtimeGeneration === target.runtimeGeneration && snapshot.value.length) {
+						captured = true;
 						await this.catalog.saveAutomationTurn(target.sessionId, runId, snapshot.value);
 						saved = true;
 					} else if (status === "succeeded") {
@@ -622,7 +631,7 @@ export class AutomationRunCoordinator {
 					error = [error, "Automation transcript save failed: " + (cause instanceof Error ? cause.message : String(cause))].filter(Boolean).join("\n");
 				}
 				if (this.disposed) return;
-				this.retained.set(tracker.taskId, { runId, projectId: tracker.projectId, target, saved });
+				this.retained.set(tracker.taskId, { runId, projectId: tracker.projectId, target, saved, captured });
 				if (saved) {
 					try {
 						await this.releaseOwned(tracker.taskId, target);

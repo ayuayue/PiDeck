@@ -1362,3 +1362,49 @@ for (const failure of ["missing", "save", "rebound", "swap-during-retry"])
 		assert.equal(saves, failure === "save" || failure === "swap-during-retry" ? 2 : failure === "missing" ? 0 : 1);
 		assert.equal(deps.stoppedTargets.length, failure === "rebound" || failure === "swap-during-retry" ? 0 : 1);
 	});
+
+for (const mode of ["empty", "missing", "busy", "write-error"]) {
+	test("retry never discards a failed capture: " + mode, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pideck-retry47-"));
+
+		const store = new AutomationStore(join(dir, "automation.json"));
+		await store.load(1000);
+		const { task, deps, coordinator, run, sessionId } = await createStartedCoordinator(store);
+		t.after(async () => {
+			coordinator.dispose();
+			await store.flush();
+			await removeFixtureDir(dir);
+		});
+		let saved = [];
+		deps.catalog.saveAutomationTurn = async () => {
+			throw Error("write failed");
+		};
+		coordinator.observeRuntimeEvent(runtimeStateEvent(sessionId, { isTurnActive: true, isExecutingTool: false }));
+		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
+		await waitForRun(store, run.id, "failed");
+		assert.equal(deps.stoppedTargets.length, 0);
+		const rt = deps.sessionRuntimeCoordinator,
+			original = rt.getRuntimeMessages;
+		if (mode !== "write-error") deps.catalog.saveAutomationTurn = async (_, id, rows) => saved.push([id, rows]);
+		if (mode === "empty") rt.getRuntimeMessages = (id) => ({ ...original(id), value: [] });
+		if (mode === "missing") rt.getRuntimeMessages = () => undefined;
+		if (mode === "busy") deps.setRuntimeState({ isTurnActive: true });
+		const second = await coordinator.enqueueRun(task, undefined, "manual", Date.now());
+		await waitFor(() => ["running", "failed", "skipped"].includes(store.getRun(second.id)?.status));
+		assert.equal(store.getRun(second.id)?.status, "failed");
+		assert.equal(deps.stoppedTargets.length, 0);
+		assert.equal(deps.sentPrompts.length, 1);
+		assert.equal(saved.length, 0);
+		rt.getRuntimeMessages = original;
+		deps.setRuntimeState({ isTurnActive: false });
+		deps.catalog.saveAutomationTurn = async (_, id, rows) => saved.push([id, rows]);
+		const third = await coordinator.enqueueRun(task, undefined, "manual", Date.now() + 1);
+		await waitForRun(store, third.id, "running");
+		assert.deepEqual(
+			saved.map(([id]) => id),
+			[run.id],
+		);
+		assert.equal(deps.stoppedTargets.length, 1);
+		assert.equal(deps.sentPrompts.length, 2);
+	});
+}
