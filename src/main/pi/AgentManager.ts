@@ -803,9 +803,8 @@ export class AgentManager {
 				if (index < 0) return;
 				const next = rows.toSpliced(index, 1);
 				this.messages.set(agentId, next);
-				this.messageEmit.setWindowStart(agentId, this.computeDisplayWindowStart(next));
-				this.markMessagesDirtyFrom(agentId, 0);
-				this.flushMessageEmit(agentId);
+				// Retraction can move the window back to zero. A patch would still use the old origin.
+				this.scheduleMessageEmit(agentId, true);
 			},
 			addMessage: (agentId, role, text, meta, images) => this.addMessage(agentId, role, text, meta, images),
 			addLocalizedMessage: (agentId, role, i18nKey, fallbackText, options) => this.addLocalizedMessage(agentId, role, i18nKey, fallbackText, options),

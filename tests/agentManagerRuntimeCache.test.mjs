@@ -1218,6 +1218,38 @@ test("same-stamp rewrites invalidate runtime cache and both page directions", as
 	}
 });
 
+test("deferred tenth prompt restores the nine-turn window with a full snapshot", async () => {
+	const { manager, sessionPath, directory } = await createHarness();
+	const id = "agent-1";
+	try {
+		const runtime = manager.agents.get(id);
+		runtime.process.isRunning = () => true;
+		const extra = Array.from({ length: 6 }, (_, i) => entryLine("e" + (13 + i), "e" + (12 + i), i % 2 ? "assistant" : "user", "extra " + i));
+		await writeFile(sessionPath, extra.join("\n") + "\n", { flag: "a" });
+		await manager.loadMessages(id, true);
+		const expected = Array.from(manager.messages.get(id), (row) => row.id);
+		assert.equal(expected.length, 18);
+		const frames = [];
+		manager.onOutput((channel, payload) => {
+			if (channel === "agents:message" && payload.messages) frames.push(payload);
+		});
+		runtime.process.client.request = async (request) => (request.type === "prompt" ? { success: false, error: "Cannot submit a prompt while compaction is in progress." } : { success: true, data: {} });
+		const result = await manager.sendPrompt({ agentId: id, requestId: "deferred", message: "try later" });
+		assert.equal(result.deferral, "compaction-in-progress");
+		assert.ok(frames.some((frame) => frame.windowStart === 2 && frame.messages.at(-1).id === "deferred"));
+		const restored = frames.at(-1);
+		// An offset-zero patch cannot be applied relative to the shifted window.
+		assert.equal(restored.upsertFrom, undefined);
+		assert.equal(restored.windowStart ?? 0, 0);
+		assert.deepEqual(
+			Array.from(restored.messages, (row) => row.id),
+			expected,
+		);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 for (const mode of ["wrong start", "wrong end", "early event", "reject", "defer", "unknown"]) {
 	test("prompt identity across RPC and user events: " + mode, async () => {
 		const { manager: m, sessionPath: file, directory } = await createHarness(),
