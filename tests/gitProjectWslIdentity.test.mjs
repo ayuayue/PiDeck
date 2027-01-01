@@ -10,7 +10,7 @@ const EXE = "C:\\Windows\\System32\\wsl.exe";
 const HOST_GIT = "C:\\Git\\git.exe";
 
 /** Exercise the production IPC, repository boundary, Git services, and spawn planner with simulated Windows paths. */
-function fixture({ canonicalize = (path) => path } = {}) {
+function fixture({ canonicalize = (path) => path, status = "" } = {}) {
 	const handlers = new Map();
 	const calls = [];
 	const projects = new Map([
@@ -29,16 +29,20 @@ function fixture({ canonicalize = (path) => path } = {}) {
 		stat: async () => ({ isDirectory: () => true }),
 	};
 	const spawn = (command, args, options) => {
-		calls.push({ command, args: Array.from(args), cwd: options.cwd });
+		const call = { command, args: Array.from(args), cwd: options.cwd };
+		calls.push(call);
 		const child = new EventEmitter();
 		child.pid = 999;
 		child.stdout = new EventEmitter();
 		child.stderr = new EventEmitter();
 		child.stdin = new EventEmitter();
-		child.stdin.write = () => {};
+		child.stdin.write = (input) => {
+			call.input = input;
+		};
 		child.stdin.end = () => {};
 		let stdout = "";
 		if (args.includes("--show-toplevel")) stdout = "/home/shared/repo\n";
+		else if (args.includes("status")) stdout = status;
 		else if (args.includes("--git-common-dir")) stdout = "/home/shared/repo/.git\n";
 		else if (args.includes("--porcelain") && args.includes("worktree")) stdout = "worktree /home/shared/repo\nbranch refs/heads/main\n\n";
 		else if (args.includes("--show-current") || args.includes("--format=%(refname:short)")) stdout = "main\n";
@@ -53,6 +57,7 @@ function fixture({ canonicalize = (path) => path } = {}) {
 		globals: { process: simulatedProcess },
 		stubs: {
 			"node:path": win32,
+			"node:fs": { realpathSync: { native: (path) => path } },
 			"node:fs/promises": fs,
 			"node:child_process": {
 				spawn,
@@ -129,6 +134,41 @@ test("Git reads, original content, and worktree listing use the WSL project user
 	await f.invoke("gitWorktreeList", "bob");
 	assert.ok(f.calls.length >= 6);
 	for (const call of f.calls) assertWslUser(call, "bob");
+});
+
+test("git:status windows are opt-in, scoped and validated; ordinary callers keep every file", async () => {
+	const f = fixture({ status: " M a.txt\0 M b.txt\0UU c.txt\0" });
+	const page = await f.invoke("gitStatus", "bob", undefined, 1);
+	assert.equal(page.merge[0].target.relativePath, "c.txt");
+	assert.equal(page.workingTree.length, 0);
+	assert.equal(page.counts.workingTree, 2);
+	assert.equal(page.truncated, true);
+	const full = await f.invoke("gitStatus", "bob");
+	assert.equal(full.workingTree.length, 2);
+	assert.equal(full.truncated, undefined);
+	for (const limit of [0, -1, 1.5, "1", null]) await assert.rejects(f.invoke("gitStatus", "bob", undefined, limit), /INVALID_GIT_STATUS_LIMIT/);
+});
+
+test("large WSL stage sends literal relative paths over stdin, preserving the project user", async () => {
+	const names = Array.from({ length: 200 }, (_, i) => "src/中文 [a] " + i + "x".repeat(80) + ".txt");
+	const f = fixture({ status: names.map((name) => "?? " + name + "\0").join("") });
+	await f.invoke(
+		"gitStage",
+		"bob",
+		names.map((relativePath) => ({ projectId: "bob", relativePath })),
+	);
+	const add = f.calls.find((call) => call.args.includes("add"));
+	assertWslUser(add, "bob");
+	for (const flag of ["--literal-pathspecs", "--pathspec-from-file=-", "--pathspec-file-nul"]) assert.ok(add.args.includes(flag));
+	assert.equal(add.input, names.join("\0") + "\0");
+});
+
+test("git IPC rejects oversized batches before resolving any file paths", async () => {
+	const f = fixture();
+	const paths = Array(1001).fill({ projectId: "bob", relativePath: "a" });
+	for (const name of ["gitStage", "gitUnstage"]) await assert.rejects(f.invoke(name, "bob", paths), /INVALID_GIT_FILE_TARGETS/);
+	await assert.rejects(f.invoke("gitDiscardFiles", "bob", paths), /INVALID_GIT_DISCARD_RESOURCES/);
+	assert.equal(f.calls.length, 0);
 });
 
 test("enabling worktree mode checks and lists repositories as the project user", async () => {

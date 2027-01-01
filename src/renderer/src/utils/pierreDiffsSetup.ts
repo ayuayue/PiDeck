@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SupportedLanguages } from "@pierre/diffs";
+import type { ParseDiffOptions, SupportedLanguages } from "@pierre/diffs";
 import type { Marker } from "@pierre/diffs/edit";
 import DiffWorker from "@pierre/diffs/worker/worker.js?worker";
 
@@ -15,8 +15,36 @@ export const PIERRE_THEME_PAIR = {
 	light: "one-light" as const,
 };
 
+/**
+ * 虚拟化估算行高/分隔条高度必须与 PiDeck CSS 一致，否则库的布局估算（20px 行高 / 32px 分隔条）
+ * 与实际 DOM（--diffs-line-height: 22px、[data-separator="line-info"] height: 28px）差 2px/行，
+ * 滚到文件底部时逐行测量会不断修正 scrollHeight，滚动位置被拉回，表现为底部小幅上弹。
+ */
+export const PIERRE_DIFF_METRICS = {
+	hunkLineCount: 50,
+	lineHeight: 22,
+	diffHeaderHeight: 44,
+	hunkSeparatorHeight: 28,
+	spacing: 8,
+} as const;
+
+/**
+ * 高亮/词级 diff 的渲染选项（worker 池与本地高亮共用）。
+ * `preferredDiffLib` 显式指定 WASM 版 @pierre/patches：不写时库默认回落 jsdiff（纯 JS Myers），
+ * 主线程词级 diff 与大改文件会慢一两个数量级。
+ */
 export const PIERRE_HIGHLIGHTER_OPTIONS = {
 	theme: PIERRE_THEME_PAIR,
+	preferredDiffLib: "@pierre/patches" as const,
+};
+
+/**
+ * 文件 diff 解析选项（模块级常量：必须保持引用稳定，避免每次 render 重算整份 diff）。
+ * `context: 0` 让未变化段全部折叠成 hunk 分隔条；`preferredDiffLib` 走 WASM。
+ */
+export const PIERRE_DIFF_PARSE_OPTIONS: ParseDiffOptions = {
+	context: 0,
+	preferredDiffLib: "@pierre/patches",
 };
 
 /** 扩展名 / 旧语言 id → Shiki 语言 id + 兜底文件名。 */

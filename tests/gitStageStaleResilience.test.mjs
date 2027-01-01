@@ -109,6 +109,22 @@ describe("GitService stage/unstage stale resilience", () => {
 		assert.match(status, /M  stale-b\.txt/);
 	});
 
+	test("large literal path lists round-trip through stdin, without matching neighboring files", async () => {
+		const service = new GitService();
+		const names = Array.from({ length: 260 }, (_, i) => "large dir-[abc] " + i + "-" + "x".repeat(60) + ".txt");
+		const paths = names.map((name) => join(repositoryDir, name));
+		for (const name of names) write(name, "contents");
+		const neighbor = names[0].replace("[abc]", "a");
+		write(neighbor, "untouched");
+		await service.stageFiles(repositoryDir, paths);
+		const staged = () => new Set(git("diff", "--cached", "--name-only", "-z").split("\0"));
+		const snapshot = staged();
+		assert.ok(names.every((name) => snapshot.has(name)));
+		assert.ok(!snapshot.has(neighbor));
+		await service.unstageFiles(repositoryDir, paths);
+		const after = staged();
+		assert.ok(names.every((name) => !after.has(name)));
+	});
 	test("path outside the project is still rejected (security boundary)", async () => {
 		const service = new GitService();
 		const outsideDir = mkdtempSync(join(tmpdir(), "pideck-git-outside-"));

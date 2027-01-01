@@ -41,6 +41,16 @@ const LETTER_OF = {
 };
 const resource = (path, status) => ({ path, status, letter: LETTER_OF[status] ?? "M" });
 
+test("full status merges large groups without spreading arguments or treating partial names as parent folders", () => {
+	const change = resource("module/file.ts", GitStatus.MODIFIED);
+	const combined = mergeGitResourceGroups([groups({ workingTree: Array(150000).fill(change) }), groups({ untracked: [resource("root.txt", GitStatus.UNTRACKED)] })]);
+	assert.equal(combined.workingTree.length, 150000);
+	const lookup = lookupOf(combined);
+	assert.equal(lookup("module").status, "modified");
+	assert.equal(lookup("modul"), undefined);
+	assert.equal(lookup("root"), undefined);
+});
+
 /**
  * 命中快照：`status` 或 `status:muted`，未命中为 undefined。
  * 只取字段而不是 deepEqual 整个对象——沙箱里造的对象原型与测试 realm 不同，deepStrictEqual 会误判。

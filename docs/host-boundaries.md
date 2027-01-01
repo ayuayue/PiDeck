@@ -138,7 +138,17 @@ DSH host 的 `utilityProcess` fork 继续剔除父进程的 `ELECTRON_*` 和 `NO
 
 ### SSH helper 的文件正文通道（SFTP spool）
 
-项目文件正文只走 SFTP 暂存（`<deployRoot>/upload-spool/<uploadId>.part`），不放进任何 SSH 命令行：单条远端命令上限仍是 8192 字符，正文膨胀不应靠拆命令解决。helper 的 `fs.uploadPrepare` / `fs.uploadCommit` 只承担两种发布语义：`policy: "create"` 只新建（`FILE_UPLOAD_TARGET_EXISTS` 拒绝覆盖），`policy: "replace"` 是**调用方读到的 revision 的比较交换**（`expected` 带 mode/size/dev/ino/uid/gid/mtimeNs/ctimeNs/digest，不符或目标消失即 `FILE_UPLOAD_SOURCE_CHANGED`，一个字节都不改）。rename 之后才发生的失败一律 `FILE_UPLOAD_COMMIT_UNCONFIRMED`，**不自动重放**，调用方重新读回核对。暂存目录名与 `.pideck-put` 临时名是同用户保留命名，不当用户文件处理。当前 helper 版本 1.38.0；新增写语义必须先改本文档并同步版本与 artifact 摘要 pin。
+项目文件正文只走 SFTP 暂存（`<deployRoot>/upload-spool/<uploadId>.part`），不放进任何 SSH 命令行：单条远端命令上限仍是 8192 字符，正文膨胀不应靠拆命令解决。helper 的 `fs.uploadPrepare` / `fs.uploadCommit` 只承担两种发布语义：`policy: "create"` 只新建（`FILE_UPLOAD_TARGET_EXISTS` 拒绝覆盖），`policy: "replace"` 是**调用方读到的 revision 的比较交换**（`expected` 带 mode/size/dev/ino/uid/gid/mtimeNs/ctimeNs/digest，不符或目标消失即 `FILE_UPLOAD_SOURCE_CHANGED`，一个字节都不改）。rename 之后才发生的失败一律 `FILE_UPLOAD_COMMIT_UNCONFIRMED`，**不自动重放**，调用方重新读回核对。暂存目录名与 `.pideck-put` 临时名是同用户保留命名，不当用户文件处理。当前 helper 版本 1.39.0；新增写语义必须先改本文档并同步版本与 artifact 摘要 pin。
+
+#### SSH helper 的 `git.discard` 与 intent-to-add
+
+`git.discard` 的入参（`path` + `group` + `expectedRevision`）与回执形状不变。`group: "workingTree"` 且目标条目 porcelain `xy === " A"`（intent-to-add，即面板里的 `GitStatus.INTENT_TO_ADD`）时，语义从「恢复工作区文件到 index 版本」改为「放弃这个新文件及其 index 占位」，返回 `mode: "removed"` 与非空 `recoveryRef`：
+
+- 先沿用原路径把文件原始字节（`hash-object --no-filters`）写入 `refs/pideck/recovery/<stamp>` 并回读校验，快照未确认前不动 index 或工作区；
+- 在同一个已持有的 `.git/index.lock` 内，把真实 index 复制到私有 index 文件并只移除该路径，逐条核对其余 index 条目（含其他 ITA 占位与已暂存内容）完全不变，核对 `.git/index` 快照未变后写入 `index.lock` 并原子 rename 到 `.git/index`；
+- 然后核对目标文件 inode 身份未变再 `unlink`，最后复查真实 index 不含该路径、其余条目与私有副本一致、HEAD 与配置 gates 不变。
+
+普通 tracked 工作区修改（非 `" A"`）仍按原语义恢复到 index 版本并返回 `mode: "restored"`，不改动 index 内容。helper 写程序改动必须同批提升 `REMOTE_HELPER_ENTRY_VERSION`（inline `VERSION` 同步）、更新 `REMOTE_HELPER_ENTRY_SHA256` 与变更文件的 artifact SHA pin、同步测试中的冻结 SHA/版本断言，bundle 内容寻址会在下一次连接时自动部署新 bundle。守卫测试：`tests/remoteGitDiscard.test.mjs`（Linux 真实部署 helper 进程 + 真实 Git，跑 `remoteGitDiscard` 全套）。
 
 ### SSH 会话历史就地维护（`session.maintain`）
 

@@ -21,10 +21,9 @@ export function useGitSyncActions(input: {
 	projectIdRef: MutableRefObject<string>;
 	setPushing: Dispatch<SetStateAction<boolean>>;
 	setPulling: Dispatch<SetStateAction<boolean>>;
-	setError: Dispatch<SetStateAction<string | null>>;
 	refresh: () => Promise<void>;
 }) {
-	const { props, repoScopeKey, gitCapabilitiesRef, mutationRunningRef, mutationRequestRef, projectIdRef, setPushing, setPulling, setError, refresh } = input;
+	const { props, repoScopeKey, gitCapabilitiesRef, mutationRunningRef, mutationRequestRef, projectIdRef, setPushing, setPulling, refresh } = input;
 
 	const doPush = async () => {
 		// 同步能力关闭时按钮已置灰；这里再挡一次，防止绕过 UI 的调用变成网络写。
@@ -33,7 +32,6 @@ export function useGitSyncActions(input: {
 		const mutationRequest = ++mutationRequestRef.current;
 		mutationRunningRef.current = true;
 		setPushing(true);
-		setError(null);
 		try {
 			await props.push(projectId);
 			if (projectId !== projectIdRef.current) return;
@@ -82,7 +80,6 @@ export function useGitSyncActions(input: {
 		const mutationRequest = ++mutationRequestRef.current;
 		mutationRunningRef.current = true;
 		setPulling(true);
-		setError(null);
 		try {
 			await props.pull(projectId);
 			if (projectId !== projectIdRef.current) return;

@@ -25,6 +25,9 @@ test("file viewer keeps project scope and drops stale media reads", () => {
 	assert.match(viewer, /saveContent\(savePath, latest, props\.fileAccessScope, baselineRevisionRef\.current\)/);
 	// 保存基准随回执推进，本机指纹与远端令牌的连续保存均由 fileEditorSaveSafety 覆盖。
 	assert.match(viewer, /async function contentRevision\(text: string\)/);
+	// diff 模式只读、永不保存：不算整份 SHA-256；切分栏/单栏也不该重挂 CodeDiffView（会丢已解析 diff）。
+	assert.match(viewer, /const revision = isDiffMode \? "" :/);
+	assert.doesNotMatch(viewer, /key=\{sideBySide \? "split" : "unified"\}/);
 	assert.match(viewer, /t\("editor\.fileChangedOnDisk"\)/);
 	assert.match(viewer, /\[isDiffMode, props\.saveContent, props\.filePath, props\.fileTarget\?\.projectId, props\.fileTarget\?\.relativePath, props\.fileAccessScope\?\.projectId\]/);
 	assert.match(viewer, /async function loadMediaPreview\(\)/);

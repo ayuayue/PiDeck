@@ -89,7 +89,7 @@ function emptyNode(): TreeNode {
 
 /** 收集节点及其全部子目录下的文件 */
 function collectSubtreeFiles(node: TreeNode, out: GitResource[] = []): GitResource[] {
-	out.push(...node.files);
+	for (const file of node.files) out.push(file);
 	for (const child of node.children.values()) collectSubtreeFiles(child, out);
 	return out;
 }

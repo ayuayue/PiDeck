@@ -19,7 +19,11 @@ const branchInfo: GitBranchInfo = { current: "main", branches: ["main", "dev"] }
 /** 记录每次 commitLog 的过滤参数，供 e2e 断言默认跟随当前分支。 */
 const commitLogCalls: { ref?: string; allBranches?: boolean }[] = [];
 (window as unknown as { __commitLogCalls: typeof commitLogCalls }).__commitLogCalls = commitLogCalls;
-const repos: GitRepoInfo[] = (multiple ? ["", "nested"] : [""]).map((relativePath) => ({
+const trace: { reads: string[]; staged: string[][]; commits: string[] } = { reads: [], staged: [], commits: [] };
+Object.assign(window, { __drawerTrace: trace });
+const stagedPaths = new Set<string>();
+const roots = multiple ? Array.from({ length: Number(params.get("repos") ?? 2) }, (_, i) => (i === 0 ? "" : i === 1 ? "nested" : "repo-" + i)) : [""];
+const repos: GitRepoInfo[] = roots.map((relativePath) => ({
 	target: { projectId, relativePath },
 	relativePath,
 	displayPath: relativePath || ".",
@@ -29,16 +33,21 @@ const repos: GitRepoInfo[] = (multiple ? ["", "nested"] : [""]).map((relativePat
 // Use the production host so repository discovery and the nested scroll containers stay covered.
 const gitApi: GitDrawerApi = {
 	listRepos: async () => repos,
-	status: async (_id, repo): Promise<GitResourceGroups> => ({
-		merge: [],
-		index: [],
-		workingTree: [],
-		untracked: Array.from({ length: count }, (_, index) => {
-			const displayPath = `file-${String(index).padStart(3, "0")}.ts`;
-			const path = repo?.relativePath ? `${repo.relativePath}/${displayPath}` : displayPath;
-			return { path, displayPath, target: { projectId, relativePath: path }, status: GitStatus.UNTRACKED, letter: "U" };
-		}),
-	}),
+	status: async (_id, repo, limit): Promise<GitResourceGroups> => {
+		const key = repo?.relativePath ?? "";
+		trace.reads.push(key);
+		if (params.has("overflow")) throw new Error("stdout maxBuffer length exceeded");
+		const size = params.has("largeSecond") && key !== "nested" ? 8 : count;
+		const shown = Math.min(size, params.has("paged") ? (limit ?? size) : size);
+		const groups: GitResourceGroups = { ...(shown < size ? { truncated: true, counts: { merge: 0, index: 0, workingTree: 0, untracked: size } } : {}), merge: [], index: [], workingTree: [], untracked: [] };
+		for (let i = 0; i < shown; i++) {
+			const displayPath = "file-" + String(i).padStart(3, "0") + ".ts";
+			const path = key ? key + "/" + displayPath : displayPath;
+			const staged = stagedPaths.has(path);
+			groups[staged ? "index" : "untracked"].push({ path, displayPath, target: { projectId, relativePath: path }, status: staged ? GitStatus.INDEX_ADDED : GitStatus.UNTRACKED, letter: staged ? "A" : "U" });
+		}
+		return groups;
+	},
 	commitLog: async (_id, options) => {
 		commitLogCalls.push({ ref: options?.ref, allBranches: options?.allBranches });
 		return history;
@@ -46,11 +55,17 @@ const gitApi: GitDrawerApi = {
 	commitCount: async () => history.length,
 	commitDetail: async () => null,
 	branchCompare: async () => ({ files: [], ahead: 0, behind: 0 }),
-	stage: noop,
+	stage: async (_id, targets) => {
+		trace.staged.push(targets.map((t) => t.relativePath));
+		if (params.has("failSecondBatch") && trace.staged.length === 2) throw new Error("batch rejected");
+		for (const { relativePath } of targets) if (!params.has("stale") || relativePath !== "file-000.ts") stagedPaths.add(relativePath);
+	},
 	unstage: noop,
 	discard: noop,
 	discardFiles: noop,
-	commit: noop,
+	commit: async (_id, message) => {
+		trace.commits.push(message);
+	},
 	cherryPick: noop,
 	revert: noop,
 	reset: noop,

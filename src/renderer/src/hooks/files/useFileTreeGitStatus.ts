@@ -15,7 +15,7 @@ import type { GitResourceGroups, ProjectFileTarget } from "../../../../shared/ty
  */
 
 /** 一次 git:status 的取数目标：repoPath 缺省 = 默认 scope（项目根）；repoRoot 非空 = 取的是嵌套仓根目录。 */
-type GitStatusTarget = { repoPath?: string; repoRoot: string | null };
+type GitStatusTarget = { repoPath?: ProjectFileTarget; repoRoot: string | null };
 
 /** 取数结果：失败仓为 null（跳过它，不让单仓故障拖垮整盘着色）。 */
 type GitStatusFetch = { target: GitStatusTarget; groups: GitResourceGroups } | null;
@@ -47,9 +47,8 @@ export function useFileTreeGitStatus(options: { projectId?: string; projectRoot?
 		const seq = ++requestSeqRef.current;
 		try {
 			const repos = await window.piDesktop.git.listRepos(projectId);
-			// repo.path 在远端项目里可能缺失（远端仓库条目以相对路径标识）：缺省即走默认 scope，
-			// 不把 undefined 传给 git:status（它按「未传 repoPath」处理）。
-			const targets: GitStatusTarget[] = repos.flatMap((repo) => (repo.path ? [{ repoPath: repo.path, repoRoot: repo.relativePath === "" ? null : repo.path }] : []));
+			// IPC 的资源路径、文件树查询和嵌套仓占位过滤都使用项目相对路径，SSH 不提供本地绝对路径。
+			const targets: GitStatusTarget[] = repos.map((repo) => ({ repoPath: repo.target, repoRoot: repo.relativePath || null }));
 			// relativePath 为空的条目就是项目根仓库，此时默认 scope 与它同义；没有这种条目
 			// （项目根不是仓库：可能是更大仓库里的子目录，也可能压根不在 git 里）才补默认 scope。
 			if (!repos.some((repo) => repo.relativePath === "")) targets.push({ repoRoot: null });
@@ -57,7 +56,7 @@ export function useFileTreeGitStatus(options: { projectId?: string; projectRoot?
 				await Promise.all(
 					targets.map(async (target): Promise<GitStatusFetch> => {
 						try {
-							return { target, groups: await window.piDesktop.git.status(projectId, target.repoPath as ProjectFileTarget | undefined) };
+							return { target, groups: await window.piDesktop.git.status(projectId, target.repoPath) };
 						} catch {
 							// 单个仓库失败（仓刚被删 / 权限变化 / 不在 git 里）不能让整盘着色归零：跳过它，其余照常上色。
 							return null;

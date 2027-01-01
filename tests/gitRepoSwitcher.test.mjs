@@ -21,7 +21,7 @@ test("Git drawer renders every discovered repository instead of selecting one ac
 	assert.doesNotMatch(drawer, /<GitPanel/);
 	assert.match(host, /useGitRepoScope/);
 	assert.match(host, /scope\.repos\.map\(\(repo\)/);
-	assert.match(host, /repositoryLabel=\{repositoryLabel\}/);
+	assert.match(host, /label:\s*repoLabel\(repo\)/);
 	assert.doesNotMatch(host, /GitRepoSwitcher/);
 	assert.doesNotMatch(host, /activeRepo/);
 });
@@ -35,7 +35,7 @@ test("repo discovery no longer persists or exposes a selected repository", () =>
 
 test("each repository panel keeps its Git operations and branch state bound to its own path", () => {
 	assert.match(host, /function createScopedGitApi/);
-	assert.match(host, /gitApi\.status\(id, repoPath\)/);
+	assert.match(host, /gitApi\.status\(id,\s*repoPath,\s*options\?\.limit\)/);
 	assert.match(host, /gitInfoByRepoPath/);
 	assert.match(host, /gitApi\s*\.checkout\(projectId, branch, repo\.target\)/);
 	assert.match(host, /repoScopeKey=\{repoKey \?\? ""\}/);
@@ -44,8 +44,8 @@ test("each repository panel keeps its Git operations and branch state bound to i
 });
 
 test("multi-repository panes share one Graph/Compare and only stack change lists", () => {
-	assert.match(host, /renderPanel\(\s*repo,\s*repoLabel\(repo\),\s*"changesOnly",\s*repositoriesScrollRef\s*\)/);
-	assert.match(host, /renderPanel\(historyRepo, undefined, "historyOnly"\)/);
+	assert.match(host, /renderPanel\(repo,\s*"changesOnly"\)/);
+	assert.match(host, /renderPanel\(historyRepo,\s*"historyOnly"\)/);
 	assert.match(host, /selectHistoryRepo/);
 	assert.match(host, /historyRepoOptions/);
 	assert.doesNotMatch(host, /h-\[420px\] min-h-\[320px\]/);
@@ -78,8 +78,8 @@ test("directory actions stage and discard only their grouped resource paths", ()
 	assert.match(resourceTree, /ctx\.stageDir\?\.\(stageable\.map/);
 	assert.match(resourceTree, /ctx\.discardDir\?\.\(discardable, dir \|\| "\/"\)/);
 	assert.match(panel, /const changeGroupSpecs = useMemo/);
-	assert.match(panel, /stageDir: gitCapabilities\.write \? stageFiles : undefined/);
-	assert.match(panel, /discardDir: gitCapabilities\.write \? discardDir : undefined/);
+	assert.match(panel, /stageDir:\s*canBatch\s*\?\s*stageFiles\s*:\s*undefined/);
+	assert.match(panel, /discardDir:\s*canBatch\s*\?\s*discardDir\s*:\s*undefined/);
 	assert.match(panel, /setDirectoryDiscardTarget\(\{ resources, label \}\)/);
 	assert.match(panel, /props\.discardFiles\(props\.projectId, target\.resources\)/);
 	assert.match(ipc, /gitDiscardFiles: "git:discard-files"/);

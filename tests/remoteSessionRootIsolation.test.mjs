@@ -29,7 +29,7 @@ const HOST_ID = "6f1d2c3b-4a59-4e8d-9f70-1a2b3c4d5e6f";
 const HOME = "/home/dev";
 const CONTROL = String.fromCharCode(0);
 /** Current frozen build (helper 1.38.0); it was 1.6.0 when the J2 feature was verified. */
-const FROZEN_HELPER_SHA256 = "33ba1321473233ce07356b6ebad7bf5865662d93935e62b30bad54eb440b12a4";
+const FROZEN_HELPER_SHA256 = "b234f160006ae5bb53e524bbcad69969cd317e7a0faef1faad74b19683357b84";
 const CONFIG_ROOT = HOME + "/.pi/agent";
 const CONFIG_PATH = "settings.json";
 const DEFAULT_ROOT = HOME + "/.pi/agent/sessions";
@@ -97,8 +97,8 @@ const FROZEN_CAPABILITIES = [
 	"session.maintain",
 ];
 
-test("the helper protocol is byte-for-byte the frozen 1.38.0 artifact", () => {
-	assert.equal(REMOTE_HELPER_ENTRY_VERSION, "1.38.0", "the helper version must match the frozen artifact");
+test("the helper protocol is byte-for-byte the frozen 1.39.0 artifact", () => {
+	assert.equal(REMOTE_HELPER_ENTRY_VERSION, "1.39.0", "the helper version must match the frozen artifact");
 	assert.equal(REMOTE_HELPER_ENTRY_SHA256, FROZEN_HELPER_SHA256, "the declared digest must stay the frozen one");
 	const recomputed = createHash("sha256").update(Buffer.from(REMOTE_HELPER_INLINE_SOURCE, "utf8")).digest("hex");
 	assert.equal(recomputed, REMOTE_HELPER_ENTRY_SHA256, "the uploaded body must hash to the declared digest");

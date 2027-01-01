@@ -23,7 +23,7 @@ export function useGitFileActions(input: {
 	mutationRequestRef: MutableRefObject<number>;
 	projectIdRef: MutableRefObject<string>;
 	setMutating: Dispatch<SetStateAction<boolean>>;
-	refresh: () => Promise<void>;
+	refresh: (silent?: boolean, mode?: "recover") => Promise<void>;
 }) {
 	const { props, gitCapabilities, gate, committing, mutationRunningRef, mutationRequestRef, projectIdRef, setMutating, refresh } = input;
 
@@ -39,9 +39,11 @@ export function useGitFileActions(input: {
 		const projectId = props.projectId;
 		try {
 			await operation();
-			if (projectId === projectIdRef.current) await refresh();
+			if (projectId === projectIdRef.current && mutationRequest === mutationRequestRef.current) await refresh();
 		} catch (caught) {
-			if (projectId === projectIdRef.current) {
+			if (projectId === projectIdRef.current && mutationRequest === mutationRequestRef.current) {
+				// 批量暂存可能在中途失败：同步已完成的部分，不重放写请求，也不触发 fetch。
+				await refresh(false, "recover");
 				// 变更类操作（放弃更改/重置/拣选等）失败统一走 toast，不再 setError：
 				// 面板错误条会把变更列表顶下去，且错误会在切换后残留；toast 用完即走。
 				showNotice(localGitOperationErrorText(caught) || t("git.operationFailed"), 8000, "error", t("git.operationFailed"));

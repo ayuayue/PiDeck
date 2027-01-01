@@ -373,7 +373,8 @@ test("面板源码契约：每个门禁点都读 gitCapabilities，能力条只�
 	assert.match(source, /if \(!gitCapabilities\.write\) return;/);
 	// 行内动作与批量动作：能力关闭时不提供入口。
 	assert.match(source, /readOnly: !gitCapabilities\.write/);
-	assert.match(source, /gitCapabilities\.write\s*\?\s*\(\) =>/);
+	assert.match(source, /canBatch\s*=\s*gitCapabilities\.write\s*&&\s*!groups\.truncated/);
+	assert.match(source, /allAction:\s*canBatch\s*\?\s*\(\)\s*=>/);
 	assert.match(source, /deleteFile: props\.deleteFiles && gitCapabilities\.deleteFiles \? deleteFile : undefined/);
 	assert.match(source, /cherryPick=\{gitCapabilities\.write \? props\.cherryPick : undefined\}/);
 	assert.match(source, /revert=\{gitCapabilities\.write \? props\.revert : undefined\}/);
@@ -383,7 +384,7 @@ test("面板源码契约：每个门禁点都读 gitCapabilities，能力条只�
 	assert.match(source, /statusPoll: \(props\.capabilities\?\.statusPoll \?\? LOCAL_GIT_AUTO_REFRESH\.statusPoll\) && gitCapabilities\.statusPoll/);
 	assert.match(source, /refsWatch: \(props\.capabilities\?\.refsWatch \?\? LOCAL_GIT_AUTO_REFRESH\.refsWatch\) && gitCapabilities\.refsWatch/);
 	assert.match(source, /autoFetch: \(props\.capabilities\?\.autoFetch \?\? LOCAL_GIT_AUTO_REFRESH\.autoFetch\) && gitCapabilities\.autoFetch/);
-	assert.match(source, /if \(!gitCapabilities\.read\) return;\s*void refresh\(\);/);
+	assert.match(source, /if \(layout === "historyOnly"\s*\|\|\s*!gitCapabilities\.read\s*\|\|\s*!active\) return;\s*if \(!requestedRef\.current\) \{\s*requestedRef\.current = true;\s*void refresh\(\);/);
 	// 对比：整块门禁 + 不发调用的守卫。
 	assert.match(source, /enabled=\{gitCapabilities\.compare\}/);
 	assert.match(source, /if \(!props\.enabled\) return;/);

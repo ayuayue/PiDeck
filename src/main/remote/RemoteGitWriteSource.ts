@@ -364,6 +364,7 @@ export function createGitDiscardProgram(fs, port, gates, identity) {
 		if (port.fingerprint(ctx, first, firstHead, status) !== params.expectedRevision) throw fail("GIT_RESOURCE_CHANGED");
 		const resource = status.resources.find(function (entry) { return entry.path === params.path && port.belongs(entry, params.group); });
 		if (!resource) throw fail("GIT_RESOURCE_CHANGED");
+		const intent = params.group === "workingTree" && resource.xy === " A";
 		const absolute = ctx.cwd + "/" + params.path;
 		const staged = params.group === "workingTree" ? (await port.entries(ctx)).get(params.path) : null;
 		if (params.group === "workingTree" && (!staged || !/^100(?:644|755) /.test(staged))) throw fail("GIT_WRITE_UNSUPPORTED");
@@ -436,6 +437,41 @@ export function createGitDiscardProgram(fs, port, gates, identity) {
 				/* A reference that does not read our bytes back is not a snapshot, so the file is left alone. */
 				if (ref === null) throw fail("GIT_WRITE_UNSUPPORTED");
 				if (utf8((await port.execute(ctx, ["rev-parse", ref + ":" + params.path], 256)).bytes).trim() !== blob) throw fail("GIT_WRITE_RESULT_UNCONFIRMED");
+			}
+			/* intent-to-add (" A") keeps only an empty placeholder in the real index: snapshot is already durable, now drop that one placeholder and the file. */
+			if (intent) {
+				if (realIndex === null) throw fail("GIT_WRITE_UNSUPPORTED");
+				put("ita-index", realIndex);
+				const itaCtx = Object.assign({}, ctx, { env: Object.assign({}, env, { GIT_INDEX_FILE: scratch + "/ita-index" }) });
+				const itaBefore = await port.entries(itaCtx);
+				await port.execute(itaCtx, ["rm", "--cached", "--ignore-unmatch", "--", params.path], 65536);
+				files.set("ita-index", fingerprint(fs.lstatSync(scratch + "/ita-index", { bigint: true })));
+				const itaAfter = await port.entries(itaCtx);
+				if (itaAfter.has(params.path) || itaAfter.size + 1 !== itaBefore.size) throw fail("GIT_RESOURCE_CHANGED");
+				for (const pair of itaBefore) if (pair[0] !== params.path && itaAfter.get(pair[0]) !== pair[1]) throw fail("GIT_RESOURCE_CHANGED");
+				const updated = port.readFile(scratch, "ita-index", 16777216);
+				const sourceStats = fs.lstatSync(base + "/index", { bigint: true });
+				if (!sourceStats.isFile()) throw fail("GIT_RESOURCE_CHANGED");
+				held();
+				if (port.snapshot(ctx) !== first) throw fail("GIT_RESOURCE_CHANGED");
+				if (fs.fstatSync(lockFd, { bigint: true }).size !== 0n) throw fail("GIT_RESOURCE_CHANGED");
+				let offset = 0; while (offset < updated.length) { const count = fs.writeSync(lockFd, updated, offset, updated.length - offset, offset); if (!count) throw fail("IO_ERROR"); offset += count; }
+				fs.fchmodSync(lockFd, Number(sourceStats.mode & 511n)); fs.fsyncSync(lockFd);
+				held(); if (!port.readFile(base, "index.lock", 16777216).equals(updated) || port.snapshot(ctx) !== first) throw fail("GIT_RESOURCE_CHANGED");
+				touched = true; ctx.check();
+				fs.renameSync(base + "/index.lock", base + "/index"); fs.fsyncSync(gitFd);
+				if (present !== null) {
+					if (!owned(absolute, fingerprint(present))) throw fail("GIT_RESOURCE_CHANGED");
+					fs.unlinkSync(absolute);
+				}
+				if (present !== null && fs.existsSync(absolute)) throw fail("GIT_WRITE_RESULT_UNCONFIRMED");
+				const liveEntries = await port.entries(ctx);
+				if (liveEntries.has(params.path) || liveEntries.size !== itaAfter.size) throw fail("GIT_WRITE_RESULT_UNCONFIRMED");
+				for (const pair of itaAfter) if (liveEntries.get(pair[0]) !== pair[1]) throw fail("GIT_WRITE_RESULT_UNCONFIRMED");
+				if (JSON.stringify(await port.head(ctx)) !== JSON.stringify(firstHead)) throw fail("GIT_WRITE_RESULT_UNCONFIRMED");
+				if (JSON.stringify(await gates(ctx)) !== JSON.stringify(configured)) throw fail("GIT_WRITE_RESULT_UNCONFIRMED");
+				ctx.check();
+				return { applied: true, recoveryRef: ref, path: params.path, mode: "removed" };
 			}
 			if (params.group === "untracked" && present !== null && !owned(absolute, fingerprint(present))) throw fail("GIT_RESOURCE_CHANGED");
 			held();

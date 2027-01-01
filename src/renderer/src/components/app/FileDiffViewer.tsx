@@ -256,8 +256,8 @@ export function FileDiffViewer(props: {
 						setLoading(false);
 						return;
 					}
-					// 文档与基准一起生效，避免旧摘要迟到或其他预览把当前标签的版本换掉。
-					const revision = typeof loaded === "string" ? await contentRevision(result) : loaded.version;
+					// diff 模式只读、永不保存，SHA-256 乐观锁指纹用不上；大文件整段编码 + 哈希纯浪费。
+					const revision = isDiffMode ? "" : typeof loaded === "string" ? await contentRevision(result) : loaded.version;
 					if (cancelled) return;
 					baselineRevisionRef.current = revision;
 					contentRef.current = result;
@@ -728,18 +728,9 @@ export function FileDiffViewer(props: {
 						{isDiffMode && (
 							<div className="flex h-full min-h-0 flex-col">
 								{/* lazy 边界：首次进入 diff 需要拉取 @pierre/diffs + shiki chunk，期间显示轻量占位 */}
+								{/* 不按布局加 key：切单栏/分栏只换 diffStyle 选项，不重挂组件（重挂会丢弃已解析的 diff 与高亮缓存）。 */}
 								<Suspense fallback={editorLoading}>
-									<CodeDiffView
-										key={sideBySide ? "split" : "unified"}
-										oldContent={original}
-										newContent={content}
-										filePath={props.filePath}
-										viewMode={sideBySide ? "split" : "unified"}
-										theme={props.theme}
-										wordWrap={wordWrap}
-										onAttachSelection={handleAttachSelection}
-										onAskSelectionInSideChat={handleAskSelectionInSideChat}
-									/>
+									<CodeDiffView oldContent={original} newContent={content} filePath={props.filePath} viewMode={sideBySide ? "split" : "unified"} theme={props.theme} wordWrap={wordWrap} onAttachSelection={handleAttachSelection} onAskSelectionInSideChat={handleAskSelectionInSideChat} />
 								</Suspense>
 							</div>
 						)}

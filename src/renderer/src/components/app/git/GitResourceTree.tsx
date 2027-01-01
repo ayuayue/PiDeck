@@ -482,6 +482,7 @@ export type ChangesGroupSpec = {
 	title: string;
 	open: boolean;
 	resources: GitResource[];
+	total?: number;
 	onToggle: () => void;
 	/** 组头 hover/展开常显的批量操作（全部暂存/取消暂存） */
 	allAction?: () => void;
@@ -517,7 +518,7 @@ function GroupHeaderRow(props: { spec: ChangesGroupSpec; border: boolean }) {
 					</Button>
 				</div>
 			)}
-			<span className="ml-1 min-w-[var(--font-size-body)] text-right text-micro tabular-nums text-[var(--git-desc-fg)]">{props.spec.resources.length}</span>
+			<span className="ml-1 min-w-[var(--font-size-body)] text-right text-micro tabular-nums text-[var(--git-desc-fg)]">{props.spec.total ?? props.spec.resources.length}</span>
 		</div>
 	);
 }
