@@ -83,7 +83,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask, onSele
 		pendingTriggers.current.add(task.id);
 		setTriggeringTaskIds((current) => new Set(current).add(task.id));
 		try {
-			const run = await desktopApi.automation.runNow(task.id);
+			const run = await desktopApi.automation.runNow(task.id, task.projectId);
 			showNotice(run?.status === "skipped" ? t("automation.runSkippedAlreadyRunning") : t("automation.runStarted"), 2500);
 			if (run?.id && onInspectRun) onInspectRun(run.id);
 		} catch (error) {

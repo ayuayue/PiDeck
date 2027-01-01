@@ -105,12 +105,12 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 		}
 	});
 
-	ipcMain.handle(ipcChannels.automationRunNow, async (_event, taskId: string): Promise<AutomationRun> => {
+	ipcMain.handle(ipcChannels.automationRunNow, async (_event, taskId: string, expectedProjectId?: string): Promise<AutomationRun> => {
 		if (typeof taskId !== "string" || !taskId.trim()) {
 			throw new Error("Valid task ID is required");
 		}
 		try {
-			const run = await automationRunCoordinator.runNow(taskId.trim());
+			const run = await automationRunCoordinator.runNow(taskId.trim(), Date.now(), expectedProjectId);
 			void appLogger.info("automation", "Manual run triggered", { taskId, runId: run.id });
 			return run;
 		} catch (err) {

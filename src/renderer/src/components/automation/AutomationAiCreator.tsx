@@ -101,7 +101,7 @@ export function AutomationAiCreator({ projectId, draft, onDraftChange, onCustomi
 			let runSucceeded = false;
 			if (runNow) {
 				try {
-					const run = await desktopApi.automation.runNow(created.id);
+					const run = await desktopApi.automation.runNow(created.id, created.projectId);
 					runSucceeded = true;
 					showNotice(run?.status === "skipped" ? t("automation.runSkippedAlreadyRunning") : t("automation.runStarted"), 2500);
 				} catch (runError) {

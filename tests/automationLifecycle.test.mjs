@@ -53,6 +53,10 @@ function harness(component, automation = {}) {
 	const values = { tasks, running: new Set(), runs: [], settings: { maxConcurrentRuns: 1, historyLimit: 200, quietWhenClean: true }, projects: [{ id: "project", name: "Project" }], agents: [], dsh: { state: "ready" } };
 	const notices = [];
 	const stubs = {
+		"../../utils/relativeTime": { formatFullDateTime: () => "now" },
+		"../ui-shadcn/checkbox": { Checkbox: "Checkbox" },
+		"../ui-shadcn/ConfirmDialog": { ConfirmDialog: "ConfirmDialog" },
+		"../../../../shared/types": { isAutomationRunTerminal: (status) => ["failed", "succeeded"].includes(status) },
 		react,
 		jotai: { useAtomValue: (atom) => values[atom] },
 		"lucide-react": Object.fromEntries(["Clock", "Edit", "Loader2", "Play", "Plus", "Trash2", "ChevronDown", "ChevronUp", "Sparkles", "X"].map((name) => [name, name])),
@@ -70,7 +74,7 @@ function harness(component, automation = {}) {
 		"../session/sessionPickerOptions": { THINKING_LEVELS: [] },
 		"../../hooks/useBackendModelCatalog": { useBackendModelCatalog: () => ({ models: [] }) },
 		"./CronScheduleBuilder": { CronScheduleBuilder: "CronScheduleBuilder" },
-		"./automationPresentation": { formatScheduleHuman: () => "daily", formatShortRunTime: () => "now", runBadgeMeta: () => ({ label: "ok", variant: "success" }) },
+		"./automationPresentation": { formatRunDuration: () => "short", formatRunTrigger: () => "manual", formatScheduleHuman: () => "daily", formatShortRunTime: () => "now", runBadgeMeta: () => ({ label: "ok", variant: "success" }) },
 		"./AutomationTemplateGallery": { AutomationTemplateGallery: "AutomationTemplateGallery" },
 	};
 	for (const [file, names] of [
@@ -333,4 +337,61 @@ test("task card only opens the latest result in the task's current project", () 
 	assert.equal(cards().length, 1);
 	cards()[0].props.onClick();
 	assert.deepEqual(opened, ["current"]);
+});
+
+function inboxAction(h, key) {
+	return elements(h.render(), (node) => node.type === "Button" && Array.isArray(node.props.children) && node.props.children.includes(key))[0];
+}
+test("moved task cannot be rerun from the old inbox, but opens the original session", () => {
+	const h = harness("AutomationHistoryList");
+	const viewed = [];
+	h.props.onViewSession = (...args) => viewed.push(args);
+	h.values.runs = [{ id: "first", taskId: "a", taskName: "old", projectId: "old", sessionId: "original", status: "failed", queuedAt: 1, events: [] }];
+	for (const scope of [undefined, "old"]) {
+		h.props.projectId = scope;
+		inboxAction(h, "automation.inboxContinueSession").props.onClick();
+		assert.deepEqual(viewed.at(-1), ["old", "original"]);
+		assert.equal(!!inboxAction(h, "automation.inboxRerun"), false);
+	}
+});
+test("inbox and task list carry the rendered project on manual execution", async () => {
+	for (const component of ["AutomationHistoryList", "AutomationTaskList"]) {
+		const calls = [];
+		const h = harness(component, {
+			runNow: async (...args) => {
+				calls.push(args);
+				return { id: "next" };
+			},
+		});
+		h.values.runs = [{ id: "first", taskId: "a", taskName: "ok", projectId: "project", sessionId: "original", status: "failed", queuedAt: 1, events: [] }];
+		const action = component === "AutomationHistoryList" ? inboxAction(h, "automation.inboxRerun") : button(h, "automation.runNow");
+		await action.props.onClick();
+		assert.deepEqual(calls, [["a", "project"]]);
+	}
+});
+test("a delayed desktop run request cannot follow a task to a different project", async () => {
+	const handlers = new Map();
+	const ipcChannels = { automationRunNow: "run" };
+	const ipcMain = { handle: (key, fn) => handlers.set(key, fn) };
+	const ipcRenderer = { invoke: (key, ...args) => handlers.get(key)({}, ...args) };
+	const stubs = { electron: { ipcMain, ipcRenderer }, "../../shared/ipc": { ipcChannels }, "./ipcHelpers": { subscribe: () => {} } };
+	const { chatApi } = loadTsCommonJs("src/preload/api/chat.ts", { stubs });
+	const { registerAutomationIpc } = loadTsCommonJs("src/main/ipc/automationIpc.ts", { stubs });
+	const { AutomationRunCoordinator } = loadTsCommonJs("src/main/automation/AutomationRunCoordinator.ts");
+	let projectId = "current";
+	const store = { onChanged: () => () => {}, getTask: (id) => ({ id, projectId }) };
+	const runner = new AutomationRunCoordinator({ store });
+	const calls = [];
+	runner.enqueueRun = async (task) => {
+		calls.push(task.projectId);
+		return task;
+	};
+	registerAutomationIpc({ automationStore: store, automationRunCoordinator: runner, appLogger: { info() {}, error() {} } });
+	await assert.rejects(chatApi.automation.runNow("a", "old"));
+	assert.deepEqual(calls, []);
+	await chatApi.automation.runNow("a", "current");
+	projectId = "later";
+	await assert.rejects(chatApi.automation.runNow("a", "current"));
+	await chatApi.automation.runNow("a");
+	assert.deepEqual(calls, ["current", "later"]);
 });

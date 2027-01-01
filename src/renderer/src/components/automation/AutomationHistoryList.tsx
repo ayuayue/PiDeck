@@ -138,11 +138,11 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 		}
 	};
 
-	const handleRerun = async (taskId: string) => {
+	const handleRerun = async ({ taskId, projectId: runProjectId }: AutomationRun) => {
 		if (rerunningTaskId) return;
 		setRerunningTaskId(taskId);
 		try {
-			const created = await desktopApi.automation.runNow(taskId);
+			const created = await desktopApi.automation.runNow(taskId, runProjectId);
 			showNotice(t("automation.runStarted"), 2500);
 			if (created?.id) {
 				setInternalSelectedId(created.id);
@@ -220,7 +220,7 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 
 	const activeMeta = activeRun ? runBadgeMeta(activeRun) : null;
 	const activeTotalTokens = activeRun ? (activeRun.inputTokens || 0) + (activeRun.outputTokens || 0) : 0;
-	const activeCanRerun = activeRun ? taskMap.has(activeRun.taskId) : false;
+	const activeCanRerun = activeRun ? taskMap.get(activeRun.taskId)?.projectId === activeRun.projectId : false;
 
 	return (
 		<div className="flex min-h-0 flex-col gap-3">
@@ -390,7 +390,7 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 									</Button>
 								)}
 								{activeCanRerun && (
-									<Button type="button" variant="outline" size="sm" className="gap-1" disabled={rerunningTaskId !== null} loading={rerunningTaskId === activeRun.taskId} onClick={() => void handleRerun(activeRun.taskId)}>
+									<Button type="button" variant="outline" size="sm" className="gap-1" disabled={rerunningTaskId !== null} loading={rerunningTaskId === activeRun.taskId} onClick={() => void handleRerun(activeRun)}>
 										<Play className="size-3.5" aria-hidden="true" />
 										{t("automation.inboxRerun")}
 									</Button>

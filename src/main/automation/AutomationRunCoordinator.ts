@@ -146,9 +146,11 @@ export class AutomationRunCoordinator {
 		return run;
 	}
 
-	async runNow(taskId: string, now = Date.now()): Promise<AutomationRun> {
+	async runNow(taskId: string, now = Date.now(), expectedProjectId?: string): Promise<AutomationRun> {
 		const task = this.store.getTask(taskId);
 		if (!task) throw new Error("Automation task not found");
+		// A stale inbox or task card must not dispatch against a newly assigned project.
+		if (expectedProjectId !== undefined && task.projectId !== expectedProjectId) throw new Error(mainProcessT(this.getLocale?.() ?? "en-US", "automation.queuedProjectChanged"));
 		return this.enqueueRun(task, undefined, "manual", now);
 	}
 

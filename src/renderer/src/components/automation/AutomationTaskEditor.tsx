@@ -270,7 +270,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 
 			if (runAfterSave && saved) {
 				try {
-					const run = await desktopApi.automation.runNow(saved.id);
+					const run = await desktopApi.automation.runNow(saved.id, saved.projectId);
 					showNotice(run?.status === "skipped" ? t("automation.runSkippedAlreadyRunning") : t("automation.runStarted"), 2500);
 					if (onSaveAndRun) onSaveAndRun(saved);
 					else onSave(saved);
