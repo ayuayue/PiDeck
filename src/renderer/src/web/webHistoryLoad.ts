@@ -176,18 +176,28 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 	let index = exact;
 	if (index < 0) {
 		const time = replyTime(live);
-		let allowText = !boundary || (prior >= 0 && !ambiguousBoundary);
+		const anchored = prior >= 0 && !ambiguousBoundary;
+		let allowText = !boundary || anchored;
+		let pastToolTurn = false;
 		let timed = -1;
 		let answered = false;
 		let fallback = -1;
 		for (let i = prior + 1; i < messages.length; i++) {
 			const row = messages[i];
-			if (row.role === "user" && answered) allowText = false;
+			if (row.role === "user" && answered) {
+				// Tool IDs are scoped to a turn. With no reliable boundary, check
+				// the rest of the window for conflicting turns before claiming one.
+				if (tools.size && anchored) break;
+				if (index >= 0) pastToolTurn = true;
+				allowText = false;
+			}
 			if (row.role !== "assistant") continue;
 			answered = true;
 			if (tools.size && row.parts.some((part) => tools.has(toolKey(part) ?? ""))) {
-				index = i;
-				break;
+				if (pastToolTurn || ambiguousBoundary) return;
+				if (index < 0) index = i;
+				if (anchored) break;
+				continue;
 			}
 			const candidate = visibleParts(row.parts);
 			if (!text || !candidate || !(text.startsWith(candidate) || candidate.startsWith(text))) continue;

@@ -440,3 +440,48 @@ test("plain pi text with a reasoning block settles against visible text", () => 
 	const { rows } = projectedFixture();
 	assert.equal(historyContainsReply([rows[0], rows[3]], { role: "assistant", id: "sse", parts: [{ type: "text", text: "done" }] }, rows[0].id), true);
 });
+
+function reusedCallFixture() {
+	const { chatMessagesToUiMessages } = loadTsCommonJs("src/renderer/src/web/webApi.ts");
+	const { ExternalReplyMerger } = loadTsCommonJs("src/renderer/src/web/webExternalStream.ts");
+	const merger = new ExternalReplyMerger();
+	merger.applyFrame({ type: "start", messageId: "transport" });
+	merger.applyFrame({ type: "tool-input-available", toolCallId: "shared", toolName: "read", input: {} });
+	merger.applyFrame({ type: "tool-output-available", toolCallId: "shared", output: "first" });
+	merger.applyFrame({ type: "text-delta", delta: "answer" });
+	const card = (id) => chatMessagesToUiMessages([{ role: "tool", id, text: id, meta: { entryId: id, toolName: "read", toolCallId: "shared", result: id } }])[0];
+	return { live: merger.finish().message, first: card("first"), second: card("second") };
+}
+test("a later tool call cannot complete or replace a partial subscription turn", () => {
+	const { live, second } = reusedCallFixture();
+	for (const tail of [[], [assistant("later", "answer")], [assistant("later", "different")]]) {
+		const rows = [stored("renamed", "u"), assistant("partial", "ans"), user("next", "Q"), second, ...tail];
+		const boundary = { key: "e:u" };
+		assert.equal(historyContainsReply(rows, live, boundary), false);
+		const merged = withExternalReply(rows, live, boundary);
+		assert.deepEqual([...merged.slice(2)], rows.slice(2));
+		assert.equal(visibleReply(merged.slice(0, 2)), "answer");
+	}
+});
+test("reused tool IDs without a unique turn boundary cannot claim either reply", () => {
+	const { live, first, second } = reusedCallFixture();
+	for (const boundary of [undefined, { key: "e:evicted" }, "duplicate"]) {
+		const rows = [user("duplicate", "Q"), first, assistant("before", "answer"), user("duplicate", "Q"), second];
+		assert.equal(historyContainsReply(rows, live, boundary), false);
+		assert.deepEqual([...withExternalReply(rows, live, boundary)], [...rows, live]);
+	}
+});
+test("a known turn or stored identity still resolves a reused tool ID", () => {
+	const { live, first, second } = reusedCallFixture();
+	const rows = [user("a", "Q"), first, assistant("before", "answer"), user("b", "Q"), second];
+	assert.equal(historyContainsReply(rows, live, "a"), true);
+	for (const [reply, boundary] of [
+		[live, "b"],
+		[{ ...live, metadata: { entryId: "second" } }, "missing"],
+	]) {
+		const merged = withExternalReply(rows, reply, boundary);
+		assert.deepEqual([...merged.slice(0, 4)], rows.slice(0, 4));
+		assert.equal(visibleReply(merged.slice(4)), "answer");
+		assert.equal(merged.length, 5);
+	}
+});
