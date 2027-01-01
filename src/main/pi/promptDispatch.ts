@@ -297,6 +297,14 @@ export class PromptDispatch {
 		};
 		const optimistic = this.addMessage(input.agentId, "user", trimmed || this.translate("session.imagePlaceholder"), Object.keys(optimisticMeta).length > 0 ? optimisticMeta : undefined, input.images);
 		const settleHistory = trackPromptHistory(optimistic);
+		// Same-text prompts need the receipt order before any following user event.
+		// Promise-only clients use the same registration after await.
+		let registered = false;
+		const registerPrompt = (response: RpcResponse) => {
+			if (!response.success || registered) return;
+			registered = true;
+			settleHistory(true, response.data);
+		};
 		const rejectPrompt = () => {
 			settleHistory(false);
 			this.host.removeRejectedPrompt(input.agentId, optimistic);
@@ -331,7 +339,7 @@ export class PromptDispatch {
 				agentId: input.agentId,
 				requestId: input.requestId,
 			});
-			const response = await runtime.process.client.request(requestPayload, this.settingsStore.get().rpcTimeout);
+			const response = await runtime.process.client.request(requestPayload, this.settingsStore.get().rpcTimeout, registerPrompt);
 			void this.appLogger?.info("session-perf", "Prompt RPC response received", {
 				agentId: input.agentId,
 				requestId: input.requestId,
@@ -361,11 +369,11 @@ export class PromptDispatch {
 						requestId: input.requestId,
 						streamingBehavior: busyRetryBehavior,
 					});
-					const retry = await runtime.process.client.request(retryPayload, this.settingsStore.get().rpcTimeout);
+					const retry = await runtime.process.client.request(retryPayload, this.settingsStore.get().rpcTimeout, registerPrompt);
 					busyRetryResponse = retry;
 					if (retry.success) {
 						// 重发成功：用户消息已按队列语义投递，走与正常发送相同的收尾。
-						settleHistory(true, retry.data);
+						registerPrompt(retry);
 						await this.settleAcceptedPrompt(input.agentId, runtime, agentMessage, retry.data, alreadyBusy);
 						return { accepted: true };
 					}
@@ -395,7 +403,7 @@ export class PromptDispatch {
 				};
 			}
 
-			settleHistory(true, response.data);
+			registerPrompt(response);
 			await this.settleAcceptedPrompt(input.agentId, runtime, agentMessage, response.data, alreadyBusy);
 			return { accepted: true };
 		} catch (error) {

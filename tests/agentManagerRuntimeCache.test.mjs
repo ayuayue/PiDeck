@@ -1399,3 +1399,67 @@ for (const mode of ["wrong start", "wrong end", "early event", "reject", "defer"
 		}
 	});
 }
+
+for (const split of [0, 1, 2, 3, 4, 5]) {
+	test("queued prompt identities survive an RPC split after line " + split, async () => {
+		const { manager, sessionPath, directory } = await createHarness();
+		const id = "agent-1";
+		const { PiRpcClient } = loadTsCommonJs("src/main/pi/PiRpcClient.ts");
+		const input = new PassThrough();
+		const output = new PassThrough();
+		const client = new PiRpcClient(input, output);
+		try {
+			const runtime = manager.agents.get(id);
+			runtime.process.client = client;
+			runtime.process.isRunning = () => true;
+			await manager.loadMessages(id, true);
+			client.on("event", (event) => manager.handlePiEvent(id, event));
+			const lines = [];
+			const write = (batch) => {
+				if (batch.length) output.write(batch.map((item) => JSON.stringify(item)).join("\n") + "\n");
+			};
+			input.on("data", (chunk) => {
+				const request = JSON.parse(chunk.toString());
+				const response = { type: "response", command: request.type, id: request.id, success: true };
+				if (request.type === "prompt") lines.push({ ...response, data: { disposition: "queued" } });
+				else write([{ ...response, data: { isStreaming: true } }]);
+			});
+			const ids = ["first", "second"];
+			const sends = ids.map((requestId) => manager.sendPrompt({ agentId: id, requestId, message: "same", streamingBehavior: "steer" }));
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.equal(lines.length, 2);
+			const stamp = Date.now();
+			const entries = ids.map((key, index) => {
+				const entry = JSON.parse(entryLine(key + "-entry", index ? "first-entry" : "e12", "user", "same"));
+				entry.message.timestamp = stamp + index;
+				entry.timestamp = new Date(stamp + index).toISOString();
+				for (const type of ["message_start", "message_end"]) lines.push({ type, message: entry.message });
+				return JSON.stringify(entry);
+			});
+			write(lines.slice(0, split));
+			await new Promise((resolve) => setImmediate(resolve));
+			write(lines.slice(split));
+			assert.ok((await Promise.all(sends)).every((result) => result.accepted));
+			const users = () => Array.from(manager.messages.get(id)).filter((row) => row.text === "same");
+			assert.deepEqual(
+				users().map((row) => [row.id, row.meta?.persistedTimestamp]),
+				[
+					["first", stamp],
+					["second", stamp + 1],
+				],
+			);
+			await writeFile(sessionPath, entries.join("\n") + "\n", { flag: "a" });
+			await manager.loadMessages(id);
+			assert.deepEqual(
+				users().map((row) => [row.id, row.meta?.entryId]),
+				[
+					["first", "first-entry"],
+					["second", "second-entry"],
+				],
+			);
+		} finally {
+			client.close();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
