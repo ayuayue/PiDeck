@@ -1,9 +1,9 @@
-# PiDeck · NSH 重构版（第一版）
+# PiDeck · NSH 重构版（1.0.0）
 
 用 [Native Shell](https://nsh.dev)（NSH 0.12.0，Rust 宿主 + QuickJS TSX）重写 PiDeck 的桌面应用。
 总体方案、能力对照与分期 parity 表见仓库 `docs/nsh-rewrite-plan.md`。
 
-当前是核心功能完整可用的第一版（M0 + M1/M1.5/M1.6/M1.7，含 M2 的只读文件/Git 面板、核心对话工作台、工作区导航、原生 ACP 运行时、全量外部会话导入、ACP 历史重放与会话重命名/归档/删除、项目重命名/固定/移除、Git 新建分支与全部丢弃、Git 远程同步（显示上游/领先/落后，推送与拉取）、单页桌面设置、模拟应用更新、内置终端与工作区自动刷新、会话右键菜单与会话复制/HTML 与 Markdown 导出、消息级复制与按消息分叉、会话内查找（Ctrl+F 匹配已加载消息、上下跳转并高亮定位）、组件与动效升级（品牌靛蓝强调色、官方 ToggleGroup/Tabs/Switch/Progress/Toast、Lucide 图标补全与 Hero/Toast 入场动效）、右侧抽屉视觉升级（文件/Git/上下文图标瓦片、品牌焦点与分支/同步卡片，文件预览与 Git diff 支持复制文件路径））：**可以直接打开真实 PiDeck 项目和会话干活**——活动 / 聊天 / 项目三区统一切换、跨项目按标题与**会话内容**搜索、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 或原生 ACP 代理新建/续聊会话、交互式审批 ACP 工具调用、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff 并直接暂存/取消暂存/提交、新建本地分支并切换、丢弃单个文件或全部改动、查看远程同步状态并推送/拉取；支持本地目录、项目分组与固定聊天；可在设置中管理 18 个 ACP 预设与自定义工具、从 13 类外部工具只读扫描并导入历史会话、维护内容索引与本地存储目录、在本地模拟发布通道里检测/下载/取消/安装更新；会话列表支持右键重命名、复制会话、导出 HTML/Markdown、固定、停止回答、关闭 Agent、复制路径、归档/恢复与删除，会话头部也提供复制/导出快捷按钮；每条消息下方支持复制正文，助手回复还支持「从此处分叉」出只保留截至该消息历史的新会话；会话内可用 Ctrl+F 或头部搜索按钮按关键词查找消息、循环跳转并高亮当前命中。
+当前是核心功能完整可用的第一版（M0 + M1/M1.5/M1.6/M1.7，含 M2 的只读文件/Git 面板、核心对话工作台、工作区导航、原生 ACP 运行时、全量外部会话导入、ACP 历史重放与会话重命名/归档/删除、项目重命名/固定/移除、Git 新建分支与全部丢弃、Git 远程同步（显示上游/领先/落后，推送与拉取）、单页桌面设置、NSH 原生应用更新、内置终端与工作区自动刷新、会话右键菜单与会话复制/HTML 与 Markdown 导出、消息级复制与按消息分叉、会话内查找（Ctrl+F 匹配已加载消息、上下跳转并高亮定位）、组件与动效升级（品牌靛蓝强调色、官方 ToggleGroup/Tabs/Switch/Progress/Toast、Lucide 图标补全与 Hero/Toast 入场动效）、右侧抽屉视觉升级（文件/Git/上下文图标瓦片、品牌焦点与分支/同步卡片，文件预览与 Git diff 支持复制文件路径））：**可以直接打开真实 PiDeck 项目和会话干活**——活动 / 聊天 / 项目三区统一切换、跨项目按标题与**会话内容**搜索、按日期分组浏览会话、加载更早历史、通过真实 `pi --mode rpc` 或原生 ACP 代理新建/续聊会话、交互式审批 ACP 工具调用、切换模型与思考档位、看文件树/文件内容/Git 状态与 diff 并直接暂存/取消暂存/提交、新建本地分支并切换、丢弃单个文件或全部改动、查看远程同步状态并推送/拉取；支持本地目录、项目分组与固定聊天；可在设置中管理 18 个 ACP 预设与自定义工具、从 13 类外部工具只读扫描并导入历史会话、维护内容索引与本地存储目录、通过 NSH 独立发布通道检测、下载和安装更新；会话列表支持右键重命名、复制会话、导出 HTML/Markdown、固定、停止回答、关闭 Agent、复制路径、归档/恢复与删除，会话头部也提供复制/导出快捷按钮；每条消息下方支持复制正文，助手回复还支持「从此处分叉」出只保留截至该消息历史的新会话；会话内可用 Ctrl+F 或头部搜索按钮按关键词查找消息、循环跳转并高亮当前命中。
 
 ## 设计系统：Ink Workbench
 
@@ -75,7 +75,7 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
   src/settings.rs       NSH 独立设置存储、ACP 工具 CRUD/状态检测/18 个预设/偏好更新
   src/acp.rs            原生 ACP 客户端运行时（initialize/session/new/load/prompt/cancel、交互式权限审批与策略自动代答、归档与 registry）
   src/imports.rs        13 类外部工具会话只读扫描与导入（统一转 pi JSONL 并登记）
-  src/updater.rs        本地模拟应用更新状态机（通道、版本推进、下载进度、安装、偏好与持久化）
+  src/updater.rs        更新偏好持久化及本地模拟状态机
 ```
 
 ## 能力
@@ -105,7 +105,7 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
   - 按本机时间执行，需保持桌面端运行；重启时每个过期计划仅补跑一次。任务串行执行，每次新建独立 pi 会话，执行前核对项目路径和模型。需要交互或超时（30 分钟）会记录失败。工具调用可能修改文件并产生模型费用。
   - 指令与最近 10 次执行摘要保存在 NSH 状态目录的 `scheduled-tasks.json`，请勿在指令中填写密钥。删除任务不删除 pi 会话。
 
-- **真实数据只读接入**：读取 `%APPDATA%\PiDeck` 的 `projects.json`、`session-catalog.json` 与 `%USERPROFILE%\.pi\agent\sessions` 下的 pi JSONL；不复制、不改写旧数据目录。支持发现 pi 直接写入磁盘、Electron catalog 尚未收录的新会话。新版工作区和设置写入独立目录 `%LOCALAPPDATA%\PiDeck`（可用 `PIDECK_NSH_STATE_DIR` 覆盖）：`nsh-workspace.json`（本地项目、分组、固定会话、设备）、`session-index.nsh.json`（内容索引缓存）与 `nsh-update-sim.json`（模拟更新状态与偏好）。
+- **真实数据只读接入**：读取 `%APPDATA%\PiDeck` 的 `projects.json`、`session-catalog.json` 与 `%USERPROFILE%\.pi\agent\sessions` 下的 pi JSONL；不复制、不改写旧数据目录。支持发现 pi 直接写入磁盘、Electron catalog 尚未收录的新会话。新版工作区和设置写入独立目录 `%LOCALAPPDATA%\PiDeck`（可用 `PIDECK_NSH_STATE_DIR` 覆盖）：`nsh-workspace.json`（本地项目、分组、固定会话、设备）、`session-index.nsh.json`（内容索引缓存）与 `nsh-update-sim.json`（更新偏好与模拟状态）。
 - **后台会话内容索引**：启动后在 Rust 后台线程增量扫描 pi JSONL 与 ACP 归档，只提取 user / assistant 文本（跳过 toolResult / thinking，单文档上限 32 万字符），按 `mtime:size` 指纹复用 JSON 缓存；搜索支持多 token（标题权重 8 + 内容命中计分），返回标题/内容命中类型与上下文片段。首次完整建索引在当前机 1525 个真实会话文档上约 26 秒（debug 构建），之后秒开；索引构建期间侧栏显示进度并自动重搜。
 - **历史会话**：
   - pi 直连会话：沿 `parentId` 链还原活动分支，渲染 user / assistant（thinking + text + toolCall）/ toolResult / 压缩提示；工具行可展开看参数与结果。
@@ -185,8 +185,8 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
 - **会话操作**：选中会话后，聊天头部保留查找和「⋯」菜单。可续聊的会话可在「⋯ → 重启 Agent」中重启当前会话的 Agent，正在回复时需确认中断。菜单还可复制会话文件、导出 HTML、重命名（仅改 NSH 工作区显示标题）、归档（移出活动/聊天/搜索结果并自动取消固定）或删除；归档会话在侧栏底部「已归档」折叠区列出，可恢复或删除。删除写入 `nsh-workspace.json` 删除墓碑，不物理删除旧版 PiDeck 会话文件；重命名/归档/删除对旧版数据保持只读。复制会话仅支持本地 pi 会话文件：在同目录生成新 UUID 命名的 JSONL 并把首行 `id` 改写为新 id，标题写为「原标题 副本」；从消息分叉（`sessions.fork`，同样仅本地 pi 会话）只把目标消息及其 `parentId` 祖先链写进新文件，标题写为「原标题 · 分叉」，原文件不变；导出 HTML / Markdown 读取最近 1000 条记录写入 `%LOCALAPPDATA%\PiDeck\exports\` 并自动复制路径（Markdown 保留代码围栏，思考过程与工具输出折叠进 `<details>`）。消息时间线中每条用户消息可复制正文，每条助手回复可复制纯文本正文（不含思考与工具输出），并可从该回复分叉新会话；回答生成中分叉按钮禁用。侧栏会话行支持右键菜单：重命名、复制会话（仅本地 pi 会话可用）、导出 HTML / 导出 Markdown（有文件路径/归档的会话可用）、固定到聊天/取消固定、停止回答（准备中禁用；等待审批也视为运行中）、关闭 Agent（结束当前进程/解绑但保留会话记录）、复制会话路径（需 `capabilities.clipboard`）、归档/恢复与删除确认；不可用项按会话状态明确置灰，归档行不允许固定。
 - **Git 写操作**：Git 面板支持单文件/全部暂存（`git add -A`）、取消暂存（`git reset HEAD`，无提交仓库回退 `git rm --cached`）、填写提交信息并提交、切换本地分支（分支下拉列表）、在分支面板内新建本地分支并立即切换（`git checkout -b`，校验重名与 `check-ref-format --branch`）、丢弃单个文件的工作区改动（已跟踪文件 `git restore --worktree`，未跟踪文件 `git clean -f -d`；两步确认“丢弃 → 确认丢弃”防止误触）、以及两步确认的“全部丢弃”（`git reset --hard HEAD` + `git clean -f -d -- .`，重置已暂存/未暂存改动并删除未跟踪文件与目录，保留 ignored 文件；无提交仓库会拒绝并提示逐文件丢弃）；列表区分已暂存文件名颜色，diff 视图头部可直接暂存/取消暂存/丢弃当前文件并复制当前文件完整路径，提交后自动刷新状态与文件树；分支下拉、同步卡片、提交信息输入框与干净空态均采用品牌色与图标瓦片视觉。
 - **Git 远程同步**：Git 面板顶部同步条显示上游分支（如 `origin/nsh`）、`已同步` 或 `领先 N · 落后 M`；没有上游时提示首次推送会关联 `origin`；上游已被删除时提示可重新推送；「推送」对已有上游执行 `git push`、对无上游但有 `origin` 的分支自动 `git push -u origin <branch>`；「拉取」要求已设置上游并只执行快进 `git pull --ff-only`（拒绝会产生合并提交的复杂情况，错误信息直接展示）；禁用交互式凭据提示，推送/拉取后自动刷新状态、分支与文件树。
-- **单页桌面设置**（标题栏齿轮 / `Ctrl+,` / 命令面板）：中心大弹窗，左侧分类包括**通用**（默认聊天后端 pi / ACP、启用 ACP、默认 ACP 工具）、**插件系统**（内置主题、动效、标签打开方式与宽度插件、本地扩展、开放能力与开发指南）、**模型与供应商**、**远程连接**（见下文）、**ACP 工具**（已添加工具卡片：状态点与徽标、默认标记、设为默认、编辑、两步确认删除、启用开关、审批策略即时保存；18 个官方/社区预设库带搜索与一键添加；自定义 CLI 表单）、**会话导入**、**数据与索引**（内容索引状态与刷新/重建、自定义 pi 会话目录、Kimi Work 共享目录、本地存储位置）、**软件更新**（当前/真实版本、稳定/测试版通道、检测更新、模拟下载进度与取消、就绪后重启安装、更新内容、启动自动检查/自动下载、版本记录与重置模拟更新）、**关于**（版本、架构说明、运行环境）。
-- **模拟应用更新（不真实发布/替换程序）**：Rust `updater.rs` 维护本地模拟发布通道状态机并落盘 `nsh-update-sim.json`；启动时按偏好自动检查/自动下载，稳定版与 beta 版按规则推进模拟版本（如 `0.1.0 → 0.2.0`、beta `0.2.0-beta.1 → beta.2`、切回稳定版 `0.2.0`），下载进度由已耗时推导且可取消，安装仅更新模拟的已安装版本/构建号，不改真实二进制，不做任何网络请求或 GitHub 发布；重置回到真实版本并保留通道/自动开关偏好，切换通道会清空旧通道待安装版本；真实版本变化时旧模拟记录自动失效。
+- **单页桌面设置**（标题栏齿轮 / `Ctrl+,` / 命令面板）：中心大弹窗，左侧分类包括**通用**（默认聊天后端 pi / ACP、启用 ACP、默认 ACP 工具）、**插件系统**（内置主题、动效、标签打开方式与宽度插件、本地扩展、开放能力与开发指南）、**模型与供应商**、**远程连接**（见下文）、**ACP 工具**（已添加工具卡片：状态点与徽标、默认标记、设为默认、编辑、两步确认删除、启用开关、审批策略即时保存；18 个官方/社区预设库带搜索与一键添加；自定义 CLI 表单）、**会话导入**、**数据与索引**（内容索引状态与刷新/重建、自定义 pi 会话目录、Kimi Work 共享目录、本地存储位置）、**软件更新**（GitHub、AtomGit、CNB 更新源，稳定/测试版通道，签名清单校验，检测与下载换源、更新安装、自动检查/下载偏好）、**关于**（版本、架构说明、运行环境）。
+- **NSH 原生软件更新**：`ui/nativeUpdater.ts` 通过 `nsh/updater` 检测、校验、下载和安装更新，使用独立于 Electron 版的通道与签名清单。支持 GitHub、AtomGit 和已配置的 CNB 源，网络失败时可自动换源。各源约定及发布顺序见 [NSH 更新源](../docs/nsh-updates.md)。
 - **外部会话导入**：按目标项目只读扫描并导入 13 类来源——Codex CLI、Claude Code、Qoder、Cursor Agent、OpenCode、ZCode、WorkBuddy、CodeBuddy、Kimi Code、Kimi Work、MiniMax Code、豆包工作、PiDeck 外置目录；扫描结果支持全选/清空、按 `新增 / 已是最新 / 有更新` 状态筛选、预览摘要与消息数，导入后统一转成 pi JSONL 写入 `%LOCALAPPDATA%\PiDeck\imported-sessions\` 并登记 `nsh-imports.json`，可在 PiDeck 中继续浏览、搜索与续聊；导入报告列出成功/跳过/失败明细。项目归属按 `cwd` 归一化匹配（兼容重复横线 slug），无项目归属的来源（如豆包工作）在 Chat 项目中列出。同一设置页底部还提供上述「外部 ACP 会话（session/list）」独立卡片，与 13 类来源共用目标项目选择。
 - **文件位置**：右侧「文件」栏的「打开」下拉菜单可直接打开项目目录。预览文件时，Windows 在文件资源管理器中选中文件，macOS 在访达中选中文件，Linux 用文件管理器打开所在目录。此操作不更改默认编辑器。
 - **文件预览**：点击图片可放大（单张上限 20 MiB）；Markdown、HTML 可切换预览和源码，HTML 只展示文档内容，不执行脚本。文档相对链接按所在目录解析。文本最多展示前 512 KiB，二进制展示前 1 KiB 的十六进制和可打印字符，不解压或执行文件。
@@ -444,16 +444,16 @@ node scripts/local-updater.mjs base --retry  # 只重试切换已打好的基座
 
 ```powershell
 # Windows（输出到 nsh-app/dist）
-node scripts/package.mjs --platform windows --arch x64 --version 0.1.0 --build 1 --out dist
+node scripts/package.mjs --platform windows --arch x64 --version 1.0.0 --build 1 --out dist
 
 # macOS（Developer ID 证书在钥匙串时；本机无证书会回退 ad-hoc）
 MAC_CSC_NAME="Your Developer ID Application cert name" \
 APPLE_ID="you@example.com" APPLE_APP_SPECIFIC_PASSWORD="app-specific-password" APPLE_TEAM_ID="TEAMID" \
-node scripts/package.mjs --platform macos --arch arm64 --version 0.1.0 --build 1 --out dist
+node scripts/package.mjs --platform macos --arch arm64 --version 1.0.0 --build 1 --out dist
 
 # Linux
 NSH_APPIMAGETOOL="$HOME/appimagetool-x86_64.AppImage" APPIMAGE_EXTRACT_AND_RUN=1 \
-node scripts/package.mjs --platform linux --arch x64 --version 0.1.0 --build 1 --out dist
+node scripts/package.mjs --platform linux --arch x64 --version 1.0.0 --build 1 --out dist
 ```
 
 产物统一命名为 `PiDeck-<version>-<平台>-<架构>...`，并生成对应 `SHA256SUMS-<平台>-<架构>.txt`：
@@ -488,7 +488,7 @@ node scripts/package.mjs --platform linux --arch x64 --version 0.1.0 --build 1 -
 ## 第一版边界
 
 - 旧数据只读：项目增删改、分组、项目重命名/固定、固定会话、会话重命名/归档/删除墓碑、设置、ACP 归档、会话导出与会话复制副本都只写在 NSH 独立状态目录（不写回旧 `projects.json` 或旧设置）；Git 已支持推送/拉取/领先落后状态，暂未支持合并/变基、远程分支管理与分支删除；内置终端目前为按行执行的 shell 管道（非完整 PTY / 全屏 TUI 交互），后续可换 `portable-pty`；会话复制/导出暂不支持 ACP 归档与外部导入会话（导出支持 ACP 归档，复制仅限本地 pi 会话文件）。
-- 软件更新目前是本地模拟发布通道：不会联网检测 GitHub Release，也不会真实下载、校验签名或替换安装包；模拟状态单独落盘 `nsh-update-sim.json`，后续接入真实发布源时复用同一状态机与设置页交互。
+- 两版都叫 PiDeck，更新通道和状态目录分离；这不代表安装器已经支持并存。旧版更新检测与同机安装/卸载需按 [发版前验收](../docs/nsh-updates.md#发版前验收) 验证。
 - 内容索引当前为内存全文扫描 + JSON 缓存（非 SQLite/倒排索引）；首次全量构建需数十秒，后续由缓存与后台增量刷新加速。
 - ACP 默认审批已支持聊天内交互式确认卡片（允许本次/始终允许/拒绝），中止生成时会自动拒绝挂起请求；外部 ACP `session/list` 发现与导入已接入（导入后通过 `session/load` 恢复续聊，握手阶段重放 `session/load` 历史并自动生成本地归档）；DSH、imagegen/videogen 等其余后端尚未接入。
 - 会话导入为单向只读导入；Cursor/Qoder/ZCode/WorkBuddy/Kimi/Kimi Work/PiDeck 外置目录等来源已实现解析与测试，但本机缺少部分来源的真实数据样本，端到端实跑以 Codex/Claude/OpenCode/MiniMax/豆包工作为主。

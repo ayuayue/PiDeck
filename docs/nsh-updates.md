@@ -24,6 +24,18 @@ CNB 未配置时不可选择，也不参与自动切换。
 `updateSource`、`cnbRepo`、`autoFallback` 与原有 `customFeedUrl`、通道、自动更新偏好共同保存。
 缺少新字段的旧设置继续识别原有自定义源；应用升级或重置模拟更新保留源偏好。
 
+## 与 Electron 版的发布隔离
+
+- 两版均使用 PiDeck 名称。Electron 版维持 `v0.x.y` 与原 GitHub Latest 更新入口；NSH 版从 `1.0.0` 起使用 `v1.*`，正式版与测试版分别更新 `nsh-latest`、`nsh-beta` 的签名清单。NSH 版本 Release 和滚动通道都配置了 `make_latest: "false"`，且不向旧版更新入口上传 Electron 更新元数据。
+- 更新入口隔离不代表 NSH 版本不会出现在 Release 列表中。发版前须用不带版本过滤的旧客户端验证实际更新检测行为。
+- 推送 `v1.*` 标签会触发发布。只验收构建时，手动运行 `Release NSH`，保留 `publish_release=false`，仅上传 Actions Artifacts，不推送版本标签。
+
+## 发版前验收
+
+1. 用不带版本过滤的旧 Electron 客户端验证它仍然只检测到 Electron 更新或返回无更新；同时确认 GitHub `/releases/latest` 仍指向 `v0.x.y`，对已启用的镜像也做相同检查。
+2. 用 NSH 客户端分别验证稳定版和测试版检测、验签、下载，再确认安装或热更生效。核对工作流确实生成 `latest.json` 和 `latest.json.sig`：缺少 `NSH_MANIFEST_SECRET` 时，普通构建会跳过清单生成，仅有安装包不代表更新通道可用。
+3. 在 Windows、macOS、Linux 上分别测试旧版和新版互换顺序安装、独立启动和卸载，确认应用标识、安装目录、快捷方式及系统包名不会相互覆盖。状态目录分离不等于安装器兼容；未通过前不要承诺两版可并存。
+
 ## 分发端准备
 
 客户端内置地址约定如下：

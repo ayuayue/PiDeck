@@ -25,7 +25,7 @@
     },
     {
       "name": "pideck-core",
-      "version": "0.1.0",
+      "version": "1.0.0",
       "path": "ext/pideck-core",
       "module": "pideck-core"
     }

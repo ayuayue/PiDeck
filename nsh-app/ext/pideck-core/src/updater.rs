@@ -459,6 +459,8 @@ mod tests {
         assert_eq!(next_version("0.1.0", "beta"), "0.2.0-beta.1");
         assert_eq!(next_version("0.2.0-beta.1", "beta"), "0.2.0-beta.2");
         assert_eq!(next_version("0.2.0-beta.2", "stable"), "0.2.0");
+        assert_eq!(next_version("1.0.0", "stable"), "1.1.0");
+        assert_eq!(next_version("1.0.0", "beta"), "1.1.0-beta.1");
         assert_eq!(next_version("v1.4.2", "stable"), "1.5.0");
     }
 
@@ -471,7 +473,8 @@ mod tests {
         assert!(status["release"].is_null());
 
         let release = check(&dir).expect("check");
-        assert_eq!(release["release"]["version"], "0.2.0");
+        let expected = next_version(ACTUAL_VERSION, "stable");
+        assert_eq!(release["release"]["version"], expected);
         assert_eq!(release["release"]["phase"], "available");
         assert_eq!(release["lastCheckResult"], "available");
 
@@ -488,13 +491,13 @@ mod tests {
         assert_eq!(ready["release"]["progress"], 100.0);
 
         let installed = install(&dir).expect("install");
-        assert_eq!(installed["currentVersion"], "0.2.0");
+        assert_eq!(installed["currentVersion"], expected);
         assert_eq!(installed["build"], 2);
         assert_eq!(installed["lastCheckResult"], "installed");
         assert!(installed["release"].is_null());
 
         let next = check(&dir).expect("check again");
-        assert_eq!(next["release"]["version"], "0.3.0");
+        assert_eq!(next["release"]["version"], next_version(&expected, "stable"));
 
         let reset_state = reset(&dir).expect("reset");
         assert_eq!(reset_state["currentVersion"], ACTUAL_VERSION);
@@ -518,14 +521,15 @@ mod tests {
         assert_eq!(beta["channel"], "beta");
         assert_eq!(beta["autoDownload"], false);
         assert_eq!(beta["customFeedUrl"], "http://127.0.0.1:4173/latest.json");
-        assert_eq!(beta["latestVersion"], "0.2.0-beta.1");
+        let expected_beta = next_version(ACTUAL_VERSION, "beta");
+        assert_eq!(beta["latestVersion"], expected_beta);
         let checked = check(&dir).expect("check");
-        assert_eq!(checked["release"]["version"], "0.2.0-beta.1");
+        assert_eq!(checked["release"]["version"], expected_beta);
         let switched = update_prefs(&dir, &json!({ "channel": "stable", "customFeedUrl": "" })).expect("switch");
         assert_eq!(switched["channel"], "stable");
         assert_eq!(switched["customFeedUrl"], "");
         assert!(switched["release"].is_null());
-        assert_eq!(switched["latestVersion"], "0.2.0");
+        assert_eq!(switched["latestVersion"], next_version(ACTUAL_VERSION, "stable"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

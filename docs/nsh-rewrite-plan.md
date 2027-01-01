@@ -1,6 +1,6 @@
 # PiDeck → NSH（Native Shell）重构方案
 
-状态：**第一版可用 + 核心对话工作台、工作区导航、Git 本地/远程同步、模拟更新、内置终端与工作区自动刷新（M0 + M1 + M1.6 完成，M2 文件/Git 面板、推送/拉取、行式多标签终端与自动刷新完成；M6 完成模拟更新链路；写路径、完整 PTY、真实更新发布与多后端待后续里程碑）**
+状态：**NSH 1.0.0 发版准备中**。已接入 NSH 原生更新；正式发布、旧客户端更新隔离及两版同机安装验收见 [NSH 更新源](nsh-updates.md)。
 分支：`nsh`（独立 worktree：`C:\Users\14012\Projects\nsh`）
 新应用目录：`nsh-app/`（旧 Electron 代码保留在仓库原有位置，只作参考与 parity 对照）
 
@@ -88,7 +88,7 @@ nsh-app/
 | 文件监听 | `chokidar` | Rust `notify` | M2 后续 |
 | SSH / 远程环境 | `ssh2` / 系统 ssh | Rust `russh` 或系统 `ssh` | M4 |
 | 内置浏览器 / 预览 | Electron `webContentsView` | `nsh/desktop` WebView | M5 |
-| 自动更新 | electron-updater | Rust `updater.rs` 本地模拟发布通道状态机（检测/下载进度/取消/就绪/安装/通道切换/自动检查与自动下载偏好，状态落盘 `nsh-update-sim.json`，不改真实程序） | M1.18 模拟链路已完成；真实发布源、签名校验与安装替换在真实发布阶段接入 |
+| 自动更新 | electron-updater | `nsh/updater`，稳定版 `nsh-latest` / 测试版 `nsh-beta`，使用已签名清单 | 原生链路已接入；正式发布与隔离验收待完成 |
 | 打包分发 | electron-builder + release.yml | `nsh package` + `nsh-app/scripts/package.mjs` + `.github/workflows/release-nsh.yml` | Windows/macOS/Linux 安装包与签名/公证、GHA 触发已完成（M6 部分） |
 | 移动端 Capacitor | 现有 `mobile/` | 不在本轮范围；桌面 parity 后再评估 | 明确排除 |
 
@@ -116,7 +116,7 @@ nsh-app/
 | **M3 写路径与设置** | 模型供应商（models/auth）、项目增删改、会话重命名/归档/删除墓碑、context_edit | 部分完成（设置与 ACP 工具管理已在 M1.7 完成；会话重命名/归档/删除墓碑已在 M1.12 完成；项目重命名/固定/移除已在 M1.13 完成） | 其余写操作使用独立新存储并可导出回旧格式；每个写入口有确认与回滚 |
 | **M4 多后端与扩展** | DSH sidecar、交互式 ACP 审批与外部会话发现、imagegen/videogen、MCP 管理、提示词/技能/扩展商店 | 部分完成（核心 ACP 运行时 + 交互式审批 + 外部 session/list 发现导入 + 13 类导入已完成） | 后端矩阵逐项 parity；协议层复用既有 host-boundaries 约束 |
 | **M5 增强面** | 内置浏览器/预览、文件图标、快捷键体系、移动端评估 | 待开工 | 与旧版逐项对照验收；性能与内存基线达标 |
-| **M6 打包发布** | `nsh package` 各平台安装包、签名/公证复用、GitHub Actions 触发、更新器、崩溃上报；移除 Electron 树 | 部分完成（安装包 + CI + M1.17 模拟更新链路；真实发布源/下载安装替换、崩溃上报/移除旧树待办） | 安装包可覆盖升级；旧数据迁移一次性完成且有回退；CI 门禁切换 |
+| **M6 打包发布** | `nsh package` 各平台安装包、签名/公证复用、GitHub Actions 触发、更新器、崩溃上报；移除 Electron 树 | 部分完成（安装包、CI、原生更新已接入；正式更新源、旧版隔离与同机安装待验收，崩溃上报/移除旧树待办） | 安装包可覆盖升级；旧数据迁移一次性完成且有回退；CI 门禁切换 |
 
 ## 6. 合并门禁（每个里程碑）
 
@@ -159,11 +159,11 @@ nsh-app/
 - **视觉验证（Win32 PrintWindow，125% DPI 1818×1135）**：浅色首页、新版三区侧栏（活动/聊天/项目）、真实内容搜索结果与索引状态、添加本地目录弹窗、新建会话 Hero、真实 pi 会话时间线（工具行、思考块、Markdown 表格）、深色主题、pi-desktop-dev + Git 面板（branch dev、工作区干净）、旧版 ACP 归档会话（只读提示 + 禁用输入框 + 历史渲染）。
 - **真实 pi smoke**：在 Chat 项目发送 `ok`，成功创建 pi 会话并收到回复「请告诉我需要做什么。」；MCP 超时以 warning notice 卡片展示；停止/重启应用进程正常。
 - **测试**：`nsh check` 通过（仅 nsh-icon 系无 API record 的提示）；`nsh test App.test.tsx` 3/3 通过（主题/格式化、项目与会话渲染、三区切换、内容搜索与片段、项目分组、添加目录、README 预览、pi 历史、工具行展开、Composer 键盘 Enter 流式回放、分页加载更早、ACP 只读、首页选模型与快捷键）；`cargo test` 12 passed / 2 ignored（真实数据 smoke + 真实索引 smoke + 搜索/工作区单测）。
-- **打包与发布（M6 部分）**：
+- **打包与发布（M6 部分，当前规则见 [NSH 更新源](nsh-updates.md)）**：
   - `nsh.json` 已配置 `icon: assets/pideck-app-icon.png`（512×512 P 字标，另留 SVG 源）、macOS `LSApplicationCategoryType` 与 `NSLocalNetworkUsageDescription`（避免本地网络权限弹窗缺失）。
   - `nsh-app/scripts/package.mjs` 按目标系统本机打包：Windows 输出 Inno `setup.exe` + zip；macOS 输出 Developer ID 签名/公证（可 ad-hoc 回退）的 dmg + zip；Linux 输出 AppImage + deb + tar.gz，统一命名并生成 `SHA256SUMS-*.txt`。
-  - `.github/workflows/release-nsh.yml`：push `nsh-v*` tag 或 `workflow_dispatch`（可选 ref/平台/版本/是否发布）触发，矩阵为 Windows x64、macOS arm64/x64、Linux x64/arm64；复用现有 `MAC_CSC_LINK/MAC_CSC_KEY_PASSWORD/APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID/RELEASE_PAT`，Windows 预留可选 `WINDOWS_CSC_LINK/WINDOWS_CSC_KEY_PASSWORD`（当前仓库未配置，保持未签名，与 Electron 版一致）。
-  - NSH Release 固定 `prerelease=true` 且不更新 `/releases/latest`，不干扰 Electron 自动更新通道。
+  - `.github/workflows/release-nsh.yml`：push `v1.*` tag 或 `workflow_dispatch`（可选 ref/平台/版本/是否发布）触发，矩阵为 Windows x64、macOS arm64/x64、Linux x64/arm64；复用现有 `MAC_CSC_LINK/MAC_CSC_KEY_PASSWORD/APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID/RELEASE_PAT`，Windows 预留可选 `WINDOWS_CSC_LINK/WINDOWS_CSC_KEY_PASSWORD`（当前仓库未配置，保持未签名，与 Electron 版一致）。
+  - NSH 正式版与预发布版均设置 `make_latest: "false"`，滚动通道使用独立的预发布标签 `nsh-latest` / `nsh-beta`。
   - 本地验证（Windows x64）：脚本生成 `PiDeck-0.1.0-win-x64-setup.exe`（14.01 MB）+ zip（17.49 MB）；静默安装到临时目录后启动 `PiDeck.exe` 正常显示真实项目/会话，卸载器清理干净。macOS/Linux 分支与签名/公证需在对应 runner 上首次实跑验证。
 - **M1.7 ACP 运行时、全量会话导入与单页设置（本轮，未提交）**：
   - **设置存储与路由**：`settings.rs` 在 `%LOCALAPPDATA%\PiDeck\nsh-settings.json` 持久化偏好与 ACP 工具，提供 `settings.get/update`、`acp.presets/tools`、`acp.tools.addPreset/addCustom/update/remove`；`settings_payload` 将 `presets`/`acp` 提升为顶层；停用默认工具时自动回退默认工具（或回退 pi 后端）。

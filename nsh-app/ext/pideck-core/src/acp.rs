@@ -1716,7 +1716,7 @@ fn initialize_params(tool: &AcpToolConfig) -> Value {
             "fs": { "readTextFile": false, "writeTextFile": false },
             "terminal": false
         },
-        "clientInfo": { "name": "PiDeck", "version": "0.1.0" }
+        "clientInfo": { "name": "PiDeck", "version": env!("CARGO_PKG_VERSION") }
     });
     if settings::preset_id(tool) == Some("codebuddy") {
         params["clientCapabilities"]["_meta"] = json!({

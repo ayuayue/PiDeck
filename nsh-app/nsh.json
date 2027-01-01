@@ -1,7 +1,7 @@
 {
   "name": "PiDeck",
   "id": "com.ayuayue.pi-desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "build": 1,
   "appearance": "system",
   "icon": "assets/pideck-app-icon.png",
