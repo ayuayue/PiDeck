@@ -1,3 +1,4 @@
+import { useSettlingAnswer } from "./timeline/useSettlingAnswer";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -400,6 +401,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	}, [renderedRuns, sessionId]);
 	// 刚发送、assistant 骨架尚未入列：补一个只带行头的占位 run，别让回复区整段空白等到首字。
 	const pendingAssistantSource = activeMessages.at(-1);
+	const settleId = useSettlingAnswer(sessionId, isTurnRunning, pendingAssistantSource?.role === "assistant" && !controller.hasNewerMessages ? pendingAssistantSource.id : undefined);
 	const pendingAssistantRun = useMemo(
 		() =>
 			resolvePendingAssistantRun({
@@ -646,9 +648,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const renderTurnOutcome = (item: Extract<RenderMessage, { kind: "agent-run" }>, includeAuthor = false): ReactNode => {
 		// Only an active model turn keeps its latest run live. Context
 		// compaction happens after agent_end, so it must not fold the answer.
-		// 2026-08 perf：身份判定（run id），不用 index/length——滚动窗口切片变化
-		// 不翻转位置 props，memo 保持生效。busy 仍按「最后一条显示条目」判定
-		// （用户发送后激活等待期不把已完成回答当 live，见组件内注释）。
+		// 按 run id 标识末轮，切片换位不改变已有行的身份。
 		const isPendingAssistant = item.id === pendingAssistantRun?.id;
 		const isRunStreaming = isTurnRunning && item.id === lastDisplayedItemId;
 		return (
@@ -668,6 +668,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				// 始终下发 live id（按 message id 命中）；勿绑 isRunStreaming，
 				// 否则流结束而 History 未到时会提前卸思考步导致 remount dump。
 				liveThinkingId={liveThinkingId}
+				settleId={item.id === latestAgentRunId && !includeAuthor ? settleId : undefined}
 				isRuntimeBusy={isRuntimeBusy}
 				agentRunning={isPendingAssistant || isRunStreaming}
 				isLatestRun={item.id === lastDisplayedItemId}

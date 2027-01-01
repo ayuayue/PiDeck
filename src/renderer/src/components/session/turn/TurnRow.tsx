@@ -1,5 +1,5 @@
 import { messageEntryId } from "../../../utils/sessionCommands";
-import { type RefObject, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, memo, useMemo, useRef } from "react";
 import type { AgentBackend, ChatMessage, ImageContent } from "../../../../../shared/types";
 import type { PendingHistoryMutation } from "../../../atoms/session-atoms";
 import { useStreamSelectionPreserve } from "../../../hooks/useStreamSelectionPreserve";
@@ -33,6 +33,7 @@ export type TurnRowProps = {
 	onPreviewImage: (image: ImageContent) => void;
 	showThinking?: boolean;
 	isStreaming?: boolean;
+	settleId?: string;
 	/** 当前 live 思考段稳定 id（msg-thinking-*），交给 buildTurnDisplay 同身份挂载 */
 	liveThinkingId?: string;
 	onOpenExternal: (url: string) => void;
@@ -193,25 +194,7 @@ function useTurnRowRef() {
 function FlatTurnOutcome(props: TurnRowProps) {
 	const rowRef = useTurnRowRef();
 	const displayItems = useMemo(() => buildTurnDisplay(props.run, { showThinking: props.showThinking, isComplete: !props.agentRunning, liveThinkingId: props.liveThinkingId }), [props.run, props.showThinking, props.agentRunning, props.liveThinkingId]);
-	// Animate only the same mounted answer when streaming settles. Scrolling
-	// back to a finished answer or changing sessions must not replay the fade.
-	const tail = displayItems.at(-1);
-	const liveId = props.isStreaming && tail?.kind === "interim-answer" ? tail.id : undefined;
-	const finalId = tail?.kind === "final-answer" ? tail.id : undefined;
-	const prevLiveIdRef = useRef<{ session?: string; id: string } | undefined>(undefined);
-	const [settleId, setSettleId] = useState<string>();
-	useLayoutEffect(() => {
-		const prev = prevLiveIdRef.current;
-		prevLiveIdRef.current = liveId ? { session: props.sessionId, id: liveId } : undefined;
-		if (!prev || prev.session !== props.sessionId || prev.id !== finalId) {
-			setSettleId(undefined);
-			return;
-		}
-		setSettleId(finalId);
-		const timer = window.setTimeout(() => setSettleId(undefined), 320);
-		return () => window.clearTimeout(timer);
-	}, [props.sessionId, liveId, finalId]);
-	const outcome = useTurnOutcome(props, rowRef, displayItems, settleId);
+	const outcome = useTurnOutcome(props, rowRef, displayItems, props.settleId);
 	return (
 		<article ref={rowRef} className={`turn-row group/turn mb-6 w-full min-w-0 max-w-full ${props.fresh ? "turn-row--fresh" : ""}`} data-message-id={props.run.id}>
 			{props.includeAuthor && <TurnAuthorHeader backend={props.backend} acpToolId={props.acpToolId} endedAt={props.run.endedAt} />}
@@ -239,6 +222,7 @@ function turnRowPropsEqual(prev: TurnRowProps, next: TurnRowProps): boolean {
 	if (!sameAgentRunForRender(prev.run, next.run)) return false;
 	return (
 		prev.sessionId === next.sessionId &&
+		prev.settleId === next.settleId &&
 		prev.backend === next.backend &&
 		prev.fresh === next.fresh &&
 		prev.showThinking === next.showThinking &&

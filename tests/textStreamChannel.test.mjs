@@ -137,5 +137,11 @@ test("UI: settled AnswerOutput can play assistant-answer-settle fade", () => {
 	assert.match(css, /\.execution-interim\[data-settle="1"\]/);
 	assert.match(css, /assistant-answer-settle/);
 	assert.match(turnRow, /settleId === item\.id/);
-	assert.match(turnRow, /prevLiveIdRef/);
+	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+	const edge = readFileSync("src/renderer/src/components/session/timeline/useSettlingAnswer.ts", "utf8");
+	assert.match(edge, /prevLiveIdRef/);
+	assert.match(timeline, /useSettlingAnswer\(sessionId, isTurnRunning/);
+	assert.match(timeline, /settleId=\{item\.id === latestAgentRunId/);
+	assert.match(turnRow, /useTurnOutcome\(props, rowRef, displayItems, props\.settleId\)/);
+	assert.match(turnRow, /prev\.settleId === next\.settleId/);
 });
