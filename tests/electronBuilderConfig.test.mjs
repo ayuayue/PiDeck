@@ -154,3 +154,17 @@ test("接线：mac 打包 job 注入 Developer ID / 公证 secrets，且与门�
 		assert.ok(text.includes("CSC_LINK: ${{ matrix.platform == 'macos' && secrets.MAC_CSC_LINK || '' }}"), `${file} 的 CSC_LINK 必须按 matrix.platform 门控`);
 	}
 });
+
+test("候选安装包仅在手动运行并勾选上传时保存，PR 安装烟测和失败日志保留", () => {
+	for (const file of ["build-windows.yml", "build-linux.yml", "build-macos.yml", "mac-test-build.yml"]) {
+		const workflow = read("../.github/workflows/" + file).replaceAll("\r\n", "\n");
+		assert.match(workflow, /workflow_dispatch:\n    inputs:\n      upload_installer:\n        description: [^\n]+\n        type: boolean\n        default: false\n/);
+		const uploads = workflow.split("\n      - name: ").filter((step) => step.includes("uses: actions/upload-artifact@") && step.includes("release/"));
+		assert.equal(uploads.length, 1, file);
+		assert.match(uploads[0], /\n        if: github\.event_name == 'workflow_dispatch' && inputs\.upload_installer\n/);
+		if (file === "build-windows.yml") {
+			assert.match(workflow, /if: \(github\.event_name == 'pull_request' \|\| inputs\.smoke\) && matrix\.arch == 'x64'/);
+			assert.match(workflow, /if: failure\(\) && [^\n]+\n        uses: actions\/upload-artifact@[^\n]+\n        with:\n          name: PiDeck-windows-installed-smoke/);
+		}
+	}
+});

@@ -133,7 +133,7 @@ test("Wave 2 TS 侧：宿主 getIndex + 读者校验分支 + 装配注入", () =
 	assert.match(reader, /readIndexTable\?:\s*\(hostPath: string, version: \{ size: number; mtimeMs: number \}\) => Promise<unknown>/);
 	assert.match(reader, /function parseIndexTableRows\(value: unknown\)/);
 	assert.match(reader, /function parseIndexTableEntry\(value: unknown\)/);
-	assert.match(reader, /const sidecarTable = this\.parseIndexTable\(await this\.requestIndexTable\(hostPath, version\), hostPath\)/);
+	assert.match(reader, /const sidecarTable = !forceScan && this\.parseIndexTable\(await this\.requestIndexTable\(hostPath, version\), hostPath\)/);
 	// 末尾无完整行时忽略 sidecar（残行口径不同）
 	assert.match(reader, /table\.endsWithNewline === false\) return null/);
 

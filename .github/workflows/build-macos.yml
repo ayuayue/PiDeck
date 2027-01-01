@@ -4,6 +4,10 @@ name: Build macOS
 on:
   workflow_dispatch:
     inputs:
+      upload_installer:
+        description: 上传安装包及配套文件到 Actions 制品
+        type: boolean
+        default: false
       ref:
         # 不能写 default: main：workflow_dispatch 的 default 不支持表达式，
         # 而写死 main 会让「从 dev 触发」变成用 dev 的 workflow 文件构建 main 的代码。
@@ -117,6 +121,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
       - name: Upload macOS ${{ matrix.arch }} artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_installer
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-macos-${{ matrix.arch }}

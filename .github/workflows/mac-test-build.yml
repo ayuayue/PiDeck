@@ -2,6 +2,11 @@ name: Mac Test Build
 
 on:
   workflow_dispatch:
+    inputs:
+      upload_installer:
+        description: 上传安装包及配套文件到 Actions 制品
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,6 +63,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
       - name: Upload macOS test artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_installer
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-macos-arm64-test

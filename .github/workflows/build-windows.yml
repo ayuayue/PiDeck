@@ -18,6 +18,10 @@ on:
       - "e2e/smoke.spec.ts"
   workflow_dispatch:
     inputs:
+      upload_installer:
+        description: 上传安装包及配套文件到 Actions 制品
+        type: boolean
+        default: false
       ref:
         description: 构建分支、tag 或提交 SHA（留空构建 main）
         type: string
@@ -125,6 +129,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload Windows ${{ matrix.arch }} artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_installer
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-windows-${{ matrix.arch }}
