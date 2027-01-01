@@ -886,24 +886,39 @@ export function Composer(props: {
 
         <If when={wb.queued().length > 0}>
           {() => (
-            <View style={{ gap: GAP.tight, paddingHorizontal: SPACE.md }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                <Text style={{ fontSize: 12, color: p.graphite }}>
-                  {tr(wb.queuePaused() ? "排队已暂停" : "下轮发送")} · {wb.queued().length}
+            <View style={{
+              gap: GAP.tight,
+              padding: SPACE.sm,
+              borderRadius: RADIUS.panel,
+              borderWidth: 1,
+              borderColor: p.hairline,
+              backgroundColor: p.canvasRaised,
+            }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.xs }}>
+                <Text style={{ flex: 1, fontSize: TYPE.caption, fontWeight: 600, color: p.slate }}>
+                  {tr(wb.queuePaused() ? "排队已暂停" : "下轮发送")}
                 </Text>
+                <View style={{ minWidth: 22, height: 20, justifyContent: "center", alignItems: "center",
+                  paddingHorizontal: SPACE.xs, borderRadius: RADIUS.pill, backgroundColor: p.ash }}>
+                  <Text style={{ fontSize: TYPE.micro, fontWeight: 600, color: p.graphite }}>{wb.queued().length}</Text>
+                </View>
                 <If when={wb.queuePaused() && !sendBlocked() && !props.disabled && wb.queued()[0]?.editingText === undefined && !wb.queued().some((row) => row.submitting)}>
                   {() => (
                     <View role="button" accessible accessibilityLabel={tr("继续发送")} onPress={() => void wb.resumeQueue()}>
-                      <Text style={{ fontSize: 12, color: p.brand }}>{tr('继续发送')}</Text>
+                      <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: p.brand }}>{tr('继续发送')}</Text>
                     </View>
                   )}
                 </If>
               </View>
+              <View style={{ height: 1, backgroundColor: p.hairline }} />
               <List each={wb.queued()} keyExtractor={(item) => String(item.id)} estimatedItemSize={CONTROL.md}
                 style={{ height: Math.min(wb.queued().length, 3) * CONTROL.md }}>
                 {(item, index) => (
-                  <View style={{ height: CONTROL.md, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                    <Text style={{ fontSize: TYPE.micro, color: p.graphite }}>{index() + 1}</Text>
+                  <View style={{ height: CONTROL.md, flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.xs }}>
+                    <View style={{ width: 20, height: 20, justifyContent: "center", alignItems: "center", borderRadius: RADIUS.xs,
+                      backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline }}>
+                      <Text style={{ fontSize: TYPE.micro, color: p.graphite }}>{index() + 1}</Text>
+                    </View>
                     <If when={item().editingText !== undefined}>
                       {() => (
                         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
@@ -933,9 +948,10 @@ export function Composer(props: {
                             {() => (
                               <View role="button" accessible accessibilityLabel={interruptLabel() + " " + (index() + 1)}
                                 tooltip={tip(p, tr(wb.usesAcp() ? "停止当前回复后优先发送这条消息" : "立即交给 pi，在下次模型调用前插入"))}
-                                onPress={() => void wb.interruptQueued(item().id)} hoverStyle={{ backgroundColor: p.ashHover }}
-                                style={{ height: CONTROL.sm, justifyContent: "center", paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}>
-                                <Text style={{ fontSize: TYPE.caption, color: p.brand }}>{interruptLabel()}</Text>
+                                onPress={() => void wb.interruptQueued(item().id)} hoverStyle={{ backgroundColor: p.brandSoft }}
+                                style={{ height: CONTROL.sm, justifyContent: "center", paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control,
+                                  backgroundColor: p.brandSoft }}>
+                                <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: p.brand }}>{interruptLabel()}</Text>
                               </View>
                             )}
                           </If>
