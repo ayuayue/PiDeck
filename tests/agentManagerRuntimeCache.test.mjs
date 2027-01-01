@@ -997,3 +997,105 @@ for (const scenario of ["spaced", "same tick", "reject", "defer", "delayed", "ha
 		}
 	});
 }
+
+for (const mode of ["early", "early tied", "late receipt", "all queued", "split queue", "overlapping preflights"]) {
+	test("compaction respects the dequeue boundary: " + mode, async () => {
+		const { manager, directory, sessionPath } = await createHarness();
+		const id = "agent-1";
+		try {
+			const runtime = manager.agents.get(id);
+			runtime.process.isRunning = () => true;
+			await manager.loadMessages(id, true);
+			const frames = [];
+			const deltas = [];
+			let visible = [];
+			manager.onOutput((channel, payload) => {
+				if (channel !== "agents:message" || !payload.messages) return;
+				const previous = visible;
+				visible = [...previous.slice(0, payload.upsertFrom ?? 0), ...structuredClone(payload.messages)];
+				if (payload.upsertFrom === undefined) frames.push(visible);
+				else deltas.push({ previous, visible, payload });
+			});
+			const gate = Promise.withResolvers();
+			const queued = Promise.withResolvers();
+			const overlap = mode === "overlapping preflights";
+			let submissions = 0;
+			runtime.process.client.request = async (request) => {
+				if (request.type !== "prompt") return { success: true, data: {} };
+				if (++submissions === 1 && (mode === "late receipt" || overlap)) {
+					queued.resolve();
+					await gate.promise;
+				}
+				return { success: true, data: { disposition: "queued" } };
+			};
+			const stamps = [0, 1, 2].map((i) => Date.now() + (mode === "early tied" ? 0 : i * 8));
+			const send = (i) => manager.sendPrompt({ agentId: id, requestId: "r" + i, message: "repeat", streamingBehavior: i || overlap ? "steer" : "followUp" });
+			const saved = [];
+			let parent = "e12";
+			async function drain(i) {
+				const entry = JSON.parse(entryLine("u" + i, parent, "user", "repeat"));
+				entry.message.timestamp = stamps[i];
+				entry.timestamp = new Date(stamps[i]).toISOString();
+				manager.handlePiEvent(id, { type: "message_start", message: entry.message });
+				await writeFile(sessionPath, JSON.stringify(entry) + "\n", { flag: "a" });
+				manager.handlePiEvent(id, { type: "message_end", message: entry.message });
+				saved.push(i);
+				parent = entry.id;
+			}
+			async function check() {
+				const summary = { type: "compaction", id: "c" + saved.length, parentId: parent, timestamp: new Date().toISOString(), firstKeptEntryId: "e1", tokensBefore: 5, summary: "test" };
+				manager.handlePiEvent(id, { type: "compaction_start", reason: "threshold" });
+				await writeFile(sessionPath, JSON.stringify(summary) + "\n", { flag: "a" });
+				parent = summary.id;
+				// Force the 50 ms timestamp patch before the full history snapshot.
+				// It must preserve every identity in the previous visible window.
+				if (manager.messageEmit.dirtyFromByAgent.has(id)) manager.messageEmit.flush(id);
+				frames.length = 0;
+				manager.handlePiEvent(id, { type: "compaction_end", result: true, aborted: false });
+				for (let j = 0; j < 400 && manager.historyLoader.compactionReloadInFlight.has(id); j++) await new Promise((resolve) => setTimeout(resolve, 5));
+				assert.ok(frames.length > 0 && !manager.historyLoader.compactionReloadInFlight.has(id));
+				const expected = [...saved, ...[0, 1, 2].filter((i) => !saved.includes(i))].map((i) => ["r" + i, saved.includes(i) ? "u" + i : undefined]);
+				for (const rows of [...frames, manager.messages.get(id)])
+					assert.deepEqual(
+						Array.from(
+							rows.filter((row) => row.role === "user" && row.text === "repeat"),
+							(row) => [row.id, row.meta?.entryId],
+						),
+						expected,
+					);
+			}
+			const first = send(0);
+			if (mode === "late receipt" || overlap) await queued.promise;
+			else assert.ok((await first).accepted);
+			if (mode.startsWith("early")) await drain(0);
+			assert.ok((await send(1)).accepted);
+			if (mode === "split queue") {
+				await drain(1);
+				await drain(0);
+			}
+			assert.ok((await send(2)).accepted);
+			if (overlap) {
+				gate.resolve();
+				await first;
+			}
+			if (!saved.length) await drain(1);
+			await check();
+			gate.resolve();
+			assert.ok((await first).accepted);
+			for (const i of [1, 2, 0]) {
+				if (saved.includes(i)) continue;
+				await drain(i);
+				await check();
+			}
+			assert.ok(deltas.length > 0);
+			const identities = (rows) => rows.map((row) => [row.id, row.meta?.entryId]);
+			for (const patch of deltas) {
+				assert.equal(patch.payload.windowStart ?? 0, 0);
+				assert.equal(patch.visible.length, patch.payload.totalLength);
+				assert.deepEqual(identities(patch.visible), identities(patch.previous));
+			}
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}

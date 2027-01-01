@@ -6,14 +6,43 @@ import { stoppedMessageFingerprint, type RetainedMessageIdentity } from "./stopp
 // retry reuses the request ID. No payload or queue state is serialized to IPC.
 const promptHistory = new WeakMap<ChatMessage, "pending" | "excluded" | "settled">();
 
-const queuedFollowUps = new WeakSet<ChatMessage>();
+// Pi acknowledges a queued prompt just after enqueue. Async input handlers
+// can finish in a different order from the optimistic sends.
+const dispatch = new WeakMap<ChatMessage, { kind: "started" | "steer" | "followUp"; order: number }>();
+let nextDispatch = 0;
+const dequeueOrder = new WeakMap<ChatMessage, number>();
+let nextDequeue = 0;
+
+// The event fixes the order among requests that existed at that instant.
+// A later steering request cannot overtake a follow-up that already started.
+export function claimPromptStart<T extends { message: ChatMessage }>(candidates: T[]): T | undefined {
+	const eligible = candidates.filter(({ message }) => {
+		const state = promptHistory.get(message);
+		return !state || (state === "pending" && !dequeueOrder.has(message));
+	});
+	let winner = eligible.length === 1 ? eligible[0] : undefined;
+	if (!winner && eligible.every(({ message }) => promptHistory.has(message))) {
+		// RPC preflights can overlap. Only a confirmed queue participates in
+		// priority selection; without evidence leave ambiguous events unbound.
+		for (const kind of ["started", "steer", "followUp"]) {
+			for (const candidate of eligible) {
+				const receipt = dispatch.get(candidate.message);
+				if (receipt?.kind === kind && (!winner || receipt.order < dispatch.get(winner.message)!.order)) winner = candidate;
+			}
+			if (winner) break;
+		}
+	}
+	if (winner && promptHistory.has(winner.message)) dequeueOrder.set(winner.message, ++nextDequeue);
+	return winner;
+}
 
 export function trackPromptHistory(row: ChatMessage) {
 	promptHistory.set(row, "pending");
 	return (accepted: boolean, data?: unknown) => {
 		const disposition = (data as { disposition?: unknown } | undefined)?.disposition;
 		if (!accepted || disposition === "handled") promptHistory.set(row, "excluded");
-		else if (disposition === "queued" && row.meta?.streamingBehavior === "followUp") queuedFollowUps.add(row);
+		else if (disposition === "started") dispatch.set(row, { kind: "started", order: ++nextDispatch });
+		else if (disposition === "queued") dispatch.set(row, { kind: row.meta?.streamingBehavior === "followUp" ? "followUp" : "steer", order: ++nextDispatch });
 	};
 }
 
@@ -110,10 +139,18 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 	});
 	const consumedHistory = new Set<number>();
 	const claimed = new Map<number, string>();
-	// Pi drains steering before follow-ups. Only change the claim order for
-	// confirmed queues, never the display order of the still-unsaved tail.
-	const deferred = currentMessages.filter((row) => queuedFollowUps.has(row));
-	const claimOrder = deferred.length ? [...currentMessages.filter((row) => !queuedFollowUps.has(row)), ...deferred] : currentMessages;
+	// Reserve observed deliveries first, even on a clock tie. Queue priority
+	// is a fallback for the unobserved suffix only. Never sort the UI tail.
+	const observed: ChatMessage[] = [];
+	const ordinary: ChatMessage[] = [];
+	const deferred: ChatMessage[] = [];
+	for (const row of currentMessages) {
+		if (dequeueOrder.has(row)) observed.push(row);
+		else if (dispatch.get(row)?.kind === "followUp") deferred.push(row);
+		else ordinary.push(row);
+	}
+	observed.sort((a, b) => dequeueOrder.get(a)! - dequeueOrder.get(b)!);
+	const claimOrder = observed.length || deferred.length ? [...observed, ...ordinary, ...deferred] : currentMessages;
 	const unmatched = claimOrder.filter((message) => {
 		const state = promptHistory.get(message);
 		if (persistedEntryId(message) || (state ? state === "excluded" : message.timestamp < preserveMessagesAfter) || message.meta?.historyLoading === true) {
@@ -143,7 +180,7 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 		// A settled row may reserve its disk counterpart, but never restore a deletion.
 		return state !== "settled";
 	});
-	const remaining = deferred.length ? new Set(unmatched) : undefined;
+	const remaining = claimOrder !== currentMessages ? new Set(unmatched) : undefined;
 	const preservedMessages = remaining ? currentMessages.filter((row) => remaining.has(row)) : unmatched;
 	const projected = claimed.size ? historyMessages.map((row, i) => (claimed.has(i) ? { ...row, id: claimed.get(i)! } : row)) : historyMessages;
 	return preservedMessages.length > 0 ? [...projected, ...preservedMessages] : projected;

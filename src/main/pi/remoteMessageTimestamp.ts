@@ -1,9 +1,9 @@
 import type { ChatMessage } from "../../shared/types";
+import { claimPromptStart } from "./historyMessages";
 import { stoppedMessageFingerprint } from "./stoppedMessageIdentity";
-function unclaimed(messages: ChatMessage[], persisted: ChatMessage) {
+function unclaimedCandidates(messages: ChatMessage[], persisted: ChatMessage) {
 	const fingerprint = stoppedMessageFingerprint(persisted);
-	const candidates = messages.map((message, index) => ({ message, index })).filter(({ message }) => message.role === "user" && message.meta?.entryId === undefined && message.meta?.persistedTimestamp === undefined && stoppedMessageFingerprint(message) === fingerprint);
-	return candidates.length === 1 ? candidates[0] : undefined;
+	return messages.map((message, index) => ({ message, index })).filter(({ message }) => message.role === "user" && message.meta?.entryId === undefined && message.meta?.persistedTimestamp === undefined && stoppedMessageFingerprint(message) === fingerprint);
 }
 const pendingUserEvents = new WeakMap<object, ChatMessage>();
 /** Only the start of a user event can claim an optimistic message. The final
@@ -13,7 +13,7 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 	pendingUserEvents.delete(runtime);
 	if (event?.role !== "user") return;
 	if (phase === "message_start") {
-		const candidate = unclaimed(messages, event);
+		const candidate = claimPromptStart(unclaimedCandidates(messages, event));
 		if (!candidate) return;
 		pendingUserEvents.set(runtime, candidate.message);
 		if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
@@ -34,7 +34,8 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
  */
 export function bindRemoteUserMessageTimestamp(messages: ChatMessage[], persisted: ChatMessage | undefined): number | undefined {
 	if (!persisted || persisted.role !== "user" || !Number.isFinite(persisted.timestamp)) return undefined;
-	const candidate = unclaimed(messages, persisted);
+	const candidates = unclaimedCandidates(messages, persisted);
+	const candidate = candidates.length === 1 ? candidates[0] : undefined;
 	if (!candidate) return;
 	const { message, index } = candidate;
 	message.meta = { ...message.meta, persistedTimestamp: persisted.timestamp };
