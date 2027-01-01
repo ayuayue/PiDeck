@@ -75,7 +75,6 @@ const {
 	REMOTE_UPLOAD_COMMIT_FILE_NAME,
 	REMOTE_HELPER_GIT_READ_SHA256,
 	REMOTE_HELPER_GIT_SYNC_SHA256,
-	REMOTE_HELPER_GIT_WRITE_SHA256,
 	REMOTE_HELPER_INLINE_SOURCE,
 } = loadTsCommonJs("src/main/remote/RemoteHelperEntry.ts");
 const { REMOTE_TERMINAL_RUNNER_ENTRY_SHA256 } = loadTsCommonJs("src/main/remote/RemoteTerminalRunnerEntry.ts");
@@ -89,7 +88,9 @@ const HOST_ID = "01234567-89ab-4def-8123-456789abcdef";
 /** The helper never resolves HOME into a path, so a POSIX literal is the honest fixture on any platform. */
 const HELPER_HOME = "/home/pideck-helper";
 /** Frozen digest, pinned here as well as in the module: editing the source means editing both. */
-const FROZEN_SHA256 = "33ba1321473233ce07356b6ebad7bf5865662d93935e62b30bad54eb440b12a4";
+const FROZEN_SHA256 = "b234f160006ae5bb53e524bbcad69969cd317e7a0faef1faad74b19683357b84";
+/** Frozen git-write.mjs digest, pinned independently of the exported constant. */
+const FROZEN_GIT_WRITE_SHA256 = "5d9ca377ac281ecb8d1b9db4176783ef52ca3caf524d059a69cee39702429a0d";
 const MAX_TEXT = 4096;
 const TEST_TIMEOUT_MS = 30_000;
 const GUARD_TIMEOUT_MS = 10_000;
@@ -467,7 +468,7 @@ helperTest("every frozen bundle artifact is one byte-frozen ASCII line with its 
 	const expected = new Map([
 		["helper.mjs", { sha256: FROZEN_SHA256, builtins: ["node:fs", "node:path", "node:crypto", "node:child_process"], imports: ["upload-commit.mjs", "git-read.mjs", "config.mjs", "resources.mjs", "mcp-login.mjs", "search-content.mjs", "session-maintain.mjs"] }],
 		["git-read.mjs", { sha256: REMOTE_HELPER_GIT_READ_SHA256, builtins: ["node:child_process", "node:crypto"], imports: ["git-write.mjs", "git-sync.mjs"] }],
-		["git-write.mjs", { sha256: REMOTE_HELPER_GIT_WRITE_SHA256, builtins: [], imports: [] }],
+		["git-write.mjs", { sha256: FROZEN_GIT_WRITE_SHA256, builtins: [], imports: [] }],
 		["git-sync.mjs", { sha256: REMOTE_HELPER_GIT_SYNC_SHA256, builtins: [], imports: [] }],
 		["config.mjs", { sha256: REMOTE_HELPER_CONFIG_SHA256, builtins: [], imports: [] }],
 		["resources.mjs", { sha256: REMOTE_HELPER_RESOURCE_SHA256, builtins: [], imports: [] }],
@@ -561,7 +562,7 @@ helperTest("every frozen bundle artifact is one byte-frozen ASCII line with its 
 helperTest("the exported entry identity matches the frozen source", () => {
 	assert.equal(REMOTE_HELPER_ENTRY_FILE_NAME, "helper.mjs");
 	assert.match(REMOTE_HELPER_ENTRY_VERSION, /^\d+\.\d+\.\d+$/);
-	assert.equal(REMOTE_HELPER_ENTRY_VERSION, "1.38.0", "1.38.0 adds in-place session maintenance");
+	assert.equal(REMOTE_HELPER_ENTRY_VERSION, "1.39.0", "1.39.0 fixes intent-to-add discard");
 	// The frozen source cannot import the contract, so its literals are checked against it here.
 	assert.ok(REMOTE_HELPER_INLINE_SOURCE.includes(`"${REMOTE_HELPER_ENTRY_VERSION}"`), "hello must report REMOTE_HELPER_ENTRY_VERSION");
 	for (const token of [REMOTE_HELPER_METHOD_HELLO, REMOTE_HELPER_METHOD_ECHO, REMOTE_HELPER_METHOD_CANCEL, REMOTE_HELPER_METHOD_FS_STAT, REMOTE_HELPER_METHOD_FS_STAT_MANY, REMOTE_HELPER_METHOD_FS_LIST, REMOTE_HELPER_METHOD_FS_READ]) {
