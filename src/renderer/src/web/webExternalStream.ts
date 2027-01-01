@@ -53,6 +53,9 @@ export class ExternalReplyMerger {
 		return this.messageId !== null;
 	}
 
+	isInterrupted(): boolean {
+		return this.errorText !== null;
+	}
 	isFinished(): boolean {
 		return this.finished;
 	}
@@ -278,27 +281,27 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 		let settled = false;
 		let revision = 0;
 		let retry: ReturnType<typeof setTimeout> | undefined;
-		const catchUp = async (request: number, attempt = 0, interrupted = false) => {
+		const catchUp = async (request: number, attempt = 0) => {
 			const live = lastReply.current;
 			const history = await onSettledRef.current(sessionId).catch(() => undefined);
 			if (closed || revision !== request || lastReply.current !== live) return;
 			// A successful refresh after an explicit error/abort is authoritative
 			// once retries are spent. Silence or a failed read is not a deletion.
 			const exhausted = attempt >= 4;
-			if (history && ((interrupted && exhausted) || !live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, boundary.current?.priorBoundary)))) {
+			if (history && ((merger.isInterrupted() && exhausted) || !live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, boundary.current?.priorBoundary)))) {
 				lastReply.current = null;
 				setReply(null);
 			} else if (!exhausted) {
-				retry = setTimeout(() => void catchUp(request, attempt + 1, interrupted), 300 * 2 ** attempt);
+				retry = setTimeout(() => void catchUp(request, attempt + 1), 300 * 2 ** attempt);
 			}
 		};
 		const settle = () => {
 			if (closed || settled) return;
 			settled = true;
-			const snapshot = merger.finish();
+			merger.finish();
 			setReply((current) => (current ? { ...current, streaming: false } : null));
 			clearTimeout(retry);
-			void catchUp(++revision, 0, snapshot?.errorText != null);
+			void catchUp(++revision);
 		};
 		settleRef.current = settle;
 		invalidateRef.current = () => {
