@@ -60,6 +60,12 @@ jobs:
     name: Build Linux ${{ inputs.arch }} for ${{ inputs.tag_custom || inputs.tag }}
     runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     steps:
+      - name: Require Electron release tag
+        env:
+          TAG: ${{ inputs.tag_custom || inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v0\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::仅支持 Electron v0.x.y 标签"; exit 1; }
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:

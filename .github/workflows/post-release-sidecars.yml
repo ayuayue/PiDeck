@@ -16,7 +16,7 @@ name: Post-release sidecars
 # 上的 workflow 文件——本文件必须先合入 main，才会对之后的发布生效。
 # 交叉打包 job 也用 PAT 上传资产，但它不触发本 workflow（上传只产生
 # release: edited 事件），因此这里保留 release: published 直接触发 sync-atomgit。
-# 上传目标限定 v*（禁止 sidecar tag 抢 /releases/latest，同 ^v[0-9] 契约）。
+# 仅兜底 Electron 正式版。否则二次手动触发会绕过同步工作流的预发布过滤。
 
 on:
   release:
@@ -34,6 +34,7 @@ concurrency:
 jobs:
   trigger-atomgit-sync:
     name: Trigger sync-atomgit
+    if: ${{ !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v0.') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

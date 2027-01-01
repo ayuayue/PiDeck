@@ -21,12 +21,7 @@ import type { CatalogArtifactSourceStatus, CatalogCheckResult, CatalogUpdateResu
 import type { UpdateSourceId } from "../../shared/types/settings";
 // AtomGit 只有 OpenAPI contents 可取文件（`/<owner>/<repo>/raw/...` 已被 GitCode 前端接管，
 // 返回 SPA HTML），URL 构造与解码与内置扩展/内容、changelog 共用一套实现。
-import { atomGitContentsApiUrl, decodeAtomGitContentsResponse, gitHubRawFileUrl, type RepoFileSourceEntry } from "../update/atomGitContents";
-
-/** 默认回退分支：main（发行分支，模型目录与正式发行版对齐） */
-export const CATALOG_UPDATE_DEFAULT_BRANCH = "main";
-/** 允许的分支白名单（IPC 边界校验也使用同一常量，防路径/URL 注入） */
-export const CATALOG_UPDATE_ALLOWED_BRANCHES = ["main", "dev"] as const;
+import { atomGitContentsApiUrl, decodeAtomGitContentsResponse, ELECTRON_RESOURCE_BRANCH, gitHubRawFileUrl, type RepoFileSourceEntry } from "../update/atomGitContents";
 
 /** 上游 npm 包名（与生成器/内置校验一致，来源即 @earendil-works/pi-ai）。 */
 export const CATALOG_SOURCE_PACKAGE = "@earendil-works/pi-ai";
@@ -131,7 +126,7 @@ export type PiAiCatalogUpdaterOptions = {
 	maxCatalogBytes?: number;
 	/** manifest 文件大小上限，默认 64KB */
 	maxManifestBytes?: number;
-	/** 默认分支，默认 main */
+	/** 默认使用 Electron 维护分支 */
 	branch?: string;
 	/**
 	 * 更新源：复用应用更新的镜像偏好（shared/updateSources.ts）。
@@ -157,7 +152,7 @@ export class PiAiCatalogUpdater {
 		this.timeoutMs = options.timeoutMs ?? 15_000;
 		this.maxCatalogBytes = options.maxCatalogBytes ?? 16 * 1024 * 1024;
 		this.maxManifestBytes = options.maxManifestBytes ?? 64 * 1024;
-		this.branch = options.branch ?? CATALOG_UPDATE_DEFAULT_BRANCH;
+		this.branch = options.branch ?? ELECTRON_RESOURCE_BRANCH;
 		this.source = options.source ?? (() => "github");
 	}
 

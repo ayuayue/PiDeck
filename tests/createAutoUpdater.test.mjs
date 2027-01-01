@@ -99,9 +99,11 @@ test("shouldDisableDifferentialDownload: 便携版、缺失默认配置或 E2E �
 });
 
 function createUpdaterFixture(version, { autoDownload = true, minimumSystemVersion } = {}) {
-	const realUpdater = new AppUpdater(null, { version: "1.9.8", isPackaged: true });
+	const realUpdater = new AppUpdater(null, { version: "0.9.8", isPackaged: true });
 	let downloads = 0;
 	const events = [];
+	const feeds = [];
+	realUpdater.setFeedURL = (options) => feeds.push(options);
 	realUpdater.getUpdateInfoAndProvider = async () => ({ info: { version, files: [], minimumSystemVersion }, provider: {} });
 	realUpdater.downloadUpdate = async () => {
 		downloads += 1;
@@ -120,15 +122,30 @@ function createUpdaterFixture(version, { autoDownload = true, minimumSystemVersi
 		onUpdateAvailable: (value) => events.push(`available:${value}`),
 		onUpdateNotAvailable: () => events.push("not-available"),
 	});
-	return { updater, events, downloads: () => downloads };
+	return { updater, events, feeds, downloads: () => downloads };
 }
 
+test("pinned feeds only apply to one check, including after a mirror switch", async () => {
+	const { updater, feeds } = createUpdaterFixture("0.9.9");
+	const pinned = "https://github.com/ayuayue/PiDeck/releases/download/v0.9.9/";
+	const mirror = "https://atomgit.com/ayuayue/PiDeck/releases/download/latest";
+	await updater.checkForUpdates(pinned);
+	await updater.checkForUpdates();
+	updater.setFeedUrl(mirror);
+	await updater.checkForUpdates(pinned);
+	await updater.checkForUpdates();
+	assert.deepEqual(
+		feeds.map(({ provider, url }) => url ?? provider),
+		[pinned, "github", mirror, pinned, mirror],
+	);
+});
+
 for (const autoDownload of [true, false]) {
-	for (const version of ["1.9.9", "2.0.0", "2.0.1", "3.0.0", "2.0.0-beta.1"]) {
+	for (const version of ["0.9.9", "1.0.0", "1.1.0-beta.1", "2.0.0", "2.0.1", "3.0.0", "2.0.0-beta.1"]) {
 		test(`createRealAutoUpdater: ${version}, autoDownload=${autoDownload} respects the Electron version boundary`, async () => {
 			const fixture = createUpdaterFixture(version, { autoDownload });
 			await fixture.updater.checkForUpdates();
-			const compatible = version === "1.9.9";
+			const compatible = version === "0.9.9";
 			assert.deepEqual(fixture.events, compatible ? [`available:${version}`] : ["not-available"]);
 			assert.equal(fixture.downloads(), compatible && autoDownload ? 1 : 0);
 		});
@@ -136,7 +153,7 @@ for (const autoDownload of [true, false]) {
 }
 
 test("createRealAutoUpdater preserves the minimum OS version check for Electron updates", async () => {
-	const fixture = createUpdaterFixture("1.9.9", { minimumSystemVersion: "9999.0.0" });
+	const fixture = createUpdaterFixture("0.9.9", { minimumSystemVersion: "9999.0.0" });
 	await fixture.updater.checkForUpdates();
 	assert.deepEqual(fixture.events, ["not-available"]);
 	assert.equal(fixture.downloads(), 0);

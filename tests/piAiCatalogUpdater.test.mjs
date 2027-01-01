@@ -14,7 +14,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { PiAiCatalogUpdater, CATALOG_UPDATE_ALLOWED_BRANCHES } = loadTsCommonJs("src/main/pi/PiAiCatalogUpdater.ts");
+const { PiAiCatalogUpdater } = loadTsCommonJs("src/main/pi/PiAiCatalogUpdater.ts");
 
 function sha256(text) {
 	return createHash("sha256").update(text, "utf8").digest("hex");
@@ -318,9 +318,23 @@ test("catalog:getStatus 无效覆盖文件：overlay=null 且 hasOverlayFiles=tr
 	}
 });
 
-test("catalog: 分支白名单存在 main/dev", () => {
-	assert.ok(CATALOG_UPDATE_ALLOWED_BRANCHES.includes("main"));
-	assert.ok(CATALOG_UPDATE_ALLOWED_BRANCHES.includes("dev"));
+test("catalog: 默认从 Electron 维护分支拉取清单", async () => {
+	const dir = tempDir();
+	try {
+		const seen = [];
+		const updater = new PiAiCatalogUpdater({
+			userDataDir: dir,
+			fetchImpl: async (url) => {
+				seen.push(url);
+				return okResponse(makeArtifact("9.9.9").manifestRaw);
+			},
+		});
+		const checked = await updater.checkRemote();
+		assert.equal(checked.ok, true);
+		assert.ok(seen.length > 0 && seen.every((url) => url.includes("/PiDeck/dev/") || url.endsWith("?ref=dev")));
+	} finally {
+		cleanup(dir);
+	}
 });
 
 test("catalog:resolveEffectiveCatalogPath 覆盖层优先，无覆盖回落内置", async () => {

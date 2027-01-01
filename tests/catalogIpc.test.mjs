@@ -1,7 +1,7 @@
 /**
  * 模型目录更新 IPC 边界测试。
  *
- * 两个易错点：分支参数只在白名单内（防 URL/路径注入），
+ * 两个易错点：分支由更新器指定（防 URL/路径注入），
  * 以及手动更新/还原后必须通知装配层重取结论——否则「更新成功了但提示还在」
  * （快照要等下一轮定时检查才更新，默认 2h）。
  */
@@ -77,7 +77,7 @@ test("catalog: 更新失败也回调（本轮结论已变，提示不应停在�
 	assert.deepEqual(changed, ["update"]);
 });
 
-test("catalog: 分支参数仅接受白名单，非法值回落 main", async () => {
+test("catalog: 旧 main 参数及任意输入都不能覆盖维护分支", async () => {
 	const { registerCatalogIpc, handlers } = loadCatalogIpc();
 	const updater = createFakeUpdater();
 	registerCatalogIpc(updater);
@@ -88,10 +88,10 @@ test("catalog: 分支参数仅接受白名单，非法值回落 main", async () 
 	await handlers.get("catalog:update-check")({}, undefined);
 	await handlers.get("catalog:update-from-github")({}, "https://evil.example/x");
 	assert.deepEqual(updater.calls, [
-		["checkRemote", "main"],
-		["checkRemote", "dev"],
-		["checkRemote", "main"],
-		["checkRemote", "main"],
-		["update", "main"],
+		["checkRemote", undefined],
+		["checkRemote", undefined],
+		["checkRemote", undefined],
+		["checkRemote", undefined],
+		["update", undefined],
 	]);
 });

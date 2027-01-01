@@ -18,6 +18,9 @@
 import { ATOMGIT_API_HOST, UPDATE_REPO, UPDATE_REPO_OWNER } from "../../shared/updateSources";
 import type { UpdateSourceId } from "../../shared/types/settings";
 
+/** Electron 的资源和日志跟随维护分支；main 将由 NSH 使用。 */
+export const ELECTRON_RESOURCE_BRANCH = "dev";
+
 /** 源候选条目：`id` 供日志/兜底判断，`url` 直接交给 fetch。 */
 export type RepoFileSourceEntry = { id: "atomgit" | "github"; url: string };
 

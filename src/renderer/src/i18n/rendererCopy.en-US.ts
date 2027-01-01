@@ -6275,6 +6275,9 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.portableUpdateNotice": "In-app update for the portable build runs the NSIS setup and becomes an installed copy (Start Menu/desktop shortcuts; the data directory may change). To stay portable, download the portable build from GitHub Releases.",
 	"settings.portableUpdateOpenRelease": "Open GitHub for portable build",
 	"settings.updateGithubFailHint": "If GitHub is unreachable, switch Update source below to a mirror.",
+	"settings.nshVersion": "PiDeck NSH {tag}",
+	"settings.nshDescription": "Faster and smaller. Install it alongside this version and keep receiving updates for both.",
+	"settings.installNsh": "Install PiDeck NSH",
 	"settings.updateUpToDate": "Up to date",
 	// Build origin (orthogonal to the update channel, 2026-10): locally built packages reuse
 	// package.json's version, so "up to date" only compares version strings.

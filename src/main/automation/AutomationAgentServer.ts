@@ -157,8 +157,9 @@ export class AutomationAgentServer {
 				parsed = JSON.parse(await readBody(req));
 			} catch (err) {
 				if (err instanceof BodyTooLargeError) {
+					// Let HTTP close the connection after flushing the 413, rather than resetting the socket mid-response.
+					res.setHeader("connection", "close");
 					this.respond(res, 413, { ok: false, error: "body-too-large" });
-					req.destroy();
 					return;
 				}
 				return this.respond(res, 400, { ok: false, error: "invalid-json" });

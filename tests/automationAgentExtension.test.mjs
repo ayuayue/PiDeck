@@ -345,6 +345,7 @@ test("对抗性安全回归：后台自动任务会话禁止调用自动任务�
 	});
 	assert.equal(hugeRes.status, 413);
 	assert.equal((await hugeRes.json()).error, "body-too-large");
+	assert.equal(store.listTasks().length, 0, "超限请求不得创建任务");
 
 	// 4. create(run_now: true) 时 enqueueRun 失败仍返回 created: true + runNowError，避免 AI 重复建任务
 	const partialRes = await service.handle("normal-agent", {

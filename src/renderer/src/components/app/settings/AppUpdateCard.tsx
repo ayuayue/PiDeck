@@ -10,6 +10,7 @@ import { cn } from "../../../lib/utils";
 import { manualUpdateTargetLabel } from "../../../utils/updateTargetLabel";
 import { Button } from "../../ui-shadcn/button";
 import { Progress } from "../../ui-shadcn/progress";
+import { SettingRow } from "./SettingRows";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { ChannelSwitchDialog } from "./ChannelSwitchDialog";
 
@@ -67,6 +68,8 @@ function formatSpeed(bytesPerSecond?: number): string {
 export function AppUpdateCard(props: AppUpdateCardProps) {
 	const updateStatus = useAtomValue(updateStatusAtom);
 	const app = updateStatus?.app ?? null;
+	const nshTag = updateStatus?.nshTag;
+	const releaseBaseUrl = props.releasesUrl.replace(/\/$/, "");
 	const download = app?.download ?? null;
 	const phase = download?.phase ?? "idle";
 	const autoDownload = updateStatus?.autoDownload !== false;
@@ -86,7 +89,6 @@ export function AppUpdateCard(props: AppUpdateCardProps) {
 			void desktopApi.app.openExternal(recommended.releasePageUrl, true);
 			return;
 		}
-		const releaseBaseUrl = props.releasesUrl.replace(/\/$/, "");
 		const version = app?.latestVersion?.replace(/^v/i, "");
 		const releaseUrl = version ? `${releaseBaseUrl}/tag/v${encodeURIComponent(version)}` : releaseBaseUrl;
 		void desktopApi.app.openExternal(releaseUrl, true);
@@ -259,6 +261,15 @@ export function AppUpdateCard(props: AppUpdateCardProps) {
 					{t(props.channel === "dev" ? "settings.channelSwitchToStable" : "settings.channelSwitchToDev")}
 				</Button>
 			</div>
+
+			{nshTag && (
+				<SettingRow title={t("settings.nshVersion", { tag: nshTag })} description={t("settings.nshDescription")}>
+					<Button variant="secondary" size="sm" onClick={() => void desktopApi.app.openExternal(`${releaseBaseUrl}/tag/${encodeURIComponent(nshTag)}`, true)}>
+						<ExternalLink size={12} aria-hidden="true" />
+						{t("settings.installNsh")}
+					</Button>
+				</SettingRow>
+			)}
 
 			<ChangelogDialog open={changelogOpen} onOpenChange={setChangelogOpen} />
 			<ChannelSwitchDialog open={switchOpen} onOpenChange={setSwitchOpen} releasesUrl={props.releasesUrl} />

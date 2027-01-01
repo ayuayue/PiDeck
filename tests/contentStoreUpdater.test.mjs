@@ -49,6 +49,7 @@ function manifestText(files, version) {
 function makeNetwork(repoFiles) {
 	const repoPath = Object.keys(repoFiles);
 	const fetchImpl = async (url) => {
+		assert.ok(url.includes("/PiDeck/dev/") || url.endsWith("?ref=dev"), url);
 		const relPath = resolveRepoPath(url);
 		const content = relPath ? repoFiles[relPath] : undefined;
 		if (content === undefined) {

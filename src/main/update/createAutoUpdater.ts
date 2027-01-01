@@ -179,6 +179,13 @@ export function createRealAutoUpdater(options?: { feedUrl?: string; isAutoDownlo
 	autoUpdater.logger = null;
 	// 当前生效的镜像 feed URL（null = 官方 GitHub）；setFeedUrl 在此之上往返切换。
 	let currentFeedUrl: string | null = feedOverride;
+	let activeFeedUrl = currentFeedUrl;
+	const applyFeed = (url: string | null) => {
+		if (feedOverride || url === activeFeedUrl) return;
+		if (url) autoUpdater.setFeedURL({ provider: "generic", url });
+		else autoUpdater.setFeedURL({ provider: "github", owner: UPDATE_REPO_OWNER, repo: UPDATE_REPO });
+		activeFeedUrl = url;
+	};
 
 	return {
 		setAutoDownload: (enabled: boolean) => {
@@ -195,21 +202,16 @@ export function createRealAutoUpdater(options?: { feedUrl?: string; isAutoDownlo
 			// 默认 github 源不会走到这里（currentFeedUrl 初始即 null，直接 early-return），
 			// 所以 dev 下不切源仍保持不检查，不打扰日常开发。
 			autoUpdater.forceDevUpdateConfig = true;
-			if (url) {
-				// 镜像源：generic provider 整体接管检查+下载（baseUrl 已含 releases/latest/download）。
-				autoUpdater.setFeedURL({ provider: "generic", url });
-			} else {
-				// 官方源恢复：显式重建 GitHub provider，等价于 app-update.yml 原生配置。
-				// （electron-updater 的 setFeedURL 是运行时安全的：clientPromise 直接替换，无需重启。）
-				autoUpdater.setFeedURL({ provider: "github", owner: UPDATE_REPO_OWNER, repo: UPDATE_REPO });
-			}
+			applyFeed(url);
 		},
 		setAllowPrerelease: (enabled: boolean) => {
 			// electron-updater 的 allowPrerelease 默认按当前版本号是否含 prerelease 段推断；
 			// 显式赋值是声明式保障（dev 恒 true / stable 恒 false，见 UpdateService.applyUpdateSource）。
 			autoUpdater.allowPrerelease = enabled;
 		},
-		checkForUpdates: async () => {
+		checkForUpdates: async (releaseFeedUrl) => {
+			// 仅本轮固定到 0.x 目录。列表不可用时恢复用户选择的源，不复用上一轮 tag。
+			applyFeed(releaseFeedUrl ?? currentFeedUrl);
 			const result = await autoUpdater.checkForUpdates();
 			// electron-updater 在未激活（dev 未切镜像源）时默认静默返回 null。把它提升为错误，
 			// 避免 UpdateService 把「根本未检查」误报成「已是最新」；文案给出可操作指引。
