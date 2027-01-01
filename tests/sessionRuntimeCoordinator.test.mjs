@@ -3231,6 +3231,32 @@ test("context update cancels an in-flight old handshake before launching the tar
 	assert.equal(harness.calls.createInputs[1].agentPreset, "tool-b");
 });
 
+test("automation activation uses a fresh execution context for an existing session, including after a retry", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	for (const backend of ["pi", "dsh"]) {
+		const harness = createHarness({ entry: { backend, status: "active", automationRun: { id: "request-1", taskId: "task", projectId: "project-1" }, filePath: "old.jsonl", dshSessionId: "host-old" } });
+		const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+		const result = await coordinator.send(prompt());
+		assert.equal(result.accepted, true);
+		assert.equal(harness.calls.createInputs[0].deckSessionId, "session-1");
+		assert.equal(harness.calls.createInputs[0].noSession, true);
+		assert.equal(harness.calls.createInputs[0].sessionPath, undefined);
+		assert.equal(harness.calls.createInputs[0].sessionLocator, undefined);
+		assert.equal(harness.calls.createInputs[0].dshSessionId, undefined);
+		harness.entry.automationRun.id = "request-2";
+		const busy = await coordinator.send(prompt({ requestId: "request-2" }));
+		assert.equal(busy.accepted, false);
+		assert.equal(harness.calls.send, 1);
+		const target = coordinator.getTarget("session-1");
+		assert.equal((await coordinator.stopRuntime(target)).ok, true);
+		harness.entry.automationRun.id = "request-3";
+		assert.equal((await coordinator.send(prompt({ requestId: "request-3" }))).accepted, true);
+		assert.equal(harness.calls.createInputs.length, 2);
+		assert.equal(harness.calls.createInputs[1].sessionPath, undefined);
+		assert.equal(harness.calls.createInputs[1].dshSessionId, undefined);
+	}
+});
+
 for (const mode of ["read", "rebind", "published", "ready", "stopping", "after send", "hot", "snapshot", "swapped", "cancel replacement", "preferences"]) {
 	test("activation ownership: " + mode, async () => {
 		const { SessionRuntimeCoordinator } = loadCoordinator();

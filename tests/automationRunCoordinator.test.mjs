@@ -47,8 +47,12 @@ function createMockDeps(store) {
 	let runtimeState = { inputTokens: 0, outputTokens: 0, cost: 0 };
 
 	const catalog = {
+		saveAutomationTurn: async () => {},
 		createDraft: async (opts) => {
+			const prior = createdSessions.find((row) => opts.automationRun?.taskId && row.automationRun?.taskId === opts.automationRun.taskId && row.projectId === opts.projectId);
+			if (prior) return prior;
 			const session = {
+				automationRun: opts.automationRun,
 				id: `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
 				projectId: opts.projectId,
 				title: opts.title,
@@ -60,6 +64,7 @@ function createMockDeps(store) {
 	};
 
 	const sessionRuntimeCoordinator = {
+		getRuntimeMessages: (sessionId) => ({ target: { sessionId, agentId: "agent-123", runtimeGeneration: 1 }, value: [{ role: "assistant", text: "done" }] }),
 		send: async (payload) => {
 			sentPrompts.push(payload);
 			return {
@@ -148,6 +153,26 @@ async function createStartedCoordinator(store, taskOverrides = {}) {
 	await waitFor(() => deps.sentPrompts.length > 0);
 	return { task, deps, coordinator, run, sessionId: deps.createdSessions[0].id };
 }
+test("a replaced runtime cannot supply another run's transcript or report a successful save", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-replaced-"));
+	t.after(() => removeFixtureDir(dir));
+	const store = new AutomationStore(join(dir, "automation.json"));
+	await store.load(1000);
+	const { deps, coordinator, run, sessionId } = await createStartedCoordinator(store);
+	t.after(() => coordinator.dispose());
+	let saves = 0;
+	deps.catalog.saveAutomationTurn = async () => {
+		saves++;
+	};
+	deps.sessionRuntimeCoordinator.getRuntimeMessages = () => ({ target: { sessionId, agentId: "agent-123", runtimeGeneration: 2 }, value: [{ role: "assistant", text: "other run" }] });
+	coordinator.observeRuntimeEvent(runtimeStateEvent(sessionId, { isTurnActive: true, isExecutingTool: false }));
+	coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
+	assert.ok(await waitFor(() => ["failed", "succeeded"].includes(store.getRun(run.id)?.status)));
+	assert.equal(store.getRun(run.id).status, "failed");
+	assert.match(store.getRun(run.id).error, /transcript/i);
+	assert.equal(saves, 0);
+	assert.equal(deps.stoppedTargets.length, 0);
+});
 
 test("AutomationRunCoordinator marks success only on agents:state idle, not on streaming patches", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-coord-test-"));
@@ -222,6 +247,8 @@ test("AutomationRunCoordinator marks failed on error even after isTurnActive=fal
 		const store = new AutomationStore(storePath);
 		await store.load(1_000);
 		const { deps, coordinator, run, sessionId } = await createStartedCoordinator(store);
+		// No persisted snapshot is available, so keep the runtime for diagnosis.
+		deps.sessionRuntimeCoordinator.getRuntimeMessages = () => undefined;
 
 		// 回合开始
 		coordinator.observeRuntimeEvent(
@@ -520,6 +547,8 @@ for (const status of ["aborted", "timed-out", "budget-exhausted"]) {
 		const run = await coordinator.runNow(task.id);
 		assert.ok(await waitFor(() => store.getRun(run.id).status === "running"));
 		const { sessionId } = store.getRun(run.id);
+		// No persisted snapshot is available, so keep the runtime for diagnosis.
+		deps.sessionRuntimeCoordinator.getRuntimeMessages = () => undefined;
 		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "running"));
 		if (status === "aborted") assert.equal(await coordinator.abortRun(run.id), true);
 		else if (status === "timed-out") fireTimeout();
@@ -866,7 +895,7 @@ test("disabling a scheduled task while starting skips before creating a session"
 	assert.deepEqual(deps.sentPrompts, []);
 });
 
-test("each automation run creates a fresh session while retaining task linkage", async () => {
+test("automation runs retain one session and distinct execution identities", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-coord-fresh-session-"));
 	const storePath = join(dir, "automation.json");
 	try {
@@ -887,15 +916,16 @@ test("each automation run creates a fresh session while retaining task linkage",
 		assert.equal(
 			await waitFor(() => {
 				const persisted = store.getRun(secondRun.id);
-				return deps.createdSessions.length === 2 && Boolean(persisted?.sessionId);
+				return deps.createdSessions.length === 1 && Boolean(persisted?.sessionId);
 			}),
 			true,
-			"a second occurrence should receive its own session",
+			"a second occurrence should bind the original session",
 		);
 
-		const secondSessionId = deps.createdSessions[1].id;
+		const secondSessionId = store.getRun(secondRun.id).sessionId;
 		const persistedSecondRun = store.getRun(secondRun.id);
-		assert.notEqual(secondSessionId, sessionId);
+		assert.equal(secondSessionId, sessionId);
+		assert.notEqual(secondRun.id, run.id);
 		assert.equal(persistedSecondRun.taskId, task.id);
 		assert.equal(persistedSecondRun.projectId, task.projectId);
 		assert.equal(persistedSecondRun.sessionId, secondSessionId);
@@ -1050,3 +1080,123 @@ for (const [stage, failFinal] of [
 		}
 	});
 }
+
+test("automation entry survives consecutive triggers, restart, same-name peers and concurrent dispatch", async (t) => {
+	const { SessionCatalog } = loadTsCommonJs("src/main/sessions/SessionCatalog.ts");
+	const { isDisplayableSessionRecord } = loadTsCommonJs("src/renderer/src/utils/sessionRecordDisplay.ts");
+	const dir = await mkdtemp(join(tmpdir(), "pideck-entry-"));
+	t.after(() => removeFixtureDir(dir));
+	async function boot() {
+		const store = new AutomationStore(join(dir, "automation.json"));
+		await store.load();
+		const catalog = new SessionCatalog(join(dir, "sessions.json"));
+		await catalog.load();
+		const deps = createMockDeps(store);
+		deps.catalog = catalog;
+		const contexts = [];
+		const sessions = new Map();
+		const send = deps.sessionRuntimeCoordinator.send;
+		deps.sessionRuntimeCoordinator.send = async (payload) => {
+			const messages = sessions.get(payload.sessionId) ?? [];
+			messages.push({ id: "q", role: "user", text: payload.message, timestamp: Date.now() });
+			contexts.push(messages.map((m) => m.text));
+			messages.push({ id: "a", role: "assistant", text: "reply " + payload.message, timestamp: Date.now(), stopReason: "stop" });
+			sessions.set(payload.sessionId, messages);
+			return send(payload);
+		};
+		deps.sessionRuntimeCoordinator.getRuntimeMessages = (sessionId) => ({ target: { sessionId, agentId: "agent-123", runtimeGeneration: 1 }, value: sessions.get(sessionId) });
+		const stop = deps.sessionRuntimeCoordinator.stopRuntime;
+		deps.sessionRuntimeCoordinator.stopRuntime = async (target) => {
+			sessions.delete(target.sessionId);
+			return stop(target);
+		};
+		const runner = new AutomationRunCoordinator(deps);
+		const records = () => Array.from(catalog.listEntries()).map((entry) => catalog.getRecord(entry.id));
+		const view = () =>
+			records()
+				.filter(isDisplayableSessionRecord)
+				.map((r) => r.id);
+		const finish = async (run) => {
+			assert.ok(await waitFor(() => store.getRun(run.id)?.status === "running"));
+			const id = store.getRun(run.id).sessionId;
+			runner.observeRuntimeEvent(runtimeStateEvent(id, { isTurnActive: true, isExecutingTool: false }));
+			runner.observeRuntimeEvent(tabStateEvent(id, "idle"));
+			assert.ok(await waitFor(() => store.getRun(run.id)?.status === "succeeded"));
+			return id;
+		};
+		return { runner, store, catalog, view, records, finish, deps, contexts };
+	}
+	const input = { projectId: "p1", name: "Same", prompt: "one", schedule: { type: "cron", expression: "0 0 * * *" } };
+	const a = await boot();
+	t.after(() => a.runner.dispose());
+	const task = await a.store.createTask(input);
+	const firstRun = await a.runner.runNow(task.id);
+	const first = await a.finish(firstRun);
+	const key = a.view()[0];
+	await assert.rejects(a.catalog.saveAutomationTurn(first, firstRun.id, [{ id: "replacement", role: "assistant", text: "overwrite" }]), { code: "EEXIST" });
+	assert.equal((await a.catalog.readAutomationTurns(first, firstRun.id))[1].text, "reply one");
+	assert.ok(key);
+	const changed = await a.store.updateTask(task.id, { prompt: "two" });
+	const secondRun = await a.runner.enqueueRun(changed, Date.now(), "schedule");
+	const second = await a.finish(secondRun);
+	assert.deepEqual({ persistentSessions: a.records().length, visibleEntries: a.view().length, runs: a.store.listRuns().length, sameId: first === second }, { persistentSessions: 1, visibleEntries: 1, runs: 2, sameId: true });
+	assert.deepEqual(a.view(), [first]);
+	assert.deepEqual(
+		a.deps.sentPrompts.map((p) => [p.sessionId, p.message]),
+		[
+			[first, "one"],
+			[second, "two"],
+		],
+	);
+	a.runner.dispose();
+	const b = await boot();
+	t.after(() => b.runner.dispose());
+	assert.deepEqual(b.view(), [first]);
+	const read = async (runId) => Array.from(await b.catalog.readAutomationTurns(first, runId), (m) => m.text);
+	const firstResult = await read(firstRun.id);
+	const secondResult = await read(secondRun.id);
+	function checkTurns(a, b, contexts) {
+		assert.deepEqual(a, ["one", "reply one"]);
+		assert.deepEqual(b, ["two", "reply two"]);
+		assert.deepEqual(contexts, [["one"], ["two"]]);
+	}
+	checkTurns(firstResult, secondResult, a.contexts);
+	assert.throws(() => checkTurns(secondResult, secondResult, a.contexts), assert.AssertionError);
+	assert.throws(() => checkTurns(firstResult, secondResult, [["one"], ["one", "two"]]), assert.AssertionError);
+	assert.equal(b.records().length, 1);
+	const third = await b.finish(await b.runner.runNow(task.id));
+	assert.equal(third, first);
+	assert.deepEqual(b.view(), [first]);
+	const other = await b.store.createTask(input);
+	await b.finish(await b.runner.runNow(other.id));
+	assert.equal(new Set(b.view()).size, 2);
+	const both = await Promise.all([b.runner.runNow(task.id), b.runner.enqueueRun(changed, Date.now(), "schedule")]);
+	assert.equal(both.filter((r) => r.skippedReason === "task-already-running").length, 1);
+	await b.finish(both.find((r) => r.status === "queued"));
+	assert.equal(b.view().length, 2);
+	assert.equal(b.store.listRuns().length, 6);
+	assert.equal(b.records().length, 2);
+	assert.equal(
+		new Set(
+			b.store
+				.listRuns()
+				.map((r) => r.sessionId)
+				.filter(Boolean),
+		).size,
+		2,
+	);
+	const failure = await b.runner.runNow(task.id);
+	assert.ok(await waitFor(() => b.store.getRun(failure.id)?.status === "running"));
+	b.runner.observeRuntimeEvent(tabStateEvent(first, "error"));
+	assert.ok(await waitFor(() => b.store.getRun(failure.id)?.status === "failed"));
+	const retry = await b.runner.runNow(task.id);
+	assert.equal(await b.finish(retry), first);
+	assert.deepEqual(await read(failure.id), ["two", "reply two"]);
+	assert.deepEqual(await read(retry.id), ["two", "reply two"]);
+	assert.deepEqual(await read(firstRun.id), ["one", "reply one"]);
+	assert.deepEqual(b.contexts.at(-1), ["two"]);
+	assert.equal(b.records().length, 2);
+	const differentProject = await b.catalog.createDraft({ projectId: "p2", source: "pi", environment: "native", title: input.name, backend: "pi", automationRun: { id: "isolated", projectId: "p2", taskId: task.id, queuedAt: Date.now() } });
+	assert.notEqual(differentProject.id, first);
+	assert.equal(b.records().length, 3);
+});

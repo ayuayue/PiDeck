@@ -187,6 +187,7 @@ test("isKnownEmptySessionRecord only treats drafts and file-less empty sessions 
 	assert.equal(isKnownEmptySessionRecord(undefined), false);
 	assert.equal(isKnownEmptySessionRecord({ status: "draft", messageCount: 0 }), true);
 	assert.equal(isKnownEmptySessionRecord({ status: "active", messageCount: 0 }), true);
+	assert.equal(isKnownEmptySessionRecord({ status: "active", messageCount: 0, automationRun: { id: "r", taskId: "task", projectId: "p" } }), false);
 	assert.equal(
 		isKnownEmptySessionRecord({
 			status: "active",

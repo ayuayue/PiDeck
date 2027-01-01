@@ -1,0 +1,68 @@
+import { test, expect } from "./mock-pi-fixture";
+import { makeSeedProject } from "./open-session";
+
+const project = makeSeedProject("Automation isolation");
+test.use({ seedProjects: [project], seedSettings: { standbyRuntimeEnabled: false }, mockSessionInProject: true });
+test("automation reuses a persisted session while each trigger has an independent transcript", async ({ window: w, app }) => {
+	test.setTimeout(110000);
+	await expect(w.locator("#boot-overlay")).toHaveCount(0, { timeout: 30000 });
+	expect(await app.evaluate(({ app }) => app.getPath("userData").includes("pideck-mockpi-"))).toBe(true);
+	const create = (prompt: string) => w.evaluate(({ projectId, prompt }) => window.piDesktop.automation.createTask({ projectId, name: "Recurring check", prompt, schedule: { type: "manual" }, backend: "pi" }), { projectId: project.id, prompt });
+	const catalog = () => w.evaluate(async (id) => (await window.piDesktop.sessions.listCatalog(id, { scan: false })).map((row) => row.id), project.id);
+	const run = async (taskId: string) => {
+		const queued = await w.evaluate((id) => window.piDesktop.automation.runNow(id), taskId);
+		const current = () => w.evaluate(async (id) => (await window.piDesktop.automation.getSnapshot()).runs.find((run) => run.id === id), queued.id);
+		await expect
+			.poll(
+				async () => {
+					const r = await current();
+					return r && !["starting", "queued", "running"].includes(r.status) ? r.status : "waiting";
+				},
+				{ timeout: 35000 },
+			)
+			.toBe("succeeded");
+		return (await current())!;
+	};
+	const task = await create("first-probe");
+	const a = await run(task.id);
+	expect(a.sessionId).toBeTruthy();
+	await expect.poll(catalog).toEqual([a.sessionId]);
+	await w.evaluate((id) => window.piDesktop.automation.updateTask(id, { prompt: "second-probe" }), task.id);
+	const b = await run(task.id);
+	expect(b.sessionId).toBe(a.sessionId);
+	expect(b.id).not.toBe(a.id);
+	await expect.poll(catalog).toEqual([a.sessionId]);
+	const read = async (runId: string) =>
+		w.evaluate(
+			async ({ sessionId, runId }) => {
+				const page = await window.piDesktop.sessions.readRecordMessagePage(sessionId, undefined, 1, { beforeEntryId: JSON.stringify(["automation", runId, 0]), includeBeforeEntry: true });
+				return page.messages
+					.filter((m) => m.meta?.automationRunId === runId)
+					.map((m) => m.text)
+					.join("\n");
+			},
+			{ sessionId: a.sessionId!, runId },
+		);
+	expect(await read(a.id)).toContain("first-probe");
+	expect(await read(b.id)).toContain("second-probe");
+	expect(await read(b.id)).not.toContain("first-probe");
+	const showProject = async () => {
+		await w.getByRole("tab", { name: "项目", exact: true }).click();
+		const folder = w.locator('[data-project-row-id="' + project.id + '"] button.project-fold.folded');
+		if (await folder.count()) await folder.click();
+	};
+	await w.reload();
+	await showProject();
+	const owned = w.locator(".conversation:visible").filter({ hasText: "Recurring check" });
+	await expect(owned).toHaveCount(1);
+	await owned.click();
+	const timeline = w.locator(".message-timeline:visible");
+	await expect(timeline).toContainText("first-probe");
+	await expect(timeline).toContainText("second-probe");
+	const peer = await create("peer-probe");
+	const c = await run(peer.id);
+	expect(c.sessionId).not.toBe(a.sessionId);
+	await expect.poll(async () => (await catalog()).length).toBe(2);
+	await showProject();
+	await expect(w.locator(".conversation:visible").filter({ hasText: "Recurring check" })).toHaveCount(2);
+});

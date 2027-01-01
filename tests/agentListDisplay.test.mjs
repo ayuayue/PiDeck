@@ -498,3 +498,15 @@ test("collectDisplayedSessionIds excludes drafts already shown as agent or sessi
 	const ids = collectDisplayedSessionIds([sessionRow, agentRow], (agent) => (agent.id === "live-1" ? "draft-1" : undefined));
 	assert.deepEqual([...ids], ["history-1", "draft-1"]);
 });
+
+test("fileless task sessions own one row per catalog ID even with an execution and a same-name neighbour", () => {
+	const { getProjectAgentSessionDisplay } = loadModule();
+	const sessions = ["a", "b"].map((id) => session({ id, filePath: "", backend: "pi", name: "Daily" }));
+	const agents = sessions.map((row) => ({ id: "exec-" + row.id, backend: "pi", deckSessionId: row.id, status: "idle", title: "Daily", createdAt: 1 }));
+	const { children } = getProjectAgentSessionDisplay({ agents, sessions });
+	assert.equal(children.length, 2);
+	for (const row of children) {
+		assert.equal(row.type, "session");
+		assert.equal(row.agent.id, "exec-" + row.session.id);
+	}
+});

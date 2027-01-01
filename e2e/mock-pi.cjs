@@ -67,6 +67,8 @@ let sessionId =
 // 桌面端 resume 历史会话时会传 --session <path>（PiProcess.start:305 → finalPiArgs.push("--session", sessionPath)）。
 // 真实 pi 会加载该文件续写；mock 必须同样尊重它，否则「未启动会话重发」会在 mock 自己的
 // mock-<hash>.jsonl 里另起炉灶，丢掉截断前保留的历史（编辑后的首轮回复从时间线消失）。
+// A no-session process must neither create nor auto-resume the cwd fixture.
+const noSession = process.argv.includes("--no-session");
 const sessionArgIndex = process.argv.indexOf("--session");
 const resumeSessionPath = sessionArgIndex >= 0 && process.argv[sessionArgIndex + 1] ? process.argv[sessionArgIndex + 1] : null;
 // 原生 CLI --fork <path>（技术路线 B 独立分叉用）：启动时从源文件复制出新的分支文件与新 sessionId 打开，
@@ -114,7 +116,7 @@ let PROJECT_SESSION_FILE_PATH = path.join(PROJECT_SESSIONS_DIR, sessionId + ".js
 // as with real pi; retain the older dual-file fixture for existing recovery tests.
 const TMP_SESSION_FILE_PATH = process.env.PIDECK_MOCK_SESSION_IN_PROJECT === "1" ? PROJECT_SESSION_FILE_PATH : path.join(require("node:os").tmpdir(), sessionId + ".jsonl");
 function ensureSessionFile() {
-	if (sessionFile) return;
+	if (noSession || sessionFile) return;
 	try {
 		fs.mkdirSync(PROJECT_SESSIONS_DIR, { recursive: true });
 		fs.writeFileSync(TMP_SESSION_FILE_PATH, "", { flag: "a" });
@@ -156,7 +158,7 @@ if (!resumeSessionPath && forkSourcePath && fs.existsSync(forkSourcePath)) {
 		/* 读取失败走默认新建 */
 	}
 }
-if (!resumeSessionPath && !sessionHeaderWritten && fs.existsSync(TMP_SESSION_FILE_PATH)) {
+if (!noSession && !resumeSessionPath && !sessionHeaderWritten && fs.existsSync(TMP_SESSION_FILE_PATH)) {
 	sessionFile = TMP_SESSION_FILE_PATH;
 	try {
 		sessionHeaderWritten = fs.statSync(TMP_SESSION_FILE_PATH).size > 0;

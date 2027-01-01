@@ -3,6 +3,7 @@ import { ipcChannels } from "../../shared/ipc";
 import type { TimelineNodeReply, TimelineNodeRequest } from "../../shared/timelineNodeReads";
 import type { TimelineProcessIndex } from "../sessions/timelineProcessIndex";
 import type { SessionMessagePage } from "../../shared/types";
+import { isAutomationMessageId } from "../../shared/automationSessionEntries";
 import { isRecord, parseSessionId } from "./sessionIpcInputGuards";
 import type { SessionMessageReadIpcDeps } from "./sessionMessageReadIpc";
 
@@ -31,7 +32,7 @@ export function parseTimelineNodeRequest(input: unknown): TimelineNodeRequest {
 type CatalogEntry = NonNullable<ReturnType<SessionMessageReadIpcDeps["sessionCatalog"]["get"]>>;
 
 function sameTimelineSource(before: CatalogEntry, after: CatalogEntry | undefined): boolean {
-	if (!after || before.id !== after.id || before.backend !== after.backend || before.filePath !== after.filePath || before.acpSessionId !== after.acpSessionId || before.dshSessionId !== after.dshSessionId) return false;
+	if (!after || before.automationRun?.id !== after.automationRun?.id || before.id !== after.id || before.backend !== after.backend || before.filePath !== after.filePath || before.acpSessionId !== after.acpSessionId || before.dshSessionId !== after.dshSessionId) return false;
 	const a = before.locator;
 	const b = after.locator;
 	if (a?.kind !== b?.kind) return false;
@@ -40,16 +41,18 @@ function sameTimelineSource(before: CatalogEntry, after: CatalogEntry | undefine
 export function registerSessionTimelineNodeIpc(
 	{ sessionCatalog, agentManager }: Pick<SessionMessageReadIpcDeps, "sessionCatalog" | "agentManager">,
 	readBodyPage: (sessionId: string, entryId: string, role: "tool" | "assistant") => Promise<SessionMessagePage>,
-	readProcessIndex?: (entry: CatalogEntry) => Promise<TimelineProcessIndex | undefined>,
+	readProcessIndex?: (entry: CatalogEntry, scheduled: boolean) => Promise<TimelineProcessIndex | undefined>,
 ) {
 	ipcMain.handle(ipcChannels.sessionsCatalogReadTimelineNode, async (_event, rawSessionId: unknown, rawRequest: unknown): Promise<TimelineNodeReply> => {
 		const sessionId = parseSessionId(rawSessionId);
 		const request = parseTimelineNodeRequest(rawRequest);
 		const entry = sessionCatalog.get(sessionId);
-		if (!entry?.filePath || entry.locator?.kind === "ssh" || (entry.backend !== undefined && entry.backend !== "pi")) {
+		const key = request.kind === "groups" ? request.replyId : "groupId" in request ? request.groupId : request.entryId;
+		const scheduled = !!entry?.automationRun && isAutomationMessageId(key);
+		if (scheduled || !entry?.filePath || entry.locator?.kind === "ssh" || (entry.backend !== undefined && entry.backend !== "pi")) {
 			if (!entry) return { kind: "unsupported" };
 			if (request.kind !== "tool-result" && request.kind !== "assistant-body") {
-				const index = await readProcessIndex?.(entry);
+				const index = await readProcessIndex?.(entry, scheduled);
 				if (!index) return { kind: "unsupported" };
 				const { kind } = request;
 				if (!sameTimelineSource(entry, sessionCatalog.get(sessionId))) {

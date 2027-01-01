@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { AutomationRun, AutomationRunStatus, AutomationTask, SessionRuntimeEvent, SessionRuntimeTarget } from "../../shared/types";
 import { isAutomationRunTerminal } from "../../shared/types";
 import { isLocalProject } from "../../shared/projectLocation";
@@ -138,6 +137,7 @@ export class AutomationRunCoordinator {
 				trigger,
 				scheduledFor,
 				status: "queued",
+				exclusiveTask: true,
 			},
 			now,
 		);
@@ -196,6 +196,7 @@ export class AutomationRunCoordinator {
 		for (const [runId, tracker] of this.activeTrackers.entries()) {
 			const trackedSessionId = tracker.target?.sessionId ?? tracker.sessionId;
 			if (trackedSessionId && trackedSessionId === event.sessionId) {
+				if (tracker.target && (event.agentId !== tracker.target.agentId || event.runtimeGeneration !== tracker.target.runtimeGeneration)) continue;
 				this.handleTrackerEvent(runId, tracker, event);
 				break;
 			}
@@ -330,15 +331,21 @@ export class AutomationRunCoordinator {
 		}
 
 		const locale = this.getLocale?.() ?? "zh-CN";
-		const dateLabel = new Date(now).toLocaleString(locale, { hour12: false });
 		const prefix = mainProcessT(locale, "automation.sessionTitlePrefix");
-		const title = `${prefix} ${task.name} (${dateLabel})`;
+		const title = `${prefix} ${task.name}`;
 		const environment = project.environment === "wsl" ? "wsl" : "native";
 
 		let sessionDraft: import("../../shared/types").SessionRecord;
 		try {
 			sessionDraft = await this.catalog.createDraft({
 				projectId: project.id,
+				// Persist ownership with the draft, before any catalog refresh or runtime event.
+				automationRun: { id: run.id, projectId: project.id, taskId: task.id, queuedAt: run.queuedAt },
+				priorAutomationSessions: this.store
+					.listRuns()
+					.filter((prior) => prior.projectId === project.id && prior.taskId === task.id && prior.sessionId)
+					.sort((a, b) => b.queuedAt - a.queuedAt)
+					.map((prior) => prior.sessionId!),
 				title,
 				environment,
 				source: "pi",
@@ -357,10 +364,10 @@ export class AutomationRunCoordinator {
 		const sessionId = sessionDraft.id;
 		tracker.sessionId = sessionId;
 		if (this.disposed || tracker.completed || tracker.settling) return;
-		// 新 draft 已落 catalog：广播刷新让侧栏立即出现会话行（catalog 无内部广播机制，
+		// 本轮持久会话已绑定：广播刷新让侧栏立即出现会话行（catalog 无内部广播机制，
 		// 不广播的话渲染层要等下一次交互才会拉到，且期间 DSH agent 行会先落成孤儿条目）。
 		this.notifySessionCatalogChanged?.(project.id);
-		await this.store.updateRun(runId, { sessionId, updatedAt: Date.now() }, { type: "session-created", message: `Session ${sessionId} created`, at: Date.now() });
+		await this.store.updateRun(runId, { sessionId, updatedAt: Date.now() }, { type: "session-created", message: `Run ${runId} bound to session ${sessionId}`, at: Date.now() });
 		if (this.disposed || tracker.completed || tracker.settling) return;
 
 		// Setup timeout watch：timeoutMs 缺省（留空不限）时不挂 watch——
@@ -374,7 +381,7 @@ export class AutomationRunCoordinator {
 			}
 		}
 
-		const requestId = randomUUID();
+		const requestId = runId;
 		const agentPersona = task.agentId ? this.resolveAgentPrompt?.(task.agentId) : undefined;
 		if (task.agentId && !agentPersona?.trim()) {
 			void this.logger?.warn("automation", "Bound agent profile not found; running without persona", { runId, taskId: task.id, agentId: task.agentId });
@@ -626,12 +633,29 @@ export class AutomationRunCoordinator {
 				}
 			}
 
-			// 成功完成后停掉该会话的 runtime 释放 pi 子进程；失败时保留现场，便于用户打开会话排查
-			if (tracker?.target && status === "succeeded") {
+			// Capture only this generation, before releasing the execution context.
+			if (tracker?.target) {
+				const target = tracker.target;
+				let saved = false;
 				try {
-					await this.sessionRuntimeCoordinator.stopRuntime(tracker.target);
-				} catch {
-					// Non-fatal if runtime stop fails
+					const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
+					if (snapshot && snapshot.target.sessionId === target.sessionId && snapshot.target.agentId === target.agentId && snapshot.target.runtimeGeneration === target.runtimeGeneration && snapshot.value.length) {
+						await this.catalog.saveAutomationTurn(target.sessionId, runId, snapshot.value);
+						saved = true;
+					} else if (status === "succeeded") {
+						status = "failed";
+						error = "Automation transcript unavailable for this execution";
+					}
+				} catch (cause) {
+					if (status === "succeeded") status = "failed";
+					error = [error, "Automation transcript save failed: " + (cause instanceof Error ? cause.message : String(cause))].filter(Boolean).join("\n");
+				}
+				if (saved) {
+					try {
+						await this.sessionRuntimeCoordinator.stopRuntime(target);
+					} catch (cause) {
+						void this.logger?.warn("automation", "Failed to release automation runtime", { runId, error: String(cause) });
+					}
 				}
 			}
 

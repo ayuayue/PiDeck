@@ -1331,7 +1331,10 @@ export class SessionRuntimeCoordinator {
 				sessionId: input.sessionId,
 				requestId: input.requestId,
 			});
-			const activation = this.ensureRuntime(input.sessionId);
+			// Only the owning run may start a fresh context. A viewed transcript
+			// must never be resumed as input to a later scheduled execution.
+			const isolated = this.catalog.get(input.sessionId)?.automationRun?.id === input.requestId;
+			const activation = this.ensureRuntime(input.sessionId, isolated);
 			const ready = delivery.deviceId ? await delivery.waitForActivation(activation) : await activation;
 			if (!ready) return this.rejected(input, "Cancelled before dispatch");
 			tab = ready;
@@ -1459,16 +1462,17 @@ export class SessionRuntimeCoordinator {
 		}
 	}
 
-	private ensureRuntime(sessionId: string): Promise<AgentTab> {
+	private ensureRuntime(sessionId: string, isolated = false): Promise<AgentTab> {
 		// #354：渲染层可能还抱着已被身份归并的历史会话 ID（持久化置顶/Tab 引用迁移到位前的
 		// 迟到请求）。先进原有激活/绑定状态机前统一归一化，否则同一会话会在旧 ID 上另起一个
 		// runtime（两个进程、两份历史，且旧 ID 在 catalog 里已经不存在）。
 		const canonicalSessionId = this.canonicalSessionId(sessionId);
 		const updating = this.contextUpdates.wait(canonicalSessionId);
-		if (updating) return updating.then(() => this.ensureRuntime(canonicalSessionId));
+		if (updating) return updating.then(() => this.ensureRuntime(canonicalSessionId, isolated));
 		const existing = this.activationBySession.get(canonicalSessionId);
+		if (isolated && (existing || this.hasBoundRuntime(canonicalSessionId))) return Promise.reject(new Error("Automation session is busy"));
 		if (existing) return existing;
-		const activation = this.activate(canonicalSessionId).finally(() => {
+		const activation = this.activate(canonicalSessionId, isolated).finally(() => {
 			this.activating.delete(canonicalSessionId);
 			this.activationBySession.delete(canonicalSessionId);
 		});
@@ -1507,7 +1511,7 @@ export class SessionRuntimeCoordinator {
 	}
 	private readonly pendingInitialForkFrom = new Map<string, string>();
 
-	private async activate(sessionId: string): Promise<AgentTab> {
+	private async activate(sessionId: string, isolated = false): Promise<AgentTab> {
 		if (this.deletingSessions.has(sessionId)) {
 			throw new Error(`Session is being deleted: ${sessionId}`);
 		}
@@ -1516,7 +1520,7 @@ export class SessionRuntimeCoordinator {
 		this.cancelledActivationReports.delete(sessionId);
 		const entry = this.catalog.get(sessionId);
 		if (!entry || entry.backend === "imagegen" || entry.backend === "videogen") throw new Error(!entry ? `Session not found: ${sessionId}` : `Generation Sessions do not use an agent runtime: ${sessionId}`);
-		const locator = this.catalog.getLocator(sessionId);
+		const locator = isolated ? undefined : this.catalog.getLocator(sessionId);
 		// 远端会话（ssh locator，或属于远端项目的草稿）走**同一条**运行时链路，不另开一套准备逻辑：
 		// 进程怎么起来、cwd/plan/launcher 怎么定全在 `AgentManager.createRemoteUnlocked` 里（它才是远端
 		// 事实与端口的消费者）。协调器多知道的那一件事只是「这条会话的 runtime 在远端」。
@@ -1553,7 +1557,7 @@ export class SessionRuntimeCoordinator {
 			}
 		}
 
-		const initialForkFrom = this.pendingInitialForkFrom.get(sessionId);
+		const initialForkFrom = isolated ? undefined : this.pendingInitialForkFrom.get(sessionId);
 		const localSessionPath = locator?.kind === "local" ? locator.filePath : undefined;
 		// 远端会话文件只能来自远端记录的 `remotePath`（pi 重启同一会话的 `--session`）；草稿还没上报时
 		// 就是 undefined ⇒ 与本地新建会话同一个入参（远端 pi 会自己选一个新的会话文件并在握手时上报）。
@@ -1577,7 +1581,7 @@ export class SessionRuntimeCoordinator {
 			// 认领到的进程模型/扩展是 spawn 时快照：模型/思考档由下面的 applyLatestPreferences
 			// 按 catalog 最新值热补；扩展/代理等 spawn-only 输入靠 AgentManager 的指纹比对，
 			// 不一致根本不会被认领。created 保持 true：认领的进程归本次激活所有，失败清理必须能停掉它。
-			if (entry.backend !== "dsh" && entry.backend !== "acp" && !entry.filePath && !initialForkFrom) {
+			if (!isolated && entry.backend !== "dsh" && entry.backend !== "acp" && !entry.filePath && !initialForkFrom) {
 				tab = (await this.agents.claimStandbyAgent?.({ projectId: entry.projectId, sessionId, noSession: entry.noSession }).catch(() => null)) ?? undefined;
 			}
 		}
@@ -1596,7 +1600,7 @@ export class SessionRuntimeCoordinator {
 				environment: entry.environment,
 				source: entry.source,
 				backend: entry.backend,
-				dshSessionId: entry.backend === "dsh" ? entry.dshSessionId : undefined,
+				dshSessionId: !isolated && entry.backend === "dsh" ? entry.dshSessionId : undefined,
 				// DSH agent 预设（会话「模式」）：草稿期预选，新建 host 会话时随 sessions.create
 				// 应用；attach 已有会话时由 DshAgentManager 从 host list 行读回（本字段被忽略）。
 				agentPreset: entry.backend === "dsh" ? entry.agentPreset : undefined,
@@ -1604,7 +1608,7 @@ export class SessionRuntimeCoordinator {
 				wslDistro: entry.wslDistro,
 				wslUser: entry.wslUser,
 				importedSourceId: entry.importedSourceId,
-				noSession: entry.noSession,
+				noSession: isolated || entry.noSession,
 			});
 		}
 		owner.capture(tab);

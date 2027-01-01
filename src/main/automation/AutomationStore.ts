@@ -19,7 +19,7 @@ import type {
 import { isAutomationRunTerminal } from "../../shared/types";
 import { appendRunEvent, cloneSerializable, createEmptyState, createRunEvent, DEFAULT_AUTOMATION_BUDGET, DEFAULT_AUTOMATION_SETTINGS, normalizePersistedBudget, normalizePersistedState, normalizeSettings, normalizeTaskInput, statusToEventType, summarizeTask } from "./automationNormalization";
 export { DEFAULT_AUTOMATION_BUDGET, DEFAULT_AUTOMATION_SETTINGS };
-import { trimAutomationRunHistory } from "./automationPolicy";
+import { hasActiveAutomationRun, trimAutomationRunHistory } from "./automationPolicy";
 import { readAutomationFile } from "./readAutomationFile";
 import { persistTask, type TaskEdit, writeAutomationFile, type PersistedAutomationState } from "./writeAutomationFile";
 
@@ -184,6 +184,7 @@ export class AutomationStore {
 			task: AutomationTask;
 			trigger: AutomationRun["trigger"];
 			scheduledFor?: number;
+			exclusiveTask?: boolean;
 			status?: AutomationRunStatus;
 			error?: string;
 			skippedReason?: AutomationRun["skippedReason"];
@@ -211,6 +212,12 @@ export class AutomationStore {
 			events: [createRunEvent(statusToEventType(status), now, input.error)],
 		};
 		await this.mutate((state) => {
+			// Check and reserve inside the same serialized write. Two callers can
+			// both observe an idle task before the first write has completed.
+			if (input.exclusiveTask && status === "queued" && hasActiveAutomationRun(state.runs, run.taskId)) {
+				const error = "Task already has an active run";
+				Object.assign(run, { status: "skipped", skippedReason: "task-already-running", error, endedAt: now, durationMs: 0, events: [createRunEvent(statusToEventType("skipped"), now, error)] });
+			}
 			state.runs.unshift(cloneSerializable(run));
 			state.runs = trimAutomationRunHistory(state.runs, state.settings.historyLimit);
 		});

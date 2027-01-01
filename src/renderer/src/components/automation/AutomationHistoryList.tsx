@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { automationMessageId } from "../../../../shared/automationSessionEntries";
 import { useAtomValue } from "jotai";
 import { CheckCheck, ExternalLink, FileCode, Inbox, Play, StopCircle, Trash2 } from "lucide-react";
 import { automationRunsAtom, automationTasksAtom } from "../../atoms/automation-atoms";
@@ -354,6 +355,7 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 							<div className="flex min-w-0 flex-col gap-2">
 								<span className="text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("automation.inboxSummaryHeading")}</span>
 								<div className="break-words [overflow-wrap:anywhere] rounded-md border border-border-subtle bg-surface-ink-subtle p-3 text-caption leading-6 whitespace-pre-wrap text-foreground">{activeRun.summary || t("automation.inboxNoSummary")}</div>
+								{activeRun.sessionId && isAutomationRunTerminal(activeRun.status) && <RunMessages key={activeRun.id} runId={activeRun.id} sessionId={activeRun.sessionId} />}
 							</div>
 
 							<div className="grid grid-cols-2 gap-2 rounded-md border border-border-subtle bg-surface-ink-subtle p-3 sm:grid-cols-4">
@@ -405,5 +407,39 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 			{confirm === "delete" && <ConfirmDialog title={t("common.deleteSelected")} message={t("common.deleteBatchConfirm", { count: selectedIds.size })} confirmLabel={t("common.delete")} danger onConfirm={() => void handleDeleteSelected()} onCancel={() => setConfirm(null)} />}
 			{confirm === "clear" && <ConfirmDialog title={t("automation.clearHistory")} message={t("automation.clearHistoryConfirm")} confirmLabel={t("common.clear")} danger onConfirm={() => void handleClear()} onCancel={() => setConfirm(null)} />}
 		</div>
+	);
+}
+
+function RunMessages({ runId, sessionId }: { runId: string; sessionId: string }) {
+	const [open, setOpen] = useState(false);
+	const [text, setText] = useState<string>();
+	useEffect(() => {
+		if (!open) return;
+		let cancelled = false;
+		const beforeEntryId = automationMessageId(runId, 0);
+		void desktopApi.sessions
+			.readRecordMessagePage(sessionId, undefined, 1, { beforeEntryId, includeBeforeEntry: true })
+			.then((page) => {
+				if (cancelled) return;
+				const messages = page.messages.filter((m) => m.meta?.automationRunId === runId && (m.role === "assistant" || m.role === "user" || m.role === "error"));
+				setText(
+					messages
+						.map((m) => m.text)
+						.filter(Boolean)
+						.join("\n\n") || t("automation.historyEmpty"),
+				);
+			})
+			.catch(() => {
+				if (!cancelled) setText(t("timeline.loadFailed"));
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open, runId, sessionId]);
+	return (
+		<details onToggle={(e) => setOpen(e.currentTarget.open)}>
+			<summary className="cursor-pointer text-caption">{t("common.details")}</summary>
+			{open && <div className="my-2 text-caption whitespace-pre-wrap [overflow-wrap:anywhere]">{text ?? t("common.loading")}</div>}
+		</details>
 	);
 }
