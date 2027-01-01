@@ -20,6 +20,7 @@ import {
   Monitor,
   Pencil,
   Square,
+  Sparkles,
   Terminal,
   X,
 } from "nsh-icon-lucide";
@@ -40,6 +41,7 @@ import type { Palette } from "./theme";
 import { CONTROL, GAP, EASE_OUT, FONT_SANS, FONT_MONO, LAYOUT, RADIUS, SPACE, SPRING_SOFT, TABULAR_NUMS, tailPath, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, Spinner, onAccent, tip } from "./widgets";
+import { INPUT_ENHANCE, INPUT_PREDICTION, useDraftGeneration } from "./plugins/aiWorkflows";
 
 const PASTE_FILE_MIN_CHARS = 5000;
 const INPUT_LINE_HEIGHT = 22;
@@ -344,6 +346,48 @@ export function Composer(props: {
   const wb = props.wb;
   const p = props.p;
   const scheme = props.scheme;
+  const prediction = signal("");
+  const predictionScope = computed(() => `${wb.selectedProjectId()}:${wb.selectedSessionId()}:${wb.view()}`);
+  const predictionForScope = signal(predictionScope());
+  const predictionGeneration = useDraftGeneration({
+    scope: () => `${wb.selectedProjectId()}:${wb.selectedSessionId()}:${wb.view()}`,
+    current: () => wb.draft(),
+    preference: () => wb.plugins.ai.pref(INPUT_PREDICTION),
+    apply: (text) => {
+      predictionForScope.set(predictionScope());
+      prediction.set(text.trim().slice(0, 240));
+    },
+    fail: () => {},
+  });
+  const existingAssistant = wb.timeline().filter((message) => message.kind === "assistant").at(-1);
+  const predictionTurn = signal(`${predictionScope()}:${existingAssistant?.id ?? ""}`);
+  const visiblePrediction = computed(() => wb.plugins.ai.pref(INPUT_PREDICTION).enabled && !wb.chat.streaming() &&
+    predictionForScope() === predictionScope() ? prediction() : "");
+  effect(() => {
+    const streaming = wb.chat.streaming();
+    const scope = `${wb.selectedProjectId()}:${wb.selectedSessionId()}:${wb.view()}`;
+    const messages = wb.timeline();
+    const enabled = wb.plugins.ai.pref(INPUT_PREDICTION).enabled;
+    const last = messages.filter((message) => message.kind === "assistant").at(-1);
+    const turnKey = `${scope}:${last?.id ?? ""}`;
+    if (!streaming && enabled && last?.kind === "assistant" && !last.errorMessage && ["stop", "end_turn"].includes(last.stopReason ?? "") && turnKey !== predictionTurn()) {
+      predictionTurn.set(turnKey);
+      const history = messages.filter((message) => message.kind === "user" || message.kind === "assistant").slice(-12).map((message) => ({
+        role: message.kind,
+        text: message.blocks?.filter((block) => block.type === "text").map((block) => block.text).join("\n") ?? message.text ?? "",
+      })).filter((message) => message.text.trim());
+      if (history.length >= 2) void predictionGeneration.run(() => wb.api.predictNextInput(JSON.stringify(history)));
+    }
+    if (streaming) prediction.set("");
+  });
+  const enhancement = useDraftGeneration({
+    scope: () => wb.selectedProjectId() + ":" + wb.selectedSessionId() + ":" + wb.view(),
+    current: () => wb.draft(),
+    preference: () => wb.plugins.ai.pref(INPUT_ENHANCE),
+    apply: (text) => wb.draft.set(text),
+    fail: () => wb.showToast(tr("输入增强失败"), "danger"),
+  });
+  const enhance = () => void enhancement.run(text => wb.api.enhanceInput(text));
   const contentHeight = signal(22);
   const focused = signal(false);
   const feedback = typingFeedback(wb);
@@ -472,6 +516,7 @@ export function Composer(props: {
   const hasThinking = computed(() => thinkingOptions(wb).length > 0);
   const placeholder = () => {
     if (props.disabled) return tr("该会话不可续聊，请在当前项目新建会话");
+    if (!inputText().trim() && visiblePrediction() && !recall()) return visiblePrediction();
     if (wb.view() === "session") return tr('给 %{backend} 发指令…（/ 命令 · @ 引用文件 · Enter 发送）', { backend: backend() });
     return project() ? tr('在 %{project} 里给 %{backend} 发指令…（/ 命令 · @ 引用文件）', { project: project()?.name ?? '', backend: backend() })
       : tr('给 %{backend} 发指令…（/ 命令 · @ 引用文件）', { backend: backend() });
@@ -787,6 +832,22 @@ export function Composer(props: {
     return () => {
       for (const off of offs) off?.();
     };
+  });
+
+  effect(() => {
+    if (!focused() || menuOpen() || !visiblePrediction() || inputText().trim() || recall() || props.disabled) return;
+    const accept = () => {
+      const value = prediction();
+      if (!value) return;
+      wb.draft.set(value);
+      prediction.set("");
+      inputRef?.focus?.();
+      inputRef?.setSelection(value.length, value.length);
+    };
+    const dismiss = () => prediction.set("");
+    const opts = { when: "always", overFocused: true } as const;
+    const offs = [keymap.bind("tab", accept, opts), keymap.bind("right", accept, opts), keymap.bind("escape", dismiss, opts)];
+    return () => { for (const off of offs) off?.(); };
   });
 
   return (
@@ -1351,6 +1412,11 @@ export function Composer(props: {
             </If>
 
             <View style={{ flex: 1, minWidth: 0 }} />
+            <If when={wb.plugins.ai.pref(INPUT_ENHANCE).enabled && !wb.usesAcp() && !recall() && !!wb.draft().trim()}>
+              <IconButton p={p} icon={Sparkles} tooltip={tr("增强输入内容")} accessibilityLabel={tr("增强输入内容")}
+                disabled={props.disabled || enhancement.busy()}
+                onPress={enhance} />
+            </If>
 
             {/* 发送 / 停止 */}
             <If

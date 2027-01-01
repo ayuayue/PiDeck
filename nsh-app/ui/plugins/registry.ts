@@ -1,8 +1,9 @@
 import { tr } from "../i18n";
 import { DEFAULT_FONT_MONO, DEFAULT_FONT_SANS, DEFAULT_THEME, LAYOUT, MOTION, THEME_OPTIONS, normalizeThemeId, paletteFor, type Palette, type ThemeId } from "../theme";
 import { DEFAULT_FONT_CHOICE, fontStack, normalizeFontChoice } from "./fontModel";
+import { AI_PLUGIN_IDS, AI_PLUGIN_INFO } from "./aiWorkflows";
 
-/** 合并后的唯一内置插件「外观」，以及它各设置项在 uiPluginPrefs 中的存储键。 */
+/** 「外观」及其各设置项在 uiPluginPrefs 中的存储键。 */
 export const APPEARANCE_PLUGIN = "pideck.appearance";
 export const THEME_PLUGIN = "pideck.appearance.theme";
 export const BACKGROUND_PLUGIN = "pideck.appearance.background";
@@ -69,6 +70,7 @@ const builtins: Plugin[] = [
     get description() { return tr(APPEARANCE_DESC); },
     choices: [],
   },
+  ...AI_PLUGIN_IDS.map((id): Plugin => ({ id, builtin: true, ...AI_PLUGIN_INFO[id], choices: [] })),
 ];
 
 /** 兼容旧的五个内置插件 id：映射到外观插件的子键。 */
@@ -243,7 +245,7 @@ export function resolvePlugins(plugins: Plugin[], prefs: PluginPrefs) {
   const motion: Record<Channel, MotionLevel> = { ...base.motion };
   const motionEnabled = base.motionEnabled;
   for (const plugin of plugins) {
-    if (plugin.id === APPEARANCE_PLUGIN) continue;
+    if (!plugin.choices.length) continue;
     const { enabled, choice } = preference(plugin, prefs);
     if (!enabled) continue;
     if (choice.theme) theme = choice.theme;

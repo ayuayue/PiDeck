@@ -1381,6 +1381,32 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 let session = by_path.get(&key).and_then(|idx| all_sessions.get(*idx)).cloned();
                 let resolved = match session {
                     Some(session) => session,
+    if let Some(action) = route.strip_prefix("plugins.") {
+        return match action {
+            "enhanceInput" => crate::ai_workflows::enhance_input(
+                state_dir.to_path_buf(),
+                payload
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .ok_or("插件请求缺少 text")?,
+            )
+            .map(|value| value.to_string()),
+            "generateCommitMessage" => {
+                let project_id = payload
+                    .get("projectId")
+                    .and_then(Value::as_str)
+                    .ok_or("插件请求缺少 projectId")?;
+                let root_path = project_root(root, state_dir, project_id)?;
+                crate::ai_workflows::generate_commit(state_dir.to_path_buf(), root_path)
+                    .map(|value| value.to_string())
+            }
+            "predictNextInput" => crate::ai_workflows::predict_next_input(
+                state_dir.to_path_buf(),
+                payload.get("history").and_then(Value::as_str).ok_or("插件请求缺少 history")?,
+            ).map(|value| value.to_string()),
+            _ => Err(format!("未知 AI 插件路由：{action}")),
+        };
+    }
                     None => {
                         let is_acp = hit.path.to_lowercase().ends_with(".json");
                         let fallback_id = if hit.session_id.is_empty() {

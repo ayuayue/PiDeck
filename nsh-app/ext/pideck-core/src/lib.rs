@@ -6,6 +6,7 @@
 use nsh_core::prelude::*;
 
 mod acp;
+mod ai_workflows;
 mod catalog;
 mod chat;
 mod codes;

@@ -831,6 +831,8 @@ export interface TestModelResponse {
 export interface AppSettings {
   language?: import("./i18n/format").Language;
   uiPluginPrefs?: import("./plugins/registry").PluginPrefs;
+  aiPluginPrefs?: import("./plugins/aiWorkflows").AiPluginPrefs;
+  aiPluginDefaults?: Partial<Record<import("./plugins/aiWorkflows").AiPluginId, string>>;
   version: number;
   defaultBackend: "pi" | "acp" | string;
   defaultAcpToolId: string;
@@ -1105,6 +1107,8 @@ export interface AgentApiGrant {
   includeToolOutput: boolean;
   sendMessages: boolean;
   delegateTasks: boolean;
+  restProjectsSeen: boolean;
+  mcpToolsSeen: boolean;
   pendingCount?: number;
   delegations?: AgentApiDelegation[];
   messageLimit?: number;
@@ -1226,6 +1230,9 @@ export interface PideckApi {
   gitDiff(projectId: string, path?: string): Promise<GitDiff>;
   gitStage(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
   gitUnstage(projectId: string, paths: string[]): Promise<{ ok: boolean; status: GitStatus }>;
+  enhanceInput(text: string): Promise<{ text: string }>;
+  generateCommitMessage(projectId: string): Promise<{ text: string }>;
+  predictNextInput(history: string): Promise<{ text: string }>;
   gitCommit(projectId: string, message: string): Promise<{ ok: boolean; summary: string; status: GitStatus }>;
   gitBranches(projectId: string): Promise<GitBranches>;
   gitCheckout(projectId: string, branch: string): Promise<{ ok: boolean; branch: string; status: GitStatus }>;
@@ -1407,6 +1414,9 @@ export const coreApi: PideckApi = {
   gitDiff: (projectId, path) => request<GitDiff>("git.diff", { projectId, ...(path ? { path } : {}) }),
   gitStage: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.stage", { projectId, paths }),
   gitUnstage: (projectId, paths) => request<{ ok: boolean; status: GitStatus }>("git.unstage", { projectId, paths }),
+  enhanceInput: (text) => request<{ text: string }>("plugins.enhanceInput", { text }),
+  generateCommitMessage: (projectId) => request<{ text: string }>("plugins.generateCommitMessage", { projectId }),
+  predictNextInput: (history) => request<{ text: string }>("plugins.predictNextInput", { history }),
   gitCommit: (projectId, message) => request<{ ok: boolean; summary: string; status: GitStatus }>("git.commit", { projectId, message }),
   gitBranches: (projectId) => request<GitBranches>("git.branches", { projectId }),
   gitCheckout: (projectId, branch) => request<{ ok: boolean; branch: string; status: GitStatus }>("git.checkout", { projectId, branch }),

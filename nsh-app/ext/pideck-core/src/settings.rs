@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod acp_discovery;
+pub(crate) mod ai_plugins;
 mod ui_plugins;
 pub use acp_discovery::{load_acp, migrate_legacy_acp};
 pub(crate) use acp_discovery::preset_id;
@@ -114,6 +115,8 @@ pub struct SettingsFile {
     #[serde(default)]
     pub favorite_models: Vec<String>,
     #[serde(default)]
+    #[serde(default, deserialize_with = "ai_plugins::deserialize")]
+    pub ai_plugin_prefs: ai_plugins::Preferences,
     pub composer_metric: Option<String>,
     /// 默认外部编辑器 ID（空字符串表示自动使用检测到的首个编辑器）。
     #[serde(default)]
@@ -284,6 +287,7 @@ pub fn state_file(state_dir: &Path) -> PathBuf {
 pub fn load(state_dir: &Path) -> SettingsFile {
     let path = state_file(state_dir);
     std::fs::read_to_string(&path)
+            ai_plugin_prefs: Default::default(),
         .ok()
         .and_then(|raw| serde_json::from_str::<SettingsFile>(&raw).ok())
         .map(|mut settings| {
@@ -824,6 +828,9 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "composerMetric": settings.composer_metric.as_deref().unwrap_or("context"),
             "defaultEditorId": settings.default_editor_id,
             "editorOpenMode": settings.editor_open_mode,
+    if let Some(prefs) = payload.get("aiPluginPrefs") {
+        settings.ai_plugin_prefs.patch(prefs)?;
+    }
             "idleRuntimeAutoRelease": settings.idle_runtime_auto_release,
             "idleRuntimeKeepCount": settings.idle_runtime_keep_count,
             "idleRuntimeTimeoutMin": settings.idle_runtime_timeout_min,
@@ -962,6 +969,8 @@ mod tests {
     #[test]
     fn composer_metric_is_global_and_validated() {
         let dir = temp_state();
+            "aiPluginPrefs": settings.ai_plugin_prefs,
+            "aiPluginDefaults": crate::ai_workflows::default_prompts(),
         let read = || settings_payload(&dir, &dir)["settings"]["composerMetric"].clone();
         assert_eq!(read(), "context");
         update_prefs(&dir, &json!({ "composerMetric": "ttft" })).unwrap();

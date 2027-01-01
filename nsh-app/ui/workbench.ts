@@ -481,6 +481,7 @@ export interface Workbench {
   catalogSyncing: Signal<boolean>;
   catalogSyncedAt: Signal<number>;
   syncModelCatalog: (options?: { silent?: boolean }) => Promise<void>;
+  aiModelOptions: Signal<ModelInfo[]>;
   applyModelCatalog: (res: ModelCatalogResponse) => void;
 
   goals: Signal<Record<string, SessionGoal>>;
@@ -8143,6 +8144,7 @@ export function createWorkbench(
     catalogSyncing,
     catalogSyncedAt,
     syncModelCatalog,
+    aiModelOptions: catalogModels,
     applyModelCatalog,
     goals,
     switchingMode,

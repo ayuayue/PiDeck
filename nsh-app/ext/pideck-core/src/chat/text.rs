@@ -103,6 +103,14 @@ impl Drop for Session {
 
 impl Session {
     pub fn start(state: PathBuf, allowed: impl Fn() -> bool + Send + 'static) -> Option<Self> {
+        Self::start_with_model(state, allowed, None)
+    }
+
+    pub(crate) fn start_with_model(
+        state: PathBuf,
+        allowed: impl Fn() -> bool + Send + 'static,
+        model: Option<crate::settings::ai_plugins::Model>,
+    ) -> Option<Self> {
         let slot = SLOTS.try_acquire().ok()?;
         let (queue, jobs) = mpsc::channel();
         let (timer, deadlines) = mpsc::channel();
@@ -111,7 +119,7 @@ impl Session {
             .name("agent-text".into())
             .spawn(move || {
                 let _slot = slot;
-                let Some((mut child, route)) = launch(&state) else {
+                let Some((mut child, route)) = launch(&state, model.as_ref()) else {
                     return;
                 };
                 #[cfg(windows)]
@@ -127,7 +135,7 @@ impl Session {
                             input,
                             output: BufReader::new(output),
                         };
-                        rpc.run(jobs, &state, route, allowed, &clock);
+                        rpc.run(jobs, &state, route, allowed, &clock, model.as_ref());
                         let _ = clock.send(None);
                     })
                     .is_ok()
@@ -156,7 +164,10 @@ impl Session {
     }
 }
 
-fn launch(state: &Path) -> Option<(std::process::Child, network::Snapshot)> {
+fn launch(
+    state: &Path,
+    model: Option<&crate::settings::ai_plugins::Model>,
+) -> Option<(std::process::Child, network::Snapshot)> {
     let cli = locate_pi_for(&settings::load(state)).ok()?;
     if cli.wsl {
         return None;
@@ -165,29 +176,27 @@ fn launch(state: &Path) -> Option<(std::process::Child, network::Snapshot)> {
     // Use the volume root, never the authorized project or private state directory.
     let executable = std::env::current_exe().ok()?;
     let cwd = executable.ancestors().last()?;
-    let mut cmd = build_pi_command(
-        &cli,
-        Some(cwd),
-        None,
-        &[
-            "--mode",
-            "rpc",
-            "--no-session",
-            "--no-tools",
-            "--no-extensions",
-            "--no-mcp",
-            "--no-skills",
-            "--no-themes",
-            "--no-prompt-templates",
-            "--no-context-files",
-            "--system-prompt",
-            "You are a text-only assistant.",
-            "--append-system-prompt",
-            "Answer using only this conversation; no files or tools are available.",
-            "--offline",
-        ],
-        false,
-    );
+    let mut args = vec![
+        "--mode",
+        "rpc",
+        "--no-session",
+        "--no-tools",
+        "--no-extensions",
+        "--no-mcp",
+        "--no-skills",
+        "--no-themes",
+        "--no-prompt-templates",
+        "--no-context-files",
+        "--system-prompt",
+        "You are a text-only assistant.",
+        "--append-system-prompt",
+        "Answer using only this conversation; no files or tools are available.",
+        "--offline",
+    ];
+    if let Some(model) = model {
+        args.extend(["--provider", &model.provider, "--model", &model.id]);
+    }
+    let mut cmd = build_pi_command(&cli, Some(cwd), None, &args, false);
     let cfg = network::load(state).ok()?;
     let route = cfg
         .launch(&mut cmd, &cfg.pi_scope(None, None), false)
@@ -232,6 +241,7 @@ impl Rpc {
         route: network::Snapshot,
         allowed: impl Fn() -> bool,
         clock: &Sender<Option<Duration>>,
+        expected_model: Option<&crate::settings::ai_plugins::Model>,
     ) -> Option<()> {
         self.write(json!({"type":"get_state","id":"init"}))?;
         let init = self.event()?;
@@ -245,6 +255,12 @@ impl Rpc {
             return None;
         }
         let provider = init["data"]["model"]["provider"].as_str();
+        if let Some(expected) = expected_model
+            && (init["data"]["model"]["provider"] != expected.provider
+                || init["data"]["model"]["id"] != expected.id)
+        {
+            return None;
+        }
         for sequence in 1u64.. {
             let job = jobs.recv_timeout(IDLE).ok()?;
             clock.send(Some(TURN)).ok()?;

@@ -32,6 +32,7 @@ import type { Palette } from "./theme";
 import { GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TABULAR_NUMS, relTime } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
+import { GIT_COMMIT_MESSAGE, useDraftGeneration } from "./plugins/aiWorkflows";
 
 function joinProjectPath(root: string, rel: string): string {
   if (!root) return rel;
@@ -1513,6 +1514,17 @@ function GitList(props: { wb: Workbench; p: Palette }) {
   const commits = wb.git.commits;
   const busy = () => wb.git.actionBusy() !== "";
   const commitFocused = signal(false);
+  const generation = useDraftGeneration({
+    scope: () => `${wb.selectedProjectId() ?? ""}:${stagedFiles().map(file => `${file.path}:${file.index}`).join("|")}`,
+    current: () => wb.git.commitMessage(),
+    preference: () => wb.plugins.ai.pref(GIT_COMMIT_MESSAGE),
+    apply: text => wb.git.commitMessage.set(text),
+    fail: () => wb.showToast(tr("提交信息生成失败"), "danger"),
+  });
+  const generateCommitMessage = () => {
+    const id = wb.selectedProjectId();
+    if (id) void generation.run(() => wb.api.generateCommitMessage(id));
+  };
   const branchFocused = signal(false);
   const changesOpen = signal(true);
   const historyOpen = signal(true);
@@ -1942,31 +1954,40 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           <If when={files().length > 0}>
                             {() => (
                               <View style={{ marginHorizontal: SPACE.md, gap: GAP.tight }}>
-                                <Input
-                                  value={wb.git.commitMessage()}
-                                  onChange={({ value }) => wb.git.commitMessage.set(value)}
-                                  onFocus={() => commitFocused.set(true)}
-                                  onBlur={() => commitFocused.set(false)}
-                                  placeholder={tr("提交信息，例如：feat: 完成 Git 暂存与提交")}
-                                  style={{
-                                    height: 32,
-                                    borderRadius: 7,
-                                    borderWidth: 1,
-                                    borderColor: commitFocused() ? p.brandBorder : p.hairlineStrong,
-                                    backgroundColor: p.canvas,
-                                    paddingHorizontal: SPACE.sm,
-                                    fontSize: 12.5,
-                                    lineHeight: 17,
-                                    fontFamily: FONT_SANS,
-                                    color: p.charcoal,
-                                    placeholderColor: p.mist,
-                                    caretColor: p.brand,
-                                    boxShadow: commitFocused() ? `0 0 0 2px ${p.brandSoft}` : undefined,
-                                    transitionProperty: "border-color, box-shadow, background-color",
-                                    transitionDuration: 160,
-                                    transitionTimingFunction: "ease-out",
-                                  }}
-                                />
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+                                  <Input
+                                    multiline
+                                    value={wb.git.commitMessage()}
+                                    onChange={({ value }) => wb.git.commitMessage.set(value)}
+                                    onFocus={() => commitFocused.set(true)}
+                                    onBlur={() => commitFocused.set(false)}
+                                    placeholder={tr("提交信息，例如：feat: 完成 Git 暂存与提交")}
+                                    style={{
+                                      flex: 1,
+                                      height: 64,
+                                      borderRadius: 7,
+                                      borderWidth: 1,
+                                      borderColor: commitFocused() ? p.brandBorder : p.hairlineStrong,
+                                      backgroundColor: p.canvas,
+                                      paddingHorizontal: SPACE.sm,
+                                      fontSize: 12.5,
+                                      lineHeight: 17,
+                                      fontFamily: FONT_SANS,
+                                      color: p.charcoal,
+                                      placeholderColor: p.mist,
+                                      caretColor: p.brand,
+                                      boxShadow: commitFocused() ? `0 0 0 2px ${p.brandSoft}` : undefined,
+                                      transitionProperty: "border-color, box-shadow, background-color",
+                                      transitionDuration: 160,
+                                      transitionTimingFunction: "ease-out",
+                                    }}
+                                  />
+                                  <If when={wb.plugins.ai.pref(GIT_COMMIT_MESSAGE).enabled}>
+                                    <IconButton p={p} icon={GitCommit} tooltip={tr("生成提交信息")} accessibilityLabel={tr("生成提交信息")}
+                                      disabled={busy() || generation.busy() || stagedFiles().length === 0 || !wb.selectedProjectId()}
+                                      onPress={generateCommitMessage} />
+                                  </If>
+                                </View>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                                   <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: p.mist, fontVariant: TABULAR_NUMS }}>
                                     {tr('已暂存 %{count} 项', { count: stagedFiles().length })}

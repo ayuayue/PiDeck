@@ -4,6 +4,7 @@ import type { PideckApi, SettingsResponse } from "../api";
 import { DEFAULT_THEME, normalizeThemeId, setFontFamilies, type ThemeId } from "../theme";
 import { fetchSystemFonts } from "./systemFonts";
 import type { FontTarget } from "./fontModel";
+import { createAiPluginHost } from "./aiWorkflows";
 import {
   BACKGROUND_PLUGIN, THEME_PLUGIN, canonicalPrefId, cleanAppearanceChoice, defaultAppearanceChoice,
   isAppearancePrefKey, migratePluginPrefs, preference, registerPlugins, resolveAppearance,
@@ -22,6 +23,7 @@ export function createPluginHost(
 ) {
   const catalog = signal(registerPlugins());
   const prefs = signal<PluginPrefs>({});
+  const ai = createAiPluginHost(api, report);
   const active = computed(() => resolvePlugins(catalog().plugins, prefs()));
   const theme = computed(() => active().theme);
   const scheme = () => theme() === "dark" ? "dark" as const : "light" as const;
@@ -86,7 +88,8 @@ export function createPluginHost(
     if (current.theme !== theme()) setColorScheme(scheme());
   }
 
-  function load(res: Pick<SettingsResponse, "uiPlugins"> & { settings: Pick<SettingsResponse["settings"], "uiPluginPrefs" | "theme"> }) {
+  function load(res: Pick<SettingsResponse, "uiPlugins"> & { settings: Pick<SettingsResponse["settings"], "uiPluginPrefs" | "theme" | "aiPluginPrefs" | "aiPluginDefaults"> }) {
+    ai.load(res.settings);
     const key = JSON.stringify(res.uiPlugins ?? null);
     if (key !== filesKey) {
       filesKey = key;
@@ -163,7 +166,7 @@ export function createPluginHost(
   const setTheme = (id: ThemeId) => configure(THEME_PLUGIN, true, normalizeThemeId(id));
   const toggleTheme = () => setTheme(theme() === "dark" ? lastLight : "dark");
   return {
-    catalog, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme,
+    catalog, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme, ai,
     backgroundSrc, backgroundLoading, backgroundError,
     rejectBackground: (src: string) => {
       if (src !== backgroundSrc()) return;

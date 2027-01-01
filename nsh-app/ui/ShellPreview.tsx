@@ -1281,7 +1281,8 @@ const api: PideckApi = {
       }
       if (delegateTasks) agentTasks.set(id, tasks);
       const pendingCount = delegateTasks ? tasks.filter(t => t.status === "pending").length : undefined;
-      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput, sendMessages, delegateTasks, pendingCount, ...usage }] };
+      const diagnostics = { restProjectsSeen: false, mcpToolsSeen: false };
+      agentState = { ...agentState, grants: [...agentState.grants, { id, name, projectIds, readHistory, includeToolOutput, sendMessages, delegateTasks, pendingCount, ...usage, ...diagnostics }] };
       return { ...agentState, token: `preview-only-${id}` };
     } else if (action.op === "activity" || action.op === "cancelRequest" || action.op === "approveDelegation" ||
                action.op === "rejectDelegation" || action.op === "cancelDelegation") {
@@ -1303,6 +1304,9 @@ const api: PideckApi = {
       return { ...agentState, grants: agentState.grants.map(g => g.id === action.id ? {
         ...g, requests: calls?.map(c => ({ ...c })), delegations: tasks?.map(t => ({ ...t })),
       } : g) };
+    } else if (action.op === "status") {
+      agentState = { ...agentState, grants: agentState.grants.map(g => g.name === "fixture-connected"
+        ? { ...g, restProjectsSeen: true, mcpToolsSeen: true } : g) };
     } else if (action.op === "revoke") {
       agentCalls.delete(action.id);
       agentTasks.delete(action.id);
@@ -1573,6 +1577,7 @@ const api: PideckApi = {
     if (typeof patch.lastSettingsCategory === "string") fixturePrefs.lastSettingsCategory = patch.lastSettingsCategory;
     if (typeof patch.composerMetric === "string") fixturePrefs.composerMetric = patch.composerMetric as AppSettings["composerMetric"];
     if (patch.uiPluginPrefs) fixturePrefs.uiPluginPrefs = patch.uiPluginPrefs as AppSettings["uiPluginPrefs"];
+    if (patch.aiPluginPrefs) fixturePrefs.aiPluginPrefs = { ...(fixturePrefs.aiPluginPrefs ?? {}), ...(patch.aiPluginPrefs as AppSettings["aiPluginPrefs"]) };
     if (typeof patch.defaultEditorId === "string") fixturePrefs.defaultEditorId = patch.defaultEditorId.trim();
     if (typeof patch.editorOpenMode === "string") {
       fixturePrefs.editorOpenMode =
@@ -2174,6 +2179,9 @@ const api: PideckApi = {
     );
     return { ok: true, status: await api.gitStatus("p1") };
   },
+  enhanceInput: async (text) => ({ text: `${text}（预览增强）` }),
+  generateCommitMessage: async () => ({ text: "feat: update staged changes" }),
+  predictNextInput: async () => ({ text: "继续检查剩余边界情况" }),
   gitCommit: async (_projectId, message): Promise<{ ok: boolean; summary: string; status: GitStatus }> => {
     const staged = fixtureGitFiles.filter((file) => file.index !== " " && file.index !== "?");
     fixtureGitFiles = fixtureGitFiles.filter((file) => !(file.index !== " " && file.index !== "?"));

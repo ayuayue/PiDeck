@@ -28,6 +28,30 @@ fn decode(bytes: &[u8]) -> String {
 fn parse_branch(header: &str) -> String {
     let rest = header.strip_prefix("## ").unwrap_or(header);
     if let Some(after) = rest.strip_prefix("No commits yet on ") {
+pub(crate) fn staged_diff(root: &Path, limit: usize) -> Result<String, String> {
+    if !root.is_dir() {
+        return Err(format!("项目目录不存在：{}", root.display()));
+    }
+    let args = [
+        "-c",
+        "diff.external=",
+        "diff",
+        "--cached",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--unified=3",
+    ];
+    let output = git_command(root, &args)?;
+    if !output.status.success() {
+        return Err(format!("git diff 失败：{}", decode(&output.stderr)));
+    }
+    if output.stdout.len() > limit {
+        return Err("暂存区差异过大，无法生成提交说明".into());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
         return after.trim().to_owned();
     }
     if let Some(after) = rest.strip_prefix("Initial commit on ") {

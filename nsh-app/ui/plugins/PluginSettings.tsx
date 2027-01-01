@@ -1,12 +1,15 @@
 import { tr } from "../i18n";
 import { cleanup, reduceMotion, Scroll, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
 import { Check, Copy, RefreshCw } from "nsh-icon-lucide";
 import { Icon } from "../icon";
 import { Toggle } from "../SettingsToggle";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "../theme";
+import { inputStyle } from "../SettingsControls";
 import type { Workbench } from "../workbench";
 import { AppearancePluginCard } from "./AppearancePluginCard";
 import { preference, type Plugin } from "./registry";
+import { GIT_COMMIT_MESSAGE, INPUT_ENHANCE, INPUT_PREDICTION, type AiPluginId, type AiPluginPreference } from "./aiWorkflows";
 
 const pluginTemplate = () => `{
   "apiVersion": 1,
@@ -151,10 +154,47 @@ function ActionButton(props: {
   );
 }
 
+function AiPluginEditor(props: { wb: Workbench; p: Palette; id: AiPluginId }) {
+  const { wb, p, id } = props;
+  const ai = wb.plugins.ai;
+  const pref = () => ai.pref(id);
+  const provider = signal(pref().model?.provider ?? "");
+  const modelId = signal(pref().model?.id ?? "");
+  const prompt = signal(pref().prompt || ai.defaultPrompt(id));
+  const models = () => ai.models(wb.aiModelOptions());
+  const options = () => models().map(m => `${m.provider}/${m.id}`).slice(0, 12).join(" · ");
+  const save = (patch: Partial<AiPluginPreference>) => {
+    const next = { ...pref(), ...patch };
+    void ai.save(id, next);
+  };
+  return (
+    <View style={{ gap: GAP.related, paddingTop: SPACE.sm }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+        <Text style={{ flex: 1, fontSize: TYPE.caption, color: p.graphite }}>{tr("选择模型；留空使用 Pi 默认模型")}</Text>
+        <View role="button" accessible focusable accessibilityLabel={tr("保存 AI 插件设置")} onPress={() => save({ model: provider().trim() && modelId().trim() ? { provider: provider().trim(), id: modelId().trim() } : null, prompt: prompt() })}
+          style={{ paddingHorizontal: SPACE.md, height: CONTROL.sm, justifyContent: "center", borderRadius: RADIUS.control, backgroundColor: p.brand }}>
+          <Text style={{ color: p.onBrand, fontSize: TYPE.caption }}>{tr("保存设置")}</Text>
+        </View>
+      </View>
+      <Text style={{ fontSize: TYPE.micro, color: p.mist }}>{options()}</Text>
+      <View style={{ flexDirection: "row", gap: GAP.related }}>
+        <Input value={provider()} onChange={({ value }) => provider.set(value)} placeholder={tr("供应商 ID")} style={{ ...inputStyle(p), flex: 1 }} />
+        <Input value={modelId()} onChange={({ value }) => modelId.set(value)} placeholder={tr("模型 ID")} style={{ ...inputStyle(p), flex: 2 }} />
+      </View>
+      <Input multiline value={prompt()} onChange={({ value }) => prompt.set(value)} placeholder={tr("提示词")} accessibilityLabel={tr("提示词")} style={{ ...inputStyle(p), height: 88, paddingVertical: SPACE.sm }} />
+      <View role="button" accessible focusable accessibilityLabel={tr("恢复内置提示词")} onPress={() => prompt.set(ai.defaultPrompt(id))}>
+        <Text style={{ fontSize: TYPE.caption, color: p.brand }}>{tr("恢复内置提示词")}</Text>
+      </View>
+    </View>
+  );
+}
+
 function PluginRow(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
   const { p, plugin } = props;
   const host = props.wb.plugins;
   const state = () => preference(plugin, host.prefs());
+  const isAi = plugin.id === INPUT_ENHANCE || plugin.id === GIT_COMMIT_MESSAGE || plugin.id === INPUT_PREDICTION;
+  const enabled = () => isAi ? host.ai.pref(plugin.id as AiPluginId).enabled : state().enabled;
   return (
     <View style={{ gap: GAP.group, padding: SPACE.lg, borderWidth: 1, borderRadius: RADIUS.panel, borderColor: p.hairline, backgroundColor: p.paper }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
@@ -165,11 +205,15 @@ function PluginRow(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
           </View>
           <Text style={{ fontSize: TYPE.control, lineHeight: 20, color: p.slate }}>{plugin.builtin ? tr(plugin.description) : plugin.description}</Text>
         </View>
-        <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(state().enabled ? pluginCopy.enabled : pluginCopy.disabled)}</Text>
-        <Toggle p={p} checked={state().enabled} label={pluginCopy.toggle(plugin.builtin ? tr(plugin.name) : plugin.name)}
-          onChange={(checked) => host.configure(plugin.id, checked)} />
+        <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(enabled() ? pluginCopy.enabled : pluginCopy.disabled)}</Text>
+        <Toggle p={p} checked={enabled()} label={pluginCopy.toggle(plugin.builtin ? tr(plugin.name) : plugin.name)}
+          onChange={(checked) => isAi ? void host.ai.save(plugin.id as AiPluginId, { ...host.ai.pref(plugin.id as AiPluginId), enabled: checked }) : host.configure(plugin.id, checked)}
+          disabled={isAi && host.ai.busy(plugin.id as AiPluginId)} />
       </View>
-      <If when={state().enabled}>
+      <If when={enabled()}>
+        <If when={isAi}>
+          <AiPluginEditor wb={props.wb} p={p} id={plugin.id as AiPluginId} />
+        </If>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
           {plugin.choices.map((item) => {
             const selected = () => state().choice.id === item.id;
@@ -232,6 +276,9 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
         <View style={{ gap: GAP.group }}>
           <SectionHeader p={p} title={pluginCopy.installed} desc={pluginCopy.installedDesc} />
           <AppearancePluginCard wb={wb} p={p} />
+          <PluginRow wb={wb} p={p} plugin={{ id: INPUT_ENHANCE, name: "输入增强", description: "按需润色当前草稿；仅调用模型，不会自动发送。", builtin: true, choices: [] }} />
+          <PluginRow wb={wb} p={p} plugin={{ id: GIT_COMMIT_MESSAGE, name: "Git 提交信息生成", description: "按需根据已暂存差异生成提交信息。", builtin: true, choices: [] }} />
+          <PluginRow wb={wb} p={p} plugin={{ id: INPUT_PREDICTION, name: "输入预测", description: "在回答结束后预测下一步输入，不会自动发送。", builtin: true, choices: [] }} />
           <Each of={host.catalog().plugins.filter((item) => !item.builtin)} key={(plugin) => JSON.stringify(plugin)}>
             {(plugin) => <PluginRow wb={wb} p={p} plugin={plugin()} />}
           </Each>

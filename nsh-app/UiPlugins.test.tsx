@@ -22,7 +22,7 @@ test("清单按项隔离：拒绝越权字段、保留名、重复标识、错�
     { ...manifest, choices: [{ ...preset, colors: { brand: "invalid" } }] },
     { ...manifest, choices: [preset, preset] }, manifest, manifest,
   ], errors: ["bad.json"] });
-  expect(catalog.plugins.map((plugin) => plugin.id)).toEqual([APPEARANCE_PLUGIN, manifest.id]);
+  expect(catalog.plugins.map((plugin) => plugin.id)).toEqual([APPEARANCE_PLUGIN, "pideck.input-enhance", "pideck.git-commit-message", "pideck.input-prediction", manifest.id]);
   expect(catalog.errors.length).toBe(7);
   const initial = resolvePlugins(catalog.plugins, {});
   expect(initial.titleBadge).toBe("");
@@ -41,6 +41,19 @@ test("清单按项隔离：拒绝越权字段、保留名、重复标识、错�
     expect(durations.off[channel]).toBe(0);
     expect(durations.normal[channel] > 0 && durations.ultimate[channel] > durations.normal[channel]).toBe(true);
   }
+});
+
+test("AI 工作流插件默认关闭并独立保存模型与提示词", async () => {
+  const writes: Record<string, unknown>[] = [];
+  const host = createPluginHost({ settingsUpdate: async patch => { writes.push(patch); return { ok: true, settings: {} }; } }, () => {});
+  host.load({ settings: { theme: "bright-white", aiPluginPrefs: {}, aiPluginDefaults: { "pideck.input-enhance": "默认提示" } } } as SettingsResponse);
+  expect(host.ai.pref("pideck.input-enhance").enabled).toBe(false);
+  await host.ai.save("pideck.input-enhance", { enabled: true, model: { provider: "openai", id: "gpt-test" }, prompt: "自定义" });
+  expect(host.ai.pref("pideck.input-enhance")).toEqual({ enabled: true, model: { provider: "openai", id: "gpt-test" }, prompt: "自定义" });
+  expect(writes[0]).toEqual({ aiPluginPrefs: { "pideck.input-enhance": { enabled: true, model: { provider: "openai", id: "gpt-test" }, prompt: "自定义" } } });
+  expect(host.ai.defaultPrompt("pideck.input-enhance")).toBe("默认提示");
+  expect(host.ai.pref("pideck.git-commit-message").enabled).toBe(false);
+  expect(host.ai.pref("pideck.input-prediction").enabled).toBe(false);
 });
 
 test("标签插件默认固定打开，启用预览并持久化，停用后恢复固定", async () => {
