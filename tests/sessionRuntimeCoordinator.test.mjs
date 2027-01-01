@@ -3367,3 +3367,65 @@ test("standby claim rejects a replacement after the pool returns and never stops
 	assert.equal(h.calls.stop, 0);
 	assert.equal(c.getTarget(h.entry.id).runtimeGeneration, 2);
 });
+
+for (const isolated of [true, false]) {
+	test("ACP activation separates isolated executions from ordinary resume: " + isolated, async (t) => {
+		const { harness: acpHarness } = await import("./helpers/acpAgentHarness.mjs");
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		let created = 0;
+		const acp = acpHarness(t, {
+			handler(frame) {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+				if (frame.method === "session/new") return { sessionId: "new-" + ++created };
+				if (frame.method === "session/load") return {};
+			},
+		});
+		const h = createHarness({ entry: { backend: "acp", status: "active", acpToolId: "gemini", acpMode: "accept-edits", additionalDirectories: ["D:/extra"], acpSessionId: "prior", acpOrigin: { cwd: "D:/proj-project-1/imported" } } });
+		const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+		const requests = [];
+		h.agents.create = async (input) => {
+			requests.push(input);
+			const tab = await acp.manager.create(input);
+			h.tabs.push(tab);
+			return tab;
+		};
+		const stop = h.agents.stop;
+		h.agents.stop = async (id) => {
+			await acp.manager.stop(id);
+			await stop(id);
+		};
+		for (const id of ["first", "again", "failure", "retry"]) {
+			if (id === "failure") {
+				const create = h.agents.create;
+				h.agents.create = async (input) => {
+					assert.equal(input.acpSessionId, isolated ? undefined : h.entry.acpSessionId);
+					throw new Error("fixture activation failure");
+				};
+				if (isolated) h.entry.automationRun = { id, taskId: "task", projectId: h.entry.projectId };
+				const failed = await c.send(prompt({ requestId: id }));
+				assert.equal(failed.accepted, false);
+				assert.match(failed.error, /fixture activation failure/);
+				h.agents.create = create;
+				continue;
+			}
+			if (isolated) h.entry.automationRun = { id, taskId: "task", projectId: h.entry.projectId };
+			const result = await c.send(prompt({ requestId: id }));
+			assert.equal(result.accepted, true, result.error);
+			const input = requests.at(-1);
+			const frames = acp.lastProc().frames.filter((f) => ["session/load", "session/new"].includes(f.method));
+			assert.deepEqual(
+				frames.map((f) => f.method),
+				[isolated ? "session/new" : "session/load"],
+			);
+			assert.equal(frames[0].params.sessionId, isolated ? undefined : h.entry.acpSessionId);
+			assert.equal(input.acpSessionId, isolated ? undefined : h.entry.acpSessionId);
+			assert.equal(input.acpResumeCwd, isolated ? undefined : h.entry.acpOrigin.cwd);
+			assert.equal(Boolean(input.acpResumeRequired), !isolated);
+			assert.equal(input.agentPreset, "gemini");
+			assert.equal(input.acpMode, "accept-edits");
+			assert.deepEqual(Array.from(input.additionalDirectories), ["D:/extra"]);
+			assert.equal((await c.stopRuntime(c.getTarget(h.entry.id))).ok, true);
+			h.entry.acpSessionId = "previous-" + id;
+		}
+	});
+}
