@@ -16,15 +16,23 @@ import geistSemiBold from "../assets/fonts/Geist-SemiBold.woff2";
 import geistMonoMedium from "../assets/fonts/GeistMono-Medium.woff2";
 import geistMonoRegular from "../assets/fonts/GeistMono-Regular.woff2";
 import geistMonoSemiBold from "../assets/fonts/GeistMono-SemiBold.woff2";
+import pideckSansSCBold from "../assets/fonts/PiDeckSansSC-Bold.woff2";
+import pideckSansSCMedium from "../assets/fonts/PiDeckSansSC-Medium.woff2";
+import pideckSansSCRegular from "../assets/fonts/PiDeckSansSC-Regular.woff2";
+import pideckSansSCSemiBold from "../assets/fonts/PiDeckSansSC-SemiBold.woff2";
 
 // 保持各字重静态字体被打包并注册到同一字体族（Windows RichEdit 不兼容私有可变字体）。
-// 中文字体不随包内置完整字库（约 15 MB），正文默认走系统中文字体，外观插件可自定义或推荐用户安装。
+// 中文随包 Noto Sans SC 子集（GB2312 + 常用标点符号，4 个静态字重约 4 MB，三端字形一致）；
+// 子集外的生僻字/扩展区仍回退到系统字体。子集脚本见 scripts/subset-pideck-sans-sc.py。
 const _registeredFontFaces = [
   geistMedium,
   geistSemiBold,
   geistBold,
   geistMonoMedium,
   geistMonoSemiBold,
+  pideckSansSCMedium,
+  pideckSansSCSemiBold,
+  pideckSansSCBold,
 ];
 void _registeredFontFaces;
 
@@ -352,8 +360,8 @@ export const DARK: Palette = {
 const quoteFont = (name: string) =>
   name.includes(" ") && !name.startsWith('"') && !name.startsWith("'") ? `"${name}"` : name;
 
-export const DEFAULT_FONT_SANS = `${quoteFont(geistRegular)}, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif`;
-export const DEFAULT_FONT_MONO = `${quoteFont(geistMonoRegular)}, "PingFang SC", "Cascadia Mono", "SF Mono", Consolas, "Microsoft YaHei UI", monospace`;
+export const DEFAULT_FONT_SANS = `${quoteFont(geistRegular)}, ${quoteFont(pideckSansSCRegular)}, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif`;
+export const DEFAULT_FONT_MONO = `${quoteFont(geistMonoRegular)}, ${quoteFont(pideckSansSCRegular)}, "PingFang SC", "Cascadia Mono", "SF Mono", Consolas, "Microsoft YaHei UI", monospace`;
 
 // 显式字体用于富文本和编辑器；NSH 主题令牌供普通文字和原生控件使用。
 export let FONT_SANS = DEFAULT_FONT_SANS;

@@ -11,3 +11,11 @@ Bundled Font Licenses for PiDeck (NSH)
    - Copyright: Helena Zhang
    - License: SIL Open Font License 1.1 (OFL-1.1)
    - Source: https://departuremono.com/
+
+3. Noto Sans SC (PiDeckSansSC-{Regular,Medium,SemiBold,Bold}.woff2)
+   - Copyright: (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+   - License: SIL Open Font License 1.1 (OFL-1.1)
+   - Source: https://github.com/google/fonts/tree/main/ofl/notosanssc (NotoSansSC[wght].ttf)
+   - Modified subset for PiDeck: GB2312 + ASCII + CJK punctuation/fullwidth forms + common symbols,
+     instanced to static weights 400/500/600/700, family renamed to "PiDeck Sans SC"
+     (the reserved name "Source" is not used). Regenerate with scripts/subset-pideck-sans-sc.py.
