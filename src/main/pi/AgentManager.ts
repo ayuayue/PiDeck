@@ -83,7 +83,7 @@ import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCop
 import { remotePiDiscoveryCopyKey } from "../remote/remotePiDiscoveryCopy";
 // 会话身份稳定码的可读文案：与探测码同一套路，避免用户只看到一个裸码。
 import { remoteSessionCodeCopyKey } from "../remote/remoteSessionCopy";
-import { mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
+import { finishPromptHistory, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
 import { buildAgentSessionKey, type AgentSessionIdentityDefaults } from "./agentSessionIdentity";
 // 远端 pi 的会话文件可能是相对 cwd 的（项目级 `sessionDir`）：归一化只允许这一份实现。
 import { isAbsoluteRemoteSessionPath, resolveRemoteReportedSessionPath } from "./remoteSessionPath";
@@ -3798,6 +3798,7 @@ export class AgentManager {
 			// 任一取消信号命中都不得触发「已完成」提醒。
 			const isAbortSettled = typed.aborted === true || this.recentlyAborted.has(agentId) || this.abortGate.hasSettledFallback(agentId);
 			if (this.noteAgentAbortSettled(agentId)) return;
+			finishPromptHistory(this.messages.get(agentId) ?? []);
 			this.recentlyAborted.delete(agentId);
 			if (runtime && runtime.tab.status !== "error" && runtime.tab.status !== "closed") {
 				// 超过 RPC 行上限的 agent_end 会被丢弃；轻量的 settled 仍是可靠的回合终点。
@@ -4261,7 +4262,7 @@ export class AgentManager {
 	private addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]) {
 		const list = this.messages.get(agentId) ?? [];
 		const requestId = typeof meta?.requestId === "string" ? meta.requestId.trim() : "";
-		list.push({
+		const row: ChatMessage = {
 			// 有上层 requestId 时复用，让乐观气泡 / 编辑删除 / 主进程缓存对上同一条
 			id: requestId || randomUUID(),
 			agentId,
@@ -4270,10 +4271,12 @@ export class AgentManager {
 			timestamp: Date.now(),
 			meta,
 			...(images && images.length > 0 ? { images } : {}),
-		});
+		};
+		list.push(row);
 		this.messages.set(agentId, list);
 		if (role === "user" || role === "assistant") this.refreshAutoTitle(agentId);
 		this.scheduleMessageEmit(agentId, true);
+		return row;
 	}
 
 	private addLocalizedMessage(

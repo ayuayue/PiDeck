@@ -7,7 +7,7 @@ import type { PiProcess } from "./PiProcess";
 import type { AppLogger } from "../logging/AppLogger";
 import { SessionHistoryReader, applySessionContextEdits, boundTurnWindowStart } from "./SessionHistoryReader";
 import type { StoppedMessageIdentityCache } from "./stoppedMessageIdentity";
-import { mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
+import { isTrackedPrompt, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
 import { isRoleMessageRole } from "./sessionEntryIds";
 import { estimateMessagesPayloadBytes } from "./messagePayloadSize";
 import { countRoleMessagesBefore, stripToolResultForDelivery, trimHistoryMessages, turnTrimStartIndex } from "./agentUtils";
@@ -428,7 +428,7 @@ export class RuntimeHistoryLoader {
 		const current = this.host.messages.get(agentId) ?? [];
 		// On ordinary reloads a future timestamp on an old row is not a new send.
 		// Explicit creation/compaction windows may include rows from before the call.
-		const live = priorIds ? current.filter((m) => m.meta?.entryId || !priorIds.has(m.id)) : current;
+		const live = priorIds ? current.filter((m) => m.meta?.entryId || isTrackedPrompt(m) || !priorIds.has(m.id)) : current;
 		const nextMessages = stabilizeProjectedIdsFromIdentities(
 			// 会话级身份延续：新 agent 首次投影时本地缓存为空，把 id 还原成 UI 手里的旧 id
 			//（restart/崩溃重连后窗口重下发必须复用旧 key，否则渲染层整窗 remount、动画重放）。
@@ -475,10 +475,10 @@ export class RuntimeHistoryLoader {
 	reloadMessagesAfterCompaction(agentId: string) {
 		if (this.compactionReloadInFlight.has(agentId)) return;
 		this.compactionReloadInFlight.add(agentId);
-		// 自动压缩可能早于当前提问写盘。仅接回本次请求和重读期间新增的消息。
+		// 派发中的请求按对象逐条接回。未经过派发器的旧调用仍以末条提问划定窗口。
 		const current = this.host.messages.get(agentId) ?? [];
 		const latest = current.findLast((message) => message.role === "user" || message.role === "assistant");
-		const preserveMessagesAfter = latest?.role === "user" && latest.meta?.requestId && !latest.meta.entryId ? latest.timestamp : Date.now();
+		const preserveMessagesAfter = latest?.role === "user" && !isTrackedPrompt(latest) && latest.meta?.requestId && !latest.meta.entryId ? latest.timestamp : Date.now();
 		void this.loadMessages(agentId, false, undefined, { preserveMessagesAfter })
 			.catch(() => undefined)
 			.finally(() => {

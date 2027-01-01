@@ -206,3 +206,41 @@ test("an old entry cannot consume a new identical request or survive as a second
 		[old.id, first.id, second.id],
 	);
 });
+
+test("settled sends reserve their own disk rows without resurrecting deleted history", () => {
+	const { trackPromptHistory, finishPromptHistory, mergeHistoryWithPreservedMessages: merge } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+	const old = runtimeMessage("again", "user"),
+		pending = runtimeMessage("again", "user");
+	trackPromptHistory(old)(true);
+	finishPromptHistory([old]);
+	trackPromptHistory(pending)(true);
+	const disk = projectedMessage("again", "e1", "user");
+	assert.deepEqual(
+		Array.from(merge([disk], [old, pending], 3000000), (r) => r.id),
+		[old.id, pending.id],
+	);
+	assert.deepEqual(
+		Array.from(merge([], [old, pending], 3000000), (r) => r.id),
+		[pending.id],
+	);
+	pending.meta = { persistedTimestamp: 7000000 };
+	assert.deepEqual(
+		Array.from(merge([{ ...disk, timestamp: 7000000 }], [old, pending], 3000000), (r) => r.id),
+		[pending.id],
+	);
+});
+
+test("confirmed steering drains before earlier follow-ups without reordering the unsaved tail", () => {
+	const { trackPromptHistory, mergeHistoryWithPreservedMessages: merge } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+	const rows = ["followUp", "steer", "steer"].map((streamingBehavior) => runtimeMessage("again", "user", { meta: { streamingBehavior } }));
+	const disk = rows.map((_, i) => projectedMessage("again", "e" + i, "user"));
+	for (const row of rows) trackPromptHistory(row)(true, { disposition: "queued" });
+	for (let n = 0; n <= 3; n++) {
+		const saved = [1, 2, 0].slice(0, n);
+		const order = [...saved, ...[0, 1, 2].filter((i) => !saved.includes(i))];
+		assert.deepEqual(
+			Array.from(merge(disk.slice(0, n), rows, 3000000), (row) => row.id),
+			order.map((i) => rows[i].id),
+		);
+	}
+});

@@ -2,6 +2,29 @@ import type { ChatMessage } from "../../shared/types";
 import { stripAnsiCsi as stripAnsi } from "../../shared/ansiText";
 import { stoppedMessageFingerprint, type RetainedMessageIdentity } from "./stoppedMessageIdentity";
 
+// Object identity ties a late RPC result to its own optimistic row, even if a
+// retry reuses the request ID. No payload or queue state is serialized to IPC.
+const promptHistory = new WeakMap<ChatMessage, "pending" | "excluded" | "settled">();
+
+const queuedFollowUps = new WeakSet<ChatMessage>();
+
+export function trackPromptHistory(row: ChatMessage) {
+	promptHistory.set(row, "pending");
+	return (accepted: boolean, data?: unknown) => {
+		const disposition = (data as { disposition?: unknown } | undefined)?.disposition;
+		if (!accepted || disposition === "handled") promptHistory.set(row, "excluded");
+		else if (disposition === "queued" && row.meta?.streamingBehavior === "followUp") queuedFollowUps.add(row);
+	};
+}
+
+export function isTrackedPrompt(row: ChatMessage) {
+	return promptHistory.has(row);
+}
+
+export function finishPromptHistory(rows: ChatMessage[]) {
+	for (const row of rows) if (promptHistory.get(row) === "pending") promptHistory.set(row, "settled");
+}
+
 function persistedEntryId(message: ChatMessage) {
 	const id = message.meta?.entryId;
 	return typeof id === "string" && id.length > 0 ? id : undefined;
@@ -86,29 +109,44 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 		else fingerprintToHistoryIndices.set(fingerprint, [index]);
 	});
 	const consumedHistory = new Set<number>();
-	const preservedMessages = currentMessages.filter((message) => {
-		if (persistedEntryId(message) || message.timestamp < preserveMessagesAfter || message.meta?.historyLoading === true) {
+	const claimed = new Map<number, string>();
+	// Pi drains steering before follow-ups. Only change the claim order for
+	// confirmed queues, never the display order of the still-unsaved tail.
+	const deferred = currentMessages.filter((row) => queuedFollowUps.has(row));
+	const claimOrder = deferred.length ? [...currentMessages.filter((row) => !queuedFollowUps.has(row)), ...deferred] : currentMessages;
+	const unmatched = claimOrder.filter((message) => {
+		const state = promptHistory.get(message);
+		if (persistedEntryId(message) || (state ? state === "excluded" : message.timestamp < preserveMessagesAfter) || message.meta?.historyLoading === true) {
 			return false;
 		}
 		const fingerprint = messageFingerprint(message);
 		const candidates = fingerprintToHistoryIndices.get(fingerprint);
-		if (!candidates) return true;
+		if (!candidates) return state !== "settled";
 		// 只允许匹配投影尾部窗口内的副本（见 FINGERPRINT_MATCH_TAIL 注释）；
 		// 且时间须在容差内（同一条消息两通道 timestamp 同源）。两者都满足
 		// 才消耗：既避免双份，又不误删加载期间真实新增的同文本消息。
 		const tailStart = Math.max(0, historyMessages.length - FINGERPRINT_MATCH_TAIL);
-		const timeTolerantCandidates = candidates.filter((index) => index >= tailStart && Math.abs((historyMessages[index].timestamp ?? 0) - (message.timestamp ?? 0)) <= FINGERPRINT_MATCH_TIME_TOLERANCE_MS);
-		// 从最新往旧一一消耗（投影尾部即最近写入，先消耗最近的），避免错配删多。
-		for (let i = timeTolerantCandidates.length - 1; i >= 0; i--) {
-			const historyIndex = timeTolerantCandidates[i];
+		const sourceTime = message.meta?.persistedTimestamp;
+		const timeTolerantCandidates = candidates.filter((index) => {
+			if (index < tailStart) return false;
+			const timestamp = historyMessages[index].timestamp;
+			return state && typeof sourceTime === "number" && Number.isFinite(sourceTime) ? timestamp === sourceTime : Math.abs(timestamp - message.timestamp) <= FINGERPRINT_MATCH_TIME_TOLERANCE_MS;
+		});
+		// 两边都按出现顺序分配。匹配和恢复请求 ID 必须使用同一份分配结果。
+		for (const historyIndex of timeTolerantCandidates) {
 			if (!consumedHistory.has(historyIndex)) {
 				consumedHistory.add(historyIndex);
+				if (state) claimed.set(historyIndex, message.id);
 				return false;
 			}
 		}
-		return true;
+		// A settled row may reserve its disk counterpart, but never restore a deletion.
+		return state !== "settled";
 	});
-	return preservedMessages.length > 0 ? [...historyMessages, ...preservedMessages] : historyMessages;
+	const remaining = deferred.length ? new Set(unmatched) : undefined;
+	const preservedMessages = remaining ? currentMessages.filter((row) => remaining.has(row)) : unmatched;
+	const projected = claimed.size ? historyMessages.map((row, i) => (claimed.has(i) ? { ...row, id: claimed.get(i)! } : row)) : historyMessages;
+	return preservedMessages.length > 0 ? [...projected, ...preservedMessages] : projected;
 }
 
 /**
@@ -183,6 +221,7 @@ export function stabilizeReloadedMessageIds(previousMessages: ChatMessage[], pro
 	// Entries survive edits under the same identity. Only unbound runtime
 	// messages need the text/time fallback, and retained rows keep their own IDs.
 	const bound = new Map<string, string>();
+	const previousIds = new Set(previousMessages.map((row) => row.id));
 	const retained = new Set(projectedMessages.map((m) => m.id));
 	const fingerprintToPrevIndices = new Map<string, number[]>();
 	previousMessages.forEach((message, index) => {
@@ -191,7 +230,7 @@ export function stabilizeReloadedMessageIds(previousMessages: ChatMessage[], pro
 			bound.set(entry, message.id);
 			return;
 		}
-		if (retained.has(message.id)) return;
+		if (retained.has(message.id) || promptHistory.get(message) === "excluded") return;
 		const fingerprint = messageFingerprint(message);
 		const indices = fingerprintToPrevIndices.get(fingerprint);
 		if (indices) indices.push(index);
@@ -200,6 +239,7 @@ export function stabilizeReloadedMessageIds(previousMessages: ChatMessage[], pro
 	const consumed = new Set<number>();
 	return projectedMessages.map((message) => {
 		const entry = persistedEntryId(message);
+		if (previousIds.has(message.id)) return message;
 		const previousId = entry && bound.get(entry);
 		if (previousId) return retained.has(previousId) ? message : { ...message, id: previousId };
 		const fingerprint = messageFingerprint(message);

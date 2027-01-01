@@ -921,3 +921,79 @@ for (const mode of ["early", "edits", "explicit", "before", "equal", "after", "r
 		}
 	});
 }
+
+for (const scenario of ["spaced", "same tick", "reject", "defer", "delayed", "handled", "retry"]) {
+	test("compaction reconciles repeated prompts one by one: " + scenario, async () => {
+		const { manager, directory, sessionPath } = await createHarness();
+		const id = "agent-1";
+		try {
+			const runtime = manager.agents.get(id);
+			runtime.process.isRunning = () => true;
+			await manager.loadMessages(id, true);
+			const frames = [];
+			manager.onOutput((channel, payload) => {
+				if (channel === "agents:message" && payload.messages) frames.push(payload.messages);
+			});
+			const expected = [];
+			let release;
+			const gate = new Promise((resolve) => {
+				release = resolve;
+			});
+			for (let i = 0; i < 3; i++) {
+				const requestId = "req-" + (scenario === "retry" && i === 2 ? 1 : i);
+				const skip = i === 1 && ["reject", "defer", "handled", "retry"].includes(scenario);
+				runtime.process.client.request = async (request) => {
+					if (request.type !== "prompt") return { success: true, data: {} };
+					if (i === 1 && scenario === "delayed") await gate;
+					if (skip && scenario !== "handled") return { success: false, error: scenario === "reject" ? "unsupported" : "Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry." };
+					return { success: true, data: { disposition: skip ? "handled" : i ? "queued" : "started" } };
+				};
+				const sent = manager.sendPrompt({ agentId: id, requestId, message: "again" });
+				if (i === 1 && scenario === "delayed") {
+					await reload();
+					release();
+				}
+				const result = await sent;
+				assert.equal(result.accepted, !skip || scenario === "handled");
+				if (skip && (scenario === "defer" || scenario === "retry")) assert.equal(result.deferral, "compaction-in-progress");
+				if (!skip) expected.push(manager.messages.get(id).findLast((row) => row.id === requestId));
+				if (scenario !== "same tick") await new Promise((resolve) => setTimeout(resolve, 12));
+			}
+			if (scenario === "same tick") for (const row of expected) row.timestamp = expected[0].timestamp;
+			runtime.process.client.request = async () => ({ success: true, data: {} });
+			let parentId = "e12";
+			async function reload() {
+				manager.handlePiEvent(id, { type: "compaction_start", reason: "threshold" });
+				manager.handlePiEvent(id, { type: "compaction_end", result: true, aborted: false });
+				for (let j = 0; j < 400 && manager.historyLoader.compactionReloadInFlight.has(id); j++) await new Promise((resolve) => setTimeout(resolve, 5));
+				assert.equal(manager.historyLoader.compactionReloadInFlight.has(id), false);
+			}
+			for (let count = 0; count <= expected.length; count++) {
+				if (count) {
+					const row = expected[count - 1];
+					const e = JSON.parse(entryLine("new-" + count, parentId, "user", row.text));
+					e.timestamp = new Date(row.timestamp).toISOString();
+					e.message.timestamp = row.timestamp;
+					await writeFile(sessionPath, JSON.stringify(e) + "\n", { flag: "a" });
+					parentId = e.id;
+				}
+				const compact = { type: "compaction", id: "c-" + count, parentId, timestamp: new Date().toISOString(), firstKeptEntryId: "e1", tokensBefore: 2500, summary: "summary" };
+				await writeFile(sessionPath, JSON.stringify(compact) + "\n", { flag: "a" });
+				parentId = compact.id;
+				frames.length = 0;
+				await reload();
+				for (const rows of [manager.messages.get(id), frames.at(-1)]) {
+					assert.deepEqual(
+						Array.from(
+							rows.filter((row) => row.role === "user" && row.text === "again"),
+							(row) => [row.id, row.meta?.entryId],
+						),
+						expected.map((row, i) => [row.id, i < count ? "new-" + (i + 1) : undefined]),
+					);
+				}
+			}
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}

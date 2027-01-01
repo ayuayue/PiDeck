@@ -7,6 +7,7 @@ import type { AppLogger } from "../logging/AppLogger";
 import type { SettingsStore } from "../settings/SettingsStore";
 import type { ExtensionUiGate } from "./extensionUiGate";
 import type { MessagePerfTracker } from "./messagePerfTracker";
+import { trackPromptHistory } from "./historyMessages";
 import type { PiProcess } from "./PiProcess";
 import type { RpcResponse } from "./PiRpcClient";
 
@@ -38,7 +39,7 @@ export interface PromptDispatchHost {
 	 */
 	isAborting(agentId: string): boolean;
 	settleAcceptedPrompt(agentId: string, runtime: PromptRuntime, agentMessage: string, responseData: unknown, alreadyBusy: boolean): Promise<void>;
-	addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]): void;
+	addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]): ChatMessage;
 	addLocalizedMessage(agentId: string, role: ChatMessage["role"], i18nKey: string, fallbackText: string, options?: { params?: I18nParams; debugDetails?: string; meta?: Record<string, unknown> }): void;
 	executeBashCommand(agentId: string, command: string, excludeFromContext: boolean): Promise<SendPromptResult>;
 	advanceActivity(agentId: string, phase: AgentActivityPhase, startNewCycle?: boolean): void;
@@ -293,7 +294,8 @@ export class PromptDispatch {
 			// 删除按钮仍拿着乐观 id，不能再另起 UUID 导致 Message not found。
 			...(input.requestId ? { requestId: input.requestId } : {}),
 		};
-		this.addMessage(input.agentId, "user", trimmed || this.translate("session.imagePlaceholder"), Object.keys(optimisticMeta).length > 0 ? optimisticMeta : undefined, input.images);
+		const optimistic = this.addMessage(input.agentId, "user", trimmed || this.translate("session.imagePlaceholder"), Object.keys(optimisticMeta).length > 0 ? optimisticMeta : undefined, input.images);
+		const settleHistory = trackPromptHistory(optimistic);
 
 		// streamingBehavior 只在 agent 忙碌时需要；UI 可以显式传 steer/followUp 以复用 pi 队列语义。
 		// 当前端排队 flush 连续发送多条消息时，第一条会触发 agent_start 使 agent 变忙碌，
@@ -337,8 +339,9 @@ export class PromptDispatch {
 				// （isPiCompactionRejection 与上游 prompt() 的抛错文案同源）。它和「忙碌拒收」
 				// 不同——重发多少次都要等压缩结束，所以不补发、也不报失败，交给渲染层重排队。
 				// 代价：上面已按乐观路径写过用户消息（addMessage），渲染层会按 requestId 撤掉
-				// 自己的气泡，服务端这份会在压缩成功的消息重载时被盘上的真实内容覆盖。
+				// 自己的气泡，服务端重载时也排除该次拒收，避免消耗同文请求。
 				if (isPiCompactionRejection(rejectionText)) {
+					settleHistory(false);
 					if (!alreadyBusy) this.messagePerf.discardInFlight(input.agentId);
 					return this.deferWhileCompacting(input, runtime, rejectionText);
 				}
@@ -358,6 +361,7 @@ export class PromptDispatch {
 					busyRetryResponse = retry;
 					if (retry.success) {
 						// 重发成功：用户消息已按队列语义投递，走与正常发送相同的收尾。
+						settleHistory(true, retry.data);
 						await this.settleAcceptedPrompt(input.agentId, runtime, agentMessage, retry.data, alreadyBusy);
 						return { accepted: true };
 					}
@@ -366,6 +370,7 @@ export class PromptDispatch {
 				// pi RPC 会把不支持图片、忙碌队列参数缺失等前置错误作为 success:false 返回；
 				// 必须显式显示出来，否则 UI 会停在"已发送但无响应"的状态。
 				// 忙碌拒收的重发也失败时，用重发的错误原文（更能反映 pi 当前状态）。
+				settleHistory(false);
 				const errorMessage = busyRetryBehavior ? (busyRetryResponse?.error ?? rejectionText) : rejectionText;
 				runtime.tab.status = statusBeforePrompt === "running" ? "running" : "idle";
 				if (statusBeforePrompt !== "running") this.host.clearActivity(input.agentId);
@@ -386,6 +391,7 @@ export class PromptDispatch {
 				};
 			}
 
+			settleHistory(true, response.data);
 			await this.settleAcceptedPrompt(input.agentId, runtime, agentMessage, response.data, alreadyBusy);
 			return { accepted: true };
 		} catch (error) {
