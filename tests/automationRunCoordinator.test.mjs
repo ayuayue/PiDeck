@@ -1408,3 +1408,79 @@ for (const mode of ["empty", "missing", "busy", "write-error"]) {
 		assert.equal(deps.sentPrompts.length, 2);
 	});
 }
+
+for (const mode of ["complete", "abort", "retry", "reject"])
+	test("manual binding and scheduled execution stay separate: " + mode, async (t) => {
+		const { SessionCatalog } = loadTsCommonJs("src/main/sessions/SessionCatalog.ts");
+		const root = await mkdtemp(join(tmpdir(), "automation-parallel-"));
+		const catalog = new SessionCatalog(join(root, "catalog.json"));
+		const store = new AutomationStore(join(root, "automation.json"));
+		await catalog.load();
+		await store.load();
+		const task = await store.createTask({ projectId: "p1", name: "manual", prompt: "scheduled", schedule: { type: "manual" } });
+		const owner = await catalog.createDraft({ projectId: "p1", title: "manual", environment: "native", permissionPreset: "manual-only", automationRun: { id: "old", taskId: task.id, projectId: "p1", queuedAt: 1 } });
+		const deps = createMockDeps(store);
+		deps.catalog = catalog;
+		const runtime = deps.sessionRuntimeCoordinator;
+		runtime.hasManualBinding = (id) => id === owner.id;
+		runtime.hasBoundRuntime = (id) => id === owner.id;
+		const dispatch = runtime.send;
+		let address;
+		runtime.send = async (input) => {
+			address = input.sessionId;
+			assert.notEqual(address, owner.id);
+			assert.equal(catalog.automationParent(address), owner.id);
+			return mode === "reject" ? { accepted: false, delivery: "rejected", error: "denied" } : dispatch(input);
+		};
+		const get = runtime.getRuntimeMessages;
+		runtime.getRuntimeMessages = (id) => {
+			assert.notEqual(id, owner.id);
+			return get(id);
+		};
+		const writes = [];
+		const save = catalog.saveAutomationTurn.bind(catalog);
+		catalog.saveAutomationTurn = async (id, run, rows) => {
+			writes.push([id, run]);
+			if (mode === "retry" && writes.length === 1) throw Error("temporary save failure");
+			return save(id, run, rows);
+		};
+		const runner = new AutomationRunCoordinator(deps);
+		t.after(async () => {
+			runner.dispose();
+			await store.flush();
+			await removeFixtureDir(root);
+		});
+		const run = await runner.runNow(task.id);
+		await waitForRun(store, run.id, mode === "reject" ? "failed" : "running");
+		assert.equal(store.getRun(run.id).sessionId, owner.id);
+		assert.equal(catalog.get(owner.id).permissionPreset, "manual-only");
+		assert.equal(catalog.listEntries().length, 1);
+		if (mode === "reject") {
+			assert.equal(catalog.get(address), undefined);
+			return;
+		}
+		assert.equal(runner.isAutomationSession(address), true);
+		assert.equal(runner.isAutomationSession(owner.id), false);
+		runner.observeRuntimeEvent(tabStateEvent(owner.id, "running"));
+		runner.observeRuntimeEvent(tabStateEvent(owner.id, "idle"));
+		assert.equal(store.getRun(run.id).status, "running");
+		const first = address;
+		if (mode === "abort") await runner.abortRun(run.id);
+		else {
+			runner.observeRuntimeEvent(tabStateEvent(first, "running"));
+			runner.observeRuntimeEvent(tabStateEvent(first, "idle"));
+		}
+		await waitForRun(store, run.id, mode === "abort" ? "aborted" : mode === "retry" ? "failed" : "succeeded");
+		if (mode === "retry") {
+			assert.equal(deps.stoppedTargets.length, 0);
+			const next = await runner.runNow(task.id);
+			await waitForRun(store, next.id, "running");
+			assert.notEqual(first, address);
+			await runner.abortRun(next.id);
+		}
+		assert.deepEqual(writes[0], [owner.id, run.id]);
+		assert.equal(catalog.get(first), undefined);
+		assert.equal(deps.stoppedTargets[0].sessionId, first);
+		assert.ok(deps.abortedTargets.every((x) => x.sessionId !== owner.id));
+		assert.ok(deps.stoppedTargets.every((x) => x.sessionId !== owner.id));
+	});

@@ -37,6 +37,8 @@ import type { SessionCatalogEntry } from "../SessionCatalog";
  * 变成同一份 diff；搬出去后协调器文件只剩行为。宿主原样 re-export，调用方无需改动。
  */
 export interface SessionCatalogGateway {
+	automationParent?(sessionId: string): string | undefined;
+	closeAutomationExecution?(sessionId: string): void;
 	get(sessionId: string): SessionCatalogEntry | undefined;
 	getRecord(sessionId: string): SessionRecord | undefined;
 	getLocator(sessionId: string): SessionLocator | undefined;

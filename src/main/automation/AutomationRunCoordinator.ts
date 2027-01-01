@@ -87,7 +87,7 @@ export class AutomationRunCoordinator {
 	private readonly finalizing = new Set<string>();
 	// A failed capture remains inspectable until this same task runs again.
 	// Ownership is pinned to the exact runtime generation, never just a session.
-	private readonly retained = new Map<string, { runId: string; projectId: string; target: SessionRuntimeTarget; saved: boolean; captured: boolean }>();
+	private readonly retained = new Map<string, { runId: string; projectId: string; ownerId: string; target: SessionRuntimeTarget; saved: boolean; captured: boolean }>();
 	private draining = false;
 	/**
 	 * 已 dispose（应用退出路径）。置位后不再启动新 run、不再建会话、不再派发提示词、不再落库：
@@ -186,7 +186,10 @@ export class AutomationRunCoordinator {
 
 	/** 判断给定 sessionId 是否当前正在作为后台自动任务运行（供例外十一端点防自增殖）。 */
 	isAutomationSession(sessionId: string): boolean {
+		if (this.catalog.automationParent?.(sessionId)) return true;
 		for (const tracker of this.activeTrackers.values()) {
+			// Only a verified, separate manual binding retains manual caller rights.
+			if (tracker.sessionId && this.catalog.automationParent?.(tracker.sessionId) === sessionId && this.sessionRuntimeCoordinator.hasManualBinding?.(sessionId)) return false;
 			if (tracker.sessionId === sessionId || tracker.target?.sessionId === sessionId) return true;
 		}
 		return this.store.listRuns().some((run) => run.sessionId === sessionId && !isAutomationRunTerminal(run.status));
@@ -320,6 +323,7 @@ export class AutomationRunCoordinator {
 		const { target, runId } = prior;
 		const current = this.sessionRuntimeCoordinator.getTarget(target.sessionId);
 		if (!current || bindingKey(current) !== bindingKey(target)) {
+			this.catalog.closeAutomationExecution?.(target.sessionId);
 			this.retained.delete(task.id);
 			return;
 		}
@@ -329,14 +333,14 @@ export class AutomationRunCoordinator {
 		if (this.disposed) return;
 		if (!state.ok || bindingKey(state.value.target) !== bindingKey(target) || state.value.value.isTurnActive || state.value.value.isExecutingTool) throw new Error("Automation session is busy");
 		if (!prior.saved) {
-			if (!run || run.sessionId !== target.sessionId || run.projectId !== task.projectId || run.taskId !== task.id) throw new Error("Automation transcript ownership unavailable");
+			if (!run || run.sessionId !== prior.ownerId || run.projectId !== task.projectId || run.taskId !== task.id) throw new Error("Automation transcript ownership unavailable");
 			const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
 			if (snapshot && bindingKey(snapshot.target) !== bindingKey(target)) throw new Error("Automation runtime changed");
 			// A failed write proves there was content. An empty retry cannot certify its recovery.
 			if (prior.captured && !snapshot?.value.length) throw new Error("Automation transcript unavailable for retry");
 			if (snapshot?.value.length) {
 				prior.captured = true;
-				await this.catalog.saveAutomationTurn(target.sessionId, runId, snapshot.value);
+				await this.catalog.saveAutomationTurn(prior.ownerId, runId, snapshot.value);
 				prior.saved = true;
 			}
 		}
@@ -348,7 +352,10 @@ export class AutomationRunCoordinator {
 			const result = await this.sessionRuntimeCoordinator.stopRuntime(target);
 			if (result && !result.ok) throw new Error("Automation runtime could not be released");
 		}
-		if (this.retained.get(taskId)?.target === target) this.retained.delete(taskId);
+		if (this.retained.get(taskId)?.target === target) {
+			this.catalog.closeAutomationExecution?.(target.sessionId);
+			this.retained.delete(taskId);
+		}
 	}
 	/** 从登记启动状态到发出提示词，共用同一个跟踪器与异常出口。 */
 	private async startRun(run: AutomationRun, tracker: ActiveRunTracker, now: number): Promise<void> {
@@ -394,6 +401,7 @@ export class AutomationRunCoordinator {
 				projectId: project.id,
 				// Persist ownership with the draft, before any catalog refresh or runtime event.
 				automationRun: { id: run.id, projectId: project.id, taskId: task.id, queuedAt: run.queuedAt },
+				preserveManualPreferences: (id) => this.sessionRuntimeCoordinator.hasManualBinding?.(id) ?? false,
 				priorAutomationSessions: this.store
 					.listRuns()
 					.filter((prior) => prior.projectId === project.id && prior.taskId === task.id && prior.sessionId)
@@ -414,13 +422,13 @@ export class AutomationRunCoordinator {
 			return;
 		}
 
-		const sessionId = sessionDraft.id;
-		tracker.sessionId = sessionId;
+		const ownerId = sessionDraft.id;
+		tracker.sessionId = ownerId;
 		if (this.disposed || tracker.completed || tracker.settling) return;
 		// 本轮持久会话已绑定：广播刷新让侧栏立即出现会话行（catalog 无内部广播机制，
 		// 不广播的话渲染层要等下一次交互才会拉到，且期间 DSH agent 行会先落成孤儿条目）。
 		this.notifySessionCatalogChanged?.(project.id);
-		await this.store.updateRun(runId, { sessionId, updatedAt: Date.now() }, { type: "session-created", message: `Run ${runId} bound to session ${sessionId}`, at: Date.now() });
+		await this.store.updateRun(runId, { sessionId: ownerId, updatedAt: Date.now() }, { type: "session-created", message: `Run ${runId} bound to session ${ownerId}`, at: Date.now() });
 		if (this.disposed || tracker.completed || tracker.settling) return;
 
 		// Setup timeout watch：timeoutMs 缺省（留空不限）时不挂 watch——
@@ -441,7 +449,17 @@ export class AutomationRunCoordinator {
 		}
 		const quietHint = task.quietWhenClean === true;
 		const dshMessage = buildAutomationDshMessage(task.prompt, agentPersona, quietHint);
+		let sessionId = ownerId;
+		const releaseUnused = () => {
+			if (sessionId !== ownerId && !tracker.target && !this.sessionRuntimeCoordinator.hasBoundRuntime(sessionId)) this.catalog.closeAutomationExecution(sessionId);
+		};
 		try {
+			// Choose the dispatch address immediately before send. The run and its
+			// immutable transcript keep the persistent owner, even during a manual turn.
+			if (this.sessionRuntimeCoordinator.hasManualBinding?.(ownerId)) {
+				sessionId = this.catalog.openAutomationExecution(ownerId, runId, task);
+				tracker.sessionId = sessionId;
+			}
 			const pending = (tracker.pending = new Map<string, RunObservation>());
 			const result = await this.sessionRuntimeCoordinator.send({
 				sessionId,
@@ -454,6 +472,7 @@ export class AutomationRunCoordinator {
 
 			if (this.disposed) return;
 			if (!result.accepted) {
+				releaseUnused();
 				if (!tracker.completed && !tracker.settling) await this.finalizeRun(runId, "failed", result.error || "Prompt dispatch rejected", { at: Date.now() });
 				return;
 			}
@@ -481,6 +500,8 @@ export class AutomationRunCoordinator {
 			this.applyObservation(runId, tracker);
 		} catch (err) {
 			if (!tracker.completed && !tracker.settling) await this.finalizeRun(runId, "failed", err instanceof Error ? err.message : String(err), { at: Date.now() });
+		} finally {
+			releaseUnused();
 		}
 	}
 
@@ -614,13 +635,14 @@ export class AutomationRunCoordinator {
 			// Capture only this generation, before releasing the execution context.
 			if (tracker?.target) {
 				const target = tracker.target;
+				const ownerId = run?.sessionId ?? target.sessionId;
 				let saved = false;
 				let captured = false;
 				try {
 					const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
 					if (snapshot && snapshot.target.sessionId === target.sessionId && snapshot.target.agentId === target.agentId && snapshot.target.runtimeGeneration === target.runtimeGeneration && snapshot.value.length) {
 						captured = true;
-						await this.catalog.saveAutomationTurn(target.sessionId, runId, snapshot.value);
+						await this.catalog.saveAutomationTurn(ownerId, runId, snapshot.value);
 						saved = true;
 					} else if (status === "succeeded") {
 						status = "failed";
@@ -631,7 +653,7 @@ export class AutomationRunCoordinator {
 					error = [error, "Automation transcript save failed: " + (cause instanceof Error ? cause.message : String(cause))].filter(Boolean).join("\n");
 				}
 				if (this.disposed) return;
-				this.retained.set(tracker.taskId, { runId, projectId: tracker.projectId, target, saved, captured });
+				this.retained.set(tracker.taskId, { runId, projectId: tracker.projectId, ownerId, target, saved, captured });
 				if (saved) {
 					try {
 						await this.releaseOwned(tracker.taskId, target);

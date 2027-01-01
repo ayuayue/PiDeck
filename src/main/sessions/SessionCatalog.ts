@@ -44,6 +44,7 @@ import {
 	setLocalSessionFilePath,
 } from "./catalog/catalogEntryProjection";
 import { createCatalogDraft, type CreateDraftInput } from "./catalog/catalogDraftCreate";
+import { AutomationExecutions } from "../automation/automationExecutions";
 import { saveAutomationTurn, AutomationTranscriptReader } from "../automation/automationTranscript";
 import { applyPersistedCatalogPatch, applyTransientCatalogPatch, type SessionCatalogPatch } from "./catalog/catalogEntryUpdate";
 import { importAcpSessionsIntoCatalog, mergeAcpSessions } from "./catalog/catalogAcpDiscovery";
@@ -437,6 +438,10 @@ export class SessionCatalog implements HostRebindStorePort {
 	/** #354 归并别名（被吸收的历史稳定 ID → 现存 ID）：随 catalog 快照一起落盘，重启后重建。 */
 	private mergedIdAliases = new Map<string, string>();
 	/** Runtime-only records share the catalog lookup contract without durable storage. */
+	private readonly executions = new AutomationExecutions((id) => this.get(id));
+	readonly openAutomationExecution = this.executions.openAutomationExecution;
+	readonly automationParent = this.executions.automationParent;
+	readonly closeAutomationExecution = this.executions.closeAutomationExecution;
 	private transientEntries = new Map<string, SessionCatalogEntry>();
 	/** 侧栏删除过的 DSH host 会话：刷新/自动导入跳过；手动导入会清掉墓碑。 */
 	private dismissedDshSessionIds = new Set<string>();
@@ -476,7 +481,7 @@ export class SessionCatalog implements HostRebindStorePort {
 	}
 
 	private transcripts() {
-		return new AutomationTranscriptReader(this.rootDir, (id) => this.get(id), this.automationRuns);
+		return new AutomationTranscriptReader(this.rootDir, (id) => this.get(id), this.automationRuns, this.executions.executionAddress);
 	}
 	readAutomationTurns(sessionId: string, runId?: string) {
 		return this.transcripts().readAutomationTurns(sessionId, runId);
@@ -595,6 +600,8 @@ export class SessionCatalog implements HostRebindStorePort {
 
 	get(id: string): SessionCatalogEntry | undefined {
 		this.assertLoaded();
+		const execution = this.executions.get(id);
+		if (execution) return execution;
 		const transient = this.transientEntries.get(id);
 		if (transient) return cloneEntry(transient);
 		const canonical = this.resolveSessionId(id);

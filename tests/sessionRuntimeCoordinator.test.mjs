@@ -3485,3 +3485,16 @@ test("a background activation cannot attach to an automation execution", async (
 	assert.equal(h.calls.create, 1);
 	assert.equal(c.hasBoundRuntime("session-1"), true);
 });
+
+test("automation process retains the persistent policy address without attaching its session file", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const h = createHarness({ entry: { backend: "pi", status: "active", noSession: true, automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } } });
+	h.catalog.automationParent = (id) => (id === "session-1" ? "durable" : undefined);
+	const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+	assert.equal((await c.activateRuntime("session-1")).ok, false);
+	assert.equal((await c.send(prompt())).accepted, true);
+	assert.equal(h.calls.createInputs[0].deckSessionId, "durable");
+	assert.equal(h.calls.createInputs[0].noSession, true);
+	assert.equal(h.calls.createInputs[0].sessionPath, undefined);
+	assert.equal(c.hasManualBinding("session-1"), false);
+});

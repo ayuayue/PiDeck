@@ -15,6 +15,7 @@ export type CreateDraftInput = {
 	projectId: string;
 	automationRun?: SessionCatalogEntry["automationRun"];
 	priorAutomationSessions?: readonly string[];
+	preserveManualPreferences?: (id: string) => boolean;
 	title: string;
 	environment: SessionEnvironment;
 	/** 第 12 步：WSL 项目按自己的档案记录身份；缺省时回退 identityContext（兼容旧调用）。 */
@@ -77,9 +78,11 @@ export async function createCatalogDraft(host: DraftCreateHost, input: CreateDra
 				current.automationRun = { ...owner };
 				current.updatedAt = now;
 				current.status = "active";
-				current.model = cloneModelPreference(input.model);
-				current.thinkingLevel = input.thinkingLevel;
-				current.permissionPreset = input.permissionPreset;
+				if (!input.preserveManualPreferences?.(current.id)) {
+					current.model = cloneModelPreference(input.model);
+					current.thinkingLevel = input.thinkingLevel;
+					current.permissionPreset = input.permissionPreset;
+				}
 				return { value: cloneEntry(current), changed: true };
 			}
 		}

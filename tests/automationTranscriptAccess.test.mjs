@@ -350,3 +350,18 @@ test("unavailable automation storage never authorizes a transcript or publishes 
 	assert.equal(result.unavailable, "automation-unavailable");
 	assert.equal((await reader.readAutomationTurns("s")).length, 0);
 });
+
+test("both clients query the executing generation, never a manual binding on the owner", async (t) => {
+	const f = await fixture(t);
+	const { sessionId, id } = await f.add();
+	const exec = f.catalog.openAutomationExecution(sessionId, id, {});
+	assert.throws(() => f.catalog.openAutomationExecution(sessionId, id, {}), /busy/);
+	for (const read of [f.desktop, f.web]) {
+		f.setLive({ target: { sessionId, agentId: "a", runtimeGeneration: 3 }, value: [message("private")] });
+		assert.equal((await read(sessionId, id)).messages.length, 0);
+		f.setLive({ target: { sessionId: exec, agentId: "a", runtimeGeneration: 3 }, value: [message("scheduled")] });
+		assert.equal((await read(sessionId, id)).messages[0].text, "scheduled");
+	}
+	f.catalog.closeAutomationExecution(exec);
+	assert.equal(f.catalog.get(exec), undefined);
+});

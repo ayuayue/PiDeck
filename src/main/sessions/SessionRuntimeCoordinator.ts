@@ -283,6 +283,11 @@ export class SessionRuntimeCoordinator {
 		return tab.status === "error" && this.hasPendingUiRequest(canonicalSessionId, agentId);
 	}
 	/** 只读绑定查询（供归档守卫）：含 error 态未关闭会话与待答请求，不触发 reviveTerminalAgent。 */
+	hasManualBinding(sessionId: string) {
+		const id = this.canonicalSessionId(sessionId);
+		const agent = this.agentIdBySession.get(id);
+		return !!agent && !this.isolatedAgents.has(agent) && this.hasBoundRuntime(id);
+	}
 	hasBoundRuntime(sessionId: string): boolean {
 		const id = this.canonicalSessionId(sessionId);
 		const agentId = this.agentIdBySession.get(id);
@@ -1234,6 +1239,8 @@ export class SessionRuntimeCoordinator {
 		const sessionId = this.sessionIdByAgent.get(agentId);
 		if (sessionId) {
 			this.agentIdBySession.delete(sessionId);
+			if (this.catalog.automationParent?.(sessionId)) this.generationBySession.delete(sessionId);
+			this.catalog.closeAutomationExecution?.(sessionId);
 			this.clearPendingUiRequests(sessionId, agentId);
 			// restart 会先 applyLatestPreferences(新 agent) 再 unbind 旧 agent；
 			// 只清「属于这个旧进程」的记录，别把刚写上的新 agent 快照删掉。
@@ -1457,6 +1464,7 @@ export class SessionRuntimeCoordinator {
 		const updating = this.contextUpdates.wait(canonicalSessionId);
 		if (updating) return updating.then(() => this.ensureRuntime(canonicalSessionId, isolated));
 		const existing = this.activationBySession.get(canonicalSessionId);
+		if (!isolated && this.catalog.automationParent?.(canonicalSessionId)) return Promise.reject(new Error("Automation session is busy"));
 		const bound = this.agentIdBySession.get(canonicalSessionId);
 		if (!isolated && bound && this.isolatedAgents.has(bound)) return Promise.reject(new Error("Automation session is busy"));
 		if (isolated && (existing || this.hasDispatchLease(canonicalSessionId) || this.hasBoundRuntime(canonicalSessionId))) return Promise.reject(new Error("Automation session is busy"));
@@ -1580,7 +1588,9 @@ export class SessionRuntimeCoordinator {
 			tab = await this.agents.create({
 				projectId: entry.projectId,
 				title: entry.title,
-				deckSessionId: sessionId,
+				// The process binding is distinct, but trust and security policy
+				// still belong to the durable session selected by the scheduler.
+				deckSessionId: this.catalog.automationParent?.(sessionId) ?? sessionId,
 				// ssh locator **不得**交给 `SessionLocatorRouter`（它对 ssh 抛 `UNSUPPORTED_PROJECT_LOCATION`）：
 				// 远端运行时位置由项目 locator + 注入端口决定，会话文件只经 `sessionPath` 表达。
 				sessionLocator: remoteHostId === undefined ? locator : undefined,
@@ -1663,6 +1673,8 @@ export class SessionRuntimeCoordinator {
 		entry: Pick<SessionCatalogEntry, "noSession" | "backend" | "projectId">,
 	): { sessionId: string; filePath?: string; piSessionId?: string; dshSessionId?: string; acpSessionId?: string; agentPreset?: string; promoteToActive?: boolean; remoteLocator?: SshSessionLocator } | null {
 		if (entry.backend === "dsh") {
+			const parent = this.catalog.automationParent?.(sessionId);
+			if (parent && tab.sessionId) return { sessionId: parent, dshSessionId: tab.sessionId };
 			return tab.sessionId && !entry.noSession
 				? {
 						sessionId,

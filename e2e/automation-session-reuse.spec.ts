@@ -4,7 +4,7 @@ import { makeSeedProject } from "./open-session";
 
 const project = makeSeedProject("Automation isolation");
 test.use({ seedProjects: [project], seedSettings: { standbyRuntimeEnabled: false }, mockSessionInProject: true });
-test("automation reuses a persisted session while each trigger has an independent transcript", async ({ window: w, app }) => {
+async function openHistory(w: import("@playwright/test").Page, app: import("@playwright/test").ElectronApplication) {
 	test.setTimeout(110000);
 	await expect(w.locator("#boot-overlay")).toHaveCount(0, { timeout: 30000 });
 	expect(await app.evaluate(({ app }) => app.getPath("userData").includes("pideck-mockpi-"))).toBe(true);
@@ -60,6 +60,10 @@ test("automation reuses a persisted session while each trigger has an independen
 	const timeline = w.locator(".message-timeline:visible");
 	await expect(timeline).toContainText("first-probe");
 	await expect(timeline).toContainText("second-probe");
+	return { a, task, read, timeline, run, create, catalog, showProject };
+}
+test("automation reuses a persisted session while each trigger has an independent transcript", async ({ window: w, app }) => {
+	const { a, run, create, catalog, showProject } = await openHistory(w, app);
 	const peer = await create("peer-probe");
 	const c = await run(peer.id);
 	expect(c.sessionId).not.toBe(a.sessionId);
@@ -91,3 +95,37 @@ test("open run details survive completion and refresh the final transcript", asy
 	await expect(details).toHaveJSProperty("open", true);
 	await expect(details).toContainText("live-probe");
 });
+
+for (const waitIdle of [false, true])
+	test("automation preserves the manual process while " + (waitIdle ? "idle" : "running"), async ({ window: w, app }) => {
+		const { a, task, read, timeline, catalog } = await openHistory(w, app);
+		const editor = w.locator(".composer:visible .rich-input:visible").first();
+		await editor.click();
+		await w.keyboard.insertText("SLOWDRIP manual-probe");
+		await w.keyboard.press("Enter");
+		await expect(timeline).toContainText("manual-probe", { timeout: 12000 });
+		const runtimes = () => w.evaluate(async (id) => (await window.piDesktop.sessions.listRuntimes()).filter((r) => r.sessionId === id).map((r) => ({ id: r.sessionId, status: r.status, busy: r.status === "running" })), a.sessionId);
+		await expect.poll(async () => (await runtimes()).some((r) => r.busy), { timeout: 9000 }).toBe(true);
+		await w.evaluate((id) => window.piDesktop.automation.updateTask(id, { prompt: "scheduled-probe" }), task.id);
+		if (waitIdle) await expect.poll(async () => (await runtimes()).some((r) => r.status === "idle"), { timeout: 52000 }).toBe(true);
+		const binding = () =>
+			w.evaluate(async (id) => {
+				const r = (await window.piDesktop.sessions.listRuntimes()).find((r) => r.sessionId === id);
+				return r && [r.agentId, r.runtimeGeneration];
+			}, a.sessionId);
+		const original = await binding();
+		expect(original?.[0]).toBeTruthy();
+		expect(original?.[1]).toBeGreaterThan(0);
+		const pending = await w.evaluate((id) => window.piDesktop.automation.runNow(id), task.id);
+		const current = () => w.evaluate(async (id) => (await window.piDesktop.automation.getSnapshot()).runs.find((r) => r.id === id), pending.id);
+		await expect.poll(async () => (await current())?.status, { timeout: 50000 }).not.toMatch(/^(starting|queued|running)$/);
+		const r = await current();
+		const saved = await read(pending.id);
+		expect(saved).not.toContain("manual-probe");
+		expect(await binding()).toEqual(original);
+		expect(r?.sessionId).toBe(a.sessionId);
+		expect(r?.status, r?.error).toEqual("succeeded");
+		expect(saved).toContain("scheduled-probe");
+		await expect.poll(catalog).toEqual([a.sessionId]);
+		await expect(timeline).toContainText("manual-probe");
+	});

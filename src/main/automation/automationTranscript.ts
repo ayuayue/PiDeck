@@ -160,6 +160,7 @@ export class AutomationTranscriptReader {
 		private readonly rootDir: string,
 		private readonly get: (id: string) => Pick<import("../sessions/SessionCatalog").SessionCatalogEntry, "id" | "projectId" | "automationRun"> | undefined,
 		private readonly runs?: () => readonly import("../../shared/types").AutomationRun[],
+		private readonly executionAddress?: (sessionId: string, runId: string) => string,
 	) {}
 	private matchingRuns(sessionId: string, runId?: string) {
 		const entry = this.get(sessionId);
@@ -184,8 +185,9 @@ export class AutomationTranscriptReader {
 		const [run] = matches;
 		const page = await readRunSlice(this.rootDir, sessionId, run, before, pageSize, () => {
 			if (run.status !== "running" || this.get(sessionId)?.automationRun?.id !== runId) return;
-			const live = runtime.getRuntimeMessages(sessionId);
-			if (live && live.target.sessionId === sessionId && live.target.agentId === run.agentId && live.target.runtimeGeneration === run.runtimeGeneration) return live.value;
+			const address = this.executionAddress?.(sessionId, runId) ?? sessionId;
+			const live = runtime.getRuntimeMessages(address);
+			if (live && live.target.sessionId === address && live.target.agentId === run.agentId && live.target.runtimeGeneration === run.runtimeGeneration) return live.value;
 		});
 		const retained = this.matchingRuns(sessionId, runId);
 		if (retained?.length !== 1 || retained[0].queuedAt !== run.queuedAt || retained[0].taskId !== run.taskId || retained[0].projectId !== run.projectId) return unavailable;
