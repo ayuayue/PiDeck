@@ -186,3 +186,35 @@ test("ACP history keeps explicit output and errors ahead of text fallback", () =
 	assert.equal(row.parts[0].state, "output-error");
 	assert.equal(row.parts[0].output, "failed");
 });
+
+function archivedEdit() {
+	const id = "call:diff:src/b.ts";
+	return message({ id, role: "tool", text: "edit", meta: { toolName: "edit", toolCallId: id, status: "completed", ptcNested: true, args: { filePath: "src/b.ts", oldText: "old", newText: "new" } } });
+}
+for (const isStreaming of [false, true])
+	test("archived ACP diff keeps the answer visible and the page addressable: " + isStreaming, () => {
+		const { materializedTimelinePage } = loadTsCommonJs("src/main/sessions/materializedTimelinePage.ts");
+		const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+		const { collectSessionFileChanges } = loadTsCommonJs("src/shared/fileChanges.ts");
+		const edit = archivedEdit();
+		const rows = [message({ id: "old", role: "user" }), message({ id: "old-answer", stopReason: "stop" }), message({ id: "q", role: "user" }), message({ id: "visible", role: "tool", text: "edit", meta: { toolCallId: "call", toolName: "edit" } }), message({ id: "a", text: "answer" }), edit];
+		const page = materializedTimelinePage(rows, undefined, 1);
+		const ui = chatMessagesToUiMessages(page.messages);
+		assert.equal(page.nextBefore, 2);
+		assert.equal(ui.length, page.total - page.nextBefore);
+		const turn = groupTimelineEntries(ui, { isStreaming })[1].turn;
+		assert.equal(turn.toolCount, 1);
+		if (isStreaming) assert.ok(turn.liveTextId);
+		else assert.equal(turn.finalText, "answer");
+		assert.equal(turn.messageIds.at(-1), edit.id);
+		assert.equal(ui.at(-1).metadata.entryId, edit.id);
+		assert.equal(collectSessionFileChanges(page.messages)[0].path, "src/b.ts");
+	});
+test("archived ACP diff detection preserves DSH subcalls and ordinary edits", () => {
+	const edit = archivedEdit();
+	const rows = chatMessagesToUiMessages([
+		{ ...edit, id: "dsh:ptc:" + edit.id, meta: { ...edit.meta, ptcParentCallId: "outer" } },
+		{ ...edit, meta: { ...edit.meta, ptcNested: false } },
+	]);
+	for (const row of rows) assert.equal(row.parts[0].toolCallId, edit.id);
+});
