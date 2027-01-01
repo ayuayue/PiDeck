@@ -1,3 +1,4 @@
+import { forkAnchor, latestForkTextMatch } from "./forkAnchor";
 import type { ChatMessage, ImageContent, SessionRuntimeTarget } from "../../../shared/types";
 import { t } from "../i18n";
 import type { NoticeKind } from "./notice";
@@ -25,27 +26,9 @@ export interface AssistantTurnForkDeps {
 
 /** 解析 user 消息在会话文件里的 entryId（撤销/重发用）：meta.entryId → -history- 后缀 → get_fork_messages 文本倒序回退。 */
 export async function resolveUserForkAnchorId(message: ChatMessage, target: SessionRuntimeTarget, getForkMessages: (target: SessionRuntimeTarget) => Promise<Array<{ entryId: string; text: string }>>): Promise<string | undefined> {
-	const metaEntryId = message.meta?.entryId;
-	if (typeof metaEntryId === "string" && metaEntryId) return metaEntryId;
-
-	const dshMatch = /^dsh:(\d+)$/.exec(message.id);
-	if (dshMatch) return `seq:${dshMatch[1]}`;
-
-	const marker = "-history-";
-	const historyIndex = message.id.lastIndexOf(marker);
-	if (historyIndex >= 0) {
-		const fromId = message.id.slice(historyIndex + marker.length).trim();
-		if (fromId && fromId !== String(message.meta?._piDeckMsgSeq ?? "") && !/^\d+$/.test(fromId)) return fromId;
-	}
-
-	const items = await getForkMessages(target);
-	const targetText = message.text.trim();
-	if (!targetText || !Array.isArray(items)) return undefined;
-	for (let i = items.length - 1; i >= 0; i -= 1) {
-		const item = items[i];
-		if (item?.entryId && item.text?.trim() === targetText) return item.entryId;
-	}
-	return undefined;
+	const direct = forkAnchor(message.id, message.meta);
+	if (direct) return direct;
+	return latestForkTextMatch(message.text, await getForkMessages(target));
 }
 
 /** 执行「从这条 AI 回复之后独立分叉」。失败清 overlay 且不切换会话。 */

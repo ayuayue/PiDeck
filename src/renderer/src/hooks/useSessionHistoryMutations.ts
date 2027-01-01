@@ -1,3 +1,4 @@
+import { forkAnchor, latestForkTextMatch } from "../utils/forkAnchor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSetAtom } from "jotai";
 import type { ChatMessage, ImageContent, SessionRuntimeTarget } from "../../../shared/types";
@@ -181,31 +182,14 @@ export function useSessionHistoryMutations(deps: SessionHistoryMutationsDeps) {
 	 * 渲染层 agentId→sessionId 映射尚未落库」的竞态导致回退匹配拿不到 target。
 	 */
 	const resolveForkEntryId = useCallback(async (message: ChatMessage, target?: SessionRuntimeTarget): Promise<string | undefined> => {
-		if (typeof message.meta?.entryId === "string" && message.meta.entryId) {
-			return message.meta.entryId;
-		}
-		const marker = "-history-";
-		const historyIndex = message.id.lastIndexOf(marker);
-		if (historyIndex >= 0) {
-			const fromId = message.id.slice(historyIndex + marker.length).trim();
-			if (fromId && fromId !== String(message.meta?._piDeckMsgSeq ?? "") && !/^\d+$/.test(fromId)) {
-				return fromId;
-			}
-		}
-		// DSH：直接按消息 id 解析 seq 锚点（乐观上屏的 randomUUID id 不命中，走下方文本回退）。
-		const dshMatch = /^dsh:(\d+)$/.exec(message.id);
-		if (dshMatch) return `seq:${dshMatch[1]}`;
+		const direct = forkAnchor(message.id, message.meta);
+		if (direct) return direct;
 		if (!target) return undefined;
 		try {
 			const wrapped = requireSessionCommand(await api.sessions.getRuntimeForkMessages(target));
 			// IPC 形状是 SessionTargetedValue<Array>；兼容误拆一层的数组。
 			const forkMessages = Array.isArray(wrapped) ? wrapped : wrapped.value;
-			const targetText = message.text.trim();
-			if (!targetText || !Array.isArray(forkMessages)) return undefined;
-			for (let i = forkMessages.length - 1; i >= 0; i -= 1) {
-				const item = forkMessages[i];
-				if (item?.entryId && item.text?.trim() === targetText) return item.entryId;
-			}
+			return latestForkTextMatch(message.text, forkMessages);
 		} catch {
 			// 交给上层 toast
 		}
