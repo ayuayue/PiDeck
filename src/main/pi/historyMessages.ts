@@ -57,7 +57,7 @@ export function reserveAmbiguousStart(rows: ChatMessage[], timestamp: number, ex
 	return candidates;
 }
 
-function reserveSlot(group: Set<ChatMessage>, early: EarlyStart, entry?: string) {
+function reserveSlot(group: Iterable<ChatMessage>, early: EarlyStart, entry?: string) {
 	for (const row of group) {
 		if (dequeueOrder.has(row)) continue;
 		dequeueOrder.set(row, early.order);
@@ -98,7 +98,11 @@ function releaseCandidate(row: ChatMessage, early: EarlyStart) {
 
 export function bufferPromptStart(row: ChatMessage, timestamp: number) {
 	if (promptHistory.get(row) !== "pending" || acknowledged.has(row) || earlyStarts.has(row)) return false;
-	earlyStarts.set(row, { order: ++nextDequeue, start: timestamp });
+	// Reserve the event immediately so an intervening disk reload can consume it.
+	// Only the receipt can identify the sender; until then keep the disk ID.
+	const early = { order: ++nextDequeue, start: timestamp };
+	earlyStarts.set(row, early);
+	reserveSlot([row], early);
 	return true;
 }
 
@@ -273,7 +277,7 @@ function deliveredEntries(observed: ChatMessage[], source: ChatMessage[], bound:
 	const alternatives = new Map<string, ChatMessage[]>();
 	const used = new Set<string>();
 	for (const row of observed) {
-		const time = row.meta?.persistedTimestamp ?? startTimes.get(row);
+		const time = row.meta?.persistedTimestamp ?? earlyStarts.get(row)?.end ?? startTimes.get(row);
 		if (typeof time !== "number" || !Number.isFinite(time) || persistedEntryId(row) || promptHistory.get(row) === "excluded") continue;
 		const fingerprint = expandedDeliveries.get(row) ?? stoppedMessageFingerprint(row);
 		const start = startTimes.get(row);
@@ -368,7 +372,7 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 	if (delivered.size) {
 		const byEntry = new Map<string, string | undefined>();
 		for (const [row, entry] of delivered) {
-			const anonymous = ambiguousPromptRows.has(row);
+			const anonymous = ambiguousPromptRows.has(row) || (earlyStarts.has(row) && !acknowledged.has(row));
 			if (anonymous) slotEntries.set(row, entry);
 			byEntry.set(entry, anonymous ? undefined : row.id);
 		}

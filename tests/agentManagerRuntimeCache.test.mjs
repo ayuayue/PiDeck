@@ -1644,36 +1644,47 @@ test("isolated automation keeps the full execution while anonymous chat stays bo
 	}
 });
 
+// One fixture drives both paths. The tests differ in what the receipt can prove.
+async function withExpandedEvent(commands, check) {
+	const { manager, directory, sessionPath } = await createHarness(),
+		id = "agent-1",
+		text = '<skill name="demo" location="sample/SKILL.md">\nReferences are relative to sample.\n\nExample\n</skill>\n\nargs';
+	const gates = commands.map(() => Promise.withResolvers());
+	try {
+		const runtime = manager.agents.get(id);
+		runtime.process.isRunning = () => true;
+		await manager.loadMessages(id, true);
+		let calls = 0,
+			visible = [];
+		manager.onOutput((channel, payload) => {
+			if (channel === "agents:message" && payload.messages) visible = [...visible.slice(0, payload.upsertFrom ?? 0), ...structuredClone(payload.messages)];
+		});
+		runtime.process.client.request = async (req) => (req.type === "prompt" && calls < gates.length ? gates[calls++].promise : { success: true, data: { disposition: "queued" } });
+		const send = (i) => manager.sendPrompt({ agentId: id, requestId: "req" + i, message: commands[i], streamingBehavior: "steer" });
+		const pending = commands.map((_, i) => send(i));
+		for (let i = 0; i < 400 && calls < gates.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+		assert.equal(calls, gates.length);
+		const matching = (rows) => Array.from(rows).filter((r) => r.role === "user" && !r.text.endsWith(" text"));
+		const current = () => matching(manager.messages.get(id));
+
+		const entry = JSON.parse(entryLine("delivery", "e12", "user", text));
+		entry.message.timestamp = Date.now();
+		manager.handlePiEvent(id, { type: "message_start", message: entry.message });
+		await writeFile(sessionPath, JSON.stringify(entry) + "\n", { flag: "a" });
+		manager.handlePiEvent(id, { type: "message_end", message: entry.message });
+		await check({ manager, id, text, current, visible: () => matching(visible), gates, pending });
+	} finally {
+		for (const gate of gates) gate.resolve({ success: false, error: "cleanup" });
+		await rm(directory, { recursive: true, force: true });
+	}
+}
+const padded = "/skill:demo  args  ";
 for (const rejected of [0, 1])
 	for (const acceptFirst of [true, false])
 		for (const early of [false, true])
 			test("expanded skill across opposite receipts: " + rejected + "/" + acceptFirst + "/" + early, async () => {
-				const { manager, directory, sessionPath } = await createHarness(),
-					id = "agent-1",
-					text = '<skill name="demo" location="sample/SKILL.md">\nReferences are relative to sample.\n\nExample\n</skill>\n\nargs';
-				const gates = [Promise.withResolvers(), Promise.withResolvers()];
-				try {
-					const runtime = manager.agents.get(id);
-					runtime.process.isRunning = () => true;
-					await manager.loadMessages(id, true);
-					let calls = 0,
-						visible = [];
-					manager.onOutput((channel, payload) => {
-						if (channel === "agents:message" && payload.messages) visible = [...visible.slice(0, payload.upsertFrom ?? 0), ...structuredClone(payload.messages)];
-					});
-					runtime.process.client.request = async (req) => (req.type === "prompt" && calls < 2 ? gates[calls++].promise : { success: true, data: { disposition: "queued" } });
-					const send = (i) => manager.sendPrompt({ agentId: id, requestId: "req" + i, message: i === 0 ? "/skill:demo  args  " : "/skill:demo args", streamingBehavior: "steer" });
-					const pending = [send(0), send(1)];
-					for (let i = 0; i < 400 && calls < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
-					assert.equal(calls, 2);
-					const matching = (rows) => Array.from(rows).filter((r) => r.role === "user" && !r.text.endsWith(" text"));
-					const current = () => matching(manager.messages.get(id));
+				await withExpandedEvent([padded, "/skill:demo args"], async ({ manager, id, current, visible, gates, pending }) => {
 					const names = () => current().map((row) => [row.id, row.meta?.entryId]);
-					const entry = JSON.parse(entryLine("delivery", "e12", "user", text));
-					entry.message.timestamp = Date.now();
-					manager.handlePiEvent(id, { type: "message_start", message: entry.message });
-					await writeFile(sessionPath, JSON.stringify(entry) + "\n", { flag: "a" });
-					manager.handlePiEvent(id, { type: "message_end", message: entry.message });
 					if (early) await manager.loadMessages(id, true);
 
 					if (early) assert.equal(names().length, 2);
@@ -1683,7 +1694,7 @@ for (const rejected of [0, 1])
 					}
 					if (manager.messageEmit.dirtyFromByAgent.has(id)) manager.messageEmit.flush(id);
 					assert.equal(names().length, 1);
-					assert.equal(matching(visible).length, 1);
+					assert.equal(visible().length, 1);
 					for (const force of [true, false]) {
 						await manager.loadMessages(id, force);
 						const rows = names();
@@ -1692,8 +1703,28 @@ for (const rejected of [0, 1])
 						assert.notEqual(rows[0][0], "req" + rejected);
 						if (!early) assert.equal(rows[0][0], "req" + (1 - rejected));
 					}
-				} finally {
-					for (const gate of gates) gate.resolve({ success: false, error: "cleanup" });
-					await rm(directory, { recursive: true, force: true });
-				}
+				});
 			});
+for (const disposition of ["queued", "started", "handled", "reject"]) {
+	test("one expanded skill reloads before receipt: " + disposition, async () => {
+		await withExpandedEvent([padded], async ({ manager, id, text, current, visible, gates, pending }) => {
+			await manager.loadMessages(id, true);
+			const verify = () => {
+				const rows = current();
+				assert.equal(rows.length, 1);
+				assert.equal(rows[0].meta?.entryId, "delivery");
+				assert.notEqual(rows[0].id, "req0");
+				assert.equal(rows[0].text, text);
+				assert.equal(visible().length, 1);
+			};
+			verify();
+			gates[0].resolve(disposition === "reject" ? { success: false, error: "no" } : { success: true, data: { disposition } });
+			assert.equal((await pending[0]).accepted, disposition !== "reject");
+			verify();
+			for (const force of [true, false, true]) {
+				await manager.loadMessages(id, force);
+				verify();
+			}
+		});
+	});
+}
