@@ -134,3 +134,26 @@ test("内联 SVG 不加载外部图像，不引用宿主节点，也不让样式
 	assert.match(html, /<circle[^>]+stroke="blue"/);
 	assert.match(html, /<circle[^>]+stroke-width="3"/);
 });
+
+test("SVG copy budget counts each node in a reused group and resets per drawing", () => {
+	const group = '<g id="pair"><circle/><rect/></g>';
+	const svg = "<svg><defs>" + group + "</defs>" + '<use href="#pair"/>'.repeat(1366) + '<path d="M0 0"/></svg>';
+	const html = render(svg + "\n\n" + drawing);
+	assert.equal((html.match(/<use\b/g) ?? []).length, 1365 + 2);
+	assert.match(html, /M0 0/);
+});
+test("SVG copy budget follows nested references including forward symbol references", () => {
+	const html = render('<svg><use href="#outer"/><defs><symbol id="outer"><use href="#dot"/></symbol><circle id="dot"/></defs></svg>');
+	assert.equal((html.match(/<use\b/g) ?? []).length, 2);
+});
+test("SVG copy budget drops circular reuse and keeps unrelated shapes", () => {
+	const html = render('<svg><g id="ring"><use href="#ring"/></g><rect width="5"/></svg>');
+	assert.doesNotMatch(html, /<use\b/);
+	assert.match(html, /<rect/);
+});
+
+test("SVG copy budget charges nested targets on each reuse", () => {
+	const html = render('<svg><defs><symbol id="pair"><use href="#dot"/></symbol><circle id="dot"/></defs>' + '<use href="#pair"/>'.repeat(1366) + "</svg>");
+	// One copy of the dot in the definition, then three nodes per instance.
+	assert.equal((html.match(/<use\b/g) ?? []).length, 1366);
+});

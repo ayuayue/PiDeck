@@ -132,9 +132,29 @@ function presentationProps(text: string) {
 	return props;
 }
 
+// Charge each copy, including nested uses and repeated siblings, before the
+// browser instantiates it. Failed walks also spend budget. Depth bounds cycles.
+function limitDrawingCopies(copies: Map<HastNode, HastNode>) {
+	let remaining = 4096;
+	function fits(node: HastNode, depth: number): boolean {
+		if (remaining <= 0 || depth > 64) return false;
+		remaining--;
+		const target = copies.get(node);
+		if (target) return fits(target, depth + 1);
+		return !node.children || node.children.every((child) => fits(child, depth + 1));
+	}
+	for (const [use, target] of copies) {
+		if (fits(target, 1)) continue;
+		use.tagName = "g";
+		use.properties = {};
+		copies.delete(use);
+	}
+}
+
 function prepareDrawing(svg: HastNode) {
+	const copies = new Map<HastNode, HastNode>();
 	const nodes: HastNode[] = [];
-	const ids = new Map<string, { key: string; tag: string }>();
+	const ids = new Map<string, { key: string; tag: string; node: HastNode }>();
 	const classes = new Map<string, Record<string, string>>();
 	const prefix = "drawing-" + crypto.getRandomValues(new Uint32Array(2)).join("-") + "-";
 	function collect(node: HastNode) {
@@ -156,7 +176,7 @@ function prepareDrawing(svg: HastNode) {
 		nodes.push(node);
 		if (typeof props.id === "string") {
 			const key = prefix + nodes.length;
-			if (!ids.has(props.id)) ids.set(props.id, { key: "#" + defaultSchema.clobberPrefix + key, tag: node.tagName });
+			if (!ids.has(props.id)) ids.set(props.id, { key: "#" + defaultSchema.clobberPrefix + key, tag: node.tagName, node });
 			props.id = key;
 		}
 		for (const child of node.children ?? []) collect(child);
@@ -179,6 +199,7 @@ function prepareDrawing(svg: HastNode) {
 				continue;
 			}
 			props.href = target.key;
+			copies.set(node, target.node);
 		}
 		for (const name of ["fill", "stroke", "clipPath", "stopColor"]) {
 			const value = props[name];
@@ -189,6 +210,7 @@ function prepareDrawing(svg: HastNode) {
 			else if (!/^(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?)\([\d.,%+\s/-]+\))$/i.test(value.trim())) delete props[name];
 		}
 	}
+	limitDrawingCopies(copies);
 }
 
 /** 递归摘除危险元素子树；返回被摘掉的个数（纯函数，测试可直接断言）。 */
