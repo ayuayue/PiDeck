@@ -25,6 +25,7 @@ export function projectWebTimelineRows(entries: readonly TimelineEntry[], option
 	const used = new Set<string>();
 	if (options.empty) rows.push({ id: "web:empty", kind: "empty", estimatedHeight: 320 });
 	for (const entry of entries) {
+		if (entry.kind === "turn" && entry.turn.addressOnly) continue;
 		const key = entry.kind === "user" ? historyKey(entry.id, entry.message?.metadata) : (entry.turn.historyKey ?? historyKey(entry.id, undefined));
 		let id = "web:entry:" + key;
 		if (used.has(id)) id = "web:duplicate:" + rows.length;
@@ -40,6 +41,7 @@ export function projectWebTimelineRows(entries: readonly TimelineEntry[], option
 			for (const alias of entry.turn.entryAliases ?? []) register(alias, id);
 		}
 	}
+	if (rows.length === 1 && !options.hasEarlier && !options.busyTail) rows.push({ id: "web:empty", kind: "empty", estimatedHeight: 320 });
 	rows.push({ id: WEB_TIMELINE_TAIL_ROW, kind: "tail", estimatedHeight: options.busyTail ? 84 : 20 });
 	const rowById = new Map(rows.map((row) => [row.id, row]));
 	const roots = rows.map((row, order): TimelineRowSlot => ({ id: row.id, parentId: null, order, kind: "header" }));

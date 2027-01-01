@@ -25,6 +25,8 @@ export type TurnSegment = { kind: "thinking"; id: string; texts: string[]; runni
 
 /** 一轮助手回合：用户消息之后的连续 assistant 消息聚合（对齐桌面 run 语义）。 */
 export interface AssistantTurn {
+	/** 仅含旧档案隐藏记录，占用原消息位置但不绘制回复。 */
+	addressOnly?: boolean;
 	historyKey?: string;
 	/** Pi search returns raw record IDs, including non-leading assistant rows. */
 	entryAliases?: string[];
@@ -95,7 +97,8 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 	let lastUserTimestamp: number | undefined;
 	/** 回合收口。complete：用户消息断开（必完整）或末尾回合且已结束（!isStreaming）。 */
 	const flush = (complete: boolean) => {
-		if (!turnId) return;
+		if (!messageIds.length) return;
+		const id = turnId || messageIds[0];
 		const tail = segments.at(-1);
 		if (complete) {
 			// 回合结束：仅末段是正文时提升为最终回答（对齐桌面 isRunTail 判定）
@@ -111,10 +114,10 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 		const processSegments = complete && tail?.kind === "interim" ? segments.slice(0, -1) : segments;
 		entries.push({
 			kind: "turn",
-			id: turnId,
+			id,
 			turn: {
-				id: turnId,
-				historyKey: turnKey,
+				id,
+				...(turnId ? { historyKey: turnKey } : { addressOnly: true }),
 				...(entryAliases.length ? { entryAliases } : {}),
 				messageIds,
 				segments: processSegments,
@@ -147,13 +150,15 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 			entries.push({ kind: "user", id: message.id, message });
 			continue;
 		}
+		messageIds.push(message.id);
+		const stored = storedEntryId(message.metadata);
+		if (stored && stored !== message.id) entryAliases.push(stored);
+		// 隐藏文件记录保留定位别名，不能决定可见回复的折叠键或起止时间。
+		if (!message.parts.length && (message.metadata as { ptcNested?: boolean } | undefined)?.ptcNested === true) continue;
 		if (!turnId) {
 			turnId = message.id;
 			turnKey = historyKey(message.id, message.metadata);
 		}
-		messageIds.push(message.id);
-		const stored = storedEntryId(message.metadata);
-		if (stored && stored !== message.id) entryAliases.push(stored);
 		const ordinal = usedPartPrefixes.get(message.id) ?? 0;
 		usedPartPrefixes.set(message.id, ordinal + 1);
 		const prefix = ordinal ? message.id + ":duplicate:" + ordinal : message.id;
@@ -238,19 +243,19 @@ export function turnPrefixBoundary(messages: UIMessage[], isStreaming: boolean):
 }
 
 /**
- * 从全量 entries 裁出恰好覆盖 messages[0..boundary) 的前缀条目：自后向前按每条
- * entry 覆盖的消息数（user=1、turn=messageIds.length）回退。边界不落在 entry 交界
+ * 从全量 entries 裁出恰好覆盖 messages[0..boundary) 的前缀条目：从首条开始按每条
+ * entry 覆盖的消息数（user=1、turn=messageIds.length）累计。边界不落在 entry 交界
  * 上（不应发生——boundary 一定是回合边界）返回 null，调用方放弃本次缓存。
  */
 export function sliceEntriesToBoundary(entries: TimelineEntry[], boundary: number): TimelineEntry[] | null {
 	if (boundary <= 0) return null;
 	let need = boundary;
-	let cut = entries.length;
-	while (need > 0 && cut > 0) {
-		const entry = entries[cut - 1];
+	let cut = 0;
+	while (need > 0 && cut < entries.length) {
+		const entry = entries[cut];
 		if (!entry) return null;
 		need -= entry.kind === "user" ? 1 : entry.turn.messageIds.length;
-		cut -= 1;
+		cut += 1;
 	}
 	if (need !== 0) return null;
 	return entries.slice(0, cut);

@@ -322,3 +322,67 @@ test("Web process heading follows the active tool then failure without changing 
 	assert.equal(webToolActivity({ type: "dynamic-tool", toolName: "read", state: "output-error", aborted: true }).status, "aborted");
 	assert.equal(webToolActivity({ type: "tool-read", state: "input-available", errorText: "failed" }).status, "error");
 });
+
+function legacyDiffSlot(id = "t:diff:b", timestamp = 500) {
+	return { role: "assistant", id, metadata: { entryId: id, ptcNested: true, toolName: "edit", toolCallId: id, timestamp }, parts: [] };
+}
+test("legacy diff slot alone consumes history without a timestamp row", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const slot = legacyDiffSlot(),
+		entries = groupTimelineEntries([slot]);
+	assert.equal(sliceEntriesToBoundary(entries, 1).length, 1);
+	for (const hasEarlier of [true, false]) {
+		const projection = projectWebTimelineRows(entries, { hasEarlier, empty: false, busyTail: false });
+		assert.equal(projection.rowByMessage.has(slot.id), false);
+		assert.deepEqual(
+			Array.from(visibleRows(projection), (r) => r.kind),
+			hasEarlier ? ["leading", "tail"] : ["leading", "empty", "tail"],
+		);
+	}
+});
+test("legacy diff slot cannot lend its timestamp or identity to a visible answer", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const answer = { ...assistant("answer", [text("yes")]), metadata: { entryId: "stable", timestamp: 200 } };
+	const entries = groupTimelineEntries([legacyDiffSlot("one", 100), answer, legacyDiffSlot("two", 500)]);
+	const turn = entries[0].turn;
+	assert.equal(turn.id, "answer");
+	assert.equal(turn.startedAt, 200);
+	assert.equal(turn.endedAt, 200);
+	assert.equal(turn.finalText, "yes");
+	const projection = projectWebTimelineRows(entries, { hasEarlier: false, empty: false, busyTail: false });
+	for (const id of ["one", "two", "answer", "stable"]) assert.equal(projection.rowByMessage.get(id), "web:entry:e:stable");
+});
+test("legacy diff slot cannot redirect jumps into the next turn or hide real placeholders", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const rows = [legacyDiffSlot(), user("q", "hello"), assistant("pending", [])];
+	const entries = groupTimelineEntries(rows, { isStreaming: true });
+	assert.equal(sliceEntriesToBoundary(entries, turnPrefixBoundary(rows, true)).length, 1);
+	const projection = projectWebTimelineRows(entries, { hasEarlier: false, empty: false, busyTail: true });
+	assert.equal(projection.rowByMessage.has(rows[0].id), false);
+	assert.ok(projection.rowByMessage.has("pending"));
+	assert.ok(projection.rowByMessage.has("q"));
+});
+
+test("asymmetric live suffixes reuse precisely the completed Web turns", () => {
+	for (const [previous, current] of [
+		[1, 2],
+		[2, 1],
+		[1, 3],
+		[3, 1],
+	]) {
+		const frame = [];
+		for (let i = 0; i < previous + 1; i++) {
+			frame.push(user("u" + i, "question"));
+			for (let j = 0; j < (i === previous ? current : 1); j++) frame.push(assistant("a" + i + "-" + j, [text("body" + j)]));
+		}
+		const boundary = turnPrefixBoundary(frame, true);
+		const prefix = sliceEntriesToBoundary(groupTimelineEntries(frame, { isStreaming: true }), boundary);
+		assert.ok(prefix);
+		const next = [...frame.slice(0, -1), assistant("updated", [text("fresh")])];
+		const hit = validTurnPrefix({ messages: frame.slice(0, boundary), entries: prefix, consumed: boundary }, next);
+		const combined = [...hit.entries, ...groupTimelineEntries(next.slice(hit.consumed), { isStreaming: true })];
+		assert.deepEqual(combined, [...groupTimelineEntries(next, { isStreaming: true })]);
+	}
+	const one = groupTimelineEntries([assistant("a", [text("x")]), assistant("b", [text("y")])]);
+	assert.equal(sliceEntriesToBoundary(one, 1), null);
+});
