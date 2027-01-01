@@ -95,6 +95,7 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 	let turnModel: AssistantTurn["model"];
 	/** 最近一条用户消息的墙钟时间：下一个回合的起点。 */
 	let lastUserTimestamp: number | undefined;
+	let stopped = false;
 	/** 回合收口。complete：用户消息断开（必完整）或末尾回合且已结束（!isStreaming）。 */
 	const flush = (complete: boolean) => {
 		if (!messageIds.length) return;
@@ -131,6 +132,7 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 				...(turnModel ? { model: turnModel } : {}),
 			},
 		});
+		stopped = false;
 		messageIds = [];
 		entryAliases = [];
 		segments = [];
@@ -150,11 +152,20 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 			entries.push({ kind: "user", id: message.id, message });
 			continue;
 		}
+		// 与桌面一致：历史已明确收尾时，下一段输出不必等新提问落盘才分轮。
+		// 空占位（含旧 ACP 隐藏文件）只保留定位，不能消耗这个边界。
+		const meta = message.metadata as { ptcNested?: boolean; stopReason?: string } | undefined;
+		if (stopped && message.parts.length) {
+			flush(true);
+			usedPartPrefixes.clear();
+			lastUserTimestamp = undefined;
+		}
 		messageIds.push(message.id);
 		const stored = storedEntryId(message.metadata);
 		if (stored && stored !== message.id) entryAliases.push(stored);
 		// 隐藏文件记录保留定位别名，不能决定可见回复的折叠键或起止时间。
-		if (!message.parts.length && (message.metadata as { ptcNested?: boolean } | undefined)?.ptcNested === true) continue;
+		if (!message.parts.length && meta?.ptcNested === true) continue;
+		if (meta?.stopReason === "stop") stopped = true;
 		if (!turnId) {
 			turnId = message.id;
 			turnKey = historyKey(message.id, message.metadata);

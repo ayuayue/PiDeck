@@ -218,3 +218,40 @@ test("archived ACP diff detection preserves DSH subcalls and ordinary edits", ()
 	]);
 	for (const row of rows) assert.equal(row.parts[0].toolCallId, edit.id);
 });
+
+for (const reason of ["stop", "toolUse", undefined])
+	test("Web answer boundary before the next user arrives: " + reason, () => {
+		const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+		const { withExternalReply, webKey } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+		const disk = chatMessagesToUiMessages([message({ role: "user", id: "q", text: "question" }), message({ id: "old", text: "previous", stopReason: reason, timestamp: 10, meta: { entryId: "first" } }), archivedEdit()]);
+		const live = { id: "stream", role: "assistant", parts: [{ type: "text", text: "next" }], metadata: { timestamp: 30 } };
+		for (const isStreaming of [true, false]) {
+			const grouped = groupTimelineEntries(withExternalReply(disk, live, { key: webKey(disk.at(-1)) }), { isStreaming });
+			assert.equal(grouped.length, reason === "stop" ? 3 : 2);
+			if (reason === "stop") {
+				assert.equal(grouped[1].turn.finalText, "previous");
+				assert.equal(grouped.at(-1).turn.startedAt, 30);
+				assert.equal(grouped[1].turn.messageIds.at(-1), archivedEdit().id);
+			} else assert.equal(grouped[1].turn.segments[0].text, "previous");
+			if (isStreaming) assert.ok(grouped.at(-1).turn.liveTextId);
+			else assert.equal(grouped.at(-1).turn.finalText, "next");
+		}
+	});
+test("Web answer boundary separates consecutive persisted Pi turns with no visible prompt", () => {
+	const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+	const { AgentMessageProjector } = loadTsCommonJs("src/main/pi/AgentMessageProjector.ts");
+	const projector = new AgentMessageProjector({ translate: (key) => key, isAskAborted: () => false });
+	const rows = projector.convert(
+		"agent",
+		[1, 2].map((timestamp) => ({ role: "assistant", timestamp, content: [{ type: "text", text: "same" }], stopReason: "stop" })),
+		["a", "b"],
+	);
+	const turns = groupTimelineEntries(chatMessagesToUiMessages(rows));
+	assert.deepEqual(
+		Array.from(turns, (r) => [r.turn.historyKey, r.turn.finalText]),
+		[
+			["e:a", "same"],
+			["e:b", "same"],
+		],
+	);
+});

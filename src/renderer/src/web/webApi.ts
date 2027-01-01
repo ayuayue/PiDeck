@@ -274,6 +274,7 @@ function historyMessageMetadata(message: ChatMessage): Record<string, unknown> {
 	return {
 		...(message.meta ?? {}),
 		timestamp: message.timestamp,
+		...(message.role === "assistant" && message.stopReason ? { stopReason: message.stopReason } : {}),
 		...(message.model ? { model: message.model } : {}),
 	};
 }
