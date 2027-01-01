@@ -36,13 +36,21 @@ function readImageGenRenderFields(value: unknown): {
 	return { status, prompt, size, errorDetail };
 }
 
-function isOrderRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** 正文相同不代表是同一条时间线记录。翻页、补索引和工具结束均可只改变元数据。 */
 function sameTimelineMeta(a: ChatMessage["meta"], b: ChatMessage["meta"]): boolean {
 	if (a === b) return true;
+	// A patch can replace only a secondary file without changing the tool's title or status.
+	if (a?.additionalFileEdits !== undefined || b?.additionalFileEdits !== undefined) {
+		const leftEdits = a?.additionalFileEdits,
+			rightEdits = b?.additionalFileEdits;
+		if (!Array.isArray(leftEdits) || !Array.isArray(rightEdits) || leftEdits.length !== rightEdits.length) return false;
+		const sameEdit = (x: unknown, y: unknown) => x === y || (isRecord(x) && isRecord(y) && x.filePath === y.filePath && x.oldText === y.oldText && x.newText === y.newText);
+		if (!sameEdit(a?.args, b?.args) || !leftEdits.every((edit, i) => sameEdit(edit, rightEdits[i]))) return false;
+	}
 	if (
 		a?.entryId !== b?.entryId ||
 		a?.historyReplyId !== b?.historyReplyId ||
@@ -62,7 +70,7 @@ function sameTimelineMeta(a: ChatMessage["meta"], b: ChatMessage["meta"]): boole
 	const left = a?.historyOrder;
 	const right = b?.historyOrder;
 	if (left === right) return true;
-	if (!isOrderRecord(left) || !isOrderRecord(right)) return false;
+	if (!isRecord(left) || !isRecord(right)) return false;
 	return left.source === right.source && left.group === right.group && left.toolsBefore === right.toolsBefore && left.hasTools === right.hasTools;
 }
 

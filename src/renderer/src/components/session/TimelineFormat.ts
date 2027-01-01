@@ -55,7 +55,7 @@ export type TurnFileDiffLine = {
  * 不会被后续消息清掉。
  *
  * 额外合并 `hiddenFileMessages`：DSH PTC 模式下文件修改是 run_code 内部的子调用、
- * ACP 多文件补丁的其余文件，被投影成隐藏消息（meta.ptcNested）不进入 items，
+ * 旧版 ACP 档案中多文件补丁的其余文件，被投影成隐藏消息（meta.ptcNested）不进入 items，
  * 但它们是这类会话「改了哪些文件」的唯一数据源——漏了它们 PTC 会话的轮末清单恒为空。
  */
 export function collectRunFileChanges(run: AgentRunItem): Array<{ path: string; count: number; originalContent: string; content: string }> {

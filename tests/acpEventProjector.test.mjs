@@ -588,7 +588,7 @@ test("content diff 归一成 pi/DSH 同形的 meta.args（SDK 与 draft 两种�
 	assert.equal(card.meta.args.newText, "fresh");
 });
 
-test("多文件 diff：第一块进可见卡片，其余落隐藏工具消息且重复 update 不重复追加", () => {
+test("多文件 diff：一个工具对应一张卡，重复更新不重复计数", () => {
 	const update = {
 		sessionUpdate: "tool_call",
 		toolCallId: "tc-multi",
@@ -600,13 +600,30 @@ test("多文件 diff：第一块进可见卡片，其余落隐藏工具消息且
 		],
 	};
 	let state = step(initialAcpProjection(), update);
-	assert.equal(state.messages.length, 2);
+	const { collectSessionFileChanges } = loadTsCommonJs("src/shared/fileChanges.ts");
+	const { sameChatMessageForRender } = loadTsCommonJs("src/renderer/src/components/app/appUtils/renderEquality.ts");
+	const paths = (s) => Array.from(collectSessionFileChanges(s.messages), (f) => [f.path, f.count, f.content]);
+	assert.equal(state.messages.length, 1);
 	assert.equal(state.messages[0].meta.args.filePath, "a.ts");
-	assert.equal(state.messages[1].meta.ptcNested, true, "其余文件走隐藏工具消息（时间线不渲染）");
-	assert.equal(state.messages[1].meta.args.filePath, "b.ts");
-	// 同一 toolCall 的后续状态更新不得重复追加隐藏消息
-	state = step(state, update);
-	assert.equal(state.messages.length, 2);
+	assert.deepEqual(paths(state), [
+		["a.ts", 1, "2"],
+		["b.ts", 1, "new"],
+	]);
+	const repeat = step(state, update);
+	assert.equal(repeat.messages.length, 1);
+	assert.deepEqual(paths(repeat), paths(state));
+	assert.equal(sameChatMessageForRender(state.messages[0], repeat.messages[0]), true);
+	const patch = { sessionUpdate: "tool_call_update", toolCallId: update.toolCallId };
+	const changed = step(repeat, { ...patch, content: [update.content[0], { ...update.content[1], newValue: "changed" }] });
+	assert.equal(sameChatMessageForRender(state.messages[0], changed.messages[0]), false);
+	assert.deepEqual(paths(changed), [
+		["a.ts", 1, "2"],
+		["b.ts", 1, "changed"],
+	]);
+	const raw = step(changed, { ...patch, rawInput: { filePath: "source.ts", oldText: "", newText: "source" } });
+	assert.deepEqual(paths(raw), paths(changed));
+	assert.deepEqual(paths(step(raw, { ...patch, content: [] })), [["source.ts", 1, "source"]]);
+	assert.deepEqual(paths(step(changed, { ...patch, content: [update.content[1]] })), [["b.ts", 1, "new"]]);
 });
 
 test("replayed /compact and following user message stay separate bubbles", () => {

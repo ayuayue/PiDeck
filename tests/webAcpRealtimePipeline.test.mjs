@@ -202,3 +202,53 @@ test("端到端：长会话（>300 条窗口）激活重放不再把历史当实
 	cli.writeFromCli({ jsonrpc: "2.0", id: cli.methodFrames("session/prompt")[0].id, result: { stopReason: "end_turn" } });
 	await sent;
 });
+
+const { groupToolMessages } = loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts");
+const { collectRunFileChanges } = loadTsCommonJs("src/renderer/src/components/session/TimelineFormat.ts");
+const { chatMessagesToUiMessages } = loadTsCommonJs("src/renderer/src/web/webApi.ts");
+for (const cross of [false, true])
+	test("late patch through manager " + cross, async (t) => {
+		const { manager, createAgent, lastProc, seen } = pendingPromptHarness(t);
+		const tab = await createAgent(),
+			cli = lastProc();
+		const begin = async (message) => {
+			seen.promptRpcId = null;
+			const done = manager.sendPrompt({ agentId: tab.id, message });
+			await waitFor(() => seen.promptRpcId !== null, "prompt");
+			return { done };
+		};
+		const end = async (done, stopReason) => {
+			cli.writeFromCli({ jsonrpc: "2.0", id: seen.promptRpcId, result: { stopReason } });
+			await done;
+		};
+		const push = (u) => sessionUpdate(cli.writeFromCli, ACP_SESSION, u);
+		const say = (text) => push({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+		let { done } = await begin("first");
+		push({ sessionUpdate: "tool_call", title: "edit", toolCallId: "tc", status: "in_progress" });
+		await waitFor(() => manager.getMessages(tab.id).some((m) => m.role === "tool"), "tool");
+		if (cross) {
+			await manager.abort(tab.id);
+			await end(done, "cancelled");
+			({ done } = await begin("next"));
+		}
+		say("alpha");
+		push({ sessionUpdate: "tool_call_update", toolCallId: "tc", status: "completed", content: ["a.ts", "b.ts", "c.ts"].map((path) => ({ type: "diff", path, oldText: "x", newText: "y" })) });
+		say("beta");
+		await end(done, "end_turn");
+		const msgs = await manager.readMessagesWithArchive(ACP_SESSION);
+		const files = Array.from(groupToolMessages(msgs))
+			.filter((r) => r.kind === "agent-run")
+			.map((r) => Array.from(collectRunFileChanges(r), (f) => f.path));
+		const texts = Array.from(msgs)
+			.filter((m) => m.role === "assistant")
+			.map((m) => m.text);
+		const tools = Array.from(chatMessagesToUiMessages(msgs)).flatMap((m) =>
+			Array.from(m.parts)
+				.filter((p) => p.toolCallId)
+				.map((p) => p.toolCallId),
+		);
+
+		assert.deepEqual(texts, ["alphabeta"]);
+		assert.deepEqual(files, cross ? [["a.ts", "b.ts", "c.ts"], []] : [["a.ts", "b.ts", "c.ts"]]);
+		assert.deepEqual(tools, ["tc"]);
+	});
