@@ -25,6 +25,10 @@ PiDeck 0.16.1 upgrades the automation workspace and Diff viewer, improves UI con
 - **Sidebar group details** — Restored child counts and nested lists for group sessions, allowed deleting draft agents created in groups, and tightened worktree indentation.
 - **Batch notification bursts** — Coalesced batch action toasts to avoid showing many notifications in a row.
 
+Thanks to **bfzha** and **ayuayue** for contributing to this release.
+
+Special thanks to **橘子🍊** for providing model services.
+
 ## v0.16.0 (2026-12-28)
 
 PiDeck 0.16.0 adds session skill sediment, a full-screen setup guide, file icon themes, a unified multi-tab right sidebar, and configurable idle-session archiving, and fixes remote file overwrites, missing Wayland windows, Linux notifications, and sidebar clipping.
