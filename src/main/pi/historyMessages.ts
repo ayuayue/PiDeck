@@ -1,3 +1,4 @@
+import { entryIdOf as persistedEntryId } from "../../shared/historyIdentity";
 import type { ChatMessage } from "../../shared/types";
 import { stripAnsiCsi as stripAnsi } from "../../shared/ansiText";
 import { ambiguousPromptRows, stoppedMessageFingerprint, type RetainedMessageIdentity } from "./stoppedMessageIdentity";
@@ -216,11 +217,6 @@ export function isTrackedPrompt(row: ChatMessage) {
 
 export function finishPromptHistory(rows: ChatMessage[]) {
 	for (const row of rows) if (promptHistory.get(row) === "pending") promptHistory.set(row, "settled");
-}
-
-function persistedEntryId(message: ChatMessage) {
-	const id = message.meta?.entryId;
-	return typeof id === "string" && id.length > 0 ? id : undefined;
 }
 
 /**

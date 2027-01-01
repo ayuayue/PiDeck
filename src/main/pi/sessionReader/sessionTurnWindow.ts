@@ -1,3 +1,4 @@
+import { forEachTurnStart } from "../../../shared/historyIdentity";
 type RoleEntry = { role?: string };
 
 /** 静态可索引跳表。第 k 层每 2^k 轮连接一次，跨度由层级确定。第 0 个节点是哨兵。 */
@@ -8,17 +9,12 @@ class TurnSkipList {
 
 	constructor(entries: ReadonlyArray<RoleEntry>) {
 		this.length = entries.length;
-		let user = false;
-		for (let i = 0; i < entries.length; i++) {
-			const role = entries[i].role;
-			if (role === "assistant") user = false;
-			if (role !== "user" || user) continue;
-			user = true;
+		forEachTurnStart(entries, (i) => {
 			const rank = this.starts.length;
 			this.starts.push(i);
 			this.next.push([]);
 			for (let level = 0, span = 1; rank % span === 0; level++, span *= 2) this.next[rank - span][level] = rank;
-		}
+		});
 	}
 
 	rankBefore(position: number): number {

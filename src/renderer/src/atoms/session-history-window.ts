@@ -1,3 +1,5 @@
+import { entryIdOf, forEachTurnStart } from "../../../shared/historyIdentity";
+export { entryIdOf } from "../../../shared/historyIdentity";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 
 /**
@@ -7,10 +9,6 @@ import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 export const HISTORY_WINDOW_MESSAGE_LIMIT = 512;
 export const HISTORY_WINDOW_BYTE_BUDGET = 8 * 1024 * 1024;
 type Cursor = Pick<SessionMessagePage, "total" | "nextBefore" | "nextBeforeEntryId" | "nextAfterEntryId" | "indexVersion">;
-export function entryIdOf(message: ChatMessage | undefined): string | undefined {
-	const id = message?.meta?.entryId;
-	return typeof id === "string" && id.length > 0 ? id : undefined;
-}
 const weights = new WeakMap<ChatMessage, number>();
 export function messagePayloadBytes(message: ChatMessage): number {
 	let value = weights.get(message);
@@ -40,15 +38,7 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 	const edge = messages[direction === "older" ? start : end - 1];
 	const byteLimit = reserveOverlap && edge && messagePayloadBytes(edge) <= HISTORY_WINDOW_BYTE_BUDGET / 2 ? HISTORY_WINDOW_BYTE_BUDGET / 2 : HISTORY_WINDOW_BYTE_BUDGET;
 	const turns: number[] = [];
-	// 和 sessionTurnWindow 的 speaker-hold 语义一致：系统等杂项不拆分连续 user，assistant 才结束当前轮。
-	let userTurnOpen = false;
-	for (let i = 0; i < messages.length; i++) {
-		const role = messages[i].role;
-		if (role === "assistant") userTurnOpen = false;
-		if (role !== "user" || userTurnOpen) continue;
-		userTurnOpen = true;
-		turns.push(i);
-	}
+	forEachTurnStart(messages, (i) => turns.push(i));
 	const budget = Math.ceil(turnLimit / divisor);
 	if (turns.length > budget) {
 		const targetTurn = target < 0 ? -1 : turns.findLastIndex((i) => i <= target);

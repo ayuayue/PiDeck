@@ -1,3 +1,4 @@
+import { entryIdOf } from "../../shared/historyIdentity";
 import type { ChatMessage, SessionMessagePage } from "../../shared/types/session";
 import { SessionHistoryReader } from "../pi/SessionHistoryReader";
 import { findTurnPageEnd, findTurnPageStart } from "../pi/sessionReader/sessionTurnWindow";
@@ -6,8 +7,7 @@ export type MaterializedTimelinePageTarget = { beforeEntryId?: string; includeBe
 
 /** Materialized backends without file entry IDs use their stable message IDs. */
 export function timelineEntryId(message: ChatMessage): string {
-	const id = message.meta?.entryId;
-	return typeof id === "string" && id.length > 0 ? id : message.id;
+	return entryIdOf(message) ?? message.id;
 }
 
 export function withTimelineEntryId(message: ChatMessage): ChatMessage {

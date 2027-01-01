@@ -1,9 +1,9 @@
+import { historyKey } from "../../../shared/historyIdentity";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import type { SessionMessageCacheEntry } from "./session-atoms-types";
 
 export function messageEntryKey(message: ChatMessage): string {
-	const entryId = message.meta?.entryId;
-	return typeof entryId === "string" && entryId ? `e:${entryId}` : `m:${message.id}`;
+	return historyKey(message.id, message.meta);
 }
 // A disk page can extend beyond the last live row. Keep both sides of
 // the overlap in one bounded array; never advance host offsets speculatively.
