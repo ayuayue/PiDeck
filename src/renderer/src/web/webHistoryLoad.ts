@@ -11,18 +11,37 @@
  * 覆盖了本地已有缓存，切走再切回就会一直空白。历史在 ACP 里不可删除，所以空结果
  * 永远不是「历史被清空」的权威信号。
  */
+import { historyDifference, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 import type { AgentBackend } from "../../../shared/types";
 import type { UIMessage } from "ai";
 
 export type HistoryMeta = { total: number; nextBefore: number | null; paged?: boolean };
 
+type WebHistoryRow = { id: string; metadata?: unknown };
+export function webKey(row: WebHistoryRow) {
+	return historyKey(row.id, row.metadata);
+}
+// Mutations use the original transport ID. A stale or ambiguous
+// handle cannot safely address a record, even if its text matches.
+export function uniqueMessage(messages: readonly UIMessage[], id: string) {
+	const index = messages.findIndex((m) => m.id === id);
+	if (index < 0 || messages.some((m, i) => i !== index && m.id === id)) return;
+	return messages[index];
+}
+export function prependHistory(older: UIMessage[], current: UIMessage[]) {
+	const fresh = historyDifference(older, current, webKey).messages;
+	return fresh.length ? [...fresh, ...current] : current;
+}
+
 /** 只有主动翻页才保留旧前缀；最新窗口本身也会随回合增长向前移动。 */
 export function reconcileHistoryWindow(previous: UIMessage[], meta: HistoryMeta | undefined, incoming: UIMessage[], page: HistoryMeta, authoritative: boolean) {
-	const latest = { messages: incoming, meta: { total: page.total, nextBefore: page.nextBefore } };
+	const rows = historyDifference(incoming, [], webKey).messages;
+	const latest = { messages: rows, meta: { total: page.total, nextBefore: page.nextBefore } };
 	if (!meta || authoritative) return latest;
 	if (meta.paged && page.nextBefore != null) {
-		const overlap = previous.findIndex((message) => message.id === incoming[0]?.id);
-		if (overlap >= 0) return { messages: [...previous.slice(0, overlap), ...incoming], meta: { ...meta, total: page.total } };
+		const head = rows[0] && webKey(rows[0]);
+		const overlap = previous.findIndex((message) => webKey(message) === head);
+		if (overlap >= 0) return { messages: prependHistory(previous.slice(0, overlap), rows), meta: { ...meta, total: page.total } };
 		if (page.total <= meta.total) return null;
 	}
 	return latest;
@@ -58,15 +77,22 @@ function replyTime(row: UIMessage) {
 
 // An evicted subscription boundary invalidates text-only fallback. Exact IDs
 // still identify a replay, even when the cached frame was the boundary.
-function externalReplyMatch(messages: UIMessage[], live: UIMessage, priorId?: string) {
-	const prior = priorId ? messages.findIndex((m) => m.id === priorId) : -1;
-	const exact = live.id ? messages.findIndex((m) => m.role === "assistant" && m.id === live.id) : -1;
+function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: string | { key: string }) {
+	const matchesBoundary = (m: UIMessage) => (typeof boundary === "string" ? m.id === boundary : webKey(m) === boundary?.key);
+	const prior = boundary ? messages.findIndex(matchesBoundary) : -1;
+	const ambiguousBoundary = prior >= 0 && messages.some((m, i) => i !== prior && matchesBoundary(m));
+	// A live frame may only have a transport ID. Once it carries a stored
+	// entry, a different entry cannot be rescued by text or a tool call.
+	const entry = storedEntryId(live.metadata);
+	const exact = entry ? messages.findIndex((m) => m.role === "assistant" && webKey(m) === webKey(live)) : live.id ? messages.findIndex((m) => m.role === "assistant" && m.id === live.id) : -1;
+	if (entry && exact < 0) return;
+	if (!entry && exact >= 0 && !uniqueMessage(messages, live.id)) return;
 	const text = replyText(live);
 	const tools = replyTools(live);
 	let index = exact;
 	if (index < 0) {
 		const time = replyTime(live);
-		let allowText = !priorId || prior >= 0;
+		let allowText = !boundary || (prior >= 0 && !ambiguousBoundary);
 		let timed = -1;
 		let answered = false;
 		let fallback = -1;
@@ -102,19 +128,19 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, priorId?: st
 	return { index, complete, longer, tools, diskTools };
 }
 
-export function historyContainsReply(messages: UIMessage[], live: UIMessage, priorId?: string) {
-	return externalReplyMatch(messages, live, priorId)?.complete ?? false;
+export function historyContainsReply(messages: UIMessage[], live: UIMessage, boundary?: string | { key: string }) {
+	return externalReplyMatch(messages, live, boundary)?.complete ?? false;
 }
 
-export function withExternalReply(messages: UIMessage[], live: UIMessage | null, priorId?: string) {
+export function withExternalReply(messages: UIMessage[], live: UIMessage | null, boundary?: string | { key: string }) {
 	if (!live?.parts.length) return messages;
-	const match = externalReplyMatch(messages, live, priorId);
+	const match = externalReplyMatch(messages, live, boundary);
 	if (!match) return [...messages, live];
 	if (match.longer && match.complete) return messages;
 	// Only empty placeholders are expendable. Separate tool output, system
 	// records and later turns survive even if the stream arrives late.
 	let end = match.index + 1;
-	while (messages[end]?.role === "assistant" && !messages[end].parts.length) end++;
+	while (messages[end]?.role === "assistant" && !messages[end].parts.length && !storedEntryId(messages[end].metadata)) end++;
 	const row = messages[match.index];
 	const base = match.longer ? row : live;
 	const other = match.longer ? match.tools : match.diskTools;
@@ -124,7 +150,10 @@ export function withExternalReply(messages: UIMessage[], live: UIMessage | null,
 		return stored && toolResult(stored) && !toolResult(part) ? stored : part;
 	});
 	const merged = retained.length || parts.some((part, i) => part !== base.parts[i]) ? { ...base, parts: [...retained, ...parts] } : base;
-	return [...messages.slice(0, match.index), merged, ...messages.slice(end)];
+	// Keep the stored address while the text is still streaming. Search,
+	// virtual rows and fold state must survive the handoff back to disk.
+	const projected = storedEntryId(row.metadata) ? { ...merged, id: row.id, metadata: row.metadata } : merged;
+	return [...messages.slice(0, match.index), projected, ...messages.slice(end)];
 }
 
 /** 时间线首屏阶段：loading 显示骨架，error 显示重试入口。 */
@@ -186,8 +215,8 @@ export function shouldActivateAcpHistory(input: { backend?: AgentBackend; hasRun
  * 由调用方另行把关——那一条与 force 无关，发送期间的任何快照都不可信。
  */
 export function decideHistorySnapshotApplication(input: {
-	localMessages: ReadonlyArray<{ id: string }>;
-	incomingMessages: ReadonlyArray<{ id: string }>;
+	localMessages: ReadonlyArray<WebHistoryRow>;
+	incomingMessages: ReadonlyArray<WebHistoryRow>;
 	/** 本端 SSE 是否还在收帧（submitted / streaming）。 */
 	localStreamLive: boolean;
 	/**
@@ -209,9 +238,9 @@ export function decideHistorySnapshotApplication(input: {
 	const incomingCount = input.incomingMessages.length;
 	if (isStaleAgainstLiveStream({ localStreamLive: input.localStreamLive, nextCount: incomingCount, previousCount })) return "skip";
 	if (incomingCount < previousCount && !input.windowAdvanced) {
-		const incomingIds = new Set(input.incomingMessages.map((message) => message.id));
+		const incomingIds = new Set(input.incomingMessages.map(webKey));
 		// 本地有快照里不存在的消息 = 快照比本地旧（乐观/流式尾巴、发送前取回的旧窗口）。
-		if (input.localMessages.some((message) => !incomingIds.has(message.id))) return "skip";
+		if (input.localMessages.some((message) => !incomingIds.has(webKey(message)))) return "skip";
 	}
 	return "apply";
 }

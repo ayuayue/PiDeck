@@ -193,3 +193,103 @@ test("moving windows require corroboration and reject tied timestamps", () => {
 	assert.equal(historyContainsReply([at("old", 4), user("u", "q"), at("disk", 4)], live, "gone"), false);
 	assert.equal(historyContainsReply([at("old", 2), user("u", "q"), at("disk", 4)], live, "gone"), true);
 });
+
+const { reconcileHistoryWindow, prependHistory } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+const { splitLiveOverlap } = loadTsCommonJs("src/renderer/src/atoms/historySeam.ts");
+const stored = (id, entryId) => ({ ...user(id, "same"), metadata: { entryId } });
+const paged = { total: 6, nextBefore: 2, paged: true };
+const latest = { total: 7, nextBefore: 5 };
+test("refresh joins stored entries across display aliases, never across conflicting entries", () => {
+	const prefix = stored("first", "start"),
+		prior = stored("alias", "e"),
+		fresh = stored("runtime", "e"),
+		tail = stored("tail", "t");
+	const before = [prefix, prior];
+	const joined = reconcileHistoryWindow(before, paged, [fresh, tail], latest, false);
+	assert.deepEqual([...joined.messages], [prefix, fresh, tail]);
+	assert.equal(joined.meta.nextBefore, 2);
+	const other = stored("alias", "other");
+	assert.deepEqual([...reconcileHistoryWindow(before, paged, [other, tail], latest, false).messages], [other, tail]);
+	assert.equal(reconcileHistoryWindow(before, paged, [other], paged, false), null);
+	assert.deepEqual([...reconcileHistoryWindow(before, paged, [fresh], latest, true).messages], [fresh]);
+});
+test("desktop and web share resident precedence, namespaces and within-page deduplication", () => {
+	const desktop = (m) => ({ ...m, meta: m.metadata });
+	const resident = stored("new", "entry");
+	for (const [row, keep] of [
+		[stored("old", "entry"), false],
+		[stored("new", "other"), true],
+		[user("entry", "same"), true],
+		[user("new", "same"), true],
+		[stored("entry", "different"), true],
+	]) {
+		const incoming = [row, { ...row }];
+		const expected = keep ? [row] : [];
+		assert.deepEqual([...splitLiveOverlap(incoming.map(desktop), [desktop(resident)]).messages], expected.map(desktop));
+		assert.deepEqual([...prependHistory(incoming, [resident])], [...expected, resident]);
+	}
+});
+test("external replies cannot steal a different persistent entry by id or text", () => {
+	const disk = { ...assistant("shared", "same"), metadata: { entryId: "one" } };
+	const live = { ...disk, metadata: { entryId: "two" } };
+	assert.equal(historyContainsReply([disk], live), false);
+	assert.deepEqual([...withExternalReply([disk], live)], [disk, live]);
+	assert.equal(historyContainsReply([disk], { ...disk, id: "other" }, "gone"), true);
+});
+
+test("a page repeating itself cannot claim a live join or drop a stored blank", () => {
+	const a = { id: "a", meta: { entryId: "ea" } };
+	const b = { id: "b", meta: { entryId: "eb" } };
+	const alone = splitLiveOverlap([a, a], [b]);
+	assert.equal(alone.joined, false);
+	const joined = splitLiveOverlap([a, b, a, { id: "tail" }], [b]);
+	assert.equal(joined.joined, true);
+	assert.equal(joined.trailingCount, 1);
+	const blank = { ...assistant("blank", ""), metadata: { entryId: "retained" } };
+	assert.equal(withExternalReply([assistant("reply", "a"), blank], assistant("reply", "ab"))[1], blank);
+});
+
+test("materialized empty entries survive SDK conversion, streaming overlay, grouping and navigation", () => {
+	const { materializedTimelinePage } = loadTsCommonJs("src/main/sessions/materializedTimelinePage.ts");
+	const { chatMessagesToUiMessages } = loadTsCommonJs("src/renderer/src/web/webApi.ts");
+	const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+	const { projectWebTimelineRows } = loadTsCommonJs("src/renderer/src/web/webTimelineRows.ts");
+	const raw = ["A", "", "C"].map((text, i) => ({ id: "row" + i, role: "assistant", timestamp: i + 1, text }));
+	const page = materializedTimelinePage(raw);
+	const rows = chatMessagesToUiMessages(page.messages);
+	const result = withExternalReply(rows, assistant("sse", "AB"));
+	assert.deepEqual(
+		Array.from(result, (m) => m.metadata.entryId),
+		["row0", "row1", "row2"],
+	);
+	assert.equal(result[0].parts[0].text, "AB");
+	assert.equal(result[1], rows[1]);
+	const projection = projectWebTimelineRows(groupTimelineEntries(result), { empty: false, hasEarlier: false, busyTail: false });
+	for (const row of rows) assert.equal(projection.rowByMessage.get(row.id), "web:entry:e:row0");
+});
+test("subscription boundary follows the stored entry across aliases and rejects a reused alias", () => {
+	const { webKey } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+	const boundary = { key: webKey(stored("prior", "u")) };
+	const live = assistant("stream", "same"),
+		answer = assistant("disk", "same");
+	assert.equal(historyContainsReply([stored("renamed", "u"), answer], live, boundary), true);
+	assert.equal(historyContainsReply([stored("prior", "another"), answer], live, boundary), false);
+});
+
+test("an explicit SSE entry survives projection, resets, and cannot authorize an ambiguous mutation", () => {
+	const { ExternalReplyMerger } = loadTsCommonJs("src/renderer/src/web/webExternalStream.ts");
+	const { uniqueMessage } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+	const merger = new ExternalReplyMerger();
+	merger.applyFrame({ type: "start", messageId: "live", messageMetadata: { entryId: "a", timestamp: 2 } });
+	const live = merger.applyFrame({ type: "text-delta", delta: "same" }).message;
+	const a = { ...assistant("shared", "same"), metadata: { entryId: "a" } },
+		b = { ...a, metadata: { entryId: "b" } };
+	assert.equal(live.metadata.entryId, "a");
+	assert.equal(historyContainsReply([b], live), false);
+	assert.equal(historyContainsReply([a], live), true);
+	assert.equal(uniqueMessage([a, b], "shared"), undefined);
+	assert.equal(uniqueMessage([a], "shared"), a);
+	merger.reset();
+	merger.applyFrame({ type: "start", messageId: "next" });
+	assert.equal(merger.applyFrame({ type: "text-delta", delta: "same" }).message.metadata.entryId, undefined);
+});

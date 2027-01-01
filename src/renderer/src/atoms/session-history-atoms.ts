@@ -68,7 +68,7 @@ export const prependSessionMessagePageAtom = atom(
 		}
 		// 重叠防御：游标回退/并发翻页返回的页与已驻留段重复时按 entryId 滤掉页尾重叠部分
 		// （正常路径无重叠，过滤是幂等保险）。
-		const freshMessages = unseenHistoryMessages(input.page.messages, current.messages);
+		const freshMessages = splitLiveOverlap(input.page.messages, current.messages).messages;
 		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
 		const merged = [...incoming.messages, ...current.messages];
 		// Do not rebuild the first visible reply from an older prefix on the commit frame.
@@ -201,7 +201,7 @@ export const appendSessionMessagePageAtom = atom(
 		}
 		if (input.page.nextAfterEntryId === input.afterEntryId) return false;
 		const base = history?.messages ?? current.messages;
-		const freshMessages = unseenHistoryMessages(input.page.messages, base);
+		const freshMessages = splitLiveOverlap(input.page.messages, base).messages;
 		const nextPage = boundHistoryWindow(freshMessages, input.page, "older", undefined, base.length > 0, Infinity);
 		const bounded = boundHistoryWindow(
 			[...base, ...nextPage.messages],
@@ -268,18 +268,6 @@ function describeHistoryPageCommit(current: SessionMessageCacheEntry, before: Ch
 	return { source: current.source, nextRevision: current.revision + 1, nextBefore: page.nextBefore, nextBeforeEntryId: page.nextBeforeEntryId, nextAfterEntryId: page.nextAfterEntryId, addedEntryKeys: [...new Set(retainedEntryKeys.filter((key) => !seen.has(key)))], previousEntryKeys, retainedEntryKeys };
 }
 
-/** Keep source order and reject duplicates both across and within page deliveries. */
-function unseenHistoryMessages(incoming: readonly ChatMessage[], ...resident: (readonly ChatMessage[])[]): ChatMessage[] {
-	const seen = new Set<string>();
-	for (const rows of resident) for (const message of rows) seen.add(messageEntryKey(message));
-	return incoming.filter((message) => {
-		const key = messageEntryKey(message);
-		if (seen.has(key)) return false;
-		seen.add(key);
-		return true;
-	});
-}
-
 /**
  * 历史前缀是否仍与当前会话文件同代。
  *
@@ -339,7 +327,7 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 	// 独立历史窗口不能跨越未加载区间合入实时 slideOut。
 	if (history?.nextAfterEntryId) return history;
 	// The runtime segment wins over a slide, and a slide over an older prefix.
-	const slideMessages = unseenHistoryMessages(slideOut ?? [], segment);
+	const slideMessages = splitLiveOverlap(slideOut ?? [], segment).messages;
 	const dropKeys = new Set([...segment.map(messageEntryKey), ...slideMessages.map(messageEntryKey)]);
 	const rows = history?.messages ?? [];
 	const at = rows.length - (history?.trailingCount ?? 0);
@@ -388,19 +376,17 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 export function stabilizeRuntimeMessageIds(current: SessionMessageCacheEntry | undefined, incoming: readonly ChatMessage[]): ChatMessage[] {
 	if (!current || incoming.length === 0) return incoming as ChatMessage[];
 	const idByEntryId = new Map<string, string>();
-	for (const message of current.history?.messages ?? []) {
-		const entryId = message.meta?.entryId;
-		if (typeof entryId === "string" && entryId) idByEntryId.set(entryId, message.id);
-	}
-	for (const message of current.messages) {
-		const entryId = message.meta?.entryId;
-		if (typeof entryId === "string" && entryId) idByEntryId.set(entryId, message.id);
+	for (const rows of [current.history?.messages ?? [], current.messages]) {
+		for (const message of rows) {
+			const entryId = entryIdOf(message);
+			if (entryId) idByEntryId.set(entryId, message.id);
+		}
 	}
 	if (idByEntryId.size === 0) return incoming as ChatMessage[];
 	let changed = false;
 	const stabilized = incoming.map((message) => {
-		const entryId = message.meta?.entryId;
-		const stableId = typeof entryId === "string" ? idByEntryId.get(entryId) : undefined;
+		const entryId = entryIdOf(message);
+		const stableId = entryId ? idByEntryId.get(entryId) : undefined;
 		if (stableId === undefined || stableId === message.id) return message;
 		changed = true;
 		return { ...message, id: stableId };
@@ -508,7 +494,7 @@ export const prependSessionHistoryPageAtom = atom(
 		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);
 		const split = splitLiveOverlap(input.page.messages, isolated ? [] : current.messages);
 		const detached = input.replace && input.page.nextAfterEntryId;
-		const freshMessages = unseenHistoryMessages(detached ? input.page.messages : split.messages, baseMessages);
+		const freshMessages = splitLiveOverlap(detached ? input.page.messages : split.messages, baseMessages).messages;
 		// 续读更早历史必须保留请求页的起点；仅定位替换从目标行向后取窗。
 		// 滚动时从接缝一侧取连续页，避免超大来页切断仍在屏幕上的历史。
 		const overlap = baseMessages.length && input.visibleMessageIds?.length ? input.visibleMessageIds : undefined;

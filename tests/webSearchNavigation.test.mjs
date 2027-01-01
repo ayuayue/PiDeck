@@ -88,3 +88,9 @@ test("search feedback is settled by its current owner only, including a resident
 	await stale;
 	assert.deepEqual(events, ["exhausted", "limit", "retry", "found"]);
 });
+
+test("older cursors must move backwards or explicitly exhaust the page", () => {
+	const { olderCursorAdvanced } = loadTsCommonJs("src/renderer/src/web/webSearchNavigation.ts");
+	for (const value of [null, 0, 3]) assert.equal(olderCursorAdvanced(4, value), true);
+	for (const value of [undefined, 4, 5, -1, NaN, 1.5]) assert.equal(olderCursorAdvanced(4, value), false);
+});

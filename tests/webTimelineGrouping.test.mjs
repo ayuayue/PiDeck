@@ -266,3 +266,45 @@ test("Web process groups retain prose boundaries and separate the latest automat
 	);
 	assert.equal(groupWebProcessSegments(segments.slice(0, 4)).at(-1).id, groups.at(-1).id);
 });
+
+test("ambiguous display ids keep separate rows without a misleading jump target", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const messages = ["a", "b"].map((entryId) => ({ ...user("same", entryId), metadata: { entryId } }));
+	const projection = projectWebTimelineRows(groupTimelineEntries(messages), { hasEarlier: false, empty: false, busyTail: false });
+	assert.equal(projection.rowById.size, 4);
+	assert.equal(projection.rowByMessage.has("same"), false);
+	assert.deepEqual(
+		Array.from(visibleRows(projection).slice(1, -1), (row) => row.entry.message.metadata.entryId),
+		["a", "b"],
+	);
+	const [entry] = groupTimelineEntries([assistant("dup", [text("first")]), assistant("dup", [text("final")])]);
+	assert.equal(entry.turn.finalText, "final");
+	assert.equal(entry.turn.segments[0].text, "first");
+});
+
+test("persisted user and turn anchors survive projection renames and prepend collisions", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const project = (messages) => projectWebTimelineRows(groupTimelineEntries(messages), { hasEarlier: false, empty: false, busyTail: false });
+	const records = (id) => [
+		{ ...user(id + "-user", "q"), metadata: { entryId: "u" } },
+		{ ...assistant(id, [text("answer")]), metadata: { entryId: "a" } },
+	];
+	const first = project(records("viewer")),
+		second = project(records("runtime"));
+	for (const suffix of ["", "-user"]) assert.equal(first.rowByMessage.get("viewer" + suffix), second.rowByMessage.get("runtime" + suffix));
+	const more = project([user("viewer-user", "old"), ...records("viewer")]);
+	assert.ok(more.rowById.has(first.rowByMessage.get("viewer-user")));
+	assert.ok(more.ambiguous.has("viewer-user"));
+});
+
+test("raw search entries locate projected rows, including a non-leading empty assistant", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const messages = [user("viewer-u", "question"), assistant("viewer-a", [text("answer")]), assistant("viewer-b", [])].map((m, i) => ({ ...m, metadata: { entryId: "raw" + i } }));
+	const project = (rows) => projectWebTimelineRows(groupTimelineEntries(rows), { hasEarlier: false, empty: false, busyTail: false });
+	const { rowByMessage } = project(messages);
+	for (const [i, m] of messages.entries()) {
+		assert.ok(rowByMessage.has("raw" + i));
+		assert.equal(rowByMessage.get("raw" + i), rowByMessage.get(m.id));
+	}
+	assert.equal(project([user("raw2", "different"), ...messages]).rowByMessage.has("raw2"), false);
+});

@@ -1,4 +1,4 @@
-import { historyKey } from "../../../shared/historyIdentity";
+import { historyDifference, historyKey } from "../../../shared/historyIdentity";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import type { SessionMessageCacheEntry } from "./session-atoms-types";
 
@@ -8,14 +8,7 @@ export function messageEntryKey(message: ChatMessage): string {
 // A disk page can extend beyond the last live row. Keep both sides of
 // the overlap in one bounded array; never advance host offsets speculatively.
 export function splitLiveOverlap(rows: ChatMessage[], live: ChatMessage[]) {
-	const keys = new Set(live.map(messageEntryKey));
-	const messages: ChatMessage[] = [];
-	let seam = -1;
-	for (const row of rows) {
-		if (keys.has(messageEntryKey(row))) seam = messages.length;
-		else messages.push(row);
-	}
-	return { messages, joined: seam >= 0, trailingCount: seam < 0 ? 0 : messages.length - seam };
+	return historyDifference(rows, live, messageEntryKey);
 }
 export function visibleHistory(history: SessionMessageCacheEntry["history"], live: ChatMessage[]) {
 	if (!history) return live;

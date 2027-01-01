@@ -1,3 +1,7 @@
+// Manual reads validate the response; search rechecks the committed cursor.
+export function olderCursorAdvanced(before: number, after: number | null | undefined) {
+	return after === null || (typeof after === "number" && Number.isSafeInteger(after) && after >= 0 && after < before);
+}
 /** Only the newest search may reposition the viewport, even when its target was already loaded. */
 export async function navigateWebSearch(options: {
 	intent: { current: number };
@@ -25,7 +29,7 @@ export async function navigateWebSearch(options: {
 		const advanced = await options.load(intent);
 		if (!current()) return;
 		const after = options.cursor();
-		if (!advanced || (after != null && after >= before)) {
+		if (!advanced || !olderCursorAdvanced(before, after)) {
 			options.failed();
 			return;
 		}

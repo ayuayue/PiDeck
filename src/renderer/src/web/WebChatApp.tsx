@@ -12,7 +12,7 @@
  * UI 层与桌面端对齐：WebSidebar / WebHeader / WebTimeline / WebComposer，
  * 复用桌面设计 token、shadcn 组件、lucide 图标与 timeline/surfaces 样式类。
  */
-import { navigateWebSearch, shareOlderRead, type OlderRead } from "./webSearchNavigation";
+import { olderCursorAdvanced, navigateWebSearch, shareOlderRead, type OlderRead } from "./webSearchNavigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChat } from "@ai-sdk/react";
@@ -60,7 +60,7 @@ import { resolveComposerHidden } from "./composerCollapse";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { useExternalSessionStream } from "./webExternalStream";
 import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
-import { catchUpRetryDelay, decideHistorySnapshotApplication, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
+import { catchUpRetryDelay, decideHistorySnapshotApplication, prependHistory, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
@@ -307,7 +307,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	// 外部流订阅：桌面端/其他设备发起的回复实时打字机渲染；本端 useChat 发送期间关流，
 	// 防双路渲染同一轮。runtimeBusy 供收尾兑底；onSettled 磁盘重拉权威终态（已有在途去重）。
 	const runtimeBusy = activeRuntime?.status === "running" || activeRuntime?.status === "starting";
-	const { liveMessage, externalStreaming, priorId, clearLive } = useExternalSessionStream({
+	const { liveMessage, externalStreaming, priorBoundary, clearLive } = useExternalSessionStream({
 		sessionId: activeSessionId,
 		messages,
 		enabled: Boolean(activeSessionId) && !streaming,
@@ -917,16 +917,16 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			// Another cursor update (refresh, replacement) does not prove success.
 			const current = historyMetaRef.current[activeSessionId];
 			if (current !== meta) return pending.committed !== undefined && current === pending.committed;
-			if (page.nextBefore != null && page.nextBefore >= meta.nextBefore) return false;
+			if (!olderCursorAdvanced(meta.nextBefore, page.nextBefore)) return false;
 			// Empty projections still advance past non-message entries.
 			// 前插更早的消息：更新缓存与游标后，把「旧页 + 当前全部消息」重新注入
+			const older = chatMessagesToUiMessages(page.messages);
+			const merged = prependHistory(older, messagesBySessionRef.current[activeSessionId]);
 			historyMetaRef.current[activeSessionId] = {
 				paged: true,
 				total: page.total,
 				nextBefore: page.nextBefore,
 			};
-			const older = chatMessagesToUiMessages(page.messages);
-			const merged = [...older, ...messagesBySessionRef.current[activeSessionId]];
 			messagesBySessionRef.current[activeSessionId] = merged;
 			setMessages(merged);
 			pending.committed = historyMetaRef.current[activeSessionId];
@@ -1186,7 +1186,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	const hasMoreHistory = Boolean(activeMeta && activeMeta.nextBefore != null && !streaming);
 	const moreCount = activeMeta ? Math.max(0, activeMeta.total - messagesBySessionRef.current[activeSessionId]?.length) : 0;
 
-	const timelineMessages = withExternalReply(messages, liveMessage, priorId);
+	const timelineMessages = withExternalReply(messages, liveMessage, priorBoundary);
 	// 外部流已在渲染同一轮时不挂传输层错误条：断流后由外部流回放接管，
 	// 两边同时显示会出现「Network error + 正文在输出」的错乱观感。
 	const transportError = error && !externalStreaming && !liveMessage && !delivery.notice ? error.message : null;

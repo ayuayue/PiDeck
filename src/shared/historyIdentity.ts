@@ -24,3 +24,23 @@ export function forEachTurnStart(rows: readonly { role?: string }[], visit: (ind
 		visit(i);
 	}
 }
+
+// Preserve source order. Only a resident hit marks a seam; a duplicate
+// inside the incoming page cannot prove that it touched the live window.
+export function historyDifference<T>(incoming: readonly T[], resident: readonly T[], key: (row: T) => string) {
+	const existing = new Set(resident.map(key));
+	const added = new Set<string>();
+	const messages: T[] = [];
+	let seam = -1;
+	for (const row of incoming) {
+		const id = key(row);
+		if (existing.has(id)) {
+			seam = messages.length;
+			continue;
+		}
+		if (added.has(id)) continue;
+		added.add(id);
+		messages.push(row);
+	}
+	return { messages, joined: seam >= 0, trailingCount: seam < 0 ? 0 : messages.length - seam };
+}

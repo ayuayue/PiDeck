@@ -1,3 +1,4 @@
+import { historyKey, storedEntryId } from "../../../shared/historyIdentity";
 /**
  * webTimelineGrouping — Web 时间线分组纯函数（叶子模块，无 React 依赖，vm 沙箱可单测）。
  *
@@ -23,6 +24,9 @@ export type TurnSegment = { kind: "thinking"; id: string; texts: string[]; runni
 
 /** 一轮助手回合：用户消息之后的连续 assistant 消息聚合（对齐桌面 run 语义）。 */
 export interface AssistantTurn {
+	historyKey?: string;
+	/** Pi search returns raw record IDs, including non-leading assistant rows. */
+	entryAliases?: string[];
 	/** 回合内首条消息 id（容器 key/锚点） */
 	id: string;
 	/** 回合内全部消息 id（含首条；锚点补偿用） */
@@ -76,11 +80,12 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 	const isStreaming = options.isStreaming === true;
 	const entries: TimelineEntry[] = [];
 	let messageIds: string[] = [];
+	let entryAliases: string[] = [];
 	let segments: TurnSegment[] = [];
 	let finalText = "";
-	let finalId = "";
 	let liveTextId: string | undefined;
 	let turnId = "";
+	let turnKey = "";
 	/** 回合时间/模型：与桌面 TurnRow 的 startedAt / endedAt / turnModel 同口径。 */
 	let turnStartedAt: number | undefined;
 	let turnEndedAt: number | undefined;
@@ -95,20 +100,21 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 			// 回合结束：仅末段是正文时提升为最终回答（对齐桌面 isRunTail 判定）
 			if (tail && tail.kind === "interim") {
 				finalText = tail.text;
-				finalId = tail.id;
 			}
 		} else {
 			// 流式中：不提升；末段正文挂容器外常显（打字机）
 			liveTextId = tail && tail.kind === "interim" ? tail.id : undefined;
 		}
-		// 提升的 final 段从过程组剔除（只剔除一次，同 id 不会重复）；liveText 保留在
+		// 提升的 final 段从过程组剔除（只按位置剔除末段，保留同名的中间段）；liveText 保留在
 		// segments 里（计数包含它），渲染层按 liveTextId 排除避免双显
-		const processSegments = finalId ? segments.filter((segment) => !(segment.kind === "interim" && segment.id === finalId)) : segments;
+		const processSegments = complete && tail?.kind === "interim" ? segments.slice(0, -1) : segments;
 		entries.push({
 			kind: "turn",
 			id: turnId,
 			turn: {
 				id: turnId,
+				historyKey: turnKey,
+				...(entryAliases.length ? { entryAliases } : {}),
 				messageIds,
 				segments: processSegments,
 				finalText,
@@ -122,24 +128,34 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 			},
 		});
 		messageIds = [];
+		entryAliases = [];
 		segments = [];
 		finalText = "";
-		finalId = "";
 		liveTextId = undefined;
 		turnId = "";
 		turnStartedAt = undefined;
 		turnEndedAt = undefined;
 		turnModel = undefined;
 	};
+	const usedPartPrefixes = new Map<string, number>();
 	for (const message of messages) {
 		if (message.role !== "assistant") {
 			flush(true);
+			usedPartPrefixes.clear();
 			lastUserTimestamp = uiMessageTimestamp(message);
 			entries.push({ kind: "user", id: message.id, message });
 			continue;
 		}
-		if (!turnId) turnId = message.id;
+		if (!turnId) {
+			turnId = message.id;
+			turnKey = historyKey(message.id, message.metadata);
+		}
 		messageIds.push(message.id);
+		const stored = storedEntryId(message.metadata);
+		if (stored && stored !== message.id) entryAliases.push(stored);
+		const ordinal = usedPartPrefixes.get(message.id) ?? 0;
+		usedPartPrefixes.set(message.id, ordinal + 1);
+		const prefix = ordinal ? message.id + ":duplicate:" + ordinal : message.id;
 		// 回合时间/模型：起点取触发本轮的用户消息时间（无用户消息时回退首条 assistant），
 		// 终点取最后一条消息的结束点（pi 终态 meta.endedAt 才是真实结束时刻）。
 		const messageTimestamp = uiMessageTimestamp(message);
@@ -160,15 +176,15 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 					// 合并块的流式状态以最后一个 part 为准：新 part 还在流 → 块继续 sweep；新 part 已 done → 块停
 					last.running = running;
 				} else {
-					segments.push({ kind: "thinking", id: `${message.id}:p${index}`, texts: [text], running });
+					segments.push({ kind: "thinking", id: `${prefix}:p${index}`, texts: [text], running });
 				}
 			} else if (part.type === "dynamic-tool" || (typeof part.type === "string" && part.type.startsWith("tool-"))) {
 				const toolPart = part as unknown as WebToolPart;
-				segments.push({ kind: "tool", id: toolPart.toolCallId ?? `${message.id}:p${index}`, part: toolPart });
+				segments.push({ kind: "tool", id: toolPart.toolCallId ?? `${prefix}:p${index}`, part: toolPart });
 			} else if (part.type === "text") {
 				const text = part.text ?? "";
 				if (!text.trim()) continue;
-				const id = `${message.id}:p${index}`;
+				const id = `${prefix}:p${index}`;
 				segments.push({ kind: "interim", id, text });
 			}
 		}

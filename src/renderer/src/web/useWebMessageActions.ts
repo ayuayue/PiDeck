@@ -8,7 +8,7 @@ import { forkPromptText, isLastUserMessageIn, resolveWebForkEntryId } from "./we
 import { activateRuntime, cloneRuntime, compactRuntime, copySession, deleteRuntimeMessage, deleteSession, downloadSessionHtml, editRuntimeMessage, forkRuntimeSession, getForkMessages, prepareResend, renameSession, restartRuntime, setRuntimePermission, setSessionSecurityLevel } from "./webApi";
 import { sessionUiMessagesToMarkdown } from "./webMarkdown";
 import { removeMessageOptimistic, replaceMessageTextOptimistic } from "./webMessageOptimistic";
-import type { HistoryMeta } from "./webHistoryLoad";
+import { type HistoryMeta, uniqueMessage, webKey } from "./webHistoryLoad";
 import type { WebSession, WebState } from "./webTypes";
 
 type PendingMessageAction = { kind: "edit" | "delete" | "resend"; id: string };
@@ -201,7 +201,8 @@ export function useWebMessageActions(options: UseWebMessageActionsOptions) {
 			let target = activeTarget;
 			if (!target) target = await activateRuntime(sessionId);
 			const entryId = await resolveWebForkEntryId(message, target, (t) => getForkMessages(sessionId, t));
-			if (!entryId) {
+			if (activeSessionIdRef.current !== sessionId) return;
+			if (!entryId || !stillCurrent(sessionId, message)) {
 				setCommandError(t("web.forkMissingEntryId"));
 				return;
 			}
@@ -235,18 +236,22 @@ export function useWebMessageActions(options: UseWebMessageActionsOptions) {
 		}
 	};
 
-	/** 查找消息（优先活跃 useChat 列表，回退历史缓存）——编辑/重发回调只常 messageId。 */
+	/** 查找消息（优先活跃 useChat 列表，回退历史缓存）——操作回调只带显示 ID，歧义时禁止猜测。 */
 	const findActiveMessage = (messageId: string): UIMessage | undefined => {
-		const live = messages.find((item) => item.id === messageId);
-		if (live) return live;
-		const cached = messagesBySessionRef.current[activeSessionIdRef.current];
-		return cached?.find((item) => item.id === messageId);
+		const cached = messagesBySessionRef.current[activeSessionIdRef.current] ?? [];
+		const source = messages.some((item) => item.id === messageId) ? messages : cached;
+		return uniqueMessage(source, messageId);
+	};
+	const stillCurrent = (sessionId: string, expected: UIMessage) => {
+		if (activeSessionIdRef.current !== sessionId) return false;
+		const current = uniqueMessage(messagesBySessionRef.current[sessionId] ?? [], expected.id);
+		return !!current && webKey(current) === webKey(expected);
 	};
 
 	const handleEditMessage = async (messageId: string, newText: string) => {
 		if (pendingMessageAction) return;
 		const message = findActiveMessage(messageId);
-		if (!message) return;
+		if (!message || !stillCurrent(activeSessionId, message)) return;
 		// pi 会话：fork 化（与桌面同语义，冷会话也可用——自动激活）；
 		// DSH：保留原地编辑命令（runtime 必须存活）。
 		if (activeSession?.backend !== "dsh") {
@@ -276,11 +281,18 @@ export function useWebMessageActions(options: UseWebMessageActionsOptions) {
 
 	const handleDeleteMessage = async (messageId: string) => {
 		if (!activeTarget || pendingMessageAction) return;
+		const expected = findActiveMessage(messageId);
+		if (!expected) return;
 		setCommandError(null);
 		setPendingMessageAction({ kind: "delete", id: messageId });
 		// 先播放退场动画，播完才从本地列表摘除（与服务端墓碑语义一致：只摘目标一条，回复保留）。
 		setExitingMessageIds(new Set([messageId]));
 		await new Promise((resolve) => setTimeout(resolve, 190));
+		if (!stillCurrent(activeTarget.sessionId, expected)) {
+			setExitingMessageIds(new Set());
+			setPendingMessageAction(null);
+			return;
+		}
 		applyLocalMessages(activeTarget.sessionId, (messages) => removeMessageOptimistic(messages, messageId));
 		setExitingMessageIds(new Set());
 		try {
@@ -298,7 +310,7 @@ export function useWebMessageActions(options: UseWebMessageActionsOptions) {
 	const handleResendMessage = async (messageId: string) => {
 		if (pendingMessageAction) return;
 		const message = findActiveMessage(messageId);
-		if (!message) return;
+		if (!message || !stillCurrent(activeSessionId, message)) return;
 		// pi 会话：fork 化重发（与桌面同语义；旧会话隐藏、子会话自动重投，冷会话也可用）；
 		// DSH：保留 prepare-resend 填回 composer（DSH 无 fork 化命令）。
 		if (activeSession?.backend !== "dsh") {

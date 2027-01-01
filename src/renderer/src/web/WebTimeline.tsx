@@ -103,7 +103,7 @@ export const WebUserBubble = memo(function WebUserBubble(props: {
 					))}
 				</div>
 			) : null}
-			{editing ? (
+			{editing && manage ? (
 				<div className="w-fit min-w-0 max-w-[min(82%,64ch)] rounded-lg border border-primary/40 bg-muted/60 px-3 py-2">
 					<textarea
 						className="min-h-16 w-full resize-y rounded-md bg-transparent text-sm text-text-primary outline-none"
@@ -383,20 +383,21 @@ function WebProcessGroups({ memory, readings, segments, streaming, suppressed, l
 function ignoreLocalDemand() {}
 
 /** 桌面和网页共用同一轮的开合规则；流式末段与最终正文都放在过程之外。 */
-export const WebAssistantTurn = memo(function WebAssistantTurn(props: { folds?: Map<string, WebFoldMemory>; turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
+export const WebAssistantTurn = memo(function WebAssistantTurn(props: { rowId?: string; folds?: Map<string, WebFoldMemory>; turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
 	const { turn } = props;
-	const [memory] = useState<WebFoldMemory>(() => props.folds?.get(turn.id) ?? {});
+	const foldKey = props.rowId ?? turn.id;
+	const [memory] = useState<WebFoldMemory>(() => props.folds?.get(foldKey) ?? {});
 	const [steps, setSteps] = useState(memory.steps);
 	const remember = useCallback(
 		(entry: RunStepsVisibleMemoryEntry | undefined) => {
 			memory.steps = entry;
 			if (!entry?.visible) memory.groups = undefined;
-			props.folds?.set(turn.id, memory);
+			props.folds?.set(foldKey, memory);
 			setSteps(entry);
 		},
-		[memory, props.folds, turn.id],
+		[memory, props.folds, foldKey],
 	);
-	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: turn.id, stepsVisibleMemory: steps, onStepsVisibleMemoryChange: remember, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
+	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: foldKey, stepsVisibleMemory: steps, onStepsVisibleMemoryChange: remember, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
 	const [suppressedGroup, setSuppressedGroup] = useState(memory.suppressed);
 	const hasProcess = turn.segments.length > 0;
 	const readings = useProcessReadings();
@@ -853,14 +854,13 @@ export function WebTimeline(props: {
 	// The session-keyed timeline survives virtual row unmounts. Evict turns
 	// when their source leaves the loaded history, not when they leave the screen.
 	const [folds] = useState(() => new Map<string, WebFoldMemory>());
-	useEffect(() => {
-		const loaded = new Set(timelineEntries.flatMap((entry) => ("turn" in entry ? [entry.turn.id] : [])));
-		for (const id of folds.keys()) if (!loaded.has(id)) folds.delete(id);
-	}, [folds, timelineEntries]);
-	const lastEntryId = timelineEntries.length > 0 ? timelineEntries[timelineEntries.length - 1].id : "";
+	const lastEntry = timelineEntries.at(-1);
 
 	const hasTailContent = Boolean(streaming || error || props.pendingUiRequest);
 	const projection = useMemo(() => projectWebTimelineRows(timelineEntries, { hasEarlier: hasMoreHistory, empty: messages.length === 0, busyTail: hasTailContent }), [timelineEntries, hasMoreHistory, messages.length, hasTailContent]);
+	useEffect(() => {
+		for (const id of folds.keys()) if (!projection.rowById.has(id)) folds.delete(id);
+	}, [folds, projection.rowById]);
 	const estimateRow = useCallback<FlatTimelineTreeProps["estimateRow"]>(({ id }) => projection.rowById.get(id)?.estimatedHeight ?? 0, [projection.rowById]);
 	useImperativeHandle(
 		props.jumpApiRef,
@@ -914,14 +914,15 @@ export function WebTimeline(props: {
 		}
 		if (row.kind === "entry") {
 			const { entry } = row;
+			const addressable = !projection.ambiguous.has(entry.id);
 			const exiting = entry.kind === "user" ? props.exitingMessageIds?.has(entry.id) : entry.turn.messageIds.some((messageId) => props.exitingMessageIds?.has(messageId));
 			return (
-				<div id={`web-msg-${entry.id}`} className={cn("px-3 pb-4 sm:px-6", exiting && "web-msg-exiting")}>
+				<div id={addressable ? "web-msg-" + entry.id : undefined} className={cn("px-3 pb-4 sm:px-6", exiting && "web-msg-exiting")}>
 					{entry.kind === "user" ? (
 						<WebUserBubble
 							message={entry.message}
-							canManage={props.canManageMessages}
-							canDelete={props.canDeleteMessage ?? props.canManageMessages}
+							canManage={addressable && props.canManageMessages}
+							canDelete={addressable && (props.canDeleteMessage ?? props.canManageMessages)}
 							onEdit={props.onEditMessage}
 							onDelete={props.onDeleteMessage}
 							onResend={props.onResendMessage}
@@ -929,7 +930,7 @@ export function WebTimeline(props: {
 							flash={props.flashMessageId === entry.message.id}
 						/>
 					) : (
-						<WebAssistantTurn turn={entry.turn} folds={folds} isStreaming={streaming && entry.id === lastEntryId} onOpenFile={props.onOpenFile} />
+						<WebAssistantTurn turn={entry.turn} rowId={row.id} folds={folds} isStreaming={streaming && entry === lastEntry} onOpenFile={props.onOpenFile} />
 					)}
 				</div>
 			);
