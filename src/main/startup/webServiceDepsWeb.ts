@@ -297,6 +297,13 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 		readSessionReferenceMessages: (sessionId) => readCatalogSessionReferenceMessages(sessionId),
 		readSessionMessages: async (sessionId) => {
 			const entry = getSessionCatalog().get(sessionId);
+			if (entry?.automationRun) {
+				const rows = await getSessionCatalog().readAutomationTurns(entry.id);
+				if (rows.length) {
+					const start = Math.max(0, rows.length - 256);
+					return { messages: rows.slice(start), total: rows.length, windowStart: start, truncated: start > 0 };
+				}
+			}
 			// DSH 会话没有 pi 会话文件：读 host 历史事件流的一页（有界），
 			// 与分页路径同源；未挂载 DSH 后端时返回空窗口。
 			if (entry?.backend === "dsh" && entry.dshSessionId && dshAgentManager) {
@@ -316,8 +323,22 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			const window = await agentManager.readSessionLoadWindow(entry.filePath, sessionId, { projectId: entry.projectId });
 			return { ...window, truncated: window.windowStart > 0 };
 		},
-		readSessionMessagePage: async (sessionId, before, pageSize) => {
-			const entry = getSessionCatalog().get(sessionId);
+		readSessionMessagePage: async (sessionId, before, pageSize, automationRunId) => {
+			const catalog = getSessionCatalog();
+			if (automationRunId !== undefined) return catalog.readAutomationRunPage(sessionId, automationRunId, before, pageSize, getSessionRuntimeCoordinator());
+			const entry = catalog.get(sessionId);
+			if (entry?.automationRun) {
+				const base = Number.MAX_SAFE_INTEGER - 0xffffffff;
+				const legacy = entry.backend === "dsh" ? entry.dshSessionId : entry.filePath;
+				if (!legacy || before === undefined || before > base) {
+					const rows = await catalog.readAutomationTurns(entry.id);
+					if (rows.length || !legacy) {
+						const page = materializedTimelinePage(rows, legacy && before !== undefined ? before - base : before, pageSize);
+						return legacy ? { ...page, nextBefore: base + (page.nextBefore ?? 0) } : page;
+					}
+				}
+				if (before !== undefined && before >= base) before = undefined;
+			}
 			// DSH 会话没有 pi 会话文件：历史浏览走 host 的 session.history 事件流翻页
 			// （游标 = 事件 seq），与 pi 的磁盘分页同形状（messages/total/nextBefore）。
 			if (entry?.backend === "dsh" && entry.dshSessionId && dshAgentManager) {

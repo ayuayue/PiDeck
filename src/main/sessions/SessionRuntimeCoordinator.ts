@@ -1609,6 +1609,7 @@ export class SessionRuntimeCoordinator {
 				wslUser: entry.wslUser,
 				importedSourceId: entry.importedSourceId,
 				noSession: isolated || entry.noSession,
+				...(isolated ? { automationRunId: entry.automationRun?.id } : {}),
 			});
 		}
 		owner.capture(tab);

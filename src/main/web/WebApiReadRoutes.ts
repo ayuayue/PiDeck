@@ -230,7 +230,12 @@ export class WebApiReadRoutes extends WebApiRouteContext {
 		const pageSizeValue = url.searchParams.get("pageSize");
 		const before = beforeValue === null ? undefined : Number(beforeValue);
 		const pageSize = pageSizeValue === null ? undefined : Number(pageSizeValue);
-		const page = await this.deps.readSessionMessagePage(decodeURIComponent(sessionMessagePageMatch[1]), Number.isSafeInteger(before) ? before : undefined, Number.isSafeInteger(pageSize) ? pageSize : undefined);
+		const runId = url.searchParams.get("automationRunId");
+		if (runId !== null && (!runId.trim() || runId.length > 256 || url.searchParams.getAll("automationRunId").length !== 1 || (before !== undefined && (!Number.isSafeInteger(before) || before < 0)) || (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 1000)))) {
+			this.sendJson(response, { messages: [], total: 0, nextBefore: null });
+			return true;
+		}
+		const page = await this.deps.readSessionMessagePage(decodeURIComponent(sessionMessagePageMatch[1]), Number.isSafeInteger(before) ? before : undefined, Number.isSafeInteger(pageSize) ? pageSize : undefined, ...(runId === null ? [] : ([runId] as [string])));
 		this.sendJson(response, page);
 		return true;
 	}

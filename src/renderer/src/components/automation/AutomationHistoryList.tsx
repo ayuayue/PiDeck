@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { automationMessageId } from "../../../../shared/automationSessionEntries";
 import { useAtomValue } from "jotai";
 import { CheckCheck, ExternalLink, FileCode, Inbox, Play, StopCircle, Trash2 } from "lucide-react";
 import { automationRunsAtom, automationTasksAtom } from "../../atoms/automation-atoms";
@@ -355,7 +354,7 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 							<div className="flex min-w-0 flex-col gap-2">
 								<span className="text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("automation.inboxSummaryHeading")}</span>
 								<div className="break-words [overflow-wrap:anywhere] rounded-md border border-border-subtle bg-surface-ink-subtle p-3 text-caption leading-6 whitespace-pre-wrap text-foreground">{activeRun.summary || t("automation.inboxNoSummary")}</div>
-								{activeRun.sessionId && isAutomationRunTerminal(activeRun.status) && <RunMessages key={activeRun.id} runId={activeRun.id} sessionId={activeRun.sessionId} />}
+								{activeRun.sessionId && <RunMessages key={JSON.stringify([activeRun.sessionId, activeRun.id, isAutomationRunTerminal(activeRun.status)])} active={!isAutomationRunTerminal(activeRun.status)} runId={activeRun.id} sessionId={activeRun.sessionId} />}
 							</div>
 
 							<div className="grid grid-cols-2 gap-2 rounded-md border border-border-subtle bg-surface-ink-subtle p-3 sm:grid-cols-4">
@@ -410,36 +409,74 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 	);
 }
 
-function RunMessages({ runId, sessionId }: { runId: string; sessionId: string }) {
+function RunMessages({ runId, sessionId, active }: { runId: string; sessionId: string; active: boolean }) {
 	const [open, setOpen] = useState(false);
-	const [text, setText] = useState<string>();
+	const [text, setText] = useState("");
+	const [before, setBefore] = useState<number>();
+	const [earlier, setEarlier] = useState<number | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
 		if (!open) return;
 		let cancelled = false;
-		const beforeEntryId = automationMessageId(runId, 0);
-		void desktopApi.sessions
-			.readRecordMessagePage(sessionId, undefined, 1, { beforeEntryId, includeBeforeEntry: true })
-			.then((page) => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const load = async () => {
+			setBusy(true);
+			setFailed(false);
+			try {
+				const page = await desktopApi.sessions.readRecordMessagePage(sessionId, before, 64, { automationRunId: runId });
 				if (cancelled) return;
-				const messages = page.messages.filter((m) => m.meta?.automationRunId === runId && (m.role === "assistant" || m.role === "user" || m.role === "error"));
-				setText(
-					messages
-						.map((m) => m.text)
-						.filter(Boolean)
-						.join("\n\n") || t("automation.historyEmpty"),
-				);
-			})
-			.catch(() => {
-				if (!cancelled) setText(t("timeline.loadFailed"));
-			});
+				if (page.messages.some((m) => m.meta?.automationRunId !== runId) || (page.nextBefore !== null && (page.nextBefore < 0 || page.nextBefore >= (before ?? page.total)))) throw new Error("Invalid automation page");
+				const body = page.messages
+					.filter((m) => m.role === "assistant" || m.role === "user" || m.role === "error")
+					.map((m) => m.text)
+					.filter(Boolean)
+					.join("\n\n");
+				setText((old) => (before === undefined ? body : [body, old].filter(Boolean).join("\n\n")));
+				setEarlier(page.nextBefore);
+				if (active && before === undefined) timer = setTimeout(load, 3000);
+			} catch {
+				if (!cancelled) setFailed(true);
+			} finally {
+				if (!cancelled) setBusy(false);
+			}
+		};
+		void load();
 		return () => {
 			cancelled = true;
+			clearTimeout(timer);
 		};
-	}, [open, runId, sessionId]);
+	}, [open, before, sessionId, runId, attempt, active]);
 	return (
-		<details onToggle={(e) => setOpen(e.currentTarget.open)}>
+		<details
+			onToggle={(e) => {
+				setOpen(e.currentTarget.open);
+				if (!e.currentTarget.open) {
+					setText("");
+					setBefore(undefined);
+					setEarlier(null);
+					setFailed(false);
+				}
+			}}
+		>
 			<summary className="cursor-pointer text-caption">{t("common.details")}</summary>
-			{open && <div className="my-2 text-caption whitespace-pre-wrap [overflow-wrap:anywhere]">{text ?? t("common.loading")}</div>}
+			{open && (
+				<div className="my-2 text-caption whitespace-pre-wrap [overflow-wrap:anywhere]">
+					{failed ? (
+						<Button type="button" size="sm" onClick={() => setAttempt((a) => a + 1)}>
+							{t("common.retry")}
+						</Button>
+					) : (
+						earlier !== null && (
+							<Button type="button" size="sm" disabled={busy} onClick={() => setBefore(earlier)}>
+								{t("timeline.loadMoreHistory", { count: earlier })}
+							</Button>
+						)
+					)}
+					<div>{text || (busy ? t("common.loading") : failed ? t("timeline.loadFailed") : t("automation.historyEmpty"))}</div>
+				</div>
+			)}
 		</details>
 	);
 }

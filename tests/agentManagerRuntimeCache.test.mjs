@@ -1546,3 +1546,97 @@ for (const evicted of [false, true])
 				}
 			});
 		}
+
+for (const mode of ["handled", "plain", "queued", "started", "persisted", "legacy", "expanded", "different args", "different name", "busy retry"]) {
+	test("prompt consumption and persisted skill: " + mode, async () => {
+		const { manager, directory, sessionPath } = await createHarness();
+		const id = "agent-1",
+			text = mode === "plain" ? "plain input" : "/skill:demo args";
+		try {
+			const runtime = manager.agents.get(id);
+			runtime.process.isRunning = () => true;
+			await manager.loadMessages(id, true);
+			let visible = [],
+				calls = 0;
+			const pick = (rows) =>
+				Array.from(rows)
+					.filter((r) => r.role === "user" && !r.text.endsWith(" text"))
+					.map((r) => [r.id, r.meta?.entryId]);
+			manager.onOutput((ch, p) => {
+				if (ch === "agents:message" && p.messages) visible = [...visible.slice(0, p.upsertFrom ?? 0), ...structuredClone(p.messages)];
+			});
+			const expansion = mode === "expanded" || mode.startsWith("different");
+			const real = expansion ? '<skill name="' + (mode === "different name" ? "other" : "demo") + '" location="sample/SKILL.md">\nReferences are relative to sample.\n\nExample\n</skill>\n\n' + (mode === "different args" ? "other" : "args") : text;
+			async function save() {
+				const entry = JSON.parse(entryLine("saved", "e12", "user", real));
+				entry.message.timestamp = Date.now();
+				entry.timestamp = new Date(entry.message.timestamp).toISOString();
+				manager.handlePiEvent(id, { type: "message_start", message: entry.message });
+				await writeFile(sessionPath, JSON.stringify(entry) + "\n", { flag: "a" });
+				manager.handlePiEvent(id, { type: "message_end", message: entry.message });
+			}
+			const handled = ["handled", "plain", "persisted", "busy retry"].includes(mode);
+			runtime.process.client.request = async (req, timeout, register) => {
+				if (req.type !== "prompt") return { success: true, data: {} };
+				calls++;
+				if (mode === "busy retry" && calls === 1) return { success: false, error: "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message." };
+				if (mode === "persisted") {
+					await save();
+					await manager.loadMessages(id, true);
+				}
+				const response = { success: true, data: { disposition: handled ? "handled" : mode === "legacy" ? undefined : mode === "queued" ? "queued" : "started" } };
+				if (mode !== "plain") register?.(response);
+				return response;
+			};
+			const send = (requestId) => manager.sendPrompt({ agentId: id, message: text, requestId });
+			if (mode === "handled") {
+				runtime.process.client.request = async () => ({ success: true, data: { disposition: "queued" } });
+				await send("other");
+				runtime.process.client.request = async (req, timeout, register) => {
+					const response = { success: true, data: { disposition: "handled" } };
+					if (req.type === "prompt") register?.(response);
+					return response;
+				};
+			}
+			assert.equal((await send("client")).accepted, true);
+			const expected = mode === "handled" ? [["other", undefined]] : mode === "persisted" ? [["client", "saved"]] : handled ? [] : [["client", undefined]];
+			assert.deepEqual(pick(manager.messages.get(id)), expected);
+			assert.deepEqual(pick(visible), expected);
+			if (mode === "busy retry") assert.equal(calls, 2);
+			if (!handled && mode !== "legacy") await save();
+			for (let pass = 0; pass < 2; pass++) {
+				await manager.loadMessages(id, true);
+				const rows = pick(manager.messages.get(id));
+				if (mode.startsWith("different")) {
+					assert.equal(rows.length, 2);
+					assert.deepEqual(rows[1], ["client", undefined]);
+				} else assert.deepEqual(rows, handled || mode === "legacy" ? expected : [["client", "saved"]]);
+			}
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
+
+test("isolated automation keeps the full execution while anonymous chat stays bounded", async () => {
+	for (const isolated of [false, true]) {
+		const { manager, directory } = await createHarness();
+		try {
+			const id = "agent-1";
+			const runtime = manager.agents.get(id);
+			Object.assign(runtime.tab, { noSession: true, sessionPath: undefined, ...(isolated ? { automationRunId: "run" } : {}) });
+			const rows = Array.from({ length: 1802 }, (_, i) => ({ id: "msg" + i, role: i % 2 ? "assistant" : "user", agentId: id, text: "line" + i, timestamp: i + 1 }));
+			manager.messages.set(id, rows);
+			manager.trimRuntimeCache(id);
+			if (isolated) {
+				assert.equal(manager.getMessages(id).length, 1802);
+				manager.historyLoader.reloadMessagesAfterCompaction(id);
+				assert.equal(manager.historyLoader.compactionReloadInFlight.has(id), false);
+				assert.equal(manager.getMessages(id)[0].text, "line0");
+			} else assert.ok(manager.getMessages(id).length <= 24);
+			assert.equal(manager.getMessages(id).at(-1).text, "line1801");
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	}
+});

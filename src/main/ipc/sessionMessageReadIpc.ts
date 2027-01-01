@@ -33,6 +33,7 @@ function parseSessionPageSize(value: unknown): number | undefined {
 
 function parseSessionPageOptions(value: unknown):
 	| {
+			automationRunId?: string;
 			beforeEntryId?: string;
 			includeBeforeEntry?: boolean;
 			afterEntryId?: string;
@@ -41,6 +42,10 @@ function parseSessionPageOptions(value: unknown):
 	  }
 	| undefined {
 	if (value === undefined) return undefined;
+	if (isRecord(value) && Object.hasOwn(value, "automationRunId")) {
+		if (Object.keys(value).length !== 1 || typeof value.automationRunId !== "string" || !value.automationRunId.trim() || value.automationRunId.length > 256) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+		return { automationRunId: value.automationRunId };
+	}
 	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId" && key !== "deferPlainToolBodies" && key !== "entryOnly")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.beforeEntryId !== undefined && (typeof value.beforeEntryId !== "string" || !value.beforeEntryId.trim() || value.beforeEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterEntryId !== undefined && (typeof value.afterEntryId !== "string" || !value.afterEntryId.trim() || value.afterEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
@@ -282,6 +287,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		let before = parseSessionPageCursor(rawBefore);
 		const pageSize = parseSessionPageSize(rawPageSize);
 		let options = parseSessionPageOptions(rawOptions);
+		if (options?.automationRunId) return sessionCatalog.readAutomationRunPage(sessionId, options.automationRunId, before, pageSize, sessionRuntimeCoordinator);
 		if (options?.entryOnly && before !== undefined) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 		const entry = sessionCatalog.get(sessionId);
 		if (entry?.automationRun) {
@@ -293,6 +299,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			const scheduled = !legacy || (address ? isAutomationMessageId(address) : before === undefined || before >= base);
 			if (scheduled) {
 				const messages = await sessionCatalog.readAutomationTurns(entry.id);
+				if (address && !messages.length) return { messages: [], total: 0, nextBefore: null };
 				const position = legacy && before !== undefined ? before - base : before;
 				const boundary = legacy && !options?.includeBeforeEntry && !options?.entryOnly && !options?.afterEntryId && (address ? address === messages[0]?.id : position === 0);
 				if (!boundary && (!legacy || messages.length)) {

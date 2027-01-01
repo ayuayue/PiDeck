@@ -304,6 +304,9 @@ export class PromptDispatch {
 			if (!response.success || registered) return;
 			registered = true;
 			settleHistory(true, response.data);
+			// An extension consumed this request without starting a user turn. Retract
+			// only this optimistic object; the RPC remains a successful submission.
+			if ((response.data as { disposition?: unknown } | undefined)?.disposition === "handled" && !optimistic.meta?.entryId) this.host.removeRejectedPrompt(input.agentId, optimistic);
 		};
 		const rejectPrompt = () => {
 			settleHistory(false);

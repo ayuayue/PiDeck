@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, readdir, readFile, writeFile, rename } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+const { SessionCatalog } = loadTsCommonJs("src/main/sessions/SessionCatalog.ts");
+const { AutomationStore } = loadTsCommonJs("src/main/automation/AutomationStore.ts");
+const { ipcChannels } = loadTsCommonJs("src/shared/ipc.ts");
+const handlers = new Map();
+const { registerSessionMessageReadIpc } = loadTsCommonJs("src/main/ipc/sessionMessageReadIpc.ts", { stubs: { electron: { ipcMain: { handle: (key, fn) => handlers.set(key, fn) } } } });
+const { createWebSurfaceDeps } = loadTsCommonJs("src/main/startup/webServiceDepsWeb.ts", { stubs: { electron: { app: {} }, "../web/MobileArchives": { MobileArchives: class {} } } });
+const { WebApiReadRoutes } = loadTsCommonJs("src/main/web/WebApiReadRoutes.ts", { stubs: { electron: { app: {} } } });
+const message = (text, i = 0) => ({ id: String(i), role: i % 2 ? "assistant" : "user", text, timestamp: 1000 + i, agentId: "a" });
+async function fixture(t) {
+	const root = await mkdtemp(join(tmpdir(), "pideck-runs-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const file = join(root, "automation.json");
+	const store = new AutomationStore(file);
+	await store.load();
+	const catalog = new SessionCatalog(join(root, "catalog.json"));
+	await catalog.load();
+	catalog.setAutomationRuns(() => store.listRuns());
+	const task = await store.createTask({ name: "one", projectId: "p", prompt: "hello", schedule: { type: "manual" } });
+	let clock = 1000;
+	async function add(messages, owner = task) {
+		const run = await store.createRun({ task: owner, trigger: "manual" }, ++clock);
+		const entry = await catalog.createDraft({ projectId: "p", source: "pi", environment: "native", title: "scheduled", automationRun: { id: run.id, queuedAt: run.queuedAt, taskId: owner.id, projectId: "p" } });
+		const sessionId = entry.id;
+		await store.updateRun(run.id, { sessionId, status: "running", agentId: "a", runtimeGeneration: 3, updatedAt: clock });
+		if (messages) {
+			await catalog.saveAutomationTurn(sessionId, run.id, messages);
+			await store.updateRun(run.id, { status: "succeeded", updatedAt: clock });
+		}
+		return { id: run.id, sessionId };
+	}
+	let live;
+	const runtime = { getRuntimeMessages: () => live };
+	registerSessionMessageReadIpc({ sessionCatalog: catalog, sessionRuntimeCoordinator: runtime, agentManager: {}, appLogger: {} });
+	const desktop = (session, run, before, size = 64) => handlers.get(ipcChannels.sessionsCatalogReadMessagePage)(null, session, before, size, { automationRunId: run });
+	const surface = createWebSurfaceDeps({ getSessionCatalog: () => catalog, getSessionRuntimeCoordinator: () => runtime, shouldUseDevRendererUrl: () => false });
+	const web = async (session, run, before, size = 64) => {
+		const params = new URLSearchParams({ automationRunId: run, pageSize: String(size) });
+		if (before !== undefined) params.set("before", String(before));
+		let result;
+		await WebApiReadRoutes.prototype.routeSessionMessagePage.call(
+			{
+				deps: surface,
+				sendJson: (_, page) => {
+					result = page;
+				},
+			},
+			["", encodeURIComponent(session)],
+			new URL("http://localhost/?" + params),
+			{},
+			{},
+		);
+		return result;
+	};
+	return {
+		file,
+		root,
+		task,
+		catalog,
+		store,
+		add,
+		desktop,
+		web,
+		surface,
+		setLive: (v) => {
+			live = v;
+		},
+	};
+}
+test("desktop and web page the whole execution and never cross session or run boundaries", async (t) => {
+	const f = await fixture(t);
+	const peer = await f.store.createTask({ name: "one", projectId: "p", prompt: "other", schedule: { type: "manual" } });
+	const other = await f.add([message("secret")], peer);
+	const run = await f.add(Array.from({ length: 1702 }, (_, i) => message(i === 1701 ? "final" : "m" + i, i)));
+	const last = await f.add([message("later")]);
+	assert.equal(run.sessionId, last.sessionId);
+	for (const read of [f.desktop, f.web]) {
+		let before,
+			all = [];
+		do {
+			const page = await read(run.sessionId, run.id, before, 1000);
+			assert.ok(page.messages.length <= 128);
+			assert.ok(page.messages.every((m) => m.meta.automationRunId === run.id));
+			assert.equal(page.total, 1702);
+			assert.ok(page.nextBefore === null || page.nextBefore < (before ?? page.total));
+			all = [...page.messages, ...all];
+			before = page.nextBefore;
+		} while (before !== null);
+		assert.equal(all.length, 1702);
+		assert.equal(new Set(all.map((m) => m.id)).size, 1702);
+		assert.equal(all.at(-1).text, "final");
+		assert.equal(all[2].text, "m2");
+		for (const [sid, id] of [
+			[run.sessionId, other.id],
+			[other.sessionId, run.id],
+			[run.sessionId, "missing"],
+			["missing", run.id],
+		])
+			assert.equal((await read(sid, id)).messages.length, 0);
+	}
+	assert.equal((await f.surface.readSessionMessages(run.sessionId)).messages.at(-1).text, "later");
+	assert.equal((await f.surface.readSessionMessagePage(run.sessionId, undefined, 1)).messages.at(-1).text, "later");
+});
+test("active transcript needs a matching runtime generation", async (t) => {
+	const f = await fixture(t);
+	const { id, sessionId } = await f.add();
+	for (const generation of [2, 3, 4]) {
+		f.setLive({ target: { agentId: "a", sessionId, runtimeGeneration: generation }, value: [message("active")] });
+		for (const read of [f.desktop, f.web]) assert.equal((await read(sessionId, id)).messages.length, generation === 3 ? 1 : 0);
+	}
+});
+test("run retention removes only committed terminal segments and keeps live and retained references", async (t) => {
+	const f = await fixture(t);
+	await f.store.updateSettings({ historyLimit: 20 });
+	const runs = [];
+	for (let i = 0; i < 21; i++) runs.push(await f.add([message(String(i))]));
+	const dir = join(f.root, "automation-history", (await readdir(join(f.root, "automation-history")))[0]);
+	assert.equal((await readdir(dir)).length, 20);
+	const active = await f.add();
+	assert.equal(await f.store.deleteRuns([active.id, runs[1].id]), 1);
+	assert.equal((await readdir(dir)).length, 19);
+	await f.store.deleteTask(f.task.id);
+	assert.equal((await f.desktop(runs[2].sessionId, runs[2].id)).messages.length, 1);
+	await f.catalog.removeByProjectId("p");
+	assert.equal((await f.web(runs[2].sessionId, runs[2].id)).messages.length, 0);
+	assert.equal((await readdir(dir)).length, 19);
+	await f.store.clearTerminalRuns();
+	assert.equal((await readdir(dir)).length, 0);
+	assert.equal(f.store.getRun(active.id).status, "running");
+});
+test("a failed durable write never removes a transcript", async (t) => {
+	const f = await fixture(t);
+	const { id } = await f.add([message("safe")]);
+	const dir = join(f.root, "automation-history", (await readdir(join(f.root, "automation-history")))[0]);
+	const backup = f.file + ".saved";
+	await rename(f.file, backup);
+	const { mkdir } = await import("node:fs/promises");
+	await mkdir(f.file);
+	await assert.rejects(f.store.deleteRuns([id]));
+	assert.equal((await readdir(dir)).length, 1);
+	await rm(f.file, { recursive: true });
+	await rename(backup, f.file);
+	await f.store.saveSchedulerCheckpoint(12345);
+	assert.ok(f.store.getRun(id));
+	assert.equal((await readdir(dir)).length, 1);
+	const again = new AutomationStore(f.file);
+	await again.load();
+	assert.ok(again.getRun(id));
+});
+
+test("a corrupt sibling cannot block a scoped read and failed retirement is retried after restart", async (t) => {
+	const f = await fixture(t);
+	const first = await f.add([message("first")]);
+	const second = await f.add([message("second")]);
+	const dir = join(f.root, "automation-history", (await readdir(join(f.root, "automation-history")))[0]);
+	const files = (await readdir(dir)).sort();
+	const target = join(dir, files[0]);
+	const original = await readFile(target);
+	await writeFile(target, "{");
+	assert.equal((await f.web(second.sessionId, second.id)).messages[0].text, "second");
+	await f.store.deleteRuns([first.id]);
+	assert.equal((await readdir(dir)).length, 2);
+	await writeFile(target, original);
+	const again = new AutomationStore(f.file);
+	await again.load();
+	assert.equal((await readdir(dir)).length, 1);
+	assert.ok(again.getRun(second.id));
+});
+test("a missing session cannot be read, but surviving runs still own their data", async (t) => {
+	const f = await fixture(t);
+	const run = await f.add([message("saved")]);
+	const dir = join(f.root, "automation-history", (await readdir(join(f.root, "automation-history")))[0]);
+	assert.ok(await f.catalog.remove(run.sessionId));
+	assert.equal((await f.desktop(run.sessionId, run.id)).messages.length, 0);
+	assert.equal((await readdir(dir)).length, 1);
+	await f.store.deleteRuns([run.id]);
+	assert.equal((await readdir(dir)).length, 0);
+});

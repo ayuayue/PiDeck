@@ -44,7 +44,7 @@ import {
 	setLocalSessionFilePath,
 } from "./catalog/catalogEntryProjection";
 import { createCatalogDraft, type CreateDraftInput } from "./catalog/catalogDraftCreate";
-import { saveAutomationTurn, readAutomationTurns } from "../automation/automationTranscript";
+import { saveAutomationTurn, AutomationTranscriptReader } from "../automation/automationTranscript";
 import { applyPersistedCatalogPatch, applyTransientCatalogPatch, type SessionCatalogPatch } from "./catalog/catalogEntryUpdate";
 import { importAcpSessionsIntoCatalog, mergeAcpSessions } from "./catalog/catalogAcpDiscovery";
 import type { AcpImportSessionInput, AcpImportSessionsResult, AcpSessionProvenance } from "../../shared/types/acp";
@@ -470,8 +470,19 @@ export class SessionCatalog implements HostRebindStorePort {
 		await saveAutomationTurn(this.rootDir, sessionId, owner, messages);
 	}
 
-	async readAutomationTurns(sessionId: string, runId?: string) {
-		return readAutomationTurns(this.rootDir, sessionId, runId);
+	private automationRuns?: () => readonly import("../../shared/types").AutomationRun[];
+	setAutomationRuns(read: () => readonly import("../../shared/types").AutomationRun[]) {
+		this.automationRuns = read;
+	}
+
+	private transcripts() {
+		return new AutomationTranscriptReader(this.rootDir, (id) => this.get(id), this.automationRuns);
+	}
+	readAutomationTurns(sessionId: string, runId?: string) {
+		return this.transcripts().readAutomationTurns(sessionId, runId);
+	}
+	readAutomationRunPage(...args: Parameters<AutomationTranscriptReader["readAutomationRunPage"]>) {
+		return this.transcripts().readAutomationRunPage(...args);
 	}
 	private get lockPath(): string {
 		return `${this.filePath}.lock`;

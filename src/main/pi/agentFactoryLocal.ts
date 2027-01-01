@@ -214,6 +214,7 @@ export class AgentFactoryLocal {
 			wslUser: input.wslUser ?? (sessionEnvironment === "wsl" ? sessionIdentityDefaults.wslUser : undefined),
 			importedSourceId: input.importedSourceId,
 			noSession: input.noSession,
+			...(input.automationRunId ? { automationRunId: input.automationRunId } : {}),
 			standby: input.standby ? true : undefined,
 			createdAt: Date.now(),
 		};

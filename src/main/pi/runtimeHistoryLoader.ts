@@ -477,6 +477,9 @@ export class RuntimeHistoryLoader {
 	 * 期间到达的后续请求不需要再排一次（晚到的更新由下一次事件或本次读到的尾部覆盖）。
 	 */
 	reloadMessagesAfterCompaction(agentId: string) {
+		// The compacted model context is not the transcript of a fileless execution.
+		const tab = this.host.agents?.get(agentId)?.tab;
+		if (tab?.noSession && tab.automationRunId) return;
 		if (this.compactionReloadInFlight.has(agentId)) return;
 		this.compactionReloadInFlight.add(agentId);
 		// 派发中的请求按对象逐条接回。未经过派发器的旧调用仍以末条提问划定窗口。

@@ -1,3 +1,5 @@
+import { dirname } from "node:path";
+import { retireAutomationTurn } from "./automationTranscript";
 import { randomUUID } from "node:crypto";
 import type {
 	AutomationBudget,
@@ -56,7 +58,10 @@ export class AutomationStore {
 			run.events = appendRunEvent(run.events, "interrupted", endedAt, run.error);
 			shouldPersist = true;
 		}
-		this.state.runs = trimAutomationRunHistory(this.state.runs, this.state.settings.historyLimit);
+		const before = this.state.runs;
+		this.state.runs = trimAutomationRunHistory(before, this.state.settings.historyLimit);
+		this.noteRemoved(before);
+		shouldPersist ||= before.length !== this.state.runs.length || !!this.state.retiredTurns?.length;
 		if (shouldPersist) await this.persist();
 		this.loaded = true;
 		return this.getSnapshot(now);
@@ -91,6 +96,11 @@ export class AutomationStore {
 		return cloneSerializable(this.state.tasks);
 	}
 
+	// History lookup needs ownership fields, not a deep copy of every event log.
+	transcriptRuns(): readonly AutomationRun[] {
+		this.assertLoaded();
+		return this.state.runs;
+	}
 	listRuns(): AutomationRun[] {
 		return cloneSerializable(this.state.runs);
 	}
@@ -316,10 +326,15 @@ export class AutomationStore {
 
 	private async mutate(mutator: (draft: PersistedAutomationState) => boolean | void): Promise<void> {
 		this.assertLoaded();
+		const previous = this.state.runs.slice();
 		const changed = mutator(this.state);
 		if (changed === false) return;
+		this.state.runs = trimAutomationRunHistory(this.state.runs, this.state.settings.historyLimit);
+		const currentRows = new Set(this.state.runs);
+		const removed = previous.filter((row) => !currentRows.has(row));
+		this.noteRemoved(removed);
 		this.state.revision += 1;
-		await this.persist();
+		await this.persist(removed);
 		this.emitChanged();
 	}
 
@@ -334,9 +349,45 @@ export class AutomationStore {
 		return committed && cloneSerializable(committed);
 	}
 
-	private persist(): Promise<void> {
+	// Keep a restartable list of exact terminal transcripts, never a directory sweep.
+	private noteRemoved(previous: AutomationRun[]) {
+		if (previous.length === 0) return;
+		const kept = new Set(this.state.runs.map((run) => run.id));
+		for (const run of previous) {
+			if (!run.sessionId || kept.has(run.id) || !isAutomationRunTerminal(run.status)) continue;
+			const { id, projectId, taskId, queuedAt, sessionId } = run;
+			(this.state.retiredTurns ??= []).push({ id, projectId, taskId, queuedAt, sessionId });
+		}
+	}
+
+	private persist(removed: AutomationRun[] = []): Promise<void> {
 		// Take the snapshot at the front of the queue, after any preceding acknowledgement settles.
-		return this.enqueueWrite(() => writeAutomationFile(this.filePath, this.state));
+		return this.enqueueWrite(async () => {
+			const retired = this.state.retiredTurns?.slice() ?? [];
+			try {
+				await writeAutomationFile(this.filePath, this.state);
+			} catch (error) {
+				// Restore only removed rows before the next queued save. Runtime status
+				// updates must remain visible to the scheduler even on write failure.
+				if (removed.length) {
+					const ids = new Set(removed.map((run) => run.id));
+					const current = new Set(this.state.runs.map((run) => run.id));
+					this.state.runs.push(...removed.filter((run) => !current.has(run.id)));
+					this.state.retiredTurns = this.state.retiredTurns?.filter((row) => !ids.has(row.id));
+				}
+				throw error;
+			}
+			for (const row of retired) {
+				if (this.state.runs.some((run) => run.id === row.id)) continue;
+				try {
+					await retireAutomationTurn(dirname(this.filePath), row);
+					// Missing files are harmless on restart. The next normal write drops completed work.
+					this.state.retiredTurns = this.state.retiredTurns?.filter((other) => other !== row);
+				} catch {
+					// Keep the durable intent on an IO error or ownership mismatch.
+				}
+			}
+		});
 	}
 
 	private enqueueWrite(write: () => Promise<void>): Promise<void> {

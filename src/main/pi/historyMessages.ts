@@ -12,6 +12,10 @@ const dispatch = new WeakMap<ChatMessage, { kind: "started" | "steer" | "followU
 let nextDispatch = 0;
 const acknowledged = new WeakSet<ChatMessage>();
 const startTimes = new WeakMap<ChatMessage, number>();
+const expandedDeliveries = new WeakMap<ChatMessage, string>();
+export function rememberExpandedDelivery(row: ChatMessage, event: ChatMessage) {
+	expandedDeliveries.set(row, stoppedMessageFingerprint(event));
+}
 
 export function rememberPromptStart(row: ChatMessage, timestamp: number) {
 	startTimes.set(row, timestamp);
@@ -266,7 +270,7 @@ function deliveredEntries(observed: ChatMessage[], source: ChatMessage[], bound:
 	for (const row of observed) {
 		const time = row.meta?.persistedTimestamp ?? startTimes.get(row);
 		if (typeof time !== "number" || !Number.isFinite(time) || persistedEntryId(row) || promptHistory.get(row) === "excluded") continue;
-		const fingerprint = stoppedMessageFingerprint(row);
+		const fingerprint = expandedDeliveries.get(row) ?? stoppedMessageFingerprint(row);
 		const start = startTimes.get(row);
 		if (start !== undefined && start !== time) {
 			const key = start + ":" + fingerprint;

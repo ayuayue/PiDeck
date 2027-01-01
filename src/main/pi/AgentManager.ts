@@ -4668,7 +4668,10 @@ export class AgentManager {
 		const list = this.messages.get(agentId);
 		if (!list || list.length === 0) return;
 		const summaryCards = leadingSummaryCards(list, list.length);
-		const trimmedStart = boundTurnWindowStart(list, list.length, AgentManager.MAX_RUNTIME_CACHE_TURNS, AgentManager.MAX_RUNTIME_CACHE_ENTRIES);
+		// Isolated automation has no backing Pi file. Preserve this run until the
+		// coordinator records its transcript, while display windows stay bounded.
+		const tab = this.agents.get(agentId)?.tab;
+		const trimmedStart = tab?.noSession && tab.automationRunId ? 0 : boundTurnWindowStart(list, list.length, AgentManager.MAX_RUNTIME_CACHE_TURNS, AgentManager.MAX_RUNTIME_CACHE_ENTRIES);
 		const trimmed = list.slice(trimmedStart);
 		const didTrim = trimmed.length !== list.length;
 		const currentWindowStart = this.messageEmit.windowStart(agentId);

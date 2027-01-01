@@ -132,7 +132,7 @@ export type WebServiceDependencies = {
 		windowStart: number;
 		truncated: boolean;
 	}>;
-	readSessionMessagePage: (sessionId: string, before?: number, pageSize?: number) => Promise<SessionMessagePage>;
+	readSessionMessagePage: (sessionId: string, before?: number, pageSize?: number, automationRunId?: string) => Promise<SessionMessagePage>;
 	/**
 	 * 会话内全文检索（跨全会话，不限已加载历史）：与桌面端 Ctrl+Shift+F 同源，
 	 * 入参是 SessionRecord.id，主进程按 catalog 分派 pi（session-index sidecar）/

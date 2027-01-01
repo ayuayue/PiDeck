@@ -152,6 +152,7 @@ export type AgentTab = {
 	wslUser?: string;
 	importedSourceId?: string;
 	noSession?: boolean;
+	automationRunId?: string;
 	/** standby 池化进程：已握手完成但尚未绑定任何会话（预热 spawn，UI 不可见）。
 	 *  被 claim 后清回 undefined；仅主进程内部使用，渲染层不应看到 standby=true 的 tab。 */
 	standby?: boolean;
@@ -441,6 +442,7 @@ export type CreateAgentInput = {
 	wslUser?: string;
 	importedSourceId?: string;
 	noSession?: boolean;
+	automationRunId?: string;
 };
 
 export type AgentUiResponse = {

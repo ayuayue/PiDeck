@@ -1,9 +1,21 @@
 import type { ChatMessage } from "../../shared/types";
-import { bufferSharedEnd, isExcludedPrompt, bufferPromptEnd, bufferPromptStart, claimPromptStart, rememberPromptStart, reserveAmbiguousStart } from "./historyMessages";
+import { parseExpandedSkillBlocks } from "../../shared/expandedRefBlocks";
+import { rememberExpandedDelivery, bufferSharedEnd, isExcludedPrompt, bufferPromptEnd, bufferPromptStart, claimPromptStart, rememberPromptStart, reserveAmbiguousStart } from "./historyMessages";
 import { stoppedMessageFingerprint } from "./stoppedMessageIdentity";
 function unclaimedCandidates(messages: ChatMessage[], persisted: ChatMessage) {
 	const fingerprint = stoppedMessageFingerprint(persisted);
 	return messages.map((message, index) => ({ message, index })).filter(({ message }) => message.role === "user" && message.meta?.entryId === undefined && message.meta?.persistedTimestamp === undefined && stoppedMessageFingerprint(message) === fingerprint);
+}
+// Pi expands a skill after input hooks, before the user event. Preserve the
+// exact event fingerprint for disk matching, including the body and images.
+function skillInvocation(event: ChatMessage) {
+	if (!event.text?.startsWith('<skill name="')) return;
+	const blocks = parseExpandedSkillBlocks(event.text);
+	const block = blocks[0];
+	if (blocks.length !== 1 || block.start !== 0 || !block.name || !block.text.startsWith("References are relative to ") || !event.text.slice(0, event.text.indexOf(">")).includes(' location="')) return;
+	const tail = event.text.slice(block.end);
+	if (tail && !tail.startsWith("\n\n")) return;
+	return { ...event, text: "/skill:" + block.name + (tail ? " " + tail.trim() : "") };
 }
 const pendingUserEvents = new WeakMap<object, Set<ChatMessage>>();
 /** Only the start of a user event can claim an optimistic message. The final
@@ -13,7 +25,9 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 	const pending = pendingUserEvents.get(runtime) ?? new Set<ChatMessage>();
 	for (const row of pending) if (!messages.includes(row) || isExcludedPrompt(row)) pending.delete(row);
 	if (phase === "message_start") {
-		const available = unclaimedCandidates(messages, event);
+		let available = unclaimedCandidates(messages, event);
+		const invocation = available.length ? undefined : skillInvocation(event);
+		if (invocation) available = unclaimedCandidates(messages, invocation);
 		const candidate = claimPromptStart(available, typeof timestamp === "number" ? timestamp : undefined);
 		if (!candidate) {
 			if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
@@ -32,6 +46,7 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 			}
 			return;
 		}
+		if (invocation) rememberExpandedDelivery(candidate.message, event);
 		pending.add(candidate.message);
 		pendingUserEvents.set(runtime, pending);
 		if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
@@ -40,7 +55,14 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 		return candidate.index;
 	}
 	const fingerprint = stoppedMessageFingerprint(event);
-	const candidates = [...pending].filter((row) => stoppedMessageFingerprint(row) === fingerprint);
+	let candidates = [...pending].filter((row) => stoppedMessageFingerprint(row) === fingerprint);
+	if (!candidates.length) {
+		const invocation = skillInvocation(event);
+		if (invocation) {
+			const command = stoppedMessageFingerprint(invocation);
+			candidates = [...pending].filter((row) => stoppedMessageFingerprint(row) === command);
+		}
+	}
 	const previous = candidates.length === 1 ? candidates[0] : candidates.find((row) => row.meta?.persistedTimestamp === timestamp);
 	if (!previous && candidates.length > 1 && typeof timestamp === "number" && Number.isFinite(timestamp) && bufferSharedEnd(candidates, timestamp)) {
 		for (const row of candidates) pending.delete(row);

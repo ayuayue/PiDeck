@@ -4154,6 +4154,8 @@ app
 			{ referenceGuard: referenceWriteGuard },
 		);
 		automationStore = new AutomationStore(join(app.getPath("userData"), "automation.json"));
+		const transcriptStore = automationStore;
+		sessionCatalog.setAutomationRuns(() => transcriptStore.transcriptRuns());
 		const automationStorePreload = automationStore.load().catch((error: unknown) => {
 			void appLogger.error("automation", "Could not load automation.json; automation is disabled for this launch", error);
 			return null;

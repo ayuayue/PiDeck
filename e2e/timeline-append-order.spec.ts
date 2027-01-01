@@ -1,4 +1,4 @@
-import { appendFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 let seedPath: string;
 import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject } from "./open-session";
@@ -223,9 +223,11 @@ test("lost live entry recovers from the active file through catalog IPC", async 
 		message: { role, content: [{ type: "text", text: i ? "verified-latest-answer" : "verified-latest-user" }], ...(i ? { stopReason: "stop" } : {}) },
 	}));
 	appendFileSync(seedPath, next.map((e) => JSON.stringify(e)).join("\n") + "\n");
-	const st = statSync(seedPath);
+	// Ask the same catalog reader for the opaque version used by the runtime.
+	const stamp = await w.evaluate(async (id) => (await window.piDesktop.sessions.readRecordMessagePage(id, undefined, 3)).indexVersion, sessionId!);
+	expect(stamp).toBeTruthy();
 	const reads = (await trace()).length;
-	await app.evaluate((_, stamp) => (globalThis as any).advanceBranch(stamp), st.mtimeMs + ":" + st.size);
+	await app.evaluate((_, stamp) => (globalThis as any).advanceBranch(stamp), stamp!);
 	await expect(w.locator("[data-scroll-to-bottom]")).toBeVisible({ timeout: 4000 });
 	await expect(tail).toBeInViewport();
 	await w.locator("[data-scroll-to-bottom]").click();
