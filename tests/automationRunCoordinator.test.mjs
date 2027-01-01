@@ -1484,3 +1484,58 @@ for (const mode of ["complete", "abort", "retry", "reject"])
 		assert.ok(deps.abortedTargets.every((x) => x.sessionId !== owner.id));
 		assert.ok(deps.stoppedTargets.every((x) => x.sessionId !== owner.id));
 	});
+
+for (const mode of ["retry", "stop-failed", "replaced", "still-failing"]) {
+	test("task project changes preserve the previous execution owner: " + mode, async (t) => {
+		const { SessionCatalog } = loadTsCommonJs("src/main/sessions/SessionCatalog.ts");
+		const root = await mkdtemp(join(tmpdir(), "pideck-move-"));
+		const catalog = new SessionCatalog(join(root, "catalog.json"));
+		const store = new AutomationStore(join(root, "runs.json"));
+		await catalog.load();
+		await store.load();
+		const deps = createMockDeps(store);
+		deps.catalog = catalog;
+		const runner = new AutomationRunCoordinator(deps);
+		t.after(async () => {
+			runner.dispose();
+			await store.flush();
+			await removeFixtureDir(root);
+		});
+		const task = await store.createTask({ projectId: "p1", name: "move", prompt: "synthetic", schedule: { type: "manual" } });
+		const first = await runner.runNow(task.id);
+		await waitForRun(store, first.id, "running");
+		const owner = store.getRun(first.id).sessionId;
+		const saves = [],
+			stops = [];
+		const save = catalog.saveAutomationTurn.bind(catalog);
+		catalog.saveAutomationTurn = async (sid, id, rows) => {
+			saves.push([sid, id]);
+			if (mode === "still-failing" || (mode !== "stop-failed" && saves.length === 1)) throw Error("disk busy");
+			await save(sid, id, rows);
+		};
+		const rt = deps.sessionRuntimeCoordinator;
+		rt.stopRuntime = async (target) => {
+			stops.push(target);
+			return { ok: mode !== "stop-failed" || stops.length > 1 };
+		};
+		runner.observeRuntimeEvent(tabStateEvent(owner, "running"));
+		runner.observeRuntimeEvent(tabStateEvent(owner, "idle"));
+		await waitForRun(store, first.id, mode === "stop-failed" ? "succeeded" : "failed");
+		if (mode === "replaced") rt.getTarget = (sessionId) => ({ sessionId, agentId: "different", runtimeGeneration: 2 });
+		await store.updateTask(task.id, { projectId: "p2" });
+		const next = await runner.runNow(task.id);
+		await waitForRun(store, next.id, mode === "still-failing" ? "failed" : "running");
+		assert.equal(stops.length, mode === "stop-failed" ? 2 : mode === "retry" ? 1 : 0);
+		assert.ok(stops.every((t) => t.sessionId === owner && t.runtimeGeneration === 1));
+		assert.equal(saves.length, mode === "stop-failed" || mode === "replaced" ? 1 : 2);
+		assert.ok(saves.every(([sid, id]) => sid === owner && id === first.id));
+		assert.equal(runner.retained.has(task.id), mode === "still-failing");
+		if (mode === "still-failing") {
+			assert.equal(deps.sentPrompts.length, 1);
+			assert.doesNotMatch(store.getRun(next.id).error, /disk busy/);
+			return;
+		}
+		assert.notEqual(store.getRun(next.id).sessionId, owner);
+		assert.equal(catalog.get(store.getRun(next.id).sessionId).projectId, "p2");
+	});
+}

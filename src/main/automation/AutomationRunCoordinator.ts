@@ -319,7 +319,7 @@ export class AutomationRunCoordinator {
 	/** Retry the prior capture before createDraft replaces the catalog owner. */
 	private async releasePrevious(task: AutomationTask) {
 		const prior = this.retained.get(task.id);
-		if (!prior || prior.projectId !== task.projectId) return;
+		if (!prior) return;
 		const { target, runId } = prior;
 		const current = this.sessionRuntimeCoordinator.getTarget(target.sessionId);
 		if (!current || bindingKey(current) !== bindingKey(target)) {
@@ -333,7 +333,7 @@ export class AutomationRunCoordinator {
 		if (this.disposed) return;
 		if (!state.ok || bindingKey(state.value.target) !== bindingKey(target) || state.value.value.isTurnActive || state.value.value.isExecutingTool) throw new Error("Automation session is busy");
 		if (!prior.saved) {
-			if (!run || run.sessionId !== prior.ownerId || run.projectId !== task.projectId || run.taskId !== task.id) throw new Error("Automation transcript ownership unavailable");
+			if (!run || run.sessionId !== prior.ownerId || run.projectId !== prior.projectId || run.taskId !== task.id) throw new Error("Automation transcript ownership unavailable");
 			const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
 			if (snapshot && bindingKey(snapshot.target) !== bindingKey(target)) throw new Error("Automation runtime changed");
 			// A failed write proves there was content. An empty retry cannot certify its recovery.
@@ -367,7 +367,15 @@ export class AutomationRunCoordinator {
 		// updateRun 落盘期间任务可能改绑项目、被禁用或被删除，创建会话前同步重查一次。
 		let check = this.checkRunnableTask(run);
 		if (check.ok && this.retained.has(run.taskId)) {
-			await this.releasePrevious(check.task);
+			// A task can move while its last transcript still belongs to the old
+			// project. Never expose the old storage error or path in the new one.
+			const moved = this.retained.get(run.taskId)?.projectId !== run.projectId;
+			try {
+				await this.releasePrevious(check.task);
+			} catch (error) {
+				if (moved) throw new Error("Previous automation session could not be recovered");
+				throw error;
+			}
 			if (this.disposed || tracker.completed || tracker.settling) return;
 			check = this.checkRunnableTask(run);
 		}
