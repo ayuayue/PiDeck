@@ -33,6 +33,15 @@
 
 ---
 
+## 选择 PiDeck 版本
+
+| 版本 | 下载与使用 | 问题反馈 | 代码贡献 |
+| --- | --- | --- | --- |
+| PiDeck 0.x · 经典版（Electron） | [下载经典版](https://github.com/ayuayue/PiDeck/releases/latest) | [经典版问题](https://github.com/ayuayue/PiDeck/issues?q=is%3Aissue+is%3Aopen+label%3Aapp%3Aelectron) | PR 目标选 [`dev`](https://github.com/ayuayue/PiDeck/tree/dev) |
+| PiDeck 1.x · 新版（NSH） | [新版开发说明](https://github.com/ayuayue/PiDeck/tree/nsh/nsh-app) · 正式版尚未发布 | [新版问题](https://github.com/ayuayue/PiDeck/issues?q=is%3Aissue+is%3Aopen+label%3Aapp%3Ansh) | PR 目标选 [`nsh`](https://github.com/ayuayue/PiDeck/tree/nsh) |
+
+不知道自己用的是哪一版？看「设置 → 关于」中的版本号。[提交反馈](https://github.com/ayuayue/PiDeck/issues/new/choose)时选版本；迁移、安装共存与跨版更新请选「迁移与共存」。[查看贡献流程](CONTRIBUTING.md)。
+
 ## 这是什么
 
 **PiDeck** 是一个开源的 pi 和 DSH 桌面工作台，用于在本地项目目录中统一管理 pi Agent 会话，并支持导入 Codex、Claude 本地会话以便统一浏览和恢复。基于 Electron + TypeScript 构建，提供多项目工作区、AI 会话管理、Git 集成、内置终端、模型配置和插件扩展能力，让本地 AI 编码助手在多项目环境中保持统一、可追溯、可配置。
@@ -46,6 +55,7 @@
 ## 📑 目录
 
 - [PiDeck](#pideck)
+  - [选择 PiDeck 版本](#选择-pideck-版本)
   - [这是什么](#这是什么)
   - [📑 目录](#-目录)
   - [✨ 核心亮点](#-核心亮点)

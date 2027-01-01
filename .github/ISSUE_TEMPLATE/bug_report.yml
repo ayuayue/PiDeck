@@ -1,5 +1,5 @@
-name: Bug report
-description: Report a reproducible problem in pi-desktop
+name: Bug report / 问题反馈
+description: Report a reproducible problem in PiDeck
 title: "bug: "
 labels:
   - bug
@@ -8,6 +8,28 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug. Please include enough detail for maintainers to reproduce it.
+
+  - type: dropdown
+    id: edition
+    attributes:
+      label: PiDeck edition / PiDeck 版本系列
+      description: Find your app version in Settings → About. If unsure, select Not sure.
+      options:
+        - PiDeck 0.x (Electron)
+        - PiDeck 1.x (NSH)
+        - Both versions / 两个版本
+        - Not sure / 不确定
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: PiDeck app version / PiDeck 应用版本号
+      description: Copy the app version from Settings → About, not the Node.js or pi version. Enter unknown if unavailable.
+      placeholder: "1.0.0 or 0.16.1"
+    validations:
+      required: true
 
   - type: textarea
     id: summary

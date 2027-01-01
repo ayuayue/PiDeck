@@ -1,0 +1,27 @@
+name: Route PiDeck issues
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: pideck-issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { triageIssue } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/contribution-triage.mjs`);
+            await triageIssue(github, context);

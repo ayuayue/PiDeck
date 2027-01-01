@@ -1,0 +1,40 @@
+name: Migration or coexistence / 迁移与共存
+description: Report data migration, side-by-side install, or cross-edition update issues
+title: "migration: "
+labels:
+  - "area:migration"
+body:
+  - type: dropdown
+    id: edition
+    attributes:
+      label: PiDeck edition / PiDeck 版本系列
+      description: Choose the edition where the problem occurs. Use Both versions if the issue affects both.
+      options:
+        - PiDeck 0.x (Electron)
+        - PiDeck 1.x (NSH)
+        - Both versions / 两个版本
+        - Not sure / 不确定
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PiDeck app version / PiDeck 应用版本号
+      description: Give both versions if you use both. See Settings → About.
+      placeholder: "0.16.1 → 1.0.0-beta.1"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS / 操作系统
+      placeholder: Windows 11 / macOS / Linux
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Expected behavior and what happened / 预期与实际行为
+      description: Include install or switch order, package type, and steps to reproduce.
+    validations:
+      required: true

@@ -1,5 +1,5 @@
-name: Feature request
-description: Suggest an improvement for pi-desktop
+name: Feature request / 功能建议
+description: Suggest an improvement for PiDeck
 title: "feat: "
 labels:
   - enhancement
@@ -8,6 +8,19 @@ body:
     attributes:
       value: |
         Thanks for suggesting an improvement.
+
+  - type: dropdown
+    id: edition
+    attributes:
+      label: PiDeck edition / PiDeck 版本系列
+      description: Find your app version in Settings → About. If unsure, select Not sure.
+      options:
+        - PiDeck 0.x (Electron)
+        - PiDeck 1.x (NSH)
+        - Both versions / 两个版本
+        - Not sure / 不确定
+    validations:
+      required: true
 
   - type: textarea
     id: problem
@@ -22,7 +35,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: What should pi-desktop do?
+      description: What should PiDeck do?
       placeholder: Add ...
     validations:
       required: true

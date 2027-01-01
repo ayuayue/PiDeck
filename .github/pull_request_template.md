@@ -1,14 +1,24 @@
-## Summary
+## Target / 目标版本
+
+Check the **base** at the top of this PR. 请先在页面顶部核对目标分支。
+
+- [ ] PiDeck 0.x (Electron) → `dev`
+- [ ] PiDeck 1.x (NSH) → `nsh`
+- [ ] Shared docs or infrastructure / 公共文档或设施 → confirm with a maintainer / 请先确认目标分支
+
+## Summary / 修改内容
 
 <!-- Describe what changed and why. -->
 
-## Checklist
+## Related issues / 关联问题
 
-- [ ] I ran `npm run typecheck`.
-- [ ] I ran `npm run build`.
-- [ ] I added comments for non-obvious logic or state transitions.
-- [ ] I updated documentation if behavior changed.
+<!-- Use Refs #123. For a fix that only covers one edition, say which edition is fixed. -->
 
-## Screenshots
+## Verification / 验证
+
+<!-- Include commands and results for your target only. Explain anything not run. -->
+<!-- Electron: npm run typecheck and relevant tests/build. NSH: nsh check and relevant Rust/UI tests. -->
+
+## Screenshots / 截图
 
 <!-- Add screenshots or recordings for UI changes. -->
