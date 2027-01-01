@@ -18,7 +18,9 @@ use crate::imports;
 use crate::index;
 use crate::model::{ProjectView, ProjectsFile, RawSession, SessionCatalogFile, SessionView};
 use crate::model_config;
-use crate::paths::{data_root, install_dir, nsh_state_dir, pi_agent_dir, pi_sessions_dir, session_dir_name_for_path};
+use crate::paths::{
+    data_root, install_dir, nsh_state_dir, pi_agent_dir, pi_sessions_dir, session_dir_name_for_path,
+};
 use crate::settings;
 use crate::terminal;
 use crate::updater;
@@ -38,18 +40,21 @@ fn set_chat_backend(backend: &str) {
 }
 
 fn current_chat_backend() -> String {
-    active_chat_backend().lock().map(|g| g.clone()).unwrap_or_else(|_| "pi".to_owned())
+    active_chat_backend()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "pi".to_owned())
 }
 
 const DEFAULT_SESSION_LIMIT: usize = 200;
 #[path = "agent_api/mod.rs"]
 mod agent_api;
-#[path = "shared_catalog.rs"]
-mod shared_catalog;
 #[path = "remote/mod.rs"]
 mod remote;
 #[path = "schedules/mod.rs"]
 mod schedules;
+#[path = "shared_catalog.rs"]
+mod shared_catalog;
 
 const MAX_SESSION_LIMIT: usize = 2000;
 
@@ -85,25 +90,31 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>, Str
         return Ok(None);
     }
     let bytes = std::fs::read(path).map_err(|e| format!("读取 {} 失败: {e}", path.display()))?;
-    let value = serde_json::from_slice(&bytes).map_err(|e| format!("解析 {} 失败: {e}", path.display()))?;
+    let value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("解析 {} 失败: {e}", path.display()))?;
     Ok(Some(value))
 }
 
 fn load_projects(root: &Path) -> Result<ProjectsFile, String> {
-    Ok(read_json::<ProjectsFile>(&root.join("projects.json"))?.unwrap_or(ProjectsFile {
-        schema_version: None,
-        revision: None,
-        projects: Vec::new(),
-    }))
+    Ok(
+        read_json::<ProjectsFile>(&root.join("projects.json"))?.unwrap_or(ProjectsFile {
+            schema_version: None,
+            revision: None,
+            projects: Vec::new(),
+        }),
+    )
 }
 
 fn load_sessions(root: &Path) -> Result<Vec<RawSession>, String> {
-    let catalog = read_json::<SessionCatalogFile>(&root.join("session-catalog.json"))?.unwrap_or_default();
+    let catalog =
+        read_json::<SessionCatalogFile>(&root.join("session-catalog.json"))?.unwrap_or_default();
     Ok(catalog.sessions)
 }
 
 fn normalize_path_key(path: &str) -> String {
-    path.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    path.replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 fn project_entries(root: &Path, ws: &WorkspaceFile) -> Result<Vec<ProjectEntry>, String> {
@@ -112,10 +123,11 @@ fn project_entries(root: &Path, ws: &WorkspaceFile) -> Result<Vec<ProjectEntry>,
     for project in legacy.projects {
         let locator = project.locator.as_ref();
         let path = project.display_path();
-        let kind = project
-            .kind
-            .clone()
-            .unwrap_or_else(|| locator.and_then(|l| l.kind.clone()).unwrap_or_else(|| "local".to_owned()));
+        let kind = project.kind.clone().unwrap_or_else(|| {
+            locator
+                .and_then(|l| l.kind.clone())
+                .unwrap_or_else(|| "local".to_owned())
+        });
         let environment = locator
             .and_then(|l| l.environment.clone())
             .unwrap_or_else(|| "native".to_owned());
@@ -182,20 +194,30 @@ fn visible_entries(root: &Path, ws: &WorkspaceFile) -> Result<Vec<ProjectEntry>,
 /// 归档目录只有几十个文件，直接读每个文件头部建立 `acpSessionId -> 路径` 索引，避免自己实现 sha1。
 fn acp_archive_index(root: &Path) -> HashMap<String, PathBuf> {
     let dir = root.join("acp-sessions");
-    let Ok(read) = std::fs::read_dir(&dir) else { return HashMap::new() };
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return HashMap::new();
+    };
     let mut map = HashMap::new();
     for entry in read.flatten() {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        let Ok(mut file) = std::fs::File::open(&path) else { continue };
+        let Ok(mut file) = std::fs::File::open(&path) else {
+            continue;
+        };
         let mut head = vec![0u8; 1024];
-        let Ok(n) = file.read(&mut head) else { continue };
+        let Ok(n) = file.read(&mut head) else {
+            continue;
+        };
         let text = String::from_utf8_lossy(&head[..n]);
-        let Some(pos) = text.find("\"acpSessionId\"") else { continue };
+        let Some(pos) = text.find("\"acpSessionId\"") else {
+            continue;
+        };
         let rest = &text[pos + "\"acpSessionId\"".len()..];
-        let Some(start) = rest.find('"') else { continue };
+        let Some(start) = rest.find('"') else {
+            continue;
+        };
         let rest = &rest[start + 1..];
         let Some(end) = rest.find('"') else { continue };
         let id = &rest[..end];
@@ -207,7 +229,10 @@ fn acp_archive_index(root: &Path) -> HashMap<String, PathBuf> {
 }
 
 fn attach_acp_archives(root: &Path, sessions: &mut [SessionView]) {
-    if !sessions.iter().any(|s| s.backend == "acp" && s.archive_path.is_empty()) {
+    if !sessions
+        .iter()
+        .any(|s| s.backend == "acp" && s.archive_path.is_empty())
+    {
         return;
     }
     let index = acp_archive_index(root);
@@ -225,12 +250,17 @@ fn collect_jsonl_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     if depth > 5 {
         return;
     }
-    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in read.flatten() {
         let path = entry.path();
         if path.is_dir() {
             let name = entry.file_name().to_string_lossy().to_lowercase();
-            if matches!(name.as_str(), ".trash" | ".pideck-archive" | "subagent-artifacts" | "node_modules") {
+            if matches!(
+                name.as_str(),
+                ".trash" | ".pideck-archive" | "subagent-artifacts" | "node_modules"
+            ) {
                 continue;
             }
             collect_jsonl_files(&path, out, depth + 1);
@@ -280,8 +310,11 @@ pub(crate) fn compact_title(text: &str) -> String {
     let mut lines = text.trim().lines();
     let header = lines.next().unwrap_or_default();
     let text = if header.starts_with("[目标模式 · ") && header.ends_with(" 轮]") {
-        lines.next().and_then(|line| line.strip_prefix("目标："))
-            .filter(|goal| !goal.trim().is_empty()).unwrap_or(text)
+        lines
+            .next()
+            .and_then(|line| line.strip_prefix("目标："))
+            .filter(|goal| !goal.trim().is_empty())
+            .unwrap_or(text)
     } else {
         text
     };
@@ -302,18 +335,27 @@ pub(crate) fn placeholder_title(title: &str) -> bool {
 const SESSION_SCAN_BYTES: u64 = 128 * 1024;
 
 fn session_info_name(row: &Value) -> Option<&str> {
-    if row["type"] != "session_info" { return None; }
+    if row["type"] != "session_info" {
+        return None;
+    }
     let name = row["name"].as_str()?.trim();
     (!placeholder_title(name)).then_some(name)
 }
 
 fn tail_session_name(mut input: std::fs::File, size: u64) -> Option<String> {
     // 多读一个字节以识别行首；不能把截断行中嵌套的 JSON 当成独立条目。
-    input.seek(SeekFrom::Start(size.checked_sub(SESSION_SCAN_BYTES + 1)?)).ok()?;
+    input
+        .seek(SeekFrom::Start(size.checked_sub(SESSION_SCAN_BYTES + 1)?))
+        .ok()?;
     let mut tail = Vec::new();
-    input.take(SESSION_SCAN_BYTES + 1).read_to_end(&mut tail).ok()?;
+    input
+        .take(SESSION_SCAN_BYTES + 1)
+        .read_to_end(&mut tail)
+        .ok()?;
     let start = tail.iter().position(|&b| b == b'\n')? + 1;
-    String::from_utf8_lossy(&tail[start..]).lines().rev()
+    String::from_utf8_lossy(&tail[start..])
+        .lines()
+        .rev()
         .filter(|line| line.contains("\"session_info\""))
         .find_map(|line| session_info_name(&serde_json::from_str(line).ok()?).map(str::to_owned))
 }
@@ -328,7 +370,11 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
         .map(|d| d.as_millis() as f64)
         .unwrap_or(0.0);
     let mut bytes = Vec::new();
-    input.by_ref().take(SESSION_SCAN_BYTES).read_to_end(&mut bytes).ok()?;
+    input
+        .by_ref()
+        .take(SESSION_SCAN_BYTES)
+        .read_to_end(&mut bytes)
+        .ok()?;
     let text = String::from_utf8_lossy(&bytes);
     let mut lines = text.lines();
     let header: Value = serde_json::from_str(lines.next()?).ok()?;
@@ -357,7 +403,9 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
     let mut provider = String::new();
     let mut model = String::new();
     for line in lines {
-        let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
         match value.get("type").and_then(Value::as_str) {
             Some("session_info") => {
                 if let Some(name) = session_info_name(&value) {
@@ -375,7 +423,11 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
             Some("message") if title.is_empty() => {
                 let message = value.get("message");
                 if message.and_then(|m| m.get("role")).and_then(Value::as_str) == Some("user") {
-                    let raw = content_to_text(message.and_then(|m| m.get("content")).unwrap_or(&Value::Null));
+                    let raw = content_to_text(
+                        message
+                            .and_then(|m| m.get("content"))
+                            .unwrap_or(&Value::Null),
+                    );
                     let cleaned = raw.trim();
                     if !cleaned.is_empty() {
                         title = compact_title(cleaned);
@@ -415,7 +467,11 @@ fn read_scanned_session(file: &Path, project_id: &str) -> Option<SessionView> {
     })
 }
 
-fn scan_project_sessions(project_id: &str, project_path: &str, known_paths: &HashSet<String>) -> Vec<SessionView> {
+fn scan_project_sessions(
+    project_id: &str,
+    project_path: &str,
+    known_paths: &HashSet<String>,
+) -> Vec<SessionView> {
     let files = collect_project_pi_files(project_path);
     let mut found = Vec::new();
     let mut local_seen: HashSet<String> = HashSet::new();
@@ -431,7 +487,11 @@ fn scan_project_sessions(project_id: &str, project_path: &str, known_paths: &Has
     found
 }
 
-fn find_project_entry(root: &Path, state_dir: &Path, project_id: &str) -> Result<ProjectEntry, String> {
+fn find_project_entry(
+    root: &Path,
+    state_dir: &Path,
+    project_id: &str,
+) -> Result<ProjectEntry, String> {
     let ws = workspace::load(state_dir);
     project_entries(root, &ws)?
         .into_iter()
@@ -447,7 +507,11 @@ fn project_root(root: &Path, state_dir: &Path, project_id: &str) -> Result<PathB
     Ok(PathBuf::from(entry.path))
 }
 
-fn build_project_views(entries: Vec<ProjectEntry>, ws: &WorkspaceFile, sessions: &[RawSession]) -> Vec<ProjectView> {
+fn build_project_views(
+    entries: Vec<ProjectEntry>,
+    ws: &WorkspaceFile,
+    sessions: &[RawSession],
+) -> Vec<ProjectView> {
     let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
     for session in sessions {
         if let Some(project_id) = session.project_id.as_deref() {
@@ -468,14 +532,16 @@ fn build_project_views(entries: Vec<ProjectEntry>, ws: &WorkspaceFile, sessions:
     let mut views: Vec<ProjectView> = entries
         .into_iter()
         .map(|entry| {
-            let (catalog_count, catalog_active) = counts.get(entry.id.as_str()).copied().unwrap_or((0, 0));
+            let (catalog_count, catalog_active) =
+                counts.get(entry.id.as_str()).copied().unwrap_or((0, 0));
             let pi_count = count_pi_session_files(&entry.path);
             let (session_count, active_session_count) = if pi_count > catalog_count {
                 (pi_count, pi_count)
             } else {
                 (catalog_count, catalog_active)
             };
-            let exists = entry.kind == "chat" || (!entry.path.is_empty() && Path::new(&entry.path).exists());
+            let exists =
+                entry.kind == "chat" || (!entry.path.is_empty() && Path::new(&entry.path).exists());
             ProjectView {
                 group_id: group_of.get(entry.id.as_str()).cloned(),
                 id: entry.id,
@@ -504,46 +570,80 @@ fn build_project_views(entries: Vec<ProjectEntry>, ws: &WorkspaceFile, sessions:
 }
 
 fn session_retired(ws: &WorkspaceFile, session_id: &str) -> bool {
-    ws.deleted_sessions.iter().any(|id| id == session_id) || ws.archived_sessions.iter().any(|id| id == session_id)
+    ws.deleted_sessions.iter().any(|id| id == session_id)
+        || ws.archived_sessions.iter().any(|id| id == session_id)
 }
 
 /// 列表与实际打开共用归属判断；归档路径、工具和原生 ID 不由前端指定。
 fn catalog_view(raw: RawSession, entries: &[ProjectEntry]) -> (SessionView, Option<String>) {
-    let origin = raw.acp_origin.as_ref().and_then(|o| o.cwd.clone()).unwrap_or_default();
+    let origin = raw
+        .acp_origin
+        .as_ref()
+        .and_then(|o| o.cwd.clone())
+        .unwrap_or_default();
     let mut view = raw.into_view();
     if view.backend != "acp" {
         return (view, None);
     }
-    let project = entries.iter().find(|p| p.id == view.project_id).or_else(|| {
-        if origin.trim().is_empty() { return None; }
-        let key = normalize_path_key(&origin);
-        entries.iter().find(|p| normalize_path_key(&p.path) == key)
-    });
-    let Some(project) = project else { return (view, None) };
+    let project = entries
+        .iter()
+        .find(|p| p.id == view.project_id)
+        .or_else(|| {
+            if origin.trim().is_empty() {
+                return None;
+            }
+            let key = normalize_path_key(&origin);
+            entries.iter().find(|p| normalize_path_key(&p.path) == key)
+        });
+    let Some(project) = project else {
+        return (view, None);
+    };
     view.project_id = project.id.clone();
-    let cwd = if origin.trim().is_empty() { project.path.clone() } else { origin };
-    let bound = project.environment == "native" && project.kind != "ssh"
-        && !view.acp_session_id.trim().is_empty() && !view.acp_tool_id.trim().is_empty()
-        && !view.id.trim().is_empty() && acp::matches_project_path(&project.path, &cwd);
+    let cwd = if origin.trim().is_empty() {
+        project.path.clone()
+    } else {
+        origin
+    };
+    let bound = project.environment == "native"
+        && project.kind != "ssh"
+        && !view.acp_session_id.trim().is_empty()
+        && !view.acp_tool_id.trim().is_empty()
+        && !view.id.trim().is_empty()
+        && acp::matches_project_path(&project.path, &cwd);
     (view, bound.then_some(cwd))
 }
 
 /// 只在桌面端实际恢复时读取目录记录，不为浏览历史创建 registry 或复制归档。
-pub(crate) fn catalog_acp_resume(root: &Path, state_dir: &Path, id: &str) -> Result<Option<acp::AcpSessionMeta>, String> {
-    let Some(raw) = load_sessions(root)?.into_iter().find(|s| s.id == id) else { return Ok(None) };
+pub(crate) fn catalog_acp_resume(
+    root: &Path,
+    state_dir: &Path,
+    id: &str,
+) -> Result<Option<acp::AcpSessionMeta>, String> {
+    let Some(raw) = load_sessions(root)?.into_iter().find(|s| s.id == id) else {
+        return Ok(None);
+    };
     let ws = workspace::load(state_dir);
     let entries = visible_entries(root, &ws)?;
     let (mut view, cwd) = catalog_view(raw, &entries);
-    let cwd = cwd.filter(|_| !ws.deleted_sessions.contains(&view.id)).ok_or("无法确认原 ACP 工具、会话或工作目录")?;
+    let cwd = cwd
+        .filter(|_| !ws.deleted_sessions.contains(&view.id))
+        .ok_or("无法确认原 ACP 工具、会话或工作目录")?;
     attach_acp_archives(root, std::slice::from_mut(&mut view));
     if !view.archive_path.is_empty() && !acp::archive_is_within_state(root, &view.archive_path) {
         return Err("原 ACP 归档路径不在 PiDeck 目录内".into());
     }
     Ok(Some(acp::AcpSessionMeta {
-        id: view.id, project_id: view.project_id, title: view.title,
-        created_at: view.updated_at, updated_at: view.updated_at, model: view.model,
-        tool_id: view.acp_tool_id, tool_name: view.provider, acp_session_id: view.acp_session_id,
-        archive_path: view.archive_path, cwd,
+        id: view.id,
+        project_id: view.project_id,
+        title: view.title,
+        created_at: view.updated_at,
+        updated_at: view.updated_at,
+        model: view.model,
+        tool_id: view.acp_tool_id,
+        tool_name: view.provider,
+        acp_session_id: view.acp_session_id,
+        archive_path: view.archive_path,
+        cwd,
     }))
 }
 
@@ -555,9 +655,15 @@ fn collect_sessions(
 ) -> Result<Vec<SessionView>, String> {
     let ws = workspace::load(state_dir);
     let entries = visible_entries(root, &ws)?;
-    collect_selected_sessions(root, state_dir, &ws, &entries, archived_filter, true, |id| {
-        project_filter.is_none_or(|filter| filter == id)
-    })
+    collect_selected_sessions(
+        root,
+        state_dir,
+        &ws,
+        &entries,
+        archived_filter,
+        true,
+        |id| project_filter.is_none_or(|filter| filter == id),
+    )
 }
 
 fn collect_selected_sessions(
@@ -586,16 +692,24 @@ fn collect_selected_sessions(
             if !include(&view.project_id) {
                 return None;
             }
-            if view.backend == "pi" && placeholder_title(&view.title) && !view.file_path.is_empty()
+            if view.backend == "pi"
+                && placeholder_title(&view.title)
+                && !view.file_path.is_empty()
                 && !ws.session_titles.contains_key(&view.id)
-                && let Some(scanned) = read_scanned_session(Path::new(&view.file_path), &view.project_id)
-                && scanned.id == view.id && !placeholder_title(&scanned.title)
+                && let Some(scanned) =
+                    read_scanned_session(Path::new(&view.file_path), &view.project_id)
+                && scanned.id == view.id
+                && !placeholder_title(&scanned.title)
             {
                 view.title = scanned.title;
             }
             if view.backend == "acp" && !view.acp_tool_id.is_empty() {
-                view.acp_resumable = desktop && cwd.is_some() && nsh_settings.acp_enabled
-                    && nsh_settings.acp_tool(&view.acp_tool_id).is_some_and(|t| t.enabled && settings::supports_chat_protocol(&t.protocol));
+                view.acp_resumable = desktop
+                    && cwd.is_some()
+                    && nsh_settings.acp_enabled
+                    && nsh_settings.acp_tool(&view.acp_tool_id).is_some_and(|t| {
+                        t.enabled && settings::supports_chat_protocol(&t.protocol)
+                    });
                 if let Some(name) = acp_tool_names.get(&view.acp_tool_id) {
                     if view.provider.is_empty() || view.provider.eq_ignore_ascii_case("acp") {
                         view.provider = name.clone();
@@ -663,13 +777,18 @@ fn collect_selected_sessions(
         }
         if let Some(row) = sessions.iter_mut().find(|session| session.id == meta.id) {
             // 同一会话续聊后只展示一行，优先使用包含新回合的 NSH 归档。
-            if row.backend == "acp" && row.project_id == meta.project_id
-                && row.acp_tool_id == meta.tool_id && row.acp_session_id == meta.acp_session_id
+            if row.backend == "acp"
+                && row.project_id == meta.project_id
+                && row.acp_tool_id == meta.tool_id
+                && row.acp_session_id == meta.acp_session_id
                 && acp::archive_is_within_state(state_dir, &meta.archive_path)
             {
-                row.catalog_archive_path = std::mem::replace(&mut row.archive_path, meta.archive_path);
+                row.catalog_archive_path =
+                    std::mem::replace(&mut row.archive_path, meta.archive_path);
                 row.updated_at = row.updated_at.max(meta.updated_at);
-                if !meta.model.is_empty() { row.model = meta.model; }
+                if !meta.model.is_empty() {
+                    row.model = meta.model;
+                }
             }
             continue;
         }
@@ -701,7 +820,11 @@ fn collect_selected_sessions(
     let archived: HashSet<&str> = ws.archived_sessions.iter().map(String::as_str).collect();
     sessions.retain(|session| !deleted.contains(session.id.as_str()));
     for session in &mut sessions {
-        if let Some(title) = ws.session_titles.get(&session.id).filter(|title| !title.trim().is_empty()) {
+        if let Some(title) = ws
+            .session_titles
+            .get(&session.id)
+            .filter(|title| !title.trim().is_empty())
+        {
             session.title = title.clone();
         }
         session.pinned = pinned.contains(session.id.as_str());
@@ -727,7 +850,9 @@ fn collect_selected_sessions(
     }
     for session in &mut sessions {
         if !session.parent_session_path.is_empty() {
-            if let Some(parent_id) = id_by_path.get(&normalize_path_key(&session.parent_session_path)) {
+            if let Some(parent_id) =
+                id_by_path.get(&normalize_path_key(&session.parent_session_path))
+            {
                 if parent_id != &session.id {
                     session.parent_session_id = parent_id.clone();
                     session.is_subagent = true;
@@ -744,7 +869,11 @@ fn collect_selected_sessions(
         }
     }
 
-    sessions.sort_by(|a, b| b.updated_at.partial_cmp(&a.updated_at).unwrap_or(std::cmp::Ordering::Equal));
+    sessions.sort_by(|a, b| {
+        b.updated_at
+            .partial_cmp(&a.updated_at)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     Ok(sessions)
 }
 
@@ -780,7 +909,9 @@ fn projects_payload(root: &Path, state_dir: &Path, ws: &WorkspaceFile) -> Result
         .iter()
         .cloned()
         .map(|mut group| {
-            group.project_ids.retain(|id| visible_ids.contains(id.as_str()));
+            group
+                .project_ids
+                .retain(|id| visible_ids.contains(id.as_str()));
             group
         })
         .collect();
@@ -811,7 +942,11 @@ fn projects_payload(root: &Path, state_dir: &Path, ws: &WorkspaceFile) -> Result
 fn search_paths(sessions: &[SessionView]) -> HashMap<String, usize> {
     let mut paths = HashMap::new();
     for (index, session) in sessions.iter().enumerate() {
-        for path in [&session.file_path, &session.archive_path, &session.catalog_archive_path] {
+        for path in [
+            &session.file_path,
+            &session.archive_path,
+            &session.catalog_archive_path,
+        ] {
             if !path.is_empty() {
                 paths.insert(normalize_path_key(path), index);
             }
@@ -830,7 +965,11 @@ fn search_item(mut value: Value, snippet: &str, match_in: &str, score: f64) -> V
 }
 
 /// 在所有会话（含已归档、导入、ACP）里按 id 定位。用于复制/导出这类服务端自证路径的操作。
-fn find_session_any(root: &Path, state_dir: &Path, session_id: &str) -> Result<SessionView, String> {
+fn find_session_any(
+    root: &Path,
+    state_dir: &Path,
+    session_id: &str,
+) -> Result<SessionView, String> {
     if session_id.trim().is_empty() {
         return Err("缺少 sessionId".to_owned());
     }
@@ -893,8 +1032,14 @@ fn copy_session(root: &Path, state_dir: &Path, session_id: &str) -> Result<Value
     if header.get("type").and_then(Value::as_str) != Some("session") {
         return Err("会话文件头不是 pi session 记录".to_owned());
     }
-    let source_stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-    let prefix = source_stem.rsplit_once('_').map(|(left, _)| left).unwrap_or_default();
+    let source_stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let prefix = source_stem
+        .rsplit_once('_')
+        .map(|(left, _)| left)
+        .unwrap_or_default();
     let parent = source.parent().unwrap_or_else(|| Path::new("."));
     let mut new_id = String::new();
     let mut dest = PathBuf::new();
@@ -914,7 +1059,8 @@ fn copy_session(root: &Path, state_dir: &Path, session_id: &str) -> Result<Value
         return Err("无法为会话副本分配唯一文件名".to_owned());
     }
     header["id"] = json!(new_id);
-    let mut out = serde_json::to_string(&header).map_err(|e| format!("序列化会话文件头失败：{e}"))?;
+    let mut out =
+        serde_json::to_string(&header).map_err(|e| format!("序列化会话文件头失败：{e}"))?;
     out.push('\n');
     for line in lines {
         out.push_str(line);
@@ -935,8 +1081,14 @@ fn copy_session(root: &Path, state_dir: &Path, session_id: &str) -> Result<Value
 }
 
 fn allocate_pi_clone_path(source: &Path) -> Result<(String, PathBuf), String> {
-    let source_stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-    let prefix = source_stem.rsplit_once('_').map(|(left, _)| left).unwrap_or_default();
+    let source_stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let prefix = source_stem
+        .rsplit_once('_')
+        .map(|(left, _)| left)
+        .unwrap_or_default();
     let parent = source.parent().unwrap_or_else(|| Path::new("."));
     let mut new_id = String::new();
     let mut dest = PathBuf::new();
@@ -959,7 +1111,12 @@ fn allocate_pi_clone_path(source: &Path) -> Result<(String, PathBuf), String> {
 }
 
 /// 从指定消息处分叉：新文件只保留该消息及其 parentId 链上的祖先记录，标题写入工作区覆盖表。
-fn fork_session(root: &Path, state_dir: &Path, session_id: &str, message_id: &str) -> Result<Value, String> {
+fn fork_session(
+    root: &Path,
+    state_dir: &Path,
+    session_id: &str,
+    message_id: &str,
+) -> Result<Value, String> {
     if message_id.trim().is_empty() {
         return Err("缺少 messageId".to_owned());
     }
@@ -997,14 +1154,19 @@ fn fork_session(root: &Path, state_dir: &Path, session_id: &str, message_id: &st
         let Some(id) = value.get("id").and_then(Value::as_str) else {
             continue;
         };
-        let parent = value.get("parentId").and_then(Value::as_str).map(str::to_owned);
+        let parent = value
+            .get("parentId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         entries.push((id.to_owned(), parent, value));
     }
     if !entries.iter().any(|(id, _, _)| id == message_id) {
         return Err("未找到要分叉的消息记录".to_owned());
     }
-    let by_id: std::collections::HashMap<&str, &(String, Option<String>, Value)> =
-        entries.iter().map(|entry| (entry.0.as_str(), entry)).collect();
+    let by_id: std::collections::HashMap<&str, &(String, Option<String>, Value)> = entries
+        .iter()
+        .map(|entry| (entry.0.as_str(), entry))
+        .collect();
     let mut chain: Vec<&Value> = Vec::new();
     let mut cursor = Some(message_id.to_owned());
     let mut guard = 0usize;
@@ -1013,7 +1175,9 @@ fn fork_session(root: &Path, state_dir: &Path, session_id: &str, message_id: &st
         if guard > entries.len() + 2 {
             break;
         }
-        let Some(entry) = by_id.get(id.as_str()) else { break };
+        let Some(entry) = by_id.get(id.as_str()) else {
+            break;
+        };
         chain.push(&entry.2);
         cursor = entry.1.clone();
     }
@@ -1021,15 +1185,22 @@ fn fork_session(root: &Path, state_dir: &Path, session_id: &str, message_id: &st
 
     let (new_id, dest) = allocate_pi_clone_path(&source)?;
     header["id"] = json!(new_id);
-    let mut out = serde_json::to_string(&header).map_err(|e| format!("序列化会话文件头失败：{e}"))?;
+    let mut out =
+        serde_json::to_string(&header).map_err(|e| format!("序列化会话文件头失败：{e}"))?;
     out.push('\n');
     for entry in chain {
-        out.push_str(&serde_json::to_string(entry).map_err(|e| format!("序列化分叉记录失败：{e}"))?);
+        out.push_str(
+            &serde_json::to_string(entry).map_err(|e| format!("序列化分叉记录失败：{e}"))?,
+        );
         out.push('\n');
     }
     std::fs::write(&dest, out).map_err(|e| format!("写入分叉会话失败：{e}"))?;
     let base = session.title.trim();
-    let mut title: String = if base.is_empty() { "未命名会话".to_owned() } else { base.chars().take(64).collect() };
+    let mut title: String = if base.is_empty() {
+        "未命名会话".to_owned()
+    } else {
+        base.chars().take(64).collect()
+    };
     title.push_str(" · 分叉");
     workspace::rename_session(state_dir, &new_id, &title)?;
     Ok(json!({
@@ -1045,7 +1216,13 @@ fn fork_session(root: &Path, state_dir: &Path, session_id: &str, message_id: &st
 fn export_file_slug(title: &str) -> String {
     let mapped: String = title
         .chars()
-        .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+        .map(|ch| {
+            if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
         .collect();
     let mut slug: String = mapped.trim_matches('_').chars().take(48).collect();
     if slug.is_empty() {
@@ -1060,7 +1237,11 @@ struct ExportPayload {
     truncated: bool,
 }
 
-fn collect_export_payload(root: &Path, state_dir: &Path, session_id: &str) -> Result<ExportPayload, String> {
+fn collect_export_payload(
+    root: &Path,
+    state_dir: &Path,
+    session_id: &str,
+) -> Result<ExportPayload, String> {
     let session = find_session_any(root, state_dir, session_id)?;
     let value = if !session.archive_path.trim().is_empty() {
         history::read_acp_archive(&session.archive_path, Some(1000), None)?
@@ -1069,7 +1250,11 @@ fn collect_export_payload(root: &Path, state_dir: &Path, session_id: &str) -> Re
     } else {
         return Err("当前会话没有可导出的历史记录".to_owned());
     };
-    let mut items = value.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut items = value
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     for item in &mut items {
         let count = item["imageCount"].as_u64().unwrap_or(0);
         if count > 0 {
@@ -1077,15 +1262,26 @@ fn collect_export_payload(root: &Path, state_dir: &Path, session_id: &str) -> Re
             item["text"] = json!(format!("{text}\n[图片 ×{count}]").trim_start_matches('\n'));
         }
     }
-    let truncated = value.get("hasMore").and_then(Value::as_bool).unwrap_or(false);
-    Ok(ExportPayload { session, items, truncated })
+    let truncated = value
+        .get("hasMore")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Ok(ExportPayload {
+        session,
+        items,
+        truncated,
+    })
 }
 
 fn export_meta(root: &Path, state_dir: &Path, session: &SessionView) -> String {
     let project_name = find_project_entry(root, state_dir, &session.project_id)
         .map(|entry| entry.name)
         .unwrap_or_else(|_| session.project_id.clone());
-    let model = if session.model.trim().is_empty() { "默认模型" } else { session.model.trim() };
+    let model = if session.model.trim().is_empty() {
+        "默认模型"
+    } else {
+        session.model.trim()
+    };
     format!("{project_name} · {} · {model}", session.source)
 }
 
@@ -1120,16 +1316,46 @@ fn write_export_file(
 fn export_session_html(state_dir: &Path, root: &Path, session_id: &str) -> Result<Value, String> {
     let payload = collect_export_payload(root, state_dir, session_id)?;
     let meta = export_meta(root, state_dir, &payload.session);
-    let html = export::render_html(&payload.session.title, &meta, &payload.items, payload.truncated);
-    write_export_file(state_dir, &payload.session, &payload.items, payload.truncated, "html", &html, "html")
+    let html = export::render_html(
+        &payload.session.title,
+        &meta,
+        &payload.items,
+        payload.truncated,
+    );
+    write_export_file(
+        state_dir,
+        &payload.session,
+        &payload.items,
+        payload.truncated,
+        "html",
+        &html,
+        "html",
+    )
 }
 
 /// 导出 Markdown 到 NSH 状态目录 `exports/`，保留代码围栏、思考过程与工具折叠块。
-fn export_session_markdown(state_dir: &Path, root: &Path, session_id: &str) -> Result<Value, String> {
+fn export_session_markdown(
+    state_dir: &Path,
+    root: &Path,
+    session_id: &str,
+) -> Result<Value, String> {
     let payload = collect_export_payload(root, state_dir, session_id)?;
     let meta = export_meta(root, state_dir, &payload.session);
-    let md = export::render_markdown(&payload.session.title, &meta, &payload.items, payload.truncated);
-    write_export_file(state_dir, &payload.session, &payload.items, payload.truncated, "md", &md, "markdown")
+    let md = export::render_markdown(
+        &payload.session.title,
+        &meta,
+        &payload.items,
+        payload.truncated,
+    );
+    write_export_file(
+        state_dir,
+        &payload.session,
+        &payload.items,
+        payload.truncated,
+        "md",
+        &md,
+        "markdown",
+    )
 }
 
 fn resolve_app_dir(
@@ -1155,6 +1381,32 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         serde_json::from_str(body).map_err(|e| format!("请求体不是合法 JSON: {e}"))?
     };
 
+    if let Some(action) = route.strip_prefix("plugins.") {
+        return match action {
+            "enhanceInput" => crate::ai_workflows::enhance_input(
+                state_dir.to_path_buf(),
+                payload
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .ok_or("插件请求缺少 text")?,
+            )
+            .map(|value| value.to_string()),
+            "generateCommitMessage" => {
+                let project_id = payload
+                    .get("projectId")
+                    .and_then(Value::as_str)
+                    .ok_or("插件请求缺少 projectId")?;
+                let root_path = project_root(root, state_dir, project_id)?;
+                crate::ai_workflows::generate_commit(state_dir.to_path_buf(), root_path)
+                    .map(|value| value.to_string())
+            }
+            "predictNextInput" => crate::ai_workflows::predict_next_input(
+                state_dir.to_path_buf(),
+                payload.get("history").and_then(Value::as_str).ok_or("插件请求缺少 history")?,
+            ).map(|value| value.to_string()),
+            _ => Err(format!("未知 AI 插件路由：{action}")),
+        };
+    }
     if let Some(action) = route.strip_prefix("fonts.") {
         return crate::fonts::dispatch(action).map(|v| v.to_string());
     }
@@ -1162,7 +1414,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         return crate::network::dispatch(state_dir, action, &payload).map(|v| v.to_string());
     }
     if let Some(action) = route.strip_prefix("commerce.") {
-        return crate::commerce::dispatch(action, &payload, &pi_agent_dir(), state_dir).map(|v| v.to_string());
+        return crate::commerce::dispatch(action, &payload, &pi_agent_dir(), state_dir)
+            .map(|v| v.to_string());
     }
     if let Some(action) = route.strip_prefix("memory.") {
         return crate::memory::manage(state_dir, action, &payload).map(|v| v.to_string());
@@ -1196,8 +1449,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         })
         .to_string()),
         "app.openDir" => {
-            let kind = payload.get("kind").and_then(Value::as_str).unwrap_or_default().trim();
-            let (dir, allow_create) = resolve_app_dir(kind, root, state_dir, &install_dir(), &pi_agent_dir())?;
+            let kind = payload
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            let (dir, allow_create) =
+                resolve_app_dir(kind, root, state_dir, &install_dir(), &pi_agent_dir())?;
             if allow_create && !dir.exists() {
                 std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败：{e}"))?;
             }
@@ -1217,16 +1475,18 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(projects_payload(root, state_dir, &ws)?.to_string())
         }
         "projects.add" => {
-            let raw_path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let raw_path = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let name = payload.get("name").and_then(Value::as_str);
             let ws = workspace::load(state_dir);
             let entries = project_entries(root, &ws)?;
             let cleaned = raw_path.trim().trim_matches('"');
             let path_key = normalize_path_key(cleaned);
-            if let Some(existing) = entries
-                .iter()
-                .find(|entry| !entry.path.trim().is_empty() && normalize_path_key(&entry.path) == path_key)
-            {
+            if let Some(existing) = entries.iter().find(|entry| {
+                !entry.path.trim().is_empty() && normalize_path_key(&entry.path) == path_key
+            }) {
                 let hidden = ws.hidden_project_ids.iter().any(|id| id == &existing.id);
                 if hidden {
                     workspace::unhide_project(state_dir, &existing.id)?;
@@ -1237,7 +1497,10 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(json!({ "ok": true, "added": added, "id": id }).to_string())
         }
         "projects.remove" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let removed = workspace::remove_local_project(state_dir, id)?;
             if !removed {
                 workspace::hide_project(state_dir, id)?;
@@ -1245,10 +1508,18 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(json!({ "ok": true }).to_string())
         }
         "projects.rename" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
-            let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let name = payload
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let ws = workspace::load(state_dir);
-            let exists = project_entries(root, &ws)?.iter().any(|entry| entry.id == id);
+            let exists = project_entries(root, &ws)?
+                .iter()
+                .any(|entry| entry.id == id);
             if !exists {
                 return Err(format!("未知项目：{id}"));
             }
@@ -1256,10 +1527,18 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(json!({ "ok": true, "name": saved }).to_string())
         }
         "projects.pin" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
-            let pinned = payload.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let pinned = payload
+                .get("pinned")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             let ws = workspace::load(state_dir);
-            let exists = project_entries(root, &ws)?.iter().any(|entry| entry.id == id);
+            let exists = project_entries(root, &ws)?
+                .iter()
+                .any(|entry| entry.id == id);
             if !exists {
                 return Err(format!("未知项目：{id}"));
             }
@@ -1267,27 +1546,49 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(json!({ "ok": true }).to_string())
         }
         "projectGroups.create" => {
-            let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
+            let name = payload
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let project_ids: Vec<String> = payload
                 .get("projectIds")
                 .and_then(Value::as_array)
-                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
                 .unwrap_or_default();
             let id = workspace::create_group(state_dir, name, &project_ids)?;
             Ok(json!({ "ok": true, "id": id }).to_string())
         }
         "projectGroups.update" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let name = payload.get("name").and_then(Value::as_str);
-            let project_ids: Option<Vec<String>> = payload.get("projectIds").and_then(Value::as_array).map(|items| {
-                items.iter().filter_map(Value::as_str).map(str::to_owned).collect()
-            });
+            let project_ids: Option<Vec<String>> = payload
+                .get("projectIds")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                });
             let collapsed = payload.get("collapsed").and_then(Value::as_bool);
             workspace::update_group(state_dir, id, name, project_ids.as_deref(), collapsed)?;
             Ok(json!({ "ok": true }).to_string())
         }
         "projectGroups.delete" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             workspace::delete_group(state_dir, id)?;
             Ok(json!({ "ok": true }).to_string())
         }
@@ -1296,7 +1597,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let expanded: Option<Vec<String>> = payload
                 .get("expandedProjectIds")
                 .and_then(Value::as_array)
-                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                });
             workspace::set_sidebar_state(state_dir, selected, expanded.as_deref())?;
             Ok(json!({ "ok": true }).to_string())
         }
@@ -1304,16 +1611,31 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         "models.sync" => Ok(catalog::sync(state_dir).to_string()),
         "models.auth" => Ok(chat::pi_auth::dispatch(state_dir, &payload)?.to_string()),
         "models.config.get" => Ok(model_config::get(state_dir).to_string()),
-        "models.config.saveProvider" => Ok(model_config::save_provider(state_dir, &payload)?.to_string()),
-        "models.config.deleteProvider" => Ok(model_config::delete_provider(state_dir, &payload)?.to_string()),
-        "models.config.setDefaults" => Ok(model_config::set_defaults(state_dir, &payload)?.to_string()),
+        "models.config.saveProvider" => {
+            Ok(model_config::save_provider(state_dir, &payload)?.to_string())
+        }
+        "models.config.deleteProvider" => {
+            Ok(model_config::delete_provider(state_dir, &payload)?.to_string())
+        }
+        "models.config.setDefaults" => {
+            Ok(model_config::set_defaults(state_dir, &payload)?.to_string())
+        }
         "models.config.testModel" => Ok(model_config::test_model(state_dir, &payload)?.to_string()),
         "sessions.list" => {
-            let query: SessionsQuery = serde_json::from_value(payload).map_err(|e| format!("sessions.list 入参错误: {e}"))?;
-            let limit = query.limit.unwrap_or(DEFAULT_SESSION_LIMIT).clamp(1, MAX_SESSION_LIMIT);
+            let query: SessionsQuery = serde_json::from_value(payload)
+                .map_err(|e| format!("sessions.list 入参错误: {e}"))?;
+            let limit = query
+                .limit
+                .unwrap_or(DEFAULT_SESSION_LIMIT)
+                .clamp(1, MAX_SESSION_LIMIT);
             let needle = query.query.unwrap_or_default().trim().to_lowercase();
             let project_id = query.project_id.filter(|id| !id.is_empty());
-            let mut sessions = collect_sessions(root, state_dir, project_id.as_deref(), Some(query.archived.unwrap_or(false)))?;
+            let mut sessions = collect_sessions(
+                root,
+                state_dir,
+                project_id.as_deref(),
+                Some(query.archived.unwrap_or(false)),
+            )?;
             if !needle.is_empty() {
                 sessions.retain(|session| {
                     session.title.to_lowercase().contains(&needle)
@@ -1348,7 +1670,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let ids: HashSet<String> = payload
                 .get("ids")
                 .and_then(Value::as_array)
-                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
                 .unwrap_or_default();
             let sessions: Vec<SessionView> = collect_sessions(root, state_dir, None, Some(false))?
                 .into_iter()
@@ -1357,7 +1685,11 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(json!({ "total": sessions.len(), "sessions": sessions }).to_string())
         }
         "sessions.search" => {
-            let raw_query = payload.get("query").and_then(Value::as_str).unwrap_or_default().trim();
+            let raw_query = payload
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
             if raw_query.is_empty() {
                 return Ok(json!({ "total": 0, "results": [], "indexing": false, "indexed": 0, "totalDocs": 0 }).to_string());
             }
@@ -1367,7 +1699,10 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 .map(|n| n as usize)
                 .unwrap_or(60)
                 .clamp(1, 200);
-            let project_filter = payload.get("projectId").and_then(Value::as_str).filter(|id| !id.is_empty());
+            let project_filter = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty());
             let all_sessions = collect_sessions(root, state_dir, project_filter, Some(false))?;
             let ws = workspace::load(state_dir);
             let by_path = search_paths(&all_sessions);
@@ -1378,35 +1713,12 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let mut seen: HashSet<String> = HashSet::new();
             for hit in out.hits {
                 let key = normalize_path_key(&hit.path);
-                let session = by_path.get(&key).and_then(|idx| all_sessions.get(*idx)).cloned();
+                let session = by_path
+                    .get(&key)
+                    .and_then(|idx| all_sessions.get(*idx))
+                    .cloned();
                 let resolved = match session {
                     Some(session) => session,
-    if let Some(action) = route.strip_prefix("plugins.") {
-        return match action {
-            "enhanceInput" => crate::ai_workflows::enhance_input(
-                state_dir.to_path_buf(),
-                payload
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .ok_or("插件请求缺少 text")?,
-            )
-            .map(|value| value.to_string()),
-            "generateCommitMessage" => {
-                let project_id = payload
-                    .get("projectId")
-                    .and_then(Value::as_str)
-                    .ok_or("插件请求缺少 projectId")?;
-                let root_path = project_root(root, state_dir, project_id)?;
-                crate::ai_workflows::generate_commit(state_dir.to_path_buf(), root_path)
-                    .map(|value| value.to_string())
-            }
-            "predictNextInput" => crate::ai_workflows::predict_next_input(
-                state_dir.to_path_buf(),
-                payload.get("history").and_then(Value::as_str).ok_or("插件请求缺少 history")?,
-            ).map(|value| value.to_string()),
-            _ => Err(format!("未知 AI 插件路由：{action}")),
-        };
-    }
                     None => {
                         let is_acp = hit.path.to_lowercase().ends_with(".json");
                         let fallback_id = if hit.session_id.is_empty() {
@@ -1417,21 +1729,45 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                         if session_retired(&ws, &fallback_id) {
                             continue;
                         }
-                        let fallback_title = ws.session_titles.get(&fallback_id).cloned().unwrap_or_else(|| hit.title.clone());
+                        let fallback_title = ws
+                            .session_titles
+                            .get(&fallback_id)
+                            .cloned()
+                            .unwrap_or_else(|| hit.title.clone());
                         SessionView {
                             id: fallback_id.clone(),
                             project_id: String::new(),
                             title: fallback_title,
-                            source: if is_acp { "acp".to_owned() } else { "pi".to_owned() },
+                            source: if is_acp {
+                                "acp".to_owned()
+                            } else {
+                                "pi".to_owned()
+                            },
                             status: "active".to_owned(),
                             updated_at: hit.updated_at,
                             model: String::new(),
                             provider: String::new(),
-                            file_path: if is_acp { String::new() } else { hit.path.clone() },
-                            backend: if is_acp { "acp".to_owned() } else { "pi".to_owned() },
-                            archive_path: if is_acp { hit.path.clone() } else { String::new() },
+                            file_path: if is_acp {
+                                String::new()
+                            } else {
+                                hit.path.clone()
+                            },
+                            backend: if is_acp {
+                                "acp".to_owned()
+                            } else {
+                                "pi".to_owned()
+                            },
+                            archive_path: if is_acp {
+                                hit.path.clone()
+                            } else {
+                                String::new()
+                            },
                             catalog_archive_path: String::new(),
-                            acp_session_id: if is_acp { hit.session_id.clone() } else { String::new() },
+                            acp_session_id: if is_acp {
+                                hit.session_id.clone()
+                            } else {
+                                String::new()
+                            },
                             acp_tool_id: String::new(),
                             acp_resumable: false,
                             pinned: pinned.contains(fallback_id.as_str()),
@@ -1444,7 +1780,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 if !seen.insert(resolved.id.clone()) {
                     continue;
                 }
-                let value = serde_json::to_value(&resolved).map_err(|e| format!("序列化搜索结果失败: {e}"))?;
+                let value = serde_json::to_value(&resolved)
+                    .map_err(|e| format!("序列化搜索结果失败: {e}"))?;
                 items.push((
                     hit.score,
                     resolved.updated_at,
@@ -1461,8 +1798,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 if !metadata_match {
                     continue;
                 }
-                let value = serde_json::to_value(session).map_err(|e| format!("序列化搜索结果失败: {e}"))?;
-                items.push((1.0, session.updated_at, search_item(value, "标题或模型匹配", "metadata", 1.0)));
+                let value = serde_json::to_value(session)
+                    .map_err(|e| format!("序列化搜索结果失败: {e}"))?;
+                items.push((
+                    1.0,
+                    session.updated_at,
+                    search_item(value, "标题或模型匹配", "metadata", 1.0),
+                ));
             }
             items.sort_by(|a, b| {
                 b.0.partial_cmp(&a.0)
@@ -1470,7 +1812,11 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                     .then_with(|| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal))
             });
             let total = items.len();
-            let results: Vec<Value> = items.into_iter().take(limit).map(|(_, _, value)| value).collect();
+            let results: Vec<Value> = items
+                .into_iter()
+                .take(limit)
+                .map(|(_, _, value)| value)
+                .collect();
             Ok(json!({
                 "total": total,
                 "results": results,
@@ -1481,25 +1827,46 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             .to_string())
         }
         "sessions.pin" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
-            let pinned = payload.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let pinned = payload
+                .get("pinned")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             workspace::set_session_pinned(state_dir, session_id, pinned)?;
             Ok(json!({ "ok": true }).to_string())
         }
         "sessions.rename" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
-            let title = payload.get("title").and_then(Value::as_str).unwrap_or_default();
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let title = payload
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let saved = workspace::rename_session(state_dir, session_id, title)?;
             Ok(json!({ "ok": true, "title": saved }).to_string())
         }
         "sessions.archive" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
-            let archived = payload.get("archived").and_then(Value::as_bool).unwrap_or(true);
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let archived = payload
+                .get("archived")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             workspace::set_session_archived(state_dir, session_id, archived)?;
             Ok(json!({ "ok": true, "archived": archived }).to_string())
         }
         "sessions.delete" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             workspace::delete_session(state_dir, session_id)?;
             Ok(json!({ "ok": true }).to_string())
         }
@@ -1508,31 +1875,52 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(json!({ "goals": goals }).to_string())
         }
         "sessions.goalSet" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let goal = payload.get("goal").cloned().unwrap_or(Value::Null);
             workspace::set_session_goal(state_dir, session_id, goal)?;
             Ok(json!({ "ok": true }).to_string())
         }
         "sessions.goalDelete" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             workspace::delete_session_goal(state_dir, session_id)?;
             Ok(json!({ "ok": true }).to_string())
         }
         "sessions.copy" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(copy_session(root, state_dir, session_id)?.to_string())
         }
         "sessions.exportHtml" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(export_session_html(state_dir, root, session_id)?.to_string())
         }
         "sessions.exportMarkdown" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(export_session_markdown(state_dir, root, session_id)?.to_string())
         }
         "sessions.fork" => {
-            let session_id = payload.get("sessionId").and_then(Value::as_str).unwrap_or_default();
-            let message_id = payload.get("messageId").and_then(Value::as_str).unwrap_or_default();
+            let session_id = payload
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let message_id = payload
+                .get("messageId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(fork_session(root, state_dir, session_id, message_id)?.to_string())
         }
         "index.status" => {
@@ -1547,14 +1935,20 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let session_id = payload["sessionId"].as_str().unwrap_or_default();
             let target = match payload["toolCallId"].as_str() {
                 Some(id) => history::ImageTarget::Tool(id),
-                None => history::ImageTarget::User(payload["messageId"].as_str().unwrap_or_default()),
+                None => {
+                    history::ImageTarget::User(payload["messageId"].as_str().unwrap_or_default())
+                }
             };
             let session = find_session_any(root, state_dir, session_id)?;
             if session.backend == "acp" && !session.archive_path.trim().is_empty() {
                 let history::ImageTarget::User(message_id) = target else {
                     return Err("ACP 归档仅支持查看用户消息图片".into());
                 };
-                return Ok(Value::Array(history::read_acp_message_images(&session.archive_path, message_id)?).to_string());
+                return Ok(Value::Array(history::read_acp_message_images(
+                    &session.archive_path,
+                    message_id,
+                )?)
+                .to_string());
             }
             if session.backend != "pi" || session.file_path.trim().is_empty() {
                 return Err("仅支持查看本地 pi 或 ACP 会话图片".into());
@@ -1562,10 +1956,22 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(Value::Array(history::read_message_images(&session.file_path, target)?).to_string())
         }
         "sessions.history" => {
-            let limit = payload.get("limit").and_then(Value::as_u64).map(|n| n as usize);
-            let before_index = payload.get("beforeIndex").and_then(Value::as_u64).map(|n| n as usize);
-            let turns = payload.get("turnLimit").and_then(Value::as_u64).map(|n| n as usize);
-            let archive_path = payload.get("archivePath").and_then(Value::as_str).unwrap_or_default();
+            let limit = payload
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize);
+            let before_index = payload
+                .get("beforeIndex")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize);
+            let turns = payload
+                .get("turnLimit")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize);
+            let archive_path = payload
+                .get("archivePath")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let value = if !archive_path.trim().is_empty() {
                 let archive_dir = root.join("acp-sessions");
                 let target = Path::new(archive_path);
@@ -1579,26 +1985,47 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 }
                 history::read_timeline(archive_path, true, limit, before_index, turns)?
             } else {
-                let file_path = payload.get("filePath").and_then(Value::as_str).unwrap_or_default();
+                let file_path = payload
+                    .get("filePath")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 history::read_timeline(file_path, false, limit, before_index, turns)?
             };
             Ok(value.to_string())
         }
         "files.tree" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let rel = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let rel = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::list_tree(&root_path, rel)?.to_string())
         }
         "files.read" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let rel = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let rel = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::read_file(&root_path, rel)?.to_string())
         }
         "files.readPath" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let path = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = if project_id.trim().is_empty() {
                 None
             } else {
@@ -1607,9 +2034,18 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(file_ops::read_path(root_path.as_deref(), path)?.to_string())
         }
         "files.writePath" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
-            let content = payload.get("content").and_then(Value::as_str).ok_or_else(|| "缺少文件内容".to_owned())?;
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let path = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let content = payload
+                .get("content")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "缺少文件内容".to_owned())?;
             let root_path = if project_id.trim().is_empty() {
                 None
             } else {
@@ -1623,37 +2059,73 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(json!(crate::paste::save(state_dir, id, text)?).to_string())
         }
         "files.search" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let query = payload.get("query").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let query = payload
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let limit = payload.get("limit").and_then(Value::as_u64).unwrap_or(12) as usize;
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(file_ops::search_files(&root_path, query, limit)?.to_string())
         }
         "editors.detect" => {
-            let refresh = payload.get("refresh").and_then(Value::as_bool).unwrap_or(false);
+            let refresh = payload
+                .get("refresh")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             Ok(editors::detect_payload(refresh).to_string())
         }
         "editors.open" => {
-            let editor_id = payload.get("editorId").and_then(Value::as_str).unwrap_or_default();
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
-            let line = payload.get("line").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
-            let column = payload.get("column").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+            let editor_id = payload
+                .get("editorId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let path = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let line = payload
+                .get("line")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok());
+            let column = payload
+                .get("column")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok());
             let root_path = if project_id.trim().is_empty() {
                 None
             } else {
                 project_root(root, state_dir, project_id).ok()
             };
-            Ok(editors::open_target(editor_id, root_path.as_deref(), path, line, column)?.to_string())
+            Ok(
+                editors::open_target(editor_id, root_path.as_deref(), path, line, column)?
+                    .to_string(),
+            )
         }
         "images.openData" => {
-            let data_url = payload.get("dataUrl").and_then(Value::as_str).unwrap_or_default();
+            let data_url = payload
+                .get("dataUrl")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let name = payload.get("name").and_then(Value::as_str);
             Ok(editors::open_data_image(data_url, name)?.to_string())
         }
         "images.readLocal" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let path = payload.get("path").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let path = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let project_only = payload
                 .get("projectOnly")
                 .and_then(Value::as_bool)
@@ -1666,7 +2138,10 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(editors::read_local_image(root_path.as_deref(), path, project_only)?.to_string())
         }
         "projects.watch" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let entry = find_project_entry(root, state_dir, project_id)?;
             let project_path = entry.path.clone();
             Ok(watch::signature(
@@ -1679,132 +2154,250 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "terminal.shells" => Ok(terminal::shells().to_string()),
         "terminal.list" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(terminal::list(project_id).to_string())
         }
         "terminal.create" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let shell = payload.get("shell").and_then(Value::as_str);
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(terminal::create(project_id, &root_path, shell)?.to_string())
         }
         "terminal.input" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
-            let data = payload.get("data").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let data = payload
+                .get("data")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(terminal::input(id, data)?.to_string())
         }
         "terminal.poll" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let since = payload.get("since").and_then(Value::as_u64).unwrap_or(0);
             Ok(terminal::poll(id, since)?.to_string())
         }
         "terminal.stop" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(terminal::stop(id)?.to_string())
         }
         "terminal.restart" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(terminal::restart(id)?.to_string())
         }
         "terminal.close" => {
-            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Ok(terminal::close(id)?.to_string())
         }
         "git.status" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::status(&root_path)?.to_string())
         }
         "git.diff" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let rel = payload.get("path").and_then(Value::as_str).filter(|p| !p.trim().is_empty());
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let rel = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .filter(|p| !p.trim().is_empty());
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::diff(&root_path, rel)?.to_string())
         }
         "git.stage" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let paths = payload.get("paths").and_then(Value::as_array).map(|items| {
-                items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()
-            }).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let paths = payload
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::stage(&root_path, &paths)?.to_string())
         }
         "git.unstage" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let paths = payload.get("paths").and_then(Value::as_array).map(|items| {
-                items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()
-            }).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let paths = payload
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::unstage(&root_path, &paths)?.to_string())
         }
         "git.commit" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let message = payload.get("message").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let message = payload
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::commit(&root_path, message)?.to_string())
         }
         "git.branches" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::branches(&root_path)?.to_string())
         }
         "git.checkout" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let branch = payload.get("branch").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let branch = payload
+                .get("branch")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::checkout(&root_path, branch)?.to_string())
         }
         "git.branchCreate" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let branch = payload.get("branch").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let branch = payload
+                .get("branch")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::create_branch(&root_path, branch)?.to_string())
         }
         "git.push" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::push(&root_path)?.to_string())
         }
         "git.pull" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::pull(&root_path)?.to_string())
         }
         "git.discardAll" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::discard_all(&root_path)?.to_string())
         }
         "git.discard" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let paths = payload.get("paths").and_then(Value::as_array).map(|items| {
-                items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>()
-            }).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let paths = payload
+                .get("paths")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::discard(&root_path, &paths)?.to_string())
         }
         "git.log" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let limit = payload.get("limit").and_then(Value::as_u64).unwrap_or(40) as usize;
             let skip = payload.get("skip").and_then(Value::as_u64).unwrap_or(0) as usize;
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::log(&root_path, limit, skip)?.to_string())
         }
         "git.commitDetail" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let hash = payload.get("hash").and_then(Value::as_str).unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let hash = payload
+                .get("hash")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::commit_detail(&root_path, hash)?.to_string())
         }
         "git.commitDiff" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let hash = payload.get("hash").and_then(Value::as_str).unwrap_or_default();
-            let rel = payload.get("path").and_then(Value::as_str).filter(|p| !p.trim().is_empty());
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let hash = payload
+                .get("hash")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let rel = payload
+                .get("path")
+                .and_then(Value::as_str)
+                .filter(|p| !p.trim().is_empty());
             let root_path = project_root(root, state_dir, project_id)?;
             Ok(git::commit_diff(&root_path, hash, rel)?.to_string())
         }
-        "pi.package" => crate::pi_resources::packages::change(&pi_agent_dir(), &payload, &settings::load(state_dir)).map(|v| v.to_string()),
-        "pi.resources" => crate::pi_resources::manage(&pi_agent_dir(), &payload).map(|v| v.to_string()),
+        "pi.package" => crate::pi_resources::packages::change(
+            &pi_agent_dir(),
+            &payload,
+            &settings::load(state_dir),
+        )
+        .map(|v| v.to_string()),
+        "pi.resources" => {
+            crate::pi_resources::manage(&pi_agent_dir(), &payload).map(|v| v.to_string())
+        }
         "pi.status" => Ok(chat::pi_status_for(&settings::load(state_dir))?.to_string()),
         "pi.detect" => Ok(chat::pi_detect_for(&settings::load(state_dir), &payload)?.to_string()),
         "settings.get" => {
@@ -1831,7 +2424,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(res.to_string())
         }
         "acp.presets" => Ok(settings::presets_payload(&settings::load_acp(state_dir)).to_string()),
-        "acp.tools" => Ok(settings::tools_payload(&settings::load_acp(state_dir), state_dir).to_string()),
+        "acp.tools" => {
+            Ok(settings::tools_payload(&settings::load_acp(state_dir), state_dir).to_string())
+        }
         "acp.tools.refreshModels" => Ok(crate::acp::preview::refresh(
             state_dir,
             payload["id"].as_str().unwrap_or_default(),
@@ -1839,44 +2434,112 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         )?
         .to_string()),
         "acp.tools.addPreset" => {
-            let preset_id = payload.get("presetId").and_then(Value::as_str).unwrap_or_default();
-            Ok(json!({ "ok": true, "tool": settings::add_preset(state_dir, preset_id)? }).to_string())
+            let preset_id = payload
+                .get("presetId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Ok(
+                json!({ "ok": true, "tool": settings::add_preset(state_dir, preset_id)? })
+                    .to_string(),
+            )
         }
         "acp.tools.addCustom" => {
-            let name = payload.get("name").and_then(Value::as_str).unwrap_or_default();
-            let command = payload.get("command").and_then(Value::as_str).unwrap_or_default();
+            let name = payload
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let command = payload
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let args: Vec<String> = payload
                 .get("args")
                 .and_then(Value::as_array)
-                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
                 .unwrap_or_default();
             let env = payload
                 .get("env")
                 .and_then(Value::as_object)
-                .map(|map| map.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned()))).collect())
+                .map(|map| {
+                    map.iter()
+                        .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                        .collect()
+                })
                 .unwrap_or_default();
-            let permission = payload.get("permissionLevel").and_then(Value::as_str).unwrap_or("bypass");
+            let permission = payload
+                .get("permissionLevel")
+                .and_then(Value::as_str)
+                .unwrap_or("bypass");
             Ok(json!({ "ok": true, "tool": settings::add_custom(state_dir, name, command, args, env, permission)? }).to_string())
         }
-        "acp.tools.update" => Ok(json!({ "ok": true, "tool": settings::update_tool(state_dir, &payload)? }).to_string()),
-        "acp.tools.remove" => Ok(settings::remove_tool(state_dir, payload.get("id").and_then(Value::as_str).unwrap_or_default())?.to_string()),
+        "acp.tools.update" => Ok(
+            json!({ "ok": true, "tool": settings::update_tool(state_dir, &payload)? }).to_string(),
+        ),
+        "acp.tools.remove" => Ok(settings::remove_tool(
+            state_dir,
+            payload
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        )?
+        .to_string()),
         "acp.discover" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let tool_id = payload.get("toolId").and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let tool_id = payload
+                .get("toolId")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
             let root_path = project_root(root, state_dir, project_id)?;
-            Ok(acp::discover_sessions(state_dir, project_id, &root_path.to_string_lossy(), tool_id)?.to_string())
+            Ok(acp::discover_sessions(
+                state_dir,
+                project_id,
+                &root_path.to_string_lossy(),
+                tool_id,
+            )?
+            .to_string())
         }
         "acp.importSessions" => {
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default();
-            let tool_id = payload.get("toolId").and_then(Value::as_str).unwrap_or_default();
-            let sessions = payload.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default();
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let tool_id = payload
+                .get("toolId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let sessions = payload
+                .get("sessions")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             let root_path = project_root(root, state_dir, project_id)?;
-            Ok(acp::import_sessions(state_dir, project_id, &root_path.to_string_lossy(), tool_id, &sessions)?.to_string())
+            Ok(acp::import_sessions(
+                state_dir,
+                project_id,
+                &root_path.to_string_lossy(),
+                tool_id,
+                &sessions,
+            )?
+            .to_string())
         }
         "imports.sources" => Ok(imports::sources_payload(state_dir).to_string()),
         "imports.scan" => {
             let mut request = payload.clone();
-            if let Some(project_id) = request.get("projectId").and_then(Value::as_str).and_then(|id| find_project_entry(root, state_dir, id).ok()) {
+            if let Some(project_id) = request
+                .get("projectId")
+                .and_then(Value::as_str)
+                .and_then(|id| find_project_entry(root, state_dir, id).ok())
+            {
                 request["projectPath"] = json!(project_id.path);
                 // 只有 Chat 项目允许列出不记录归属的豆包工作会话。
                 if project_id.kind == "chat" {
@@ -1887,7 +2550,11 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         }
         "imports.import" => {
             let mut request = payload.clone();
-            if let Some(project_id) = request.get("projectId").and_then(Value::as_str).and_then(|id| find_project_entry(root, state_dir, id).ok()) {
+            if let Some(project_id) = request
+                .get("projectId")
+                .and_then(Value::as_str)
+                .and_then(|id| find_project_entry(root, state_dir, id).ok())
+            {
                 request["projectPath"] = json!(project_id.path);
                 if project_id.kind == "chat" {
                     request["includeUnscoped"] = json!(true);
@@ -1896,8 +2563,16 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(imports::import(state_dir, &request)?.to_string())
         }
         "chat.open" => {
-            let backend = payload.get("backend").and_then(Value::as_str).unwrap_or("pi");
-            let project_id = payload.get("projectId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+            let backend = payload
+                .get("backend")
+                .and_then(Value::as_str)
+                .unwrap_or("pi");
+            let project_id = payload
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
             let mut request = payload.clone();
             if !project_id.is_empty() {
                 let root_path = project_root(root, state_dir, &project_id)?;
@@ -1931,7 +2606,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 // 仅收到改名时检查持久化的手动覆盖，不在每次轮询读取工作区。
                 if let Some(id) = poll["state"]["sessionId"].as_str().map(str::to_owned)
                     && let Some(events) = poll["events"].as_array_mut()
-                    && events.iter().any(|event| event["kind"] == "session_renamed")
+                    && events
+                        .iter()
+                        .any(|event| event["kind"] == "session_renamed")
                     && workspace::load(state_dir).session_titles.contains_key(&id)
                 {
                     events.retain(|event| event["kind"] != "session_renamed");
@@ -1949,7 +2626,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         "chat.send" => {
             // 已提交的 pi 消息可在切换到 ACP 后才启动完成。两种后端的数字 ID 不能混用。
             if payload["backend"] == "pi" {
-                payload["runtimeId"].as_u64().ok_or("未指定消息所属运行时")?;
+                payload["runtimeId"]
+                    .as_u64()
+                    .ok_or("未指定消息所属运行时")?;
                 return Ok(chat::send(&payload)?.to_string());
             }
             if payload["backend"] == "acp" || current_chat_backend() == "acp" {
@@ -2029,12 +2708,17 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                     .and_then(Value::as_str)
                     .map(|v| !v.trim().is_empty())
                     .unwrap_or(false)
-                || payload.get("allIdle").and_then(Value::as_bool).unwrap_or(false)
+                || payload
+                    .get("allIdle")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
                 || payload.get("backend").and_then(Value::as_str) == Some("acp");
             if targeted {
                 if payload.get("backend").and_then(Value::as_str) == Some("acp") {
                     let result = acp::close_target(&payload)?;
-                    if acp::notification_runtime().is_none() { set_chat_backend("pi"); }
+                    if acp::notification_runtime().is_none() {
+                        set_chat_backend("pi");
+                    }
                     return Ok(result.to_string());
                 }
                 return Ok(chat::close(&payload)?.to_string());
@@ -2047,15 +2731,23 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 Ok(chat::close(&payload)?.to_string())
             }
         }
-        name if name.starts_with("agentApi.") => agent_api::desktop(&name[9..], &payload, root, state_dir).map(|v| v.to_string()),
-        name if name.starts_with("remote.") => remote::desktop(&name[7..], &payload, root, state_dir).map(|v| v.to_string()),
+        name if name.starts_with("agentApi.") => {
+            agent_api::desktop(&name[9..], &payload, root, state_dir).map(|v| v.to_string())
+        }
+        name if name.starts_with("remote.") => {
+            remote::desktop(&name[7..], &payload, root, state_dir).map(|v| v.to_string())
+        }
         "updater.status" => updater::status(state_dir).map(|value| value.to_string()),
         "updater.check" => updater::check(state_dir).map(|value| value.to_string()),
         "updater.download" => updater::download(state_dir).map(|value| value.to_string()),
-        "updater.cancelDownload" => updater::cancel_download(state_dir).map(|value| value.to_string()),
+        "updater.cancelDownload" => {
+            updater::cancel_download(state_dir).map(|value| value.to_string())
+        }
         "updater.install" => updater::install(state_dir).map(|value| value.to_string()),
         "updater.reset" => updater::reset(state_dir).map(|value| value.to_string()),
-        "updater.updatePrefs" => updater::update_prefs(state_dir, &payload).map(|value| value.to_string()),
+        "updater.updatePrefs" => {
+            updater::update_prefs(state_dir, &payload).map(|value| value.to_string())
+        }
         other => Err(format!("未知 route: {other}")),
     }
 }
@@ -2066,7 +2758,9 @@ pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
     if route == "settings.get" && source == "default" {
         for name in ["PiDeck", "pi-desktop", "PiDeck-dev"] {
             let candidate = root.with_file_name(name);
-            if candidate.join("settings.json").is_file() || candidate.join("settings.json.bak").is_file() {
+            if candidate.join("settings.json").is_file()
+                || candidate.join("settings.json.bak").is_file()
+            {
                 root = candidate;
                 break;
             }
@@ -2079,7 +2773,11 @@ pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
         let _ = schedules::start(&root, &state_dir);
     }
     if route == "schedules" {
-        return schedules::dispatch(&root, &state_dir, serde_json::from_str(body).map_err(|e| format!("任务请求无效：{e}"))?);
+        return schedules::dispatch(
+            &root,
+            &state_dir,
+            serde_json::from_str(body).map_err(|e| format!("任务请求无效：{e}"))?,
+        );
     }
     dispatch_in(&root, &state_dir, route, body)
 }
@@ -2090,8 +2788,14 @@ mod tests {
 
     #[test]
     fn goal_mode_title_uses_goal_not_prompt() {
-        assert_eq!(compact_title("[目标模式 · 第 1/3 轮]\n目标：修复 登录\n验收标准：通过测试"), "修复 登录");
-        assert_eq!(compact_title("[目标模式 · 重新开始 · 第 1 轮]\r\n目标：排查卡顿"), "排查卡顿");
+        assert_eq!(
+            compact_title("[目标模式 · 第 1/3 轮]\n目标：修复 登录\n验收标准：通过测试"),
+            "修复 登录"
+        );
+        assert_eq!(
+            compact_title("[目标模式 · 重新开始 · 第 1 轮]\r\n目标：排查卡顿"),
+            "排查卡顿"
+        );
         assert_eq!(compact_title("目标：示例\n第二行"), "目标：示例 第二行");
     }
     use std::fs;
@@ -2114,16 +2818,17 @@ mod tests {
         let root = fixture();
         let state = state_for(&root);
         let call = |route, args: Value| -> Value {
-            serde_json::from_str(&dispatch_in(&root, &state, route, &args.to_string()).unwrap()).unwrap()
+            serde_json::from_str(&dispatch_in(&root, &state, route, &args.to_string()).unwrap())
+                .unwrap()
         };
         let mut body = json!({"project":"p","content":"test","pinned":false,"temporary":true});
-        let saved = call("memory.save",body.clone());
-        assert!(dispatch_in(&root,&state,"memory.save",&body.to_string()).is_err());
+        let saved = call("memory.save", body.clone());
+        assert!(dispatch_in(&root, &state, "memory.save", &body.to_string()).is_err());
         let id = saved["items"][0]["id"].clone();
         body["id"] = id.clone();
         body["content"] = json!("edited");
-        assert_eq!(call("memory.save",body)["items"][0]["content"],"edited");
-        assert_eq!(call("memory.delete",json!({"id":id}))["items"], json!([]));
+        assert_eq!(call("memory.save", body)["items"][0]["content"], "edited");
+        assert_eq!(call("memory.delete", json!({"id":id}))["items"], json!([]));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2138,10 +2843,14 @@ mod tests {
         let root = fixture();
         let state = state_for(&root);
         let mut body = json!({"backend":"pi", "message":"queued"});
-        let send = |body: &Value| dispatch_in(&root, &state, "chat.send", &body.to_string()).unwrap_err();
+        let send =
+            |body: &Value| dispatch_in(&root, &state, "chat.send", &body.to_string()).unwrap_err();
         assert_eq!(send(&body), "未指定消息所属运行时");
         let abort = json!({"acpEngineId": u64::MAX});
-        assert_eq!(dispatch_in(&root, &state, "chat.abort", &abort.to_string()).unwrap_err(), "原 ACP 会话已关闭，请重新打开");
+        assert_eq!(
+            dispatch_in(&root, &state, "chat.abort", &abort.to_string()).unwrap_err(),
+            "原 ACP 会话已关闭，请重新打开"
+        );
         body["runtimeId"] = json!(u64::MAX);
         assert_eq!(send(&body), format!("运行时 {} 已关闭", u64::MAX));
         // ACP 图片必须交给 acp::send 按握手能力判断，不能被路由层旧拦截拒绝。
@@ -2161,14 +2870,29 @@ mod tests {
         let raw = dispatch_in(&root, &state, "paste.save", &body).unwrap();
         let name: String = serde_json::from_str(&raw).unwrap();
         assert_eq!(name, format!("paste-{id}.txt"));
-        assert_eq!(fs::read_to_string(state.join("paste-files").join(&name)).unwrap(), text);
+        assert_eq!(
+            fs::read_to_string(state.join("paste-files").join(&name)).unwrap(),
+            text
+        );
         assert!(dispatch_in(&root, &state, "paste.save", &body).is_err());
         assert!(crate::paste::save(&state, "../escape", text).is_err());
         let message = format!("前 @{name} @src/main.ts @{name} 后");
-        assert_eq!(crate::paste::expand(&state, &message).unwrap(), Some(format!("前 {text} @src/main.ts {text} 后")));
-        assert_eq!(crate::paste::expand(&state, &format!("@{name}.bak @paste-../x.txt")).unwrap(), None);
+        assert_eq!(
+            crate::paste::expand(&state, &message).unwrap(),
+            Some(format!("前 {text} @src/main.ts {text} 后"))
+        );
+        assert_eq!(
+            crate::paste::expand(&state, &format!("@{name}.bak @paste-../x.txt")).unwrap(),
+            None
+        );
         fs::remove_file(state.join("paste-files").join(name)).unwrap();
-        let err = dispatch_in(&root, &state, "chat.send", &json!({"message": message}).to_string()).unwrap_err();
+        let err = dispatch_in(
+            &root,
+            &state,
+            "chat.send",
+            &json!({"message": message}).to_string(),
+        )
+        .unwrap_err();
         assert!(err.contains("重新粘贴"));
         fs::remove_dir_all(root).unwrap();
     }
@@ -2226,9 +2950,14 @@ mod tests {
         let project = root.join("project");
         let cwd = project.join("sub");
         fs::create_dir_all(&cwd).unwrap();
-        fs::write(root.join("projects.json"), json!({"projects":[
-            {"id":"p1", "locator":{"localPath":project}}
-        ]}).to_string()).unwrap();
+        fs::write(
+            root.join("projects.json"),
+            json!({"projects":[
+                {"id":"p1", "locator":{"localPath":project}}
+            ]})
+            .to_string(),
+        )
+        .unwrap();
         let mut sessions = Vec::new();
         for (id, tool, native, dir) in [
             ("catalog-1", "original", "native-1", cwd.as_path()),
@@ -2237,17 +2966,31 @@ mod tests {
             ("no-id", "original", "", &cwd),
             ("outside", "original", "native-4", state),
         ] {
-            sessions.push(json!({"id":id, "projectId":"p1", "backend":"acp", "acpToolId":tool,
-                "acpSessionId":native, "acpOrigin":{"cwd":dir}, "updatedAt":100}));
+            sessions.push(
+                json!({"id":id, "projectId":"p1", "backend":"acp", "acpToolId":tool,
+                "acpSessionId":native, "acpOrigin":{"cwd":dir}, "updatedAt":100}),
+            );
         }
-        fs::write(root.join("session-catalog.json"), json!({"sessions":sessions}).to_string()).unwrap();
+        fs::write(
+            root.join("session-catalog.json"),
+            json!({"sessions":sessions}).to_string(),
+        )
+        .unwrap();
         fs::create_dir_all(root.join("acp-sessions")).unwrap();
-        fs::write(root.join("acp-sessions/old.json"), json!({"acpSessionId":"native-1",
-            "messages":[{"role":"user", "text":"original message"}]}).to_string()).unwrap();
+        fs::write(
+            root.join("acp-sessions/old.json"),
+            json!({"acpSessionId":"native-1",
+            "messages":[{"role":"user", "text":"original message"}]})
+            .to_string(),
+        )
+        .unwrap();
         let mut cfg = settings::SettingsFile::default();
         cfg.default_acp_tool_id = "different".into();
-        cfg.acp_tools.push(serde_json::from_value(json!({"id":"original", "name":"Original", "enabled":true,
-            "command":"node", "args":[root.join("mock.cjs")]})).unwrap());
+        cfg.acp_tools.push(
+            serde_json::from_value(json!({"id":"original", "name":"Original", "enabled":true,
+            "command":"node", "args":[root.join("mock.cjs")]}))
+            .unwrap(),
+        );
         settings::save(state, &cfg).unwrap();
     }
 
@@ -2261,10 +3004,20 @@ mod tests {
         assert_eq!(page["total"], 5);
         for session in page["sessions"].as_array().unwrap() {
             let id = session["id"].as_str().unwrap();
-            assert_eq!(session["acpResumable"], matches!(id, "catalog-1" | "no-archive"), "{id}");
+            assert_eq!(
+                session["acpResumable"],
+                matches!(id, "catalog-1" | "no-archive"),
+                "{id}"
+            );
         }
         let catalog = shared_catalog::Catalog::load(&root, &state, |_| true).unwrap();
-        assert!(catalog.sessions("p1", "").unwrap().iter().all(|s| !s.acp_resumable));
+        assert!(
+            catalog
+                .sessions("p1", "")
+                .unwrap()
+                .iter()
+                .all(|s| !s.acp_resumable)
+        );
         assert!(acp::registry_sessions(&state).is_empty());
         fs::remove_dir_all(root).unwrap();
     }
@@ -2289,7 +3042,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 });"#).unwrap();
         let body = r#"{"projectId":"p1","sessionId":"catalog-1","backend":"acp"}"#;
         let opened = dispatch_in(&root, &state, "chat.open", body).unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&opened).unwrap()["state"]["sessionId"], "catalog-1");
+        assert_eq!(
+            serde_json::from_str::<Value>(&opened).unwrap()["state"]["sessionId"],
+            "catalog-1"
+        );
         acp::send(&json!({"message":"continue"})).unwrap();
         let start = std::time::Instant::now();
         while acp::state().unwrap()["state"]["streaming"] == true {
@@ -2302,22 +3058,41 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let row = sessions.iter().find(|s| s.id == "catalog-1").unwrap();
         assert!(acp::archive_is_within_state(&state, &row.archive_path));
         let paths = search_paths(&sessions);
-        assert_eq!(paths[&normalize_path_key(&archive.to_string_lossy())], paths[&normalize_path_key(&row.archive_path)]);
+        assert_eq!(
+            paths[&normalize_path_key(&archive.to_string_lossy())],
+            paths[&normalize_path_key(&row.archive_path)]
+        );
         assert!(row.acp_resumable);
         let saved: Value = serde_json::from_slice(&fs::read(&row.archive_path).unwrap()).unwrap();
         assert_eq!(saved["messages"][0]["text"], "original message");
         assert_eq!(saved["messages"][1]["text"], "continue");
-        assert_eq!(projects_payload(&root, &state, &workspace::load(&state)).unwrap()["projects"][0]["sessionCount"], 5);
+        assert_eq!(
+            projects_payload(&root, &state, &workspace::load(&state)).unwrap()["projects"][0]["sessionCount"],
+            5
+        );
         let project = root.join("project");
         dispatch_in(&root, &state, "chat.open", body).unwrap();
         acp::close().unwrap();
         fs::write(project.join("reject"), "").unwrap();
         let error = dispatch_in(&root, &state, "chat.open", body).unwrap_err();
         assert!(error.contains("rejected"), "{error}");
-        let calls: Vec<Value> = fs::read_to_string(project.join("calls")).unwrap().lines()
-            .map(|line| serde_json::from_str(line).unwrap()).collect();
-        assert_eq!(calls.iter().map(|c| c["method"].as_str().unwrap()).collect::<Vec<_>>(),
-            ["session/load", "session/prompt", "session/load", "session/load"]);
+        let calls: Vec<Value> = fs::read_to_string(project.join("calls"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(
+            calls
+                .iter()
+                .map(|c| c["method"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "session/load",
+                "session/prompt",
+                "session/load",
+                "session/load"
+            ]
+        );
         assert_eq!(calls[0]["params"]["cwd"], json!(project.join("sub")));
         assert!(calls.iter().all(|c| c["params"]["sessionId"] == "native-1"));
         assert_eq!(fs::read(archive).unwrap(), original);
@@ -2329,7 +3104,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let root = fixture();
         let state = state_for(&root);
         write_fixture(&root);
-        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).expect("sessions.list");
+        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#)
+            .expect("sessions.list");
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(3));
         let sessions = value["sessions"].as_array().unwrap();
@@ -2337,12 +3113,24 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         assert_eq!(sessions[0]["model"], json!("deepseek-v4-flash"));
         assert_eq!(sessions[0]["provider"], json!("deepseek"));
 
-        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1","query":"重构"}"#).unwrap();
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.list",
+            r#"{"projectId":"p1","query":"重构"}"#,
+        )
+        .unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(1));
         assert_eq!(value["sessions"][0]["id"], json!("s-new"));
 
-        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1","query":"deepseek"}"#).unwrap();
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.list",
+            r#"{"projectId":"p1","query":"deepseek"}"#,
+        )
+        .unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(1));
 
@@ -2373,7 +3161,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let local_id = added["id"].as_str().unwrap().to_owned();
 
         // 重复添加同一目录返回已有项目
-        let raw = dispatch_in(&root, &state, "projects.add", &json!({ "path": local_path }).to_string()).unwrap();
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "projects.add",
+            &json!({ "path": local_path }).to_string(),
+        )
+        .unwrap();
         let again: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(again["added"], json!(false));
         assert_eq!(again["id"], json!(local_id));
@@ -2399,7 +3193,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         let projects = value["projects"].as_array().unwrap();
-        let local = projects.iter().find(|p| p["id"] == json!(local_id)).unwrap();
+        let local = projects
+            .iter()
+            .find(|p| p["id"] == json!(local_id))
+            .unwrap();
         assert_eq!(local["origin"], json!("local"));
         assert_eq!(local["groupId"], json!(group_id));
         assert_eq!(local["exists"], json!(true));
@@ -2409,14 +3206,31 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         assert_eq!(groups[0]["projectIds"].as_array().unwrap().len(), 2);
         assert_eq!(value["pinnedSessions"], json!(["s-new"]));
 
-        let raw = dispatch_in(&root, &state, "sessions.byIds", r#"{"ids":["s-new","s-old"]}"#).unwrap();
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.byIds",
+            r#"{"ids":["s-new","s-old"]}"#,
+        )
+        .unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(2));
-        let pinned: Vec<&Value> = value["sessions"].as_array().unwrap().iter().filter(|s| s["pinned"] == json!(true)).collect();
+        let pinned: Vec<&Value> = value["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["pinned"] == json!(true))
+            .collect();
         assert_eq!(pinned.len(), 1);
         assert_eq!(pinned[0]["id"], json!("s-new"));
 
-        dispatch_in(&root, &state, "projects.remove", &json!({ "id": local_id }).to_string()).unwrap();
+        dispatch_in(
+            &root,
+            &state,
+            "projects.remove",
+            &json!({ "id": local_id }).to_string(),
+        )
+        .unwrap();
         let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["projects"].as_array().unwrap().len(), 3);
@@ -2428,51 +3242,127 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let root = fixture();
         let state = state_for(&root);
         write_fixture(&root);
-        dispatch_in(&root, &state, "sessions.pin", r#"{"sessionId":"s-new","pinned":true}"#).unwrap();
+        dispatch_in(
+            &root,
+            &state,
+            "sessions.pin",
+            r#"{"sessionId":"s-new","pinned":true}"#,
+        )
+        .unwrap();
 
         // 重命名只写工作区覆盖，列表与搜索立即反映新标题。
-        let raw = dispatch_in(&root, &state, "sessions.rename", r#"{"sessionId":"s-new","title":"  新标题  "}"#).unwrap();
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.rename",
+            r#"{"sessionId":"s-new","title":"  新标题  "}"#,
+        )
+        .unwrap();
         let renamed: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(renamed["title"], json!("新标题"));
         let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(value["sessions"].as_array().unwrap().iter().find(|s| s["id"] == json!("s-new")).unwrap()["title"], json!("新标题"));
-        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1","query":"新标题"}"#).unwrap();
+        assert_eq!(
+            value["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["id"] == json!("s-new"))
+                .unwrap()["title"],
+            json!("新标题")
+        );
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.list",
+            r#"{"projectId":"p1","query":"新标题"}"#,
+        )
+        .unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(1));
-        assert!(dispatch_in(&root, &state, "sessions.rename", r#"{"sessionId":"s-new","title":"   "}"#).is_err());
+        assert!(
+            dispatch_in(
+                &root,
+                &state,
+                "sessions.rename",
+                r#"{"sessionId":"s-new","title":"   "}"#
+            )
+            .is_err()
+        );
 
         // 归档：默认列表隐藏并自动取消固定，archived=true 可列出并恢复。
-        dispatch_in(&root, &state, "sessions.archive", r#"{"sessionId":"s-new","archived":true}"#).unwrap();
+        dispatch_in(
+            &root,
+            &state,
+            "sessions.archive",
+            r#"{"sessionId":"s-new","archived":true}"#,
+        )
+        .unwrap();
         let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(2));
-        assert!(!value["sessions"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new")));
-        let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1","archived":true}"#).unwrap();
+        assert!(
+            !value["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == json!("s-new"))
+        );
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.list",
+            r#"{"projectId":"p1","archived":true}"#,
+        )
+        .unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(1));
         assert_eq!(value["sessions"][0]["title"], json!("新标题"));
         let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["pinnedSessions"], json!([]));
-        dispatch_in(&root, &state, "sessions.archive", r#"{"sessionId":"s-new","archived":false}"#).unwrap();
+        dispatch_in(
+            &root,
+            &state,
+            "sessions.archive",
+            r#"{"sessionId":"s-new","archived":false}"#,
+        )
+        .unwrap();
         let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(3));
 
         // 删除墓碑：所有列表、固定、搜索结果隐藏，不物理删除旧数据文件。
-        dispatch_in(&root, &state, "sessions.pin", r#"{"sessionId":"s-old","pinned":true}"#).unwrap();
+        dispatch_in(
+            &root,
+            &state,
+            "sessions.pin",
+            r#"{"sessionId":"s-old","pinned":true}"#,
+        )
+        .unwrap();
         dispatch_in(&root, &state, "sessions.delete", r#"{"sessionId":"s-old"}"#).unwrap();
         let raw = dispatch_in(&root, &state, "sessions.list", r#"{"projectId":"p1"}"#).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(2));
-        let raw = dispatch_in(&root, &state, "sessions.byIds", r#"{"ids":["s-old","s-new"]}"#).unwrap();
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.byIds",
+            r#"{"ids":["s-old","s-new"]}"#,
+        )
+        .unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(value["total"], json!(1));
         assert_eq!(value["sessions"][0]["id"], json!("s-new"));
         let raw = dispatch_in(&root, &state, "sessions.search", r#"{"query":"重构"}"#).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
-        assert!(!value["results"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-old")));
+        assert!(
+            !value["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == json!("s-old"))
+        );
         assert!(root.join("session-catalog.json").is_file());
         let _ = fs::remove_dir_all(&root);
     }
@@ -2485,13 +3375,41 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let before = fs::read_to_string(root.join("projects.json")).unwrap();
 
         // 旧版项目：重命名与取消固定只写 NSH 工作区覆盖，不改 projects.json。
-        let raw = dispatch_in(&root, &state, "projects.rename", r#"{"id":"p1","name":"  Alpha 改版  "}"#).unwrap();
+        let raw = dispatch_in(
+            &root,
+            &state,
+            "projects.rename",
+            r#"{"id":"p1","name":"  Alpha 改版  "}"#,
+        )
+        .unwrap();
         let renamed: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(renamed["name"], json!("Alpha 改版"));
-        assert!(dispatch_in(&root, &state, "projects.rename", r#"{"id":"p1","name":"   "}"#).is_err());
-        assert!(dispatch_in(&root, &state, "projects.rename", r#"{"id":"missing","name":"x"}"#).is_err());
+        assert!(
+            dispatch_in(
+                &root,
+                &state,
+                "projects.rename",
+                r#"{"id":"p1","name":"   "}"#
+            )
+            .is_err()
+        );
+        assert!(
+            dispatch_in(
+                &root,
+                &state,
+                "projects.rename",
+                r#"{"id":"missing","name":"x"}"#
+            )
+            .is_err()
+        );
 
-        dispatch_in(&root, &state, "projects.pin", r#"{"id":"p1","pinned":true}"#).unwrap();
+        dispatch_in(
+            &root,
+            &state,
+            "projects.pin",
+            r#"{"id":"p1","pinned":true}"#,
+        )
+        .unwrap();
         let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
         let projects = value["projects"].as_array().unwrap();
@@ -2501,15 +3419,32 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let p2 = projects.iter().find(|p| p["id"] == json!("p2")).unwrap();
         assert_eq!(p2["pinned"], json!(false));
         // 固定项目排在未固定项目之前。
-        let first_unpinned = projects.iter().position(|p| p["pinned"] == json!(false)).unwrap_or(projects.len());
-        let last_pinned = projects.iter().rposition(|p| p["pinned"] == json!(true)).unwrap_or(0);
+        let first_unpinned = projects
+            .iter()
+            .position(|p| p["pinned"] == json!(false))
+            .unwrap_or(projects.len());
+        let last_pinned = projects
+            .iter()
+            .rposition(|p| p["pinned"] == json!(true))
+            .unwrap_or(0);
         assert!(last_pinned < first_unpinned);
 
         // 旧版项目也能取消固定（覆盖 legacy pinned=true 的 Chat）。
-        dispatch_in(&root, &state, "projects.pin", r#"{"id":"chat","pinned":false}"#).unwrap();
+        dispatch_in(
+            &root,
+            &state,
+            "projects.pin",
+            r#"{"id":"chat","pinned":false}"#,
+        )
+        .unwrap();
         let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
-        let chat = value["projects"].as_array().unwrap().iter().find(|p| p["id"] == json!("chat")).unwrap();
+        let chat = value["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == json!("chat"))
+            .unwrap();
         assert_eq!(chat["pinned"], json!(false));
 
         // 本地项目：重命名直接写本地项目记录，固定状态生效。
@@ -2540,11 +3475,19 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         .unwrap();
         let raw = dispatch_in(&root, &state, "projects.list", "{}").unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
-        let local = value["projects"].as_array().unwrap().iter().find(|p| p["id"] == json!(local_id)).unwrap();
+        let local = value["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == json!(local_id))
+            .unwrap();
         assert_eq!(local["name"], json!("本地改名"));
         assert_eq!(local["pinned"], json!(true));
 
-        assert_eq!(fs::read_to_string(root.join("projects.json")).unwrap(), before);
+        assert_eq!(
+            fs::read_to_string(root.join("projects.json")).unwrap(),
+            before
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2573,13 +3516,27 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             "theme":"dark"
         }).to_string();
         fs::write(root.join("settings.json"), &source).unwrap();
-        let get = || serde_json::from_str::<Value>(&dispatch_in(&root, &state, "settings.get", "{}").unwrap()).unwrap();
+        let get = || {
+            serde_json::from_str::<Value>(
+                &dispatch_in(&root, &state, "settings.get", "{}").unwrap(),
+            )
+            .unwrap()
+        };
         let view = get();
         assert_eq!(view["settings"]["acpEnabled"], false);
         assert_ne!(view["settings"]["theme"], "dark");
-        let saved: Value = serde_json::from_slice(&fs::read(settings::state_file(&state)).unwrap()).unwrap();
-        for key in ["piRpcNoExtensions", "removedBuiltInExtensions", "disabledExtensions", "extensions"] {
-            assert!(saved.get(key).is_none(), "unexpected Electron setting: {key}");
+        let saved: Value =
+            serde_json::from_slice(&fs::read(settings::state_file(&state)).unwrap()).unwrap();
+        for key in [
+            "piRpcNoExtensions",
+            "removedBuiltInExtensions",
+            "disabledExtensions",
+            "extensions",
+        ] {
+            assert!(
+                saved.get(key).is_none(),
+                "unexpected Electron setting: {key}"
+            );
         }
         let tools = view["acp"]["tools"].as_array().unwrap();
         assert_eq!(tools.len(), 3);
@@ -2595,7 +3552,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         assert_eq!(tools[2]["args"], json!(["a b"]));
         settings::remove_tool(&state, "buddy").unwrap();
         assert_eq!(get()["settings"]["acpToolCount"], 2);
-        assert_eq!(fs::read_to_string(root.join("settings.json")).unwrap(), source);
+        assert_eq!(
+            fs::read_to_string(root.join("settings.json")).unwrap(),
+            source
+        );
         assert_eq!(fs::read_to_string(legacy).unwrap(), "legacy todo");
         assert!(!state.join("builtin-extensions").exists());
         assert!(!state.join("built-in-extensions").exists());
@@ -2611,7 +3571,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let catalog_before = fs::read_to_string(root.join("session-catalog.json")).unwrap();
 
         let call = |route: &str, body: Value| -> Value {
-            let raw = dispatch_in(&root, &state, route, &body.to_string()).unwrap_or_else(|e| panic!("{route}: {e}"));
+            let raw = dispatch_in(&root, &state, route, &body.to_string())
+                .unwrap_or_else(|e| panic!("{route}: {e}"));
             serde_json::from_str(&raw).unwrap()
         };
 
@@ -2619,81 +3580,184 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let local_dir = root.join("flow-project");
         fs::create_dir_all(local_dir.join("src")).unwrap();
         fs::write(local_dir.join("src").join("main.txt"), "hello flow\n").unwrap();
-        let added = call("projects.add", json!({ "path": local_dir.to_string_lossy() }));
+        let added = call(
+            "projects.add",
+            json!({ "path": local_dir.to_string_lossy() }),
+        );
         assert_eq!(added["added"], json!(true));
         let local_id = added["id"].as_str().unwrap().to_owned();
-        let dup = call("projects.add", json!({ "path": local_dir.to_string_lossy() }));
+        let dup = call(
+            "projects.add",
+            json!({ "path": local_dir.to_string_lossy() }),
+        );
         assert_eq!(dup["added"], json!(false));
         assert_eq!(dup["id"], json!(local_id));
         let tree = call("files.tree", json!({ "projectId": local_id, "path": "" }));
-        assert!(tree["entries"].as_array().unwrap().iter().any(|e| e["name"] == json!("src") && e["isDir"] == json!(true)));
-        let file = call("files.read", json!({ "projectId": local_id, "path": "src/main.txt" }));
+        assert!(
+            tree["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["name"] == json!("src") && e["isDir"] == json!(true))
+        );
+        let file = call(
+            "files.read",
+            json!({ "projectId": local_id, "path": "src/main.txt" }),
+        );
         assert_eq!(file["binary"], json!(false));
         assert_eq!(file["content"], json!("hello flow\n"));
 
         let image_path = "src/图 片.png";
         fs::write(local_dir.join(image_path), b"\x89PNG\r\n\x1a\n").unwrap();
-        let image = call("images.readLocal", json!({ "projectId": local_id, "path": image_path }));
-        assert_eq!(image["dataUrl"], json!("data:image/png;base64,iVBORw0KGgo="));
+        let image = call(
+            "images.readLocal",
+            json!({ "projectId": local_id, "path": image_path }),
+        );
+        assert_eq!(
+            image["dataUrl"],
+            json!("data:image/png;base64,iVBORw0KGgo=")
+        );
         assert_eq!(image["name"], json!("图 片.png"));
         fs::write(root.join("outside.png"), b"outside").unwrap();
         let escape = json!({ "projectId": local_id, "path": "../outside.png" });
         assert!(dispatch_in(&root, &state, "images.readLocal", &escape.to_string()).is_err());
 
         // 2. 分组、重命名、固定：旧数据保持不变，本地项目可成为分组固定成员。
-        let group = call("projectGroups.create", json!({ "name": "全流程", "projectIds": ["p1", local_id] }));
+        let group = call(
+            "projectGroups.create",
+            json!({ "name": "全流程", "projectIds": ["p1", local_id] }),
+        );
         let group_id = group["id"].as_str().unwrap().to_owned();
-        call("projects.rename", json!({ "id": local_id, "name": "全流程本地项目" }));
+        call(
+            "projects.rename",
+            json!({ "id": local_id, "name": "全流程本地项目" }),
+        );
         call("projects.pin", json!({ "id": local_id, "pinned": true }));
         let listed = call("projects.list", json!({}));
         let projects = listed["projects"].as_array().unwrap();
-        let local = projects.iter().find(|p| p["id"] == json!(local_id)).unwrap();
+        let local = projects
+            .iter()
+            .find(|p| p["id"] == json!(local_id))
+            .unwrap();
         assert_eq!(local["name"], json!("全流程本地项目"));
         assert_eq!(local["pinned"], json!(true));
         assert_eq!(local["groupId"], json!(group_id));
         // 固定项目都排在未固定项目之前（旧版 Chat 也处于固定状态）。
-        let local_index = projects.iter().position(|p| p["id"] == json!(local_id)).unwrap();
-        let first_unpinned = projects.iter().position(|p| p["pinned"] == json!(false)).unwrap_or(projects.len());
+        let local_index = projects
+            .iter()
+            .position(|p| p["id"] == json!(local_id))
+            .unwrap();
+        let first_unpinned = projects
+            .iter()
+            .position(|p| p["pinned"] == json!(false))
+            .unwrap_or(projects.len());
         assert!(local_index < first_unpinned);
 
         // 3. 会话操作链：重命名 → 固定 → 归档隐藏并取消固定 → 恢复 → 删除墓碑。
-        call("sessions.rename", json!({ "sessionId": "s-new", "title": "全流程会话" }));
-        call("sessions.pin", json!({ "sessionId": "s-new", "pinned": true }));
+        call(
+            "sessions.rename",
+            json!({ "sessionId": "s-new", "title": "全流程会话" }),
+        );
+        call(
+            "sessions.pin",
+            json!({ "sessionId": "s-new", "pinned": true }),
+        );
         let active = call("sessions.list", json!({ "projectId": "p1" }));
-        assert!(active["sessions"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new") && s["title"] == json!("全流程会话") && s["pinned"] == json!(true)));
-        call("sessions.archive", json!({ "sessionId": "s-new", "archived": true }));
+        assert!(
+            active["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == json!("s-new")
+                    && s["title"] == json!("全流程会话")
+                    && s["pinned"] == json!(true))
+        );
+        call(
+            "sessions.archive",
+            json!({ "sessionId": "s-new", "archived": true }),
+        );
         let active = call("sessions.list", json!({ "projectId": "p1" }));
-        assert!(!active["sessions"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new")));
-        let archived = call("sessions.list", json!({ "projectId": "p1", "archived": true }));
+        assert!(
+            !active["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == json!("s-new"))
+        );
+        let archived = call(
+            "sessions.list",
+            json!({ "projectId": "p1", "archived": true }),
+        );
         assert_eq!(archived["total"], json!(1));
         assert_eq!(archived["sessions"][0]["title"], json!("全流程会话"));
-        assert_eq!(listed_from(&root, &state, "projects.list")["pinnedSessions"], json!([]));
-        call("sessions.archive", json!({ "sessionId": "s-new", "archived": false }));
+        assert_eq!(
+            listed_from(&root, &state, "projects.list")["pinnedSessions"],
+            json!([])
+        );
+        call(
+            "sessions.archive",
+            json!({ "sessionId": "s-new", "archived": false }),
+        );
         call("sessions.delete", json!({ "sessionId": "s-new" }));
         let active = call("sessions.list", json!({ "projectId": "p1" }));
         assert_eq!(active["total"], json!(2));
-        assert!(!active["sessions"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new")));
+        assert!(
+            !active["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == json!("s-new"))
+        );
         let search = call("sessions.search", json!({ "query": "全流程会话" }));
-        assert!(!search["results"].as_array().unwrap().iter().any(|s| s["id"] == json!("s-new")));
+        assert!(
+            !search["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == json!("s-new"))
+        );
 
         // 4. 设置更新与路径汇报：使用独立 NSH 设置文件，索引文件名与后端一致。
-        call("settings.update", json!({ "customPiSessionDir": "  D:\\pi\\extra  ", "kimiWorkShareRoot": "  D:\\kimi  ", "acpEnabled": false }));
+        call(
+            "settings.update",
+            json!({ "customPiSessionDir": "  D:\\pi\\extra  ", "kimiWorkShareRoot": "  D:\\kimi  ", "acpEnabled": false }),
+        );
         let settings = call("settings.get", json!({}));
-        assert_eq!(settings["settings"]["customPiSessionDir"], json!("D:\\pi\\extra"));
+        assert_eq!(
+            settings["settings"]["customPiSessionDir"],
+            json!("D:\\pi\\extra")
+        );
         assert_eq!(settings["settings"]["kimiWorkShareRoot"], json!("D:\\kimi"));
         assert_eq!(settings["settings"]["acpEnabled"], json!(false));
         assert_eq!(settings["settings"]["defaultBackend"], json!("pi"));
-        assert!(settings["paths"]["indexFile"].as_str().unwrap().ends_with("session-index.nsh.json"));
+        assert!(
+            settings["paths"]["indexFile"]
+                .as_str()
+                .unwrap()
+                .ends_with("session-index.nsh.json")
+        );
         assert!(state.join("nsh-settings.json").is_file());
 
         // 5. 移除本地项目与分组：最后旧版文件字节不变。
         call("projects.remove", json!({ "id": local_id }));
         call("projectGroups.delete", json!({ "id": group_id }));
         let after = call("projects.list", json!({}));
-        assert!(!after["projects"].as_array().unwrap().iter().any(|p| p["id"] == json!(local_id)));
+        assert!(
+            !after["projects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["id"] == json!(local_id))
+        );
         assert!(after["groups"].as_array().unwrap().is_empty());
-        assert_eq!(fs::read_to_string(root.join("projects.json")).unwrap(), projects_before);
-        assert_eq!(fs::read_to_string(root.join("session-catalog.json")).unwrap(), catalog_before);
+        assert_eq!(
+            fs::read_to_string(root.join("projects.json")).unwrap(),
+            projects_before
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("session-catalog.json")).unwrap(),
+            catalog_before
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2750,7 +3814,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let dest = PathBuf::from(copied["filePath"].as_str().unwrap());
         assert!(dest.is_file());
         assert_ne!(dest, source);
-        assert_eq!(fs::read_to_string(&source).unwrap(), source_body, "原会话文件必须保持不变");
+        assert_eq!(
+            fs::read_to_string(&source).unwrap(),
+            source_body,
+            "原会话文件必须保持不变"
+        );
         let copied_body = fs::read_to_string(&dest).unwrap();
         let header: Value = serde_json::from_str(copied_body.lines().next().unwrap()).unwrap();
         assert_eq!(header["id"], json!(new_id));
@@ -2759,12 +3827,22 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
         // 标题覆盖写入工作区；文件内容可被历史读取（真实环境中文件位于 pi 会话目录，会被自动扫描）。
         let ws = workspace::load(&state);
-        assert_eq!(ws.session_titles.get(&new_id).map(String::as_str), Some("原会话 副本"));
-        let copied_history = history::read_session_history(dest.to_string_lossy().as_ref(), None, None).unwrap();
+        assert_eq!(
+            ws.session_titles.get(&new_id).map(String::as_str),
+            Some("原会话 副本")
+        );
+        let copied_history =
+            history::read_session_history(dest.to_string_lossy().as_ref(), None, None).unwrap();
         assert_eq!(copied_history["items"].as_array().unwrap().len(), 2);
         assert_eq!(copied_history["items"][0]["text"], json!("原会话 <内容>"));
 
-        let exported_raw = dispatch_in(&root, &state, "sessions.exportHtml", r#"{"sessionId":"orig"}"#).unwrap();
+        let exported_raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.exportHtml",
+            r#"{"sessionId":"orig"}"#,
+        )
+        .unwrap();
         let exported: Value = serde_json::from_str(&exported_raw).unwrap();
         assert_eq!(exported["ok"], json!(true));
         assert_eq!(exported["title"], json!("原会话"));
@@ -2779,7 +3857,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         assert!(!html.contains("原会话 <内容>"));
         assert!(html.contains("Alpha · pi · deepseek-v4"));
 
-        let md_raw = dispatch_in(&root, &state, "sessions.exportMarkdown", r#"{"sessionId":"orig"}"#).unwrap();
+        let md_raw = dispatch_in(
+            &root,
+            &state,
+            "sessions.exportMarkdown",
+            r#"{"sessionId":"orig"}"#,
+        )
+        .unwrap();
         let md_exported: Value = serde_json::from_str(&md_raw).unwrap();
         assert_eq!(md_exported["ok"], json!(true));
         assert_eq!(md_exported["format"], json!("markdown"));
@@ -2805,14 +3889,32 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let fork_id = forked["sessionId"].as_str().unwrap().to_owned();
         let fork_path = PathBuf::from(forked["filePath"].as_str().unwrap());
         assert!(fork_path.is_file());
-        assert_eq!(fs::read_to_string(&source).unwrap(), source_body, "分叉不能修改原会话");
-        let fork_header: Value = serde_json::from_str(fs::read_to_string(&fork_path).unwrap().lines().next().unwrap()).unwrap();
+        assert_eq!(
+            fs::read_to_string(&source).unwrap(),
+            source_body,
+            "分叉不能修改原会话"
+        );
+        let fork_header: Value = serde_json::from_str(
+            fs::read_to_string(&fork_path)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(fork_header["id"], json!(fork_id));
         assert_eq!(
-            workspace::load(&state).session_titles.get(&fork_id).map(String::as_str),
+            workspace::load(&state)
+                .session_titles
+                .get(&fork_id)
+                .map(String::as_str),
             Some("原会话 · 分叉")
         );
-        let fork_lines: Vec<String> = fs::read_to_string(&fork_path).unwrap().lines().map(str::to_owned).collect();
+        let fork_lines: Vec<String> = fs::read_to_string(&fork_path)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
         assert_eq!(fork_lines.len(), 3, "分叉文件应为会话头 + 目标消息及其祖先");
         assert!(fork_lines[1].contains("\"id\":\"e1\""));
         assert!(fork_lines[2].contains("\"id\":\"e2\""));
@@ -2826,10 +3928,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         assert!(missing_msg.contains("未找到要分叉的消息记录"));
 
         // 非 pi 会话不复制；不存在的会话明确报错。
-        let missing = dispatch_in(&root, &state, "sessions.copy", r#"{"sessionId":"missing"}"#).unwrap_err();
+        let missing =
+            dispatch_in(&root, &state, "sessions.copy", r#"{"sessionId":"missing"}"#).unwrap_err();
         assert!(missing.contains("未找到会话"));
         fs::write(root.join("session-catalog.json"), json!({ "sessions": [{ "id": "dsh", "projectId": "p1", "title": "DSH", "source": "dsh", "backend": "dsh" }] }).to_string()).unwrap();
-        let rejected = dispatch_in(&root, &state, "sessions.copy", r#"{"sessionId":"dsh"}"#).unwrap_err();
+        let rejected =
+            dispatch_in(&root, &state, "sessions.copy", r#"{"sessionId":"dsh"}"#).unwrap_err();
         assert!(rejected.contains("仅支持复制本地 pi 会话文件"));
         let _ = fs::remove_dir_all(&root);
     }
@@ -2861,7 +3965,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         ]
         .join("\n");
         fs::write(&fallback_file, fallback).unwrap();
-        let fallback_view = read_scanned_session(&fallback_file, "p1").expect("should scan fallback");
+        let fallback_view =
+            read_scanned_session(&fallback_file, "p1").expect("should scan fallback");
         assert_eq!(fallback_view.title, "仅首条提问");
         let _ = fs::remove_dir_all(&root);
     }
@@ -2876,19 +3981,28 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             json!({"type":"session","id":"late"}).to_string(),
             json!({"type":"message","message":{"role":"user","content":"起初的问题"}}).to_string(),
             json!({"type":"session_info","name":"旧名称"}).to_string(),
-            json!({"type":"message","message":{"role":"toolResult","content":"x".repeat(300_000)}}).to_string(),
+            json!({"type":"message","message":{"role":"toolResult","content":"x".repeat(300_000)}})
+                .to_string(),
             json!({"type":"session_info","name":"最终标题"}).to_string(),
             json!({"type":"session_info","name":"新会话"}).to_string(),
             r#"{"type":"session_info","name":"未写完"#.to_owned(),
-        ].join("\n");
+        ]
+        .join("\n");
         fs::write(&file, &content).unwrap();
         assert_eq!(read_scanned_session(&file, "p2").unwrap().title, "最终标题");
         let catalog = root.join("session-catalog.json");
         let listed_title = |id: &str, title: &str| {
-            fs::write(&catalog, json!({"version":1,"sessions":[{
-                "id":id, "projectId":"p2", "filePath":file, "title":title, "source":"pi"
-            }]}).to_string()).unwrap();
-            collect_sessions(&root, &state, Some("p2"), Some(false)).unwrap()[0].title.clone()
+            fs::write(
+                &catalog,
+                json!({"version":1,"sessions":[{
+                    "id":id, "projectId":"p2", "filePath":file, "title":title, "source":"pi"
+                }]})
+                .to_string(),
+            )
+            .unwrap();
+            collect_sessions(&root, &state, Some("p2"), Some(false)).unwrap()[0]
+                .title
+                .clone()
         };
         assert_eq!(listed_title("late", "未命名会话"), "最终标题");
         assert_eq!(listed_title("different", "新会话"), "新会话");
@@ -2985,19 +4099,32 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             }),
         );
         assert_eq!(updated["settings"]["piRuntimeMode"], json!("native"));
-        assert_eq!(updated["settings"]["piExecutablePath"], json!("Z:\\missing\\custom-pi.exe"));
+        assert_eq!(
+            updated["settings"]["piExecutablePath"],
+            json!("Z:\\missing\\custom-pi.exe")
+        );
         assert_eq!(updated["settings"]["piWslDistro"], json!("Ubuntu-24.04"));
-        assert_eq!(updated["settings"]["piWslExecutablePath"], json!("/usr/local/bin/pi"));
+        assert_eq!(
+            updated["settings"]["piWslExecutablePath"],
+            json!("/usr/local/bin/pi")
+        );
 
         let fetched = call("settings.get", json!({}));
         assert_eq!(fetched["settings"]["piRuntimeMode"], json!("native"));
-        assert_eq!(fetched["settings"]["piExecutablePath"], json!("Z:\\missing\\custom-pi.exe"));
+        assert_eq!(
+            fetched["settings"]["piExecutablePath"],
+            json!("Z:\\missing\\custom-pi.exe")
+        );
 
         // 2. pi.detect 使用已保存配置并返回结构化校验错误，不抛异常
         let detected = call("pi.detect", json!({ "scanCandidates": false }));
         assert_eq!(detected["available"], json!(false));
         assert_eq!(detected["mode"], json!("native"));
-        assert!(detected["error"].as_str().is_some_and(|e| e.contains("不存在")));
+        assert!(
+            detected["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("不存在"))
+        );
 
         // 3. pi.detect 也支持草稿覆盖校验且不污染已保存配置
         let draft_err = call(
@@ -3011,9 +4138,16 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             }),
         );
         assert_eq!(draft_err["available"], json!(false));
-        assert!(draft_err["error"].as_str().is_some_and(|e| e.contains("请填写")));
+        assert!(
+            draft_err["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("请填写"))
+        );
         let still_saved = call("settings.get", json!({}));
-        assert_eq!(still_saved["settings"]["piExecutablePath"], json!("Z:\\missing\\custom-pi.exe"));
+        assert_eq!(
+            still_saved["settings"]["piExecutablePath"],
+            json!("Z:\\missing\\custom-pi.exe")
+        );
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -3024,7 +4158,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     fn reads_real_pideck_data() {
         let (root, source) = data_root();
         let state_dir = nsh_state_dir();
-        let projects_raw = dispatch_in(&root, &state_dir, "projects.list", "{}").expect("projects.list");
+        let projects_raw =
+            dispatch_in(&root, &state_dir, "projects.list", "{}").expect("projects.list");
         let projects: Value = serde_json::from_str(&projects_raw).unwrap();
         let first_id = projects["projects"]
             .as_array()
@@ -3032,8 +4167,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             .and_then(|p| p["id"].as_str())
             .expect("真实数据目录里至少应有一个项目")
             .to_owned();
-        let sessions_raw = dispatch_in(&root, &state_dir, "sessions.list", &json!({ "projectId": first_id }).to_string())
-            .expect("sessions.list");
+        let sessions_raw = dispatch_in(
+            &root,
+            &state_dir,
+            "sessions.list",
+            &json!({ "projectId": first_id }).to_string(),
+        )
+        .expect("sessions.list");
         let sessions: Value = serde_json::from_str(&sessions_raw).unwrap();
         eprintln!(
             "data_source={source} dir={} projects={} sessions_total={} first_project_sessions={}",
@@ -3077,7 +4217,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         assert!(err.contains("不支持的目录类型"));
 
         let missing_legacy = root.join("missing-legacy");
-        let missing_err = dispatch_in(&missing_legacy, &state, "app.openDir", r#"{"kind":"legacyData"}"#).unwrap_err();
+        let missing_err = dispatch_in(
+            &missing_legacy,
+            &state,
+            "app.openDir",
+            r#"{"kind":"legacyData"}"#,
+        )
+        .unwrap_err();
         assert!(missing_err.contains("目标目录不存在"));
         assert!(!missing_legacy.exists());
 

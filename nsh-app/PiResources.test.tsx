@@ -124,6 +124,44 @@ test("内置 MCP 凭证映射和必填校验", () => {
   }
 });
 
+e2eTest("设置 · 技能删除确认与 skills.sh 安装流程", async d => {
+  await d.openSettings();
+  await d.tap("设置分类 MCP 与扩展");
+  await d.tap("技能");
+  await d.waitIncludes("软链接技能");
+  await d.waitIncludes("通用 Agent 技能");
+  await d.waitNoLabel("编辑 linked-review");
+  await d.waitNoLabel("删除 linked-review");
+  await d.waitNoLabel("移除 shared-writing");
+  await d.app.screenshot(".nsh/pi-skills-list.png");
+  await d.tap("删除 code-review");
+  await d.tap("取消");
+  await d.tap("删除 code-review");
+  await d.tap("确认删除");
+  await d.waitNoLabel("删除 code-review");
+  await d.tap("搜索 skills.sh");
+  await d.app.paste("label:搜索 skills.sh 技能", { text: "no-results" });
+  await d.tap("搜索");
+  await d.waitText("未找到匹配的技能，试试其他关键词。");
+  await d.app.clear("label:搜索 skills.sh 技能");
+  await d.app.paste("label:搜索 skills.sh 技能", { text: "network-error" });
+  await d.tap("搜索");
+  await d.waitText("技能仓库搜索失败，请检查网络或代理设置");
+  await d.app.clear("label:搜索 skills.sh 技能");
+  await d.app.paste("label:搜索 skills.sh 技能", { text: "demo" });
+  await d.tap("搜索");
+  await d.waitText("不支持直接安装");
+  await d.waitNoLabel("安装 remote-review");
+  await d.tap("安装 demo");
+  await d.app.screenshot(".nsh/pi-skills-hub.png");
+  await d.tap("取消");
+  await d.tap("安装 demo");
+  await d.tap("确认安装");
+  await d.waitText("已安装 demo，重启 Agent 后生效。");
+  await d.waitText("demo");
+  await d.closeSettings();
+});
+
 e2eTest("设置 · MCP 分类筛选、凭证保存与 OAuth 提示", async d => {
   await d.openSettings();
   await d.tap("设置分类 MCP 与扩展");

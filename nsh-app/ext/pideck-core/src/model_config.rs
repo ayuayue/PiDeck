@@ -97,7 +97,8 @@ fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
         .and_then(|s| s.to_str())
         .unwrap_or("config.json");
     let tmp = path.with_file_name(format!("{file_name}.{}.{}.tmp", std::process::id(), seq));
-    let mut raw = serde_json::to_string_pretty(value).map_err(|e| format!("序列化 JSON 失败：{e}"))?;
+    let mut raw =
+        serde_json::to_string_pretty(value).map_err(|e| format!("序列化 JSON 失败：{e}"))?;
     raw.push('\n');
     std::fs::write(&tmp, raw).map_err(|e| format!("写入临时配置失败：{e}"))?;
     if path.exists() {
@@ -110,24 +111,60 @@ fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
 }
 
 const ADVANCED_FIELDS: &[&str] = &[
-    "thinkingLevelMap", "promptCache", "inputLimits", "samplingParams", "samplingParamsByThinkingLevel", "compat",
+    "thinkingLevelMap",
+    "promptCache",
+    "inputLimits",
+    "samplingParams",
+    "samplingParamsByThinkingLevel",
+    "compat",
 ];
 
 fn validate_options(key: &str, raw: &Value) -> Result<(), String> {
-    let fields = raw.as_object().ok_or_else(|| format!("{key} 必须是 JSON 对象"))?;
+    let fields = raw
+        .as_object()
+        .ok_or_else(|| format!("{key} 必须是 JSON 对象"))?;
     for (name, value) in fields {
         let valid = match key {
-            "thinkingLevelMap" => THINKING_LEVELS.contains(&name.as_str()) && (value.is_null() || value.is_string()),
-            "samplingParamsByThinkingLevel" => THINKING_LEVELS.contains(&name.as_str()) && value.is_object(),
+            "thinkingLevelMap" => {
+                THINKING_LEVELS.contains(&name.as_str()) && (value.is_null() || value.is_string())
+            }
+            "samplingParamsByThinkingLevel" => {
+                THINKING_LEVELS.contains(&name.as_str()) && value.is_object()
+            }
             "promptCache" => value.as_f64().is_some_and(|n| n > 0.0),
-            "inputLimits" if name == "images" => { validate_options("images", value)?; true }
-            "images" if name == "resize" => { validate_options("resize", value)?; true }
-            "inputLimits" | "images" | "resize" => value.as_u64().is_some_and(|n| n > 0 && (name != "jpegQuality" || n <= 100)),
+            "inputLimits" if name == "images" => {
+                validate_options("images", value)?;
+                true
+            }
+            "images" if name == "resize" => {
+                validate_options("resize", value)?;
+                true
+            }
+            "inputLimits" | "images" | "resize" => value
+                .as_u64()
+                .is_some_and(|n| n > 0 && (name != "jpegQuality" || n <= 100)),
             "compat" if name.starts_with("supports") => value.is_boolean(),
-            "compat" if name == "thinkingFormat" => matches!(value.as_str(), Some("openai" | "openrouter" | "deepseek" | "ant-ling" | "together" | "baseten" | "zai" | "qwen" | "chat-template" | "qwen-chat-template" | "string-thinking")),
+            "compat" if name == "thinkingFormat" => matches!(
+                value.as_str(),
+                Some(
+                    "openai"
+                        | "openrouter"
+                        | "deepseek"
+                        | "ant-ling"
+                        | "together"
+                        | "baseten"
+                        | "zai"
+                        | "qwen"
+                        | "chat-template"
+                        | "qwen-chat-template"
+                        | "string-thinking"
+                )
+            ),
             _ => true,
         };
-        if !valid { return Err(format!("{key}.{name} 的值无效")); }
+        if !valid {
+            return Err(format!("{key}.{name} 的值无效"));
+        }
     }
     Ok(())
 }
@@ -139,13 +176,20 @@ fn validate_cost(cost: &Value) -> Result<(), String> {
         None => &[],
     };
     for tier in tiers {
-        let n = tier["inputTokensAbove"].as_f64().filter(|n| *n > 0.0 && n.fract() == 0.0)
+        let n = tier["inputTokensAbove"]
+            .as_f64()
+            .filter(|n| *n > 0.0 && n.fract() == 0.0)
             .ok_or("阶梯阈值须为正整数")?;
-        if !thresholds.insert(n as u64) { return Err("阶梯阈值不能重复".to_owned()); }
+        if !thresholds.insert(n as u64) {
+            return Err("阶梯阈值不能重复".to_owned());
+        }
     }
     for rates in std::iter::once(cost).chain(tiers) {
         for key in ["input", "output", "cacheRead", "cacheWrite", "imageOutput"] {
-            if rates.get(key).is_some_and(|v| !v.as_f64().is_some_and(|n| n >= 0.0)) {
+            if rates
+                .get(key)
+                .is_some_and(|v| !v.as_f64().is_some_and(|n| n >= 0.0))
+            {
                 return Err(format!("{key} 单价必须是非负数"));
             }
         }
@@ -156,7 +200,11 @@ fn validate_cost(cost: &Value) -> Result<(), String> {
 fn normalize_cost_for_pi(raw: &Value) -> Option<Value> {
     let obj = raw.as_object()?;
     let keys = ["input", "output", "cacheRead", "cacheWrite"];
-    let any_rate = keys.iter().any(|k| obj.get(*k).and_then(Value::as_f64).is_some_and(f64::is_finite));
+    let any_rate = keys.iter().any(|k| {
+        obj.get(*k)
+            .and_then(Value::as_f64)
+            .is_some_and(f64::is_finite)
+    });
     if !any_rate {
         return None;
     }
@@ -181,7 +229,10 @@ fn normalize_cost_for_pi(raw: &Value) -> Option<Value> {
             .iter()
             .filter_map(|tier| {
                 let tobj = tier.as_object()?;
-                let above = tobj.get("inputTokensAbove").and_then(Value::as_f64).filter(|n| n.is_finite())?;
+                let above = tobj
+                    .get("inputTokensAbove")
+                    .and_then(Value::as_f64)
+                    .filter(|n| n.is_finite())?;
                 let mut tout = Map::new();
                 tout.insert("inputTokensAbove".to_owned(), json!(above));
                 for k in keys {
@@ -202,8 +253,13 @@ fn normalize_cost_for_pi(raw: &Value) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-fn normalize_model_item(raw: &Value, existing: Option<&Map<String, Value>>) -> Result<Value, String> {
-    let obj = raw.as_object().ok_or_else(|| "模型条目必须是对象".to_owned())?;
+fn normalize_model_item(
+    raw: &Value,
+    existing: Option<&Map<String, Value>>,
+) -> Result<Value, String> {
+    let obj = raw
+        .as_object()
+        .ok_or_else(|| "模型条目必须是对象".to_owned())?;
     let id = obj
         .get("id")
         .and_then(Value::as_str)
@@ -266,7 +322,11 @@ fn normalize_model_item(raw: &Value, existing: Option<&Map<String, Value>>) -> R
         if !THINKING_LEVELS.iter().any(|level| available(level)) {
             return Err(format!("{id} 至少保留一个思考档位"));
         }
-        if obj.get("defaultThinkingLevel").and_then(Value::as_str).is_some_and(|level| !available(level)) {
+        if obj
+            .get("defaultThinkingLevel")
+            .and_then(Value::as_str)
+            .is_some_and(|level| !available(level))
+        {
             return Err(format!("{id} 不支持该默认思考档位"));
         }
     }
@@ -318,7 +378,11 @@ fn normalize_model_item(raw: &Value, existing: Option<&Map<String, Value>>) -> R
 
 fn serialize_model_for_ui(item: &Value) -> Option<Value> {
     let obj = item.as_object()?;
-    let id = obj.get("id").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    let id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
     if id.is_empty() {
         return None;
     }
@@ -365,7 +429,9 @@ fn serialize_model_for_ui(item: &Value) -> Option<Value> {
         "cost": cost,
     });
     for &key in ADVANCED_FIELDS {
-        if let Some(value) = obj.get(key) { model[key] = value.clone(); }
+        if let Some(value) = obj.get(key) {
+            model[key] = value.clone();
+        }
     }
     Some(model)
 }
@@ -382,14 +448,24 @@ pub(crate) fn looks_like_env_var(value: &str) -> bool {
     if !first.is_ascii_uppercase() && first != '_' {
         return false;
     }
-    trimmed.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    trimmed
+        .chars()
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
         && trimmed.contains('_')
 }
 
 pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
     let mut diagnostics: Vec<Value> = Vec::new();
-    let settings_val = read_json_file(&agent_dir.join("settings.json"), "settings.json", &mut diagnostics);
-    let models_val = read_json_file(&agent_dir.join("models.json"), "models.json", &mut diagnostics);
+    let settings_val = read_json_file(
+        &agent_dir.join("settings.json"),
+        "settings.json",
+        &mut diagnostics,
+    );
+    let models_val = read_json_file(
+        &agent_dir.join("models.json"),
+        "models.json",
+        &mut diagnostics,
+    );
     let auth_val = read_json_file(&agent_dir.join("auth.json"), "auth.json", &mut diagnostics);
 
     let default_provider = settings_val
@@ -439,13 +515,17 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
     let mut all_names: BTreeMap<String, String> = BTreeMap::new();
     if let Some(mp) = models_providers {
         for name in mp.keys() {
-            all_names.entry(name.to_lowercase()).or_insert_with(|| name.clone());
+            all_names
+                .entry(name.to_lowercase())
+                .or_insert_with(|| name.clone());
         }
     }
     if let Some(am) = auth_map {
         for (name, val) in am {
             if !val.is_null() {
-                all_names.entry(name.to_lowercase()).or_insert_with(|| name.clone());
+                all_names
+                    .entry(name.to_lowercase())
+                    .or_insert_with(|| name.clone());
             }
         }
     }
@@ -453,12 +533,18 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
     let mut providers: Vec<Value> = Vec::new();
     for (lower, id) in all_names {
         let model_entry = models_providers.and_then(|m| {
-            m.get(&id)
-                .or_else(|| m.iter().find(|(k, _)| k.to_lowercase() == lower).map(|(_, v)| v))
+            m.get(&id).or_else(|| {
+                m.iter()
+                    .find(|(k, _)| k.to_lowercase() == lower)
+                    .map(|(_, v)| v)
+            })
         });
         let auth_entry = auth_map.and_then(|a| {
-            a.get(&id)
-                .or_else(|| a.iter().find(|(k, _)| k.to_lowercase() == lower).map(|(_, v)| v))
+            a.get(&id).or_else(|| {
+                a.iter()
+                    .find(|(k, _)| k.to_lowercase() == lower)
+                    .map(|(_, v)| v)
+            })
         });
 
         let in_models = model_entry.is_some();
@@ -485,7 +571,10 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
             .and_then(Value::as_bool);
 
         let mut headers = Map::new();
-        if let Some(hobj) = model_entry.and_then(|m| m.get("headers")).and_then(Value::as_object) {
+        if let Some(hobj) = model_entry
+            .and_then(|m| m.get("headers"))
+            .and_then(Value::as_object)
+        {
             for (k, v) in hobj {
                 if let Some(s) = v.as_str() {
                     headers.insert(k.clone(), json!(s));
@@ -514,7 +603,11 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
         } else if !auth_key.is_empty() || auth_type == "api_key" {
             (auth_key, "auth", "key")
         } else if !models_key.is_empty() {
-            let mode = if looks_like_env_var(&models_key) { "env" } else { "key" };
+            let mode = if looks_like_env_var(&models_key) {
+                "env"
+            } else {
+                "key"
+            };
             (models_key, "models", mode)
         } else {
             (String::new(), "none", "key")
@@ -523,13 +616,21 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
         let models: Vec<Value> = model_entry
             .and_then(|m| m.get("models"))
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(serialize_model_for_ui).map(|mut model| {
-                let key = format!("{id}/{}", model["id"].as_str().unwrap_or_default());
-                if let Some(level) = settings_val.as_ref().and_then(|s| s["modelThinkingLevels"][&key].as_str()) {
-                    model["defaultThinkingLevel"] = json!(level);
-                }
-                model
-            }).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(serialize_model_for_ui)
+                    .map(|mut model| {
+                        let key = format!("{id}/{}", model["id"].as_str().unwrap_or_default());
+                        if let Some(level) = settings_val
+                            .as_ref()
+                            .and_then(|s| s["modelThinkingLevels"][&key].as_str())
+                        {
+                            model["defaultThinkingLevel"] = json!(level);
+                        }
+                        model
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
 
         let discovered_models = discovered_by_provider.remove(&lower).unwrap_or_default();
@@ -553,7 +654,11 @@ pub fn get_in(agent_dir: &Path, state_dir: &Path) -> Value {
 
     // 未启用的供应商仅作为补全参考，不进入可选模型列表，也不传递认证或请求配置。
     let mut references = Vec::new();
-    if let Some(store) = read_json_file(&agent_dir.join("models-store.json"), "models-store.json", &mut diagnostics) {
+    if let Some(store) = read_json_file(
+        &agent_dir.join("models-store.json"),
+        "models-store.json",
+        &mut diagnostics,
+    ) {
         for (provider, entry) in store.as_object().into_iter().flatten() {
             for item in entry["models"].as_array().into_iter().flatten() {
                 if let Some(mut model) = catalog::normalize_local_model(provider, item) {
@@ -579,7 +684,11 @@ pub fn get(state_dir: &Path) -> Value {
     get_in(&agent_dir, state_dir)
 }
 
-pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> Result<Value, String> {
+pub fn save_provider_in(
+    agent_dir: &Path,
+    state_dir: &Path,
+    payload: &Value,
+) -> Result<Value, String> {
     let id = payload
         .get("id")
         .and_then(Value::as_str)
@@ -649,11 +758,19 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
 
-    if !diag.is_empty() { return Err("请先修复 models.json 或 auth.json，未保存".into()); }
+    if !diag.is_empty() {
+        return Err("请先修复 models.json 或 auth.json，未保存".into());
+    }
     // TokenDance 的凭据由专用授权流程维护；通用模型编辑器拿不到原值，也不能把它迁到别的地址。
-    let managed = original_id.eq_ignore_ascii_case("tokendance") || id.eq_ignore_ascii_case("tokendance");
-    if managed && (original_id != id || id != "tokendance" || !crate::commerce::official_gateway(base_url)
-        || !providers_map.contains_key(id) || !diag.is_empty()) {
+    let managed =
+        original_id.eq_ignore_ascii_case("tokendance") || id.eq_ignore_ascii_case("tokendance");
+    if managed
+        && (original_id != id
+            || id != "tokendance"
+            || !crate::commerce::official_gateway(base_url)
+            || !providers_map.contains_key(id)
+            || !diag.is_empty())
+    {
         return Err("请从 TokenDance 内置入口接入官方服务".into());
     }
 
@@ -669,7 +786,10 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
         .unwrap_or_default();
 
     let mut existing_models_by_id: HashMap<String, Map<String, Value>> = HashMap::new();
-    if let Some(arr) = existing_provider_obj.get("models").and_then(Value::as_array) {
+    if let Some(arr) = existing_provider_obj
+        .get("models")
+        .and_then(Value::as_array)
+    {
         for item in arr {
             if let Some(mobj) = item.as_object() {
                 if let Some(mid) = mobj.get("id").and_then(Value::as_str) {
@@ -696,11 +816,18 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
 
     let settings_path = agent_dir.join("settings.json");
     let mut preferences = None;
-    if original_id != id || raw_models.iter().any(|m| m.get("defaultThinkingLevel").is_some()) {
+    if original_id != id
+        || raw_models
+            .iter()
+            .any(|m| m.get("defaultThinkingLevel").is_some())
+    {
         let mut settings = if settings_path.exists() {
-            read_json_file(&settings_path, "settings.json", &mut diag).filter(Value::is_object)
+            read_json_file(&settings_path, "settings.json", &mut diag)
+                .filter(Value::is_object)
                 .ok_or("settings.json 无法读取，未保存")?
-        } else { json!({}) };
+        } else {
+            json!({})
+        };
         let before = settings.clone();
         if original_id != id && settings["defaultProvider"] == original_id {
             settings["defaultProvider"] = json!(id);
@@ -719,20 +846,31 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
             }
         }
         for raw in &raw_models {
-            let Some(level) = raw.get("defaultThinkingLevel") else { continue };
+            let Some(level) = raw.get("defaultThinkingLevel") else {
+                continue;
+            };
             let mid = raw["id"].as_str().unwrap_or_default().trim();
-            if !seen_model_ids.contains(mid) { continue; }
+            if !seen_model_ids.contains(mid) {
+                continue;
+            }
             let key = format!("{id}/{mid}");
             if level.is_null() {
                 levels.remove(&key);
-            } else if level.as_str().is_some_and(|lvl| THINKING_LEVELS.contains(&lvl)) {
+            } else if level
+                .as_str()
+                .is_some_and(|lvl| THINKING_LEVELS.contains(&lvl))
+            {
                 levels.insert(key, level.clone());
-            } else { return Err("无效的模型默认思考档位".to_owned()); }
+            } else {
+                return Err("无效的模型默认思考档位".to_owned());
+            }
         }
         if !levels.is_empty() || settings.get("modelThinkingLevels").is_some() {
             settings["modelThinkingLevels"] = Value::Object(levels);
         }
-        if settings != before { preferences = Some(settings); }
+        if settings != before {
+            preferences = Some(settings);
+        }
     }
 
     let should_write_models = !sync_auth_only
@@ -762,7 +900,11 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
             for (k, v) in hobj {
                 let key = k.trim();
                 let val = v.as_str().map(str::trim).unwrap_or_default();
-                if !key.is_empty() && !val.is_empty() && !has_control_char(key) && !has_control_char(val) {
+                if !key.is_empty()
+                    && !val.is_empty()
+                    && !has_control_char(key)
+                    && !has_control_char(val)
+                {
                     clean_headers.insert(key.to_owned(), json!(val));
                 }
             }
@@ -794,7 +936,14 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
             providers_map.remove(original_id);
         }
         providers_map.insert(id.to_owned(), Value::Object(prov_obj));
-        groups::update(&mut models_root, &mut providers_map, &auth_map, payload, original_id, id)?;
+        groups::update(
+            &mut models_root,
+            &mut providers_map,
+            &auth_map,
+            payload,
+            original_id,
+            id,
+        )?;
         models_root.insert("providers".to_owned(), Value::Object(providers_map));
         write_json_atomic(&agent_dir.join("models.json"), &Value::Object(models_root))?;
     }
@@ -815,7 +964,8 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
         if auth["type"] == "oauth" {
             api_key.is_empty() || api_key_mode == "env"
         } else {
-            auth["type"] == "api_key" && api_key_mode != "env"
+            auth["type"] == "api_key"
+                && api_key_mode != "env"
                 && auth["key"].as_str().unwrap_or_default() == api_key
         }
     });
@@ -828,7 +978,8 @@ pub fn save_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> 
             }
         }
     } else if api_key_mode != "env" && !api_key.is_empty() {
-        let mut next = prev_auth.filter(|auth| auth["type"] == "api_key")
+        let mut next = prev_auth
+            .filter(|auth| auth["type"] == "api_key")
             .unwrap_or_else(|| json!({"type": "api_key"}));
         next["key"] = json!(api_key);
         auth_map.insert(id.to_owned(), next);
@@ -866,7 +1017,11 @@ pub fn save_provider(state_dir: &Path, payload: &Value) -> Result<Value, String>
     save_provider_in(&agent_dir, state_dir, payload)
 }
 
-pub fn delete_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> Result<Value, String> {
+pub fn delete_provider_in(
+    agent_dir: &Path,
+    state_dir: &Path,
+    payload: &Value,
+) -> Result<Value, String> {
     let id = payload
         .get("id")
         .and_then(Value::as_str)
@@ -878,21 +1033,26 @@ pub fn delete_provider_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -
 
     let mut diag = Vec::new();
     let models_path = agent_dir.join("models.json");
-    if let Some(mut models_root) = read_json_file(&models_path, "models.json", &mut diag)
-        .and_then(|v| v.as_object().cloned())
+    if let Some(mut models_root) =
+        read_json_file(&models_path, "models.json", &mut diag).and_then(|v| v.as_object().cloned())
     {
         groups::remove(&mut models_root, id)?;
-        if let Some(providers) = models_root.get_mut("providers").and_then(Value::as_object_mut) {
+        if let Some(providers) = models_root
+            .get_mut("providers")
+            .and_then(Value::as_object_mut)
+        {
             if providers.remove(id).is_some() {
                 write_json_atomic(&models_path, &Value::Object(models_root))?;
             }
         }
     }
 
-    if !diag.is_empty() { return Err("请先修复 models.json，未删除供应商".into()); }
+    if !diag.is_empty() {
+        return Err("请先修复 models.json，未删除供应商".into());
+    }
     let auth_path = agent_dir.join("auth.json");
-    if let Some(mut auth_map) = read_json_file(&auth_path, "auth.json", &mut diag)
-        .and_then(|v| v.as_object().cloned())
+    if let Some(mut auth_map) =
+        read_json_file(&auth_path, "auth.json", &mut diag).and_then(|v| v.as_object().cloned())
     {
         if auth_map.remove(id).is_some() {
             write_json_atomic(&auth_path, &Value::Object(auth_map))?;
@@ -913,7 +1073,11 @@ pub fn delete_provider(state_dir: &Path, payload: &Value) -> Result<Value, Strin
     delete_provider_in(&agent_dir, state_dir, payload)
 }
 
-pub fn set_defaults_in(agent_dir: &Path, state_dir: &Path, payload: &Value) -> Result<Value, String> {
+pub fn set_defaults_in(
+    agent_dir: &Path,
+    state_dir: &Path,
+    payload: &Value,
+) -> Result<Value, String> {
     let settings_path = agent_dir.join("settings.json");
     let mut diag = Vec::new();
     let mut root = read_json_file(&settings_path, "settings.json", &mut diag)
@@ -982,7 +1146,10 @@ fn extract_assistant_text(content: Option<&Value>) -> String {
     }
 }
 
-pub fn parse_probe_output(stdout: &str, stderr: &str) -> (bool, Option<String>, Option<String>, Option<String>) {
+pub fn parse_probe_output(
+    stdout: &str,
+    stderr: &str,
+) -> (bool, Option<String>, Option<String>, Option<String>) {
     let mut agent_end: Option<Value> = None;
     for line in stdout.lines() {
         let trimmed = line.trim();
@@ -1004,7 +1171,13 @@ pub fn parse_probe_output(stdout: &str, stderr: &str) -> (bool, Option<String>, 
         let msg = if fallback.is_empty() {
             "pi 未返回有效结果".to_owned()
         } else {
-            fallback.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or(fallback).trim().to_owned()
+            fallback
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or(fallback)
+                .trim()
+                .to_owned()
         };
         return (false, None, None, Some(msg));
     };
@@ -1017,9 +1190,16 @@ pub fn parse_probe_output(stdout: &str, stderr: &str) -> (bool, Option<String>, 
         return (false, None, None, Some("pi 未返回模型回复".to_owned()));
     };
 
-    let model = assistant.get("model").and_then(Value::as_str).map(str::to_owned);
+    let model = assistant
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let snippet = extract_assistant_text(assistant.get("content"));
-    let snippet_opt = if snippet.is_empty() { None } else { Some(snippet) };
+    let snippet_opt = if snippet.is_empty() {
+        None
+    } else {
+        Some(snippet)
+    };
 
     if assistant.get("stopReason").and_then(Value::as_str) == Some("error") {
         let err = assistant
@@ -1046,7 +1226,10 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         .and_then(Value::as_str)
         .map(str::trim)
         .unwrap_or_default();
-    if !is_safe_provider_name(provider_id) || model_id.is_empty() || model_id.len() > MAX_MODEL_ID_LEN {
+    if !is_safe_provider_name(provider_id)
+        || model_id.is_empty()
+        || model_id.len() > MAX_MODEL_ID_LEN
+    {
         return Ok(json!({
             "success": false,
             "latencyMs": 0,
@@ -1054,10 +1237,25 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         }));
     }
 
-    let base_url = payload.get("baseUrl").and_then(Value::as_str).map(str::trim).unwrap_or_default();
-    let api = payload.get("api").and_then(Value::as_str).map(str::trim).unwrap_or_default();
-    let api_key = payload.get("apiKey").and_then(Value::as_str).map(str::trim).unwrap_or_default();
-    let api_key_mode = payload.get("apiKeyMode").and_then(Value::as_str).unwrap_or("key");
+    let base_url = payload
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    let api = payload
+        .get("api")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    let api_key = payload
+        .get("apiKey")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    let api_key_mode = payload
+        .get("apiKeyMode")
+        .and_then(Value::as_str)
+        .unwrap_or("key");
     let local_placeholder_key = payload
         .get("localPlaceholderKey")
         .and_then(Value::as_str)
@@ -1069,12 +1267,19 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
             return Err("TokenDance 密钥只能用于官方接口".into());
         }
         Some(crate::commerce::token_dance_key(&pi_agent_dir())?)
-    } else { None };
+    } else {
+        None
+    };
     let api_key = managed_key.as_deref().unwrap_or(api_key);
-    let api_key_mode = if managed_key.is_some() { "key" } else { api_key_mode };
+    let api_key_mode = if managed_key.is_some() {
+        "key"
+    } else {
+        api_key_mode
+    };
 
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let temp_dir = std::env::temp_dir().join(format!("pideck-nsh-probe-{}-{}", std::process::id(), seq));
+    let temp_dir =
+        std::env::temp_dir().join(format!("pideck-nsh-probe-{}-{}", std::process::id(), seq));
     std::fs::create_dir_all(&temp_dir).map_err(|e| format!("创建探针临时目录失败：{e}"))?;
     let _guard = TempDirGuard(temp_dir.clone());
 
@@ -1088,11 +1293,15 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
     // 构建待测 auth.json：有输入 key 就用输入 key；无输入 key 时若正式 auth.json 有同供应商（如 OAuth），仅拷贝该单条
     let mut auth_obj = Map::new();
     if api_key_mode != "env" && !api_key.is_empty() {
-        auth_obj.insert(provider_id.to_owned(), json!({ "type": "api_key", "key": api_key }));
+        auth_obj.insert(
+            provider_id.to_owned(),
+            json!({ "type": "api_key", "key": api_key }),
+        );
     } else if api_key_mode != "env" {
         let mut diag = Vec::new();
-        if let Some(real_auth) = read_json_file(&real_agent_dir.join("auth.json"), "auth.json", &mut diag)
-            .and_then(|v| v.as_object().cloned())
+        if let Some(real_auth) =
+            read_json_file(&real_agent_dir.join("auth.json"), "auth.json", &mut diag)
+                .and_then(|v| v.as_object().cloned())
         {
             if let Some(entry) = real_auth.get(provider_id) {
                 auth_obj.insert(provider_id.to_owned(), entry.clone());
@@ -1135,7 +1344,10 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         prov.insert("models".to_owned(), Value::Array(vec![model_entry]));
         let mut providers = Map::new();
         providers.insert(provider_id.to_owned(), Value::Object(prov));
-        write_json_atomic(&temp_dir.join("models.json"), &json!({ "providers": providers }))?;
+        write_json_atomic(
+            &temp_dir.join("models.json"),
+            &json!({ "providers": providers }),
+        )?;
     }
 
     let loaded_settings = crate::settings::load(state_dir);
@@ -1191,7 +1403,11 @@ pub fn test_model(state_dir: &Path, payload: &Value) -> Result<Value, String> {
 
     let network = crate::network::load(state_dir)?;
     let provider = format!("provider:{}", routing_provider(provider_id));
-    let scope = if network.overrides(&provider) { &provider } else { "models" };
+    let scope = if network.overrides(&provider) {
+        &provider
+    } else {
+        "models"
+    };
     network.launch(&mut cmd, scope, cli.wsl)?;
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -1276,7 +1492,8 @@ mod tests {
 
     fn make_tmp(label: &str) -> (PathBuf, PathBuf, TempDirGuard) {
         let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("pideck-mc-{label}-{}-{seq}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("pideck-mc-{label}-{}-{seq}", std::process::id()));
         let agent = root.join("agent");
         let state = root.join("state");
         fs::create_dir_all(&agent).unwrap();
@@ -1290,16 +1507,26 @@ mod tests {
         for from_auth in [true, false] {
             let mut config = json!({"baseUrl":"https://tokendance.space/gateway/v1", "api":"openai-completions", "models":[{"id":"demo"}]});
             let mut auth = json!({});
-            if from_auth { auth["tokendance"] = json!({"type":"api_key","key":"private-value"}); }
-            else { config["apiKey"] = json!("private-value"); }
+            if from_auth {
+                auth["tokendance"] = json!({"type":"api_key","key":"private-value"});
+            } else {
+                config["apiKey"] = json!("private-value");
+            }
             write_json_atomic(&agent.join("auth.json"), &auth).unwrap();
-            write_json_atomic(&agent.join("models.json"), &json!({"providers":{"tokendance":config}})).unwrap();
+            write_json_atomic(
+                &agent.join("models.json"),
+                &json!({"providers":{"tokendance":config}}),
+            )
+            .unwrap();
             let mut draft = get_in(&agent, &state)["providers"][0].clone();
             assert_eq!(draft["apiKey"], "");
             draft["models"][0]["name"] = json!("custom");
             let response = save_provider_in(&agent, &state, &draft).unwrap();
             assert!(!response.to_string().contains("private-value"));
-            assert_eq!(crate::commerce::token_dance_key(&agent).unwrap(), "private-value");
+            assert_eq!(
+                crate::commerce::token_dance_key(&agent).unwrap(),
+                "private-value"
+            );
             draft["id"] = json!("TokenDance");
             assert!(save_provider_in(&agent, &state, &draft).is_err());
             draft["id"] = json!("tokendance");
@@ -1325,18 +1552,31 @@ mod tests {
         fs::write(agent.join("settings.json"), r#"{"defaultProvider":"relay","defaultModel":"flash","modelThinkingLevels":{"other/m":"low"}}"#).unwrap();
         fs::write(agent.join("models-store.json"), r#"{"other":{"models":[{"id":"flash","contextWindow":200000,"headers":{"X":"private"}}]}}"#).unwrap();
         let saved = save_provider_in(&agent, &state, &payload).unwrap();
-        assert_eq!(saved["catalog"]["defaultModel"]["defaultThinkingLevel"], "max");
-        assert_eq!(saved["catalog"]["defaultModel"]["thinkingLevelMap"], mapping);
+        assert_eq!(
+            saved["catalog"]["defaultModel"]["defaultThinkingLevel"],
+            "max"
+        );
+        assert_eq!(
+            saved["catalog"]["defaultModel"]["thinkingLevelMap"],
+            mapping
+        );
         assert_eq!(saved["catalog"]["models"].as_array().unwrap().len(), 1);
         let reference = &saved["config"]["capabilityReferences"][0];
         assert_eq!(reference["contextWindow"], 200000);
         assert!(reference.get("headers").is_none());
         let model = &saved["config"]["providers"][0]["models"][0];
-        for key in ADVANCED_FIELDS { assert_eq!(model[*key], payload["models"][0][*key]); }
+        for key in ADVANCED_FIELDS {
+            assert_eq!(model[*key], payload["models"][0][*key]);
+        }
         assert_eq!(model["defaultThinkingLevel"], "max");
-        let read = |name| serde_json::from_slice::<Value>(&fs::read(agent.join(name)).unwrap()).unwrap();
+        let read =
+            |name| serde_json::from_slice::<Value>(&fs::read(agent.join(name)).unwrap()).unwrap();
         let stored = read("models.json");
-        assert!(stored["providers"]["relay"]["models"][0].get("defaultThinkingLevel").is_none());
+        assert!(
+            stored["providers"]["relay"]["models"][0]
+                .get("defaultThinkingLevel")
+                .is_none()
+        );
         payload["models"][0] = model.clone();
         payload["models"][0]["cost"]["input"] = json!(0.25);
         payload["models"][0]["defaultThinkingLevel"] = Value::Null;
@@ -1348,7 +1588,10 @@ mod tests {
         assert_eq!(entry["cost"]["input"], 0.25);
         assert_eq!(entry["cost"]["tiers"][0]["output"], 4.0);
         assert_eq!(entry["cost"]["imageOutput"], 5.0);
-        assert_eq!(read("settings.json")["modelThinkingLevels"], json!({"other/m":"low"}));
+        assert_eq!(
+            read("settings.json")["modelThinkingLevels"],
+            json!({"other/m":"low"})
+        );
     }
 
     #[test]
@@ -1364,7 +1607,10 @@ mod tests {
             json!({"cost":{"input":0,"tiers":[{"inputTokensAbove":10},{"inputTokensAbove":10}]}}),
         ] {
             let mut model = json!({"id":"flash", "reasoning":true});
-            model.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            model
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
             assert!(normalize_model_item(&model, None).is_err(), "{model}");
         }
     }
@@ -1381,9 +1627,18 @@ mod tests {
         let result = save(&child).unwrap();
         let list = result["catalog"]["models"].as_array().unwrap();
         assert_eq!(list.len(), 2);
-        assert!(list.iter().all(|m| m["providerName"] == "relay" && m["id"] == "shared"));
-        assert!(list.iter().any(|m| m["groupName"] == "轻享" && m["defaultThinkingLevel"] == "high"));
-        assert!(list.iter().any(|m| m["groupName"] == "默认分组" && m["defaultThinkingLevel"] == "low"));
+        assert!(
+            list.iter()
+                .all(|m| m["providerName"] == "relay" && m["id"] == "shared")
+        );
+        assert!(
+            list.iter()
+                .any(|m| m["groupName"] == "轻享" && m["defaultThinkingLevel"] == "high")
+        );
+        assert!(
+            list.iter()
+                .any(|m| m["groupName"] == "默认分组" && m["defaultThinkingLevel"] == "low")
+        );
         let read = |name: &str| read_json_file(&agent.join(name), name, &mut vec![]).unwrap();
         let auth = read("auth.json");
         assert_eq!(auth["relay"]["key"], "fixture-a");
@@ -1393,7 +1648,10 @@ mod tests {
         root["originalId"] = json!("relay");
         root["baseUrl"] = json!("https://relay.invalid/v2");
         save(&root).unwrap();
-        assert_eq!(read("models.json")["providers"]["pd-b"]["baseUrl"], root["baseUrl"]);
+        assert_eq!(
+            read("models.json")["providers"]["pd-b"]["baseUrl"],
+            root["baseUrl"]
+        );
         child["originalId"] = json!("pd-b");
         child["group"]["name"] = json!("已改名");
         save(&child).unwrap();
@@ -1417,7 +1675,8 @@ mod tests {
     fn merging_existing_providers_is_reversible_and_does_not_share_keys() {
         let (agent, state, _guard) = make_tmp("existing-groups");
         let save = |p: &Value| save_provider_in(&agent, &state, p);
-        let base = json!({"id":"base","baseUrl":"https://a.invalid","apiKey":"a","models":[{"id":"one"}]});
+        let base =
+            json!({"id":"base","baseUrl":"https://a.invalid","apiKey":"a","models":[{"id":"one"}]});
         let mut other = json!({"id":"other","baseUrl":"https://b.invalid","apiKey":"b","models":[{"id":"two"}]});
         save(&base).unwrap();
         save(&other).unwrap();
@@ -1427,11 +1686,24 @@ mod tests {
         assert!(save(&other).is_err());
         other["group"]["inheritHeaders"] = json!(false);
         let linked = save(&other).unwrap();
-        assert!(linked["catalog"]["models"].as_array().unwrap().iter().any(|m|
-            m["provider"] == "other" && m["providerName"] == "base" && m["groupName"] == "第二组"));
+        assert!(
+            linked["catalog"]["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["provider"] == "other"
+                    && m["providerName"] == "base"
+                    && m["groupName"] == "第二组")
+        );
         other["group"] = Value::Null;
         let split = save(&other).unwrap();
-        assert!(split["catalog"]["models"].as_array().unwrap().iter().all(|m| m.get("groupName").is_none()));
+        assert!(
+            split["catalog"]["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|m| m.get("groupName").is_none())
+        );
         assert_eq!(fs::read(agent.join("auth.json")).unwrap(), before);
     }
 
@@ -1468,12 +1740,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(saved["ok"], json!(true));
-        let auth: Value = serde_json::from_str(&fs::read_to_string(agent.join("auth.json")).unwrap()).unwrap();
+        let auth: Value =
+            serde_json::from_str(&fs::read_to_string(agent.join("auth.json")).unwrap()).unwrap();
         assert_eq!(auth["deepseek"]["type"], json!("api_key"));
         assert_eq!(auth["deepseek"]["key"], json!("sk-test-1234"));
 
         // 费用四键必须补全以满足 pi ModelCostSchema
-        let models: Value = serde_json::from_str(&fs::read_to_string(agent.join("models.json")).unwrap()).unwrap();
+        let models: Value =
+            serde_json::from_str(&fs::read_to_string(agent.join("models.json")).unwrap()).unwrap();
         let cost = &models["providers"]["deepseek"]["models"][0]["cost"];
         assert_eq!(cost["input"], json!(0.27));
         assert_eq!(cost["output"], json!(0.0));
@@ -1495,7 +1769,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(renamed["providerId"], json!("deepseek-cn"));
-        let settings: Value = serde_json::from_str(&fs::read_to_string(agent.join("settings.json")).unwrap()).unwrap();
+        let settings: Value =
+            serde_json::from_str(&fs::read_to_string(agent.join("settings.json")).unwrap())
+                .unwrap();
         assert_eq!(settings["defaultProvider"], json!("deepseek-cn"));
         assert_eq!(settings["extensions"], json!(["foo"]));
 
@@ -1511,7 +1787,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(updated["config"]["defaultThinkingLevel"], json!("medium"));
-        let settings_after: Value = serde_json::from_str(&fs::read_to_string(agent.join("settings.json")).unwrap()).unwrap();
+        let settings_after: Value =
+            serde_json::from_str(&fs::read_to_string(agent.join("settings.json")).unwrap())
+                .unwrap();
         assert_eq!(settings_after["extensions"], json!(["foo"]));
 
         // 删除供应商
@@ -1533,7 +1811,8 @@ mod tests {
             assert_eq!(provider["apiKeySource"], "auth");
             save_provider_in(&agent, &state, provider).unwrap();
         }
-        let saved: Value = serde_json::from_slice(&fs::read(agent.join("auth.json")).unwrap()).unwrap();
+        let saved: Value =
+            serde_json::from_slice(&fs::read(agent.join("auth.json")).unwrap()).unwrap();
         assert_eq!(saved, auth);
     }
 
@@ -1557,7 +1836,8 @@ mod tests {
             }),
         )
         .unwrap();
-        let auth: Value = serde_json::from_str(&fs::read_to_string(agent.join("auth.json")).unwrap()).unwrap();
+        let auth: Value =
+            serde_json::from_str(&fs::read_to_string(agent.join("auth.json")).unwrap()).unwrap();
         assert_eq!(auth["anthropic"]["type"], json!("oauth"));
         assert_eq!(auth["anthropic"]["access"], json!("tok_abc"));
     }

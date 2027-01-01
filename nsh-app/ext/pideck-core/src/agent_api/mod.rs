@@ -16,7 +16,10 @@ use std::{
     collections::BTreeMap,
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     thread::JoinHandle,
 };
 use tokio::sync::{Semaphore, oneshot};
@@ -35,6 +38,9 @@ struct Grant {
     id: String,
     name: String,
     digest: [u8; 32],
+    // Desktop-only observations, discarded with the grant. No request history or token.
+    rest_projects_seen: AtomicBool,
+    mcp_tools_seen: AtomicBool,
     projects: BTreeMap<String, Binding>,
     read_history: bool,
     include_tool_output: bool,
@@ -56,6 +62,8 @@ impl Grant {
     fn desktop_view(&self, details: bool) -> Result<Value, String> {
         let mut view = json!({
             "id":self.id,"name":self.name,"projectIds":self.projects.keys().collect::<Vec<_>>(),
+            "restProjectsSeen":self.rest_projects_seen.load(Ordering::Relaxed),
+            "mcpToolsSeen":self.mcp_tools_seen.load(Ordering::Relaxed),
             "readHistory":self.read_history,"includeToolOutput":self.include_tool_output,
             "sendMessages":self.conversations.is_some(),"delegateTasks":self.delegations.is_some()
         });
@@ -130,6 +138,8 @@ impl Grant {
                 id: nonce()?,
                 name: name.into(),
                 digest: Sha256::digest(token.as_bytes()).into(),
+                rest_projects_seen: AtomicBool::new(false),
+                mcp_tools_seen: AtomicBool::new(false),
                 projects,
                 read_history,
                 include_tool_output,

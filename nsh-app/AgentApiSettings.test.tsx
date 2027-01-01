@@ -34,6 +34,47 @@ function expectAccess(d: PideckDriver, readHistory: boolean, includeToolOutput: 
   expect(d.app.enabled(`label:${send}`)).toBe(true);
 }
 
+e2eTest("本机 Agent API · 接入模板仅使用当前地址，按授权刷新两种诊断", async d => {
+  await d.app.setViewport(1040, 640);
+  await startService(d);
+  await d.app.type(field, "fixture-connected");
+  await d.tap("选择项目 Alpha");
+  await d.tap("创建授权");
+  await d.waitText("preview-only-grant-1");
+  await d.tap("接入 fixture-connected");
+  d.expectNoText("preview-only-grant-1");
+  d.expectText("MCP 工具列表：暂无成功请求");
+  d.expectText("REST 项目列表：暂无成功请求");
+  await d.tap("复制配置");
+  const config = JSON.parse(d.clipboard()!);
+  expect(config.mcpServers.pideck.url).toBe("http://127.0.0.1:41001/mcp");
+  expect(config.mcpServers.pideck.headers.Authorization).toBe("Bearer ${PIDECK_TOKEN}");
+  expect(d.clipboard()!.includes("preview-only")).toBe(false);
+  await d.tap("REST · Node.js");
+  await d.tap("复制示例");
+  const js = d.clipboard()!;
+  expect(js.includes("http://127.0.0.1:41001/api/v1/projects?limit=100")).toBe(true);
+  expect(js.includes("process.env.PIDECK_TOKEN")).toBe(true);
+  expect(js.includes("preview-only")).toBe(false);
+  await d.tap("刷新诊断");
+  await d.waitText("REST 项目列表：已响应");
+  d.expectText("MCP 工具列表：已响应");
+  await d.tap("返回授权列表");
+  await d.tap("隐藏令牌");
+  await d.tap("接入 fixture-connected");
+  await d.tap("返回授权列表");
+  d.expectNoText("preview-only-grant-1");
+  await d.tap("停止服务");
+  await d.tap("启动服务");
+  await d.app.type(field, "Reader");
+  await d.tap("选择项目 Beta");
+  await d.tap("创建授权");
+  await d.tap("接入 Reader");
+  await d.tap("复制配置");
+  expect(JSON.parse(d.clipboard()!).mcpServers.pideck.url).toBe("http://127.0.0.1:41002/mcp");
+  d.expectText("MCP 工具列表：暂无成功请求");
+});
+
 e2eTest("本机 Agent API · 只读地址、项目范围、一次性令牌、撤销与停止", async d => {
   await d.app.setViewport(1040, 640);
   await startService(d);

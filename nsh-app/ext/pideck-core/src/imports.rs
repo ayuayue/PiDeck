@@ -75,8 +75,11 @@ fn load_catalog(state_dir: &Path) -> ImportCatalog {
 fn save_catalog(state_dir: &Path, catalog: &ImportCatalog) -> Result<(), String> {
     fs::create_dir_all(state_dir).map_err(|e| format!("创建导入目录失败: {e}"))?;
     let tmp = state_dir.join(format!("{CATALOG_FILE}.{}.tmp", std::process::id()));
-    fs::write(&tmp, serde_json::to_string_pretty(catalog).map_err(|e| format!("序列化导入目录失败: {e}"))?)
-        .map_err(|e| format!("写入导入目录失败: {e}"))?;
+    fs::write(
+        &tmp,
+        serde_json::to_string_pretty(catalog).map_err(|e| format!("序列化导入目录失败: {e}"))?,
+    )
+    .map_err(|e| format!("写入导入目录失败: {e}"))?;
     let target = catalog_path(state_dir);
     if target.exists() {
         let _ = fs::remove_file(&target);
@@ -135,7 +138,9 @@ struct ParsedSession {
 
 impl ParsedSession {
     fn new(source: &str, source_id: &str, source_path: &str, cwd: &str) -> Self {
-        let updated_at = file_mtime_ms(Path::new(source_path.split('#').next().unwrap_or(source_path)));
+        let updated_at = file_mtime_ms(Path::new(
+            source_path.split('#').next().unwrap_or(source_path),
+        ));
         Self {
             source: source.to_owned(),
             source_id: source_id.to_owned(),
@@ -167,7 +172,11 @@ fn now_ms() -> f64 {
 }
 
 fn normalize_path(path: &str) -> String {
-    path.trim().trim_matches('"').replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    path.trim()
+        .trim_matches('"')
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 fn paths_equal(a: &str, b: &str) -> bool {
@@ -251,7 +260,12 @@ fn iso_to_ms(text: &str) -> Option<f64> {
         return None;
     }
     let bytes = s.as_bytes();
-    if bytes[4] != b'-' || bytes[7] != b'-' || (bytes[10] != b'T' && bytes[10] != b' ') || bytes[13] != b':' || bytes[16] != b':' {
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || (bytes[10] != b'T' && bytes[10] != b' ')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
         return None;
     }
     let year: i64 = s[0..4].parse().ok()?;
@@ -263,7 +277,10 @@ fn iso_to_ms(text: &str) -> Option<f64> {
     let mut rest = &s[19..];
     let mut millis = 0i64;
     if let Some(stripped) = rest.strip_prefix('.') {
-        let digits: String = stripped.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let digits: String = stripped
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
         if !digits.is_empty() {
             let padded = format!("{digits:0<3}");
             millis = padded[..3].parse().unwrap_or(0);
@@ -303,7 +320,11 @@ fn json_time_ms(value: Option<&Value>) -> Option<f64> {
                 Some(raw)
             }
         }
-        Value::String(s) => iso_to_ms(s).or_else(|| s.parse::<f64>().ok().map(|n| if n > 1e12 { n } else { n * 1000.0 })),
+        Value::String(s) => iso_to_ms(s).or_else(|| {
+            s.parse::<f64>()
+                .ok()
+                .map(|n| if n > 1e12 { n } else { n * 1000.0 })
+        }),
         _ => None,
     }
 }
@@ -315,7 +336,9 @@ fn strip_system_tags(input: &str) -> String {
         let close = format!("</{tag}>");
         loop {
             let Some(start) = text.find(&open) else { break };
-            let Some(rel_end) = text[start..].find(&close) else { break };
+            let Some(rel_end) = text[start..].find(&close) else {
+                break;
+            };
             let end = start + rel_end + close.len();
             text.replace_range(start..end, "");
         }
@@ -323,7 +346,13 @@ fn strip_system_tags(input: &str) -> String {
     text.trim().to_owned()
 }
 
-fn walk_files(dir: &Path, depth: usize, max_depth: usize, predicate: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
+fn walk_files(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    predicate: &dyn Fn(&Path) -> bool,
+    out: &mut Vec<PathBuf>,
+) {
     if depth > max_depth {
         return;
     }
@@ -345,7 +374,6 @@ fn home_join(parts: &[&str]) -> PathBuf {
     }
     path
 }
-
 
 fn normalize_slug(value: &str) -> String {
     let mut out = String::new();
@@ -383,13 +411,23 @@ fn flatten_blocks(content: &Value) -> Vec<Value> {
 
 fn parse_tool_call(value: &Value) -> Option<ParsedToolCall> {
     if let Some(func) = value.get("function") {
-        let name = func.get("name").and_then(Value::as_str).unwrap_or("tool").to_owned();
+        let name = func
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("tool")
+            .to_owned();
         let args = match func.get("arguments") {
-            Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({ "raw": raw })),
+            Some(Value::String(raw)) => {
+                serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({ "raw": raw }))
+            }
             Some(other) if !other.is_null() => other.clone(),
             _ => json!({}),
         };
-        let id = value.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let id = value
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         return Some(ParsedToolCall { id, name, args });
     }
     let name = value
@@ -402,7 +440,13 @@ fn parse_tool_call(value: &Value) -> Option<ParsedToolCall> {
         .or_else(|| value.get("input"))
         .or_else(|| value.get("args"))
         .cloned()
-        .map(|v| if let Value::String(raw) = &v { serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({ "raw": raw })) } else { v })
+        .map(|v| {
+            if let Value::String(raw) = &v {
+                serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({ "raw": raw }))
+            } else {
+                v
+            }
+        })
         .unwrap_or_else(|| json!({}));
     let id = value
         .get("id")
@@ -411,11 +455,21 @@ fn parse_tool_call(value: &Value) -> Option<ParsedToolCall> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    Some(ParsedToolCall { id, name: name.to_owned(), args })
+    Some(ParsedToolCall {
+        id,
+        name: name.to_owned(),
+        args,
+    })
 }
 
 /// 将一条含 content blocks 的消息拆成归一化消息（tool_result 会单独成 tool 消息）。
-fn push_content_message(out: &mut Vec<ParsedMessage>, role: &str, content: &Value, extra_tool_calls: Option<&Value>, timestamp: f64) {
+fn push_content_message(
+    out: &mut Vec<ParsedMessage>,
+    role: &str,
+    content: &Value,
+    extra_tool_calls: Option<&Value>,
+    timestamp: f64,
+) {
     let blocks = flatten_blocks(content);
     let mut text = String::new();
     let mut thinking = String::new();
@@ -468,13 +522,17 @@ fn push_content_message(out: &mut Vec<ParsedMessage>, role: &str, content: &Valu
                     Some(Value::Array(items)) => items
                         .iter()
                         .filter_map(|item| {
-                            item.as_str()
-                                .map(str::to_owned)
-                                .or_else(|| item.get("text").and_then(Value::as_str).map(str::to_owned))
+                            item.as_str().map(str::to_owned).or_else(|| {
+                                item.get("text").and_then(Value::as_str).map(str::to_owned)
+                            })
                         })
                         .collect::<Vec<_>>()
                         .join("\n"),
-                    Some(other) => other.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                    Some(other) => other
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
                     None => String::new(),
                 };
                 let mut msg = ParsedMessage::empty("tool", timestamp);
@@ -486,7 +544,10 @@ fn push_content_message(out: &mut Vec<ParsedMessage>, role: &str, content: &Valu
                     .unwrap_or_default()
                     .to_owned();
                 msg.text = result_text;
-                msg.is_error = block.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                msg.is_error = block
+                    .get("is_error")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 tool_results.push(msg);
             }
             "image" => {
@@ -540,8 +601,14 @@ fn push_content_message(out: &mut Vec<ParsedMessage>, role: &str, content: &Valu
     out.extend(tool_results);
 }
 
-
-fn push_tool_envelope(out: &mut Vec<ParsedMessage>, text: String, call_id: String, tool_name: String, is_error: bool, timestamp: f64) {
+fn push_tool_envelope(
+    out: &mut Vec<ParsedMessage>,
+    text: String,
+    call_id: String,
+    tool_name: String,
+    is_error: bool,
+    timestamp: f64,
+) {
     let mut msg = ParsedMessage::empty("tool", timestamp);
     msg.text = truncate_chars(&text, 20_000);
     msg.tool_call_id = call_id;
@@ -555,13 +622,17 @@ fn push_tool_envelope(out: &mut Vec<ParsedMessage>, text: String, call_id: Strin
 // ---------------------------------------------------------------------------
 
 fn quick_jsonl_cwd(path: &Path) -> String {
-    let Ok(file) = File::open(path) else { return String::new() };
+    let Ok(file) = File::open(path) else {
+        return String::new();
+    };
     let reader = BufReader::new(file);
     for line in reader.lines().take(160).map_while(Result::ok) {
         if line.len() > 2_000_000 {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
         for candidate in [
             value.get("cwd"),
             value.get("workspace"),
@@ -569,8 +640,13 @@ fn quick_jsonl_cwd(path: &Path) -> String {
             value.get("workspacePath"),
             value.get("payload").and_then(|p| p.get("cwd")),
             value.get("meta").and_then(|p| p.get("cwd")),
-            value.get("snapshot").and_then(|s| s.get("workingDirectory")),
-            value.get("attachment").and_then(|a| a.get("snapshot")).and_then(|s| s.get("workingDirectory")),
+            value
+                .get("snapshot")
+                .and_then(|s| s.get("workingDirectory")),
+            value
+                .get("attachment")
+                .and_then(|a| a.get("snapshot"))
+                .and_then(|s| s.get("workingDirectory")),
         ] {
             if let Some(text) = candidate.and_then(Value::as_str) {
                 if !text.trim().is_empty() {
@@ -585,7 +661,14 @@ fn quick_jsonl_cwd(path: &Path) -> String {
 fn parse_claude_like_file(path: &Path, source: &str, project_hint: &str) -> Option<ParsedSession> {
     let file = File::open(path).ok()?;
     let reader = BufReader::new(file);
-    let mut session = ParsedSession::new(source, path.file_stem().and_then(|s| s.to_str()).unwrap_or("session"), &path.to_string_lossy(), "");
+    let mut session = ParsedSession::new(
+        source,
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("session"),
+        &path.to_string_lossy(),
+        "",
+    );
     let mut cwd = String::new();
     let mut session_id = String::new();
     let mut title = String::new();
@@ -595,26 +678,48 @@ fn parse_claude_like_file(path: &Path, source: &str, project_hint: &str) -> Opti
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else { continue };
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
         if cwd.is_empty() {
             if let Some(found) = value
                 .get("cwd")
                 .or_else(|| value.get("workspace"))
-                .or_else(|| value.get("attachment").and_then(|a| a.get("snapshot")).and_then(|s| s.get("workingDirectory")))
-                .or_else(|| value.get("snapshot").and_then(|s| s.get("workingDirectory")))
+                .or_else(|| {
+                    value
+                        .get("attachment")
+                        .and_then(|a| a.get("snapshot"))
+                        .and_then(|s| s.get("workingDirectory"))
+                })
+                .or_else(|| {
+                    value
+                        .get("snapshot")
+                        .and_then(|s| s.get("workingDirectory"))
+                })
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
             {
                 cwd = found.to_owned();
             }
         }
-        if let Some(sid) = value.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(sid) = value
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             session_id = sid.to_owned();
         }
-        if value.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+        if value
+            .get("isSidechain")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             continue;
         }
-        let kind = value.get("type").and_then(Value::as_str).unwrap_or_default();
+        let kind = value
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if !matches!(kind, "user" | "assistant" | "message") {
             continue;
         }
@@ -633,7 +738,12 @@ fn parse_claude_like_file(path: &Path, source: &str, project_hint: &str) -> Opti
         if !matches!(role.as_str(), "user" | "assistant") {
             continue;
         }
-        if value.get("isMeta").and_then(Value::as_bool).unwrap_or(false) && role == "user" {
+        if value
+            .get("isMeta")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            && role == "user"
+        {
             continue;
         }
         let content = value
@@ -642,7 +752,10 @@ fn parse_claude_like_file(path: &Path, source: &str, project_hint: &str) -> Opti
             .or_else(|| message_obj.and_then(|m| m.get("content")))
             .cloned()
             .unwrap_or(Value::Null);
-        let tool_calls = value.get("toolCalls").or_else(|| value.get("tool_calls")).cloned();
+        let tool_calls = value
+            .get("toolCalls")
+            .or_else(|| value.get("tool_calls"))
+            .cloned();
         let before = session.messages.len();
         if role == "user" {
             // Claude 工具结果以 user 消息中的 tool_result 块出现，保留其 call id。
@@ -654,10 +767,18 @@ fn parse_claude_like_file(path: &Path, source: &str, project_hint: &str) -> Opti
                             Some(Value::String(s)) => s.clone(),
                             Some(Value::Array(items)) => items
                                 .iter()
-                                .filter_map(|item| item.as_str().map(str::to_owned).or_else(|| item.get("text").and_then(Value::as_str).map(str::to_owned)))
+                                .filter_map(|item| {
+                                    item.as_str().map(str::to_owned).or_else(|| {
+                                        item.get("text").and_then(Value::as_str).map(str::to_owned)
+                                    })
+                                })
                                 .collect::<Vec<_>>()
                                 .join("\n"),
-                            Some(other) => other.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                            Some(other) => other
+                                .get("text")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
                             None => String::new(),
                         };
                         push_tool_envelope(
@@ -670,7 +791,10 @@ fn parse_claude_like_file(path: &Path, source: &str, project_hint: &str) -> Opti
                                 .unwrap_or_default()
                                 .to_owned(),
                             String::new(),
-                            block.get("is_error").and_then(Value::as_bool).unwrap_or(false),
+                            block
+                                .get("is_error")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
                             ts,
                         );
                     } else {
@@ -678,18 +802,33 @@ fn parse_claude_like_file(path: &Path, source: &str, project_hint: &str) -> Opti
                     }
                 }
                 if !plain.is_empty() {
-                    push_content_message(&mut session.messages, "user", &Value::Array(plain), None, ts);
+                    push_content_message(
+                        &mut session.messages,
+                        "user",
+                        &Value::Array(plain),
+                        None,
+                        ts,
+                    );
                 }
             } else {
                 push_content_message(&mut session.messages, "user", &content, None, ts);
             }
             if before < session.messages.len() && title.is_empty() {
-                if let Some(first_user) = session.messages[before..].iter().find(|m| m.role == "user" && !m.text.trim().is_empty()) {
+                if let Some(first_user) = session.messages[before..]
+                    .iter()
+                    .find(|m| m.role == "user" && !m.text.trim().is_empty())
+                {
                     title = compact_title(&first_user.text);
                 }
             }
         } else {
-            push_content_message(&mut session.messages, "assistant", &content, tool_calls.as_ref(), ts);
+            push_content_message(
+                &mut session.messages,
+                "assistant",
+                &content,
+                tool_calls.as_ref(),
+                ts,
+            );
         }
     }
     if session.messages.is_empty() {
@@ -697,32 +836,53 @@ fn parse_claude_like_file(path: &Path, source: &str, project_hint: &str) -> Opti
     }
     if !cwd.is_empty() {
         session.cwd = cwd;
-    } else if folder_matches_project(path.parent().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or_default(), project_hint) {
+    } else if folder_matches_project(
+        path.parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or_default(),
+        project_hint,
+    ) {
         session.cwd = project_hint.to_owned();
     }
     if !session_id.is_empty() {
         session.source_id = session_id;
     }
-    session.title = if title.is_empty() { "导入的会话".to_owned() } else { title };
+    session.title = if title.is_empty() {
+        "导入的会话".to_owned()
+    } else {
+        title
+    };
     Some(session)
 }
 
-fn scan_claude_like_dir(root: &Path, source: &str, project_path: &str, top_level_only: bool) -> Vec<ParsedSession> {
+fn scan_claude_like_dir(
+    root: &Path,
+    source: &str,
+    project_path: &str,
+    top_level_only: bool,
+) -> Vec<ParsedSession> {
     let mut files = Vec::new();
     if top_level_only {
-        let Ok(read) = fs::read_dir(root) else { return Vec::new() };
+        let Ok(read) = fs::read_dir(root) else {
+            return Vec::new();
+        };
         for project_dir in read.flatten() {
             if !project_dir.path().is_dir() {
                 continue;
             }
             let dir_name = project_dir.file_name().to_string_lossy().into_owned();
             let folder_match = folder_matches_project(&dir_name, project_path);
-            let Ok(items) = fs::read_dir(project_dir.path()) else { continue };
+            let Ok(items) = fs::read_dir(project_dir.path()) else {
+                continue;
+            };
             for item in items.flatten() {
                 let path = item.path();
                 if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
                     let cwd = quick_jsonl_cwd(&path);
-                    if (!cwd.is_empty() && paths_equal(&cwd, project_path)) || (cwd.is_empty() && folder_match) {
+                    if (!cwd.is_empty() && paths_equal(&cwd, project_path))
+                        || (cwd.is_empty() && folder_match)
+                    {
                         files.push(path);
                     }
                 }
@@ -730,7 +890,13 @@ fn scan_claude_like_dir(root: &Path, source: &str, project_path: &str, top_level
         }
     } else {
         let mut all = Vec::new();
-        walk_files(root, 0, 3, &|p| p.extension().and_then(|e| e.to_str()) == Some("jsonl"), &mut all);
+        walk_files(
+            root,
+            0,
+            3,
+            &|p| p.extension().and_then(|e| e.to_str()) == Some("jsonl"),
+            &mut all,
+        );
         for path in all {
             let cwd = quick_jsonl_cwd(&path);
             if paths_equal(&cwd, project_path) {
@@ -759,7 +925,10 @@ fn scan_claude_like_dir(root: &Path, source: &str, project_path: &str, top_level
 fn parse_cursor_file(path: &Path, project_path: &str) -> Option<ParsedSession> {
     let file = File::open(path).ok()?;
     let reader = BufReader::new(file);
-    let fallback_id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("cursor-session");
+    let fallback_id = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("cursor-session");
     let mut session = ParsedSession::new("cursor", fallback_id, &path.to_string_lossy(), "");
     let mut title = String::new();
     let mtime = session.updated_at;
@@ -768,8 +937,14 @@ fn parse_cursor_file(path: &Path, project_path: &str) -> Option<ParsedSession> {
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else { continue };
-        if let Some(cwd) = value.get("cwd").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        if let Some(cwd) = value
+            .get("cwd")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
             session.cwd = cwd.to_owned();
         }
         let role = value
@@ -790,9 +965,18 @@ fn parse_cursor_file(path: &Path, project_path: &str) -> Option<ParsedSession> {
             .cloned()
             .unwrap_or(Value::Null);
         let before = session.messages.len();
-        push_content_message(&mut session.messages, &role, &content, value.get("tool_calls"), ts);
+        push_content_message(
+            &mut session.messages,
+            &role,
+            &content,
+            value.get("tool_calls"),
+            ts,
+        );
         if role == "user" && title.is_empty() {
-            if let Some(first) = session.messages[before..].iter().find(|m| m.role == "user" && !m.text.trim().is_empty()) {
+            if let Some(first) = session.messages[before..]
+                .iter()
+                .find(|m| m.role == "user" && !m.text.trim().is_empty())
+            {
                 title = compact_title(&first.text);
             }
         }
@@ -803,7 +987,11 @@ fn parse_cursor_file(path: &Path, project_path: &str) -> Option<ParsedSession> {
     if session.cwd.is_empty() {
         let folder = path
             .ancestors()
-            .find(|p| p.file_name().and_then(|s| s.to_str()).is_some_and(|n| n.to_lowercase().starts_with("agent-transcripts")))
+            .find(|p| {
+                p.file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|n| n.to_lowercase().starts_with("agent-transcripts"))
+            })
             .and_then(|p| p.parent())
             .and_then(|p| p.file_name())
             .and_then(|s| s.to_str())
@@ -813,13 +1001,23 @@ fn parse_cursor_file(path: &Path, project_path: &str) -> Option<ParsedSession> {
             session.cwd = project_path.to_owned();
         }
     }
-    session.title = if title.is_empty() { "Cursor 会话".to_owned() } else { title };
+    session.title = if title.is_empty() {
+        "Cursor 会话".to_owned()
+    } else {
+        title
+    };
     Some(session)
 }
 
 fn scan_cursor(root: &Path, project_path: &str) -> Vec<ParsedSession> {
     let mut files = Vec::new();
-    walk_files(root, 0, 5, &|p| p.extension().and_then(|e| e.to_str()) == Some("jsonl"), &mut files);
+    walk_files(
+        root,
+        0,
+        5,
+        &|p| p.extension().and_then(|e| e.to_str()) == Some("jsonl"),
+        &mut files,
+    );
     let mut sessions = Vec::new();
     for path in files {
         let cwd = quick_jsonl_cwd(&path);
@@ -846,7 +1044,14 @@ fn scan_cursor(root: &Path, project_path: &str) -> Vec<ParsedSession> {
 fn parse_codex_file(path: &Path, project_hint: &str) -> Option<ParsedSession> {
     let file = File::open(path).ok()?;
     let reader = BufReader::new(file);
-    let mut session = ParsedSession::new("codex", path.file_stem().and_then(|s| s.to_str()).unwrap_or("codex-session"), &path.to_string_lossy(), "");
+    let mut session = ParsedSession::new(
+        "codex",
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("codex-session"),
+        &path.to_string_lossy(),
+        "",
+    );
     let mut cwd = String::new();
     let mut title = String::new();
     let mut session_id = String::new();
@@ -856,8 +1061,13 @@ fn parse_codex_file(path: &Path, project_hint: &str) -> Option<ParsedSession> {
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else { continue };
-        let kind = value.get("type").and_then(Value::as_str).unwrap_or_default();
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let kind = value
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let ts = json_time_ms(value.get("timestamp")).unwrap_or(mtime);
         if kind == "session_meta" {
             let payload = value.get("payload").unwrap_or(&Value::Null);
@@ -873,10 +1083,16 @@ fn parse_codex_file(path: &Path, project_hint: &str) -> Option<ParsedSession> {
             continue;
         }
         let payload = value.get("payload").unwrap_or(&Value::Null);
-        let ptype = payload.get("type").and_then(Value::as_str).unwrap_or_default();
+        let ptype = payload
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         match ptype {
             "message" => {
-                let role = payload.get("role").and_then(Value::as_str).unwrap_or_default();
+                let role = payload
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if !matches!(role, "user" | "assistant") {
                     continue;
                 }
@@ -889,7 +1105,10 @@ fn parse_codex_file(path: &Path, project_hint: &str) -> Option<ParsedSession> {
                     .drain(before..)
                     .filter(|msg| {
                         let text = msg.text.trim();
-                        !(role == "user" && (text.starts_with("# AGENTS.md instructions") || text.starts_with("<environment_context>") || text.starts_with("<permissions instructions>")))
+                        !(role == "user"
+                            && (text.starts_with("# AGENTS.md instructions")
+                                || text.starts_with("<environment_context>")
+                                || text.starts_with("<permissions instructions>")))
                     })
                     .collect();
                 for msg in added {
@@ -908,17 +1127,32 @@ fn parse_codex_file(path: &Path, project_hint: &str) -> Option<ParsedSession> {
                 }
             }
             "function_call_output" | "custom_tool_call_output" => {
-                let call_id = payload.get("call_id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let call_id = payload
+                    .get("call_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
                 let output = match payload.get("output") {
                     Some(Value::String(s)) => s.clone(),
                     Some(other) => other.to_string(),
                     None => String::new(),
                 };
-                push_tool_envelope(&mut session.messages, output, call_id, String::new(), false, ts);
+                push_tool_envelope(
+                    &mut session.messages,
+                    output,
+                    call_id,
+                    String::new(),
+                    false,
+                    ts,
+                );
             }
             "reasoning" => {
                 // 仅保留 summary 数组里的文本作为思考块。
-                let summaries = payload.get("summary").and_then(Value::as_array).cloned().unwrap_or_default();
+                let summaries = payload
+                    .get("summary")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
                 let thinking = summaries
                     .iter()
                     .filter_map(|s| s.get("text").and_then(Value::as_str).map(str::to_owned))
@@ -938,19 +1172,34 @@ fn parse_codex_file(path: &Path, project_hint: &str) -> Option<ParsedSession> {
     }
     if !cwd.is_empty() {
         session.cwd = cwd;
-    } else if folder_matches_project(path.file_stem().and_then(|s| s.to_str()).unwrap_or_default(), project_hint) {
+    } else if folder_matches_project(
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default(),
+        project_hint,
+    ) {
         session.cwd = project_hint.to_owned();
     }
     if !session_id.is_empty() {
         session.source_id = session_id;
     }
-    session.title = if title.is_empty() { "Codex 会话".to_owned() } else { title };
+    session.title = if title.is_empty() {
+        "Codex 会话".to_owned()
+    } else {
+        title
+    };
     Some(session)
 }
 
 fn scan_codex(root: &Path, project_path: &str) -> Vec<ParsedSession> {
     let mut files = Vec::new();
-    walk_files(root, 0, 5, &|p| p.extension().and_then(|e| e.to_str()) == Some("jsonl"), &mut files);
+    walk_files(
+        root,
+        0,
+        5,
+        &|p| p.extension().and_then(|e| e.to_str()) == Some("jsonl"),
+        &mut files,
+    );
     files.sort_by_key(|f| std::cmp::Reverse(fs::metadata(f).ok().and_then(|m| m.modified().ok())));
     let mut sessions = Vec::new();
     for path in files {
@@ -981,7 +1230,12 @@ fn scan_codex(root: &Path, project_path: &str) -> Vec<ParsedSession> {
 // Kimi Code / Kimi Work（wire.jsonl）
 // ---------------------------------------------------------------------------
 
-fn parse_kimi_wire(wire_path: &Path, source: &str, session_id: &str, cwd: &str) -> Option<ParsedSession> {
+fn parse_kimi_wire(
+    wire_path: &Path,
+    source: &str,
+    session_id: &str,
+    cwd: &str,
+) -> Option<ParsedSession> {
     let file = File::open(wire_path).ok()?;
     let reader = BufReader::new(file);
     let mut session = ParsedSession::new(source, session_id, &wire_path.to_string_lossy(), cwd);
@@ -994,15 +1248,30 @@ fn parse_kimi_wire(wire_path: &Path, source: &str, session_id: &str, cwd: &str) 
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(record) = serde_json::from_str::<Value>(trimmed) else { continue };
-        let rtype = record.get("type").and_then(Value::as_str).unwrap_or_default();
+        let Ok(record) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let rtype = record
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let (msg_value, appended) = match rtype {
             "context.append_message" => (record.get("message").cloned(), false),
-            "agent.message.appended" => (record.get("message").and_then(|m| m.get("message")).cloned(), true),
+            "agent.message.appended" => (
+                record
+                    .get("message")
+                    .and_then(|m| m.get("message"))
+                    .cloned(),
+                true,
+            ),
             _ => (None, false),
         };
         let Some(msg_value) = msg_value else { continue };
-        let role = msg_value.get("role").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+        let role = msg_value
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         if !matches!(role.as_str(), "user" | "assistant" | "tool") {
             continue;
         }
@@ -1018,18 +1287,29 @@ fn parse_kimi_wire(wire_path: &Path, source: &str, session_id: &str, cwd: &str) 
         }
         let ts = json_time_ms(record.get("time")).unwrap_or(mtime);
         let content = msg_value.get("content").cloned().unwrap_or(Value::Null);
-        let tool_calls = msg_value.get("toolCalls").or_else(|| msg_value.get("tool_calls"));
+        let tool_calls = msg_value
+            .get("toolCalls")
+            .or_else(|| msg_value.get("tool_calls"));
         let mut parsed = Vec::new();
         if role == "tool" {
             let text = flatten_blocks(&content)
                 .iter()
-                .filter_map(|b| b.as_str().map(str::to_owned).or_else(|| b.get("text").and_then(Value::as_str).map(str::to_owned)))
+                .filter_map(|b| {
+                    b.as_str()
+                        .map(str::to_owned)
+                        .or_else(|| b.get("text").and_then(Value::as_str).map(str::to_owned))
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
             push_tool_envelope(
                 &mut parsed,
                 text,
-                msg_value.get("toolCallId").or_else(|| msg_value.get("tool_call_id")).and_then(Value::as_str).unwrap_or_default().to_owned(),
+                msg_value
+                    .get("toolCallId")
+                    .or_else(|| msg_value.get("tool_call_id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
                 String::new(),
                 false,
                 ts,
@@ -1037,15 +1317,26 @@ fn parse_kimi_wire(wire_path: &Path, source: &str, session_id: &str, cwd: &str) 
         } else {
             push_content_message(&mut parsed, &role, &content, tool_calls, ts);
         }
-        let Some(msg) = parsed.into_iter().next() else { continue };
+        let Some(msg) = parsed.into_iter().next() else {
+            continue;
+        };
         if role == "user" && title.is_empty() && !msg.text.trim().is_empty() {
             title = compact_title(&msg.text);
         }
-        let id = msg_value.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let id = msg_value
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         let key = if !id.is_empty() {
             format!("id:{id}")
         } else {
-            format!("sig:{}:{}:{}", msg.role, msg.tool_call_id, short_hash(&format!("{}{}", msg.text, msg.thinking)))
+            format!(
+                "sig:{}:{}:{}",
+                msg.role,
+                msg.tool_call_id,
+                short_hash(&format!("{}{}", msg.text, msg.thinking))
+            )
         };
         if let Some(&pos) = index.get(&key) {
             if appended && !order[pos].1 {
@@ -1061,7 +1352,11 @@ fn parse_kimi_wire(wire_path: &Path, source: &str, session_id: &str, cwd: &str) 
     if session.messages.is_empty() {
         return None;
     }
-    session.title = if title.is_empty() { "Kimi 会话".to_owned() } else { title };
+    session.title = if title.is_empty() {
+        "Kimi 会话".to_owned()
+    } else {
+        title
+    };
     Some(session)
 }
 
@@ -1071,7 +1366,9 @@ fn scan_kimi_code(root: &Path, project_path: &str) -> Vec<ParsedSession> {
     let index_path = root.join("session_index.jsonl");
     if let Ok(file) = File::open(&index_path) {
         for line in BufReader::new(file).lines().map_while(Result::ok) {
-            let Ok(row) = serde_json::from_str::<Value>(&line) else { continue };
+            let Ok(row) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
             let work_dir = row
                 .get("workDir")
                 .or_else(|| row.get("workdir"))
@@ -1081,7 +1378,10 @@ fn scan_kimi_code(root: &Path, project_path: &str) -> Vec<ParsedSession> {
             if !paths_equal(work_dir, project_path) {
                 continue;
             }
-            let session_dir_raw = row.get("sessionDir").and_then(Value::as_str).unwrap_or_default();
+            let session_dir_raw = row
+                .get("sessionDir")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let session_dir = if Path::new(session_dir_raw).is_absolute() {
                 PathBuf::from(session_dir_raw)
             } else {
@@ -1095,7 +1395,13 @@ fn scan_kimi_code(root: &Path, project_path: &str) -> Vec<ParsedSession> {
                 .get("sessionId")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
-                .unwrap_or_else(|| session_dir.file_name().and_then(|s| s.to_str()).unwrap_or("kimi").to_owned());
+                .unwrap_or_else(|| {
+                    session_dir
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("kimi")
+                        .to_owned()
+                });
             seen.insert(wire.to_string_lossy().to_lowercase());
             if let Some(parsed) = parse_kimi_wire(&wire, "kimi", &sid, project_path) {
                 sessions.push(parsed);
@@ -1107,7 +1413,13 @@ fn scan_kimi_code(root: &Path, project_path: &str) -> Vec<ParsedSession> {
     }
     // 索引缺失/不完整时，按 state.json 的 workDir 递归补扫。
     let mut wires = Vec::new();
-    walk_files(root, 0, 6, &|p| p.file_name().and_then(|s| s.to_str()) == Some("wire.jsonl"), &mut wires);
+    walk_files(
+        root,
+        0,
+        6,
+        &|p| p.file_name().and_then(|s| s.to_str()) == Some("wire.jsonl"),
+        &mut wires,
+    );
     for wire in wires {
         if sessions.len() >= MAX_RESULTS {
             break;
@@ -1115,7 +1427,11 @@ fn scan_kimi_code(root: &Path, project_path: &str) -> Vec<ParsedSession> {
         if seen.contains(&wire.to_string_lossy().to_lowercase()) {
             continue;
         }
-        let session_dir = wire.ancestors().nth(3).map(Path::to_path_buf).unwrap_or_default();
+        let session_dir = wire
+            .ancestors()
+            .nth(3)
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
         let state = fs::read_to_string(session_dir.join("state.json"))
             .ok()
             .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
@@ -1130,7 +1446,11 @@ fn scan_kimi_code(root: &Path, project_path: &str) -> Vec<ParsedSession> {
         if !paths_equal(&cwd, project_path) {
             continue;
         }
-        let sid = session_dir.file_name().and_then(|s| s.to_str()).unwrap_or("kimi").to_owned();
+        let sid = session_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("kimi")
+            .to_owned();
         if let Some(parsed) = parse_kimi_wire(&wire, "kimi", &sid, project_path) {
             sessions.push(parsed);
         }
@@ -1144,19 +1464,33 @@ fn kimi_work_share_roots(state_dir: &Path) -> Vec<PathBuf> {
     if !settings_file.kimi_work_share_root.trim().is_empty() {
         roots.push(PathBuf::from(settings_file.kimi_work_share_root.trim()));
     }
-    let appdata = std::env::var("APPDATA").map(PathBuf::from).unwrap_or_else(|_| home_dir().join("AppData").join("Roaming"));
+    let appdata = std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home_dir().join("AppData").join("Roaming"));
     let app_dir = appdata.join("kimi-desktop");
     if let Ok(raw) = fs::read_to_string(app_dir.join("daimon-storage.json")) {
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
-            if let Some(share) = value.get("shareDir").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+            if let Some(share) = value
+                .get("shareDir")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
                 let path = PathBuf::from(share);
-                roots.push(if path.is_absolute() { path } else { app_dir.join(path) });
+                roots.push(if path.is_absolute() {
+                    path
+                } else {
+                    app_dir.join(path)
+                });
             }
         }
     }
     roots.push(app_dir.join("daimon-share"));
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        roots.push(PathBuf::from(local).join("kimi-desktop").join("daimon-share"));
+        roots.push(
+            PathBuf::from(local)
+                .join("kimi-desktop")
+                .join("daimon-share"),
+        );
     }
     roots.push(home_dir().join(".daimon-share"));
     let mut unique = Vec::new();
@@ -1172,24 +1506,47 @@ fn kimi_work_share_roots(state_dir: &Path) -> Vec<PathBuf> {
 
 fn read_conversation_meta(db_path: &Path) -> HashMap<String, (String, String, f64)> {
     let mut map = HashMap::new();
-    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else { return map };
-    let Ok(mut pragma) = conn.prepare("PRAGMA table_info(conversations)") else { return map };
-    let Ok(cols) = pragma.query_map([], |row| row.get::<_, String>(1)) else { return map };
+    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return map;
+    };
+    let Ok(mut pragma) = conn.prepare("PRAGMA table_info(conversations)") else {
+        return map;
+    };
+    let Ok(cols) = pragma.query_map([], |row| row.get::<_, String>(1)) else {
+        return map;
+    };
     let cols: Vec<String> = cols.flatten().collect();
     if cols.is_empty() {
         return map;
     }
-    let id_col = cols.iter().find(|c| c.eq_ignore_ascii_case("id") || c.to_lowercase().contains("conversation_id") || c.to_lowercase() == "session_id");
+    let id_col = cols.iter().find(|c| {
+        c.eq_ignore_ascii_case("id")
+            || c.to_lowercase().contains("conversation_id")
+            || c.to_lowercase() == "session_id"
+    });
     let title_col = cols.iter().find(|c| c.to_lowercase().contains("title"));
     let ws_col = cols.iter().find(|c| c.to_lowercase().contains("workspace"));
-    let time_col = cols.iter().find(|c| c.to_lowercase().contains("updated") || c.to_lowercase().contains("time"));
+    let time_col = cols
+        .iter()
+        .find(|c| c.to_lowercase().contains("updated") || c.to_lowercase().contains("time"));
     let Some(id_col) = id_col else { return map };
     let mut select = format!("SELECT \"{id_col}\"");
-    select.push_str(&format!(", \"{}\"", title_col.map(String::as_str).unwrap_or(id_col)));
-    select.push_str(&format!(", \"{}\"", ws_col.map(String::as_str).unwrap_or(id_col)));
-    select.push_str(&format!(", \"{}\"", time_col.map(String::as_str).unwrap_or(id_col)));
+    select.push_str(&format!(
+        ", \"{}\"",
+        title_col.map(String::as_str).unwrap_or(id_col)
+    ));
+    select.push_str(&format!(
+        ", \"{}\"",
+        ws_col.map(String::as_str).unwrap_or(id_col)
+    ));
+    select.push_str(&format!(
+        ", \"{}\"",
+        time_col.map(String::as_str).unwrap_or(id_col)
+    ));
     select.push_str(" FROM conversations");
-    let Ok(mut stmt) = conn.prepare(&select) else { return map };
+    let Ok(mut stmt) = conn.prepare(&select) else {
+        return map;
+    };
     let Ok(rows) = stmt.query_map([], |row| {
         let id: String = row.get::<_, Option<String>>(0)?.unwrap_or_default();
         let title: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
@@ -1216,20 +1573,51 @@ fn scan_kimi_work(state_dir: &Path, project_path: &str) -> Vec<ParsedSession> {
         .to_lowercase();
     let mut sessions = Vec::new();
     for root in kimi_work_share_roots(state_dir) {
-        let sessions_dir = root.join("daimon").join("runtime").join("kimi-code").join("home").join("sessions");
+        let sessions_dir = root
+            .join("daimon")
+            .join("runtime")
+            .join("kimi-code")
+            .join("home")
+            .join("sessions");
         if !sessions_dir.is_dir() {
             continue;
         }
-        let meta = read_conversation_meta(&root.join("daimon").join("agents").join("main").join("sessions").join("hosted-logical").join("conversations.sqlite"));
+        let meta = read_conversation_meta(
+            &root
+                .join("daimon")
+                .join("agents")
+                .join("main")
+                .join("sessions")
+                .join("hosted-logical")
+                .join("conversations.sqlite"),
+        );
         let mut wires = Vec::new();
-        walk_files(&sessions_dir, 0, 6, &|p| p.file_name().and_then(|s| s.to_str()) == Some("wire.jsonl"), &mut wires);
+        walk_files(
+            &sessions_dir,
+            0,
+            6,
+            &|p| p.file_name().and_then(|s| s.to_str()) == Some("wire.jsonl"),
+            &mut wires,
+        );
         for wire in wires {
             if sessions.len() >= MAX_RESULTS {
                 return sessions;
             }
-            let conv_dir = wire.ancestors().nth(3).map(Path::to_path_buf).unwrap_or_default();
-            let conv_id = conv_dir.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
-            let wd_marker = conv_dir.parent().and_then(|p| p.file_name()).and_then(|s| s.to_str()).unwrap_or_default();
+            let conv_dir = wire
+                .ancestors()
+                .nth(3)
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            let conv_id = conv_dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            let wd_marker = conv_dir
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
             let (title, workspace, updated) = meta.get(&conv_id).cloned().unwrap_or_default();
             let cwd = if !workspace.is_empty() {
                 workspace
@@ -1267,7 +1655,9 @@ fn scan_kimi_work(state_dir: &Path, project_path: &str) -> Vec<ParsedSession> {
 // ---------------------------------------------------------------------------
 
 fn sqlite_sessions(db_path: &Path) -> Vec<(String, String, String, f64)> {
-    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else { return Vec::new() };
+    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for query in [
         "SELECT id, directory, title, time_updated FROM session",
@@ -1291,15 +1681,28 @@ fn sqlite_sessions(db_path: &Path) -> Vec<(String, String, String, f64)> {
     out
 }
 
-fn parse_sqlite_session(db_path: &Path, source: &str, session_id: &str) -> Option<(ParsedSession, String, String, f64)> {
+fn parse_sqlite_session(
+    db_path: &Path,
+    source: &str,
+    session_id: &str,
+) -> Option<(ParsedSession, String, String, f64)> {
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     let row = sqlite_sessions(db_path)
         .into_iter()
         .find(|(id, _, _, _)| id == session_id)?;
     let (_, directory, title, updated) = row;
-    let mut session = ParsedSession::new(source, session_id, &format!("{}#{}", db_path.display(), session_id), &directory);
+    let mut session = ParsedSession::new(
+        source,
+        session_id,
+        &format!("{}#{}", db_path.display(), session_id),
+        &directory,
+    );
     session.updated_at = if updated > 0.0 {
-        if updated > 1e12 { updated } else { updated * 1000.0 }
+        if updated > 1e12 {
+            updated
+        } else {
+            updated * 1000.0
+        }
     } else {
         file_mtime_ms(db_path)
     };
@@ -1323,7 +1726,10 @@ fn parse_sqlite_session(db_path: &Path, source: &str, session_id: &str) -> Optio
         let mut current: Option<ParsedMessage> = None;
         let flush = |current: &mut Option<ParsedMessage>, out: &mut Vec<ParsedMessage>| {
             if let Some(msg) = current.take() {
-                if !msg.text.is_empty() || msg.thinking.is_empty() && msg.tool_calls.is_empty() || !msg.tool_calls.is_empty() {
+                if !msg.text.is_empty()
+                    || msg.thinking.is_empty() && msg.tool_calls.is_empty()
+                    || !msg.tool_calls.is_empty()
+                {
                     out.push(msg);
                 }
             }
@@ -1337,8 +1743,18 @@ fn parse_sqlite_session(db_path: &Path, source: &str, session_id: &str) -> Optio
             if mid != last_id {
                 flush(&mut current, &mut session.messages);
                 let info: Value = serde_json::from_str(&mdata).unwrap_or(Value::Null);
-                let role = info.get("role").and_then(Value::as_str).unwrap_or("user").to_ascii_lowercase();
-                let role = if role == "tool" { "tool" } else if role == "assistant" { "assistant" } else { "user" };
+                let role = info
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or("user")
+                    .to_ascii_lowercase();
+                let role = if role == "tool" {
+                    "tool"
+                } else if role == "assistant" {
+                    "assistant"
+                } else {
+                    "user"
+                };
                 current = Some(ParsedMessage::empty(role, ts));
                 last_id = mid;
             }
@@ -1347,7 +1763,9 @@ fn parse_sqlite_session(db_path: &Path, source: &str, session_id: &str) -> Optio
             }
             let part: Value = serde_json::from_str(&pdata).unwrap_or(Value::Null);
             let ptype = part.get("type").and_then(Value::as_str).unwrap_or_default();
-            let Some(msg) = current.as_mut() else { continue };
+            let Some(msg) = current.as_mut() else {
+                continue;
+            };
             match ptype {
                 "text" => {
                     if let Some(t) = part.get("text").and_then(Value::as_str) {
@@ -1368,7 +1786,11 @@ fn parse_sqlite_session(db_path: &Path, source: &str, session_id: &str) -> Optio
                     }
                 }
                 "tool" => {
-                    let name = part.get("tool").and_then(Value::as_str).unwrap_or("tool").to_owned();
+                    let name = part
+                        .get("tool")
+                        .and_then(Value::as_str)
+                        .unwrap_or("tool")
+                        .to_owned();
                     let call_id = part
                         .get("callID")
                         .or_else(|| part.get("callId"))
@@ -1378,13 +1800,32 @@ fn parse_sqlite_session(db_path: &Path, source: &str, session_id: &str) -> Optio
                         .to_owned();
                     let state = part.get("state").cloned().unwrap_or(Value::Null);
                     let args = state.get("input").cloned().unwrap_or_else(|| json!({}));
-                    msg.tool_calls.push(ParsedToolCall { id: call_id.clone(), name: name.clone(), args });
+                    msg.tool_calls.push(ParsedToolCall {
+                        id: call_id.clone(),
+                        name: name.clone(),
+                        args,
+                    });
                     let output = state
                         .get("output")
-                        .map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))
-                        .or_else(|| state.get("error").map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())));
-                    let status = state.get("status").and_then(Value::as_str).unwrap_or("completed");
-                    if let Some(out) = output.filter(|s| !s.is_empty() && status != "pending" && status != "running") {
+                        .map(|v| {
+                            v.as_str()
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| v.to_string())
+                        })
+                        .or_else(|| {
+                            state.get("error").map(|v| {
+                                v.as_str()
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| v.to_string())
+                            })
+                        });
+                    let status = state
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("completed");
+                    if let Some(out) = output
+                        .filter(|s| !s.is_empty() && status != "pending" && status != "running")
+                    {
                         let is_error = status == "error" || state.get("error").is_some();
                         let mut tool_msg = ParsedMessage::empty("tool", ts);
                         tool_msg.text = truncate_chars(&out, 20_000);
@@ -1467,9 +1908,17 @@ fn scan_opencode(db_path: &Path, source: &str, project_path: &str) -> Vec<Parsed
 
 fn minimax_sqlite_meta(root: &Path) -> HashMap<String, (String, String)> {
     let mut map = HashMap::new();
-    let db = root.parent().unwrap_or(root).join("sqlite").join("runtime-state.sqlite");
-    let Ok(conn) = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY) else { return map };
-    if let Ok(mut stmt) = conn.prepare("SELECT session_id, title, workspace_dir FROM local_runtime_sessions") {
+    let db = root
+        .parent()
+        .unwrap_or(root)
+        .join("sqlite")
+        .join("runtime-state.sqlite");
+    let Ok(conn) = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+        return map;
+    };
+    if let Ok(mut stmt) =
+        conn.prepare("SELECT session_id, title, workspace_dir FROM local_runtime_sessions")
+    {
         if let Ok(rows) = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, Option<String>>(0)?.unwrap_or_default(),
@@ -1488,16 +1937,30 @@ fn minimax_sqlite_meta(root: &Path) -> HashMap<String, (String, String)> {
 }
 
 fn minimax_cwd(dir: &Path) -> String {
-    let Ok(mut file) = File::open(dir.join("llm-call.json")) else { return String::new() };
+    let Ok(mut file) = File::open(dir.join("llm-call.json")) else {
+        return String::new();
+    };
     let mut buf = vec![0u8; 512 * 1024];
-    let Ok(n) = file.read(&mut buf) else { return String::new() };
+    let Ok(n) = file.read(&mut buf) else {
+        return String::new();
+    };
     let raw = String::from_utf8_lossy(&buf[..n]);
-    for marker in ["Primary working directory:", "working directory:", "Working directory:"] {
+    for marker in [
+        "Primary working directory:",
+        "working directory:",
+        "Working directory:",
+    ] {
         if let Some(pos) = raw.find(marker) {
             let rest = raw[pos + marker.len()..].trim_start();
             let line = rest.split(['\n', '\r']).next().unwrap_or_default();
             let line = line.split("\\n").next().unwrap_or(line);
-            let clean = line.split(" - ").next().unwrap_or(line).trim().trim_matches('"').trim_matches('`');
+            let clean = line
+                .split(" - ")
+                .next()
+                .unwrap_or(line)
+                .trim()
+                .trim_matches('"')
+                .trim_matches('`');
             if !clean.is_empty() && (clean.contains('/') || clean.contains('\\')) {
                 return clean.to_owned();
             }
@@ -1507,7 +1970,9 @@ fn minimax_cwd(dir: &Path) -> String {
 }
 
 fn parse_minimax_messages(messages_path: &Path, session: &mut ParsedSession) {
-    let Ok(file) = File::open(messages_path) else { return };
+    let Ok(file) = File::open(messages_path) else {
+        return;
+    };
     let reader = BufReader::new(file);
     let mtime = file_mtime_ms(messages_path);
     for line in reader.lines().map_while(Result::ok) {
@@ -1515,13 +1980,23 @@ fn parse_minimax_messages(messages_path: &Path, session: &mut ParsedSession) {
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(row) = serde_json::from_str::<Value>(trimmed) else { continue };
-        let Some(msg) = row.get("message").or_else(|| Some(&row)) else { continue };
-        let role = msg.get("role").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+        let Ok(row) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let Some(msg) = row.get("message").or_else(|| Some(&row)) else {
+            continue;
+        };
+        let role = msg
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         if !matches!(role.as_str(), "user" | "assistant" | "tool") {
             continue;
         }
-        let ts = json_time_ms(msg.get("timestamp")).or_else(|| json_time_ms(row.get("timestamp"))).unwrap_or(mtime);
+        let ts = json_time_ms(msg.get("timestamp"))
+            .or_else(|| json_time_ms(row.get("timestamp")))
+            .unwrap_or(mtime);
         let content = msg.get("content").cloned().unwrap_or(Value::Null);
         if role == "user" {
             if let Some(blocks) = content.as_array() {
@@ -1532,17 +2007,32 @@ fn parse_minimax_messages(messages_path: &Path, session: &mut ParsedSession) {
                             Some(Value::String(s)) => s.clone(),
                             Some(Value::Array(items)) => items
                                 .iter()
-                                .filter_map(|item| item.as_str().map(str::to_owned).or_else(|| item.get("text").and_then(Value::as_str).map(str::to_owned)))
+                                .filter_map(|item| {
+                                    item.as_str().map(str::to_owned).or_else(|| {
+                                        item.get("text").and_then(Value::as_str).map(str::to_owned)
+                                    })
+                                })
                                 .collect::<Vec<_>>()
                                 .join("\n"),
-                            other => other.and_then(|o| o.get("text")).and_then(Value::as_str).unwrap_or_default().to_owned(),
+                            other => other
+                                .and_then(|o| o.get("text"))
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
                         };
                         push_tool_envelope(
                             &mut session.messages,
                             result_text,
-                            block.get("tool_use_id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                            block
+                                .get("tool_use_id")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_owned(),
                             String::new(),
-                            block.get("is_error").and_then(Value::as_bool).unwrap_or(false),
+                            block
+                                .get("is_error")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
                             ts,
                         );
                     } else {
@@ -1550,13 +2040,25 @@ fn parse_minimax_messages(messages_path: &Path, session: &mut ParsedSession) {
                     }
                 }
                 if !plain.is_empty() {
-                    push_content_message(&mut session.messages, "user", &Value::Array(plain), None, ts);
+                    push_content_message(
+                        &mut session.messages,
+                        "user",
+                        &Value::Array(plain),
+                        None,
+                        ts,
+                    );
                 }
             } else {
                 push_content_message(&mut session.messages, "user", &content, None, ts);
             }
         } else {
-            push_content_message(&mut session.messages, &role, &content, msg.get("toolCalls"), ts);
+            push_content_message(
+                &mut session.messages,
+                &role,
+                &content,
+                msg.get("toolCalls"),
+                ts,
+            );
         }
     }
 }
@@ -1564,24 +2066,46 @@ fn parse_minimax_messages(messages_path: &Path, session: &mut ParsedSession) {
 fn scan_minimax(root: &Path, project_path: &str) -> Vec<ParsedSession> {
     let meta = minimax_sqlite_meta(root);
     let mut catalogs = Vec::new();
-    walk_files(root, 0, 6, &|p| p.file_name().and_then(|s| s.to_str()) == Some("manifest.json"), &mut catalogs);
-    catalogs.sort_by(|a, b| file_mtime_ms(b).partial_cmp(&file_mtime_ms(a)).unwrap_or(std::cmp::Ordering::Equal));
+    walk_files(
+        root,
+        0,
+        6,
+        &|p| p.file_name().and_then(|s| s.to_str()) == Some("manifest.json"),
+        &mut catalogs,
+    );
+    catalogs.sort_by(|a, b| {
+        file_mtime_ms(b)
+            .partial_cmp(&file_mtime_ms(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut sessions = Vec::new();
     for manifest_path in catalogs {
         if sessions.len() >= MAX_RESULTS {
             break;
         }
         let dir = manifest_path.parent().unwrap_or(root);
-        let manifest: Value = fs::read_to_string(&manifest_path).ok().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or(Value::Null);
+        let manifest: Value = fs::read_to_string(&manifest_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or(Value::Null);
         let session_id = manifest
             .get("sessionId")
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .unwrap_or_else(|| dir.file_name().and_then(|s| s.to_str()).unwrap_or("minimax").to_owned());
+            .unwrap_or_else(|| {
+                dir.file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("minimax")
+                    .to_owned()
+            });
         let entry = meta.get(&session_id);
         let cwd = {
             let from_call = minimax_cwd(dir);
-            if !from_call.is_empty() { from_call } else { entry.map(|e| e.1.clone()).unwrap_or_default() }
+            if !from_call.is_empty() {
+                from_call
+            } else {
+                entry.map(|e| e.1.clone()).unwrap_or_default()
+            }
         };
         if !paths_equal(&cwd, project_path) {
             continue;
@@ -1590,8 +2114,16 @@ fn scan_minimax(root: &Path, project_path: &str) -> Vec<ParsedSession> {
         if !messages_path.is_file() {
             continue;
         }
-        let mut parsed = ParsedSession::new("minimax", &session_id, &messages_path.to_string_lossy(), &cwd);
-        let updated = manifest.get("updatedAtMs").and_then(Value::as_f64).unwrap_or(0.0);
+        let mut parsed = ParsedSession::new(
+            "minimax",
+            &session_id,
+            &messages_path.to_string_lossy(),
+            &cwd,
+        );
+        let updated = manifest
+            .get("updatedAtMs")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
         if updated > 0.0 {
             parsed.updated_at = updated;
         }
@@ -1635,14 +2167,25 @@ fn doubao_sessions_root() -> PathBuf {
             return candidate;
         }
     }
-    home_dir().join("AppData").join("Local").join("DoubaoWork").join("User Data").join("Default").join(".doubaowork").join("agent_mode").join("workspace").join(".sessions")
+    home_dir()
+        .join("AppData")
+        .join("Local")
+        .join("DoubaoWork")
+        .join("User Data")
+        .join("Default")
+        .join(".doubaowork")
+        .join("agent_mode")
+        .join("workspace")
+        .join(".sessions")
 }
 
 fn doubao_pick_trajectory(session_dir: &Path) -> Option<PathBuf> {
     let agents_dir = session_dir.join("agents");
     let mut main_trajectory: Option<(f64, PathBuf)> = None;
     let mut fallback: Option<(f64, PathBuf)> = None;
-    let Ok(read) = fs::read_dir(&agents_dir) else { return None };
+    let Ok(read) = fs::read_dir(&agents_dir) else {
+        return None;
+    };
     for agent in read.flatten() {
         let system_dir = agent.path().join("system");
         let trajectory = system_dir.join("trajectory.jsonl");
@@ -1651,9 +2194,13 @@ fn doubao_pick_trajectory(session_dir: &Path) -> Option<PathBuf> {
         }
         let role = fs::read_to_string(system_dir.join("assignment.md"))
             .ok()
-            .and_then(|raw| raw.lines().take(12).find_map(|line| {
-                line.trim().strip_prefix("- Role:").map(|r| r.trim().to_owned())
-            }))
+            .and_then(|raw| {
+                raw.lines().take(12).find_map(|line| {
+                    line.trim()
+                        .strip_prefix("- Role:")
+                        .map(|r| r.trim().to_owned())
+                })
+            })
             .unwrap_or_default();
         let mtime = file_mtime_ms(&trajectory);
         if role == "main" {
@@ -1680,8 +2227,14 @@ fn parse_doubao_trajectory(path: &Path, session_id: &str) -> Option<ParsedSessio
         if trimmed.is_empty() {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else { continue };
-        let role = value.get("role").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let role = value
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         if !matches!(role.as_str(), "user" | "assistant" | "tool") {
             continue;
         }
@@ -1695,8 +2248,16 @@ fn parse_doubao_trajectory(path: &Path, session_id: &str) -> Option<ParsedSessio
             push_tool_envelope(
                 &mut session.messages,
                 content,
-                value.get("tool_call_id").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                value.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                value
+                    .get("tool_call_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                value
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
                 false,
                 ts,
             );
@@ -1704,9 +2265,18 @@ fn parse_doubao_trajectory(path: &Path, session_id: &str) -> Option<ParsedSessio
         }
         let content = value.get("content").cloned().unwrap_or(Value::Null);
         let before = session.messages.len();
-        push_content_message(&mut session.messages, &role, &content, value.get("tool_calls"), ts);
+        push_content_message(
+            &mut session.messages,
+            &role,
+            &content,
+            value.get("tool_calls"),
+            ts,
+        );
         if role == "user" && title.is_empty() {
-            if let Some(first) = session.messages[before..].iter().find(|m| m.role == "user" && !m.text.trim().is_empty()) {
+            if let Some(first) = session.messages[before..]
+                .iter()
+                .find(|m| m.role == "user" && !m.text.trim().is_empty())
+            {
                 title = compact_title(&first.text);
             }
         }
@@ -1714,7 +2284,11 @@ fn parse_doubao_trajectory(path: &Path, session_id: &str) -> Option<ParsedSessio
     if session.messages.is_empty() {
         return None;
     }
-    session.title = if title.is_empty() { "豆包工作会话".to_owned() } else { title };
+    session.title = if title.is_empty() {
+        "豆包工作会话".to_owned()
+    } else {
+        title
+    };
     Some(session)
 }
 
@@ -1722,7 +2296,9 @@ fn scan_doubao(root: &Path, include_unscoped: bool) -> Vec<ParsedSession> {
     if !include_unscoped {
         return Vec::new();
     }
-    let Ok(read) = fs::read_dir(root) else { return Vec::new() };
+    let Ok(read) = fs::read_dir(root) else {
+        return Vec::new();
+    };
     let mut dirs: Vec<(f64, PathBuf)> = read
         .flatten()
         .filter(|e| e.path().is_dir())
@@ -1737,8 +2313,14 @@ fn scan_doubao(root: &Path, include_unscoped: bool) -> Vec<ParsedSession> {
         if sessions.len() >= MAX_RESULTS {
             break;
         }
-        let Some(trajectory) = doubao_pick_trajectory(&dir) else { continue };
-        let session_id = dir.file_name().and_then(|s| s.to_str()).unwrap_or("doubao").to_owned();
+        let Some(trajectory) = doubao_pick_trajectory(&dir) else {
+            continue;
+        };
+        let session_id = dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("doubao")
+            .to_owned();
         if let Some(parsed) = parse_doubao_trajectory(&trajectory, &session_id) {
             sessions.push(parsed);
         }
@@ -1760,22 +2342,44 @@ fn scan_pi_directory(state_dir: &Path, project_path: &str) -> Vec<ParsedSession>
     let mut sessions = Vec::new();
     for root in roots {
         let mut files = Vec::new();
-        walk_files(&root, 0, 3, &|p| p.extension().and_then(|e| e.to_str()) == Some("jsonl"), &mut files);
-        files.sort_by(|a, b| file_mtime_ms(b).partial_cmp(&file_mtime_ms(a)).unwrap_or(std::cmp::Ordering::Equal));
+        walk_files(
+            &root,
+            0,
+            3,
+            &|p| p.extension().and_then(|e| e.to_str()) == Some("jsonl"),
+            &mut files,
+        );
+        files.sort_by(|a, b| {
+            file_mtime_ms(b)
+                .partial_cmp(&file_mtime_ms(a))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         for file in files.into_iter().take(MAX_RESULTS) {
             if !seen.insert(file.to_string_lossy().to_lowercase()) {
                 continue;
             }
-            let Ok(mut handle) = File::open(&file) else { continue };
+            let Ok(mut handle) = File::open(&file) else {
+                continue;
+            };
             let mut buf = vec![0u8; 64 * 1024];
-            let Ok(n) = handle.read(&mut buf) else { continue };
+            let Ok(n) = handle.read(&mut buf) else {
+                continue;
+            };
             let head = String::from_utf8_lossy(&buf[..n]);
             let mut lines = head.lines();
-            let Some(header) = lines.next().and_then(|l| serde_json::from_str::<Value>(l).ok()) else { continue };
+            let Some(header) = lines
+                .next()
+                .and_then(|l| serde_json::from_str::<Value>(l).ok())
+            else {
+                continue;
+            };
             if header.get("type").and_then(Value::as_str) != Some("session") {
                 continue;
             }
-            let cwd = header.get("cwd").and_then(Value::as_str).unwrap_or_default();
+            let cwd = header
+                .get("cwd")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if !paths_equal(cwd, project_path) {
                 continue;
             }
@@ -1783,23 +2387,49 @@ fn scan_pi_directory(state_dir: &Path, project_path: &str) -> Vec<ParsedSession>
                 .get("id")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
-                .unwrap_or_else(|| file.file_stem().and_then(|s| s.to_str()).unwrap_or("pi-session").to_owned());
+                .unwrap_or_else(|| {
+                    file.file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("pi-session")
+                        .to_owned()
+                });
             let mut parsed = ParsedSession::new("pi-directory", &id, &file.to_string_lossy(), cwd);
             let mut title = String::new();
             for line in lines {
-                let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
+                let Ok(value) = serde_json::from_str::<Value>(line) else {
+                    continue;
+                };
                 if value.get("type").and_then(Value::as_str) == Some("message") {
-                    let role = value.get("message").and_then(|m| m.get("role")).and_then(Value::as_str).unwrap_or_default();
+                    let role = value
+                        .get("message")
+                        .and_then(|m| m.get("role"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
                     if role == "user" && title.is_empty() {
-                        if let Some(text) = value.get("message").and_then(|m| m.get("content")).and_then(|c| c.as_array()).and_then(|items| items.iter().find_map(|b| b.get("text").and_then(Value::as_str))) {
+                        if let Some(text) = value
+                            .get("message")
+                            .and_then(|m| m.get("content"))
+                            .and_then(|c| c.as_array())
+                            .and_then(|items| {
+                                items
+                                    .iter()
+                                    .find_map(|b| b.get("text").and_then(Value::as_str))
+                            })
+                        {
                             title = compact_title(text);
                         }
                     }
                 }
             }
-            parsed.title = if title.is_empty() { "PiDeck 会话".to_owned() } else { title };
+            parsed.title = if title.is_empty() {
+                "PiDeck 会话".to_owned()
+            } else {
+                title
+            };
             parsed.raw_copy = Some(file.to_string_lossy().into_owned());
-            parsed.messages.push(ParsedMessage::empty("user", parsed.updated_at));
+            parsed
+                .messages
+                .push(ParsedMessage::empty("user", parsed.updated_at));
             sessions.push(parsed);
             if sessions.len() >= MAX_RESULTS {
                 return sessions;
@@ -1815,7 +2445,13 @@ fn scan_pi_directory(state_dir: &Path, project_path: &str) -> Vec<ParsedSession>
 
 fn source_roots(state_dir: &Path) -> Vec<SourceInfo> {
     let catalog = load_catalog(state_dir);
-    let count = |source: &str| catalog.records.iter().filter(|r| r.source == source).count();
+    let count = |source: &str| {
+        catalog
+            .records
+            .iter()
+            .filter(|r| r.source == source)
+            .count()
+    };
     let codex = home_join(&[".codex", "sessions"]);
     let claude = home_join(&[".claude", "projects"]);
     let qoder = home_join(&[".qoder-cn", "projects"]);
@@ -1825,37 +2461,177 @@ fn source_roots(state_dir: &Path) -> Vec<SourceInfo> {
     let workbuddy = home_join(&[".workbuddy", "projects"]);
     let codebuddy = home_join(&[".codebuddy", "projects"]);
     let kimi = home_join(&[".kimi-code"]);
-    let kimiwork = kimi_work_share_roots(state_dir).into_iter().find(|p| p.is_dir()).unwrap_or_else(|| home_join(&["AppData", "Roaming", "kimi-desktop", "daimon-share"]));
+    let kimiwork = kimi_work_share_roots(state_dir)
+        .into_iter()
+        .find(|p| p.is_dir())
+        .unwrap_or_else(|| home_join(&["AppData", "Roaming", "kimi-desktop", "daimon-share"]));
     let minimax = home_join(&[".minimax", "v2", "sessions"]);
     let doubao = doubao_sessions_root();
     let pi_root = pi_sessions_dir();
     vec![
-        SourceInfo { id: "codex", name: "Codex CLI", description: "OpenAI Codex CLI 会话（~/.codex/sessions）", root: codex.to_string_lossy().into_owned(), available: codex.is_dir(), note: "按 session_meta.cwd 归属项目", imported: count("codex") },
-        SourceInfo { id: "claude", name: "Claude Code", description: "Claude Code 项目转录（~/.claude/projects）", root: claude.to_string_lossy().into_owned(), available: claude.is_dir(), note: "保留文本、思考与工具调用", imported: count("claude") },
-        SourceInfo { id: "qoder", name: "Qoder", description: "Qoder 国内版会话（~/.qoder-cn/projects）", root: qoder.to_string_lossy().into_owned(), available: qoder.is_dir(), note: "与 Claude 转录同构，仅项目顶层", imported: count("qoder") },
-        SourceInfo { id: "cursor", name: "Cursor Agent", description: "Cursor Agent 转录（~/.cursor/projects）", root: cursor.to_string_lossy().into_owned(), available: cursor.is_dir(), note: "扫描 agent-transcripts", imported: count("cursor") },
-        SourceInfo { id: "opencode", name: "OpenCode", description: "OpenCode SQLite 会话库", root: opencode.to_string_lossy().into_owned(), available: opencode.is_file(), note: "只读打开 SQLite，不修改原库", imported: count("opencode") },
-        SourceInfo { id: "zcode", name: "ZCode", description: "ZCode CLI 会话库（~/.zcode/cli/db/db.sqlite）", root: zcode.to_string_lossy().into_owned(), available: zcode.is_file(), note: "只读打开 SQLite", imported: count("zcode") },
-        SourceInfo { id: "workbuddy", name: "WorkBuddy", description: "WorkBuddy 项目转录（~/.workbuddy/projects）", root: workbuddy.to_string_lossy().into_owned(), available: workbuddy.is_dir(), note: "与 CodeBuddy 同构", imported: count("workbuddy") },
-        SourceInfo { id: "codebuddy", name: "CodeBuddy", description: "CodeBuddy 项目转录（~/.codebuddy/projects）", root: codebuddy.to_string_lossy().into_owned(), available: codebuddy.is_dir(), note: "与 WorkBuddy 同构", imported: count("codebuddy") },
-        SourceInfo { id: "kimi", name: "Kimi Code", description: "Kimi Code CLI 会话（~/.kimi-code）", root: kimi.to_string_lossy().into_owned(), available: kimi.is_dir(), note: "读取 session_index 与 wire.jsonl", imported: count("kimi") },
-        SourceInfo { id: "kimiwork", name: "Kimi Work", description: "Kimi 桌面端 daimon-share 会话", root: kimiwork.to_string_lossy().into_owned(), available: kimiwork.is_dir(), note: "探测 daimon-storage.json 自定义目录", imported: count("kimiwork") },
-        SourceInfo { id: "minimax", name: "MiniMax Code", description: "MiniMax Code 会话（~/.minimax/v2/sessions）", root: minimax.to_string_lossy().into_owned(), available: minimax.is_dir(), note: "cwd 取自 llm-call.json 或 SQLite 索引", imported: count("minimax") },
-        SourceInfo { id: "doubaowork", name: "豆包工作", description: "豆包工作桌面端 trajectory.jsonl", root: doubao.to_string_lossy().into_owned(), available: doubao.is_dir(), note: "未记录项目归属，仅在 Chat 项目中列出全部", imported: count("doubaowork") },
-        SourceInfo { id: "pi-directory", name: "PiDeck 外置目录", description: "pi 会话目录与自定义目录中的 JSONL 会话", root: pi_root.to_string_lossy().into_owned(), available: pi_root.is_dir(), note: "复制原始 JSONL，不改动源文件", imported: count("pi-directory") },
+        SourceInfo {
+            id: "codex",
+            name: "Codex CLI",
+            description: "OpenAI Codex CLI 会话（~/.codex/sessions）",
+            root: codex.to_string_lossy().into_owned(),
+            available: codex.is_dir(),
+            note: "按 session_meta.cwd 归属项目",
+            imported: count("codex"),
+        },
+        SourceInfo {
+            id: "claude",
+            name: "Claude Code",
+            description: "Claude Code 项目转录（~/.claude/projects）",
+            root: claude.to_string_lossy().into_owned(),
+            available: claude.is_dir(),
+            note: "保留文本、思考与工具调用",
+            imported: count("claude"),
+        },
+        SourceInfo {
+            id: "qoder",
+            name: "Qoder",
+            description: "Qoder 国内版会话（~/.qoder-cn/projects）",
+            root: qoder.to_string_lossy().into_owned(),
+            available: qoder.is_dir(),
+            note: "与 Claude 转录同构，仅项目顶层",
+            imported: count("qoder"),
+        },
+        SourceInfo {
+            id: "cursor",
+            name: "Cursor Agent",
+            description: "Cursor Agent 转录（~/.cursor/projects）",
+            root: cursor.to_string_lossy().into_owned(),
+            available: cursor.is_dir(),
+            note: "扫描 agent-transcripts",
+            imported: count("cursor"),
+        },
+        SourceInfo {
+            id: "opencode",
+            name: "OpenCode",
+            description: "OpenCode SQLite 会话库",
+            root: opencode.to_string_lossy().into_owned(),
+            available: opencode.is_file(),
+            note: "只读打开 SQLite，不修改原库",
+            imported: count("opencode"),
+        },
+        SourceInfo {
+            id: "zcode",
+            name: "ZCode",
+            description: "ZCode CLI 会话库（~/.zcode/cli/db/db.sqlite）",
+            root: zcode.to_string_lossy().into_owned(),
+            available: zcode.is_file(),
+            note: "只读打开 SQLite",
+            imported: count("zcode"),
+        },
+        SourceInfo {
+            id: "workbuddy",
+            name: "WorkBuddy",
+            description: "WorkBuddy 项目转录（~/.workbuddy/projects）",
+            root: workbuddy.to_string_lossy().into_owned(),
+            available: workbuddy.is_dir(),
+            note: "与 CodeBuddy 同构",
+            imported: count("workbuddy"),
+        },
+        SourceInfo {
+            id: "codebuddy",
+            name: "CodeBuddy",
+            description: "CodeBuddy 项目转录（~/.codebuddy/projects）",
+            root: codebuddy.to_string_lossy().into_owned(),
+            available: codebuddy.is_dir(),
+            note: "与 WorkBuddy 同构",
+            imported: count("codebuddy"),
+        },
+        SourceInfo {
+            id: "kimi",
+            name: "Kimi Code",
+            description: "Kimi Code CLI 会话（~/.kimi-code）",
+            root: kimi.to_string_lossy().into_owned(),
+            available: kimi.is_dir(),
+            note: "读取 session_index 与 wire.jsonl",
+            imported: count("kimi"),
+        },
+        SourceInfo {
+            id: "kimiwork",
+            name: "Kimi Work",
+            description: "Kimi 桌面端 daimon-share 会话",
+            root: kimiwork.to_string_lossy().into_owned(),
+            available: kimiwork.is_dir(),
+            note: "探测 daimon-storage.json 自定义目录",
+            imported: count("kimiwork"),
+        },
+        SourceInfo {
+            id: "minimax",
+            name: "MiniMax Code",
+            description: "MiniMax Code 会话（~/.minimax/v2/sessions）",
+            root: minimax.to_string_lossy().into_owned(),
+            available: minimax.is_dir(),
+            note: "cwd 取自 llm-call.json 或 SQLite 索引",
+            imported: count("minimax"),
+        },
+        SourceInfo {
+            id: "doubaowork",
+            name: "豆包工作",
+            description: "豆包工作桌面端 trajectory.jsonl",
+            root: doubao.to_string_lossy().into_owned(),
+            available: doubao.is_dir(),
+            note: "未记录项目归属，仅在 Chat 项目中列出全部",
+            imported: count("doubaowork"),
+        },
+        SourceInfo {
+            id: "pi-directory",
+            name: "PiDeck 外置目录",
+            description: "pi 会话目录与自定义目录中的 JSONL 会话",
+            root: pi_root.to_string_lossy().into_owned(),
+            available: pi_root.is_dir(),
+            note: "复制原始 JSONL，不改动源文件",
+            imported: count("pi-directory"),
+        },
     ]
 }
 
-fn scan_source(state_dir: &Path, source: &str, project_path: &str, include_unscoped: bool) -> Vec<ParsedSession> {
+fn scan_source(
+    state_dir: &Path,
+    source: &str,
+    project_path: &str,
+    include_unscoped: bool,
+) -> Vec<ParsedSession> {
     match source {
         "codex" => scan_codex(&home_join(&[".codex", "sessions"]), project_path),
-        "claude" => scan_claude_like_dir(&home_join(&[".claude", "projects"]), "claude", project_path, false),
-        "qoder" => scan_claude_like_dir(&home_join(&[".qoder-cn", "projects"]), "qoder", project_path, true),
+        "claude" => scan_claude_like_dir(
+            &home_join(&[".claude", "projects"]),
+            "claude",
+            project_path,
+            false,
+        ),
+        "qoder" => scan_claude_like_dir(
+            &home_join(&[".qoder-cn", "projects"]),
+            "qoder",
+            project_path,
+            true,
+        ),
         "cursor" => scan_cursor(&home_join(&[".cursor", "projects"]), project_path),
-        "opencode" => scan_opencode(&home_join(&[".local", "share", "opencode", "opencode.db"]), "opencode", project_path),
-        "zcode" => scan_opencode(&home_join(&[".zcode", "cli", "db", "db.sqlite"]), "zcode", project_path),
-        "workbuddy" => scan_claude_like_dir(&home_join(&[".workbuddy", "projects"]), "workbuddy", project_path, false),
-        "codebuddy" => scan_claude_like_dir(&home_join(&[".codebuddy", "projects"]), "codebuddy", project_path, false),
+        "opencode" => scan_opencode(
+            &home_join(&[".local", "share", "opencode", "opencode.db"]),
+            "opencode",
+            project_path,
+        ),
+        "zcode" => scan_opencode(
+            &home_join(&[".zcode", "cli", "db", "db.sqlite"]),
+            "zcode",
+            project_path,
+        ),
+        "workbuddy" => scan_claude_like_dir(
+            &home_join(&[".workbuddy", "projects"]),
+            "workbuddy",
+            project_path,
+            false,
+        ),
+        "codebuddy" => scan_claude_like_dir(
+            &home_join(&[".codebuddy", "projects"]),
+            "codebuddy",
+            project_path,
+            false,
+        ),
         "kimi" => scan_kimi_code(&home_join(&[".kimi-code"]), project_path),
         "kimiwork" => scan_kimi_work(state_dir, project_path),
         "minimax" => scan_minimax(&home_join(&[".minimax", "v2", "sessions"]), project_path),
@@ -1877,9 +2653,17 @@ pub fn sources_payload(state_dir: &Path) -> Value {
     })
 }
 
-fn find_record<'a>(catalog: &'a ImportCatalog, project_id: &str, source: &str, session_id: &str, source_path: &str) -> Option<&'a ImportRecord> {
+fn find_record<'a>(
+    catalog: &'a ImportCatalog,
+    project_id: &str,
+    source: &str,
+    session_id: &str,
+    source_path: &str,
+) -> Option<&'a ImportRecord> {
     catalog.records.iter().find(|r| {
-        r.project_id == project_id && r.source == source && (r.source_session_id == session_id || r.source_path == source_path)
+        r.project_id == project_id
+            && r.source == source
+            && (r.source_session_id == session_id || r.source_path == source_path)
     })
 }
 
@@ -1892,29 +2676,60 @@ fn import_state(record: Option<&ImportRecord>, fingerprint: &str) -> &'static st
 }
 
 pub fn scan(state_dir: &Path, body: &Value) -> Result<Value, String> {
-    let source = body.get("source").and_then(Value::as_str).unwrap_or_default().trim();
+    let source = body
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
     if source.is_empty() {
         return Err("缺少 source".to_owned());
     }
-    let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let project_path = body.get("projectPath").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+    let project_id = body
+        .get("projectId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let project_path = body
+        .get("projectPath")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
     if project_path.is_empty() {
         return Err("缺少项目目录".to_owned());
     }
-    let include_unscoped = body.get("includeUnscoped").and_then(Value::as_bool).unwrap_or(false);
+    let include_unscoped = body
+        .get("includeUnscoped")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mut sessions = scan_source(state_dir, source, &project_path, include_unscoped);
-    sessions.sort_by(|a, b| b.updated_at.partial_cmp(&a.updated_at).unwrap_or(std::cmp::Ordering::Equal));
+    sessions.sort_by(|a, b| {
+        b.updated_at
+            .partial_cmp(&a.updated_at)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let catalog = load_catalog(state_dir);
     let items: Vec<Value> = sessions
         .iter()
         .map(|session| {
-            let record = find_record(&catalog, &project_id, source, &session.source_id, &session.source_path);
+            let record = find_record(
+                &catalog,
+                &project_id,
+                source,
+                &session.source_id,
+                &session.source_path,
+            );
             let preview = session
                 .messages
                 .iter()
                 .filter(|m| m.role == "user" && !m.text.trim().is_empty())
                 .nth(1)
-                .or_else(|| session.messages.iter().find(|m| m.role == "user" && !m.text.trim().is_empty()))
+                .or_else(|| {
+                    session
+                        .messages
+                        .iter()
+                        .find(|m| m.role == "user" && !m.text.trim().is_empty())
+                })
                 .map(|m| truncate_chars(m.text.trim(), 140))
                 .unwrap_or_default();
             json!({
@@ -1937,7 +2752,11 @@ pub fn scan(state_dir: &Path, body: &Value) -> Result<Value, String> {
 
 fn build_pi_jsonl(parsed: &ParsedSession, project_path: &str, imported_id: &str) -> String {
     let mut lines = Vec::new();
-    let created = if parsed.updated_at > 0.0 { parsed.updated_at } else { now_ms() };
+    let created = if parsed.updated_at > 0.0 {
+        parsed.updated_at
+    } else {
+        now_ms()
+    };
     lines.push(json!({
         "type": "session",
         "version": 3,
@@ -1953,7 +2772,11 @@ fn build_pi_jsonl(parsed: &ParsedSession, project_path: &str, imported_id: &str)
         if msg.role == "user" && msg.text.trim().is_empty() {
             continue;
         }
-        if msg.role == "assistant" && msg.text.trim().is_empty() && msg.thinking.trim().is_empty() && msg.tool_calls.is_empty() {
+        if msg.role == "assistant"
+            && msg.text.trim().is_empty()
+            && msg.thinking.trim().is_empty()
+            && msg.tool_calls.is_empty()
+        {
             continue;
         }
         if msg.role == "tool" && msg.text.is_empty() {
@@ -1961,7 +2784,11 @@ fn build_pi_jsonl(parsed: &ParsedSession, project_path: &str, imported_id: &str)
         }
         count += 1;
         let id = format!("{imported_id}-m{count}");
-        let ts = if msg.timestamp > 0.0 { msg.timestamp } else { created };
+        let ts = if msg.timestamp > 0.0 {
+            msg.timestamp
+        } else {
+            created
+        };
         let message = match msg.role.as_str() {
             "assistant" => {
                 let mut content = Vec::new();
@@ -1972,7 +2799,11 @@ fn build_pi_jsonl(parsed: &ParsedSession, project_path: &str, imported_id: &str)
                     content.push(json!({ "type": "text", "text": msg.text }));
                 }
                 for (idx, call) in msg.tool_calls.iter().enumerate() {
-                    let call_id = if call.id.is_empty() { format!("import-tool-{count}-{idx}") } else { call.id.clone() };
+                    let call_id = if call.id.is_empty() {
+                        format!("import-tool-{count}-{idx}")
+                    } else {
+                        call.id.clone()
+                    };
                     content.push(json!({
                         "type": "toolCall",
                         "id": call_id,
@@ -2007,7 +2838,11 @@ fn build_pi_jsonl(parsed: &ParsedSession, project_path: &str, imported_id: &str)
         lines.push(json!({ "type": "message", "id": id, "parentId": prev_id, "timestamp": ts, "message": message }));
         prev_id = Value::String(id);
     }
-    let mut out = lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
+    let mut out = lines
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
     out.push('\n');
     out
 }
@@ -2015,11 +2850,21 @@ fn build_pi_jsonl(parsed: &ParsedSession, project_path: &str, imported_id: &str)
 fn safe_file_token(text: &str) -> String {
     let cleaned: String = text
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let trimmed = cleaned.trim_matches('-');
     let out: String = trimmed.chars().take(48).collect();
-    if out.is_empty() { "session".to_owned() } else { out }
+    if out.is_empty() {
+        "session".to_owned()
+    } else {
+        out
+    }
 }
 
 fn write_atomic(path: &Path, content: &[u8]) -> Result<(), String> {
@@ -2036,20 +2881,43 @@ fn write_atomic(path: &Path, content: &[u8]) -> Result<(), String> {
 }
 
 pub fn import(state_dir: &Path, body: &Value) -> Result<Value, String> {
-    let source = body.get("source").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+    let source = body
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
     if source.is_empty() {
         return Err("缺少 source".to_owned());
     }
-    let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let project_path = body.get("projectPath").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+    let project_id = body
+        .get("projectId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let project_path = body
+        .get("projectPath")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
     if project_path.is_empty() {
         return Err("缺少项目目录".to_owned());
     }
-    let include_unscoped = body.get("includeUnscoped").and_then(Value::as_bool).unwrap_or(false);
+    let include_unscoped = body
+        .get("includeUnscoped")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let requested_paths: HashSet<String> = body
         .get("sourcePaths")
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default();
     let mut sessions = scan_source(state_dir, &source, &project_path, include_unscoped);
     if !requested_paths.is_empty() {
@@ -2062,7 +2930,14 @@ pub fn import(state_dir: &Path, body: &Value) -> Result<Value, String> {
     let mut results: Vec<Value> = Vec::new();
     let import_dir = state_dir.join(IMPORT_DIR);
     for parsed in sessions {
-        let existing = find_record(&catalog, &project_id, &source, &parsed.source_id, &parsed.source_path).cloned();
+        let existing = find_record(
+            &catalog,
+            &project_id,
+            &source,
+            &parsed.source_id,
+            &parsed.source_path,
+        )
+        .cloned();
         if requested_paths.is_empty() {
             if let Some(rec) = existing.as_ref() {
                 if rec.fingerprint == parsed.fingerprint && Path::new(&rec.target_path).is_file() {
@@ -2074,7 +2949,14 @@ pub fn import(state_dir: &Path, body: &Value) -> Result<Value, String> {
         let imported_id = existing
             .as_ref()
             .map(|r| r.imported_session_id.clone())
-            .unwrap_or_else(|| format!("imp-{}-{}-{}", safe_file_token(&source), safe_file_token(&parsed.source_id), short_hash(&format!("{}|{}", project_id, project_path))));
+            .unwrap_or_else(|| {
+                format!(
+                    "imp-{}-{}-{}",
+                    safe_file_token(&source),
+                    safe_file_token(&parsed.source_id),
+                    short_hash(&format!("{}|{}", project_id, project_path))
+                )
+            });
         let target = import_dir.join(format!("{imported_id}.jsonl"));
         let bytes = if let Some(raw_path) = parsed.raw_copy.as_ref() {
             match fs::read(raw_path) {
@@ -2092,7 +2974,9 @@ pub fn import(state_dir: &Path, body: &Value) -> Result<Value, String> {
             continue;
         }
         if let Err(err) = write_atomic(&target, &bytes) {
-            failed.push(json!({ "sourcePath": parsed.source_path, "title": parsed.title, "error": err }));
+            failed.push(
+                json!({ "sourcePath": parsed.source_path, "title": parsed.title, "error": err }),
+            );
             continue;
         }
         let record = ImportRecord {
@@ -2107,7 +2991,11 @@ pub fn import(state_dir: &Path, body: &Value) -> Result<Value, String> {
             title: parsed.title.clone(),
             updated_at: parsed.updated_at,
         };
-        if let Some(slot) = catalog.records.iter_mut().find(|r| r.project_id == project_id && r.source == source && r.source_session_id == parsed.source_id) {
+        if let Some(slot) = catalog.records.iter_mut().find(|r| {
+            r.project_id == project_id
+                && r.source == source
+                && r.source_session_id == parsed.source_id
+        }) {
             *slot = record;
         } else {
             catalog.records.push(record);
@@ -2181,7 +3069,11 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pideck-imports-{tag}-{}-{}", std::process::id(), short_hash(&format!("{:?}", SystemTime::now()))));
+        let dir = std::env::temp_dir().join(format!(
+            "pideck-imports-{tag}-{}-{}",
+            std::process::id(),
+            short_hash(&format!("{:?}", SystemTime::now()))
+        ));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -2216,7 +3108,8 @@ mod tests {
         let out = build_pi_jsonl(&parsed, &project.to_string_lossy(), "imp-claude-1");
         let target = dir.join("imported.jsonl");
         fs::write(&target, out).unwrap();
-        let history = crate::history::read_session_history(&target.to_string_lossy(), None, None).unwrap();
+        let history =
+            crate::history::read_session_history(&target.to_string_lossy(), None, None).unwrap();
         assert_eq!(history["total"], 2);
         assert_eq!(history["items"][0]["text"], "你好，导入测试");
         assert_eq!(history["items"][1]["blocks"][0]["text"], "已收到");
@@ -2241,9 +3134,18 @@ mod tests {
                 updated_at: 1.0,
             }],
         };
-        assert_eq!(import_state(find_record(&catalog, "p1", "codex", "s1", ""), "1:2"), "current");
-        assert_eq!(import_state(find_record(&catalog, "p1", "codex", "s1", ""), "1:3"), "outdated");
-        assert_eq!(import_state(find_record(&catalog, "p1", "codex", "s2", ""), "1:2"), "new");
+        assert_eq!(
+            import_state(find_record(&catalog, "p1", "codex", "s1", ""), "1:2"),
+            "current"
+        );
+        assert_eq!(
+            import_state(find_record(&catalog, "p1", "codex", "s1", ""), "1:3"),
+            "outdated"
+        );
+        assert_eq!(
+            import_state(find_record(&catalog, "p1", "codex", "s2", ""), "1:2"),
+            "new"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2256,26 +3158,71 @@ mod tests {
             .nth(3)
             .unwrap()
             .to_path_buf();
-        let sources = ["codex", "claude", "qoder", "cursor", "opencode", "zcode", "workbuddy", "codebuddy", "kimi", "kimiwork", "minimax", "doubaowork", "pi-directory"];
+        let sources = [
+            "codex",
+            "claude",
+            "qoder",
+            "cursor",
+            "opencode",
+            "zcode",
+            "workbuddy",
+            "codebuddy",
+            "kimi",
+            "kimiwork",
+            "minimax",
+            "doubaowork",
+            "pi-directory",
+        ];
         for source in sources {
             let body = json!({ "source": source, "projectId": "p1", "projectPath": project.to_string_lossy(), "includeUnscoped": false });
             match scan(&state, &body) {
                 Ok(value) => {
                     let total = value["total"].as_u64().unwrap_or(0);
-                    let first = value["sessions"].as_array().and_then(|a| a.first()).map(|s| format!("{} | {} | msgs={} | status={}", s["title"].as_str().unwrap_or(""), s["cwd"].as_str().unwrap_or(""), s["messageCount"], s["status"].as_str().unwrap_or(""))).unwrap_or_default();
+                    let first = value["sessions"]
+                        .as_array()
+                        .and_then(|a| a.first())
+                        .map(|s| {
+                            format!(
+                                "{} | {} | msgs={} | status={}",
+                                s["title"].as_str().unwrap_or(""),
+                                s["cwd"].as_str().unwrap_or(""),
+                                s["messageCount"],
+                                s["status"].as_str().unwrap_or("")
+                            )
+                        })
+                        .unwrap_or_default();
                     eprintln!("[scan] {source}: total={total} {first}");
                     if total > 0 {
-                        let list: Vec<String> = value["sessions"].as_array().unwrap().iter().take(2).filter_map(|s| s["sourcePath"].as_str().map(str::to_owned)).collect();
+                        let list: Vec<String> = value["sessions"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .take(2)
+                            .filter_map(|s| s["sourcePath"].as_str().map(str::to_owned))
+                            .collect();
                         let import_body = json!({ "source": source, "projectId": "p1", "projectPath": project.to_string_lossy(), "sourcePaths": list });
                         match import(&state, &import_body) {
                             Ok(report) => {
-                                eprintln!("  [import] imported={} skipped={} failed={}", report["imported"], report["skipped"], report["failed"]);
+                                eprintln!(
+                                    "  [import] imported={} skipped={} failed={}",
+                                    report["imported"], report["skipped"], report["failed"]
+                                );
                                 if let Some(results) = report["results"].as_array() {
                                     for r in results.iter().take(2) {
-                                        let sid = r["importedSessionId"].as_str().unwrap_or_default();
-                                        let target = state.join(IMPORT_DIR).join(format!("{sid}.jsonl"));
-                                        match crate::history::read_session_history(&target.to_string_lossy(), None, None) {
-                                            Ok(h) => eprintln!("    [history] {sid} total={} items={}", h["total"], h["items"].as_array().map(|a| a.len()).unwrap_or(0)),
+                                        let sid =
+                                            r["importedSessionId"].as_str().unwrap_or_default();
+                                        let target =
+                                            state.join(IMPORT_DIR).join(format!("{sid}.jsonl"));
+                                        match crate::history::read_session_history(
+                                            &target.to_string_lossy(),
+                                            None,
+                                            None,
+                                        ) {
+                                            Ok(h) => eprintln!(
+                                                "    [history] {sid} total={} items={}",
+                                                h["total"],
+                                                h["items"].as_array().map(|a| a.len()).unwrap_or(0)
+                                            ),
                                             Err(e) => eprintln!("    [history ERROR] {sid}: {e}"),
                                         }
                                     }
@@ -2294,7 +3241,10 @@ mod tests {
             ("claude", "C:\\Users\\14012\\pi-desktop-dev"),
             ("claude", "D:\\project\\github\\ds2api"),
             ("opencode", "D:\\project\\github\\ds2api"),
-            ("codebuddy", "C:\\Users\\14012\\AppData\\Roaming\\dev.nsgo.pideckv2-chat"),
+            (
+                "codebuddy",
+                "C:\\Users\\14012\\AppData\\Roaming\\dev.nsgo.pideckv2-chat",
+            ),
             ("minimax", "C:\\Users\\14012\\pi-desktop-dev"),
             ("doubaowork", "C:\\Users\\14012"),
         ];
@@ -2305,17 +3255,44 @@ mod tests {
                     let total = value["total"].as_u64().unwrap_or(0);
                     eprintln!("[case] {source} @ {project_path}: total={total}");
                     if let Some(first) = value["sessions"].as_array().and_then(|a| a.first()) {
-                        eprintln!("  first: {} | {} | msgs={} | cwd={}", first["title"].as_str().unwrap_or(""), first["sessionId"].as_str().unwrap_or(""), first["messageCount"], first["cwd"].as_str().unwrap_or(""));
-                        let list: Vec<String> = value["sessions"].as_array().unwrap().iter().take(1).filter_map(|s| s["sourcePath"].as_str().map(str::to_owned)).collect();
+                        eprintln!(
+                            "  first: {} | {} | msgs={} | cwd={}",
+                            first["title"].as_str().unwrap_or(""),
+                            first["sessionId"].as_str().unwrap_or(""),
+                            first["messageCount"],
+                            first["cwd"].as_str().unwrap_or("")
+                        );
+                        let list: Vec<String> = value["sessions"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .take(1)
+                            .filter_map(|s| s["sourcePath"].as_str().map(str::to_owned))
+                            .collect();
                         let import_body = json!({ "source": source, "projectId": "p1", "projectPath": project_path, "sourcePaths": list });
                         match import(&state, &import_body) {
                             Ok(report) => {
-                                eprintln!("  [import case] imported={} failed={}", report["imported"], report["failed"]);
-                                if let Some(r) = report["results"].as_array().and_then(|a| a.first()) {
+                                eprintln!(
+                                    "  [import case] imported={} failed={}",
+                                    report["imported"], report["failed"]
+                                );
+                                if let Some(r) =
+                                    report["results"].as_array().and_then(|a| a.first())
+                                {
                                     let sid = r["importedSessionId"].as_str().unwrap_or_default();
-                                    let target = state.join(IMPORT_DIR).join(format!("{sid}.jsonl"));
-                                    match crate::history::read_session_history(&target.to_string_lossy(), None, None) {
-                                        Ok(h) => eprintln!("    [history case] {sid} total={} items={} firstKind={}", h["total"], h["items"].as_array().map(|a| a.len()).unwrap_or(0), h["items"][0]["kind"]),
+                                    let target =
+                                        state.join(IMPORT_DIR).join(format!("{sid}.jsonl"));
+                                    match crate::history::read_session_history(
+                                        &target.to_string_lossy(),
+                                        None,
+                                        None,
+                                    ) {
+                                        Ok(h) => eprintln!(
+                                            "    [history case] {sid} total={} items={} firstKind={}",
+                                            h["total"],
+                                            h["items"].as_array().map(|a| a.len()).unwrap_or(0),
+                                            h["items"][0]["kind"]
+                                        ),
                                         Err(e) => eprintln!("    [history case ERROR] {sid}: {e}"),
                                     }
                                 }
@@ -2332,16 +3309,40 @@ mod tests {
             Ok(value) => {
                 let total = value["total"].as_u64().unwrap_or(0);
                 eprintln!("[scan chat] doubaowork total={total}");
-                let list: Vec<String> = value["sessions"].as_array().unwrap().iter().take(2).filter_map(|s| s["sourcePath"].as_str().map(str::to_owned)).collect();
+                let list: Vec<String> = value["sessions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .take(2)
+                    .filter_map(|s| s["sourcePath"].as_str().map(str::to_owned))
+                    .collect();
                 let import_body = json!({ "source": "doubaowork", "projectId": "chat", "projectPath": project.to_string_lossy(), "includeUnscoped": true, "sourcePaths": list });
                 match import(&state, &import_body) {
                     Ok(report) => {
-                        eprintln!("  [import chat] imported={} skipped={} failed={}", report["imported"], report["skipped"], report["failed"]);
-                        for r in report["results"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().take(2) {
+                        eprintln!(
+                            "  [import chat] imported={} skipped={} failed={}",
+                            report["imported"], report["skipped"], report["failed"]
+                        );
+                        for r in report["results"]
+                            .as_array()
+                            .map(|a| a.as_slice())
+                            .unwrap_or(&[])
+                            .iter()
+                            .take(2)
+                        {
                             let sid = r["importedSessionId"].as_str().unwrap_or_default();
                             let target = state.join(IMPORT_DIR).join(format!("{sid}.jsonl"));
-                            match crate::history::read_session_history(&target.to_string_lossy(), None, None) {
-                                Ok(h) => eprintln!("    [history chat] {sid} title={} total={} items={}", h["items"][0]["text"], h["total"], h["items"].as_array().map(|a| a.len()).unwrap_or(0)),
+                            match crate::history::read_session_history(
+                                &target.to_string_lossy(),
+                                None,
+                                None,
+                            ) {
+                                Ok(h) => eprintln!(
+                                    "    [history chat] {sid} title={} total={} items={}",
+                                    h["items"][0]["text"],
+                                    h["total"],
+                                    h["items"].as_array().map(|a| a.len()).unwrap_or(0)
+                                ),
                                 Err(e) => eprintln!("    [history chat ERROR] {sid}: {e}"),
                             }
                         }

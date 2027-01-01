@@ -2,7 +2,11 @@
 use super::{Engine, content_text, make_prompt, spawn_engine, truncate_chars};
 use crate::settings::SettingsFile;
 use serde_json::{Value, json};
-use std::{path::Path, thread, time::{Duration, Instant}};
+use std::{
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
 /// 同步执行一次；调用方应在后台线程调用，不持有工作区锁。
 pub(crate) fn run(
@@ -13,8 +17,15 @@ pub(crate) fn run(
     model_id: &str,
     prompt: &str,
 ) -> Result<String, String> {
-    run_in(settings, project_id, cwd, (provider, model_id), prompt,
-        &crate::paths::nsh_state_dir(), Duration::from_secs(30 * 60))
+    run_in(
+        settings,
+        project_id,
+        cwd,
+        (provider, model_id),
+        prompt,
+        &crate::paths::nsh_state_dir(),
+        Duration::from_secs(30 * 60),
+    )
 }
 
 // 不进入 RUNTIMES，成功、拒绝、超时等所有返回路径都由本次调用负责回收。
@@ -41,7 +52,15 @@ fn run_in(
         return Err("定时任务必须指定模型 provider 和 modelId".into());
     }
     let command = make_prompt(&json!({"message": prompt}), None)?;
-    let session = Session(spawn_engine(project_id, cwd, None, settings, state_dir, false, Some(provider))?);
+    let session = Session(spawn_engine(
+        project_id,
+        cwd,
+        None,
+        settings,
+        state_dir,
+        false,
+        Some(provider),
+    )?);
     let engine = &session.0;
     let deadline = Instant::now() + timeout;
     let request = |cmd, seconds| {
@@ -55,7 +74,10 @@ fn run_in(
     };
     check_engine(engine)?;
     let state = super::selection::select_model(provider, model_id, &request)?;
-    if state["isStreaming"] == true || state["isCompacting"] == true || state["messageCount"].as_u64().unwrap_or(0) > 0 {
+    if state["isStreaming"] == true
+        || state["isCompacting"] == true
+        || state["messageCount"].as_u64().unwrap_or(0) > 0
+    {
         return Err("pi 未提供空闲的新会话".into());
     }
     // 极快的回答可能在 prompt 回执前就已结算，必须在写入之前取游标。
@@ -65,7 +87,10 @@ fn run_in(
         return Err("pi 未启动定时任务对话".into());
     }
     let answer = wait_for_settlement(engine, cursor, deadline, || false)?;
-    Ok(truncate_chars(&answer.split_whitespace().collect::<Vec<_>>().join(" "), 200))
+    Ok(truncate_chars(
+        &answer.split_whitespace().collect::<Vec<_>>().join(" "),
+        200,
+    ))
 }
 
 /// Only the desktop-approved message reaches this private engine. It cannot adopt a
@@ -83,7 +108,9 @@ pub(crate) fn delegated(
     if super::locate_pi_for(&settings)?.wsl || !allowed() || cancelled() {
         return Err("本机委派不可用".into());
     }
-    let session = Session(spawn_engine(project_id, cwd, None, &settings, state_dir, false, None)?);
+    let session = Session(spawn_engine(
+        project_id, cwd, None, &settings, state_dir, false, None,
+    )?);
     let engine = &session.0;
     check_engine(engine)?;
     if cancelled() {
@@ -104,7 +131,12 @@ pub(crate) fn delegated(
     if ack["disposition"] != "started" {
         return Err("pi 未启动委派".into());
     }
-    wait_for_settlement(engine, cursor, Instant::now() + Duration::from_secs(30 * 60), cancelled)
+    wait_for_settlement(
+        engine,
+        cursor,
+        Instant::now() + Duration::from_secs(30 * 60),
+        cancelled,
+    )
 }
 
 /// 不将进程 stderr 带入任务记录，也不代替用户回答或批准请求。
@@ -123,7 +155,12 @@ fn check_engine(engine: &Engine) -> Result<(), String> {
 }
 
 /// 只有 agent_settled 结束整个回合；工具中间消息和被重试的错误都不是最终结果。
-fn wait_for_settlement(engine: &Engine, mut cursor: u64, deadline: Instant, cancelled: impl Fn() -> bool) -> Result<String, String> {
+fn wait_for_settlement(
+    engine: &Engine,
+    mut cursor: u64,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, String> {
     let mut answer = None;
     let mut failure = None;
     while Instant::now() < deadline {
@@ -143,18 +180,32 @@ fn wait_for_settlement(engine: &Engine, mut cursor: u64, deadline: Instant, canc
                 match event["kind"].as_str() {
                     Some("task_dialog") => return Err("定时任务需要用户交互".into()),
                     Some("notice") if event["tone"] == "danger" => {
-                        return Err(event["text"].as_str().filter(|s| !s.is_empty()).unwrap_or("pi 执行出错").to_owned());
+                        return Err(event["text"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("pi 执行出错")
+                            .to_owned());
                     }
                     Some("agent_start" | "assistant_start") => {
                         answer = None;
                         failure = None;
                     }
-                    Some("stream_error") => failure = Some(event["error"].as_str().unwrap_or("模型输出失败").to_owned()),
+                    Some("stream_error") => {
+                        failure = Some(event["error"].as_str().unwrap_or("模型输出失败").to_owned())
+                    }
                     Some("retry_end") if event["success"] == false => {
-                        failure = Some(event["finalError"].as_str().filter(|s| !s.is_empty()).unwrap_or("模型重试失败").to_owned());
+                        failure = Some(
+                            event["finalError"]
+                                .as_str()
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or("模型重试失败")
+                                .to_owned(),
+                        );
                     }
                     Some("assistant_end") => answer = Some(final_text(event)),
-                    Some("settled") if event["aborted"] == true => return Err("定时任务已中止".into()),
+                    Some("settled") if event["aborted"] == true => {
+                        return Err("定时任务已中止".into());
+                    }
                     Some("settled") => {
                         if let Some(error) = failure {
                             return Err(error);
@@ -165,7 +216,9 @@ fn wait_for_settlement(engine: &Engine, mut cursor: u64, deadline: Instant, canc
                 }
             }
         }
-        thread::sleep(Duration::from_millis(50).min(deadline.saturating_duration_since(Instant::now())));
+        thread::sleep(
+            Duration::from_millis(50).min(deadline.saturating_duration_since(Instant::now())),
+        );
     }
     Err("定时任务执行超时".into())
 }
@@ -306,7 +359,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let fixture = Fixture::new();
         let registry = || {
             let reg = super::super::runtime_slot().lock().unwrap();
-            (reg.active_id, reg.runtimes.iter().map(|e| e.id).collect::<Vec<_>>())
+            (
+                reg.active_id,
+                reg.runtimes.iter().map(|e| e.id).collect::<Vec<_>>(),
+            )
         };
         let before = registry();
         assert_eq!(fixture.run("normal").unwrap(), "最终 答复 完成");
@@ -316,14 +372,28 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         for flag in ["--no-session", "--session", "--continue", "--resume"] {
             assert!(!args.contains(flag));
         }
-        assert!(fixture.read("log").ends_with("set_model\nget_state\nprompt\n"));
-        assert_eq!(fixture.read("history.jsonl"), "{\"type\":\"message\",\"native\":true}\n");
+        assert!(
+            fixture
+                .read("log")
+                .ends_with("set_model\nget_state\nprompt\n")
+        );
+        assert_eq!(
+            fixture.read("history.jsonl"),
+            "{\"type\":\"message\",\"native\":true}\n"
+        );
     }
 
     #[test]
     fn verifies_both_model_fields_before_prompt() {
         assert_eq!(Fixture::new().run("empty-ack").unwrap(), "最终 答复 完成");
-        for case in ["wrong-ack", "wrong-provider", "unconfirmed", "provider", "id", "missing"] {
+        for case in [
+            "wrong-ack",
+            "wrong-provider",
+            "unconfirmed",
+            "provider",
+            "id",
+            "missing",
+        ] {
             let fixture = Fixture::new();
             assert!(fixture.run(case).unwrap_err().contains("模型"), "{case}");
             assert!(!fixture.read("log").contains("prompt"));
@@ -337,35 +407,72 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         if std::env::var_os(CHILD).is_none() {
             let fixture = Fixture::new();
             let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "chat::scheduled::tests::groups_isolate_restore_switch_and_send"])
-                .env(CHILD, &fixture.0).env("PI_CODING_AGENT_DIR", &fixture.0)
+                .args([
+                    "--exact",
+                    "chat::scheduled::tests::groups_isolate_restore_switch_and_send",
+                ])
+                .env(CHILD, &fixture.0)
+                .env("PI_CODING_AGENT_DIR", &fixture.0)
                 .env("PIDECK_NSH_STATE_DIR", fixture.0.join("state"))
-                .status().unwrap();
+                .status()
+                .unwrap();
             assert!(status.success());
             assert!(fixture.0.join("checked").exists());
             return;
         }
         let dir = PathBuf::from(std::env::var_os(CHILD).unwrap());
         assert_eq!(crate::paths::pi_agent_dir(), dir);
-        let groups = |value: Value| fs::write(dir.join("models.json"), json!({
-            "pideckGroups":{"scheduled":value}
-        }).to_string()).unwrap();
+        let groups = |value: Value| {
+            fs::write(
+                dir.join("models.json"),
+                json!({
+                    "pideckGroups":{"scheduled":value}
+                })
+                .to_string(),
+            )
+            .unwrap()
+        };
         let session = dir.join("old.jsonl");
         fs::write(&session, "{\"type\":\"model_change\",\"id\":\"a\",\"provider\":\"scheduled\",\"modelId\":\"test/model\"}\n").unwrap();
         let mut settings = SettingsFile::default();
         settings.pi_runtime_mode = "native".into();
         settings.pi_cli_path = dir.join("fake.cjs").to_str().unwrap().into();
-        let open = |provider: Value| crate::chat::open_with_settings(&json!({
-            "cwd":dir, "projectId":"p", "sessionFile":session, "provider":provider
-        }), &settings, &dir.join("state"));
+        let open = |provider: Value| {
+            crate::chat::open_with_settings(
+                &json!({
+                    "cwd":dir, "projectId":"p", "sessionFile":session, "provider":provider
+                }),
+                &settings,
+                &dir.join("state"),
+            )
+        };
         groups(Value::Null);
         assert!(open(Value::Null).unwrap_err().contains("删除"));
         groups(json!({"parentId":"parent", "name":"子账号", "disabled":true}));
         assert!(open(json!("scheduled")).unwrap_err().contains("停用"));
-        assert!(run_in(&settings, "p", dir.to_str().unwrap(), ("scheduled", "test/model"), "执行一次",
-            &dir.join("state"), Duration::from_secs(5)).unwrap_err().contains("停用"));
-        fs::write(dir.join("settings.json"), r#"{"defaultProvider":"scheduled","defaultModel":"test/model"}"#).unwrap();
-        assert!(super::super::selection::launch_provider(None, None, false).unwrap_err().contains("停用"));
+        assert!(
+            run_in(
+                &settings,
+                "p",
+                dir.to_str().unwrap(),
+                ("scheduled", "test/model"),
+                "执行一次",
+                &dir.join("state"),
+                Duration::from_secs(5)
+            )
+            .unwrap_err()
+            .contains("停用")
+        );
+        fs::write(
+            dir.join("settings.json"),
+            r#"{"defaultProvider":"scheduled","defaultModel":"test/model"}"#,
+        )
+        .unwrap();
+        assert!(
+            super::super::selection::launch_provider(None, None, false)
+                .unwrap_err()
+                .contains("停用")
+        );
         assert!(!dir.join("args").exists());
         groups(json!({"parentId":"parent", "name":"子账号"}));
         assert_eq!(super::super::provider_scope("scheduled"), "provider:parent");
@@ -373,16 +480,31 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         let runtime = open(json!("scheduled")).unwrap()["runtimeId"].clone();
         let send = || crate::chat::send(&json!({"runtimeId":runtime,"message":"执行一次"}));
         assert!(send().is_err()); // 启动时仍是默认供应商
-        let changed = crate::chat::set_model(&json!({"runtimeId":runtime,"provider":"scheduled","modelId":"test/model"})).unwrap();
+        let changed = crate::chat::set_model(
+            &json!({"runtimeId":runtime,"provider":"scheduled","modelId":"test/model"}),
+        )
+        .unwrap();
         assert_eq!(changed["state"]["model"]["provider"], "scheduled");
-        assert!(crate::chat::set_model(&json!({"runtimeId":runtime,"provider":"parent","modelId":"test/model"})).is_err());
+        assert!(
+            crate::chat::set_model(
+                &json!({"runtimeId":runtime,"provider":"parent","modelId":"test/model"})
+            )
+            .is_err()
+        );
         assert!(send().is_err()); // 切模失败后不能用上一次成功的缓存继续发送
-        crate::chat::set_model(&json!({"runtimeId":runtime,"provider":"scheduled","modelId":"test/model"})).unwrap();
+        crate::chat::set_model(
+            &json!({"runtimeId":runtime,"provider":"scheduled","modelId":"test/model"}),
+        )
+        .unwrap();
         groups(json!({"parentId":"parent", "name":"子账号", "disabled":true}));
         assert!(send().unwrap_err().contains("停用"));
         groups(Value::Null);
         assert!(send().unwrap_err().contains("删除"));
-        assert!(!fs::read_to_string(dir.join("log")).unwrap().contains("prompt"));
+        assert!(
+            !fs::read_to_string(dir.join("log"))
+                .unwrap()
+                .contains("prompt")
+        );
         crate::chat::close_all().unwrap();
         fs::write(dir.join("checked"), "ok").unwrap();
     }
@@ -395,7 +517,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
     #[test]
     fn reports_failed_or_aborted_turns_and_rejected_prompts() {
-        for (case, reason) in [("error", "quota"), ("abort", "中止"), ("reject", "rejected"), ("handled", "未启动")] {
+        for (case, reason) in [
+            ("error", "quota"),
+            ("abort", "中止"),
+            ("reject", "rejected"),
+            ("handled", "未启动"),
+        ] {
             let error = Fixture::new().run(case).unwrap_err();
             assert!(error.contains(reason), "{case}: {error}");
         }
@@ -413,7 +540,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
     #[test]
     fn cannot_succeed_with_an_error_or_no_final_message() {
-        for (case, reason) in [("extension", "broken"), ("stream", "offline"), ("empty", "最终答复")] {
+        for (case, reason) in [
+            ("extension", "broken"),
+            ("stream", "offline"),
+            ("empty", "最终答复"),
+        ] {
             let error = Fixture::new().run(case).unwrap_err();
             assert!(error.contains(reason), "{case}: {error}");
         }

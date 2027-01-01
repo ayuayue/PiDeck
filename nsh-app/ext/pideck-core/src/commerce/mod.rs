@@ -2,8 +2,8 @@
 mod payment;
 mod provider;
 
-pub(crate) use provider::official_gateway;
 use crate::codes::{nonce, qr};
+pub(crate) use provider::official_gateway;
 use serde_json::Value;
 use std::path::Path;
 use url::Url;

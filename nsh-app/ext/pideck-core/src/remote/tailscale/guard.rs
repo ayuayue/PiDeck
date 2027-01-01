@@ -45,7 +45,12 @@ mod windows {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> RawHandle;
-        fn SetInformationJobObject(job: RawHandle, class: u32, info: *const c_void, size: u32) -> i32;
+        fn SetInformationJobObject(
+            job: RawHandle,
+            class: u32,
+            info: *const c_void,
+            size: u32,
+        ) -> i32;
         fn AssignProcessToJobObject(job: RawHandle, process: RawHandle) -> i32;
     }
 
@@ -62,7 +67,12 @@ mod windows {
         info.basic.flags = KILL_ON_JOB_CLOSE;
         let size = size_of::<ExtendedLimits>() as u32;
         unsafe {
-            if SetInformationJobObject(raw, EXTENDED_LIMIT_INFORMATION, (&raw const info).cast(), size) == 0
+            if SetInformationJobObject(
+                raw,
+                EXTENDED_LIMIT_INFORMATION,
+                (&raw const info).cast(),
+                size,
+            ) == 0
                 || AssignProcessToJobObject(raw, child.as_raw_handle()) == 0
             {
                 return None;

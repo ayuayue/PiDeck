@@ -409,7 +409,7 @@ pub(crate) fn dispatch(dir: &Path, action: &str, body: &Value) -> Result<Value, 
         }
         "test" => return http::test(&decode(body["config"].clone())?, body),
         "androidDownload" => return android_download(dir, body),
-        "market" | "models" => return http::get(&load(dir)?, action, body),
+        "market" | "skills" | "models" => return http::get(&load(dir)?, action, body),
         _ => return Err("未知的网络操作".into()),
     };
     let source = automatic("https")

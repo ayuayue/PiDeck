@@ -60,7 +60,10 @@ fn stamp(hash: &mut u64, path: &Path, tag: &str) {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|duration| duration.as_nanos() as u64)
         .unwrap_or(0);
-    fnv(hash, &format!("{tag}:{}:{modified}:{}", path.display(), meta.len()));
+    fnv(
+        hash,
+        &format!("{tag}:{}:{modified}:{}", path.display(), meta.len()),
+    );
     fnv_u64(hash, modified);
     fnv_u64(hash, meta.len());
 }
@@ -69,7 +72,9 @@ fn walk_files(dir: &Path, depth: usize, count: &mut usize, hash: &mut u64) {
     if depth > MAX_WATCH_DEPTH || *count >= MAX_WATCH_ENTRIES {
         return;
     }
-    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut entries: Vec<_> = read.flatten().collect();
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
@@ -81,7 +86,9 @@ fn walk_files(dir: &Path, depth: usize, count: &mut usize, hash: &mut u64) {
             continue;
         }
         let path = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
         if meta.file_type().is_symlink() {
             continue;
         }
@@ -105,7 +112,9 @@ fn walk_session_dir(dir: &Path, depth: usize, count: &mut usize, hash: &mut u64)
     if depth > 3 || *count >= 2000 {
         return;
     }
-    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut entries: Vec<_> = read.flatten().collect();
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
@@ -113,7 +122,9 @@ fn walk_session_dir(dir: &Path, depth: usize, count: &mut usize, hash: &mut u64)
             return;
         }
         let path = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
         if meta.file_type().is_symlink() {
             continue;
         }
@@ -127,7 +138,14 @@ fn walk_session_dir(dir: &Path, depth: usize, count: &mut usize, hash: &mut u64)
                 .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                 .map(|duration| duration.as_millis() as u64)
                 .unwrap_or(0);
-            fnv(hash, &format!("s:{}:{modified}:{}", path.file_name().unwrap_or_default().to_string_lossy(), meta.len()));
+            fnv(
+                hash,
+                &format!(
+                    "s:{}:{modified}:{}",
+                    path.file_name().unwrap_or_default().to_string_lossy(),
+                    meta.len()
+                ),
+            );
         }
     }
 }
@@ -139,7 +157,14 @@ fn git_key(project_root: &Path) -> String {
         fnv(&mut hash, "no-git");
         return hex(hash);
     }
-    for name in ["HEAD", "index", "packed-refs", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REBASE_HEAD"] {
+    for name in [
+        "HEAD",
+        "index",
+        "packed-refs",
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REBASE_HEAD",
+    ] {
         stamp(&mut hash, &git.join(name), name);
     }
     let mut count = 0usize;
@@ -151,7 +176,9 @@ fn walk_refs(dir: &Path, git_root: &Path, depth: usize, count: &mut usize, hash:
     if depth > 4 || *count >= 800 {
         return;
     }
-    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut entries: Vec<_> = read.flatten().collect();
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
@@ -159,12 +186,18 @@ fn walk_refs(dir: &Path, git_root: &Path, depth: usize, count: &mut usize, hash:
             return;
         }
         let path = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
         if meta.is_dir() {
             walk_refs(&path, git_root, depth + 1, count, hash);
         } else if meta.is_file() {
             *count += 1;
-            let rel = path.strip_prefix(git_root).unwrap_or(&path).to_string_lossy().to_string();
+            let rel = path
+                .strip_prefix(git_root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .to_string();
             stamp(hash, &path, &rel);
         }
     }
@@ -184,7 +217,12 @@ fn sessions_key(sessions_root: &Path, catalog_file: &Path, project_path: &str) -
 }
 
 /// 计算项目文件、Git 元数据与 pi 会话目录的轻量指纹。
-pub fn signature(project_root: &Path, sessions_root: &Path, catalog_file: &Path, project_path: &str) -> Value {
+pub fn signature(
+    project_root: &Path,
+    sessions_root: &Path,
+    catalog_file: &Path,
+    project_path: &str,
+) -> Value {
     let mut files_hash = 0xcbf2_9ce4_8422_2325u64;
     let mut count = 0usize;
     if project_root.is_dir() {
@@ -247,7 +285,11 @@ mod tests {
         assert_eq!(first["sessionsKey"], again["sessionsKey"]);
 
         // 忽略目录变化不影响文件指纹。
-        fs::write(project.join("node_modules/ignored.js"), "changed-ignored-file").unwrap();
+        fs::write(
+            project.join("node_modules/ignored.js"),
+            "changed-ignored-file",
+        )
+        .unwrap();
         let ignored = signature(&project, &sessions_root, &catalog, &project_str);
         assert_eq!(ignored["filesKey"], first["filesKey"]);
 
@@ -256,7 +298,11 @@ mod tests {
         let added = signature(&project, &sessions_root, &catalog, &project_str);
         assert_ne!(added["filesKey"], first["filesKey"]);
 
-        fs::write(project.join("src/main.rs"), "fn main() { println!(\"hi\"); }\n").unwrap();
+        fs::write(
+            project.join("src/main.rs"),
+            "fn main() { println!(\"hi\"); }\n",
+        )
+        .unwrap();
         let changed = signature(&project, &sessions_root, &catalog, &project_str);
         assert_ne!(changed["filesKey"], added["filesKey"]);
 
@@ -266,7 +312,11 @@ mod tests {
         assert_ne!(git_changed["gitKey"], changed["gitKey"]);
 
         // 会话文件变化触发 sessionsKey 变化。
-        fs::write(session_dir.join("s1.jsonl"), "{\"type\":\"session\"}\n{\"type\":\"message\"}\n").unwrap();
+        fs::write(
+            session_dir.join("s1.jsonl"),
+            "{\"type\":\"session\"}\n{\"type\":\"message\"}\n",
+        )
+        .unwrap();
         let sessions_changed = signature(&project, &sessions_root, &catalog, &project_str);
         assert_ne!(sessions_changed["sessionsKey"], git_changed["sessionsKey"]);
 

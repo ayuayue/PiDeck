@@ -29,7 +29,11 @@ fn codebuddy_tool_updates_match_live_replay_and_archive() {
     let blocks = &live.turn_blocks;
     assert_eq!(blocks, &replay.replay.blocks);
     assert_eq!(blocks.len(), 4);
-    assert!(blocks.iter().all(|b| b["done"] == true && b["isError"] == false));
+    assert!(
+        blocks
+            .iter()
+            .all(|b| b["done"] == true && b["isError"] == false)
+    );
     assert_eq!(blocks[0]["args"]["todos"][0]["id"], "42");
     assert_eq!(blocks[1]["name"], "Agent");
     assert_eq!(blocks[1]["args"]["subagent_type"], "Explore");
@@ -37,14 +41,26 @@ fn codebuddy_tool_updates_match_live_replay_and_archive() {
     assert_eq!(blocks[1]["result"], "ok");
     assert_eq!(blocks[2]["summary"], "src/a.ts");
     assert_eq!(blocks[2]["result"], "");
-    assert_eq!(blocks[2]["args"], json!({"file_path":"src/a.ts","old_string":"old","new_string":"new"}));
+    assert_eq!(
+        blocks[2]["args"],
+        json!({"file_path":"src/a.ts","old_string":"old","new_string":"new"})
+    );
     assert_eq!(blocks[3]["args"]["todos"][0]["status"], "completed");
     flush_replay_assistant(&mut replay, 1.0);
     for (i, block) in blocks.iter().enumerate() {
-        let call = live.events.iter().rev().find(|ev| ev["kind"] == "toolcall" && ev["id"] == block["id"]).unwrap();
+        let call = live
+            .events
+            .iter()
+            .rev()
+            .find(|ev| ev["kind"] == "toolcall" && ev["id"] == block["id"])
+            .unwrap();
         assert_eq!(call["name"], block["name"]);
         assert_eq!(call["args"], block["args"]);
-        assert!(live.events.iter().any(|ev| ev["kind"] == "tool_end" && ev["toolCallId"] == block["id"]));
+        assert!(
+            live.events
+                .iter()
+                .any(|ev| ev["kind"] == "tool_end" && ev["toolCallId"] == block["id"])
+        );
         let meta = &replay.replay.messages[i]["meta"];
         assert_eq!(meta["toolName"], block["name"]);
         assert_eq!(meta["args"], block["args"]);
@@ -54,26 +70,38 @@ fn codebuddy_tool_updates_match_live_replay_and_archive() {
 #[test]
 fn acp_plan_diff_and_cancelled_tools_preserve_state() {
     let mut s = AcpShared::new();
-    publish_tool_update(&mut s, &json!({"sessionUpdate":"plan","entries":[{"content":"核对"}]}));
+    publish_tool_update(
+        &mut s,
+        &json!({"sessionUpdate":"plan","entries":[{"content":"核对"}]}),
+    );
     publish_tool_update(&mut s, &json!({"sessionUpdate":"plan","entries":[{}]}));
     publish_tool_update(&mut s, &json!({"sessionUpdate":"plan","entries":[]}));
     assert_eq!(s.turn_blocks.len(), 2);
     assert_ne!(s.turn_blocks[0]["id"], s.turn_blocks[1]["id"]);
     assert_eq!(s.turn_blocks[1]["args"]["todos"], json!([]));
-    publish_tool_update(&mut s, &json!({"sessionUpdate":"tool_call","toolCallId":"files","status":"completed",
+    publish_tool_update(
+        &mut s,
+        &json!({"sessionUpdate":"tool_call","toolCallId":"files","status":"completed",
         "title":"修改配置","content":[{"type":"diff","path":"a.ts","oldText":"a","newText":"b"},
-        {"type":"diff","path":"b.ts","oldText":null,"newText":"c"}]}));
+        {"type":"diff","path":"b.ts","oldText":null,"newText":"c"}]}),
+    );
     assert_eq!(s.turn_blocks[2]["name"], "edit");
     assert_eq!(s.turn_blocks[2]["args"]["edits"][1]["path"], "b.ts");
     assert_eq!(s.events.back().unwrap()["kind"], "tool_end");
-    publish_tool_update(&mut s, &json!({"sessionUpdate":"tool_call_update","toolCallId":"cancel","kind":"edit",
-        "locations":[{"path":"ignored.ts"}],"status":"cancelled"}));
+    publish_tool_update(
+        &mut s,
+        &json!({"sessionUpdate":"tool_call_update","toolCallId":"cancel","kind":"edit",
+        "locations":[{"path":"ignored.ts"}],"status":"cancelled"}),
+    );
     assert_eq!(s.turn_blocks[3]["args"]["path"], "ignored.ts");
     assert_eq!(s.events.back().unwrap()["isError"], true);
-    publish_tool_update(&mut s, &json!({"sessionUpdate":"tool_call","toolCallId":"local","kind":"edit",
+    publish_tool_update(
+        &mut s,
+        &json!({"sessionUpdate":"tool_call","toolCallId":"local","kind":"edit",
         "title":"Edit src/a.ts","_meta":{"codebuddy.ai/toolName":"Edit"},
         "rawInput":{"file_path":"src/a.ts","old_string":"a","new_string":"b"},
-        "content":[{"type":"diff","path":"src/a.ts","oldText":"full a","newText":"full b"}]}));
+        "content":[{"type":"diff","path":"src/a.ts","oldText":"full a","newText":"full b"}]}),
+    );
     assert!(s.turn_blocks[4]["args"].get("edits").is_none());
 }
 
@@ -83,14 +111,20 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> Self { Self::with_images(false) }
+    fn new() -> Self {
+        Self::with_images(false)
+    }
 
     fn with_images(images: bool) -> Self {
         Self::with_config(images, "")
     }
 
     fn with_config(images: bool, config: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("pideck-acp-lifecycle-{}-{}", std::process::id(), NEXT_RID.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "pideck-acp-lifecycle-{}-{}",
+            std::process::id(),
+            NEXT_RID.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("agent.cjs");
         std::fs::write(&script, r#"
@@ -164,24 +198,53 @@ rl.on('line', line => {
 "#).unwrap();
         let tool = AcpToolConfig {
             default_model_id: String::new(),
-            id: "lifecycle-fixture".into(), name: "Fixture".into(), command: "node".into(),
-            args: vec![script.to_string_lossy().into_owned()], protocol: "acp".into(),
-            env: [("FIXTURE_IMAGES".into(), images.to_string()),
+            id: "lifecycle-fixture".into(),
+            name: "Fixture".into(),
+            command: "node".into(),
+            args: vec![script.to_string_lossy().into_owned()],
+            protocol: "acp".into(),
+            env: [
+                ("FIXTURE_IMAGES".into(), images.to_string()),
                 ("FIXTURE_CONFIG".into(), config.into()),
-                ("FIXTURE_SELECTION".into(), dir.join("selection.json").to_string_lossy().into_owned()),
-                ("FIXTURE_PROMPT".into(), dir.join("prompt.json").to_string_lossy().into_owned())].into_iter().collect(),
-            permission_level: "ask".into(), enabled: true,
-            preset_id: None, homepage: None, created_at: 0.0,
+                (
+                    "FIXTURE_SELECTION".into(),
+                    dir.join("selection.json").to_string_lossy().into_owned(),
+                ),
+                (
+                    "FIXTURE_PROMPT".into(),
+                    dir.join("prompt.json").to_string_lossy().into_owned(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            permission_level: "ask".into(),
+            enabled: true,
+            preset_id: None,
+            homepage: None,
+            created_at: 0.0,
         };
-        let engine = spawn_engine("fixture", &dir.to_string_lossy(), tool, None, &dir.join("state"), false).unwrap();
+        let engine = spawn_engine(
+            "fixture",
+            &dir.to_string_lossy(),
+            tool,
+            None,
+            &dir.join("state"),
+            false,
+        )
+        .unwrap();
         Self { engine, dir }
     }
 
     fn wait_for(&self, ready: impl Fn(&AcpShared) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            if ready(&self.engine.shared.lock().unwrap()) { return; }
-            assert!(Instant::now() < deadline, "fixture did not reach expected state");
+            if ready(&self.engine.shared.lock().unwrap()) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "fixture did not reach expected state"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -200,14 +263,29 @@ fn screenshot() -> Value {
 
 #[test]
 fn resumed_acp_restores_selections_before_first_prompt() {
-    for config in ["config", "legacy", "preserved", "new-fallback", "reject", "ignored"] {
+    for config in [
+        "config",
+        "legacy",
+        "preserved",
+        "new-fallback",
+        "reject",
+        "ignored",
+    ] {
         let mut fixture = Fixture::with_config(false, config);
         let legacy = config == "legacy";
-        config_option_for(&fixture.engine, &json!({"configId":if legacy { "mode" } else { "agent" },"value":"plan"})).unwrap();
+        config_option_for(
+            &fixture.engine,
+            &json!({"configId":if legacy { "mode" } else { "agent" },"value":"plan"}),
+        )
+        .unwrap();
         model_for(&fixture.engine, &json!({"modelId":"m2"})).unwrap();
         if !legacy {
             thinking_for(&fixture.engine, &json!({"level":"high"})).unwrap();
-            config_option_for(&fixture.engine, &json!({"configId":"multitask","value":true})).unwrap();
+            config_option_for(
+                &fixture.engine,
+                &json!({"configId":"multitask","value":true}),
+            )
+            .unwrap();
         }
         send_for(fixture.engine.clone(), &json!({"message":"first"})).unwrap();
         fixture.wait_for(|s| !s.streaming);
@@ -216,22 +294,49 @@ fn resumed_acp_restores_selections_before_first_prompt() {
         let saved = std::fs::read(&meta.archive_path).unwrap();
         let saved_registry = std::fs::read(registry_path(&fixture.engine.state_dir)).unwrap();
         let mut tool = fixture.engine.tool.clone();
-        let mut resumed = spawn_engine("fixture", &fixture.dir.to_string_lossy(), tool.clone(),
-            Some(meta.clone()), &fixture.engine.state_dir, config != "new-fallback");
+        let mut resumed = spawn_engine(
+            "fixture",
+            &fixture.dir.to_string_lossy(),
+            tool.clone(),
+            Some(meta.clone()),
+            &fixture.engine.state_dir,
+            config != "new-fallback",
+        );
         if matches!(config, "reject" | "ignored") {
-            let err = resumed.err().expect("failed restoration must keep the prompt from using defaults");
-            assert!(err.contains(if config == "reject" { "model unavailable" } else { "代理未接受" }), "{err}");
+            let err = resumed
+                .err()
+                .expect("failed restoration must keep the prompt from using defaults");
+            assert!(
+                err.contains(if config == "reject" {
+                    "model unavailable"
+                } else {
+                    "代理未接受"
+                }),
+                "{err}"
+            );
             assert_eq!(std::fs::read(&meta.archive_path).unwrap(), saved);
-            assert_eq!(std::fs::read(registry_path(&fixture.engine.state_dir)).unwrap(), saved_registry);
+            assert_eq!(
+                std::fs::read(registry_path(&fixture.engine.state_dir)).unwrap(),
+                saved_registry
+            );
             tool.env.insert("FIXTURE_CONFIG".into(), "config".into());
-            resumed = spawn_engine("fixture", &fixture.dir.to_string_lossy(), tool,
-                Some(meta.clone()), &fixture.engine.state_dir, true);
+            resumed = spawn_engine(
+                "fixture",
+                &fixture.dir.to_string_lossy(),
+                tool,
+                Some(meta.clone()),
+                &fixture.engine.state_dir,
+                true,
+            );
         }
         fixture.engine = resumed.unwrap();
         assert_eq!(fixture.engine.state_json()["model"]["id"], "m2", "{config}");
         send_for(fixture.engine.clone(), &json!({"message":"after restart"})).unwrap();
         fixture.wait_for(|s| !s.streaming);
-        let actual: Value = serde_json::from_str(&std::fs::read_to_string(fixture.dir.join("selection.json")).unwrap()).unwrap();
+        let actual: Value = serde_json::from_str(
+            &std::fs::read_to_string(fixture.dir.join("selection.json")).unwrap(),
+        )
+        .unwrap();
         assert_eq!(actual["agent"], "plan", "{config}");
         assert_eq!(actual["model"], "m2", "{config}");
         if !legacy {
@@ -240,7 +345,15 @@ fn resumed_acp_restores_selections_before_first_prompt() {
         }
         let archive = load_archive_meta(&meta.archive_path).unwrap();
         assert_eq!(archive["model"]["id"], "m2");
-        assert_eq!(archive["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").count(), 2);
+        assert_eq!(
+            archive["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["role"] == "user")
+                .count(),
+            2
+        );
     }
 }
 
@@ -251,31 +364,63 @@ fn acp_capability_preview_uses_real_catalogs_and_invalidates_changed_launches() 
     let cached = preview::for_tool(&engine.state_dir, &engine.tool);
     assert_eq!(cached["models"].as_array().unwrap().len(), 2);
     let options = cached["configOptions"].as_array().unwrap();
-    assert!(options.iter().all(|opt| opt["type"] == "select" && opt["currentValue"] == ""));
+    assert!(
+        options
+            .iter()
+            .all(|opt| opt["type"] == "select" && opt["currentValue"] == "")
+    );
     assert!(!options.iter().any(|opt| opt["id"] == "multitask"));
     assert!(options.iter().all(|opt| opt["options"][0]["value"] == ""));
     let mut changed = engine.tool.clone();
-    changed.env.insert("ACCOUNT".into(), "another-account".into());
-    assert_eq!(preview::for_tool(&engine.state_dir, &changed)["models"], json!([]));
+    changed
+        .env
+        .insert("ACCOUNT".into(), "another-account".into());
+    assert_eq!(
+        preview::for_tool(&engine.state_dir, &changed)["models"],
+        json!([])
+    );
     changed = engine.tool.clone();
     changed.command = "different-agent".into();
-    assert_eq!(preview::for_tool(&engine.state_dir, &changed)["models"], json!([]));
+    assert_eq!(
+        preview::for_tool(&engine.state_dir, &changed)["models"],
+        json!([])
+    );
     model_for(engine, &json!({"modelId":"m2"})).unwrap();
     assert_eq!(preview::for_tool(&engine.state_dir, &engine.tool), cached);
 }
 
 #[test]
 fn acp_first_launch_preview_uses_each_known_permission_profile() {
-    let dir = std::env::temp_dir().join(format!("pideck-acp-preview-{}-{}", std::process::id(), NEXT_RID.fetch_add(1, Ordering::Relaxed)));
-    for (preset, expected) in [("codebuddy", "bypassPermissions"), ("codex", "agent-full-access"),
-        ("claude-agent", "bypassPermissions"), ("antigravity", "default"), ("codex-app-server", "bypass")] {
+    let dir = std::env::temp_dir().join(format!(
+        "pideck-acp-preview-{}-{}",
+        std::process::id(),
+        NEXT_RID.fetch_add(1, Ordering::Relaxed)
+    ));
+    for (preset, expected) in [
+        ("codebuddy", "bypassPermissions"),
+        ("codex", "agent-full-access"),
+        ("claude-agent", "bypassPermissions"),
+        ("antigravity", "default"),
+        ("codex-app-server", "bypass"),
+    ] {
         let mut tool = settings::preset_to_tool(settings::preset_by_id(preset).unwrap());
         let preview = preview::for_tool(&dir, &tool);
         assert_eq!(preview["models"], json!([]));
-        assert_eq!(preview["configOptions"][0]["currentValue"], expected, "{preset}");
+        assert_eq!(
+            preview["configOptions"][0]["currentValue"], expected,
+            "{preset}"
+        );
         tool.permission_level = "ask".into();
-        let ask = match preset { "codex" => "workspace-write", "codex-app-server" => "ask", _ => "default" };
-        assert_eq!(preview::for_tool(&dir, &tool)["configOptions"][0]["currentValue"], ask, "{preset}");
+        let ask = match preset {
+            "codex" => "workspace-write",
+            "codex-app-server" => "ask",
+            _ => "default",
+        };
+        assert_eq!(
+            preview::for_tool(&dir, &tool)["configOptions"][0]["currentValue"],
+            ask,
+            "{preset}"
+        );
     }
 }
 
@@ -284,23 +429,51 @@ fn acp_image_prompts_follow_negotiated_capability_and_survive_history_reload() {
     for text in ["看图", ""] {
         let fixture = Fixture::with_images(true);
         assert_eq!(fixture.engine.state_json()["supportsImages"], true);
-        send_for(fixture.engine.clone(), &json!({ "message": text, "images": [screenshot()] })).unwrap();
+        send_for(
+            fixture.engine.clone(),
+            &json!({ "message": text, "images": [screenshot()] }),
+        )
+        .unwrap();
         fixture.wait_for(|s| s.turn_blocks.len() == 3);
-        let prompt: Value = serde_json::from_str(&std::fs::read_to_string(fixture.dir.join("prompt.json")).unwrap()).unwrap();
+        let prompt: Value = serde_json::from_str(
+            &std::fs::read_to_string(fixture.dir.join("prompt.json")).unwrap(),
+        )
+        .unwrap();
         let blocks = prompt.as_array().unwrap();
         assert_eq!(blocks.last(), Some(&screenshot()));
         assert_eq!(blocks.len(), if text.is_empty() { 1 } else { 2 });
-        if !text.is_empty() { assert_eq!(blocks[0], json!({ "type": "text", "text": text })); }
+        if !text.is_empty() {
+            assert_eq!(blocks[0], json!({ "type": "text", "text": text }));
+        }
         fixture.engine.stop();
-        let id = fixture.engine.shared.lock().unwrap().session_id.clone().unwrap();
+        let id = fixture
+            .engine
+            .shared
+            .lock()
+            .unwrap()
+            .session_id
+            .clone()
+            .unwrap();
         let path = archive_path_for(&fixture.engine.state_dir, &id);
         let history = crate::history::read_acp_archive(path.to_str().unwrap(), None, None).unwrap();
         let user = &history["items"][0];
         assert_eq!(user["text"], text);
         assert_eq!(user["imageCount"], 1);
-        assert!(user.get("images").is_none(), "timeline must load images lazily");
-        assert_eq!(crate::history::read_acp_message_images(path.to_str().unwrap(), user["id"].as_str().unwrap()).unwrap(), vec![screenshot()]);
-        assert!(crate::history::read_acp_message_images(path.to_str().unwrap(), "missing").is_err());
+        assert!(
+            user.get("images").is_none(),
+            "timeline must load images lazily"
+        );
+        assert_eq!(
+            crate::history::read_acp_message_images(
+                path.to_str().unwrap(),
+                user["id"].as_str().unwrap()
+            )
+            .unwrap(),
+            vec![screenshot()]
+        );
+        assert!(
+            crate::history::read_acp_message_images(path.to_str().unwrap(), "missing").is_err()
+        );
     }
 }
 
@@ -315,8 +488,12 @@ fn unsupported_or_invalid_acp_images_do_not_publish_or_change_the_turn() {
             json!({ "message": "/help", "images": [screenshot()] }),
             json!({ "message": "", "images": [] }),
         ];
-        if !supported { cases.push(json!({ "message": "看图", "images": [screenshot()] })); }
-        for body in cases { assert!(send_for(fixture.engine.clone(), &body).is_err()); }
+        if !supported {
+            cases.push(json!({ "message": "看图", "images": [screenshot()] }));
+        }
+        for body in cases {
+            assert!(send_for(fixture.engine.clone(), &body).is_err());
+        }
         assert!(!fixture.dir.join("prompt.json").exists());
         let shared = fixture.engine.shared.lock().unwrap();
         assert_eq!(shared.status, "ready");
@@ -328,8 +505,14 @@ fn unsupported_or_invalid_acp_images_do_not_publish_or_change_the_turn() {
 #[test]
 fn acp_load_replay_preserves_image_only_user_messages() {
     let mut shared = AcpShared::new();
-    handle_replay_update(&mut shared, &json!({ "sessionUpdate": "user_message_chunk", "content": screenshot() }));
-    handle_replay_update(&mut shared, &json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "图片回复" } }));
+    handle_replay_update(
+        &mut shared,
+        &json!({ "sessionUpdate": "user_message_chunk", "content": screenshot() }),
+    );
+    handle_replay_update(
+        &mut shared,
+        &json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "图片回复" } }),
+    );
     assert_eq!(shared.replay.messages.len(), 1);
     assert_eq!(shared.replay.messages[0]["role"], "user");
     assert_eq!(shared.replay.messages[0]["text"], "");
@@ -339,15 +522,30 @@ fn acp_load_replay_preserves_image_only_user_messages() {
 #[test]
 fn closing_active_agent_archives_partial_response_once() {
     let fixture = Fixture::new();
-    send_for(fixture.engine.clone(), &json!({ "message": "fixture question" })).unwrap();
+    send_for(
+        fixture.engine.clone(),
+        &json!({ "message": "fixture question" }),
+    )
+    .unwrap();
     fixture.wait_for(|s| s.turn_blocks.len() == 3);
     fixture.engine.stop();
     fixture.engine.stop();
-    let id = fixture.engine.shared.lock().unwrap().session_id.clone().unwrap();
+    let id = fixture
+        .engine
+        .shared
+        .lock()
+        .unwrap()
+        .session_id
+        .clone()
+        .unwrap();
     let path = archive_path_for(&fixture.engine.state_dir, &id);
     let archive = load_archive_meta(path.to_str().unwrap()).unwrap();
     let messages = archive["messages"].as_array().unwrap();
-    assert_eq!(messages.len(), 4, "partial thought, tool and answer must survive close: {archive}");
+    assert_eq!(
+        messages.len(),
+        4,
+        "partial thought, tool and answer must survive close: {archive}"
+    );
     assert_eq!(messages[1]["thinking"], "partial thought");
     assert_eq!(messages[1]["stopReason"], "cancelled");
     assert_eq!(messages[2]["meta"]["isError"], true);
@@ -363,10 +561,14 @@ fn prompt_publication_and_cancel_are_serialized() {
     let fixture = Fixture::new();
     let stdin = fixture.engine.stdin.lock().unwrap();
     let engine = fixture.engine.clone();
-    let sending = std::thread::spawn(move || send_for(engine, &json!({ "message": "fixture question" })));
+    let sending =
+        std::thread::spawn(move || send_for(engine, &json!({ "message": "fixture question" })));
     let deadline = Instant::now() + Duration::from_secs(3);
     while fixture.engine.pending.lock().unwrap().is_empty() {
-        assert!(Instant::now() < deadline, "prompt did not reach publication");
+        assert!(
+            Instant::now() < deadline,
+            "prompt did not reach publication"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
     // 阻塞 stdin 时取消仍必须等待 prompt，而 reader 必须能取得 shared 来排空 stdout。
@@ -377,7 +579,10 @@ fn prompt_publication_and_cancel_are_serialized() {
     abort_for(&fixture.engine).unwrap();
     fixture.wait_for(|s| !s.streaming);
     assert!(publication_locked, "cancel could overtake session/prompt");
-    assert!(reader_unblocked, "a blocked stdin write must not prevent draining stdout");
+    assert!(
+        reader_unblocked,
+        "a blocked stdin write must not prevent draining stdout"
+    );
 }
 
 #[test]
@@ -387,7 +592,10 @@ fn disconnected_agent_preserves_partial_output_and_exit_error() {
     fixture.wait_for(|s| s.status == "error" && s.turn_blocks.is_empty());
     let shared = fixture.engine.shared.lock().unwrap();
     assert_eq!(shared.error.as_deref(), Some("ACP 进程已意外退出"));
-    let path = archive_path_for(&fixture.engine.state_dir, shared.session_id.as_deref().unwrap());
+    let path = archive_path_for(
+        &fixture.engine.state_dir,
+        shared.session_id.as_deref().unwrap(),
+    );
     drop(shared);
     let archive = load_archive_meta(path.to_str().unwrap()).unwrap();
     assert!(archive["messages"].to_string().contains("partial answer"));
@@ -399,23 +607,38 @@ fn slow_prompt_finishes_normally_without_timeout_or_process_restart() {
     send_for(fixture.engine.clone(), &json!({ "message": "slow" })).unwrap();
     fixture.wait_for(|s| !s.streaming);
     let shared = fixture.engine.shared.lock().unwrap();
-    assert!(fixture.engine.alive(), "completed slow turn must keep the ACP process reusable");
+    assert!(
+        fixture.engine.alive(),
+        "completed slow turn must keep the ACP process reusable"
+    );
     assert!(!fixture.engine.closed.load(Ordering::SeqCst));
     assert_eq!(shared.status, "ready");
     assert!(shared.error.is_none());
-    assert!(shared.messages.last().unwrap()["text"].as_str().unwrap().contains("chunk8"));
+    assert!(
+        shared.messages.last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .contains("chunk8")
+    );
     assert_eq!(shared.messages.last().unwrap()["stopReason"], "end_turn");
 }
 
 #[test]
 fn quiet_turn_stays_open_until_user_cancel() {
     let fixture = Fixture::new();
-    send_for(fixture.engine.clone(), &json!({ "message": "fixture question" })).unwrap();
+    send_for(
+        fixture.engine.clone(),
+        &json!({ "message": "fixture question" }),
+    )
+    .unwrap();
     fixture.wait_for(|s| s.turn_blocks.len() == 3);
     std::thread::sleep(Duration::from_millis(350));
     {
         let shared = fixture.engine.shared.lock().unwrap();
-        assert!(shared.streaming, "silence while running tools must not end the turn");
+        assert!(
+            shared.streaming,
+            "silence while running tools must not end the turn"
+        );
         assert!(shared.error.is_none());
         assert!(!fixture.engine.closed.load(Ordering::SeqCst));
     }
@@ -430,9 +653,15 @@ fn quiet_turn_stays_open_until_user_cancel() {
 fn stopped_engine_rejects_sends_without_changing_archive() {
     let fixture = Fixture::new();
     fixture.engine.stop();
-    let result = send_for(fixture.engine.clone(), &json!({ "message": "must not be sent" }));
+    let result = send_for(
+        fixture.engine.clone(),
+        &json!({ "message": "must not be sent" }),
+    );
     assert!(result.is_err());
     let shared = fixture.engine.shared.lock().unwrap();
-    assert!(shared.messages.is_empty(), "a rejected send must not create a phantom user turn");
+    assert!(
+        shared.messages.is_empty(),
+        "a rejected send must not create a phantom user turn"
+    );
     assert_eq!(shared.status, "stopped");
 }

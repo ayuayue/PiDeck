@@ -28,13 +28,20 @@ fn render_tool_block(block: &Value) -> String {
         other => serde_json::to_string_pretty(other).unwrap_or_default(),
     };
     let mut detail = args_text;
-    if let Some(result) = block.get("result").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
+    if let Some(result) = block
+        .get("result")
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+    {
         if !detail.is_empty() {
             detail.push_str("\n\n--- 输出 ---\n");
         }
         detail.push_str(result);
     }
-    let failed = block.get("isError").and_then(Value::as_bool).unwrap_or(false);
+    let failed = block
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let status = if failed { "失败" } else { "完成" };
     format!(
         "<details class=\"tool{}\"><summary><span class=\"tool-name\">{}</span><span class=\"tool-status\">{}</span></summary><pre>{}</pre></details>",
@@ -46,18 +53,28 @@ fn render_tool_block(block: &Value) -> String {
 }
 
 fn render_assistant(item: &Value) -> String {
-    let blocks = item.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
+    let blocks = item
+        .get("blocks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut body = String::new();
     for block in &blocks {
         match block.get("type").and_then(Value::as_str) {
             Some("text") => {
-                let text = block.get("text").and_then(Value::as_str).unwrap_or_default();
+                let text = block
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if !text.trim().is_empty() {
                     body.push_str(&format!("<div class=\"text\">{}</div>", escape_html(text)));
                 }
             }
             Some("thinking") => {
-                let text = block.get("text").and_then(Value::as_str).unwrap_or_default();
+                let text = block
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if !text.trim().is_empty() {
                     body.push_str(&format!(
                         "<details class=\"thinking\"><summary>思考过程</summary><pre>{}</pre></details>",
@@ -69,8 +86,15 @@ fn render_assistant(item: &Value) -> String {
             _ => {}
         }
     }
-    if let Some(error) = item.get("errorMessage").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
-        body.push_str(&format!("<div class=\"error\">{}</div>", escape_html(error)));
+    if let Some(error) = item
+        .get("errorMessage")
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+    {
+        body.push_str(&format!(
+            "<div class=\"error\">{}</div>",
+            escape_html(error)
+        ));
     }
     format!(
         "<section class=\"turn assistant\"><div class=\"role\">Assistant</div><div class=\"content\">{}</div></section>",
@@ -101,7 +125,10 @@ pub fn render_html(title: &str, meta: &str, items: &[Value], truncated: bool) ->
             Some("notice") => {
                 let text = item.get("text").and_then(Value::as_str).unwrap_or_default();
                 if !text.trim().is_empty() {
-                    turns.push_str(&format!("<div class=\"notice\">{}</div>", escape_html(text)));
+                    turns.push_str(&format!(
+                        "<div class=\"notice\">{}</div>",
+                        escape_html(text)
+                    ));
                 }
             }
             _ => {}
@@ -189,9 +216,17 @@ fn markdown_code(lang: &str, text: &str) -> String {
 
 fn render_markdown_block(block: &Value) -> String {
     match block.get("type").and_then(Value::as_str) {
-        Some("text") => block.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned(),
+        Some("text") => block
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_owned(),
         Some("thinking") => {
-            let text = block.get("text").and_then(Value::as_str).unwrap_or_default();
+            let text = block
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if text.trim().is_empty() {
                 return String::new();
             }
@@ -208,8 +243,14 @@ fn render_markdown_block(block: &Value) -> String {
                 Value::Null => String::new(),
                 other => serde_json::to_string_pretty(other).unwrap_or_default(),
             };
-            let result = block.get("result").and_then(Value::as_str).unwrap_or_default();
-            let failed = block.get("isError").and_then(Value::as_bool).unwrap_or(false);
+            let result = block
+                .get("result")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let failed = block
+                .get("isError")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let mut parts = vec![format!(
                 "<summary>工具：{name}（{}）</summary>",
                 if failed { "失败" } else { "完成" }
@@ -236,7 +277,11 @@ pub fn render_markdown(title: &str, meta: &str, items: &[Value], truncated: bool
     for item in items {
         match item.get("kind").and_then(Value::as_str) {
             Some("user") => {
-                let text = item.get("text").and_then(Value::as_str).unwrap_or_default().trim();
+                let text = item
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim();
                 if text.is_empty() {
                     continue;
                 }
@@ -246,9 +291,21 @@ pub fn render_markdown(title: &str, meta: &str, items: &[Value], truncated: bool
             Some("assistant") => {
                 count += 1;
                 out.push_str("## Assistant\n\n");
-                let blocks = item.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
-                let mut rendered: Vec<String> = blocks.iter().map(render_markdown_block).filter(|s| !s.is_empty()).collect();
-                if let Some(error) = item.get("errorMessage").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
+                let blocks = item
+                    .get("blocks")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut rendered: Vec<String> = blocks
+                    .iter()
+                    .map(render_markdown_block)
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if let Some(error) = item
+                    .get("errorMessage")
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.trim().is_empty())
+                {
                     rendered.push(format!("> **错误**：{error}"));
                 }
                 if rendered.is_empty() {
@@ -259,7 +316,11 @@ pub fn render_markdown(title: &str, meta: &str, items: &[Value], truncated: bool
                 }
             }
             Some("notice") => {
-                let text = item.get("text").and_then(Value::as_str).unwrap_or_default().trim();
+                let text = item
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim();
                 if !text.is_empty() {
                     out.push_str(&format!("---\n\n_{text}_\n\n"));
                 }

@@ -81,7 +81,11 @@ fn read_json_value(path: &Path) -> Option<Value> {
 
 pub(crate) fn normalize_local_model(provider: &str, item: &Value) -> Option<Value> {
     let obj = item.as_object()?;
-    let id = obj.get("id").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    let id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
     if id.is_empty() {
         return None;
     }
@@ -106,7 +110,10 @@ pub(crate) fn normalize_local_model(provider: &str, item: &Value) -> Option<Valu
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(id);
-    let reasoning = obj.get("reasoning").and_then(Value::as_bool).unwrap_or(false);
+    let reasoning = obj
+        .get("reasoning")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let supports_images = obj
         .get("input")
         .and_then(Value::as_array)
@@ -130,8 +137,16 @@ pub(crate) fn normalize_local_model(provider: &str, item: &Value) -> Option<Valu
 }
 
 fn model_key(model: &Value) -> String {
-    let p = model.get("provider").and_then(Value::as_str).unwrap_or_default().to_lowercase();
-    let id = model.get("id").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    let p = model
+        .get("provider")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
+    let id = model
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
     format!("{p}|{id}")
 }
 
@@ -189,7 +204,8 @@ fn read_local_snapshot(agent_dir: &Path) -> LocalSnapshot {
 
     let mut groups = crate::model_config::Groups::default();
     if let Some(models_file) = read_json_value(&agent_dir.join("models.json")) {
-        groups = crate::model_config::Groups::parse(models_file.get("pideckGroups")).unwrap_or_default();
+        groups =
+            crate::model_config::Groups::parse(models_file.get("pideckGroups")).unwrap_or_default();
         if let Some(providers) = models_file.get("providers").and_then(Value::as_object) {
             let mut provider_names: Vec<&String> = providers.keys().collect();
             provider_names.sort();
@@ -254,10 +270,21 @@ fn read_local_snapshot(agent_dir: &Path) -> LocalSnapshot {
         }
     }
 
-    if let Some(levels) = settings.as_ref().and_then(|s| s["modelThinkingLevels"].as_object()) {
+    if let Some(levels) = settings
+        .as_ref()
+        .and_then(|s| s["modelThinkingLevels"].as_object())
+    {
         for model in &mut models {
-            let key = format!("{}/{}", model["provider"].as_str().unwrap_or_default(), model["id"].as_str().unwrap_or_default());
-            if let Some(level) = levels.get(&key).and_then(Value::as_str).filter(|v| THINKING_LEVELS.contains(v)) {
+            let key = format!(
+                "{}/{}",
+                model["provider"].as_str().unwrap_or_default(),
+                model["id"].as_str().unwrap_or_default()
+            );
+            if let Some(level) = levels
+                .get(&key)
+                .and_then(Value::as_str)
+                .filter(|v| THINKING_LEVELS.contains(v))
+            {
                 model["defaultThinkingLevel"] = json!(level);
             }
         }
@@ -280,11 +307,16 @@ fn resolve_default_model(
     if !default_model_id.is_empty() {
         let mut candidates = models.iter().filter(|m| {
             let mid = m.get("id").and_then(Value::as_str).unwrap_or_default();
-            let mp = m.get("provider").and_then(Value::as_str).unwrap_or_default();
+            let mp = m
+                .get("provider")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             mid == default_model_id && (default_provider.is_empty() || mp == default_provider)
         });
         if let Some(found) = candidates.next() {
-            if default_provider.is_empty() && candidates.next().is_some() { return None; }
+            if default_provider.is_empty() && candidates.next().is_some() {
+                return None;
+            }
             return Some(found.clone());
         }
         if !default_provider.is_empty() {
@@ -375,11 +407,18 @@ pub fn catalog(state_dir: &Path) -> Value {
 }
 
 /// 当模型或供应商配置变更后，按受影响供应商刷新目录缓存并立刻返回最新目录。
-pub fn refresh_after_config_change_in(agent_dir: &Path, state_dir: &Path, touched_providers: &[&str]) -> Value {
+pub fn refresh_after_config_change_in(
+    agent_dir: &Path,
+    state_dir: &Path,
+    touched_providers: &[&str],
+) -> Value {
     let local = read_local_snapshot(agent_dir);
     let mut cached = load_cached(state_dir).unwrap_or_default();
     if !touched_providers.is_empty() {
-        let touched: HashSet<String> = touched_providers.iter().map(|s| s.trim().to_lowercase()).collect();
+        let touched: HashSet<String> = touched_providers
+            .iter()
+            .map(|s| s.trim().to_lowercase())
+            .collect();
         cached.models.retain(|m| {
             let prov = m
                 .get("provider")
@@ -491,7 +530,11 @@ pub fn merge_from_open(state_dir: &Path, open_response: &Value) {
         }
     }
     cached.models = merged;
-    if let Some(dm) = open_response.get("state").and_then(|s| s.get("model")).filter(|v| v.is_object()) {
+    if let Some(dm) = open_response
+        .get("state")
+        .and_then(|s| s.get("model"))
+        .filter(|v| v.is_object())
+    {
         cached.default_model = Some(dm.clone());
     }
     if let Some(tl) = open_response

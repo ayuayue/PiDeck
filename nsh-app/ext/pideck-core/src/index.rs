@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
+use crate::store::compact_title;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use crate::store::compact_title;
 
 const CACHE_FILE: &str = "session-index.nsh.json";
 const MAX_CONTENT_CHARS: usize = 320_000;
@@ -132,7 +132,10 @@ fn now_ms() -> f64 {
 }
 
 fn path_key(path: &Path) -> String {
-    path.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 fn cache_path(state_dir: &Path) -> PathBuf {
@@ -234,7 +237,9 @@ fn looks_like_skipped_pi_line(line: &str) -> bool {
 
 fn extract_pi(path: &Path) -> Result<CachedDoc, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("打开会话文件失败: {e}"))?;
-    let meta = file.metadata().map_err(|e| format!("读取会话文件信息失败: {e}"))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("读取会话文件信息失败: {e}"))?;
     let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut buf: Vec<u8> = Vec::new();
     let mut session_id = String::new();
@@ -244,7 +249,9 @@ fn extract_pi(path: &Path) -> Result<CachedDoc, String> {
 
     loop {
         buf.clear();
-        let n = reader.read_until(b'\n', &mut buf).map_err(|e| format!("读取会话文件失败: {e}"))?;
+        let n = reader
+            .read_until(b'\n', &mut buf)
+            .map_err(|e| format!("读取会话文件失败: {e}"))?;
         if n == 0 {
             break;
         }
@@ -256,7 +263,11 @@ fn extract_pi(path: &Path) -> Result<CachedDoc, String> {
         if session_id.is_empty() {
             if let Ok(value) = serde_json::from_str::<Value>(line) {
                 if value.get("type").and_then(Value::as_str) == Some("session") {
-                    session_id = value.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                    session_id = value
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned();
                     continue;
                 }
             }
@@ -273,7 +284,10 @@ fn extract_pi(path: &Path) -> Result<CachedDoc, String> {
         let Some(message) = value.get("message") else {
             continue;
         };
-        let role = message.get("role").and_then(Value::as_str).unwrap_or_default();
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         match role {
             "user" => {
                 let text = json_text_of_content(message.get("content").unwrap_or(&Value::Null));
@@ -326,20 +340,39 @@ fn extract_acp(path: &Path) -> Result<CachedDoc, String> {
     let meta = std::fs::metadata(path).map_err(|e| format!("读取归档信息失败: {e}"))?;
     let raw = std::fs::read_to_string(path).map_err(|e| format!("读取归档失败: {e}"))?;
     let payload: Value = serde_json::from_str(&raw).map_err(|e| format!("解析归档失败: {e}"))?;
-    let session_id = payload.get("acpSessionId").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let session_id = payload
+        .get("acpSessionId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
     let mut title = String::new();
     let mut content = String::new();
     let mut budget = MAX_CONTENT_CHARS;
-    let messages = payload.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+    let messages = payload
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     for message in &messages {
         if budget == 0 {
             break;
         }
-        let role = message.get("role").and_then(Value::as_str).unwrap_or_default();
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         match role {
             "user" => {
-                let mut text = message.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
-                let image_count = message.get("images").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+                let mut text = message
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let image_count = message
+                    .get("images")
+                    .and_then(Value::as_array)
+                    .map(|a| a.len())
+                    .unwrap_or(0);
                 if image_count > 0 {
                     text.push_str(&format!("\n[图片 ×{image_count}]"));
                 }
@@ -382,7 +415,11 @@ fn runtime_from_doc(doc: CachedDoc) -> RuntimeDoc {
     let lower = doc.content.to_lowercase();
     let unicode_lower = (!doc.content.eq_ignore_ascii_case(&lower)).then_some(lower);
     let title_lower = doc.title.to_lowercase();
-    RuntimeDoc { doc, unicode_lower, title_lower }
+    RuntimeDoc {
+        doc,
+        unicode_lower,
+        title_lower,
+    }
 }
 
 fn load_cache(state_dir: &Path) -> HashMap<String, RuntimeDoc> {
@@ -395,7 +432,11 @@ fn load_cache(state_dir: &Path) -> HashMap<String, RuntimeDoc> {
     if cache.version != 1 {
         return HashMap::new();
     }
-    cache.docs.into_iter().map(|(key, doc)| (key, runtime_from_doc(doc))).collect()
+    cache
+        .docs
+        .into_iter()
+        .map(|(key, doc)| (key, runtime_from_doc(doc)))
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -411,7 +452,10 @@ fn save_cache(state_dir: &Path, docs: &HashMap<String, RuntimeDoc>) -> Result<()
     for (key, runtime) in docs {
         entries.insert(key.as_str(), &runtime.doc);
     }
-    let cache = CacheFileRef { version: 1, docs: entries };
+    let cache = CacheFileRef {
+        version: 1,
+        docs: entries,
+    };
     let path = cache_path(state_dir);
     let tmp = state_dir.join(format!("{CACHE_FILE}.tmp"));
     {
@@ -499,7 +543,10 @@ fn spawn_worker(root: PathBuf, state_dir: PathBuf, key: String, generation: u64)
                     let state = state_lock().lock().unwrap_or_else(|e| e.into_inner());
                     state.key == key
                         && state.generation == generation
-                        && state.docs.get(&key_path).is_some_and(|doc| doc.doc.fingerprint == fp)
+                        && state
+                            .docs
+                            .get(&key_path)
+                            .is_some_and(|doc| doc.doc.fingerprint == fp)
                 };
                 let mut error = false;
                 if !cached_ok {
@@ -594,7 +641,11 @@ fn snippet_from_content(content: &str, content_lower: &str, needle: &str) -> Opt
     let total = content.chars().count();
     let start = char_pos.saturating_sub(48);
     let end = (char_pos + 112).min(total);
-    let slice: String = content.chars().skip(start).take(end.saturating_sub(start)).collect();
+    let slice: String = content
+        .chars()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .collect();
     let mut out = String::new();
     if start > 0 {
         out.push('…');
@@ -639,11 +690,15 @@ fn search_in_state(state: &IndexState, query: &str, limit: usize) -> SearchOutpu
             status: state.status(),
         };
     }
-    let fold_ascii = tokens.iter().any(|term| term.bytes().any(|b| b.is_ascii_lowercase()));
+    let fold_ascii = tokens
+        .iter()
+        .any(|term| term.bytes().any(|b| b.is_ascii_lowercase()));
     let mut scratch = String::new();
     for runtime in state.docs.values() {
         let content_lower = runtime.unicode_lower.as_deref().unwrap_or_else(|| {
-            if !fold_ascii { return runtime.doc.content.as_str(); }
+            if !fold_ascii {
+                return runtime.doc.content.as_str();
+            }
             scratch.clear();
             scratch.push_str(&runtime.doc.content);
             scratch.make_ascii_lowercase();
@@ -683,7 +738,15 @@ fn search_in_state(state: &IndexState, query: &str, limit: usize) -> SearchOutpu
                 if head.trim().is_empty() {
                     "标题匹配".to_owned()
                 } else {
-                    format!("{}{}", head.trim(), if runtime.doc.content.chars().count() > 120 { "…" } else { "" })
+                    format!(
+                        "{}{}",
+                        head.trim(),
+                        if runtime.doc.content.chars().count() > 120 {
+                            "…"
+                        } else {
+                            ""
+                        }
+                    )
                 }
             });
         hits.push(SearchHit {
@@ -706,7 +769,11 @@ fn search_in_state(state: &IndexState, query: &str, limit: usize) -> SearchOutpu
         b.score
             .partial_cmp(&a.score)
             .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| b.updated_at.partial_cmp(&a.updated_at).unwrap_or(std::cmp::Ordering::Equal))
+            .then_with(|| {
+                b.updated_at
+                    .partial_cmp(&a.updated_at)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .then_with(|| a.path.cmp(&b.path))
     });
     let total = hits.len();
@@ -734,8 +801,12 @@ mod tests {
         let mut state = IndexState::new();
         for (key, content) in [("a", "中文 PiDeck Rust"), ("b", "École RUST")] {
             let doc = CachedDoc {
-                path: key.into(), session_id: key.into(), title: key.into(), fingerprint: "1:1".into(),
-                content: content.into(), updated_at: 1.0,
+                path: key.into(),
+                session_id: key.into(),
+                title: key.into(),
+                fingerprint: "1:1".into(),
+                content: content.into(),
+                updated_at: 1.0,
             };
             state.docs.insert(key.into(), runtime_from_doc(doc));
         }
@@ -744,8 +815,14 @@ mod tests {
         assert!(state.docs["a"].unicode_lower.is_none());
         assert_eq!(search_in_state(&state, "中文", 10).total, 1);
         assert_eq!(search_in_state(&state, "rust", 10).total, 2);
-        assert_eq!(search_in_state(&state, "中文 PIDECK", 10).hits[0].snippet, "中文 PiDeck Rust");
-        assert_eq!(search_in_state(&state, "école rust", 10).hits[0].snippet, "École RUST");
+        assert_eq!(
+            search_in_state(&state, "中文 PIDECK", 10).hits[0].snippet,
+            "中文 PiDeck Rust"
+        );
+        assert_eq!(
+            search_in_state(&state, "école rust", 10).hits[0].snippet,
+            "École RUST"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -793,7 +870,12 @@ mod tests {
                 );
                 assert_eq!(current.total, current.indexed);
                 let out = search(&root, &state, "测试", 20);
-                eprintln!("search hits={} total={} ready={}", out.hits.len(), out.total, out.status.ready);
+                eprintln!(
+                    "search hits={} total={} ready={}",
+                    out.hits.len(),
+                    out.total,
+                    out.status.ready
+                );
                 break;
             }
             assert!(started.elapsed().as_secs() < 180, "索引超时: {:?}", current);
@@ -832,6 +914,10 @@ mod tests {
         assert_eq!(out.total, 1);
         assert_eq!(out.hits[0].match_in, "content");
         assert!(out.hits[0].snippet.contains("白鲸航线"));
-        assert!(search_in_state(&state, "不存在的关键词", 10).hits.is_empty());
+        assert!(
+            search_in_state(&state, "不存在的关键词", 10)
+                .hits
+                .is_empty()
+        );
     }
 }

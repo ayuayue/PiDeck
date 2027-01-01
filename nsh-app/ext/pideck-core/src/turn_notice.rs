@@ -14,10 +14,16 @@ impl TurnNotice {
             Some("agent_start" | "assistant_start") => *self = Self::default(),
             Some("stream_error" | "assistant_end" | "retry_end") => {
                 let reason = event["stopReason"].as_str().or(event["reason"].as_str());
-                if matches!(reason, Some("aborted" | "cancelled")) || event["finalError"] == "Retry cancelled" {
+                if matches!(reason, Some("aborted" | "cancelled"))
+                    || event["finalError"] == "Retry cancelled"
+                {
                     self.cancelled = true;
-                } else if reason == Some("error") || event["kind"] == "stream_error" || event["success"] == false {
-                    let text = ["errorMessage", "error", "finalError"].iter()
+                } else if reason == Some("error")
+                    || event["kind"] == "stream_error"
+                    || event["success"] == false
+                {
+                    let text = ["errorMessage", "error", "finalError"]
+                        .iter()
                         .find_map(|key| event[*key].as_str().filter(|v| !v.is_empty()));
                     if text.is_some() || self.failure.is_none() {
                         self.failure = Some(text.unwrap_or("模型输出失败").to_owned());
@@ -37,9 +43,17 @@ impl TurnNotice {
         }
     }
 
-    pub fn snapshot(&self, running: bool, request: Option<&Value>, error: Option<&str>, cursor: u64) -> Value {
+    pub fn snapshot(
+        &self,
+        running: bool,
+        request: Option<&Value>,
+        error: Option<&str>,
+        cursor: u64,
+    ) -> Value {
         if running {
-            let Some(request) = request else { return Value::Null };
+            let Some(request) = request else {
+                return Value::Null;
+            };
             let (kind, text) = match request["kind"].as_str() {
                 Some("ask") => ("ask", &request["questions"][0]["question"]),
                 Some("plan") => ("plan", &request["title"]),

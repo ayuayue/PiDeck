@@ -7,12 +7,19 @@ const MAX_DIFF_CHARS: usize = 240_000;
 
 fn git_command(root: &Path, args: &[&str]) -> Result<Output, String> {
     let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(root).arg("-c").arg("core.quotepath=false").args(args);
-    cmd.env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never");
+    cmd.arg("-C")
+        .arg(root)
+        .arg("-c")
+        .arg("core.quotepath=false")
+        .args(args);
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never");
     if matches!(args.first(), Some(&"push" | &"pull")) {
         crate::network::apply(&mut cmd, "git", false)?;
     }
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -21,13 +28,6 @@ fn git_command(root: &Path, args: &[&str]) -> Result<Output, String> {
     cmd.output().map_err(|e| format!("无法启动 git：{e}"))
 }
 
-fn decode(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).trim_end_matches(['\r', '\n']).to_owned()
-}
-
-fn parse_branch(header: &str) -> String {
-    let rest = header.strip_prefix("## ").unwrap_or(header);
-    if let Some(after) = rest.strip_prefix("No commits yet on ") {
 pub(crate) fn staged_diff(root: &Path, limit: usize) -> Result<String, String> {
     if !root.is_dir() {
         return Err(format!("项目目录不存在：{}", root.display()));
@@ -52,6 +52,15 @@ pub(crate) fn staged_diff(root: &Path, limit: usize) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+fn decode(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .trim_end_matches(['\r', '\n'])
+        .to_owned()
+}
+
+fn parse_branch(header: &str) -> String {
+    let rest = header.strip_prefix("## ").unwrap_or(header);
+    if let Some(after) = rest.strip_prefix("No commits yet on ") {
         return after.trim().to_owned();
     }
     if let Some(after) = rest.strip_prefix("Initial commit on ") {
@@ -65,7 +74,11 @@ pub(crate) fn staged_diff(root: &Path, limit: usize) -> Result<String, String> {
         .next()
         .unwrap_or(rest)
         .trim();
-    if branch.is_empty() { "HEAD".to_owned() } else { branch.to_owned() }
+    if branch.is_empty() {
+        "HEAD".to_owned()
+    } else {
+        branch.to_owned()
+    }
 }
 
 /// 从 `git status -b` 的 `## branch...upstream [ahead N, behind M]` 头解析跟踪信息。
@@ -100,7 +113,11 @@ fn parse_tracking(header: &str) -> (String, u32, u32, bool) {
 fn output_summary(output: &Output) -> String {
     let stderr = decode(&output.stderr);
     let stdout = decode(&output.stdout);
-    let text = if !stderr.trim().is_empty() { stderr } else { stdout };
+    let text = if !stderr.trim().is_empty() {
+        stderr
+    } else {
+        stdout
+    };
     let text = text.trim();
     if text.chars().count() > 1600 {
         format!("{}…", text.chars().take(1600).collect::<String>())
@@ -111,7 +128,10 @@ fn output_summary(output: &Output) -> String {
 
 fn clean_path(raw: &str) -> String {
     let raw = raw.trim();
-    let raw = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(raw);
+    let raw = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(raw);
     if let Some((_, new)) = raw.split_once(" -> ") {
         return new.trim().trim_matches('"').to_owned();
     }
@@ -125,7 +145,21 @@ pub fn status(root: &Path) -> Result<Value, String> {
 
 /// Remote projects may be subdirectories: request only their files, relative to that directory.
 pub(crate) fn project_status(root: &Path) -> Result<Value, String> {
-    status_with(root, &["-c", "status.relativePaths=true", "-c", "color.status=false", "status", "--short", "-b", "--untracked-files=all", "--", "."])
+    status_with(
+        root,
+        &[
+            "-c",
+            "status.relativePaths=true",
+            "-c",
+            "color.status=false",
+            "status",
+            "--short",
+            "-b",
+            "--untracked-files=all",
+            "--",
+            ".",
+        ],
+    )
 }
 
 fn status_with(root: &Path, args: &[&str]) -> Result<Value, String> {
@@ -225,7 +259,9 @@ fn synthesize_new_file_diff(root: &Path, rel: &str) -> Option<String> {
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     let shown = lines.len().min(800);
-    let mut out = format!("diff --git a/{rel} b/{rel}\nnew file mode 100644\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{shown} @@\n");
+    let mut out = format!(
+        "diff --git a/{rel} b/{rel}\nnew file mode 100644\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{shown} @@\n"
+    );
     for line in lines.iter().take(shown) {
         out.push('+');
         out.push_str(line);
@@ -254,7 +290,14 @@ pub fn diff(root: &Path, rel: Option<&str>) -> Result<Value, String> {
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     if text.trim().is_empty() {
         if let Some(path) = rel {
-            let cached_args: Vec<&str> = vec!["diff", "--cached", "--no-color", "--no-ext-diff", "--", path];
+            let cached_args: Vec<&str> = vec![
+                "diff",
+                "--cached",
+                "--no-color",
+                "--no-ext-diff",
+                "--",
+                path,
+            ];
             if let Ok(cached) = git_command(root, &cached_args) {
                 text = String::from_utf8_lossy(&cached.stdout).into_owned();
             }
@@ -297,7 +340,11 @@ fn run_or_error(root: &Path, args: &[&str], action: &str) -> Result<Output, Stri
         return Ok(output);
     }
     let detail = decode(&output.stderr);
-    let detail = if detail.is_empty() { decode(&output.stdout) } else { detail };
+    let detail = if detail.is_empty() {
+        decode(&output.stdout)
+    } else {
+        detail
+    };
     Err(format!("{action}失败：{detail}"))
 }
 
@@ -360,7 +407,12 @@ pub fn branches(root: &Path) -> Result<Value, String> {
     let current = current_status["branch"].as_str().unwrap_or("").to_owned();
     let output = run_or_error(
         root,
-        &["for-each-ref", "--sort=refname", "--format=%(refname:short)", "refs/heads"],
+        &[
+            "for-each-ref",
+            "--sort=refname",
+            "--format=%(refname:short)",
+            "refs/heads",
+        ],
         "读取分支",
     )?;
     let mut list: Vec<String> = decode(&output.stdout)
@@ -467,13 +519,18 @@ pub fn push(root: &Path) -> Result<Value, String> {
     if !head.status.success() {
         return Err("仓库尚无提交，无法推送".to_owned());
     }
-    let upstream = git_command(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])?;
+    let upstream = git_command(
+        root,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )?;
     let mut published = false;
     let output = if upstream.status.success() {
         git_command(root, &["push"])?
     } else {
         let remotes = git_command(root, &["remote"])?;
-        let has_origin = decode(&remotes.stdout).lines().any(|name| name.trim() == "origin");
+        let has_origin = decode(&remotes.stdout)
+            .lines()
+            .any(|name| name.trim() == "origin");
         if !has_origin {
             return Err("未配置远程仓库 origin，无法推送".to_owned());
         }
@@ -506,7 +563,10 @@ pub fn pull(root: &Path) -> Result<Value, String> {
     if current["isRepo"] != true {
         return Err("当前目录不是 Git 仓库".to_owned());
     }
-    let upstream = git_command(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])?;
+    let upstream = git_command(
+        root,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )?;
     if !upstream.status.success() {
         return Err("当前分支尚未设置上游分支，无法拉取".to_owned());
     }
@@ -538,7 +598,9 @@ pub fn discard(root: &Path, paths: &[String]) -> Result<Value, String> {
     let mut tracked: Vec<&str> = Vec::new();
     let mut untracked: Vec<&str> = Vec::new();
     for file in &files {
-        let Some(path) = file["path"].as_str() else { continue };
+        let Some(path) = file["path"].as_str() else {
+            continue;
+        };
         if !wanted.contains(path) {
             continue;
         }
@@ -722,16 +784,35 @@ pub fn commit_detail(root: &Path, hash: &str) -> Result<Value, String> {
 
     let ns_out = run_or_error(
         root,
-        &["show", "--first-parent", "--no-color", "--format=", "--name-status", "-M", "-z", hash],
+        &[
+            "show",
+            "--first-parent",
+            "--no-color",
+            "--format=",
+            "--name-status",
+            "-M",
+            "-z",
+            hash,
+        ],
         "读取提交文件列表",
     )?;
     let num_out = run_or_error(
         root,
-        &["show", "--first-parent", "--no-color", "--format=", "--numstat", "-M", "-z", hash],
+        &[
+            "show",
+            "--first-parent",
+            "--no-color",
+            "--format=",
+            "--numstat",
+            "-M",
+            "-z",
+            hash,
+        ],
         "读取提交统计",
     )?;
 
-    let mut stats_map: std::collections::HashMap<String, (u32, u32, bool)> = std::collections::HashMap::new();
+    let mut stats_map: std::collections::HashMap<String, (u32, u32, bool)> =
+        std::collections::HashMap::new();
     let num_text = String::from_utf8_lossy(&num_out.stdout);
     let num_tokens: Vec<&str> = num_text.split('\0').collect();
     let mut ni = 0usize;
@@ -830,7 +911,14 @@ pub fn commit_diff(root: &Path, hash: &str, rel: Option<&str>) -> Result<Value, 
         return Err(format!("项目目录不存在：{}", root.display()));
     }
     let hash = validate_commit_hash(hash)?;
-    let mut args: Vec<&str> = vec!["show", "--first-parent", "--no-color", "--no-ext-diff", "--format=", hash];
+    let mut args: Vec<&str> = vec![
+        "show",
+        "--first-parent",
+        "--no-color",
+        "--no-ext-diff",
+        "--format=",
+        hash,
+    ];
     if let Some(path) = rel {
         args.push("--");
         args.push(path);
@@ -862,12 +950,27 @@ mod tests {
 
     #[test]
     fn parses_tracking_headers() {
-        assert_eq!(parse_tracking("## main...origin/main [ahead 1]"), ("origin/main".to_owned(), 1, 0, false));
-        assert_eq!(parse_tracking("## nsh...origin/nsh [ahead 2, behind 3]"), ("origin/nsh".to_owned(), 2, 3, false));
-        assert_eq!(parse_tracking("## main...origin/main"), ("origin/main".to_owned(), 0, 0, false));
-        assert_eq!(parse_tracking("## main...origin/main [gone]"), ("origin/main".to_owned(), 0, 0, true));
+        assert_eq!(
+            parse_tracking("## main...origin/main [ahead 1]"),
+            ("origin/main".to_owned(), 1, 0, false)
+        );
+        assert_eq!(
+            parse_tracking("## nsh...origin/nsh [ahead 2, behind 3]"),
+            ("origin/nsh".to_owned(), 2, 3, false)
+        );
+        assert_eq!(
+            parse_tracking("## main...origin/main"),
+            ("origin/main".to_owned(), 0, 0, false)
+        );
+        assert_eq!(
+            parse_tracking("## main...origin/main [gone]"),
+            ("origin/main".to_owned(), 0, 0, true)
+        );
         assert_eq!(parse_tracking("## main"), (String::new(), 0, 0, false));
-        assert_eq!(parse_tracking("## No commits yet on dev"), (String::new(), 0, 0, false));
+        assert_eq!(
+            parse_tracking("## No commits yet on dev"),
+            (String::new(), 0, 0, false)
+        );
     }
 
     #[test]
@@ -892,9 +995,19 @@ mod tests {
         let staged = stage(&dir, &["a.txt".into()]).unwrap();
         assert_eq!(staged["status"]["isRepo"], true);
         let files = staged["status"]["files"].as_array().unwrap();
-        assert!(files.iter().any(|f| f["path"] == "a.txt" && f["index"] == "A"));
+        assert!(
+            files
+                .iter()
+                .any(|f| f["path"] == "a.txt" && f["index"] == "A")
+        );
         let unstaged = unstage(&dir, &["a.txt".into()]).unwrap();
-        assert!(unstaged["status"]["files"].as_array().unwrap().iter().any(|f| f["path"] == "a.txt" && f["index"] == "?"));
+        assert!(
+            unstaged["status"]["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["path"] == "a.txt" && f["index"] == "?")
+        );
         stage(&dir, &["a.txt".into(), "b.txt".into()]).unwrap();
         let committed = commit(&dir, "initial commit").unwrap();
         assert_eq!(committed["status"]["clean"], true);
@@ -906,7 +1019,13 @@ mod tests {
         assert!(!current.is_empty());
         git_command(&dir, &["branch", "feature"]).unwrap();
         let listed = branches(&dir).unwrap();
-        assert!(listed["branches"].as_array().unwrap().iter().any(|b| b == "feature"));
+        assert!(
+            listed["branches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b == "feature")
+        );
         let switched = checkout(&dir, "feature").unwrap();
         assert_eq!(switched["status"]["branch"], "feature");
         assert!(checkout(&dir, "no-such-branch").is_err());
@@ -931,7 +1050,12 @@ mod tests {
         assert_eq!(status(&dir).unwrap()["clean"], false);
         let all_discarded = discard_all(&dir).unwrap();
         assert_eq!(all_discarded["status"]["clean"], true);
-        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap().replace("\r\n", "\n"), "hello\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "hello\n"
+        );
         assert!(!dir.join("untracked-all.txt").exists());
         assert!(!dir.join("newdir").exists());
         assert!(discard_all(&dir).is_err());
@@ -943,7 +1067,12 @@ mod tests {
         assert_eq!(dirty["clean"], false);
         let discarded = discard(&dir, &["a.txt".into(), "untracked.txt".into()]).unwrap();
         assert_eq!(discarded["status"]["clean"], true);
-        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap().replace("\r\n", "\n"), "hello\n");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "hello\n"
+        );
         assert!(!dir.join("untracked.txt").exists());
         assert!(discard(&dir, &["a.txt".into()]).is_err());
         let _ = std::fs::remove_dir_all(&dir);
@@ -951,7 +1080,8 @@ mod tests {
 
     #[test]
     fn pushes_and_pulls_with_bare_remote() {
-        let base = std::env::temp_dir().join(format!("pideck-git-remote-test-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("pideck-git-remote-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         let remote = base.join("remote.git");
@@ -969,7 +1099,10 @@ mod tests {
         std::fs::write(repo.join("a.txt"), "v1\n").unwrap();
         stage(&repo, &["a.txt".into()]).unwrap();
         commit(&repo, "initial commit").unwrap();
-        let branch = status(&repo).unwrap()["branch"].as_str().unwrap().to_owned();
+        let branch = status(&repo).unwrap()["branch"]
+            .as_str()
+            .unwrap()
+            .to_owned();
 
         // 无远程 / 无上游时的清晰报错
         assert!(push(&repo).unwrap_err().contains("未配置远程仓库"));
@@ -977,16 +1110,28 @@ mod tests {
         assert_eq!(status(&repo).unwrap()["upstream"], "");
 
         // 首次推送自动 -u origin，建立上游并让 bare 仓库 HEAD 指向该分支
-        git_command(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]).unwrap();
+        git_command(
+            &repo,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        )
+        .unwrap();
         let first = push(&repo).unwrap();
         assert_eq!(first["published"], true);
         assert_eq!(first["upstream"], format!("origin/{branch}"));
         assert_eq!(first["status"]["ahead"], 0);
         assert_eq!(first["status"]["behind"], 0);
-        git_command(&remote, &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]).unwrap();
+        git_command(
+            &remote,
+            &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")],
+        )
+        .unwrap();
 
         // 另一个克隆产生远程新提交，本仓库 fetch 后显示落后 1，拉取可快进
-        git_command(&base, &["clone", remote.to_str().unwrap(), peer.to_str().unwrap()]).unwrap();
+        git_command(
+            &base,
+            &["clone", remote.to_str().unwrap(), peer.to_str().unwrap()],
+        )
+        .unwrap();
         git_command(&peer, &["config", "user.email", "peer@example.com"]).unwrap();
         git_command(&peer, &["config", "user.name", "Peer"]).unwrap();
         std::fs::write(peer.join("b.txt"), "remote\n").unwrap();
@@ -999,7 +1144,12 @@ mod tests {
         assert_eq!(behind["ahead"], 0);
         let pulled = pull(&repo).unwrap();
         assert_eq!(pulled["status"]["behind"], 0);
-        assert_eq!(std::fs::read_to_string(repo.join("b.txt")).unwrap().replace("\r\n", "\n"), "remote\n");
+        assert_eq!(
+            std::fs::read_to_string(repo.join("b.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "remote\n"
+        );
 
         // 本地提交后领先 1，推送后回到已同步；peer 拉取看到本地改动
         std::fs::write(repo.join("a.txt"), "v2\n").unwrap();
@@ -1011,7 +1161,12 @@ mod tests {
         assert_eq!(second["status"]["ahead"], 0);
         let peer_pulled = pull(&peer).unwrap();
         assert_eq!(peer_pulled["status"]["behind"], 0);
-        assert_eq!(std::fs::read_to_string(peer.join("a.txt")).unwrap().replace("\r\n", "\n"), "v2\n");
+        assert_eq!(
+            std::fs::read_to_string(peer.join("a.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "v2\n"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -1035,16 +1190,42 @@ mod tests {
 
         // 第一次提交：包含嵌套目录文件
         std::fs::create_dir_all(dir.join("src").join("ui")).unwrap();
-        std::fs::write(dir.join("src").join("ui").join("panel.ts"), "export const v = 1;\n").unwrap();
+        std::fs::write(
+            dir.join("src").join("ui").join("panel.ts"),
+            "export const v = 1;\n",
+        )
+        .unwrap();
         std::fs::write(dir.join("README.md"), "# Demo\n").unwrap();
         stage(&dir, &["src/ui/panel.ts".into(), "README.md".into()]).unwrap();
         commit(&dir, "feat: 初始化仓库").unwrap();
 
         // 第二次提交：修改 + 新增 + 多行提交说明
-        std::fs::write(dir.join("src").join("ui").join("panel.ts"), "export const v = 2;\nexport const mode = 'tree';\n").unwrap();
-        std::fs::write(dir.join("src").join("ui").join("history.ts"), "export const history = [];\n").unwrap();
-        stage(&dir, &["src/ui/panel.ts".into(), "src/ui/history.ts".into()]).unwrap();
-        git_command(&dir, &["commit", "-m", "feat: 添加提交历史", "-m", "支持悬停摘要与点击查看文件"]).unwrap();
+        std::fs::write(
+            dir.join("src").join("ui").join("panel.ts"),
+            "export const v = 2;\nexport const mode = 'tree';\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("src").join("ui").join("history.ts"),
+            "export const history = [];\n",
+        )
+        .unwrap();
+        stage(
+            &dir,
+            &["src/ui/panel.ts".into(), "src/ui/history.ts".into()],
+        )
+        .unwrap();
+        git_command(
+            &dir,
+            &[
+                "commit",
+                "-m",
+                "feat: 添加提交历史",
+                "-m",
+                "支持悬停摘要与点击查看文件",
+            ],
+        )
+        .unwrap();
 
         // 分页读取：limit=1 应返回最新提交且 hasMore=true
         let page1 = log(&dir, 1, 0).unwrap();
@@ -1066,11 +1247,17 @@ mod tests {
         let detail = commit_detail(&dir, latest_hash).unwrap();
         let files = detail["files"].as_array().unwrap();
         assert_eq!(files.len(), 2);
-        let panel_file = files.iter().find(|f| f["path"] == "src/ui/panel.ts").unwrap();
+        let panel_file = files
+            .iter()
+            .find(|f| f["path"] == "src/ui/panel.ts")
+            .unwrap();
         assert_eq!(panel_file["status"], "M");
         assert_eq!(panel_file["insertions"], 2);
         assert_eq!(panel_file["deletions"], 1);
-        let history_file = files.iter().find(|f| f["path"] == "src/ui/history.ts").unwrap();
+        let history_file = files
+            .iter()
+            .find(|f| f["path"] == "src/ui/history.ts")
+            .unwrap();
         assert_eq!(history_file["status"], "A");
 
         let file_diff = commit_diff(&dir, latest_hash, Some("src/ui/panel.ts")).unwrap();

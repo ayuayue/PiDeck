@@ -865,9 +865,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const activeCategory = () => CATEGORIES.find((item) => item.id === category()) ?? CATEGORIES[0];
   const up = () => wb.updater.status();
   const upBusy = () => wb.updater.busy();
-  const appVersion = () => (isNativeUpdater() ? up()?.currentVersion : undefined) ?? wb.info()?.version;
   const upRelease = () => up()?.release ?? null;
   const isNativeUpdater = () => up()?.simulated === false;
+  const appVersion = () => (isNativeUpdater() ? up()?.currentVersion : undefined) ?? wb.info()?.version;
   const activeUpdateSource = () => {
     const status = up();
     return status ? updateFeeds(status).find((feed) => feed.url === status.feed)?.name ?? tr("自定义更新源") : UPDATE_SOURCE_NAMES[DEFAULT_RELEASE_SOURCE];

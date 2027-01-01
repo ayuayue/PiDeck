@@ -110,6 +110,15 @@ fn model_headers(headers: &Value) -> Result<String, String> {
 }
 
 fn endpoint(kind: &str, body: &Value) -> Result<(Url, String, String), String> {
+    if kind == "skills" {
+        let query = body.get("query").and_then(Value::as_str).unwrap_or_default().trim();
+        if query.is_empty() || query.len() > 200 || query.chars().any(char::is_control) {
+            return Err("请输入有效的技能搜索词（1–200 字符）".into());
+        }
+        let mut url = Url::parse("https://www.skills.sh/api/search").map_err(|_| "技能仓库地址无效")?;
+        url.query_pairs_mut().append_pair("q", query).append_pair("limit", "50");
+        return Ok((url, "app".into(), String::new()));
+    }
     let url = target(body)?;
     match kind {
         "market"
@@ -130,7 +139,7 @@ fn endpoint(kind: &str, body: &Value) -> Result<(Url, String, String), String> {
             let headers = body.get("headers").map(model_headers).transpose()?;
             Ok((url, scope, headers.unwrap_or_default()))
         }
-        _ => Err("仅允许 npm 搜索或供应商模型列表请求".into()),
+        _ => Err("仅允许 npm 搜索、技能搜索或供应商模型列表请求".into()),
     }
 }
 
@@ -381,7 +390,10 @@ pub(super) fn get(cfg: &super::Config, kind: &str, body: &Value) -> Result<Value
     let proxy = route.proxy.as_deref();
     let reply = request(&url, proxy, headers, MAX_BODY)?;
     #[cfg(windows)]
-    let retry = reply.retry_npm_tls(kind, proxy).then(|| retry_market(&url, proxy)).flatten();
+    let retry = reply
+        .retry_npm_tls(kind, proxy)
+        .then(|| retry_market(&url, proxy))
+        .flatten();
     #[cfg(not(windows))]
     let retry = None;
     let (status, bytes) = match retry {
@@ -584,6 +596,14 @@ mod tests {
 
     #[test]
     fn restricts_endpoints_and_headers_before_io() {
+        let (skills, scope, headers) = endpoint("skills", &json!({"query":"react & tools"})).unwrap();
+        assert_eq!(skills.host_str(), Some("www.skills.sh"));
+        assert_eq!(skills.path(), "/api/search");
+        assert_eq!(skills.query_pairs().find(|(key, _)| key == "q").unwrap().1, "react & tools");
+        assert_eq!(scope, "app");
+        assert!(headers.is_empty());
+        assert!(endpoint("skills", &json!({"query":" \n"})).is_err());
+        assert!(endpoint("skills", &json!({"query":"x".repeat(201)})).is_err());
         let npm = "https://registry.npmjs.org/-/v1/search?text=pi";
         assert_eq!(
             endpoint("market", &json!({"url":npm})).unwrap().1,

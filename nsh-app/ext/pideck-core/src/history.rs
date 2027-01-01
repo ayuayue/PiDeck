@@ -148,8 +148,12 @@ pub(crate) struct UsageSample {
 
 impl UsageSample {
     pub fn prompt_tokens(&self) -> Option<u64> {
-        self.input.map(|input| input.saturating_add(self.cache_read.unwrap_or(0))
-            .saturating_add(self.cache_write.unwrap_or(0)))
+        self.input
+            .map(|input| {
+                input
+                    .saturating_add(self.cache_read.unwrap_or(0))
+                    .saturating_add(self.cache_write.unwrap_or(0))
+            })
             .or_else(|| self.total_tokens?.checked_sub(self.output?))
             .filter(|&n| n > 0)
     }
@@ -161,8 +165,12 @@ impl UsageSample {
     }
 
     pub fn context_tokens(&self) -> Option<u64> {
-        self.total_tokens.filter(|&n| n > 0)
-            .or_else(|| Some(self.prompt_tokens()?.saturating_add(self.output.unwrap_or(0))))
+        self.total_tokens.filter(|&n| n > 0).or_else(|| {
+            Some(
+                self.prompt_tokens()?
+                    .saturating_add(self.output.unwrap_or(0)),
+            )
+        })
     }
 }
 
@@ -193,11 +201,16 @@ pub(crate) fn extract_usage_sample(usage: &Value) -> Option<UsageSample> {
         cache.and_then(|c| c.get("read")),
     ]);
     // OpenAI 的嵌套 cached_tokens 已包含在输入中，pi / Anthropic 的独立字段则不包含。
-    let (input, cache_read) = match (cache_read, pick_u64(&[
-        usage["prompt_tokens_details"].get("cached_tokens"),
-        usage["input_tokens_details"].get("cached_tokens"),
-    ])) {
-        (None, Some(read)) if input.is_some_and(|n| n >= read) => (input.map(|n| n - read), Some(read)),
+    let (input, cache_read) = match (
+        cache_read,
+        pick_u64(&[
+            usage["prompt_tokens_details"].get("cached_tokens"),
+            usage["input_tokens_details"].get("cached_tokens"),
+        ]),
+    ) {
+        (None, Some(read)) if input.is_some_and(|n| n >= read) => {
+            (input.map(|n| n - read), Some(read))
+        }
         _ => (input, cache_read),
     };
     let cache_write = pick_u64(&[
@@ -269,31 +282,79 @@ struct SessionStats {
 impl SessionStats {
     /// ACP 归档把引擎侧累计的用量/性能快照随会话落盘，历史页优先采用这份快照。
     fn apply_persisted(&mut self, stats: &Value) {
-        if let Some(n) = stats.get("turns").and_then(Value::as_u64) { self.turns = n as usize; }
-        if let Some(n) = stats.get("modelCalls").and_then(Value::as_u64) { self.model_calls = n as usize; }
-        if let Some(n) = stats.get("inputTokens").and_then(Value::as_u64) { self.has_input = true; self.input_tokens = n; }
-        if let Some(n) = stats.get("outputTokens").and_then(Value::as_u64) { self.has_output = true; self.output_tokens = n; }
-        if let Some(n) = stats.get("cacheRead").and_then(Value::as_u64) { self.has_cache_read = true; self.cache_read = n; }
-        if let Some(n) = stats.get("cacheWrite").and_then(Value::as_u64) { self.has_cache_write = true; self.cache_write = n; }
-        if let Some(c) = stats.get("cost").and_then(Value::as_f64).filter(|c| c.is_finite() && *c >= 0.0) {
+        if let Some(n) = stats.get("turns").and_then(Value::as_u64) {
+            self.turns = n as usize;
+        }
+        if let Some(n) = stats.get("modelCalls").and_then(Value::as_u64) {
+            self.model_calls = n as usize;
+        }
+        if let Some(n) = stats.get("inputTokens").and_then(Value::as_u64) {
+            self.has_input = true;
+            self.input_tokens = n;
+        }
+        if let Some(n) = stats.get("outputTokens").and_then(Value::as_u64) {
+            self.has_output = true;
+            self.output_tokens = n;
+        }
+        if let Some(n) = stats.get("cacheRead").and_then(Value::as_u64) {
+            self.has_cache_read = true;
+            self.cache_read = n;
+        }
+        if let Some(n) = stats.get("cacheWrite").and_then(Value::as_u64) {
+            self.has_cache_write = true;
+            self.cache_write = n;
+        }
+        if let Some(c) = stats
+            .get("cost")
+            .and_then(Value::as_f64)
+            .filter(|c| c.is_finite() && *c >= 0.0)
+        {
             self.has_cost = true;
             self.cost = c;
         }
-        if let Some(n) = stats.get("requestTokens").and_then(Value::as_u64) { self.request_tokens = Some(n); }
-        if let Some(n) = stats.get("contextTokens").and_then(Value::as_u64) { self.context_tokens = Some(n); }
-        if let Some(n) = stats.get("contextMessageTokens").and_then(Value::as_u64) { self.context_message_tokens = n; }
-        if let Some(n) = stats.get("contextWindow").and_then(Value::as_u64).filter(|&n| n > 0) { self.context_window = Some(n); }
-        if let Some(p) = stats.get("contextPercent").and_then(Value::as_f64) { self.context_percent = Some(p); }
-        if let Some(p) = stats.get("cacheHitPercent").and_then(Value::as_f64) { self.cache_hit_latest = Some(p); }
-        if let Some(n) = stats.get("cacheHitSampleCount").and_then(Value::as_u64) { self.cache_hit_samples = n as usize; }
+        if let Some(n) = stats.get("requestTokens").and_then(Value::as_u64) {
+            self.request_tokens = Some(n);
+        }
+        if let Some(n) = stats.get("contextTokens").and_then(Value::as_u64) {
+            self.context_tokens = Some(n);
+        }
+        if let Some(n) = stats.get("contextMessageTokens").and_then(Value::as_u64) {
+            self.context_message_tokens = n;
+        }
+        if let Some(n) = stats
+            .get("contextWindow")
+            .and_then(Value::as_u64)
+            .filter(|&n| n > 0)
+        {
+            self.context_window = Some(n);
+        }
+        if let Some(p) = stats.get("contextPercent").and_then(Value::as_f64) {
+            self.context_percent = Some(p);
+        }
+        if let Some(p) = stats.get("cacheHitPercent").and_then(Value::as_f64) {
+            self.cache_hit_latest = Some(p);
+        }
+        if let Some(n) = stats.get("cacheHitSampleCount").and_then(Value::as_u64) {
+            self.cache_hit_samples = n as usize;
+        }
         if let Some(p) = stats.get("cacheHitAveragePercent").and_then(Value::as_f64) {
             self.cache_hit_sum = p * self.cache_hit_samples as f64;
         }
-        if let Some(ms) = stats.get("totalMs").and_then(Value::as_f64) { self.total_ms = Some(ms); }
-        if let Some(ms) = stats.get("ttftMs").and_then(Value::as_f64) { self.ttft_ms = Some(ms); }
-        if let Some(v) = stats.get("tps").and_then(Value::as_f64) { self.tps = Some(v); }
-        if let Some(v) = stats.get("endToEndTps").and_then(Value::as_f64) { self.end_to_end_tps = Some(v); }
-        if let Some(v) = stats.get("sessionTps").and_then(Value::as_f64) { self.session_tps = Some(v); }
+        if let Some(ms) = stats.get("totalMs").and_then(Value::as_f64) {
+            self.total_ms = Some(ms);
+        }
+        if let Some(ms) = stats.get("ttftMs").and_then(Value::as_f64) {
+            self.ttft_ms = Some(ms);
+        }
+        if let Some(v) = stats.get("tps").and_then(Value::as_f64) {
+            self.tps = Some(v);
+        }
+        if let Some(v) = stats.get("endToEndTps").and_then(Value::as_f64) {
+            self.end_to_end_tps = Some(v);
+        }
+        if let Some(v) = stats.get("sessionTps").and_then(Value::as_f64) {
+            self.session_tps = Some(v);
+        }
     }
 
     fn record_call(&mut self, message: &Value) {
@@ -345,13 +406,14 @@ impl SessionStats {
         let cache_write = self.has_cache_write.then_some(self.cache_write);
         let cache_total = (self.has_cache_read || self.has_cache_write)
             .then_some(self.cache_read.saturating_add(self.cache_write));
-        let total_tokens = (self.has_input || self.has_output || self.has_cache_read || self.has_cache_write)
-            .then_some(
-                self.input_tokens
-                    .saturating_add(self.output_tokens)
-                    .saturating_add(self.cache_read)
-                    .saturating_add(self.cache_write),
-            );
+        let total_tokens =
+            (self.has_input || self.has_output || self.has_cache_read || self.has_cache_write)
+                .then_some(
+                    self.input_tokens
+                        .saturating_add(self.output_tokens)
+                        .saturating_add(self.cache_read)
+                        .saturating_add(self.cache_write),
+                );
         let cache_hit_avg = if self.cache_hit_samples > 0 {
             Some((self.cache_hit_sum / (self.cache_hit_samples as f64)).clamp(0.0, 100.0))
         } else {
@@ -386,21 +448,30 @@ impl SessionStats {
 }
 
 fn text_parts(content: &Value, markers: bool) -> impl Iterator<Item = &str> {
-    content.as_str().into_iter().chain(content.as_array().into_iter().flatten().filter_map(move |block| {
-        match block["type"].as_str() {
-            Some("text") => block["text"].as_str(),
-            Some("image") if markers => Some("[图片]"),
-            _ => None,
-        }
-    }))
+    content
+        .as_str()
+        .into_iter()
+        .chain(
+            content
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(move |block| match block["type"].as_str() {
+                    Some("text") => block["text"].as_str(),
+                    Some("image") if markers => Some("[图片]"),
+                    _ => None,
+                }),
+        )
 }
 
 fn tool_preview(content: &Value) -> String {
-    let mut chars = text_parts(content, true).enumerate().flat_map(|(i, text)| {
-        (i > 0).then_some('\n').into_iter().chain(text.chars())
-    });
+    let mut chars = text_parts(content, true)
+        .enumerate()
+        .flat_map(|(i, text)| (i > 0).then_some('\n').into_iter().chain(text.chars()));
     let mut out: String = chars.by_ref().take(TOOL_PREVIEW_CHARS).collect();
-    if chars.next().is_some() { out.push('…'); }
+    if chars.next().is_some() {
+        out.push('…');
+    }
     out
 }
 
@@ -415,7 +486,9 @@ fn truncate_chars(text: &str, max: usize) -> String {
 
 fn normalize_args(value: Option<&Value>) -> Value {
     match value {
-        Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({ "raw": raw })),
+        Some(Value::String(raw)) => {
+            serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({ "raw": raw }))
+        }
         Some(other) if !other.is_null() => other.clone(),
         _ => json!({}),
     }
@@ -439,7 +512,10 @@ fn normalize_assistant_blocks(message: &Value) -> Vec<Value> {
                         }
                     }
                     Some("thinking") => {
-                        let text = item.get("thinking").and_then(Value::as_str).unwrap_or_default();
+                        let text = item
+                            .get("thinking")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
                         if !text.is_empty() {
                             blocks.push(json!({ "type": "thinking", "text": text }));
                         }
@@ -477,11 +553,19 @@ impl BranchEntry {
             metadata_tokens = estimate_metadata_tokens(message);
             content_tokens = estimate_content_tokens(&message["content"]);
             if message["role"] == "toolResult" {
-                if !keep_images { message["content"] = Value::String(tool_preview(&message["content"])); }
-                if let Some(details) = message.get_mut("details") { *details = Value::Null; }
+                if !keep_images {
+                    message["content"] = Value::String(tool_preview(&message["content"]));
+                }
+                if let Some(details) = message.get_mut("details") {
+                    *details = Value::Null;
+                }
             }
         }
-        Self { value, metadata_tokens, content_tokens }
+        Self {
+            value,
+            metadata_tokens,
+            content_tokens,
+        }
     }
 }
 
@@ -513,7 +597,12 @@ struct History {
 }
 
 impl History {
-    fn page(&self, max_items: Option<usize>, before: Option<usize>, turn_limit: Option<usize>) -> Value {
+    fn page(
+        &self,
+        max_items: Option<usize>,
+        before: Option<usize>,
+        turn_limit: Option<usize>,
+    ) -> Value {
         let total = self.items.len();
         let end = before.unwrap_or(total).min(total);
         let mut start = end.saturating_sub(max_items.unwrap_or(MAX_ITEMS).clamp(1, 1000));
@@ -521,14 +610,27 @@ impl History {
             // 尽量在预算内从用户发言开始。仅当最近一轮本身超出预算时放宽到硬上限。
             let floor = end.saturating_sub(1000);
             let mut first = None;
-            for i in (floor..end).rev().filter(|&i| self.items[i]["kind"] == "user").take(turns.clamp(1, 1000)) {
-                if i < start && first.is_some() { break; }
+            for i in (floor..end)
+                .rev()
+                .filter(|&i| self.items[i]["kind"] == "user")
+                .take(turns.clamp(1, 1000))
+            {
+                if i < start && first.is_some() {
+                    break;
+                }
                 first = Some(i);
-                if i <= start { break; }
+                if i <= start {
+                    break;
+                }
             }
             start = first.unwrap_or(floor);
-            if start > 0 && floor == 0 && end <= max_items.unwrap_or(MAX_ITEMS)
-                && !self.items[..start].iter().any(|item| item["kind"] == "user") {
+            if start > 0
+                && floor == 0
+                && end <= max_items.unwrap_or(MAX_ITEMS)
+                && !self.items[..start]
+                    .iter()
+                    .any(|item| item["kind"] == "user")
+            {
                 start = 0;
             }
         }
@@ -537,23 +639,34 @@ impl History {
             "items": &self.items[start..end], "start": start, "hasMore": start > 0,
             "stats": self.stats.to_json(),
         });
-        if before.is_none() && let Some(todos) = &self.todos {
+        if before.is_none()
+            && let Some(todos) = &self.todos
+        {
             page["todos"] = json!(todos);
         }
-        if before.is_none() && let Some(acp_state) = &self.acp_state {
+        if before.is_none()
+            && let Some(acp_state) = &self.acp_state
+        {
             page["acpState"] = acp_state.clone();
         }
         if turn_limit.is_some() && before.is_none() {
             let mut turns = Vec::new();
             for (offset, item) in self.items[..start].iter().enumerate() {
-                if item["kind"] != "user" { continue; }
+                if item["kind"] != "user" {
+                    continue;
+                }
                 let text = item["text"].as_str().unwrap_or_default().trim();
                 let preview = if text.is_empty() {
                     match item["imageCount"].as_u64().unwrap_or_default() {
-                        0 => "空消息".to_owned(), 1 => "[图片]".to_owned(), n => format!("[图片 ×{n}]"),
+                        0 => "空消息".to_owned(),
+                        1 => "[图片]".to_owned(),
+                        n => format!("[图片 ×{n}]"),
                     }
                 } else {
-                    truncate_chars(text, 64).split_whitespace().collect::<Vec<_>>().join(" ")
+                    truncate_chars(text, 64)
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 };
                 turns.push(json!({ "offset": offset, "id": item["id"], "preview": preview, "timestamp": item["timestamp"] }));
             }
@@ -573,8 +686,15 @@ struct HistoryKey {
 
 fn history_key(path: &str, archive: bool) -> Option<HistoryKey> {
     let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() { return None; }
-    Some(HistoryKey { path: path.to_owned(), archive, size: meta.len(), modified: meta.modified().ok()? })
+    if !meta.is_file() {
+        return None;
+    }
+    Some(HistoryKey {
+        path: path.to_owned(),
+        archive,
+        size: meta.len(),
+        modified: meta.modified().ok()?,
+    })
 }
 
 // 大文件和单页会话也只需保留一份统计，恢复引擎时不用再构造完整时间线。
@@ -592,14 +712,28 @@ struct TimelineCache {
     recent: Mutex<Vec<CachedHistory>>,
 }
 
-fn render_timeline_page(history: &History, path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> (Value, Option<ArchiveOrigin>) {
+fn render_timeline_page(
+    history: &History,
+    path: &str,
+    archive: bool,
+    limit: Option<usize>,
+    before: Option<usize>,
+    turns: Option<usize>,
+) -> (Value, Option<ArchiveOrigin>) {
     let origin = history.origin.clone();
     let mut page = history.page(limit, before, turns);
-    if before.is_none() && let Some(model) = &history.branch_model {
+    if before.is_none()
+        && let Some(model) = &history.branch_model
+    {
         page["branchModel"] = model.clone();
     }
     if !archive && let Ok(meta) = std::fs::metadata(path) {
-        let k = HistoryKey { path: path.to_owned(), archive, size: meta.len(), modified: meta.modified().unwrap_or(std::time::UNIX_EPOCH) };
+        let k = HistoryKey {
+            path: path.to_owned(),
+            archive,
+            size: meta.len(),
+            modified: meta.modified().unwrap_or(std::time::UNIX_EPOCH),
+        };
         if let Ok(mut last) = LAST_STATS.lock() {
             *last = Some((k, history.stats.clone()));
         }
@@ -617,7 +751,14 @@ impl TimelineCache {
         (bytes.len() as u64 == take).then(|| self.hasher.hash_one(&bytes))
     }
 
-    fn page(&self, path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<(Value, Option<ArchiveOrigin>), String> {
+    fn page(
+        &self,
+        path: &str,
+        archive: bool,
+        limit: Option<usize>,
+        before: Option<usize>,
+        turns: Option<usize>,
+    ) -> Result<(Value, Option<ArchiveOrigin>), String> {
         const SNAPSHOT_LIMIT: u64 = 8 * 1024 * 1024;
         const TAIL_HASH_BYTES: u64 = 64 * 1024;
         const CACHE_BUDGET: u64 = 64 * 1024 * 1024;
@@ -625,62 +766,114 @@ impl TimelineCache {
         if let Some(key) = &key {
             // 翻页只在文件元数据未变时复用缓存；在所有已缓存会话里查，不限于最近打开的会话。
             if before.is_some() {
-                let cached = self.recent.lock().ok().and_then(|recent| recent.iter()
-                    .find(|entry| &entry.key == key).map(|entry| Arc::clone(&entry.history)));
-                if let Some(history) = cached { return Ok((history.page(limit, before, turns), history.origin.clone())); }
+                let cached = self.recent.lock().ok().and_then(|recent| {
+                    recent
+                        .iter()
+                        .find(|entry| &entry.key == key)
+                        .map(|entry| Arc::clone(&entry.history))
+                });
+                if let Some(history) = cached {
+                    return Ok((history.page(limit, before, turns), history.origin.clone()));
+                }
             }
             // 尾页只读尾部 64 KiB 做校验和（小文件即全文），大文件无需每次读整份 8 MiB 或重新全量解析。
             let digest = self.tail_digest(path, key.size, TAIL_HASH_BYTES);
-            let cached = digest.and_then(|d| self.recent.lock().ok().and_then(|recent| recent.iter()
-                .find(|entry| entry.key.path == key.path && entry.key.archive == archive
-                    && entry.key.size == key.size && entry.digest == Some(d))
-                .map(|entry| Arc::clone(&entry.history))));
+            let cached = digest.and_then(|d| {
+                self.recent.lock().ok().and_then(|recent| {
+                    recent
+                        .iter()
+                        .find(|entry| {
+                            entry.key.path == key.path
+                                && entry.key.archive == archive
+                                && entry.key.size == key.size
+                                && entry.digest == Some(d)
+                        })
+                        .map(|entry| Arc::clone(&entry.history))
+                })
+            });
             if let Some(history) = cached {
                 if let Ok(mut recent) = self.recent.lock() {
-                    if let Some(pos) = recent.iter().position(|e| Arc::ptr_eq(&e.history, &history)) {
+                    if let Some(pos) = recent
+                        .iter()
+                        .position(|e| Arc::ptr_eq(&e.history, &history))
+                    {
                         let mut entry = recent.remove(pos);
-                        if let Some(fresh) = history_key(path, archive) { entry.key = fresh; }
+                        if let Some(fresh) = history_key(path, archive) {
+                            entry.key = fresh;
+                        }
                         recent.push(entry);
                     }
                 }
-                return Ok(render_timeline_page(&history, path, archive, limit, before, turns));
+                return Ok(render_timeline_page(
+                    &history, path, archive, limit, before, turns,
+                ));
             }
         }
 
         // 切回且缓存未命中：小文件用有界快照解析，大文件走全量解析但同样写入摘要缓存。
-        let snapshot = key.as_ref().filter(|k| k.size <= SNAPSHOT_LIMIT).and_then(|k| {
-            let mut bytes = Vec::with_capacity(k.size as usize + 1);
-            std::fs::File::open(path).ok()?.take(k.size + 1).read_to_end(&mut bytes).ok()?;
-            (bytes.len() as u64 == k.size).then_some(bytes)
-        });
+        let snapshot = key
+            .as_ref()
+            .filter(|k| k.size <= SNAPSHOT_LIMIT)
+            .and_then(|k| {
+                let mut bytes = Vec::with_capacity(k.size as usize + 1);
+                std::fs::File::open(path)
+                    .ok()?
+                    .take(k.size + 1)
+                    .read_to_end(&mut bytes)
+                    .ok()?;
+                (bytes.len() as u64 == k.size).then_some(bytes)
+            });
         let history = match (snapshot, archive) {
             (Some(bytes), true) => Arc::new(parse_acp(&bytes)?),
-            (Some(bytes), false) => Arc::new(project_branch(parse_branch(bytes.as_slice(), None)?, true)),
+            (Some(bytes), false) => {
+                Arc::new(project_branch(parse_branch(bytes.as_slice(), None)?, true))
+            }
             (None, true) => Arc::new(project_acp(path)?),
             (None, false) => Arc::new(project_session(path, true)?),
         };
         let (page, origin) = render_timeline_page(&history, path, archive, limit, before, turns);
         let key = key.filter(|k| history_key(path, archive).as_ref() == Some(k));
-        let digest = key.as_ref().and_then(|k| self.tail_digest(path, k.size, TAIL_HASH_BYTES));
+        let digest = key
+            .as_ref()
+            .and_then(|k| self.tail_digest(path, k.size, TAIL_HASH_BYTES));
         if let Ok(mut recent) = self.recent.lock() {
             // 最多保留两个会话，按源文件大小限制总预算。
             recent.retain(|entry| entry.digest.is_some() && entry.key.path != path);
             if let Some(key) = key.filter(|k| digest.is_some() && k.size <= CACHE_BUDGET) {
-                while recent.len() >= 2 || recent.iter().map(|entry| entry.key.size).sum::<u64>() + key.size > CACHE_BUDGET {
+                while recent.len() >= 2
+                    || recent.iter().map(|entry| entry.key.size).sum::<u64>() + key.size
+                        > CACHE_BUDGET
+                {
                     recent.remove(0);
                 }
-                recent.push(CachedHistory { key, digest, history });
+                recent.push(CachedHistory {
+                    key,
+                    digest,
+                    history,
+                });
             }
         }
         Ok((page, origin))
     }
 }
 
-pub fn read_timeline(path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<Value, String> {
+pub fn read_timeline(
+    path: &str,
+    archive: bool,
+    limit: Option<usize>,
+    before: Option<usize>,
+    turns: Option<usize>,
+) -> Result<Value, String> {
     Ok(read_timeline_with_origin(path, archive, limit, before, turns)?.0)
 }
 
-pub(crate) fn read_timeline_with_origin(path: &str, archive: bool, limit: Option<usize>, before: Option<usize>, turns: Option<usize>) -> Result<(Value, Option<ArchiveOrigin>), String> {
+pub(crate) fn read_timeline_with_origin(
+    path: &str,
+    archive: bool,
+    limit: Option<usize>,
+    before: Option<usize>,
+    turns: Option<usize>,
+) -> Result<(Value, Option<ArchiveOrigin>), String> {
     static CACHE: LazyLock<TimelineCache> = LazyLock::new(TimelineCache::default);
     CACHE.page(path, archive, limit, before, turns)
 }
@@ -694,15 +887,19 @@ pub enum ImageTarget<'a> {
 impl ImageTarget<'_> {
     fn matches(self, entry: &Value) -> bool {
         let msg = &entry["message"];
-        entry["type"] == "message" && match self {
-            Self::User(id) => msg["role"] == "user" && entry["id"] == id,
-            Self::Tool(id) => msg["role"] == "toolResult" && msg["toolCallId"] == id,
-        }
+        entry["type"] == "message"
+            && match self {
+                Self::User(id) => msg["role"] == "user" && entry["id"] == id,
+                Self::Tool(id) => msg["role"] == "toolResult" && msg["toolCallId"] == id,
+            }
     }
 }
 
 // 普通分页只留图片块类型；显式点开才为指定消息保留数据。两条路径共用分支和编辑投影。
-fn read_branch(file_path: &str, image_target: Option<ImageTarget<'_>>) -> Result<SessionBranch, String> {
+fn read_branch(
+    file_path: &str,
+    image_target: Option<ImageTarget<'_>>,
+) -> Result<SessionBranch, String> {
     let path = Path::new(file_path);
     if file_path.trim().is_empty() || !path.is_file() {
         return Err(format!("会话文件不存在：{file_path}"));
@@ -711,7 +908,10 @@ fn read_branch(file_path: &str, image_target: Option<ImageTarget<'_>>) -> Result
     parse_branch(BufReader::new(file), image_target)
 }
 
-fn parse_branch(mut reader: impl BufRead, image_target: Option<ImageTarget<'_>>) -> Result<SessionBranch, String> {
+fn parse_branch(
+    mut reader: impl BufRead,
+    image_target: Option<ImageTarget<'_>>,
+) -> Result<SessionBranch, String> {
     let mut session_id = String::new();
     let mut cwd = String::new();
     let mut entries = HashMap::<String, BranchEntry>::new();
@@ -720,12 +920,23 @@ fn parse_branch(mut reader: impl BufRead, image_target: Option<ImageTarget<'_>>)
     const LINE_LIMIT: u64 = 64 * 1024 * 1024;
     loop {
         line.clear();
-        let size = reader.by_ref().take(LINE_LIMIT + 1).read_until(b'\n', &mut line)
+        let size = reader
+            .by_ref()
+            .take(LINE_LIMIT + 1)
+            .read_until(b'\n', &mut line)
             .map_err(|e| format!("读取会话文件失败：{e}"))?;
-        if size == 0 { break; }
-        if size as u64 > LINE_LIMIT { return Err("会话单行超过 64 MiB，无法安全读取".into()); }
-        let Ok(mut value) = serde_json::from_slice::<Value>(&line) else { continue };
-        let Some(id) = value["id"].as_str().map(str::to_owned) else { continue };
+        if size == 0 {
+            break;
+        }
+        if size as u64 > LINE_LIMIT {
+            return Err("会话单行超过 64 MiB，无法安全读取".into());
+        }
+        let Ok(mut value) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        let Some(id) = value["id"].as_str().map(str::to_owned) else {
+            continue;
+        };
         if value["type"] == "session" {
             session_id = id;
             cwd = value["cwd"].as_str().unwrap_or_default().to_owned();
@@ -734,7 +945,9 @@ fn parse_branch(mut reader: impl BufRead, image_target: Option<ImageTarget<'_>>)
         let edit = value["type"] == "context_edit";
         let keep_images = image_target.is_some_and(|target| {
             if edit {
-                value["targetId"].as_str().and_then(|id| entries.get(id))
+                value["targetId"]
+                    .as_str()
+                    .and_then(|id| entries.get(id))
                     .is_some_and(|record| target.matches(&record.value))
             } else {
                 target.matches(&value)
@@ -742,7 +955,11 @@ fn parse_branch(mut reader: impl BufRead, image_target: Option<ImageTarget<'_>>)
         });
         if !keep_images {
             let field = if edit { "replacement" } else { "message" };
-            if let Some(blocks) = value.get_mut(field).and_then(|v| v.get_mut("content")).and_then(Value::as_array_mut) {
+            if let Some(blocks) = value
+                .get_mut(field)
+                .and_then(|v| v.get_mut("content"))
+                .and_then(Value::as_array_mut)
+            {
                 for block in blocks.iter_mut().filter(|b| b["type"] == "image") {
                     *block = json!({"type":"image"});
                 }
@@ -772,16 +989,26 @@ fn parse_branch(mut reader: impl BufRead, image_target: Option<ImageTarget<'_>>)
             if let Some((id, provider)) = source
                 && let Some(id) = id.as_str().filter(|s| !s.trim().is_empty())
             {
-                branch_model = Some(json!({"id": id, "provider": provider.as_str().unwrap_or_default()}));
+                branch_model =
+                    Some(json!({"id": id, "provider": provider.as_str().unwrap_or_default()}));
             }
         }
         match entry["type"].as_str() {
             Some("context_edit") => {
-                let Some(target) = entry["targetId"].as_str().map(str::to_owned) else { continue };
+                let Some(target) = entry["targetId"].as_str().map(str::to_owned) else {
+                    continue;
+                };
                 match entry.get_mut("replacement") {
-                    Some(Value::Null) => { edits.entry(target).or_insert(None); }
-                    Some(replacement) if replacement["content"].is_array() || replacement["content"].is_string() => {
-                        edits.entry(target).or_insert_with(|| Some(replacement["content"].take()));
+                    Some(Value::Null) => {
+                        edits.entry(target).or_insert(None);
+                    }
+                    Some(replacement)
+                        if replacement["content"].is_array()
+                            || replacement["content"].is_string() =>
+                    {
+                        edits
+                            .entry(target)
+                            .or_insert_with(|| Some(replacement["content"].take()));
                     }
                     _ => {}
                 }
@@ -789,17 +1016,25 @@ fn parse_branch(mut reader: impl BufRead, image_target: Option<ImageTarget<'_>>)
             Some("message") => {
                 if let Some(edit) = edits.remove(entry["id"].as_str().unwrap_or_default()) {
                     let Some(content) = edit else { continue };
-                    if !entry["message"].is_object() { continue; }
+                    if !entry["message"].is_object() {
+                        continue;
+                    }
                     record.content_tokens = estimate_content_tokens(&content);
                     entry["message"]["content"] = if entry["message"]["role"] == "toolResult"
                         && !image_target.is_some_and(|target| target.matches(entry))
                     {
                         Value::String(tool_preview(&content))
-                    } else { content };
+                    } else {
+                        content
+                    };
                 }
                 messages.push(record);
             }
-            Some("custom") if todo_state.is_none() && (entry["customType"] == crate::todo::KEY || entry["customType"] == "pi-deck-todo") => {
+            Some("custom")
+                if todo_state.is_none()
+                    && (entry["customType"] == crate::todo::KEY
+                        || entry["customType"] == "pi-deck-todo") =>
+            {
                 // 叶子向上只认最后一次写入；清空或坏快照都不能复活旧计划。
                 todo_state = Some(if entry["customType"] == crate::todo::KEY {
                     crate::todo::rows(&entry["data"]["items"])
@@ -813,26 +1048,49 @@ fn parse_branch(mut reader: impl BufRead, image_target: Option<ImageTarget<'_>>)
     }
     messages.reverse();
     let todos = todo_state.flatten();
-    Ok(SessionBranch { session_id, cwd, messages, todos, branch_model })
+    Ok(SessionBranch {
+        session_id,
+        cwd,
+        messages,
+        todos,
+        branch_model,
+    })
 }
 
 pub(crate) fn branch_provider(file: &str) -> Option<String> {
-    read_branch(file, None).ok()?.branch_model?["provider"].as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+    read_branch(file, None).ok()?.branch_model?["provider"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 fn image_blocks(content: &Value) -> impl Iterator<Item = &Value> {
-    content.as_array().into_iter().flatten().filter(|block| block["type"] == "image")
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| block["type"] == "image")
 }
 
 pub fn read_message_images(file_path: &str, target: ImageTarget<'_>) -> Result<Vec<Value>, String> {
     let (ImageTarget::User(id) | ImageTarget::Tool(id)) = target;
-    if id.trim().is_empty() { return Err("缺少图片所在消息或工具调用的标识".into()); }
+    if id.trim().is_empty() {
+        return Err("缺少图片所在消息或工具调用的标识".into());
+    }
     let branch = read_branch(file_path, Some(target))?;
-    let mut matches = branch.messages.iter().map(|record| &record.value).filter(|entry| target.matches(entry));
+    let mut matches = branch
+        .messages
+        .iter()
+        .map(|record| &record.value)
+        .filter(|entry| target.matches(entry));
     let entry = matches.next().ok_or("当前分支未找到该消息")?;
-    if matches.next().is_some() { return Err("图片所在消息标识重复".into()); }
+    if matches.next().is_some() {
+        return Err("图片所在消息标识重复".into());
+    }
     let images = crate::chat::checked_images(image_blocks(&entry["message"]["content"]))?;
-    if images.is_empty() { return Err("消息中没有可读取的图片".into()); }
+    if images.is_empty() {
+        return Err("消息中没有可读取的图片".into());
+    }
     Ok(images)
 }
 
@@ -855,7 +1113,9 @@ pub(crate) fn read_session_stats(file_path: &str) -> Option<Value> {
     {
         return Some(stats.to_json());
     }
-    project_session(file_path, false).ok().map(|h| h.stats.to_json())
+    project_session(file_path, false)
+        .ok()
+        .map(|h| h.stats.to_json())
 }
 
 fn project_session(file_path: &str, with_items: bool) -> Result<History, String> {
@@ -863,16 +1123,32 @@ fn project_session(file_path: &str, with_items: bool) -> Result<History, String>
 }
 
 fn project_branch(branch: SessionBranch, with_items: bool) -> History {
-    let SessionBranch { session_id, cwd, messages, todos, branch_model } = branch;
+    let SessionBranch {
+        session_id,
+        cwd,
+        messages,
+        todos,
+        branch_model,
+    } = branch;
     let mut items: Vec<Value> = Vec::new();
     let mut assistant_tool_index: Vec<(String, usize)> = Vec::new();
     let mut stats = SessionStats::default();
 
-    for BranchEntry { value, metadata_tokens, content_tokens } in messages {
+    for BranchEntry {
+        value,
+        metadata_tokens,
+        content_tokens,
+    } in messages
+    {
         match value.get("type").and_then(Value::as_str) {
             Some("message") => {
-                let Some(message) = value.get("message") else { continue };
-                let role = message.get("role").and_then(Value::as_str).unwrap_or_default();
+                let Some(message) = value.get("message") else {
+                    continue;
+                };
+                let role = message
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 let timestamp = value.get("timestamp").cloned().unwrap_or(Value::Null);
                 stats.context_message_tokens = stats
                     .context_message_tokens
@@ -886,7 +1162,9 @@ fn project_branch(branch: SessionBranch, with_items: bool) -> History {
                             continue;
                         }
                         stats.turns += 1;
-                        if !with_items { continue; }
+                        if !with_items {
+                            continue;
+                        }
                         items.push(json!({
                             "kind": "user",
                             "id": value["id"],
@@ -897,7 +1175,9 @@ fn project_branch(branch: SessionBranch, with_items: bool) -> History {
                     }
                     "assistant" => {
                         stats.record_call(message);
-                        if !with_items { continue; }
+                        if !with_items {
+                            continue;
+                        }
                         let blocks = normalize_assistant_blocks(message);
                         let index = items.len();
                         for block in &blocks {
@@ -920,14 +1200,28 @@ fn project_branch(branch: SessionBranch, with_items: bool) -> History {
                         }));
                     }
                     "toolResult" if with_items => {
-                        let tool_call_id = message.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
+                        let tool_call_id = message
+                            .get("toolCallId")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
                         let preview = &message["content"];
-                        let is_error = message.get("isError").and_then(Value::as_bool).unwrap_or(false);
-                        if let Some((_, index)) = assistant_tool_index.iter().rev().find(|(id, _)| id == tool_call_id) {
-                            if let Some(blocks) = items[*index].get_mut("blocks").and_then(Value::as_array_mut) {
+                        let is_error = message
+                            .get("isError")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        if let Some((_, index)) = assistant_tool_index
+                            .iter()
+                            .rev()
+                            .find(|(id, _)| id == tool_call_id)
+                        {
+                            if let Some(blocks) = items[*index]
+                                .get_mut("blocks")
+                                .and_then(Value::as_array_mut)
+                            {
                                 for block in blocks.iter_mut() {
                                     if block.get("type").and_then(Value::as_str) == Some("tool")
-                                        && block.get("id").and_then(Value::as_str) == Some(tool_call_id)
+                                        && block.get("id").and_then(Value::as_str)
+                                            == Some(tool_call_id)
                                     {
                                         block["done"] = json!(true);
                                         block["isError"] = json!(is_error);
@@ -943,7 +1237,9 @@ fn project_branch(branch: SessionBranch, with_items: bool) -> History {
             Some("compaction") => {
                 let summary_text = value.get("summary").and_then(Value::as_str);
                 stats.on_compaction(summary_text);
-                if !with_items { continue; }
+                if !with_items {
+                    continue;
+                }
                 items.push(json!({
                     "kind": "notice",
                     "id": value["id"],
@@ -959,7 +1255,9 @@ fn project_branch(branch: SessionBranch, with_items: bool) -> History {
     for item in &mut items {
         if let Some(blocks) = item.get_mut("blocks").and_then(Value::as_array_mut) {
             for block in blocks.iter_mut() {
-                if block.get("type").and_then(Value::as_str) == Some("tool") && block.get("done").is_none() {
+                if block.get("type").and_then(Value::as_str) == Some("tool")
+                    && block.get("done").is_none()
+                {
                     block["done"] = json!(true);
                     block["isError"] = json!(false);
                 }
@@ -967,20 +1265,38 @@ fn project_branch(branch: SessionBranch, with_items: bool) -> History {
         }
     }
 
-    History { session_id, cwd, items, stats, todos, branch_model, acp_state: None, origin: None }
+    History {
+        session_id,
+        cwd,
+        items,
+        stats,
+        todos,
+        branch_model,
+        acp_state: None,
+        origin: None,
+    }
 }
 
 /// 读取旧 PiDeck 写下的 ACP 归档会话（`%APPDATA%/PiDeck/acp-sessions/<sha1>.json`）。
 /// 归档消息是扁平结构：assistant 带 `thinking`/`text`，工具调用单独占一条 `role: "tool"`，
 /// 这里把它折成与 pi JSONL 相同的 Timeline `items` 形状，供第一版只读浏览。
 pub fn read_acp_message_images(archive_path: &str, message_id: &str) -> Result<Vec<Value>, String> {
-    let raw = std::fs::read_to_string(archive_path).map_err(|e| format!("读取会话归档失败：{e}"))?;
-    let payload: Value = serde_json::from_str(&raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
+    let raw =
+        std::fs::read_to_string(archive_path).map_err(|e| format!("读取会话归档失败：{e}"))?;
+    let payload: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
     let messages = payload["messages"].as_array().ok_or("会话归档缺少消息")?;
-    let message = messages.iter().enumerate().find_map(|(idx, message)| {
-        let id = message["id"].as_str().map(str::to_owned).unwrap_or_else(|| format!("acp-{idx}"));
-        (id == message_id && message["role"] == "user").then_some(message)
-    }).ok_or("当前会话未找到该用户消息")?;
+    let message = messages
+        .iter()
+        .enumerate()
+        .find_map(|(idx, message)| {
+            let id = message["id"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("acp-{idx}"));
+            (id == message_id && message["role"] == "user").then_some(message)
+        })
+        .ok_or("当前会话未找到该用户消息")?;
     crate::chat::checked_images(message["images"].as_array().into_iter().flatten())
 }
 
@@ -1002,14 +1318,26 @@ fn project_acp(archive_path: &str) -> Result<History, String> {
 }
 
 fn parse_acp(raw: &[u8]) -> Result<History, String> {
-    let payload: Value = serde_json::from_slice(raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
-    let messages = payload.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let session_id = payload.get("acpSessionId").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let payload: Value =
+        serde_json::from_slice(raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
+    let messages = payload
+        .get("messages")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let session_id = payload
+        .get("acpSessionId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
 
     let mut items: Vec<Value> = Vec::new();
     let mut stats = SessionStats::default();
     for (idx, message) in messages.iter().enumerate() {
-        let role = message.get("role").and_then(Value::as_str).unwrap_or_default();
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let id = message
             .get("id")
             .and_then(Value::as_str)
@@ -1021,8 +1349,17 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
             .saturating_add(estimate_message_tokens(message));
         match role {
             "user" => {
-                let text = message.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-                let image_count = message.get("images").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+                let text = message
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let image_count = message
+                    .get("images")
+                    .and_then(Value::as_array)
+                    .map(|a| a.len())
+                    .unwrap_or(0);
                 if text.is_empty() && image_count == 0 {
                     continue;
                 }
@@ -1032,11 +1369,17 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
             "assistant" => {
                 stats.record_call(message);
                 let mut blocks: Vec<Value> = Vec::new();
-                let thinking = message.get("thinking").and_then(Value::as_str).unwrap_or_default();
+                let thinking = message
+                    .get("thinking")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if !thinking.trim().is_empty() {
                     blocks.push(json!({ "type": "thinking", "text": thinking }));
                 }
-                let text = message.get("text").and_then(Value::as_str).unwrap_or_default();
+                let text = message
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if !text.trim().is_empty() {
                     blocks.push(json!({ "type": "text", "text": text }));
                 }
@@ -1055,23 +1398,35 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
                     .unwrap_or_default();
                 let args = normalize_args(meta.get("args"));
                 // 旧版将 CodeBuddy 的角色名（如 Explore、@成员）存成了工具名。
-                let name = if args["subagent_type"].is_string() && (args["prompt"].is_string() || args["description"].is_string())
-                    && (raw_name.starts_with('@') || args["subagent_type"] == raw_name) {
+                let name = if args["subagent_type"].is_string()
+                    && (args["prompt"].is_string() || args["description"].is_string())
+                    && (raw_name.starts_with('@') || args["subagent_type"] == raw_name)
+                {
                     "Agent".to_owned()
-                } else if raw_name.starts_with("Update TODOs") && (args["todos"].is_array() || args["newTodos"].is_array()) {
+                } else if raw_name.starts_with("Update TODOs")
+                    && (args["todos"].is_array() || args["newTodos"].is_array())
+                {
                     "TodoWrite".to_owned()
                 } else if matches!(kind, "search" | "read" | "edit" | "execute") {
                     kind.to_owned()
                 } else if raw_name.is_empty() {
                     "tool".to_owned()
                 } else {
-                    raw_name.split_whitespace().next().unwrap_or("tool").to_owned()
+                    raw_name
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("tool")
+                        .to_owned()
                 };
                 let result_text = meta
                     .get("fullText")
                     .and_then(Value::as_str)
                     .filter(|t| !t.trim().is_empty())
-                    .or_else(|| meta.get("result").and_then(|r| r.get("text")).and_then(Value::as_str))
+                    .or_else(|| {
+                        meta.get("result")
+                            .and_then(|r| r.get("text"))
+                            .and_then(Value::as_str)
+                    })
                     .or_else(|| meta.get("detailText").and_then(Value::as_str))
                     .unwrap_or_default();
                 let block = json!({
@@ -1099,7 +1454,12 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
                 }
             }
             "system" | "error" => {
-                let text = message.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+                let text = message
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
                 if text.is_empty() {
                     continue;
                 }
@@ -1123,13 +1483,25 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
     if let Some(model) = payload.get("model").filter(|v| v.is_object()) {
         acp_meta.insert("model".to_owned(), model.clone());
     }
-    if let Some(level) = payload.get("thinkingLevel").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+    if let Some(level) = payload
+        .get("thinkingLevel")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
         acp_meta.insert("thinkingLevel".to_owned(), json!(level));
     }
-    if let Some(opts) = payload.get("configOptions").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+    if let Some(opts) = payload
+        .get("configOptions")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+    {
         acp_meta.insert("configOptions".to_owned(), Value::Array(opts.clone()));
     }
-    if let Some(models) = payload.get("models").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+    if let Some(models) = payload
+        .get("models")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+    {
         acp_meta.insert("models".to_owned(), Value::Array(models.clone()));
     }
     let acp_state = if acp_meta.is_empty() {
@@ -1138,11 +1510,28 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
         Some(Value::Object(acp_meta))
     };
 
-    let field = |key: &str| payload.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+    let field = |key: &str| {
+        payload
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
     let origin = Some(ArchiveOrigin {
-        project_id: field("projectId"), session_id: field("pideckSessionId"), cwd: field("cwd"),
+        project_id: field("projectId"),
+        session_id: field("pideckSessionId"),
+        cwd: field("cwd"),
     });
-    Ok(History { session_id, cwd: String::new(), items, stats, todos: None, branch_model: None, acp_state, origin })
+    Ok(History {
+        session_id,
+        cwd: String::new(),
+        items,
+        stats,
+        todos: None,
+        branch_model: None,
+        acp_state,
+        origin,
+    })
 }
 
 #[cfg(test)]
@@ -1165,7 +1554,10 @@ mod tests {
         let branch = read_branch(path, None).unwrap();
         let compact = &branch.messages[1].value["message"];
         assert!(compact["details"].is_null());
-        assert_eq!(compact["content"], format!("{}…", "中".repeat(TOOL_PREVIEW_CHARS)));
+        assert_eq!(
+            compact["content"],
+            format!("{}…", "中".repeat(TOOL_PREVIEW_CHARS))
+        );
         let page = read_timeline(path, false, None, None, None).unwrap();
         assert_eq!(page["stats"]["contextMessageTokens"], 4000 + 2048);
         assert_eq!(read_session_stats(path).unwrap(), page["stats"]);
@@ -1182,7 +1574,11 @@ mod tests {
     }
 
     fn temp_file(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-{}", std::process::id(), name));
+        let dir = std::env::temp_dir().join(format!(
+            "pideck-history-test-{}-{}",
+            std::process::id(),
+            name
+        ));
         fs::create_dir_all(&dir).unwrap();
         dir.join("session.jsonl")
     }
@@ -1197,9 +1593,19 @@ mod tests {
         let reply = json!({"type":"message","id":"b","parentId":"a","message":{
             "role":"assistant","provider":"provider","model":"model","content":"reply"}});
         fs::write(&pi, format!("{first}\n{reply}")).unwrap();
-        fs::write(&acp, json!({"thinkingLevel":"high","messages":[{"role":"user","text":"archive"}]}).to_string()).unwrap();
+        fs::write(
+            &acp,
+            json!({"thinkingLevel":"high","messages":[{"role":"user","text":"archive"}]})
+                .to_string(),
+        )
+        .unwrap();
         fs::write(&third, first.to_string()).unwrap();
-        let open = |file: &Path, limit| cache.page(file.to_str().unwrap(), file == acp, Some(limit), None, None).unwrap().0;
+        let open = |file: &Path, limit| {
+            cache
+                .page(file.to_str().unwrap(), file == acp, Some(limit), None, None)
+                .unwrap()
+                .0
+        };
         let current = || Arc::clone(&cache.recent.lock().unwrap().last().unwrap().history);
         assert_eq!(open(&pi, 1)["start"], 1);
         let original = current();
@@ -1224,14 +1630,24 @@ mod tests {
         let cache = TimelineCache::default();
         let file = temp_file("switch-edit");
         let path = file.to_str().unwrap();
-        let open = || cache.page(path, false, None, None, None).map(|(page, _)| page);
-        let raw = json!({"type":"message","id":"a","message":{"role":"user","content":"first"}}).to_string();
+        let open = || {
+            cache
+                .page(path, false, None, None, None)
+                .map(|(page, _)| page)
+        };
+        let raw = json!({"type":"message","id":"a","message":{"role":"user","content":"first"}})
+            .to_string();
         fs::write(&file, &raw).unwrap();
         let modified = fs::metadata(&file).unwrap().modified().unwrap();
         assert_eq!(open().unwrap()["items"][0]["text"], "first");
         let edited = raw.replace("first", "other");
         fs::write(&file, &edited).unwrap();
-        fs::File::options().write(true).open(&file).unwrap().set_modified(modified).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
         assert_eq!(open().unwrap()["items"][0]["text"], "other");
         let tail = json!({"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"next"}});
         fs::write(&file, format!("{edited}\n{tail}")).unwrap();
@@ -1250,7 +1666,11 @@ mod tests {
         let n = 10_000usize;
         for i in 0..n {
             let id = format!("m{i:05}");
-            let parent = if i == 0 { String::new() } else { format!(",\x22parentId\x22:\x22m{:05}\x22", i - 1) };
+            let parent = if i == 0 {
+                String::new()
+            } else {
+                format!(",\x22parentId\x22:\x22m{:05}\x22", i - 1)
+            };
             raw.push_str(&format!("\n{{\x22type\x22:\x22message\x22,\x22id\x22:\x22{id}\x22{parent},\x22message\x22:{{\x22role\x22:\x22user\x22,\x22content\x22:\x22{filler}\x22}}}}"));
         }
         assert!(raw.len() as u64 > 8 * 1024 * 1024);
@@ -1261,7 +1681,10 @@ mod tests {
         let cached = Arc::clone(&cache.recent.lock().unwrap().last().unwrap().history);
         let (second, _) = cache.page(path, false, Some(60), None, None).unwrap();
         assert_eq!(second, first);
-        assert!(Arc::ptr_eq(&cached, &cache.recent.lock().unwrap().last().unwrap().history));
+        assert!(Arc::ptr_eq(
+            &cached,
+            &cache.recent.lock().unwrap().last().unwrap().history
+        ));
 
         // 早期 JSONL 翻页在缓存存在时直接命中，且不受其他会话缓存顺序影响。
         let (earlier, _) = cache.page(path, false, Some(60), Some(30), None).unwrap();
@@ -1287,8 +1710,15 @@ mod tests {
         let page = read_timeline(path, false, Some(1), None, None).unwrap();
         assert_eq!(page["branchModel"], json!({"provider":"new","id":"shared"}));
         assert_eq!(page["total"], 2);
-        fs::write(&file, format!("{reply}\n{change}\n{}", json!({"type":"message","id":"e","parentId":"a",
-            "message":{"role":"user","content":"branch"}}))).unwrap();
+        fs::write(
+            &file,
+            format!(
+                "{reply}\n{change}\n{}",
+                json!({"type":"message","id":"e","parentId":"a",
+            "message":{"role":"user","content":"branch"}})
+            ),
+        )
+        .unwrap();
         let page = read_timeline(path, false, Some(1), None, None).unwrap();
         assert_eq!(page["branchModel"], json!({"provider":"old","id":"shared"}));
         fs::remove_dir_all(file.parent().unwrap()).unwrap();
@@ -1299,9 +1729,11 @@ mod tests {
         let file = temp_file("todo");
         let path = file.to_str().unwrap();
         let plan = json!({"id":1,"todos":[{"id":7,"text":"核对旧计划","status":"in_progress"}]});
-        let entry = |id: &str, parent: &str, data: Value| json!({
-            "type":"custom", "customType":"pi-deck-todo", "id":id, "parentId":parent, "data":data
-        });
+        let entry = |id: &str, parent: &str, data: Value| {
+            json!({
+                "type":"custom", "customType":"pi-deck-todo", "id":id, "parentId":parent, "data":data
+            })
+        };
         let mut lines = vec![
             entry("plan", "", json!({"version":3,"activePlan":plan})),
             entry("side", "plan", json!({"version":3})),
@@ -1309,19 +1741,39 @@ mod tests {
             json!({"type":"message","id":"b","parentId":"a","message":{"role":"user","content":"第二轮"}}),
         ];
         let page = |lines: &[Value]| {
-            fs::write(&file, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+            fs::write(
+                &file,
+                lines
+                    .iter()
+                    .map(Value::to_string)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+            .unwrap();
             read_session_history(path, Some(1), None).unwrap()
         };
         let tail = page(&lines);
         assert_eq!(tail["start"], 1);
-        assert_eq!(tail["todos"], json!([{"id":"7","text":"核对旧计划","status":"running"}]));
+        assert_eq!(
+            tail["todos"],
+            json!([{"id":"7","text":"核对旧计划","status":"running"}])
+        );
         lines.push(entry("clear", "b", json!({"version":3})));
         assert_eq!(page(&lines)["todos"], json!([]));
-        lines.push(entry("bad", "plan", json!({"version":3,"activePlan":plan,"previousPlan":{"id":0}})));
+        lines.push(entry(
+            "bad",
+            "plan",
+            json!({"version":3,"activePlan":plan,"previousPlan":{"id":0}}),
+        ));
         assert!(page(&lines).get("todos").is_none());
-        lines.push(json!({"type":"custom", "customType":crate::todo::KEY, "id":"new", "parentId":"b",
-            "data":{"items":[{"id":2,"text":"新任务","status":"pending"}],"previous":[],"next":3}}));
-        assert_eq!(page(&lines)["todos"], json!([{"id":"2","text":"新任务","status":"pending"}]));
+        lines.push(
+            json!({"type":"custom", "customType":crate::todo::KEY, "id":"new", "parentId":"b",
+            "data":{"items":[{"id":2,"text":"新任务","status":"pending"}],"previous":[],"next":3}}),
+        );
+        assert_eq!(
+            page(&lines)["todos"],
+            json!([{"id":"2","text":"新任务","status":"pending"}])
+        );
         fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
@@ -1331,17 +1783,30 @@ mod tests {
         let path = file.to_str().unwrap();
         let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=";
         let image = json!({"type":"image","mimeType":"image/png","data":data});
-        let user = |id: &str, parent: &str| json!({"type":"message","id":id,"parentId":parent,
-            "message":{"role":"user","content":[image]}});
+        let user = |id: &str, parent: &str| {
+            json!({"type":"message","id":id,"parentId":parent,
+            "message":{"role":"user","content":[image]}})
+        };
         let lines = [
-            user("first", ""), user("side", "first"), user("removed", "first"), user("edited", "removed"),
+            user("first", ""),
+            user("side", "first"),
+            user("removed", "first"),
+            user("edited", "removed"),
             json!({"type":"context_edit","id":"delete","parentId":"edited","targetId":"removed","replacement":null}),
             json!({"type":"context_edit","id":"edit","parentId":"delete","targetId":"edited",
                 "replacement":{"content":[{"type":"text","text":"保留 [图片]"},image,image]}}),
             json!({"type":"message","id":"bad","parentId":"edit","message":{"role":"user",
                 "content":[{"type":"image","mimeType":"image/png","data":"bad"}]}}),
         ];
-        fs::write(&file, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+        fs::write(
+            &file,
+            lines
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
         let page = read_session_history(path, Some(2), Some(2)).unwrap();
         assert_eq!(page["total"], 3);
         assert!(!page.to_string().contains(data));
@@ -1349,7 +1814,10 @@ mod tests {
         assert_eq!(page["items"][0]["imageCount"], 1);
         assert_eq!(page["items"][1]["text"], "保留 [图片]");
         assert_eq!(page["items"][1]["imageCount"], 2);
-        assert_eq!(read_message_images(path, ImageTarget::User("edited")).unwrap(), vec![image.clone(), image]);
+        assert_eq!(
+            read_message_images(path, ImageTarget::User("edited")).unwrap(),
+            vec![image.clone(), image]
+        );
         for id in ["side", "removed", "bad", "missing", ""] {
             assert!(read_message_images(path, ImageTarget::User(id)).is_err());
         }
@@ -1360,23 +1828,44 @@ mod tests {
         let file = temp_file("tool-images");
         let path = file.to_str().unwrap();
         let image = json!({"type":"image","mimeType":"image/png","data":"iVBORw0KGgo="});
-        let result = |id: &str, parent: &str| json!({"type":"message","id":id,"parentId":parent,
-            "message":{"role":"toolResult","toolCallId":id,"toolName":"read","content":[image]}});
+        let result = |id: &str, parent: &str| {
+            json!({"type":"message","id":id,"parentId":parent,
+            "message":{"role":"toolResult","toolCallId":id,"toolName":"read","content":[image]}})
+        };
         let lines = [
             json!({"type":"message","id":"a","message":{"role":"assistant","content":[
                 {"type":"toolCall","id":"t","name":"read","arguments":{"path":"gone.png"}}]}}),
-            result("side", "a"), result("t", "a"), result("removed", "t"),
+            result("side", "a"),
+            result("t", "a"),
+            result("removed", "t"),
             json!({"type":"context_edit","id":"delete","parentId":"removed","targetId":"removed","replacement":null}),
             json!({"type":"context_edit","id":"edit","parentId":"delete","targetId":"t",
                 "replacement":{"content":[{"type":"text","text":"Read image file gone.png [image/png]"},image,image]}}),
             result("last", "edit"),
         ];
-        fs::write(&file, lines.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+        fs::write(
+            &file,
+            lines
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
         let page = read_session_history(path, None, None).unwrap();
         assert!(!page.to_string().contains("iVBOR"));
-        assert_eq!(page["items"][0]["blocks"][0]["result"], "Read image file gone.png [image/png]\n[图片]\n[图片]");
-        assert_eq!(read_message_images(path, ImageTarget::Tool("t")).unwrap(), vec![image.clone(), image.clone()]);
-        assert_eq!(read_message_images(path, ImageTarget::Tool("last")).unwrap(), vec![image]);
+        assert_eq!(
+            page["items"][0]["blocks"][0]["result"],
+            "Read image file gone.png [image/png]\n[图片]\n[图片]"
+        );
+        assert_eq!(
+            read_message_images(path, ImageTarget::Tool("t")).unwrap(),
+            vec![image.clone(), image.clone()]
+        );
+        assert_eq!(
+            read_message_images(path, ImageTarget::Tool("last")).unwrap(),
+            vec![image]
+        );
         assert!(read_message_images(path, ImageTarget::User("t")).is_err());
         for id in ["side", "removed", "missing", ""] {
             assert!(read_message_images(path, ImageTarget::Tool(id)).is_err());
@@ -1431,8 +1920,20 @@ mod tests {
         let page = read_timeline(path, false, Some(200), None, Some(24)).unwrap();
         let first = now.elapsed();
         let now = std::time::Instant::now();
-        let prev = read_timeline(path, false, Some(200), page["start"].as_u64().map(|n| n as usize), Some(24)).unwrap();
-        eprintln!("dense: initial {first:?}, previous {:?}, start {}, previous start {}", now.elapsed(), page["start"], prev["start"]);
+        let prev = read_timeline(
+            path,
+            false,
+            Some(200),
+            page["start"].as_u64().map(|n| n as usize),
+            Some(24),
+        )
+        .unwrap();
+        eprintln!(
+            "dense: initial {first:?}, previous {:?}, start {}, previous start {}",
+            now.elapsed(),
+            page["start"],
+            prev["start"]
+        );
         assert_eq!(page["items"][0]["id"], "m35");
         assert_eq!(page["earlierTurns"].as_array().unwrap().len(), 35);
         assert_eq!(page["earlierTurns"][0]["preview"], "问题 0");
@@ -1539,9 +2040,12 @@ mod tests {
     fn archive_change_invalidates_paging_cache() {
         let file = temp_file("acp-cache");
         let path = file.to_str().unwrap();
-        let write = |text: &str| fs::write(&file, json!({"messages":[
+        let write =
+            |text: &str| {
+                fs::write(&file, json!({"messages":[
             {"role":"user", "id":"a", "text":text}, {"role":"user", "id":"b", "text":"尾页"}
-        ]}).to_string()).unwrap();
+        ]}).to_string()).unwrap()
+            };
         write("旧内容");
         let tail = read_timeline(path, true, Some(200), None, Some(1)).unwrap();
         assert_eq!(tail["earlierTurns"][0]["preview"], "旧内容");
@@ -1589,7 +2093,8 @@ mod tests {
 
     #[test]
     fn reads_acp_archive_into_timeline_items() {
-        let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-acp", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("pideck-history-test-{}-acp", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("acp.json");
         let payload = json!({
@@ -1633,7 +2138,10 @@ mod tests {
 
     #[test]
     fn acp_archive_merges_persisted_usage_stats_with_message_estimates() {
-        let dir = std::env::temp_dir().join(format!("pideck-history-test-{}-acp-stats", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "pideck-history-test-{}-acp-stats",
+            std::process::id()
+        ));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("acp-stats.json");
         let payload = json!({
@@ -1672,7 +2180,11 @@ mod tests {
         assert_eq!(stats["tps"], json!(50.0));
         assert_eq!(stats["sessionTps"], json!(45.5));
         // 归档消息仍用于估算对话内容 token。
-        assert!(stats["contextMessageTokens"].as_u64().is_some_and(|n| n > 0));
+        assert!(
+            stats["contextMessageTokens"]
+                .as_u64()
+                .is_some_and(|n| n > 0)
+        );
         let _ = fs::remove_dir_all(file.parent().unwrap());
     }
 }

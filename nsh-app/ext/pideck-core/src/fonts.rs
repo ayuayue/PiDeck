@@ -46,7 +46,12 @@ fn system_font_families() -> Vec<String> {
         let hdc = GetDC(std::ptr::null_mut());
         if !hdc.is_null() {
             // lpszFace 传 NULL 枚举全部字体；回调中过滤竖排 @ 变体。
-            EnumFontsW(hdc, std::ptr::null(), Some(collect), (&mut set as *mut BTreeSet<String>) as LPARAM);
+            EnumFontsW(
+                hdc,
+                std::ptr::null(),
+                Some(collect),
+                (&mut set as *mut BTreeSet<String>) as LPARAM,
+            );
             ReleaseDC(std::ptr::null_mut(), hdc);
         }
     }
@@ -56,7 +61,10 @@ fn system_font_families() -> Vec<String> {
 #[cfg(not(windows))]
 fn system_font_families() -> Vec<String> {
     let mut set = BTreeSet::new();
-    if let Ok(out) = std::process::Command::new("fc-list").arg(":").arg("family").output()
+    if let Ok(out) = std::process::Command::new("fc-list")
+        .arg(":")
+        .arg("family")
+        .output()
         && out.status.success()
     {
         let text = String::from_utf8_lossy(&out.stdout);
@@ -109,14 +117,20 @@ fn font_dirs() -> Vec<std::path::PathBuf> {
 
 #[cfg(not(windows))]
 fn collect_dir_families(dir: &std::path::Path, set: &mut BTreeSet<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten().take(2048) {
         let path = entry.path();
         if path.is_dir() {
             collect_dir_families(&path, set);
             continue;
         }
-        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
         if !matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "otc") {
             continue;
         }
@@ -132,8 +146,14 @@ fn collect_dir_families(dir: &std::path::Path, set: &mut BTreeSet<String>) {
 /// 读取首个字面的优先族名（nameID 16，回退 nameID 1），支持 TTF/OTF 与 TTC/OTC。
 #[cfg(any(not(windows), test))]
 fn sfnt_family_name(data: &[u8]) -> Option<String> {
-    let u16be = |off: usize| data.get(off..off + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
-    let u32be = |off: usize| data.get(off..off + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let u16be = |off: usize| {
+        data.get(off..off + 2)
+            .map(|b| u16::from_be_bytes([b[0], b[1]]))
+    };
+    let u32be = |off: usize| {
+        data.get(off..off + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
     let base = if data.get(0..4)? == b"ttcf" {
         u32be(12)? as usize
     } else {
@@ -160,7 +180,10 @@ fn sfnt_family_name(data: &[u8]) -> Option<String> {
             let off = str_base.checked_add(u16be(r.checked_add(10)?)? as usize)?;
             let raw = data.get(off..off.checked_add(len)?)?;
             let text = if platform == 0 || platform == 3 {
-                let units: Vec<u16> = raw.chunks_exact(2).map(|b| u16::from_be_bytes([b[0], b[1]])).collect();
+                let units: Vec<u16> = raw
+                    .chunks_exact(2)
+                    .map(|b| u16::from_be_bytes([b[0], b[1]]))
+                    .collect();
                 String::from_utf16(&units).ok()?
             } else {
                 raw.iter().map(|&b| b as char).collect()
@@ -170,7 +193,14 @@ fn sfnt_family_name(data: &[u8]) -> Option<String> {
                 continue;
             }
             // 优先 nameID 16（Preferred Family，如 MiSans 而非 MiSans Medium），再按 Windows/macOS 记录优先。
-            let score = (if name_id == 16 { 10 } else { 0 }) + if platform == 3 { 4 } else if platform == 0 { 2 } else { 0 };
+            let score = (if name_id == 16 { 10 } else { 0 })
+                + if platform == 3 {
+                    4
+                } else if platform == 0 {
+                    2
+                } else {
+                    0
+                };
             if best.as_ref().map_or(true, |(s, _)| score > *s) {
                 best = Some((score, text.to_owned()));
             }
@@ -192,11 +222,17 @@ mod tests {
         #[cfg(windows)]
         assert!(fonts.len() > 5, "Windows 系统应枚举到字体");
         for item in fonts {
-            assert!(item.as_str().is_some_and(|s| !s.is_empty() && !s.starts_with('@')));
+            assert!(
+                item.as_str()
+                    .is_some_and(|s| !s.is_empty() && !s.starts_with('@'))
+            );
         }
         #[cfg(windows)]
         {
-            let lower: Vec<String> = fonts.iter().map(|v| v.as_str().unwrap().to_lowercase()).collect();
+            let lower: Vec<String> = fonts
+                .iter()
+                .map(|v| v.as_str().unwrap().to_lowercase())
+                .collect();
             let mut sorted = lower.clone();
             sorted.sort();
             assert_eq!(lower, sorted);
@@ -215,8 +251,14 @@ mod tests {
     #[test]
     fn sfnt_parser_reads_family_and_preferred_family_from_synthetic_font() {
         // 构造只含 name 表的最小 SFNT：一条英文 family（MiSans Medium）与一条 Preferred Family（MiSans）。
-        let s1 = "MiSans Medium".encode_utf16().flat_map(|u| u.to_be_bytes()).collect::<Vec<_>>();
-        let s2 = "MiSans".encode_utf16().flat_map(|u| u.to_be_bytes()).collect::<Vec<_>>();
+        let s1 = "MiSans Medium"
+            .encode_utf16()
+            .flat_map(|u| u.to_be_bytes())
+            .collect::<Vec<_>>();
+        let s2 = "MiSans"
+            .encode_utf16()
+            .flat_map(|u| u.to_be_bytes())
+            .collect::<Vec<_>>();
         let name_len = 6 + 24 + s1.len() + s2.len();
         let table_off = 12 + 16;
         let mut data = vec![0u8; table_off + name_len];

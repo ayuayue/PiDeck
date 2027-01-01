@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 mod content;
 mod cua;
 mod cua_driver;
-pub use cua_driver::computer_driver;
-pub use cua::{computer, computer_apps, computer_settings};
 use content::content_text;
+pub use cua::{computer, computer_apps, computer_settings};
+pub use cua_driver::computer_driver;
 pub(crate) mod pi_auth;
 pub(crate) mod remote;
 pub(crate) mod scheduled;
@@ -201,7 +201,11 @@ struct RuntimeRegistry {
 
 impl RuntimeRegistry {
     fn new() -> Self {
-        Self { active_id: None, runtimes: Vec::new(), remote: HashMap::new() }
+        Self {
+            active_id: None,
+            runtimes: Vec::new(),
+            remote: HashMap::new(),
+        }
     }
 
     fn get(&self, id: u64) -> Option<Arc<Engine>> {
@@ -232,13 +236,20 @@ impl RuntimeRegistry {
     /// 挑选可淘汰的运行时：先清理已退出进程，再按最久未更新时间淘汰空闲会话；
     /// 正在生成或压缩的会话永不淘汰。
     fn evict_candidate(&self, exclude: Option<u64>) -> Option<u64> {
-        if let Some(dead) = self.runtimes.iter().find(|engine| Some(engine.id) != exclude && !engine.alive()) {
+        if let Some(dead) = self
+            .runtimes
+            .iter()
+            .find(|engine| Some(engine.id) != exclude && !engine.alive())
+        {
             return Some(dead.id);
         }
         self.runtimes
             .iter()
-            .filter(|engine| Some(engine.id) != exclude && !self.remote.contains_key(&engine.id)
-                && !engine.shared.lock().unwrap().busy())
+            .filter(|engine| {
+                Some(engine.id) != exclude
+                    && !self.remote.contains_key(&engine.id)
+                    && !engine.shared.lock().unwrap().busy()
+            })
             .min_by(|a, b| {
                 let at = a.shared.lock().unwrap().updated_at;
                 let bt = b.shared.lock().unwrap().updated_at;
@@ -290,15 +301,17 @@ pub fn configure_idle_policy(auto_release: bool, keep_count: u32, timeout_min: u
 
 fn ensure_reaper_started() {
     REAPER_STARTED.get_or_init(|| {
-        std::thread::spawn(|| loop {
-            std::thread::sleep(REAPER_INTERVAL);
-            let policy = current_idle_policy();
-            let evicted = {
-                let mut reg = runtime_slot().lock().unwrap();
-                collect_reapable(&mut reg, policy, now_ms())
-            };
-            for engine in evicted {
-                engine.stop();
+        std::thread::spawn(|| {
+            loop {
+                std::thread::sleep(REAPER_INTERVAL);
+                let policy = current_idle_policy();
+                let evicted = {
+                    let mut reg = runtime_slot().lock().unwrap();
+                    collect_reapable(&mut reg, policy, now_ms())
+                };
+                for engine in evicted {
+                    engine.stop();
+                }
             }
         });
     });
@@ -314,7 +327,8 @@ fn collect_reapable(reg: &mut RuntimeRegistry, policy: IdlePolicy, now: f64) -> 
     let mut remove_ids: Vec<u64> = Vec::new();
     let mut idle_bg: Vec<(u64, f64)> = Vec::new();
     // 借用桌面会话时只释放远端租约；是否回收进程仍服从桌面策略。
-    reg.remote.retain(|_, lease| !lease.desktop || !lease.expired());
+    reg.remote
+        .retain(|_, lease| !lease.desktop || !lease.expired());
 
     for engine in &reg.runtimes {
         if Some(engine.id) == active_id {
@@ -367,7 +381,10 @@ fn now_ms() -> f64 {
 
 fn normalize_session_path(path: &str) -> String {
     if cfg!(windows) {
-        path.trim().replace('\\', "/").trim_end_matches('/').to_lowercase()
+        path.trim()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_lowercase()
     } else {
         path.trim_end_matches('/').to_owned()
     }
@@ -389,7 +406,12 @@ fn program_is_node(program: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn node_memory_args_with(program: &str, is_probe: bool, env_mb: Option<&str>, node_options: Option<&str>) -> Vec<String> {
+fn node_memory_args_with(
+    program: &str,
+    is_probe: bool,
+    env_mb: Option<&str>,
+    node_options: Option<&str>,
+) -> Vec<String> {
     if !program_is_node(program) {
         return Vec::new();
     }
@@ -423,7 +445,12 @@ fn node_memory_args_with(program: &str, is_probe: bool, env_mb: Option<&str>, no
 fn apply_node_memory_flags(cmd: &mut Command, cli: &PiCli, is_probe: bool) {
     let env_mb = std::env::var("PIDECK_PI_MAX_OLD_SPACE_MB").ok();
     let node_opts = std::env::var("NODE_OPTIONS").ok();
-    let flags = node_memory_args_with(&cli.program, is_probe, env_mb.as_deref(), node_opts.as_deref());
+    let flags = node_memory_args_with(
+        &cli.program,
+        is_probe,
+        env_mb.as_deref(),
+        node_opts.as_deref(),
+    );
     if !flags.is_empty() {
         cmd.args(flags);
     }
@@ -532,7 +559,9 @@ fn pi_bundle_cli_candidates(root: &Path) -> [PathBuf; 3] {
 }
 
 fn find_pi_bundle_cli(root: &Path) -> Option<PathBuf> {
-    pi_bundle_cli_candidates(root).into_iter().find(|p| p.is_file())
+    pi_bundle_cli_candidates(root)
+        .into_iter()
+        .find(|p| p.is_file())
 }
 
 #[cfg(all(windows, test))]
@@ -555,7 +584,14 @@ fn parse_cmd_shim_js_target(cmd_path: &Path) -> Option<PathBuf> {
             if !(tl.ends_with(".js") || tl.ends_with(".mjs") || tl.ends_with(".cjs")) {
                 continue;
             }
-            for prefix in ["%dp0%\\", "%dp0%/", "%~dp0\\", "%~dp0/", "$basedir/", "$basedir\\"] {
+            for prefix in [
+                "%dp0%\\",
+                "%dp0%/",
+                "%~dp0\\",
+                "%~dp0/",
+                "$basedir/",
+                "$basedir\\",
+            ] {
                 if let Some(rest) = trimmed.strip_prefix(prefix) {
                     let candidate = dir.join(rest.replace('/', "\\"));
                     if candidate.is_file() {
@@ -616,7 +652,10 @@ fn find_node_program_in(dir: Option<&Path>, path_var: Option<&std::ffi::OsStr>) 
                 let base = if env_key == "MISE_DATA_DIR" {
                     PathBuf::from(val).join("installs").join("node")
                 } else {
-                    PathBuf::from(val).join("mise").join("installs").join("node")
+                    PathBuf::from(val)
+                        .join("mise")
+                        .join("installs")
+                        .join("node")
                 };
                 if let Some(node) = newest_child_file(&base, "node.exe") {
                     return node.to_string_lossy().into_owned();
@@ -633,7 +672,12 @@ fn find_node_program_in(dir: Option<&Path>, path_var: Option<&std::ffi::OsStr>) 
 
 fn sorted_subdirs_desc(base: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(base)
-        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect()
+        })
         .unwrap_or_default();
     dirs.sort();
     dirs.reverse();
@@ -690,13 +734,25 @@ fn pi_cli_from_npm_dir_tagged(
         if has_shim || dir.join("node.exe").is_file() {
             let program = find_node_program_in(Some(dir), path_var);
             let label = cli.to_string_lossy().into_owned();
-            return Some(make_native_cli(program, vec![label.clone()], label, source, source_label));
+            return Some(make_native_cli(
+                program,
+                vec![label.clone()],
+                label,
+                source,
+                source_label,
+            ));
         }
     }
     let native_exe = dir.join("pi.exe");
     if native_exe.is_file() {
         let path = native_exe.to_string_lossy().into_owned();
-        return Some(make_native_cli(path.clone(), Vec::new(), path, source, source_label));
+        return Some(make_native_cli(
+            path.clone(),
+            Vec::new(),
+            path,
+            source,
+            source_label,
+        ));
     }
     None
 }
@@ -717,13 +773,12 @@ fn push_native_candidate(
     if !seen.insert(key) {
         return;
     }
-    let (executable_path, node_path, cli_path) = if cli.prefix.len() == 1
-        && is_js_script_path(Path::new(&cli.prefix[0]))
-    {
-        (String::new(), cli.program.clone(), cli.prefix[0].clone())
-    } else {
-        (cli.label.clone(), String::new(), String::new())
-    };
+    let (executable_path, node_path, cli_path) =
+        if cli.prefix.len() == 1 && is_js_script_path(Path::new(&cli.prefix[0])) {
+            (String::new(), cli.program.clone(), cli.prefix[0].clone())
+        } else {
+            (cli.label.clone(), String::new(), String::new())
+        };
     let id = format!("native-{}-{}", source, out.len() + 1);
     out.push(PiCandidate {
         id,
@@ -759,12 +814,23 @@ fn discover_windows_pi_candidates_with(
         }
     }
     if let Some(local) = local_appdata {
-        mise_bases.push(("mise".to_owned(), PathBuf::from(local).join("mise").join("installs").join("node")));
+        mise_bases.push((
+            "mise".to_owned(),
+            PathBuf::from(local)
+                .join("mise")
+                .join("installs")
+                .join("node"),
+        ));
     }
     if let Some(home) = userprofile {
         mise_bases.push((
             "mise".to_owned(),
-            PathBuf::from(home).join(".local").join("share").join("mise").join("installs").join("node"),
+            PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("mise")
+                .join("installs")
+                .join("node"),
         ));
     }
     for (base_label, base) in mise_bases {
@@ -798,11 +864,19 @@ fn discover_windows_pi_candidates_with(
             let native_exe = dir.join("pi.exe");
             if native_exe.is_file() {
                 let path = native_exe.to_string_lossy().into_owned();
-                let cli = make_native_cli(path.clone(), Vec::new(), path, "path", "系统 PATH".to_owned());
+                let cli = make_native_cli(
+                    path.clone(),
+                    Vec::new(),
+                    path,
+                    "path",
+                    "系统 PATH".to_owned(),
+                );
                 push_native_candidate(&mut out, &mut seen, "path", "系统 PATH".to_owned(), cli);
                 continue;
             }
-            if let Some(found) = pi_cli_from_npm_dir_tagged(&dir, path_var, "path", "系统 PATH".to_owned()) {
+            if let Some(found) =
+                pi_cli_from_npm_dir_tagged(&dir, path_var, "path", "系统 PATH".to_owned())
+            {
                 push_native_candidate(&mut out, &mut seen, "path", "系统 PATH".to_owned(), found);
             }
         }
@@ -830,26 +904,56 @@ fn discover_windows_pi_candidates_with(
     if let Some(local) = local_appdata {
         let local_path = PathBuf::from(local);
         manager_dirs.push(("pnpm", "pnpm 全局".to_owned(), local_path.join("pnpm")));
-        manager_dirs.push(("volta", "Volta".to_owned(), local_path.join("Volta").join("bin")));
-        manager_dirs.push(("yarn", "Yarn 全局".to_owned(), local_path.join("Yarn").join("bin")));
-        manager_dirs.push(("mise", "mise shims".to_owned(), local_path.join("mise").join("shims")));
+        manager_dirs.push((
+            "volta",
+            "Volta".to_owned(),
+            local_path.join("Volta").join("bin"),
+        ));
+        manager_dirs.push((
+            "yarn",
+            "Yarn 全局".to_owned(),
+            local_path.join("Yarn").join("bin"),
+        ));
+        manager_dirs.push((
+            "mise",
+            "mise shims".to_owned(),
+            local_path.join("mise").join("shims"),
+        ));
         for shell_dir in sorted_subdirs_desc(&local_path.join("fnm_multishells")) {
             manager_dirs.push(("fnm", "fnm".to_owned(), shell_dir));
         }
     }
     if let Some(home) = userprofile {
         let home_path = PathBuf::from(home);
-        manager_dirs.push(("scoop", "Scoop".to_owned(), home_path.join("scoop").join("shims")));
-        manager_dirs.push(("bun", "Bun 全局".to_owned(), home_path.join(".bun").join("bin")));
-        manager_dirs.push(("volta", "Volta".to_owned(), home_path.join(".volta").join("bin")));
+        manager_dirs.push((
+            "scoop",
+            "Scoop".to_owned(),
+            home_path.join("scoop").join("shims"),
+        ));
+        manager_dirs.push((
+            "bun",
+            "Bun 全局".to_owned(),
+            home_path.join(".bun").join("bin"),
+        ));
+        manager_dirs.push((
+            "volta",
+            "Volta".to_owned(),
+            home_path.join(".volta").join("bin"),
+        ));
     }
-    manager_dirs.push(("nodejs", "Program Files Node.js".to_owned(), PathBuf::from(r"C:\Program Files\nodejs")));
+    manager_dirs.push((
+        "nodejs",
+        "Program Files Node.js".to_owned(),
+        PathBuf::from(r"C:\Program Files\nodejs"),
+    ));
 
     for (source, source_label, dir) in manager_dirs {
         if !dir.is_dir() {
             continue;
         }
-        if let Some(found) = pi_cli_from_npm_dir_tagged(&dir, path_var, source, source_label.clone()) {
+        if let Some(found) =
+            pi_cli_from_npm_dir_tagged(&dir, path_var, source, source_label.clone())
+        {
             push_native_candidate(&mut out, &mut seen, source, source_label, found);
         }
     }
@@ -866,7 +970,11 @@ fn discover_windows_pi_candidates() -> Vec<PiCandidate> {
     let mut extra_roots: Vec<(&'static str, String, PathBuf)> = Vec::new();
     if let Some(mise_dir) = std::env::var_os("MISE_DATA_DIR") {
         let base = PathBuf::from(&mise_dir);
-        extra_roots.push(("mise-node", "mise".to_owned(), base.join("installs").join("node")));
+        extra_roots.push((
+            "mise-node",
+            "mise".to_owned(),
+            base.join("installs").join("node"),
+        ));
         extra_roots.push(("mise", "mise shims".to_owned(), base.join("shims")));
     }
     if let Some(prefix) = std::env::var_os("NPM_CONFIG_PREFIX") {
@@ -876,7 +984,11 @@ fn discover_windows_pi_candidates() -> Vec<PiCandidate> {
         extra_roots.push(("pnpm", "pnpm 全局".to_owned(), PathBuf::from(pnpm)));
     }
     if let Some(volta) = std::env::var_os("VOLTA_HOME") {
-        extra_roots.push(("volta", "Volta".to_owned(), PathBuf::from(volta).join("bin")));
+        extra_roots.push((
+            "volta",
+            "Volta".to_owned(),
+            PathBuf::from(volta).join("bin"),
+        ));
     }
     if let Some(nvm_sym) = std::env::var_os("NVM_SYMLINK") {
         extra_roots.push(("nvm", "nvm 当前版本".to_owned(), PathBuf::from(nvm_sym)));
@@ -894,7 +1006,11 @@ fn discover_windows_pi_candidates() -> Vec<PiCandidate> {
         }
     }
     if let Some(scoop) = std::env::var_os("SCOOP") {
-        extra_roots.push(("scoop", "Scoop".to_owned(), PathBuf::from(scoop).join("shims")));
+        extra_roots.push((
+            "scoop",
+            "Scoop".to_owned(),
+            PathBuf::from(scoop).join("shims"),
+        ));
     }
     if let Some(bun) = std::env::var_os("BUN_INSTALL") {
         extra_roots.push(("bun", "Bun 全局".to_owned(), PathBuf::from(bun).join("bin")));
@@ -932,7 +1048,13 @@ fn discover_unix_pi_candidates() -> Vec<PiCandidate> {
         if !seen.insert(label.clone()) {
             return;
         }
-        let cli = make_native_cli(label.clone(), Vec::new(), label.clone(), source, source_label.clone());
+        let cli = make_native_cli(
+            label.clone(),
+            Vec::new(),
+            label.clone(),
+            source,
+            source_label.clone(),
+        );
         out.push(PiCandidate {
             id: format!("native-{}-{}", source, out.len() + 1),
             mode: "native",
@@ -957,18 +1079,36 @@ fn discover_unix_pi_candidates() -> Vec<PiCandidate> {
         let base = PathBuf::from(mise_dir);
         for dir in sorted_subdirs_desc(&base.join("installs").join("node")) {
             let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            push("mise", format!("mise (Node {ver})"), dir.join("bin").join("pi"));
+            push(
+                "mise",
+                format!("mise (Node {ver})"),
+                dir.join("bin").join("pi"),
+            );
         }
-        push("mise", "mise shims".to_owned(), base.join("shims").join("pi"));
+        push(
+            "mise",
+            "mise shims".to_owned(),
+            base.join("shims").join("pi"),
+        );
     }
     let home = crate::paths::home_dir();
     for dir in sorted_subdirs_desc(&home.join(".local/share/mise/installs/node")) {
         let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        push("mise", format!("mise (Node {ver})"), dir.join("bin").join("pi"));
+        push(
+            "mise",
+            format!("mise (Node {ver})"),
+            dir.join("bin").join("pi"),
+        );
     }
-    push("mise", "mise shims".to_owned(), home.join(".local/share/mise/shims/pi"));
+    push(
+        "mise",
+        "mise shims".to_owned(),
+        home.join(".local/share/mise/shims/pi"),
+    );
 
-    let nvm_root = std::env::var_os("NVM_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".nvm"));
+    let nvm_root = std::env::var_os("NVM_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".nvm"));
     for dir in sorted_subdirs_desc(&nvm_root.join("versions/node")) {
         let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
         push("nvm", format!("nvm ({ver})"), dir.join("bin").join("pi"));
@@ -984,36 +1124,75 @@ fn discover_unix_pi_candidates() -> Vec<PiCandidate> {
     {
         for dir in sorted_subdirs_desc(&fnm_root.join("node-versions")) {
             let ver = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            push("fnm", format!("fnm ({ver})"), dir.join("installation/bin/pi"));
+            push(
+                "fnm",
+                format!("fnm ({ver})"),
+                dir.join("installation/bin/pi"),
+            );
         }
     }
 
-    let volta_root = std::env::var_os("VOLTA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".volta"));
+    let volta_root = std::env::var_os("VOLTA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".volta"));
     push("volta", "Volta".to_owned(), volta_root.join("bin/pi"));
 
     if let Some(prefix) = std::env::var_os("NPM_CONFIG_PREFIX") {
-        push("npm", "npm prefix".to_owned(), PathBuf::from(prefix).join("bin/pi"));
+        push(
+            "npm",
+            "npm prefix".to_owned(),
+            PathBuf::from(prefix).join("bin/pi"),
+        );
     }
-    push("npm", "npm 全局".to_owned(), home.join(".npm-global/bin/pi"));
+    push(
+        "npm",
+        "npm 全局".to_owned(),
+        home.join(".npm-global/bin/pi"),
+    );
 
     if let Some(pnpm) = std::env::var_os("PNPM_HOME") {
-        push("pnpm", "pnpm 全局".to_owned(), PathBuf::from(pnpm).join("pi"));
+        push(
+            "pnpm",
+            "pnpm 全局".to_owned(),
+            PathBuf::from(pnpm).join("pi"),
+        );
     }
-    push("pnpm", "pnpm 全局".to_owned(), home.join(".local/share/pnpm/pi"));
+    push(
+        "pnpm",
+        "pnpm 全局".to_owned(),
+        home.join(".local/share/pnpm/pi"),
+    );
     push("pnpm", "pnpm 全局".to_owned(), home.join("Library/pnpm/pi"));
 
-    let bun_root = std::env::var_os("BUN_INSTALL").map(PathBuf::from).unwrap_or_else(|| home.join(".bun"));
+    let bun_root = std::env::var_os("BUN_INSTALL")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".bun"));
     push("bun", "Bun 全局".to_owned(), bun_root.join("bin/pi"));
 
-    push("homebrew", "Homebrew".to_owned(), PathBuf::from("/opt/homebrew/bin/pi"));
-    push("system", "/usr/local/bin".to_owned(), PathBuf::from("/usr/local/bin/pi"));
-    push("system", "~/.local/bin".to_owned(), home.join(".local/bin/pi"));
+    push(
+        "homebrew",
+        "Homebrew".to_owned(),
+        PathBuf::from("/opt/homebrew/bin/pi"),
+    );
+    push(
+        "system",
+        "/usr/local/bin".to_owned(),
+        PathBuf::from("/usr/local/bin/pi"),
+    );
+    push(
+        "system",
+        "~/.local/bin".to_owned(),
+        home.join(".local/bin/pi"),
+    );
 
     out
 }
 
 fn discover_env_pi_candidate() -> Option<PiCandidate> {
-    let (Ok(program), Ok(cli_str)) = (std::env::var("PIDECK_PI_NODE"), std::env::var("PIDECK_PI_CLI")) else {
+    let (Ok(program), Ok(cli_str)) = (
+        std::env::var("PIDECK_PI_NODE"),
+        std::env::var("PIDECK_PI_CLI"),
+    ) else {
         return None;
     };
     let program = strip_outer_quotes(&program);
@@ -1087,7 +1266,8 @@ fn parse_wsl_distro_list(raw: &[u8]) -> Vec<String> {
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         String::from_utf16_lossy(&units)
-    } else if raw.len() >= 2 && raw.len() % 2 == 0 && raw.iter().skip(1).step_by(2).any(|&b| b == 0) {
+    } else if raw.len() >= 2 && raw.len() % 2 == 0 && raw.iter().skip(1).step_by(2).any(|&b| b == 0)
+    {
         let units: Vec<u16> = raw
             .chunks_exact(2)
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
@@ -1124,7 +1304,9 @@ struct CmdOutput {
 }
 
 fn run_command_with_timeout(mut cmd: Command, timeout: Duration) -> Result<CmdOutput, String> {
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     configure_hidden(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("{e}"))?;
     let mut stdout = child.stdout.take();
@@ -1244,7 +1426,16 @@ fn probe_wsl_pi_command(distro: &str, requested: &str) -> Result<String, String>
     if !distro.is_empty() {
         cmd.args(["--distribution", distro]);
     }
-    cmd.args(["--cd", "~", "--exec", "sh", "-c", WSL_DISCOVER_SCRIPT, "_", requested]);
+    cmd.args([
+        "--cd",
+        "~",
+        "--exec",
+        "sh",
+        "-c",
+        WSL_DISCOVER_SCRIPT,
+        "_",
+        requested,
+    ]);
     let out = run_command_with_timeout(cmd, Duration::from_secs(6))
         .map_err(|e| format!("无法执行 wsl.exe：{e}"))?;
     if out.timed_out {
@@ -1270,14 +1461,25 @@ fn probe_wsl_pi_command(distro: &str, requested: &str) -> Result<String, String>
         return Err(format!("WSL 中不存在可执行路径：{requested}"));
     }
     if !stderr.is_empty() && out.code != Some(1) {
-        let first_line = stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or(&stderr);
+        let first_line = stderr
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or(&stderr);
         return Err(format!("WSL 启动失败：{first_line}"));
     }
-    let target = if requested.is_empty() { "pi" } else { requested };
-    if distro.is_empty() {
-        Err(format!("WSL 默认发行版中未找到 {target}，请在 WSL 内安装 pi 或填写完整路径"))
+    let target = if requested.is_empty() {
+        "pi"
     } else {
-        Err(format!("WSL 发行版 {distro} 中未找到 {target}，请确认已安装或填写完整路径"))
+        requested
+    };
+    if distro.is_empty() {
+        Err(format!(
+            "WSL 默认发行版中未找到 {target}，请在 WSL 内安装 pi 或填写完整路径"
+        ))
+    } else {
+        Err(format!(
+            "WSL 发行版 {distro} 中未找到 {target}，请确认已安装或填写完整路径"
+        ))
     }
 }
 
@@ -1355,7 +1557,11 @@ pub(crate) fn build_pi_command(
             } else {
                 cmd.args(["--cd", "~"]);
             }
-            let target = if cli.wsl_command.trim().is_empty() { "pi" } else { cli.wsl_command.trim() };
+            let target = if cli.wsl_command.trim().is_empty() {
+                "pi"
+            } else {
+                cli.wsl_command.trim()
+            };
             cmd.args(["--exec", "sh", "-c", WSL_EXEC_WRAPPER, "_", target]);
             cmd.args(pi_args);
             if let Some(file) = session_file.filter(|f| !f.trim().is_empty()) {
@@ -1380,7 +1586,10 @@ pub(crate) fn build_pi_command(
     cmd
 }
 
-fn resolve_custom_native_pi(config: &PiRuntimeConfig, path_var: Option<&std::ffi::OsStr>) -> Result<PiCli, String> {
+fn resolve_custom_native_pi(
+    config: &PiRuntimeConfig,
+    path_var: Option<&std::ffi::OsStr>,
+) -> Result<PiCli, String> {
     let exe_raw = strip_outer_quotes(&config.executable_path);
     let node_raw = strip_outer_quotes(&config.node_path);
     let cli_raw = strip_outer_quotes(&config.cli_path);
@@ -1444,7 +1653,13 @@ fn resolve_custom_native_pi(config: &PiRuntimeConfig, path_var: Option<&std::ffi
                 let candidate = exe_path.join(rel);
                 if candidate.is_file() {
                     let path = candidate.to_string_lossy().into_owned();
-                    return Ok(make_native_cli(path.clone(), Vec::new(), path, "custom", "本机自定义目录".to_owned()));
+                    return Ok(make_native_cli(
+                        path.clone(),
+                        Vec::new(),
+                        path,
+                        "custom",
+                        "本机自定义目录".to_owned(),
+                    ));
                 }
             }
             if let Some(cli_js) = find_pi_bundle_cli(exe_path) {
@@ -1457,7 +1672,13 @@ fn resolve_custom_native_pi(config: &PiRuntimeConfig, path_var: Option<&std::ffi
                     find_node_program_in(Some(exe_path), path_var)
                 };
                 let label = cli_js.to_string_lossy().into_owned();
-                return Ok(make_native_cli(program, vec![label.clone()], label, "custom", "本机自定义目录".to_owned()));
+                return Ok(make_native_cli(
+                    program,
+                    vec![label.clone()],
+                    label,
+                    "custom",
+                    "本机自定义目录".to_owned(),
+                ));
             }
         }
         return Err(format!("目录中未找到 pi 可执行文件或 cli.js：{exe_raw}"));
@@ -1510,7 +1731,12 @@ fn resolve_custom_native_pi(config: &PiRuntimeConfig, path_var: Option<&std::ffi
         {
             return Ok(make_native_cli(
                 "cmd.exe".to_owned(),
-                vec!["/d".to_owned(), "/s".to_owned(), "/c".to_owned(), exe_raw.clone()],
+                vec![
+                    "/d".to_owned(),
+                    "/s".to_owned(),
+                    "/c".to_owned(),
+                    exe_raw.clone(),
+                ],
                 exe_raw,
                 "custom-cmd",
                 "本机自定义批处理".to_owned(),
@@ -1531,7 +1757,11 @@ fn resolve_pi_for_config(config: &PiRuntimeConfig, verify_wsl_path: bool) -> Res
     resolve_pi(config, verify_wsl_path, true)
 }
 
-fn resolve_pi(config: &PiRuntimeConfig, verify_wsl_path: bool, allow_wsl: bool) -> Result<PiCli, String> {
+fn resolve_pi(
+    config: &PiRuntimeConfig,
+    verify_wsl_path: bool,
+    allow_wsl: bool,
+) -> Result<PiCli, String> {
     if !allow_wsl && config.mode == "wsl" {
         return Err("Pi 包管理只操作本机，请先切换到本机 Pi。".into());
     }
@@ -1598,17 +1828,82 @@ pub(crate) fn locate_pi_for(settings: &crate::settings::SettingsFile) -> Result<
     resolve_pi_for_config(&config, false)
 }
 
-pub(crate) fn run_package_command(settings: &crate::settings::SettingsFile, root: &Path, verb: &str, source: &str) -> Result<(), String> {
+fn skill_hub_source(source: &str, skill: &str) -> Result<String, String> {
+    let slug = |value: &str, max, extra: &[u8]| {
+        value.len() <= max
+            && value.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && value.bytes().all(|b| b.is_ascii_alphanumeric() || extra.contains(&b))
+            && !value.contains("..")
+    };
+    if let Some((owner, repo)) = source.split_once('/') {
+        if slug(owner, 39, b"-") && slug(repo, 100, b"._-")
+            && !repo.to_ascii_lowercase().ends_with(".git") && slug(skill, 128, b"._-")
+        {
+            return Ok(format!("https://github.com/{owner}/{repo}"));
+        }
+    }
+    Err("技能仓库来源无效".into())
+}
+
+pub(crate) fn install_skill_from_hub(
+    settings: &crate::settings::SettingsFile,
+    source: &str,
+    skill: &str,
+) -> Result<(), String> {
+    let source = skill_hub_source(source, skill)?;
+    if settings.pi_runtime_mode == "wsl" || locate_pi_for(settings)?.wsl {
+        return Err("skills.sh 安装目前仅支持本机 Pi".into());
+    }
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = Command::new("cmd.exe");
+        cmd.creation_flags(0x0800_0000);
+        cmd.args(["/d", "/s", "/c", &format!("npx.cmd -y skills add {source} --skill {skill} --agent pi --global --yes")]);
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut cmd = Command::new("npx");
+        cmd.args(["-y", "skills", "add", &source, "--skill", skill, "--agent", "pi", "--global", "--yes"]);
+        cmd
+    };
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    crate::network::apply(&mut cmd, "packages", false)?;
+    let out = run_command_with_timeout(cmd, Duration::from_secs(180))
+        .map_err(|_| "无法启动 npx，请确认已安装 Node.js 与 npm。")?;
+    if out.timed_out {
+        return Err("技能安装超时，请刷新检查安装状态。".into());
+    }
+    if !out.success {
+        return Err("skills.sh 安装失败，请检查网络、Git 与技能来源。".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn run_package_command(
+    settings: &crate::settings::SettingsFile,
+    root: &Path,
+    verb: &str,
+    source: &str,
+) -> Result<(), String> {
     let cli = resolve_pi(&PiRuntimeConfig::from_settings(settings), false, false)?;
     let mut cmd = build_pi_command(&cli, Some(root), None, &[verb, source], true);
     crate::network::apply(&mut cmd, "packages", cli.wsl)?;
-    cmd.env_remove("PI_OFFLINE").env("PI_CODING_AGENT_DIR", root).env("GIT_TERMINAL_PROMPT", "0");
+    cmd.env_remove("PI_OFFLINE")
+        .env("PI_CODING_AGENT_DIR", root)
+        .env("GIT_TERMINAL_PROMPT", "0");
     let out = run_command_with_timeout(cmd, Duration::from_secs(120))
         .map_err(|_| "无法启动本机 Pi，请检查运行方式和 CLI 路径。")?;
-    if out.timed_out { return Err("Pi 操作超时，请刷新检查安装状态。".into()); }
+    if out.timed_out {
+        return Err("Pi 操作超时，请刷新检查安装状态。".into());
+    }
     if !out.success {
         // npm/git 输出可能包含私有仓库凭证，不转发原始日志。
-        return Err(format!("pi {verb} 失败（退出码 {}），请检查来源、网络和本机 npm / Git 后刷新。", out.code.unwrap_or(-1)));
+        return Err(format!(
+            "pi {verb} 失败（退出码 {}），请检查来源、网络和本机 npm / Git 后刷新。",
+            out.code.unwrap_or(-1)
+        ));
     }
     Ok(())
 }
@@ -1628,12 +1923,19 @@ fn run_pi_version(cli: &PiCli) -> Result<String, String> {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .find(|l| {
-            let stripped = l.strip_prefix('v').or_else(|| l.strip_prefix('V')).unwrap_or(l);
+            let stripped = l
+                .strip_prefix('v')
+                .or_else(|| l.strip_prefix('V'))
+                .unwrap_or(l);
             stripped.chars().next().is_some_and(|c| c.is_ascii_digit())
         })
         .unwrap_or("");
     if out.success {
-        return Ok(if found.is_empty() { "已检测到".to_owned() } else { found.chars().take(40).collect() });
+        return Ok(if found.is_empty() {
+            "已检测到".to_owned()
+        } else {
+            found.chars().take(40).collect()
+        });
     }
     if !found.is_empty() {
         return Ok(found.chars().take(40).collect());
@@ -1647,7 +1949,9 @@ fn run_pi_version(cli: &PiCli) -> Result<String, String> {
     if detail.is_empty() {
         Err(format!(
             "pi 退出异常（退出码 {}），请确认路径指向有效的 pi 程序",
-            out.code.map(|c| c.to_string()).unwrap_or_else(|| "未知".to_owned())
+            out.code
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "未知".to_owned())
         ))
     } else {
         Err(format!("pi 校验失败：{}", truncate_chars(detail, 140)))
@@ -1663,7 +1967,13 @@ fn collect_all_candidates(wsl_distros: &[String], include_wsl: bool) -> Vec<Valu
     {
         let mut seen: HashSet<String> = list
             .iter()
-            .map(|c| format!("native:{}:{}", c.cli.program.to_ascii_lowercase(), c.cli.prefix.join("|").to_ascii_lowercase()))
+            .map(|c| {
+                format!(
+                    "native:{}:{}",
+                    c.cli.program.to_ascii_lowercase(),
+                    c.cli.prefix.join("|").to_ascii_lowercase()
+                )
+            })
             .collect();
         for cand in discover_windows_pi_candidates() {
             let key = format!(
@@ -1765,7 +2075,10 @@ fn inspect_pi_config(config: &PiRuntimeConfig, scan_candidates: bool) -> Value {
         (cfg!(windows), Vec::new())
     };
     let candidates = if scan_candidates {
-        Some(collect_all_candidates(&wsl_distros, wsl_available && !wsl_distros.is_empty()))
+        Some(collect_all_candidates(
+            &wsl_distros,
+            wsl_available && !wsl_distros.is_empty(),
+        ))
     } else {
         None
     };
@@ -1845,7 +2158,10 @@ pub fn pi_status_for(settings: &crate::settings::SettingsFile) -> Result<Value, 
 }
 
 /// 按草稿配置实时检测并校验 pi 路径（不落盘），同时扫描常见安装位置与 WSL 发行版。
-pub fn pi_detect_for(settings: &crate::settings::SettingsFile, payload: &Value) -> Result<Value, String> {
+pub fn pi_detect_for(
+    settings: &crate::settings::SettingsFile,
+    payload: &Value,
+) -> Result<Value, String> {
     let base = PiRuntimeConfig::from_settings(settings);
     let config = base.with_override(payload)?;
     let scan_candidates = payload
@@ -1871,7 +2187,9 @@ fn truncate_chars(text: &str, max: usize) -> String {
 
 fn normalize_args(value: Option<&Value>) -> Value {
     match value {
-        Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({ "raw": raw })),
+        Some(Value::String(raw)) => {
+            serde_json::from_str::<Value>(raw).unwrap_or_else(|_| json!({ "raw": raw }))
+        }
         Some(other) if !other.is_null() => other.clone(),
         _ => json!({}),
     }
@@ -1879,7 +2197,17 @@ fn normalize_args(value: Option<&Value>) -> Value {
 
 fn tool_summary(tool_name: &str, args: &Value) -> String {
     if let Some(obj) = args.as_object() {
-        for key in ["command", "cmd", "path", "file_path", "filePath", "pattern", "query", "url", "name"] {
+        for key in [
+            "command",
+            "cmd",
+            "path",
+            "file_path",
+            "filePath",
+            "pattern",
+            "query",
+            "url",
+            "name",
+        ] {
             if let Some(value) = obj.get(key) {
                 if let Some(text) = value.as_str() {
                     if !text.trim().is_empty() {
@@ -1926,7 +2254,10 @@ fn normalize_blocks(message: &Value) -> Vec<Value> {
                         }
                     }
                     Some("thinking") => {
-                        let text = item.get("thinking").and_then(Value::as_str).unwrap_or_default();
+                        let text = item
+                            .get("thinking")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
                         if !text.is_empty() {
                             blocks.push(json!({ "type": "thinking", "text": text }));
                         }
@@ -1960,7 +2291,10 @@ fn normalize_event(msg: &Value) -> Option<Value> {
         "message_start" => {
             let message = msg.get("message")?;
             let role = message.get("role").and_then(Value::as_str)?;
-            let id = message.get("id").and_then(Value::as_str).unwrap_or_default();
+            let id = message
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             match role {
                 "user" => Some(json!({
                     "kind": "user_message",
@@ -2026,8 +2360,14 @@ fn normalize_event(msg: &Value) -> Option<Value> {
             }))
         }
         "tool_execution_start" => {
-            let tool_call_id = msg.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-            let tool_name = msg.get("toolName").and_then(Value::as_str).unwrap_or("tool");
+            let tool_call_id = msg
+                .get("toolCallId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let tool_name = msg
+                .get("toolName")
+                .and_then(Value::as_str)
+                .unwrap_or("tool");
             let args = normalize_args(msg.get("args"));
             Some(json!({
                 "kind": "tool_start",
@@ -2038,13 +2378,25 @@ fn normalize_event(msg: &Value) -> Option<Value> {
             }))
         }
         "tool_execution_update" => {
-            let tool_call_id = msg.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-            let preview = truncate_chars(&content_text(msg.get("partialResult").unwrap_or(&Value::Null)), 1200);
+            let tool_call_id = msg
+                .get("toolCallId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let preview = truncate_chars(
+                &content_text(msg.get("partialResult").unwrap_or(&Value::Null)),
+                1200,
+            );
             Some(json!({ "kind": "tool_update", "toolCallId": tool_call_id, "preview": preview }))
         }
         "tool_execution_end" => {
-            let tool_call_id = msg.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-            let preview = truncate_chars(&content_text(msg.get("result").unwrap_or(&Value::Null)), 4000);
+            let tool_call_id = msg
+                .get("toolCallId")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let preview = truncate_chars(
+                &content_text(msg.get("result").unwrap_or(&Value::Null)),
+                4000,
+            );
             Some(json!({
                 "kind": "tool_end",
                 "toolCallId": tool_call_id,
@@ -2072,7 +2424,9 @@ fn normalize_event(msg: &Value) -> Option<Value> {
             "attempt": msg.get("attempt").cloned().unwrap_or(json!(0)),
             "finalError": msg.get("finalError").and_then(Value::as_str).unwrap_or_default(),
         })),
-        "compaction_start" => Some(json!({ "kind": "notice", "compacting": true, "tone": "muted", "text": "正在压缩上下文…" })),
+        "compaction_start" => Some(
+            json!({ "kind": "notice", "compacting": true, "tone": "muted", "text": "正在压缩上下文…" }),
+        ),
         "compaction_end" => {
             let (tone, text, compacted) = if msg["aborted"] == true {
                 ("muted", "已取消上下文压缩".to_owned(), false)
@@ -2083,7 +2437,9 @@ fn normalize_event(msg: &Value) -> Option<Value> {
             } else {
                 ("warning", "上下文未压缩".to_owned(), false)
             };
-            Some(json!({ "kind": "notice", "compacting": false, "tone": tone, "text": text, "compacted": compacted }))
+            Some(
+                json!({ "kind": "notice", "compacting": false, "tone": tone, "text": text, "compacted": compacted }),
+            )
         }
         "thinking_level_changed" => Some(json!({
             "kind": "thinking_changed",
@@ -2094,17 +2450,28 @@ fn normalize_event(msg: &Value) -> Option<Value> {
             "name": msg.get("name").and_then(Value::as_str).unwrap_or_default(),
         })),
         "extension_ui_request" => {
-            let method = msg.get("method").and_then(Value::as_str).unwrap_or_default();
+            let method = msg
+                .get("method")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if method == "setWidget" && msg["widgetKey"] == crate::todo::KEY {
                 let items = serde_json::from_str(msg["widgetLines"][0].as_str()?).ok()?;
                 crate::todo::rows(&items).map(|todos| json!({"kind":"todo_widget", "todos":todos}))
             } else if method == "setWidget" && msg["widgetKey"] == "nsh.plan.v1" {
-                let enabled = match msg["widgetLines"][0].as_str()? { "on" => true, "off" => false, _ => return None };
+                let enabled = match msg["widgetLines"][0].as_str()? {
+                    "on" => true,
+                    "off" => false,
+                    _ => return None,
+                };
                 Some(json!({"kind":"planning", "enabled":enabled}))
             } else if method == "input" && msg["title"] == "nsh.dialog.v1" {
-                crate::todo::dialog(msg).map(|request| json!({"kind":"task_dialog", "request":request}))
+                crate::todo::dialog(msg)
+                    .map(|request| json!({"kind":"task_dialog", "request":request}))
             } else if method == "notify" {
-                let level = msg.get("notifyType").and_then(Value::as_str).unwrap_or("info");
+                let level = msg
+                    .get("notifyType")
+                    .and_then(Value::as_str)
+                    .unwrap_or("info");
                 Some(json!({
                     "kind": "notice",
                     "tone": if level == "error" { "danger" } else if level == "warning" { "warning" } else { "muted" },
@@ -2183,18 +2550,21 @@ impl LiveTurn {
 
     fn ensure_streaming_assistant(&mut self, id: &str) -> usize {
         if !id.is_empty() {
-            if let Some(idx) = self
-                .messages
-                .iter()
-                .rposition(|m| m.get("kind").and_then(Value::as_str) == Some("assistant") && m.get("id").and_then(Value::as_str) == Some(id))
-            {
+            if let Some(idx) = self.messages.iter().rposition(|m| {
+                m.get("kind").and_then(Value::as_str) == Some("assistant")
+                    && m.get("id").and_then(Value::as_str) == Some(id)
+            }) {
                 return idx;
             }
         }
         if let Some(idx) = self.last_streaming_assistant_index() {
             return idx;
         }
-        let assigned = if id.is_empty() { self.next_id("assistant") } else { id.to_owned() };
+        let assigned = if id.is_empty() {
+            self.next_id("assistant")
+        } else {
+            id.to_owned()
+        };
         self.messages.push(json!({
             "id": assigned,
             "kind": "assistant",
@@ -2211,7 +2581,10 @@ impl LiveTurn {
         }
         self.active = true;
         let idx = self.ensure_streaming_assistant("");
-        if let Some(blocks) = self.messages[idx].get_mut("blocks").and_then(Value::as_array_mut) {
+        if let Some(blocks) = self.messages[idx]
+            .get_mut("blocks")
+            .and_then(Value::as_array_mut)
+        {
             if let Some(last) = blocks.last_mut() {
                 if last.get("type").and_then(Value::as_str) == Some(block_type) {
                     if let Some(Value::String(existing)) = last.get_mut("text") {
@@ -2241,7 +2614,10 @@ impl LiveTurn {
             if fallback_idx.is_none() {
                 fallback_idx = Some(idx);
             }
-            if let Some(blocks) = self.messages[idx].get_mut("blocks").and_then(Value::as_array_mut) {
+            if let Some(blocks) = self.messages[idx]
+                .get_mut("blocks")
+                .and_then(Value::as_array_mut)
+            {
                 if let Some(block) = blocks.iter_mut().find(|b| {
                     b.get("type").and_then(Value::as_str) == Some("tool")
                         && b.get("id").and_then(Value::as_str) == Some(tool_id)
@@ -2273,7 +2649,10 @@ impl LiveTurn {
             Some(idx) => idx,
             None => self.ensure_streaming_assistant(""),
         };
-        if let Some(blocks) = self.messages[target_idx].get_mut("blocks").and_then(Value::as_array_mut) {
+        if let Some(blocks) = self.messages[target_idx]
+            .get_mut("blocks")
+            .and_then(Value::as_array_mut)
+        {
             blocks.push(block);
         }
     }
@@ -2339,7 +2718,9 @@ impl LiveTurn {
     }
 
     fn apply_event(&mut self, event: &Value) {
-        let Some(kind) = event.get("kind").and_then(Value::as_str) else { return };
+        let Some(kind) = event.get("kind").and_then(Value::as_str) else {
+            return;
+        };
         match kind {
             "agent_start" => {
                 self.active = true;
@@ -2347,11 +2728,19 @@ impl LiveTurn {
             "user_message" => {
                 self.active = true;
                 let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
-                let text = event.get("text").and_then(Value::as_str).unwrap_or_default();
-                let image_count = event.get("imageCount").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let text = event
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let image_count =
+                    event.get("imageCount").and_then(Value::as_u64).unwrap_or(0) as usize;
                 if let Some(last) = self.messages.last_mut() {
                     if last.get("kind").and_then(Value::as_str) == Some("user")
-                        && last.get("id").and_then(Value::as_str).unwrap_or_default().is_empty()
+                        && last
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .is_empty()
                     {
                         if !id.is_empty() {
                             last["id"] = json!(id);
@@ -2362,7 +2751,11 @@ impl LiveTurn {
                         return;
                     }
                 }
-                let assigned = if id.is_empty() { self.next_id("user") } else { id.to_owned() };
+                let assigned = if id.is_empty() {
+                    self.next_id("user")
+                } else {
+                    id.to_owned()
+                };
                 self.messages.push(json!({
                     "id": assigned,
                     "kind": "user",
@@ -2377,18 +2770,25 @@ impl LiveTurn {
                 self.ensure_streaming_assistant(id);
             }
             "text_delta" => {
-                let delta = event.get("delta").and_then(Value::as_str).unwrap_or_default();
+                let delta = event
+                    .get("delta")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 self.append_delta("text", delta);
             }
             "thinking_delta" => {
-                let delta = event.get("delta").and_then(Value::as_str).unwrap_or_default();
+                let delta = event
+                    .get("delta")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 self.append_delta("thinking", delta);
             }
             "toolcall_start" => {
                 let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
                 let name = event.get("name").and_then(Value::as_str).unwrap_or("tool");
                 if !id.is_empty() {
-                    self.pending_tool_names.insert(id.to_owned(), name.to_owned());
+                    self.pending_tool_names
+                        .insert(id.to_owned(), name.to_owned());
                     self.upsert_tool(
                         id,
                         json!({
@@ -2404,7 +2804,10 @@ impl LiveTurn {
             }
             "toolcall" => {
                 let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
-                let fallback = self.pending_tool_names.remove(id).unwrap_or_else(|| "tool".to_owned());
+                let fallback = self
+                    .pending_tool_names
+                    .remove(id)
+                    .unwrap_or_else(|| "tool".to_owned());
                 let name = event
                     .get("name")
                     .and_then(Value::as_str)
@@ -2429,8 +2832,14 @@ impl LiveTurn {
                 );
             }
             "tool_start" => {
-                let id = event.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-                let name = event.get("toolName").and_then(Value::as_str).unwrap_or("tool");
+                let id = event
+                    .get("toolCallId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let name = event
+                    .get("toolName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("tool");
                 let args = event.get("args").cloned().unwrap_or_else(|| json!({}));
                 let summary = event
                     .get("summary")
@@ -2450,17 +2859,37 @@ impl LiveTurn {
                 );
             }
             "tool_update" => {
-                let id = event.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-                if let Some(preview) = event.get("preview").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                let id = event
+                    .get("toolCallId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if let Some(preview) = event
+                    .get("preview")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
                     self.upsert_tool(id, json!({ "result": preview }), "tool");
                 }
             }
             "tool_end" => {
-                let id = event.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
-                let name = event.get("toolName").and_then(Value::as_str).unwrap_or("tool");
-                let is_error = event.get("isError").and_then(Value::as_bool).unwrap_or(false);
+                let id = event
+                    .get("toolCallId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let name = event
+                    .get("toolName")
+                    .and_then(Value::as_str)
+                    .unwrap_or("tool");
+                let is_error = event
+                    .get("isError")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let mut patch = json!({ "done": true, "isError": is_error });
-                if let Some(preview) = event.get("preview").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                if let Some(preview) = event
+                    .get("preview")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
                     patch["result"] = json!(preview);
                 }
                 if let Some(dur) = event.get("durationMs").filter(|v| v.is_number()) {
@@ -2470,11 +2899,17 @@ impl LiveTurn {
             }
             "assistant_end" => {
                 let id = event.get("id").and_then(Value::as_str).unwrap_or_default();
-                let incoming = event["blocks"].as_array().map(Vec::as_slice).unwrap_or_default();
+                let incoming = event["blocks"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
                 let idx = if !id.is_empty() {
                     self.messages
                         .iter()
-                        .rposition(|m| m.get("kind").and_then(Value::as_str) == Some("assistant") && m.get("id").and_then(Value::as_str) == Some(id))
+                        .rposition(|m| {
+                            m.get("kind").and_then(Value::as_str) == Some("assistant")
+                                && m.get("id").and_then(Value::as_str) == Some(id)
+                        })
                         .or_else(|| self.last_streaming_assistant_index())
                 } else {
                     self.last_streaming_assistant_index()
@@ -2499,7 +2934,11 @@ impl LiveTurn {
                     self.messages[i]["stopReason"] = stop_reason;
                     self.messages[i]["errorMessage"] = error_message;
                 } else {
-                    let assigned = if id.is_empty() { self.next_id("assistant") } else { id.to_owned() };
+                    let assigned = if id.is_empty() {
+                        self.next_id("assistant")
+                    } else {
+                        id.to_owned()
+                    };
                     self.messages.push(json!({
                         "id": assigned,
                         "kind": "assistant",
@@ -2527,7 +2966,12 @@ impl LiveTurn {
             .enumerate()
             .map(|(idx, msg)| {
                 let mut cloned = msg.clone();
-                if cloned.get("id").and_then(Value::as_str).unwrap_or_default().is_empty() {
+                if cloned
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .is_empty()
+                {
                     let kind = cloned.get("kind").and_then(Value::as_str).unwrap_or("msg");
                     cloned["id"] = json!(format!("live-{kind}-{idx}"));
                 }
@@ -2548,12 +2992,17 @@ struct CallClock {
 impl CallClock {
     fn observe(&mut self, msg: &Value, at: Instant) {
         if msg["type"] == "turn_start" {
-            *self = Self { started: Some(at), ..Default::default() };
+            *self = Self {
+                started: Some(at),
+                ..Default::default()
+            };
             return;
         }
         let ev = &msg["assistantMessageEvent"];
-        if matches!(ev["type"].as_str(), Some("text_delta" | "thinking_delta" | "toolcall_delta"))
-            && ev["delta"].as_str().is_some_and(|delta| !delta.is_empty())
+        if matches!(
+            ev["type"].as_str(),
+            Some("text_delta" | "thinking_delta" | "toolcall_delta")
+        ) && ev["delta"].as_str().is_some_and(|delta| !delta.is_empty())
         {
             self.first.get_or_insert(at);
             self.last = Some(at);
@@ -2595,7 +3044,8 @@ impl LiveStats {
     fn recompute_context_percent(&mut self) {
         if let (Some(used), Some(window)) = (self.context_tokens, self.context_window) {
             if window > 0 {
-                self.context_percent = Some(((used as f64) / (window as f64) * 100.0).clamp(0.0, 100.0));
+                self.context_percent =
+                    Some(((used as f64) / (window as f64) * 100.0).clamp(0.0, 100.0));
             }
         }
     }
@@ -2620,7 +3070,9 @@ impl LiveStats {
         self.set_context_window_from_model(model);
         let clock = std::mem::take(&mut self.clock);
         let failed = matches!(event["stopReason"].as_str(), Some("aborted" | "error"));
-        let sample = event.get("usage").and_then(crate::history::extract_usage_sample);
+        let sample = event
+            .get("usage")
+            .and_then(crate::history::extract_usage_sample);
         self.model_calls += 1;
         if let Some(sample) = &sample {
             if let Some(n) = sample.input {
@@ -2636,7 +3088,11 @@ impl LiveStats {
                 self.cache_write = Some(self.cache_write.unwrap_or(0).saturating_add(n));
             }
             if self.cache_read.is_some() || self.cache_write.is_some() {
-                self.cache_total = Some(self.cache_read.unwrap_or(0).saturating_add(self.cache_write.unwrap_or(0)));
+                self.cache_total = Some(
+                    self.cache_read
+                        .unwrap_or(0)
+                        .saturating_add(self.cache_write.unwrap_or(0)),
+                );
             }
             if self.input_tokens.is_some()
                 || self.output_tokens.is_some()
@@ -2657,30 +3113,46 @@ impl LiveStats {
             if let Some(hit) = sample.cache_hit_percent() {
                 self.cache_hit_sum += hit;
                 self.cache_hit_sample_count += 1;
-                self.cache_hit_average_percent = Some(self.cache_hit_sum / self.cache_hit_sample_count as f64);
+                self.cache_hit_average_percent =
+                    Some(self.cache_hit_sum / self.cache_hit_sample_count as f64);
             }
         }
         // 失败仍计入累计消耗，但不能让重试、取消或缺字段拼出跨轮指标。
-        if failed { return; }
+        if failed {
+            return;
+        }
         self.cache_hit_percent = sample.as_ref().and_then(|s| s.cache_hit_percent());
         self.request_tokens = sample.as_ref().and_then(|s| s.prompt_tokens());
         self.context_tokens = sample.as_ref().and_then(|s| s.context_tokens());
         self.context_percent = None;
         self.recompute_context_percent();
-        self.total_ms = event["durationMs"].as_f64().filter(|&ms| ms >= 0.0)
-            .or_else(|| clock.started.map(|start| start.elapsed().as_secs_f64() * 1000.0));
-        self.ttft_ms = clock.first.zip(clock.started)
+        self.total_ms = event["durationMs"]
+            .as_f64()
+            .filter(|&ms| ms >= 0.0)
+            .or_else(|| {
+                clock
+                    .started
+                    .map(|start| start.elapsed().as_secs_f64() * 1000.0)
+            });
+        self.ttft_ms = clock
+            .first
+            .zip(clock.started)
             .map(|(first, start)| first.duration_since(start).as_secs_f64() * 1000.0);
         let output = sample.and_then(|s| s.output).filter(|&n| n > 0);
-        self.end_to_end_tps = output.zip(self.total_ms.filter(|&ms| ms > 0.0))
+        self.end_to_end_tps = output
+            .zip(self.total_ms.filter(|&ms| ms > 0.0))
             .map(|(out, ms)| out as f64 * 1000.0 / ms);
         // 单包或同一毫秒内成批到达时无法测量流速，不能用 1ms 兜底制造尖峰。
-        let stream = clock.last.zip(clock.first).map(|(last, first)| last.duration_since(first))
+        let stream = clock
+            .last
+            .zip(clock.first)
+            .map(|(last, first)| last.duration_since(first))
             .filter(|dt| dt.as_millis() > 0);
         self.tps = output.zip(stream).map(|(out, dt)| {
             self.session_output_tokens = self.session_output_tokens.saturating_add(out);
             self.session_stream_ms += dt.as_secs_f64() * 1000.0;
-            self.session_tps = Some(self.session_output_tokens as f64 * 1000.0 / self.session_stream_ms);
+            self.session_tps =
+                Some(self.session_output_tokens as f64 * 1000.0 / self.session_stream_ms);
             out as f64 / dt.as_secs_f64()
         });
     }
@@ -2688,7 +3160,9 @@ impl LiveStats {
     fn apply_file_stats(&mut self, file_stats: &Value) {
         if let Some(c) = file_stats.get("modelCalls").and_then(Value::as_u64) {
             let calls = c as usize;
-            if calls < self.model_calls { return; }
+            if calls < self.model_calls {
+                return;
+            }
             if calls > self.model_calls {
                 // 磁盘上更新的调用没有本进程采集的流式时序。
                 self.ttft_ms = None;
@@ -2725,17 +3199,26 @@ impl LiveStats {
         if let Some(v) = file_stats.get("contextTokens").and_then(Value::as_u64) {
             self.context_tokens = Some(v);
         }
-        if let Some(v) = file_stats.get("contextMessageTokens").and_then(Value::as_u64) {
+        if let Some(v) = file_stats
+            .get("contextMessageTokens")
+            .and_then(Value::as_u64)
+        {
             self.context_message_tokens = Some(v);
         }
         self.cache_hit_percent = file_stats["cacheHitPercent"].as_f64();
         if self.total_ms.is_none() {
             self.total_ms = file_stats["totalMs"].as_f64();
         }
-        if let Some(v) = file_stats.get("cacheHitAveragePercent").and_then(Value::as_f64) {
+        if let Some(v) = file_stats
+            .get("cacheHitAveragePercent")
+            .and_then(Value::as_f64)
+        {
             self.cache_hit_average_percent = Some(v);
         }
-        if let Some(n) = file_stats.get("cacheHitSampleCount").and_then(Value::as_u64) {
+        if let Some(n) = file_stats
+            .get("cacheHitSampleCount")
+            .and_then(Value::as_u64)
+        {
             self.cache_hit_sample_count = n as usize;
             if let Some(avg) = self.cache_hit_average_percent {
                 self.cache_hit_sum = avg * (n as f64);
@@ -2758,7 +3241,9 @@ impl LiveStats {
         }
         let tokens = obj.get("tokens").and_then(Value::as_object);
         let usage = obj.get("usage").and_then(Value::as_object);
-        let token_cache = tokens.and_then(|t| t.get("cache")).and_then(Value::as_object);
+        let token_cache = tokens
+            .and_then(|t| t.get("cache"))
+            .and_then(Value::as_object);
         let pick_u = |vals: &[Option<&Value>]| -> Option<u64> {
             for cand in vals {
                 if let Some(v) = cand {
@@ -2809,7 +3294,11 @@ impl LiveStats {
             self.cache_write = Some(v);
         }
         if self.cache_read.is_some() || self.cache_write.is_some() {
-            self.cache_total = Some(self.cache_read.unwrap_or(0).saturating_add(self.cache_write.unwrap_or(0)));
+            self.cache_total = Some(
+                self.cache_read
+                    .unwrap_or(0)
+                    .saturating_add(self.cache_write.unwrap_or(0)),
+            );
         }
         if let Some(v) = pick_u(&[
             tokens.and_then(|t| t.get("total")),
@@ -2852,7 +3341,11 @@ impl LiveStats {
             if let Some(win) = pick_u(&[ctx.get("contextWindow")]).filter(|&w| w > 0) {
                 self.context_window = Some(win);
             }
-            if let Some(pct) = ctx.get("percent").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+            if let Some(pct) = ctx
+                .get("percent")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+            {
                 self.context_percent = Some(pct.clamp(0.0, 100.0));
             } else {
                 self.recompute_context_percent();
@@ -2892,10 +3385,13 @@ impl LiveStats {
 fn event_bytes(value: &Value) -> usize {
     match value {
         Value::String(s) => s.capacity(),
-        Value::Array(items) => items.capacity() * size_of::<Value>() + items.iter().map(event_bytes).sum::<usize>(),
-        Value::Object(fields) => fields.iter().map(|(key, value)| {
-            size_of::<(String, Value)>() + key.capacity() + event_bytes(value)
-        }).sum(),
+        Value::Array(items) => {
+            items.capacity() * size_of::<Value>() + items.iter().map(event_bytes).sum::<usize>()
+        }
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(key, value)| size_of::<(String, Value)>() + key.capacity() + event_bytes(value))
+            .sum(),
         _ => 0,
     }
 }
@@ -2938,7 +3434,12 @@ struct SharedState {
 
 impl SharedState {
     fn attention(&self) -> Value {
-        self.notice.snapshot(self.streaming, self.dialogs.front(), self.error.as_deref(), self.cursor)
+        self.notice.snapshot(
+            self.streaming,
+            self.dialogs.front(),
+            self.error.as_deref(),
+            self.cursor,
+        )
     }
 
     fn new() -> Self {
@@ -2977,22 +3478,31 @@ impl SharedState {
     }
 
     fn push(&mut self, mut event: Value) {
-        if let Some(computer) = &mut self.computer { computer.observe(&event); }
+        if let Some(computer) = &mut self.computer {
+            computer.observe(&event);
+        }
         match event.get("kind").and_then(Value::as_str) {
             Some("planning") => {
-                if event["enabled"] == self.planning { return; }
+                if event["enabled"] == self.planning {
+                    return;
+                }
                 self.planning = event["enabled"] == true;
             }
             Some("task_dialog") => {
                 self.dialogs.push_back(event["request"].take());
             }
             Some("todo_widget") => {
-                if self.todos.as_ref() == Some(&event["todos"]) { return; }
+                if self.todos.as_ref() == Some(&event["todos"]) {
+                    return;
+                }
                 // 事件只留变更标记，轮询批次最多返回一次最新清单。
                 self.todos = event.as_object_mut().and_then(|obj| obj.remove("todos"));
             }
             Some("session_renamed") => {
-                if let Some(name) = event["name"].as_str().filter(|s| !crate::store::placeholder_title(s)) {
+                if let Some(name) = event["name"]
+                    .as_str()
+                    .filter(|s| !crate::store::placeholder_title(s))
+                {
                     self.task_title = name.trim().to_owned();
                 }
             }
@@ -3001,7 +3511,9 @@ impl SharedState {
             }
             Some("agent_start") | Some("assistant_start") => {
                 self.has_user_activity = true;
-                if !self.streaming { self.task_clock.begin(); }
+                if !self.streaming {
+                    self.task_clock.begin();
+                }
                 self.streaming = true;
                 self.status = "streaming".to_owned();
                 self.error = None;
@@ -3011,7 +3523,9 @@ impl SharedState {
             }
             Some("settled") => {
                 if let Some(learning) = self.learning.take()
-                    && self.assistant_succeeded && event["aborted"] != true && self.error.is_none()
+                    && self.assistant_succeeded
+                    && event["aborted"] != true
+                    && self.error.is_none()
                 {
                     let _ = learning.commit("pi", self.session_id.as_deref());
                 }
@@ -3029,13 +3543,11 @@ impl SharedState {
             Some("text_delta") | Some("thinking_delta") | Some("toolcall_start") => {
                 self.retry = None;
             }
-            Some("retry_end")
-            | Some("toolcall")
-            | Some("tool_start")
-            | Some("tool_update")
+            Some("retry_end") | Some("toolcall") | Some("tool_start") | Some("tool_update")
             | Some("tool_end") => {
                 if event["kind"] == "tool_end" {
-                    self.dialogs.retain(|request| request["call"] != event["toolCallId"]);
+                    self.dialogs
+                        .retain(|request| request["call"] != event["toolCallId"]);
                 }
                 self.retry = None;
             }
@@ -3053,7 +3565,11 @@ impl SharedState {
                     if self.compaction == Compaction::Requested {
                         event["manualCompaction"] = json!(true);
                     } else {
-                        self.compaction = if active { Compaction::Background } else { Compaction::Idle };
+                        self.compaction = if active {
+                            Compaction::Background
+                        } else {
+                            Compaction::Idle
+                        };
                     }
                 }
                 if event["compacted"] == true {
@@ -3076,7 +3592,9 @@ impl SharedState {
         self.buffered_bytes += event_bytes(&event);
         self.events.push_back(event);
         // 至少保留最新一条，即使单条超预算；淘汰只从队首进行，保持游标连续。
-        while self.events.len() > MAX_EVENT_BUFFER || (self.events.len() > 1 && self.buffered_bytes > MAX_EVENT_BYTES) {
+        while self.events.len() > MAX_EVENT_BUFFER
+            || (self.events.len() > 1 && self.buffered_bytes > MAX_EVENT_BYTES)
+        {
             if let Some(oldest) = self.events.pop_front() {
                 self.buffered_bytes -= event_bytes(&oldest);
             }
@@ -3086,20 +3604,26 @@ impl SharedState {
     }
 
     fn finish_local_prompt(&mut self) {
-        if let Some(session) = &mut self.computer { session.stop(); }
+        if let Some(session) = &mut self.computer {
+            session.stop();
+        }
         self.learning = None;
         self.task_clock = Default::default();
         self.streaming = false;
         self.live_turn.clear();
         self.stats.turns = self.stats.turns.saturating_sub(1);
         self.stats.clock = CallClock::default();
-        if self.status == "streaming" { self.status = "ready".to_owned(); }
+        if self.status == "streaming" {
+            self.status = "ready".to_owned();
+        }
         self.wake.notify_all();
     }
 
     fn events_since(&self, since: u64) -> (bool, Vec<&Value>) {
         let first_cursor = self.cursor.saturating_sub(self.events.len() as u64);
-        let offset = since.saturating_sub(first_cursor).min(self.events.len() as u64) as usize;
+        let offset = since
+            .saturating_sub(first_cursor)
+            .min(self.events.len() as u64) as usize;
         (since < first_cursor, self.events.range(offset..).collect())
     }
 
@@ -3150,18 +3674,27 @@ struct Engine {
 
 pub(crate) fn network_stale(dir: &Path, cfg: &crate::network::Config) -> usize {
     let engines = runtime_slot().lock().unwrap().runtimes.clone();
-    engines.iter().filter(|e| e.state_dir == dir && e.alive() && e.network.stale(cfg, &e.network_scope())).count()
+    engines
+        .iter()
+        .filter(|e| e.state_dir == dir && e.alive() && e.network.stale(cfg, &e.network_scope()))
+        .count()
 }
 
 impl Engine {
     fn network_scope(&self) -> String {
         let model = self.shared.lock().unwrap().model.clone();
-        model.as_ref().and_then(|m| m["provider"].as_str())
-            .map(provider_scope).unwrap_or_else(|| "pi".into())
+        model
+            .as_ref()
+            .and_then(|m| m["provider"].as_str())
+            .map(provider_scope)
+            .unwrap_or_else(|| "pi".into())
     }
 
     fn check_network(&self, scope: &str) -> Result<(), String> {
-        if self.network.stale(&crate::network::load(&self.state_dir)?, scope) {
+        if self
+            .network
+            .stale(&crate::network::load(&self.state_dir)?, scope)
+        {
             return Err("网络策略已变化，请重启 Agent 后再试".into());
         }
         Ok(())
@@ -3177,14 +3710,19 @@ impl Engine {
     }
 
     fn write_to(pipe: &Mutex<Option<ChildStdin>>, command: &Value) -> Result<(), String> {
-        let mut line = serde_json::to_string(command).map_err(|e| format!("序列化 RPC 命令失败：{e}"))?;
+        let mut line =
+            serde_json::to_string(command).map_err(|e| format!("序列化 RPC 命令失败：{e}"))?;
         line.push('\n');
         let mut guard = pipe.lock().unwrap();
         let Some(stdin) = guard.as_mut() else {
             return Err("pi 进程已关闭".to_owned());
         };
-        stdin.write_all(line.as_bytes()).map_err(|e| format!("写入 pi stdin 失败：{e}"))?;
-        stdin.flush().map_err(|e| format!("刷新 pi stdin 失败：{e}"))?;
+        stdin
+            .write_all(line.as_bytes())
+            .map_err(|e| format!("写入 pi stdin 失败：{e}"))?;
+        stdin
+            .flush()
+            .map_err(|e| format!("刷新 pi stdin 失败：{e}"))?;
         Ok(())
     }
 
@@ -3201,7 +3739,10 @@ impl Engine {
         match rx.recv_timeout(timeout) {
             Ok(response) => {
                 if response.get("success").and_then(Value::as_bool) == Some(false) {
-                    let message = response.get("error").and_then(Value::as_str).unwrap_or("未知错误");
+                    let message = response
+                        .get("error")
+                        .and_then(Value::as_str)
+                        .unwrap_or("未知错误");
                     Err(message.to_owned())
                 } else {
                     Ok(response.get("data").cloned().unwrap_or(Value::Null))
@@ -3273,7 +3814,9 @@ impl Engine {
                     exited = true;
                     break;
                 }
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(40))
+                }
                 _ => break,
             }
         }
@@ -3305,7 +3848,14 @@ impl Engine {
 
 fn stderr_tail_text(tail: &Arc<Mutex<VecDeque<String>>>) -> String {
     let lines = tail.lock().unwrap();
-    lines.iter().rev().take(8).rev().cloned().collect::<Vec<_>>().join("\n")
+    lines
+        .iter()
+        .rev()
+        .take(8)
+        .rev()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn spawn_engine(
@@ -3340,10 +3890,14 @@ fn spawn_engine(
     let provider = provider.filter(|s| !s.trim().is_empty());
     let intended = selection::launch_provider(provider, session_file, cli.wsl)?;
     let network = cfg.launch(&mut cmd, &cfg.pi_scope(intended.as_deref(), None), cli.wsl)?;
-    let extension = crate::todo::materialize(state_dir)
-        .map_err(|e| format!("无法准备 NSH 会话工具：{e}"))?;
+    let extension =
+        crate::todo::materialize(state_dir).map_err(|e| format!("无法准备 NSH 会话工具：{e}"))?;
     let path = extension.to_string_lossy();
-    cmd.arg("-e").arg(if cli.wsl { windows_path_to_wsl(&path) } else { path.into_owned() });
+    cmd.arg("-e").arg(if cli.wsl {
+        windows_path_to_wsl(&path)
+    } else {
+        path.into_owned()
+    });
     let computer = desktop && cua::SUPPORTED && !cli.wsl;
     if computer {
         let entry = crate::todo::extension(state_dir, "computer", include_str!("../computer.mjs"))
@@ -3354,12 +3908,23 @@ fn spawn_engine(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let mut child = cmd.spawn().map_err(|e| format!("无法启动 pi（{}）：{e}", cli.label))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("无法启动 pi（{}）：{e}", cli.label))?;
     #[cfg(windows)]
     let job = win_job::JobHandle::for_child(&child);
-    let stdin = child.stdin.take().ok_or_else(|| "无法连接 pi stdin".to_owned())?;
-    let stdout = child.stdout.take().ok_or_else(|| "无法连接 pi stdout".to_owned())?;
-    let stderr = child.stderr.take().ok_or_else(|| "无法连接 pi stderr".to_owned())?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "无法连接 pi stdin".to_owned())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "无法连接 pi stdout".to_owned())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "无法连接 pi stderr".to_owned())?;
 
     let mut state = SharedState::new();
     state.computer = computer.then(cua::Session::default);
@@ -3396,13 +3961,22 @@ fn spawn_engine(
                         }
                     }
                 }
-                if computer && cua::handle(&message, &shared, &stdin, &state_dir) { continue; }
+                if computer && cua::handle(&message, &shared, &stdin, &state_dir) {
+                    continue;
+                }
                 let event = normalize_event(&message);
-                let measure = matches!(message["type"].as_str(), Some("turn_start" | "message_update"));
+                let measure = matches!(
+                    message["type"].as_str(),
+                    Some("turn_start" | "message_update")
+                );
                 if measure || event.is_some() {
                     let mut state = shared.lock().unwrap();
-                    if measure { state.stats.clock.observe(&message, received); }
-                    if let Some(event) = event { state.push(event); }
+                    if measure {
+                        state.stats.clock.observe(&message, received);
+                    }
+                    if let Some(event) = event {
+                        state.push(event);
+                    }
                 }
             }
             shared.lock().unwrap().computer = None;
@@ -3470,17 +4044,28 @@ fn spawn_engine(
             std::thread::sleep(Duration::from_millis(120));
             let tail = stderr_tail_text(&stderr_tail);
             engine.stop();
-            let suffix = if tail.trim().is_empty() { String::new() } else { format!("\n{tail}") };
+            let suffix = if tail.trim().is_empty() {
+                String::new()
+            } else {
+                format!("\n{tail}")
+            };
             return Err(format!("pi RPC 启动失败：{err}{suffix}"));
         }
     };
 
-    if let Err(err) = engine.check_open(provider, intended.as_deref(), state["model"]["provider"].as_str()) {
+    if let Err(err) = engine.check_open(
+        provider,
+        intended.as_deref(),
+        state["model"]["provider"].as_str(),
+    ) {
         engine.stop();
         return Err(err);
     }
     let models_raw = engine
-        .request(json!({ "type": "get_available_models" }), Duration::from_secs(15))
+        .request(
+            json!({ "type": "get_available_models" }),
+            Duration::from_secs(15),
+        )
         .ok()
         .and_then(|data| data.get("models").and_then(Value::as_array).cloned())
         .unwrap_or_default();
@@ -3511,15 +4096,31 @@ fn spawn_engine(
 
     {
         let mut s = shared.lock().unwrap();
-        s.session_file = state.get("sessionFile").and_then(Value::as_str).map(str::to_owned);
-        s.session_id = state.get("sessionId").and_then(Value::as_str).map(str::to_owned);
+        s.session_file = state
+            .get("sessionFile")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        s.session_id = state
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         s.model = normalize_model(state.get("model"));
         let model_copy = s.model.clone();
         s.stats.set_context_window_from_model(model_copy.as_ref());
-        s.thinking_level = state.get("thinkingLevel").and_then(Value::as_str).map(str::to_owned);
-        let streaming = state.get("isStreaming").and_then(Value::as_bool).unwrap_or(false);
+        s.thinking_level = state
+            .get("thinkingLevel")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let streaming = state
+            .get("isStreaming")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         s.streaming = streaming;
-        s.status = if streaming { "streaming".to_owned() } else { "ready".to_owned() };
+        s.status = if streaming {
+            "streaming".to_owned()
+        } else {
+            "ready".to_owned()
+        };
         s.updated_at = now_ms();
     }
 
@@ -3534,7 +4135,10 @@ fn spawn_engine(
 fn refresh_engine_stats(engine: &Engine) {
     let calls = engine.shared.lock().unwrap().stats.model_calls;
     let rpc_stats = engine
-        .request(json!({ "type": "get_session_stats" }), Duration::from_secs(6))
+        .request(
+            json!({ "type": "get_session_stats" }),
+            Duration::from_secs(6),
+        )
         .ok();
     let (session_file, model) = {
         let s = engine.shared.lock().unwrap();
@@ -3546,7 +4150,9 @@ fn refresh_engine_stats(engine: &Engine) {
         .and_then(crate::history::read_session_stats);
     let mut s = engine.shared.lock().unwrap();
     // 读盘和 RPC 期间新一轮已结束时，不用旧快照覆盖刚收到的用量。
-    if s.stats.model_calls != calls { return; }
+    if s.stats.model_calls != calls {
+        return;
+    }
     if let Some(fs) = file_stats.as_ref() {
         s.stats.apply_file_stats(fs);
     }
@@ -3564,7 +4170,11 @@ pub(crate) fn probe_catalog_for(settings: &crate::settings::SettingsFile) -> Res
     let temp_dir = std::env::temp_dir();
     let mut cmd = build_pi_command(
         &cli,
-        if cli.wsl { None } else { Some(temp_dir.as_path()) },
+        if cli.wsl {
+            None
+        } else {
+            Some(temp_dir.as_path())
+        },
         None,
         &[
             "--mode",
@@ -3584,11 +4194,19 @@ pub(crate) fn probe_catalog_for(settings: &crate::settings::SettingsFile) -> Res
         .stderr(Stdio::null());
 
     crate::network::apply(&mut cmd, "models", cli.wsl)?;
-    let mut child = cmd.spawn().map_err(|e| format!("无法启动 pi 探测模型：{e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("无法启动 pi 探测模型：{e}"))?;
     #[cfg(windows)]
     let _job = win_job::JobHandle::for_child(&child);
-    let mut stdin = child.stdin.take().ok_or_else(|| "无法连接探测进程 stdin".to_owned())?;
-    let stdout = child.stdout.take().ok_or_else(|| "无法连接探测进程 stdout".to_owned())?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "无法连接探测进程 stdin".to_owned())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "无法连接探测进程 stdout".to_owned())?;
 
     let (tx, rx) = mpsc::channel::<Value>();
     std::thread::spawn(move || {
@@ -3610,15 +4228,26 @@ pub(crate) fn probe_catalog_for(settings: &crate::settings::SettingsFile) -> Res
     });
 
     let write_req = |stdin: &mut ChildStdin, payload: &Value| -> Result<(), String> {
-        let mut line = serde_json::to_string(payload).map_err(|e| format!("序列化探测请求失败：{e}"))?;
+        let mut line =
+            serde_json::to_string(payload).map_err(|e| format!("序列化探测请求失败：{e}"))?;
         line.push('\n');
-        stdin.write_all(line.as_bytes()).map_err(|e| format!("写入探测 stdin 失败：{e}"))?;
-        stdin.flush().map_err(|e| format!("刷新探测 stdin 失败：{e}"))?;
+        stdin
+            .write_all(line.as_bytes())
+            .map_err(|e| format!("写入探测 stdin 失败：{e}"))?;
+        stdin
+            .flush()
+            .map_err(|e| format!("刷新探测 stdin 失败：{e}"))?;
         Ok(())
     };
 
-    let _ = write_req(&mut stdin, &json!({ "id": "probe-state", "type": "get_state" }));
-    let _ = write_req(&mut stdin, &json!({ "id": "probe-models", "type": "get_available_models" }));
+    let _ = write_req(
+        &mut stdin,
+        &json!({ "id": "probe-state", "type": "get_state" }),
+    );
+    let _ = write_req(
+        &mut stdin,
+        &json!({ "id": "probe-models", "type": "get_available_models" }),
+    );
     drop(stdin);
 
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -3659,9 +4288,15 @@ pub(crate) fn probe_catalog_for(settings: &crate::settings::SettingsFile) -> Res
         .as_ref()
         .and_then(|d| d.get("models"))
         .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(|m| normalize_model(Some(m))).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|m| normalize_model(Some(m)))
+                .collect()
+        })
         .unwrap_or_default();
-    let default_model = state_data.as_ref().and_then(|d| normalize_model(d.get("model")));
+    let default_model = state_data
+        .as_ref()
+        .and_then(|d| normalize_model(d.get("model")));
     let default_thinking = state_data
         .as_ref()
         .and_then(|d| d.get("thinkingLevel"))
@@ -3683,7 +4318,10 @@ fn normalize_model(value: Option<&Value>) -> Option<Value> {
     if !model.is_object() {
         return None;
     }
-    let provider = model.get("provider").and_then(Value::as_str).unwrap_or_default();
+    let provider = model
+        .get("provider")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let id = model.get("id").and_then(Value::as_str).unwrap_or_default();
     if provider.is_empty() && id.is_empty() {
         return None;
@@ -3709,14 +4347,19 @@ fn idle_state() -> Value {
 }
 
 fn runtime_id_from(body: &Value) -> Option<u64> {
-    body.get("runtimeId").or_else(|| body.get("engineId")).and_then(Value::as_u64)
+    body.get("runtimeId")
+        .or_else(|| body.get("engineId"))
+        .and_then(Value::as_u64)
 }
 
 /// 解析本次 RPC 的目标运行时：显式 runtimeId 找不到时报错，不静默落到当前激活会话。
 fn resolve_target(body: &Value) -> Result<Option<Arc<Engine>>, String> {
     let reg = runtime_slot().lock().unwrap();
     if let Some(id) = runtime_id_from(body) {
-        return reg.get(id).map(Some).ok_or_else(|| format!("运行时 {id} 已关闭"));
+        return reg
+            .get(id)
+            .map(Some)
+            .ok_or_else(|| format!("运行时 {id} 已关闭"));
     }
     Ok(reg.active())
 }
@@ -3725,7 +4368,12 @@ fn resolve_target(body: &Value) -> Result<Option<Arc<Engine>>, String> {
 /// 1. 有目标会话文件：同项目、同工作目录、同会话文件（含草稿首次发送后回填的 sessionFile）；
 /// 2. 无目标会话文件（新建空白草稿）：复用同项目、同工作目录下尚未发送过消息的空闲草稿进程，
 ///    避免反复预热或切走再开新会话时堆积多个无 `--session` 的空白 `node.exe`。
-fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_file: &str) -> Option<Arc<Engine>> {
+fn find_reusable(
+    reg: &mut RuntimeRegistry,
+    project_id: &str,
+    cwd: &str,
+    wanted_file: &str,
+) -> Option<Arc<Engine>> {
     let mut dead: Vec<u64> = Vec::new();
     let mut found: Option<Arc<Engine>> = None;
     for engine in &reg.runtimes {
@@ -3757,7 +4405,8 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
             .as_deref()
             .map(normalize_session_path)
             .unwrap_or_default();
-        if engine.session_key == wanted_file || (!live_file.is_empty() && live_file == wanted_file) {
+        if engine.session_key == wanted_file || (!live_file.is_empty() && live_file == wanted_file)
+        {
             found = Some(engine.clone());
             break;
         }
@@ -3766,7 +4415,9 @@ fn find_reusable(reg: &mut RuntimeRegistry, project_id: &str, cwd: &str, wanted_
         reg.remove(id);
     }
     if let Some(engine) = &found {
-        if let Some(lease) = reg.remote.get_mut(&engine.id) { lease.desktop = true; }
+        if let Some(lease) = reg.remote.get_mut(&engine.id) {
+            lease.desktop = true;
+        }
         engine.shared.lock().unwrap().updated_at = now_ms();
         reg.active_id = Some(engine.id);
     }
@@ -3791,11 +4442,22 @@ fn prune_excess(exclude: u64) -> Vec<Arc<Engine>> {
 /// 打开（或复用）一个 pi RPC 会话，并把它设为当前激活运行时；
 /// 其他会话的 pi 进程继续在后台运行，不会被关闭。
 pub fn open_with_settings(
-    body: &Value, settings: &crate::settings::SettingsFile, state_dir: &Path,
+    body: &Value,
+    settings: &crate::settings::SettingsFile,
+    state_dir: &Path,
 ) -> Result<Value, String> {
     ensure_reaper_started();
-    let cwd = body.get("cwd").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-    let project_id = body.get("projectId").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let cwd = body
+        .get("cwd")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let project_id = body
+        .get("projectId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
     let session_file = body
         .get("sessionFile")
         .and_then(Value::as_str)
@@ -3816,8 +4478,15 @@ pub fn open_with_settings(
         engine.check_reuse(provider)?;
         let (cursor, state, stale, live_messages) = {
             let shared = engine.shared.lock().unwrap();
-            let stale = history_loaded_at.map(|t| shared.updated_at > t + 0.5).unwrap_or(false);
-            (shared.cursor, shared.to_json(), stale, shared.live_turn.snapshot())
+            let stale = history_loaded_at
+                .map(|t| shared.updated_at > t + 0.5)
+                .unwrap_or(false);
+            (
+                shared.cursor,
+                shared.to_json(),
+                stale,
+                shared.live_turn.snapshot(),
+            )
         };
         return Ok(json!({
             "reused": true,
@@ -3833,7 +4502,15 @@ pub fn open_with_settings(
         }));
     }
 
-    let engine = spawn_engine(&project_id, &cwd, session_file.as_deref(), settings, state_dir, true, provider)?;
+    let engine = spawn_engine(
+        &project_id,
+        &cwd,
+        session_file.as_deref(),
+        settings,
+        state_dir,
+        true,
+        provider,
+    )?;
     let (cursor, state) = {
         let shared = engine.shared.lock().unwrap();
         (shared.cursor, shared.to_json())
@@ -3860,7 +4537,9 @@ pub fn open_with_settings(
         existing.check_reuse(provider)?;
         let (stale, live_messages) = {
             let shared = existing.shared.lock().unwrap();
-            let stale = history_loaded_at.map(|t| shared.updated_at > t + 0.5).unwrap_or(false);
+            let stale = history_loaded_at
+                .map(|t| shared.updated_at > t + 0.5)
+                .unwrap_or(false);
             (stale, shared.live_turn.snapshot())
         };
         return Ok(json!({
@@ -4007,7 +4686,9 @@ fn make_prompt(body: &Value, model: Option<&Value>) -> Result<Value, String> {
     Ok(prompt)
 }
 
-pub(crate) fn checked_images<'a>(images: impl Iterator<Item = &'a Value>) -> Result<Vec<Value>, String> {
+pub(crate) fn checked_images<'a>(
+    images: impl Iterator<Item = &'a Value>,
+) -> Result<Vec<Value>, String> {
     use base64::prelude::*;
     const MIB: usize = 1024 * 1024;
     let mut total = 0;
@@ -4061,7 +4742,10 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
             if !desktop && shared.computer.as_ref().is_some_and(|c| c.enabled) {
                 return Err("电脑操作开启时无法远程插话".into());
             }
-            if !shared.streaming || shared.compaction != Compaction::Idle || !shared.dialogs.is_empty() {
+            if !shared.streaming
+                || shared.compaction != Compaction::Idle
+                || !shared.dialogs.is_empty()
+            {
                 return Err("当前无法插入消息，请检查队列".into());
             }
         }
@@ -4069,10 +4753,20 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
         return Ok(json!({"ok": true, "disposition": data["disposition"]}));
     }
     engine.check_network(&engine.network_scope())?;
-    let prompt_text = prompt.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let prompt_images = prompt.get("images").and_then(Value::as_array).map_or(0, Vec::len);
-    let (wire, learning) = crate::memory::prepare(&engine.state_dir, &engine.project_id, &prompt_text);
-    if let Some(wire) = wire { prompt["message"] = Value::String(wire); }
+    let prompt_text = prompt
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let prompt_images = prompt
+        .get("images")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let (wire, learning) =
+        crate::memory::prepare(&engine.state_dir, &engine.project_id, &prompt_text);
+    if let Some(wire) = wire {
+        prompt["message"] = Value::String(wire);
+    }
     {
         let mut shared = engine.shared.lock().unwrap();
         if shared.streaming {
@@ -4098,7 +4792,10 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
     }
     let response = engine.request(prompt, Duration::from_secs(30));
     // /todo 等扩展命令就地处理，不会收到 agent_settled。
-    if response.as_ref().map_or(true, |data| data["disposition"] == "handled") {
+    if response
+        .as_ref()
+        .map_or(true, |data| data["disposition"] == "handled")
+    {
         engine.shared.lock().unwrap().finish_local_prompt();
     } else {
         // 只缓存已接受的原始首问摘要，避免记忆注入内容进入标题，也不随 live_turn 结算清空。
@@ -4114,7 +4811,11 @@ pub fn answer(body: &Value) -> Result<Value, String> {
     runtime_id_from(body).ok_or("未指定提问所属运行时")?;
     let engine = resolve_target(body)?.ok_or("运行时已关闭")?;
     let mut shared = engine.shared.lock().unwrap();
-    let request = shared.dialogs.front().filter(|_| shared.streaming).ok_or("提问已结束")?;
+    let request = shared
+        .dialogs
+        .front()
+        .filter(|_| shared.streaming)
+        .ok_or("提问已结束")?;
     let reply = crate::todo::response(request, body)?;
     engine.write_command(&reply)?;
     shared.dialogs.pop_front();
@@ -4131,7 +4832,9 @@ pub fn abort(body: &Value) -> Result<Value, String> {
     {
         let mut shared = engine.shared.lock().unwrap();
         shared.learning = None;
-        if let Some(session) = &mut shared.computer { session.stop(); }
+        if let Some(session) = &mut shared.computer {
+            session.stop();
+        }
     }
     engine.request(json!({ "type": "abort" }), Duration::from_secs(20))?;
     engine.shared.lock().unwrap().updated_at = now_ms();
@@ -4176,7 +4879,10 @@ pub fn compact(body: &Value) -> Result<Value, String> {
 }
 
 fn thinking_level(state: &Value) -> Result<String, String> {
-    state.get("thinkingLevel").and_then(Value::as_str).map(str::to_owned)
+    state
+        .get("thinkingLevel")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
         .ok_or_else(|| "Pi 未返回实际思考强度".to_owned())
 }
 
@@ -4195,7 +4901,9 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
     }
     engine.check_network(&provider_scope(provider))?;
     *confirmed = false;
-    let state = selection::select_model(provider, model_id, |cmd, secs| engine.request(cmd, Duration::from_secs(secs)))?;
+    let state = selection::select_model(provider, model_id, |cmd, secs| {
+        engine.request(cmd, Duration::from_secs(secs))
+    })?;
     let model = normalize_model(state.get("model"));
     let level = thinking_level(&state)?;
     *confirmed = true;
@@ -4210,14 +4918,21 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
 }
 
 pub fn set_thinking(body: &Value) -> Result<Value, String> {
-    let level = body.get("level").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let level = body
+        .get("level")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
     if level.is_empty() {
         return Err("缺少 thinking level".to_owned());
     }
     let Some(engine) = resolve_target(body)? else {
         return Err("还没有打开会话".to_owned());
     };
-    engine.request(json!({ "type": "set_thinking_level", "level": level }), Duration::from_secs(10))?;
+    engine.request(
+        json!({ "type": "set_thinking_level", "level": level }),
+        Duration::from_secs(10),
+    )?;
     let state = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
     let level = thinking_level(&state)?;
     {
@@ -4238,7 +4953,9 @@ pub fn sync(body: &Value) -> Result<Value, String> {
     let data = engine.request(json!({ "type": "get_state" }), Duration::from_secs(10))?;
     let previous = engine.shared.lock().unwrap().model.clone();
     if let Some(provider) = previous.as_ref().and_then(|m| m["provider"].as_str())
-        && !provider.is_empty() && data["model"]["provider"] != provider {
+        && !provider.is_empty()
+        && data["model"]["provider"] != provider
+    {
         // sync 不能把已删除账号的自动回退变成一次隐式切模。
         crate::model_config::check_group(provider)?;
         *confirmed = false;
@@ -4262,7 +4979,10 @@ pub fn sync(body: &Value) -> Result<Value, String> {
         if let Some(level) = data.get("thinkingLevel").and_then(Value::as_str) {
             shared.thinking_level = Some(level.to_owned());
         }
-        let streaming = data.get("isStreaming").and_then(Value::as_bool).unwrap_or(shared.streaming);
+        let streaming = data
+            .get("isStreaming")
+            .and_then(Value::as_bool)
+            .unwrap_or(shared.streaming);
         shared.streaming = streaming;
         if !streaming && shared.status == "streaming" {
             shared.status = "ready".to_owned();
@@ -4280,9 +5000,18 @@ pub fn sync(body: &Value) -> Result<Value, String> {
 /// - 不传目标：只关闭当前激活运行时（不影响后台其他会话）；
 /// - 传 `onlyIfIdle: true`：仅当目标未在 streaming 时才关闭，避免误杀正在生成的 Agent。
 pub fn close(body: &Value) -> Result<Value, String> {
-    let only_if_idle = body.get("onlyIfIdle").and_then(Value::as_bool).unwrap_or(false);
-    let all_idle = body.get("allIdle").and_then(Value::as_bool).unwrap_or(false);
-    let keep_active = body.get("keepActive").and_then(Value::as_bool).unwrap_or(false);
+    let only_if_idle = body
+        .get("onlyIfIdle")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let all_idle = body
+        .get("allIdle")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let keep_active = body
+        .get("keepActive")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let mut removed: Vec<Arc<Engine>> = Vec::new();
     {
         let mut reg = runtime_slot().lock().unwrap();
@@ -4320,9 +5049,20 @@ pub fn close(body: &Value) -> Result<Value, String> {
                 .and_then(Value::as_str)
                 .map(normalize_session_path)
                 .unwrap_or_default();
-            let wanted_session = body.get("sessionId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-            let wanted_project = body.get("projectId").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-            let has_target = !wanted_file.is_empty() || !wanted_session.is_empty() || !wanted_project.is_empty();
+            let wanted_session = body
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let wanted_project = body
+                .get("projectId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let has_target =
+                !wanted_file.is_empty() || !wanted_session.is_empty() || !wanted_project.is_empty();
             if !has_target {
                 let allow = reg
                     .active()
@@ -4343,17 +5083,27 @@ pub fn close(body: &Value) -> Result<Value, String> {
                             return false;
                         }
                         if !wanted_file.is_empty() {
-                            let live_file = shared.session_file.as_deref().map(normalize_session_path).unwrap_or_default();
-                            if engine.session_key == wanted_file || (!live_file.is_empty() && live_file == wanted_file) {
+                            let live_file = shared
+                                .session_file
+                                .as_deref()
+                                .map(normalize_session_path)
+                                .unwrap_or_default();
+                            if engine.session_key == wanted_file
+                                || (!live_file.is_empty() && live_file == wanted_file)
+                            {
                                 return true;
                             }
                         }
                         if !wanted_session.is_empty() {
-                            if shared.session_id.as_deref() == Some(wanted_session.as_str()) || engine.session_key == wanted_session.to_lowercase() {
+                            if shared.session_id.as_deref() == Some(wanted_session.as_str())
+                                || engine.session_key == wanted_session.to_lowercase()
+                            {
                                 return true;
                             }
                         }
-                        !wanted_project.is_empty() && engine.project_id == wanted_project && active_id == Some(engine.id)
+                        !wanted_project.is_empty()
+                            && engine.project_id == wanted_project
+                            && active_id == Some(engine.id)
                     })
                     .map(|engine| engine.id)
                     .collect();
@@ -4393,6 +5143,26 @@ pub fn close_all() -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn skill_hub_source_restricts_install_to_a_github_repository_and_one_name() {
+        assert_eq!(skill_hub_source("octo/skill-kit", "code-review").unwrap(), "https://github.com/octo/skill-kit");
+        for (source, skill) in [
+            ("https://github.com/octo/skill-kit", "review"),
+            ("evil.example/tools", "review"),
+            ("octo/repo/subdir", "review"),
+            ("octo/repo.git", "review"),
+            ("octo/-option", "review"),
+            ("octo/repo", "--all"),
+            ("octo/repo", "*") ,
+            ("octo/repo", "a/b"),
+            ("octo/repo", "a b"),
+            ("octo/repo", "a&b"),
+            ("octo/repo", "a\nb"),
+        ] {
+            assert!(skill_hub_source(source, skill).is_err(), "{source:?} {skill:?}");
+        }
+    }
+
     use std::fs;
 
     #[test]
@@ -4404,14 +5174,24 @@ mod tests {
         let at = |ms| start + Duration::from_millis(ms);
         state.stats.clock.observe(&turn, start);
         state.stats.clock.observe(&delta("text_delta", ""), at(1));
-        state.stats.clock.observe(&delta("toolcall_start", ""), at(2));
+        state
+            .stats
+            .clock
+            .observe(&delta("toolcall_start", ""), at(2));
         state.push(json!({"kind":"assistant_start"}));
-        state.stats.clock.observe(&delta("thinking_delta", "a"), at(420));
-        state.stats.clock.observe(&delta("text_delta", "b"), at(4420));
+        state
+            .stats
+            .clock
+            .observe(&delta("thinking_delta", "a"), at(420));
+        state
+            .stats
+            .clock
+            .observe(&delta("text_delta", "b"), at(4420));
         let end = normalize_event(&json!({"type":"message_end", "message":{
             "role":"assistant", "stopReason":"stop", "durationMs":4500,
             "usage":{"input":5,"cacheRead":92,"cacheWrite":3,"output":346}
-        }})).unwrap();
+        }}))
+        .unwrap();
         state.push(end.clone());
         assert_eq!(state.stats.ttft_ms, Some(420.0));
         assert_eq!(state.stats.tps, Some(86.5));
@@ -4419,24 +5199,34 @@ mod tests {
         assert_eq!(state.stats.cache_hit_percent, Some(92.0));
         assert_eq!(state.stats.context_tokens, Some(446));
         // 同步可能读到尚未追加最新一轮的 JSONL。
-        state.stats.apply_file_stats(&json!({"modelCalls":0,"cacheHitPercent":25,"totalMs":100}));
+        state
+            .stats
+            .apply_file_stats(&json!({"modelCalls":0,"cacheHitPercent":25,"totalMs":100}));
         assert_eq!(state.stats.cache_hit_percent, Some(92.0));
         assert_eq!(state.stats.total_ms, Some(4500.0));
         for reason in ["error", "aborted"] {
             state.stats.clock.observe(&turn, at(5000));
-            state.stats.clock.observe(&delta("text_delta", "x"), at(5010));
+            state
+                .stats
+                .clock
+                .observe(&delta("text_delta", "x"), at(5010));
             state.push(json!({"kind":"assistant_end", "stopReason":reason,"usage":{"input":10,"cacheRead":0}}));
             assert_eq!(state.stats.tps, Some(86.5));
             assert_eq!(state.stats.ttft_ms, Some(420.0));
             assert_eq!(state.stats.cache_hit_percent, Some(92.0));
         }
         state.stats.clock.observe(&turn, at(10000));
-        state.stats.clock.observe(&delta("toolcall_delta", "{}"), at(10250));
+        state
+            .stats
+            .clock
+            .observe(&delta("toolcall_delta", "{}"), at(10250));
         state.push(end);
         assert_eq!(state.stats.ttft_ms, Some(250.0));
         assert_eq!(state.stats.tps, None);
         assert_eq!(state.stats.session_tps, Some(86.5));
-        state.stats.apply_file_stats(&json!({"modelCalls":5,"cacheHitPercent":0,"totalMs":500}));
+        state
+            .stats
+            .apply_file_stats(&json!({"modelCalls":5,"cacheHitPercent":0,"totalMs":500}));
         assert_eq!(state.stats.ttft_ms, None);
         assert_eq!(state.stats.cache_hit_percent, Some(0.0));
         assert_eq!(state.stats.total_ms, Some(500.0));
@@ -4444,8 +5234,11 @@ mod tests {
         assert_eq!(state.stats.ttft_ms, None);
         assert_eq!(state.stats.total_ms, None);
         assert_eq!(state.stats.cache_hit_percent, None);
-        state.stats.apply_rpc_stats(&json!({"tokens":{"cacheHitPercent":70},
-            "contextUsage":{"tokens":null,"percent":null,"contextWindow":1000}}), None);
+        state.stats.apply_rpc_stats(
+            &json!({"tokens":{"cacheHitPercent":70},
+            "contextUsage":{"tokens":null,"percent":null,"contextWindow":1000}}),
+            None,
+        );
         assert_eq!(state.stats.cache_hit_percent, None);
         assert_eq!(state.stats.context_tokens, None);
         assert_eq!(state.stats.context_percent, None);
@@ -4457,7 +5250,10 @@ mod tests {
         assert!(s.attention().is_null());
         s.push(json!({"kind":"agent_start"}));
         s.push(json!({"kind":"task_dialog","request":{"kind":"ask","id":"q1","call":"c","questions":[{"question":"继续吗？"}]}}));
-        assert_eq!(s.attention(), json!({"kind":"ask","id":"q1","text":"继续吗？"}));
+        assert_eq!(
+            s.attention(),
+            json!({"kind":"ask","id":"q1","text":"继续吗？"})
+        );
         s.push(json!({"kind":"tool_end","toolCallId":"c"}));
         assert!(s.attention().is_null());
         s.push(json!({"kind":"assistant_end","stopReason":"error","errorMessage":"临时失败"}));
@@ -4482,14 +5278,24 @@ mod tests {
     #[test]
     fn memory_only_learns_after_successful_pi_settlement() {
         let dir = crate::memory::fixture();
-        for (reason, aborted, local) in [("stop", true, false), ("error", false, false), ("stop", false, true), ("stop", false, false)] {
+        for (reason, aborted, local) in [
+            ("stop", true, false),
+            ("error", false, false),
+            ("stop", false, true),
+            ("stop", false, false),
+        ] {
             let mut state = SharedState::new();
             state.learning = crate::memory::prepare(&dir, "p", "我偏好简短回答").1;
-            if local { state.finish_local_prompt(); }
+            if local {
+                state.finish_local_prompt();
+            }
             state.push(json!({"kind":"assistant_end", "stopReason":reason}));
             assert!(crate::memory::prepare(&dir, "p", "hello").0.is_none());
             state.push(json!({"kind":"settled", "aborted":aborted}));
-            assert_eq!(crate::memory::prepare(&dir, "p", "hello").0.is_some(), reason == "stop" && !aborted && !local);
+            assert_eq!(
+                crate::memory::prepare(&dir, "p", "hello").0.is_some(),
+                reason == "stop" && !aborted && !local
+            );
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -4498,15 +5304,24 @@ mod tests {
     fn task_dialog_survives_reattach_but_not_cancellation_or_settlement() {
         let mut state = SharedState::new();
         state.streaming = true;
-        state.push(normalize_event(&json!({"type":"extension_ui_request", "method":"setWidget",
-            "widgetKey":"nsh.plan.v1", "widgetLines":["on"]})).unwrap());
+        state.push(
+            normalize_event(&json!({"type":"extension_ui_request", "method":"setWidget",
+            "widgetKey":"nsh.plan.v1", "widgetLines":["on"]}))
+            .unwrap(),
+        );
         for id in ["a", "b"] {
             let data = json!({"call":id, "kind":"plan", "title":"发布前检查", "steps":["检查"]});
-            state.push(normalize_event(&json!({"type":"extension_ui_request", "method":"input",
-                "id":id, "title":"nsh.dialog.v1", "placeholder":data.to_string()})).unwrap());
+            state.push(
+                normalize_event(&json!({"type":"extension_ui_request", "method":"input",
+                "id":id, "title":"nsh.dialog.v1", "placeholder":data.to_string()}))
+                .unwrap(),
+            );
         }
         assert_eq!(state.to_json()["dialog"]["id"], "a");
-        assert_eq!(state.attention(), json!({"kind":"plan", "id":"a", "text":"发布前检查"}));
+        assert_eq!(
+            state.attention(),
+            json!({"kind":"plan", "id":"a", "text":"发布前检查"})
+        );
         state.push(json!({"kind":"tool_end", "toolCallId":"a"}));
         assert_eq!(state.to_json()["dialog"]["id"], "b");
         state.push(json!({"kind":"settled"}));
@@ -4519,9 +5334,13 @@ mod tests {
     fn todo_widget_survives_reattach_and_handled_commands_do_not_leave_a_turn() {
         let mut state = SharedState::new();
         let mut widget = json!({"type":"extension_ui_request", "method":"setWidget", "widgetKey":crate::todo::KEY});
-        widget["widgetLines"] = json!([json!([{"id":7, "text":"多行\n文本", "status":"running"}]).to_string()]);
+        widget["widgetLines"] =
+            json!([json!([{"id":7, "text":"多行\n文本", "status":"running"}]).to_string()]);
         state.push(normalize_event(&widget).unwrap());
-        assert_eq!(state.to_json()["todos"][0], json!({"id":"7","text":"多行\n文本","status":"running"}));
+        assert_eq!(
+            state.to_json()["todos"][0],
+            json!({"id":"7","text":"多行\n文本","status":"running"})
+        );
         assert!(state.state_json(false)["todos"].is_null());
         assert_eq!(state.events_since(0).1[0], &json!({"kind":"todo_widget"}));
         widget["widgetLines"] = json!(["bad"]);
@@ -4555,8 +5374,14 @@ mod tests {
         }
         assert_eq!(state.events.len(), 1);
         assert_eq!(state.events[0]["seq"], 2);
-        assert_eq!(state.events_since(state.cursor - 2), (true, vec![&state.events[0]]));
-        assert_eq!(state.events_since(state.cursor - 1), (false, vec![&state.events[0]]));
+        assert_eq!(
+            state.events_since(state.cursor - 2),
+            (true, vec![&state.events[0]])
+        );
+        assert_eq!(
+            state.events_since(state.cursor - 1),
+            (false, vec![&state.events[0]])
+        );
         assert_eq!(state.events_since(u64::MAX), (false, vec![]));
         state.push(json!({"kind":"notice", "text":"x".repeat(MAX_EVENT_BYTES + 1)}));
         assert_eq!(state.events.len(), 1);
@@ -4586,7 +5411,8 @@ mod tests {
 
         // 模拟本机场景：pi.cmd 在 npm-global，node.exe 在另一个 PATH 目录。
         let path_var = std::env::join_paths([&npm_dir, &node_dir]).unwrap();
-        let found = locate_windows_pi(Some(path_var.as_os_str()), None, None).expect("resolve npm global pi");
+        let found = locate_windows_pi(Some(path_var.as_os_str()), None, None)
+            .expect("resolve npm global pi");
         assert_eq!(found.program, node_exe.to_string_lossy().into_owned());
         assert_eq!(found.prefix, vec![cli.to_string_lossy().into_owned()]);
 
@@ -4595,7 +5421,8 @@ mod tests {
         let exe = exe_dir.join("pi.exe");
         fs::write(&exe, b"fake").unwrap();
         let exe_path = std::env::join_paths([&exe_dir]).unwrap();
-        let native = locate_windows_pi(Some(exe_path.as_os_str()), None, None).expect("resolve pi.exe");
+        let native =
+            locate_windows_pi(Some(exe_path.as_os_str()), None, None).expect("resolve pi.exe");
         assert_eq!(native.program, exe.to_string_lossy().into_owned());
         assert!(native.prefix.is_empty());
 
@@ -4605,16 +5432,33 @@ mod tests {
         fs::write(&roaming_cli, b"// cli").unwrap();
         fs::write(roaming.join("npm").join("pi.cmd"), b"@echo off").unwrap();
         let node_only_path = std::env::join_paths([&node_dir]).unwrap();
-        let from_appdata = locate_windows_pi(Some(node_only_path.as_os_str()), None, Some(roaming.as_os_str()))
-            .expect("resolve appdata npm pi");
-        assert_eq!(from_appdata.program, node_exe.to_string_lossy().into_owned());
-        assert_eq!(from_appdata.prefix, vec![roaming_cli.to_string_lossy().into_owned()]);
+        let from_appdata = locate_windows_pi(
+            Some(node_only_path.as_os_str()),
+            None,
+            Some(roaming.as_os_str()),
+        )
+        .expect("resolve appdata npm pi");
+        assert_eq!(
+            from_appdata.program,
+            node_exe.to_string_lossy().into_owned()
+        );
+        assert_eq!(
+            from_appdata.prefix,
+            vec![roaming_cli.to_string_lossy().into_owned()]
+        );
 
         let empty_dir = tmp.join("empty");
         fs::create_dir_all(&empty_dir).unwrap();
         let empty_path = std::env::join_paths([&empty_dir]).unwrap();
         let missing_appdata = tmp.join("missing-appdata");
-        assert!(locate_windows_pi(Some(empty_path.as_os_str()), None, Some(missing_appdata.as_os_str())).is_none());
+        assert!(
+            locate_windows_pi(
+                Some(empty_path.as_os_str()),
+                None,
+                Some(missing_appdata.as_os_str())
+            )
+            .is_none()
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }
@@ -4642,7 +5486,12 @@ mod tests {
         // 2. pnpm global（通过 pi.cmd 相对路径解析）
         let local_app = tmp.join("local-app");
         let pnpm_dir = local_app.join("pnpm");
-        let pnpm_js = pnpm_dir.join("global").join("5").join("node_modules").join("pi").join("cli.js");
+        let pnpm_js = pnpm_dir
+            .join("global")
+            .join("5")
+            .join("node_modules")
+            .join("pi")
+            .join("cli.js");
         fs::create_dir_all(pnpm_js.parent().unwrap()).unwrap();
         fs::write(&pnpm_js, b"// pnpm cli").unwrap();
         fs::write(
@@ -4688,8 +5537,14 @@ mod tests {
             ..Default::default()
         };
         let resolved_cmd = resolve_custom_native_pi(&cmd_cfg, Some(path_var.as_os_str())).unwrap();
-        assert_eq!(resolved_cmd.program, node_exe.to_string_lossy().into_owned());
-        assert_eq!(resolved_cmd.prefix, vec![pnpm_js.to_string_lossy().into_owned()]);
+        assert_eq!(
+            resolved_cmd.program,
+            node_exe.to_string_lossy().into_owned()
+        );
+        assert_eq!(
+            resolved_cmd.prefix,
+            vec![pnpm_js.to_string_lossy().into_owned()]
+        );
 
         let dir_cfg = PiRuntimeConfig {
             mode: "native".to_owned(),
@@ -4697,7 +5552,10 @@ mod tests {
             ..Default::default()
         };
         let resolved_dir = resolve_custom_native_pi(&dir_cfg, Some(path_var.as_os_str())).unwrap();
-        assert_eq!(resolved_dir.prefix, vec![nvm_cli.to_string_lossy().into_owned()]);
+        assert_eq!(
+            resolved_dir.prefix,
+            vec![nvm_cli.to_string_lossy().into_owned()]
+        );
 
         let js_cfg = PiRuntimeConfig {
             mode: "native".to_owned(),
@@ -4705,7 +5563,10 @@ mod tests {
             ..Default::default()
         };
         let resolved_js = resolve_custom_native_pi(&js_cfg, Some(path_var.as_os_str())).unwrap();
-        assert_eq!(resolved_js.prefix, vec![mise_cli.to_string_lossy().into_owned()]);
+        assert_eq!(
+            resolved_js.prefix,
+            vec![mise_cli.to_string_lossy().into_owned()]
+        );
 
         let missing_cfg = PiRuntimeConfig {
             mode: "native".to_owned(),
@@ -4719,10 +5580,22 @@ mod tests {
 
     #[test]
     fn wsl_path_conversion_and_distro_parsing() {
-        assert_eq!(windows_path_to_wsl(r"C:\Users\Alice\proj"), "/mnt/c/Users/Alice/proj");
-        assert_eq!(windows_path_to_wsl(r"\\?\D:\work\my repo"), "/mnt/d/work/my repo");
-        assert_eq!(windows_path_to_wsl(r"\\wsl$\Ubuntu-24.04\home\alice\app"), "/home/alice/app");
-        assert_eq!(windows_path_to_wsl(r"\\wsl.localhost\Debian\srv\code"), "/srv/code");
+        assert_eq!(
+            windows_path_to_wsl(r"C:\Users\Alice\proj"),
+            "/mnt/c/Users/Alice/proj"
+        );
+        assert_eq!(
+            windows_path_to_wsl(r"\\?\D:\work\my repo"),
+            "/mnt/d/work/my repo"
+        );
+        assert_eq!(
+            windows_path_to_wsl(r"\\wsl$\Ubuntu-24.04\home\alice\app"),
+            "/home/alice/app"
+        );
+        assert_eq!(
+            windows_path_to_wsl(r"\\wsl.localhost\Debian\srv\code"),
+            "/srv/code"
+        );
         assert_eq!(windows_path_to_wsl("/home/alice/app"), "/home/alice/app");
         assert_eq!(windows_path_to_wsl("~/app"), "~/app");
 
@@ -4731,8 +5604,14 @@ mod tests {
         for ch in "Ubuntu-24.04\r\ndocker-desktop-data\r\nDebian\r\n\r\n".encode_utf16() {
             utf16.extend_from_slice(&ch.to_le_bytes());
         }
-        assert_eq!(parse_wsl_distro_list(&utf16), vec!["Ubuntu-24.04", "Debian"]);
-        assert_eq!(parse_wsl_distro_list(b"Ubuntu\nAlpine\nUbuntu\n"), vec!["Ubuntu", "Alpine"]);
+        assert_eq!(
+            parse_wsl_distro_list(&utf16),
+            vec!["Ubuntu-24.04", "Debian"]
+        );
+        assert_eq!(
+            parse_wsl_distro_list(b"Ubuntu\nAlpine\nUbuntu\n"),
+            vec!["Ubuntu", "Alpine"]
+        );
     }
 
     #[test]
@@ -4771,7 +5650,8 @@ mod tests {
         let image = json!({"type":"image", "data":data, "mimeType":"image/png"});
         let mut body = json!({"message":"", "images":[image]});
         body["images"][0]["path"] = json!("never forward");
-        let model = normalize_model(Some(&json!({"id":"vision", "input":["text", "image"]}))).unwrap();
+        let model =
+            normalize_model(Some(&json!({"id":"vision", "input":["text", "image"]}))).unwrap();
         assert_eq!(model["supportsImages"], true);
         let prompt = make_prompt(&body, Some(&model)).unwrap();
         assert_eq!(prompt["images"], json!([image]));
@@ -4779,12 +5659,19 @@ mod tests {
         let echo = normalize_event(&json!({
             "type": "message_start",
             "message": {"role": "user", "id": "u1", "content": prompt["images"]}
-        })).unwrap();
-        assert_eq!(echo, json!({"kind":"user_message", "id":"u1", "text":"[图片]", "imageCount":1}));
+        }))
+        .unwrap();
+        assert_eq!(
+            echo,
+            json!({"kind":"user_message", "id":"u1", "text":"[图片]", "imageCount":1})
+        );
         assert!(make_prompt(&json!({"message":"/new", "images":[image]}), None).is_err());
         let text_only = normalize_model(Some(&json!({"id":"text", "input":["text"]}))).unwrap();
         assert!(make_prompt(&body, Some(&text_only)).is_err());
-        assert_eq!(make_prompt(&json!({"message":" hi "}), None).unwrap(), json!({"type":"prompt", "message":"hi"}));
+        assert_eq!(
+            make_prompt(&json!({"message":" hi "}), None).unwrap(),
+            json!({"type":"prompt", "message":"hi"})
+        );
         assert!(make_prompt(&json!({"images":vec![image; 5]}), None).is_err());
         for invalid in ["not base64", "dGV4dA=="] {
             body["images"][0]["data"] = json!(invalid);
@@ -4931,7 +5818,11 @@ rl.on("line", (line) => {
     /// 端到端验证多会话运行时：后台继续消费输出、复用、定向停止/关闭、过期历史提示与空闲 LRU 淘汰。
     #[test]
     fn session_runtime_service_lifecycle() {
-        let tmp = std::env::temp_dir().join(format!("pideck-runtime-test-{}-{}", std::process::id(), now_ms() as u64));
+        let tmp = std::env::temp_dir().join(format!(
+            "pideck-runtime-test-{}-{}",
+            std::process::id(),
+            now_ms() as u64
+        ));
         let cwd_a = tmp.join("a");
         let cwd_b = tmp.join("b");
         fs::create_dir_all(&cwd_a).unwrap();
@@ -4943,28 +5834,50 @@ rl.on("line", (line) => {
 
         let state_dir = tmp.join("state");
         let open = |request: &Value| open_with_settings(request, &Default::default(), &state_dir);
-        let save_route = |mode: &str| crate::network::dispatch(&state_dir, "save", &json!({"config": {
-            "mode": mode, "active":"p-test", "local":true, "bypass":"",
-            "profiles":[{"id":"p-test", "name":"test", "url":"http://127.0.0.1:7890"}],
-            "rules":{"provider:other":"manual"}
-        }})).unwrap();
+        let save_route = |mode: &str| {
+            crate::network::dispatch(
+                &state_dir,
+                "save",
+                &json!({"config": {
+                    "mode": mode, "active":"p-test", "local":true, "bypass":"",
+                    "profiles":[{"id":"p-test", "name":"test", "url":"http://127.0.0.1:7890"}],
+                    "rules":{"provider:other":"manual"}
+                }}),
+            )
+            .unwrap()
+        };
         save_route("direct");
         let a_cwd = cwd_a.to_string_lossy().to_string();
         let b_cwd = cwd_b.to_string_lossy().to_string();
-        let file_a = tmp.join("sessions").join("alpha.jsonl").to_string_lossy().to_string();
-        let file_b = tmp.join("sessions").join("beta.jsonl").to_string_lossy().to_string();
+        let file_a = tmp
+            .join("sessions")
+            .join("alpha.jsonl")
+            .to_string_lossy()
+            .to_string();
+        let file_b = tmp
+            .join("sessions")
+            .join("beta.jsonl")
+            .to_string_lossy()
+            .to_string();
 
         // 1. 打开会话 A 并发送慢任务，随后立即切换到会话 B。
-        let open_a = open(&json!({ "projectId": "p", "cwd": a_cwd, "sessionFile": file_a })).expect("open A");
+        let open_a = open(&json!({ "projectId": "p", "cwd": a_cwd, "sessionFile": file_a }))
+            .expect("open A");
         assert_eq!(open_a["reused"], json!(false));
         let id_a = open_a["runtimeId"].as_u64().expect("runtime A");
         send(&json!({ "runtimeId": id_a, "message": "slow task A" })).expect("send A");
         assert!(send(&json!({"runtimeId":id_a, "message":"busy"})).is_err());
-        assert!(send(&json!({"runtimeId":id_a, "message":"/new", "streamingBehavior":"steer"})).is_err());
-        let steered = send(&json!({"runtimeId":id_a, "message":"adjust", "streamingBehavior":"steer"})).unwrap();
+        assert!(
+            send(&json!({"runtimeId":id_a, "message":"/new", "streamingBehavior":"steer"}))
+                .is_err()
+        );
+        let steered =
+            send(&json!({"runtimeId":id_a, "message":"adjust", "streamingBehavior":"steer"}))
+                .unwrap();
         assert_eq!(steered["disposition"], "steered");
 
-        let open_b = open(&json!({ "projectId": "p", "cwd": b_cwd, "sessionFile": file_b })).expect("open B");
+        let open_b = open(&json!({ "projectId": "p", "cwd": b_cwd, "sessionFile": file_b }))
+            .expect("open B");
         assert_eq!(open_b["reused"], json!(false));
         let id_b = open_b["runtimeId"].as_u64().expect("runtime B");
         assert_ne!(id_a, id_b);
@@ -4976,7 +5889,10 @@ rl.on("line", (line) => {
         // 2. 切走后 A 仍在后台运行并继续消费事件。
         assert!(wait_until(1500, || {
             let polled = poll(&json!({ "runtimeId": id_a, "since": 0 })).expect("poll A");
-            polled["events"].as_array().map(|e| e.iter().any(|x| x["kind"] == "text_delta")).unwrap_or(false)
+            polled["events"]
+                .as_array()
+                .map(|e| e.iter().any(|x| x["kind"] == "text_delta"))
+                .unwrap_or(false)
         }));
         let meta_a = runtime_by_id(id_a);
         assert_eq!(meta_a["streaming"], json!(true));
@@ -4995,15 +5911,27 @@ rl.on("line", (line) => {
         assert_eq!(reopen_a["runtimeId"], json!(id_a));
         assert_eq!(reopen_a["staleHistory"], json!(true));
         assert!(reopen_a["cursor"].as_u64().unwrap() > 0);
-        let live_msgs = reopen_a["liveMessages"].as_array().expect("liveMessages array");
-        assert!(live_msgs.iter().any(|m| m["kind"] == "user" && m["text"] == "slow task A"), "missing live user msg: {live_msgs:?}");
+        let live_msgs = reopen_a["liveMessages"]
+            .as_array()
+            .expect("liveMessages array");
+        assert!(
+            live_msgs
+                .iter()
+                .any(|m| m["kind"] == "user" && m["text"] == "slow task A"),
+            "missing live user msg: {live_msgs:?}"
+        );
         assert!(
             live_msgs.iter().any(|m| {
                 m["kind"] == "assistant"
                     && m["streaming"] == true
                     && m["blocks"]
                         .as_array()
-                        .map(|bs| bs.iter().any(|b| b["type"] == "text" && b["text"].as_str().unwrap_or("").contains("chunk-0")))
+                        .map(|bs| {
+                            bs.iter().any(|b| {
+                                b["type"] == "text"
+                                    && b["text"].as_str().unwrap_or("").contains("chunk-0")
+                            })
+                        })
                         .unwrap_or(false)
             }),
             "missing live assistant chunk-0: {live_msgs:?}"
@@ -5014,7 +5942,8 @@ rl.on("line", (line) => {
         let mut cursor_a = reopen_a["cursor"].as_u64().unwrap();
         let mut tail_text = String::new();
         assert!(wait_until(2000, || {
-            let polled = poll(&json!({ "runtimeId": id_a, "since": cursor_a })).expect("poll tail A");
+            let polled =
+                poll(&json!({ "runtimeId": id_a, "since": cursor_a })).expect("poll tail A");
             cursor_a = polled["cursor"].as_u64().unwrap();
             for ev in polled["events"].as_array().unwrap() {
                 if ev["kind"] == "text_delta" {
@@ -5023,15 +5952,31 @@ rl.on("line", (line) => {
             }
             !polled["state"]["streaming"].as_bool().unwrap_or(true)
         }));
-        assert!(tail_text.contains("chunk-2"), "expected live tail chunk-2, got: {tail_text:?}");
-        assert!(send(&json!({"runtimeId": id_a, "message": "stale"})).unwrap_err().contains("重启 Agent"));
+        assert!(
+            tail_text.contains("chunk-2"),
+            "expected live tail chunk-2, got: {tail_text:?}"
+        );
+        assert!(
+            send(&json!({"runtimeId": id_a, "message": "stale"}))
+                .unwrap_err()
+                .contains("重启 Agent")
+        );
         assert_eq!(save_route("direct")["stale"], 0);
-        assert!(set_model(&json!({"runtimeId": id_a, "provider":"other", "modelId":"model"})).unwrap_err().contains("重启 Agent"));
+        assert!(
+            set_model(&json!({"runtimeId": id_a, "provider":"other", "modelId":"model"}))
+                .unwrap_err()
+                .contains("重启 Agent")
+        );
         let reopen_a_settled = open(&json!({
             "projectId": "p", "cwd": a_cwd, "sessionFile": file_a, "historyLoadedAt": now_ms() + 10_000.0
         }))
         .expect("reopen settled A");
-        assert!(reopen_a_settled["liveMessages"].as_array().unwrap().is_empty());
+        assert!(
+            reopen_a_settled["liveMessages"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         let tasks = remote::tasks();
         let task = tasks.iter().find(|t| t.cwd == a_cwd).unwrap();
         assert_eq!(task.title, "slow task A");
@@ -5046,15 +5991,18 @@ rl.on("line", (line) => {
         // 4. 等待 A 结算，再切回 B 验证同样复用。
         assert!(wait_until(2500, || {
             let state = state(&json!({ "runtimeId": id_a })).expect("state A");
-            state["state"]["streaming"] == json!(false) && state["state"]["status"] == json!("ready")
+            state["state"]["streaming"] == json!(false)
+                && state["state"]["status"] == json!("ready")
         }));
-        let reopen_b = open(&json!({ "projectId": "p", "cwd": b_cwd, "sessionFile": file_b })).expect("reopen B");
+        let reopen_b = open(&json!({ "projectId": "p", "cwd": b_cwd, "sessionFile": file_b }))
+            .expect("reopen B");
         assert_eq!(reopen_b["reused"], json!(true));
         assert_eq!(reopen_b["runtimeId"], json!(id_b));
 
         // 5. 定向停止后台运行时：激活的是 A 时也能停掉 B。
         send(&json!({ "runtimeId": id_b, "message": "slow task B" })).expect("send B");
-        let reopen_a2 = open(&json!({ "projectId": "p", "cwd": a_cwd, "sessionFile": file_a })).expect("open A2");
+        let reopen_a2 = open(&json!({ "projectId": "p", "cwd": a_cwd, "sessionFile": file_a }))
+            .expect("open A2");
         assert_eq!(reopen_a2["runtimeId"], json!(id_a));
         abort(&json!({ "runtimeId": id_b })).expect("abort B");
         assert!(wait_until(1500, || {
@@ -5085,10 +6033,19 @@ rl.on("line", (line) => {
             .iter()
             .map(|item| item["runtimeId"].as_u64().unwrap())
             .collect();
-        assert!(ids.contains(&id_a), "streaming runtime must survive eviction: {ids:?}");
-        assert!(ids.len() <= MAX_RUNTIMES + 1, "runtime count should stay bounded: {ids:?}");
+        assert!(
+            ids.contains(&id_a),
+            "streaming runtime must survive eviction: {ids:?}"
+        );
+        assert!(
+            ids.len() <= MAX_RUNTIMES + 1,
+            "runtime count should stay bounded: {ids:?}"
+        );
         assert_eq!(runtime_by_id(id_a)["streaming"], json!(true));
-        assert!(extra_ids.iter().any(|id| !ids.contains(id)), "some idle runtimes should be evicted");
+        assert!(
+            extra_ids.iter().any(|id| !ids.contains(id)),
+            "some idle runtimes should be evicted"
+        );
 
         // 7. 定向关闭与全部关闭。
         let closed = close(&json!({ "runtimeId": id_a })).expect("close A");
@@ -5103,7 +6060,12 @@ rl.on("line", (line) => {
     fn compaction_snapshot_and_outcome_distinguish_failure_cancel_and_success() {
         let mut shared = SharedState::new();
         shared.stats.context_tokens = Some(900);
-        for outcome in [json!({"aborted":true}), json!({"errorMessage":"no model"}), json!({}), json!({"result":{"summary":"ok"}})] {
+        for outcome in [
+            json!({"aborted":true}),
+            json!({"errorMessage":"no model"}),
+            json!({}),
+            json!({"result":{"summary":"ok"}}),
+        ] {
             shared.push(normalize_event(&json!({"type":"compaction_start"})).unwrap());
             assert_eq!(shared.state_json(false)["compacting"], true);
             let mut end = outcome.clone();
@@ -5112,8 +6074,14 @@ rl.on("line", (line) => {
             assert_eq!(shared.state_json(false)["compacting"], false);
             let last = shared.events.back().unwrap();
             assert_eq!(last["compacted"], outcome["result"].is_object());
-            assert_eq!(last["text"] == "上下文压缩完成", outcome["result"].is_object());
-            assert_eq!(shared.stats.context_tokens.is_none(), outcome["result"].is_object());
+            assert_eq!(
+                last["text"] == "上下文压缩完成",
+                outcome["result"].is_object()
+            );
+            assert_eq!(
+                shared.stats.context_tokens.is_none(),
+                outcome["result"].is_object()
+            );
         }
         assert!(!shared.busy());
         shared.compaction = Compaction::Requested;
@@ -5166,8 +6134,9 @@ rl.on("line", (line) => {
 
         // auto_retry_end(success=true) 归一化为 retry_end 并清除重试态，不向时间线插入 notice。
         shared.push(json!({ "kind": "retry", "attempt": 2, "maxAttempts": 50, "delayMs": 5000, "errorMessage": "timeout" }));
-        let end_ok = normalize_event(&json!({ "type": "auto_retry_end", "success": true, "attempt": 2 }))
-            .expect("normalize auto_retry_end success");
+        let end_ok =
+            normalize_event(&json!({ "type": "auto_retry_end", "success": true, "attempt": 2 }))
+                .expect("normalize auto_retry_end success");
         assert_eq!(end_ok["kind"], json!("retry_end"));
         assert_eq!(end_ok["success"], json!(true));
         shared.push(end_ok);
@@ -5206,7 +6175,11 @@ rl.on("line", (line) => {
     fn node_memory_flags_apply_only_to_node_and_respect_overrides() {
         assert_eq!(
             node_memory_args_with("C:\\node\\node.exe", false, None, None),
-            vec!["--optimize-for-size", "--max-semi-space-size=1", "--max-old-space-size=1024"]
+            vec![
+                "--optimize-for-size",
+                "--max-semi-space-size=1",
+                "--max-old-space-size=1024"
+            ]
         );
         assert_eq!(
             node_memory_args_with("C:\\node\\node.exe", true, None, None),
@@ -5218,10 +6191,19 @@ rl.on("line", (line) => {
         );
         assert_eq!(
             node_memory_args_with("node", false, Some("640"), None),
-            vec!["--optimize-for-size", "--max-semi-space-size=1", "--max-old-space-size=640"]
+            vec![
+                "--optimize-for-size",
+                "--max-semi-space-size=1",
+                "--max-old-space-size=640"
+            ]
         );
         assert_eq!(
-            node_memory_args_with("node", false, Some("640"), Some("--max-old-space-size=2048")),
+            node_memory_args_with(
+                "node",
+                false,
+                Some("640"),
+                Some("--max-old-space-size=2048")
+            ),
             vec!["--optimize-for-size", "--max-semi-space-size=1"]
         );
         assert!(node_memory_args_with("pi", false, None, None).is_empty());
@@ -5259,7 +6241,11 @@ rl.on("line", (line) => {
         #[cfg(windows)]
         let job = win_job::JobHandle::for_child(&child);
         let mut s = SharedState::new();
-        s.status = if streaming { "streaming".to_owned() } else { "ready".to_owned() };
+        s.status = if streaming {
+            "streaming".to_owned()
+        } else {
+            "ready".to_owned()
+        };
         s.streaming = streaming;
         s.has_user_activity = has_user_activity;
         s.updated_at = updated_at;
@@ -5292,7 +6278,8 @@ rl.on("line", (line) => {
         reg.runtimes.push(used_draft.clone());
         reg.runtimes.push(pristine_draft.clone());
 
-        let found = find_reusable(&mut reg, "p1", "c:/repo", "").expect("should reuse pristine draft");
+        let found =
+            find_reusable(&mut reg, "p1", "c:/repo", "").expect("should reuse pristine draft");
         assert_eq!(found.id, 2);
         assert_eq!(reg.active_id, Some(2));
 
@@ -5324,7 +6311,11 @@ rl.on("line", (line) => {
         ];
 
         // keep_count=1, timeout=10min(600s): 保留 active(1), streaming(2), 最新 bg_recent(3); 回收 4 和 5。
-        let policy = IdlePolicy { auto_release: true, keep_count: 1, timeout_min: 10 };
+        let policy = IdlePolicy {
+            auto_release: true,
+            keep_count: 1,
+            timeout_min: 10,
+        };
         let reaped = collect_reapable(&mut reg, policy, now);
         let mut reaped_ids: Vec<u64> = reaped.iter().map(|e| e.id).collect();
         reaped_ids.sort();
@@ -5335,7 +6326,10 @@ rl.on("line", (line) => {
         // 时间推进 10 分钟后，bg_recent(3) 也应因超时被回收，但 active(1) 与 streaming(2) 仍被保护。
         let reaped2 = collect_reapable(&mut reg, policy, now + 660_000.0);
         assert_eq!(reaped2.iter().map(|e| e.id).collect::<Vec<_>>(), vec![3]);
-        assert_eq!(reg.runtimes.iter().map(|e| e.id).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(
+            reg.runtimes.iter().map(|e| e.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
 
         for e in [active, streaming, bg_recent, bg_excess, bg_expired] {
             e.stop();
@@ -5364,7 +6358,10 @@ rl.on("line", (line) => {
 
     impl EmptyRuntimes for Value {
         fn runtimes_empty(&self) -> bool {
-            self["runtimes"].as_array().map(|list| list.is_empty()).unwrap_or(false)
+            self["runtimes"]
+                .as_array()
+                .map(|list| list.is_empty())
+                .unwrap_or(false)
         }
     }
 }

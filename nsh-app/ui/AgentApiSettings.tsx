@@ -1,5 +1,5 @@
 import { cleanup, Clipboard, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Input, Tab, Tabs } from "nsh/base";
 import type { AgentApiAction, AgentApiDelegation, AgentApiGrant, AgentApiStatus, PideckApi } from "./api";
 import { tr } from "./i18n";
 import { Btn, Card, inputStyle } from "./SettingsControls";
@@ -9,6 +9,24 @@ import { tip } from "./widgets";
 
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
 const endpoints = [{ kind: "API", path: "/api/v1" }, { kind: "MCP", path: "/mcp" }];
+
+// Templates take the listener address only. Never interpolate a grant, a name or a credential.
+function clientExample(origin: string, mcp: boolean) {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin)) return "";
+  if (mcp) {
+    const headers = { Authorization: "Bearer ${PIDECK_TOKEN}" };
+    return JSON.stringify({ mcpServers: { pideck: { url: origin + "/mcp", headers } } }, null, 2);
+  }
+  return `const token = process.env.PIDECK_TOKEN;
+if (!token) throw new Error("Set PIDECK_TOKEN");
+const url = "${origin}/api/v1/projects?limit=100";
+const res = await fetch(url, {
+  headers: { Authorization: "Bearer " + token },
+  redirect: "error", signal: AbortSignal.timeout(10000)
+});
+if (!res.ok) throw new Error("PiDeck HTTP " + res.status);
+console.log((await res.json()).total);`;
+}
 
 function readAccessLabel(readHistory: boolean, includeToolOutput: boolean) {
   if (!readHistory) return tr("读取权限：仅摘要");
@@ -60,6 +78,10 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
   const tasks = () => [...(details()?.delegations ?? [])].sort((a, b) => Number(pinned.has(b.requestId)) - Number(pinned.has(a.requestId)));
   const stateColor = (s: AgentApiDelegation["status"]) => s === "pending" ? p.warning : s === "running" ? p.brand : s === "failed" ? p.danger : s === "done" ? p.success : p.graphite;
   const token = signal("");
+  const setupId = signal("");
+  const setup = () => status()?.grants.find(g => g.id === setupId());
+  const mcp = signal(true);
+  const example = () => clientExample(status()?.origin ?? "", mcp());
   const copied = signal("");
   const running = () => !!status()?.running;
   const projects = () => status()?.projects ?? [];
@@ -84,6 +106,11 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
       if (action.op === "activity") {
         const rows = state.grants.find(g => g.id === action.id)?.delegations ?? [];
         pinned = new Set(rows.filter(t => t.status === "pending").map(t => t.requestId));
+      }
+      if (setupId() && !state.grants.some(g => g.id === setupId())) {
+        setupId.set("");
+        token.set("");
+        error.set({ message: tr("授权已失效") });
       }
       status.set(state);
       if (action.op === "grant" || !state.running || action.op === "revoke") token.set(issued ?? "");
@@ -217,7 +244,55 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
           </Each>
         </View>
       </If>
-      <If when={!details()}>
+      <If when={!!setup()}>
+        <View style={{ flex: 1, minHeight: 0, gap: GAP.group }}>
+          <View style={row}>
+            <Btn p={p} label="返回授权列表" disabled={busy()} onPress={() => { setupId.set(""); copied.set(""); error.set(null); }} />
+            <View style={{ flex: 1, minWidth: 0 }} tooltip={tip(p, setup()?.name ?? "")}>
+              <Text style={{ ...label, fontSize: TYPE.body, fontWeight: 600, numberOfLines: 1 }}>{setup()?.name}</Text>
+              <Text style={{ ...hint, numberOfLines: 1 }}>{scope(setup()?.projectIds ?? [])}</Text>
+            </View>
+            <Btn p={p} label={busy() ? "处理中…" : "刷新诊断"} disabled={busy()} onPress={() => void run({ op: "status" })} />
+          </View>
+          <Scroll testID="agent-api-setup" style={{ flex: 1, minHeight: 0 }}>
+            <View style={{ gap: GAP.group, paddingRight: SPACE.sm }}>
+              <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()?.message}</Text></If>
+              <View style={{ gap: GAP.tight }}>
+                <View style={{ ...row, flexWrap: "wrap", columnGap: GAP.block }}>
+                  <Text style={label}>{tr("连接诊断")}</Text>
+                  <Text style={{ ...hint, color: setup()?.mcpToolsSeen ? p.success : p.graphite }}>{tr(setup()?.mcpToolsSeen ? "MCP 工具列表：已响应" : "MCP 工具列表：暂无成功请求")}</Text>
+                  <Text style={{ ...hint, color: setup()?.restProjectsSeen ? p.success : p.graphite }}>{tr(setup()?.restProjectsSeen ? "REST 项目列表：已响应" : "REST 项目列表：暂无成功请求")}</Text>
+                </View>
+                <Text style={hint}>{tr("仅记录此授权下成功处理过的查询，不表示客户端当前在线。两种方式任选其一。")}</Text>
+              </View>
+              <View style={{ gap: GAP.related }}>
+                <View style={row}>
+                  <Tabs accessibilityLabel={tr("接入方式")} style={{ ...row, gap: 0, padding: SPACE.xs, borderRadius: RADIUS.control, backgroundColor: p.ash }}
+                    indicatorStyle={{ top: SPACE.xs, bottom: SPACE.xs, backgroundColor: p.paper, boxShadow: p.shadowSegment, borderRadius: RADIUS.xs }}>
+                    {[{ title: "pi MCP", isMcp: true }, { title: "REST · Node.js", isMcp: false }].map(method => (
+                      <Tab selected={mcp() === method.isMcp} accessibilityLabel={method.title}
+                        onPress={() => { mcp.set(method.isMcp); copied.set(""); }}
+                        style={{ height: CONTROL.sm, paddingHorizontal: SPACE.md, justifyContent: "center" }}>
+                        <Text style={{ ...label, color: mcp() === method.isMcp ? p.inkStrong : p.graphite }}>{method.title}</Text>
+                      </Tab>
+                    ))}
+                  </Tabs>
+                  <View style={{ flex: 1 }} />
+                  <Btn p={p} small disabled={busy() || !example()} label={copied() === "example" ? "已复制" : mcp() ? "复制配置" : "复制示例"}
+                    accessibilityLabel={tr(mcp() ? "复制配置" : "复制示例")} onPress={() => void copy("example", example())} />
+                </View>
+                <Text style={hint}>{tr("请先将此授权的令牌保存为客户端环境变量 PIDECK_TOKEN，不含 Bearer 前缀。复制内容不含令牌。")}</Text>
+                <Text style={hint}>{tr(mcp() ? "将 pideck 条目合并到 ~/.pi/agent/mcp.json 的 mcpServers 下，保留其他配置。重启 pi 并列出工具。" : "保存为 check.mjs，用 Node.js 20+ 运行 node check.mjs。只查询并打印可见项目总数。")}</Text>
+                <View style={{ padding: SPACE.md, backgroundColor: p.codeSurface, borderRadius: RADIUS.control }}>
+                  <Text style={{ ...hint, fontFamily: FONT_MONO, color: p.codeInk, numberOfLines: 0 }}>{example()}</Text>
+                </View>
+                <Text style={hint}>{tr("没有响应？核对客户端环境变量和端口。重启服务后，请重新授权并更新地址。")}</Text>
+              </View>
+            </View>
+          </Scroll>
+        </View>
+      </If>
+      <If when={!details() && !setup()}>
       <Scroll testID="agent-api-settings" style={{ flex: 1, minHeight: 0 }}>
       <View style={{ gap: GAP.group, paddingRight: SPACE.sm }}>
         <View style={row}>
@@ -366,6 +441,8 @@ export function AgentApiSettings(props: { p: Palette; request: PideckApi["agentA
                       disabled={busy()} onPress={() => void run({ op: "activity", id: item().id })} />
                   </View>
                 </If>
+                <Btn p={p} label="接入" accessibilityLabel={tr("接入 %{name}", { name: item().name })} disabled={busy()}
+                  onPress={() => { copied.set(""); error.set(null); mcp.set(true); setupId.set(item().id); }} />
                 <Btn p={p} tone="danger" label="撤销" accessibilityLabel={tr("撤销授权 %{name}", { name: item().name })}
                   disabled={busy()} onPress={() => void run({ op: "revoke", id: item().id })} />
               </View>

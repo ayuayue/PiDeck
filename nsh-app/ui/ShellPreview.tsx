@@ -1196,7 +1196,11 @@ const resources: Record<import("./api").PiResourceKind, import("./api").PiResour
     { id: "extensions/review/index.ts", name: "review", detail: "extensions/review/index.ts", enabled: true },
     { id: "package:npm:pi-tools", name: "npm:pi-tools", detail: "Pi 包 · 已安装 · v1.0.0", identity: "npm:pi-tools", installed: true, updatable: true, enabled: true, package: true },
   ],
-  skills: ["code-review", "project-conventions-for-a-very-long-local-workspace-name", "testing"].map(name => ({ id: "skills/" + name + "/SKILL.md", name, detail: "skills/" + name + "/SKILL.md", enabled: true })),
+  skills: [
+    ...["code-review", "project-conventions-for-a-very-long-local-workspace-name", "testing"].map(name => ({ id: "skills/" + name + "/SKILL.md", name, detail: "skills/" + name + "/SKILL.md", enabled: true })),
+    { id: "link:skills/linked", name: "linked-review", detail: "skills/linked-review/SKILL.md", skillOrigin: "link", reference: true },
+    { id: "shared:skills/shared", name: "shared-writing", detail: "~/.agents/skills/shared-writing/SKILL.md", skillOrigin: "shared", reference: true },
+  ],
   prompts: [{ id: "prompts/review.md", name: "review", detail: "prompts/review.md", enabled: true }],
 };
 const resourceBodies = new Map<string, string>();
@@ -1356,6 +1360,10 @@ const api: PideckApi = {
     name, publisher, version, description, downloads: 3280000 / (i + 1), source: "npm:" + name,
   })) };
   },
+  searchSkills: async query => ({ status: query === "network-error" ? 503 : 200, text: JSON.stringify({ skills: query === "demo" ? [
+    { id: "fixture/repo/demo", source: "fixture/repo", skillId: "demo", name: "demo", installs: 42 },
+    { id: "external.example/tools/review", source: "external.example/tools", skillId: "review", name: "remote-review", installs: 9 },
+  ] : [] }) }),
   piPackage: async ({ source, action }) => {
     const rows = resources.extensions;
     const index = rows.findIndex(row => row.name === source);
@@ -1364,12 +1372,16 @@ const api: PideckApi = {
     if (action === "update") rows[index] = { ...rows[index], detail: "Pi 包 · 已安装 · v1.1.0" };
     return { items: [...rows], version: "1" };
   },
-  piResources: async ({ kind, action, id = "", enabled, content = "" }) => {
+  piResources: async ({ kind, action, id = "", enabled, content = "", source, skillId }) => {
     const rows = resources[kind];
     const index = rows.findIndex(row => row.id === id);
     if (action === "read") return { content: resourceBodies.get(id) ?? (kind === "mcp" ? '{"url":"https://example.com/mcp"}' : "Review $ARGUMENTS"), revision: "1" };
     if (action === "toggle") rows[index] = { ...rows[index], enabled };
     if (action === "remove") rows.splice(index, 1);
+    if (action === "installHub") {
+      if (kind !== "skills" || source !== "fixture/repo" || skillId !== "demo") throw new Error("技能仓库来源无效");
+      rows.push({ id: "skills/demo/SKILL.md", name: "demo", detail: "skills/demo/SKILL.md", enabled: true });
+    }
     if (action === "add" || action === "edit") {
       if (kind === "mcp") {
         const server = JSON.parse(content);

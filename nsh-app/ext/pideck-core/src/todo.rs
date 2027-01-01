@@ -18,7 +18,11 @@ pub fn extension(state: &Path, name: &str, source: &str) -> std::io::Result<Path
     let base = state.join("built-in-extensions");
     let dir = base.join(format!("{name}-{:016x}", hasher.finish()));
     if !dir.exists() {
-        let staging = dir.with_extension(format!("{}-{:?}", std::process::id(), std::thread::current().id()));
+        let staging = dir.with_extension(format!(
+            "{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         fs::create_dir_all(base)?;
         fs::create_dir(&staging)?;
         let result = (|| {
@@ -27,7 +31,9 @@ pub fn extension(state: &Path, name: &str, source: &str) -> std::io::Result<Path
         })();
         if result.is_err() {
             let _ = fs::remove_dir_all(staging);
-            if !dir.is_dir() { result?; }
+            if !dir.is_dir() {
+                result?;
+            }
         }
     }
     if fs::read(dir.join(&entry))? != source.as_bytes() {
@@ -37,12 +43,16 @@ pub fn extension(state: &Path, name: &str, source: &str) -> std::io::Result<Path
 }
 
 fn id(n: u64) -> Option<String> {
-    (1..=9_007_199_254_740_991).contains(&n).then(|| n.to_string())
+    (1..=9_007_199_254_740_991)
+        .contains(&n)
+        .then(|| n.to_string())
 }
 
 fn row(id: String, text: &str, status: &str) -> Option<Value> {
     let text = text.trim();
-    if text.is_empty() { return None; }
+    if text.is_empty() {
+        return None;
+    }
     let status = match status {
         "pending" | "completed" => status,
         "in_progress" => "running",
@@ -54,53 +64,95 @@ fn row(id: String, text: &str, status: &str) -> Option<Value> {
 fn plan(data: &Value) -> Option<Vec<Value>> {
     id(data["id"].as_u64()?)?;
     let items = data["todos"].as_array()?;
-    if items.is_empty() { return None; }
-    items.iter().map(|item| {
-        row(id(item["id"].as_u64()?)?, item["text"].as_str()?, item["status"].as_str()?)
-    }).collect()
+    if items.is_empty() {
+        return None;
+    }
+    items
+        .iter()
+        .map(|item| {
+            row(
+                id(item["id"].as_u64()?)?,
+                item["text"].as_str()?,
+                item["status"].as_str()?,
+            )
+        })
+        .collect()
 }
 
 /// 对齐 decodeTodoState：只读最后一份 v3，坏项不能拼成部分计划。
 pub fn legacy(data: &Value) -> Option<Vec<Value>> {
-    if data["version"] != 3 { return None; }
-    if data["previousPlan"].is_object() { plan(&data["previousPlan"])?; }
-    if !data["activePlan"].is_object() { return Some(Vec::new()); }
+    if data["version"] != 3 {
+        return None;
+    }
+    if data["previousPlan"].is_object() {
+        plan(&data["previousPlan"])?;
+    }
+    if !data["activePlan"].is_object() {
+        return Some(Vec::new());
+    }
     plan(&data["activePlan"])
 }
 
 pub fn rows(items: &Value) -> Option<Vec<Value>> {
     let items = items.as_array()?;
-    if items.len() > 64 { return None; }
+    if items.len() > 64 {
+        return None;
+    }
     let mut ids = std::collections::HashSet::new();
-    items.iter().map(|item| {
-        let n = item["id"].as_u64()?;
-        let text = item["text"].as_str()?.trim();
-        let status = item["status"].as_str()?;
-        if !ids.insert(n) || text.is_empty() || text.chars().count() > 500
-            || !matches!(status, "pending" | "running" | "completed") { return None; }
-        Some(json!({"id":id(n)?, "text":text, "status":status}))
-    }).collect()
+    items
+        .iter()
+        .map(|item| {
+            let n = item["id"].as_u64()?;
+            let text = item["text"].as_str()?.trim();
+            let status = item["status"].as_str()?;
+            if !ids.insert(n)
+                || text.is_empty()
+                || text.chars().count() > 500
+                || !matches!(status, "pending" | "running" | "completed")
+            {
+                return None;
+            }
+            Some(json!({"id":id(n)?, "text":text, "status":status}))
+        })
+        .collect()
 }
 
 fn valid_text(value: &Value) -> bool {
-    value.as_str().is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= 500)
+    value
+        .as_str()
+        .is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= 500)
 }
 
 pub fn dialog(msg: &Value) -> Option<Value> {
     let mut request: Value = serde_json::from_str(msg["placeholder"].as_str()?).ok()?;
     let id = msg["id"].as_str()?;
-    if id.is_empty() || request["call"].as_str()?.is_empty() { return None; }
+    if id.is_empty() || request["call"].as_str()?.is_empty() {
+        return None;
+    }
     match request["kind"].as_str()? {
         "plan" => {
             let steps = request["steps"].as_array()?;
-            if !valid_text(&request["title"]) || !(1..=32).contains(&steps.len()) || !steps.iter().all(valid_text) { return None; }
+            if !valid_text(&request["title"])
+                || !(1..=32).contains(&steps.len())
+                || !steps.iter().all(valid_text)
+            {
+                return None;
+            }
         }
         "ask" => {
             let questions = request["questions"].as_array()?;
-            if !(1..=6).contains(&questions.len()) { return None; }
+            if !(1..=6).contains(&questions.len()) {
+                return None;
+            }
             for q in questions {
                 let options = q["options"].as_array()?;
-                if !valid_text(&q["question"]) || !q["multiple"].is_boolean() || options.len() > 8 || !options.iter().all(valid_text) { return None; }
+                if !valid_text(&q["question"])
+                    || !q["multiple"].is_boolean()
+                    || options.len() > 8
+                    || !options.iter().all(valid_text)
+                {
+                    return None;
+                }
             }
         }
         _ => return None,
@@ -110,7 +162,9 @@ pub fn dialog(msg: &Value) -> Option<Value> {
 }
 
 pub fn response(request: &Value, body: &Value) -> Result<Value, String> {
-    if request["id"] != body["id"] { return Err("提问已过期".into()); }
+    if request["id"] != body["id"] {
+        return Err("提问已过期".into());
+    }
     let mut reply = json!({"type":"extension_ui_response", "id":request["id"]});
     let answer = &body["answer"];
     if answer.is_null() {
@@ -118,17 +172,23 @@ pub fn response(request: &Value, body: &Value) -> Result<Value, String> {
     } else {
         let valid = match request["kind"].as_str() {
             Some("plan") => answer == true,
-            Some("ask") => request["questions"].as_array().zip(answer.as_array()).is_some_and(|(questions, answers)| {
-                questions.len() == answers.len() && questions.iter().zip(answers).all(|(q, a)| {
-                    a.as_array().is_some_and(|values| {
-                        let limit = if q["multiple"] == true { 9 } else { 1 };
-                        (1..=limit).contains(&values.len()) && values.iter().all(valid_text)
-                    })
-                })
-            }),
+            Some("ask") => request["questions"]
+                .as_array()
+                .zip(answer.as_array())
+                .is_some_and(|(questions, answers)| {
+                    questions.len() == answers.len()
+                        && questions.iter().zip(answers).all(|(q, a)| {
+                            a.as_array().is_some_and(|values| {
+                                let limit = if q["multiple"] == true { 9 } else { 1 };
+                                (1..=limit).contains(&values.len()) && values.iter().all(valid_text)
+                            })
+                        })
+                }),
             _ => false,
         };
-        if !valid { return Err("请完整回答，每项不超过 500 字".into()); }
+        if !valid {
+            return Err("请完整回答，每项不超过 500 字".into());
+        }
         reply["value"] = json!(answer.to_string());
     }
     Ok(reply)
@@ -155,13 +215,23 @@ mod tests {
         let plan = json!({"id":"p", "kind":"plan"});
         assert!(response(&plan, &json!({"id":"old", "answer":true})).is_err());
         assert!(response(&plan, &json!({"id":"p", "answer":"true"})).is_err());
-        assert_eq!(response(&plan, &json!({"id":"p", "answer":true})).unwrap()["value"], "true");
-        assert_eq!(response(&plan, &json!({"id":"p", "answer":null})).unwrap()["cancelled"], true);
-        let ask = json!({"id":"q", "kind":"ask", "questions":[{"multiple":false},{"multiple":true}]});
-        for answer in [json!([]), json!([["a","b"],["c"]]), json!([[" "],["b"]])] {
+        assert_eq!(
+            response(&plan, &json!({"id":"p", "answer":true})).unwrap()["value"],
+            "true"
+        );
+        assert_eq!(
+            response(&plan, &json!({"id":"p", "answer":null})).unwrap()["cancelled"],
+            true
+        );
+        let ask =
+            json!({"id":"q", "kind":"ask", "questions":[{"multiple":false},{"multiple":true}]});
+        for answer in [json!([]), json!([["a", "b"], ["c"]]), json!([[" "], ["b"]])] {
             assert!(response(&ask, &json!({"id":"q", "answer":answer})).is_err());
         }
-        let answer = json!([["a"],["b","c"]]);
-        assert_eq!(response(&ask, &json!({"id":"q", "answer":answer})).unwrap()["value"], answer.to_string());
+        let answer = json!([["a"], ["b", "c"]]);
+        assert_eq!(
+            response(&ask, &json!({"id":"q", "answer":answer})).unwrap()["value"],
+            answer.to_string()
+        );
     }
 }

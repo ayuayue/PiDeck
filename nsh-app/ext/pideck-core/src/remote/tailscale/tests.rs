@@ -50,7 +50,8 @@ fn existing_rules_are_never_adopted_and_only_exact_foreground_https_is_accepted(
         assert_eq!(mapping(&free, DNS, None).unwrap(), None);
     }
     let mut valid = config();
-    valid["Foreground"]["lease"]["Web"][ADDRESS]["Handlers"]["/"]["Proxy"] = json!(format!("{TARGET}/"));
+    valid["Foreground"]["lease"]["Web"][ADDRESS]["Handlers"]["/"]["Proxy"] =
+        json!(format!("{TARGET}/"));
     assert_eq!(mapping(&valid, DNS, Some(TARGET)).unwrap(), Some("lease"));
     assert!(mapping(&valid, DNS, None).is_err());
     assert!(mapping(&valid, DNS, Some("http://127.0.0.1:9")).is_err());

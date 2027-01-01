@@ -10,12 +10,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const OFFLINE: &str = "Tailscale 未登录或不在线。请打开桌面客户端，登录并连接后重试。";
-const DNS_ERROR: &str = "未获取到有效的 Tailscale 设备域名。请在管理控制台的 DNS 页面开启 MagicDNS 和 HTTPS 证书。";
-const CONFLICT: &str =
-    "Tailscale 的 18443 端口已有规则或启用了 Funnel。请检查 Serve 配置并释放此端口，PiDeck 不会修改已有规则。";
+const DNS_ERROR: &str =
+    "未获取到有效的 Tailscale 设备域名。请在管理控制台的 DNS 页面开启 MagicDNS 和 HTTPS 证书。";
+const CONFLICT: &str = "Tailscale 的 18443 端口已有规则或启用了 Funnel。请检查 Serve 配置并释放此端口，PiDeck 不会修改已有规则。";
 const INVALID: &str = "无法确认 Tailscale Serve 配置。请更新 Tailscale 客户端和命令行工具后重试。";
-const AUTH: &str =
-    "未能建立 Tailscale 私有 HTTPS 入口。请在管理控制台开启 MagicDNS 和 HTTPS 证书，完成 Serve 授权后重试。";
+const AUTH: &str = "未能建立 Tailscale 私有 HTTPS 入口。请在管理控制台开启 MagicDNS 和 HTTPS 证书，完成 Serve 授权后重试。";
 const CHANGED: &str = "Tailscale 设备或私有 HTTPS 映射已变化，请重新连接。";
 const STOPPED: &str = "Tailscale Serve 已停止，请重新连接。";
 const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
@@ -73,7 +72,11 @@ fn only<'a>(obj: &'a Value, key: &str) -> Result<&'a Value, String> {
 }
 
 /// 启动前所有占用均视为冲突；启动后只认唯一的前台会话，持久规则即使目标相同也不能接管。
-fn mapping<'a>(config: &'a Value, dns: &str, target: Option<&str>) -> Result<Option<&'a str>, String> {
+fn mapping<'a>(
+    config: &'a Value,
+    dns: &str,
+    target: Option<&str>,
+) -> Result<Option<&'a str>, String> {
     if config.is_null() {
         return Ok(None);
     }
@@ -85,16 +88,22 @@ fn mapping<'a>(config: &'a Value, dns: &str, target: Option<&str>) -> Result<Opt
         return Err(INVALID.into());
     }
     let mut found = None;
-    let sites = std::iter::once(("", config)).chain(sessions.iter().map(|(id, site)| (id.as_str(), site)));
+    let sites =
+        std::iter::once(("", config)).chain(sessions.iter().map(|(id, site)| (id.as_str(), site)));
     for (id, site) in sites {
         if !site.is_object() || (!id.is_empty() && !table(site, "Foreground")?.is_empty()) {
             return Err(INVALID.into());
         }
-        if table(site, "AllowFunnel")?.keys().any(|key| key.ends_with(":18443")) {
+        if table(site, "AllowFunnel")?
+            .keys()
+            .any(|key| key.ends_with(":18443"))
+        {
             return Err(CONFLICT.into());
         }
         let tcp = table(site, "TCP")?.get("18443");
-        let mut web = table(site, "Web")?.iter().filter(|(key, _)| key.ends_with(":18443"));
+        let mut web = table(site, "Web")?
+            .iter()
+            .filter(|(key, _)| key.ends_with(":18443"));
         let entry = web.next();
         if tcp.is_none() && entry.is_none() {
             continue;

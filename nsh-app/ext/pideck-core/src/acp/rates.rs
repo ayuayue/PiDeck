@@ -54,7 +54,11 @@ fn rate_of(model: &Value) -> Option<ModelRate> {
     // free 是插件显式标的「不计积分」；rate=0 但没有 free 的（如 auto 别名）不展示，
     // 否则每个别名都会挂一个没有意义的 0×。
     if model.get("free").and_then(Value::as_bool) == Some(true) {
-        return Some(ModelRate { rate: 0.0, was: None, free: true });
+        return Some(ModelRate {
+            rate: 0.0,
+            was: None,
+            free: true,
+        });
     }
     let rate = model
         .get("rate")
@@ -64,7 +68,11 @@ fn rate_of(model: &Value) -> Option<ModelRate> {
         .get("rateWas")
         .and_then(Value::as_f64)
         .filter(|value| value.is_finite() && *value > rate);
-    Some(ModelRate { rate, was, free: false })
+    Some(ModelRate {
+        rate,
+        was,
+        free: false,
+    })
 }
 
 fn provider_list(input: &Value) -> &[Value] {
@@ -164,8 +172,12 @@ fn lookup<'a>(value: &str, catalogue: &'a RateCatalogue) -> Option<&'a ModelRate
 fn rate_paths() -> [PathBuf; 2] {
     let home = home_dir();
     [
-        home.join(".config").join("magpie").join("plugin-providers.json"),
-        home.join(".cache").join("magpie").join("providers-state.json"),
+        home.join(".config")
+            .join("magpie")
+            .join("plugin-providers.json"),
+        home.join(".cache")
+            .join("magpie")
+            .join("providers-state.json"),
     ]
 }
 
@@ -266,8 +278,14 @@ mod tests {
     #[test]
     fn parses_rates_and_skips_zero_non_free() {
         let catalogue = parse_provider_rates(&providers());
-        assert_eq!(catalogue.exact.get("codebuddy/glm-5.3").map(|r| r.rate), Some(0.69));
-        assert_eq!(catalogue.exact.get("codebuddy/step-5").and_then(|r| r.was), Some(0.5));
+        assert_eq!(
+            catalogue.exact.get("codebuddy/glm-5.3").map(|r| r.rate),
+            Some(0.69)
+        );
+        assert_eq!(
+            catalogue.exact.get("codebuddy/step-5").and_then(|r| r.was),
+            Some(0.5)
+        );
         assert_eq!(
             catalogue.exact.get("codebuddy/hy3").map(ModelRate::to_json),
             Some(json!({ "rate": 0, "free": true }))
@@ -290,9 +308,18 @@ mod tests {
     #[test]
     fn exact_provider_paths_and_custom_local_prefix() {
         let catalogue = parse_provider_rates(&providers());
-        assert_eq!(lookup("codebuddy/glm-5.3", &catalogue).map(|r| r.rate), Some(0.69));
-        assert_eq!(lookup("custom-local:codebuddy/glm-5.3", &catalogue).map(|r| r.rate), Some(0.69));
-        assert_eq!(lookup("magpie/codebuddy/step-5", &catalogue).and_then(|r| r.was), Some(0.5));
+        assert_eq!(
+            lookup("codebuddy/glm-5.3", &catalogue).map(|r| r.rate),
+            Some(0.69)
+        );
+        assert_eq!(
+            lookup("custom-local:codebuddy/glm-5.3", &catalogue).map(|r| r.rate),
+            Some(0.69)
+        );
+        assert_eq!(
+            lookup("magpie/codebuddy/step-5", &catalogue).and_then(|r| r.was),
+            Some(0.5)
+        );
         assert!(lookup("unknown/step-5", &catalogue).is_none());
     }
 
@@ -320,7 +347,10 @@ mod tests {
         annotate_option(&mut options[0], &catalogue);
         annotate_option(&mut options[1], &catalogue);
         assert_eq!(options[0]["options"][0]["rate"], json!({ "rate": 0.69 }));
-        assert_eq!(options[0]["options"][1]["rate"], json!({ "rate": 0, "free": true }));
+        assert_eq!(
+            options[0]["options"][1]["rate"],
+            json!({ "rate": 0, "free": true })
+        );
         assert!(options[0]["options"][2].get("rate").is_none());
         assert!(options[1]["options"][0].get("rate").is_none());
     }

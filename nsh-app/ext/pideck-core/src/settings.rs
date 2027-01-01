@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 mod acp_discovery;
 pub(crate) mod ai_plugins;
 mod ui_plugins;
-pub use acp_discovery::{load_acp, migrate_legacy_acp};
 pub(crate) use acp_discovery::preset_id;
+pub use acp_discovery::{load_acp, migrate_legacy_acp};
 
 static SETTINGS_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -109,16 +109,20 @@ pub struct SettingsFile {
     /// 内置主题：bright-white（默认亮白色）/ light（亮色）/ parchment（羊毛纸）/ spring-red（春节红）/ dark（暗色）。
     #[serde(default = "default_theme")]
     pub theme: String,
-    #[serde(default, deserialize_with = "deserialize_settings_category", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_settings_category",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub last_settings_category: Option<String>,
     #[serde(default, deserialize_with = "ui_plugins::deserialize_prefs")]
     pub ui_plugin_prefs: ui_plugins::Prefs,
+    #[serde(default, deserialize_with = "ai_plugins::deserialize")]
+    pub ai_plugin_prefs: ai_plugins::Preferences,
     /// 用户收藏的模型键列表（格式：`provider/modelId`，保留收藏顺序）。
     #[serde(default)]
     pub favorite_models: Vec<String>,
     #[serde(default)]
-    #[serde(default, deserialize_with = "ai_plugins::deserialize")]
-    pub ai_plugin_prefs: ai_plugins::Preferences,
     pub composer_metric: Option<String>,
     /// 默认外部编辑器 ID（空字符串表示自动使用检测到的首个编辑器）。
     #[serde(default)]
@@ -160,14 +164,30 @@ fn default_theme() -> String {
     "bright-white".to_owned()
 }
 fn settings_category(value: &Value) -> Option<&str> {
-    value.as_str().filter(|id| matches!(*id,
-        "general" | "plugins" | "models" | "resources" | "acp" | "network" | "memory" |
-        "remote" | "imports" | "data" | "update" | "about" | "support"
-    ))
+    value.as_str().filter(|id| {
+        matches!(
+            *id,
+            "general"
+                | "plugins"
+                | "models"
+                | "resources"
+                | "acp"
+                | "network"
+                | "memory"
+                | "remote"
+                | "imports"
+                | "data"
+                | "update"
+                | "about"
+                | "support"
+        )
+    })
 }
 
 // 无效的导航记录不应导致整份设置反序列化失败。
-fn deserialize_settings_category<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+fn deserialize_settings_category<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<String>, D::Error> {
     Ok(settings_category(&Value::deserialize(d)?).map(str::to_owned))
 }
 
@@ -269,6 +289,7 @@ impl Default for SettingsFile {
             theme: default_theme(),
             last_settings_category: None,
             ui_plugin_prefs: BTreeMap::new(),
+            ai_plugin_prefs: Default::default(),
             favorite_models: Vec::new(),
             composer_metric: None,
             default_editor_id: String::new(),
@@ -289,7 +310,6 @@ pub fn state_file(state_dir: &Path) -> PathBuf {
 pub fn load(state_dir: &Path) -> SettingsFile {
     let path = state_file(state_dir);
     std::fs::read_to_string(&path)
-            ai_plugin_prefs: Default::default(),
         .ok()
         .and_then(|raw| serde_json::from_str::<SettingsFile>(&raw).ok())
         .map(|mut settings| {
@@ -298,19 +318,27 @@ pub fn load(state_dir: &Path) -> SettingsFile {
             settings.theme = normalize_theme(&settings.theme).to_owned();
             settings.favorite_models = normalize_favorite_models(settings.favorite_models);
             settings.default_editor_id = settings.default_editor_id.trim().to_owned();
-            settings.editor_open_mode = normalize_editor_open_mode(&settings.editor_open_mode).to_owned();
+            settings.editor_open_mode =
+                normalize_editor_open_mode(&settings.editor_open_mode).to_owned();
             // v1 未区分内置分屏与外部编辑器；未显式指定默认外部编辑器时升级为内置分屏编辑器。
-            if prev_version < 2 && settings.editor_open_mode == "default" && settings.default_editor_id.is_empty() {
+            if prev_version < 2
+                && settings.editor_open_mode == "default"
+                && settings.default_editor_id.is_empty()
+            {
                 settings.editor_open_mode = "builtin".to_owned();
             }
-            settings.pi_runtime_mode = normalize_pi_runtime_mode(&settings.pi_runtime_mode).unwrap_or("auto").to_owned();
+            settings.pi_runtime_mode = normalize_pi_runtime_mode(&settings.pi_runtime_mode)
+                .unwrap_or("auto")
+                .to_owned();
             settings.pi_executable_path = settings.pi_executable_path.trim().to_owned();
             settings.pi_node_path = settings.pi_node_path.trim().to_owned();
             settings.pi_cli_path = settings.pi_cli_path.trim().to_owned();
             settings.pi_wsl_distro = settings.pi_wsl_distro.trim().to_owned();
             settings.pi_wsl_executable_path = settings.pi_wsl_executable_path.trim().to_owned();
-            settings.idle_runtime_keep_count = normalize_idle_runtime_keep_count(settings.idle_runtime_keep_count);
-            settings.idle_runtime_timeout_min = normalize_idle_runtime_timeout_min(settings.idle_runtime_timeout_min);
+            settings.idle_runtime_keep_count =
+                normalize_idle_runtime_keep_count(settings.idle_runtime_keep_count);
+            settings.idle_runtime_timeout_min =
+                normalize_idle_runtime_timeout_min(settings.idle_runtime_timeout_min);
             settings
         })
         .unwrap_or_default()
@@ -334,7 +362,9 @@ fn save_json(state_dir: &Path, settings: &impl Serialize) -> Result<(), String> 
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(&tmp).and_then(|mut file| file.write_all(raw.as_bytes()))
+    options
+        .open(&tmp)
+        .and_then(|mut file| file.write_all(raw.as_bytes()))
         .map_err(|e| format!("写入设置临时文件失败: {e}"))?;
     std::fs::rename(&tmp, &path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
@@ -423,7 +453,9 @@ fn find_with_ext(base: &Path) -> Option<PathBuf> {
 fn find_with_ext(base: &Path) -> Option<PathBuf> {
     // npm 同时安装无扩展名的 Unix 脚本、.ps1 和 .cmd；前两者不能由 Command 直接启动。
     const EXTS: [&str; 4] = ["exe", "cmd", "bat", "com"];
-    if base.extension().and_then(|ext| ext.to_str())
+    if base
+        .extension()
+        .and_then(|ext| ext.to_str())
         .is_some_and(|ext| EXTS.iter().any(|known| ext.eq_ignore_ascii_case(known)))
     {
         return base.is_file().then(|| base.to_path_buf());
@@ -437,7 +469,10 @@ pub fn tool_status(tool: &AcpToolConfig) -> (&'static str, String) {
     if tool.command.trim().eq_ignore_ascii_case("npx") {
         let npx = resolve_executable("npx");
         if npx.is_some() {
-            return ("npx-ready", "npx 可用，首次运行时会按需下载适配器".to_owned());
+            return (
+                "npx-ready",
+                "npx 可用，首次运行时会按需下载适配器".to_owned(),
+            );
         }
         return ("missing", "未找到 npx，请先安装 Node.js".to_owned());
     }
@@ -487,7 +522,10 @@ pub fn presets_payload(settings: &SettingsFile) -> Value {
         .iter()
         .map(|preset| {
             let (status, detail) = preset_status(preset);
-            let added = settings.acp_tools.iter().any(|tool| tool.preset_id.as_deref() == Some(preset.id));
+            let added = settings
+                .acp_tools
+                .iter()
+                .any(|tool| tool.preset_id.as_deref() == Some(preset.id));
             json!({
                 "id": preset.id,
                 "name": preset.name,
@@ -508,7 +546,13 @@ pub fn presets_payload(settings: &SettingsFile) -> Value {
     json!({ "presets": tools })
 }
 
-pub fn sanitize_tool_input(name: &str, command: &str, args: &[String], protocol: &str, permission: &str) -> Result<(String, String, Vec<String>, String, String), String> {
+pub fn sanitize_tool_input(
+    name: &str,
+    command: &str,
+    args: &[String],
+    protocol: &str,
+    permission: &str,
+) -> Result<(String, String, Vec<String>, String, String), String> {
     let name = name.trim();
     let command = command.trim().trim_matches('"');
     if name.is_empty() {
@@ -520,22 +564,39 @@ pub fn sanitize_tool_input(name: &str, command: &str, args: &[String], protocol:
     if command.contains('\n') || command.contains('\r') {
         return Err("启动命令不能包含换行".to_owned());
     }
-    if args.iter().any(|arg| arg.contains('\n') || arg.contains('\r')) {
+    if args
+        .iter()
+        .any(|arg| arg.contains('\n') || arg.contains('\r'))
+    {
         return Err("启动参数不能包含换行".to_owned());
     }
-    let protocol = if protocol == "codex-app-server" { "codex-app-server" } else { "acp" };
+    let protocol = if protocol == "codex-app-server" {
+        "codex-app-server"
+    } else {
+        "acp"
+    };
     let permission = match permission {
         "read-only" | "ask" | "accept-edits" | "auto" | "bypass" => permission,
         _ => "bypass",
     };
-    Ok((name.to_owned(), command.to_owned(), args.to_vec(), protocol.to_owned(), permission.to_owned()))
+    Ok((
+        name.to_owned(),
+        command.to_owned(),
+        args.to_vec(),
+        protocol.to_owned(),
+        permission.to_owned(),
+    ))
 }
 
 pub fn add_preset(state_dir: &Path, preset_id: &str) -> Result<Value, String> {
     let _guard = SETTINGS_WRITE.lock().unwrap();
     let preset = preset_by_id(preset_id).ok_or_else(|| format!("未知 ACP 预设：{preset_id}"))?;
     let mut settings = load(state_dir);
-    if settings.acp_tools.iter().any(|tool| tool.preset_id.as_deref() == Some(preset.id)) {
+    if settings
+        .acp_tools
+        .iter()
+        .any(|tool| tool.preset_id.as_deref() == Some(preset.id))
+    {
         return Err(format!("预设 {} 已添加", preset.name));
     }
     let mut tool = preset_to_tool(preset);
@@ -551,9 +612,17 @@ pub fn add_preset(state_dir: &Path, preset_id: &str) -> Result<Value, String> {
     Ok(serde_json::to_value(&tool).unwrap_or(Value::Null))
 }
 
-pub fn add_custom(state_dir: &Path, name: &str, command: &str, args: Vec<String>, env: BTreeMap<String, String>, permission: &str) -> Result<Value, String> {
+pub fn add_custom(
+    state_dir: &Path,
+    name: &str,
+    command: &str,
+    args: Vec<String>,
+    env: BTreeMap<String, String>,
+    permission: &str,
+) -> Result<Value, String> {
     let _guard = SETTINGS_WRITE.lock().unwrap();
-    let (name, command, args, protocol, permission) = sanitize_tool_input(name, command, &args, "acp", permission)?;
+    let (name, command, args, protocol, permission) =
+        sanitize_tool_input(name, command, &args, "acp", permission)?;
     let mut settings = load(state_dir);
     let mut seq = settings.acp_tools.len() + 1;
     let mut id = format!("custom-{seq}");
@@ -582,24 +651,58 @@ pub fn add_custom(state_dir: &Path, name: &str, command: &str, args: Vec<String>
 
 pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
     let _guard = SETTINGS_WRITE.lock().unwrap();
-    let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+    let id = payload
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let mut settings = load(state_dir);
-    let current = settings.acp_tool(id).ok_or_else(|| format!("未找到 ACP 工具：{id}"))?;
-    let name = payload.get("name").and_then(Value::as_str).unwrap_or(&current.name).to_owned();
-    let command = payload.get("command").and_then(Value::as_str).unwrap_or(&current.command).to_owned();
+    let current = settings
+        .acp_tool(id)
+        .ok_or_else(|| format!("未找到 ACP 工具：{id}"))?;
+    let name = payload
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(&current.name)
+        .to_owned();
+    let command = payload
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or(&current.command)
+        .to_owned();
     let args = payload
         .get("args")
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<_>>())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_else(|| current.args.clone());
-    let protocol = payload.get("protocol").and_then(Value::as_str).unwrap_or(&current.protocol).to_owned();
-    let permission = payload.get("permissionLevel").and_then(Value::as_str).unwrap_or(&current.permission_level).to_owned();
-    let (name, command, args, protocol, permission) = sanitize_tool_input(&name, &command, &args, &protocol, &permission)?;
-    let enabled = payload.get("enabled").and_then(Value::as_bool).unwrap_or(current.enabled);
+    let protocol = payload
+        .get("protocol")
+        .and_then(Value::as_str)
+        .unwrap_or(&current.protocol)
+        .to_owned();
+    let permission = payload
+        .get("permissionLevel")
+        .and_then(Value::as_str)
+        .unwrap_or(&current.permission_level)
+        .to_owned();
+    let (name, command, args, protocol, permission) =
+        sanitize_tool_input(&name, &command, &args, &protocol, &permission)?;
+    let enabled = payload
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(current.enabled);
     let env = payload
         .get("env")
         .and_then(Value::as_object)
-        .map(|map| map.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned()))).collect::<BTreeMap<_, _>>())
+        .map(|map| {
+            map.iter()
+                .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                .collect::<BTreeMap<_, _>>()
+        })
         .unwrap_or_else(|| current.env.clone());
     let launch_changed = command != current.command
         || args != current.args
@@ -636,7 +739,9 @@ pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
         let fallback = settings
             .acp_tools
             .iter()
-            .find(|tool| tool.enabled && supports_chat_protocol(&tool.protocol) && tool.id != updated.id)
+            .find(|tool| {
+                tool.enabled && supports_chat_protocol(&tool.protocol) && tool.id != updated.id
+            })
             .map(|tool| tool.id.clone());
         match fallback {
             Some(id) => {
@@ -660,7 +765,9 @@ pub fn update_tool(state_dir: &Path, payload: &Value) -> Result<Value, String> {
 pub fn remove_tool(state_dir: &Path, id: &str) -> Result<Value, String> {
     let _guard = SETTINGS_WRITE.lock().unwrap();
     let mut settings = load(state_dir);
-    let tool = settings.acp_tool(id).ok_or_else(|| format!("未找到 ACP 工具：{id}"))?;
+    let tool = settings
+        .acp_tool(id)
+        .ok_or_else(|| format!("未找到 ACP 工具：{id}"))?;
     settings.hide_local(&tool);
     settings.acp_tools.retain(|tool| tool.id != id);
     if settings.default_acp_tool_id == id {
@@ -675,7 +782,9 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     let _guard = SETTINGS_WRITE.lock().unwrap();
     let mut settings = load(state_dir);
     if let Some(value) = payload.get("language") {
-        let language = value.as_str().filter(|s| matches!(*s, "system" | "zh-CN" | "en"))
+        let language = value
+            .as_str()
+            .filter(|s| matches!(*s, "system" | "zh-CN" | "en"))
             .ok_or("Unsupported interface language")?;
         settings.language = language.to_owned();
     }
@@ -684,7 +793,10 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
             settings.default_acp_tool_id.clear();
             settings.default_backend = "pi".to_owned();
         } else {
-            if !settings.acp_tool(tool_id).is_some_and(|t| t.enabled && supports_chat_protocol(&t.protocol)) {
+            if !settings
+                .acp_tool(tool_id)
+                .is_some_and(|t| t.enabled && supports_chat_protocol(&t.protocol))
+            {
                 return Err("所选 ACP 工具不存在或未启用".to_owned());
             }
             settings.default_acp_tool_id = tool_id.to_owned();
@@ -697,7 +809,10 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
             if settings.default_acp_tool_id.is_empty() {
                 return Err("请先选择一个默认 ACP 工具".to_owned());
             }
-            if !settings.acp_tool(&settings.default_acp_tool_id).is_some_and(|t| t.enabled && supports_chat_protocol(&t.protocol)) {
+            if !settings
+                .acp_tool(&settings.default_acp_tool_id)
+                .is_some_and(|t| t.enabled && supports_chat_protocol(&t.protocol))
+            {
                 return Err("默认 ACP 工具不可用，请重新选择".to_owned());
             }
             settings.default_backend = "acp".to_owned();
@@ -720,13 +835,19 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     }
     apply_pi_runtime_patch(&mut settings, payload)?;
     if let Some(theme) = payload.get("theme").and_then(Value::as_str) {
-        settings.theme = ui_plugins::theme_choice(theme.trim()).ok_or("未知主题标识")?.to_owned();
+        settings.theme = ui_plugins::theme_choice(theme.trim())
+            .ok_or("未知主题标识")?
+            .to_owned();
     }
     if let Some(value) = payload.get("lastSettingsCategory") {
-        settings.last_settings_category = Some(settings_category(value).ok_or("未知设置分类")?.to_owned());
+        settings.last_settings_category =
+            Some(settings_category(value).ok_or("未知设置分类")?.to_owned());
     }
     if let Some(prefs) = payload.get("uiPluginPrefs") {
         settings.ui_plugin_prefs = ui_plugins::parse_prefs(prefs)?;
+    }
+    if let Some(prefs) = payload.get("aiPluginPrefs") {
+        settings.ai_plugin_prefs.patch(prefs)?;
     }
     if let Some(items) = payload.get("favoriteModels").and_then(Value::as_array) {
         let raw: Vec<String> = items
@@ -737,7 +858,10 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
         settings.favorite_models = normalize_favorite_models(raw);
     }
     if let Some(metric) = payload.get("composerMetric").and_then(Value::as_str) {
-        if !matches!(metric, "context" | "used" | "total" | "cache" | "speed" | "ttft" | "cost" | "ring") {
+        if !matches!(
+            metric,
+            "context" | "used" | "total" | "cache" | "speed" | "ttft" | "cost" | "ring"
+        ) {
             return Err("未知常驻用量指标".to_owned());
         }
         settings.composer_metric = Some(metric.to_owned());
@@ -752,14 +876,19 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
         }
         settings.editor_open_mode = trimmed.to_owned();
     }
-    if let Some(auto_release) = payload.get("idleRuntimeAutoRelease").and_then(Value::as_bool) {
+    if let Some(auto_release) = payload
+        .get("idleRuntimeAutoRelease")
+        .and_then(Value::as_bool)
+    {
         settings.idle_runtime_auto_release = auto_release;
     }
     if let Some(keep_count) = payload.get("idleRuntimeKeepCount").and_then(Value::as_u64) {
-        settings.idle_runtime_keep_count = normalize_idle_runtime_keep_count(keep_count.min(u32::MAX as u64) as u32);
+        settings.idle_runtime_keep_count =
+            normalize_idle_runtime_keep_count(keep_count.min(u32::MAX as u64) as u32);
     }
     if let Some(timeout_min) = payload.get("idleRuntimeTimeoutMin").and_then(Value::as_u64) {
-        settings.idle_runtime_timeout_min = normalize_idle_runtime_timeout_min(timeout_min.min(u32::MAX as u64) as u32);
+        settings.idle_runtime_timeout_min =
+            normalize_idle_runtime_timeout_min(timeout_min.min(u32::MAX as u64) as u32);
     }
     if let Some(tray_enabled) = payload.get("trayEnabled").and_then(Value::as_bool) {
         settings.tray_enabled = tray_enabled;
@@ -785,10 +914,20 @@ pub fn legacy_acp_tool_names(legacy_root: &Path) -> HashMap<String, String> {
     };
     let mut map = HashMap::new();
     for item in items {
-        let Some(id) = item.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(id) = item
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
-        let Some(name) = item.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = item
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
         map.insert(id.to_owned(), name.to_owned());
@@ -806,8 +945,14 @@ pub fn tools_payload(settings: &SettingsFile, state_dir: &Path) -> Value {
             if let Some(obj) = value.as_object_mut() {
                 obj.insert("status".to_owned(), json!(status));
                 obj.insert("statusDetail".to_owned(), json!(detail));
-                obj.insert("isDefault".to_owned(), json!(tool.id == settings.default_acp_tool_id));
-                obj.insert("sessionPreview".to_owned(), crate::acp::preview::for_tool(state_dir, tool));
+                obj.insert(
+                    "isDefault".to_owned(),
+                    json!(tool.id == settings.default_acp_tool_id),
+                );
+                obj.insert(
+                    "sessionPreview".to_owned(),
+                    crate::acp::preview::for_tool(state_dir, tool),
+                );
             }
             value
         })
@@ -842,13 +987,12 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "theme": settings.theme,
             "lastSettingsCategory": settings.last_settings_category,
             "uiPluginPrefs": settings.ui_plugin_prefs,
+            "aiPluginPrefs": settings.ai_plugin_prefs,
+            "aiPluginDefaults": crate::ai_workflows::default_prompts(),
             "favoriteModels": settings.favorite_models,
             "composerMetric": settings.composer_metric.as_deref().unwrap_or("context"),
             "defaultEditorId": settings.default_editor_id,
             "editorOpenMode": settings.editor_open_mode,
-    if let Some(prefs) = payload.get("aiPluginPrefs") {
-        settings.ai_plugin_prefs.patch(prefs)?;
-    }
             "idleRuntimeAutoRelease": settings.idle_runtime_auto_release,
             "idleRuntimeKeepCount": settings.idle_runtime_keep_count,
             "idleRuntimeTimeoutMin": settings.idle_runtime_timeout_min,
@@ -899,7 +1043,10 @@ mod tests {
         update_prefs(&dir, &json!({ "lastSettingsCategory": "network" })).unwrap();
         update_prefs(&dir, &json!({ "theme": "dark" })).unwrap();
         assert!(update_prefs(&dir, &json!({ "lastSettingsCategory": "unknown" })).is_err());
-        assert_eq!(settings_payload(&dir, &dir)["settings"]["lastSettingsCategory"], "network");
+        assert_eq!(
+            settings_payload(&dir, &dir)["settings"]["lastSettingsCategory"],
+            "network"
+        );
         for invalid in [json!("removed"), json!(42)] {
             let raw = json!({ "theme": "dark", "lastSettingsCategory": invalid });
             fs::write(state_file(&dir), raw.to_string()).unwrap();
@@ -918,7 +1065,10 @@ mod tests {
             let result = update_prefs(&dir, &json!({ "language": language })).unwrap();
             assert_eq!(result["settings"]["language"], language);
             assert_eq!(load(&dir).language, language);
-            assert_eq!(settings_payload(&dir, &dir)["settings"]["language"], language);
+            assert_eq!(
+                settings_payload(&dir, &dir)["settings"]["language"],
+                language
+            );
         }
         let before = fs::read(state_file(&dir)).unwrap();
         for invalid in [json!("fr"), json!(null), json!(42)] {
@@ -975,7 +1125,11 @@ mod tests {
         let dir = temp_state();
         let tool = add_preset(&dir, "claude-agent").expect("add preset");
         let tool_id = tool["id"].as_str().unwrap().to_owned();
-        update_prefs(&dir, &json!({ "defaultAcpToolId": tool_id, "acpEnabled": true })).unwrap();
+        update_prefs(
+            &dir,
+            &json!({ "defaultAcpToolId": tool_id, "acpEnabled": true }),
+        )
+        .unwrap();
         update_prefs(&dir, &json!({ "defaultBackend": "acp" })).unwrap();
         assert_eq!(load(&dir).default_backend, "acp");
 
@@ -1009,8 +1163,6 @@ mod tests {
     #[test]
     fn composer_metric_is_global_and_validated() {
         let dir = temp_state();
-            "aiPluginPrefs": settings.ai_plugin_prefs,
-            "aiPluginDefaults": crate::ai_workflows::default_prompts(),
         let read = || settings_payload(&dir, &dir)["settings"]["composerMetric"].clone();
         assert_eq!(read(), "context");
         update_prefs(&dir, &json!({ "composerMetric": "ttft" })).unwrap();
@@ -1034,7 +1186,10 @@ mod tests {
         let reloaded = load(&dir);
         assert_eq!(
             reloaded.favorite_models,
-            vec!["openai/gpt-5.4".to_owned(), "deepseek/deepseek-v4".to_owned()]
+            vec![
+                "openai/gpt-5.4".to_owned(),
+                "deepseek/deepseek-v4".to_owned()
+            ]
         );
         let view = settings_payload(&dir, &dir);
         assert_eq!(
@@ -1069,7 +1224,10 @@ mod tests {
         assert_eq!(view["settings"]["editorOpenMode"], json!("ask"));
 
         let back_to_default = update_prefs(&dir, &json!({ "editorOpenMode": "default" })).unwrap();
-        assert_eq!(back_to_default["settings"]["editorOpenMode"], json!("default"));
+        assert_eq!(
+            back_to_default["settings"]["editorOpenMode"],
+            json!("default")
+        );
         assert_eq!(load(&dir).editor_open_mode, "default");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1086,7 +1244,11 @@ mod tests {
         assert_eq!(missing.idle_runtime_keep_count, 4);
         assert_eq!(missing.idle_runtime_timeout_min, 30);
 
-        update_prefs(&dir, &json!({ "idleRuntimeKeepCount": 1, "idleRuntimeTimeoutMin": 10 })).unwrap();
+        update_prefs(
+            &dir,
+            &json!({ "idleRuntimeKeepCount": 1, "idleRuntimeTimeoutMin": 10 }),
+        )
+        .unwrap();
         let saved = load(&dir);
         assert_eq!(saved.idle_runtime_keep_count, 1);
         assert_eq!(saved.idle_runtime_timeout_min, 10);
@@ -1136,11 +1298,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(updated["settings"]["piRuntimeMode"], json!("native"));
-        assert_eq!(updated["settings"]["piExecutablePath"], json!("C:\\tools\\pi.exe"));
-        assert_eq!(updated["settings"]["piNodePath"], json!("C:\\node\\node.exe"));
+        assert_eq!(
+            updated["settings"]["piExecutablePath"],
+            json!("C:\\tools\\pi.exe")
+        );
+        assert_eq!(
+            updated["settings"]["piNodePath"],
+            json!("C:\\node\\node.exe")
+        );
         assert_eq!(updated["settings"]["piCliPath"], json!("C:\\pi\\cli.js"));
         assert_eq!(updated["settings"]["piWslDistro"], json!("Ubuntu-24.04"));
-        assert_eq!(updated["settings"]["piWslExecutablePath"], json!("/usr/local/bin/pi"));
+        assert_eq!(
+            updated["settings"]["piWslExecutablePath"],
+            json!("/usr/local/bin/pi")
+        );
         assert!(update_prefs(&dir, &json!({ "piRuntimeMode": "invalid" })).is_err());
 
         let reloaded = load(&dir);
@@ -1160,7 +1331,8 @@ mod tests {
         assert!(missing.tray_enabled);
         assert!(missing.close_to_tray);
 
-        let updated = update_prefs(&dir, &json!({ "trayEnabled": false, "closeToTray": false })).unwrap();
+        let updated =
+            update_prefs(&dir, &json!({ "trayEnabled": false, "closeToTray": false })).unwrap();
         assert_eq!(updated["settings"]["trayEnabled"], json!(false));
         assert_eq!(updated["settings"]["closeToTray"], json!(false));
 
@@ -1172,7 +1344,8 @@ mod tests {
         assert_eq!(view["settings"]["trayEnabled"], json!(false));
         assert_eq!(view["settings"]["closeToTray"], json!(false));
 
-        let restored = update_prefs(&dir, &json!({ "trayEnabled": true, "closeToTray": true })).unwrap();
+        let restored =
+            update_prefs(&dir, &json!({ "trayEnabled": true, "closeToTray": true })).unwrap();
         assert_eq!(restored["settings"]["trayEnabled"], json!(true));
         assert_eq!(restored["settings"]["closeToTray"], json!(true));
         let _ = fs::remove_dir_all(&dir);

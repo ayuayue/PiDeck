@@ -7,7 +7,7 @@ import { resourceErrors } from './i18n/resources';
 import { PiMarket } from "./PiPackageCatalog";
 import { McpCatalog } from "./McpCatalog";
 import { AgentApiSettings } from "./AgentApiSettings";
-import type { PackageChange, PideckApi, PiResource, PiResourceAction, PiResourceKind } from "./api";
+import type { PackageChange, PideckApi, PiResource, PiResourceAction, PiResourceKind, SkillHubResult } from "./api";
 import { Btn, Card, inputStyle } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
 import { CONTROL, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
@@ -23,10 +23,24 @@ const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as 
 const example = '{\n  "url": "https://example.com/mcp"\n}';
 
 // Only localize the status fields emitted by pi_resources; keep paths and package versions verbatim.
+function isSkillHubResult(value: unknown): value is SkillHubResult {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.id === "string" && typeof item.source === "string" && typeof item.skillId === "string"
+    && typeof item.name === "string" && typeof item.installs === "number";
+}
+
+function installableSkill({ source, skillId }: SkillHubResult) {
+  return /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9][a-z0-9._-]{0,99}$/i.test(source)
+    && !source.includes("..") && !/\.git$/i.test(source)
+    && /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(skillId) && !skillId.includes("..");
+}
+
 function resourceDetail(item: PiResource, kind: PiResourceKind) {
   const { detail } = item;
   if (kind === "mcp" && detail === "配置异常") return tr("配置异常");
   if (item.reference && detail === "本地引用 · settings.json") return tr("本地引用 · settings.json");
+  if (item.skillOrigin) return `${tr(item.skillOrigin === "shared" ? "通用 Agent 技能" : "软链接技能")} · ${detail}`;
   if (!item.package) return detail;
   const filter = " · 自定义筛选（pi config）";
   const filtered = item.enabled == null && detail.endsWith(filter);
@@ -54,6 +68,13 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
   const items = signal<PiResource[]>([]);
   const query = signal("");
   const catalog = signal(false);
+  const hubQuery = signal("");
+  const hubItems = signal<SkillHubResult[]>([]);
+  const hubError = signal("");
+  const hubBusy = signal<"search" | "install" | null>(null);
+  const hubSearched = signal(false);
+  const hubInstalled = signal("");
+  const hubConfirm = signal<string | null>(null);
   const reviewGrant = props.takeReviewGrant?.();
   const agentApi = signal(!!reviewGrant);
   let initialGrantId = reviewGrant;
@@ -107,6 +128,39 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
       return false;
     } finally { busy.set(false); }
   }
+  async function searchHub() {
+    const text = hubQuery().trim();
+    if (!text || hubBusy()) return;
+    hubBusy.set("search");
+    hubError.set("");
+    hubItems.set([]);
+    hubConfirm.set(null);
+    hubSearched.set(true);
+    try {
+      const reply = await api.searchSkills(text);
+      if (reply.status < 200 || reply.status >= 300) throw new Error();
+      const parsed = JSON.parse(reply.text) as { skills?: unknown };
+      if (!Array.isArray(parsed?.skills)) throw new Error();
+      const unique = new Map<string, SkillHubResult>();
+      for (const item of parsed.skills) if (isSkillHubResult(item)) unique.set(item.id, item);
+      hubItems.set([...unique.values()]);
+    } catch { hubError.set("技能仓库搜索失败，请检查网络或代理设置"); }
+    finally { hubBusy.set(null); }
+  }
+  async function installHub(item: SkillHubResult) {
+    if (hubBusy() || !installableSkill(item)) return;
+    hubBusy.set("install");
+    hubError.set("");
+    try {
+      const reply = await api.piResources({ action: "installHub", kind: "skills", version: version(), source: item.source, skillId: item.skillId });
+      if ("content" in reply) throw new Error("未能确认技能已安装，请刷新后检查");
+      version.set(reply.version);
+      items.set(reply.items);
+      hubInstalled.set(item.name);
+      catalog.set(false);
+    } catch (e) { hubError.set(e instanceof Error ? e.message : String(e)); }
+    finally { hubBusy.set(null); }
+  }
   async function changePackage(action: PackageChange["action"], source: string) {
     if (busy()) return false;
     busy.set(true);
@@ -123,8 +177,9 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
     } finally { busy.set(false); }
   }
   function select(next: PiResourceKind) {
-    if (busy() || editing() || next === kind()) return;
+    if (busy() || hubBusy() || editing() || next === kind()) return;
     clear();
+    hubInstalled.set("");
     catalog.set(false);
     initialGrantId = undefined;
     agentApi.set(false);
@@ -142,7 +197,7 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
   }
   const submit = () => void run({ action: editing() === "edit" ? "edit" : "add", id: name().trim(), content: content(), description: description(), revision });
   const toggle = (id: string, enabled: boolean) => void run({ action: "toggle", id, enabled });
-  const isSource = (item: PiResource) => !!(item.package || item.reference);
+  const isSource = (item: PiResource) => !!(item.package || kind() === "extensions" && item.reference);
   if (!reviewGrant) void run({ action: "list" });
   function backToResources() {
     agentApi.set(false);
@@ -168,11 +223,14 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
           <Btn p={p} label="返回已配置" onPress={backToResources} />
         </If>
         <If when={!editing() && !agentApi()}>
-          <Btn p={p} icon={RefreshCw} label="刷新" accessibilityLabel="刷新 Pi 资源" tone="ghost" disabled={busy()} onPress={() => void run({ action: "list" })} />
+          <Btn p={p} icon={RefreshCw} label="刷新" accessibilityLabel="刷新 Pi 资源" tone="ghost" disabled={busy() || !!hubBusy()} onPress={() => void run({ action: "list" })} />
           <Btn p={p} icon={FolderOpen} label="配置目录" tone="ghost" disabled={!api.openAppDir} onPress={() => void api.openAppDir?.("piAgent").catch(e => error.set(String(e)))} />
         </If>
       </View>
       <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{resourceError(error())}</Text></If>
+      <If when={kind() === "skills" && !catalog() && !!hubInstalled()}>
+        <Text style={hint}>{tr("已安装 %{name}，重启 Agent 后生效。", { name: hubInstalled() })}</Text>
+      </If>
       <If when={!!editing()}>
         {() => (
           <Scroll style={{ flex: 1, minHeight: 0 }}>
@@ -212,6 +270,46 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
           onBack={() => { clear(); query.set(""); catalog.set(false); }}
           onInstall={source => changePackage("install", source)} />}
       </If>
+      <If when={catalog() && kind() === "skills"}>
+        {() => (
+          <View style={{ flex: 1, minHeight: 0, gap: GAP.group }}>
+            <View style={row}>
+              <Btn p={p} label="返回已配置" disabled={!!hubBusy()} onPress={() => { catalog.set(false); hubConfirm.set(null); hubError.set(""); }} />
+              <Input accessibilityLabel={tr("搜索 skills.sh 技能")} placeholder={tr("搜索 skills.sh 技能")} value={hubQuery()} readonly={!!hubBusy()} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
+                onChange={({ value }) => { if (!hubBusy()) { hubQuery.set(value); hubError.set(""); hubSearched.set(false); hubItems.set([]); hubConfirm.set(null); } }} />
+              <Btn p={p} label={hubBusy() === "search" ? "搜索中…" : "搜索"} tone="primary" disabled={!!hubBusy() || !hubQuery().trim()} onPress={() => void searchHub()} />
+            </View>
+            <Text style={hint}>{tr("来自 skills.sh 的第三方技能。仅安装到本机 Pi，需要 Node.js、npx 与 Git。")}</Text>
+            <If when={!!hubError()}><Text style={{ ...hint, color: p.danger }}>{resourceError(hubError())}</Text></If>
+            <Scroll style={{ flex: 1, minHeight: 0 }}>
+              <Card p={p}>
+                <If when={hubItems().length === 0 && !hubError()}>
+                  <Text style={{ ...hint, padding: SPACE.xl }}>{tr(hubBusy() === "search" ? "正在搜索 skills.sh…" : hubSearched() ? "未找到匹配的技能，试试其他关键词。" : "输入关键词搜索技能。")}</Text>
+                </If>
+                <Each of={hubItems()} key={item => item.id}>{item => (
+                  <View style={{ ...row, padding: SPACE.lg, borderTopWidth: 1, borderTopColor: p.hairline }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                      <Text style={{ ...label, numberOfLines: 1 }}>{item().name}</Text>
+                      <Text style={{ ...hint, numberOfLines: 1 }}>{item().source} · {tr("%{count} 次安装", { count: item().installs.toLocaleString() })}</Text>
+                      <If when={hubConfirm() === item().id}>
+                        <Text style={{ ...hint, color: p.warning }}>{tr("仅安装此技能。请确认你信任该来源。")}</Text>
+                      </If>
+                    </View>
+                    <If when={!installableSkill(item())}><Text style={hint}>{tr("不支持直接安装")}</Text></If>
+                    <If when={installableSkill(item()) && hubConfirm() !== item().id}>
+                      <Btn p={p} small label="安装" accessibilityLabel={tr("安装 %{name}", { name: item().name })} disabled={!!hubBusy()} onPress={() => hubConfirm.set(item().id)} />
+                    </If>
+                    <If when={hubConfirm() === item().id}>
+                      <Btn p={p} small label="取消" disabled={!!hubBusy()} onPress={() => hubConfirm.set(null)} />
+                      <Btn p={p} small label={hubBusy() === "install" ? "安装中…" : "确认安装"} tone="primary" disabled={!!hubBusy()} onPress={() => void installHub(item())} />
+                    </If>
+                  </View>
+                )}</Each>
+              </Card>
+            </Scroll>
+          </View>
+        )}
+      </If>
       <If when={catalog() && kind() === "mcp"}>
         {() => <McpCatalog p={p} items={items()} busy={busy() || !version()}
           onBack={() => { clear(); catalog.set(false); }}
@@ -227,6 +325,9 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
           <If when={kind() === "mcp"}>
             <Btn p={p} label="本机 Agent API / MCP" disabled={busy()} onPress={() => { clear(); agentApi.set(true); }} />
             <Btn p={p} icon={PackageCheck} label="内置服务" disabled={busy() || !version()} onPress={() => { clear(); catalog.set(true); }} />
+          </If>
+          <If when={kind() === "skills"}>
+            <Btn p={p} icon={PackageCheck} label="搜索 skills.sh" tone="outline" disabled={busy() || !version()} onPress={() => { clear(); hubInstalled.set(""); hubQuery.set(""); hubItems.set([]); hubSearched.set(false); hubError.set(""); hubConfirm.set(null); catalog.set(true); }} />
           </If>
           <If when={kind() === "extensions"}>
             <Btn p={p} icon={PackageCheck} label="发现 Pi 包" tone="primary" disabled={busy() || !version()} onPress={() => { clear(); catalog.set(true); }} />
@@ -248,16 +349,19 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
                   <View style={{ ...row, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
                     <View tooltip={tip(p, `${item().name} · ${resourceDetail(item(), kind())}`)} style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                       <Text style={{ ...label, numberOfLines: 1 }}>{kind() === "prompts" ? `/${item().name}` : item().name}</Text>
-                      <Text style={{ ...hint, numberOfLines: 1 }}>{removing() === item().id ? tr(updating() ? "更新可能执行第三方代码，请确认信任此包。" : item().installed ? "将卸载此包并移除资源筛选设置" : item().package ? "将移除整个包及其资源筛选设置" : "确认从用户配置中移除？") : resourceDetail(item(), kind())}</Text>
+                      <Text style={{ ...hint, numberOfLines: 1 }}>{removing() === item().id ? tr(updating() ? "更新可能执行第三方代码，请确认信任此包。" : item().installed ? "将卸载此包并移除资源筛选设置" : item().package ? "将移除整个包及其资源筛选设置" : kind() === "skills" || kind() === "prompts" ? "将永久删除此文件，无法撤销。" : "确认从用户配置中移除？") : resourceDetail(item(), kind())}</Text>
                     </View>
                     <If when={removing() === item().id}>
                       <Btn p={p} small label="取消" disabled={busy()} onPress={() => removing.set(null)} />
-                      <Btn p={p} small label={busy() ? "处理中…" : updating() ? "确认更新" : item().installed ? "确认卸载" : "确认移除"} tone={updating() ? "primary" : "danger"} disabled={busy()}
+                      <Btn p={p} small label={busy() ? "处理中…" : updating() ? "确认更新" : kind() === "skills" || kind() === "prompts" ? "确认删除" : item().installed ? "确认卸载" : "确认移除"} tone={updating() ? "primary" : "danger"} disabled={busy()}
                         onPress={() => item().installed ? void changePackage(updating() ? "update" : "remove", item().name) : void run({ action: "remove", id: item().id })} />
                     </If>
                     <If when={removing() !== item().id}>
-                      <If when={kind() !== "extensions"}>
+                      <If when={kind() !== "extensions" && !item().reference}>
                         <Btn p={p} small label="编辑" accessibilityLabel={tr("编辑 %{name}", { name: item().name })} disabled={busy()} onPress={() => void run({ action: "read", id: item().id })} />
+                      </If>
+                      <If when={(kind() === "skills" || kind() === "prompts") && !item().reference}>
+                        <Btn p={p} small label="删除" tone="ghost" accessibilityLabel={tr("删除 %{name}", { name: item().name })} disabled={busy()} onPress={() => { updating.set(false); removing.set(item().id); }} />
                       </If>
                       <If when={!!item().updatable}>
                         <Btn p={p} small label="更新" accessibilityLabel={tr("更新 %{name}", { name: item().name })} disabled={busy()} onPress={() => { updating.set(true); removing.set(item().id); }} />
@@ -265,7 +369,7 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
                       <If when={kind() === "mcp" || isSource(item())}>
                         <Btn p={p} small label={item().installed ? "卸载" : "移除"} tone="ghost" accessibilityLabel={tr(item().installed ? "卸载 %{name}" : "移除 %{name}", { name: item().name })} disabled={busy()} onPress={() => { updating.set(false); removing.set(item().id); }} />
                       </If>
-                      <If when={!isSource(item()) && item().enabled == null}>
+                      <If when={!item().reference && !isSource(item()) && item().enabled == null}>
                         <Text style={hint}>{tr("按规则加载")}</Text>
                         <Btn p={p} small label="启用" disabled={busy()} onPress={() => toggle(item().id, true)} />
                         <Btn p={p} small label="禁用" disabled={busy()} onPress={() => toggle(item().id, false)} />

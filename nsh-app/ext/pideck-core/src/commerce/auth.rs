@@ -36,7 +36,10 @@ fn challenge(verifier: &str) -> String {
     BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-pub(super) fn start(manual: bool, open: impl FnOnce(&str) -> Result<(), String>) -> Result<Value, String> {
+pub(super) fn start(
+    manual: bool,
+    open: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Value, String> {
     let id = nonce()?;
     let verifier = nonce()?;
     let path = format!("/callback/{}", nonce()?);
@@ -46,13 +49,17 @@ pub(super) fn start(manual: bool, open: impl FnOnce(&str) -> Result<(), String>)
         .append_pair("code_challenge_method", "S256")
         .append_pair("app_url", super::APP_URL)
         .append_pair("key_name", "PiDeck");
-    let listener = if manual { None } else {
-        TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).and_then(|socket| {
-            socket.set_nonblocking(true)?;
-            let callback = format!("http://{}{path}", socket.local_addr()?);
-            url.query_pairs_mut().append_pair("callback_url", &callback);
-            Ok(socket)
-        }).ok()
+    let listener = if manual {
+        None
+    } else {
+        TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .and_then(|socket| {
+                socket.set_nonblocking(true)?;
+                let callback = format!("http://{}{path}", socket.local_addr()?);
+                url.query_pairs_mut().append_pair("callback_url", &callback);
+                Ok(socket)
+            })
+            .ok()
     };
     let mut result = json!({"flow": id});
     if !manual && listener.is_none() {
@@ -65,7 +72,15 @@ pub(super) fn start(manual: bool, open: impl FnOnce(&str) -> Result<(), String>)
         if store.len() >= 8 {
             return Err("待处理授权过多，请先取消已有授权".into());
         }
-        store.insert(id.clone(), Flow { verifier, expires, code: None, _stop: stop });
+        store.insert(
+            id.clone(),
+            Flow {
+                verifier,
+                expires,
+                code: None,
+                _stop: stop,
+            },
+        );
     }
     let worker_id = id.clone();
     let started = std::thread::Builder::new().spawn(move || {
@@ -73,17 +88,26 @@ pub(super) fn start(manual: bool, open: impl FnOnce(&str) -> Result<(), String>)
             while Instant::now() < expires {
                 match socket.accept() {
                     Ok((stream, _)) => {
-                        if receive(stream, &path, &worker_id) { break; }
+                        if receive(stream, &path, &worker_id) {
+                            break;
+                        }
                     }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-                    Err(_) => { let _ = cancel(&worker_id); return; }
+                    Err(_) => {
+                        let _ = cancel(&worker_id);
+                        return;
+                    }
                 }
-                if rx.recv_timeout(Duration::from_millis(60)) != Err(mpsc::RecvTimeoutError::Timeout) {
+                if rx.recv_timeout(Duration::from_millis(60))
+                    != Err(mpsc::RecvTimeoutError::Timeout)
+                {
                     return;
                 }
             }
         }
-        if rx.recv_timeout(expires.saturating_duration_since(Instant::now())) == Err(mpsc::RecvTimeoutError::Timeout) {
+        if rx.recv_timeout(expires.saturating_duration_since(Instant::now()))
+            == Err(mpsc::RecvTimeoutError::Timeout)
+        {
             let _ = cancel(&worker_id);
         }
     });
@@ -119,9 +143,13 @@ fn read_code(stream: &mut TcpStream, path: &str) -> Option<String> {
     let mut len = 0;
     loop {
         let n = stream.read(&mut buf[len..]).ok()?;
-        if n == 0 || started.elapsed() > limit { return None; }
+        if n == 0 || started.elapsed() > limit {
+            return None;
+        }
         len += n;
-        if buf[..len].windows(4).any(|w| w == b"\r\n\r\n") { break; }
+        if buf[..len].windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
     }
     let line = std::str::from_utf8(&buf[..len]).ok()?.lines().next()?;
     callback_code(line, path)
@@ -130,7 +158,9 @@ fn read_code(stream: &mut TcpStream, path: &str) -> Option<String> {
 fn receive(mut stream: TcpStream, path: &str, id: &str) -> bool {
     let received = read_code(&mut stream, path).is_some_and(|code| {
         let Ok(mut store) = flows() else { return false };
-        let Some(flow) = store.get_mut(id) else { return false };
+        let Some(flow) = store.get_mut(id) else {
+            return false;
+        };
         flow.code = Some(code);
         true
     });
@@ -139,7 +169,10 @@ fn receive(mut stream: TcpStream, path: &str, id: &str) -> bool {
     } else {
         ("400 Bad Request", "无效回调，请返回 PiDeck。")
     };
-    let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{message}");
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{message}"
+    );
     received
 }
 
@@ -149,7 +182,9 @@ pub(super) fn cancel(id: &str) -> Result<(), String> {
 }
 
 pub(super) fn ready(id: &str, code: &str) -> Result<bool, String> {
-    if !code.is_empty() && !valid_code(code) { return Err("授权码格式无效".into()); }
+    if !code.is_empty() && !valid_code(code) {
+        return Err("授权码格式无效".into());
+    }
     let store = flows()?;
     let flow = store.get(id).ok_or(EXPIRED)?;
     Ok(!code.is_empty() || flow.code.is_some())
@@ -158,7 +193,11 @@ pub(super) fn ready(id: &str, code: &str) -> Result<bool, String> {
 // 目录与配置预检通过后才消费；重新检查取消/过期，避免并发 finish 重复交换。
 pub(super) fn take(id: &str, code: &str) -> Result<Value, String> {
     let flow = flows()?.remove(id).ok_or(EXPIRED)?;
-    let code = if code.is_empty() { flow.code.as_deref().ok_or(EXPIRED)? } else { code };
+    let code = if code.is_empty() {
+        flow.code.as_deref().ok_or(EXPIRED)?
+    } else {
+        code
+    };
     Ok(json!({"code":code, "code_verifier":flow.verifier, "code_challenge_method":"S256"}))
 }
 
@@ -168,10 +207,16 @@ mod tests {
 
     #[test]
     fn pkce_s256_rfc7636_and_manual_flow() {
-        assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
-                   "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(
+            challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
         let mut page = String::new();
-        let result = start(true, |url| { page = url.into(); Ok(()) }).unwrap();
+        let result = start(true, |url| {
+            page = url.into();
+            Ok(())
+        })
+        .unwrap();
         let id = result["flow"].as_str().unwrap();
         let url = Url::parse(&page).unwrap();
         let query: HashMap<_, _> = url.query_pairs().collect();
@@ -191,9 +236,16 @@ mod tests {
     #[test]
     fn callback_is_bound_to_exact_random_path_and_single_code() {
         let path = "/callback/test";
-        assert_eq!(callback_code("GET /callback/test?ok=1&code=a%2Bb HTTP/1.1", path).as_deref(), Some("a+b"));
-        for line in ["GET /callback/other?code=a HTTP/1.1", "POST /callback/test?code=a HTTP/1.1",
-                     "GET /callback/test?code=a&code=b HTTP/1.1", "GET /callback/test?code=%0A HTTP/1.1"] {
+        assert_eq!(
+            callback_code("GET /callback/test?ok=1&code=a%2Bb HTTP/1.1", path).as_deref(),
+            Some("a+b")
+        );
+        for line in [
+            "GET /callback/other?code=a HTTP/1.1",
+            "POST /callback/test?code=a HTTP/1.1",
+            "GET /callback/test?code=a&code=b HTTP/1.1",
+            "GET /callback/test?code=%0A HTTP/1.1",
+        ] {
             assert!(callback_code(line, path).is_none());
         }
     }
@@ -201,18 +253,31 @@ mod tests {
     #[test]
     fn loopback_buffers_code_without_reflecting_it() {
         let mut page = String::new();
-        let result = start(false, |url| { page = url.into(); Ok(()) }).unwrap();
+        let result = start(false, |url| {
+            page = url.into();
+            Ok(())
+        })
+        .unwrap();
         let id = result["flow"].as_str().unwrap();
         assert!(!ready(id, "").unwrap());
         let page = Url::parse(&page).unwrap();
-        let callback = page.query_pairs().find(|(k, _)| k == "callback_url").unwrap().1;
+        let callback = page
+            .query_pairs()
+            .find(|(k, _)| k == "callback_url")
+            .unwrap()
+            .1;
         let url = Url::parse(&callback).unwrap();
         assert_eq!(url.host_str(), Some("127.0.0.1"));
         let limit = Duration::from_secs(3);
         let addr = (std::net::Ipv4Addr::LOCALHOST, url.port().unwrap()).into();
         let mut client = TcpStream::connect_timeout(&addr, limit).unwrap();
         client.set_read_timeout(Some(limit)).unwrap();
-        write!(client, "GET {}?code=loopback-test HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", url.path()).unwrap();
+        write!(
+            client,
+            "GET {}?code=loopback-test HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            url.path()
+        )
+        .unwrap();
         let mut reply = String::new();
         client.read_to_string(&mut reply).unwrap();
         assert!(reply.starts_with("HTTP/1.1 200") && !reply.contains("loopback-test"));
@@ -226,8 +291,11 @@ mod tests {
             let result = start(true, |_| Ok(())).unwrap();
             let id = result["flow"].as_str().unwrap();
             assert!(!ready(id, "").unwrap());
-            if expire { flows().unwrap().get_mut(id).unwrap().expires = Instant::now(); }
-            else { cancel(id).unwrap(); }
+            if expire {
+                flows().unwrap().get_mut(id).unwrap().expires = Instant::now();
+            } else {
+                cancel(id).unwrap();
+            }
             assert!(ready(id, "code").is_err());
             assert!(take(id, "code").is_err());
         }

@@ -54,8 +54,12 @@ pub fn resolve_inside(root: &Path, rel: &str) -> Result<PathBuf, String> {
         }
     }
     let joined = root.join(rel_path);
-    let canonical_root = root.canonicalize().map_err(|e| format!("项目目录不可访问：{e}"))?;
-    let canonical = joined.canonicalize().map_err(|e| format!("路径不存在：{e}"))?;
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|e| format!("项目目录不可访问：{e}"))?;
+    let canonical = joined
+        .canonicalize()
+        .map_err(|e| format!("路径不存在：{e}"))?;
     if !canonical.starts_with(&canonical_root) {
         return Err("路径越出了项目目录".to_owned());
     }
@@ -90,14 +94,21 @@ pub fn list_tree(root: &Path, rel: &str) -> Result<Value, String> {
         let is_dir = path.is_dir();
         entries.push((is_dir, name, path));
     }
-    entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    entries.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+    });
     let total = entries.len();
     let truncated = total > MAX_TREE_ENTRIES;
     entries.truncate(MAX_TREE_ENTRIES);
     let items: Vec<Value> = entries
         .into_iter()
         .map(|(is_dir, name, path)| {
-            let size = if is_dir { 0 } else { path.metadata().map(|m| m.len()).unwrap_or(0) };
+            let size = if is_dir {
+                0
+            } else {
+                path.metadata().map(|m| m.len()).unwrap_or(0)
+            };
             json!({
                 "name": name,
                 "path": relative_string(root, &path),
@@ -134,7 +145,9 @@ pub(crate) fn binary_format(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         return Some("WebP");
     }
-    SIGNATURES.iter().find_map(|&(magic, name)| bytes.starts_with(magic).then_some(name))
+    SIGNATURES
+        .iter()
+        .find_map(|&(magic, name)| bytes.starts_with(magic).then_some(name))
 }
 
 /// 窄栏每行 8 字节；末行补齐十六进制列，不把控制字符带入预览。
@@ -154,7 +167,11 @@ fn hex_preview(bytes: &[u8], format: Option<&str>) -> String {
         }
         out.push_str(" |");
         for &byte in row {
-            out.push(if (b' '..=b'~').contains(&byte) { char::from(byte) } else { '.' });
+            out.push(if (b' '..=b'~').contains(&byte) {
+                char::from(byte)
+            } else {
+                '.'
+            });
         }
         out.push('|');
     }
@@ -188,11 +205,17 @@ fn home_dir() -> Option<PathBuf> {
                 combined.push(path);
                 Some(combined)
             })
-            .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from))
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+            })
     }
     #[cfg(not(windows))]
     {
-        std::env::var_os("HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
+        std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
     }
 }
 
@@ -243,7 +266,10 @@ fn clean_raw_path(raw_path: &str) -> Result<String, String> {
     let mut working = s.to_owned();
     if working.to_ascii_lowercase().starts_with("file://") {
         let rest = &working[7..];
-        let rest = rest.strip_prefix("localhost/").map(|r| format!("/{r}")).unwrap_or_else(|| rest.to_owned());
+        let rest = rest
+            .strip_prefix("localhost/")
+            .map(|r| format!("/{r}"))
+            .unwrap_or_else(|| rest.to_owned());
         working = percent_decode_simple(&rest);
     }
     if working.len() >= 3
@@ -263,7 +289,10 @@ fn expand_tilde_path(cleaned: &str) -> Option<PathBuf> {
     if cleaned == "~" {
         return home_dir();
     }
-    if let Some(rest) = cleaned.strip_prefix("~/").or_else(|| cleaned.strip_prefix("~\\")) {
+    if let Some(rest) = cleaned
+        .strip_prefix("~/")
+        .or_else(|| cleaned.strip_prefix("~\\"))
+    {
         let home = home_dir()?;
         return Some(home.join(rest));
     }
@@ -309,12 +338,18 @@ fn resolve_via_project_index(root: &Path, rel_query: &str) -> Result<Option<Path
         }
     }
     let samples: Vec<&str> = matches.iter().take(4).map(|f| f.rel.as_str()).collect();
-    Err(format!("找到多个同名文件，请指定更完整路径：{}", samples.join("、")))
+    Err(format!(
+        "找到多个同名文件，请指定更完整路径：{}",
+        samples.join("、")
+    ))
 }
 
 /// 宽松解析本地可读路径：支持绝对路径、`~/` 家目录、项目相对路径、`a/`/`b/` diff 前缀以及项目内唯一后缀匹配。
 /// 不用于需要严格限制在项目根内的只读沙箱接口（后者继续使用 `resolve_inside`）。
-pub fn resolve_readable_path(project_root: Option<&Path>, raw_path: &str) -> Result<PathBuf, String> {
+pub fn resolve_readable_path(
+    project_root: Option<&Path>,
+    raw_path: &str,
+) -> Result<PathBuf, String> {
     let cleaned = clean_raw_path(raw_path)?;
     if cleaned.is_empty() {
         return project_root
@@ -351,7 +386,10 @@ pub fn resolve_readable_path(project_root: Option<&Path>, raw_path: &str) -> Res
         }
     }
     // 兼容 git diff 常见的 `a/...` / `b/...` 前缀。
-    if let Some(after_git_prefix) = stripped_dot.strip_prefix("a/").or_else(|| stripped_dot.strip_prefix("b/")) {
+    if let Some(after_git_prefix) = stripped_dot
+        .strip_prefix("a/")
+        .or_else(|| stripped_dot.strip_prefix("b/"))
+    {
         let alt = root.join(after_git_prefix);
         if alt.exists() {
             return Ok(strip_windows_verbatim_prefix(&alt));
@@ -396,11 +434,18 @@ fn read_file_payload(
     }
     let read_error = |e| format!("读取文件失败：{e}");
     let file = std::fs::File::open(path).map_err(read_error)?;
-    let size = file.metadata().map_err(|e| format!("读取文件信息失败：{e}"))?.len();
+    let size = file
+        .metadata()
+        .map_err(|e| format!("读取文件信息失败：{e}"))?
+        .len();
     // 保留原来的 8 KiB NUL 探测范围。只有文本继续读，多读一个字节判断是否截断。
     let mut reader = file.take(max_bytes as u64 + 1);
     let mut bytes = Vec::new();
-    reader.by_ref().take(BINARY_PROBE_BYTES).read_to_end(&mut bytes).map_err(read_error)?;
+    reader
+        .by_ref()
+        .take(BINARY_PROBE_BYTES)
+        .read_to_end(&mut bytes)
+        .map_err(read_error)?;
     let format = binary_format(&bytes);
     let binary = format.is_some() || bytes.contains(&0);
     let (content, truncated) = if binary {
@@ -419,7 +464,10 @@ fn read_file_payload(
         }
         (content, truncated)
     };
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     let mut obj = json!({
         "path": display_path,
         "name": name,
@@ -431,7 +479,10 @@ fn read_file_payload(
     if let Some(abs) = absolute_path {
         let writable = !binary
             && !truncated
-            && !path.metadata().map(|m| m.permissions().readonly()).unwrap_or(true);
+            && !path
+                .metadata()
+                .map(|m| m.permissions().readonly())
+                .unwrap_or(true);
         obj["absolutePath"] = json!(abs);
         if let Some(rel) = relative_path {
             obj["relativePath"] = json!(rel);
@@ -446,7 +497,13 @@ pub fn read_file(root: &Path, rel: &str) -> Result<Value, String> {
         return Err(format!("项目目录不存在：{}", root.display()));
     }
     let path = resolve_inside(root, rel)?;
-    read_file_payload(&path, relative_string(root, &path), None, None, MAX_FILE_BYTES)
+    read_file_payload(
+        &path,
+        relative_string(root, &path),
+        None,
+        None,
+        MAX_FILE_BYTES,
+    )
 }
 
 /// 面向独立分屏编辑器的文件读取：支持绝对路径、`~/` 家目录、项目内相对路径与项目索引后缀解析。
@@ -457,18 +514,32 @@ pub fn read_path(project_root: Option<&Path>, raw_path: &str) -> Result<Value, S
     let abs_str = clean_abs.to_string_lossy().into_owned();
     let rel = optional_relative_to_root(project_root, &clean_abs);
     let display = rel.clone().unwrap_or_else(|| abs_str.clone());
-    read_file_payload(&clean_abs, display, Some(abs_str), rel, MAX_EDITOR_FILE_BYTES)
+    read_file_payload(
+        &clean_abs,
+        display,
+        Some(abs_str),
+        rel,
+        MAX_EDITOR_FILE_BYTES,
+    )
 }
 
 /// 面向独立分屏编辑器的文本文件保存：只允许写回已存在的普通文件。
-pub fn write_path(project_root: Option<&Path>, raw_path: &str, content: &str) -> Result<Value, String> {
+pub fn write_path(
+    project_root: Option<&Path>,
+    raw_path: &str,
+    content: &str,
+) -> Result<Value, String> {
     let resolved = resolve_readable_path(project_root, raw_path)?;
     if !resolved.is_file() {
         return Err("目标不是可写文件".to_owned());
     }
     let canonical = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
     let clean_abs = strip_windows_verbatim_prefix(&canonical);
-    if clean_abs.metadata().map(|m| m.permissions().readonly()).unwrap_or(false) {
+    if clean_abs
+        .metadata()
+        .map(|m| m.permissions().readonly())
+        .unwrap_or(false)
+    {
         return Err("文件为只读，无法保存".to_owned());
     }
     std::fs::write(&clean_abs, content.as_bytes()).map_err(|e| format!("保存文件失败：{e}"))?;
@@ -525,8 +596,8 @@ fn file_index_cache() -> &'static Mutex<HashMap<String, FileIndex>> {
 
 fn dir_priority(name: &str) -> i32 {
     const SOURCE_DIRS: &[&str] = &[
-        "src", "app", "apps", "packages", "crates", "lib", "libs", "docs", "tests", "test", "spec", "e2e",
-        "scripts",
+        "src", "app", "apps", "packages", "crates", "lib", "libs", "docs", "tests", "test", "spec",
+        "e2e", "scripts",
     ];
     let lower = name.to_lowercase();
     if let Some(pos) = SOURCE_DIRS.iter().position(|dir| *dir == lower) {
@@ -548,7 +619,9 @@ fn build_file_index(root: &Path) -> Vec<CachedFile> {
         if scanned >= 20_000 || files.len() >= 8_000 {
             break;
         }
-        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         let mut dirs: Vec<(PathBuf, String)> = Vec::new();
         let mut here: Vec<CachedFile> = Vec::new();
         for entry in read.flatten() {
@@ -556,7 +629,9 @@ fn build_file_index(root: &Path) -> Vec<CachedFile> {
             if is_ignored(&name) {
                 continue;
             }
-            let Ok(file_type) = entry.file_type() else { continue };
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
             if file_type.is_symlink() {
                 continue;
             }
@@ -577,7 +652,12 @@ fn build_file_index(root: &Path) -> Vec<CachedFile> {
             let rel = relative_string(root, &path);
             let rel_lower = rel.to_lowercase();
             let name_lower = name.to_lowercase();
-            here.push(CachedFile { rel, rel_lower, name_lower, depth });
+            here.push(CachedFile {
+                rel,
+                rel_lower,
+                name_lower,
+                depth,
+            });
         }
         here.sort_by(|a, b| a.rel_lower.cmp(&b.rel_lower));
         files.extend(here);
@@ -607,7 +687,13 @@ fn indexed_files(root: &Path) -> Vec<CachedFile> {
     if cache.len() >= 16 {
         cache.clear();
     }
-    cache.insert(key, FileIndex { built_at: now, files: files.clone() });
+    cache.insert(
+        key,
+        FileIndex {
+            built_at: now,
+            files: files.clone(),
+        },
+    );
     files
 }
 
@@ -619,11 +705,16 @@ pub fn search_files(root: &Path, query: &str, limit: usize) -> Result<Value, Str
     }
     let limit = limit.clamp(1, 50);
     let query = query.trim().to_lowercase();
-    let tokens: Vec<&str> = query.split_whitespace().filter(|token| !token.is_empty()).collect();
+    let tokens: Vec<&str> = query
+        .split_whitespace()
+        .filter(|token| !token.is_empty())
+        .collect();
     let files = indexed_files(root);
     let mut matches: Vec<(i32, usize, String)> = Vec::new();
     for file in &files {
-        let Some(score) = search_score(&file.rel_lower, &file.name_lower, &tokens) else { continue };
+        let Some(score) = search_score(&file.rel_lower, &file.name_lower, &tokens) else {
+            continue;
+        };
         matches.push((score, file.depth, file.rel.clone()));
     }
     matches.sort_by(|a, b| {
@@ -655,7 +746,8 @@ mod tests {
 
     fn read_fixture(bytes: &[u8]) -> Value {
         let id = std::thread::current().id();
-        let root = std::env::temp_dir().join(format!("pideck-preview-{}-{id:?}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("pideck-preview-{}-{id:?}", std::process::id()));
         fs::create_dir(&root).unwrap();
         fs::write(root.join("sample"), bytes).unwrap();
         let result = read_file(&root, "sample");
@@ -666,11 +758,14 @@ mod tests {
     #[test]
     fn binary_preview_aligns_hex_and_printable_ascii() {
         let file = read_fixture(b"\0A\n\xff ~!Bz");
-        assert_eq!(file, json!({
-            "path": "sample", "name": "sample", "size": 9,
-            "binary": true, "truncated": false,
-            "content": "0000 00 41 0a ff 20 7e 21 42 |.A.. ~!B|\n0008 7a                      |z|",
-        }));
+        assert_eq!(
+            file,
+            json!({
+                "path": "sample", "name": "sample", "size": 9,
+                "binary": true, "truncated": false,
+                "content": "0000 00 41 0a ff 20 7e 21 42 |.A.. ~!B|\n0008 7a                      |z|",
+            })
+        );
     }
 
     #[test]
@@ -685,7 +780,11 @@ mod tests {
             let content = file["content"].as_str().unwrap();
             assert_eq!(content.lines().count(), 128);
             assert!(content.lines().last().unwrap().starts_with("03f8 "));
-            assert!(content.ends_with(if size == 1024 { "|aaaaaaa.|" } else { "|aaaaaaaa|" }));
+            assert!(content.ends_with(if size == 1024 {
+                "|aaaaaaa.|"
+            } else {
+                "|aaaaaaaa|"
+            }));
         }
     }
 
@@ -703,7 +802,12 @@ mod tests {
             let file = read_fixture(bytes);
             assert_eq!(file["binary"], true, "{format}");
             assert_eq!(file["truncated"], false);
-            assert!(file["content"].as_str().unwrap().starts_with(&format!("{format}\n0000 ")));
+            assert!(
+                file["content"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(&format!("{format}\n0000 "))
+            );
         }
     }
 
@@ -719,7 +823,10 @@ mod tests {
         assert_eq!(file["binary"], false);
         assert_eq!(file["truncated"], true);
         let content = file["content"].as_str().unwrap();
-        assert_eq!(&content[512 * 1024 - 1..], "\u{fffd}\n\n…（文件过大，仅预览前 512 KB）");
+        assert_eq!(
+            &content[512 * 1024 - 1..],
+            "\u{fffd}\n\n…（文件过大，仅预览前 512 KB）"
+        );
     }
 
     #[test]
@@ -732,7 +839,12 @@ mod tests {
         fs::write(root.join("node_modules/pkg/index.js"), "x").unwrap();
 
         let tree = list_tree(&root, "").unwrap();
-        let names: Vec<&str> = tree["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+        let names: Vec<&str> = tree["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap())
+            .collect();
         assert_eq!(names, vec!["src"]);
         // 返回的必须是相对路径，并能原样回传给 list_tree 展开子目录（Windows canonicalize 回归）。
         let src_rel = tree["entries"][0]["path"].as_str().unwrap();
@@ -757,7 +869,8 @@ mod tests {
 
     #[test]
     fn resolve_read_and_write_path_supports_external_git_prefix_and_index_suffix() {
-        let base = std::env::temp_dir().join(format!("pideck-files-path-test-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("pideck-files-path-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let root = base.join("repo");
         let outside = base.join("outside.txt");

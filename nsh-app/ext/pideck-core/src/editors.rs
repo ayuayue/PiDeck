@@ -119,10 +119,7 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         name: "Windsurf",
         short_name: "Windsurf",
         commands: &["windsurf", "windsurf.cmd"],
-        win_rel_paths: &[
-            "Programs\\Windsurf\\Windsurf.exe",
-            "Windsurf\\Windsurf.exe",
-        ],
+        win_rel_paths: &["Programs\\Windsurf\\Windsurf.exe", "Windsurf\\Windsurf.exe"],
         win_gui_exes: &["Windsurf.exe"],
         mac_paths: &["/Applications/Windsurf.app/Contents/Resources/app/bin/windsurf"],
         linux_paths: &["/usr/bin/windsurf", "/usr/local/bin/windsurf"],
@@ -257,7 +254,12 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         id: "rustrover",
         name: "RustRover",
         short_name: "RustRover",
-        commands: &["rustrover", "rustrover64.exe", "rustrover.bat", "rustrover.cmd"],
+        commands: &[
+            "rustrover",
+            "rustrover64.exe",
+            "rustrover.bat",
+            "rustrover.cmd",
+        ],
         win_rel_paths: &[],
         win_gui_exes: &["rustrover64.exe"],
         mac_paths: &["/Applications/RustRover.app/Contents/MacOS/rustrover"],
@@ -326,7 +328,10 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         name: "JetBrains Fleet",
         short_name: "Fleet",
         commands: &["fleet", "fleet.cmd"],
-        win_rel_paths: &["Programs\\Fleet\\Fleet.exe", "JetBrains\\Toolbox\\apps\\Fleet\\Fleet.exe"],
+        win_rel_paths: &[
+            "Programs\\Fleet\\Fleet.exe",
+            "JetBrains\\Toolbox\\apps\\Fleet\\Fleet.exe",
+        ],
         win_gui_exes: &["Fleet.exe"],
         mac_paths: &["/Applications/Fleet.app/Contents/MacOS/Fleet"],
         linux_paths: &["/usr/bin/fleet", "/usr/local/bin/fleet"],
@@ -343,7 +348,11 @@ const EDITOR_SPECS: &[EditorSpec] = &[
         name: "Sublime Text",
         short_name: "Sublime",
         commands: &["subl", "subl.exe"],
-        win_rel_paths: &["Sublime Text\\subl.exe", "Sublime Text\\sublime_text.exe", "Sublime Text 3\\subl.exe"],
+        win_rel_paths: &[
+            "Sublime Text\\subl.exe",
+            "Sublime Text\\sublime_text.exe",
+            "Sublime Text 3\\subl.exe",
+        ],
         win_gui_exes: &["sublime_text.exe", "subl.exe"],
         mac_paths: &["/Applications/Sublime Text.app/Contents/SharedSupport/bin/subl"],
         linux_paths: &["/usr/bin/subl", "/usr/local/bin/subl", "/snap/bin/subl"],
@@ -435,13 +444,20 @@ fn upgrade_win_cli_shim(resolved: PathBuf, gui_exes: &[&str]) -> PathBuf {
     resolved
 }
 
-fn scan_jetbrains_versioned_dirs(parent: &Path, prefixes: &[&str], exe_name: &str) -> Option<PathBuf> {
+fn scan_jetbrains_versioned_dirs(
+    parent: &Path,
+    prefixes: &[&str],
+    exe_name: &str,
+) -> Option<PathBuf> {
     let entries = std::fs::read_dir(parent).ok()?;
     let mut matches: Vec<(String, PathBuf)> = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         let lower = name.to_lowercase();
-        if !prefixes.iter().any(|p| lower.starts_with(&p.to_lowercase())) {
+        if !prefixes
+            .iter()
+            .any(|p| lower.starts_with(&p.to_lowercase()))
+        {
             continue;
         }
         let dir = entry.path();
@@ -484,7 +500,11 @@ fn scan_jetbrains_toolbox_win(spec: &EditorSpec) -> Option<PathBuf> {
     }
     // 2. JetBrains Toolbox apps/<App>/ch-*/*/bin/<exe>
     if let (Some(app_dir_name), Some(exe_name)) = (spec.jetbrains_toolbox_app, spec.jetbrains_exe) {
-        let app_dir = local_app.join("JetBrains").join("Toolbox").join("apps").join(app_dir_name);
+        let app_dir = local_app
+            .join("JetBrains")
+            .join("Toolbox")
+            .join("apps")
+            .join(app_dir_name);
         if app_dir.is_dir() {
             let mut candidates: Vec<(String, PathBuf)> = Vec::new();
             if let Ok(channels) = std::fs::read_dir(&app_dir) {
@@ -526,7 +546,9 @@ fn registry_name_matches(display_name: &str, needle: &str) -> bool {
     let name = display_name.to_lowercase();
     let needle = needle.to_lowercase();
     if needle.len() <= 4 {
-        return name.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| part == needle);
+        return name
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|part| part == needle);
     }
     name.contains(&needle)
 }
@@ -547,7 +569,10 @@ fn uninstall_executable(value: &str) -> Option<PathBuf> {
         trimmed.split_whitespace().next().unwrap_or("").to_owned()
     };
     let path = PathBuf::from(strip_reg_quotes(&raw));
-    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    {
         Some(path)
     } else {
         None
@@ -563,7 +588,11 @@ fn registry_launch_target(app: &RegistryApp, spec: &EditorSpec) -> Option<PathBu
     };
     if let Some(icon) = &app.display_icon {
         let icon_path = PathBuf::from(icon);
-        if icon_path.is_file() && icon_path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+        if icon_path.is_file()
+            && icon_path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        {
             return Some(icon_path);
         }
         if let Some(found) = sibling_gui_exe(&icon_path, siblings) {
@@ -575,7 +604,11 @@ fn registry_launch_target(app: &RegistryApp, spec: &EditorSpec) -> Option<PathBu
             return Some(found);
         }
     }
-    if let Some(uninstall) = app.uninstall_string.as_deref().and_then(uninstall_executable) {
+    if let Some(uninstall) = app
+        .uninstall_string
+        .as_deref()
+        .and_then(uninstall_executable)
+    {
         if let Some(found) = sibling_gui_exe(&uninstall, siblings) {
             return Some(found);
         }
@@ -618,7 +651,9 @@ fn windows_app_paths_exe(exe_name: &str) -> Option<PathBuf> {
         let text = String::from_utf8_lossy(&out.stdout);
         for line in text.lines() {
             let trimmed = line.trim();
-            let Some(pos) = trimmed.find("REG_SZ") else { continue };
+            let Some(pos) = trimmed.find("REG_SZ") else {
+                continue;
+            };
             let value = strip_reg_quotes(&trimmed[pos + 6..]);
             let path = PathBuf::from(&value);
             if path.is_file() {
@@ -666,7 +701,9 @@ fn read_windows_uninstall_apps() -> Vec<RegistryApp> {
                 }
                 let lower = display_name.to_lowercase();
                 let interesting = EDITOR_SPECS.iter().any(|spec| {
-                    spec.win_registry_names.iter().any(|needle| registry_name_matches(&lower, needle))
+                    spec.win_registry_names
+                        .iter()
+                        .any(|needle| registry_name_matches(&lower, needle))
                 });
                 if !interesting {
                     continue;
@@ -688,7 +725,13 @@ fn read_windows_uninstall_apps() -> Vec<RegistryApp> {
                         let dt = dline.trim();
                         if dt.starts_with("InstallLocation") {
                             if let Some(p) = dt.find("REG_") {
-                                if let Some(val) = dt[p..].split_whitespace().skip(1).collect::<Vec<_>>().join(" ").strip_prefix("") {
+                                if let Some(val) = dt[p..]
+                                    .split_whitespace()
+                                    .skip(1)
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                                    .strip_prefix("")
+                                {
                                     let cleaned = val.trim().trim_matches('"').to_owned();
                                     if !cleaned.is_empty() {
                                         install_location = Some(cleaned);
@@ -697,15 +740,29 @@ fn read_windows_uninstall_apps() -> Vec<RegistryApp> {
                             }
                         } else if dt.starts_with("DisplayIcon") {
                             if let Some(p) = dt.find("REG_") {
-                                let rest = dt[p..].splitn(2, char::is_whitespace).nth(1).unwrap_or("").trim();
-                                let cleaned = rest.split(',').next().unwrap_or("").trim().trim_matches('"').to_owned();
+                                let rest = dt[p..]
+                                    .splitn(2, char::is_whitespace)
+                                    .nth(1)
+                                    .unwrap_or("")
+                                    .trim();
+                                let cleaned = rest
+                                    .split(',')
+                                    .next()
+                                    .unwrap_or("")
+                                    .trim()
+                                    .trim_matches('"')
+                                    .to_owned();
                                 if !cleaned.is_empty() {
                                     display_icon = Some(cleaned);
                                 }
                             }
                         } else if dt.starts_with("UninstallString") {
                             if let Some(p) = dt.find("REG_") {
-                                let rest = dt[p..].splitn(2, char::is_whitespace).nth(1).unwrap_or("").trim();
+                                let rest = dt[p..]
+                                    .splitn(2, char::is_whitespace)
+                                    .nth(1)
+                                    .unwrap_or("")
+                                    .trim();
                                 if !rest.is_empty() {
                                     uninstall_string = Some(rest.to_owned());
                                 }
@@ -769,7 +826,9 @@ fn detect_single(
                 for root in win_roots {
                     for parent in [root.join("Programs"), root.join("JetBrains"), root.clone()] {
                         if parent.is_dir() {
-                            if let Some(found) = scan_jetbrains_versioned_dirs(&parent, spec.jetbrains_prefixes, exe) {
+                            if let Some(found) =
+                                scan_jetbrains_versioned_dirs(&parent, spec.jetbrains_prefixes, exe)
+                            {
                                 return Some(DetectedEditor {
                                     id: spec.id.to_owned(),
                                     name: spec.name.to_owned(),
@@ -799,7 +858,11 @@ fn detect_single(
         if !spec.win_registry_names.is_empty() {
             let apps = reg_apps.get_or_insert_with(read_windows_uninstall_apps);
             for app in apps.iter() {
-                if !spec.win_registry_names.iter().any(|n| registry_name_matches(&app.display_name, n)) {
+                if !spec
+                    .win_registry_names
+                    .iter()
+                    .any(|n| registry_name_matches(&app.display_name, n))
+                {
                     continue;
                 }
                 if let Some(found) = registry_launch_target(app, spec) {
@@ -857,7 +920,11 @@ fn detect_single(
                             if !lower.ends_with(".app") {
                                 continue;
                             }
-                            if !spec.jetbrains_prefixes.iter().any(|p| lower.starts_with(&p.to_lowercase())) {
+                            if !spec
+                                .jetbrains_prefixes
+                                .iter()
+                                .any(|p| lower.starts_with(&p.to_lowercase()))
+                            {
                                 continue;
                             }
                             let exe = entry.path().join("Contents").join("MacOS").join(mac_exe);
@@ -955,7 +1022,13 @@ pub fn detect_payload(refresh: bool) -> Value {
     json!({ "editors": editors })
 }
 
-fn build_editor_args(style: LineArgStyle, target: &Path, is_file: bool, line: Option<u32>, column: Option<u32>) -> Vec<String> {
+fn build_editor_args(
+    style: LineArgStyle,
+    target: &Path,
+    is_file: bool,
+    line: Option<u32>,
+    column: Option<u32>,
+) -> Vec<String> {
     let path_str = target.to_string_lossy().into_owned();
     let Some(line_num) = line.filter(|n| *n > 0 && is_file) else {
         return vec![path_str];
@@ -1182,7 +1255,11 @@ fn ext_to_image_mime(ext: &str) -> Option<&'static str> {
 }
 
 /// 读取本地图片文件并编码为 base64 data URL（供 Markdown 本地图片与灯箱预览/复制使用）。
-pub fn read_local_image(project_root: Option<&Path>, raw_path: &str, project_only: bool) -> Result<Value, String> {
+pub fn read_local_image(
+    project_root: Option<&Path>,
+    raw_path: &str,
+    project_only: bool,
+) -> Result<Value, String> {
     let target = if project_only {
         match project_root {
             Some(root) => crate::files::resolve_inside(root, raw_path)?,
@@ -1199,7 +1276,9 @@ pub fn read_local_image(project_root: Option<&Path>, raw_path: &str, project_onl
         .and_then(|e| e.to_str())
         .ok_or_else(|| "不支持的图片格式".to_owned())?;
     let mime = ext_to_image_mime(ext).ok_or_else(|| format!("不支持的图片格式：.{ext}"))?;
-    let meta = target.metadata().map_err(|e| format!("读取图片信息失败：{e}"))?;
+    let meta = target
+        .metadata()
+        .map_err(|e| format!("读取图片信息失败：{e}"))?;
     const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
     if meta.len() == 0 || meta.len() > MAX_IMAGE_BYTES {
         return Err("图片大小超出允许范围（最大 20 MB）".to_owned());
@@ -1212,7 +1291,9 @@ pub fn read_local_image(project_root: Option<&Path>, raw_path: &str, project_onl
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "image".to_owned());
     let display_path = if project_only {
-        project_root.map(|root| root.join(raw_path)).unwrap_or(target)
+        project_root
+            .map(|root| root.join(raw_path))
+            .unwrap_or(target)
     } else {
         target
     };
@@ -1253,7 +1334,11 @@ pub fn open_data_image(data_url: &str, name_hint: Option<&str>) -> Result<Value,
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
         .take(32)
         .collect();
-    let stem = if safe_stem.is_empty() { "image" } else { &safe_stem };
+    let stem = if safe_stem.is_empty() {
+        "image"
+    } else {
+        &safe_stem
+    };
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -1292,7 +1377,13 @@ mod tests {
         );
         // 目录不拼行号参数
         assert_eq!(
-            build_editor_args(LineArgStyle::VscodeGoto, Path::new("/work/app"), false, Some(10), None),
+            build_editor_args(
+                LineArgStyle::VscodeGoto,
+                Path::new("/work/app"),
+                false,
+                Some(10),
+                None
+            ),
             vec!["/work/app"]
         );
     }
@@ -1325,7 +1416,10 @@ mod tests {
         assert!(!registry_name_matches("WinCmd", "winc"));
         assert!(!registry_name_matches("Open Design", "openidea"));
         assert!(registry_name_matches("OpenIDEA", "openidea"));
-        assert!(registry_name_matches("Microsoft Visual Studio Code (User)", "visual studio code"));
+        assert!(registry_name_matches(
+            "Microsoft Visual Studio Code (User)",
+            "visual studio code"
+        ));
     }
 
     #[test]
@@ -1340,10 +1434,16 @@ mod tests {
         std::fs::write(&icon, b"").unwrap();
         std::fs::write(&uninstaller, b"").unwrap();
 
-        assert_eq!(sibling_gui_exe(&icon, &["winc.exe"]).as_deref(), Some(gui.as_path()));
+        assert_eq!(
+            sibling_gui_exe(&icon, &["winc.exe"]).as_deref(),
+            Some(gui.as_path())
+        );
         let quoted = format!("\"{}\" /S", uninstaller.display());
         let parsed = uninstall_executable(&quoted).unwrap();
-        assert_eq!(sibling_gui_exe(&parsed, &["winc.exe"]).as_deref(), Some(gui.as_path()));
+        assert_eq!(
+            sibling_gui_exe(&parsed, &["winc.exe"]).as_deref(),
+            Some(gui.as_path())
+        );
         assert!(uninstall_executable("").is_none());
         let _ = std::fs::remove_dir_all(&root);
     }

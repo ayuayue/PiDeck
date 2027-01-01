@@ -301,7 +301,11 @@ fn find(catalog: &Catalog<'_>, p: &ProjectEntry, body: &Value) -> ApiResult<Sess
         .find(|s| s.id == id && s.project_id == p.id)
         .ok_or_else(ApiError::gone)
 }
-fn session_history(catalog: &Catalog<'_>, s: &SessionView, before: Option<usize>) -> ApiResult<Value> {
+fn session_history(
+    catalog: &Catalog<'_>,
+    s: &SessionView,
+    before: Option<usize>,
+) -> ApiResult<Value> {
     let loaded_at = super::access::now() as f64;
     let (mut out, _) = catalog.history(s, 60, before)?;
     if let Some(cwd) = out.get_mut("cwd") {
@@ -312,13 +316,13 @@ fn session_history(catalog: &Catalog<'_>, s: &SessionView, before: Option<usize>
     Ok(out)
 }
 
-fn history_page(
-    catalog: &Catalog<'_>,
-    p: &ProjectEntry,
-    body: &Value,
-) -> ApiResult<Value> {
+fn history_page(catalog: &Catalog<'_>, p: &ProjectEntry, body: &Value) -> ApiResult<Value> {
     let s = find(catalog, p, body)?;
-    session_history(catalog, &s, body["beforeIndex"].as_u64().map(|v| v as usize))
+    session_history(
+        catalog,
+        &s,
+        body["beforeIndex"].as_u64().map(|v| v as usize),
+    )
 }
 pub(super) fn safe_path(rel: &str) -> bool {
     !rel.contains(['\\', ':', '\0'])
@@ -467,7 +471,8 @@ fn open(host: &Host, id: &str, body: &Value, token: &str) -> ApiResult<Value> {
         let shared_session = out["reused"] == true || request["backend"] == "acp";
         if shared_session
             && let Some(s) = &combined_session
-            && out["state"]["updatedAt"].as_f64().unwrap_or(0.0) > history["loadedAt"].as_f64().unwrap_or(0.0) + 0.5
+            && out["state"]["updatedAt"].as_f64().unwrap_or(0.0)
+                > history["loadedAt"].as_f64().unwrap_or(0.0) + 0.5
         {
             history = session_history(&catalog, s, None)?;
         }
@@ -504,7 +509,9 @@ fn action(host: &Host, id: &str, op: &str, b: &Value, token: &str) -> ApiResult<
         return Err(ApiError::gone());
     }
     let request = match op {
-        "poll" => json!({"since":b["since"].as_u64().unwrap_or(0),"waitMs":b["waitMs"].as_u64().unwrap_or(0).min(5000),"throttleMs":b["throttleMs"].as_u64().unwrap_or(50).min(150)}),
+        "poll" => {
+            json!({"since":b["since"].as_u64().unwrap_or(0),"waitMs":b["waitMs"].as_u64().unwrap_or(0).min(5000),"throttleMs":b["throttleMs"].as_u64().unwrap_or(50).min(150)})
+        }
         "send" => {
             let msg = b["message"].as_str().unwrap_or_default();
             if msg.len() > 256 * 1024 {
@@ -575,11 +582,22 @@ pub(super) fn bind_stream(host: &Host, token: &str, handle_key: &str) -> ApiResu
     if project(host, &handle.project)?.path != handle.cwd {
         return Err(ApiError::gone());
     }
-    Ok(StreamSession { owner, handle, project_check: std::time::Instant::now() })
+    Ok(StreamSession {
+        owner,
+        handle,
+        project_check: std::time::Instant::now(),
+    })
 }
 
 impl StreamSession {
-    pub(super) fn poll(&mut self, host: &Host, token: &str, since: u64, wait_ms: u64, throttle_ms: u64) -> ApiResult<Value> {
+    pub(super) fn poll(
+        &mut self,
+        host: &Host,
+        token: &str,
+        since: u64,
+        wait_ms: u64,
+        throttle_ms: u64,
+    ) -> ApiResult<Value> {
         host.online()?;
         // Project visibility rarely changes under a live runtime; verify once per 30s rather than
         // loading workspace/catalog files on every 50ms stream batch. Token revocation still
@@ -592,8 +610,12 @@ impl StreamSession {
         }
         host.authorize(token, "poll")?;
         let request = json!({"since": since, "waitMs": wait_ms, "throttleMs": throttle_ms});
-        let mut reply = engine::action(&self.handle.backend, self.handle.engine, "poll", &request).map_err(engine_error)?;
-        if let Some(session) = reply["state"]["sessionId"].as_str().filter(|s| !s.is_empty()) {
+        let mut reply = engine::action(&self.handle.backend, self.handle.engine, "poll", &request)
+            .map_err(engine_error)?;
+        if let Some(session) = reply["state"]["sessionId"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+        {
             reply["sessionRef"] = json!(reference(&self.owner, &self.handle.project, session));
         }
         if let Some(obj) = reply.as_object_mut() {

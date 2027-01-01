@@ -34,7 +34,10 @@ enum ReplyBody {
 impl Body for ReplyBody {
     type Data = Bytes;
     type Error = Infallible;
-    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
         match self.get_mut() {
             ReplyBody::Full(body) => Pin::new(body).poll_frame(cx),
             ReplyBody::Sse(body) => match body.rx.poll_recv(cx) {
@@ -202,8 +205,13 @@ fn cookie_token(headers: &header::HeaderMap, host: &Host) -> String {
 fn sse_reply(rx: mpsc::Receiver<Bytes>, stop: Arc<AtomicBool>) -> Reply {
     let base = response(200, "text/event-stream; charset=utf-8", Bytes::new());
     let (mut parts, _) = base.into_parts();
-    parts.headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-cache"));
-    parts.headers.insert("X-Accel-Buffering", header::HeaderValue::from_static("no"));
+    parts.headers.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-cache"),
+    );
+    parts
+        .headers
+        .insert("X-Accel-Buffering", header::HeaderValue::from_static("no"));
     Response::from_parts(parts, ReplyBody::Sse(SseBody { rx, stop }))
 }
 
@@ -234,7 +242,10 @@ async fn sse(
         .filter(|s| !s.is_empty() && s.len() <= 2048)
         .cloned()
         .ok_or_else(ApiError::bad)?;
-    let since = params.get("since").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let since = params
+        .get("since")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
     let permit = sse_workers
         .try_acquire_owned()
         .map_err(|_| ApiError(503, "推送连接已满".into()))?;
@@ -260,7 +271,10 @@ async fn sse(
         let mut last_beat = Instant::now();
         while !stop_for_worker.load(Ordering::SeqCst) {
             if last_beat.elapsed() >= Duration::from_secs(10) {
-                if tx.try_send(Bytes::from_static(b"event: ping\ndata: {}\n\n")).is_ok() {
+                if tx
+                    .try_send(Bytes::from_static(b"event: ping\ndata: {}\n\n"))
+                    .is_ok()
+                {
                     last_beat = Instant::now();
                 }
             }
@@ -272,7 +286,9 @@ async fn sse(
                     if cursor != before || skipped {
                         if let Some(obj) = next.as_object_mut() {
                             obj.remove("longPoll");
-                            if !skipped { obj.remove("skipped"); }
+                            if !skipped {
+                                obj.remove("skipped");
+                            }
                         }
                         if tx.blocking_send(sse_frame(&next)).is_err() {
                             break;
@@ -285,7 +301,8 @@ async fn sse(
                 }
                 Err(err) if matches!(err.0, 401 | 403 | 404 | 409 | 410) => {
                     let close = json!({"status": err.0});
-                    let _ = tx.blocking_send(Bytes::from(format!("event: close\ndata: {close}\n\n")));
+                    let _ =
+                        tx.blocking_send(Bytes::from(format!("event: close\ndata: {close}\n\n")));
                     break;
                 }
                 Err(_) => thread::sleep(Duration::from_millis(500)),
@@ -316,7 +333,13 @@ async fn handle(
     host.online()?;
     if req.method() == Method::GET {
         if req.uri().path() == "/api/stream" {
-            return sse(host, req.uri().query().map(str::to_owned), req.headers(), sse_workers).await;
+            return sse(
+                host,
+                req.uri().query().map(str::to_owned),
+                req.headers(),
+                sse_workers,
+            )
+            .await;
         }
         return asset(req.uri().path());
     }
@@ -409,15 +432,19 @@ pub(super) fn listen(
                     let Ok(slot) = connections.clone().try_acquire_owned() else {
                         continue;
                     };
-                    let (host, workers, sse_workers) = (host.clone(), workers.clone(), sse_workers.clone());
+                    let (host, workers, sse_workers) =
+                        (host.clone(), workers.clone(), sse_workers.clone());
                     tokio::spawn(async move {
                         let _slot = slot;
                         let service = service_fn(move |req| {
-                            let (host, workers, sse_workers) = (host.clone(), workers.clone(), sse_workers.clone());
+                            let (host, workers, sse_workers) =
+                                (host.clone(), workers.clone(), sse_workers.clone());
                             async move {
-                                let result = handle(host, req, workers, sse_workers).await.unwrap_or_else(
-                                    |ApiError(code, msg)| json_reply(code, json!({"error":msg})),
-                                );
+                                let result = handle(host, req, workers, sse_workers)
+                                    .await
+                                    .unwrap_or_else(|ApiError(code, msg)| {
+                                        json_reply(code, json!({"error":msg}))
+                                    });
                                 Ok::<_, Infallible>(result)
                             }
                         });
@@ -445,7 +472,10 @@ mod tests {
 
     #[test]
     fn sse_reply_streams_incrementally_and_signals_stop_when_client_drops() {
-        assert_eq!(sse_frame(&json!({"cursor":7})), Bytes::from_static(b"data: {\"cursor\":7}\n\n"));
+        assert_eq!(
+            sse_frame(&json!({"cursor":7})),
+            Bytes::from_static(b"data: {\"cursor\":7}\n\n")
+        );
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -457,20 +487,29 @@ mod tests {
 
         let producer = thread::spawn(move || {
             thread::sleep(Duration::from_millis(40));
-            tx.blocking_send(Bytes::from_static(b"data: first-marker\n\n")).unwrap();
+            tx.blocking_send(Bytes::from_static(b"data: first-marker\n\n"))
+                .unwrap();
             got_first_rx.recv_timeout(Duration::from_secs(3)).unwrap();
             // Keep offering bytes until the server drops the receiver on disconnect.
             for _ in 0..50 {
-                if stop_for_sender_check_or_send(&tx) { break; }
+                if stop_for_sender_check_or_send(&tx) {
+                    break;
+                }
                 thread::sleep(Duration::from_millis(20));
             }
         });
 
         let server = thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
             rt.block_on(async move {
                 let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-                let (stream, _) = timeout(Duration::from_secs(3), listener.accept()).await.unwrap().unwrap();
+                let (stream, _) = timeout(Duration::from_secs(3), listener.accept())
+                    .await
+                    .unwrap()
+                    .unwrap();
                 let slot = Arc::new(std::sync::Mutex::new(Some((rx, server_stop))));
                 let service = service_fn(move |_req| {
                     let (rx, stop) = slot.lock().unwrap().take().unwrap();
@@ -479,15 +518,23 @@ mod tests {
                 });
                 let mut http = hyper::server::conn::http1::Builder::new();
                 http.timer(TokioTimer::new());
-                let _ = timeout(Duration::from_secs(4), http.serve_connection(TokioIo::new(stream), service)).await;
+                let _ = timeout(
+                    Duration::from_secs(4),
+                    http.serve_connection(TokioIo::new(stream), service),
+                )
+                .await;
                 // Give the runtime a tick to drop the response body on connection close.
                 tokio::time::sleep(Duration::from_millis(50)).await;
             });
         });
 
         let mut client = std::net::TcpStream::connect(addr).unwrap();
-        client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        client.write_all(b"GET /api/stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        client
+            .write_all(b"GET /api/stream HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .unwrap();
         let mut received = Vec::new();
         let mut chunk = [0u8; 1024];
         while !String::from_utf8_lossy(&received).contains("first-marker") {
@@ -499,17 +546,24 @@ mod tests {
         assert!(text.starts_with("HTTP/1.1 200"), "{text}");
         assert!(text.contains("text/event-stream"), "{text}");
         assert!(text.contains("no-cache"), "{text}");
-        assert!(!text.contains("second-marker"), "second frame must arrive only after the first was consumed");
+        assert!(
+            !text.contains("second-marker"),
+            "second frame must arrive only after the first was consumed"
+        );
         got_first_tx.send(()).unwrap();
         drop(client);
 
         producer.join().unwrap();
         server.join().unwrap();
-        assert!(stop.load(Ordering::SeqCst), "dropping the stream must signal the worker to stop");
+        assert!(
+            stop.load(Ordering::SeqCst),
+            "dropping the stream must signal the worker to stop"
+        );
     }
 
     fn stop_for_sender_check_or_send(tx: &mpsc::Sender<Bytes>) -> bool {
-        tx.try_send(Bytes::from_static(b"data: second-marker\n\n")).is_err()
+        tx.try_send(Bytes::from_static(b"data: second-marker\n\n"))
+            .is_err()
     }
 
     #[test]
@@ -528,15 +582,43 @@ mod tests {
             issue: std::sync::Mutex::new(None),
             verified_at: std::sync::atomic::AtomicU64::new(super::super::access::now()),
         });
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         let query = Some("handle=missing&since=0".to_owned());
 
         let mut cross = header::HeaderMap::new();
-        cross.insert("sec-fetch-site", header::HeaderValue::from_static("cross-site"));
-        assert_eq!(rt.block_on(sse(host.clone(), query.clone(), &cross, Arc::new(Semaphore::new(2)))).err().unwrap().0, 403);
+        cross.insert(
+            "sec-fetch-site",
+            header::HeaderValue::from_static("cross-site"),
+        );
+        assert_eq!(
+            rt.block_on(sse(
+                host.clone(),
+                query.clone(),
+                &cross,
+                Arc::new(Semaphore::new(2))
+            ))
+            .err()
+            .unwrap()
+            .0,
+            403
+        );
 
         let empty = header::HeaderMap::new();
-        assert_eq!(rt.block_on(sse(host.clone(), query.clone(), &empty, Arc::new(Semaphore::new(2)))).err().unwrap().0, 401);
+        assert_eq!(
+            rt.block_on(sse(
+                host.clone(),
+                query.clone(),
+                &empty,
+                Arc::new(Semaphore::new(2))
+            ))
+            .err()
+            .unwrap()
+            .0,
+            401
+        );
 
         let token = {
             let mut auth = host.access.lock().unwrap();
@@ -546,12 +628,27 @@ mod tests {
             let mut pending_view = json!({});
             auth.status(&mut pending_view);
             let pending = pending_view["pending"].clone();
-            auth.decide(pending["id"].as_str().unwrap(), true, false).unwrap();
+            auth.decide(pending["id"].as_str().unwrap(), true, false)
+                .unwrap();
             auth.confirm(&pair).unwrap().unwrap()
         };
         let mut authed = header::HeaderMap::new();
-        authed.insert(header::COOKIE, header::HeaderValue::from_str(&format!("{}={token}", cookie(&host))).unwrap());
-        assert_eq!(rt.block_on(sse(host.clone(), query, &authed, Arc::new(Semaphore::new(2)))).err().unwrap().0, 410);
+        authed.insert(
+            header::COOKIE,
+            header::HeaderValue::from_str(&format!("{}={token}", cookie(&host))).unwrap(),
+        );
+        assert_eq!(
+            rt.block_on(sse(
+                host.clone(),
+                query,
+                &authed,
+                Arc::new(Semaphore::new(2))
+            ))
+            .err()
+            .unwrap()
+            .0,
+            410
+        );
         drop(host);
         let _ = std::fs::remove_dir_all(dir);
     }

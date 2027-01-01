@@ -33,7 +33,9 @@ pub(super) fn theme_choice(raw: &str) -> Option<&'static str> {
 fn valid_key(key: &str) -> bool {
     (1..=64).contains(&key.len())
         && key.as_bytes()[0].is_ascii_lowercase()
-        && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'))
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'))
         && !matches!(key, "constructor" | "prototype")
 }
 
@@ -45,7 +47,9 @@ fn valid_font_choice(choice: &str) -> bool {
     !choice.is_empty()
         && choice.trim() == choice
         && choice.chars().count() <= 80
-        && !choice.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\' | ';' | '{' | '}'))
+        && !choice
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\' | ';' | '{' | '}'))
 }
 
 fn valid_background(path: &str) -> bool {
@@ -54,11 +58,15 @@ fn valid_background(path: &str) -> bool {
     }
     let local = (path.starts_with('/') && !path.starts_with("//"))
         || matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic());
-    local && path.encode_utf16().count() <= 4096
+    local
+        && path.encode_utf16().count() <= 4096
         && !path.chars().any(|c| c.is_ascii_control())
         && path.rsplit_once('.').is_some_and(|(stem, ext)| {
             stem.len() > if path.starts_with('/') { 1 } else { 3 }
-                && matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp")
+                && matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp"
+                )
         })
 }
 
@@ -66,8 +74,12 @@ fn valid_choice(id: &str, choice: &str) -> bool {
     match id {
         "pideck.theme" | "pideck.appearance.theme" => theme_choice(choice).is_some(),
         "pideck.appearance.background" => valid_background(choice),
-        "pideck.appearance.transparency" => choice.parse::<u8>().is_ok_and(|v| v <= 100 && v.to_string() == choice),
-        "pideck.motion" | "pideck.appearance.motion" => matches!(choice, "off" | "normal" | "ultimate"),
+        "pideck.appearance.transparency" => choice
+            .parse::<u8>()
+            .is_ok_and(|v| v <= 100 && v.to_string() == choice),
+        "pideck.motion" | "pideck.appearance.motion" => {
+            matches!(choice, "off" | "normal" | "ultimate")
+        }
         "pideck.appearance.font-sans" | "pideck.appearance.font-mono" => valid_font_choice(choice),
         _ => valid_key(choice),
     }
@@ -85,7 +97,9 @@ pub(super) fn parse_prefs(raw: &Value) -> Result<Prefs, String> {
             return Err("UI 插件标识无效".to_owned());
         }
         // serde 也允许用位置数组反序列化结构体，此处只接受具名字段。
-        let pref = value.as_object().and_then(|_| Preference::deserialize(value).ok())
+        let pref = value
+            .as_object()
+            .and_then(|_| Preference::deserialize(value).ok())
             .ok_or_else(|| format!("UI 插件 {id} 的偏好格式无效"))?;
         if !valid_choice(id, &pref.choice) {
             return Err(format!("UI 插件 {id} 的选项无效"));
@@ -131,7 +145,9 @@ fn candidates(dir: &Path, errors: &mut Vec<String>) -> Result<Vec<PathBuf>, Stri
     let mut paths = Vec::new();
     for (index, entry) in entries.enumerate() {
         if index == MAX_ENTRIES {
-            return Err(format!("ui-plugins 目录超过 {MAX_ENTRIES} 项，已跳过整个目录"));
+            return Err(format!(
+                "ui-plugins 目录超过 {MAX_ENTRIES} 项，已跳过整个目录"
+            ));
         }
         match entry {
             Ok(entry) if entry.path().extension().is_some_and(|ext| ext == "json") => {
@@ -143,7 +159,9 @@ fn candidates(dir: &Path, errors: &mut Vec<String>) -> Result<Vec<PathBuf>, Stri
     }
     paths.sort_unstable();
     if paths.len() > MAX_FILES {
-        errors.push(format!("UI 插件清单过多，仅处理按文件名排序的前 {MAX_FILES} 个"));
+        errors.push(format!(
+            "UI 插件清单过多，仅处理按文件名排序的前 {MAX_FILES} 个"
+        ));
         paths.truncate(MAX_FILES);
     }
     Ok(paths)
@@ -230,7 +248,7 @@ pub(super) fn discover(state_dir: &Path) -> Discovery {
 #[cfg(test)]
 mod tests {
     use super::super::{load, settings_payload, state_file, tests::temp_state, update_prefs};
-    use super::{discover, parse_prefs, MAX_ENTRIES, MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES};
+    use super::{MAX_ENTRIES, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, discover, parse_prefs};
     use serde_json::{Value, json};
     use std::fs;
 
@@ -251,7 +269,10 @@ mod tests {
         assert_eq!(updated["settings"]["uiPluginPrefs"], prefs);
         assert_eq!(updated["settings"]["theme"], "bright-white");
         update_prefs(&state, &json!({"theme": " light "})).unwrap();
-        assert_eq!(settings_payload(&state, &state)["settings"]["uiPluginPrefs"], prefs);
+        assert_eq!(
+            settings_payload(&state, &state)["settings"]["uiPluginPrefs"],
+            prefs
+        );
         update_prefs(&state, &json!({"uiPluginPrefs": {}})).unwrap();
         let saved = serde_json::to_value(load(&state)).unwrap();
         assert_eq!(saved["uiPluginPrefs"], json!({}));
@@ -266,7 +287,9 @@ mod tests {
         let path = state_file(&state);
         let before = fs::read(&path).unwrap();
         for bad in [
-            Value::Null, json!([]), json!({"x": [true, "ok"]}),
+            Value::Null,
+            json!([]),
+            json!({"x": [true, "ok"]}),
             json!({"x": {"enabled": 1, "choice": "ok"}}),
             json!({"x": {"enabled": true}}),
             json!({"pideck.theme": {"enabled": true, "choice": "off"}}),
@@ -276,7 +299,11 @@ mod tests {
             assert!(update_prefs(&state, &patch).is_err(), "{bad}");
             assert_eq!(fs::read(&path).unwrap(), before);
         }
-        fs::write(&path, r#"{"theme":"parchment","uiPluginPrefs":{"x":false}}"#).unwrap();
+        fs::write(
+            &path,
+            r#"{"theme":"parchment","uiPluginPrefs":{"x":false}}"#,
+        )
+        .unwrap();
         let saved = serde_json::to_value(load(&state)).unwrap();
         assert_eq!(saved["theme"], "parchment");
         assert_eq!(saved["uiPluginPrefs"], json!({}));
@@ -295,18 +322,44 @@ mod tests {
         assert_eq!(parse_prefs(&prefs).unwrap().len(), 128);
         prefs["extra"] = pref("a");
         assert!(parse_prefs(&prefs).is_err());
-        for bad in ["", "0a", "X", "a_b", "a ", "a中", "constructor", "prototype", &"a".repeat(65)] {
-            assert!(parse_prefs(&json!({(bad): pref("a")})).is_err(), "id: {bad}");
-            assert!(parse_prefs(&json!({"x": pref(bad)})).is_err(), "choice: {bad}");
+        for bad in [
+            "",
+            "0a",
+            "X",
+            "a_b",
+            "a ",
+            "a中",
+            "constructor",
+            "prototype",
+            &"a".repeat(65),
+        ] {
+            assert!(
+                parse_prefs(&json!({(bad): pref("a")})).is_err(),
+                "id: {bad}"
+            );
+            assert!(
+                parse_prefs(&json!({"x": pref(bad)})).is_err(),
+                "choice: {bad}"
+            );
         }
         for path in ["none", r"C:\图片\迎春.JPG", "/tmp/梅花.webp"] {
             assert!(parse_prefs(&json!({"pideck.appearance.background": pref(path)})).is_ok());
         }
-        for path in ["", "a.png", "https://example.org/a.png", "//host/a.png", "/tmp/a.svg", "/tmp/\na.png"] {
+        for path in [
+            "",
+            "a.png",
+            "https://example.org/a.png",
+            "//host/a.png",
+            "/tmp/a.svg",
+            "/tmp/\na.png",
+        ] {
             assert!(parse_prefs(&json!({"pideck.appearance.background": pref(path)})).is_err());
         }
         for value in ["0", "88", "100", "101", "-1", "05", "", "30.5"] {
-            assert_eq!(parse_prefs(&json!({"pideck.appearance.transparency": pref(value)})).is_ok(), matches!(value, "0" | "88" | "100"));
+            assert_eq!(
+                parse_prefs(&json!({"pideck.appearance.transparency": pref(value)})).is_ok(),
+                matches!(value, "0" | "88" | "100")
+            );
         }
         for choice in ["bright-white", "light", "parchment", "spring-red", "dark"] {
             assert!(parse_prefs(&json!({"pideck.theme": pref(choice)})).is_ok());
@@ -315,11 +368,34 @@ mod tests {
             assert!(parse_prefs(&json!({"pideck.motion": pref(choice)})).is_ok());
         }
         assert!(parse_prefs(&json!({"pideck.theme": pref(" light ")})).is_err());
-        for good in ["default", "MiSans", "Microsoft YaHei UI", "霞鹜文楷", "Maple Mono NF CN"] {
-            assert!(parse_prefs(&json!({"pideck.appearance.font-sans": pref(good)})).is_ok(), "{good}");
+        for good in [
+            "default",
+            "MiSans",
+            "Microsoft YaHei UI",
+            "霞鹜文楷",
+            "Maple Mono NF CN",
+        ] {
+            assert!(
+                parse_prefs(&json!({"pideck.appearance.font-sans": pref(good)})).is_ok(),
+                "{good}"
+            );
         }
-        for bad in ["", " MiSans", "MiSans ", "Mi\"Sans", "Mi'Sans", "a\\b", "a;b", "a{b}", "字\n体", &"字".repeat(81)] {
-            assert!(parse_prefs(&json!({"pideck.appearance.font-mono": pref(bad)})).is_err(), "{bad:?}");
+        for bad in [
+            "",
+            " MiSans",
+            "MiSans ",
+            "Mi\"Sans",
+            "Mi'Sans",
+            "a\\b",
+            "a;b",
+            "a{b}",
+            "字\n体",
+            &"字".repeat(81),
+        ] {
+            assert!(
+                parse_prefs(&json!({"pideck.appearance.font-mono": pref(bad)})).is_err(),
+                "{bad:?}"
+            );
         }
         assert!(parse_prefs(&json!({"pideck.appearance.theme": pref("off")})).is_err());
         assert!(parse_prefs(&json!({"pideck.appearance.motion": pref("dark")})).is_err());
@@ -354,7 +430,11 @@ mod tests {
         let dir = state.join("ui-plugins");
         fs::create_dir(&dir).unwrap();
         for i in (0..=MAX_FILES).rev() {
-            fs::write(dir.join(format!("{i:03}.json")), json!({"i": i}).to_string()).unwrap();
+            fs::write(
+                dir.join(format!("{i:03}.json")),
+                json!({"i": i}).to_string(),
+            )
+            .unwrap();
         }
         for i in MAX_FILES + 1..MAX_ENTRIES {
             fs::write(dir.join(format!("{i}.txt")), "").unwrap();
@@ -405,7 +485,10 @@ mod tests {
         fs::write(dir.join("ignored.txt"), "{}").unwrap();
         let view = settings_payload(&state, &state);
         let plugins = &view["uiPlugins"];
-        assert_eq!(plugins["manifests"], json!([{"id":"same"}, {"id":"same","version":99}]));
+        assert_eq!(
+            plugins["manifests"],
+            json!([{"id":"same"}, {"id":"same","version":99}])
+        );
         let errors = plugins["errors"].as_array().unwrap();
         assert_eq!(errors.len(), 2);
         assert!(errors[0].as_str().unwrap().contains("b.json"));

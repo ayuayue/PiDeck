@@ -46,7 +46,8 @@ impl<'a> Target<'a> {
         // 导入记录的目录 ID 不一定是 pi 内部 ID；有已验证的文件时只按文件匹配。
         if let Some(file) = self.file {
             let wanted = normalize_session_path(file);
-            return !wanted.is_empty() && (key == wanted || key_of(state.session_file.as_deref()) == wanted);
+            return !wanted.is_empty()
+                && (key == wanted || key_of(state.session_file.as_deref()) == wanted);
         }
         if let Some(session) = self.session {
             return state.session_id.as_deref() == Some(session);
@@ -54,7 +55,11 @@ impl<'a> Target<'a> {
         self.draft.is_some() && self.draft == lease.and_then(|l| l.draft.as_deref())
     }
 
-    fn attach(&self, reg: &mut RuntimeRegistry, spawned: Option<Arc<Engine>>) -> Result<Option<Value>, String> {
+    fn attach(
+        &self,
+        reg: &mut RuntimeRegistry,
+        spawned: Option<Arc<Engine>>,
+    ) -> Result<Option<Value>, String> {
         let existing = reg
             .runtimes
             .iter()
@@ -62,7 +67,11 @@ impl<'a> Target<'a> {
                 e.project_id == self.project
                     && normalize_session_path(&e.cwd) == normalize_session_path(self.cwd)
                     && e.alive()
-                    && self.matches(&e.session_key, &e.shared.lock().unwrap(), reg.remote.get(&e.id))
+                    && self.matches(
+                        &e.session_key,
+                        &e.shared.lock().unwrap(),
+                        reg.remote.get(&e.id),
+                    )
             })
             .cloned();
         let reused = existing.is_some();
@@ -77,7 +86,9 @@ impl<'a> Target<'a> {
             {
                 return Err("pi 后台会话已达上限".into());
             }
-            let Some(engine) = spawned else { return Ok(None) };
+            let Some(engine) = spawned else {
+                return Ok(None);
+            };
             if !engine.alive() {
                 return Err("410:pi 进程已退出".into());
             }
@@ -115,7 +126,9 @@ pub(crate) fn open(body: &Value, state_dir: &Path) -> Result<Value, String> {
         return check_reuse(response);
     }
     // 不在握手期间持有桌面进程表锁，也不并发预热无界数量的子进程。
-    let _opening = OPENING.try_lock().map_err(|_| "正在打开 pi 会话，请稍后重试")?;
+    let _opening = OPENING
+        .try_lock()
+        .map_err(|_| "正在打开 pi 会话，请稍后重试")?;
     let settings = crate::settings::load(state_dir);
     let engine = Arc::new(spawn_engine(
         target.project,
@@ -178,9 +191,9 @@ fn poll_snapshot(shared: &SharedState, since: u64, long_poll: bool) -> Value {
     };
     let pure_delta = !skipped
         && !events.is_empty()
-        && events.iter().all(|ev| {
-            matches!(ev["kind"].as_str(), Some("text_delta" | "thinking_delta"))
-        });
+        && events
+            .iter()
+            .all(|ev| matches!(ev["kind"].as_str(), Some("text_delta" | "thinking_delta")));
     let mut out = if pure_delta {
         json!({ "cursor": shared.cursor, "events": events, "skipped": false })
     } else {
@@ -247,29 +260,55 @@ fn poll_remote(engine: &Arc<Engine>, body: &Value) -> Result<Value, String> {
 
 pub(crate) fn tasks() -> Vec<crate::model::RuntimeTask> {
     let engines = runtime_slot().lock().unwrap().runtimes.clone();
-    engines.into_iter().filter_map(|e| {
-        if !e.alive() { return None; }
-        let state = e.shared.lock().unwrap();
-        let session = state.session_id.as_ref().filter(|s| !s.is_empty())?.clone();
-        let status = if state.streaming {
-            if state.dialogs.is_empty() { "running" } else { "waiting" }
-        } else if state.error.is_some() { "failed" } else {
-            let end = state.events.iter().rev().find(|v| v["kind"] == "settled")?;
-            if end["aborted"] == true { "stopped" } else { "done" }
-        };
-        Some(crate::model::RuntimeTask {
-            project: e.project_id.clone(), cwd: e.cwd.clone(), session, backend: "pi", status, updated: state.updated_at,
-            title: state.task_title.clone(),
-            elapsed_ms: state.task_clock.elapsed_ms(),
+    engines
+        .into_iter()
+        .filter_map(|e| {
+            if !e.alive() {
+                return None;
+            }
+            let state = e.shared.lock().unwrap();
+            let session = state.session_id.as_ref().filter(|s| !s.is_empty())?.clone();
+            let status = if state.streaming {
+                if state.dialogs.is_empty() {
+                    "running"
+                } else {
+                    "waiting"
+                }
+            } else if state.error.is_some() {
+                "failed"
+            } else {
+                let end = state.events.iter().rev().find(|v| v["kind"] == "settled")?;
+                if end["aborted"] == true {
+                    "stopped"
+                } else {
+                    "done"
+                }
+            };
+            Some(crate::model::RuntimeTask {
+                project: e.project_id.clone(),
+                cwd: e.cwd.clone(),
+                session,
+                backend: "pi",
+                status,
+                updated: state.updated_at,
+                title: state.task_title.clone(),
+                elapsed_ms: state.task_clock.elapsed_ms(),
+            })
         })
-    }).collect()
+        .collect()
 }
 
 pub(crate) fn action(id: u64, op: &str, body: &Value) -> Result<Value, String> {
     let engine = {
         let mut reg = runtime_slot().lock().unwrap();
-        let engine = reg.get(id).filter(|e| e.alive()).ok_or("410:pi 运行时已关闭")?;
-        reg.remote.get_mut(&engine.id).ok_or("410:未打开远程 pi 会话")?.touched = Instant::now();
+        let engine = reg
+            .get(id)
+            .filter(|e| e.alive())
+            .ok_or("410:pi 运行时已关闭")?;
+        reg.remote
+            .get_mut(&engine.id)
+            .ok_or("410:未打开远程 pi 会话")?
+            .touched = Instant::now();
         engine
     };
     let mut request = body.clone();
@@ -294,7 +333,9 @@ pub(crate) fn action(id: u64, op: &str, body: &Value) -> Result<Value, String> {
         _ => Err("不支持的 pi 操作".into()),
     };
     if result.is_err()
-        && (engine.closed.load(Ordering::SeqCst) || !engine.alive() || runtime_slot().lock().unwrap().get(id).is_none())
+        && (engine.closed.load(Ordering::SeqCst)
+            || !engine.alive()
+            || runtime_slot().lock().unwrap().get(id).is_none())
     {
         return Err("410:pi 运行时已关闭".into());
     }
@@ -354,18 +395,34 @@ mod engine {
         });
         let body = json!({"projectId":"p", "cwd":"/repo", "draftId":"a"});
         let target = Target::parse(&body).unwrap();
-        let added = target.attach(&mut reg, Some(engine.clone())).unwrap().unwrap();
+        let added = target
+            .attach(&mut reg, Some(engine.clone()))
+            .unwrap()
+            .unwrap();
         assert_eq!(added["engineId"], 11);
         assert_eq!(added["reused"], false);
-        assert_eq!(target.attach(&mut reg, None).unwrap().unwrap()["reused"], true);
+        assert_eq!(
+            target.attach(&mut reg, None).unwrap().unwrap()["reused"],
+            true
+        );
         assert!(find_reusable(&mut reg, "p", "/repo", "").is_none());
         for draft in [json!("b"), Value::Null] {
             let other = json!({"projectId":"p", "cwd":"/repo", "draftId":draft});
-            assert!(Target::parse(&other).unwrap().attach(&mut reg, None).unwrap().is_none());
+            assert!(
+                Target::parse(&other)
+                    .unwrap()
+                    .attach(&mut reg, None)
+                    .unwrap()
+                    .is_none()
+            );
         }
         engine.shared.lock().unwrap().session_file = Some("/sessions/a.jsonl".into());
         let saved = json!({"projectId":"p", "cwd":"/repo", "sessionFile":"/sessions/a.jsonl"});
-        let reopened = Target::parse(&saved).unwrap().attach(&mut reg, None).unwrap().unwrap();
+        let reopened = Target::parse(&saved)
+            .unwrap()
+            .attach(&mut reg, None)
+            .unwrap()
+            .unwrap();
         assert_eq!(reopened["engineId"], 11);
         assert_eq!(reg.active_id, Some(90));
         let policy = IdlePolicy {
@@ -439,18 +496,30 @@ mod engine {
             }
         });
         let started = Instant::now();
-        let batch = poll_remote(&engine, &json!({"since":0,"waitMs":2000,"throttleMs":25})).unwrap();
+        let batch =
+            poll_remote(&engine, &json!({"since":0,"waitMs":2000,"throttleMs":25})).unwrap();
         writer.join().unwrap();
-        assert!(started.elapsed() < Duration::from_millis(1000), "must wake on new events, not timeout");
+        assert!(
+            started.elapsed() < Duration::from_millis(1000),
+            "must wake on new events, not timeout"
+        );
         assert_eq!(batch["longPoll"], true);
         assert_eq!(batch["cursor"], 20);
         assert!(batch["state"].is_null(), "pure delta batches omit state");
         assert!(batch.get("models").is_none() && batch.get("commands").is_none());
         assert_eq!(batch["events"].as_array().unwrap().len(), 1);
-        assert_eq!(batch["events"][0]["delta"], (0..20).map(|i| format!("c{i}-")).collect::<String>());
+        assert_eq!(
+            batch["events"][0]["delta"],
+            (0..20).map(|i| format!("c{i}-")).collect::<String>()
+        );
 
-        engine.shared.lock().unwrap().push(json!({"kind":"settled"}));
-        let settled = poll_remote(&engine, &json!({"since":20,"waitMs":200,"throttleMs":0})).unwrap();
+        engine
+            .shared
+            .lock()
+            .unwrap()
+            .push(json!({"kind":"settled"}));
+        let settled =
+            poll_remote(&engine, &json!({"since":20,"waitMs":200,"throttleMs":0})).unwrap();
         assert!(settled["state"].is_object());
         assert_eq!(settled["events"].as_array().unwrap().len(), 1);
         engine.stop();
@@ -475,7 +544,10 @@ mod engine {
         }
         let skipped = poll_remote(&engine, &json!({"since":0,"waitMs":0})).unwrap();
         assert_eq!(skipped["skipped"], true);
-        assert_eq!(skipped["events"], json!([{"kind":"settled","aborted":true}]));
+        assert_eq!(
+            skipped["events"],
+            json!([{"kind":"settled","aborted":true}])
+        );
         assert!(skipped["liveMessages"].is_array() && skipped["state"].is_object());
         engine.stop();
     }

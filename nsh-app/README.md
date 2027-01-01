@@ -93,6 +93,8 @@ src/export.rs         会话导出纯渲染：HTML（转义、折叠块、暗色
   - 「测试连接」使用当前草稿，仅点击时联网，可另发直连请求对照。供应商测试只访问源站，不发送模型 API Key、查询参数或自定义请求头；收到 HTTP 401 代表服务可达，并不代表模型鉴权通过。桌面诊断、模型列表、扩展市场和内置服务请求需要系统 curl。
 
 - **MCP 与扩展**：在设置中管理本机 Pi 用户级的 MCP 服务、扩展来源、技能和提示词。默认目录为 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。重启 Agent 后生效；项目配置可能覆盖用户配置。
+- **技能**：列出 Pi 技能与 `~/.agents/skills` 中的通用 Agent 技能，识别软链接和 Windows 目录联接；通用目录和链接只展示，不在设置中编辑、禁用或删除。本机 Pi 技能和提示词可以确认后删除 Markdown 文件，技能目录里的辅助文件会保留。
+- **技能 → 搜索 skills.sh**：搜索词会发送到 skills.sh。仅对可识别的 GitHub 仓库结果提供安装，确认后调用本机 `npx`，需要 Node.js、npm 和 Git。不向 WSL 或远端安装。下载的是 Agent 技能（`SKILL.md`），不是 Pi 的 `/命令` 提示词模板；安装后重启 Agent。
 - **Pi 扩展 → 发现 Pi 包**：打开后向 npm 查询带 `pi-package` 标签的包，按月下载量展示；搜索词会发送至 npm。Windows 上若系统 curl 的 TLS 握手中断，会尝试用本机 Node.js 按原路由重试；HTTP(S) 代理要求 Node.js 22.21+（22.x）或 24.5+，不支持时不会改为直连。第二页失败仍显示首批结果，可点「重试」。也可输入 `npm:@scope/name` 或公开 GitHub 仓库地址直接安装。确认后调用本机 Pi CLI，安装和加载可能执行第三方代码。仅将 Pi 用户目录下检测到的副本标为已安装，可启停、更新未指定版本的包或卸载；有自定义筛选的包请用 `pi config` 管理。仅配置来源可用「添加扩展」，不启动 WSL。
 - **内置服务**：「MCP 服务 → 内置服务」收录原版目录的 25 个第三方服务，列表和配置页使用本地品牌标志或功能图标，可按开发、协作、出行、搜索、商业数据和设计筛选。免密钥服务可直接添加；GitHub、飞书等提供凭证表单；OAuth 服务保存后需在终端运行 `pi mcp login <服务名>`。不依赖这些第三方服务的[本机 Agent API / MCP](#本机-agent-api--mcp)可单独启用。
 - **权限与凭证**：添加才写入 `mcp.json`，不覆盖同名服务。输入框遮蔽凭证，文件以明文保存，编辑 JSON 时可见。远程服务会接收查询内容；本地 npx / uvx 会下载并执行第三方软件，需要 Node.js / uv。可在已配置列表中禁用或移除。
@@ -266,6 +268,8 @@ Rust 端 `ext/pideck-core/src/settings/ui_plugins.rs` 只读取非链接普通 `
 **读取历史**：只读已保存的当前分支，不启动或恢复会话。首次省略 `beforeIndex` 取最新一页，返回 `{projectId, sessionId, items, nextBeforeIndex}`，页内按时间从早到晚排列。将 `nextBeforeIndex` 作为下一次的 `beforeIndex` 向前翻页，直到返回 `null`。`limit` 按过滤前的时间线条目计数，所以即使 `items` 为空也要检查游标。
 
 每条含 `role`（`user` 或 `assistant`）、`text`（最多 8192 UTF-8 字节）和 `truncated`。额外授权后，助手条目可含 `toolOutput`（多段预览以换行连接，合计最多 3072 UTF-8 字节）。正文或输出超限时 `truncated` 为 `true`。不返回独立的思考块、系统指令、工具参数、原始事件或附件。
+
+**桌面接入**：在授权列表点「接入」，复制带当前端口的 pi MCP 配置或 Node.js 只读示例。模板只引用环境变量 `PIDECK_TOKEN`，不含令牌；请在签发时单独保存令牌。客户端列出 MCP 工具或查询 REST 项目列表后，点「刷新诊断」查看该授权是否曾成功处理对应查询。两个标记只保存在内存里，不表示客户端当前在线。服务重启后需重新授权并更新地址。
 
 **快速接入**：[Python / Node.js 示例与连接自检](examples/agent-api/README.md) · [pi MCP 模板](examples/agent-api/pi.mcp.json) · [OpenAPI 3.1](examples/agent-api/openapi.json)。向客户端进程注入 `PIDECK_API`（复制的、以 `/api/v1` 结尾的地址）和 `PIDECK_TOKEN` 后，在 `nsh-app/` 下运行 `node examples/agent-api/client.mjs check`，可以只读核对 REST 与 MCP 的可见项目和工具，不调用模型。
 
@@ -488,10 +492,10 @@ node scripts/package.mjs --platform linux --arch x64 --version 1.0.0 --build 1 -
 
 工作流：`.github/workflows/release-nsh.yml`
 
-- **push tag `nsh-v*`**（如 `nsh-v0.1.0`）：自动构建全部平台（Windows x64、macOS arm64/x64、Linux x64/arm64），强制 macOS 签名/公证，并创建/更新 GitHub Pre-release（tag 为 `nsh-v<version>`）。
+- **push tag `v1.*`**（如 `v1.0.0`、`v1.0.0-beta.1`）：自动构建全部平台（Windows x64、macOS arm64/x64、Linux x64/arm64），强制 macOS 签名/公证，无后缀版本发布为正式版，带预发布后缀的版本发布为 Pre-release。
 - **Actions → Release NSH → Run workflow**：可填 `ref`、`platforms`（all/windows/macos/linux）、`version`、`publish_release`、`require_signing`；无论是否发布，产物都上传到 Actions Artifacts（保留 14 天），适合先在分支上验收。
 - 复用的 Secrets / Variables：`MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`MAC_CSC_NAME`（可选）、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`、`vars.MAC_TEAM_ID`（可选固定 Team）、`RELEASE_PAT`；Windows 可选 `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD`。
-- NSH 的 Release 固定为 `prerelease=true` 且不更新 `/releases/latest`，避免抢占 Electron 客户端仍在使用的 `latest.yml`/`/releases/latest` 更新通道；等 NSH 版完全替代 Electron 后再切换。
+- NSH 的 `nsh-latest`、`nsh-beta` 是独立更新源，不占用 Electron 的 GitHub Latest。`hot_only` 仅发布代码更新，使用 `nsh-hot-v<version>` 预发布标签，不作为安装包入口。
 - 打包不捆绑 `pi` / Node：装完仍按上面的定位规则使用本机 pi（与 Electron 版一致）；NSH 桌面包面向 Windows、macOS 和 Linux。手机可用内嵌移动 Web 或单独构建的 Android / iOS 客户端远程访问。
 
 ## 第一版边界

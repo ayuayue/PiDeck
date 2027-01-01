@@ -140,7 +140,8 @@ pub fn save(state_dir: &Path, state: &UpdateState) -> Result<(), String> {
     std::fs::create_dir_all(state_dir).map_err(|e| format!("创建更新状态目录失败: {e}"))?;
     let path = state_file(state_dir);
     let tmp = state_dir.join(format!("{UPDATE_FILE}.{}.tmp", std::process::id()));
-    let raw = serde_json::to_string_pretty(state).map_err(|e| format!("序列化更新状态失败: {e}"))?;
+    let raw =
+        serde_json::to_string_pretty(state).map_err(|e| format!("序列化更新状态失败: {e}"))?;
     std::fs::write(&tmp, raw).map_err(|e| format!("写入更新状态临时文件失败: {e}"))?;
     if path.exists() {
         let _ = std::fs::remove_file(&path);
@@ -176,9 +177,13 @@ fn parse_core(version: &str) -> Option<(u64, u64, u64, String)> {
 /// 模拟“下一个版本”：稳定版按次版本推进，测试版推进 beta 序号；
 /// 测试版可以“转正”为同核心版本号的稳定版。
 pub fn next_version(current: &str, channel: &str) -> String {
-    let (major, minor, patch, pre) = parse_core(current).unwrap_or_else(|| (0, 1, 0, String::new()));
+    let (major, minor, patch, pre) =
+        parse_core(current).unwrap_or_else(|| (0, 1, 0, String::new()));
     if normalize_channel(channel) == "beta" {
-        if let Some(number) = pre.strip_prefix("beta.").and_then(|n| n.parse::<u64>().ok()) {
+        if let Some(number) = pre
+            .strip_prefix("beta.")
+            .and_then(|n| n.parse::<u64>().ok())
+        {
             return format!("{major}.{minor}.{patch}-beta.{}", number + 1);
         }
         if !pre.is_empty() {
@@ -484,7 +489,8 @@ mod tests {
 
         // 把下载开始时间往前拨，模拟时间流逝后变为 ready。
         let mut state = load(&dir);
-        state.release.as_mut().expect("release").started_at = now_ms() - (DOWNLOAD_MS as f64 + 200.0);
+        state.release.as_mut().expect("release").started_at =
+            now_ms() - (DOWNLOAD_MS as f64 + 200.0);
         save(&dir, &state).expect("save");
         let ready = updater_status(&dir);
         assert_eq!(ready["release"]["phase"], "ready");
@@ -497,7 +503,10 @@ mod tests {
         assert!(installed["release"].is_null());
 
         let next = check(&dir).expect("check again");
-        assert_eq!(next["release"]["version"], next_version(&expected, "stable"));
+        assert_eq!(
+            next["release"]["version"],
+            next_version(&expected, "stable")
+        );
 
         let reset_state = reset(&dir).expect("reset");
         assert_eq!(reset_state["currentVersion"], ACTUAL_VERSION);
@@ -525,11 +534,15 @@ mod tests {
         assert_eq!(beta["latestVersion"], expected_beta);
         let checked = check(&dir).expect("check");
         assert_eq!(checked["release"]["version"], expected_beta);
-        let switched = update_prefs(&dir, &json!({ "channel": "stable", "customFeedUrl": "" })).expect("switch");
+        let switched = update_prefs(&dir, &json!({ "channel": "stable", "customFeedUrl": "" }))
+            .expect("switch");
         assert_eq!(switched["channel"], "stable");
         assert_eq!(switched["customFeedUrl"], "");
         assert!(switched["release"].is_null());
-        assert_eq!(switched["latestVersion"], next_version(ACTUAL_VERSION, "stable"));
+        assert_eq!(
+            switched["latestVersion"],
+            next_version(ACTUAL_VERSION, "stable")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -550,9 +563,13 @@ mod tests {
     #[test]
     fn source_preferences_survive_reset_and_app_upgrade() {
         let dir = temp_dir("sources");
-        update_prefs(&dir, &json!({
-            "updateSource": "cnb", "cnbRepo": " team/PiDeck ", "autoFallback": false
-        })).expect("source prefs");
+        update_prefs(
+            &dir,
+            &json!({
+                "updateSource": "cnb", "cnbRepo": " team/PiDeck ", "autoFallback": false
+            }),
+        )
+        .expect("source prefs");
         let _ = check(&dir).expect("check");
         let switched = update_prefs(&dir, &json!({ "updateSource": "atomgit" })).expect("switch");
         assert!(switched["release"].is_null());
@@ -591,10 +608,15 @@ mod tests {
     #[test]
     fn existing_custom_source_is_preserved_without_new_fields() {
         let dir = temp_dir("legacy-source");
-        std::fs::write(state_file(&dir), json!({
-            "baseVersion": ACTUAL_VERSION,
-            "customFeedUrl": "http://127.0.0.1:4173/latest.json"
-        }).to_string()).expect("legacy state");
+        std::fs::write(
+            state_file(&dir),
+            json!({
+                "baseVersion": ACTUAL_VERSION,
+                "customFeedUrl": "http://127.0.0.1:4173/latest.json"
+            })
+            .to_string(),
+        )
+        .expect("legacy state");
         let state = load(&dir);
         assert_eq!(state.update_source, "custom");
         assert!(state.auto_fallback);

@@ -40,7 +40,11 @@ impl Buffer {
     }
 
     pub(crate) fn read(&self, since: u64) -> (String, u64, bool) {
-        let first = self.chunks.front().map(|(seq, _)| *seq).unwrap_or(self.next_seq);
+        let first = self
+            .chunks
+            .front()
+            .map(|(seq, _)| *seq)
+            .unwrap_or(self.next_seq);
         let dropped = since < first || since > self.next_seq;
         let mut out = String::new();
         for (seq, text) in &self.chunks {
@@ -91,7 +95,12 @@ fn next_id() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    format!("term-{}-{}-{}", std::process::id(), now, SEQ.fetch_add(1, Ordering::SeqCst))
+    format!(
+        "term-{}-{}-{}",
+        std::process::id(),
+        now,
+        SEQ.fetch_add(1, Ordering::SeqCst)
+    )
 }
 
 fn now_ms() -> u64 {
@@ -114,7 +123,10 @@ fn on_path(name: &str) -> bool {
 
 #[cfg(windows)]
 fn on_windows_path(name: &str) -> bool {
-    on_path(name) || on_path(&format!("{name}.exe")) || on_path(&format!("{name}.cmd")) || on_path(&format!("{name}.bat"))
+    on_path(name)
+        || on_path(&format!("{name}.exe"))
+        || on_path(&format!("{name}.cmd"))
+        || on_path(&format!("{name}.bat"))
 }
 
 #[cfg(not(windows))]
@@ -136,16 +148,32 @@ fn shell_specs() -> Vec<(String, String, bool)> {
         let powershell = on_windows_path("powershell");
         vec![
             ("pwsh".to_owned(), "PowerShell 7".to_owned(), pwsh),
-            ("powershell".to_owned(), "Windows PowerShell".to_owned(), powershell),
+            (
+                "powershell".to_owned(),
+                "Windows PowerShell".to_owned(),
+                powershell,
+            ),
             ("cmd".to_owned(), "命令提示符".to_owned(), true),
         ]
     }
     #[cfg(not(windows))]
     {
         vec![
-            ("bash".to_owned(), "bash".to_owned(), Path::new("/bin/bash").is_file() || on_path("bash")),
-            ("zsh".to_owned(), "zsh".to_owned(), Path::new("/bin/zsh").is_file() || on_path("zsh")),
-            ("sh".to_owned(), "sh".to_owned(), Path::new("/bin/sh").is_file() || on_path("sh")),
+            (
+                "bash".to_owned(),
+                "bash".to_owned(),
+                Path::new("/bin/bash").is_file() || on_path("bash"),
+            ),
+            (
+                "zsh".to_owned(),
+                "zsh".to_owned(),
+                Path::new("/bin/zsh").is_file() || on_path("zsh"),
+            ),
+            (
+                "sh".to_owned(),
+                "sh".to_owned(),
+                Path::new("/bin/sh").is_file() || on_path("sh"),
+            ),
         ]
     }
 }
@@ -189,7 +217,11 @@ fn resolve_shell(preferred: Option<&str>) -> Result<ShellSpec, String> {
         .map(str::to_lowercase)
         .unwrap_or_else(default_shell_id);
     let available = shell_specs();
-    let Some((id, label, ok)) = available.iter().find(|(id, _, _)| *id == requested).cloned() else {
+    let Some((id, label, ok)) = available
+        .iter()
+        .find(|(id, _, _)| *id == requested)
+        .cloned()
+    else {
         return Err(format!("不支持的终端类型：{requested}"));
     };
     if !ok {
@@ -225,19 +257,35 @@ fn resolve_shell(preferred: Option<&str>) -> Result<ShellSpec, String> {
                     .ok()
                     .filter(|value| !value.trim().is_empty())
                     .unwrap_or_else(|| "cmd.exe".to_owned());
-                (program, vec!["/Q".to_owned(), "/D".to_owned(), "/K".to_owned()])
+                (
+                    program,
+                    vec!["/Q".to_owned(), "/D".to_owned(), "/K".to_owned()],
+                )
             }
         };
-        return Ok(ShellSpec { id, label, program, args });
+        return Ok(ShellSpec {
+            id,
+            label,
+            program,
+            args,
+        });
     }
     #[cfg(not(windows))]
     {
         let (program, args): (String, Vec<String>) = match id.as_str() {
-            "bash" => ("bash".to_owned(), vec!["--noprofile".to_owned(), "--norc".to_owned()]),
+            "bash" => (
+                "bash".to_owned(),
+                vec!["--noprofile".to_owned(), "--norc".to_owned()],
+            ),
             "zsh" => ("zsh".to_owned(), vec!["-f".to_owned()]),
             _ => ("sh".to_owned(), vec![]),
         };
-        Ok(ShellSpec { id, label, program, args })
+        Ok(ShellSpec {
+            id,
+            label,
+            program,
+            args,
+        })
     }
 }
 
@@ -362,7 +410,11 @@ fn spawn_shell(spec: &ShellSpec, cwd: &Path, remote: bool) -> Result<ShellPipes,
     let mut command = Command::new(&spec.program);
     // Keep the local PowerShell execution policy for mobile sessions.
     command
-        .args(spec.args.iter().filter(|arg| !(remote && spec.id == "powershell" && matches!(arg.as_str(), "-ExecutionPolicy" | "Bypass"))))
+        .args(spec.args.iter().filter(|arg| {
+            !(remote
+                && spec.id == "powershell"
+                && matches!(arg.as_str(), "-ExecutionPolicy" | "Bypass"))
+        }))
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -381,9 +433,18 @@ fn spawn_shell(spec: &ShellSpec, cwd: &Path, remote: bool) -> Result<ShellPipes,
     let mut child = command
         .spawn()
         .map_err(|e| format!("启动 {} 失败：{e}", spec.label))?;
-    let stdin = child.stdin.take().ok_or_else(|| "无法连接终端标准输入".to_owned())?;
-    let stdout = child.stdout.take().ok_or_else(|| "无法连接终端标准输出".to_owned())?;
-    let stderr = child.stderr.take().ok_or_else(|| "无法连接终端标准错误".to_owned())?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "无法连接终端标准输入".to_owned())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "无法连接终端标准输出".to_owned())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "无法连接终端标准错误".to_owned())?;
     let buffer = Arc::new(Mutex::new(Buffer::default()));
     let readers = Arc::new(AtomicUsize::new(2));
     spawn_reader(stdout, buffer.clone(), readers.clone());
@@ -434,7 +495,10 @@ pub fn shells() -> Value {
 
 pub fn list(project_id: &str) -> Value {
     let guard = sessions().lock().unwrap_or_else(|e| e.into_inner());
-    let mut tabs: Vec<&Session> = guard.values().filter(|session| session.project_id == project_id).collect();
+    let mut tabs: Vec<&Session> = guard
+        .values()
+        .filter(|session| session.project_id == project_id)
+        .collect();
     tabs.sort_by_key(|session| session.started_at);
     json!({ "tabs": tabs.into_iter().map(tab_json).collect::<Vec<_>>() })
 }
@@ -579,7 +643,10 @@ pub fn stop(id: &str) -> Result<Value, String> {
 }
 
 pub fn close(id: &str) -> Result<Value, String> {
-    let removed = sessions().lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+    let removed = sessions()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(id);
     if let Some(mut session) = removed {
         if session.running {
             terminate(&mut session);

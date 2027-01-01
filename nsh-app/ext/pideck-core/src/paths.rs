@@ -114,7 +114,10 @@ fn state_dir_with(get: impl Fn(&str) -> Option<String>) -> PathBuf {
     #[cfg(target_os = "windows")]
     let base = dir("LOCALAPPDATA").unwrap_or_else(|| home_dir().join("AppData").join("Local"));
     #[cfg(target_os = "macos")]
-    let base = home_dir().join("Library").join("Application Support").join("ayuayue");
+    let base = home_dir()
+        .join("Library")
+        .join("Application Support")
+        .join("ayuayue");
     #[cfg(all(unix, not(target_os = "macos")))]
     let base = dir("XDG_DATA_HOME")
         .filter(|path| path.is_absolute())
@@ -146,7 +149,8 @@ pub fn data_root() -> (PathBuf, &'static str) {
         if let Ok(appdata) = std::env::var("APPDATA") {
             let base = PathBuf::from(appdata);
             let stable = base.join("PiDeck");
-            if stable.join("projects.json").exists() || stable.join("session-catalog.json").exists() {
+            if stable.join("projects.json").exists() || stable.join("session-catalog.json").exists()
+            {
                 return (stable, "stable");
             }
             let dev = base.join("PiDeck-dev");
@@ -162,7 +166,8 @@ pub fn data_root() -> (PathBuf, &'static str) {
         if let Ok(home) = std::env::var("HOME") {
             let base = PathBuf::from(home).join("Library/Application Support");
             let stable = base.join("PiDeck");
-            if stable.join("projects.json").exists() || stable.join("session-catalog.json").exists() {
+            if stable.join("projects.json").exists() || stable.join("session-catalog.json").exists()
+            {
                 return (stable, "stable");
             }
             let dev = base.join("PiDeck-dev");
@@ -178,7 +183,8 @@ pub fn data_root() -> (PathBuf, &'static str) {
         if let Ok(home) = std::env::var("HOME") {
             let base = PathBuf::from(home).join(".config");
             let stable = base.join("PiDeck");
-            if stable.join("projects.json").exists() || stable.join("session-catalog.json").exists() {
+            if stable.join("projects.json").exists() || stable.join("session-catalog.json").exists()
+            {
                 return (stable, "stable");
             }
             let dev = base.join("PiDeck-dev");
@@ -207,7 +213,10 @@ mod tests {
             "--work-周报 v2-project_a--"
         );
         assert_eq!(session_dir_name_for_path(r"D:\"), "--D----");
-        assert_ne!(session_dir_name_for_path("/work/a.b"), session_dir_name_for_path("/work/a-b"));
+        assert_ne!(
+            session_dir_name_for_path("/work/a.b"),
+            session_dir_name_for_path("/work/a-b")
+        );
     }
 
     #[test]
@@ -271,6 +280,9 @@ mod tests {
     fn state_dir_uses_xdg_data_not_electron_config() {
         let path = state_dir_with(|key| (key == "XDG_DATA_HOME").then(|| "/data".into()));
         assert_eq!(path, PathBuf::from("/data/PiDeck"));
-        assert_eq!(state_dir_with(|_| None), home_dir().join(".local/share/PiDeck"));
+        assert_eq!(
+            state_dir_with(|_| None),
+            home_dir().join(".local/share/PiDeck")
+        );
     }
 }

@@ -14,7 +14,7 @@ use std::{
     convert::Infallible,
     net::TcpListener,
     pin::Pin,
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
     task::{Context, Poll},
     thread,
     time::Duration,
@@ -292,7 +292,12 @@ async fn handle(
                 query(op, args).map(|data| reply(200, data))
             };
             match response {
-                Ok(data) => data,
+                Ok(data) => {
+                    if op == "projects" {
+                        grant.rest_projects_seen.store(true, Ordering::Relaxed);
+                    }
+                    data
+                }
                 Err(msg) => reply(
                     match msg {
                         query::INVALID => 400,
@@ -316,7 +321,12 @@ async fn handle(
                 },
                 query,
             ) {
-                Some(data) => reply(200, data),
+                Some(data) => {
+                    if data["result"]["tools"].is_array() {
+                        grant.mcp_tools_seen.store(true, Ordering::Relaxed);
+                    }
+                    reply(200, data)
+                }
                 None => reply(202, Value::Null),
             }
         };

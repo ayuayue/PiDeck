@@ -1135,12 +1135,14 @@ export interface AgentApiStatus {
 }
 
 export type PiResourceKind = "mcp" | "extensions" | "skills" | "prompts";
-export interface PiResource { id: string; name: string; detail: string; enabled?: boolean | null; package?: boolean; reference?: boolean; identity?: string; installed?: boolean; updatable?: boolean }
+export interface PiResource { id: string; name: string; detail: string; enabled?: boolean | null; package?: boolean; reference?: boolean; identity?: string; installed?: boolean; updatable?: boolean; skillOrigin?: "shared" | "link" }
+export interface SkillHubResult { id: string; source: string; skillId: string; name: string; installs: number }
+export interface SkillHubReply { status: number; text: string }
 export type PackageChange = { source: string; action: "install" | "update" | "remove"; version: string };
 export type ResourceList = { items: PiResource[]; version: string };
 export type PiResourceAction = {
-  kind: PiResourceKind; action: "list" | "toggle" | "add" | "read" | "edit" | "remove";
-  version?: string; id?: string; enabled?: boolean; content?: string; description?: string; revision?: string;
+  kind: PiResourceKind; action: "list" | "toggle" | "add" | "read" | "edit" | "remove" | "installHub";
+  version?: string; id?: string; source?: string; skillId?: string; enabled?: boolean; content?: string; description?: string; revision?: string;
 };
 export type PiResourceReply = ResourceList | { content: string; revision?: string };
 
@@ -1254,6 +1256,7 @@ export interface PideckApi {
   gitCommitDiff(projectId: string, hash: string, path?: string): Promise<GitDiff>;
   network: NetworkApi;
   searchPiMarket(query: string, refresh?: boolean): Promise<MarketResult>;
+  searchSkills(query: string): Promise<SkillHubReply>;
   piPackage(input: PackageChange): Promise<ResourceList>;
   agentApiPending(): Promise<AgentApiPending>;
   agentApi(action: AgentApiAction): Promise<AgentApiStatus & { token?: string }>;
@@ -1449,6 +1452,7 @@ export const coreApi: PideckApi = {
     models: (url, headers, provider) => request("network.models", { url, headers, provider }),
   },
   searchPiMarket: (query, refresh) => searchPiMarket(url => request<NetworkReply>("network.market", { url }), query, refresh),
+  searchSkills: query => request<SkillHubReply>("network.skills", { query }),
   piPackage: input => request<ResourceList>("pi.package", input),
   agentApiPending: () => request("agentApi.pending"),
   agentApi: ({ op, ...body }) => request(`agentApi.${op}`, body),

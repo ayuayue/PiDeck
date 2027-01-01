@@ -31,7 +31,8 @@ impl TaskClock {
     }
 
     pub fn elapsed_ms(&self) -> Option<u64> {
-        self.finished_ms.or_else(|| self.start.map(|t| t.elapsed().as_millis() as u64))
+        self.finished_ms
+            .or_else(|| self.start.map(|t| t.elapsed().as_millis() as u64))
     }
 }
 
@@ -200,7 +201,10 @@ pub struct RawModel {
 impl RawProject {
     #[allow(dead_code)]
     pub fn sort_key(&self) -> (bool, i64) {
-        (!self.pinned.unwrap_or(false), self.sort_order.unwrap_or(i64::MAX))
+        (
+            !self.pinned.unwrap_or(false),
+            self.sort_order.unwrap_or(i64::MAX),
+        )
     }
 
     pub fn display_path(&self) -> String {
@@ -227,7 +231,13 @@ impl RawSession {
         let provider = model
             .provider
             .filter(|p| !p.trim().is_empty())
-            .unwrap_or_else(|| if backend == "acp" { acp_origin_ns } else { String::new() });
+            .unwrap_or_else(|| {
+                if backend == "acp" {
+                    acp_origin_ns
+                } else {
+                    String::new()
+                }
+            });
         let parent_session_path = self.parent_session_path.unwrap_or_default();
         let codex_parent = self.codex_parent_thread_id.unwrap_or_default();
         let is_subagent = !parent_session_path.trim().is_empty()
@@ -243,10 +253,7 @@ impl RawSession {
             source: self.source.unwrap_or_else(|| "pi".to_owned()),
             status: self.status.unwrap_or_else(|| "active".to_owned()),
             updated_at: self.updated_at.unwrap_or(0.0),
-            model: model
-                .model_name
-                .or(model.model_id)
-                .unwrap_or_default(),
+            model: model.model_name.or(model.model_id).unwrap_or_default(),
             provider,
             file_path: self.file_path.unwrap_or_default(),
             backend,

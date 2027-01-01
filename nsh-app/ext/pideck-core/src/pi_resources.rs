@@ -1,4 +1,4 @@
-//! Desktop-only editor. Only explicit package commands invoke the local Pi CLI.
+//! Desktop-only editor. External installers run only on explicit package or skill installs.
 pub(crate) mod packages;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -107,7 +107,7 @@ fn children(path: &Path) -> Result<Vec<PathBuf>, String> {
             continue;
         }
         let ty = entry.file_type().map_err(|e| e.to_string())?;
-        if ty.is_dir() || ty.is_file() {
+        if ty.is_dir() || ty.is_file() || ty.is_symlink() {
             paths.push(entry.path());
         }
     }
@@ -140,13 +140,65 @@ fn extension_entries(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            // Includes directory junctions, which must not be treated as writable directories.
+            meta.file_attributes() & 0x400 != 0
+        }
+        #[cfg(not(windows))]
+        meta.is_symlink()
+    })
+}
+
+fn discover_skills(
+    dir: &Path,
+    depth: usize,
+    linked: bool,
+    visited: &mut BTreeSet<(PathBuf, bool)>,
+    files: &mut Vec<(bool, PathBuf, PathBuf)>,
+) {
+    if depth > 24 || !dir.is_dir() {
+        return;
+    }
+    let linked = linked || is_link(dir);
+    let Ok(target) = dir.canonicalize() else { return };
+    if !visited.insert((target, linked)) {
+        return;
+    }
+    let mut add_file = |path: PathBuf| {
+        if path.is_file() {
+            if let Ok(target) = path.canonicalize() {
+                files.push((linked || is_link(&path), path, target));
+            }
+        }
+    };
+    let skill = dir.join("SKILL.md");
+    if skill.is_file() {
+        add_file(skill);
+        return;
+    }
+    let mut paths = children(dir).unwrap_or_default();
+    paths.sort_unstable();
+    if depth == 0 {
+        for path in paths.iter().filter(|path| path.extension().is_some_and(|ext| ext == "md")) {
+            add_file(path.clone());
+        }
+    }
+    for path in paths {
+        discover_skills(&path, depth + 1, linked, visited, files);
+    }
+}
+
 fn discover(
     dir: &Path,
     kind: &str,
     depth: usize,
     files: &mut BTreeSet<PathBuf>,
 ) -> Result<(), String> {
-    if dir.is_symlink() || depth > 24 {
+    if is_link(dir) || depth > 24 {
         return Ok(());
     }
     if kind == "extensions" {
@@ -156,16 +208,15 @@ fn discover(
             return Ok(());
         }
     }
-    if kind == "skills" && dir.join("SKILL.md").is_file() {
-        files.insert(dir.join("SKILL.md"));
-        return Ok(());
-    }
     for path in children(dir)? {
+        if is_link(&path) {
+            continue;
+        }
         if path.is_dir() {
             if kind != "prompts" {
                 discover(&path, kind, depth + 1, files)?;
             }
-        } else if matches!((kind, path.extension().and_then(|s| s.to_str())), ("extensions", Some("ts" | "js")) | ("skills" | "prompts", Some("md")) if depth == 0)
+        } else if matches!((kind, path.extension().and_then(|s| s.to_str())), ("extensions", Some("ts" | "js")) | ("prompts", Some("md")) if depth == 0)
         {
             files.insert(path);
         }
@@ -192,6 +243,10 @@ fn array<'a>(doc: &'a Value, key: &str) -> Result<&'a [Value], String> {
 }
 
 fn items(root: &Path, kind: &str, doc: &Value) -> Result<Vec<Value>, String> {
+    items_in(root, &crate::paths::home_dir(), kind, doc)
+}
+
+fn items_in(root: &Path, home: &Path, kind: &str, doc: &Value) -> Result<Vec<Value>, String> {
     let mut rows = Vec::new();
     if kind == "mcp" {
         if let Some(value) = doc.get("mcpServers") {
@@ -212,11 +267,33 @@ fn items(root: &Path, kind: &str, doc: &Value) -> Result<Vec<Value>, String> {
         .iter()
         .map(|s| s.as_str().ok_or("资源路径必须是字符串"))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut files = BTreeSet::new();
-    discover(&root.join(kind), kind, 0, &mut files)?;
-    for path in files {
-        let id = normalized(path.strip_prefix(root).map_err(|_| "路径无效")?);
-        if root.join(&id) != path {
+    let mut candidates = Vec::new();
+    if kind == "skills" {
+        for (dir, shared) in [(root.join(kind), false), (home.join(".agents/skills"), true)] {
+            let mut files = Vec::new();
+            discover_skills(&dir, 0, !shared && is_link(root), &mut BTreeSet::new(), &mut files);
+            candidates.extend(files.into_iter().map(|(linked, path, target)| (shared, linked, path, target)));
+        }
+        // Prefer a writable Pi copy, then a Pi link, then the common directory.
+        candidates.sort_unstable();
+    } else {
+        let mut files = BTreeSet::new();
+        discover(&root.join(kind), kind, 0, &mut files)?;
+        candidates.extend(files.into_iter().map(|path| (false, false, path, PathBuf::new())));
+    }
+    let mut seen = BTreeSet::new();
+    for (shared, linked, path, target) in candidates {
+        let reference = shared || linked;
+        let id = if reference {
+            format!("{}:{}", if shared { "shared" } else { "link" }, normalized(&path))
+        } else {
+            let id = normalized(path.strip_prefix(root).map_err(|_| "路径无效")?);
+            if root.join(&id) != path {
+                continue;
+            }
+            id
+        };
+        if kind == "skills" && !seen.insert(target) {
             continue;
         }
         let stem = if path.ends_with("SKILL.md")
@@ -228,6 +305,10 @@ fn items(root: &Path, kind: &str, doc: &Value) -> Result<Vec<Value>, String> {
             path.file_stem()
         };
         let name = stem.unwrap_or_default().to_string_lossy();
+        if reference {
+            rows.push(json!({"id":id,"name":name,"detail":normalized(&path),"enabled":null,"reference":true,"skillOrigin":if shared { "shared" } else { "link" }}));
+            continue;
+        }
         let forced = |prefix: char| {
             patterns
                 .iter()
@@ -306,7 +387,7 @@ fn new_document(root: &Path, kind: &str, name: &str) -> Result<PathBuf, String> 
         return Err("名称限 64 字节以内的文字、数字、短横线和下划线".into());
     }
     let dir = root.join(kind);
-    if dir.is_symlink() {
+    if is_link(root) || is_link(&dir) {
         return Err("不支持编辑链接目录".into());
     }
     if kind == "skills" && dir.join("SKILL.md").is_file() {
@@ -333,6 +414,10 @@ fn new_document(root: &Path, kind: &str, name: &str) -> Result<PathBuf, String> 
 }
 
 pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
+    manage_in(root, &crate::paths::home_dir(), payload)
+}
+
+fn manage_in(root: &Path, home: &Path, payload: &Value) -> Result<Value, String> {
     let _guard = EDIT.lock().map_err(|_| "配置锁不可用")?;
     let field = |key: &str| payload.get(key).and_then(Value::as_str).unwrap_or("");
     let kind = field("kind");
@@ -343,7 +428,7 @@ pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
     });
     let original = read(&file)?;
     let mut doc = parse_config(&file, original.as_deref())?;
-    let rows = items(root, kind, &doc)?;
+    let rows = items_in(root, home, kind, &doc)?;
     let version = revision(original.as_deref().unwrap_or_default());
     let action = field("action");
     if action == "list" {
@@ -354,8 +439,20 @@ pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
     }
     let id = field("id");
     let row = rows.iter().find(|r| r["id"] == id);
-    if action != "add" && row.is_none() {
+    if action != "add" && action != "installHub" && row.is_none() {
         return Err("项目不存在，请刷新".into());
+    }
+    if matches!(kind, "skills" | "prompts") && row.is_some_and(|r| r["reference"] == true) {
+        return Err("通用目录或软链接中的技能只读，请在来源目录管理".into());
+    }
+    if action == "installHub" {
+        if kind != "skills" {
+            return Err("仅技能支持 skills.sh 安装".into());
+        }
+        let source = field("source");
+        let skill = field("skillId");
+        crate::chat::install_skill_from_hub(&crate::settings::load(&crate::paths::nsh_state_dir()), source, skill)?;
+        return Ok(json!({"items":items_in(root, home, kind, &doc)?,"version":version}));
     }
     let content = field("content");
     let config_changed = match (kind, action) {
@@ -440,7 +537,11 @@ pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
             true
         }
         ("extensions", "toggle") if id.starts_with("package:") => {
-            packages::toggle(&mut doc, &id[8..], payload["enabled"].as_bool().ok_or("缺少启用状态")?)?;
+            packages::toggle(
+                &mut doc,
+                &id[8..],
+                payload["enabled"].as_bool().ok_or("缺少启用状态")?,
+            )?;
             true
         }
         (_, "toggle") if !id.starts_with("package:") && !id.starts_with("path:") => {
@@ -454,6 +555,22 @@ pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
             doc[kind] = json!(patterns);
             true
         }
+        ("skills" | "prompts", "remove") => {
+            let path = root.join(id);
+            if path.ancestors().take_while(|p| *p != root).any(is_link)
+                || is_link(root)
+                || !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file())
+            {
+                return Err("只能删除 Pi 用户目录中的普通技能或提示词文件".into());
+            }
+            fs::remove_file(&path).map_err(|e| e.to_string())?;
+            if kind == "skills" && path.ends_with("SKILL.md") {
+                if let Some(parent) = path.parent().filter(|p| *p != root.join(kind)) {
+                    let _ = fs::remove_dir(parent);
+                }
+            }
+            false
+        }
         ("skills" | "prompts", "read" | "add" | "edit") => {
             let path = if action == "add" {
                 new_document(root, kind, id)?
@@ -463,7 +580,7 @@ pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
             if path
                 .ancestors()
                 .take_while(|p| *p != root)
-                .any(Path::is_symlink)
+                .any(is_link) || is_link(root)
             {
                 return Err("不支持编辑链接文件".into());
             }
@@ -507,5 +624,5 @@ pub fn manage(root: &Path, payload: &Value) -> Result<Value, String> {
     } else {
         version
     };
-    Ok(json!({"items":items(root,kind,&doc)?,"version":version}))
+    Ok(json!({"items":items_in(root,home,kind,&doc)?,"version":version}))
 }

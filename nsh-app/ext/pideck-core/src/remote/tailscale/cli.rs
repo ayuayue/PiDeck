@@ -10,13 +10,18 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const MISSING: &str = "未找到 Tailscale 命令行工具。请安装 Tailscale 桌面客户端并启用 CLI，然后重启 PiDeck。";
+const MISSING: &str =
+    "未找到 Tailscale 命令行工具。请安装 Tailscale 桌面客户端并启用 CLI，然后重启 PiDeck。";
 const TIMEOUT: &str = "查询 Tailscale 超时，请检查客户端是否正在运行并已连接。";
 const START_ERROR: &str = "无法运行 Tailscale，请检查命令行工具的安装和执行权限。";
 const MAX_JSON: usize = 4 * 1024 * 1024;
 
 pub(super) fn discover() -> Result<PathBuf, String> {
-    let name = if cfg!(windows) { "tailscale.exe" } else { "tailscale" };
+    let name = if cfg!(windows) {
+        "tailscale.exe"
+    } else {
+        "tailscale"
+    };
     let mut paths = Vec::new();
     #[cfg(windows)]
     for key in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
@@ -56,7 +61,9 @@ fn executable(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        return path.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
+        return path
+            .metadata()
+            .is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
     }
     #[cfg(windows)]
     true
@@ -100,7 +107,10 @@ fn command(path: &Path, args: &[&str]) -> Command {
 }
 
 /// 边运行边读取，避免大 tailnet 状态填满管道；不阻塞等待继承了管道的孙进程退出。
-fn capture(stream: impl Read + Send + 'static, limit: usize) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
+fn capture(
+    stream: impl Read + Send + 'static,
+    limit: usize,
+) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
     let (tx, rx) = mpsc::channel();
     thread::Builder::new().spawn(move || {
         let mut bytes = Vec::new();
@@ -115,7 +125,10 @@ fn query(mut cmd: Command, timeout: Duration, failure: &str) -> Result<Value, St
         return Err(TIMEOUT.into());
     }
     let deadline = Instant::now() + timeout;
-    let mut child = cmd.stdout(Stdio::piped()).spawn().map_err(|_| START_ERROR)?;
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| START_ERROR)?;
     let result = (|| {
         let output = capture(child.stdout.take().ok_or(failure)?, MAX_JSON).map_err(|_| failure)?;
         let bytes = output
@@ -174,7 +187,10 @@ fn simulated_cli_lifecycle() {
     let mock = |role: &str| {
         let module = module_path!().split_once("::").unwrap().1;
         let test = format!("{module}::simulated_cli_lifecycle");
-        let mut cmd = command(&env::current_exe().unwrap(), &["--exact", &test, "--nocapture"]);
+        let mut cmd = command(
+            &env::current_exe().unwrap(),
+            &["--exact", &test, "--nocapture"],
+        );
         cmd.env(ROLE, role);
         cmd
     };

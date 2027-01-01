@@ -15,23 +15,48 @@ pub(crate) fn preset_id(tool: &AcpToolConfig) -> Option<&str> {
     if let Some(id) = tool.preset_id.as_deref() {
         return Some(id);
     }
-    let name = tool.command.trim_matches('"').rsplit(['/', '\\']).next()?.to_ascii_lowercase();
+    let name = tool
+        .command
+        .trim_matches('"')
+        .rsplit(['/', '\\'])
+        .next()?
+        .to_ascii_lowercase();
     let command = [".exe", ".cmd", ".bat", ".com", ".ps1"]
-        .iter().find_map(|ext| name.strip_suffix(ext)).unwrap_or(&name);
-    presets().iter().find(|preset| {
-        preset.protocol == tool.protocol && (local_command(preset) == Some(command)
-            || (preset.command != "npx" && preset.command == command)
-            || (command == "npx" && preset.command == "npx" && tool.args.iter().any(|arg| {
-                arg == preset.install_package || arg.strip_prefix(preset.install_package).is_some_and(|s| s.starts_with('@'))
-            })))
-    }).map(|p| p.id)
+        .iter()
+        .find_map(|ext| name.strip_suffix(ext))
+        .unwrap_or(&name);
+    presets()
+        .iter()
+        .find(|preset| {
+            preset.protocol == tool.protocol
+                && (local_command(preset) == Some(command)
+                    || (preset.command != "npx" && preset.command == command)
+                    || (command == "npx"
+                        && preset.command == "npx"
+                        && tool.args.iter().any(|arg| {
+                            arg == preset.install_package
+                                || arg
+                                    .strip_prefix(preset.install_package)
+                                    .is_some_and(|s| s.starts_with('@'))
+                        })))
+        })
+        .map(|p| p.id)
 }
 
-fn local_tool(settings: &SettingsFile, preset: &AcpPreset, resolve: impl Fn(&str) -> Option<PathBuf>) -> Option<AcpToolConfig> {
+fn local_tool(
+    settings: &SettingsFile,
+    preset: &AcpPreset,
+    resolve: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<AcpToolConfig> {
     let command = local_command(preset)?;
     let id = format!("local-acp-{}", preset.id);
-    if !settings.acp_enabled || settings.hidden_acp_presets.iter().any(|p| p == preset.id)
-        || settings.acp_tools.iter().any(|t| t.id == id || preset_id(t) == Some(preset.id)) {
+    if !settings.acp_enabled
+        || settings.hidden_acp_presets.iter().any(|p| p == preset.id)
+        || settings
+            .acp_tools
+            .iter()
+            .any(|t| t.id == id || preset_id(t) == Some(preset.id))
+    {
         return None;
     }
     let path = resolve(command)?;
@@ -68,10 +93,14 @@ fn resolve_local(command: &str) -> Option<PathBuf> {
 
 impl SettingsFile {
     pub fn acp_tool(&self, id: &str) -> Option<AcpToolConfig> {
-        self.acp_tools.iter().find(|t| t.id == id).cloned().or_else(|| {
-            let preset = preset_by_id(id.strip_prefix("local-acp-")?)?;
-            local_tool(self, preset, resolve_local)
-        })
+        self.acp_tools
+            .iter()
+            .find(|t| t.id == id)
+            .cloned()
+            .or_else(|| {
+                let preset = preset_by_id(id.strip_prefix("local-acp-")?)?;
+                local_tool(self, preset, resolve_local)
+            })
     }
 
     fn with_local(mut self, resolve: impl Fn(&str) -> Option<PathBuf>) -> Self {
@@ -86,7 +115,11 @@ impl SettingsFile {
             }
         }
         if self.default_acp_tool_id.starts_with("local-acp-")
-            && !self.acp_tools.iter().any(|t| t.id == self.default_acp_tool_id && t.enabled) {
+            && !self
+                .acp_tools
+                .iter()
+                .any(|t| t.id == self.default_acp_tool_id && t.enabled)
+        {
             self.default_acp_tool_id.clear();
             self.default_backend = "pi".into();
         }
@@ -111,15 +144,29 @@ fn legacy_tool(item: &Value, defaults: &Value) -> Option<AcpToolConfig> {
     if tool.id.trim().is_empty() || !matches!(tool.protocol.as_str(), "acp" | "codex-app-server") {
         return None;
     }
-    let level = item.get("permissionLevel").and_then(Value::as_str)
+    let level = item
+        .get("permissionLevel")
+        .and_then(Value::as_str)
         .or_else(|| (item["bypassPermissions"] == true).then_some("bypass"))
         .or_else(|| defaults[&tool.id]["permissionLevel"].as_str());
     let permission = match level {
         Some(level @ ("read-only" | "ask" | "accept-edits" | "auto" | "bypass")) => level,
         _ => "ask",
     };
-    (tool.name, tool.command, tool.args, tool.protocol, tool.permission_level) =
-        sanitize_tool_input(&tool.name, &tool.command, &tool.args, &tool.protocol, permission).ok()?;
+    (
+        tool.name,
+        tool.command,
+        tool.args,
+        tool.protocol,
+        tool.permission_level,
+    ) = sanitize_tool_input(
+        &tool.name,
+        &tool.command,
+        &tool.args,
+        &tool.protocol,
+        permission,
+    )
+    .ok()?;
     tool.enabled = item.get("enabled").is_none() || item["enabled"] == true;
     tool.preset_id = preset_id(&tool).map(str::to_owned);
     Some(tool)
@@ -142,24 +189,48 @@ pub fn migrate_legacy_acp(state_dir: &Path, root: &Path) -> Result<(), String> {
     if raw["legacyAcpMigrated"] == true {
         return Ok(());
     }
-    let Ok(current) = serde_json::from_value::<SettingsFile>(raw.clone()) else { return Ok(()) };
-    let Some(old) = ["settings.json", "settings.json.bak"].iter().find_map(|file| {
-        let bytes = std::fs::read(root.join(file)).ok()?;
-        serde_json::from_slice::<Value>(&bytes).ok().filter(Value::is_object)
-    }) else { return Ok(()) };
-    if let Some(enabled) = old["acpEnabled"].as_bool().filter(|_| raw.get("acpEnabled").is_none()) {
+    let Ok(current) = serde_json::from_value::<SettingsFile>(raw.clone()) else {
+        return Ok(());
+    };
+    let Some(old) = ["settings.json", "settings.json.bak"]
+        .iter()
+        .find_map(|file| {
+            let bytes = std::fs::read(root.join(file)).ok()?;
+            serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .filter(Value::is_object)
+        })
+    else {
+        return Ok(());
+    };
+    if let Some(enabled) = old["acpEnabled"]
+        .as_bool()
+        .filter(|_| raw.get("acpEnabled").is_none())
+    {
         raw["acpEnabled"] = json!(enabled);
     }
-    let mut ids: std::collections::HashSet<_> = current.acp_tools.iter().map(|t| t.id.clone()).collect();
+    let mut ids: std::collections::HashSet<_> =
+        current.acp_tools.iter().map(|t| t.id.clone()).collect();
     if raw.get("acpTools").is_none() {
         raw["acpTools"] = json!([]);
     }
-    let Some(tools) = raw["acpTools"].as_array_mut() else { return Ok(()) };
+    let Some(tools) = raw["acpTools"].as_array_mut() else {
+        return Ok(());
+    };
     for item in old["acpTools"].as_array().into_iter().flatten() {
-        let Some(tool) = legacy_tool(item, &old["acpToolConfigDefaults"]) else { continue };
-        if !ids.insert(tool.id.clone()) || current.acp_tools.iter().any(|saved| {
-            saved.name == tool.name || (tool.preset_id.is_some() && preset_id(saved) == tool.preset_id.as_deref())
-        }) || tool.preset_id.as_ref().is_some_and(|p| current.hidden_acp_presets.contains(p)) {
+        let Some(tool) = legacy_tool(item, &old["acpToolConfigDefaults"]) else {
+            continue;
+        };
+        if !ids.insert(tool.id.clone())
+            || current.acp_tools.iter().any(|saved| {
+                saved.name == tool.name
+                    || (tool.preset_id.is_some() && preset_id(saved) == tool.preset_id.as_deref())
+            })
+            || tool
+                .preset_id
+                .as_ref()
+                .is_some_and(|p| current.hidden_acp_presets.contains(p))
+        {
             continue;
         }
         tools.push(json!(tool));
@@ -203,7 +274,10 @@ mod tests {
         assert_eq!(saved.acp_tools[0].name, "Mine");
         assert_eq!(saved.acp_tools[1].id, "added");
         assert_eq!(saved.acp_tools[1].permission_level, "ask");
-        assert_eq!(serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap()["unknown"], 42);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap()["unknown"],
+            42
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -215,12 +289,17 @@ mod tests {
         saved.enabled = false;
         saved.args[1].push_str("@latest");
         settings.acp_tools.push(saved);
-        settings.acp_tools.push(preset_to_tool(preset_by_id("codex-app-server").unwrap()));
+        settings
+            .acp_tools
+            .push(preset_to_tool(preset_by_id("codex-app-server").unwrap()));
         let view = settings.with_local(|name| Some(PathBuf::from(name)));
         assert!(view.acp_tool("local-acp-codex").is_none());
         assert!(view.acp_tool("local-acp-codex-app-server").is_none());
         assert!(view.acp_tool("local-acp-minimax").is_none());
-        assert!(view.acp_tools.iter().skip(2).all(|t| t.enabled && t.protocol == "acp" && t.permission_level == "ask" && t.command != "npx"));
+        assert!(view.acp_tools.iter().skip(2).all(|t| t.enabled
+            && t.protocol == "acp"
+            && t.permission_level == "ask"
+            && t.command != "npx"));
         for (id, command, args) in [
             ("codebuddy", "codebuddy", vec!["--acp"]),
             ("claude-agent", "claude-agent-acp", vec![]),
@@ -240,8 +319,14 @@ mod tests {
         if std::env::var_os("PIDECK_TEST_ACP_PATH").is_none() {
             let dir = temp_state();
             let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "settings::acp_discovery::tests::local_lifecycle_on_isolated_path"])
-                .env("PATH", dir.join("bin")).env("PIDECK_TEST_ACP_PATH", &dir).status().unwrap();
+                .args([
+                    "--exact",
+                    "settings::acp_discovery::tests::local_lifecycle_on_isolated_path",
+                ])
+                .env("PATH", dir.join("bin"))
+                .env("PIDECK_TEST_ACP_PATH", &dir)
+                .status()
+                .unwrap();
             fs::remove_dir_all(dir).unwrap();
             assert!(status.success());
             return;
@@ -250,7 +335,11 @@ mod tests {
         let state = dir.join("state");
         let bin = dir.join("bin");
         fs::create_dir(&bin).unwrap();
-        let path = bin.join(if cfg!(windows) { "codebuddy.cmd" } else { "codebuddy" });
+        let path = bin.join(if cfg!(windows) {
+            "codebuddy.cmd"
+        } else {
+            "codebuddy"
+        });
         assert!(load_acp(&state).acp_tools.is_empty());
         let install = || {
             fs::write(&path, "").unwrap();
@@ -270,7 +359,11 @@ mod tests {
         remove_tool(&state, id).unwrap();
         assert!(load_acp(&state).acp_tools.is_empty());
         let state = dir.join("second-profile");
-        update_prefs(&state, &json!({"defaultBackend":"acp", "defaultAcpToolId":id})).unwrap();
+        update_prefs(
+            &state,
+            &json!({"defaultBackend":"acp", "defaultAcpToolId":id}),
+        )
+        .unwrap();
         assert_eq!(load_acp(&state).default_backend, "acp");
         assert!(load(&state).acp_tools.is_empty());
         fs::remove_file(&path).unwrap();

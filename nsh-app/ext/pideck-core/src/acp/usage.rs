@@ -5,7 +5,10 @@ use super::*;
 
 fn finite_u64(value: &Value) -> Option<u64> {
     let number = value.as_u64().or_else(|| {
-        value.as_f64().filter(|n| n.is_finite() && *n >= 0.0).map(|n| n.round() as u64)
+        value
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map(|n| n.round() as u64)
     })?;
     Some(number)
 }
@@ -28,11 +31,15 @@ struct Breakdown {
 
 impl Breakdown {
     fn any(&self) -> bool {
-        self.input.is_some() || self.output.is_some() || self.cache_read.is_some() || self.cache_write.is_some()
+        self.input.is_some()
+            || self.output.is_some()
+            || self.cache_read.is_some()
+            || self.cache_write.is_some()
     }
 
     fn delta_since(&self, base: &Breakdown) -> Breakdown {
-        let sub = |now: Option<u64>, prev: Option<u64>| now.map(|n| n.saturating_sub(prev.unwrap_or(0)));
+        let sub =
+            |now: Option<u64>, prev: Option<u64>| now.map(|n| n.saturating_sub(prev.unwrap_or(0)));
         Breakdown {
             input: sub(self.input, base.input),
             output: sub(self.output, base.output),
@@ -44,35 +51,66 @@ impl Breakdown {
 
 fn parse_breakdown(raw: &Value) -> Breakdown {
     let nested = raw.get("usage").filter(|v| v.is_object());
-    let pick = |key: &str| -> Option<&Value> {
-        raw.get(key).or_else(|| nested.and_then(|n| n.get(key)))
-    };
+    let pick =
+        |key: &str| -> Option<&Value> { raw.get(key).or_else(|| nested.and_then(|n| n.get(key))) };
     let input = pick_u64(&[
-        pick("inputTokens"), pick("input_tokens"), pick("promptTokens"), pick("prompt_tokens"), pick("input"),
+        pick("inputTokens"),
+        pick("input_tokens"),
+        pick("promptTokens"),
+        pick("prompt_tokens"),
+        pick("input"),
     ]);
     let output = pick_u64(&[
-        pick("outputTokens"), pick("output_tokens"), pick("completionTokens"), pick("completion_tokens"), pick("output"),
+        pick("outputTokens"),
+        pick("output_tokens"),
+        pick("completionTokens"),
+        pick("completion_tokens"),
+        pick("output"),
     ]);
     let cache_read = pick_u64(&[
-        pick("cachedReadTokens"), pick("cached_read_tokens"), pick("cacheRead"), pick("cache_read"),
-        pick("cachedInputTokens"), pick("cacheReadTokens"), pick("cacheReadInputTokens"), pick("cache_read_input_tokens"),
+        pick("cachedReadTokens"),
+        pick("cached_read_tokens"),
+        pick("cacheRead"),
+        pick("cache_read"),
+        pick("cachedInputTokens"),
+        pick("cacheReadTokens"),
+        pick("cacheReadInputTokens"),
+        pick("cache_read_input_tokens"),
     ]);
     let cache_write = pick_u64(&[
-        pick("cachedWriteTokens"), pick("cached_write_tokens"), pick("cacheWrite"), pick("cache_write"),
-        pick("cacheWriteTokens"), pick("cacheWriteInputTokens"), pick("cacheCreationInputTokens"), pick("cache_creation_input_tokens"),
+        pick("cachedWriteTokens"),
+        pick("cached_write_tokens"),
+        pick("cacheWrite"),
+        pick("cache_write"),
+        pick("cacheWriteTokens"),
+        pick("cacheWriteInputTokens"),
+        pick("cacheCreationInputTokens"),
+        pick("cache_creation_input_tokens"),
     ]);
-    Breakdown { input, output, cache_read, cache_write }
+    Breakdown {
+        input,
+        output,
+        cache_read,
+        cache_write,
+    }
 }
 
 fn parse_cost(raw: &Value) -> Option<f64> {
     let nested = raw.get("usage").filter(|v| v.is_object());
-    let value = raw.get("cost").or_else(|| nested.and_then(|n| n.get("cost")))?;
+    let value = raw
+        .get("cost")
+        .or_else(|| nested.and_then(|n| n.get("cost")))?;
     if let Some(number) = finite_f64(value) {
         return Some(number);
     }
     let obj = value.as_object()?;
     let amount = finite_f64(obj.get("amount")?)?;
-    let currency = obj.get("currency").and_then(Value::as_str).unwrap_or("USD").trim().to_ascii_uppercase();
+    let currency = obj
+        .get("currency")
+        .and_then(Value::as_str)
+        .unwrap_or("USD")
+        .trim()
+        .to_ascii_uppercase();
     match currency.as_str() {
         "" | "USD" => Some(amount),
         // 前端按 USD 口径换算人民币展示；其它币种无法可靠折算时不展示。
@@ -181,17 +219,41 @@ impl AcpUsage {
     }
 
     fn set_totals(&mut self, usage: &Breakdown) {
-        if let Some(n) = usage.input { self.has_input = true; self.input_tokens = n; }
-        if let Some(n) = usage.output { self.has_output = true; self.output_tokens = n; }
-        if let Some(n) = usage.cache_read { self.has_cache_read = true; self.cache_read = n; }
-        if let Some(n) = usage.cache_write { self.has_cache_write = true; self.cache_write = n; }
+        if let Some(n) = usage.input {
+            self.has_input = true;
+            self.input_tokens = n;
+        }
+        if let Some(n) = usage.output {
+            self.has_output = true;
+            self.output_tokens = n;
+        }
+        if let Some(n) = usage.cache_read {
+            self.has_cache_read = true;
+            self.cache_read = n;
+        }
+        if let Some(n) = usage.cache_write {
+            self.has_cache_write = true;
+            self.cache_write = n;
+        }
     }
 
     fn accumulate(&mut self, usage: &Breakdown) {
-        if let Some(n) = usage.input { self.has_input = true; self.input_tokens = self.input_tokens.saturating_add(n); }
-        if let Some(n) = usage.output { self.has_output = true; self.output_tokens = self.output_tokens.saturating_add(n); }
-        if let Some(n) = usage.cache_read { self.has_cache_read = true; self.cache_read = self.cache_read.saturating_add(n); }
-        if let Some(n) = usage.cache_write { self.has_cache_write = true; self.cache_write = self.cache_write.saturating_add(n); }
+        if let Some(n) = usage.input {
+            self.has_input = true;
+            self.input_tokens = self.input_tokens.saturating_add(n);
+        }
+        if let Some(n) = usage.output {
+            self.has_output = true;
+            self.output_tokens = self.output_tokens.saturating_add(n);
+        }
+        if let Some(n) = usage.cache_read {
+            self.has_cache_read = true;
+            self.cache_read = self.cache_read.saturating_add(n);
+        }
+        if let Some(n) = usage.cache_write {
+            self.has_cache_write = true;
+            self.cache_write = self.cache_write.saturating_add(n);
+        }
     }
 
     fn prompt_tokens(usage: &Breakdown) -> Option<u64> {
@@ -206,17 +268,22 @@ impl AcpUsage {
         if usage.cache_read.is_none() && usage.cache_write.is_none() {
             return None;
         }
-        let denominator = usage.input.unwrap_or(0)
+        let denominator = usage
+            .input
+            .unwrap_or(0)
             .saturating_add(usage.cache_read.unwrap_or(0))
             .saturating_add(usage.cache_write.unwrap_or(0));
-        (denominator > 0).then(|| (usage.cache_read.unwrap_or(0) as f64 / denominator as f64) * 100.0)
+        (denominator > 0)
+            .then(|| (usage.cache_read.unwrap_or(0) as f64 / denominator as f64) * 100.0)
     }
 
     pub(super) fn finish_turn(&mut self, result: Option<&Value>, succeeded: bool) {
         let now = Instant::now();
         let started = self.turn_started.take();
         let first_text = self.turn_first_text.take();
-        let total_ms = started.map(|s| now.duration_since(s).as_secs_f64() * 1000.0).filter(|ms| ms.is_finite() && *ms >= 0.0);
+        let total_ms = started
+            .map(|s| now.duration_since(s).as_secs_f64() * 1000.0)
+            .filter(|ms| ms.is_finite() && *ms >= 0.0);
         let ttft_ms = total_ms.and_then(|total| {
             first_text.zip(started).map(|(first, start)| {
                 let ms = first.duration_since(start).as_secs_f64() * 1000.0;
@@ -228,7 +295,9 @@ impl AcpUsage {
         let mut turn_usage = std::mem::take(&mut self.turn_usage);
         if !turn_usage.any() {
             if let Some(value) = result {
-                let raw = value.get("usage").or_else(|| value.get("_meta").and_then(|m| m.get("usage")));
+                let raw = value
+                    .get("usage")
+                    .or_else(|| value.get("_meta").and_then(|m| m.get("usage")));
                 if let Some(raw) = raw.filter(|v| v.is_object()) {
                     turn_usage = parse_breakdown(raw);
                 }
@@ -268,40 +337,84 @@ impl AcpUsage {
             self.total_ms = Some(total);
             self.ttft_ms = ttft_ms;
             let output = turn_usage.output.filter(|&n| n > 0);
-            self.end_to_end_tps = output.filter(|_| total > 0.0).map(|out| out as f64 * 1000.0 / total);
+            self.end_to_end_tps = output
+                .filter(|_| total > 0.0)
+                .map(|out| out as f64 * 1000.0 / total);
             let decode_ms = total - ttft_ms.unwrap_or(0.0);
-            self.tps = output.filter(|_| decode_ms > 0.0).map(|out| out as f64 * 1000.0 / decode_ms);
+            self.tps = output
+                .filter(|_| decode_ms > 0.0)
+                .map(|out| out as f64 * 1000.0 / decode_ms);
             if let (Some(out), true) = (output, decode_ms > 0.0) {
                 self.session_output_tokens = self.session_output_tokens.saturating_add(out);
                 self.session_decode_ms += decode_ms;
                 if self.session_decode_ms > 0.0 {
-                    self.session_tps = Some(self.session_output_tokens as f64 * 1000.0 / self.session_decode_ms);
+                    self.session_tps =
+                        Some(self.session_output_tokens as f64 * 1000.0 / self.session_decode_ms);
                 }
             }
         }
     }
 
     pub(super) fn restore(&mut self, stats: &Value) {
-        if let Some(n) = finite_u64(&stats["turns"]) { self.turns = n as usize; }
-        if let Some(n) = finite_u64(&stats["modelCalls"]) { self.model_calls = n as usize; }
-        if let Some(n) = finite_u64(&stats["inputTokens"]) { self.has_input = true; self.input_tokens = n; }
-        if let Some(n) = finite_u64(&stats["outputTokens"]) { self.has_output = true; self.output_tokens = n; }
-        if let Some(n) = finite_u64(&stats["cacheRead"]) { self.has_cache_read = true; self.cache_read = n; }
-        if let Some(n) = finite_u64(&stats["cacheWrite"]) { self.has_cache_write = true; self.cache_write = n; }
-        if let Some(c) = finite_f64(&stats["cost"]) { self.has_cost = true; self.cost = c; }
-        if let Some(n) = finite_u64(&stats["contextTokens"]) { self.context_tokens = Some(n); }
-        if let Some(n) = finite_u64(&stats["contextWindow"]).filter(|&n| n > 0) { self.context_window = Some(n); }
-        if let Some(n) = finite_u64(&stats["requestTokens"]) { self.request_tokens = Some(n); }
-        if let Some(p) = finite_f64(&stats["cacheHitPercent"]) { self.cache_hit_latest = Some(p); }
-        if let Some(n) = finite_u64(&stats["cacheHitSampleCount"]) { self.cache_hit_samples = n as usize; }
+        if let Some(n) = finite_u64(&stats["turns"]) {
+            self.turns = n as usize;
+        }
+        if let Some(n) = finite_u64(&stats["modelCalls"]) {
+            self.model_calls = n as usize;
+        }
+        if let Some(n) = finite_u64(&stats["inputTokens"]) {
+            self.has_input = true;
+            self.input_tokens = n;
+        }
+        if let Some(n) = finite_u64(&stats["outputTokens"]) {
+            self.has_output = true;
+            self.output_tokens = n;
+        }
+        if let Some(n) = finite_u64(&stats["cacheRead"]) {
+            self.has_cache_read = true;
+            self.cache_read = n;
+        }
+        if let Some(n) = finite_u64(&stats["cacheWrite"]) {
+            self.has_cache_write = true;
+            self.cache_write = n;
+        }
+        if let Some(c) = finite_f64(&stats["cost"]) {
+            self.has_cost = true;
+            self.cost = c;
+        }
+        if let Some(n) = finite_u64(&stats["contextTokens"]) {
+            self.context_tokens = Some(n);
+        }
+        if let Some(n) = finite_u64(&stats["contextWindow"]).filter(|&n| n > 0) {
+            self.context_window = Some(n);
+        }
+        if let Some(n) = finite_u64(&stats["requestTokens"]) {
+            self.request_tokens = Some(n);
+        }
+        if let Some(p) = finite_f64(&stats["cacheHitPercent"]) {
+            self.cache_hit_latest = Some(p);
+        }
+        if let Some(n) = finite_u64(&stats["cacheHitSampleCount"]) {
+            self.cache_hit_samples = n as usize;
+        }
         if let Some(p) = finite_f64(&stats["cacheHitAveragePercent"]) {
             self.cache_hit_sum = p * self.cache_hit_samples as f64;
         }
-        if let Some(ms) = finite_f64(&stats["ttftMs"]) { self.ttft_ms = Some(ms); }
-        if let Some(ms) = finite_f64(&stats["totalMs"]) { self.total_ms = Some(ms); }
-        if let Some(v) = finite_f64(&stats["tps"]) { self.tps = Some(v); }
-        if let Some(v) = finite_f64(&stats["endToEndTps"]) { self.end_to_end_tps = Some(v); }
-        if let Some(v) = finite_f64(&stats["sessionTps"]) { self.session_tps = Some(v); }
+        if let Some(ms) = finite_f64(&stats["ttftMs"]) {
+            self.ttft_ms = Some(ms);
+        }
+        if let Some(ms) = finite_f64(&stats["totalMs"]) {
+            self.total_ms = Some(ms);
+        }
+        if let Some(v) = finite_f64(&stats["tps"]) {
+            self.tps = Some(v);
+        }
+        if let Some(v) = finite_f64(&stats["endToEndTps"]) {
+            self.end_to_end_tps = Some(v);
+        }
+        if let Some(v) = finite_f64(&stats["sessionTps"]) {
+            self.session_tps = Some(v);
+        }
         self.cumulative = Breakdown {
             input: self.has_input.then_some(self.input_tokens),
             output: self.has_output.then_some(self.output_tokens),
@@ -316,13 +429,16 @@ impl AcpUsage {
         let output = self.has_output.then_some(self.output_tokens);
         let cache_read = self.has_cache_read.then_some(self.cache_read);
         let cache_write = self.has_cache_write.then_some(self.cache_write);
-        let cache_total = (self.has_cache_read || self.has_cache_write).then_some(self.cache_read.saturating_add(self.cache_write));
-        let total_tokens = (self.has_input || self.has_output || self.has_cache_read || self.has_cache_write).then_some(
-            self.input_tokens
-                .saturating_add(self.output_tokens)
-                .saturating_add(self.cache_read)
-                .saturating_add(self.cache_write),
-        );
+        let cache_total = (self.has_cache_read || self.has_cache_write)
+            .then_some(self.cache_read.saturating_add(self.cache_write));
+        let total_tokens =
+            (self.has_input || self.has_output || self.has_cache_read || self.has_cache_write)
+                .then_some(
+                    self.input_tokens
+                        .saturating_add(self.output_tokens)
+                        .saturating_add(self.cache_read)
+                        .saturating_add(self.cache_write),
+                );
         let cache_hit_avg = (self.cache_hit_samples > 0)
             .then(|| (self.cache_hit_sum / self.cache_hit_samples as f64).clamp(0.0, 100.0));
         json!({
@@ -364,13 +480,16 @@ mod tests {
             s.acp_session_id = "s1".into();
             s.status = "ready".into();
         }
-        handle_session_update(&shared, &json!({
-            "sessionId": "s1",
-            "update": {
-                "sessionUpdate": "usage_update", "used": 300, "size": 1000,
-                "cost": { "amount": 0.01, "currency": "USD" },
-            },
-        }));
+        handle_session_update(
+            &shared,
+            &json!({
+                "sessionId": "s1",
+                "update": {
+                    "sessionUpdate": "usage_update", "used": 300, "size": 1000,
+                    "cost": { "amount": 0.01, "currency": "USD" },
+                },
+            }),
+        );
         let state = shared.lock().unwrap().to_json();
         assert_eq!(state["stats"]["contextTokens"], json!(300));
         assert_eq!(state["stats"]["contextWindow"], json!(1000));

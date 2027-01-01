@@ -48,7 +48,10 @@ pub(super) fn is_codex(tool: &AcpToolConfig) -> bool {
 }
 
 pub(super) fn is_approval_method(method: &str) -> bool {
-    matches!(method, "item/commandExecution/requestApproval" | "item/fileChange/requestApproval")
+    matches!(
+        method,
+        "item/commandExecution/requestApproval" | "item/fileChange/requestApproval"
+    )
 }
 
 fn non_empty(value: &Value) -> Option<&str> {
@@ -64,7 +67,10 @@ fn respond_result(stdin: &Arc<Mutex<Option<ChildStdin>>>, id: &Value, result: Va
 }
 
 fn respond_error(stdin: &Arc<Mutex<Option<ChildStdin>>>, id: &Value, code: i64, message: &str) {
-    let _ = write_cx_line(stdin, json!({ "id": id, "error": { "code": code, "message": message } }));
+    let _ = write_cx_line(
+        stdin,
+        json!({ "id": id, "error": { "code": code, "message": message } }),
+    );
 }
 
 struct ModelEntry {
@@ -104,16 +110,33 @@ impl Default for CodexConfig {
 impl CodexConfig {
     fn add_models(&mut self, data: &[Value]) {
         for entry in data {
-            let Some(id) = entry.get("model").and_then(non_empty).map(str::to_owned) else { continue };
+            let Some(id) = entry.get("model").and_then(non_empty).map(str::to_owned) else {
+                continue;
+            };
             if entry["hidden"] == true || self.models.iter().any(|m| m.id == id) {
                 continue;
             }
-            let efforts = entry["supportedReasoningEfforts"].as_array().into_iter().flatten()
-                .filter_map(|item| item.get("reasoningEffort").and_then(non_empty).map(str::to_owned))
+            let efforts = entry["supportedReasoningEfforts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    item.get("reasoningEffort")
+                        .and_then(non_empty)
+                        .map(str::to_owned)
+                })
                 .collect();
             self.models.push(ModelEntry {
-                name: entry.get("displayName").and_then(non_empty).unwrap_or(&id).to_owned(),
-                default_effort: entry.get("defaultReasoningEffort").and_then(non_empty).unwrap_or("").to_owned(),
+                name: entry
+                    .get("displayName")
+                    .and_then(non_empty)
+                    .unwrap_or(&id)
+                    .to_owned(),
+                default_effort: entry
+                    .get("defaultReasoningEffort")
+                    .and_then(non_empty)
+                    .unwrap_or("")
+                    .to_owned(),
                 id,
                 efforts,
                 is_default: entry["isDefault"] == true,
@@ -127,12 +150,27 @@ impl CodexConfig {
 
     fn set_session(&mut self, res: &Value, cwd: &str) {
         self.cwd = cwd.to_owned();
-        self.model = res.get("model").and_then(non_empty).map(str::to_owned)
-            .or_else(|| self.models.iter().find(|m| m.is_default).map(|m| m.id.clone()))
+        self.model = res
+            .get("model")
+            .and_then(non_empty)
+            .map(str::to_owned)
+            .or_else(|| {
+                self.models
+                    .iter()
+                    .find(|m| m.is_default)
+                    .map(|m| m.id.clone())
+            })
             .or_else(|| self.models.first().map(|m| m.id.clone()))
             .unwrap_or_default();
-        self.effort = res.get("reasoningEffort").and_then(non_empty).map(str::to_owned)
-            .unwrap_or_else(|| self.selected_model().map(|m| m.default_effort.clone()).unwrap_or_default());
+        self.effort = res
+            .get("reasoningEffort")
+            .and_then(non_empty)
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                self.selected_model()
+                    .map(|m| m.default_effort.clone())
+                    .unwrap_or_default()
+            });
         let sandbox = res["sandbox"]["type"].as_str().unwrap_or_default();
         let approval = res["approvalPolicy"].as_str().unwrap_or_default();
         self.mode = match (sandbox, approval) {
@@ -140,14 +178,19 @@ impl CodexConfig {
             ("readOnly", _) => "read-only",
             ("workspaceWrite", "on-request") => "ask",
             _ => "ask",
-        }.to_owned();
+        }
+        .to_owned();
         self.changed_model = false;
         self.changed_effort = false;
         self.changed_mode = false;
     }
 
     fn model_choices(&self) -> Vec<(String, String)> {
-        let mut list: Vec<(String, String)> = self.models.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
+        let mut list: Vec<(String, String)> = self
+            .models
+            .iter()
+            .map(|m| (m.id.clone(), m.name.clone()))
+            .collect();
         if !self.model.is_empty() && !list.iter().any(|(id, _)| id == &self.model) {
             list.insert(0, (self.model.clone(), self.model.clone()));
         }
@@ -155,7 +198,10 @@ impl CodexConfig {
     }
 
     fn effort_choices(&self) -> Vec<String> {
-        let mut list = self.selected_model().map(|m| m.efforts.clone()).unwrap_or_default();
+        let mut list = self
+            .selected_model()
+            .map(|m| m.efforts.clone())
+            .unwrap_or_default();
         if !self.effort.is_empty() && !list.contains(&self.effort) {
             list.insert(0, self.effort.clone());
         }
@@ -192,7 +238,12 @@ impl CodexConfig {
                 if !self.model_choices().iter().any(|(m, _)| m == value) {
                     return Err(format!("未知的 Codex 模型：{value}"));
                 }
-                let default_effort = self.models.iter().find(|m| m.id == value).map(|m| m.default_effort.clone()).unwrap_or_default();
+                let default_effort = self
+                    .models
+                    .iter()
+                    .find(|m| m.id == value)
+                    .map(|m| m.default_effort.clone())
+                    .unwrap_or_default();
                 self.model = value.to_owned();
                 self.changed_model = true;
                 if !self.effort_choices().contains(&self.effort) {
@@ -228,11 +279,20 @@ impl CodexConfig {
             map.insert("effort".into(), json!(self.effort));
         }
         if self.changed_mode {
-            map.insert("approvalPolicy".into(), json!(if self.mode == "bypass" { "never" } else { "on-request" }));
+            map.insert(
+                "approvalPolicy".into(),
+                json!(if self.mode == "bypass" {
+                    "never"
+                } else {
+                    "on-request"
+                }),
+            );
             let sandbox = match self.mode.as_str() {
                 "bypass" => json!({ "type": "dangerFullAccess" }),
                 "read-only" => json!({ "type": "readOnly", "networkAccess": false }),
-                _ => json!({ "type": "workspaceWrite", "writableRoots": [self.cwd], "networkAccess": false, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false }),
+                _ => {
+                    json!({ "type": "workspaceWrite", "writableRoots": [self.cwd], "networkAccess": false, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false })
+                }
             };
             map.insert("sandboxPolicy".into(), sandbox);
         }
@@ -261,7 +321,10 @@ impl CodexProjection {
         if thinking {
             self.thought.insert(item_id.to_owned());
         } else {
-            self.text.entry(item_id.to_owned()).or_default().push_str(delta);
+            self.text
+                .entry(item_id.to_owned())
+                .or_default()
+                .push_str(delta);
         }
         out.push(json!({
             "sessionUpdate": if thinking { "agent_thought_chunk" } else { "agent_message_chunk" },
@@ -270,7 +333,9 @@ impl CodexProjection {
     }
 
     fn item(&mut self, item: &Value, completed: bool, replay: bool, out: &mut Vec<Value>) {
-        let Some(id) = item.get("id").and_then(non_empty) else { return };
+        let Some(id) = item.get("id").and_then(non_empty) else {
+            return;
+        };
         match item["type"].as_str().unwrap_or_default() {
             "agentMessage" => {
                 if let Some(full) = item.get("text").and_then(non_empty) {
@@ -282,9 +347,19 @@ impl CodexProjection {
             }
             "reasoning" => {
                 if !self.thought.contains(id) {
-                    let mut parts: Vec<&str> = item["summary"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                    let mut parts: Vec<&str> = item["summary"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect();
                     if parts.is_empty() {
-                        parts = item["content"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                        parts = item["content"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .collect();
                     }
                     self.chunk(id, &parts.join("\n"), true, out);
                 }
@@ -307,31 +382,98 @@ impl CodexProjection {
                     }
                 }
             }
-            item_type @ ("commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "webSearch") => {
-                let failed = item["status"] == "failed" || item["status"] == "declined" || !item["error"].is_null()
+            item_type @ ("commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall"
+            | "webSearch") => {
+                let failed = item["status"] == "failed"
+                    || item["status"] == "declined"
+                    || !item["error"].is_null()
                     || item["exitCode"].as_i64().is_some_and(|code| code != 0);
-                let status = if !completed { "in_progress" } else if failed { "failed" } else { "completed" };
+                let status = if !completed {
+                    "in_progress"
+                } else if failed {
+                    "failed"
+                } else {
+                    "completed"
+                };
                 let (title, kind, raw_input, raw_output, text, locations) = match item_type {
                     "commandExecution" => {
-                        let text = item.get("aggregatedOutput").and_then(Value::as_str).map(str::to_owned)
+                        let text = item
+                            .get("aggregatedOutput")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
                             .unwrap_or_else(|| self.output.get(id).cloned().unwrap_or_default());
-                        ("bash".to_owned(), "execute", json!({"command": item["command"], "cwd": item["cwd"]}),
-                            json!({"output": text, "exitCode": item["exitCode"]}), text, None)
+                        (
+                            "bash".to_owned(),
+                            "execute",
+                            json!({"command": item["command"], "cwd": item["cwd"]}),
+                            json!({"output": text, "exitCode": item["exitCode"]}),
+                            text,
+                            None,
+                        )
                     }
                     "fileChange" => {
-                        let changes: Vec<&Value> = item["changes"].as_array().into_iter().flatten().collect();
-                        let locations: Vec<Value> = changes.iter().filter_map(|c| c.get("path").and_then(Value::as_str)).map(|p| json!({"path": p})).collect();
-                        let text = changes.iter().map(|c| format!("{}\n{}", c["path"].as_str().unwrap_or_default(), c["diff"].as_str().unwrap_or_default())).collect::<Vec<_>>().join("\n");
-                        ("apply_patch".into(), "edit", json!({"changes": changes}), Value::String(text.clone()), text, Some(locations))
+                        let changes: Vec<&Value> =
+                            item["changes"].as_array().into_iter().flatten().collect();
+                        let locations: Vec<Value> = changes
+                            .iter()
+                            .filter_map(|c| c.get("path").and_then(Value::as_str))
+                            .map(|p| json!({"path": p}))
+                            .collect();
+                        let text = changes
+                            .iter()
+                            .map(|c| {
+                                format!(
+                                    "{}\n{}",
+                                    c["path"].as_str().unwrap_or_default(),
+                                    c["diff"].as_str().unwrap_or_default()
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        (
+                            "apply_patch".into(),
+                            "edit",
+                            json!({"changes": changes}),
+                            Value::String(text.clone()),
+                            text,
+                            Some(locations),
+                        )
                     }
                     "mcpToolCall" | "dynamicToolCall" => {
-                        let name = [item["server"].as_str().unwrap_or(""), item["tool"].as_str().unwrap_or("")]
-                            .into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("/");
-                        let raw_output = if item["error"].is_null() { item["result"].clone() } else { item["error"].clone() };
-                        let text = raw_output.as_str().map(str::to_owned).unwrap_or_else(|| raw_output.to_string());
-                        (if name.is_empty() { "tool".into() } else { name }, "other", item["arguments"].clone(), raw_output, text, None)
+                        let name = [
+                            item["server"].as_str().unwrap_or(""),
+                            item["tool"].as_str().unwrap_or(""),
+                        ]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("/");
+                        let raw_output = if item["error"].is_null() {
+                            item["result"].clone()
+                        } else {
+                            item["error"].clone()
+                        };
+                        let text = raw_output
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| raw_output.to_string());
+                        (
+                            if name.is_empty() { "tool".into() } else { name },
+                            "other",
+                            item["arguments"].clone(),
+                            raw_output,
+                            text,
+                            None,
+                        )
                     }
-                    _ => ("web_search".into(), "search", json!({"query": item["query"]}), item["action"].clone(), String::new(), None),
+                    _ => (
+                        "web_search".into(),
+                        "search",
+                        json!({"query": item["query"]}),
+                        item["action"].clone(),
+                        String::new(),
+                        None,
+                    ),
                 };
                 let mut update = json!({
                     "sessionUpdate": if completed { "tool_call_update" } else { "tool_call" },
@@ -351,20 +493,32 @@ impl CodexProjection {
     fn notification(&mut self, method: &str, params: &Value, out: &mut Vec<Value>) {
         let item_id = params.get("itemId").and_then(non_empty);
         match method {
-            "item/started" | "item/completed" => self.item(&params["item"], method == "item/completed", false, out),
+            "item/started" | "item/completed" => {
+                self.item(&params["item"], method == "item/completed", false, out)
+            }
             "item/agentMessage/delta" => {
-                if let (Some(id), Some(delta)) = (item_id, params.get("delta").and_then(Value::as_str)) {
+                if let (Some(id), Some(delta)) =
+                    (item_id, params.get("delta").and_then(Value::as_str))
+                {
                     self.chunk(id, delta, false, out);
                 }
             }
             "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
-                if let (Some(id), Some(delta)) = (item_id, params.get("delta").and_then(Value::as_str)) {
+                if let (Some(id), Some(delta)) =
+                    (item_id, params.get("delta").and_then(Value::as_str))
+                {
                     self.chunk(id, delta, true, out);
                 }
             }
             "item/commandExecution/outputDelta" => {
-                if let (Some(id), Some(delta)) = (item_id, params.get("delta").and_then(Value::as_str)) {
-                    let output = format!("{}{}", self.output.get(id).map(String::as_str).unwrap_or(""), delta);
+                if let (Some(id), Some(delta)) =
+                    (item_id, params.get("delta").and_then(Value::as_str))
+                {
+                    let output = format!(
+                        "{}{}",
+                        self.output.get(id).map(String::as_str).unwrap_or(""),
+                        delta
+                    );
                     self.output.insert(id.to_owned(), output.clone());
                     out.push(json!({
                         "sessionUpdate": "tool_call_update", "toolCallId": id,
@@ -373,13 +527,21 @@ impl CodexProjection {
                 }
             }
             "turn/plan/updated" => {
-                let entries: Vec<Value> = params["plan"].as_array().into_iter().flatten().filter_map(|entry| {
-                    let step = entry.get("step").and_then(non_empty)?;
-                    let status = match entry["status"].as_str()? {
-                        "pending" => "pending", "inProgress" => "in_progress", "completed" => "completed", _ => return None,
-                    };
-                    Some(json!({ "content": step, "status": status }))
-                }).collect();
+                let entries: Vec<Value> = params["plan"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| {
+                        let step = entry.get("step").and_then(non_empty)?;
+                        let status = match entry["status"].as_str()? {
+                            "pending" => "pending",
+                            "inProgress" => "in_progress",
+                            "completed" => "completed",
+                            _ => return None,
+                        };
+                        Some(json!({ "content": step, "status": status }))
+                    })
+                    .collect();
                 out.push(json!({ "sessionUpdate": "plan", "entries": entries }));
             }
             _ => {}
@@ -405,7 +567,11 @@ pub(super) struct CodexShared {
 
 impl CodexShared {
     pub(super) fn new() -> Self {
-        Self { config: Mutex::new(CodexConfig::default()), projection: Mutex::new(CodexProjection::default()), turn: Mutex::new(None) }
+        Self {
+            config: Mutex::new(CodexConfig::default()),
+            projection: Mutex::new(CodexProjection::default()),
+            turn: Mutex::new(None),
+        }
     }
 
     fn arm_turn_id(&self, id: String) -> (Vec<(String, Value)>, bool) {
@@ -424,15 +590,28 @@ fn emit_update(shared: &Arc<Mutex<AcpShared>>, thread_id: &str, update: Value) {
     handle_session_update(shared, &json!({ "sessionId": thread_id, "update": update }));
 }
 
-fn emit_replay_item(shared: &Arc<Mutex<AcpShared>>, cx: &CodexShared, thread_id: &str, item: &Value) {
+fn emit_replay_item(
+    shared: &Arc<Mutex<AcpShared>>,
+    cx: &CodexShared,
+    thread_id: &str,
+    item: &Value,
+) {
     let mut updates = Vec::new();
-    cx.projection.lock().unwrap().item(item, true, true, &mut updates);
+    cx.projection
+        .lock()
+        .unwrap()
+        .item(item, true, true, &mut updates);
     for update in updates {
         emit_update(shared, thread_id, update);
     }
 }
 
-pub(super) fn session_request(engine: &AcpEngine, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+pub(super) fn session_request(
+    engine: &AcpEngine,
+    method: &str,
+    params: Value,
+    timeout: Duration,
+) -> Result<Value, String> {
     let cx = engine.codex.as_ref().expect("codex state");
     match method {
         "initialize" => {
@@ -449,15 +628,30 @@ pub(super) fn session_request(engine: &AcpEngine, method: &str, params: Value, t
         }
         "session/new" | "session/load" => {
             let resume = method == "session/load";
-            let cwd = params.get("cwd").and_then(non_empty).unwrap_or(&engine.session_cwd).to_owned();
+            let cwd = params
+                .get("cwd")
+                .and_then(non_empty)
+                .unwrap_or(&engine.session_cwd)
+                .to_owned();
             let result = if resume {
-                let thread_id = params.get("sessionId").and_then(non_empty).ok_or("Codex 恢复会话缺少 sessionId")?;
-                engine.wire_request("thread/resume", json!({ "threadId": thread_id, "cwd": cwd }), timeout)?
+                let thread_id = params
+                    .get("sessionId")
+                    .and_then(non_empty)
+                    .ok_or("Codex 恢复会话缺少 sessionId")?;
+                engine.wire_request(
+                    "thread/resume",
+                    json!({ "threadId": thread_id, "cwd": cwd }),
+                    timeout,
+                )?
             } else {
                 engine.wire_request("thread/start", json!({ "cwd": cwd }), timeout)?
             };
             let thread = result.get("thread").cloned().unwrap_or(Value::Null);
-            let thread_id = thread.get("id").and_then(non_empty).ok_or("Codex app-server 未返回 thread ID")?.to_owned();
+            let thread_id = thread
+                .get("id")
+                .and_then(non_empty)
+                .ok_or("Codex app-server 未返回 thread ID")?
+                .to_owned();
             {
                 let mut cfg = cx.config.lock().unwrap();
                 cfg.set_session(&result, &cwd);
@@ -467,7 +661,8 @@ pub(super) fn session_request(engine: &AcpEngine, method: &str, params: Value, t
                 let mut cursor: Option<String> = None;
                 let mut seen = HashSet::new();
                 loop {
-                    let mut req = json!({ "threadId": thread_id, "limit": 100, "sortDirection": "asc" });
+                    let mut req =
+                        json!({ "threadId": thread_id, "limit": 100, "sortDirection": "asc" });
                     if let Some(c) = &cursor {
                         req["cursor"] = json!(c);
                     }
@@ -475,7 +670,10 @@ pub(super) fn session_request(engine: &AcpEngine, method: &str, params: Value, t
                     for entry in page["data"].as_array().into_iter().flatten() {
                         emit_replay_item(&engine.shared, cx, &thread_id, &entry["item"]);
                     }
-                    let next = page.get("nextCursor").and_then(non_empty).map(str::to_owned);
+                    let next = page
+                        .get("nextCursor")
+                        .and_then(non_empty)
+                        .map(str::to_owned);
                     if next.as_ref().is_some_and(|c| !seen.insert(c.clone())) {
                         return Err("Codex thread/items/list 返回重复游标".into());
                     }
@@ -492,7 +690,10 @@ pub(super) fn session_request(engine: &AcpEngine, method: &str, params: Value, t
             Ok(setup)
         }
         "session/set_config_option" => {
-            let id = params.get("configId").and_then(non_empty).unwrap_or_default();
+            let id = params
+                .get("configId")
+                .and_then(non_empty)
+                .unwrap_or_default();
             {
                 let mut cfg = cx.config.lock().unwrap();
                 cfg.set(id, &params["value"])?;
@@ -503,14 +704,21 @@ pub(super) fn session_request(engine: &AcpEngine, method: &str, params: Value, t
     }
 }
 
-pub(super) fn write_permission_reply(stdin: &Arc<Mutex<Option<ChildStdin>>>, request_id: &Value, option_id: &str) -> Result<(), String> {
+pub(super) fn write_permission_reply(
+    stdin: &Arc<Mutex<Option<ChildStdin>>>,
+    request_id: &Value,
+    option_id: &str,
+) -> Result<(), String> {
     let decision = match option_id {
         "accept" => "accept",
         "acceptForSession" => "acceptForSession",
         "decline" => "decline",
         _ => "cancel",
     };
-    write_cx_line(stdin, json!({ "id": request_id, "result": { "decision": decision } }))
+    write_cx_line(
+        stdin,
+        json!({ "id": request_id, "result": { "decision": decision } }),
+    )
 }
 
 pub(super) fn handle_server_request(
@@ -520,20 +728,40 @@ pub(super) fn handle_server_request(
     message: &Value,
 ) {
     let id = message.get("id").cloned().unwrap_or(Value::Null);
-    let method = message.get("method").and_then(Value::as_str).unwrap_or_default();
+    let method = message
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
     if !is_approval_method(method) {
         if method == "mcpServer/elicitation/request" {
             respond_result(stdin, &id, json!({ "action": "cancel" }));
         } else {
-            respond_error(stdin, &id, -32601, &format!("Unsupported client method: {method}"));
+            respond_error(
+                stdin,
+                &id,
+                -32601,
+                &format!("Unsupported client method: {method}"),
+            );
         }
         return;
     }
-    let kind = if method == "item/commandExecution/requestApproval" { "commandExecution" } else { "fileChange" };
-    let item_id = params.get("itemId").and_then(non_empty).unwrap_or("approval").to_owned();
-    let title = params.get("command").and_then(non_empty)
-        .or_else(|| params.get("reason").and_then(non_empty)).unwrap_or(kind).to_owned();
+    let kind = if method == "item/commandExecution/requestApproval" {
+        "commandExecution"
+    } else {
+        "fileChange"
+    };
+    let item_id = params
+        .get("itemId")
+        .and_then(non_empty)
+        .unwrap_or("approval")
+        .to_owned();
+    let title = params
+        .get("command")
+        .and_then(non_empty)
+        .or_else(|| params.get("reason").and_then(non_empty))
+        .unwrap_or(kind)
+        .to_owned();
     let options = json!([
         { "optionId": "accept", "name": "允许一次", "kind": "allow_once" },
         { "optionId": "acceptForSession", "name": "本次会话允许", "kind": "allow_always" },
@@ -541,18 +769,30 @@ pub(super) fn handle_server_request(
         { "optionId": "cancel", "name": "终止回合", "kind": "reject_always" },
     ]);
     let mut state = shared.lock().unwrap();
-    let thread_matches = params["threadId"].as_str().is_none_or(|t| state.acp_session_id == t);
-    let scope_ok = thread_matches && state.streaming && !state.cancelling
-        && state.permissions.len() < 32 && !state.permissions.iter().any(|p| p.request_id == id);
+    let thread_matches = params["threadId"]
+        .as_str()
+        .is_none_or(|t| state.acp_session_id == t);
+    let scope_ok = thread_matches
+        && state.streaming
+        && !state.cancelling
+        && state.permissions.len() < 32
+        && !state.permissions.iter().any(|p| p.request_id == id);
     if !scope_ok {
         drop(state);
         respond_result(stdin, &id, json!({ "decision": "cancel" }));
         return;
     }
     if level != "bypass" && level != "read-only" {
-        let public_options: Vec<Value> = options.as_array().unwrap().iter().map(|opt| json!({
-            "optionId": opt["optionId"], "name": opt["name"], "kind": opt["kind"],
-        })).collect();
+        let public_options: Vec<Value> = options
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|opt| {
+                json!({
+                    "optionId": opt["optionId"], "name": opt["name"], "kind": opt["kind"],
+                })
+            })
+            .collect();
         let event = json!({
             "kind": "permission_request",
             "id": format!("perm-{}", NEXT_PERMISSION_ID.fetch_add(1, Ordering::Relaxed)),
@@ -561,7 +801,10 @@ pub(super) fn handle_server_request(
                 "rawInput": { "command": params["command"], "cwd": params["cwd"], "reason": params["reason"] } },
             "options": public_options,
         });
-        state.permissions.push(PendingPermission { request_id: id, event: event.clone() });
+        state.permissions.push(PendingPermission {
+            request_id: id,
+            event: event.clone(),
+        });
         state.push(event);
         return;
     }
@@ -574,20 +817,34 @@ pub(super) fn handle_server_request(
     }
 }
 
-pub(super) fn handle_notification(shared: &Arc<Mutex<AcpShared>>, message: &Value, cx: &CodexShared) {
-    let method = message.get("method").and_then(Value::as_str).unwrap_or_default();
+pub(super) fn handle_notification(
+    shared: &Arc<Mutex<AcpShared>>,
+    message: &Value,
+    cx: &CodexShared,
+) {
+    let method = message
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
     if method == "serverRequest/resolved" {
         if let Some(request_id) = params.get("requestId") {
             let mut state = shared.lock().unwrap();
-            if let Some(pos) = state.permissions.iter().position(|p| p.request_id == *request_id) {
+            if let Some(pos) = state
+                .permissions
+                .iter()
+                .position(|p| p.request_id == *request_id)
+            {
                 let p = state.permissions.remove(pos);
                 state.push(json!({ "kind": "permission_resolved", "id": p.event["id"], "optionId": Value::Null }));
             }
         }
         return;
     }
-    let thread_id = params.get("threadId").and_then(non_empty).map(str::to_owned);
+    let thread_id = params
+        .get("threadId")
+        .and_then(non_empty)
+        .map(str::to_owned);
     if let Some(tid) = &thread_id {
         if shared.lock().unwrap().acp_session_id != tid.as_str() {
             return;
@@ -601,18 +858,25 @@ pub(super) fn handle_notification(shared: &Arc<Mutex<AcpShared>>, message: &Valu
         let cached_read = total["cachedInputTokens"].as_u64().unwrap_or(0);
         let cache_write = total["cacheWriteInputTokens"].as_u64().unwrap_or(0);
         let raw_input = total["inputTokens"].as_u64().unwrap_or(0);
-        emit_update(shared, &thread_id, json!({
-            "sessionUpdate": "usage_update",
-            "used": tu["last"]["totalTokens"],
-            "size": tu["modelContextWindow"],
-            "inputTokens": raw_input.saturating_sub(cached_read).saturating_sub(cache_write),
-            "outputTokens": total["outputTokens"],
-            "cachedReadTokens": cached_read,
-            "cachedWriteTokens": cache_write,
-        }));
+        emit_update(
+            shared,
+            &thread_id,
+            json!({
+                "sessionUpdate": "usage_update",
+                "used": tu["last"]["totalTokens"],
+                "size": tu["modelContextWindow"],
+                "inputTokens": raw_input.saturating_sub(cached_read).saturating_sub(cache_write),
+                "outputTokens": total["outputTokens"],
+                "cachedReadTokens": cached_read,
+                "cachedWriteTokens": cache_write,
+            }),
+        );
         return;
     }
-    let turn_scoped = method.starts_with("item/") || method.starts_with("turn/") || method == "error" || method == "thread/tokenUsage/updated";
+    let turn_scoped = method.starts_with("item/")
+        || method.starts_with("turn/")
+        || method == "error"
+        || method == "thread/tokenUsage/updated";
     if !turn_scoped {
         return;
     }
@@ -637,14 +901,26 @@ pub(super) fn handle_notification(shared: &Arc<Mutex<AcpShared>>, message: &Valu
     emit_turn_event(shared, cx, &thread_id, method, &params);
 }
 
-fn emit_turn_event(shared: &Arc<Mutex<AcpShared>>, cx: &CodexShared, thread_id: &str, method: &str, params: &Value) {
+fn emit_turn_event(
+    shared: &Arc<Mutex<AcpShared>>,
+    cx: &CodexShared,
+    thread_id: &str,
+    method: &str,
+    params: &Value,
+) {
     let mut updates = Vec::new();
-    cx.projection.lock().unwrap().notification(method, params, &mut updates);
+    cx.projection
+        .lock()
+        .unwrap()
+        .notification(method, params, &mut updates);
     for update in updates {
         emit_update(shared, thread_id, update);
     }
     if method == "error" {
-        let msg = params["error"]["message"].as_str().unwrap_or("Codex app-server 错误").to_owned();
+        let msg = params["error"]["message"]
+            .as_str()
+            .unwrap_or("Codex app-server 错误")
+            .to_owned();
         if params["willRetry"] == true {
             shared.lock().unwrap().push(json!({ "kind": "notice", "tone": "muted", "text": format!("Codex 重试中：{msg}") }));
         } else if let Some(turn) = cx.turn.lock().unwrap().as_mut() {
@@ -655,8 +931,15 @@ fn emit_turn_event(shared: &Arc<Mutex<AcpShared>>, cx: &CodexShared, thread_id: 
         let completed = cx.turn.lock().unwrap().take();
         if let Some(turn) = completed {
             let status = params["turn"]["status"].as_str().unwrap_or("completed");
-            let outcome = if status == "failed" || (status == "interrupted" && turn.last_error.is_some() && !turn.cancelled) {
-                Err(turn.last_error.unwrap_or_else(|| params["turn"]["error"]["message"].as_str().unwrap_or("Codex 回合失败").to_owned()))
+            let outcome = if status == "failed"
+                || (status == "interrupted" && turn.last_error.is_some() && !turn.cancelled)
+            {
+                Err(turn.last_error.unwrap_or_else(|| {
+                    params["turn"]["error"]["message"]
+                        .as_str()
+                        .unwrap_or("Codex 回合失败")
+                        .to_owned()
+                }))
             } else if status == "interrupted" || turn.cancelled {
                 Ok(json!({ "stopReason": "cancelled" }))
             } else {
@@ -746,9 +1029,17 @@ pub(super) fn start_turn(
     std::thread::spawn(move || {
         match engine.wire_request("turn/start", params, TURN_START_ACK_TIMEOUT) {
             Ok(value) => {
-                let Some(turn_id) = value["turn"]["id"].as_str().filter(|s| !s.is_empty()).map(str::to_owned) else {
+                let Some(turn_id) = value["turn"]["id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                else {
                     cx.turn.lock().unwrap().take();
-                    finish_prompt(&engine, Err("Codex turn/start 未返回 turn ID".into()), learning);
+                    finish_prompt(
+                        &engine,
+                        Err("Codex turn/start 未返回 turn ID".into()),
+                        learning,
+                    );
                     return;
                 };
                 let (queued, need_interrupt) = cx.arm_turn_id(turn_id.clone());
@@ -765,7 +1056,9 @@ pub(super) fn start_turn(
                 return;
             }
         }
-        let response = rx.recv().unwrap_or_else(|_| Err("Codex 回合已中断（连接关闭）".into()));
+        let response = rx
+            .recv()
+            .unwrap_or_else(|_| Err("Codex 回合已中断（连接关闭）".into()));
         finish_prompt(&engine, response, learning);
     });
     Ok(json!({ "ok": true, "disposition": Value::Null }))
@@ -784,8 +1077,11 @@ mod tests {
             json!({ "model": "hidden", "hidden": true }),
         ]);
         assert_eq!(cfg.models.len(), 1);
-        cfg.set_session(&json!({ "model": "gpt-a", "reasoningEffort": "low",
-            "sandbox": { "type": "workspaceWrite" }, "approvalPolicy": "on-request" }), "C:/repo");
+        cfg.set_session(
+            &json!({ "model": "gpt-a", "reasoningEffort": "low",
+            "sandbox": { "type": "workspaceWrite" }, "approvalPolicy": "on-request" }),
+            "C:/repo",
+        );
         assert_eq!(cfg.turn_overrides(), json!({}));
         cfg.set("model", &json!("gpt-a")).unwrap();
         cfg.set("mode", &json!("bypass")).unwrap();
@@ -799,10 +1095,22 @@ mod tests {
     fn projection_deduplicates_completed_text_and_maps_command_tools() {
         let mut proj = CodexProjection::default();
         let mut out = Vec::new();
-        proj.notification("item/agentMessage/delta", &json!({"itemId":"m1","delta":"OK"}), &mut out);
-        proj.notification("item/completed", &json!({"item":{"type":"agentMessage","id":"m1","text":"OK"}}), &mut out);
+        proj.notification(
+            "item/agentMessage/delta",
+            &json!({"itemId":"m1","delta":"OK"}),
+            &mut out,
+        );
+        proj.notification(
+            "item/completed",
+            &json!({"item":{"type":"agentMessage","id":"m1","text":"OK"}}),
+            &mut out,
+        );
         proj.item(&json!({"type":"commandExecution","id":"c1","command":"ls","exitCode":0,"aggregatedOutput":"a\nb","status":"completed"}), true, false, &mut out);
-        assert_eq!(out.len(), 2, "completed full text must not duplicate streamed delta");
+        assert_eq!(
+            out.len(),
+            2,
+            "completed full text must not duplicate streamed delta"
+        );
         assert_eq!(out[0]["content"]["text"], "OK");
         assert_eq!(out[1]["sessionUpdate"], "tool_call_update");
         assert_eq!(out[1]["status"], "completed");
@@ -822,25 +1130,43 @@ mod tests {
         let cx = CodexShared::new();
         let (tx, rx) = mpsc::channel();
         *cx.turn.lock().unwrap() = Some(CodexTurn {
-            thread_id: "thread-1".into(), turn_id: None, cancelled: false, interrupt_sent: false,
-            queued: Vec::new(), last_error: None, done_tx: Some(tx),
+            thread_id: "thread-1".into(),
+            turn_id: None,
+            cancelled: false,
+            interrupt_sent: false,
+            queued: Vec::new(),
+            last_error: None,
+            done_tx: Some(tx),
         });
-        handle_notification(&shared, &json!({
-            "method": "item/agentMessage/delta",
-            "params": { "threadId": "thread-1", "turnId": "turn-1", "itemId": "m1", "delta": "!" }
-        }), &cx);
+        handle_notification(
+            &shared,
+            &json!({
+                "method": "item/agentMessage/delta",
+                "params": { "threadId": "thread-1", "turnId": "turn-1", "itemId": "m1", "delta": "!" }
+            }),
+            &cx,
+        );
         assert_eq!(cx.turn.lock().unwrap().as_ref().unwrap().queued.len(), 1);
         let (queued, _) = cx.arm_turn_id("turn-1".into());
         for (method, params) in queued {
             emit_turn_event(&shared, &cx, "thread-1", &method, &params);
         }
-        emit_turn_event(&shared, &cx, "thread-1", "item/agentMessage/delta",
-            &json!({ "turnId": "turn-1", "itemId": "m2", "delta": "OK" }));
+        emit_turn_event(
+            &shared,
+            &cx,
+            "thread-1",
+            "item/agentMessage/delta",
+            &json!({ "turnId": "turn-1", "itemId": "m2", "delta": "OK" }),
+        );
         let mut turn_text = String::new();
-        handle_notification(&shared, &json!({
-            "method": "turn/completed",
-            "params": { "threadId": "thread-1", "turn": { "id": "turn-1", "status": "completed" } }
-        }), &cx);
+        handle_notification(
+            &shared,
+            &json!({
+                "method": "turn/completed",
+                "params": { "threadId": "thread-1", "turn": { "id": "turn-1", "status": "completed" } }
+            }),
+            &cx,
+        );
         for ev in shared.lock().unwrap().events.iter() {
             if ev["kind"] == "text_delta" {
                 turn_text.push_str(ev["delta"].as_str().unwrap_or(""));
@@ -855,7 +1181,8 @@ mod tests {
     #[test]
     #[ignore = "requires local codex CLI and login"]
     fn codex_app_server_live_handshake_prompt_and_resume_smoke() {
-        let state_dir = std::env::temp_dir().join(format!("pideck-codex-live-{}", std::process::id()));
+        let state_dir =
+            std::env::temp_dir().join(format!("pideck-codex-live-{}", std::process::id()));
         let work = state_dir.join("work");
         std::fs::create_dir_all(&work).unwrap();
         let tool = AcpToolConfig {
@@ -873,17 +1200,42 @@ mod tests {
             created_at: now_ms(),
         };
         let cwd = work.to_string_lossy().into_owned();
-        let engine = super::super::spawn_engine("p1", &cwd, tool.clone(), None, &state_dir, false).expect("spawn codex app-server");
+        let engine = super::super::spawn_engine("p1", &cwd, tool.clone(), None, &state_dir, false)
+            .expect("spawn codex app-server");
         assert!(engine.shared.lock().unwrap().models.len() > 0);
         // 本机默认自定义供应商不可用时改用 model/list 中的可用分组模型，仍验证真实统计链路。
-        if engine.shared.lock().unwrap().models.iter().any(|m| m["id"] == "group/free") {
-            engine.request("session/set_config_option", json!({ "configId": "model", "value": "group/free" }), Duration::from_secs(15)).expect("select group/free");
+        if engine
+            .shared
+            .lock()
+            .unwrap()
+            .models
+            .iter()
+            .any(|m| m["id"] == "group/free")
+        {
+            engine
+                .request(
+                    "session/set_config_option",
+                    json!({ "configId": "model", "value": "group/free" }),
+                    Duration::from_secs(15),
+                )
+                .expect("select group/free");
         }
-        super::super::send_for(engine.clone(), &json!({ "message": "Reply with exactly OK" })).expect("send prompt");
+        super::super::send_for(
+            engine.clone(),
+            &json!({ "message": "Reply with exactly OK" }),
+        )
+        .expect("send prompt");
         let mut settled = false;
         for _ in 0..1200 {
             std::thread::sleep(Duration::from_millis(100));
-            if engine.shared.lock().unwrap().events.iter().any(|e| e["kind"] == "settled") {
+            if engine
+                .shared
+                .lock()
+                .unwrap()
+                .events
+                .iter()
+                .any(|e| e["kind"] == "settled")
+            {
                 settled = true;
                 break;
             }
@@ -897,13 +1249,31 @@ mod tests {
         let archive = engine.shared.lock().unwrap().archive_path.clone();
         let messages = engine.shared.lock().unwrap().messages.clone();
         let texts: Vec<&str> = messages.iter().filter_map(|m| m["text"].as_str()).collect();
-        assert!(texts.iter().any(|t| t.contains("OK")), "expected OK in assistant archive, got {texts:?}");
+        assert!(
+            texts.iter().any(|t| t.contains("OK")),
+            "expected OK in assistant archive, got {texts:?}"
+        );
         let stats = engine.shared.lock().unwrap().to_json()["stats"].clone();
-        assert!(stats["contextTokens"].as_u64().is_some_and(|n| n > 0), "missing context usage: {stats}");
-        assert!(stats["contextWindow"].as_u64().is_some_and(|n| n > 0), "missing context window: {stats}");
-        assert!(stats["inputTokens"].as_u64().is_some_and(|n| n > 0), "missing input tokens: {stats}");
-        assert!(stats["outputTokens"].as_u64().is_some_and(|n| n > 0), "missing output tokens: {stats}");
-        assert!(stats["totalMs"].as_f64().is_some_and(|ms| ms > 0.0), "missing turn duration: {stats}");
+        assert!(
+            stats["contextTokens"].as_u64().is_some_and(|n| n > 0),
+            "missing context usage: {stats}"
+        );
+        assert!(
+            stats["contextWindow"].as_u64().is_some_and(|n| n > 0),
+            "missing context window: {stats}"
+        );
+        assert!(
+            stats["inputTokens"].as_u64().is_some_and(|n| n > 0),
+            "missing input tokens: {stats}"
+        );
+        assert!(
+            stats["outputTokens"].as_u64().is_some_and(|n| n > 0),
+            "missing output tokens: {stats}"
+        );
+        assert!(
+            stats["totalMs"].as_f64().is_some_and(|ms| ms > 0.0),
+            "missing turn duration: {stats}"
+        );
         engine.stop();
 
         let meta = AcpSessionMeta {
@@ -919,10 +1289,17 @@ mod tests {
             model: String::new(),
             cwd: cwd.clone(),
         };
-        let resumed = super::super::spawn_engine("p1", &cwd, tool, Some(meta), &state_dir, true).expect("resume thread");
+        let resumed = super::super::spawn_engine("p1", &cwd, tool, Some(meta), &state_dir, true)
+            .expect("resume thread");
         let replayed = resumed.shared.lock().unwrap().messages.clone();
-        assert!(replayed.len() >= 2, "expected replayed user+assistant history, got {replayed:?}");
-        assert!(replayed.iter().any(|m| m["role"] == "user"), "missing user message in replay");
+        assert!(
+            replayed.len() >= 2,
+            "expected replayed user+assistant history, got {replayed:?}"
+        );
+        assert!(
+            replayed.iter().any(|m| m["role"] == "user"),
+            "missing user message in replay"
+        );
         resumed.stop();
         let _ = std::fs::remove_dir_all(&state_dir);
     }

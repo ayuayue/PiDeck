@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -159,14 +159,17 @@ pub fn save(state_dir: &Path, workspace: &WorkspaceFile) -> Result<(), String> {
     std::fs::create_dir_all(state_dir).map_err(|e| format!("创建工作区状态目录失败: {e}"))?;
     let path = state_file(state_dir);
     let tmp = state_dir.join(format!("{WORKSPACE_FILE}.tmp"));
-    let bytes = serde_json::to_vec_pretty(workspace).map_err(|e| format!("序列化工作区失败: {e}"))?;
+    let bytes =
+        serde_json::to_vec_pretty(workspace).map_err(|e| format!("序列化工作区失败: {e}"))?;
     std::fs::write(&tmp, bytes).map_err(|e| format!("写入工作区失败: {e}"))?;
     std::fs::rename(&tmp, &path).map_err(|e| format!("替换工作区文件失败: {e}"))?;
     Ok(())
 }
 
 pub fn normalize_path_key(path: &str) -> String {
-    path.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    path.replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 fn clean_dir_path(path: &str) -> String {
@@ -191,7 +194,11 @@ fn default_project_name(path: &str) -> String {
 }
 
 /// 添加一个本地目录为项目；路径必须存在且是目录。重复路径返回已有项目（added=false）。
-pub fn add_project(state_dir: &Path, raw_path: &str, raw_name: Option<&str>) -> Result<(bool, String), String> {
+pub fn add_project(
+    state_dir: &Path,
+    raw_path: &str,
+    raw_name: Option<&str>,
+) -> Result<(bool, String), String> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let trimmed = raw_path.trim().trim_matches('"');
     if trimmed.is_empty() {
@@ -242,7 +249,9 @@ pub fn remove_local_project(state_dir: &Path, project_id: &str) -> Result<bool, 
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut workspace = load(state_dir);
     let before = workspace.local_projects.len();
-    workspace.local_projects.retain(|project| project.id != project_id);
+    workspace
+        .local_projects
+        .retain(|project| project.id != project_id);
     let removed = workspace.local_projects.len() != before;
     if removed {
         for group in &mut workspace.project_groups {
@@ -256,7 +265,11 @@ pub fn remove_local_project(state_dir: &Path, project_id: &str) -> Result<bool, 
 pub fn hide_project(state_dir: &Path, project_id: &str) -> Result<(), String> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut workspace = load(state_dir);
-    if !workspace.hidden_project_ids.iter().any(|id| id == project_id) {
+    if !workspace
+        .hidden_project_ids
+        .iter()
+        .any(|id| id == project_id)
+    {
         workspace.hidden_project_ids.push(project_id.to_owned());
     }
     for group in &mut workspace.project_groups {
@@ -272,7 +285,11 @@ pub fn unhide_project(state_dir: &Path, project_id: &str) -> Result<(), String> 
     save(state_dir, &workspace)
 }
 
-pub fn create_group(state_dir: &Path, name: &str, project_ids: &[String]) -> Result<String, String> {
+pub fn create_group(
+    state_dir: &Path,
+    name: &str,
+    project_ids: &[String],
+) -> Result<String, String> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let name = name.trim();
     if name.is_empty() {
@@ -315,7 +332,11 @@ pub fn update_group(
 ) -> Result<(), String> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut workspace = load(state_dir);
-    let Some(index) = workspace.project_groups.iter().position(|group| group.id == group_id) else {
+    let Some(index) = workspace
+        .project_groups
+        .iter()
+        .position(|group| group.id == group_id)
+    else {
         return Err(format!("未知项目分组：{group_id}"));
     };
     if let Some(name) = name {
@@ -347,7 +368,9 @@ pub fn update_group(
 pub fn delete_group(state_dir: &Path, group_id: &str) -> Result<(), String> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut workspace = load(state_dir);
-    workspace.project_groups.retain(|group| group.id != group_id);
+    workspace
+        .project_groups
+        .retain(|group| group.id != group_id);
     save(state_dir, &workspace)
 }
 
@@ -386,20 +409,34 @@ pub fn rename_session(state_dir: &Path, session_id: &str, title: &str) -> Result
         return Err("会话标题过长（最多 200 个字符）".to_owned());
     }
     let mut workspace = load(state_dir);
-    if workspace.deleted_sessions.iter().any(|id| id == &session_id) {
+    if workspace
+        .deleted_sessions
+        .iter()
+        .any(|id| id == &session_id)
+    {
         return Err("该会话已被删除".to_owned());
     }
-    workspace.session_titles.insert(session_id, title.to_owned());
+    workspace
+        .session_titles
+        .insert(session_id, title.to_owned());
     save(state_dir, &workspace)?;
     Ok(title.to_owned())
 }
 
 /// 归档 / 取消归档会话；归档时自动取消固定。
-pub fn set_session_archived(state_dir: &Path, session_id: &str, archived: bool) -> Result<(), String> {
+pub fn set_session_archived(
+    state_dir: &Path,
+    session_id: &str,
+    archived: bool,
+) -> Result<(), String> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let session_id = validate_session_id(session_id)?;
     let mut workspace = load(state_dir);
-    if workspace.deleted_sessions.iter().any(|id| id == &session_id) {
+    if workspace
+        .deleted_sessions
+        .iter()
+        .any(|id| id == &session_id)
+    {
         return Err("该会话已被删除".to_owned());
     }
     workspace.archived_sessions.retain(|id| id != &session_id);
@@ -415,7 +452,11 @@ pub fn delete_session(state_dir: &Path, session_id: &str) -> Result<(), String> 
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let session_id = validate_session_id(session_id)?;
     let mut workspace = load(state_dir);
-    if !workspace.deleted_sessions.iter().any(|id| id == &session_id) {
+    if !workspace
+        .deleted_sessions
+        .iter()
+        .any(|id| id == &session_id)
+    {
         workspace.deleted_sessions.push(session_id.clone());
     }
     workspace.pinned_sessions.retain(|id| id != &session_id);
@@ -440,18 +481,28 @@ pub fn rename_project(state_dir: &Path, project_id: &str, name: &str) -> Result<
         return Err("项目名称过长（最多 100 个字符）".to_owned());
     }
     let mut workspace = load(state_dir);
-    if let Some(local) = workspace.local_projects.iter_mut().find(|project| project.id == project_id) {
+    if let Some(local) = workspace
+        .local_projects
+        .iter_mut()
+        .find(|project| project.id == project_id)
+    {
         local.name = name.to_owned();
         workspace.project_names.remove(project_id);
     } else {
-        workspace.project_names.insert(project_id.to_owned(), name.to_owned());
+        workspace
+            .project_names
+            .insert(project_id.to_owned(), name.to_owned());
     }
     save(state_dir, &workspace)?;
     Ok(name.to_owned())
 }
 
 /// 固定 / 取消固定项目；固定后项目列表会把它排到前面。
-pub fn set_project_pinned(state_dir: &Path, project_id: &str, pinned: bool) -> Result<bool, String> {
+pub fn set_project_pinned(
+    state_dir: &Path,
+    project_id: &str,
+    pinned: bool,
+) -> Result<bool, String> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let project_id = project_id.trim();
     if project_id.is_empty() {
@@ -459,7 +510,11 @@ pub fn set_project_pinned(state_dir: &Path, project_id: &str, pinned: bool) -> R
     }
     let mut workspace = load(state_dir);
     workspace.project_pins.insert(project_id.to_owned(), pinned);
-    if let Some(project) = workspace.local_projects.iter_mut().find(|project| project.id == project_id) {
+    if let Some(project) = workspace
+        .local_projects
+        .iter_mut()
+        .find(|project| project.id == project_id)
+    {
         project.pinned = pinned;
     }
     save(state_dir, &workspace)?;
@@ -532,7 +587,11 @@ pub fn set_session_goal(
         return Err("目标状态数据过大，无法保存".to_owned());
     }
     let mut workspace = load(state_dir);
-    if workspace.deleted_sessions.iter().any(|id| id == &session_id) {
+    if workspace
+        .deleted_sessions
+        .iter()
+        .any(|id| id == &session_id)
+    {
         return Err("该会话已被删除".to_owned());
     }
     workspace.session_goals.insert(session_id, goal);
@@ -556,7 +615,8 @@ mod goal_tests {
     use serde_json::json;
 
     fn temp_state_dir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("pideck-ws-goal-{}-{}", tag, std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("pideck-ws-goal-{}-{}", tag, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp state dir");
         dir

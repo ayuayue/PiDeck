@@ -310,9 +310,23 @@ fn rest_and_mcp_share_project_scope_and_summaries() {
         mcp(json!({"jsonrpc":"2.0","method":"notifications/initialized"})),
         (202, Value::Null)
     );
+    let mut check_seen = |rest_seen: bool, mcp_seen: bool| {
+        let view = cmd("status", json!({}));
+        assert_eq!(view["grants"][0]["restProjectsSeen"], rest_seen);
+        assert_eq!(view["grants"][0]["mcpToolsSeen"], mcp_seen);
+        assert_eq!(view["grants"][1]["restProjectsSeen"], false);
+        assert_eq!(view["grants"][1]["mcpToolsSeen"], false);
+        assert!(view.get("token").is_none());
+    };
+    assert_eq!(rest("projects?limit=0").0, 400);
+    let bad = mcp(json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":false}));
+    assert!(bad.1.get("error").is_some());
+    check_seen(false, false);
     let tools = mcp(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
     assert_eq!(tools.1["result"]["tools"].as_array().unwrap().len(), 3);
+    check_seen(false, true);
     let projects = rest("projects").1;
+    check_seen(true, true);
     assert_eq!(rest("history?projectId=x&sessionId=y").0, 403);
     let denied = call(
         "pideck_read_history",
