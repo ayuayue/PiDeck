@@ -19,7 +19,21 @@ Thanks for your interest in contributing to PiDeck.
 - PRs: [`dev`](https://github.com/ayuayue/PiDeck/pulls?q=is%3Apr+is%3Aopen+base%3Adev) · [`nsh`](https://github.com/ayuayue/PiDeck/pulls?q=is%3Apr+is%3Aopen+base%3Ansh) · [Needs retarget](https://github.com/ayuayue/PiDeck/pulls?q=is%3Apr+label%3Aneeds%3Aretarget)
 - Before enabling routing, create these repository labels in GitHub: `app:electron`, `app:nsh`, `app:shared`, `needs:version`, `needs:retarget`, `area:migration`. Land the templates, workflows and `.github/scripts/contribution-triage.mjs` on `main` first, then sync the PR routing workflow to `dev` and `nsh`—do not merge one app into the other. The workflow reads only GitHub metadata and the routing code on the default branch, never code from the PR head.
 - The bot reevaluates its routing labels when the form or PR changes. To correct issue routing permanently, update the edition in the issue body. It does not close issues or retroactively scan history. Verify routing with an issue and a test PR after rollout.
-- Local check: `node --test .github/scripts/contribution-triage.test.mjs` from the repository root.
+- Local check: `node --test .github/scripts/contribution-triage.test.mjs .github/scripts/preview-contribution-history.test.mjs` from the repository root.
+
+### Historical triage and linked fixes
+
+Preview a bounded batch of past Issues and PRs without writing anything to GitHub. From the repository root:
+
+```bash
+gh issue list --repo ayuayue/PiDeck --state all --limit 100 --json number,body,labels > issues.json
+gh pr list --repo ayuayue/PiDeck --state all --limit 100 --json number,baseRefName,labels > prs.json
+node .github/scripts/preview-contribution-history.mjs issues.json prs.json
+```
+
+`suggest` is an unambiguous candidate with no existing edition label, `keep` already matches, and `review` needs a maintainer decision (missing evidence or conflicting labels). Old PRs to `main` are not guessed from the date. Review before applying labels in GitHub; do not commit exports containing issue bodies.
+
+Use `Refs #123` in PRs. Put each reference on a separate line (up to five per PR). After merging into `dev` or `nsh`, the bot comments once per PR on open, unlocked, same-repository Issues with a matching edition or `app:shared`. It records the target edition, not a resolution or release. Missing or conflicting labels require manual follow-up. For a shared or migration Issue, leave it open until the other affected edition or the complete migration path is verified. A merge alone does not prove that an installer or update containing the fix has shipped.
 
 ## Electron Development Setup
 

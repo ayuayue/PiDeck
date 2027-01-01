@@ -12,7 +12,7 @@ Check the **base** at the top of this PR. 请先在页面顶部核对目标分�
 
 ## Related issues / 关联问题
 
-<!-- Use Refs #123. For a fix that only covers one edition, say which edition is fixed. -->
+<!-- Use Refs #123 on its own line / 每行单独写一个 Refs #编号。 For a fix that only covers one edition, say which edition is fixed. -->
 
 ## Verification / 验证
 

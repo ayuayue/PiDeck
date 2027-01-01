@@ -18,6 +18,10 @@
 
 从侧栏、快捷键 `Ctrl+,`、命令面板或托盘打开设置时，恢复上次访问的一级分类，重启后也保留。首次打开或分类失效时回到「通用」。指定分类的入口仍直达目标页。仅分类标识保存在 `nsh-settings.json` 的 `lastSettingsCategory` 字段。
 
+## 问题反馈
+
+在 **设置 → 关于 → 问题反馈** 打开 GitHub 草稿或查看新版和共用的已知问题。草稿仅预填 PiDeck 版本、NSH 架构和系统版本，不附日志、项目路径、会话或配置，提交前可自行检查和编辑。迁移或两版共存问题可以直接使用 [迁移与共存表单](https://github.com/ayuayue/PiDeck/issues/new?template=migration.yml)。
+
 ## 软件更新
 
 软件更新支持选择 GitHub、AtomGit、CNB，检测或下载遇到网络错误及限流时可自动切换其他已配置的源。CNB 需先配置公开分发仓库；自定义更新源保持独立，不自动切到公开源。源行为、下载中换源限制与分发端准备见 [NSH 更新源](../docs/nsh-updates.md)。

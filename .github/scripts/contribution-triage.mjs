@@ -82,11 +82,13 @@ export function planPull({ base, association, paths }) {
   return { edition, expectedBase, closeMain, wrongBase };
 }
 
-function referencedIssues(body) {
-  const refs = visibleLines(body).flatMap((line) => Array.from(
-    line.matchAll(/(?:^|\s)(?:refs?|fix(?:es)?|clos(?:e|es)|resolv(?:e|es))\s+#([1-9]\d{0,8})\b/gi),
-    (match) => Number(match[1]),
-  ));
+function referencedIssues(body, standalone = false) {
+  // Don't treat the PR template example or code samples as references.
+  const lines = visibleLines((body ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, ""));
+  const pattern = standalone
+    ? /^ {0,3}(?:refs?|fix(?:es)?|clos(?:e|es)|resolv(?:e|es))\s+#([1-9]\d{0,8})\s*$/gi
+    : /(?:^|\s)(?:refs?|fix(?:es)?|clos(?:e|es)|resolv(?:e|es))\s+#([1-9]\d{0,8})\b/gi;
+  const refs = lines.flatMap((line) => Array.from(line.matchAll(pattern), (match) => Number(match[1])));
   return [...new Set(refs)].slice(0, 5);
 }
 
@@ -131,7 +133,29 @@ export async function triageIssue(github, context) {
   }
 }
 
+async function recordMerge(github, context) {
+  // Use the event snapshot, not later edits to the merged PR body.
+  const pr = context.payload.pull_request;
+  const base = pr?.base.ref;
+  if (!pr?.merged || !["dev", "nsh"].includes(base)) return;
+  const edition = base === "dev" ? APP.electron : APP.nsh;
+  const version = base === "dev" ? "0.x (Electron)" : "1.x (NSH)";
+  for (const number of referencedIssues(pr.body, true)) {
+    const id = { ...context.repo, issue_number: number };
+    const issue = await github.rest.issues.get(id).then(({ data }) => data, (error) => {
+      if (error.status !== 404) throw error;
+    });
+    if (!issue || issue.pull_request || issue.state !== "open" || issue.locked) continue;
+    const editions = issue.labels.map(({ name }) => name).filter((name) => Object.values(APP).includes(name));
+    if (editions.length !== 1 || ![edition, APP.shared].includes(editions[0])) continue;
+    await note(github, id, `<!-- pideck:merged-pr:${pr.number} -->`,
+      `关联 PR #${pr.number} 已合入 \`${base}\`（PiDeck ${version}）。该版本尚需验证，合并不代表已经发布。\n\nRelated PR #${pr.number} merged into \`${base}\` (PiDeck ${version}). Verification pending; this is not a release notice.`,
+      { once: true });
+  }
+}
+
 export async function triagePull(github, context) {
+  if (context.payload.action === "closed") return recordMerge(github, context);
   const issueId = { ...context.repo, issue_number: context.issue.number };
   const pullId = { ...context.repo, pull_number: context.issue.number };
   const { data: pr } = await github.rest.pulls.get(pullId);

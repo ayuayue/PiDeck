@@ -28,9 +28,9 @@ function mock({ issue, pr, files = [], refs = {} } = {}) {
           calls.push(["remove", name]);
           subject.labels = subject.labels.filter((item) => item.name !== name);
         },
-        listComments: async () => comments,
-        createComment: async ({ body }) => {
-          comments.push({ id: comments.length + 1, body, user: { login: "github-actions[bot]" } });
+        listComments: async ({ issue_number }) => comments.filter((comment) => comment.issue_number === issue_number),
+        createComment: async ({ issue_number, body }) => {
+          comments.push({ id: comments.length + 1, issue_number, body, user: { login: "github-actions[bot]" } });
           calls.push(["comment"]);
         },
         updateComment: async ({ comment_id, body }) => {
@@ -132,4 +132,32 @@ test("linked issue mismatch produces one warning, without editing or closing the
   assert.match(env.comments[0].body, /Issue #42/);
   assert.doesNotMatch(env.comments[0].body, /#43|#999/);
   assert.deepEqual(env.calls, [["add", "app:electron"], ["comment"]]);
+});
+
+test("merge notes are scoped, idempotent, and never close linked issues", async () => {
+  const issue = (name, attrs = {}) => ({ state: "open", labels: [{ name }], ...attrs });
+  const env = mock({ refs: {
+    10: issue("app:nsh"), 11: issue("app:shared"), 12: issue("app:electron"),
+    13: issue("app:nsh", { locked: true }), 14: issue("app:shared", { pull_request: {} }),
+    123: issue("app:shared"),
+  } });
+  const pr = pull("nsh", { number: 7, merged: true, state: "closed", body: [
+    "<!-- Use Refs #123. -->", "<!--", "Refs #123", "-->", "```", "Refs #123", "```", "Not Refs #123",
+    "Refs #10", "Refs #11", "Fixes #12", "Refs #13", "Refs #14",
+  ].join("\n") });
+  env.context.payload = { action: "closed", pull_request: pr };
+  await triagePull(env.github, env.context);
+  await triagePull(env.github, env.context);
+  assert.deepEqual(env.comments.map((c) => c.issue_number), [10, 11]);
+  assert.match(env.comments[0].body, /#7 .*`nsh`.*1.x \(NSH\)/);
+  assert.deepEqual(env.calls, [["comment"], ["comment"]]);
+});
+
+test("no merge note for ordinary closures, main, or closed/missing issues", async () => {
+  const env = mock({ refs: { 10: { state: "closed" }, 11: { state: "open", labels: [{ name: "app:shared" }] } } });
+  for (const [base, merged, body] of [["dev", false, "Refs #11"], ["main", true, "Refs #11"], ["dev", true, "Refs #10\nRefs #99"]]) {
+    env.context.payload = { action: "closed", pull_request: pull(base, { merged, number: 7, body }) };
+    await triagePull(env.github, env.context);
+  }
+  assert.deepEqual(env.calls, []);
 });

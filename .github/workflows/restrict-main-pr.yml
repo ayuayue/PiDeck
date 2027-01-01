@@ -2,7 +2,7 @@ name: Route PiDeck PRs and protect main
 
 on:
   pull_request_target:
-    types: [opened, edited, reopened, synchronize]
+    types: [opened, edited, reopened, synchronize, closed]
     branches: [main, dev, nsh]
 
 permissions:

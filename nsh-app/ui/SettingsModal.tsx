@@ -1,6 +1,6 @@
 import { tr, LANGUAGE_OPTIONS, normalizeLanguage } from './i18n';
 import { dialogAnimation, tabTransition } from "./plugins/motion";
-import { computed, effect, Image, List, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, effect, Image, List, platform, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog, Input, Progress, Tab, Tabs } from "nsh/base";
 import { Toggle } from "./SettingsToggle";
 import { ComputerSettings } from "./ComputerUse";
@@ -16,6 +16,7 @@ import {
   CircleCheck,
   CloudDownload,
   Cpu,
+  ExternalLink,
   FolderOpen,
   Globe,
   History,
@@ -53,6 +54,7 @@ import type {
 import { supportsChatAcpProtocol } from "./api";
 import { orderedAcpTools } from "./acpToolOrder";
 import { UpdateSourceSettings } from "./UpdateSourceSettings";
+import { NSH_KNOWN_ISSUES_URL, nshFeedbackUrl } from "./nshFeedback";
 import { updateFeeds } from "./updateSources";
 import type { Palette } from "./theme";
 import { BackgroundSettings } from "./plugins/BackgroundSettings";
@@ -863,6 +865,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const activeCategory = () => CATEGORIES.find((item) => item.id === category()) ?? CATEGORIES[0];
   const up = () => wb.updater.status();
   const upBusy = () => wb.updater.busy();
+  const appVersion = () => (isNativeUpdater() ? up()?.currentVersion : undefined) ?? wb.info()?.version;
   const upRelease = () => up()?.release ?? null;
   const isNativeUpdater = () => up()?.simulated === false;
   const activeUpdateSource = () => {
@@ -997,7 +1000,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           </Scroll>
           <View style={{ paddingHorizontal: SPACE.xl, gap: GAP.tight }}>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
-              v{wb.info()?.version ?? "0.1.0"} · {tr("旧版数据只读")}
+              v{appVersion() ?? "—"} · {tr("旧版数据只读")}
             </Text>
             <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{tr("Esc 关闭设置")}</Text>
           </View>
@@ -3346,9 +3349,21 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                   <Image src={appIcon} style={{ width: 40, height: 40, objectFit: "contain", flexShrink: 0 }} />
                   <View style={{ flex: 1, gap: GAP.tight }}>
                     <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>PiDeck</Text>
-                    <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>{tr("版本 %{version}", { version: wb.info()?.version ?? "0.1.0" })}</Text>
+                    <Text style={{ fontSize: 12, lineHeight: 16, color: p.graphite }}>{tr("版本 %{version}", { version: appVersion() ?? "—" })}</Text>
                   </View>
                 </Card>
+
+                <View>
+                  <SectionTitle p={p} title="问题反馈" />
+                  <Card p={p}>
+                    <Row p={p} title="报告问题" desc="在 GitHub 打开草稿，只预填 PiDeck 版本和平台信息；不会附上日志或会话。" last>
+                      <Btn p={p} small tone="outline" icon={ExternalLink} label="报告问题" onPress={() => void wb.openFileLink(nshFeedbackUrl(appVersion(), platform.os, platform.version))} />
+                    </Row>
+                    <Row p={p} title="已知问题" desc="新版和两个版本共有的未解决问题。">
+                      <Btn p={p} small tone="outline" icon={ExternalLink} label="查看已知问题" onPress={() => void wb.openFileLink(NSH_KNOWN_ISSUES_URL)} />
+                    </Row>
+                  </Card>
+                </View>
 
                 <View>
                   <SectionTitle p={p} title="架构说明" />
