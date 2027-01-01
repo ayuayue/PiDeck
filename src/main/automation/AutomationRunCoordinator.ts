@@ -412,6 +412,10 @@ export class AutomationRunCoordinator {
 			// send 在途时取消/超时还拿不到 target。只中止迟到的这一代运行，不再推进已结束的任务。
 			if (tracker.completed || tracker.settling) {
 				await this.abortRunTarget(runId, target);
+				// Cancellation may have settled before send returned its target. Never
+				// use the user-facing remap fallback to stop a replacement generation.
+				const current = this.sessionRuntimeCoordinator.getTarget(sessionId);
+				if (result.agentId && result.runtimeGeneration !== undefined && current?.agentId === target.agentId && current.runtimeGeneration === target.runtimeGeneration && current.sessionId === sessionId) await this.sessionRuntimeCoordinator.stopRuntime(target);
 				return;
 			}
 			tracker.target = target;

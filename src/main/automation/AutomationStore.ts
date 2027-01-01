@@ -62,7 +62,7 @@ export class AutomationStore {
 		this.state.runs = trimAutomationRunHistory(before, this.state.settings.historyLimit);
 		this.noteRemoved(before);
 		shouldPersist ||= before.length !== this.state.runs.length || !!this.state.retiredTurns?.length;
-		if (shouldPersist) await this.persist();
+		if (shouldPersist) await this.enqueueWrite(() => this.persist());
 		this.loaded = true;
 		return this.getSnapshot(now);
 	}
@@ -316,26 +316,50 @@ export class AutomationStore {
 
 	saveSchedulerCheckpoint(checkedThrough: number): Promise<void> {
 		this.assertLoaded();
-		this.state.schedulerCheckedThrough = checkedThrough;
-		return this.persist();
+		return this.enqueueWrite(() => this.persistCheckpoint(checkedThrough));
 	}
 
+	private async persistCheckpoint(checkedThrough: number) {
+		const old = this.state.schedulerCheckedThrough;
+		this.state.schedulerCheckedThrough = checkedThrough;
+		try {
+			await this.persist();
+		} catch (error) {
+			this.state.schedulerCheckedThrough = old;
+			throw error;
+		}
+	}
 	async flush(): Promise<void> {
 		await this.saveQueue;
 	}
 
 	private async mutate(mutator: (draft: PersistedAutomationState) => boolean | void): Promise<void> {
 		this.assertLoaded();
-		const previous = this.state.runs.slice();
-		const changed = mutator(this.state);
-		if (changed === false) return;
-		this.state.runs = trimAutomationRunHistory(this.state.runs, this.state.settings.historyLimit);
-		const currentRows = new Set(this.state.runs);
-		const removed = previous.filter((row) => !currentRows.has(row));
-		this.noteRemoved(removed);
-		this.state.revision += 1;
-		await this.persist(removed);
-		this.emitChanged();
+		// Mutate only at the head of the queue. No earlier checkpoint can commit a later removal.
+		await this.enqueueWrite(async () => {
+			const settings = this.state.settings;
+			const previous = this.state.runs.slice();
+			const changed = mutator(this.state);
+			if (changed === false) return;
+			this.state.runs = trimAutomationRunHistory(this.state.runs, this.state.settings.historyLimit);
+			const currentRows = new Set(this.state.runs);
+			const removed = previous.filter((row) => !currentRows.has(row));
+			this.noteRemoved(removed);
+			this.state.revision += 1;
+			try {
+				await this.persist();
+			} catch (error) {
+				this.state.settings = settings;
+				// Roll back membership, retaining in-place runtime state needed for recovery.
+				this.state.runs = previous;
+				if (removed.length) {
+					const ids = new Set(removed.map((row) => row.id));
+					this.state.retiredTurns = this.state.retiredTurns?.filter((row) => !ids.has(row.id));
+				}
+				throw error;
+			}
+			this.emitChanged();
+		});
 	}
 
 	/** 在写队列头读取最新任务，落盘前不向调度器公开候选定义。 */
@@ -360,34 +384,19 @@ export class AutomationStore {
 		}
 	}
 
-	private persist(removed: AutomationRun[] = []): Promise<void> {
-		// Take the snapshot at the front of the queue, after any preceding acknowledgement settles.
-		return this.enqueueWrite(async () => {
-			const retired = this.state.retiredTurns?.slice() ?? [];
+	private async persist(): Promise<void> {
+		const retired = this.state.retiredTurns?.slice() ?? [];
+		await writeAutomationFile(this.filePath, this.state);
+		for (const row of retired) {
+			if (this.state.runs.some((run) => run.id === row.id)) continue;
 			try {
-				await writeAutomationFile(this.filePath, this.state);
-			} catch (error) {
-				// Restore only removed rows before the next queued save. Runtime status
-				// updates must remain visible to the scheduler even on write failure.
-				if (removed.length) {
-					const ids = new Set(removed.map((run) => run.id));
-					const current = new Set(this.state.runs.map((run) => run.id));
-					this.state.runs.push(...removed.filter((run) => !current.has(run.id)));
-					this.state.retiredTurns = this.state.retiredTurns?.filter((row) => !ids.has(row.id));
-				}
-				throw error;
+				await retireAutomationTurn(dirname(this.filePath), row);
+				// Missing files are harmless on restart. The next normal write drops completed work.
+				this.state.retiredTurns = this.state.retiredTurns?.filter((other) => other !== row);
+			} catch {
+				// Keep the durable intent on an IO error or ownership mismatch.
 			}
-			for (const row of retired) {
-				if (this.state.runs.some((run) => run.id === row.id)) continue;
-				try {
-					await retireAutomationTurn(dirname(this.filePath), row);
-					// Missing files are harmless on restart. The next normal write drops completed work.
-					this.state.retiredTurns = this.state.retiredTurns?.filter((other) => other !== row);
-				} catch {
-					// Keep the durable intent on an IO error or ownership mismatch.
-				}
-			}
-		});
+		}
 	}
 
 	private enqueueWrite(write: () => Promise<void>): Promise<void> {

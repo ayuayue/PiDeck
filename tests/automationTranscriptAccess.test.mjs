@@ -12,11 +12,11 @@ const { registerSessionMessageReadIpc } = loadTsCommonJs("src/main/ipc/sessionMe
 const { createWebSurfaceDeps } = loadTsCommonJs("src/main/startup/webServiceDepsWeb.ts", { stubs: { electron: { app: {} }, "../web/MobileArchives": { MobileArchives: class {} } } });
 const { WebApiReadRoutes } = loadTsCommonJs("src/main/web/WebApiReadRoutes.ts", { stubs: { electron: { app: {} } } });
 const message = (text, i = 0) => ({ id: String(i), role: i % 2 ? "assistant" : "user", text, timestamp: 1000 + i, agentId: "a" });
-async function fixture(t) {
+async function fixture(t, Store = AutomationStore) {
 	const root = await mkdtemp(join(tmpdir(), "pideck-runs-"));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const file = join(root, "automation.json");
-	const store = new AutomationStore(file);
+	const store = new Store(file);
 	await store.load();
 	const catalog = new SessionCatalog(join(root, "catalog.json"));
 	await catalog.load();
@@ -180,4 +180,63 @@ test("a missing session cannot be read, but surviving runs still own their data"
 	assert.equal((await readdir(dir)).length, 1);
 	await f.store.deleteRuns([run.id]);
 	assert.equal((await readdir(dir)).length, 0);
+});
+
+for (const op of ["delete", "clear", "trim"]) {
+	test("an earlier checkpoint cannot publish a failed " + op, async (t) => {
+		const real = loadTsCommonJs("src/main/persistence/durableJsonStore.ts");
+		let remaining = Infinity;
+		const { AutomationStore: FaultStore } = loadTsCommonJs("src/main/automation/AutomationStore.ts", {
+			stubs: {
+				"../persistence/durableJsonStore": {
+					...real,
+					writeDurableJsonFile: async (...args) => {
+						if (--remaining === 0) throw Error("synthetic write failure");
+						return real.writeDurableJsonFile(...args);
+					},
+				},
+			},
+		});
+		const f = await fixture(t, FaultStore);
+		const { id, sessionId } = await f.add([message("safe")]);
+		if (op === "trim") for (let i = 0; i < 20; i++) await f.add([message(String(i))]);
+		remaining = 2;
+		const checkpoint = f.store.saveSchedulerCheckpoint(100);
+		const removal = op === "trim" ? f.store.updateSettings({ historyLimit: 20 }) : op === "clear" ? f.store.clearTerminalRuns() : f.store.deleteRuns([id]);
+		await Promise.all([checkpoint, assert.rejects(removal, /synthetic write failure/)]);
+		for (const resave of [false, true]) {
+			if (resave) await f.store.saveSchedulerCheckpoint(101);
+			const again = new AutomationStore(f.file);
+			await again.load();
+			assert.ok(again.getRun(id));
+			assert.equal((await f.desktop(sessionId, id)).messages[0]?.text, "safe");
+		}
+	});
+}
+test("parallel readers share one cold segment and release a failed read", async (t) => {
+	const fs = await import("node:fs/promises");
+	const root = await mkdtemp(join(tmpdir(), "pideck-cache-"));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	let reads = 0;
+	const { readRunSlice, saveAutomationTurn } = loadTsCommonJs("src/main/automation/automationTranscript.ts", {
+		stubs: {
+			"node:fs/promises": {
+				...fs,
+				readFile: async (...args) => {
+					if (++reads === 1) throw Error("cold failure");
+					await new Promise((resolve) => setTimeout(resolve, 30));
+					return fs.readFile(...args);
+				},
+			},
+		},
+	});
+	const owner = { id: "r", queuedAt: 1, projectId: "p", taskId: "t" };
+	await saveAutomationTurn(root, "s", owner, [message("one"), message("two", 1)]);
+	const read = (before) => readRunSlice(root, "s", owner, before, 1);
+	await assert.rejects(read(), /cold failure/);
+	const [a, b] = await Promise.all([read(), read(1)]);
+	assert.equal(a.messages[0].text, "two");
+	assert.equal(b.messages[0].text, "one");
+	await read();
+	assert.equal(reads, 2);
 });

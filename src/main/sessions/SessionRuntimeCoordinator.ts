@@ -1,3 +1,4 @@
+import { runtimeModelMismatch } from "./runtime/dispatchModel";
 import { RuntimeActivation } from "./runtime/runtimeActivation";
 import { SessionContextUpdateGate } from "./SessionContextUpdateGate";
 import type {
@@ -110,6 +111,7 @@ export class SessionRuntimeCoordinator {
 	private readonly activationBySession = new Map<string, Promise<AgentTab>>();
 	/** SSH live ID 不能在远端文件中直接定位；停止前只留受限摘要（32 会话 × 256 消息），不留正文。 */
 	private readonly remoteStoppedMessageIdentities = new StoppedMessageIdentityCache();
+	private readonly isolatedAgents = new Set<string>();
 	private readonly deliveryByRequest = new Map<string, PromptDelivery>();
 	private readonly agentIdBySession = new Map<string, string>();
 	private readonly sessionIdByAgent = new Map<string, string>();
@@ -1225,6 +1227,7 @@ export class SessionRuntimeCoordinator {
 	}
 
 	private unbindAgentUnchecked(agentId: string): void {
+		this.isolatedAgents.delete(agentId);
 		const replacement = this.replacementByAgent.get(agentId);
 		if (replacement) this.releaseRuntimeReplacement(replacement);
 		const sessionId = this.sessionIdByAgent.get(agentId);
@@ -1295,30 +1298,9 @@ export class SessionRuntimeCoordinator {
 		}
 	}
 
-	/**
-	 * fork 化重发/编辑前的模型核对（issue #370）：pi 的 /fork 按旧分支的 model_change 恢复模型，
-	 * 模型被删除或改名时它只在进程内部记录回落（RPC 不暴露 modelFallbackMessage），
-	 * applyPreferences 也只能提示「偏好失效」后继续。不核对就会「用户以为在 A 模型上重发，
-	 * 请求实际打到默认供应商的模型」。只对显式要求核对的重发生效（普通发送沿用 2026-09 的
-	 * 降级不阻断策略）；读不到运行态时放行，核对本身不能变成新的阻塞点。
-	 */
-	private async runtimeModelMismatch(sessionId: string, agentId: string): Promise<{ expected: string; actual: string } | undefined> {
-		const entry = this.catalog.get(sessionId);
-		const expected = entry?.model;
-		if (!entry || !expected?.provider || !expected.modelId) return undefined;
-		// DSH/ACP 的模型由各自 host 管，catalog 里的 model 不代表运行时选择，只核对 pi。
-		if (entry.backend === "dsh" || entry.backend === "acp") return undefined;
-		let actual: SessionRuntimeModelSelection | undefined;
-		try {
-			actual = await this.agents.getRuntimeModelThinkingState?.(agentId);
-		} catch {
-			return undefined;
-		}
-		if (!actual?.provider || !actual.modelId) return undefined;
-		if (actual.provider === expected.provider && actual.modelId === expected.modelId) return undefined;
-		return { expected: `${expected.provider}/${expected.modelId}`, actual: `${actual.provider}/${actual.modelId}` };
+	private runtimeModelMismatch(sessionId: string, agentId: string) {
+		return runtimeModelMismatch(this.catalog, this.agents, sessionId, agentId);
 	}
-
 	private async sendOnce(input: SendSessionPromptInput, delivery: PromptDelivery): Promise<SendSessionPromptResult> {
 		const pipelineStartedAt = Date.now();
 		void this.logger?.info("session-perf", "Prompt pipeline started", {
@@ -1337,6 +1319,7 @@ export class SessionRuntimeCoordinator {
 			const activation = this.ensureRuntime(input.sessionId, isolated);
 			const ready = delivery.deviceId ? await delivery.waitForActivation(activation) : await activation;
 			if (!ready) return this.rejected(input, "Cancelled before dispatch");
+			if (!isolated && this.isolatedAgents.has(ready.id)) return this.rejected(input, "Automation session is busy");
 			tab = ready;
 			void this.logger?.info("session-perf", "Runtime activation completed", {
 				sessionId: input.sessionId,
@@ -1449,6 +1432,9 @@ export class SessionRuntimeCoordinator {
 			if (!this.isCurrentDispatchLease(lease)) {
 				return this.unknownDelivery(input, "Session runtime binding changed after prompt dispatch");
 			}
+			// A lost acknowledgement may still be executing. Reclaim only an explicit
+			// rejection while the dispatch still owns this exact generation.
+			if (!result.accepted && result.delivery === "rejected" && this.isolatedAgents.has(lease.agentId) && this.catalog.get(lease.sessionId)?.automationRun?.id === input.requestId) await this.stopRuntime(lease);
 			return {
 				...result,
 				sessionId: input.sessionId,
@@ -1470,7 +1456,7 @@ export class SessionRuntimeCoordinator {
 		const updating = this.contextUpdates.wait(canonicalSessionId);
 		if (updating) return updating.then(() => this.ensureRuntime(canonicalSessionId, isolated));
 		const existing = this.activationBySession.get(canonicalSessionId);
-		if (isolated && (existing || this.hasBoundRuntime(canonicalSessionId))) return Promise.reject(new Error("Automation session is busy"));
+		if (isolated && (existing || this.hasDispatchLease(canonicalSessionId) || this.hasBoundRuntime(canonicalSessionId))) return Promise.reject(new Error("Automation session is busy"));
 		if (existing) return existing;
 		const activation = this.activate(canonicalSessionId, isolated).finally(() => {
 			this.activating.delete(canonicalSessionId);
@@ -1642,6 +1628,7 @@ export class SessionRuntimeCoordinator {
 		const runtimeGeneration = owner.generation ?? this.bind(sessionId, tab.id);
 		check();
 		tab.runtimeGeneration = runtimeGeneration;
+		if (isolated) this.isolatedAgents.add(tab.id);
 		const activatePatch = this.buildAttachPatch(sessionId, tab, entry);
 		if (activatePatch) {
 			await this.catalog.attachRuntime(activatePatch);

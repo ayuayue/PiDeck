@@ -3429,3 +3429,49 @@ for (const isolated of [true, false]) {
 		}
 	});
 }
+
+for (const backend of ["pi", "dsh"]) {
+	for (const outcome of ["rejected", "unknown", "accepted", "replaced"]) {
+		test("automation owns its dispatch and releases only its rejected generation: " + backend + "/" + outcome, async () => {
+			const { SessionRuntimeCoordinator } = loadCoordinator();
+			const started = deferred(),
+				done = deferred();
+			const h = createHarness({
+				entry: { backend, status: "active", filePath: "C:/sessions/session-1.jsonl", automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } },
+				sender: async () => {
+					if (h.calls.send !== 1) return { accepted: true };
+					started.resolve();
+					return done.promise;
+				},
+			});
+			const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+			const sending = c.send(prompt());
+			await started.promise;
+			assert.equal((await c.send(prompt({ requestId: "manual" }))).accepted, false);
+			if (outcome === "replaced") {
+				assert.equal((await c.stopRuntime(c.getTarget("session-1"))).ok, true);
+				h.entry.automationRun.id = "next";
+				// The original dispatch lease still blocks replacement until the late receipt settles.
+				assert.equal((await c.send(prompt({ requestId: "next" }))).accepted, false);
+			}
+			done.resolve(outcome === "accepted" ? { accepted: true } : { accepted: false, delivery: outcome === "unknown" ? "unknown" : "rejected", error: "synthetic" });
+			const result = await sending;
+			assert.equal(result.accepted, outcome === "accepted");
+			if (outcome === "rejected") {
+				assert.equal(c.hasBoundRuntime("session-1"), false);
+				h.entry.automationRun.id = "next";
+				assert.equal((await c.send(prompt({ requestId: "next" }))).accepted, true);
+				assert.equal(h.calls.create, 2);
+			} else {
+				if (outcome === "replaced") {
+					assert.equal(result.delivery, "unknown");
+					h.entry.automationRun.id = "retry";
+					assert.equal((await c.send(prompt({ requestId: "retry" }))).accepted, true);
+					assert.ok(c.getTarget("session-1").runtimeGeneration > 1);
+				} else assert.equal((await c.send(prompt({ requestId: "manual-after" }))).accepted, false);
+				assert.equal(c.hasBoundRuntime("session-1"), true);
+			}
+			assert.equal(h.calls.stop, outcome === "rejected" || outcome === "replaced" ? 1 : 0);
+		});
+	}
+}

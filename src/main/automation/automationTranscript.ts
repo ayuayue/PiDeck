@@ -48,16 +48,34 @@ async function safeDirectory(root: string, sessionId: string) {
 	return dir;
 }
 
-async function segmentAt(path: string): Promise<Segment> {
+const loading = new Map<string, { stamp: string; work: Promise<Segment> }>();
+async function segmentInfo(path: string) {
 	const info = await lstat(path, { bigint: true });
 	if (!info.isFile() || info.isSymbolicLink()) throw new Error("Invalid automation history file");
 	const stamp = [info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+	return { stamp, bytes: Number(info.size) };
+}
+async function segmentAt(path: string): Promise<Segment> {
+	const { stamp, bytes } = await segmentInfo(path);
 	const old = cache.get(path);
 	if (old?.stamp === stamp) return old.segment;
+	const pending = loading.get(path);
+	if (pending?.stamp === stamp) return pending.work;
 	evict(path);
+	const work = readSegment(path, stamp, bytes);
+	loading.set(path, { stamp, work });
+	try {
+		return await work;
+	} finally {
+		if (loading.get(path)?.work === work) loading.delete(path);
+	}
+}
+async function readSegment(path: string, stamp: string, bytes: number): Promise<Segment> {
 	const segment: Segment = JSON.parse(await readFile(path, "utf8"));
 	if (!segment.owner || !Array.isArray(segment.messages) || basename(path) !== nameFor(segment.owner)) throw new Error("Invalid automation transcript");
-	const bytes = Number(info.size);
+	if ((await segmentInfo(path)).stamp !== stamp) throw new Error("Automation transcript changed during read");
+	if (loading.get(path)?.stamp !== stamp) return segment;
+	evict(path);
 	if (bytes <= cacheBudget) {
 		while (cachedBytes + bytes > cacheBudget && cache.size) evict(cache.keys().next().value!);
 		cache.set(path, { stamp, segment, bytes });

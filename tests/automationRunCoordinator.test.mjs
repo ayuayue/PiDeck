@@ -436,7 +436,7 @@ test("AutomationRunCoordinator enforces token budget and aborts runtime when bud
 	}
 });
 
-for (const stage of ["draft", "send", "send-fallback", "send-rejected", "send-throws"]) {
+for (const stage of ["draft", "send", "send-fallback", "send-replaced", "send-rejected", "send-throws"]) {
 	test(`abort while starting preserves the terminal state (${stage})`, async (t) => {
 		const dir = await mkdtemp(join(tmpdir(), "pideck-coord-starting-abort-"));
 		const store = new AutomationStore(join(dir, "automation.json"));
@@ -460,7 +460,7 @@ for (const stage of ["draft", "send", "send-fallback", "send-rejected", "send-th
 				const result = await original(input);
 				return stage === "send-fallback" ? { accepted: true } : result;
 			});
-			deps.sessionRuntimeCoordinator.getTarget = (sessionId) => ({ sessionId, agentId: "agent-123", runtimeGeneration: 1 });
+			deps.sessionRuntimeCoordinator.getTarget = (sessionId) => ({ sessionId, agentId: "agent-123", runtimeGeneration: stage === "send-replaced" ? 2 : 1 });
 
 			const run = await coordinator.enqueueRun(task, undefined, "manual");
 			await entered.promise;
@@ -472,6 +472,7 @@ for (const stage of ["draft", "send", "send-fallback", "send-rejected", "send-th
 			assert.equal(final.status, "aborted");
 			assert.equal(final.events.at(-1).type, "aborted");
 			if (stage === "draft") assert.equal(deps.sentPrompts.length, 0);
+			assert.equal(deps.stoppedTargets.length, stage === "send" ? 1 : 0);
 			if (stage === "send" || stage === "send-fallback") {
 				assert.equal(deps.abortedTargets.length, 1);
 				assert.equal(deps.abortedTargets[0].sessionId, deps.createdSessions[0].id);
