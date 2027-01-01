@@ -80,7 +80,7 @@ function createMockDeps(store) {
 		stopRuntime: async (target) => {
 			stoppedTargets.push(target);
 		},
-		getTarget: () => null,
+		getTarget: (sessionId) => ({ sessionId, agentId: "agent-123", runtimeGeneration: 1 }),
 		getRuntimeState: async (target) => ({
 			ok: true,
 			value: { target, value: { ...runtimeState } },
@@ -1201,3 +1201,70 @@ test("automation entry survives consecutive triggers, restart, same-name peers a
 	assert.notEqual(differentProject.id, first);
 	assert.equal(b.records().length, 3);
 });
+
+for (const result of ["early", "wrong-generation", "wrong-agent", "reject", "unknown", "budget", "cancel", "switch-on-save", "detach-on-save", "error"]) {
+	test("automation waits for dispatch ownership: " + result, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pideck-early-"));
+		const store = new AutomationStore(join(dir, "automation.json"));
+		await store.load();
+		const deps = createMockDeps(store);
+		const runner = new AutomationRunCoordinator(deps);
+		const entered = Promise.withResolvers(),
+			ack = Promise.withResolvers();
+		const startup = t.mock.method(runner, "executeRun");
+		const saved = [];
+		let current;
+		deps.catalog.saveAutomationTurn = async (sid, id, messages) => {
+			saved.push([sid, id, messages[0].text]);
+			if (result === "detach-on-save") current = undefined;
+			if (result === "switch-on-save") current = { ...current, runtimeGeneration: 2 };
+		};
+		deps.sessionRuntimeCoordinator.getTarget = () => current;
+		deps.sessionRuntimeCoordinator.send = async ({ sessionId }) => {
+			current = { sessionId, agentId: "agent-123", runtimeGeneration: 1 };
+			entered.resolve(sessionId);
+			return ack.promise;
+		};
+		try {
+			const task = await store.createTask({ projectId: "p1", name: "early", prompt: "run", schedule: { type: "manual" }, budget: { maxTokens: 10 } });
+			const run = await runner.runNow(task.id);
+			const sid = await entered.promise;
+			const emit = (event) => runner.observeRuntimeEvent(event);
+			const other = result === "wrong-agent" ? { agentId: "other" } : { runtimeGeneration: 2 };
+			for (const status of ["running", "idle"]) emit({ ...tabStateEvent(sid, status), ...other });
+			emit({ ...runtimeStateEvent(sid, { inputTokens: 99, outputTokens: 1 }), ...other });
+			if (!result.startsWith("wrong")) {
+				emit(tabStateEvent(sid, "running"));
+				if (result === "budget") emit(runtimeStateEvent(sid, { inputTokens: 9, outputTokens: 1 }));
+				if (result === "error") emit(tabStateEvent(sid, "error", { error: "early failure" }));
+				emit(tabStateEvent(sid, "idle"));
+			}
+			await store.flush();
+			assert.equal(store.getRun(run.id).status, "starting");
+			assert.equal(deps.abortedTargets.length, 0);
+			if (result === "cancel") await runner.abortRun(run.id);
+			const refused = result === "reject" || result === "unknown";
+			ack.resolve(refused ? { accepted: false, delivery: result === "reject" ? "rejected" : "unknown", error: "no ack" } : { accepted: true, ...current });
+			await startup.mock.calls[0].result;
+			if (result.startsWith("wrong")) {
+				assert.equal(store.getRun(run.id).status, "running");
+				emit(tabStateEvent(sid, "idle"));
+				assert.equal(store.getRun(run.id).status, "running");
+				emit(tabStateEvent(sid, "running"));
+				emit(tabStateEvent(sid, "idle"));
+			}
+			const expected = refused || result === "error" ? "failed" : result === "budget" ? "budget-exhausted" : result === "cancel" ? "aborted" : "succeeded";
+			assert.ok(await waitFor(() => store.getRun(run.id).status === expected), store.getRun(run.id).status);
+			await store.flush();
+			assert.equal(deps.abortedTargets.length, Number(["budget", "cancel"].includes(result)));
+			assert.equal(deps.stoppedTargets.length, Number(!refused && result !== "switch-on-save" && result !== "detach-on-save"));
+			if (refused || result === "cancel") assert.deepEqual(saved, []);
+			else assert.deepEqual(saved, [[sid, run.id, "done"]]);
+		} finally {
+			ack.resolve({ accepted: false });
+			runner.dispose();
+			await store.flush();
+			await removeFixtureDir(dir);
+		}
+	});
+}

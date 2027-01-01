@@ -1,3 +1,4 @@
+import { bindingKey, RunObservation } from "./runObservation";
 import type { AutomationRun, AutomationRunStatus, AutomationTask, SessionRuntimeEvent, SessionRuntimeTarget } from "../../shared/types";
 import { isAutomationRunTerminal } from "../../shared/types";
 import { isLocalProject } from "../../shared/projectLocation";
@@ -24,20 +25,15 @@ type ActiveRunTracker = {
 	sessionId?: string;
 	target?: SessionRuntimeTarget;
 	timeoutHandle?: NodeJS.Timeout;
-	stepCount: number;
+	observation: RunObservation;
+	pending?: Map<string, RunObservation>;
 	/** 上次落库的步数，用于避免节流周期内重复写入相同值制造无效 revision */
 	persistedStepCount: number;
-	wasExecutingTool: boolean;
+
 	lastMetricUpdate: number;
 	completed: boolean;
 	/** 已有终态接管收尾，等待指标或中止运行时期间不再接受其他终态。 */
 	settling?: boolean;
-	/**
-	 * 回合确实开始过的证据（agent_start 边沿 isTurnActive=true 或工具调用边沿）。
-	 * agents:state idle 只有在此标志置位后才允许判定为成功完成，
-	 * 避免把 dispatch 前残留的空闲快照误判成「回合已结束」。
-	 */
-	turnStarted: boolean;
 };
 
 type RunnableTaskCheck =
@@ -194,11 +190,19 @@ export class AutomationRunCoordinator {
 		if (this.activeTrackers.size === 0) return;
 
 		for (const [runId, tracker] of this.activeTrackers.entries()) {
-			const trackedSessionId = tracker.target?.sessionId ?? tracker.sessionId;
-			if (trackedSessionId && trackedSessionId === event.sessionId) {
-				if (tracker.target && (event.agentId !== tracker.target.agentId || event.runtimeGeneration !== tracker.target.runtimeGeneration)) continue;
-				this.handleTrackerEvent(runId, tracker, event);
-				break;
+			if (tracker.sessionId !== event.sessionId || tracker.completed || tracker.settling) continue;
+			if (tracker.pending) {
+				if (typeof event.sourceChannel !== "string" || !event.sourceChannel.includes("state")) continue;
+				const key = bindingKey(event);
+				let observation = tracker.pending.get(key);
+				if (!observation) {
+					observation = new RunObservation();
+					tracker.pending.set(key, observation);
+				}
+				observation.observe(event, tracker);
+			} else if (tracker.target && event.agentId === tracker.target.agentId && event.runtimeGeneration === tracker.target.runtimeGeneration) {
+				tracker.observation.observe(event, tracker);
+				this.applyObservation(runId, tracker);
 			}
 		}
 	}
@@ -284,12 +288,11 @@ export class AutomationRunCoordinator {
 			timeoutMs: initialTask.budget.timeoutMs,
 			maxTokens: initialTask.budget.maxTokens,
 			maxCostUsd: initialTask.budget.maxCostUsd,
-			stepCount: 0,
+			observation: new RunObservation(),
 			persistedStepCount: 0,
-			wasExecutingTool: false,
+
 			lastMetricUpdate: now,
 			completed: false,
-			turnStarted: false,
 		};
 		if (this.disposed) return;
 		this.activeTrackers.set(runId, tracker);
@@ -389,6 +392,7 @@ export class AutomationRunCoordinator {
 		const quietHint = task.quietWhenClean === true;
 		const dshMessage = buildAutomationDshMessage(task.prompt, agentPersona, quietHint);
 		try {
+			const pending = (tracker.pending = new Map<string, RunObservation>());
 			const result = await this.sessionRuntimeCoordinator.send({
 				sessionId,
 				requestId,
@@ -421,118 +425,38 @@ export class AutomationRunCoordinator {
 			tracker.target = target;
 			this.notifySessionCatalogChanged?.(project.id);
 			await this.store.updateRun(runId, { status: "running", agentId: target.agentId, runtimeGeneration: target.runtimeGeneration, updatedAt: Date.now() }, { type: "prompt-accepted", at: Date.now() });
+			// Include events arriving while prompt acceptance is being persisted.
+			tracker.observation = pending.get(bindingKey(target)) ?? new RunObservation();
+			tracker.pending = undefined;
+			this.applyObservation(runId, tracker);
 		} catch (err) {
 			if (!tracker.completed && !tracker.settling) await this.finalizeRun(runId, "failed", err instanceof Error ? err.message : String(err), { at: Date.now() });
 		}
 	}
 
-	/**
-	 * Run 事件状态机（终态判定契约）。
-	 *
-	 * 为什么不能用 isTurnActive 缺失/false 判定完成：agents:runtime-state 事件大多是
-	 * 「局部补丁」——emitStreamingStatePatch（消息 flush 时 50ms 节流）与工具边沿事件
-	 * 只带 isStreaming/isExecutingTool，不带 isTurnActive；若把缺失字段当作 false，
-	 * run 会在首个流式补丁/首个工具结束时被误判为「回合已结束」→ 立即 finalize(succeeded)
-	 * 并 stopRuntime 杀掉 pi 进程，会话文件来不及落盘（表现为历史会话打开空白、0 token）。
-	 *
-	 * 因此终态只信 agents:state（AgentTab 快照，emitState 在 agent_settled/error/退出时发出）：
-	 *   idle    → 回合真正完成（settled 是 pi 的最终稳定点，无重试/压缩排队）→ succeeded
-	 *   error   → 回合出错（agent_end 带 error 时 tab.status 置 error）→ failed
-	 *   closed  → pi 进程在回合结束前退出 → failed（防止 run 挂到 timeoutMs）
-	 *   running → 回合开始证据（turnStarted）。DSH 控制态只有 idle/running 两值
-	 *             （dshRuntimeControl：turn/start → running），applyControl 在状态变化时
-	 *             必发 agents:state 快照；pi 只在 agent_settled/error/退出时发快照，
-	 *             收到 running 快照同样说明回合已开始。DSH 纯对话回合没有工具边沿、
-	 *             runtime-state 也没有 isTurnActive，只能靠 running 快照确认「回合开始过」
-	 *             ——否则 dispatch 后残留的 idle 快照会把 run 误判成完成。
-	 * runtime-state 只用于 turnStarted 记账、工具步数指标与预算校验。
-	 */
-	private handleTrackerEvent(runId: string, tracker: ActiveRunTracker, event: SessionRuntimeEvent): void {
-		if (tracker.completed || tracker.settling) return;
+	private applyObservation(runId: string, tracker: ActiveRunTracker) {
+		if (tracker.completed || tracker.settling || this.disposed) return;
+		const { decision, stepCount, inputTokens, outputTokens, costUsd } = tracker.observation;
+		if (decision) {
+			if (decision.kind === "budget") this.detach("handleBudgetExhausted:" + decision.reason, this.interruptRun(runId, "budget-exhausted", decision.error, decision.reason));
+			else void this.completeRun(runId, decision.kind, decision.kind === "failed" ? decision.error : undefined);
+			return;
+		}
 		const now = Date.now();
-		const channel = typeof event.sourceChannel === "string" ? event.sourceChannel : "";
-		const payload = isRecord(event.payload) ? event.payload : undefined;
-		if (!channel || !payload) return;
-
-		// agents:state（AgentTab 快照）：emitState 发的是全量 tab 列表，
-		// 桥接层已拆成单 tab 事件转发到这里；这是终态判定的唯一依据。
-		if (channel.includes("state") && !channel.includes("runtime-state")) {
-			const status = payload.status;
-			if (status === "error") {
-				const errorMsg = typeof payload.error === "string" ? payload.error : "Runtime error";
-				void this.completeRun(runId, "failed", errorMsg);
-				return;
-			}
-			if (status === "closed") {
-				void this.completeRun(runId, "failed", "Runtime process exited before the run finished");
-				return;
-			}
-			if (status === "running") {
-				// DSH 回合开始证据：applyControl 在 idle→running 状态变化时必发快照
-				// （turn/start 触发）；pi 侧若发出 running 快照同样说明回合已开始（无害）。
-				// 不能放在 idle 分支兜底——DSH 没有其他 turnStarted 来源。
-				tracker.turnStarted = true;
-				return;
-			}
-			if (status === "idle" && tracker.turnStarted) {
-				// 必须确认回合真的开始过：否则 dispatch 前残留的空闲快照会被误判成完成。
-				// willRetry/自动压缩期间 status 保持 running，不会走到这里。
-				void this.completeRun(runId, "succeeded");
-				return;
-			}
-			return;
-		}
-
-		// agents:runtime-state：局部补丁与完整快照混合，只做记账，不做终态判定。
-		if (!channel.includes("runtime-state")) return;
-		const state = isRecord(payload.state) ? payload.state : undefined;
-		if (!state) return;
-		const isExecutingTool = state.isExecutingTool === true;
-
-		// 工具步数在 false → true 边沿 +1；工具调用只发生在回合内，
-		// 因此它同时是「回合确实开始」的证据（agent_start 边沿丢失时的兜底）。
-		if (!tracker.wasExecutingTool && isExecutingTool) {
-			tracker.stepCount += 1;
-			tracker.turnStarted = true;
-		}
-		tracker.wasExecutingTool = isExecutingTool;
-
-		// isTurnActive 只有显式 boolean 才可信（见方法注释）；true 记回合开始，
-		// false 仅作状态记录——绝不作为完成信号。
-		if (typeof state.isTurnActive === "boolean" && state.isTurnActive) {
-			tracker.turnStarted = true;
-		}
-
-		// 指标只在补丁带值时采集：流式补丁不含 token/cost 字段，
-		// 若按 0 兜底会把完整快照写入的真实值反复清零（历史 bug：run 记录恒为 0 token）。
-		const inputTokens = typeof state.inputTokens === "number" ? state.inputTokens : undefined;
-		const outputTokens = typeof state.outputTokens === "number" ? state.outputTokens : undefined;
-		const costUsd = typeof state.cost === "number" ? state.cost : undefined;
-
-		// 预算校验：仅在有真实值时评估，避免 0 值误触发。
-		const totalTokens = (inputTokens ?? 0) + (outputTokens ?? 0);
-		if (tracker.maxTokens && inputTokens !== undefined && outputTokens !== undefined && totalTokens >= tracker.maxTokens) {
-			this.detach("handleBudgetExhausted:tokens", this.interruptRun(runId, "budget-exhausted", `Exceeded token budget (${totalTokens} >= ${tracker.maxTokens})`, "tokens"));
-			return;
-		}
-		if (tracker.maxCostUsd && costUsd !== undefined && costUsd >= tracker.maxCostUsd) {
-			this.detach("handleBudgetExhausted:cost", this.interruptRun(runId, "budget-exhausted", `Exceeded cost budget ($${costUsd} >= $${tracker.maxCostUsd})`, "cost"));
-			return;
-		}
-
 		// 节流落库：只写补丁实际携带的字段 + 步数变化，避免空补丁每秒制造无效 revision 刷屏渲染层。
-		const stepChanged = tracker.stepCount !== tracker.persistedStepCount;
+		const stepChanged = stepCount !== tracker.persistedStepCount;
 		const hasMetrics = inputTokens !== undefined || outputTokens !== undefined || costUsd !== undefined;
 		if (now - tracker.lastMetricUpdate >= RUNTIME_METRIC_THROTTLE_MS && (hasMetrics || stepChanged)) {
 			tracker.lastMetricUpdate = now;
-			tracker.persistedStepCount = tracker.stepCount;
+			tracker.persistedStepCount = stepCount;
+			tracker.observation.inputTokens = tracker.observation.outputTokens = tracker.observation.costUsd = undefined;
 			this.detach(
 				"persist-run-metrics",
 				this.store.updateRun(runId, {
 					...(inputTokens !== undefined ? { inputTokens } : {}),
 					...(outputTokens !== undefined ? { outputTokens } : {}),
 					...(costUsd !== undefined ? { costUsd } : {}),
-					stepCount: tracker.stepCount,
+					stepCount,
 					updatedAt: now,
 				}),
 			);
@@ -571,7 +495,7 @@ export class AutomationRunCoordinator {
 				inputTokens,
 				outputTokens,
 				costUsd,
-				stepCount: tracker.stepCount,
+				stepCount: tracker.observation.stepCount,
 			});
 		} catch {
 			// 收尾链路异常不允许抛成 unhandled rejection；
@@ -656,7 +580,8 @@ export class AutomationRunCoordinator {
 				}
 				if (saved) {
 					try {
-						await this.sessionRuntimeCoordinator.stopRuntime(target);
+						const current = this.sessionRuntimeCoordinator.getTarget(target.sessionId);
+						if (current && bindingKey(current) === bindingKey(target)) await this.sessionRuntimeCoordinator.stopRuntime(target);
 					} catch (cause) {
 						void this.logger?.warn("automation", "Failed to release automation runtime", { runId, error: String(cause) });
 					}
@@ -717,10 +642,6 @@ export class AutomationRunCoordinator {
 			this.detach("drainQueue", this.drainQueue());
 		}
 	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function statusToEventType(status: AutomationRunStatus): import("../../shared/types").AutomationRunEventType {

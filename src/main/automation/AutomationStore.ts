@@ -271,24 +271,24 @@ export class AutomationStore {
 	async markRunsRead(runIds: string[] | "all", read: boolean, projectId?: string, now = Date.now()): Promise<number> {
 		const idSet = runIds === "all" ? null : new Set(runIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()));
 		if (idSet && idSet.size === 0) return 0;
+		this.assertLoaded();
 		let updated = 0;
-		await this.mutate((state) => {
-			updated = 0;
-			for (const run of state.runs) {
-				if (!isAutomationRunTerminal(run.status)) continue;
-				if (projectId && run.projectId !== projectId) continue;
-				if (idSet && !idSet.has(run.id)) continue;
-				if (read) {
-					if (run.readAt === undefined) {
-						run.readAt = now;
-						updated += 1;
-					}
-				} else if (run.readAt !== undefined) {
-					delete run.readAt;
-					updated += 1;
-				}
-			}
-			return updated > 0;
+		// Read markers are user edits, not runtime observations. Publish only after
+		// the entire batch is durable, including when another write is already queued.
+		await this.enqueueWrite(async () => {
+			const runs = this.state.runs.map((run) => {
+				if (!isAutomationRunTerminal(run.status) || (projectId && run.projectId !== projectId) || (idSet && !idSet.has(run.id)) || read === (run.readAt !== undefined)) return run;
+				const next = { ...run };
+				if (read) next.readAt = now;
+				else delete next.readAt;
+				updated++;
+				return next;
+			});
+			if (!updated) return;
+			const next = { ...this.state, runs, revision: this.state.revision + 1 };
+			await writeAutomationFile(this.filePath, next);
+			this.state = next;
+			this.emitChanged();
 		});
 		return updated;
 	}

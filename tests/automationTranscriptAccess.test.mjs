@@ -240,3 +240,52 @@ test("parallel readers share one cold segment and release a failed read", async 
 	await read();
 	assert.equal(reads, 2);
 });
+
+for (const bulk of [false, true]) {
+	test("failed read marker edits stay private across checkpoints and restart: " + bulk, async (t) => {
+		const real = loadTsCommonJs("src/main/persistence/durableJsonStore.ts");
+		const entered = Promise.withResolvers(),
+			release = Promise.withResolvers();
+		let fail = false;
+		const { AutomationStore: FaultStore } = loadTsCommonJs("src/main/automation/AutomationStore.ts", {
+			stubs: {
+				"../persistence/durableJsonStore": {
+					...real,
+					writeDurableJsonFile: async (...args) => {
+						if (fail) {
+							fail = false;
+							entered.resolve();
+							await release.promise;
+							throw Error("marker failure");
+						}
+						return real.writeDurableJsonFile(...args);
+					},
+				},
+			},
+		});
+		const f = await fixture(t, FaultStore);
+		const rows = [];
+		for (let i = 0; i < (bulk ? 21 : 1); i++) rows.push(await f.add([message(String(i))]));
+		if (bulk) assert.equal(await f.store.markRunsRead("all", true, "p", 1234), 21);
+		const active = await f.add();
+		const original = bulk ? 1234 : undefined;
+		const revision = f.store.getSnapshot().revision;
+		fail = true;
+		const change = assert.rejects(f.store.markRunsRead(bulk ? "all" : [rows[0].id], !bulk, "p", 76543), /marker failure/);
+		await entered.promise;
+		const checkpoint = f.store.saveSchedulerCheckpoint(123);
+		try {
+			for (const { id } of rows) assert.equal(f.store.getRun(id).readAt, original);
+		} finally {
+			release.resolve();
+		}
+		await Promise.all([change, checkpoint]);
+		assert.equal(f.store.getSnapshot().revision, revision);
+		const again = new AutomationStore(f.file);
+		await again.load();
+		for (const { id } of rows) assert.equal(again.getRun(id).readAt, original);
+		assert.equal(again.getRun(active.id).readAt, undefined);
+		assert.equal(await f.store.markRunsRead("all", !bulk, "p", 76543), rows.length);
+		assert.equal(f.store.getRun(active.id).readAt, undefined);
+	});
+}
