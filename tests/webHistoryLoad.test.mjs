@@ -485,3 +485,32 @@ test("a known turn or stored identity still resolves a reused tool ID", () => {
 		assert.equal(merged.length, 5);
 	}
 });
+
+test("a lone reused tool ID cannot replace a conflicting output after boundary eviction", () => {
+	const { live, second } = reusedCallFixture();
+	for (const boundary of [undefined, { key: "e:gone" }]) {
+		for (const rows of [[second], [second, assistant("other", "answer")]]) {
+			assert.deepEqual([...withExternalReply(rows, live, boundary)], [...rows, live]);
+			assert.equal(historyContainsReply(rows, live, boundary), false);
+		}
+	}
+});
+test("known stored tool output survives a late frame with the same display ID", () => {
+	const { live, second } = reusedCallFixture();
+	for (const frame of [live, { ...live, id: second.id, metadata: second.metadata }]) {
+		const merged = withExternalReply([user("a", "question"), second], frame, "a");
+		assert.equal(merged.length, 2);
+		assert.equal(merged[1].parts[0].output, "second");
+		assert.equal(visibleReply(merged.slice(1)), "answer");
+	}
+});
+test("stored identity beats a colliding transport alias on another tool row", () => {
+	const { live, first, second } = reusedCallFixture();
+	const rows = [first, user("next", "Q"), second];
+	const reply = { ...live, id: first.id, metadata: second.metadata };
+	const merged = withExternalReply(rows, reply);
+	assert.equal(merged[0], first);
+	assert.equal(merged[2].parts[0].output, "second");
+	assert.equal(visibleReply(merged.slice(2)), "answer");
+	assert.deepEqual([...withExternalReply(rows, { ...reply, metadata: { entryId: "third" } })].slice(0, 3), rows);
+});

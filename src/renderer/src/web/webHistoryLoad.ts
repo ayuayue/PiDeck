@@ -68,6 +68,16 @@ function toolResult(part: ReplyPart) {
 	return "state" in part && (part.state === "output-available" || part.state === "output-error") ? part.state : undefined;
 }
 
+// A call ID alone cannot resolve conflicting terminal results across turns.
+// Structured stream payloads and disk previews may use different representations.
+function conflictingResult(disk: ReplyPart, live: ReplyPart) {
+	const state = toolResult(disk);
+	if (!state || !toolResult(live)) return false;
+	if (state !== toolResult(live)) return true;
+	if (!("output" in disk) || !("output" in live)) return false;
+	return typeof disk.output === "string" && typeof live.output === "string" && disk.output !== live.output;
+}
+
 function replyTime(row: UIMessage) {
 	const value = (row.metadata as { timestamp?: unknown } | undefined)?.timestamp;
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
@@ -195,6 +205,14 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 			answered = true;
 			if (tools.size && row.parts.some((part) => tools.has(toolKey(part) ?? ""))) {
 				if (pastToolTurn || ambiguousBoundary) return;
+				if (
+					!anchored &&
+					row.parts.some((part) => {
+						const next = tools.get(toolKey(part) ?? "");
+						return next && conflictingResult(part, next);
+					})
+				)
+					return;
 				if (index < 0) index = i;
 				if (anchored) break;
 				continue;
@@ -241,7 +259,8 @@ export function withExternalReply(messages: UIMessage[], live: UIMessage | null,
 	const retained = [...other].filter(([id]) => !(match.longer ? match.diskTools : match.tools).has(id)).map(([, part]) => part);
 	const parts = base.parts.map((part) => {
 		const stored = other.get(toolKey(part) ?? "");
-		return stored && toolResult(stored) && !toolResult(part) ? stored : part;
+		// Like multi-row projection, upgrade pending tools but keep completed disk results.
+		return stored && toolResult(stored) && (!match.longer || !toolResult(part)) ? stored : part;
 	});
 	const merged = retained.length || parts.some((part, i) => part !== base.parts[i]) ? { ...base, parts: [...retained, ...parts] } : base;
 	// Keep the stored address while the text is still streaming. Search,
