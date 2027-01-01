@@ -525,11 +525,18 @@ function imageRef(alt: string, destination: string): MarkdownImageRef | null {
   return src ? { alt, src, title: title?.[2] || undefined } : null;
 }
 
+interface LinePrefix {
+  source: string;
+  linked: string;
+}
+
 /** 提取模式只收集图片，不改写文本；两种模式共享 Markdown 保护范围。 */
-function scanLine(line: string, images?: MarkdownImageRef[]): string {
+function scanLine(line: string, images?: MarkdownImageRef[], prefix?: LinePrefix): string {
   if (/^\s{0,3}\[[^\]]+\]:/.test(line)) return line;
-  let out = "";
-  let i = 0;
+  const reuse = prefix && line.startsWith(prefix.source) ? prefix : undefined;
+  let out = reuse?.linked ?? "";
+  let i = reuse?.source.length ?? 0;
+
   const n = line.length;
 
   const flushPlain = (start: number, end: number) => {
@@ -538,7 +545,7 @@ function scanLine(line: string, images?: MarkdownImageRef[]): string {
     }
   };
 
-  let plainStart = 0;
+  let plainStart = i;
 
   while (i < n) {
     const ch = line[i];
@@ -571,6 +578,8 @@ function scanLine(line: string, images?: MarkdownImageRef[]): string {
         const end = closingDelimiter(line, open, line[open] === "(" ? ")" : "]");
         if (end > open) {
           flushPlain(plainStart, i);
+          // 标题或尖括号后补闭合符时，原来的右括号可能仍在目的地内。
+          if (prefix && /[<"']/.test(line.slice(open, end))) prefix = undefined;
           if (!images) out += line.slice(i, end + 1);
           else if (ch === "!" && line[open] === "(") {
             const ref = imageRef(line.slice(startBracket + 1, closeBracket), line.slice(open + 1, end));
@@ -604,17 +613,31 @@ function scanLine(line: string, images?: MarkdownImageRef[]): string {
       }
     }
 
+    // 未匹配的起始符可能在后续增量中闭合，不能越过它缓存。
+    if (prefix && (ch === "`" || ch === "[" || ch === "<")) prefix = undefined;
     i++;
   }
 
+  if (prefix) {
+    // 空格可能属于目录路径，中文标点可能属于协议内容或全角括号内的文件名。
+    const tail = line.slice(plainStart);
+    const space = /[\\/]/.test(tail) ? -1 : tail.lastIndexOf(" ");
+    const stop = /[:（]/.test(tail) ? -1 : Math.max(tail.lastIndexOf("。"), tail.lastIndexOf("，"));
+    const end = plainStart + Math.max(space, stop) + 1;
+    if (end > (reuse?.source.length ?? 0)) {
+      flushPlain(plainStart, end);
+      prefix.source = line.slice(0, end);
+      prefix.linked = out;
+      plainStart = end;
+    }
+  }
   flushPlain(plainStart, n);
   return images ? line : out;
 }
 
-interface LinkPrefix {
-  source: string;
-  linked: string;
+interface LinkPrefix extends LinePrefix {
   fence: string;
+  line: LinePrefix;
 }
 
 /** 仅处理围栏之外的正文，结束围栏必须同类且不短于开始围栏。 */
@@ -632,6 +655,7 @@ function scanMarkdown(markdown: string, images?: MarkdownImageRef[], prefix?: Li
       prefix.source = markdown.slice(0, markdown.length - line.length);
       prefix.linked = linked + (idx > 0 ? lines.slice(0, idx).join("\n") + "\n" : "");
       prefix.fence = fence;
+      prefix.line = { source: "", linked: "" };
     }
     const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})/);
     if (fenceMatch) {
@@ -640,7 +664,10 @@ function scanMarkdown(markdown: string, images?: MarkdownImageRef[], prefix?: Li
       else if (marker.startsWith(fence) && /^\s*$/.test(line.slice(fenceMatch[0].length))) fence = "";
       continue;
     }
-    if (!fence) lines[idx] = scanLine(line, images);
+    if (!fence) {
+      const partial = idx === 0 || idx === lines.length - 1 ? prefix?.line : undefined;
+      lines[idx] = scanLine(line, images, partial);
+    }
   }
 
   return images ? markdown : linked + lines.join("\n");
@@ -650,7 +677,7 @@ function scanMarkdown(markdown: string, images?: MarkdownImageRef[], prefix?: Li
 export function createStreamingFileLinker() {
   let prefix: LinkPrefix | undefined;
   return (markdown: string, live: boolean) => {
-    if (live) prefix ??= { source: "", linked: "", fence: "" };
+    if (live) prefix ??= { source: "", linked: "", fence: "", line: { source: "", linked: "" } };
     const result = scanMarkdown(markdown, undefined, prefix);
     if (!live) prefix = undefined;
     return result;

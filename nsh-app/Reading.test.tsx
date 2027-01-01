@@ -8,6 +8,7 @@ import {
   buildTurnFileDiffLines,
   collectTurnFileChanges,
   computeRulerTickVisual,
+  rulerTickTransform,
   computeSendPinSpacer,
   createMessageSearch,
   createTurnProjection,
@@ -666,6 +667,8 @@ test("右侧刻度在悬停移动与静息态下按距离平滑变长变短", ()
   expect(idleActive.scaleX).toBe(RULER_TICK_ACTIVE_SCALE);
   expect(idleNear.scaleX).toBeGreaterThan(idleFar.scaleX);
   expect(idleFar.scaleX).toBe(RULER_TICK_BASE_SCALE);
+  expect(rulerTickTransform(idleFar)).toBe(undefined);
+  expect(rulerTickTransform(idleActive)).toBe(`scaleX(${idleActive.scaleX / RULER_TICK_BASE_SCALE}) scaleY(${idleActive.scaleY})`);
 
   const center = computeRulerTickVisual(8, 17, 8);
   const neighbor1 = computeRulerTickVisual(9, 17, 8);

@@ -567,6 +567,12 @@ export interface RulerTickVisual {
   tone: 0 | 1 | 2;
 }
 
+// 静息态按实际宽度排版，只有活动/悬停刻度需要变换。
+export function rulerTickTransform({ scaleX, scaleY }: RulerTickVisual): string | undefined {
+  if (scaleX === RULER_TICK_BASE_SCALE && scaleY === 1) return undefined;
+  return `scaleX(${scaleX / RULER_TICK_BASE_SCALE}) scaleY(${scaleY})`;
+}
+
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 function rulerWave(distance: number, sigma: number): number {

@@ -73,7 +73,9 @@ import {
   findMessageEntry,
   fitOneRow,
   mergeTurnAnchors,
+  RULER_TICK_BASE_SCALE,
   RULER_TICK_MAX_WIDTH,
+  rulerTickTransform,
   RULER_TICK_SLOT,
   sameTurnAnchors,
   SEND_PIN_OVERFLOW_EPSILON,
@@ -2950,13 +2952,13 @@ function TurnRuler(props: {
                     >
                       <View
                         style={{
-                          width: RULER_TICK_MAX_WIDTH,
+                          width: RULER_TICK_MAX_WIDTH * RULER_TICK_BASE_SCALE,
                           height: 2.5,
                           borderRadius: 999,
                           backgroundColor: tickColor(),
                           opacity: visual().opacity,
                           transformOrigin: "100% 50%",
-                          transform: `scaleX(${visual().scaleX}) scaleY(${visual().scaleY})`,
+                          transform: rulerTickTransform(visual()),
                           transitionProperty: "transform, opacity, background-color",
                           transitionDuration: 180,
                           transitionTimingFunction: "spring(420, 32)",

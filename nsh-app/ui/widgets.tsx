@@ -1,4 +1,4 @@
-import { cleanup, createMotion, reduceMotion, Text, View, type Placement } from "nsh";
+import { Animated, createAnimatedValue, Easing, effect, reduceMotion, Text, View, type Placement } from "nsh";
 import { tr } from "./i18n";
 import { Tooltip } from "nsh/base";
 import { Icon } from "./icon";
@@ -274,11 +274,19 @@ export function Kbd(props: { p: Palette; children?: any }) {
 }
 
 export function Spinner(props: { p: Palette; color?: string; size?: number; pendingSend?: boolean }) {
-  // 减少动态效果时仅保留发送等待的小幅进度反馈，放慢转速，其他动效仍跟随系统。
-  const spin = createMotion({ enter: "spin", frameRate: 30, ignoreReduceMotion: props.pendingSend, duration: reduceMotion() ? 2000 : 1000 });
-  cleanup(() => spin.stop());
+  // 只绑定旋转，避免每次收起加载提示都要释放整组位移、缩放和透明度动画。
+  const angle = createAnimatedValue(0);
+  effect(() => {
+    const reduced = reduceMotion();
+    if (reduced && !props.pendingSend) return;
+    const spin = Animated.loop(Animated.timing(angle, {
+      toValue: 360, duration: reduced ? 2000 : 1000, easing: Easing.linear, frameRate: 30,
+    }), { iterations: -1 });
+    void spin.start();
+    return () => spin.reset();
+  });
   return (
-    <View style={{ alignItems: "center", justifyContent: "center", ...spin.style }}>
+    <View style={{ alignItems: "center", justifyContent: "center", transform: [{ rotate: angle }] }}>
       <Icon icon={ICON_LOADER} size={props.size ?? 14} style={{ color: props.color ?? props.p.graphite }} />
     </View>
   );
