@@ -1052,6 +1052,18 @@ export function TrayPopover(props: {
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: TRAY_SPACING.atom }}>
+          <Text
+            testID="tray-version"
+            style={{
+              fontFamily: FONT_SANS,
+              fontSize: TYPE.micro,
+              lineHeight: 16,
+              color: p().mist,
+              fontVariant: TABULAR_NUMS,
+            }}
+          >
+            v{wb.updater.status()?.currentVersion ?? wb.info()?.version ?? "—"}
+          </Text>
           <FooterAction
             p={p()}
             testID="tray-action-settings"

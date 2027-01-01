@@ -161,9 +161,14 @@ export function computeTrayPopoverOrigin(
   };
 }
 
+export function trayVersion(wb: Workbench): string {
+  return wb.updater.status()?.currentVersion ?? wb.info()?.version ?? "—";
+}
+
 /** 构造系统托盘右键原生菜单（供托盘直接展示与测试校验）。 */
 export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | null | undefined | false)[] {
   const visible = actions.isWindowVisible();
+  const version = trayVersion(wb);
   const runningCount = wb.runningSessionCount();
   const idleCount = wb.runtimes().filter((rt) => !rt.streaming).length;
   const recentSessions = selectTraySessions(wb, 5);
@@ -212,6 +217,8 @@ export function buildTrayMenu(wb: Workbench, actions: TrayActions): (MenuItem | 
   ];
 
   return [
+    { label: tr("版本 %{version}", { version: `v${version}` }), disabled: true },
+    { type: "separator" },
     {
       label: visible ? tr("隐藏 PiDeck 窗口") : tr("显示 PiDeck 主窗口"),
       onSelect: () => {

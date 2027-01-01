@@ -140,6 +140,14 @@ test("托盘浮窗定位贴靠图标边缘、适配多屏并严守可见安全�
 
 test("托盘会话与项目排序、状态摘要及右键原生菜单契约正确", () => {
   const wb = createWorkbench();
+  wb.info.set({
+    name: "PiDeck",
+    mode: "test",
+    version: "1.2.3",
+    dataDir: "/data",
+    projectsFile: "/projects.json",
+    catalogFile: "/catalog.json",
+  });
   const projects: Project[] = [
     { id: "chat", name: "聊天", kind: "chat", path: "/chat", environment: "native", pinned: false, sortOrder: 0, lastOpenedAt: 9999, exists: true, sessionCount: 1, activeSessionCount: 0 },
     { id: "p1", name: "Alpha", kind: "git", path: "/a", environment: "native", pinned: false, sortOrder: 1, lastOpenedAt: 200, exists: true, sessionCount: 2, activeSessionCount: 1 },
@@ -189,6 +197,8 @@ test("托盘会话与项目排序、状态摘要及右键原生菜单契约正�
     quitApp: () => calls.push("quit"),
   };
   const menu = buildTrayMenu(wb, actions).filter((item): item is NonNullable<Exclude<typeof item, false>> => Boolean(item));
+  expect(menu[0] && "label" in menu[0] ? menu[0].label : "").toBe("版本 v1.2.3");
+  expect(menu[0] && "disabled" in menu[0] ? menu[0].disabled : false).toBe(true);
   const toggleItem = menu.find((item) => "label" in item && item.label === "隐藏 PiDeck 窗口");
   expect(toggleItem && "onSelect" in toggleItem).toBe(true);
   if (toggleItem && "onSelect" in toggleItem) toggleItem.onSelect?.();
@@ -296,6 +306,7 @@ test("托盘交互闭环：左键弹浮窗、快捷操作、关闭隐藏到托�
   await app.press("label:模拟左键点击托盘");
   const popWin = app.window(TRAY_POPOVER_WINDOW_ID);
   await app.waitUntil(() => !!popWin.state()?.visible, { timeout: 2500 });
+  expect(app.shows("text:v0.1.0")).toBe(true);
   await app.press("id:tray-action-release-idle");
   await app.waitFor("text:release-idle");
 
