@@ -3,20 +3,68 @@ import http.client
 import json
 import os
 import re
+import socket
 import sys
+import time
+from contextlib import contextmanager
 from urllib.parse import urlencode
 
 
-def watch(response):
-    # One JSON data line per snapshot. Ignore heartbeat comments and blank lines.
+@contextmanager
+def connect(port, path, headers, body=None):
+    # Direct loopback connection; no redirects, environment proxies or cookies.
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=25)
+    try:
+        conn.request('POST' if body else 'GET', '/api/v1/' + path, body, headers)
+        with conn.getresponse() as response:
+            if response.status != 200:
+                sys.exit(f'PiDeck HTTP {response.status}')
+            yield response
+    finally:
+        conn.close()
+
+
+def snapshots(response):
+    # PiDeck sends one JSON data line per snapshot. Commit only on a blank line.
+    data = None
     for line in response:
-        if not line.startswith(b'data:'):
-            continue
-        receipt = json.loads(line[5:])
-        print(json.dumps(receipt), flush=True)
-        if receipt['status'] in ('done', 'failed', 'cancelled', 'rejected'):
-            return
-    sys.exit('Stream ended early. Run status or watch again with the same IDs.')
+        if line.startswith(b'data:'):
+            data = line[5:]
+        elif line in (b'\n', b'\r\n') and data is not None:
+            yield json.loads(data)
+            data = None
+
+
+def watch(port, path, headers, ids):
+    last, retries = None, 0
+    while True:
+        start, received = time.monotonic(), False
+        try:
+            with connect(port, path, headers) as response:
+                if response.headers.get_content_type() != 'text/event-stream':
+                    sys.exit('Expected a PiDeck event stream.')
+                for receipt in snapshots(response):
+                    if not isinstance(receipt, dict) or any(receipt.get(k) != v for k, v in ids.items()):
+                        sys.exit('Unexpected delegation receipt.')
+                    status = receipt.get('status')
+                    terminal = status in ('done', 'failed', 'cancelled', 'rejected')
+                    if not terminal and status not in ('pending', 'running'):
+                        sys.exit('Unexpected delegation receipt.')
+                    received = True
+                    if status != last:
+                        print(json.dumps(receipt), flush=True)
+                    if terminal:
+                        return
+                    last = status
+        except (ConnectionResetError, ConnectionAbortedError, socket.timeout, http.client.IncompleteRead):
+            pass
+        # Healthy 210s connections don't spend the budget for consecutive short failures.
+        if received and time.monotonic() - start >= 60:
+            retries = 0
+        if retries == 3:
+            sys.exit('Watch interrupted. Run status or watch again with the same IDs.')
+        time.sleep(0.5 * 2 ** retries)
+        retries += 1
 
 
 def main(action='projects', project_id=None, request_id=None):
@@ -26,6 +74,7 @@ def main(action='projects', project_id=None, request_id=None):
     token = os.getenv('PIDECK_TOKEN', '')
     if not token or re.search(r'\s', token):
         sys.exit('Set PIDECK_TOKEN without the Bearer prefix.')
+    port = int(address[1])
     headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
     body = None
     if action == 'projects' and project_id is None:
@@ -33,10 +82,10 @@ def main(action='projects', project_id=None, request_id=None):
     elif action in ('delegate', 'status', 'watch', 'cancel') and project_id and request_id:
         args = {'projectId': project_id, 'requestId': request_id}
         path = 'delegations'
-        if action in ('status', 'watch'):
-            if action == 'watch':
-                path += '/events'
-                headers['Accept'] = 'text/event-stream'
+        if action == 'watch':
+            headers['Accept'] = 'text/event-stream'
+            return watch(port, path + '/events?' + urlencode(args), headers, args)
+        if action == 'status':
             path += '?' + urlencode(args)
         else:
             if action == 'cancel':
@@ -50,19 +99,8 @@ def main(action='projects', project_id=None, request_id=None):
     else:
         sys.exit('Usage: projects | (delegate|status|watch|cancel) PROJECT_ID REQUEST_ID')
 
-    # Direct loopback connection; no redirects, environment proxies or cookies.
-    conn = http.client.HTTPConnection('127.0.0.1', int(address[1]), timeout=25)
-    try:
-        conn.request('POST' if body else 'GET', '/api/v1/' + path, body, headers)
-        with conn.getresponse() as response:
-            if response.status != 200:
-                sys.exit(f'PiDeck HTTP {response.status}')
-            if action == 'watch':
-                watch(response)
-            else:
-                print(json.dumps(json.load(response)))
-    finally:
-        conn.close()
+    with connect(port, path, headers, body) as response:
+        print(json.dumps(json.load(response)))
 
 
 if __name__ == '__main__':

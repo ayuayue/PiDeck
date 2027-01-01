@@ -1,6 +1,6 @@
 // Node 20+, no packages. See README.md. Only `delegate` and `cancel` change state.
 import { request } from 'node:http';
-import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { text } from 'node:stream/consumers';
 
 const print = value => console.log(JSON.stringify(value));
@@ -22,7 +22,7 @@ function connect(path, body, extra = {}) {
       res.destroy();
       reject(new Diagnostic(`PiDeck HTTP ${res.statusCode}`));
     });
-    req.setTimeout(25000, () => req.destroy(new Diagnostic('PiDeck timed out.')));
+    req.setTimeout(25000, () => req.destroy(Object.assign(new Diagnostic('PiDeck timed out.'), { code: 'ETIMEDOUT' })));
     req.on('error', reject);
     req.end(body && JSON.stringify(body));
   });
@@ -62,16 +62,53 @@ async function check() {
   print({ ok: true, protocolVersion, projects: page.items, tools });
 }
 
-async function watch(query) {
-  const res = await connect(`/api/v1/delegations/events?${query}`);
-  // PiDeck sends one JSON data line per snapshot and comment-only heartbeats.
-  for await (const line of createInterface({ input: res, crlfDelay: Infinity })) {
-    if (!line.startsWith('data:')) continue;
-    const receipt = JSON.parse(line.slice(5));
-    print(receipt);
-    if (['done', 'failed', 'rejected', 'cancelled'].includes(receipt.status)) return;
+// Only a blank line commits a snapshot. Discard any partial event on disconnect.
+async function* snapshots(res) {
+  let buffer = '';
+  for await (const chunk of res.setEncoding('utf8')) {
+    const frames = (buffer + chunk).split(/\r?\n\r?\n/);
+    buffer = frames.pop();
+    for (const frame of frames) {
+      // PiDeck sends one JSON data line per snapshot and comment-only heartbeats.
+      if (frame.startsWith('data:')) yield JSON.parse(frame.slice(5));
+    }
   }
-  throw new Diagnostic('Stream ended early. Run status or watch again with the same IDs.');
+}
+
+async function watch(ids) {
+  const path = `/api/v1/delegations/events?${new URLSearchParams(ids)}`;
+  let last, retries = 0;
+  for (;;) {
+    const start = performance.now();
+    let res, received = false;
+    try {
+      res = await connect(path);
+      if (res.statusCode !== 200 || res.headers['content-type']?.split(';')[0] !== 'text/event-stream') {
+        throw new Diagnostic('Expected a PiDeck event stream.');
+      }
+      for await (const receipt of snapshots(res)) {
+        const { status } = receipt;
+        const terminal = ['done', 'failed', 'rejected', 'cancelled'].includes(status);
+        if (receipt.projectId !== ids.projectId || receipt.requestId !== ids.requestId ||
+            !(terminal || status === 'pending' || status === 'running')) {
+          throw new Diagnostic('Unexpected delegation receipt.');
+        }
+        received = true;
+        if (last !== status) print(receipt);
+        if (terminal) return;
+        last = status;
+      }
+    } catch (err) {
+      if (!['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ERR_STREAM_PREMATURE_CLOSE'].includes(err.code)) throw err;
+    } finally {
+      res?.destroy();
+    }
+    // Healthy 210s connections don't spend the budget for consecutive short failures.
+    if (received && performance.now() - start >= 60000) retries = 0;
+    if (retries === 3) throw new Diagnostic('Watch interrupted. Run status or watch again with the same IDs.');
+    await delay(500 * 2 ** retries);
+    retries++;
+  }
 }
 
 async function main([action = 'check', projectId, requestId, ...rest]) {
@@ -83,10 +120,9 @@ async function main([action = 'check', projectId, requestId, ...rest]) {
     throw new Diagnostic('Usage: check | projects | (delegate|status|watch|cancel) PROJECT_ID REQUEST_ID');
   }
   const ids = { projectId, requestId };
-  const query = new URLSearchParams(ids);
   const path = '/api/v1/delegations';
-  if (action === 'watch') return watch(query);
-  if (action === 'status') return print(await json(`${path}?${query}`));
+  if (action === 'watch') return watch(ids);
+  if (action === 'status') return print(await json(`${path}?${new URLSearchParams(ids)}`));
   if (action === 'cancel') return print(await json(`${path}/cancel`, ids));
   if (process.stdin.isTTY) throw new Diagnostic('Provide a UTF-8 task on stdin.');
   print(await json(path, { ...ids, message: await text(process.stdin) }));

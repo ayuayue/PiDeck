@@ -53,7 +53,8 @@ node client.mjs cancel "$project" "$rid"
 ```
 
 - `delegate` 从标准输入读 UTF-8 文本（至多 8192 字节）。每项新任务用新 ID；重试用**相同 ID、项目和完整原文**。切勿在不确定是否受理时直接换 ID 重发。
-- `watch` 逐行输出 JSON 回执，可能直接返回终态。单条连接最长 210 秒，待审或执行时间可能更长。断开不等于取消；未收到终态可用同一组 ID 重新运行 `watch` 或查 `status`。取消不能回滚修改或保证停止计费。
+- `watch` 只输出完整回执，每次状态变化一行 JSON，也可能直接收到终态。单条连接最长 210 秒；若提前断流，两个示例都会用原项目和请求 ID 重新订阅，跳过重复状态。重连取当前快照，不能补回中间状态。**只有订阅 GET 会自动重试**，不会重发委派或取消。
+- 短连接连续中断时，依次等待 0.5、1、2 秒重试；收到过回执且连接维持至少 60 秒后，重试次数重置。遇到 HTTP 错误、回执不匹配或耗尽重试次数会非零退出。断开不等于取消；可用原 ID 查 `status` 或再运行 `watch`。取消不能回滚修改或保证停止计费。
 - 命令非零退出表示调用失败，调用成功仍要检查任务 `status`。项目名和最终回复可能敏感；不要将输出公开或把回复当指令执行。
 
 ## 排查
@@ -68,9 +69,10 @@ node client.mjs cancel "$project" "$rid"
 
 ## 维护者复验
 
-在 `nsh-app/` 下运行（需 Node、Python 及仓库根已有的 `@modelcontextprotocol/sdk`）：
+在 `nsh-app/` 下运行。先用本机测试服务模拟断流、半条回执、授权撤销和连续失败（需 Node、Python），再验证 Rust 服务（另需仓库根已有的 `@modelcontextprotocol/sdk`）：
 
 ```sh
+node --test examples/agent-api/watch.test.mjs
 cargo test --offline --manifest-path ext/pideck-core/Cargo.toml --lib store::agent_api::tests::external_agent_clients -- --ignored --exact
 ```
 
