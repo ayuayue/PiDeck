@@ -76,7 +76,6 @@ export class AcpChannelToPiEvents {
 	private readonly tools = new Map<string, "running" | "ended">();
 	/** 本轮是否已发过 message_start（决定首次内容帧前是否需要补开一条 UI 消息）。 */
 	private runOpen = false;
-	private runSeq = 0;
 	/** 首帧快照已建立基线（见文件头「快照首帧即基线」）。 */
 	private baselineDone = false;
 
@@ -270,8 +269,7 @@ export class AcpChannelToPiEvents {
 	private openRunOnly(): PiEvent[] {
 		if (this.runOpen) return [];
 		this.runOpen = true;
-		this.runSeq += 1;
-		return [{ type: "message_start", message: { role: "assistant", id: `acp-run-${this.runSeq}` } }];
+		return [{ type: "message_start", message: { role: "assistant" } }];
 	}
 
 	/**
