@@ -1643,3 +1643,57 @@ test("isolated automation keeps the full execution while anonymous chat stays bo
 		}
 	}
 });
+
+for (const rejected of [0, 1])
+	for (const acceptFirst of [true, false])
+		for (const early of [false, true])
+			test("expanded skill across opposite receipts: " + rejected + "/" + acceptFirst + "/" + early, async () => {
+				const { manager, directory, sessionPath } = await createHarness(),
+					id = "agent-1",
+					text = '<skill name="demo" location="sample/SKILL.md">\nReferences are relative to sample.\n\nExample\n</skill>\n\nargs';
+				const gates = [Promise.withResolvers(), Promise.withResolvers()];
+				try {
+					const runtime = manager.agents.get(id);
+					runtime.process.isRunning = () => true;
+					await manager.loadMessages(id, true);
+					let calls = 0,
+						visible = [];
+					manager.onOutput((channel, payload) => {
+						if (channel === "agents:message" && payload.messages) visible = [...visible.slice(0, payload.upsertFrom ?? 0), ...structuredClone(payload.messages)];
+					});
+					runtime.process.client.request = async (req) => (req.type === "prompt" && calls < 2 ? gates[calls++].promise : { success: true, data: { disposition: "queued" } });
+					const send = (i) => manager.sendPrompt({ agentId: id, requestId: "req" + i, message: i === 0 ? "/skill:demo  args  " : "/skill:demo args", streamingBehavior: "steer" });
+					const pending = [send(0), send(1)];
+					for (let i = 0; i < 400 && calls < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+					assert.equal(calls, 2);
+					const matching = (rows) => Array.from(rows).filter((r) => r.role === "user" && !r.text.endsWith(" text"));
+					const current = () => matching(manager.messages.get(id));
+					const names = () => current().map((row) => [row.id, row.meta?.entryId]);
+					const entry = JSON.parse(entryLine("delivery", "e12", "user", text));
+					entry.message.timestamp = Date.now();
+					manager.handlePiEvent(id, { type: "message_start", message: entry.message });
+					await writeFile(sessionPath, JSON.stringify(entry) + "\n", { flag: "a" });
+					manager.handlePiEvent(id, { type: "message_end", message: entry.message });
+					if (early) await manager.loadMessages(id, true);
+
+					if (early) assert.equal(names().length, 2);
+					for (const i of acceptFirst ? [1 - rejected, rejected] : [rejected, 1 - rejected]) {
+						gates[i].resolve(i === rejected ? { success: false, error: "fixture rejection" } : { success: true, data: { disposition: "queued" } });
+						assert.equal((await pending[i]).accepted, i !== rejected);
+					}
+					if (manager.messageEmit.dirtyFromByAgent.has(id)) manager.messageEmit.flush(id);
+					assert.equal(names().length, 1);
+					assert.equal(matching(visible).length, 1);
+					for (const force of [true, false]) {
+						await manager.loadMessages(id, force);
+						const rows = names();
+						assert.equal(rows.length, 1);
+						assert.equal(rows[0][1], "delivery");
+						assert.notEqual(rows[0][0], "req" + rejected);
+						if (!early) assert.equal(rows[0][0], "req" + (1 - rejected));
+					}
+				} finally {
+					for (const gate of gates) gate.resolve({ success: false, error: "cleanup" });
+					await rm(directory, { recursive: true, force: true });
+				}
+			});

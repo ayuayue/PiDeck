@@ -36,7 +36,7 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 		let available = unclaimedCandidates(messages, event);
 		const invocation = available.length ? undefined : skillInvocation(event);
 		if (invocation) available = unclaimedCandidates(messages, invocation, skillFingerprint);
-		const candidate = claimPromptStart(available, typeof timestamp === "number" ? timestamp : undefined);
+		const candidate = claimPromptStart(available, typeof timestamp === "number" ? timestamp : undefined, invocation ? event : undefined);
 		if (!candidate) {
 			if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
 			const reserved =
@@ -44,6 +44,7 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 				reserveAmbiguousStart(
 					available.map((item) => item.message),
 					timestamp,
+					invocation ? event : undefined,
 				);
 			if (reserved) {
 				for (const row of reserved) pending.add(row);

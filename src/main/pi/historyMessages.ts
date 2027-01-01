@@ -38,15 +38,15 @@ let nextDequeue = 0;
 
 // A response and a user event can share an RPC read. Promise continuation
 // runs after event dispatch, so reserve the event order, not the receipt order.
-type EarlyStart = { order: number; start: number; end?: number; candidates?: Set<ChatMessage> };
+type EarlyStart = { order: number; start: number; end?: number; expansion?: string; candidates?: Set<ChatMessage> };
 const earlyStarts = new WeakMap<ChatMessage, EarlyStart>();
 
 // When no receipt identifies an event, freeze its original candidates. A
 // later ACK cannot turn one of them into the owner of the *next* event.
-export function reserveAmbiguousStart(rows: ChatMessage[], timestamp: number) {
+export function reserveAmbiguousStart(rows: ChatMessage[], timestamp: number, expansion?: ChatMessage) {
 	const candidates = new Set(rows.filter((row) => promptHistory.get(row) === "pending" && !acknowledged.has(row) && !earlyStarts.has(row) && !dequeueOrder.has(row)));
 	if (candidates.size < 2) return;
-	const early = { order: ++nextDequeue, start: timestamp, candidates };
+	const early = { order: ++nextDequeue, start: timestamp, candidates, expansion: expansion && stoppedMessageFingerprint(expansion) };
 	for (const row of candidates) {
 		ambiguousPromptRows.add(row);
 		earlyStarts.set(row, early);
@@ -62,6 +62,9 @@ function reserveSlot(group: Set<ChatMessage>, early: EarlyStart, entry?: string)
 		if (dequeueOrder.has(row)) continue;
 		dequeueOrder.set(row, early.order);
 		startTimes.set(row, early.start);
+		// The expanded text belongs to the observed slot, not every candidate.
+		// If this representative is excluded, its successor inherits the same fingerprint.
+		if (early.expansion !== undefined) expandedDeliveries.set(row, early.expansion);
 		if (entry) slotEntries.set(row, entry);
 		break;
 	}
@@ -119,7 +122,7 @@ export function bufferPromptEnd(row: ChatMessage, timestamp: number) {
 
 // The event fixes the order among requests that existed at that instant.
 // A later steering request cannot overtake a follow-up that already started.
-export function claimPromptStart<T extends { message: ChatMessage }>(candidates: T[], timestamp?: number): T | undefined {
+export function claimPromptStart<T extends { message: ChatMessage }>(candidates: T[], timestamp?: number, expansion?: ChatMessage): T | undefined {
 	// Unidentified requests still occupy queue slots. Only compare priorities
 	// when every possible survivor has the same confirmed queue kind.
 	const waiting = candidates.filter(({ message }) => ambiguousPromptRows.has(message) && promptHistory.get(message) === "pending" && !dequeueOrder.has(message));
@@ -152,6 +155,7 @@ export function claimPromptStart<T extends { message: ChatMessage }>(candidates:
 				const row = waiting[0].message;
 				dequeueOrder.set(row, ++nextDequeue);
 				startTimes.set(row, timestamp);
+				if (expansion) rememberExpandedDelivery(row, expansion);
 			}
 			return;
 		}
@@ -174,6 +178,7 @@ export function claimPromptStart<T extends { message: ChatMessage }>(candidates:
 	}
 	if (winner && promptHistory.has(winner.message)) dequeueOrder.set(winner.message, ++nextDequeue);
 	if (winner && ambiguousPromptRows.has(winner.message)) {
+		if (expansion) rememberExpandedDelivery(winner.message, expansion);
 		if (typeof timestamp === "number" && Number.isFinite(timestamp)) startTimes.set(winner.message, timestamp);
 		return;
 	}
