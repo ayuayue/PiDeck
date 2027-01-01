@@ -59,14 +59,18 @@ def lock_state():
     return None if unlocked else 'session'
 
 
+def check_session():
+    reason = lock_state()
+    if reason:
+        raise Failure(reason)
+
+
 def desktop():
     if Atspi is None:
         raise Failure('dependencies')
     require((os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')) and
             os.getenv('DBUS_SESSION_BUS_ADDRESS'), 'session')
-    reason = lock_state()
-    if reason:
-        raise Failure(reason)
+    check_session()
     require(Atspi.init() in (0, 1), 'accessibility')  # 1: already initialized
     Atspi.set_timeout(1000, 2000)
     context = GLib.MainContext.default()
@@ -282,14 +286,14 @@ class Driver:
             action = next((i for i in range(min(16, node.get_n_actions()))
                            if node.get_action_name(i).casefold() in ('click', 'press', 'activate')), None)
             require(action is not None, 'no_action')
-            require(not lock_state(), 'locked')
+            check_session()
             require(node.do_action(action), 'no_action')
             return dict(did='pressed')
         text = cmd.get('text')
         require(cmd.get('replace') is True and isinstance(text, str) and 0 < len(text) <= 2000
                 and '\0' not in text and item['role'] == 'TextField' and item.get('editable')
                 and 'value' in item and node.get_editable_text_iface(), 'unsupported')
-        require(not lock_state(), 'locked')
+        check_session()
         require(node.set_text_contents(text), 'not_typed')
         return dict(did='replaced', arrived='unknown')
 
@@ -310,12 +314,12 @@ class Driver:
             return dict(ready=True, locked=False)
         if verb == 'apps':
             result = self.apps(root)
-            require(not lock_state(), 'locked')
+            check_session()
             return result
         if verb == 'tree':
             result = self.tree(cmd, *self.target(root, cmd))
             self.target(root, cmd)
-            require(not lock_state(), 'locked')
+            check_session()
             return result
         require('ref' in cmd and not {'role', 'label', 'menu'} & cmd.keys(), 'unsupported')
         return self.act(cmd, *self.target(root, cmd))

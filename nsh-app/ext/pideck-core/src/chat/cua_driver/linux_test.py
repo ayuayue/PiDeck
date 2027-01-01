@@ -180,6 +180,18 @@ class Controls(unittest.TestCase):
                     self.assertRaises(d.Failure, self.request, cmd)
         self.entry.set_text_contents.assert_not_called()
 
+    def test_session_lost_before_dispatch(self):
+        field, button = self.tree()
+        for reason in ('session', 'locked'):
+            for command in (dict(do='press', ref=button['ref']),
+                            dict(do='type', ref=field['ref'], replace=True, text='new')):
+                self.tree()
+                with patch.object(d, 'lock_state', return_value=reason):
+                    with self.assertRaisesRegex(d.Failure, '^' + reason + '$'):
+                        self.request(dict(self.target, **command))
+        self.button.do_action.assert_not_called()
+        self.entry.set_text_contents.assert_not_called()
+
     def test_denied(self):
         for action in ('key', 'screenshot', 'scroll', 'click', 'press', 'type'):
             self.assertRaises(d.Failure, self.request, dict(self.target, do=action))
