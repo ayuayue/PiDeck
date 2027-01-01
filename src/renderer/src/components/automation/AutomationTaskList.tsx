@@ -52,11 +52,12 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask, onSele
 	const agentMap = useMemo(() => new Map((agents ?? []).map((agent) => [agent.id, agent.name])), [agents]);
 	const latestRunByTaskId = useMemo(() => {
 		const result = new Map<string, AutomationRun>();
+		const projectByTask = new Map(tasks.map((task) => [task.id, task.projectId]));
 		for (const run of runs) {
-			if (!result.has(run.taskId)) result.set(run.taskId, run);
+			if (projectByTask.get(run.taskId) === run.projectId && !result.has(run.taskId)) result.set(run.taskId, run);
 		}
 		return result;
-	}, [runs]);
+	}, [runs, tasks]);
 
 	const handleToggleEnable = async (task: AutomationTaskSummary, enabled: boolean) => {
 		if (pendingUpdates.current.has(task.id)) return;

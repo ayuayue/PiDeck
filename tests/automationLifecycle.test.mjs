@@ -320,3 +320,17 @@ for (const fails of [false, true]) {
 		});
 	}
 }
+
+test("task card only opens the latest result in the task's current project", () => {
+	const h = harness("AutomationTaskList");
+	const opened = [];
+	h.props.onInspectRun = (id) => opened.push(id);
+	const old = { id: "old", taskId: "a", projectId: "previous", status: "failed", error: "previous error", updatedAt: 3 };
+	h.values.runs = [old];
+	const cards = () => elements(h.render(), (node) => node.type === "button" && elements(node, (child) => child.type === "Badge").length > 0);
+	assert.equal(cards().length, 0);
+	h.values.runs = [old, { ...old, id: "current", projectId: "project", updatedAt: 2 }, { ...old, id: "earlier", projectId: "project", updatedAt: 1 }];
+	assert.equal(cards().length, 1);
+	cards()[0].props.onClick();
+	assert.deepEqual(opened, ["current"]);
+});

@@ -15,6 +15,7 @@ import type { AutomationStore } from "./AutomationStore";
 const RUNTIME_METRIC_THROTTLE_MS = 1_000;
 
 type ActiveRunTracker = {
+	quietWhenClean?: boolean;
 	runId: string;
 	taskId: string;
 	projectId: string;
@@ -459,6 +460,8 @@ export class AutomationRunCoordinator {
 		if (task.agentId && !agentPersona?.trim()) {
 			void this.logger?.warn("automation", "Bound agent profile not found; running without persona", { runId, taskId: task.id, agentId: task.agentId });
 		}
+		// A later edit, deletion or move must not change this run's inbox or notification policy.
+		tracker.quietWhenClean = task.quietWhenClean ?? this.store.getSettings().quietWhenClean;
 		const quietHint = task.quietWhenClean === true;
 		const dshMessage = buildAutomationDshMessage(task.prompt, agentPersona, quietHint);
 		let sessionId = ownerId;
@@ -678,9 +681,7 @@ export class AutomationRunCoordinator {
 			// await git/readRunOutcome/stopRuntime 期间若发生应用退出，立即放弃落库与通知
 			if (this.disposed) return;
 
-			const task = run ? this.store.getTask(run.taskId) : undefined;
-			const quietPolicy = task?.quietWhenClean ?? this.store.getSettings().quietWhenClean ?? true;
-			const shouldSilence = status === "succeeded" && outcome === "clean" && quietPolicy;
+			const shouldSilence = status === "succeeded" && outcome === "clean" && tracker?.quietWhenClean === true;
 
 			// 自动运行的终态必须留痕：无人值守触发的 agent 活动只能靠日志回溯
 			void this.logger?.info("automation", "Automation run finished", { runId, taskId: tracker?.taskId ?? run?.taskId, status, durationMs, ...(outcome ? { outcome } : {}), ...(error ? { error } : {}) });
@@ -713,13 +714,10 @@ export class AutomationRunCoordinator {
 
 			// Trigger desktop notification when configured (suppressed when clean + quiet policy)
 			if (!this.disposed && this.notifyRunFinished && updatedRun && !shouldSilence) {
-				const latestTask = task ?? this.store.getTask(updatedRun.taskId);
-				if (latestTask) {
-					try {
-						this.notifyRunFinished(updatedRun);
-					} catch {
-						// Ignore notification errors
-					}
+				try {
+					this.notifyRunFinished(updatedRun);
+				} catch {
+					// Ignore notification errors
 				}
 			}
 		} finally {

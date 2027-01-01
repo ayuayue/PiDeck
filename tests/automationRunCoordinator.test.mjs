@@ -1602,3 +1602,31 @@ test("finished notification receives only the original run after task rename and
 	const [notice] = notices[0];
 	assert.deepEqual([notice.taskName, notice.projectId, notice.sessionId], ["old", "p1", sid]);
 });
+
+for (const change of ["move", "delete", "edit", "inherit"]) {
+	test("clean runs keep their dispatch policy after " + change, async (t) => {
+		const root = await mkdtemp(join(tmpdir(), "pideck-quiet-"));
+		const store = new AutomationStore(join(root, "runs.json"));
+		await store.load();
+		const quiet = change === "edit" || change === "inherit";
+		const notices = [];
+		const runner = new AutomationRunCoordinator({ ...createMockDeps(store), notifyRunFinished: (run) => notices.push(run.id), readRunOutcome: () => ({ outcome: "clean" }) });
+		t.after(async () => {
+			runner.dispose();
+			await store.flush();
+			await removeFixtureDir(root);
+		});
+		const task = await store.createTask({ projectId: "p1", name: "original", prompt: "test", schedule: { type: "manual" }, quietWhenClean: change === "inherit" ? undefined : quiet });
+		const run = await runner.runNow(task.id);
+		await waitForRun(store, run.id, "running");
+		const sid = store.getRun(run.id).sessionId;
+		if (change === "delete") await store.deleteTask(task.id);
+		else if (change === "inherit") await store.updateSettings({ quietWhenClean: false });
+		else await store.updateTask(task.id, { quietWhenClean: !quiet, ...(change === "move" ? { projectId: "p2" } : {}) });
+		runner.observeRuntimeEvent(tabStateEvent(sid, "running"));
+		runner.observeRuntimeEvent(tabStateEvent(sid, "idle"));
+		await waitForRun(store, run.id, "succeeded");
+		assert.deepEqual(notices, quiet ? [] : [run.id]);
+		assert.equal(store.getRun(run.id).readAt != null, quiet);
+	});
+}
