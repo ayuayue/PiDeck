@@ -83,7 +83,7 @@ import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCop
 import { remotePiDiscoveryCopyKey } from "../remote/remotePiDiscoveryCopy";
 // 会话身份稳定码的可读文案：与探测码同一套路，避免用户只看到一个裸码。
 import { remoteSessionCodeCopyKey } from "../remote/remoteSessionCopy";
-import { withoutRejectedAttempt, finishPromptHistory, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
+import { finishPromptHistory, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
 import { buildAgentSessionKey, type AgentSessionIdentityDefaults } from "./agentSessionIdentity";
 // 远端 pi 的会话文件可能是相对 cwd 的（项目级 `sessionDir`）：归一化只允许这一份实现。
 import { isAbsoluteRemoteSessionPath, resolveRemoteReportedSessionPath } from "./remoteSessionPath";
@@ -795,6 +795,18 @@ export class AgentManager {
 			isCompacting: (agentId) => this.compaction.isCompacting(agentId),
 			isAborting: (agentId) => this.abortGate.isAborting(agentId),
 			settleAcceptedPrompt: (agentId, runtime, agentMessage, responseData, alreadyBusy) => this.settleAcceptedPrompt(agentId, runtime, agentMessage, responseData, alreadyBusy),
+			removeRejectedPrompt: (agentId, row) => {
+				const rows = this.messages.get(agentId);
+				if (!rows) return;
+				// A late rejection belongs only to this optimistic instance, never a retry or a disk row.
+				const index = rows.indexOf(row);
+				if (index < 0) return;
+				const next = rows.toSpliced(index, 1);
+				this.messages.set(agentId, next);
+				this.messageEmit.setWindowStart(agentId, this.computeDisplayWindowStart(next));
+				this.markMessagesDirtyFrom(agentId, 0);
+				this.flushMessageEmit(agentId);
+			},
 			addMessage: (agentId, role, text, meta, images) => this.addMessage(agentId, role, text, meta, images),
 			addLocalizedMessage: (agentId, role, i18nKey, fallbackText, options) => this.addLocalizedMessage(agentId, role, i18nKey, fallbackText, options),
 			executeBashCommand: (agentId, command, excludeFromContext) => this.executeBashCommand(agentId, command, excludeFromContext),
@@ -4260,11 +4272,8 @@ export class AgentManager {
 	}
 
 	private addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]) {
-		const current = this.messages.get(agentId) ?? [];
+		const list = this.messages.get(agentId) ?? [];
 		const requestId = typeof meta?.requestId === "string" ? meta.requestId.trim() : "";
-		// Replace only the rejected instance before publishing the retry.
-		// Unknown delivery and independent identical prompts remain untouched.
-		const list = role === "user" && requestId ? withoutRejectedAttempt(current, requestId) : current;
 		const row: ChatMessage = {
 			// 有上层 requestId 时复用，让乐观气泡 / 编辑删除 / 主进程缓存对上同一条
 			id: requestId || randomUUID(),

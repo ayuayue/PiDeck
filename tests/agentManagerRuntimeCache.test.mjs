@@ -957,6 +957,14 @@ for (const scenario of ["spaced", "same tick", "reject", "defer", "delayed", "ha
 				const result = await sent;
 				assert.equal(result.accepted, !skip || scenario === "handled");
 				if (skip && (scenario === "defer" || scenario === "retry")) assert.equal(result.deferral, "compaction-in-progress");
+				if (!result.accepted) {
+					const userIds = (rows) =>
+						Array.from(rows)
+							.filter((row) => row.role === "user" && row.text === "again")
+							.map((row) => row.id);
+					assert.deepEqual(userIds(manager.messages.get(id)), ["req-0"]);
+					assert.deepEqual(userIds(frames.at(-1)), ["req-0"]);
+				}
 				if (!skip) expected.push(manager.messages.get(id).findLast((row) => row.id === requestId));
 				if (scenario !== "same tick") await new Promise((resolve) => setTimeout(resolve, 12));
 			}
@@ -1101,7 +1109,7 @@ for (const mode of ["early", "early tied", "late receipt", "all queued", "split 
 	});
 }
 
-for (const count of [31, 32, 40, "deleted", "edited"]) {
+for (const count of [31, 32, 40, "deleted", "edited", "early start", "early pair"]) {
 	test("reload after a tool-heavy turn keeps delivered and queued requests distinct: " + count, async () => {
 		const { manager, directory, sessionPath } = await createHarness();
 		const id = "agent-1";
@@ -1109,25 +1117,36 @@ for (const count of [31, 32, 40, "deleted", "edited"]) {
 			const runtime = manager.agents.get(id);
 			runtime.process.isRunning = () => true;
 			await manager.loadMessages(id, true);
-			runtime.process.client.request = async (request) => ({ success: true, data: request.type === "prompt" ? { disposition: "queued" } : {} });
+			const stamp = Date.now();
+			const user = { role: "user", content: [{ type: "text", text: "again" }], timestamp: stamp };
+			const early = count === "early start" || count === "early pair";
+			let first = true;
+			runtime.process.client.request = async (request) => {
+				if (request.type !== "prompt") return { success: true, data: {} };
+				if (first && early) {
+					manager.handlePiEvent(id, { type: "message_start", message: user });
+					if (count === "early pair") manager.handlePiEvent(id, { type: "message_end", message: user });
+				}
+				first = false;
+				return { success: true, data: { disposition: "queued" } };
+			};
 			const send = async (requestId) => assert.ok((await manager.sendPrompt({ agentId: id, requestId, message: "again", streamingBehavior: "steer" })).accepted);
 			await send("first");
-			const stamp = Date.now();
 			const lines = [];
 			let parent = "e12";
 			const record = (key, message) => {
-				manager.handlePiEvent(id, { type: "message_start", message });
+				if (key !== "u" || !early) manager.handlePiEvent(id, { type: "message_start", message });
 				lines.push(JSON.stringify({ id: key, parentId: parent, type: "message", timestamp: new Date(stamp).toISOString(), message }));
 				parent = key;
-				manager.handlePiEvent(id, { type: "message_end", message });
+				if (key !== "u" || count !== "early pair") manager.handlePiEvent(id, { type: "message_end", message });
 			};
-			record("u", { role: "user", content: [{ type: "text", text: "again" }], timestamp: stamp });
-			for (let j = 0; j < (typeof count === "number" ? count : 34); j++) {
+			record("u", user);
+			for (let j = 0; j < (typeof count === "number" ? count : 40); j++) {
 				const call = "call" + j;
 				record("a" + j, { role: "assistant", content: [{ type: "toolCall", id: call, name: "example", arguments: {} }], stopReason: "toolUse", timestamp: stamp });
 				record("t" + j, { role: "toolResult", toolCallId: call, toolName: "example", content: [{ type: "text", text: "ok" }], isError: false, timestamp: stamp });
 			}
-			if (typeof count === "string") {
+			if (count === "deleted" || count === "edited") {
 				lines.push(JSON.stringify({ type: "context_edit", id: "edit", parentId: parent, targetId: "u", replacement: count === "deleted" ? null : { content: "updated" }, timestamp: new Date(stamp).toISOString() }));
 				parent = "edit";
 			}
@@ -1237,6 +1256,9 @@ for (const mode of ["wrong start", "wrong end", "early event", "reject", "defer"
 			}
 			if (mode === "reject" || mode === "defer") {
 				assert.equal(initial.accepted, false);
+				assert.deepEqual(frames.at(-1), []);
+				assert.ok(frames.every((frame) => frame.length <= 1));
+				frames.length = 0;
 				assert.ok((await send()).accepted);
 			} else assert.ok(initial.accepted);
 			assert.equal(m.messages.get(id).find((x) => x.id === "first").meta.persistedTimestamp, undefined);

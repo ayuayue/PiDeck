@@ -78,3 +78,16 @@ test("a body from the previous source cannot be applied after a catalog rebind",
 	respond({ messages: [{ role: "tool", meta: { entryId: "tool" }, text: "old" }] });
 	assert.equal((await pending).value.status, "stale");
 });
+
+test("DSH process address limit reaches the reader and the same request can recover", async () => {
+	let limited = true;
+	const session = harness({ id: "session", backend: "dsh", dshSessionId: "original" }, undefined, async (entry) => {
+		assert.equal(entry.dshSessionId, "original");
+		if (limited) throw new Error("DSH_TIMELINE_ADDRESS_WINDOW_LIMIT");
+		return { groupsForReply: () => [] };
+	});
+	const request = { kind: "groups", replyId: "tool" };
+	await assert.rejects(session.read(request), /DSH_TIMELINE_ADDRESS_WINDOW_LIMIT/);
+	limited = false;
+	assert.equal((await session.read(request)).value.length, 0);
+});

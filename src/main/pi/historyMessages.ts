@@ -11,19 +11,31 @@ const promptHistory = new WeakMap<ChatMessage, "pending" | "excluded" | "settled
 const dispatch = new WeakMap<ChatMessage, { kind: "started" | "steer" | "followUp"; order: number }>();
 let nextDispatch = 0;
 const acknowledged = new WeakSet<ChatMessage>();
-const rejected = new WeakSet<ChatMessage>();
 const startTimes = new WeakMap<ChatMessage, number>();
 
 export function rememberPromptStart(row: ChatMessage, timestamp: number) {
 	startTimes.set(row, timestamp);
 }
 
-export function withoutRejectedAttempt(rows: ChatMessage[], requestId: string) {
-	const index = rows.findIndex((row) => row.id === requestId && rejected.has(row));
-	return index === -1 ? rows : rows.toSpliced(index, 1);
-}
 const dequeueOrder = new WeakMap<ChatMessage, number>();
 let nextDequeue = 0;
+
+// A response and a user event can share an RPC read. Promise continuation
+// runs after event dispatch, so reserve the event order, not the receipt order.
+const earlyStarts = new WeakMap<ChatMessage, { order: number; start: number; end?: number }>();
+
+export function bufferPromptStart(row: ChatMessage, timestamp: number) {
+	if (promptHistory.get(row) !== "pending" || acknowledged.has(row) || earlyStarts.has(row)) return false;
+	earlyStarts.set(row, { order: ++nextDequeue, start: timestamp });
+	return true;
+}
+
+export function bufferPromptEnd(row: ChatMessage, timestamp: number) {
+	const early = earlyStarts.get(row);
+	if (!early) return false;
+	early.end = timestamp;
+	return true;
+}
 
 // The event fixes the order among requests that existed at that instant.
 // A later steering request cannot overtake a follow-up that already started.
@@ -51,11 +63,21 @@ export function claimPromptStart<T extends { message: ChatMessage }>(candidates:
 export function trackPromptHistory(row: ChatMessage) {
 	promptHistory.set(row, "pending");
 	return (accepted: boolean, data?: unknown) => {
-		if (!accepted) rejected.add(row);
-		else acknowledged.add(row);
+		const early = earlyStarts.get(row);
+		earlyStarts.delete(row);
+		if (accepted) acknowledged.add(row);
 		const disposition = (data as { disposition?: unknown } | undefined)?.disposition;
-		if (!accepted || disposition === "handled") promptHistory.set(row, "excluded");
-		else if (disposition === "started") dispatch.set(row, { kind: "started", order: ++nextDispatch });
+		if (!accepted || disposition === "handled") {
+			promptHistory.set(row, "excluded");
+			return;
+		}
+		if (early && promptHistory.get(row) === "pending" && !persistedEntryId(row)) {
+			dequeueOrder.set(row, early.order);
+			rememberPromptStart(row, early.start);
+			// A lone early event stays provisional until the end or an exact disk match.
+			if (early.end !== undefined) row.meta = { ...row.meta, persistedTimestamp: early.end };
+		}
+		if (disposition === "started") dispatch.set(row, { kind: "started", order: ++nextDispatch });
 		else if (disposition === "queued") dispatch.set(row, { kind: row.meta?.streamingBehavior === "followUp" ? "followUp" : "steer", order: ++nextDispatch });
 	};
 }
@@ -127,7 +149,7 @@ function deliveredEntries(observed: ChatMessage[], source: ChatMessage[], bound:
 	const alternatives = new Map<string, ChatMessage[]>();
 	const used = new Set<string>();
 	for (const row of observed) {
-		const time = row.meta?.persistedTimestamp;
+		const time = row.meta?.persistedTimestamp ?? startTimes.get(row);
 		if (typeof time !== "number" || !Number.isFinite(time) || persistedEntryId(row) || promptHistory.get(row) === "excluded") continue;
 		const fingerprint = stoppedMessageFingerprint(row);
 		const start = startTimes.get(row);

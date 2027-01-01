@@ -1,5 +1,5 @@
 import type { ChatMessage } from "../../shared/types";
-import { claimPromptStart, rememberPromptStart } from "./historyMessages";
+import { bufferPromptEnd, bufferPromptStart, claimPromptStart, rememberPromptStart } from "./historyMessages";
 import { stoppedMessageFingerprint } from "./stoppedMessageIdentity";
 function unclaimedCandidates(messages: ChatMessage[], persisted: ChatMessage) {
 	const fingerprint = stoppedMessageFingerprint(persisted);
@@ -13,8 +13,15 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 	const pending = pendingUserEvents.get(runtime) ?? new Set<ChatMessage>();
 	for (const row of pending) if (!messages.includes(row)) pending.delete(row);
 	if (phase === "message_start") {
-		const candidate = claimPromptStart(unclaimedCandidates(messages, event));
-		if (!candidate) return;
+		const available = unclaimedCandidates(messages, event);
+		const candidate = claimPromptStart(available);
+		if (!candidate) {
+			if (available.length === 1 && typeof timestamp === "number" && Number.isFinite(timestamp) && bufferPromptStart(available[0].message, timestamp)) {
+				pending.add(available[0].message);
+				pendingUserEvents.set(runtime, pending);
+			}
+			return;
+		}
 		pending.add(candidate.message);
 		pendingUserEvents.set(runtime, pending);
 		if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
@@ -27,6 +34,7 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 	const previous = candidates.length === 1 ? candidates[0] : candidates.find((row) => row.meta?.persistedTimestamp === timestamp);
 	if (previous) pending.delete(previous);
 	if (!previous || previous.meta?.entryId !== undefined || typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp === previous.meta?.persistedTimestamp) return;
+	if (bufferPromptEnd(previous, timestamp)) return;
 	const index = messages.indexOf(previous);
 	if (index < 0) return;
 	previous.meta = { ...previous.meta, persistedTimestamp: timestamp };

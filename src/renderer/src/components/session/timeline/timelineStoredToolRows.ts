@@ -9,7 +9,7 @@ type StoredBranch = TimelineToolBranch & { refresh?: boolean };
 export interface StoredToolRowsState {
 	readonly groups: ReadonlyMap<string, readonly StoredBranch[]>;
 	readonly headers: ReadonlyMap<string, TimelineToolHead>;
-	readonly failures: ReadonlyMap<string, TimelineNodeRequest | undefined>;
+	readonly failures: ReadonlyMap<string, TimelineNodeRequest | "limit" | undefined>;
 }
 
 export function emptyStoredToolRows(): StoredToolRowsState {
@@ -36,7 +36,7 @@ export function retryStoredToolRead(state: StoredToolRowsState, key: string): St
 	const stale = state.failures.get(key);
 	const failures = new Map(state.failures);
 	failures.delete(key);
-	if (stale?.kind === "children" || stale?.kind === "tool-header") {
+	if (stale !== "limit" && (stale?.kind === "children" || stale?.kind === "tool-header")) {
 		for (const [replyId, branches] of state.groups) {
 			const index = branches.findIndex(({ group }) => group.groupId === stale.groupId && group.revision === stale.revision);
 			if (index < 0) continue;
@@ -52,7 +52,10 @@ export function applyStoredToolRead(state: StoredToolRowsState, result: Timeline
 	const { request } = result;
 	const key = timelineNodeDemandKey(request);
 	const fail = (stale = false): StoredToolRowsState => (state.failures.has(key) ? state : { ...state, failures: replaceValue(state.failures, key, stale ? request : undefined) });
-	if (result.kind === "error") return fail();
+	if (result.kind === "error") {
+		if (/(?:REMOTE|DSH)_TIMELINE_ADDRESS_WINDOW_LIMIT/.test(String(result.error))) return { ...state, failures: replaceValue(state.failures, key, "limit" as const) };
+		return fail();
+	}
 	const response = result.value;
 	if (request.kind !== response.kind) return fail();
 	if (request.kind === "groups" && response.kind === "groups") {
@@ -83,9 +86,9 @@ export function applyStoredToolRead(state: StoredToolRowsState, result: Timeline
 }
 
 export type StoredToolRow =
-	| { readonly kind: "groups-loading" | "children-loading"; readonly failed: boolean }
+	| { readonly kind: "groups-loading" | "children-loading"; readonly failed: boolean; readonly limit: boolean }
 	| { readonly kind: "group"; readonly group: TimelineProcessGroupHead }
-	| { readonly kind: "header"; readonly entryId: string; readonly readRef: TimelineToolReadRef; readonly header: TimelineToolHead | undefined; readonly failed: boolean };
+	| { readonly kind: "header"; readonly entryId: string; readonly readRef: TimelineToolReadRef; readonly header: TimelineToolHead | undefined; readonly failed: boolean; readonly limit: boolean };
 
 export interface StoredToolRows extends TimelineTreeSlots, TimelineNodeLocator {
 	content(id: RowId): StoredToolRow | undefined;
@@ -150,14 +153,14 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 				const start = Math.floor(gap.start / pageSize) * pageSize;
 				const request: TimelineNodeRequest = { kind: "children", groupId, revision, start, count: Math.min(pageSize, branch.group.childCount - start) };
 				const key = timelineNodeDemandKey(request);
-				bind(slot, (state) => ({ kind: "children-loading", failed: state.failures.has(key) }), request);
+				bind(slot, (state) => ({ kind: "children-loading", failed: state.failures.has(key), limit: state.failures.get(key) === "limit" }), request);
 				continue;
 			}
 			const entryId = toolIds.get(slot.id);
 			if (entryId === undefined) continue;
 			const request: TimelineNodeRequest = { kind: "tool-header", groupId, revision, entryId };
 			const key = timelineNodeDemandKey(request);
-			bind(slot, (state) => ({ kind: "header", entryId, readRef: request, header: state.headers.get(key), failed: state.failures.has(key) }), request);
+			bind(slot, (state) => ({ kind: "header", entryId, readRef: request, header: state.headers.get(key), failed: state.failures.has(key), limit: state.failures.get(key) === "limit" }), request);
 		}
 		return rows;
 	};
@@ -167,7 +170,7 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 			if (branches === undefined) {
 				const request: TimelineNodeRequest = { kind: "groups", replyId };
 				const key = timelineNodeDemandKey(request);
-				return [bind({ id: parentId + "/groups-loading", parentId, order: 0, kind: "continuation" }, (state) => ({ kind: "groups-loading", failed: state.failures.has(key) }), request)];
+				return [bind({ id: parentId + "/groups-loading", parentId, order: 0, kind: "continuation" }, (state) => ({ kind: "groups-loading", failed: state.failures.has(key), limit: state.failures.get(key) === "limit" }), request)];
 			}
 			return branches.map((branch) => {
 				const { group } = branch;
@@ -175,7 +178,7 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 				if (branch.refresh) {
 					const request: TimelineNodeRequest = { kind: "groups", replyId };
 					const key = timelineNodeDemandKey(request);
-					nodes.set(id, () => [bind({ id: id + "/refresh", parentId: id, order: 0, kind: "continuation" }, (state) => ({ kind: "groups-loading", failed: state.failures.has(key) }), request)]);
+					nodes.set(id, () => [bind({ id: id + "/refresh", parentId: id, order: 0, kind: "continuation" }, (state) => ({ kind: "groups-loading", failed: state.failures.has(key), limit: state.failures.get(key) === "limit" }), request)]);
 				} else if (group.childCount > 0) nodes.set(id, () => groupChildren(branch));
 				return bind({ id, parentId, order: group.order, kind: "header", expandable: group.childCount > 0 }, () => ({ kind: "group", group }));
 			});

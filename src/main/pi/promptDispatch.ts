@@ -39,6 +39,7 @@ export interface PromptDispatchHost {
 	 */
 	isAborting(agentId: string): boolean;
 	settleAcceptedPrompt(agentId: string, runtime: PromptRuntime, agentMessage: string, responseData: unknown, alreadyBusy: boolean): Promise<void>;
+	removeRejectedPrompt(agentId: string, row: ChatMessage): void;
 	addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]): ChatMessage;
 	addLocalizedMessage(agentId: string, role: ChatMessage["role"], i18nKey: string, fallbackText: string, options?: { params?: I18nParams; debugDetails?: string; meta?: Record<string, unknown> }): void;
 	executeBashCommand(agentId: string, command: string, excludeFromContext: boolean): Promise<SendPromptResult>;
@@ -287,7 +288,7 @@ export class PromptDispatch {
 
 		// 乐观更新：在等待 RPC 返回前先把用户消息写入会话，让用户立即看到自己的消息。
 		// 只展示用户原文；agentMessage 里的宿主指令不进 UI 气泡。
-		// 如果后续 RPC 失败，再追加错误消息；用户消息本身仍保留在聊天中（用户确已发送）。
+		// 明确拒收时撤回本次乐观消息。投递结果未知时保留，避免误导用户重发。
 		const optimisticMeta = {
 			...(promptDeliveryBehavior ? { streamingBehavior: promptDeliveryBehavior } : {}),
 			// 与渲染层乐观气泡共用 requestId：发送完成立刻中断再删时，
@@ -296,6 +297,10 @@ export class PromptDispatch {
 		};
 		const optimistic = this.addMessage(input.agentId, "user", trimmed || this.translate("session.imagePlaceholder"), Object.keys(optimisticMeta).length > 0 ? optimisticMeta : undefined, input.images);
 		const settleHistory = trackPromptHistory(optimistic);
+		const rejectPrompt = () => {
+			settleHistory(false);
+			this.host.removeRejectedPrompt(input.agentId, optimistic);
+		};
 
 		// streamingBehavior 只在 agent 忙碌时需要；UI 可以显式传 steer/followUp 以复用 pi 队列语义。
 		// 当前端排队 flush 连续发送多条消息时，第一条会触发 agent_start 使 agent 变忙碌，
@@ -338,10 +343,9 @@ export class PromptDispatch {
 				// 压缩拒收：压缩刚开始、宿主还没收到 compaction_start 的窗口里会走到这里
 				// （isPiCompactionRejection 与上游 prompt() 的抛错文案同源）。它和「忙碌拒收」
 				// 不同——重发多少次都要等压缩结束，所以不补发、也不报失败，交给渲染层重排队。
-				// 代价：上面已按乐观路径写过用户消息（addMessage），渲染层会按 requestId 撤掉
-				// 自己的气泡，服务端重载时也排除该次拒收，避免消耗同文请求。
+				// 主进程撤回这次乐观消息，渲染层按 requestId 清理自己的待发气泡。
 				if (isPiCompactionRejection(rejectionText)) {
-					settleHistory(false);
+					rejectPrompt();
 					if (!alreadyBusy) this.messagePerf.discardInFlight(input.agentId);
 					return this.deferWhileCompacting(input, runtime, rejectionText);
 				}
@@ -370,7 +374,7 @@ export class PromptDispatch {
 				// pi RPC 会把不支持图片、忙碌队列参数缺失等前置错误作为 success:false 返回；
 				// 必须显式显示出来，否则 UI 会停在"已发送但无响应"的状态。
 				// 忙碌拒收的重发也失败时，用重发的错误原文（更能反映 pi 当前状态）。
-				settleHistory(false);
+				rejectPrompt();
 				const errorMessage = busyRetryBehavior ? (busyRetryResponse?.error ?? rejectionText) : rejectionText;
 				runtime.tab.status = statusBeforePrompt === "running" ? "running" : "idle";
 				if (statusBeforePrompt !== "running") this.host.clearActivity(input.agentId);

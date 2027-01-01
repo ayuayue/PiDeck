@@ -196,6 +196,7 @@ test("a failed lookup stays mounted until explicit retry and keeps other process
 	const view = createStoredToolRows(failed, replies);
 	assert.equal(view.children("first")[0].id, slot.id);
 	assert.equal(view.content(slot.id).failed, true);
+	assert.equal(view.content(slot.id).limit, true);
 	assert.equal(view.request(slot.id), undefined);
 	const other = view.children("second")[0];
 	const both = applyStoredToolRead(failed, { kind: "error", request: view.request(other.id), error: new Error("timeout") });
@@ -207,6 +208,8 @@ test("a failed lookup stays mounted until explicit retry and keeps other process
 	assert.deepEqual(next.request(slot.id), request);
 	assert.equal(next.children("second")[0].id, other.id);
 	assert.equal(next.content(other.id).failed, true);
+	assert.equal(next.content(other.id).limit, false);
+	assert.equal(next.content(slot.id).limit, false);
 	const recovered = applyStoredToolRead(retry, { kind: "ok", request, value: { kind: "groups", value: [] } });
 	assert.equal(createStoredToolRows(recovered, replies).children("first").length, 0);
 });
