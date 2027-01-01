@@ -110,11 +110,16 @@ export function installDesktopNotifications(wb: Workbench, system: SystemNotific
   } catch {
     // 旧基座没有通知权限，仍可使用 Windows 浮窗。
   }
+  function fallback(item: ToastItem, target: Destination) {
+    if (item.preferSystem && popup(item, target)) return;
+    main.requestAttention();
+  }
   async function showNative(item: ToastItem, target: Destination) {
     const id = notificationId(target);
     native.set(item.id, id);
     try {
       const permission = await system.permission();
+      if (!native.has(item.id) || !background()) return;
       const allowed = permission === "default" ? await system.requestPermission() : permission;
       if (!native.has(item.id) || !background()) return;
       if (allowed === "granted" && await system.show({ id, title: item.title, body: item.name || "PiDeck" })) {
@@ -122,15 +127,17 @@ export function installDesktopNotifications(wb: Workbench, system: SystemNotific
         return;
       }
     } catch {
-      // 平台或当前构建不支持原生通知时保留任务栏提醒。
+      // 权限查询或发送异常时，和系统拒绝发送走同一回退路径。
     }
-    if (native.has(item.id) && background()) main.requestAttention();
+    if (native.delete(item.id) && background()) fallback(item, target);
   }
   center.connect({
     show(item) {
-      if (!item.target || !background() || popup(item, item.target)) return;
+      if (!item.target || !background()) return;
+      // 计划确认和授权仍优先使用 Windows 浮窗，避免重复弹出两种提醒。
+      if (!item.preferSystem && popup(item, item.target)) return;
       if (listening) void showNative(item, item.target);
-      else main.requestAttention();
+      else fallback(item, item.target);
     },
     remove,
   });

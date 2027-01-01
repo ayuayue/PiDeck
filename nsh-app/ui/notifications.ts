@@ -18,6 +18,7 @@ export type ToastItem = {
   target?: Destination;
   pending?: boolean;
   sticky?: boolean;
+  preferSystem?: boolean;
 };
 
 /** 普通操作与会话提醒共用一个限长列表。去重状态独立于卡片寿命，关闭后不会在下次轮询重现。 */
@@ -104,7 +105,8 @@ export function createNotifications() {
     return item;
   }
   function showToast(text: string, tone: ToastTone = "info", target?: Destination, title?: string) {
-    post({ text, tone, target, get title() { return title ?? tr(tone === "danger" ? "操作失败" : tone === "success" ? "操作成功" : "提示"); } });
+    post({ text, tone, target, preferSystem: !!target && tone !== "info",
+      get title() { return title ?? tr(tone === "danger" ? "操作失败" : tone === "success" ? "操作成功" : "提示"); } });
   }
   function sync(runtimes: ChatRuntime[], resolve: (rt: ChatRuntime) => { sessionId: string | null; name: string; skip?: boolean }) {
     const current = new Set<string>();
@@ -122,6 +124,7 @@ export function createNotifications() {
       const handled = kind === "completed" && typeof id === "number" && id <= (goalCursors.get(runtime) ?? -1);
       const item = skip || handled ? undefined : post({
         tone: kind === "failed" ? "danger" : kind === "completed" ? "success" : "info",
+        preferSystem: kind === "ask" || kind === "completed" || kind === "failed",
         get title() { return tr(titles[kind]); }, name, text: text || name,
         target: { sessionId, projectId: rt.projectId }, pending: kind !== "completed" && kind !== "failed", sticky: kind === "ask",
       });

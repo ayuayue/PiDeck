@@ -19,14 +19,16 @@ test("错误卡片复制完整多行原文，可关闭，前台不创建浮窗",
   await app.press("text:前台失败");
   await app.press("label:复制通知");
   expect(app.clipboard()).toBe("模型请求失败\nHTTP 503 · Service unavailable\n请稍后再试\n完整错误编号 123456");
+  expect(app.shows("text:未请求通知权限")).toBe(true);
+  expect(app.shows("text:未发送系统通知")).toBe(true);
   expect(app.window("notification-1").state()).toBe(null);
   await app.press("label:关闭通知");
   expect(app.shows("label:复制通知")).toBe(false);
 });
 
-test("Windows 最小化后独立浮窗可见且不抢焦点，回到主窗口后撤回", async () => {
+test("Windows 通知权限被拒后浮窗不抢焦点，回到主窗口后撤回", async () => {
   const app = await open("./testing/NotificationPreview.tsx", { platform: "windows" });
-  await app.press("text:后台失败");
+  await app.press("text:通知被拒");
   const popup = app.window("notification-1");
   await app.waitUntil(() => !!popup.state()?.visible, { timeout: 2500 });
   expect(popup.state()?.focused).toBe(false);
@@ -38,23 +40,37 @@ test("Windows 最小化后独立浮窗可见且不抢焦点，回到主窗口后
   await app.waitFor("text:alpha/s1");
   expect(app.window("main").state()?.focused).toBe(true);
   await app.waitUntil(() => popup.state() === null, { timeout: 1500 });
+  expect(app.shows("text:已请求通知权限")).toBe(true);
+  expect(app.shows("text:未发送系统通知")).toBe(true);
 });
 
-test("模拟系统授权和点击，通知仅发送会话名称并能从后台恢复", async () => {
-  const app = await open("./testing/NotificationPreview.tsx", { platform: "linux" });
-  await app.press("text:后台失败");
+for (const [platform, action, title] of [
+  ["windows", "后台失败", "任务失败"],
+  ["windows", "后台完成", "任务已完成"],
+  ["linux", "后台失败", "任务失败"],
+] as const) test(`${platform} ${action}优先发系统通知，仅含事件和会话名，点击恢复会话`, async () => {
+  const app = await open("./testing/NotificationPreview.tsx", { platform });
+  await app.press(`text:${action}`);
+  await app.waitFor(`text:系统：${title} · 重构 PiDeck`);
   await app.waitFor("text:alpha/s1");
   expect(app.window("notification-1").state()).toBe(null);
   expect(app.window("main").state()?.focused).toBe(true);
 });
 
+test("Windows 提问系统通知发送失败后退回浮窗", async () => {
+  const app = await open("./testing/NotificationPreview.tsx", { platform: "windows" });
+  await app.press("text:提问发送失败");
+  await app.waitFor("id:desktop-notification");
+  await app.press("id:desktop-notification >> label:返回对话 重构 PiDeck");
+  await app.waitFor("text:alpha/s1");
+  expect(app.shows("text:系统：等待回答 · 重构 PiDeck")).toBe(true);
+  expect(app.shows("id:app-notification >> text:请选择操作")).toBe(true);
+});
+
 for (const platform of ["windows", "linux"] as const) test(`${platform} 后台提问点击后主窗口保留提醒，手动关闭不重放`, async () => {
   const app = await open("./testing/NotificationPreview.tsx", { platform });
   await app.press("text:后台提问");
-  if (platform === "windows") {
-    await app.waitFor("id:desktop-notification");
-    await app.press("id:desktop-notification >> label:返回对话 重构 PiDeck");
-  }
+  await app.waitFor("text:系统：等待回答 · 重构 PiDeck");
   await app.waitFor("text:alpha/s1");
   await app.waitFor("id:app-notification >> text:请选择操作");
   await app.press("label:关闭通知");
