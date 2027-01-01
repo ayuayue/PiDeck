@@ -57,6 +57,19 @@ function audit(goalPath, recordPath) {
 	});
 	return gaps.length ? [2, "unverified: " + gaps.join(", ")] : [0, "all evidence files match"];
 }
+// Older captures may omit position fields. Validate any supplied coordinates
+// and compare the boundary in the original history, not its array index.
+function windowOffset({ messages, windowStart, total, truncated }) {
+	if (truncated !== undefined && typeof truncated !== "boolean") throw Error();
+	if (total !== undefined && (!Number.isSafeInteger(total) || total < messages.length)) throw Error();
+	let offset = windowStart;
+	if (offset === undefined && total !== undefined) offset = total - messages.length;
+	if (offset === undefined) return truncated === false ? 0 : undefined;
+	if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(offset + messages.length)) throw Error();
+	if (total !== undefined && offset + messages.length !== total) throw Error();
+	if (truncated !== undefined && truncated !== (offset > 0)) throw Error();
+	return offset;
+}
 function check() {
 	if (kind === "audit") return audit(target, beforeFile);
 	if (!id(target)) throw Error();
@@ -91,7 +104,17 @@ function check() {
 	const index = boundary ? next.findIndex((m) => m.id === boundary.id) : -1;
 	if (boundary ? index < 0 : a.body.total !== 0 || a.body.truncated !== false || b.body.truncated !== false) throw Error();
 	// A reused ID alone does not establish continuity after edits or a branch switch.
+	const left = windowOffset(a.body);
+	const right = windowOffset(b.body);
+	// A single known offset also bounds the missing prefix in the other window.
+	const shift = previous.length - (index + 1);
+	if (left !== undefined && right !== undefined && right - left !== shift) throw Error();
+	if (left !== undefined && left + shift < (b.body.truncated === true ? 1 : 0)) throw Error();
+	if (right !== undefined && right - shift < (a.body.truncated === true ? 1 : 0)) throw Error();
 	const overlap = Math.min(index + 1, previous.length);
+	if (next.slice(0, index + 1 - overlap).some((m) => m.timestamp > a.at)) throw Error();
+	if (overlap < previous.length && b.body.truncated !== true) throw Error();
+	if (overlap < index + 1 && a.body.truncated !== true) throw Error();
 	for (let i = 0; i < overlap; i++) {
 		const old = previous.at(-1 - i),
 			current = next[index - i];
@@ -99,8 +122,8 @@ function check() {
 	}
 	const seen = new Set(previous.map((m) => m.id));
 	const added = next.slice(index + 1);
-	if (added.some((m) => seen.has(m.id))) throw Error();
-	const matches = added.filter((m) => m.role === "user" && m.text === text && m.timestamp > a.at);
+	if (added.some((m) => seen.has(m.id) || m.timestamp <= a.at)) throw Error();
+	const matches = added.filter((m) => m.role === "user" && m.text === text);
 	if (matches.length !== 1) throw Error();
 	return [0, "one new matching user message observed"];
 }

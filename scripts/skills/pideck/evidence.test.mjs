@@ -127,6 +127,15 @@ test("Only a fresh, unambiguous matching message in the same session is positive
 	const a = sample(10, { messages: [old] });
 	const b = sample(20, { messages: [old, msg] });
 	run("message", a, b, 0);
+	const earlier = { ...old, id: "earlier", timestamp: 7 };
+	const history = sample(10, { messages: [earlier, old], truncated: false });
+	// A shorter suffix needs explicit truncation. Reordered IDs cannot be a prefix extension.
+	run("message", history, sample(20, { messages: [old, msg], truncated: false }), 2);
+	run("message", history, sample(20, { messages: [old, msg], truncated: true }), 0);
+	run("message", history, sample(20, { messages: [old, msg, earlier], truncated: true }), 2);
+	run("message", a, sample(20, { messages: [old, { ...msg, id: "stale", timestamp: 8 }, msg] }), 2);
+	run("message", a, sample(20, { messages: [old, msg], truncated: "false" }), 2);
+
 	// Additional evidence can invalidate the conclusion without invalidating unrelated observations.
 	run("message", a, sample(20, { messages: [{ ...old, text: "changed" }, msg] }), 2);
 	run("message", a, sample(20, { messages: [old, msg], error: "bad" }), 2);
@@ -149,6 +158,73 @@ test("Only a fresh, unambiguous matching message in the same session is positive
 		{ messages: [old, { ...msg, text: "other" }] },
 	])
 		run("message", a, sample(20, body), 2);
+});
+
+test("Window coordinates and timestamps must agree with the shared boundary", (t) => {
+	const run = fixture(t);
+	const user = (id, timestamp) => ({
+		id,
+		role: "user",
+		text: "消息正文",
+		timestamp,
+	});
+	const one = user("1", 2),
+		two = user("2", 3),
+		fresh = user("3", 12);
+	const first = sample(10, {
+		messages: [one, two],
+		total: 2,
+		windowStart: 0,
+		truncated: false,
+	});
+	const slide = {
+		messages: [two, fresh],
+		total: 3,
+		windowStart: 1,
+		truncated: true,
+	};
+	run("message", first, sample(20, slide), 0);
+	for (const patch of [{ total: 0 }, { total: 4, windowStart: 2 }, { windowStart: null }, { windowStart: 1.5 }, { total: "3" }, { truncated: false }, { messages: [two, { ...fresh, timestamp: 10 }] }]) {
+		run("message", first, sample(20, { ...slide, ...patch }), 2);
+	}
+	run("message", sample(10, { messages: [two], truncated: true }), sample(20, { messages: [two, fresh], windowStart: 0 }), 2);
+	run("message", sample(10, { messages: [two], truncated: true }), sample(20, { messages: [one, two, fresh], windowStart: 0 }), 0);
+	const short = sample(10, {
+		messages: [two],
+		total: 2,
+		windowStart: 1,
+		truncated: true,
+	});
+	run(
+		"message",
+		short,
+		sample(20, {
+			messages: [one, two, fresh],
+			windowStart: 0,
+			total: 3,
+			truncated: false,
+		}),
+		0,
+	);
+	run(
+		"message",
+		short,
+		sample(20, {
+			messages: [{ ...one, timestamp: 11 }, two, fresh],
+			windowStart: 0,
+			total: 3,
+			truncated: false,
+		}),
+		2,
+	);
+	run(
+		"message",
+		first,
+		sample(20, {
+			messages: [one, two, { ...user("4", 9), role: "assistant" }, fresh],
+		}),
+		2,
+	);
 });
 
 test("A stale or conflicting runtime cannot verify a restart", (t) => {
