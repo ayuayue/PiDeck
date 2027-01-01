@@ -64,3 +64,27 @@ test("only consumers of the same session, snapshot and cursor share an in-flight
 	assert.equal(await shareOlderRead(slot, "two", snapshot, 20, read).result, 3);
 	assert.equal(await shareOlderRead(slot, "two", {}, 20, read).result, 4);
 });
+
+test("search feedback is settled by its current owner only, including a resident hit", async () => {
+	const intent = { current: 0 },
+		events = [];
+	let release;
+	const gate = new Promise((r) => (release = r));
+	const opts = { intent, active: () => true, limit: 1, jump: () => false, cursor: () => null, load: async () => false, frame: async () => {}, failed: () => events.push("retry"), settled: (state) => events.push(state) };
+	await navigateWebSearch(opts);
+	let cursor = 3;
+	await navigateWebSearch({
+		...opts,
+		cursor: () => cursor,
+		load: async () => {
+			cursor--;
+			return true;
+		},
+	});
+	await navigateWebSearch({ ...opts, cursor: () => 1 });
+	const stale = navigateWebSearch({ ...opts, cursor: () => 2, load: () => gate });
+	await navigateWebSearch({ ...opts, jump: () => true });
+	release(false);
+	await stale;
+	assert.deepEqual(events, ["exhausted", "limit", "retry", "found"]);
+});

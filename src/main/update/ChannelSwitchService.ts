@@ -8,7 +8,7 @@ import { getAppLogger } from "../logging/sharedLogger";
 import { compareVersions } from "../utils/versionCompare";
 import { downloadInstallerAsset } from "./installerDownload";
 import { RELEASES_URL, UPDATE_REPO, UPDATE_REPO_OWNER } from "./releaseRepo";
-import { inverseChannel, selectTargetRelease, toReleaseList } from "./releaseSelection";
+import { inverseChannel, isElectronUpdateVersion, selectTargetRelease, toReleaseList } from "./releaseSelection";
 import type { ChannelSwitchSnapshot, TargetChannelRelease, UpdateChannel } from "../../shared/types/app";
 
 /** GitHub Releases API 地址：仓库坐标与 macManualUpdate（任务 7）同源于 releaseRepo.ts。 */
@@ -119,6 +119,7 @@ export class ChannelSwitchService {
 		if (this.downloading) {
 			throw new Error("busy");
 		}
+		if (!isElectronUpdateVersion(asset.version)) throw new Error("Electron 只能切换到 0.x 版本");
 		this.downloading = true;
 		try {
 			return await this.downloadInstallerLocked(asset);

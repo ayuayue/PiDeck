@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -757,3 +757,167 @@ test("loadMessages applies context_edit so deleted messages stay deleted after r
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("a resident runtime anchor no longer on disk cannot label an obsolete prefix with the active index version", async () => {
+	const { manager, sessionPath, directory } = await createHarness();
+	try {
+		const before = await stat(sessionPath);
+		manager.sessionFileVersionByAgent.set("agent-1", before.mtimeMs + ":" + before.size);
+		const valid = await manager.tryReadRuntimeTurnPage(sessionPath, "agent-1", { beforeEntryId: "e9", turnCount: 2 });
+		assert.ok(valid);
+		await writeFile(sessionPath, entryLine("new-root", "e3", "user", "branch") + "\n" + entryLine("new-end", "new-root", "assistant", "done") + "\n", { flag: "a" });
+		assert.equal(await manager.sessionHistoryReader.resolveEntryPosition(sessionPath, "e9"), undefined);
+		const stale = await manager.tryReadRuntimeTurnPage(sessionPath, "agent-1", { beforeEntryId: "e9", turnCount: 2 });
+		assert.equal(stale, null);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+for (const scenario of ["overlap", "prefetch", "single", "append", "shorten", "failure", "abort", "unstable", "clock", "earlyOnly"]) {
+	test("history ownership and file provenance: " + scenario, async () => {
+		const { manager: m, sessionPath: file, directory } = await createHarness();
+		const id = "agent-1",
+			reader = m.sessionHistoryReader,
+			frames = [];
+		const gate = Promise.withResolvers(),
+			seen = Promise.withResolvers();
+		const initial = m.messages.get(id);
+		if (scenario === "clock") initial.at(-1).timestamp = Date.now() + 5000;
+		const firstEdits = reader.getSessionContextEdits.bind(reader);
+		let calls = 0;
+		try {
+			m.onOutput((channel, p) => {
+				if (channel === "agents:message") frames.push([p.fileVersion, p.messages.at(-1)?.text]);
+			});
+			const delayed = scenario === "prefetch" || scenario === "abort" || scenario === "earlyOnly";
+			reader.getSessionContextEdits = async (...args) => {
+				const data = await firstEdits(...args);
+				if (++calls === 1 && !delayed) {
+					seen.resolve();
+					await gate.promise;
+				}
+				if (scenario === "unstable") await writeFile(file, "\n", { flag: "a" });
+				return data;
+			};
+			const original = delayed ? await m.readRecentMessagesFromSessionFile(file, 10) : undefined;
+			const old = m.loadMessages(id, true, delayed ? gate.promise : undefined).then(
+				() => null,
+				(e) => e,
+			);
+			if (!delayed) await seen.promise;
+			const n = scenario === "shorten" ? 8 : 12;
+			if (scenario === "append") await writeFile(file, entryLine("e13", "e12", "user", "added") + "\n", { flag: "a" });
+			else await writeFile(file, Array.from({ length: n }, (_, i) => entryLine("e" + (i + 1), i ? "e" + i : null, i % 2 ? "assistant" : "user", "new " + (i + 1))).join("\n") + "\n");
+			if (scenario === "failure") {
+				await assert.rejects(m.loadMessages(id, true, Promise.reject(new Error("new read failed"))), /new read failed/);
+			} else if (["overlap", "prefetch", "abort"].includes(scenario)) await m.loadMessages(id, true);
+			if (scenario === "single") m.messages.get(id).push({ agentId: id, id: "live", role: "user", text: "unsaved", timestamp: Date.now() });
+			if (scenario === "abort") gate.reject(new Error("aborted"));
+			else gate.resolve(original);
+			const error = await old;
+			if (scenario === "abort") assert.match(error.message, /superseded/);
+			if (scenario === "failure" || scenario === "unstable") {
+				assert.ok(error);
+				assert.equal(m.messages.get(id), initial);
+				assert.deepEqual(frames, []);
+				assert.ok(calls <= 2);
+				return;
+			}
+			const st = await stat(file),
+				expected = scenario === "append" ? "added" : "new " + n;
+			const list = m.messages.get(id);
+			assert.equal(list.filter((x) => x.meta?.entryId).at(-1)?.text, expected);
+			if (scenario === "single") assert.equal(list.at(-1)?.text, "unsaved");
+			assert.deepEqual(frames, [[st.mtimeMs + ":" + st.size, scenario === "single" ? "unsaved" : expected]]);
+			assert.equal(m.sessionFileVersionByAgent.get(id), frames[0][0]);
+		} finally {
+			gate.resolve();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
+
+test("history generation: an equal-size rewrite between real batches never publishes a mixed window", async () => {
+	const { manager, sessionPath, directory } = await createHarness();
+	const stamp = 1700000000;
+	const old = Array.from({ length: 70 }, (_, i) => entryLine("k" + i, i ? "k" + (i - 1) : null, i ? "assistant" : "user", "old-" + i)).join("\n") + "\n";
+	const handle = await open(sessionPath, "r"),
+		proto = Object.getPrototypeOf(handle),
+		read = proto.read;
+	await handle.close();
+	const frames = [];
+	try {
+		await writeFile(sessionPath, old);
+		await utimes(sessionPath, stamp, stamp);
+		await manager.loadMessages("agent-1");
+		manager.onOutput((ch, p) => {
+			if (ch === "agents:message") frames.push(p.messages.map((m) => m.text).join("|"));
+		});
+		let changed = false;
+		proto.read = async function (...args) {
+			const result = await read.apply(this, args);
+			if (!changed && Buffer.isBuffer(args[0]) && args[0].toString("utf8", 0, result.bytesRead).includes("old-0")) {
+				changed = true;
+				await writeFile(sessionPath, old.replaceAll("old-", "new-"));
+				await utimes(sessionPath, stamp, stamp);
+			}
+			return result;
+		};
+		await manager.loadMessages("agent-1");
+		assert.ok(changed);
+		assert.deepEqual(frames, [Array.from({ length: 70 }, (_, i) => "new-" + i).join("|")]);
+	} finally {
+		proto.read = read;
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+for (const mode of ["early", "edits", "explicit", "before", "equal", "after", "replace"]) {
+	test("history generation: disk wins over old projection while retaining pending requests " + mode, async () => {
+		const { manager: m, sessionPath: file, directory } = await createHarness(),
+			id = "agent-1";
+		const stamp = 1700000000,
+			now = Date.now() - 5000;
+		try {
+			await utimes(file, stamp, stamp);
+			await m.loadMessages(id);
+			const initial = m.messages.get(id);
+			initial.at(-1).timestamp = now + (mode === "before" ? -1 : mode === "equal" ? 0 : 1);
+			const change = async () => {
+				const path = mode === "replace" ? file + ".new" : file;
+				await writeFile(path, (await readFile(file, "utf8")).replace("e12 text", "NEW TEXT"));
+				await utimes(path, stamp, stamp);
+				if (path !== file) await rename(path, file);
+			};
+			const early = mode === "early" ? await m.readRecentMessagesFromSessionFile(file, 10) : undefined;
+			if (early) await change();
+			const add = () => initial.push({ id: "live", agentId: id, role: "user", text: "LIVE", timestamp: mode === "edits" ? Date.now() : now, meta: { requestId: "req" } });
+			if (mode !== "edits") add();
+			const reader = m.sessionHistoryReader,
+				orig = reader.getSessionContextEdits.bind(reader);
+			let calls = 0;
+			reader.getSessionContextEdits = async (...args) => {
+				const result = await orig(...args);
+				if (++calls === 1 && !early) {
+					await change();
+					if (mode === "edits") add();
+				}
+				return result;
+			};
+			if (["equal", "before", "after"].includes(mode)) {
+				m.historyLoader.reloadMessagesAfterCompaction(id);
+				for (let i = 0; i < 400 && m.historyLoader.compactionReloadInFlight.has(id); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+				assert.ok(!m.historyLoader.compactionReloadInFlight.has(id));
+			} else await m.loadMessages(id, false, early ? Promise.resolve(early) : undefined, mode === "edits" ? undefined : { preserveMessagesAfter: now });
+			const rows = m.messages.get(id);
+			assert.equal(rows.length, 13);
+			assert.equal(new Set(rows.map((m) => m.id)).size, 13);
+			assert.equal(rows.at(-2).text, "NEW TEXT");
+			assert.equal(rows.at(-1).meta.requestId, "req");
+			assert.ok(calls <= 2);
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}

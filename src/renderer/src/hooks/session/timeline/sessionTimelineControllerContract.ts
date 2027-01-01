@@ -25,7 +25,7 @@ export type SessionTimelineController = {
 	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
 	/** 有界窗口的更新方向续页状态；仅在文件仍有更新行时为真。 */
 	hasNewerMessages: boolean;
-	loadNewerMessages: () => void;
+	loadNewerMessages: (pins?: () => readonly string[]) => void;
 	jumpToMessage: (messageId: string) => void;
 	loadTimelineEntryPage: (entryId: string, signal: AbortSignal) => Promise<"applied" | "unavailable" | "remote-limit" | "superseded">;
 	loadTimelinePage: (direction: "older" | "newer", readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => void;

@@ -3,6 +3,7 @@ import { isRemoteProject } from "../../shared/projectLocation";
 import { advanceAgentActivity } from "../../shared/agentActivity";
 import type { AgentTab, CreateAgentInput, RemoteProject } from "../../shared/types";
 import { ensureSessionWorkspace, selectChatSessionCwd } from "../projects/chatSessionWorkspace";
+import { HistoryLoadCancelled } from "./sessionReader/recentHistorySnapshot";
 import { looksLikePiSessionFileStem } from "./agentUtils";
 import type { AgentFactoryHost, CreateHandshake } from "./agentFactoryHost";
 
@@ -320,6 +321,7 @@ export class AgentFactoryLocal {
 						});
 					})
 					.catch((error) => {
+						if (error instanceof HistoryLoadCancelled) return;
 						const list = this.messages.get(id) ?? [];
 						const loadingMessage = list.find((message) => message.meta?.historyLoading === true);
 						if (loadingMessage) {

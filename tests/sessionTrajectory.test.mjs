@@ -201,7 +201,12 @@ test("trajectory source concatenates runtime history prefix with the live window
 	const source = readFileSync("src/renderer/src/hooks/useSessionTrajectorySource.ts", "utf8");
 	const panel = readFileSync("src/renderer/src/components/session/trajectory/SessionTrajectoryPanel.tsx", "utf8");
 	assert.match(source, /sessionMessageCacheBySessionIdAtomFamily/);
-	assert.match(source, /\[\.\.\.cachedEntry\.history\.messages, \.\.\.cachedEntry\.messages\]/);
+	assert.match(source, /visibleHistory\(cachedEntry\.history, cachedEntry\.messages\)/);
+	const { visibleHistory } = loadTsCommonJs("src/renderer/src/atoms/historySeam.ts");
+	const rows = (history) => Array.from(visibleHistory(history, [{ id: 10 }, { id: 11 }]), (m) => m.id);
+	assert.deepEqual(rows({ messages: [{ id: 9 }] }), [9, 10, 11]);
+	assert.deepEqual(rows({ messages: [{ id: 9 }, { id: 12 }], trailingCount: 1 }), [9, 10, 11, 12]);
+	assert.deepEqual(rows({ messages: [{ id: 4 }], nextAfterEntryId: "e4" }), [4]);
 	assert.match(source, /prependSessionHistoryPageAtom/);
 	assert.match(source, /readProcessEvents/);
 	// 系统提示词走 processEvents 快照链路（pi 会话文件重放 / dsh system.message），

@@ -1,3 +1,5 @@
+import { visibleHistory } from "../atoms/historySeam";
+import { useHistoryRead } from "./useHistoryRead";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atom, useAtomValue, useSetAtom, useStore } from "jotai";
 import type { SendMessageBaseline } from "./timeline/sendScroll";
@@ -106,40 +108,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	ownerKeyRef.current = ownerKey;
 	// 切换恢复时读滚动锚点快照用（不订阅：恢复后滚动写 atom 不打扰已恢复的视口）
 	const store = useStore();
-	// Keep version evidence only for the current read. A later request, session
-	// change or completion releases its subscription and never retains messages.
-	const stopRead = useRef<() => void>(() => {});
-	useLayoutEffect(() => () => stopRead.current(), [store, options.sessionId]);
-	const observeRead = useCallback(
-		(id: string) => {
-			stopRead.current();
-			const entry = store.get(sessionMessagesCacheAtom)[id];
-			const revision = entry?.revision;
-			const versions = new Set<string>();
-			const initial = entry?.historyBoundary;
-			if (initial?.fileVersion) versions.add(initial.fileVersion);
-			let unsubscribe: (() => void) | undefined;
-			const finish = () => {
-				unsubscribe?.();
-				unsubscribe = undefined;
-				if (stopRead.current === finish) stopRead.current = () => {};
-			};
-			if (entry?.source === "runtime" && initial && revision !== undefined) {
-				unsubscribe = store.sub(sessionMessagesCacheAtom, () => {
-					const next = store.get(sessionMessagesCacheAtom)[id];
-					const boundary = next?.historyBoundary;
-					if (!boundary || boundary.since > revision || boundary.generation !== initial.generation || boundary.agentId !== initial.agentId) {
-						finish();
-						return;
-					}
-					if (boundary.fileVersion) versions.add(boundary.fileVersion);
-				});
-			}
-			stopRead.current = finish;
-			return { revision, versions, finish };
-		},
-		[store],
-	);
+	const observeRead = useHistoryRead(options.sessionId);
 	// 从同一份缓存快照读取消息和游标，避免跳转提交时混用新旧两页。
 	const cachedEntry = useAtomValue(options.sessionId ? sessionMessageCacheBySessionIdAtomFamily(options.sessionId) : NO_CACHE_ENTRY_ATOM);
 	const messages = options.messages ?? cachedEntry?.messages ?? [];
@@ -150,7 +119,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	// ── Load messages from disk when sessionId changes ──
 	// 预热空窗口期间历史仍在前缀；加载/空态必须看完整显示数组，不能只看 runtime 窗口。
 	const runtimeHistory = controllerEnabled && cachedEntry?.source === "runtime" ? cachedEntry.history : undefined;
-	const combinedMessages = useMemo(() => (runtimeHistory?.nextAfterEntryId ? runtimeHistory.messages : runtimeHistory ? [...runtimeHistory.messages, ...messages] : messages), [runtimeHistory, messages]);
+	const combinedMessages = useMemo(() => visibleHistory(runtimeHistory, messages), [runtimeHistory, messages]);
 	const cacheMessages = useSetAtom(cacheSessionMessagesAtom);
 	const prependMessagePage = useSetAtom(prependSessionMessagePageAtom);
 	const appendMessagePage = useSetAtom(appendSessionMessagePageAtom);
@@ -357,7 +326,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		},
 	});
 
-	const loadNewerByButton = useCallback(() => loadNewerMessages("button"), [loadNewerMessages]);
+	const loadNewerByButton = useCallback((pins?: () => readonly string[]) => loadNewerMessages("button", pins), [loadNewerMessages]);
 	const loadTimelinePage = useCallback(
 		(direction: "older" | "newer", readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => (direction === "older" ? loadMoreMessages("scroll", readVisibleMessageIds, onApplied) : loadNewerMessages("scroll", readVisibleMessageIds, onApplied)),
 		[loadMoreMessages, loadNewerMessages],

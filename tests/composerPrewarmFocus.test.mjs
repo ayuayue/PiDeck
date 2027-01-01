@@ -31,6 +31,8 @@ const timeline = compile("src/renderer/src/hooks/useSessionTimelineController.ts
 	jotai: { atom: (value) => ({ _mockInit: value }) },
 	"jotai/utils": {},
 	"../atoms": {},
+	"../atoms/historySeam": compile("src/renderer/src/atoms/historySeam.ts"),
+	"./useHistoryRead": compile("src/renderer/src/hooks/useHistoryRead.ts", { react: {}, jotai: {}, "../atoms": {} }),
 	// 轨道揭示（2026-10 新增）：控制器只存/取标量 atom，stub 成稳定占位即可。
 	"../lib/pinTurnScroll": { animateScrollTop: () => () => undefined, pinScrollDurationMs: () => 320 },
 	"../desktopApi": {},

@@ -50,8 +50,8 @@ function atomgitContentsResponse(markdown, { status = 200 } = {}) {
 }
 
 /** OpenAPI contents 接口的匿名 URL（与 buildChangelogUrls 的拼法保持一致）。 */
-const ATOMGIT_API_URL = "https://api.atomgit.com/api/v5/repos/ayuayue/PiDeck/contents/CHANGELOG.zh-CN.md?ref=main";
-const GITHUB_RAW_URL = "https://raw.githubusercontent.com/ayuayue/PiDeck/main/CHANGELOG.zh-CN.md";
+const ATOMGIT_API_URL = "https://api.atomgit.com/api/v5/repos/ayuayue/PiDeck/contents/CHANGELOG.zh-CN.md?ref=dev";
+const GITHUB_RAW_URL = "https://raw.githubusercontent.com/ayuayue/PiDeck/dev/CHANGELOG.zh-CN.md";
 
 /** 按 URL 分派响应的 fetch 替身；未列出的 URL 抛网络错。 */
 function fetchByUrl(map, calls = []) {

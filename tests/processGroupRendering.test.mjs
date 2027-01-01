@@ -11,6 +11,7 @@ import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 const groupSource = readFileSync("src/renderer/src/components/session/turn/ProcessGroupHead.tsx", "utf8");
 const storedToolSource = readFileSync("src/renderer/src/components/session/timeline/StoredToolTimeline.tsx", "utf8");
 const legacyContext = readFileSync("src/renderer/src/components/session/turn/processGroupScrollContext.ts", "utf8");
+const disclosureSource = readFileSync("src/renderer/src/components/session/timeline/useTimelineDisclosure.ts", "utf8");
 const foldSource = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 const collapseSource = readFileSync("src/renderer/src/components/session/turn/ProcessCollapseButton.tsx", "utf8");
 
@@ -79,8 +80,8 @@ test("manual run disclosure is owned by the shared history viewport", () => {
 	assert.ok(!visible([]).includes(groupRow));
 	assert.ok(visible([executionRow]).includes(groupRow));
 	assert.ok(!visible([executionRow]).includes(toolRow));
-	assert.match(foldSource, /const \[manual, setManual\] = useAtom\(readScope\(branchKey\)\)/);
-	assert.match(foldSource, /setManual\(\(previous\) => \(previous\.size \? new Set<RowId>\(\) : previous\)\)/);
+	assert.match(disclosureSource, /const \[manual, setManual\] = useAtom\(readScope\(branchKey\)\)/);
+	assert.match(disclosureSource, /setManual\(\(previous\) => \(previous\.size \? new Set<RowId>\(\) : previous\)\)/);
 	assert.match(foldSource, /setOpen\(\(before\) =>/);
 });
 

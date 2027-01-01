@@ -1,6 +1,24 @@
+import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
 import type { RpcResponse } from "../PiRpcClient";
 import type { SessionArchiveData, SessionDisplayIndex } from "../SessionHistoryReader";
 import { isRoleMessageRole } from "../sessionEntryIds";
+
+// Internal only. The paging IPC keeps the public mtime:size cursor.
+export function fileGeneration(st: Stats) {
+	return [st.dev, st.ino, st.ctimeMs, st.mtimeMs, st.size].join(":");
+}
+// Recheck only the indexed window. Frame each decoded line separately so
+// changing batch boundaries never changes which rows are authenticated.
+export function historyWindowHash() {
+	const hash = createHash("sha256");
+	return {
+		add(line: string) {
+			hash.update(String(line.length)).update(":").update(line);
+		},
+		finish: () => hash.digest("hex"),
+	};
+}
 
 /** 随同一次文件尾读取传递；不把索引、路径或编辑表暴露到 RPC / IPC。 */
 type HistorySnapshot = {
@@ -8,6 +26,8 @@ type HistorySnapshot = {
 	entryIds: string[];
 	entryCount: number;
 	fileVersion?: string;
+	generation?: string;
+	verifyWindow?: () => Promise<boolean>;
 	contextEdits?: SessionDisplayIndex["contextEdits"];
 	archives: SessionArchiveData;
 };
@@ -30,7 +50,7 @@ export function indexedArchives(index: SessionDisplayIndex): SessionArchiveData 
 }
 
 /** trimMessages 保留连续后缀。先按所有消息定位，再筛选消费身份槽位的角色。 */
-export function recentHistoryResponse(sessionPath: string, messages: unknown[], index?: SessionDisplayIndex): RpcResponse {
+export function recentHistoryResponse(sessionPath: string, messages: unknown[], index?: SessionDisplayIndex, verifyWindow?: () => Promise<boolean>): RpcResponse {
 	const response: RpcResponse = { type: "response", command: "get_messages", success: true, data: { messages } };
 	const entries = index?.activeMessageEntries ?? [];
 	const start = Math.max(0, entries.length - messages.length);
@@ -41,6 +61,8 @@ export function recentHistoryResponse(sessionPath: string, messages: unknown[], 
 			.filter((entry) => isRoleMessageRole(entry.role))
 			.map((entry) => entry.id),
 		entryCount: entries.length,
+		generation: index?.generation,
+		verifyWindow,
 		fileVersion: index ? `${index.mtimeMs}:${index.size}` : undefined,
 		contextEdits: index?.contextEdits,
 		archives: index ? indexedArchives(index) : { compactions: [] },

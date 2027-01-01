@@ -42,6 +42,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, f
 		isTimelineAtBottom: (top, height, viewport) => top + viewport >= height,
 		ports: {
 			getRevision: () => revision,
+			observeRead: () => ({ revision, versions: new Set(), finish() {} }),
 			readRecordMessagePage: async (...args) => {
 				reads.push(args);
 				if (pending) {

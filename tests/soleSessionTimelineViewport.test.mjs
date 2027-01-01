@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import ts from "typescript";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const renderer = new URL("../src/renderer/src/", import.meta.url);
@@ -74,7 +75,39 @@ test("the sole viewport uses the original loading overlay and newer-page control
 
 test("the shared surface exposes the forward action when the source supplies a cursor", () => {
 	const session = read("components/session/SessionMessageTimeline.tsx");
-	assert.match(session, /newer: controller\.hasNewerMessages \?/);
+	// Exercise the actual page wiring: an unverified tail can offer a refresh
+	// but must not manufacture a forward cursor or start a speculative scroll.
+	const file = ts.createSourceFile("surface.tsx", session, ts.ScriptTarget.Latest, true);
+	const actions = [];
+	function visit(node) {
+		if (ts.isVariableDeclaration(node) && node.name.getText(file) === "page" && node.initializer && ts.isObjectLiteralExpression(node.initializer)) {
+			for (const property of node.initializer.properties) {
+				if (ts.isPropertyAssignment(property) && ["newer", "latest"].includes(property.name.getText(file))) actions.push(property.getText(file));
+			}
+		}
+		ts.forEachChild(node, visit);
+	}
+	visit(file);
+	assert.equal(actions.length, 2);
+	const js = ts.transpile("const page={" + actions.join(",\n") + "};", { target: ts.ScriptTarget.ES2022 });
+	const connect = Function("controller", "surfaceCachedEntry", js + ";return page");
+	for (const [history, hasNewerMessages, forward, latest] of [
+		[undefined, false, false, false],
+		[undefined, true, true, true],
+		[{ isolated: true }, true, false, true],
+		[{ isolated: true }, false, false, true],
+		[{ isolated: true, nextAfterEntryId: "cursor" }, true, true, true],
+	]) {
+		const calls = [];
+		const page = connect({ hasNewerMessages, loadTimelinePage: (dir) => calls.push(dir), loadNewerMessages: (pins) => calls.push("button-" + pins()[0]), loadLatestTimelinePage: () => calls.push("latest") }, { history });
+		page.newer?.(() => ["anchor"]);
+		page.newer?.(
+			() => [],
+			() => {},
+		);
+		page.latest?.();
+		assert.deepEqual(calls, [...(forward ? ["button-anchor", "newer"] : []), ...(latest ? ["latest"] : [])]);
+	}
 	assert.doesNotMatch(session, /supportsTimelineNewerPage|newer:.*(?:dsh|ssh|acp)/);
 });
 

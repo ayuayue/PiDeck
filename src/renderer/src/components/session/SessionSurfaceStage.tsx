@@ -60,16 +60,7 @@ export function SessionSurfaceStage(props: {
 	// 时间与已加载项同一格式化口（此前误塞原始 ISO）。
 	// 标题兜底走 t()，而 t() 读模块级 locale 且不订阅变化：locale 必须进依赖，
 	// 否则切语言后未加载项的标题会停在旧语言（依赖里那次调用就是判据本身）。
-	const directoryRailItems = useMemo(
-		() =>
-			directory.map((entry) => ({
-				entryId: entry.entryId,
-				persistedTimestamp: entry.persistedTimestamp,
-				title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
-				time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
-			})),
-		[directory, getI18nLocale()],
-	);
+	const directoryRailItems = useMemo(() => outlineDirectoryForRail(directory), [directory, getI18nLocale()]);
 	const railItems = useMemo(() => mergeOutlineRailItems(outlineItems, directoryRailItems), [outlineItems, directoryRailItems]);
 	const [outlineActive, setOutlineActive] = useState<{ sessionId: string; id: string | undefined }>();
 	const reportOutlineActive = useCallback(
@@ -175,4 +166,13 @@ export function SessionSurfaceStage(props: {
 			</div>
 		</div>
 	);
+}
+
+export function outlineDirectoryForRail(directory: SessionOutlineEntry[]) {
+	return directory.map((entry) => ({
+		entryId: entry.entryId,
+		persistedTimestamp: entry.persistedTimestamp,
+		title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
+		time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
+	}));
 }

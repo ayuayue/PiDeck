@@ -20,7 +20,7 @@ import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveT
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
 import { readIndexedLineBatch } from "./sessionReader/readIndexedLineBatch";
-import { indexedArchives, recentHistoryResponse } from "./sessionReader/recentHistorySnapshot";
+import { fileGeneration, historyWindowHash, indexedArchives, recentHistoryResponse, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
 import { SessionDisplayPaging, appendActiveMessages, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
 import { appendSnapshot, type AppendTable } from "./sessionReader/appendSnapshot";
 import { extractEntryResultText } from "./sessionReader/sessionToolText";
@@ -117,6 +117,7 @@ export type SessionDisplayIndex = SessionHistoryMetadataState & {
 	hostPath: string;
 	size: number;
 	mtimeMs: number;
+	generation?: string;
 	hasCompaction: boolean;
 	/** 全量条目表（含非活跃分支）：增量追加与 fork/rewind 回溯用 */
 	entries: AppendTable<SessionDisplayEntry>;
@@ -134,7 +135,7 @@ export type SessionDisplayIndex = SessionHistoryMetadataState & {
 	 * fork 链合并索引的祖先版本指纹（含祖先自身的链）：缓存命中时逐个 stat 校验，
 	 * 祖先文件变化（罕见：supersede 后旧会话冻结）则回退全量重建。
 	 */
-	chainSources?: Array<{ hostPath: string; size: number; mtimeMs: number }>;
+	chainSources?: Array<{ hostPath: string; size: number; mtimeMs: number; generation?: string }>;
 };
 
 /** 索引来源（仅诊断日志用）：缓存命中 / 尾部增量 / sidecar 条目表 / TS 全量重建。 */
@@ -235,7 +236,7 @@ export type SessionFactIndexSnapshot = {
 	size: number;
 	mtimeMs: number;
 	entries: SessionFactEntry[];
-	chainSources?: Array<{ hostPath: string; size: number; mtimeMs: number }>;
+	chainSources?: Array<{ hostPath: string; size: number; mtimeMs: number; generation?: string }>;
 	/** 会话头声明的 fork 来源；存在但 chainSources 缺失 = 祖先未合并。 */
 	headerParentSession?: string;
 };
@@ -604,7 +605,9 @@ export class SessionHistoryReader {
 	 * 返回的是原始行）；运行态不应用这份过滤，启动 Agent 后被删消息就会「复活」（issue #482）。
 	 * 只读索引缓存，不额外解析文件。
 	 */
-	async getSessionContextEdits(sessionPath: string): Promise<SessionContextEditsDetail> {
+	async getSessionContextEdits(sessionPath: string, response?: RpcResponse): Promise<SessionContextEditsDetail> {
+		const captured = response && recentHistorySnapshot(response, sessionPath);
+		if (captured?.contextEdits) return captured.contextEdits;
 		return (await this.getSessionDisplayIndex(sessionPath)).contextEdits;
 	}
 
@@ -730,7 +733,9 @@ export class SessionHistoryReader {
 		const version = await stat(hostPath);
 		// 插件读取走单槽缓存：不进桌面 LRU（32 文件无总量上限），内存只随最后一个会话 bounded。
 		const cached = guard ? (this.pluginIndex?.hostPath === hostPath ? this.pluginIndex.index : undefined) : this.sessionDisplayIndexes.get(hostPath);
-		if (cached && cached.size === version.size && cached.mtimeMs === version.mtimeMs && (await this.chainSourcesUnchanged(cached))) {
+		const generation = fileGeneration(version);
+		const sameStamp = cached && cached.size === version.size && cached.mtimeMs === version.mtimeMs;
+		if (sameStamp && cached.generation === generation && (await this.chainSourcesUnchanged(cached))) {
 			if (source) source.value = "cache";
 			return publish(cached);
 		}
@@ -743,24 +748,25 @@ export class SessionHistoryReader {
 			const updated = await this.appendIndexFromTail(cached, hostPath, version, guard);
 			if (updated) {
 				if (source) source.value = "append";
-				return publish(updated);
+				return publish({ ...updated, generation });
 			}
 			// 增量失败（IO 异常/无新增完整行）：回退全量重建
 		}
 
-		const build = () => this.buildOwnIndex(hostPath, version, guard);
+		// A sidecar keyed by mtime and size cannot resolve a collision.
+		const build = () => this.buildOwnIndex(hostPath, version, guard, !!sameStamp && cached.generation !== generation);
 		const built = await (guard ? build() : this.coldBuilds.read(hostPath, version, build));
 		const index = await this.mergeForkChain(hostPath, version, built.index, depth, visited, guard);
 		if (source) source.value = built.source;
-		return publish(index);
+		return publish({ ...index, generation });
 	}
 
-	private async buildOwnIndex(hostPath: string, version: { size: number; mtimeMs: number }, guard?: PluginHistoryGuard): Promise<BuiltIndex> {
+	private async buildOwnIndex(hostPath: string, version: { size: number; mtimeMs: number }, guard?: PluginHistoryGuard, forceScan = false): Promise<BuiltIndex> {
 		// Wave 2：TS 缓存未命中时先问 session-store sidecar（Go 侧 get-index）：同一份 JSONL 的
 		// 条目表在 Go 侧解析一次即落快照，重复打开不必再逐行 JSON.parse（大会话实测全量重建
 		// 87–165ms，快照命中降到个位数 ms）。行数据来自外部进程，形状不符即整体弃用，下面照旧
 		// 回退 TS 逐行重建；末尾无完整行的文件也走 TS 路径（残行口径两侧不同，见 requestIndexTable）。
-		const sidecarTable = this.parseIndexTable(await this.requestIndexTable(hostPath, version), hostPath);
+		const sidecarTable = !forceScan && this.parseIndexTable(await this.requestIndexTable(hostPath, version), hostPath);
 		if (sidecarTable) {
 			const sidecarEntries = new Map<string, SessionDisplayEntry>();
 			let sidecarLastEntryId: string | undefined;
@@ -926,7 +932,7 @@ export class SessionHistoryReader {
 			...extendSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline: own.endsWithNewline,
-			chainSources: [...(parent.chainSources ?? []), { hostPath: parent.hostPath, size: parent.size, mtimeMs: parent.mtimeMs }],
+			chainSources: [...(parent.chainSources ?? []), { hostPath: parent.hostPath, size: parent.size, mtimeMs: parent.mtimeMs, generation: parent.generation }],
 		};
 	}
 
@@ -936,7 +942,7 @@ export class SessionHistoryReader {
 		for (const source of index.chainSources) {
 			try {
 				const sourceVersion = await stat(source.hostPath);
-				if (sourceVersion.size !== source.size || sourceVersion.mtimeMs !== source.mtimeMs) return false;
+				if (sourceVersion.size !== source.size || sourceVersion.mtimeMs !== source.mtimeMs || fileGeneration(sourceVersion) !== source.generation) return false;
 			} catch {
 				return false;
 			}
@@ -1266,8 +1272,11 @@ export class SessionHistoryReader {
 		}
 	}
 
-	private readIndexedSessionMessages(hostPath: string, entries: SessionDisplayEntry[]): Promise<unknown[]> {
-		return this.readIndexedValues(hostPath, entries, (line) => (JSON.parse(line) as { message?: unknown }).message);
+	private readIndexedSessionMessages(hostPath: string, entries: SessionDisplayEntry[], observe?: (line: string) => void): Promise<unknown[]> {
+		return this.readIndexedValues(hostPath, entries, (line) => {
+			observe?.(line);
+			return (JSON.parse(line) as { message?: unknown }).message;
+		});
 	}
 
 	private readIndexedRawLines(hostPath: string, entries: SessionDisplayEntry[]): Promise<(Record<string, unknown> | undefined)[]> {
@@ -1328,7 +1337,14 @@ export class SessionHistoryReader {
 		// 但极端会话里单轮可能有上千条，再叠一层条目预算（#213：2162 条一次下发 → 渲染 OOM）。
 		const start = boundTurnWindowStart(index.activeMessageEntries, total, boundedTurns, SessionHistoryReader.MAX_LOAD_WINDOW_ENTRIES);
 		const entries = index.activeMessageEntries.slice(start);
-		const rawMessages = await this.readIndexedSessionMessages(index.hostPath, entries);
+		const body = historyWindowHash();
+		const rawMessages = await this.readIndexedSessionMessages(index.hostPath, entries, body.add);
+		const expected = body.finish();
+		const verifyWindow = async () => {
+			const check = historyWindowHash();
+			await this.readIndexedValues(index.hostPath, entries, check.add);
+			return expected === check.finish() && this.chainSourcesUnchanged(index);
+		};
 		const windowEndedAt = Date.now();
 		const trimmed = this.deps.trimMessages(rawMessages, boundedTurns);
 		const t1 = Date.now();
@@ -1348,7 +1364,7 @@ export class SessionHistoryReader {
 			readMs: t1 - t0,
 		});
 
-		return recentHistoryResponse(sessionPath, trimmed, index);
+		return recentHistoryResponse(sessionPath, trimmed, index, verifyWindow);
 	}
 
 	/**

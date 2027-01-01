@@ -58,8 +58,8 @@ test("读完后手动展开，重挂载与别的回复完成都不改变意愿�
 	assert.equal(other.render(finished).stepsVisible, false);
 	const back = setup({ ...finished, stepsVisibleMemory: saved, isLatestRun: false });
 	assert.equal(back.render().stepsVisible, true);
-	assert.equal(back.render({ newTurnCollapseTick: 2, sendPinAnimating: true }).stepsVisible, true);
-	assert.equal(back.render({ sendPinAnimating: false }).stepsVisible, false);
+	// The compact row has no submission animation. Desktop deferral is exercised in turnExecutionCollapseDefer.
+	assert.equal(back.render({ newTurnCollapseTick: 2 }).stepsVisible, false);
 	back.render().toggleSteps();
 	assert.equal(back.render().stepsVisible, true);
 	back.render().toggleSteps();

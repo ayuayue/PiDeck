@@ -2,6 +2,11 @@ import type { ChatMessage } from "../../shared/types";
 import { stripAnsiCsi as stripAnsi } from "../../shared/ansiText";
 import { stoppedMessageFingerprint, type RetainedMessageIdentity } from "./stoppedMessageIdentity";
 
+function persistedEntryId(message: ChatMessage) {
+	const id = message.meta?.entryId;
+	return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
 /**
  * 消息内容指纹：跨「运行期事件身份（randomUUID）」与「文件投影身份
  * （agentId-history-entryId）」匹配同一 pi 消息的唯一可靠手段——
@@ -68,8 +73,13 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 	if (!preserveMessagesAfter) return historyMessages;
 	// 投影侧指纹预索引（fingerprint → 未消耗下标队列）：大会话投影几千条时避免
 	// 对每条 preserved 做全表扫描（O(p×n) → O(p + n)），后台加载完成不卡主线程。
+	// Entry-bound rows are already projections. They have no authority to
+	// reinsert a deleted/edited row or acknowledge a distinct new request.
+	const persisted = new Set(currentMessages.map(persistedEntryId).filter(Boolean));
 	const fingerprintToHistoryIndices = new Map<string, number[]>();
 	historyMessages.forEach((historyMessage, index) => {
+		const entry = persistedEntryId(historyMessage);
+		if (entry && persisted.has(entry)) return;
 		const fingerprint = messageFingerprint(historyMessage);
 		const indices = fingerprintToHistoryIndices.get(fingerprint);
 		if (indices) indices.push(index);
@@ -77,7 +87,7 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 	});
 	const consumedHistory = new Set<number>();
 	const preservedMessages = currentMessages.filter((message) => {
-		if (message.timestamp < preserveMessagesAfter || message.meta?.historyLoading === true) {
+		if (persistedEntryId(message) || message.timestamp < preserveMessagesAfter || message.meta?.historyLoading === true) {
 			return false;
 		}
 		const fingerprint = messageFingerprint(message);
@@ -170,8 +180,18 @@ export function stabilizeReloadedMessageIds(previousMessages: ChatMessage[], pro
 		return projectedMessages;
 	}
 	// 指纹 → 旧缓存下标队列（同文本高频消息如连发「继续」会共享一个指纹）
+	// Entries survive edits under the same identity. Only unbound runtime
+	// messages need the text/time fallback, and retained rows keep their own IDs.
+	const bound = new Map<string, string>();
+	const retained = new Set(projectedMessages.map((m) => m.id));
 	const fingerprintToPrevIndices = new Map<string, number[]>();
 	previousMessages.forEach((message, index) => {
+		const entry = persistedEntryId(message);
+		if (entry) {
+			bound.set(entry, message.id);
+			return;
+		}
+		if (retained.has(message.id)) return;
 		const fingerprint = messageFingerprint(message);
 		const indices = fingerprintToPrevIndices.get(fingerprint);
 		if (indices) indices.push(index);
@@ -179,6 +199,9 @@ export function stabilizeReloadedMessageIds(previousMessages: ChatMessage[], pro
 	});
 	const consumed = new Set<number>();
 	return projectedMessages.map((message) => {
+		const entry = persistedEntryId(message);
+		const previousId = entry && bound.get(entry);
+		if (previousId) return retained.has(previousId) ? message : { ...message, id: previousId };
 		const fingerprint = messageFingerprint(message);
 		const candidates = fingerprintToPrevIndices.get(fingerprint);
 		if (!candidates) return message;

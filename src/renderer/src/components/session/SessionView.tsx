@@ -1,3 +1,4 @@
+import { getI18nLocale } from "../../i18n";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type RefObject, type ReactNode } from "react";
@@ -19,7 +20,7 @@ import { SessionTeamStrip } from "./SessionTeamStrip";
 import { SessionAcpRestoreStrip } from "./SessionAcpRestoreStrip";
 import { SessionQueuedMessagesStrip } from "./SessionQueuedMessagesStrip";
 import { SessionRespondingIndicator } from "./SessionRespondingIndicator";
-import { SessionSurfaceStage } from "./SessionSurfaceStage";
+import { SessionSurfaceStage, outlineDirectoryForRail } from "./SessionSurfaceStage";
 import { ComposerArea } from "./ComposerArea";
 import { FloatingAskLayer } from "./FloatingAskLayer";
 import type { SessionMenuModel, SessionMenuRunControl } from "./SessionActionsMenu";
@@ -216,7 +217,7 @@ export function SessionView({
 	// 判据：tests/outlineTurnCountParity.test.mjs。
 	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
 	const outlineItemsForCount = useAtomValue(outlineItemsAtom);
-	const sessionTurnCount = useMemo(() => sessionTurnCountOf(outlineItemsForCount, outlineDirectory), [outlineItemsForCount, outlineDirectory]);
+	const sessionTurnCount = useMemo(() => sessionTurnCountOf(outlineItemsForCount, outlineDirectoryForRail(outlineDirectory)), [outlineItemsForCount, outlineDirectory, getI18nLocale()]);
 	const paneServices = useSessionPaneServices();
 	// 落点随本栏时间线挂载/卸载更新；发送控制器仍只有 ComposerArea 内的一份。
 	//

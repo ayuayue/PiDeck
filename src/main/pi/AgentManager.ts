@@ -123,6 +123,7 @@ import {
 	turnTrimStartIndex,
 	countRoleMessagesBefore,
 	buildMessageFlushPayload,
+	nextSnapshotSequence,
 	leadingSummaryCards,
 	stripToolResultForDelivery,
 	cleanTitle,
@@ -1682,6 +1683,8 @@ export class AgentManager {
 		windowStart?: number;
 		totalLength: number;
 		fileVersion?: string;
+		fileVersionSource?: "runtime-load";
+		snapshotSequence?: number;
 		windowStartFilePos?: number;
 	} {
 		const all = this.messages.get(agentId) ?? [];
@@ -1707,7 +1710,7 @@ export class AgentManager {
 			messages: stripToolResultForDelivery([...summaryCards, ...all.slice(windowStart)], fileVersion),
 			totalLength: all.length,
 			...(windowStart > 0 ? { windowStart } : {}),
-			...(fileVersion ? { fileVersion } : {}),
+			...(fileVersion ? { fileVersion, fileVersionSource: "runtime-load" as const, snapshotSequence: nextSnapshotSequence() } : {}),
 			...(windowStartFilePos !== undefined ? { windowStartFilePos } : {}),
 		};
 	}

@@ -474,12 +474,14 @@ export class SessionDisplayPaging {
 		}
 		// beforeEntryId：渲染层以「运行时窗口首条消息的 entryId」作为首次补历史的游标，
 		// 解析为该 entry 在活跃分支的绝对下标（运行时窗口与 JSONL 是两个下标空间，
-		// entryId 是唯一的对齐锚点）。解析失败回退为 undefined（= 从尾部起页）。
+		// entryId 是唯一的对齐锚点）。失效的身份不能回退到旧分支的数字下标，也不表示读尽。
 		const targetPosition = beforeEntryId ? this.resolveMessageBoundary(index, beforeEntryId, false) : undefined;
+		const lost = { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, anchorLost: true, ...index.metadata };
+		if (beforeEntryId && !options?.afterEntryId && targetPosition === undefined) return lost;
 		const boundedTurnCount = Number.isFinite(turnCount) ? Math.min(Math.max(1, Math.floor(turnCount)), this.host.maxTurnPageSize) : this.host.defaultTurnPageSize;
 		if (options?.afterEntryId) {
 			const start = this.resolveMessageBoundary(index, options.afterEntryId, true);
-			if (start === undefined) return { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+			if (start === undefined) return lost;
 			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 			const rendererTypes = options.entryRendererTypes ?? [];
 			if (options.deferPlainToolBodies || options.deferAssistantBodies) return this.readRange(index, agentId, start, this.forwardPageEnd(index, start, boundedTurnCount), rendererTypes, options);

@@ -88,7 +88,12 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			setModelsRefreshing(false);
 		}
 	};
-	const [commandError, setCommandError] = useState<string | null>(null);
+	const [commandError, setActionError] = useState<string | null>(null);
+	const [searchError, setSearchError] = useState<{ session: string; intent: number; message: string } | null>(null);
+	const setCommandError = useCallback((message: string | null, owner?: { session: string; intent: number }) => {
+		if (owner) setSearchError(message ? { ...owner, message } : null);
+		else setActionError(message);
+	}, []);
 	// composer 上方错误横幅的关闭指纹（=错误文本）：同一条错误保持关闭，
 	// 错误清零后重置（见下方 effect），换新错误自然重新出现。
 	const [errorDismissed, setErrorDismissed] = useState<string | null>(null);
@@ -273,7 +278,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			jump: () => timelineJumpRef.current?.jumpTo(messageId) ?? false,
 			cursor: () => historyMetaRef.current[activeSessionId]?.nextBefore,
 			load: loadOlderMessages,
-			failed: () => setCommandError(t("timeline.loadMoreRetryable")),
+			failed: () => setCommandError(t("timeline.loadMoreFailedHint"), { session: activeSessionId, intent: searchIntentRef.current }),
+			settled: (result) => setCommandError(result === "found" ? null : result === "exhausted" ? t("app.searchNoResults") : t("timeline.loadMoreTurns"), { session: activeSessionId, intent: searchIntentRef.current }),
 			frame: () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
 			limit: MAX_SEARCH_JUMP_PAGES,
 		});
@@ -1186,7 +1192,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	const transportError = error && !externalStreaming && !liveMessage && !delivery.notice ? error.message : null;
 	// composer 上方横幅的数据源：传输/命令错误 + 当前会话的待答请求。
 	// 时间线列表尾的 diagnostic-card / WebAskCard 保留（就近语境），横幅负责「滚离底部也看得见」。
-	const activeError = transportError ?? commandError;
+	const activeError = transportError ?? commandError ?? (searchError?.session === activeSessionId && searchError.intent === searchIntentRef.current ? searchError.message : null);
 	const activePendingUi = (state.pendingUiRequests ?? []).find((item) => item.sessionId === activeSessionId);
 	useEffect(() => {
 		if (!activeError) setErrorDismissed(null);
@@ -1303,7 +1309,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 					moreCount={moreCount}
 					loadingMore={loadingMore}
 					streaming={combinedStreaming}
-					error={transportError ?? commandError}
+					error={activeError}
 					pendingUiRequest={activePendingUi}
 					uiResponding={uiResponding}
 					onRespondUi={(response) => void handleRespondUi(response)}

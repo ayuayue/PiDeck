@@ -301,8 +301,8 @@ for (const [newer, manual, scenario] of [
 			if (older) {
 				reads++;
 				await gate;
-				if (scenario === "failure") return route.fulfill({ status: 503, json: {} });
-				if (scenario === "stalled") return route.fulfill({ json: { messages: [], total: 48, nextBefore: 24 } });
+				if (reads === 1 && scenario === "failure") return route.fulfill({ status: 503, json: {} });
+				if (reads === 1 && scenario === "stalled") return route.fulfill({ json: { messages: [], total: 48, nextBefore: 24 } });
 			}
 			await route.fulfill({ json: { messages: Array.from({ length: older ? 12 : 24 }, (_, i) => row(i + (older ? Number(before) - 12 : 24))), total: 48, nextBefore: older ? (before === "24" ? 12 : null) : 24 } });
 		});
@@ -339,9 +339,13 @@ for (const [newer, manual, scenario] of [
 		release();
 		await page.waitForTimeout(1200);
 		if (scenario === "failure" || scenario === "stalled") {
-			await expect(page.getByText("会话在翻页期间有新内容，再点一次即可").first()).toBeVisible();
+			await expect(page.getByText("可能是会话文件或 DSH host 暂时不可用；按钮可再点重试。").first()).toBeVisible();
 			expect(reads).toBe(1);
 			await expect(target).toHaveCount(0);
+			await jump("new", newer);
+			await expect(target).toBeInViewport();
+			await expect(page.getByText("可能是会话文件或 DSH host 暂时不可用；按钮可再点重试。")).toHaveCount(0);
+			expect(reads).toBe(2);
 			return;
 		}
 		await expect(target).toBeInViewport();
@@ -350,6 +354,6 @@ for (const [newer, manual, scenario] of [
 		await expect(target).toBeInViewport();
 		expect(Math.abs((await target.evaluate((el) => el.getBoundingClientRect().top)) - y)).toBeLessThan(2);
 		await expect(page.locator(".user-bubble", { hasText: row(22).text })).not.toBeInViewport();
-		await expect(page.getByText("会话在翻页期间有新内容，再点一次即可")).toHaveCount(0);
+		await expect(page.getByText("可能是会话文件或 DSH host 暂时不可用；按钮可再点重试。")).toHaveCount(0);
 		expect(reads).toBe(newer === 1 ? 2 : 1);
 	});

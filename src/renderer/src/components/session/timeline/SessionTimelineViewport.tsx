@@ -1,3 +1,4 @@
+import { useTimelineDisclosure } from "./useTimelineDisclosure";
 import type { SessionTimelineViewportProps } from "./timelineViewportTypes";
 import { ProcessCollapseButton } from "../turn/ProcessCollapseButton";
 import { ProcessGroupHead } from "../turn/ProcessGroupHead";
@@ -5,8 +6,8 @@ import { ProcessSummaryToggle } from "../turn/ProcessSummaryToggle";
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import { useAtom, useAtomValue, useStore } from "jotai";
 import { turnFlowSettingsAtom } from "../../../atoms/app-ui-atoms";
-import { liveTextActiveBySessionAtom, newTurnCollapseTickBySessionIdAtomFamily } from "../../../atoms/session-atoms";
-import { closedScope, liveOpenScope, readScope, rememberTimelineReadingAtom, timelineReadingByBranchAtom } from "../../../atoms/session-timeline-atoms";
+import { liveTextActiveBySessionAtom } from "../../../atoms/session-atoms";
+import { closedScope, liveOpenScope, rememberTimelineReadingAtom, timelineReadingByBranchAtom } from "../../../atoms/session-timeline-atoms";
 import { t } from "../../../i18n";
 import { Button } from "../../ui-shadcn/button";
 import { Loader2 } from "lucide-react";
@@ -69,15 +70,7 @@ export function SessionTimelineViewport({
 	onOpenFile,
 	page,
 }: SessionTimelineViewportProps) {
-	const [manual, setManual] = useAtom(readScope(branchKey));
-	const collapseTick = useAtomValue(newTurnCollapseTickBySessionIdAtomFamily(sessionId));
-	const handledCollapseTick = useRef(collapseTick);
-	const [submissionAnimating, setSubmissionAnimating] = useState(false);
-	useLayoutEffect(() => {
-		if (collapseTick === handledCollapseTick.current || submissionAnimating) return;
-		handledCollapseTick.current = collapseTick;
-		setManual((previous) => (previous.size ? new Set<RowId>() : previous));
-	}, [collapseTick, setManual, submissionAnimating]);
+	const { manual, setManual, setSubmissionAnimating } = useTimelineDisclosure(sessionId, branchKey);
 	const flow = useAtomValue(turnFlowSettingsAtom);
 	const hidden = useSessionPaneRenderMode() === "hidden";
 	const [closed, setClosed] = useAtom(closedScope(branchKey));

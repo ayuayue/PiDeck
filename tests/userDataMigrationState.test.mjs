@@ -33,6 +33,11 @@ function fixture(t, { alreadyMigrated = false, oldName = "pi-desktop", newName =
 	return { root, oldRoot, newRoot, oldCwd, newCwd, sessionsRoot, oldSessionDir, newSessionDir, file: join(newSessionDir, "chat.jsonl"), state: join(newRoot, STATE_FILE), input };
 }
 
+function migrateFixture(fx) {
+	const result = runUserDataNameMigration(fx.input);
+	assert.equal(result.kind, "migrated", JSON.stringify(result));
+}
+
 function readState(fx) {
 	return JSON.parse(fs.readFileSync(fx.state, "utf8"));
 }
@@ -49,7 +54,7 @@ for (const [oldName, newName] of [
 ]) {
 	test(`${newName} 全链路成功后记录完成，状态绑定目录与会话根`, (t) => {
 		const fx = fixture(t, { oldName, newName });
-		assert.equal(runUserDataNameMigration(fx.input).kind, "migrated");
+		migrateFixture(fx);
 		const state = readState(fx);
 		assert.equal(state.schemaVersion, 1);
 		assert.equal(state.migrationVersion, 1);
@@ -65,7 +70,7 @@ for (const [oldName, newName] of [
 
 test("完成后的启动只读小状态文件，不扫描目录、不读配置/JSONL、不再写盘", (t) => {
 	const fx = fixture(t);
-	runUserDataNameMigration(fx.input);
+	migrateFixture(fx);
 	const stateBefore = fs.readFileSync(fx.state, "utf8");
 	const stateDescriptors = new Set();
 	const fast = loadTsCommonJs(MODULE, {
@@ -221,7 +226,7 @@ test("新旧数据根冲突或显式目录不写完成记录", (t) => {
 
 test("已有完成记录但旧根再次出现时仍走冲突保护，不受快速跳过绕过", (t) => {
 	const fx = fixture(t);
-	runUserDataNameMigration(fx.input);
+	migrateFixture(fx);
 	const state = fs.readFileSync(fx.state, "utf8");
 	fs.mkdirSync(fx.oldRoot);
 	fs.writeFileSync(join(fx.oldRoot, "settings.json"), "legacy data");
@@ -233,7 +238,7 @@ test("已有完成记录但旧根再次出现时仍走冲突保护，不受快�
 for (const invalid of ["broken", "old-version", "not-completed", "other-platform", "other-root", "other-session-root", "oversized"]) {
 	test(`${invalid} 完成记录不可信时重新核验，不加载超大记录`, (t) => {
 		const fx = fixture(t);
-		runUserDataNameMigration(fx.input);
+		migrateFixture(fx);
 		const state = readState(fx);
 		if (invalid === "old-version") state.migrationVersion = 0;
 		if (invalid === "not-completed") state.status = "pending";
@@ -310,7 +315,7 @@ test("旧根不可读不能当作新安装，保留旧数据并报告失败", (t
 
 test("完成记录在 stat 后变大时读取仍有硬上界，回到核验而不是误跳过", (t) => {
 	const fx = fixture(t);
-	runUserDataNameMigration(fx.input);
+	migrateFixture(fx);
 	const descriptors = new Set();
 	let readBytes = 0;
 	let scanned = false;

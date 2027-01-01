@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { mergeHistoryWithPreservedMessages } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+const { mergeHistoryWithPreservedMessages, stabilizeReloadedMessageIds } = loadTsCommonJs("src/main/pi/historyMessages.ts");
 
 /**
  * 双份回归（issue：中间回复在上一轮/下一轮都显现）复现测试。
@@ -186,4 +186,23 @@ test("M1: 连发多条同文本：尾部窗口内一一消耗，不误删也不�
 	assert.equal(merged.length, 40, "两条副本各消耗一条，不多删");
 	assert.equal(merged[38].id, "agent-1-history-e38");
 	assert.equal(merged[39].id, "agent-1-history-e39");
+});
+
+test("an old entry cannot consume a new identical request or survive as a second projection", () => {
+	const old = projectedMessage("same", "one", "user");
+	const first = runtimeMessageAt("same", 2000000, "user"),
+		second = runtimeMessageAt("same", 2000000, "user");
+	first.meta = { requestId: "first" };
+	second.meta = { requestId: "second" };
+	const rows = mergeHistoryWithPreservedMessages([old], [old, first, second], 1500000);
+	assert.deepEqual(
+		Array.from(rows, (m) => m.id),
+		[old.id, first.id, second.id],
+	);
+	const replacement = { ...old, text: "corrected" };
+	const next = mergeHistoryWithPreservedMessages([replacement], [old, first, second], 1500000);
+	assert.deepEqual(
+		Array.from(stabilizeReloadedMessageIds([old, first, second], next), (m) => m.id),
+		[old.id, first.id, second.id],
+	);
 });

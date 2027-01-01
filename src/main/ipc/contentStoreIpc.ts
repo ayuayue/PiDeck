@@ -1,7 +1,6 @@
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import { openSystemPath } from "../fs/openPath";
-import { BUILTIN_CONTENT_UPDATE_ALLOWED_BRANCHES, BUILTIN_CONTENT_UPDATE_DEFAULT_BRANCH, type BuiltinContentUpdater } from "../updates/builtinContentUpdater";
 import type { PromptStoreUpdater } from "../prompts/promptStoreUpdater";
 import type { SkillStoreUpdater } from "../skills/skillStoreUpdater";
 
@@ -21,16 +20,12 @@ type ChannelGroup = {
  * 磁盘落点是 `<userData>/prompt-overlay` 或 `<userData>/skills-overlay` 覆盖层。
  * 模板/技能内容变化后，商店列表与技能安装无需重启即可看到新版本（查询侧覆盖层优先）。
  *
- * 输入校验在边界：分支只接受 main/dev 字面量（防 URL 注入），非法值回退默认分支。
+ * 忽略旧渲染层传来的分支（包括 main），统一由主进程选择 Electron 维护分支。
  */
 export function registerContentStoreIpc(updater: PromptStoreUpdater | SkillStoreUpdater, channels: ChannelGroup): void {
 	ipcMain.handle(channels.status, () => updater.getStatus());
-	ipcMain.handle(channels.check, (_event, branch: unknown) => {
-		return updater.checkRemote(sanitizeBranch(branch));
-	});
-	ipcMain.handle(channels.apply, (_event, branch: unknown) => {
-		return updater.update(sanitizeBranch(branch));
-	});
+	ipcMain.handle(channels.check, () => updater.checkRemote());
+	ipcMain.handle(channels.apply, () => updater.update());
 	ipcMain.handle(channels.restore, () => updater.restoreBuiltin());
 	ipcMain.handle(channels.restorePrevious, () => updater.restorePrevious());
 	ipcMain.handle(channels.openDir, async () => {
@@ -38,11 +33,6 @@ export function registerContentStoreIpc(updater: PromptStoreUpdater | SkillStore
 		const error = await openSystemPath(updater.resolveEffectiveDir());
 		if (error) throw new Error(error);
 	});
-}
-
-/** 白名单分支校验：只允许 main/dev，非法值回退 main（防 URL 注入）。 */
-function sanitizeBranch(branch: unknown): string {
-	return typeof branch === "string" && (BUILTIN_CONTENT_UPDATE_ALLOWED_BRANCHES as readonly string[]).includes(branch) ? branch : BUILTIN_CONTENT_UPDATE_DEFAULT_BRANCH;
 }
 
 /** 提示词商店官方模板更新的 IPC 通道组。 */

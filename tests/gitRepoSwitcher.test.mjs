@@ -44,7 +44,7 @@ test("each repository panel keeps its Git operations and branch state bound to i
 });
 
 test("multi-repository panes share one Graph/Compare and only stack change lists", () => {
-	assert.match(host, /renderPanel\(repo, repoLabel\(repo\), "changesOnly"\)/);
+	assert.match(host, /renderPanel\(\s*repo,\s*repoLabel\(repo\),\s*"changesOnly",\s*repositoriesScrollRef\s*\)/);
 	assert.match(host, /renderPanel\(historyRepo, undefined, "historyOnly"\)/);
 	assert.match(host, /selectHistoryRepo/);
 	assert.match(host, /historyRepoOptions/);

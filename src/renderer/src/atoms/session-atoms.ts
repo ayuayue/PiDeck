@@ -1,3 +1,4 @@
+import { confirmsPrefix, matchesRecoveredTail, diskCorrection } from "./historySeam";
 import { touchRecentSessionAtom, forgetRecentSessionAtom } from "./recent-session-atoms";
 import { advanceSessionActivityAnchorAtom, forgetSessionActivityAnchorAtom } from "./sessionActivityAtoms";
 import { sessionSendStateByIdAtom, setSessionSendStateAtom } from "./composer-atoms";
@@ -19,7 +20,7 @@ import type { SessionRuntimeViewState, StreamingThinkingEntry } from "./session-
 import { runtimeHistoryBoundary, historyPrefixFromDiskPage, reconcileHistoryPrefix, stabilizeRuntimeMessageIds } from "./session-history-atoms";
 import { cacheSessionMessagesAtom, sessionMessageCacheBySessionIdAtomFamily, trimSessionMessageCacheAtom } from "./session-message-cache-atoms";
 import { applySessionRuntimeUiEvent, sessionRuntimeUiByIdAtom } from "./session-runtime-ui-atoms";
-import { currentSessionIdAtom, discardedTransientSessionIdsAtom, sessionIdsByProjectAtom, sessionMessageLoadStateAtom, sessionMessageLruAtom, sessionMessagesCacheAtom, sessionRecordsAtom, sessionTabIdsAtom, stoppedSessionIdsAtom } from "./session-state-atoms";
+import { currentSessionIdAtom, discardedTransientSessionIdsAtom, sessionIdsByProjectAtom, sessionMessageLoadStateAtom, sessionMessageLruAtom, sessionMessagesCacheAtom, sessionRuntimeByIdAtom, sessionRecordsAtom, sessionTabIdsAtom, stoppedSessionIdsAtom } from "./session-state-atoms";
 import {
 	disposeStreamingThinkingFamily,
 	liveTextActiveBySessionAtom,
@@ -79,7 +80,7 @@ export function readRemoteExtensions(value: unknown): RemoteSessionExtensions | 
 	const reason = typeof record.reason === "string" ? REMOTE_EXTENSION_REASONS.find((known) => known === record.reason) : undefined;
 	return { applied, ...(reason === undefined ? {} : { reason }), ...(typeof record.detail === "string" && record.detail.length <= 128 ? { detail: record.detail } : {}) };
 }
-export const sessionRuntimeByIdAtom = atom<Record<string, SessionRuntimeViewState>>({});
+
 export const sidebarRuntimeAtom = selectAtom(sessionRuntimeByIdAtom, (full) => {
 	const slim: Record<string, { agentId?: string; status: string }> = {};
 	for (const [id, rt] of Object.entries(full)) {
@@ -557,6 +558,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 			return;
 		}
 		const messages = payload.messages;
+		let corrected: ChatMessage[] | undefined;
 		// 增量 flush 协议（2026-08 渲染卡顿优化）：主进程节流 flush 只发尾部增量
 		// （upsertFrom + totalLength），终态 immediate flush 永远全量。
 		// 激活显示窗口（2026-08 激活分页）：全量快照只含窗口段 [windowStart..]，
@@ -565,9 +567,45 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 		const totalLength = typeof payload.totalLength === "number" ? payload.totalLength : undefined;
 		const payloadWindowStart = typeof payload.windowStart === "number" ? payload.windowStart : undefined;
 		const payloadWindowStartFilePos = typeof payload.windowStartFilePos === "number" ? payload.windowStartFilePos : undefined;
-		const fileVersion = typeof payload.fileVersion === "string" ? payload.fileVersion : undefined;
+		const runtimeVersion = typeof payload.fileVersion === "string" ? payload.fileVersion : undefined;
 		if (Array.isArray(messages)) {
 			const current = get(sessionMessagesCacheAtom)[event.sessionId];
+			// The emitter repeats the load-time stamp. A repeat is not a fresh stat
+			// and must not roll back a newer page read on the same runtime.
+			const prior = current?.historyBoundary;
+			const sameRuntime = prior && prior.generation === event.runtimeGeneration && prior.agentId === event.agentId;
+			// An earlier capture can be replayed after a later one. A matching
+			// full window may still repair a quarantined seam verified on disk.
+			const loadStamp = payload.fileVersionSource === "runtime-load";
+			const sequence = loadStamp && typeof payload.snapshotSequence === "number" && Number.isSafeInteger(payload.snapshotSequence) && payload.snapshotSequence > 0 ? payload.snapshotSequence : undefined;
+			if (sameRuntime && sequence && prior.snapshotSequence && sequence <= prior.snapshotSequence) {
+				const correction =
+					totalLength === (current.windowStart ?? 0) + current.messages.length - (current.cardCount ?? 0) &&
+					upsertFrom === undefined &&
+					(payloadWindowStart ?? 0) === (current.windowStart ?? 0) &&
+					payloadWindowStartFilePos === current.windowStartFilePos &&
+					runtimeVersion === prior.runtimeVersion &&
+					diskCorrection(current, messages as ChatMessage[], runtimeVersion);
+				if (!correction) {
+					stopMessageSpan();
+					return;
+				}
+				corrected = correction;
+			}
+			// A recovered active branch supersedes that runtime's displaced snapshot.
+			if (sameRuntime && runtimeVersion && runtimeVersion === prior.displacedVersion && prior.runtimeVersion !== runtimeVersion) {
+				stopMessageSpan();
+				return;
+			}
+			const fileVersion = sameRuntime && runtimeVersion === prior.runtimeVersion ? prior.fileVersion : runtimeVersion;
+			// Growth and even a new tail ID cannot distinguish an append from
+			// a simultaneous edit. Streaming repeats the same loader stamp.
+			const reloaded = loadStamp && runtimeVersion && prior?.runtimeVersion && runtimeVersion !== prior.runtimeVersion && runtimeVersion !== prior.fileVersion;
+			const invalidatePrefix = reloaded && (totalLength === (current.windowStart ?? 0) + current.messages.length - (current.cardCount ?? 0) || !confirmsPrefix(current.history, payload.prefixWitness));
+			const isolated = current?.history?.isolated ? current.history : undefined;
+			// An unverified observation offers a fresh read, never a fabricated cursor.
+			const changed = !sameRuntime || runtimeVersion !== prior.runtimeVersion || totalLength !== (current.windowStart ?? 0) + current.messages.length - (current.cardCount ?? 0);
+			const pending = isolated && changed && !isolated.latestPending ? { ...isolated, latestPending: true } : isolated;
 			if (upsertFrom !== undefined && totalLength !== undefined) {
 				// 宿主绝对下标换成本地坐标：upsertFrom − windowStart + 系统卡片数。
 				// 非连续增量等下一次全量校准；乐观气泡不占宿主序列的位置。
@@ -583,7 +621,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 					// 长度不匹配说明漏事件或窗口失序，等待全量校准。
 					if (offset <= hostMessages.length && merged.length === totalLength - W + cardCount) {
 						// 分页与流式片段重叠时保留实时记录；未落盘的乐观气泡仍接回原位。
-						const history = reconcileHistoryPrefix(current.history, incoming);
+						const history = pending ?? (invalidatePrefix ? undefined : reconcileHistoryPrefix(current.history, incoming, fileVersion, undefined, prior?.fileVersion));
 						set(cacheSessionMessagesAtom, {
 							sessionId: event.sessionId,
 							messages: carryPendingUserMessages(current.messages, merged),
@@ -591,7 +629,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 							windowStart: W,
 							windowStartFilePos: payloadWindowStartFilePos ?? current.windowStartFilePos,
 							outlineChanged,
-							historyBoundary: runtimeHistoryBoundary(current, event, merged, W, payloadWindowStartFilePos ?? current.windowStartFilePos, history, fileVersion),
+							historyBoundary: runtimeHistoryBoundary(current, event, merged, W, payloadWindowStartFilePos ?? current.windowStartFilePos, history, fileVersion, runtimeVersion, sequence),
 							history,
 							cardCount,
 						});
@@ -602,7 +640,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 				// disk 前缀经版本守卫（压缩改写即失效）+ 接缝去重（窗口右移与前缀重叠）后保留
 				// id 稳定化（见 stabilizeRuntimeMessageIds）：磁盘页时代的显示 id 保持不变，
 				// 避免投影切换导致 TurnRow remount / 布局跳动打断输入
-				const segment = stabilizeRuntimeMessageIds(current, messages as ChatMessage[]);
+				const segment = corrected ?? stabilizeRuntimeMessageIds(current, messages as ChatMessage[]);
 				// 卡片数推导：全量载荷 = [卡片(c), 窗口段]，本地长度 = c + (totalLength − W)
 				const W = payloadWindowStart ?? 0;
 				const cardCount = Math.max(0, segment.length - (totalLength ?? segment.length) + W);
@@ -611,7 +649,21 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 				const slideOut = Array.isArray(payload.slideOut) ? stabilizeRuntimeMessageIds(current, payload.slideOut as ChatMessage[]) : undefined;
 				// disk → runtime 交接：窗口段替换 messages 之前，先把磁盘页转成历史前缀
 				// （见 historyPrefixFromDiskPage 注释）。已是 runtime 前缀的照旧走 reconcile。
-				const history = reconcileHistoryPrefix(current?.history ?? historyPrefixFromDiskPage(current, isPendingUserMessage), segment, fileVersion, slideOut, current?.historyBoundary?.fileVersion);
+				// At a fixed file offset, a different first persisted entry breaks
+				// the seam even if the JSONL grew by appending an alternate branch.
+				const previousHead = current?.messages[current.cardCount ?? 0]?.meta?.entryId;
+				const head = segment[cardCount]?.meta?.entryId;
+				const replaced = previousHead && head && previousHead !== head && payloadWindowStartFilePos !== undefined && current?.windowStartFilePos === payloadWindowStartFilePos;
+				// An obsolete runtime must not overwrite the recovered active branch.
+				// Only a full observation of its persisted tail can rejoin the two windows.
+				const joined = isolated && matchesRecoveredTail(isolated, segment, runtimeVersion);
+				const history = isolated
+					? joined
+						? reconcileHistoryPrefix({ ...isolated, isolated: false, latestPending: false }, segment, runtimeVersion)
+						: pending
+					: replaced || invalidatePrefix
+						? undefined
+						: reconcileHistoryPrefix(current?.history ?? historyPrefixFromDiskPage(current, isPendingUserMessage), segment, fileVersion, slideOut, prior?.fileVersion);
 				set(cacheSessionMessagesAtom, {
 					sessionId: event.sessionId,
 					// 全量替换同样可能丢掉尚未被宿主记录的乐观用户消息（DSH 模型解析失败
@@ -621,7 +673,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 					windowStart: payloadWindowStart,
 					cardCount,
 					history,
-					historyBoundary: runtimeHistoryBoundary(current, event, segment, W, payloadWindowStartFilePos, history, fileVersion),
+					historyBoundary: runtimeHistoryBoundary(current, event, segment, W, payloadWindowStartFilePos, history, fileVersion, runtimeVersion, sequence),
 					...(typeof payloadWindowStartFilePos === "number" ? { windowStartFilePos: payloadWindowStartFilePos } : {}),
 				});
 			}

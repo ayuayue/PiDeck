@@ -11,6 +11,8 @@ export type SessionHistoryUnavailableReason = "dsh-host-stopped" | "dsh-runtime-
 /** A bounded historical timeline slice. `nextBefore` is the exclusive index for an older page. */
 export type SessionMessagePage = {
 	messages: ChatMessage[];
+	/** The supplied stable cursor is no longer on the active branch. Not EOF. */
+	anchorLost?: boolean;
 	total: number;
 	nextBefore: number | null;
 	/**

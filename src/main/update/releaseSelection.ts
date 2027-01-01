@@ -10,6 +10,7 @@ import { RELEASES_URL } from "./releaseRepo";
 export interface GithubReleaseLike {
 	tag_name?: string;
 	prerelease?: boolean;
+	draft?: boolean;
 	body?: string;
 	html_url?: string;
 	assets?: Array<{ name?: string; browser_download_url?: string; digest?: string; size?: number }>;
@@ -18,10 +19,13 @@ export interface GithubReleaseLike {
 /** notes 摘要截断长度（规格 §3：切换向导只展示短摘要，全文走发布页）。 */
 const NOTES_EXCERPT_MAX_LENGTH = 300;
 
-/** 2.x 起使用 Go 架构，不能作为 Electron 更新（包括 2.0.0 预发布）。 */
+/** Electron 只维护 0.x；1.x 是独立安装的 NSH，不能交给旧版安装器。 */
 export function isElectronUpdateVersion(version: string): boolean {
-	const major = Number.parseInt(normalizeVersion(version), 10);
-	return major >= 0 && major < 2;
+	return /^0\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(normalizeVersion(version));
+}
+
+export function electronReleases(releases: GithubReleaseLike[], channel: UpdateChannel): GithubReleaseLike[] {
+	return releases.filter((release) => !release.draft && typeof release.tag_name === "string" && isElectronUpdateVersion(release.tag_name) && Boolean(release.prerelease) === (channel === "dev")).sort((left, right) => compareVersions(right.tag_name ?? "", left.tag_name ?? ""));
 }
 
 /**
@@ -74,9 +78,7 @@ function excerptNotes(body: string | undefined): string {
  */
 export function selectTargetRelease(releases: GithubReleaseLike[], target: UpdateChannel, platform: NodeJS.Platform, arch: string): TargetChannelRelease | null {
 	if (!Array.isArray(releases)) return null;
-	const wantPrerelease = target === "dev";
-	const candidates = releases.filter((release) => typeof release.tag_name === "string" && isElectronUpdateVersion(release.tag_name) && Boolean(release.prerelease) === wantPrerelease).sort((left, right) => compareVersions(normalizeVersion(right.tag_name ?? ""), normalizeVersion(left.tag_name ?? "")));
-	for (const release of candidates) {
+	for (const release of electronReleases(releases, target)) {
 		const asset = (release.assets ?? []).find((item) => typeof item.name === "string" && item.name !== "" && typeof item.browser_download_url === "string" && item.browser_download_url !== "" && assetMatchesPlatform(item.name, platform, arch));
 		if (!asset) continue;
 		return {

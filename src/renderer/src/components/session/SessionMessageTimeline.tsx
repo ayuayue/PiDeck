@@ -212,7 +212,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		isTurnActive: activeRuntimeState?.isTurnActive,
 	});
 	// 独立历史页的末轮不是正在输出的那一轮。
-	const isTurnRunning = activeTurn && !controller.hasNewerMessages;
+	const isTurnRunning = activeTurn && !controller.hasNewerMessages && !surfaceCachedEntry?.history?.isolated;
 	const cancellingUi = false;
 	// ── 滚动接近顶部自动加载历史（2026-11 轮次模型）──
 	// 监听器已迁移到 useSessionTimelineController（程序化滚动抑制在同一 owner）：
@@ -328,7 +328,10 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// history 是 prepend-only、低频变化；流式 50ms 增量只影响窗口段，
 	// 若每次都对全部已加载历史跑 groupToolMessages，上翻很多页后打字机仍会全量重建。
 	// The controller hides the live tail until all intervening pages are joined.
-	const runtimeHistoryMessages = surfaceCachedEntry?.source === "runtime" && !surfaceCachedEntry.history?.nextAfterEntryId ? surfaceCachedEntry.history?.messages : undefined;
+	// Only a pure prefix can be grouped independently. An isolated branch
+	// or a page crossing the live tail must follow the controller's exact order.
+	const history = surfaceCachedEntry?.source === "runtime" ? surfaceCachedEntry.history : undefined;
+	const runtimeHistoryMessages = history && !history.nextAfterEntryId && !history.isolated && !history.trailingCount ? history.messages : undefined;
 	// runtime history 变化只有三种：头部补页（prepend）、尾部并入 slideOut（append）、
 	// 版本失效重建。前两种保留旧消息引用，可增量 group，避免每次补页都全量重建历史。
 	const historyGroupStateRef = useRef<{
@@ -844,13 +847,16 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const page = {
 		initialTailId: paginatedMessages.at(-1)?.id,
 		older: controller.hasMoreMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("older", readVisibleMessageIds, onApplied) : undefined,
-		newer: controller.hasNewerMessages ? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => controller.loadTimelinePage("newer", readVisibleMessageIds, onApplied) : undefined,
+		newer:
+			controller.hasNewerMessages && (!surfaceCachedEntry?.history?.isolated || surfaceCachedEntry.history.nextAfterEntryId)
+				? (readVisibleMessageIds: () => readonly string[], onApplied?: () => void) => (onApplied ? controller.loadTimelinePage("newer", readVisibleMessageIds, onApplied) : controller.loadNewerMessages(readVisibleMessageIds))
+				: undefined,
 		noteDirection: controller.noteScrollDirection,
 		warm: controller.warmTimelinePage,
 		isPagePending: controller.isPagePending,
 		navigationPending: loadingEntryReveal,
 		restoreEntry: controller.loadTimelineEntryPage,
-		latest: controller.hasNewerMessages ? controller.loadLatestTimelinePage : undefined,
+		latest: controller.hasNewerMessages || surfaceCachedEntry?.history?.isolated ? controller.loadLatestTimelinePage : undefined,
 		pending: isLoadingMoreMessages || loadingEntryReveal,
 		failure: controller.loadMoreError ?? undefined,
 	};

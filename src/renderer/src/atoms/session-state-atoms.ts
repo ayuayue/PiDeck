@@ -3,16 +3,16 @@
  *
  * 从 `session-atoms.ts` 原样搬家而来（拆分，行为零变化）：记录表、项目索引、当前会话、
  * Tab 栏、已停止标记、消息缓存与 LRU、加载态，以及 replace/upsert/setLoadState 这类
- * 不依赖运行时事件的写 atom。运行时视图状态（sessionRuntimeByIdAtom 等）仍留在入口，
- * 因为入口的运行时事件机是它们的唯一写入方。
+ * 不依赖运行时事件的写 atom。分页提交时也读取运行时绑定，事件机仍由入口管理。
  * 入口 `session-atoms.ts` 用 `export *` 转出，所有既有 import 不变。
  */
 import { atom } from "jotai";
 import type { SessionRecord } from "../../../shared/types";
 import { sameProjectSessionList } from "../utils/sessionRecordIdentity";
 import { excludeSideTaskSessionIds, isSideTaskSession } from "../utils/sessionTabs";
-import type { SessionLoadState, SessionMessageCacheEntry } from "./session-atoms-types";
+import type { SessionLoadState, SessionMessageCacheEntry, SessionRuntimeViewState } from "./session-atoms-types";
 
+export const sessionRuntimeByIdAtom = atom<Record<string, SessionRuntimeViewState>>({});
 export const sessionRecordsAtom = atom<Record<string, SessionRecord>>({});
 /** IDs detached from an in-memory runtime; rejects late catalog refreshes for them. */
 export const discardedTransientSessionIdsAtom = atom<Set<string>>(new Set<string>());

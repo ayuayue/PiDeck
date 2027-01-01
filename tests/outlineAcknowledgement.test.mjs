@@ -49,3 +49,35 @@ test("a delayed end cannot retarget a replacement or a different runtime", () =>
 	bindUserEvent(a, messages, "message_end", event(1000), 1000);
 	assert.equal(messages[0].meta.persistedTimestamp, undefined);
 });
+
+test("repeated identities cannot change a binding, and equal timestamps are independent of delivery order", () => {
+	const a = { id: "one", role: "user", title: "same", time: "", persistedTimestamp: 1000 },
+		b = { ...a, id: "two", title: "different" };
+	for (const rows of [
+		[a, b],
+		[b, a],
+		[a, b, a],
+	]) {
+		const directory = [...dir, { ...dir[0] }];
+		const result = mergeOutlineRailItems(rows, directory);
+		assert.deepEqual(
+			Array.from(result, (x) => [x.id, x.entryId]),
+			[
+				["one", "A"],
+				["two", undefined],
+			],
+		);
+		assert.equal(sessionTurnCountOf(rows, directory), 2);
+	}
+	const ambiguous = mergeOutlineRailItems([a, { ...a, id: "second" }], dir);
+	assert.deepEqual(
+		Array.from(
+			ambiguous.filter((x) => !x.pending),
+			(x) => [x.id, x.entryId],
+		),
+		[
+			["one", undefined],
+			["second", undefined],
+		],
+	);
+});
