@@ -440,3 +440,33 @@ test("stopReason=toolUse 且带 toolCall 块的历史回复保持中间回复", 
 	const assistant = messages.find((message) => message.role === "assistant");
 	assert.equal(assistant?.stopReason, "toolUse", "带工具调用的中间回复必须保留 toolUse");
 });
+
+for (const purpose of ["desktop", "share"]) {
+	test("reused tool IDs keep earlier parallel results stable across page sizes: " + purpose, () => {
+		const projector = purpose === "share" ? new AgentMessageProjector({ translate, isAskAborted: () => false, purpose: "share" }) : createProjector();
+		const batch = (turn) => [
+			{ role: "user", content: "repeat" },
+			{ role: "assistant", timestamp: turn * 100, content: ["a", "b"].map((id) => ({ type: "toolCall", id, name: "read", arguments: { path: turn + id } })) },
+			...["b", "a"].map((toolCallId) => ({ role: "toolResult", toolCallId, toolName: "read", content: [{ type: "text", text: "same" }], timestamp: turn * 100 + 5 })),
+		];
+		const rows = projector.convert("agent", [...batch(1), ...batch(2)]).filter((r) => r.role === "tool");
+		assert.deepEqual(
+			Array.from(rows, (r) => [r.meta.toolCallId, (purpose === "share" ? r.meta.args : JSON.parse(r.meta.args)).path, r.meta.startedAt, r.meta.durationMs]),
+			[
+				["b", "1b", 100, 5],
+				["a", "1a", 100, 5],
+				["b", "2b", 200, 5],
+				["a", "2a", 200, 5],
+			],
+		);
+	});
+}
+test("a clipped tool result cannot borrow a later call's input", () => {
+	const [result] = createProjector().convert("agent", [
+		{ role: "toolResult", toolCallId: "repeat", toolName: "read", content: [{ type: "text", text: "old" }] },
+		{ role: "assistant", timestamp: 70, content: [{ type: "toolCall", id: "repeat", name: "read", arguments: { path: "later" } }] },
+	]);
+	assert.equal(result.meta.startedAt, undefined);
+	assert.ok(!result.meta.args);
+	assert.equal(result.meta.result, "old");
+});
