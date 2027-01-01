@@ -140,10 +140,8 @@ export function dropNestedRepoUntrackedPlaceholders(groups: GitResourceGroups, r
 export function mergeGitResourceGroups(groupsList: readonly GitResourceGroups[]): GitResourceGroups {
 	const merged: GitResourceGroups = { merge: [], index: [], workingTree: [], untracked: [] };
 	for (const groups of groupsList) {
-		merged.merge.push(...groups.merge);
-		merged.index.push(...groups.index);
-		merged.workingTree.push(...groups.workingTree);
-		merged.untracked.push(...groups.untracked);
+		// 文件树读取完整状态，展开为函数实参会在大仓撞到引擎的参数上限。
+		for (const key of ["merge", "index", "workingTree", "untracked"] as const) for (const resource of groups[key]) merged[key].push(resource);
 	}
 	return merged;
 }
@@ -177,7 +175,7 @@ export function buildFileTreeGitStatusLookup(groups: GitResourceGroups, projectR
 		const prev = map.get(key);
 		if (prev === undefined || rank[status] > rank[prev]) map.set(key, status);
 	};
-	const parentKeyOf = (key: string) => key.slice(0, key.lastIndexOf("/"));
+	const parentKeyOf = (key: string) => key.slice(0, Math.max(0, key.lastIndexOf("/")));
 	const rootKey = projectRoot ? fileTreeGitKey(projectRoot) : "";
 	for (const group of [groups.merge, groups.index, groups.workingTree, groups.untracked]) {
 		for (const resource of group) {

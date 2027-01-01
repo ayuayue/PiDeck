@@ -8,6 +8,7 @@ import { t } from "../../i18n";
 import { remoteGitErrorText } from "../../utils/gitErrorPresentation";
 import { gitCapabilityReasonKey } from "../../utils/remoteGitCapabilityView";
 import { showNotice } from "../../utils/notice";
+import { GitRepositoryList } from "./GitRepositoryList";
 import { GitPanel } from "../app/GitPanel";
 import type { ProjectServiceCapabilityReasons, ProjectServices } from "../../services/projectServiceContracts";
 import { RemoteGitRecoverySection } from "./RemoteGitRecoverySection";
@@ -50,7 +51,6 @@ function RemoteRepoPanel(props: {
 	services: ProjectServices;
 	repoPath: string;
 	layout: "full" | "changesOnly" | "historyOnly";
-	label?: string;
 	git: RemoteGitPanelView;
 	blocked: ProjectServiceCapabilityReasons;
 	onOpenFile?: (target: ProjectFileTarget) => void;
@@ -126,7 +126,6 @@ function RemoteRepoPanel(props: {
 			<GitPanel
 				projectId={project.id}
 				repoScopeKey={repoPath}
-				repositoryLabel={props.label}
 				layout={props.layout}
 				historyRepoPath={props.history?.path}
 				historyRepoOptions={props.history?.options}
@@ -281,14 +280,14 @@ export function RemoteGitPanel({ project, onOpenFile, onShowDiff }: { project: R
 	return (
 		<div data-testid="remote-git-panel" data-project-id={project.id} className="git-panel relative flex min-h-0 flex-1 flex-col overflow-hidden text-foreground" aria-label={t("git.sourceControl")}>
 			{truncatedNote}
-			{/* scroll-ok: bounded —— 仓库数由发现上限封顶（50），不随数据无限增长 */}
-			<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-				{(repos ?? []).map((repo) => (
-					<section key={repo.path} className="shrink-0 border-b border-[var(--git-panel-border)] last:border-b-0">
-						<RemoteRepoPanel project={project} services={services} repoPath={repo.path} layout="changesOnly" label={repo.path === "" ? t("remoteGit.repoScopeRoot") : repo.name} git={git} blocked={blocked} onOpenFile={onOpenFile} onShowDiff={onShowDiff} onReposChanged={reloadRepos} />
-					</section>
-				))}
-			</div>
+			<GitRepositoryList
+				key={project.id}
+				items={(repos ?? []).map((repo) => ({
+					value: repo.path,
+					label: repo.path === "" ? t("remoteGit.repoScopeRoot") : repo.name,
+					panel: <RemoteRepoPanel project={project} services={services} repoPath={repo.path} layout="changesOnly" git={git} blocked={blocked} onOpenFile={onOpenFile} onShowDiff={onShowDiff} onReposChanged={reloadRepos} />,
+				}))}
+			/>
 			{/* 不预留固定高度：折叠时只占两行标题，避免截图里大块空白。 */}
 			<div className="shrink-0 overflow-hidden border-t border-[var(--git-panel-border)]">
 				{historyRepo !== undefined ? (

@@ -90,7 +90,7 @@ describe("Git panel VS Code Source Control contract", () => {
 		// 「未暂存的更改」只渲染工作区侧资源：已暂存文件必须离开该组（并进本组会重复一行且点开 diff 失败，issue #391）
 		assert.match(panel, /collectUnstagedResources\(groups\)/);
 		assert.doesNotMatch(panel, /\.\.\.groups\.workingTree, \.\.\.groups\.untracked, \.\.\.groups\.index/);
-		assert.match(panel, /groups\.merge\.length \+ stagedCount \+ workingChanges\.length/);
+		assert.match(panel, /const total\s*=\s*conflicts\s*\+\s*stagedCount\s*\+\s*unstagedCount/);
 		assert.match(resourceTree, /function GitStageGlyph/);
 		assert.match(resourceTree, /className=\{`size-6 rounded/);
 		// 状态字母挂 .git-decoration 让 workspace.css 的 status-* 语义色（A 绿/M 黄/D 红）生效，不再被内联 text-[var(--git-desc-fg)] 锁灰
@@ -165,14 +165,14 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(panel, /availableHeight - PANE_IDS\.length \* PANE_HEADER_HEIGHT/);
 		assert.match(panel, /Math\.min\(\s*requestedBefore,\s*startBeforeHeight \+ startAfterHeight - PANE_MIN_BODY_HEIGHT,?\s*\)/);
 		assert.match(panel, /flushPendingHeights\(\)/);
-		assert.match(panel, /const hasChangesToCommit\s*=\s*stagedCount > 0\s*\|\|\s*\(workingChanges\.length > 0/);
+		assert.match(panel, /const hasChangesToCommit\s*=\s*stagedCount > 0\s*\|\|\s*\(unstagedCount > 0/);
 		assert.match(panel, /if \(stagedCount > 0\)[\s\S]*?runCommit\(false\)/);
 		assert.match(panel, /smartCommitPreference\.enableSmartCommit[\s\S]*?runCommit\(true\)/);
 		assert.match(panel, /setShowSmartCommitPrompt\(true\)/);
 		assert.match(panel, /chooseSmartCommit\("yes"\)/);
 		assert.match(panel, /chooseSmartCommit\("always"\)/);
 		assert.match(panel, /chooseSmartCommit\("never"\)/);
-		assert.match(panel, /await props\.stageFiles\(projectId, paths\)[\s\S]*?await props\.commit\(projectId, message\)/);
+		assert.match(panel, /await props\.stageFiles\(projectId, paths\)[\s\S]*?await props\.commit\(projectId, message, stageAll \? workingChanges : groups\.index, stageAll\)/);
 		assert.match(i18n, /"git\.smartCommitPrompt"/);
 		assert.match(i18n, /"git\.smartCommitAlways"/);
 		assert.match(i18n, /"git\.smartCommitNever"/);
@@ -244,7 +244,7 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(branchBar, /layout\s*===\s*"changesOnly"\s*&&[\s\S]{0,200}?changesViewToolbar[\s\S]{0,200}?h-4 w-px/);
 		// 顶部栏几何：py-1 + 24px 图标按钮 = 32px（BRANCH_BAR_HEIGHT），与 PaneHeader 同行高；size-7 会撑到 40px、顶穿 pane 高度预算
 		assert.match(panel, /const BRANCH_BAR_HEIGHT = 32/);
-		assert.match(panel, /className="flex shrink-0 items-center gap-1 border-b[^"]*px-2 py-1" ref=\{branchBarRef\}/);
+		assert.match(panel, /className="@container flex shrink-0 items-center gap-1 border-b[^"]*px-2 py-1" ref=\{branchBarRef\}/);
 		assert.doesNotMatch(`${viewGroup}${syncGroup}`, /className="size-7"/);
 		assert.match(viewGroup, /className="size-6"/);
 		// 分组语义：role="group" 必须带 i18n 名字，否则读屏只念「组」
@@ -384,8 +384,10 @@ describe("Git panel VS Code Source Control contract", () => {
 		assert.match(preload, /discard: \(projectId: string, group: "workingTree" \| "untracked", fileTarget: ProjectFileTarget, repoPath\?: ProjectFileTarget\)/);
 		assert.match(gitIpc, /ipcChannels\.gitDiscard/);
 		assert.match(gitService, /async discardFile/);
-		assert.match(gitService, /"--literal-pathspecs", "add"/);
-		assert.match(gitService, /"--literal-pathspecs", "restore", "--staged"/);
+		assert.match(gitService, /writePaths\(cwd,\s*\["add"\],\s*safePaths\)/);
+		assert.match(gitService, /writePaths\(cwd,\s*\["restore",\s*"--staged"\],\s*safePaths\)/);
+		assert.match(gitService, /"--literal-pathspecs",\s*\.\.\.args,\s*"--",\s*\.\.\.paths/);
+		assert.match(gitService, /"--literal-pathspecs",\s*\.\.\.args,\s*"--pathspec-from-file=-",\s*"--pathspec-file-nul"/);
 		assert.match(gitService, /"--literal-pathspecs", "restore", "--worktree"/);
 		assert.match(gitService, /await unlink\(resource\.path\)/);
 		// 回滚是行内 hover 按钮（label 用 discardChanges，避开 dev-divergent 的 discard label）

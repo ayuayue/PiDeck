@@ -30,7 +30,7 @@ function deferred() {
 /** 只喂四组里用到的组，业务断言一律走 statusOf 查表 */
 const groups = ({ index = [], workingTree = [], untracked = [] } = {}) => ({ merge: [], index, workingTree, untracked });
 const resource = (path, status) => ({ path, status, letter: "M" });
-const repo = (path, relativePath) => ({ path, name: path.split("/").pop() ?? path, relativePath });
+const repo = (path, relativePath, projectId) => ({ path, name: path.split("/").pop() ?? path, relativePath, target: { projectId, relativePath } });
 
 /** 让 hook 的 await 链跑完（resolve 后至少两跳：listRepos → Promise.all(状态) → 结算） */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -59,9 +59,9 @@ function createHarness() {
 			requests.push({ kind: "listRepos", projectId, d });
 			return d.promise;
 		},
-		status(projectId, repoPath) {
+		status(projectId, repoPath, limit) {
 			const d = deferred();
-			requests.push({ kind: "status", projectId, repoPath, d });
+			requests.push({ kind: "status", projectId, repoPath, limit, d });
 			return d.promise;
 		},
 	};
@@ -99,24 +99,47 @@ test("能力从关到开：打开后才取一次数", async () => {
 	assert.equal(h.listReposCalls().length, 1, "能力打开后应按项目取一次仓库列表");
 });
 
+test("repositories with project-relative targets and no local path still provide file coloring", async () => {
+	const h = createHarness();
+	h.render({ projectId: "p1", projectRoot: "/p" });
+	await flush();
+	const targets = ["", "packages/app"].map((relativePath) => ({ projectId: "p1", relativePath }));
+	await h.listReposCalls()[0].d.resolve(targets.map((target) => ({ target, relativePath: target.relativePath })));
+	await flush();
+	assert.deepEqual(
+		h.statusCalls().map((call) => call.repoPath),
+		targets,
+	);
+	await h.statusCalls()[0].d.resolve(groups({ untracked: [resource("packages/app", GitStatus.UNTRACKED)] }));
+	assert.ok(h.statusCalls().every((call) => call.limit === undefined));
+	await h.statusCalls()[1].d.resolve(groups({ workingTree: Array.from({ length: 5001 }, (_, i) => resource("src/" + i, GitStatus.MODIFIED)) }));
+	await flush();
+	const view = h.render({ projectId: "p1", projectRoot: "/p" });
+	assert.equal(view.statusOf("packages/app"), undefined);
+	assert.equal(view.statusOf("src/5000")?.status, "modified");
+});
+
 test("多仓：根仓与嵌套仓状态合并；嵌套仓根取数成功时外层仓的未跟踪占位被丢弃", async () => {
 	const h = createHarness();
 	h.render({ projectId: "p1", projectRoot: "/p" });
 	await flush();
-	await h.listReposCalls()[0].d.resolve([repo("/p", ""), repo("/p/packages/app", "packages/app")]);
+	await h.listReposCalls()[0].d.resolve([repo("/p", "", "p1"), repo("/p/packages/app", "packages/app", "p1")]);
 	await flush();
 	assert.deepEqual(
 		h.statusCalls().map((call) => call.repoPath),
-		["/p", "/p/packages/app"],
+		[
+			{ projectId: "p1", relativePath: "" },
+			{ projectId: "p1", relativePath: "packages/app" },
+		],
 		"已有项目根仓时不再重复查默认 scope",
 	);
-	await h.statusCalls()[0].d.resolve(groups({ untracked: [resource("/p/packages/app", GitStatus.UNTRACKED)], workingTree: [resource("/p/src/a.ts", GitStatus.MODIFIED)] }));
-	await h.statusCalls()[1].d.resolve(groups({ index: [resource("/p/packages/app/main.ts", GitStatus.INDEX_ADDED)] }));
+	await h.statusCalls()[0].d.resolve(groups({ untracked: [resource("packages/app", GitStatus.UNTRACKED)], workingTree: [resource("src/a.ts", GitStatus.MODIFIED)] }));
+	await h.statusCalls()[1].d.resolve(groups({ index: [resource("packages/app/main.ts", GitStatus.INDEX_ADDED)] }));
 	await flush();
 	const view = h.render({ projectId: "p1", projectRoot: "/p" });
-	assert.equal(view.statusOf("/p/src/a.ts")?.status, "modified", "根仓改动上色");
-	assert.equal(view.statusOf("/p/packages/app/main.ts")?.status, "added", "嵌套仓改动上色");
-	assert.equal(view.statusOf("/p/packages/app")?.status, "added", "占位被丢弃后，嵌套仓目录按自己的子树聚合");
+	assert.equal(view.statusOf("src/a.ts")?.status, "modified", "根仓改动上色");
+	assert.equal(view.statusOf("packages/app/main.ts")?.status, "added", "嵌套仓改动上色");
+	assert.equal(view.statusOf("packages/app")?.status, "added", "占位被丢弃后，嵌套仓目录按自己的子树聚合");
 });
 
 test("项目根不在任何已发现仓库内（子目录当项目）：回退默认 scope，否则整盘无色", async () => {
@@ -139,27 +162,27 @@ test("嵌套仓取数失败：外层仓的未跟踪占位保留，子树仍提�
 	const h = createHarness();
 	h.render({ projectId: "p3", projectRoot: "/p" });
 	await flush();
-	await h.listReposCalls()[0].d.resolve([repo("/p", ""), repo("/p/vendor/sub", "vendor/sub")]);
+	await h.listReposCalls()[0].d.resolve([repo("/p", "", "p3"), repo("/p/vendor/sub", "vendor/sub", "p3")]);
 	await flush();
-	await h.statusCalls()[0].d.resolve(groups({ untracked: [resource("/p/vendor/sub", GitStatus.UNTRACKED)] }));
+	await h.statusCalls()[0].d.resolve(groups({ untracked: [resource("vendor/sub", GitStatus.UNTRACKED)] }));
 	await h.statusCalls()[1].d.reject(new Error("repository missing"));
 	await flush();
 	const view = h.render({ projectId: "p3", projectRoot: "/p" });
-	assert.equal(view.statusOf("/p/vendor/sub")?.status, "untracked", "失败的嵌套仓不能连占位一起丢掉");
-	assert.equal(view.statusOf("/p/vendor")?.status, "untracked", "占位仍沿祖先目录上染（项目根本身不标记）");
+	assert.equal(view.statusOf("vendor/sub")?.status, "untracked", "失败的嵌套仓不能连占位一起丢掉");
+	assert.equal(view.statusOf("vendor")?.status, "untracked", "占位仍沿祖先目录上染（项目根本身不标记）");
 });
 
 test("单仓失败不拖垮其余：另一仓的状态照常上色，不抛错", async () => {
 	const h = createHarness();
 	h.render({ projectId: "p4", projectRoot: "/p" });
 	await flush();
-	await h.listReposCalls()[0].d.resolve([repo("/p", ""), repo("/p/sub", "sub")]);
+	await h.listReposCalls()[0].d.resolve([repo("/p", "", "p4"), repo("/p/sub", "sub", "p4")]);
 	await flush();
 	await h.statusCalls()[0].d.reject(new Error("permission denied"));
-	await h.statusCalls()[1].d.resolve(groups({ workingTree: [resource("/p/sub/a.ts", GitStatus.MODIFIED)] }));
+	await h.statusCalls()[1].d.resolve(groups({ workingTree: [resource("sub/a.ts", GitStatus.MODIFIED)] }));
 	await flush();
 	const view = h.render({ projectId: "p4", projectRoot: "/p" });
-	assert.equal(view.statusOf("/p/sub/a.ts")?.status, "modified", "失败仓被跳过，成功仓照常着色");
+	assert.equal(view.statusOf("sub/a.ts")?.status, "modified", "失败仓被跳过，成功仓照常着色");
 });
 
 test("发现仓库失败（非 git 项目）：静默退化为无着色且不抛", async () => {
@@ -189,14 +212,14 @@ test("切项目：迟到响应被代次守卫丢弃，新项目着色不被冲�
 	const staleList = h.listReposCalls()[0];
 	h.render({ projectId: "new", projectRoot: "/new" });
 	await flush();
-	await h.listReposCalls()[1].d.resolve([repo("/new", "")]);
+	await h.listReposCalls()[1].d.resolve([repo("/new", "", "new")]);
 	await flush();
 	await h.statusCalls()[0].d.resolve(groups({ workingTree: [resource("/new/a.ts", GitStatus.MODIFIED)] }));
 	await flush();
 	assert.equal(h.render({ projectId: "new", projectRoot: "/new" }).statusOf("/new/a.ts")?.status, "modified");
 	const writes = h.writes();
 	// 旧项目的两跳请求此刻才回来
-	await staleList.d.resolve([repo("/old", "")]);
+	await staleList.d.resolve([repo("/old", "", "old")]);
 	await flush();
 	await h.statusCalls()[1].d.resolve(groups({ workingTree: [resource("/old/a.ts", GitStatus.MODIFIED)] }));
 	await flush();
@@ -212,7 +235,7 @@ test("卸载后在途响应作废：不再写状态", async () => {
 	await flush();
 	h.unmount();
 	const writes = h.writes();
-	await h.listReposCalls()[0].d.resolve([repo("/p", "")]);
+	await h.listReposCalls()[0].d.resolve([repo("/p", "", "p7")]);
 	await flush();
 	await h.statusCalls()[0].d.resolve(groups({ workingTree: [resource("/p/a.ts", GitStatus.MODIFIED)] }));
 	await flush();
@@ -230,7 +253,7 @@ test("同项目重渲染不重复取数（refresh 引用恒定）", async () => 
 	const h = createHarness();
 	h.render({ projectId: "p8", projectRoot: "/p" });
 	await flush();
-	await h.listReposCalls()[0].d.resolve([repo("/p", "")]);
+	await h.listReposCalls()[0].d.resolve([repo("/p", "", "p8")]);
 	await flush();
 	await h.statusCalls()[0].d.resolve(groups({ workingTree: [resource("/p/a.ts", GitStatus.MODIFIED)] }));
 	await flush();

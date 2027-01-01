@@ -178,6 +178,32 @@ test("删除走文件服务回收站：整批交给 git.deleteFiles，不碰 git
 	assert.ok(!f.names().includes("discard"), "删除绝不能被映射成 discard");
 });
 
+test("a late subscription from a hidden repository must not replace or retire the visible watcher", async () => {
+	let release,
+		push,
+		calls = 0;
+	const early = new Promise((resolve) => {
+		release = resolve;
+	});
+	const f = fakeService({ overrides: { watchRefs: async () => (++calls === 1 ? early : "visible"), unwatchRefs: async () => {} } });
+	f.services.subscribeFacts = (listener) => {
+		push = listener;
+		return () => {};
+	};
+	const bridge = createRemoteGitPanelBridge(f.services, root);
+	const old = bridge.watchRefs(projectId);
+	const seen = [];
+	bridge.onRefsChanged((id) => seen.push(id));
+	assert.equal(await bridge.watchRefs(projectId), "visible");
+	release("hidden");
+	await bridge.unwatchRefs(await old);
+	push({ kind: "status", repoPath: "" });
+	assert.deepEqual(seen, ["visible"]);
+	await bridge.unwatchRefs("visible");
+	push({ kind: "status", repoPath: "" });
+	assert.deepEqual(seen, ["visible"]);
+});
+
 test("事实推送只认本仓库的 status scope；订阅随退订消失", async () => {
 	let push;
 	const f = fakeService();

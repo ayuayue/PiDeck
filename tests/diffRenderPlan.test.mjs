@@ -24,7 +24,7 @@ function loadModule() {
 	return sandbox.exports;
 }
 
-const { getDiffRenderPlan } = loadModule();
+const { getDiffRenderPlan, countChangedLines, HUNK_RENDER_MAX_CHANGED_LINES, HUNK_LIMITED_MAX_CHANGED_LINES } = loadModule();
 const HUNK = 50_000;
 const LIMITED = 200_000;
 
@@ -81,6 +81,45 @@ test("fallback triggers on either side", () => {
 test("hunk-limited plans carry sane memory-bounded values", () => {
 	const plan = getDiffRenderPlan(HUNK + 1, HUNK + 1);
 	assert.equal(plan.mode, "hunk-limited");
-	assert.ok(plan.tokenizeMaxLength <= 30_000, "tokenize quota bounded");
+	assert.equal(plan.tokenizeMaxLength, 0, "降质档关闭整份 worker 高亮");
 	assert.ok(plan.expansionLineCount <= 100, "expansion step bounded");
+});
+
+test("dense changes downgrade and cap an otherwise small file", () => {
+	// 小文件但几乎整篇重写（格式化 / lockfile 重生成）：只看行数会落到完整档，必须按改动量降档。
+	assert.equal(HUNK_RENDER_MAX_CHANGED_LINES < HUNK_LIMITED_MAX_CHANGED_LINES, true);
+	const limited = getDiffRenderPlan(2_000, 2_000, HUNK_RENDER_MAX_CHANGED_LINES + 1);
+	assert.equal(limited.mode, "hunk-limited");
+	assert.equal(limited.tokenizeMaxLength, 0, "降质档不提交整份 worker 高亮");
+	const fallback = getDiffRenderPlan(2_000, 2_000, HUNK_LIMITED_MAX_CHANGED_LINES + 1);
+	assert.equal(fallback.mode, "fallback");
+});
+
+test("boundary: changed lines at the full limit keep full capability", () => {
+	assert.equal(getDiffRenderPlan(1_000, 1_000, HUNK_RENDER_MAX_CHANGED_LINES).mode, "hunk");
+	assert.equal(getDiffRenderPlan(1_000, 1_000, HUNK_RENDER_MAX_CHANGED_LINES + 1).mode, "hunk-limited");
+	assert.equal(getDiffRenderPlan(1_000, 1_000, HUNK_LIMITED_MAX_CHANGED_LINES).mode, "hunk-limited");
+	assert.equal(getDiffRenderPlan(1_000, 1_000, HUNK_LIMITED_MAX_CHANGED_LINES + 1).mode, "fallback");
+});
+
+test("negative or missing changed-line counts fall back to the line-only tiers", () => {
+	assert.equal(getDiffRenderPlan(100, 100).mode, "hunk");
+	assert.equal(getDiffRenderPlan(100, 100, -5).mode, "hunk");
+});
+
+test("countChangedLines sums change-block additions and deletions only", () => {
+	const fileDiff = {
+		hunks: [
+			{
+				hunkContent: [
+					{ type: "change", deletions: 2, additions: 3 },
+					{ type: "context", lines: 99 },
+					{ type: "change", deletions: 1, additions: 0 },
+				],
+			},
+			{ hunkContent: [{ type: "change", deletions: 0, additions: 4 }] },
+		],
+	};
+	assert.equal(countChangedLines(fileDiff), 10);
+	assert.equal(countChangedLines({ hunks: [] }), 0);
 });

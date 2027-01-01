@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { Provider } from "jotai";
+import { GitRepositoryList } from "../../src/renderer/src/components/workspace/GitRepositoryList";
 import { GitPanel, type GitPanelProps } from "../../src/renderer/src/components/app/GitPanel";
 import { GitStatus } from "../../src/shared/types";
 import "../../src/renderer/src/styles.css";
@@ -18,7 +19,10 @@ const props: GitPanelProps = {
 		merge: [],
 		index: [],
 		workingTree: [],
-		untracked: Array.from({ length: count }, (_, i) => ({ path: `file-${String(i).padStart(3, "0")}.ts`, status: GitStatus.UNTRACKED })),
+		untracked: Array.from({ length: count }, (_, i) => {
+			const path = `file-${String(i).padStart(3, "0")}.ts`;
+			return { path, displayPath: path, target: { projectId: "git-scroll", relativePath: path }, status: GitStatus.UNTRACKED, letter: "U" };
+		}),
 	}),
 	commitLog: async () => [],
 	commitCount: async () => 0,
@@ -42,13 +46,7 @@ createRoot(root).render(
 			<div className="git-panel flex h-full min-h-0 flex-col overflow-hidden">
 				{multiple ? (
 					<>
-						<div data-testid="repositories" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-							{["first", "second"].map((repo) => (
-								<section key={repo} className="shrink-0 border-b border-[var(--git-panel-border)] last:border-b-0">
-									<GitPanel {...props} repoScopeKey={repo} repositoryLabel={repo} layout="changesOnly" />
-								</section>
-							))}
-						</div>
+						<GitRepositoryList items={["first", "second"].map((repo) => ({ value: repo, label: repo, panel: <GitPanel {...props} repoScopeKey={repo} layout="changesOnly" /> }))} />
 						<div className="shrink-0 overflow-hidden border-t border-[var(--git-panel-border)]">
 							<GitPanel {...props} layout="historyOnly" />
 						</div>

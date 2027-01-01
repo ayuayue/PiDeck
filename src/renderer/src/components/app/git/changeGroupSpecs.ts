@@ -28,6 +28,7 @@ export function buildChangesGroupSpecs(input: {
 	workingChanges: GitResource[];
 	resourceOpen: ResourceOpenState;
 	setResourceOpen: Dispatch<SetStateAction<ResourceOpenState>>;
+	batchBlocked?: boolean;
 	mutating: boolean;
 	committing: boolean;
 	actRef: MutableRefObject<(operation: () => Promise<void>) => Promise<void>>;
@@ -41,6 +42,7 @@ export function buildChangesGroupSpecs(input: {
 	const { props, gitCapabilities, groups, workingChanges, resourceOpen, setResourceOpen, mutating, committing, actRef, unstageFile, deleteFile, stageFile, discardFile, stageFiles, discardDir } = input;
 	const mutatingNow = mutating || committing;
 	const specs: ChangesGroupSpec[] = [];
+	const canBatch = gitCapabilities.write && !groups.truncated && !input.batchBlocked;
 	if (groups.merge.length > 0) {
 		specs.push({
 			key: "merge",
@@ -49,6 +51,7 @@ export function buildChangesGroupSpecs(input: {
 			open: resourceOpen.merge,
 			onToggle: () => setResourceOpen((current) => ({ ...current, merge: !current.merge })),
 			resources: groups.merge,
+			total: groups.counts?.merge,
 			readOnly: !gitCapabilities.write,
 		});
 	}
@@ -64,7 +67,8 @@ export function buildChangesGroupSpecs(input: {
 					staged: !current.staged,
 				})),
 			resources: groups.index,
-			allAction: gitCapabilities.write
+			total: groups.counts?.index,
+			allAction: canBatch
 				? () =>
 						actRef.current(() =>
 							props.unstageFiles(
@@ -93,7 +97,8 @@ export function buildChangesGroupSpecs(input: {
 					changes: !current.changes,
 				})),
 			resources: workingChanges,
-			allAction: gitCapabilities.write
+			total: groups.counts ? groups.counts.workingTree + groups.counts.untracked : undefined,
+			allAction: canBatch
 				? () =>
 						actRef.current(() =>
 							props.stageFiles(
@@ -109,8 +114,8 @@ export function buildChangesGroupSpecs(input: {
 			discardFile: gitCapabilities.write ? discardFile : undefined,
 			deleteFile: props.deleteFiles && gitCapabilities.deleteFiles ? deleteFile : undefined,
 			onOpenFile: props.onOpenFile,
-			stageDir: gitCapabilities.write ? stageFiles : undefined,
-			discardDir: gitCapabilities.write ? discardDir : undefined,
+			stageDir: canBatch ? stageFiles : undefined,
+			discardDir: canBatch ? discardDir : undefined,
 		});
 	}
 	return specs;

@@ -85,6 +85,90 @@ for (const mode of ["single", "multiple"]) {
 	});
 }
 
+for (const width of [240, 420]) {
+	test("large multi-repo drawer: sticky navigation, collapse, DOM budget and final row at " + width + "px", async ({ page }, info) => {
+		await page.goto(baseUrl + "?mode=multiple&repos=12&largeSecond&count=21542&height=650&width=" + width);
+		page.setDefaultTimeout(7000);
+		const fixture = page.getByTestId("git-drawer-fixture");
+		const scroll = fixture.locator(":scope > .git-panel > .overflow-y-auto");
+		const first = scroll.locator("section[data-git-repository]").first();
+		const second = scroll.locator('[data-git-repository="nested"]');
+		const title = second.getByRole("button", { name: "nested", exact: true });
+		await expect(second.getByTestId("git-repository-count")).toHaveText("21542");
+		expect(await page.evaluate(() => Reflect.get(window, "__drawerTrace").reads)).not.toContain("repo-11");
+		await first.getByRole("button", { name: "root", exact: true }).click();
+		await expect(second.getByText("file-000.ts", { exact: true })).toBeInViewport();
+		await fixture.screenshot({ path: info.outputPath("drawer-" + width + ".png") });
+		for (const index of [10000, 21541]) {
+			const filename = "file-" + index + ".ts";
+			await second.locator("[data-virtual-stack]").evaluate((stack, i) => {
+				const scroller = stack.closest("[data-git-repository]")!.parentElement!;
+				scroller.scrollTop += stack.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 28 * (i + 2) - 180;
+			}, index);
+			await expect(second.getByText(filename, { exact: true })).toBeInViewport();
+			await expect(title).toBeInViewport();
+			expect(await fixture.locator(".git-resource-name").count()).toBeLessThan(180);
+		}
+		await fixture.screenshot({ path: info.outputPath("sticky-" + width + ".png") });
+		await title.click();
+		await expect(title).toHaveAttribute("aria-expanded", "false");
+		await second.getByRole("button", { name: "跳转到仓库" }).click();
+		await page.getByRole("menuitem", { name: "repo-11", exact: true }).click();
+		const last = scroll.locator('[data-git-repository="repo-11"]');
+		await expect(last.getByText("file-007.ts", { exact: true })).toBeInViewport();
+		await last.getByRole("button", { name: "跳转到仓库" }).click();
+		await page.getByRole("menuitem", { name: "nested", exact: true }).click();
+		await expect(title).toHaveAttribute("aria-expanded", "true");
+		await expect(second.getByText("file-000.ts", { exact: true })).toBeInViewport();
+		expect(await fixture.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+	});
+}
+for (const fail of [false, true]) {
+	test("partial status blocks commit and batches only after load, failure=" + fail, async ({ page }, info) => {
+		await page.goto(baseUrl + "?mode=multiple&count=5001&paged&width=320&height=650" + (fail ? "&failSecondBatch" : ""));
+		const fixture = page.getByTestId("git-drawer-fixture");
+		const repo = fixture.locator("[data-git-repository]").first();
+		await expect(repo.getByTestId("git-status-truncated")).toContainText("5000 / 5001");
+		await expect(repo.getByTestId("git-repository-count")).toHaveText("5001");
+		const message = repo.locator("textarea");
+		await message.fill("review");
+		await expect(repo.locator(".git-commit-btn")).toBeDisabled();
+		await expect(repo.getByRole("button", { name: "全部暂存" })).toHaveCount(0);
+		await message.press("Control+Enter");
+		await expect(page.getByRole("alertdialog")).toHaveCount(0);
+		await fixture.screenshot({ path: info.outputPath("partial.png") });
+		await repo.getByRole("button", { name: "加载更多" }).click();
+		await expect(repo.getByTestId("git-status-truncated")).toHaveCount(0);
+		await expect(repo.getByRole("button", { name: "全部暂存" })).toBeEnabled();
+		await message.press("Control+Enter");
+		await page.getByRole("button", { name: "是", exact: true }).click();
+		await expect(repo.locator(".git-commit-btn")).toHaveText("提交");
+		const calls = await page.evaluate(() => {
+			const log = Reflect.get(window, "__drawerTrace");
+			return { staged: log.staged.map((b: string[]) => b.length), unique: new Set(log.staged.flat()).size, commits: log.commits };
+		});
+		expect(calls.staged).toEqual(fail ? [1000, 1000] : [1000, 1000, 1000, 1000, 1000, 1]);
+		expect(calls.unique).toBe(fail ? 2000 : 5001);
+		expect(calls.commits).toEqual(fail ? [] : ["review"]);
+	});
+}
+test("smart commit stops if a stale file was silently skipped by Git", async ({ page }) => {
+	await page.goto(baseUrl + "?count=1001&stale");
+	await page.locator("textarea").fill("stale");
+	await page.locator(".git-commit-btn").click();
+	await page.getByRole("button", { name: "是", exact: true }).click();
+	await expect(page.getByRole("button", { name: "全部取消暂存" })).toBeVisible();
+	const log = await page.evaluate(() => Reflect.get(window, "__drawerTrace"));
+	expect(log.staged.map((b: string[]) => b.length)).toEqual([1000, 1]);
+	expect(log.commits).toEqual([]);
+	await expect(page.locator("textarea")).toHaveValue("stale");
+});
+test("status overflow surfaces an error instead of a clean state", async ({ page }) => {
+	await page.goto(baseUrl + "?overflow");
+	await expect(page.getByRole("alert")).toContainText("Git 状态输出过大");
+	await expect(page.locator(".git-status-msg")).toHaveCount(0);
+});
+
 for (const count of [8, 120]) {
 	test(`multiple repositories with ${count} files: wheel passes through files and headers to the repository list`, async ({ page }) => {
 		await page.goto(`${baseUrl}?mode=multiple&count=${count}&height=360`);

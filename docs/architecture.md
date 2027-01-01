@@ -1,6 +1,6 @@
 # 架构与跨层契约
 
-> **Status: Current（2026-12-26 核对；以代码与测试为准）**
+> **Status: Current（2026-12-31 更新桌面 Git 状态窗口；以代码与测试为准）**
 
 
 > 改 `src/main/index.ts`、`src/main/ipc/`、`src/shared/`、新增领域模块或调整后端适配层前读本文。
@@ -75,6 +75,12 @@ src/
 - `main/<domain>/` 放领域行为；`main/ipc/*Ipc.ts` 只做校验与委托；`main/index.ts` 只增装配不增业务。
 - `renderer/` 只经 `desktopApi`/preload 调桌面能力；不得直接 import Node/Electron；跨组件状态只用 Jotai。
 - 单向依赖：`main`/`preload`/`renderer` → `shared`；`main` 不 import renderer。
+
+## 桌面 Git 状态窗口
+
+本机 / WSL 的 `git:status(projectId, repoTarget?, limit?)` 仅在抽屉显式给出正整数时返回有限窗口，截断时附四组完整 `counts` 与 `truncated: true`。冲突优先，同一文件的两种状态一起展示。加载更多重新读取更大窗口，不拼接不同快照；未完整加载时禁止提交、批量和目录写操作。普通调用（包括文件树）、写校验、自动化和 Web 不设展示窗口。读取失败向调用方报告，不作为干净工作区。SSH 仍按 helper 原有能力返回完整状态或拒绝，不变更协议。
+
+本地暂存与取消暂存按每批最多 1000 个目标顺序执行，失败即停并刷新，不回滚已完成批次；目录放弃超限则拒绝。提交前重读同仓状态，核对暂存路径集合；智能提交还要求工作区不再有待暂存项。路径复核不锁定 Git 索引，也不保证同路径内容未变。
 
 ## IPC 注册（新增通道三处同步）
 

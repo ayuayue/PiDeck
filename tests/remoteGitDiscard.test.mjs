@@ -308,3 +308,66 @@ test("a discard in a repository whose attributes convert the file still produces
 	assert.equal(f.git("diff", "--", "a.txt").trim(), "");
 	assertNoLeftovers(f);
 });
+
+test("discarding a git add -N intent-to-add file snapshots it, removes the file and clears only its index placeholder", options, async (t) => {
+	const f = fixture(t);
+	baseline(f);
+	writeFileSync(join(f.root, "draft-草稿.txt"), "draft line one\r\ndraft line two\r\n");
+	writeFileSync(join(f.root, "keep-intent.txt"), "keep me staged\n");
+	f.git("add", "-N", "--", "draft-草稿.txt", "keep-intent.txt");
+	writeFileSync(join(f.root, "a.txt"), "staged edit\n");
+	f.git("add", "--", "a.txt");
+
+	assert.equal(f.git("status", "--porcelain=v1", "-z", "--", "draft-草稿.txt"), " A draft-草稿.txt\0", "fixture really holds a canonical intent-to-add");
+	const keepBefore = f.git("ls-files", "--stage", "--", "keep-intent.txt");
+	const stagedBefore = f.git("ls-files", "--stage", "--", "a.txt");
+	assert.notEqual(f.git("ls-files", "--stage", "--", "draft-草稿.txt").trim(), "");
+
+	const result = successful(await f.request("git.discard", { path: "draft-草稿.txt", group: "workingTree", expectedRevision: await revision(f) }));
+	assert.equal(result.applied, true);
+	assert.equal(result.mode, "removed");
+	assert.equal(existsSync(join(f.root, "draft-草稿.txt")), false, "discarded intent-to-add file must not remain on disk");
+	assert.equal(f.git("ls-files", "--stage", "--", "draft-草稿.txt").trim(), "", "intent-to-add index placeholder must be removed");
+	assert.equal(f.git("show", `${result.recoveryRef}:draft-草稿.txt`), "draft line one\r\ndraft line two\r\n");
+	assert.equal(f.git("status", "--porcelain=v1", "--untracked-files=all", "--", "draft-草稿.txt").trim(), "");
+
+	assert.equal(f.git("ls-files", "--stage", "--", "keep-intent.txt"), keepBefore, "unrelated intent-to-add placeholder untouched");
+	assert.equal(f.git("status", "--porcelain=v1", "--", "keep-intent.txt"), " A keep-intent.txt\n");
+	assert.equal(f.git("ls-files", "--stage", "--", "a.txt"), stagedBefore, "real staged content untouched");
+	assert.equal(f.git("diff", "--cached", "--name-only").trim(), "a.txt");
+
+	const entries = successful(await f.request("git.recoveryList")).entries;
+	const entry = entries.find((item) => item.path === "draft-草稿.txt");
+	assert.ok(entry, "discarded bytes are listed in recovery");
+	assert.equal(entry.ref, result.recoveryRef);
+	assertNoLeftovers(f);
+});
+
+test("a stale intent-to-add discard is refused before any snapshot or index change", options, async (t) => {
+	const f = fixture(t);
+	baseline(f);
+	writeFileSync(join(f.root, "draft.txt"), "version one\n");
+	f.git("add", "-N", "--", "draft.txt");
+	const expected = await revision(f);
+	writeFileSync(join(f.root, "other-new.txt"), "new staged file\n");
+	f.git("add", "--", "other-new.txt");
+	assert.equal(await code(f, { path: "draft.txt", group: "workingTree", expectedRevision: expected }), "GIT_RESOURCE_CHANGED");
+	assert.equal(readFileSync(join(f.root, "draft.txt"), "utf8"), "version one\n");
+	assert.equal(f.git("status", "--porcelain=v1", "--", "draft.txt"), " A draft.txt\n");
+	assert.equal(recoveryRefs(f), "", "refused discard writes no snapshot");
+	assertNoLeftovers(f);
+});
+
+test("discarding an intent-to-add file in an unborn repository leaves no HEAD and cleans the index", options, async (t) => {
+	const f = fixture(t);
+	writeFileSync(join(f.root, "first.txt"), "unborn draft\n");
+	f.git("add", "-N", "--", "first.txt");
+	assert.equal(f.git("for-each-ref", "--format=%(refname)", "refs/heads"), "", "no branch commit exists before discard");
+	const result = successful(await f.request("git.discard", { path: "first.txt", group: "workingTree", expectedRevision: await revision(f) }));
+	assert.equal(result.mode, "removed");
+	assert.equal(existsSync(join(f.root, "first.txt")), false);
+	assert.equal(f.git("status", "--porcelain=v1", "--untracked-files=all"), "");
+	assert.equal(f.git("show", result.recoveryRef + ":first.txt"), "unborn draft\n");
+	assert.equal(f.git("for-each-ref", "--format=%(refname)", "refs/heads"), "", "discard must not create a branch commit");
+	assertNoLeftovers(f);
+});

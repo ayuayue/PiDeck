@@ -36,7 +36,7 @@ import type { LocalGitChangedFile, LocalGitCommitDetail, LocalGitCommitFileDiff,
 import type { GitService } from "../git/GitService";
 import type { GitRefsWatcher } from "../git/GitRefsWatcher";
 import { detectGitExecutable } from "../git/gitExecutable";
-import { GIT_STATUS_DISPLAY_LIMIT } from "../git/GitService";
+import { GIT_TARGET_BATCH_SIZE } from "../../shared/types/git";
 import { listGitRepos, resolveGitCwd } from "../git/gitRepoScope";
 import type { AppLogger } from "../logging/AppLogger";
 import type { PiLocator } from "../pi/PiLocator";
@@ -142,7 +142,7 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 	const findGitCwd = async (projectId: string, repoTarget?: unknown): Promise<string | null> => (await findGitRepository(projectId, repoTarget))?.repoRoot ?? null;
 
 	const parseGitFileTargets = (projectId: string, value: unknown): ProjectFileTarget[] => {
-		if (!Array.isArray(value) || value.length > 1000) throw new Error("INVALID_GIT_FILE_TARGETS");
+		if (!Array.isArray(value) || value.length > GIT_TARGET_BATCH_SIZE) throw new Error("INVALID_GIT_FILE_TARGETS");
 		return value.map((entry) => parseGitProjectTarget(projectId, entry));
 	};
 
@@ -160,13 +160,12 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 			...(oldTarget ? { oldPath: oldTarget.relativePath, oldTarget } : {}),
 		};
 	};
-	/** `truncated` 是展示上限的真实元数据：只有真的截断了才写 `true`（与远端仓库列表同口径），不恒填 false。 */
-	const decorateResourceGroups = (context: GitRepositoryContext, groups: LocalGitResourceGroups & { truncated?: boolean }): GitResourceGroups => ({
+	const decorateResourceGroups = (context: GitRepositoryContext, groups: LocalGitResourceGroups & Pick<GitResourceGroups, "truncated" | "counts">): GitResourceGroups => ({
 		merge: groups.merge.map((resource) => decorateResource(context, resource)),
 		index: groups.index.map((resource) => decorateResource(context, resource)),
 		workingTree: groups.workingTree.map((resource) => decorateResource(context, resource)),
 		untracked: groups.untracked.map((resource) => decorateResource(context, resource)),
-		...(groups.truncated === true ? { truncated: true } : {}),
+		...(groups.truncated ? { truncated: true, counts: groups.counts } : {}),
 	});
 	const projectTargetFromRepoPath = (context: GitRepositoryContext, repoPath: string): ProjectFileTarget => parseProjectFileTarget({ projectId: context.projectId, relativePath: [context.repoTarget.relativePath, repoPath].filter(Boolean).join("/") });
 	const decorateChangedFile = (context: GitRepositoryContext, file: LocalGitChangedFile): GitChangedFile => {
@@ -545,16 +544,15 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 	});
 
 	// Git 工作区状态 + Stage/Unstage
-	handleProjectGit(ipcChannels.gitStatus, async (event, projectId: string, repoPath?: unknown): Promise<GitResourceGroups> => {
+	handleProjectGit(ipcChannels.gitStatus, async (event, projectId: string, repoPath?: unknown, limit?: unknown): Promise<GitResourceGroups> => {
+		if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)) throw new Error("INVALID_GIT_STATUS_LIMIT");
 		const project = projectStore.get(projectId);
 		if (project && isRemoteProject(project)) {
 			if (!remoteGitReads) throw new Error("UNSUPPORTED_CAPABILITY");
 			return remoteGitReads.status(event, projectId, repoPath);
 		}
-		const context = await findGitRepository(projectId, repoPath);
-		if (!context) return { merge: [], index: [], workingTree: [], untracked: [] };
-		// 展示上限只加在这里：这是面板与文件树着色的唯一入口，写校验路径不经过本 handler。
-		return decorateResourceGroups(context, await gitService.getStatus(context.repoRoot, GIT_STATUS_DISPLAY_LIMIT));
+		const context = await requireGitRepository(projectId, repoPath);
+		return decorateResourceGroups(context, await gitService.getStatus(context.repoRoot, limit));
 	});
 
 	handleProjectGit(ipcChannels.gitWorkspaceFileDiff, async (event, projectId: string, group: unknown, rawFileTarget: unknown, repoPath?: unknown): Promise<GitWorkspaceFileDiff | null> => {
@@ -612,7 +610,7 @@ export function registerGitIpc({ appLogger, mainCopy, gitService, gitRefsWatcher
 	});
 
 	handleProjectGit(ipcChannels.gitDiscardFiles, async (_event, projectId: string, rawResources: unknown, repoPath?: unknown) => {
-		if (!Array.isArray(rawResources) || rawResources.length > 1000) throw new Error("INVALID_GIT_DISCARD_RESOURCES");
+		if (!Array.isArray(rawResources) || rawResources.length > GIT_TARGET_BATCH_SIZE) throw new Error("INVALID_GIT_DISCARD_RESOURCES");
 		const resources: GitDiscardResource[] = rawResources.map((raw) => {
 			if (!isRecord(raw)) throw new Error("INVALID_GIT_DISCARD_RESOURCES");
 			const group = raw.group === "workingTree" || raw.group === "untracked" ? raw.group : undefined;

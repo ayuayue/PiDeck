@@ -160,6 +160,20 @@ test("nested discard snapshots into the nested repository and rewrites only that
 	assert.deepEqual(repoWitness(f, ""), rootBefore, "a nested discard must not touch the root repository");
 });
 
+test("nested intent-to-add discard clears the nested placeholder and snapshots into the nested repo only", options, async (t) => {
+	const f = scopedFixture(t);
+	writeFileSync(join(f.root, NESTED, "nested-draft.txt"), "nested draft bytes\n");
+	f.git("-C", NESTED, "add", "-N", "--", "nested-draft.txt");
+	const rootBefore = repoWitness(f, "");
+	const result = successful(await scoped(f, "git.discard", { path: "nested-draft.txt", group: "workingTree", expectedRevision: await nestedStatusRevision(f) }, NESTED));
+	assert.equal(result.mode, "removed");
+	assert.equal(existsSync(join(f.root, NESTED, "nested-draft.txt")), false);
+	assert.equal(f.git("-C", NESTED, "ls-files", "--stage", "--", "nested-draft.txt").trim(), "");
+	assert.equal(f.git("-C", NESTED, "show", result.recoveryRef + ":nested-draft.txt"), "nested draft bytes\n");
+	assert.equal(f.git("for-each-ref", "--format=%(refname)", "refs/pideck/recovery").trim(), "", "the root repository got no recovery ref");
+	assert.deepEqual(repoWitness(f, ""), rootBefore, "a nested intent-to-add discard must not touch the root repository");
+});
+
 test("nested recovery restore/drop use the nested recovery refs, not the root ones", options, async (t) => {
 	const f = scopedFixture(t);
 	const writable = (repo, args) => execFileSync("git", ["-C", join(f.root, repo), ...GIT_ID, ...args], { encoding: "utf8" }).trim();

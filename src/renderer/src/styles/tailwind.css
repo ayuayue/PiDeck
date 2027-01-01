@@ -907,3 +907,18 @@
     animation-delay: 0s !important;
   }
 }
+/* ── 截断类 truncate 只裁横向、不裁纵向 ─────────────────────────────────────
+ * Tailwind 内置 .truncate 是 overflow:hidden（双轴）。和 leading-none（行高 1）等
+ * 窄行高叠用时，行盒比字形矮，g/p/q 等下伸部会被纵向裁掉（模型名标签、徽标内截断文本
+ * 都踩过）。根因收口在这里：横向用 overflow-x: clip 触发 text-overflow: ellipsis，
+ * 纵向 overflow-y: visible 不裁字形；需要裁纵向的容器自己写 overflow-hidden，不靠
+ * truncate 顺带。本规则放在 utilities 层末尾，压过 Tailwind 生成的内置 .truncate。
+ * Chromium 90+ / Safari 16+ 支持 overflow: clip；不支持时回退内置双轴 hidden。 */
+@layer utilities {
+  @supports (overflow: clip) {
+    .truncate {
+      overflow-x: clip;
+      overflow-y: visible;
+    }
+  }
+}

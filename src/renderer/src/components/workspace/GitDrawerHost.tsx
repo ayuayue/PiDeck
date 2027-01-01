@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import type { BranchDiffResult, CommitDetail, CommitEntry, GitAheadBehind, GitBranchInfo, GitChangedFile, GitDiscardResource, GitGenerateCommitMessageResult, GitRecoveryListing, GitRepoInfo, GitResourceGroups, GitResourceGroupType, ProjectFileTarget } from "../../../../shared/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { GitRepositoryList } from "./GitRepositoryList";
+import { matchesCommitScope, runGitTargetBatches } from "../../utils/gitTargetBatches";
+import type { BranchDiffResult, CommitDetail, CommitEntry, GitAheadBehind, GitBranchInfo, GitChangedFile, GitDiscardResource, GitGenerateCommitMessageResult, GitRecoveryListing, GitRepoInfo, GitResource, GitResourceGroups, GitResourceGroupType, ProjectFileTarget } from "../../../../shared/types";
 import { GitPanel } from "../app/GitPanel";
 import { LocalGitRecoverySection } from "./LocalGitRecoverySection";
 import { useGitRepoScope } from "../../hooks/useGitRepoScope";
@@ -14,7 +16,7 @@ export type GitDrawerApi = {
 	commitCount: (projectId: string, options?: { ref?: string; path?: ProjectFileTarget; allBranches?: boolean }, repoPath?: ProjectFileTarget) => Promise<number>;
 	commitDetail: (projectId: string, ref: string, repoPath?: ProjectFileTarget) => Promise<CommitDetail | null>;
 	branchCompare: (projectId: string, base: string, target: string, repoPath?: ProjectFileTarget) => Promise<BranchDiffResult>;
-	status: (projectId: string, repoPath?: ProjectFileTarget) => Promise<GitResourceGroups>;
+	status: (projectId: string, repoPath?: ProjectFileTarget, limit?: number) => Promise<GitResourceGroups>;
 	stage: (projectId: string, paths: ProjectFileTarget[], repoPath?: ProjectFileTarget) => Promise<void>;
 	unstage: (projectId: string, paths: ProjectFileTarget[], repoPath?: ProjectFileTarget) => Promise<void>;
 	discard: (projectId: string, group: "workingTree" | "untracked", fileTarget: ProjectFileTarget, repoPath?: ProjectFileTarget) => Promise<void>;
@@ -79,12 +81,17 @@ function createScopedGitApi(gitApi: GitDrawerApi, repoPath: ProjectFileTarget | 
 		commitCount: (id: string, options?: { ref?: string; path?: ProjectFileTarget; allBranches?: boolean }) => gitApi.commitCount(id, options, repoPath),
 		commitDetail: (id: string, ref: string) => gitApi.commitDetail(id, ref, repoPath),
 		branchCompare: (id: string, base: string, target: string) => gitApi.branchCompare(id, base, target, repoPath),
-		getStatus: (id: string) => gitApi.status(id, repoPath),
-		stageFiles: (id: string, paths: ProjectFileTarget[]) => gitApi.stage(id, paths, repoPath),
-		unstageFiles: (id: string, paths: ProjectFileTarget[]) => gitApi.unstage(id, paths, repoPath),
+		getStatus: (id: string, options?: { limit?: number }) => gitApi.status(id, repoPath, options?.limit),
+		stageFiles: (id: string, paths: ProjectFileTarget[]) => runGitTargetBatches(paths, (batch) => gitApi.stage(id, batch, repoPath)),
+		unstageFiles: (id: string, paths: ProjectFileTarget[]) => runGitTargetBatches(paths, (batch) => gitApi.unstage(id, batch, repoPath)),
 		discardFile: (id: string, group: "workingTree" | "untracked", target: ProjectFileTarget) => gitApi.discard(id, group, target, repoPath),
 		discardFiles: (id: string, resources: GitDiscardResource[]) => gitApi.discardFiles(id, resources, repoPath),
-		commit: (id: string, message: string) => gitApi.commit(id, message, repoPath),
+		commit: async (id: string, message: string, expected: GitResource[], stageAll: boolean) => {
+			// IPC 允许忽略 stale 目标。最后一次写前重读同仓事实，不能把「批次未抛错」当成完整暂存。
+			const latest = await gitApi.status(id, repoPath);
+			if (!matchesCommitScope(latest, expected, stageAll)) throw new Error(t("git.commitScopeChanged"));
+			await gitApi.commit(id, message, repoPath);
+		},
 		cherryPick: (id: string, hash: string) => gitApi.cherryPick(id, hash, repoPath),
 		revert: (id: string, hash: string) => gitApi.revert(id, hash, repoPath),
 		reset: (id: string, hash: string, mode: "soft" | "mixed" | "hard") => gitApi.reset(id, hash, mode, repoPath),
@@ -209,15 +216,6 @@ export function GitDrawerHost(props: GitDrawerHostProps) {
 	const [historyRepoPath, setHistoryRepoPath] = useState<string | undefined>(undefined);
 	const historyRepoPathRef = useRef(historyRepoPath);
 	historyRepoPathRef.current = historyRepoPath;
-	/**
-	 * 多仓仓库列表的滚动容器。
-	 *
-	 * changesOnly 面板自己的变更容器刻意无高度约束（好让滚轮一路穿透到外层），但虚拟器拿它
-	 * 当视口会得到 clientHeight === scrollHeight、判定「全部可见」，把上万行一次性挂进 DOM
-	 * （单仓 2 万条变更实测挂 4.3 万行 DOM、卡 21.7s）。把它交给各 changesOnly 面板，
-	 * 虚拟器就改拿这个外层容器当视口，并按实测偏移对齐各仓自己的内容盒。
-	 */
-	const repositoriesScrollRef = useRef<HTMLDivElement | null>(null);
 
 	useEffect(() => {
 		if (!scope.hasMultipleRepos) {
@@ -247,7 +245,7 @@ export function GitDrawerHost(props: GitDrawerHostProps) {
 		[projectId],
 	);
 
-	const renderPanel = (repo: GitRepoInfo | undefined, repositoryLabel?: string, layout: "full" | "changesOnly" | "historyOnly" = "full", outerScrollRef?: RefObject<HTMLElement | null>) => {
+	const renderPanel = (repo: GitRepoInfo | undefined, layout: "full" | "changesOnly" | "historyOnly" = "full") => {
 		const repoTarget = repo?.target;
 		const repoKey = repo?.relativePath;
 		const scopedApi = createScopedGitApi(gitApi, repoTarget, scope.refreshRepos);
@@ -258,9 +256,7 @@ export function GitDrawerHost(props: GitDrawerHostProps) {
 			<GitPanel
 				projectId={projectId}
 				repoScopeKey={repoKey ?? ""}
-				repositoryLabel={repositoryLabel}
 				layout={layout}
-				outerScrollRef={outerScrollRef}
 				gitCapabilities={gitCapabilities}
 				historyRepoPath={layout === "historyOnly" ? historyRepoPath : undefined}
 				historyRepoOptions={layout === "historyOnly" ? scope.repos.map((item) => ({ value: item.relativePath, label: repoLabel(item) })) : undefined}
@@ -323,16 +319,9 @@ export function GitDrawerHost(props: GitDrawerHostProps) {
 		const historyRepo = scope.repos.find((repo) => repo.relativePath === historyRepoPath) ?? scope.repos[0];
 		return (
 			<div className="git-panel flex h-full min-h-0 flex-col overflow-hidden">
-				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
-				<div ref={repositoriesScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-					{scope.repos.map((repo) => (
-						<section key={repo.relativePath} className="shrink-0 border-b border-[var(--git-panel-border)] last:border-b-0">
-							{renderPanel(repo, repoLabel(repo), "changesOnly", repositoriesScrollRef)}
-						</section>
-					))}
-				</div>
+				<GitRepositoryList key={projectId} items={scope.repos.map((repo) => ({ value: repo.relativePath, label: repoLabel(repo), panel: renderPanel(repo, "changesOnly") }))} />
 				{/* 不预留固定高度：折叠时只占两行标题，避免截图里大块空白。 */}
-				<div className="shrink-0 overflow-hidden border-t border-[var(--git-panel-border)]">{historyRepo && renderPanel(historyRepo, undefined, "historyOnly")}</div>
+				<div className="shrink-0 overflow-hidden border-t border-[var(--git-panel-border)]">{historyRepo && renderPanel(historyRepo, "historyOnly")}</div>
 			</div>
 		);
 	}

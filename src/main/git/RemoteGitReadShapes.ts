@@ -7,11 +7,9 @@
  */
 
 import {
-	GitStatus,
 	type GitReadSnapshot,
 	type GitResource,
 	type GitResourceGroups,
-	type GitResourceGroupType,
 	type GitWorkspaceFileDiff,
 	type RemoteGitCommitDetail,
 	type RemoteGitLogPage,
@@ -27,7 +25,7 @@ import {
 } from "../../shared/types/git";
 import type { ProjectFileTarget } from "../../shared/types/project";
 import type { RemoteGitCompareMode } from "../remote/RemoteHelperContract";
-import { parsePorcelainStatus } from "./gitStatusParser";
+import { gitResourceGroup, parsePorcelainStatus } from "./gitStatusParser";
 import {
 	REMOTE_GIT_BRANCH_NAME_MAX_BYTES,
 	REMOTE_GIT_COMMIT_MAX_FILES,
@@ -337,7 +335,6 @@ export function readRemoteGitStatus(value: unknown, projectId: string, repoPath 
 	if (raw && !raw.endsWith("\0")) throw new Error("GIT_RESULT_INVALID");
 	const records = raw ? raw.slice(0, -1).split("\0") : [];
 	let count = 0;
-	const intentPaths: string[] = [];
 	for (let i = 0; i < records.length; i += 1) {
 		let line = records[i];
 		if (!line || line.length < 4 || line[2] !== " " || !/^[ MADRCUT?!]{2}$/.test(line.slice(0, 2))) throw new Error("GIT_RESULT_INVALID");
@@ -347,7 +344,6 @@ export function readRemoteGitStatus(value: unknown, projectId: string, repoPath 
 		records[i] = line;
 		const filePath = line.slice(3);
 		validateRemoteGitPath(filePath);
-		if (line.startsWith(" A ")) intentPaths.push(filePath);
 		if (/[RC]/.test(line.slice(0, 2))) validateRemoteGitPath(records[++i]);
 		if (++count > REMOTE_GIT_MAX_RESOURCES) throw new Error("RESULT_TOO_LARGE");
 	}
@@ -361,15 +357,7 @@ export function readRemoteGitStatus(value: unknown, projectId: string, repoPath 
 		const relativePath = projectPath(parsed.path);
 		const target: ProjectFileTarget = { projectId, relativePath };
 		const resource: GitResource = { ...parsed, path: relativePath, target, displayPath: relativePath, ...(parsed.oldPath ? { oldPath: projectPath(parsed.oldPath), oldTarget: { projectId, relativePath: projectPath(parsed.oldPath) } } : {}) };
-		if (resource.status === GitStatus.UNTRACKED) groups.untracked.push(resource);
-		else if ([GitStatus.INDEX_MODIFIED, GitStatus.INDEX_ADDED, GitStatus.INDEX_DELETED, GitStatus.INDEX_RENAMED, GitStatus.INDEX_COPIED, GitStatus.INDEX_TYPE_CHANGED].includes(resource.status)) groups.index.push(resource);
-		else if ([GitStatus.ADDED_BY_US, GitStatus.ADDED_BY_THEM, GitStatus.DELETED_BY_US, GitStatus.DELETED_BY_THEM, GitStatus.BOTH_ADDED, GitStatus.BOTH_DELETED, GitStatus.BOTH_MODIFIED].includes(resource.status)) groups.merge.push(resource);
-		else groups.workingTree.push(resource);
-	}
-	// The local legacy parser omits Y=A (intent-to-add); remote reads must not lose that resource.
-	for (const path of intentPaths) {
-		const relativePath = projectPath(path);
-		groups.workingTree.push({ path: relativePath, displayPath: relativePath, target: { projectId, relativePath }, status: GitStatus.INTENT_TO_ADD, letter: "A" });
+		groups[gitResourceGroup(resource)].push(resource);
 	}
 	return { groups, head: value.head, branch: value.branch };
 }

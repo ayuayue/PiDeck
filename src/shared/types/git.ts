@@ -112,20 +112,20 @@ export type GitResource = {
 	oldTarget?: ProjectFileTarget;
 };
 
+/** 同一文件有 index 和 workingTree 两种状态时分别计数。 */
+export type GitStatusCounts = Record<GitResourceGroupType, number>;
+export const GIT_STATUS_PAGE_SIZE = 5000;
+export const GIT_TARGET_BATCH_SIZE = 1000;
+
 /** 按组分类的 Git 资源 */
 export type GitResourceGroups = {
 	merge: GitResource[];
 	index: GitResource[];
 	workingTree: GitResource[];
 	untracked: GitResource[];
-	/**
-	 * 条目数超过展示上限被截断（仅本机 status 会置位；远端 helper 超限即拒，不产生截断）。
-	 *
-	 * 缺省 = 未截断。缺省而不是恒填 `false`：多仓合并、文件树着色、远端快照等路径各自重建分组，
-	 * 强求每个构造点都填会漏一片；渲染层只认 `=== true`，漏填最坏是少一条提示，不会误报。
-	 * 展示层据此提示「仅显示前 N 项」；写校验路径读完整 status，不受此字段影响。
-	 */
+	/** 仅本地面板可请求展示窗口；截断的列表不是提交或批量操作的目标集。 */
 	truncated?: boolean;
+	counts?: GitStatusCounts;
 };
 
 /** Complete read-only repository snapshot; unsupported or failed reads never masquerade as empty status. */

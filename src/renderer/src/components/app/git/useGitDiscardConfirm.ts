@@ -6,9 +6,12 @@
  */
 import { useCallback, useState } from "react";
 import type { GitDiscardResource, ProjectFileTarget } from "../../../../../shared/types";
+import { GIT_TARGET_BATCH_SIZE } from "../../../../../shared/types/git";
+import { t } from "../../../i18n";
+import { showNotice } from "../../../utils/notice";
 import type { GitPanelProps } from "../GitPanel";
 
-export function useGitDiscardConfirm(input: { props: GitPanelProps; act: (operation: () => Promise<void>) => Promise<void> }) {
+export function useGitDiscardConfirm(input: { props: GitPanelProps; batchBlocked: boolean; act: (operation: () => Promise<void>) => Promise<void> }) {
 	const { props, act } = input;
 	const [discardTarget, setDiscardTarget] = useState<{
 		group: "workingTree" | "untracked";
@@ -27,6 +30,10 @@ export function useGitDiscardConfirm(input: { props: GitPanelProps; act: (operat
 		setDiscardTarget({ group, target });
 	}, []);
 	const discardDir = useCallback((resources: GitDiscardResource[], label: string) => {
+		if (resources.length > GIT_TARGET_BATCH_SIZE) {
+			showNotice(t("git.discardLimit", { limit: GIT_TARGET_BATCH_SIZE }), 6000, "warning");
+			return;
+		}
 		setDirectoryDiscardTarget({ resources, label });
 	}, []);
 	const deleteFile = useCallback((target: ProjectFileTarget) => {
@@ -44,6 +51,7 @@ export function useGitDiscardConfirm(input: { props: GitPanelProps; act: (operat
 		const target = directoryDiscardTarget;
 		if (!target) return;
 		setDirectoryDiscardTarget(null);
+		if (input.batchBlocked) return;
 		void act(() => props.discardFiles(props.projectId, target.resources));
 	};
 

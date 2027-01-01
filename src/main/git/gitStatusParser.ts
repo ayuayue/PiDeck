@@ -1,5 +1,21 @@
-import { GitStatus } from "../../shared/types/git";
+import { GitStatus, type GitResourceGroupType } from "../../shared/types/git";
 import type { LocalGitResource } from "./localGitTypes";
+
+export function gitResourceGroup(resource: LocalGitResource): GitResourceGroupType {
+	if (resource.status === GitStatus.UNTRACKED) return "untracked";
+	if (resource.status === GitStatus.INDEX_MODIFIED || resource.status === GitStatus.INDEX_ADDED || resource.status === GitStatus.INDEX_DELETED || resource.status === GitStatus.INDEX_RENAMED || resource.status === GitStatus.INDEX_COPIED || resource.status === GitStatus.INDEX_TYPE_CHANGED) return "index";
+	if (
+		resource.status === GitStatus.ADDED_BY_US ||
+		resource.status === GitStatus.ADDED_BY_THEM ||
+		resource.status === GitStatus.DELETED_BY_US ||
+		resource.status === GitStatus.DELETED_BY_THEM ||
+		resource.status === GitStatus.BOTH_ADDED ||
+		resource.status === GitStatus.BOTH_DELETED ||
+		resource.status === GitStatus.BOTH_MODIFIED
+	)
+		return "merge";
+	return "workingTree";
+}
 
 /**
  * 解析 git status --porcelain -z 输出，映射为 VS Code Status 枚举。
@@ -74,6 +90,7 @@ export function parsePorcelainStatus(raw: string): LocalGitResource[] {
 		else if (x === "T") push(GitStatus.INDEX_TYPE_CHANGED, "T");
 
 		if (y === "M") push(GitStatus.MODIFIED, "M");
+		else if (x === " " && y === "A") push(GitStatus.INTENT_TO_ADD, "A");
 		else if (y === "D") push(GitStatus.DELETED, "D");
 		else if (y === "R" || y === "C") push(GitStatus.INTENT_TO_RENAME, "R", true);
 		else if (y === "T") push(GitStatus.TYPE_CHANGED, "T");

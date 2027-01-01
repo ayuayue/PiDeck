@@ -47,7 +47,7 @@ function atomgitContentsResponse(markdown) {
 	);
 }
 
-const ATOMGIT_API_URL = "https://api.atomgit.com/api/v5/repos/ayuayue/PiDeck/contents/CHANGELOG.zh-CN.md?ref=main";
+const ATOMGIT_API_URL = "https://api.atomgit.com/api/v5/repos/ayuayue/PiDeck/contents/CHANGELOG.zh-CN.md?ref=dev";
 
 /** 每例独立临时缓存目录，用完即删。 */
 function makeCacheDir() {
@@ -197,7 +197,7 @@ test("no cache and no network yields null (UI degrades to browser link)", async 
 test("languages are cached independently and corrupt cache entries are ignored", async () => {
 	const cacheDir = makeCacheDir();
 	try {
-		const enUrl = "https://api.atomgit.com/api/v5/repos/ayuayue/PiDeck/contents/CHANGELOG.md?ref=main";
+		const enUrl = "https://api.atomgit.com/api/v5/repos/ayuayue/PiDeck/contents/CHANGELOG.md?ref=dev";
 		const calls = [];
 		const service = new ChangelogService({
 			source: () => "atomgit",
@@ -206,7 +206,7 @@ test("languages are cached independently and corrupt cache entries are ignored",
 				{
 					[ATOMGIT_API_URL]: atomgitContentsResponse(REAL_CHANGELOG),
 					[enUrl]: jsonResponse('{"message":"Not Found"}'), // 英文仓库里不存在 → 形态异常回退
-					"https://raw.githubusercontent.com/ayuayue/PiDeck/main/CHANGELOG.md": jsonResponse(REAL_CHANGELOG),
+					"https://raw.githubusercontent.com/ayuayue/PiDeck/dev/CHANGELOG.md": jsonResponse(REAL_CHANGELOG),
 				},
 				calls,
 			),
