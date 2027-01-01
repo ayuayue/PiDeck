@@ -4388,22 +4388,21 @@ export class AgentManager {
 		timer.unref?.();
 	}
 
+	private readonly idleProbes = new WeakMap<AgentRuntime, symbol>();
 	private async markIdleIfPiReportsNoWork(agentId: string) {
 		const runtime = this.agents.get(agentId);
-		if (!runtime || runtime.tab.status !== "running") return;
-		if (this.uiGate.hasPendingUIRequests(agentId)) return;
-		if (this.rpcCompactingAgents.has(agentId) || this.compactingAgents.has(agentId)) return;
-		if (this.activeAssistantMessageIds.has(agentId)) return;
-		// 这里刻意不再用本地 toolExecutingByAgent 做否决：pi 的 isStreaming 就是
-		// `_isAgentRunActive`（见 pi dist/core/agent-session.js 的 getter 注释
-		// "processing an agent run or post-run continuation"），工具执行期间为 true，
-		// 因此下面的 get_state 已经覆盖「工具还在跑」这一情形。本地标志一旦因为丢事件而
-		// 卡在 true（例如 tool_execution_end 缺 toolCallId 时按空串删不掉），
-		// 用它否决就会让本函数永远提前返回——兜底判空闲失效、会话永久 running，
-		// 正是本函数要修的那个 bug。分歧只记录不改判，便于事后定位丢事件。
+		const eligible = () => runtime?.tab.status === "running" && !this.uiGate.hasPendingUIRequests(agentId) && !this.rpcCompactingAgents.has(agentId) && !this.compactingAgents.has(agentId) && !this.activeAssistantMessageIds.has(agentId);
+		if (!runtime || !eligible()) return;
+		const { process, tab } = runtime;
+		const { deckSessionId, runtimeGeneration, activity } = tab;
+		const probe = Symbol();
+		this.idleProbes.set(runtime, probe);
+		// pi 的 isStreaming 覆盖工具执行。本地工具标志可能因丢事件残留，只记录分歧，不否决空闲。
 		const staleToolFlag = this.toolExecutingByAgent.get(agentId);
 
-		const response = await runtime.process.client.request({ type: "get_state" }, 10_000).catch(() => undefined);
+		const response = await process.client.request({ type: "get_state" }, 10_000).catch(() => undefined);
+		// The same RPC read can deliver a new turn before the promise continuation.
+		if (this.agents.get(agentId) !== runtime || runtime.process !== process || runtime.tab !== tab || tab.deckSessionId !== deckSessionId || tab.runtimeGeneration !== runtimeGeneration || tab.activity !== activity || this.idleProbes.get(runtime) !== probe || !eligible()) return;
 		if (!response?.success || !response.data) return;
 
 		const state = response.data as {
@@ -4615,6 +4614,8 @@ export class AgentManager {
 	}
 
 	private advanceActivity(agentId: string, phase: import("../../shared/types").AgentActivityPhase, startNewCycle = false): void {
+		const runtime = this.agents.get(agentId);
+		if (runtime) this.idleProbes.delete(runtime);
 		this.activityRuntime.advanceActivity(agentId, phase, startNewCycle);
 	}
 

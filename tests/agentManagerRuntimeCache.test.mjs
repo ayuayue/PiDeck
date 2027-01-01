@@ -3,6 +3,7 @@ import { mkdtemp, open, readFile, rename, rm, stat, utimes, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { PassThrough } from "node:stream";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { AgentManager } = loadTsCommonJs("src/main/pi/AgentManager.ts");
@@ -1217,6 +1218,53 @@ test("same-stamp rewrites invalidate runtime cache and both page directions", as
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+for (const mode of ["same batch", "next batch", "empty", "same phase", "replacement", "generation", "new process"]) {
+	test("idle probe respects later activity: " + mode, async () => {
+		const { manager, directory } = await createHarness();
+		const id = "agent-1";
+		const { PiRpcClient } = loadTsCommonJs("src/main/pi/PiRpcClient.ts");
+		const input = new PassThrough();
+		const output = new PassThrough();
+		const client = new PiRpcClient(input, output);
+		try {
+			const runtime = manager.agents.get(id);
+			runtime.tab.status = "running";
+			runtime.process.client = client;
+			runtime.process.isRunning = () => true;
+			let notices = 0;
+			manager.notifyAgentSettled = () => notices++;
+			if (mode === "same phase") manager.advanceActivity(id, "processing_request");
+			client.on("event", (event) => manager.handlePiEvent(id, event));
+			const events = [{ type: "agent_start" }, { type: "message_start", message: { role: "assistant", content: [{ type: "text", text: "next" }], timestamp: Date.now() } }];
+			const write = (items) => output.write(items.map((item) => JSON.stringify(item)).join("\n") + "\n");
+			let first = true;
+			input.on("data", (chunk) => {
+				const request = JSON.parse(chunk.toString());
+				const response = { type: "response", command: request.type, id: request.id, success: true, data: { isStreaming: !first, pendingMessageCount: 0 } };
+				if (!first) return setImmediate(() => write([response]));
+				first = false;
+				assert.equal(request.type, "get_state");
+				setImmediate(() => {
+					if (mode === "replacement") manager.agents.set(id, { ...runtime, tab: { ...runtime.tab } });
+					if (mode === "generation") runtime.tab.runtimeGeneration = 7;
+					if (mode === "new process") runtime.process = { ...runtime.process };
+					write(mode === "same batch" ? [response, ...events] : mode === "same phase" ? [response, { type: "turn_start" }] : [response]);
+					if (mode === "next batch") setImmediate(() => write(events));
+				});
+			});
+			await manager.markIdleIfPiReportsNoWork(id);
+			await new Promise((resolve) => setImmediate(resolve));
+			const newRun = mode === "same batch" || mode === "next batch";
+			assert.equal(manager.activeAssistantMessageIds.has(id), newRun);
+			assert.equal(runtime.tab.status, mode === "empty" ? "idle" : "running");
+			assert.equal(notices, mode === "empty" || mode === "next batch" ? 1 : 0);
+		} finally {
+			client.close();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}
 
 test("idle confirmation during compaction does not republish the previous window or swallow pending updates", async () => {
 	const { manager, directory } = await createHarness();
