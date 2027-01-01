@@ -6,6 +6,8 @@
  * 社论衬线展示标题 + 清晰系统正文。
  */
 
+import { setTheme } from "nsh";
+import manifest from "../nsh.json";
 import { tr } from "./i18n";
 import geistBold from "../assets/fonts/Geist-Bold.woff2";
 import geistMedium from "../assets/fonts/Geist-Medium.woff2";
@@ -317,15 +319,16 @@ const quoteFont = (name: string) =>
   name.includes(" ") && !name.startsWith('"') && !name.startsWith("'") ? `"${name}"` : name;
 
 export const DEFAULT_FONT_SANS = `${quoteFont(geistRegular)}, "PingFang SC", "Segoe UI Variable Text", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif`;
-export const FONT_SERIF = `${quoteFont(geistRegular)}, "PingFang SC", "Segoe UI Variable Display", "Microsoft YaHei UI", system-ui, sans-serif`;
 export const DEFAULT_FONT_MONO = `${quoteFont(geistMonoRegular)}, "PingFang SC", "Cascadia Mono", "SF Mono", Consolas, "Microsoft YaHei UI", monospace`;
 
-// 外观插件切换字体时更新这两个 live binding；AppShell 按 active().key 重挂静态样式树以应用新字体。
+// 显式字体用于富文本和编辑器；NSH 主题令牌供普通文字和原生控件使用。
 export let FONT_SANS = DEFAULT_FONT_SANS;
 export let FONT_MONO = DEFAULT_FONT_MONO;
 export function setFontFamilies(sans: string, mono: string) {
   FONT_SANS = sans || DEFAULT_FONT_SANS;
   FONT_MONO = mono || DEFAULT_FONT_MONO;
+  const { cssVars } = manifest.theme;
+  setTheme({ cssVars: { ...cssVars, theme: { ...cssVars.theme, "font-sans": FONT_SANS, "font-mono": FONT_MONO } } });
 }
 
 /** 统一字阶与行高节奏：micro 11 / caption 12 / control 13 / body 14 / chat 14.5/23 / display 30/38。 */

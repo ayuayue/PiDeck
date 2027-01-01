@@ -18,7 +18,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import type { Palette } from "./theme";
-import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, FONT_SERIF, LAYOUT, RADIUS, relTime, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
+import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, LAYOUT, RADIUS, relTime, SPACE, SPRING_SOFT, tailPath, TYPE } from "./theme";
 import type { PermissionOption, Workbench } from "./workbench";
 import { Composer } from "./Composer";
 import { SessionTabsBar } from "./SessionTabsBar";
@@ -80,7 +80,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
             when={project()}
             else={
               <View style={{ gap: GAP.related, paddingTop: SPACE.empty }}>
-                <Text style={{ fontSize: 26, lineHeight: 34, fontWeight: 600, letterSpacing: -0.4, fontFamily: FONT_SERIF, color: p.inkStrong }}>
+                <Text style={{ fontSize: 26, lineHeight: 34, fontWeight: 600, letterSpacing: -0.4, fontFamily: FONT_SANS, color: p.inkStrong }}>
                   {tr('还没有项目')}
                 </Text>
                 <Text style={{ fontSize: 13.5, lineHeight: 22, color: p.graphite }}>
@@ -117,7 +117,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                         lineHeight: 36,
                         fontWeight: 600,
                         letterSpacing: -0.45,
-                        fontFamily: FONT_SERIF,
+                        fontFamily: FONT_SANS,
                         color: p.inkStrong,
                         numberOfLines: 1,
                       }}
@@ -417,7 +417,7 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                   lineHeight: 38,
                   fontWeight: 600,
                   letterSpacing: -0.5,
-                  fontFamily: FONT_SERIF,
+                  fontFamily: FONT_SANS,
                   color: p.inkStrong,
                   textAlign: "center",
                 }}

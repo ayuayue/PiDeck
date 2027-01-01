@@ -368,6 +368,10 @@ test("外观插件合并内置项并支持系统字体选择、自定义字体�
   await app.type("id:custom-font-name-input", "Custom Font X");
   await app.press("label:应用自定义字体");
   await app.waitUntil(() => previewFont().includes("Custom Font X"));
+  const settingsFont = () => app.spanStyle("text:管理插件，或参考下方的开发指南和 JSON 模板定制界面").fontFamily;
+  expect(settingsFont()).toBe(previewFont());
+  expect(app.spanStyle("text:通用").fontFamily).toBe(previewFont());
+  await app.screenshot(".nsh/font-custom-settings.png");
 
   await tapLabel("从系统已安装字体中选择");
   await app.waitFor("id:system-font-filter");
@@ -375,9 +379,12 @@ test("外观插件合并内置项并支持系统字体选择、自定义字体�
   await app.waitFor("label:选择字体 Arial");
   await app.press("label:选择字体 Arial");
   await app.waitUntil(() => previewFont().includes("Arial"));
+  expect(settingsFont()).toBe(previewFont());
+  await app.screenshot(".nsh/font-installed-settings.png");
 
   await tapLabel("恢复默认");
   await app.waitUntil(() => !previewFont().includes("Arial"));
+  expect(settingsFont()).toBe(previewFont());
 
   await tapLabel("使用推荐字体 MiSans");
   await app.waitUntil(() => previewFont().includes("MiSans"));
@@ -385,4 +392,10 @@ test("外观插件合并内置项并支持系统字体选择、自定义字体�
   await tapLabel("使用推荐字体 JetBrains Mono");
   await app.waitUntil(() => previewFont().includes("JetBrains Mono"));
   expect(app.accessibility("label:字体类型：代码字体")?.selected).toBe(true);
+  expect(settingsFont()).toContain("MiSans");
+
+  await app.press("label:设置分类 关于");
+  await app.waitFor("text:版本信息与运行环境");
+  expect(app.shows("text:字体许可")).toBe(false);
+  expect(app.shows("text:Departure Mono")).toBe(false);
 }, 45000);

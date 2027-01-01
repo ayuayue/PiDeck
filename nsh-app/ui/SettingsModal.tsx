@@ -86,7 +86,7 @@ const CATEGORIES: { id: Category; label: string; icon: any; hint: string; title:
   { id: "imports", label: "会话导入", icon: Archive, hint: "从外部工具导入历史会话", title: "会话导入", subtitle: "只读扫描外部工具会话，导入后可在 PiDeck 中继续浏览与搜索" },
   { id: "data", label: "数据与索引", icon: History, hint: "会话索引与本地数据目录", title: "数据与索引", subtitle: "后台内容索引、额外会话目录与本地存储位置" },
   { id: "update", label: "软件更新", icon: CloudDownload, hint: "检查更新与管理发布通道", title: "软件更新", subtitle: "检查 PiDeck 更新，管理发布通道和自动更新偏好" },
-  { id: "about", label: "关于", icon: Info, hint: "版本与工作台信息", title: "关于", subtitle: "版本信息、运行环境与字体许可" },
+  { id: "about", label: "关于", icon: Info, hint: "版本与工作台信息", title: "关于", subtitle: "版本信息与运行环境" },
   { id: "support", label: "支持作者", icon: Heart, hint: "请作者喝杯咖啡", title: "支持作者", subtitle: "自愿打赏，不影响功能使用，也不会增加模型余额" },
 ];
 
@@ -3369,14 +3369,6 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     <Row p={p} title="旧版 PiDeck 数据（只读复用）" desc={data()?.paths.legacyDataDir ?? wb.info()?.dataDir ?? "—"} last>
                       <Btn p={p} small tone="outline" icon={FolderOpen} label="打开" accessibilityLabel="打开旧版数据目录" onPress={() => void wb.openAppDir("legacyData")} />
                     </Row>
-                  </Card>
-                </View>
-
-                <View>
-                  <SectionTitle p={p} title="字体许可" />
-                  <Card p={p}>
-                    <Row p={p} title="Geist / Geist Mono" desc="Vercel · SIL Open Font License 1.1（免费商用）" />
-                    <Row p={p} title="Departure Mono" desc="Helena Zhang · SIL Open Font License 1.1（标题字标）" last />
                   </Card>
                 </View>
               </View>
