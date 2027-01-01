@@ -10,6 +10,47 @@ async function settings() {
   return app;
 }
 
+test("远程连接：手机扫码下载沿用更新源并自动切换，不向电脑保存 APK", async () => {
+  const app = await settings();
+  await app.press("label:下载手机版");
+  await app.waitFor("text:https://atomgit.com/ayuayue/PiDeck/releases/download/nsh-mobile-stable/PiDeckRemote.apk");
+  expect(app.shows("label:安卓下载二维码")).toBe(true);
+  expect(app.shows("label:配对二维码")).toBe(false);
+  await app.press("label:选择下载源 GitHub");
+  await app.waitFor("text:https://github.com/ayuayue/PiDeck/releases/download/nsh-mobile-stable/PiDeckRemote.apk");
+  expect(app.texts()).toContain("当前下载源：GitHub");
+  await app.press("label:已安装，继续连接");
+  expect(app.shows("label:安卓下载二维码")).toBe(false);
+  await app.press("label:启用远程连接");
+  await app.waitFor("label:配对二维码");
+  await app.press("label:下载手机版");
+  await app.waitFor("label:安卓下载二维码");
+  expect(app.shows("label:配对二维码")).toBe(false);
+  await app.press("label:已安装，继续连接");
+  await app.waitFor("label:配对二维码");
+  expect(app.texts()).toContain("01234567");
+});
+
+test("远程连接：手机版未发布时不显示失效下载码，恢复后可重试", async () => {
+  const app = await settings();
+  await app.keyboard.press("mod+o");
+  await app.press("label:下载手机版");
+  await app.waitFor("未找到可用的安装包，请换源或稍后重试。");
+  expect(app.shows("label:安卓下载二维码")).toBe(false);
+  expect(app.texts()).toContain("AtomGit: HTTP 404\nCNB: HTTP 404\nGitHub: HTTP 404");
+  await app.keyboard.press("mod+o");
+  await app.press("label:重试");
+  await app.waitFor("label:安卓下载二维码");
+});
+
+test("远程连接：手机版默认源不可达时按更新源顺序探测备用源", async () => {
+  const app = await settings();
+  await app.keyboard.press("mod+m");
+  await app.press("label:下载手机版");
+  await app.waitFor("text:https://api.cnb.cool/team/PiDeck/-/releases/download/nsh-mobile-stable/PiDeckRemote.apk");
+  expect(app.texts().some(text => text.includes("当前下载源：CNB"))).toBe(true);
+});
+
 test("远程连接：首次使用按顺序引导，检测问题可重试，启用失败不自动切换网络", async () => {
   const app = await settings();
   await app.setViewport(1040, 640);

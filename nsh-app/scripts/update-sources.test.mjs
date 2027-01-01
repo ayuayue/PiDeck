@@ -1,16 +1,38 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { retryableUpdateError, sameUpdateTarget, selectedUpdateSource, tryUpdateFeeds, updateFeed, updateFeeds } from "../ui/updateSources.ts";
+import { androidReleaseFeeds, releaseAsset, releaseOrder, tryUpdateFeeds, retryableUpdateError, sameUpdateTarget, selectedUpdateSource, updateFeed, updateFeeds } from "../ui/updateSources.ts";
 
 test("source order preserves channel, preference and the active download source", () => {
   const prefs = { channel: "beta", updateSource: "atomgit", cnbRepo: "team/PiDeck" };
   const feeds = updateFeeds(prefs);
-  assert.deepEqual(feeds.map((feed) => feed.source), ["atomgit", "github", "cnb"]);
+  assert.deepEqual(feeds.map((feed) => feed.source), ["atomgit", "cnb", "github"]);
   assert.ok(feeds.every((feed) => feed.url.endsWith("/nsh-beta/latest.json")));
-  assert.equal(feeds[2].url, "https://api.cnb.cool/team/PiDeck/-/releases/download/nsh-beta/latest.json");
-  assert.equal(updateFeeds(prefs, feeds[1].url)[0].source, "github");
+  assert.equal(feeds[1].url, "https://api.cnb.cool/team/PiDeck/-/releases/download/nsh-beta/latest.json");
+  assert.equal(updateFeeds(prefs, feeds[2].url)[0].source, "github");
   assert.deepEqual(updateFeeds({ ...prefs, autoFallback: false }).map((feed) => feed.source), ["atomgit"]);
-  assert.deepEqual(updateFeeds({ channel: "stable" }).map((feed) => feed.source), ["github", "atomgit"]);
+  assert.deepEqual(updateFeeds({ channel: "stable" }).map((feed) => feed.source), ["atomgit", "github"]);
+});
+
+test("shared stable release assets use AtomGit, CNB, and GitHub with the low-latency default order", () => {
+  const prefs = { updateSource: "atomgit", cnbRepo: "team/PiDeck", autoFallback: true };
+  assert.equal(releaseAsset("atomgit", "nsh-mobile-stable", "PiDeckRemote.apk", prefs.cnbRepo),
+    "https://atomgit.com/ayuayue/PiDeck/releases/download/nsh-mobile-stable/PiDeckRemote.apk");
+  assert.deepEqual(androidReleaseFeeds(prefs).map(feed => feed.source), ["atomgit", "cnb", "github"]);
+  assert.equal(androidReleaseFeeds({ ...prefs, autoFallback: false }).length, 1);
+  assert.deepEqual(releaseOrder("cnb", ["atomgit", "cnb", "github"]), ["cnb", "atomgit", "github"]);
+  assert.equal(releaseAsset("cnb", "nsh-mobile-stable", "PiDeckRemote.apk", "../bad"), "");
+});
+
+test("Android package checks fall through mirrors in the shared order", async () => {
+  const attempted = [];
+  const { result, feed } = await tryUpdateFeeds(androidReleaseFeeds({ cnbRepo: "team/PiDeck", autoFallback: true }), async candidate => {
+    attempted.push(candidate.source);
+    if (candidate.source === "atomgit") throw new Error("HTTP 404");
+    return candidate.url;
+  }, () => {});
+  assert.deepEqual(attempted, ["atomgit", "cnb"]);
+  assert.equal(feed.source, "cnb");
+  assert.equal(result, "https://api.cnb.cool/team/PiDeck/-/releases/download/nsh-mobile-stable/PiDeckRemote.apk");
 });
 
 test("legacy custom and local feeds remain isolated from public sources", () => {
@@ -22,7 +44,7 @@ test("legacy custom and local feeds remain isolated from public sources", () => 
 });
 
 test("rate limits and network failures advance once per source", async () => {
-  const feeds = updateFeeds({ channel: "stable", cnbRepo: "team/PiDeck" });
+  const feeds = updateFeeds({ channel: "stable", updateSource: "github", cnbRepo: "team/PiDeck" });
   const attempted = [];
   const switched = [];
   const result = await tryUpdateFeeds(feeds, async (feed) => {

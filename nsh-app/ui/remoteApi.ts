@@ -1,4 +1,5 @@
 import { Core } from "pideck-core";
+import type { PublicReleaseSource, UpdateSourcePrefs } from "./updateSources";
 
 export type RemoteMode = "tailscale" | "lan";
 
@@ -40,12 +41,19 @@ export type RemoteAction =
   | { op: "decide"; id: string; allow: boolean; readOnly: boolean }
   | { op: "revoke"; id: string };
 
+export interface AndroidReleaseLink { url: string; qr: string }
+
 /** 独立使用 Core 的请求协议；预览只替换传输层，不访问本机服务。 */
 export function createRemoteApi(request: typeof Core.request) {
-  return async ({ op, ...body }: RemoteAction): Promise<RemoteStatus> => {
-    const raw = await request(`remote.${op}`, JSON.stringify(body));
-    return JSON.parse(raw);
-  };
+  const parse = async <T>(route: string, body: Record<string, unknown> = {}): Promise<T> =>
+    JSON.parse(await request(route, JSON.stringify(body)));
+  return Object.assign(
+    ({ op, ...body }: RemoteAction) => parse<RemoteStatus>(`remote.${op}`, body),
+    {
+      updaterStatus: () => parse<UpdateSourcePrefs>("updater.status"),
+      androidDownload: (source: PublicReleaseSource) => parse<AndroidReleaseLink>("network.androidDownload", { source }),
+    },
+  );
 }
 
 export const remoteApi = createRemoteApi((route, body) => Core.request(route, body));

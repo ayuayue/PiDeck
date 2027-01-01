@@ -1,11 +1,11 @@
 import { computed, linkedSignal, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import { tr } from "./i18n";
 import { DEFAULT_LOCAL_FEED_URL } from "./nativeUpdater";
 import { Btn, inputStyle, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
 import { CONTROL, FONT_MONO, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
-import { selectedUpdateSource, UPDATE_SOURCE_NAMES, type UpdateSource } from "./updateSources";
+import { DEFAULT_RELEASE_SOURCE, PUBLIC_RELEASE_SOURCES, selectedUpdateSource, UPDATE_SOURCE_NAMES, type UpdateSource } from "./updateSources";
 import type { Workbench } from "./workbench";
 
 export function UpdateSourceSettings(props: { wb: Workbench; p: Palette }) {
@@ -28,18 +28,23 @@ export function UpdateSourceSettings(props: { wb: Workbench; p: Palette }) {
             onPress={() => configOpen.set(!configOpen())} accessibilityLabel="配置更新源" />
         </View>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
-          <Each of={(["github", "atomgit", "cnb", "custom"] as UpdateSource[])} key={(id) => `${id}:${source()}:${canSwitch()}:${status()?.cnbRepo}:${status()?.customFeedUrl}`}>
+          <Each of={([...PUBLIC_RELEASE_SOURCES, "custom"] as UpdateSource[])} key={(id) => `${id}:${source()}:${canSwitch()}:${status()?.cnbRepo}:${status()?.customFeedUrl}`}>
             {(getId) => {
               const id = getId();
               return (
-                <Btn
-                  p={palette} small
-                  label={id === "custom" ? tr("自定义更新源") : UPDATE_SOURCE_NAMES[id]}
-                  tone={source() === id ? "primary" : "ghost"}
+                <Button
+                  accessibilityLabel={tr("选择更新源 %{source}", { source: UPDATE_SOURCE_NAMES[id] })}
+                  selected={source() === id}
                   disabled={!canSwitch() || (id === "cnb" && !status()?.cnbRepo) || (id === "custom" && !status()?.customFeedUrl)}
                   onPress={() => void wb.updateUpdaterPrefs({ updateSource: id })}
-                  accessibilityLabel={tr("选择更新源 %{source}", { source: UPDATE_SOURCE_NAMES[id] })}
-                />
+                  style={{ height: CONTROL.sm, paddingHorizontal: SPACE.sm, justifyContent: "center", borderRadius: RADIUS.control }}
+                  selectedStyle={{ backgroundColor: palette.accentSoft, borderColor: palette.ink, borderWidth: 1 }}
+                  hoverStyle={{ backgroundColor: palette.ashHover }} focusVisibleStyle={{ borderColor: palette.inkStrong, borderWidth: 2 }}
+                  disabledStyle={{ opacity: 0.45 }}>
+                  <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: source() === id ? palette.inkStrong : palette.graphite }}>
+                    {id === "custom" ? tr("自定义更新源") : UPDATE_SOURCE_NAMES[id]}
+                  </Text>
+                </Button>
               );
             }}
           </Each>
@@ -70,10 +75,10 @@ export function UpdateSourceSettings(props: { wb: Workbench; p: Palette }) {
                   onChange={({ value }) => customDraft.set(value)}
                   style={{ ...inputStyle(palette), flex: 1, minWidth: 0, height: CONTROL.md, fontFamily: FONT_MONO }} />
                 <Btn p={palette} small label="应用" disabled={!canSwitch() || customDraft().trim() === (status()?.customFeedUrl ?? "")}
-                  onPress={() => void wb.updateUpdaterPrefs({ customFeedUrl: customDraft().trim(), updateSource: customDraft().trim() ? "custom" : "github" })} accessibilityLabel="保存自定义更新源" />
+                  onPress={() => void wb.updateUpdaterPrefs({ customFeedUrl: customDraft().trim(), updateSource: customDraft().trim() ? "custom" : DEFAULT_RELEASE_SOURCE })} accessibilityLabel="保存自定义更新源" />
                 <If when={!!status()?.customFeedUrl}>
                   <Btn p={palette} small tone="ghost" label="清空" disabled={!canSwitch()}
-                    onPress={() => void wb.updateUpdaterPrefs({ customFeedUrl: "", updateSource: "github" })} accessibilityLabel="清空自定义更新源" />
+                    onPress={() => void wb.updateUpdaterPrefs({ customFeedUrl: "", updateSource: DEFAULT_RELEASE_SOURCE })} accessibilityLabel="清空自定义更新源" />
                 </If>
               </View>
             </View>

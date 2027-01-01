@@ -10,6 +10,7 @@ import { Toggle } from "./SettingsToggle";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { tip } from "./widgets";
 import type { Workbench } from "./workbench";
+import { publicReleaseOrigin, PUBLIC_RELEASE_SOURCES, UPDATE_SOURCE_NAMES } from "./updateSources";
 
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
 const fill = { flex: 1, minWidth: 0 } as const;
@@ -25,7 +26,7 @@ const scopes = [
 ];
 const presets = [
   { id: "npm", name: "npm", url: "https://registry.npmjs.org/", scope: "packages" },
-  { id: "github", name: "GitHub", url: "https://github.com/", scope: "git" },
+  ...PUBLIC_RELEASE_SOURCES.map(id => ({ id, name: UPDATE_SOURCE_NAMES[id], url: publicReleaseOrigin(id) + "/", scope: "git" })),
   { id: "custom", name: "自定义 URL", url: "", scope: "app" },
 ];
 type Option = { id: string; name: string };

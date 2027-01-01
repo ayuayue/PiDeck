@@ -261,8 +261,18 @@ impl Reply {
 fn request(
     url: &Url,
     proxy: Option<&str>,
+    config: String,
+    max_body: usize,
+) -> Result<Reply, String> {
+    request_mode(url, proxy, config, max_body, false)
+}
+
+fn request_mode(
+    url: &Url,
+    proxy: Option<&str>,
     mut config: String,
     max_body: usize,
+    head: bool,
 ) -> Result<Reply, String> {
     if !(1..=MAX_BODY).contains(&max_body) {
         return Err("无效的响应大小限制".into());
@@ -279,13 +289,20 @@ fn request(
         "--proto",
         "=http,https",
         "--connect-timeout",
-        "6",
+        if head { "3" } else { "6" },
         "--max-time",
-        "15",
-        "--max-filesize",
-    ])
-    .arg(max_body.to_string())
-    .args(["--write-out", METRICS, "--config", "-"]);
+        if head { "5" } else { "15" },
+    ]);
+    if head {
+        cmd.args([
+            "--head",
+            "--output",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        ]);
+    } else {
+        cmd.arg("--max-filesize").arg(max_body.to_string());
+    }
+    cmd.args(["--write-out", METRICS, "--config", "-"]);
     if let Some(proxy) = proxy {
         option(&mut config, "proxy", proxy)?;
     } else {
@@ -294,6 +311,18 @@ fn request(
     option(&mut config, "url", url.as_str())?;
     let (code, bytes) = run_bounded(cmd, &config, max_body + 256)?;
     Reply::parse(code, bytes, max_body)
+}
+
+pub(super) fn probe_release(cfg: &super::Config, url: &Url) -> Result<(), String> {
+    let route = cfg.resolve("app", Some(url), false)?;
+    let reply = request_mode(url, route.proxy.as_deref(), String::new(), 1, true)?;
+    let (status, _) = reply.into_http()?;
+    // 检测固定下载入口，不跟随 CDN 跳转，不向电脑下载 APK。
+    if matches!(status, 200 | 301 | 302 | 303 | 307 | 308) {
+        Ok(())
+    } else {
+        Err(format!("HTTP {status}"))
+    }
 }
 
 fn run_bounded(mut cmd: Command, config: &str, limit: usize) -> Result<(i32, Vec<u8>), String> {
@@ -535,6 +564,22 @@ mod tests {
         request.push_str(&String::from_utf8(body).unwrap());
         reader.get_mut().write_all(response.as_bytes()).unwrap();
         request
+    }
+
+    #[test]
+    fn release_probe_only_sends_head_and_does_not_follow_redirects() {
+        for (status, expected) in [(200, true), (302, true), (404, false), (429, false)] {
+            let (addr, worker) = listen(move |stream| {
+                exchange(stream, &format!("HTTP/1.1 {status} Test\r\nLocation: /next\r\nContent-Length: 9000000\r\nConnection: close\r\n\r\n"))
+            });
+            let url = Url::parse(&format!("http://{addr}/PiDeckRemote.apk")).unwrap();
+            let result = probe_release(&Config::default(), &url);
+            assert_eq!(result.is_ok(), expected, "{status}: {result:?}");
+            if !expected {
+                assert_eq!(result.unwrap_err(), format!("HTTP {status}"));
+            }
+            assert!(worker.join().unwrap().starts_with("HEAD /PiDeckRemote.apk HTTP/"));
+        }
     }
 
     #[test]

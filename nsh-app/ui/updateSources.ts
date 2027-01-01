@@ -1,4 +1,7 @@
-export type UpdateSource = "github" | "atomgit" | "cnb" | "custom";
+export const PUBLIC_RELEASE_SOURCES = ["atomgit", "cnb", "github"] as const;
+export type PublicReleaseSource = typeof PUBLIC_RELEASE_SOURCES[number];
+export type UpdateSource = PublicReleaseSource | "custom";
+export const DEFAULT_RELEASE_SOURCE = PUBLIC_RELEASE_SOURCES[0];
 
 export interface UpdateSourcePrefs {
   updateSource?: UpdateSource;
@@ -29,26 +32,40 @@ export const UPDATE_SOURCE_NAMES: Record<UpdateSource, string> = {
 };
 
 export function selectedUpdateSource(prefs: UpdateSourcePrefs): UpdateSource {
-  return prefs.updateSource ?? (prefs.customFeedUrl?.trim() ? "custom" : "github");
+  return prefs.updateSource ?? (prefs.customFeedUrl?.trim() ? "custom" : DEFAULT_RELEASE_SOURCE);
+}
+
+export function publicReleaseOrigin(source: PublicReleaseSource): string {
+  return { github: "https://github.com", atomgit: "https://atomgit.com", cnb: "https://api.cnb.cool" }[source];
+}
+
+export function releaseAsset(source: PublicReleaseSource, tag: string, asset: string, cnbRepo?: string): string {
+  const repo = source === "cnb" ? (cnbRepo ?? "").trim() : "ayuayue/PiDeck";
+  const parts = repo.split("/");
+  if (repo.length > 512 || parts.length < 2 || parts.some(part => !/^[\w.-]+$/.test(part) || part === "." || part === "..")) return "";
+  return `${publicReleaseOrigin(source)}/${repo}${source === "cnb" ? "/-" : ""}/releases/download/${tag}/${asset}`;
 }
 
 export function updateFeed(source: UpdateSource, channel: "stable" | "beta", prefs: UpdateSourcePrefs): UpdateFeed {
   const tag = channel === "beta" ? "nsh-beta" : "nsh-latest";
-  const repo = (prefs.cnbRepo ?? "").trim();
-  const urls = {
-    github: `https://github.com/ayuayue/PiDeck/releases/download/${tag}/latest.json`,
-    atomgit: `https://atomgit.com/ayuayue/PiDeck/releases/download/${tag}/latest.json`,
-    cnb: repo ? `https://api.cnb.cool/${repo}/-/releases/download/${tag}/latest.json` : "",
-    custom: (prefs.customFeedUrl ?? "").trim(),
-  };
-  return { source, name: UPDATE_SOURCE_NAMES[source], url: urls[source] };
+  const url = source === "custom" ? (prefs.customFeedUrl ?? "").trim() : releaseAsset(source, tag, "latest.json", prefs.cnbRepo);
+  return { source, name: UPDATE_SOURCE_NAMES[source], url };
+}
+
+export function releaseOrder<Source extends UpdateSource>(preferred: Source, sources: readonly Source[], autoFallback = true): Source[] {
+  return autoFallback ? [preferred, ...sources.filter(source => source !== preferred)] : [preferred];
+}
+
+export function androidReleaseFeeds(prefs: UpdateSourcePrefs, source?: PublicReleaseSource): (UpdateFeed & { source: PublicReleaseSource })[] {
+  const preferred = source ?? (prefs.updateSource && prefs.updateSource !== "custom" ? prefs.updateSource : DEFAULT_RELEASE_SOURCE);
+  return releaseOrder(preferred, PUBLIC_RELEASE_SOURCES, prefs.autoFallback).map(id => ({
+    source: id, name: UPDATE_SOURCE_NAMES[id], url: releaseAsset(id, "nsh-mobile-stable", "PiDeckRemote.apk", prefs.cnbRepo),
+  })).filter(feed => feed.url);
 }
 
 export function updateFeeds(prefs: UpdateSourcePrefs & { channel: "stable" | "beta" }, activeUrl?: string): UpdateFeed[] {
   const preferred = selectedUpdateSource(prefs);
-  const sources: UpdateSource[] = preferred === "custom" || prefs.autoFallback === false
-    ? [preferred]
-    : [preferred, ...(["github", "atomgit", "cnb"] as const).filter((source) => source !== preferred)];
+  const sources = releaseOrder<UpdateSource>(preferred, PUBLIC_RELEASE_SOURCES, preferred !== "custom" && prefs.autoFallback !== false);
   const feeds = sources.map((source) => updateFeed(source, prefs.channel, prefs)).filter((feed) => feed.url);
   const active = feeds.find((feed) => feed.url === activeUrl);
   return active ? [active, ...feeds.filter((feed) => feed !== active)] : feeds;
@@ -61,14 +78,14 @@ export function retryableUpdateError(error: unknown): boolean {
   return /\b(?:403|404|408|429|5\d\d)\b|rate.?limit|too many requests|timeout|timed? ?out|network|connection|connect|dns|resolve|lookup|socket|ECONN|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ENET|EHOST|fetch failed|error sending request|transport|ERR_NSH_UPDATE_(?:DOWNLOAD|NETWORK|HTTP)|UPDATE_SOURCE_NOT_SYNCED|限流|超时|网络|连接/i.test(message);
 }
 
-export async function tryUpdateFeeds<Result>(
-  feeds: UpdateFeed[],
-  operation: (feed: UpdateFeed, index: number) => Promise<Result>,
-  onFallback: (feed: UpdateFeed) => void,
-): Promise<{ result: Result; feed: UpdateFeed }> {
+export async function tryUpdateFeeds<Result, Feed extends UpdateFeed>(
+  feeds: Feed[],
+  operation: (feed: Feed, index: number) => Promise<Result>,
+  onFallback?: (feed: Feed) => void,
+): Promise<{ result: Result; feed: Feed }> {
   const errors: string[] = [];
   for (const [index, feed] of feeds.entries()) {
-    if (index > 0) onFallback(feed);
+    if (index > 0) onFallback?.(feed);
     try {
       return { result: await operation(feed, index), feed };
     } catch (error) {

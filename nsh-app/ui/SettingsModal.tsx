@@ -55,7 +55,7 @@ import { supportsChatAcpProtocol } from "./api";
 import { orderedAcpTools } from "./acpToolOrder";
 import { UpdateSourceSettings } from "./UpdateSourceSettings";
 import { NSH_KNOWN_ISSUES_URL, nshFeedbackUrl } from "./nshFeedback";
-import { updateFeeds } from "./updateSources";
+import { DEFAULT_RELEASE_SOURCE, UPDATE_SOURCE_NAMES, updateFeeds } from "./updateSources";
 import type { Palette } from "./theme";
 import { BackgroundSettings } from "./plugins/BackgroundSettings";
 import { CONTROL, GAP, SPACE, RADIUS, TYPE, EASE_OUT, FONT_MONO, FONT_SANS, THEME_OPTIONS, relTime, tailPath, themeOption } from "./theme";
@@ -870,7 +870,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
   const isNativeUpdater = () => up()?.simulated === false;
   const activeUpdateSource = () => {
     const status = up();
-    return status ? updateFeeds(status).find((feed) => feed.url === status.feed)?.name ?? tr("自定义更新源") : "GitHub";
+    return status ? updateFeeds(status).find((feed) => feed.url === status.feed)?.name ?? tr("自定义更新源") : UPDATE_SOURCE_NAMES[DEFAULT_RELEASE_SOURCE];
   };
   const deltaSavedPercent = () => {
     const rel = upRelease();

@@ -54,12 +54,13 @@ test("native updater stops after exhausting feeds and does not hide signature er
 test("native updater enables CNB only after configuration and preserves the release channel", async () => {
   const app = await open("./testing/NativeUpdaterPreview.tsx", { width: 1120, height: 900 });
   await app.waitFor("label:选择更新源 CNB");
-  await app.press("label:选择更新源 CNB");
-  expect(app.texts().includes("当前更新源 · GitHub")).toBe(true);
+  expect(app.accessibility("label:选择更新源 CNB")?.disabled).toBe(true);
   await app.press("label:配置更新源");
   await app.type("label:CNB 更新仓库", "team/PiDeck");
   await app.press("label:保存 CNB 更新仓库");
   await app.press("label:选择更新源 CNB");
+  expect(app.accessibility("label:选择更新源 CNB")?.selected).toBe(true);
+  expect(app.accessibility("label:选择更新源 AtomGit")?.selected).toBe(false);
   await app.press("label:更新通道 测试版");
   await app.press("label:检测更新");
   await app.waitUntil(() => app.texts().some((text) => text.includes("url=https://api.cnb.cool/team/PiDeck/-/releases/download/nsh-beta/latest.json")));

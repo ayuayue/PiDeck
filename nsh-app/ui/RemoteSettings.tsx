@@ -3,7 +3,8 @@ import { cleanup, Clipboard, Image, openUrl, Scroll, signal, Text, View } from "
 import { Button, Input, Switch } from "nsh/base";
 import { Check, Globe, Network, Smartphone } from "nsh-icon-lucide";
 import { Icon } from "./icon";
-import { privateIPv4, REMOTE_GRANTS, remoteAddress, remoteApi, type RemoteAction, type RemoteDevice, type RemoteGrants, type RemoteMode, type RemoteStatus } from "./remoteApi";
+import { androidReleaseFeeds, PUBLIC_RELEASE_SOURCES, tryUpdateFeeds, UPDATE_SOURCE_NAMES, type PublicReleaseSource } from "./updateSources";
+import { privateIPv4, REMOTE_GRANTS, remoteAddress, remoteApi, type RemoteAction, type RemoteDevice, type RemoteGrants, type RemoteMode, type RemoteStatus, type AndroidReleaseLink } from "./remoteApi";
 import { remoteCopy as t } from "./remoteCopy";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, formatClock, relTime, type Palette } from "./theme";
 import { tip } from "./widgets";
@@ -42,6 +43,80 @@ function Action(props: {
 }
 
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
+
+function AndroidDownload(props: { p: Palette; api: typeof remoteApi; close: () => void }) {
+  const { p, api } = props;
+  const source = signal<PublicReleaseSource | null>(null);
+  const link = signal<AndroidReleaseLink | null>(null);
+  const checking = signal(true);
+  const cnbEnabled = signal(false);
+  const error = signal("");
+  const text = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite };
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+
+  async function prepare(choice?: PublicReleaseSource) {
+    checking.set(true);
+    error.set("");
+    link.set(null);
+    try {
+      const prefs = await api.updaterStatus();
+      if (disposed) return;
+      // 手机网络可能与电脑不同。手选只检查该源，不改动桌面更新或正在下载的包。
+      const feeds = androidReleaseFeeds(choice ? { ...prefs, autoFallback: false } : prefs, choice);
+      cnbEnabled.set(!!prefs.cnbRepo);
+      const { result } = await tryUpdateFeeds(feeds, async feed => {
+        if (disposed) throw new Error("AbortError");
+        source.set(feed.source);
+        const value = await api.androidDownload(feed.source);
+        if (value.url !== feed.url || !value.qr?.startsWith("data:image/png;base64,")) throw new Error(tr("下载地址无效"));
+        return value;
+      });
+      if (!disposed) link.set(result);
+    } catch (e) {
+      if (!disposed) error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (!disposed) checking.set(false);
+    }
+  }
+  void prepare();
+  return (
+    <View style={{ ...row, gap: GAP.block, padding: SPACE.lg, backgroundColor: p.paper, borderColor: p.hairline,
+      borderWidth: 1, borderRadius: RADIUS.panel }}>
+      <If when={!!link()}>
+        <Image src={link()?.qr} accessibilityLabel={tr("安卓下载二维码")}
+          onError={() => { link.set(null); error.set(tr("二维码加载失败")); }}
+          style={{ width: 176, height: 176, objectFit: "contain", flexShrink: 0 }} />
+      </If>
+      <View style={{ flex: 1, minWidth: 0, gap: GAP.group }}>
+        <View style={{ gap: GAP.tight }}>
+          <Text style={{ ...text, color: p.inkStrong, fontWeight: 600, fontSize: TYPE.body }}>PiDeck Remote · Android 11+</Text>
+          <Text style={text}>{tr("用手机相机扫描下载码。安装后回到这里继续连接，用 PiDeck Remote 扫描配对码。")}</Text>
+        </View>
+        <View style={{ ...row, flexWrap: "wrap" }}>
+          {PUBLIC_RELEASE_SOURCES.map(id => (
+            <Action p={p} label={UPDATE_SOURCE_NAMES[id]} name={tr("选择下载源 %{source}", { source: UPDATE_SOURCE_NAMES[id] })}
+              selected={source() === id} disabled={checking() || (id === "cnb" && !cnbEnabled())} onPress={() => void prepare(id)} />
+          ))}
+          <If when={!!link()}><Action p={p} label={tr("已安装，继续连接")} tone="primary" onPress={props.close} /></If>
+        </View>
+        <If when={!checking() && !cnbEnabled()}><Text style={text}>{tr("在「软件更新 → 配置更新源」填写 CNB 仓库后可选。")}</Text></If>
+        <If when={!!link() && !!source()}><Text style={{ ...text, color: p.success }}>{tr("当前下载源：%{source}", { source: UPDATE_SOURCE_NAMES[source()!] })}</Text></If>
+        <If when={checking()}><Text style={text}>{tr("正在检测下载源…")}</Text></If>
+        <If when={!!link()}><Text style={{ ...text, fontFamily: FONT_MONO, numberOfLines: 1 }} tooltip={tip(p, link()?.url ?? "")}>{link()?.url ?? ""}</Text></If>
+        <If when={!!error()}>
+          <View style={row}>
+            <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+              <Text style={{ ...text, color: p.danger }}>{tr("未找到可用的安装包，请换源或稍后重试。")}</Text>
+              <Text style={text}>{error()}</Text>
+            </View>
+            <Action p={p} label={tr(t.retry)} onPress={() => void prepare()} />
+          </View>
+        </If>
+      </View>
+    </View>
+  );
+}
 
 /** 仅保留明确授予的权限。只读设备即使带有旧值也不能恢复授权。 */
 function deviceGrants(readOnly: boolean, source: Partial<RemoteGrants>): RemoteGrants {
@@ -161,6 +236,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
   const updateError = signal("");
   const diagnostic = signal("");
   const now = signal(Date.now());
+  const downloading = signal(false);
   const running = () => !!status()?.running;
   const mode = () => running() ? status()!.mode : draft();
   const addresses = () => status()?.addresses.filter(privateIPv4) ?? [];
@@ -194,6 +270,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
     try {
       const next = await request(action);
       if (disposed || current !== revision) return;
+      if (next.pending || next.running !== running()) downloading.set(false);
       if (next.running) draft.set(next.mode);
       if (next.running && next.mode === "lan") {
         const host = /^http:\/\/([\d.]+)(?=[:/]|$)/.exec(remoteAddress(next.url))?.[1];
@@ -319,11 +396,18 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
               <View style={{ flex: 1 }} />
             </If>
             <Text style={{ ...text, color: running() ? p.success : p.graphite }}>{running() ? tr(t.enabled) : tr(t.disabled)}</Text>
+            <If when={!activeRequest().length}>
+              <Action p={p} label={downloading() ? tr("收起下载") : tr("下载手机版")} selected={downloading()}
+                onPress={() => downloading.set(!downloading())} />
+            </If>
             <If when={!setup()}>
               <Action p={p} label={busy() === "start" ? tr(t.starting) : busy() === "stop" ? tr(t.stopping) : running() ? tr(t.stop) : tr(t.start)}
                 tone={running() ? "danger" : "primary"} disabled={!!busy() || (!running() && !selected())} onPress={toggle} />
             </If>
           </View>
+        </If>
+        <If when={downloading()}>
+          {() => <AndroidDownload p={p} api={request} close={() => downloading.set(false)} />}
         </If>
         <If when={!!feedback()}><Text style={{ ...text, color: p.danger }}>{feedback() ?? ""}</Text></If>
         <If when={setup()}>
@@ -401,7 +485,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
               );
             }}
           </Each>
-          <If when={!activeRequest().length}>
+          <If when={!activeRequest().length && !downloading()}>
           <View style={card}>
             <View style={row}>
               <Text style={title}>{tr(t.pair)}</Text>

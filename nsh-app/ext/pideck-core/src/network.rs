@@ -355,6 +355,40 @@ pub(crate) fn load(dir: &Path) -> Result<Config, String> {
     }
 }
 
+fn android_release_url(source: &str, cnb_repo: &str) -> Option<String> {
+    let base = match source {
+        "atomgit" => "https://atomgit.com/ayuayue/PiDeck".to_owned(),
+        "github" => "https://github.com/ayuayue/PiDeck".to_owned(),
+        "cnb"
+            if cnb_repo.len() <= 512
+                && cnb_repo.split('/').count() >= 2
+                && cnb_repo.split('/').all(|part| {
+                    !matches!(part, "" | "." | "..")
+                        && part
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                }) =>
+        {
+            format!("https://api.cnb.cool/{cnb_repo}/-")
+        }
+        _ => return None,
+    };
+    Some(format!(
+        "{base}/releases/download/nsh-mobile-stable/PiDeckRemote.apk"
+    ))
+}
+
+fn android_download(dir: &Path, body: &Value) -> Result<Value, String> {
+    let prefs = crate::updater::load(dir);
+    let source = body["source"].as_str().unwrap_or_default();
+    let url = android_release_url(source, &prefs.cnb_repo).ok_or("未配置此发布源")?;
+    http::probe_release(
+        &load(dir)?,
+        &Url::parse(&url).map_err(|_| "发布源地址无效")?,
+    )?;
+    Ok(json!({ "url": url, "qr": crate::codes::qr(&url)? }))
+}
+
 pub(crate) fn dispatch(dir: &Path, action: &str, body: &Value) -> Result<Value, String> {
     let cfg = match action {
         "get" => load(dir)?,
@@ -374,6 +408,7 @@ pub(crate) fn dispatch(dir: &Path, action: &str, body: &Value) -> Result<Value, 
             cfg
         }
         "test" => return http::test(&decode(body["config"].clone())?, body),
+        "androidDownload" => return android_download(dir, body),
         "market" | "models" => return http::get(&load(dir)?, action, body),
         _ => return Err("未知的网络操作".into()),
     };

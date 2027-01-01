@@ -2,8 +2,8 @@
 
 ## 客户端选择与失败切换
 
-在「设置 → 软件更新 → 首选更新源」选择 GitHub、AtomGit 或 CNB。
-默认使用 GitHub；「失败时自动换源」默认开启。选定源优先，随后依次尝试其余已配置的公开源，每轮每个源只尝试一次。
+在「设置 → 软件更新 → 首选更新源」选择 AtomGit、CNB 或 GitHub。
+默认优先 AtomGit，其次 CNB、GitHub；这是面向国内网络的建议顺序，不构成延迟测量保证。「失败时自动换源」默认开启。选定源优先，随后依次尝试其余已配置的公开源，每轮每个源只尝试一次。
 发布通道独立于下载源：稳定版固定使用 `nsh-latest`，测试版固定使用 `nsh-beta`，换源不会跨通道。
 
 检测清单或下载文件遇到网络错误、超时、HTTP 403/404/408/429/5xx 时，自动尝试下一个源。
@@ -18,6 +18,19 @@ NSH 的代码包下载 API 没有取消接口，因此记录选择，等当前�
 「配置更新源」可填写 CNB 仓库（`组织/仓库`，也支持多级组织），或设置独立的自定义 `latest.json` 地址。
 CNB 未配置时不可选择，也不参与自动切换。
 自定义源沿用原有独立行为，不自动访问公开源，避免本地热更新测试混入正式更新。
+NSH 安卓手机版与桌面更新共用 AtomGit、CNB、GitHub 首选源和自动换源偏好。远程连接页先以固定 HTTPS 下载入口做 HEAD 检测，成功后在电脑上显示该源 APK 的二维码，手机扫码直接下载，不把 APK 下载到电脑。
+
+### Android stable 下载资产约定
+
+各公开源应镜像相同的签名 APK 字节，并提供固定资产：
+
+| 源 | 固定入口 |
+| --- | --- |
+| AtomGit | `https://atomgit.com/ayuayue/PiDeck/releases/download/nsh-mobile-stable/PiDeckRemote.apk` |
+| GitHub | `https://github.com/ayuayue/PiDeck/releases/download/nsh-mobile-stable/PiDeckRemote.apk` |
+| CNB | `https://api.cnb.cool/<配置的组织/仓库>/-/releases/download/nsh-mobile-stable/PiDeckRemote.apk` |
+
+当前资产还未发布；检测无可用源时界面明确报错，不会退回旧版 Capacitor APK 或 Debug 包。签名发行前不可用 Debug APK 填入该 stable 资产。
 默认稳定源继续由 NSH 读取基座配置，保留 `local-updater.mjs` 开发基座自带的本地更新入口。
 
 偏好保存在 NSH 状态目录现有 `nsh-update-sim.json` 中：

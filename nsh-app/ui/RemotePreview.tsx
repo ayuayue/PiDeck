@@ -30,8 +30,17 @@ function Preview() {
   const state: RemoteStatus = {
     running: false, mode: "tailscale", addresses: ["0.0.0.0", "10.0.0.3", "192.168.1.24"], devices: [],
   };
+  let mirrorDown = false;
   const request = createRemoteApi(async (route, raw) => {
     const body = JSON.parse(raw);
+    if (route === "updater.status") return JSON.stringify({ updateSource: "atomgit", cnbRepo: "team/PiDeck", autoFallback: true });
+    if (route === "network.androidDownload") {
+      const source = body.source;
+      if (offline || (mirrorDown && source === "atomgit")) throw new Error("HTTP 404");
+      if (source !== "atomgit" && source !== "cnb" && source !== "github") throw new Error("Unknown source");
+      const base = source === "cnb" ? "https://api.cnb.cool/team/PiDeck/-" : `https://${source === "github" ? "github.com" : "atomgit.com"}/ayuayue/PiDeck`;
+      return JSON.stringify({ url: `${base}/releases/download/nsh-mobile-stable/PiDeckRemote.apk`, qr });
+    }
     switch (route) {
       case "remote.status": reads.set(reads() + 1); break;
       case "remote.diagnose":
@@ -94,6 +103,7 @@ function Preview() {
     "mod+e": () => { state.expiresAt = 1; if (state.pending) state.pending.expiresAt = 1; },
     "mod+d": () => dark.set(!dark()),
     "mod+o": () => { offline = !offline; },
+    "mod+m": () => { mirrorDown = !mirrorDown; },
     "mod+l": () => state.devices.push({ id: "long", mode: "tailscale", name: "测试手机 · ".repeat(30), readOnly: true, online: false, lastSeen: Date.now() - 3600000 }),
   });
   return (

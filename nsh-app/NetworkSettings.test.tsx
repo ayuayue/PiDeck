@@ -109,6 +109,12 @@ e2eTest("网络：按需选择供应商源、自定义测试地址和额外直�
   await openNetwork(d);
   await d.waitText("https://registry.npmjs.org/");
   await d.tap("测试目标");
+  await d.tap("测试目标 AtomGit");
+  await d.waitText("https://atomgit.com/");
+  await d.tap("测试目标");
+  await d.tap("测试目标 CNB");
+  await d.waitText("https://api.cnb.cool/");
+  await d.tap("测试目标");
   await d.tap("测试目标 GitHub");
   await d.waitText("https://github.com/");
   await d.tap("测试目标");

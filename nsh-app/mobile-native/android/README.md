@@ -54,6 +54,8 @@ npm run apk:nsh
 
 只打包原生 Android Debug 客户端，成功后打印 APK 绝对路径。依赖已缓存时可用 `npm run apk:nsh -- --offline`。首次构建需要下载 Gradle 和 Google Maven、Maven Central 依赖。默认使用 `nsh-app/.nsh/android-user` 保存调试签名，也可指定 `ANDROID_USER_HOME`；覆盖安装需要使用同一签名。`apk:debug`、`apk:release` 仍是旧版 Capacitor 客户端。修改 `mobile-web/` 需更新电脑端 base，单独重打 APK 不会更新工作台。
 
+远程连接设置中的手机扫码下载使用「首选更新源」对应的 `nsh-mobile-stable/PiDeckRemote.apk` 固定入口。发布时须将同一份签名 APK 上传/镜像到 AtomGit、CNB（已配置仓库）和 GitHub；当前固定资产尚未发布。此入口只应用于签名发行包，不要发布本机 `assembleDebug` 输出。
+
 如需同时跑 Android 单测，从 `nsh-app/mobile-native/android/` 执行以下命令（需 Robolectric SDK 缓存或下载权限，使用与快捷命令相同的 `ANDROID_USER_HOME`）：
 
 ```sh

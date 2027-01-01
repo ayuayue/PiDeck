@@ -1,5 +1,6 @@
 import { Clipboard, computed, openUrl, platform, signal, type Signal } from "nsh";
 import { applyLanguage, tr } from "./i18n";
+import manifest from "../nsh.json";
 import { createNotifications, type Destination, type NotificationCenter } from "./notifications";
 import { createChatDrafts, type QueuedMessage } from "./chatDrafts";
 import { isExternalWebUrl, isImageFilePath, parseFileLinkTarget } from "./fileLinks";
@@ -1265,6 +1266,10 @@ export function createWorkbench(
     const runningPkg = rt.pkg ? { version: rt.pkg.version, build: rt.pkg.build } : null;
     const currentVersion = runningPkg?.version ?? shellVersion;
     const build = runningPkg?.build ?? shellBuild;
+    // 本地热更基座只能访问其自己的签名源，不能受公开源默认排序影响。
+    if (manifest.id === "com.ayuayue.pideck-nsh.local" && !prefs.customFeedUrl?.trim()) {
+      prefs = { ...prefs, updateSource: "custom", customFeedUrl: manifest.updater.url };
+    }
     const customFeedUrl = (prefs.customFeedUrl ?? "").trim();
     const channel: "stable" | "beta" = prefs.channel === "beta" ? "beta" : "stable";
     return {

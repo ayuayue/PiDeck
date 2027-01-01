@@ -160,3 +160,23 @@ fn save_round_trips_and_rejects_invalid_replacements() {
     assert_eq!(load(&dir).unwrap().profiles[0].url, "http://127.0.0.1:80");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn android_release_urls_are_fixed_and_reject_invalid_cnb_repositories() {
+    assert_eq!(
+        android_release_url("atomgit", "").as_deref(),
+        Some("https://atomgit.com/ayuayue/PiDeck/releases/download/nsh-mobile-stable/PiDeckRemote.apk")
+    );
+    assert_eq!(
+        android_release_url("github", "").as_deref(),
+        Some("https://github.com/ayuayue/PiDeck/releases/download/nsh-mobile-stable/PiDeckRemote.apk")
+    );
+    assert_eq!(
+        android_release_url("cnb", "team/mobile").as_deref(),
+        Some("https://api.cnb.cool/team/mobile/-/releases/download/nsh-mobile-stable/PiDeckRemote.apk")
+    );
+    for repo in ["", "single", "../evil/repo", "team//repo", "team/../repo", "team/repo?x"] {
+        assert_eq!(android_release_url("cnb", repo), None, "{repo}");
+    }
+    assert_eq!(android_release_url("custom", "team/repo"), None);
+}

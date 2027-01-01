@@ -126,7 +126,7 @@ pub fn load(state_dir: &Path) -> UpdateState {
         "github" | "atomgit" | "cnb" | "custom"
     ) {
         state.update_source = if state.custom_feed_url.is_empty() {
-            "github"
+            "atomgit"
         } else {
             "custom"
         }
@@ -365,7 +365,7 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
         state.update_source = source.to_owned();
     } else if let Some(url) = payload.get("customFeedUrl").and_then(Value::as_str) {
         state.update_source = if url.trim().is_empty() {
-            "github"
+            "atomgit"
         } else {
             "custom"
         }
@@ -583,7 +583,7 @@ mod tests {
             json!({ "customFeedUrl": "https://user@example.com/latest.json" }),
         ] {
             assert!(update_prefs(&dir, &payload).is_err());
-            assert_eq!(load(&dir).update_source, "github");
+            assert_eq!(load(&dir).update_source, "atomgit");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
