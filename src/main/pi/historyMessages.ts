@@ -94,10 +94,8 @@ export function messageFingerprint(message: ChatMessage): string {
 }
 
 /**
- * 指纹匹配只允许在投影「尾部窗口」内进行：加载期间新发的消息若已落盘，
- * 其文件副本必然位于投影末尾（最近写入）；头部/中部的同文本旧消息不可能是
- * 「双份」。否则高频同文本消息（「继续」「好」）会被误判为历史双份而丢弃
- * （2026-12 回归修复：preserved 消息真实丢失）。
+ * 缺少出队事件或准确来源时间时，只在尾部按指纹回退，避免旧「继续」吞掉新发送。
+ * 工具调用可以把已出队提问挤出尾部，确证匹配因此单独处理。
  */
 const FINGERPRINT_MATCH_TAIL = 32;
 
@@ -106,6 +104,34 @@ const FINGERPRINT_MATCH_TAIL = 32;
  * timestamp 同源（都是 pi 消息时间戳），应几乎相等；超过该值视为不同消息。
  */
 const FINGERPRINT_MATCH_TIME_TOLERANCE_MS = 5_000;
+
+// Match the original entry before context edits. A deleted entry consumes
+// its delivery without restoring it; replacement text keeps the same ID.
+function deliveredEntries(observed: ChatMessage[], source: ChatMessage[], bound: Set<string | undefined>) {
+	const groups = new Map<string, { requests: ChatMessage[]; entries: string[] }>();
+	const matches = new Map<ChatMessage, string>();
+	for (const row of observed) {
+		const time = row.meta?.persistedTimestamp;
+		if (typeof time !== "number" || !Number.isFinite(time) || persistedEntryId(row) || promptHistory.get(row) === "excluded") continue;
+		const key = time + ":" + stoppedMessageFingerprint(row);
+		const group = groups.get(key) ?? { requests: [], entries: [] };
+		group.requests.push(row);
+		groups.set(key, group);
+	}
+	if (!groups.size) return matches;
+	for (const row of source) {
+		const entry = persistedEntryId(row);
+		if (row.role !== "user" || !entry || bound.has(entry)) continue;
+		groups.get(row.timestamp + ":" + stoppedMessageFingerprint(row))?.entries.push(entry);
+	}
+	for (const { requests, entries } of groups.values()) {
+		// Ignore older identical copies, then consume equal-time deliveries
+		// in dequeue order, including a partially written prefix.
+		const start = Math.max(0, entries.length - requests.length);
+		for (let i = start; i < entries.length; i++) matches.set(requests[i - start], entries[i]);
+	}
+	return matches;
+}
 
 /**
  * 后台加载历史消息完成后，把加载期间新增的实时消息接回历史尾部。
@@ -121,7 +147,7 @@ const FINGERPRINT_MATCH_TIME_TOLERANCE_MS = 5_000;
  * 指纹相同 → 视为同一条，丢弃运行期副本（以投影为准：位置正确、带 entryId）；
  * 指纹不匹配 → 真正未落盘的进行中消息，保留在尾部等待事件流继续 upsert。
  */
-export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[], currentMessages: ChatMessage[], preserveMessagesAfter?: number): ChatMessage[] {
+export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[], currentMessages: ChatMessage[], preserveMessagesAfter?: number, sourceMessages = historyMessages): ChatMessage[] {
 	if (!preserveMessagesAfter) return historyMessages;
 	// 投影侧指纹预索引（fingerprint → 未消耗下标队列）：大会话投影几千条时避免
 	// 对每条 preserved 做全表扫描（O(p×n) → O(p + n)），后台加载完成不卡主线程。
@@ -150,8 +176,22 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 		else ordinary.push(row);
 	}
 	observed.sort((a, b) => dequeueOrder.get(a)! - dequeueOrder.get(b)!);
+	const delivered = deliveredEntries(observed, sourceMessages, persisted);
+	if (delivered.size) {
+		const byEntry = new Map<string, string>();
+		for (const [row, entry] of delivered) byEntry.set(entry, row.id);
+		historyMessages.forEach((row, index) => {
+			const entry = persistedEntryId(row);
+			const id = entry && byEntry.get(entry);
+			if (id) {
+				claimed.set(index, id);
+				consumedHistory.add(index);
+			}
+		});
+	}
 	const claimOrder = observed.length || deferred.length ? [...observed, ...ordinary, ...deferred] : currentMessages;
 	const unmatched = claimOrder.filter((message) => {
+		if (delivered.has(message)) return false;
 		const state = promptHistory.get(message);
 		if (persistedEntryId(message) || (state ? state === "excluded" : message.timestamp < preserveMessagesAfter) || message.meta?.historyLoading === true) {
 			return false;
@@ -166,6 +206,8 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 		const sourceTime = message.meta?.persistedTimestamp;
 		const timeTolerantCandidates = candidates.filter((index) => {
 			if (index < tailStart) return false;
+			// Never undo the full-content check with a sampled fingerprint.
+			if (dequeueOrder.has(message) && typeof sourceTime === "number" && Number.isFinite(sourceTime) && persistedEntryId(historyMessages[index])) return false;
 			const timestamp = historyMessages[index].timestamp;
 			return state && typeof sourceTime === "number" && Number.isFinite(sourceTime) ? timestamp === sourceTime : Math.abs(timestamp - message.timestamp) <= FINGERPRINT_MATCH_TIME_TOLERANCE_MS;
 		});

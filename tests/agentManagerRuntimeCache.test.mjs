@@ -1099,3 +1099,62 @@ for (const mode of ["early", "early tied", "late receipt", "all queued", "split 
 		}
 	});
 }
+
+for (const count of [31, 32, 40, "deleted", "edited"]) {
+	test("reload after a tool-heavy turn keeps delivered and queued requests distinct: " + count, async () => {
+		const { manager, directory, sessionPath } = await createHarness();
+		const id = "agent-1";
+		try {
+			const runtime = manager.agents.get(id);
+			runtime.process.isRunning = () => true;
+			await manager.loadMessages(id, true);
+			runtime.process.client.request = async (request) => ({ success: true, data: request.type === "prompt" ? { disposition: "queued" } : {} });
+			const send = async (requestId) => assert.ok((await manager.sendPrompt({ agentId: id, requestId, message: "again", streamingBehavior: "steer" })).accepted);
+			await send("first");
+			const stamp = Date.now();
+			const lines = [];
+			let parent = "e12";
+			const record = (key, message) => {
+				manager.handlePiEvent(id, { type: "message_start", message });
+				lines.push(JSON.stringify({ id: key, parentId: parent, type: "message", timestamp: new Date(stamp).toISOString(), message }));
+				parent = key;
+				manager.handlePiEvent(id, { type: "message_end", message });
+			};
+			record("u", { role: "user", content: [{ type: "text", text: "again" }], timestamp: stamp });
+			for (let j = 0; j < (typeof count === "number" ? count : 34); j++) {
+				const call = "call" + j;
+				record("a" + j, { role: "assistant", content: [{ type: "toolCall", id: call, name: "example", arguments: {} }], stopReason: "toolUse", timestamp: stamp });
+				record("t" + j, { role: "toolResult", toolCallId: call, toolName: "example", content: [{ type: "text", text: "ok" }], isError: false, timestamp: stamp });
+			}
+			if (typeof count === "string") {
+				lines.push(JSON.stringify({ type: "context_edit", id: "edit", parentId: parent, targetId: "u", replacement: count === "deleted" ? null : { content: "updated" }, timestamp: new Date(stamp).toISOString() }));
+				parent = "edit";
+			}
+			await send("second");
+			manager.handlePiEvent(id, { type: "compaction_start", reason: "threshold" });
+			lines.push(JSON.stringify({ type: "compaction", id: "compact", parentId: parent, timestamp: new Date(stamp).toISOString(), firstKeptEntryId: "e1", tokensBefore: 5, summary: "test" }));
+			await writeFile(sessionPath, lines.join("\n") + "\n", { flag: "a" });
+			const frames = [];
+			manager.onOutput((channel, payload) => {
+				if (channel === "agents:message" && payload.messages) frames.push(payload);
+			});
+			manager.handlePiEvent(id, { type: "compaction_end", result: true, aborted: false });
+			for (let j = 0; j < 400 && manager.historyLoader.compactionReloadInFlight.has(id); j++) await new Promise((resolve) => setTimeout(resolve, 5));
+			assert.ok(frames.length && !manager.historyLoader.compactionReloadInFlight.has(id));
+			const expected = count === "deleted" ? [] : [["first", "u", count === "edited" ? "updated" : "again"]];
+			expected.push(["second", undefined, "again"]);
+			for (const { messages, upsertFrom } of [...frames, { messages: manager.messages.get(id) }]) {
+				assert.equal(upsertFrom, undefined);
+				assert.deepEqual(
+					Array.from(
+						messages.filter((x) => x.role === "user" && (x.text === "again" || x.text === "updated")),
+						(x) => [x.id, x.meta?.entryId, x.text],
+					),
+					expected,
+				);
+			}
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+}

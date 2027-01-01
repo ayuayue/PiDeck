@@ -434,7 +434,7 @@ export class RuntimeHistoryLoader {
 			//（restart/崩溃重连后窗口重下发必须复用旧 key，否则渲染层整窗 remount、动画重放）。
 			// list 是捕获先后的完整快照，这里只读不消费——同一会话后续 runtime 仍可继续对齐。
 			this.host.stoppedMessageIdentities.list(runtime.tab.sessionPath ? this.host.toSessionHostPath(runtime.tab.sessionPath) : ""),
-			stabilizeReloadedMessageIds(current, mergeHistoryWithPreservedMessages(messages, live, preserveMessagesAfter)),
+			stabilizeReloadedMessageIds(current, mergeHistoryWithPreservedMessages(messages, live, preserveMessagesAfter, projected)),
 		);
 		// 重载后把进行中的消息身份（activeAssistantMessageIds/toolMessageIds）从
 		// 运行期副本重定向到投影版：后续事件继续更新投影版（位置正确、单份），

@@ -244,3 +244,44 @@ test("confirmed steering drains before earlier follow-ups without reordering the
 		);
 	}
 });
+
+for (const size of [31, 32, 33, 80]) {
+	test("dequeued prompts outside the fallback tail: " + size, () => {
+		const { trackPromptHistory, claimPromptStart, finishPromptHistory, mergeHistoryWithPreservedMessages: merge } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+		const disk = Array.from({ length: size }, (_, i) => projectedMessage("tool " + i, "tool-" + i));
+		const first = runtimeMessage("same", "user"),
+			second = runtimeMessage("same", "user"),
+			pending = runtimeMessage("same", "user");
+		const submitted = [first, second, pending];
+		for (const row of submitted) trackPromptHistory(row)(true, { disposition: "queued" });
+		for (const row of [first, second]) {
+			claimPromptStart([{ message: row }]);
+			row.meta = { persistedTimestamp: row.timestamp };
+		}
+		const records = [projectedMessage("same", "one", "user"), projectedMessage("same", "two", "user"), ...disk];
+		const users = (rows) =>
+			Array.from(
+				rows.filter((x) => x.role === "user"),
+				(x) => [x.id, x.meta?.entryId],
+			);
+		const saved = [
+			[first.id, "one"],
+			[second.id, "two"],
+		];
+		assert.deepEqual(users(merge(records, submitted, 1)), [...saved, [pending.id, undefined]]);
+		finishPromptHistory(submitted);
+		assert.deepEqual(users(merge(records, submitted, 1)), saved);
+		assert.deepEqual(users(merge([], submitted, 1)), []);
+	});
+}
+test("a source time alone cannot claim an old identical prompt", () => {
+	const { trackPromptHistory, claimPromptStart, mergeHistoryWithPreservedMessages: merge } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+	const history = longProjection(false),
+		live = runtimeMessage("继续", "user");
+	trackPromptHistory(live)(true);
+	live.meta = { persistedTimestamp: live.timestamp };
+	assert.equal(merge(history, [live], 1).length, 41);
+	claimPromptStart([{ message: live }]);
+	live.meta.persistedTimestamp++;
+	assert.equal(merge(history, [live], 1).length, 41);
+});
