@@ -92,6 +92,8 @@ test("providerMark 识别厂商与 ACP 通道，未知名称用首字母", () =>
     expect(providerMark(key, key).logo === omp).toBe(false);
   }
   expect(providerMark("claude-code").logo).toBe(providerMark("anthropic").logo);
+  expect(providerMark("github-copilot").logo).toBe(providerMark("copilot").logo);
+  expect(providerMark("google-gemini-cli").logo).toBe(providerMark("google").logo);
   const codebuddy = providerMark("codebuddy", "codebuddy");
   expect(codebuddy.logo).toBeTruthy();
   expect(codebuddy.logo === providerMark("acp").logo).toBe(false);
