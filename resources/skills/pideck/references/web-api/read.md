@@ -1,69 +1,17 @@
-# read · 读状态与找会话
+# 列举与读取
 
-> 索引：§0–§2 `connect.md` · §3–§4 本文件 · §5 `message.md` · §5.6 `collaboration.md` · §6 `restart.md` · §7 `actions.md` · §9–§10 `boundaries.md` · §11 `maintenance.md` · 其余 `endpoints.md`
+使用[本机连接](connect.md)，保持 `set -o pipefail` 生效。管道退出码非零时丢弃输出，即使它看似正常。响应可能包含私有信息，只在授权范围内读取，避免把完整响应写入日志。
 
-## 3 读自己（只读）：先确认返回窗口的范围
-
-```bash
-curl -s -H "$AUTH" "$BASE/api/sessions/$PIDECK_SESSION_ID/messages"   # 时间线
-curl -s -H "$AUTH" "$BASE/api/sessions/$PIDECK_SESSION_ID/todo"       # todo
-curl -s -H "$AUTH" "$BASE/api/sessions/$PIDECK_SESSION_ID/subagents"  # 子 agent
-curl -s -H "$AUTH" "$BASE/api/sessions/runtimes" | head -c 300        # 进程活着没有
-```
-
-第四条给所有进程，按 `sessionId` 筛自己：`running` 正在生成，`idle` 闲着。
-
-`/messages` 返回 `{messages, total, windowStart, truncated}`，**是有界窗口，不是全部历史**。
-
-| 字段 | 含义 | 反例 |
-| --- | --- | --- |
-| `messages` | 旧到新；要末尾 N 条用 `slice(-N)` | 按数组长度推总条数 |
-| `total` | 文件里的条目数，与 `messages` 基数不同 | 拿 `total` 减 `messages.length` |
-| `windowStart: 0` | 没截断 | — |
-| `truncated: true` | 还有更早的 | 当成全量 |
-
-**单次 `/messages` 不吃 `?before`**（传了不生效）。翻历史：
+- `GET /api/state` 返回会话列表 `sessions`。用项目和会话 ID 定位，标题仅作提示。`runtimes` 只表示运行实例，不能代替会话列表。
+- `GET /api/sessions/<id>/messages` 返回有界窗口，正文在 `messages[].text`。留意 `windowStart` 和 `truncated`。空窗口不能证明会话不存在。
 
 ```bash
-curl -s -H "$AUTH" "$BASE/api/sessions/<目标>/messages/page?pageSize=100&before=<nextBefore>"
+pideck_api /api/state | node -e 'const s=JSON.parse(require("node:fs").readFileSync(0,"utf8")); for(const x of s.sessions) console.log(x.projectId,x.id)'
 ```
 
-| 判据 | 反例 |
-| --- | --- |
-| 从末页开始、参数有效且分页连续时，`nextBefore` 为 `null` 表示已到历史开头 | 用「累计条数 = total」判断——翻到底也不相等 |
-| `pageSize` 单位是**一轮问答**（默认 3） | 用条数推轮数 |
-| `nextBefore` 非 null 时 7 个键、null 时 6 个，按字段名取 | 按下标取 |
-
-`before`/`pageSize` 不校验：非整数当没传；负数 `before` 返回空 `messages` 且 `nextBefore: null`（像翻到底，其实参数错）；`pageSize` ≤0 退成 1 轮。
-
-**每次返回整个窗口**，`?limit` 无视：1653 条的会话一次 226 KB，`pageSize=100` 可到 15 MB。**别拿它轮询**——送达需核对目标记录，流中没有错误不足以证明送达。
-
-单条消息 `{id, agentId, role, text, timestamp, meta}`；assistant 多 `thinking`/`model`/`stopReason`。正文在 `text` 不在 `parts`。要原始工具调用参数只能读磁盘 jsonl（`runtimes[]` 的 `sessionPath`）。
-
-## 4 找别的会话：按稳定标识核对目标
+设 `SESSION_ID` 为已核对的会话 ID。下例只显示消息标识和角色，需要正文时再按授权读取 `text`。
 
 ```bash
-curl -s -H "$AUTH" "$BASE/api/state"
+sid=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' -- "${SESSION_ID:?}") &&
+pideck_api "/api/sessions/$sid/messages" | node -e 'const w=JSON.parse(require("node:fs").readFileSync(0,"utf8")); for(const m of w.messages) console.log(m.id,m.role)'
 ```
-
-至少四个数组：`sessions[]`、`runtimes[]`、`projects[]`、`pendingUiRequests[]`。
-
-| 数组 | 答什么问题 | 反例 |
-| --- | --- | --- |
-| `sessions[]` | 有哪些会话（含没跑的） | 用它判断进程在不在 |
-| `runtimes[]` | 此刻正在跑的进程 | 用 `status: idle` 推出「没在跑」——进程活着只是闲着 |
-
-两个数组答的不是同一个问题。不在 `runtimes[]` 里只说明进程没起，消息照样送得到：服务端替你 `activate` 一次——**别为了发消息先起进程**。
-
-`GET /api/sessions` 不存在（猜它拿到 `webError.apiNotFound`）；列会话用 `/api/state`。`POST /api/sessions` 存在，建会话见 `restart.md`。
-
-**列表里找不到某会话 ≠ 它不存在**：先确认 `projects[]` 里有它所属的项目。
-
-## 容易误判的地方
-
-| 编号 | 判断 | 观察 | 复核 | 易错点 |
-| --- | --- | --- | --- | --- |
-| R1 | `total` 与 `messages` 基数不同，不能相减 | 分别核对条目总数和返回窗口，两者可能恰好相等 | 翻到底后比 `nextBefore` → `null` | 用 `total - messages` 推条数 |
-| R2 | 翻页只看 `nextBefore`，不看累计条数 | 传上一页 `nextBefore` → 直到 `null` | 检查游标是否向前移动，重复则停止并查原因 | 等累计条数等于 `total` 才停 |
-| R3 | `?limit` 一律无视，整窗口返回 | 带与不带 limit 各请求一次 → 体积相同 | `pageSize=100` 时体积暴涨 | 拿它轮询判消息送达 |
-| R4 | `runtimes[]` 与 `sessions[]` 答不同问题 | 在目标的运行时快照核对绑定，闲置也可能有绑定 | 对照会话记录的稳定标识，不为探测而发送消息 | 为发消息先起进程 |

@@ -1,6 +1,5 @@
 # actions · 运行时动作与记录层
 
-> 索引：§0–§2 `connect.md` · §3–§4 `read.md` · §5 `message.md` · §5.6 `collaboration.md` · §6 `restart.md` · §7 本文件 · §9–§10 `boundaries.md` · §11 `maintenance.md` · 其余 `endpoints.md`
 
 ## 7 动作：运行时 21 个，记录层 8 个
 
@@ -93,12 +92,3 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" -d '{}' \
 **删除 ≠ 停进程**：`delete` 删记录，界面条目要到下一次状态推送才消失，偶尔几秒残影。
 
 `check-doc.mjs` 同时比路径与方法：抓「源码里没有这条完整路由」与「方法列写错」。模板串拼出的路由切不出整条时会在边界截出残缺串（裸 `/api`、通配 `/api/*`、带中文标点的注释片段），这些不进台账，`--update-routes` 跳过并打印条数。判据只保证「台账里有的路由源码里还在」。
-
-## 容易误判的地方
-
-| 编号 | 判断 | 观察 | 复核 | 易错点 |
-| --- | --- | --- | --- | --- |
-| A1 | 记录与活进程分开核验 | 记录更新后读 `/api/state` | 需要运行时结果时查同一目标实际生效值 | `update` 改了模型就说进程已切换 |
-| A2 | `activate` 是唯一不要 target 的动作 | POST `runtime/activate` 不带 target → `ok:true` | 带一个与路径不一致的 target → 400 | 给 activate 硬塞 `target.sessionId` |
-| A3 | 其余动作的 target 必须与路径 id 相同 | 路径写 A、body 写 B → 400 | 换成同一个值 → 非 400 | 只改一处就发出去 |
-| A4 | 写请求用鉴权头，不把令牌放进 URL | 核对请求配置，不打印令牌 | 查同版本路由和脱敏状态码 | 把令牌放进查询串导致日志泄露 |

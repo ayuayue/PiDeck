@@ -1,6 +1,10 @@
 # endpoints · 其余端点
 
-> 索引：§0–§2 `connect.md` · §3–§4 `read.md` · §5 `message.md` · §5.6 `collaboration.md` · §6 `restart.md` · §7 `actions.md` · §9–§10 `boundaries.md` · §11 `maintenance.md` · 本文件
+- POST /api/chat
+- GET /api/sessions/<id>/stream
+- GET /api/sessions/runtimes
+- GET /api/sessions/<id>/messages/page
+
 
 ## 0 如何判断调用结果
 
@@ -191,11 +195,3 @@
 - 这份表是**端点清单**，不是行为手册：每条只写形状 + 一个最容易读错的地方。
 - `check-paths.mjs` 验 `/api` 路径在源码里存在；`check-fields.mjs` 验反引号标识符在源码里出现。**两条只判「存在」，不判「用法对」。**
 - 路由台账在 `scripts/skills/pideck/check-doc-routes.json`，生成物，不手改。
-
-## 容易误判的地方
-
-| 编号 | 判断 | 观察 | 复核 | 易错点 |
-| --- | --- | --- | --- | --- |
-| E1 | 失败形状是 body 里的 code 字段，不是只看状态码 | 请求一个不存在的 id → body 里有 code | 同码在 `WebI18n.ts` 里能查到 | 只看 HTTP 状态码，不读 body |
-| E2 | 「不可用」常被设计成 200 加空值 | 请求未装配的服务 → 200 + 空数组 | 日志里对应一条 warn | 看到空数组就报端点坏了 |
-| E3 | 路由文件按后缀 `*Routes.ts` 扫，不按前缀 `WebApi*` | `ls src/main/web/*Routes.ts` → 含非 WebApi 开头那两份 | 逐项比对路由和方法，不能只比总数 | 按 `WebApi` 前缀扫，长期漏两份 |
