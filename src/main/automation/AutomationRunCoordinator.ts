@@ -57,7 +57,7 @@ export type AutomationRunCoordinatorDeps = {
 	resolveAgentPrompt?: (agentId: string) => string | undefined;
 	/** 可选：在停止 runtime 之前读取最终助手回复并抽取摘要与 clean/finding 判定。 */
 	readRunOutcome?: (target: SessionRuntimeTarget) => Promise<{ summary?: string; outcome?: "finding" | "clean" }> | { summary?: string; outcome?: "finding" | "clean" };
-	notifyRunFinished?: (run: AutomationRun, task: AutomationTask) => void;
+	notifyRunFinished?: (run: AutomationRun) => void;
 	/** catalog 变更后向渲染层广播（sessionsCatalogRefreshed），让侧栏静默重拉新会话。 */
 	notifySessionCatalogChanged?: (projectId: string) => void;
 };
@@ -76,7 +76,7 @@ export class AutomationRunCoordinator {
 	private readonly logger?: AppLogger;
 	private readonly resolveAgentPrompt?: (agentId: string) => string | undefined;
 	private readonly readRunOutcome?: (target: SessionRuntimeTarget) => Promise<{ summary?: string; outcome?: "finding" | "clean" }> | { summary?: string; outcome?: "finding" | "clean" };
-	private readonly notifyRunFinished?: (run: AutomationRun, task: AutomationTask) => void;
+	private readonly notifyRunFinished?: (run: AutomationRun) => void;
 	private readonly notifySessionCatalogChanged?: (projectId: string) => void;
 
 	private activeTrackers = new Map<string, ActiveRunTracker>();
@@ -334,6 +334,10 @@ export class AutomationRunCoordinator {
 		if (!state.ok || bindingKey(state.value.target) !== bindingKey(target) || state.value.value.isTurnActive || state.value.value.isExecutingTool) throw new Error("Automation session is busy");
 		if (!prior.saved) {
 			if (!run || run.sessionId !== prior.ownerId || run.projectId !== prior.projectId || run.taskId !== task.id) throw new Error("Automation transcript ownership unavailable");
+			// Do not read retained content after its durable owner disappeared or changed.
+			const owner = this.catalog.get(prior.ownerId);
+			if (!owner || owner.id !== prior.ownerId || owner.projectId !== prior.projectId || owner.automationRun?.id !== runId || owner.automationRun.taskId !== task.id || owner.automationRun.projectId !== prior.projectId || owner.automationRun.queuedAt !== run.queuedAt)
+				throw new Error("Automation transcript ownership unavailable");
 			const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
 			if (snapshot && bindingKey(snapshot.target) !== bindingKey(target)) throw new Error("Automation runtime changed");
 			// A failed write proves there was content. An empty retry cannot certify its recovery.
@@ -712,7 +716,7 @@ export class AutomationRunCoordinator {
 				const latestTask = task ?? this.store.getTask(updatedRun.taskId);
 				if (latestTask) {
 					try {
-						this.notifyRunFinished(updatedRun, latestTask);
+						this.notifyRunFinished(updatedRun);
 					} catch {
 						// Ignore notification errors
 					}

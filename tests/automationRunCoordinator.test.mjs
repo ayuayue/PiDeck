@@ -47,6 +47,7 @@ function createMockDeps(store) {
 	let runtimeState = { inputTokens: 0, outputTokens: 0, cost: 0 };
 
 	const catalog = {
+		get: (id) => createdSessions.find((row) => row.id === id),
 		saveAutomationTurn: async () => {},
 		createDraft: async (opts) => {
 			const prior = createdSessions.find((row) => opts.automationRun?.taskId && row.automationRun?.taskId === opts.automationRun.taskId && row.projectId === opts.projectId);
@@ -1539,3 +1540,65 @@ for (const mode of ["retry", "stop-failed", "replaced", "still-failing"]) {
 		assert.equal(catalog.get(store.getRun(next.id).sessionId).projectId, "p2");
 	});
 }
+
+test("deleting an automation owner prevents retries from reading or recreating its transcript", async (t) => {
+	const { SessionCatalog } = loadTsCommonJs("src/main/sessions/SessionCatalog.ts");
+	const root = await mkdtemp(join(tmpdir(), "pideck-deleted-owner-"));
+	const catalog = new SessionCatalog(join(root, "catalog.json"));
+	const store = new AutomationStore(join(root, "runs.json"));
+	await catalog.load();
+	await store.load();
+	const deps = createMockDeps(store);
+	const runner = new AutomationRunCoordinator({ ...deps, catalog });
+	t.after(async () => {
+		runner.dispose();
+		await store.flush();
+		await removeFixtureDir(root);
+	});
+	const task = await store.createTask({ projectId: "p1", name: "old", prompt: "synthetic", schedule: { type: "manual" } });
+	const first = await runner.runNow(task.id);
+	await waitForRun(store, first.id, "running");
+	const owner = store.getRun(first.id).sessionId;
+	const save = t.mock.method(catalog, "saveAutomationTurn", async () => {
+		throw Error("temporary write failure");
+	});
+	const read = t.mock.method(deps.sessionRuntimeCoordinator, "getRuntimeMessages");
+	runner.observeRuntimeEvent(tabStateEvent(owner, "running"));
+	runner.observeRuntimeEvent(tabStateEvent(owner, "idle"));
+	await waitForRun(store, first.id, "failed");
+	await catalog.remove(owner);
+	assert.equal(catalog.get(owner), undefined);
+	const next = await runner.runNow(task.id);
+	await waitForRun(store, next.id, "failed");
+	assert.equal(read.mock.callCount(), 1);
+	assert.equal(save.mock.callCount(), 1);
+	assert.equal(catalog.get(owner), undefined);
+	assert.equal(deps.sentPrompts.length, 1);
+	assert.equal(deps.stoppedTargets.length, 0);
+	assert.equal(runner.retained.has(task.id), true);
+});
+test("finished notification receives only the original run after task rename and project change", async (t) => {
+	const root = await mkdtemp(join(tmpdir(), "pideck-notify-"));
+	const store = new AutomationStore(join(root, "runs.json"));
+	await store.load();
+	const deps = createMockDeps(store),
+		notices = [];
+	const runner = new AutomationRunCoordinator({ ...deps, notifyRunFinished: (...args) => notices.push(args) });
+	t.after(async () => {
+		runner.dispose();
+		await store.flush();
+		await removeFixtureDir(root);
+	});
+	const task = await store.createTask({ projectId: "p1", name: "old", prompt: "synthetic", schedule: { type: "manual" } });
+	const run = await runner.runNow(task.id);
+	await waitForRun(store, run.id, "running");
+	const sid = store.getRun(run.id).sessionId;
+	await store.updateTask(task.id, { projectId: "p2", name: "new" });
+	runner.observeRuntimeEvent(tabStateEvent(sid, "running"));
+	runner.observeRuntimeEvent(tabStateEvent(sid, "error", { error: "synthetic failure" }));
+	await waitForRun(store, run.id, "failed");
+	assert.equal(notices.length, 1);
+	assert.equal(notices[0].length, 1);
+	const [notice] = notices[0];
+	assert.deepEqual([notice.taskName, notice.projectId, notice.sessionId], ["old", "p1", sid]);
+});
