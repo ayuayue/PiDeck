@@ -93,9 +93,13 @@ test("IPC channel wiring for agents:text-stream", () => {
 test("UI: AnswerOutput live path; TurnRow does not subscribe streaming atom", () => {
 	const turnRow = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
 	assert.match(turnRow, /sessionId\?: string/);
-	assert.match(turnRow, /lastInterimId/);
-	assert.match(turnRow, /liveInterimId/);
-	assert.match(turnRow, /mode="live"/);
+	const projection = readFileSync("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts", "utf8");
+	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+	assert.match(projection, /const streaming = live && liveTextActive/);
+	assert.match(projection, /if \(step === mount\) continue/);
+	assert.match(projection, /kind: "live-answer", execution, run, messageId: message\?\.id \?\? run\.id/);
+	assert.match(viewport, /row\?\.kind === "live-answer" && <InterimAnswer mode="live" sessionId=\{sessionId\}/);
+	assert.doesNotMatch(viewport, /streamingTextByIdAtom/);
 	assert.doesNotMatch(turnRow, /StreamingAnswerBubble/);
 	assert.doesNotMatch(turnRow, /streamingTextByIdAtom/);
 	assert.match(turnRow, /if \(prev\.isStreaming \|\| next\.isStreaming\) return false;/);

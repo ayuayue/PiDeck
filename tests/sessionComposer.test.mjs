@@ -101,7 +101,7 @@ function createSendHarness(initial = {}) {
 		openSettingsAtom: {},
 		// dev 新增：新回合折叠节拍、会话消息缓存（useSessionSend 在发送成功后写入/失效）。
 		bumpNewTurnCollapseTickAtom: {},
-		cacheSessionMessagesAtom: {},
+		patchSessionLocalMessagesAtom: {},
 		sessionMessagesCacheAtom: {},
 		// 拒绝分支要撤掉乐观气泡：调用模块级纯函数 removePendingUserMessages。
 		// 缺它是硬错（TypeError 被外层 catch 吞成 unknown），必须补真实实现。
@@ -150,11 +150,12 @@ function createSendHarness(initial = {}) {
 			if (Object.keys(value).length > 0) next[input.sessionId] = value;
 			else delete next[input.sessionId];
 			state.set(atoms.sessionQuotesByIdAtom, next);
-		} else if (atom === atoms.cacheSessionMessagesAtom) {
-			// dev 新增：发送路径把乐观消息写进会话消息缓存（useSessionSend 的 setCacheMessages）。
-			const cache = { ...(state.get(atoms.sessionMessagesCacheAtom) ?? {}) };
-			cache[input.sessionId] = { messages: input.messages, source: input.source };
-			state.set(atoms.sessionMessagesCacheAtom, cache);
+		} else if (atom === atoms.patchSessionLocalMessagesAtom) {
+			const cache = state.get(atoms.sessionMessagesCacheAtom);
+			const current = cache[input.sessionId];
+			const previous = current?.messages ?? [];
+			const messages = input.update(previous);
+			if (messages !== previous) state.set(atoms.sessionMessagesCacheAtom, { ...cache, [input.sessionId]: { source: "runtime", ...current, messages } });
 		} else if (atom === atoms.setSessionSendStateAtom) {
 			// 只认 sessionSendStateByIdAtom 一份真源：dev 的 isCurrentRequest 会回读它比对 requestId，
 			// 测试里若另有 "sendStates" 副本，两边就会分叉（曾导致 rejected 被误判成 unknown）。
@@ -174,6 +175,7 @@ function createSendHarness(initial = {}) {
 		},
 		"../atoms": atoms,
 		"../utils/rendererLog": { logFromRenderer() {} },
+		"../atoms/session-message-cache-atoms": { patchSessionLocalMessagesAtom: atoms.patchSessionLocalMessagesAtom },
 		"../atoms/session-commands-atoms": { sessionReloadingByIdAtom: atoms.sessionReloadingByIdAtom },
 		"../composerBehavior": composerBehavior,
 		"../components/session/composer/quoteChip": quoteChip,
