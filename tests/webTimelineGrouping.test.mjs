@@ -308,3 +308,17 @@ test("raw search entries locate projected rows, including a non-leading empty as
 	}
 	assert.equal(project([user("raw2", "different"), ...messages]).rowByMessage.has("raw2"), false);
 });
+
+test("Web process heading follows the active tool then failure without changing group boundaries", () => {
+	const { webToolActivity, webGroupActivity, groupWebProcessSegments } = load("src/renderer/src/web/webTimelineGrouping.ts");
+	const tool = (id, state) => ({ kind: "tool", id, part: { type: "tool-" + id, state } });
+	const steps = [tool("read", "input-available"), tool("bash", "output-error"), tool("edit", "output-available")];
+	const [g] = groupWebProcessSegments(steps);
+	assert.deepEqual({ ...webGroupActivity(g.steps) }, { name: "read", status: "running" });
+	steps[0].part.state = "output-available";
+	assert.deepEqual({ ...webGroupActivity(g.steps) }, { name: "bash", status: "error" });
+	steps[1].part.state = "output-available";
+	assert.equal(webGroupActivity(g.steps), undefined);
+	assert.equal(webToolActivity({ type: "dynamic-tool", toolName: "read", state: "output-error", aborted: true }).status, "aborted");
+	assert.equal(webToolActivity({ type: "tool-read", state: "input-available", errorText: "failed" }).status, "error");
+});

@@ -21,13 +21,15 @@
  * - available_commands_update:listCommands 数据源(PiCommand[])。
  * - unknown update:忽略(前向兼容,规范允许新增 update 类型)。
  */
-import type { AcpContentBlock, AcpSessionUpdate, AcpStopReason, AcpToolCallUpdate } from "./acpProtocol";
+import type { AcpContentBlock, AcpSessionUpdate, AcpToolCallUpdate } from "./acpProtocol";
 import { canMergeAcpUserChunk, parseUsageUpdate, readAcpChunkMessageId, readAcpCommandsUpdate, readAcpSessionTitle, readAcpPlanEntries, toAcpCommands, type AcpSessionUsage } from "./acpWireTolerance";
 import { fallbackSessionTitle } from "../dsh/dshSessionTitleFold";
 import { defaultToolDetailTranslate, formatToolDetail, type ToolDetailStatus } from "../../shared/formatToolDetail";
 import type { TodoItem } from "../../shared/types/todo";
 import type { ChatMessage } from "../../shared/types/session";
 import type { PiCommand } from "../../shared/types/app";
+import { closeThinking, settleAcpTurn } from "./acpTurnSettlement";
+export { settleAcpTurn };
 
 /** 工具卡展开区截断上限(对齐 dshEventProjector 的 TOOL_RESULT_MAX_CHARS 契约)。 */
 export const ACP_TOOL_RESULT_MAX_CHARS = 2000;
@@ -156,7 +158,13 @@ function patchToolCard(existing: ChatMessage | undefined, update: AcpToolCallUpd
 	const meta: NonNullable<ChatMessage["meta"]> = { ...(existing?.meta ?? {}), toolCallId: update.toolCallId };
 	const title = typeof update.title === "string" && update.title.trim() ? update.title : typeof meta.toolName === "string" && meta.toolName.trim() ? meta.toolName : update.toolCallId;
 	meta.toolName = title;
-	if (update.status != null || !existing) meta.status = toolStatus(update.status);
+	if (update.status != null || !existing) {
+		const status = toolStatus(update.status);
+		if (!meta.turnStopReason || status !== "running") {
+			meta.status = status;
+			delete meta.turnStopReason;
+		}
+	}
 	if (typeof update.kind === "string") meta.kind = update.kind;
 	if (update.rawInput !== undefined) meta.args = update.rawInput;
 	if (update.rawOutput !== undefined) meta.result = update.rawOutput;
@@ -197,20 +205,6 @@ function patchToolCard(existing: ChatMessage | undefined, update: AcpToolCallUpd
 function trailingAssistantIndex(messages: ReadonlyArray<ChatMessage>): number | undefined {
 	const last = messages.length - 1;
 	return last >= 0 && messages[last]?.role === "assistant" ? last : undefined;
-}
-
-/**
- * 思考段终点（本地计时）：ACP wire 每帧都不带时间戳（`_meta` 是各厂商开放命名空间，没有
- * 可依赖的字段），所以思考区间只能在 chunk 到达时本地测量——起点 = 首帧 thought 到达时刻，
- * 终点 = 思考之后第一个非思考事件（正文 / 工具卡 / 切段 / 回合结算，含 abort）到达的时刻。
- *
- * 不补这一步，渲染层只能回落到 `message.timestamp`（buildTurnDisplay / groupMessages 的兜底）：
- * 它与 ACP 写入的 `thinkingStartedAt` 同值，两端相减恒为 0，用户看到「思考了 0ms」。
- * pi（timestamp + durationMs）与 DSH（事件时间）两条链路各自都写好了区间，只有 ACP 缺这一段。
- */
-function closeThinking(message: ChatMessage, now: number): ChatMessage {
-	if (message.thinkingStartedAt === undefined || message.thinkingEndedAt !== undefined) return message;
-	return { ...message, thinkingEndedAt: Math.max(message.thinkingStartedAt, now) };
 }
 
 export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSessionUpdate, agentId: string, now: number = Date.now()): AcpProjectionState {
@@ -402,19 +396,6 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 			// 未知 update 类型:规范允许前向扩展,忽略。
 			return state;
 	}
-}
-
-/** session/prompt 结算(stopReason 回填 + 活动流式消息收口 + 思考区间收尾)。
- *
- * 思考区间收尾与切段/工具卡同一判据（closeThinking）：回合结束时思考必然已经停了，
- * abort 打断思考的场景同样按结算时刻封口——不然渲染层只能取 message.timestamp 兜底得 0ms。 */
-export function settleAcpTurn(state: AcpProjectionState, stopReason: AcpStopReason | "aborted" | "error", now: number = Date.now()): AcpProjectionState {
-	const active = state.activeAssistantIndex !== undefined ? state.messages[state.activeAssistantIndex] : undefined;
-	if (!active || state.activeAssistantIndex === undefined) return { ...state, activeAssistantIndex: undefined };
-	const reason = stopReason === "end_turn" || stopReason === "refusal" ? "stop" : stopReason === "max_tokens" || stopReason === "max_turn_requests" ? "length" : stopReason === "cancelled" || stopReason === "aborted" ? "aborted" : "error";
-	const messages = [...state.messages];
-	messages[state.activeAssistantIndex] = { ...closeThinking(active, now), stopReason: reason };
-	return { ...state, messages, activeAssistantIndex: undefined };
 }
 
 /** user 消息内容构造:文本 + 图片块(SendPromptInput.images → AcpContentBlock[])。 */

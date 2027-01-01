@@ -687,3 +687,27 @@ test("重试尝试产出首帧即把进行中的重试卡收口为成功", () =>
 	const plain = initialAcpProjection();
 	assert.equal(settleAcpRetrySuccess(plain, AGENT), plain);
 });
+
+for (const reason of ["cancelled", "error"])
+	test("ACP unfinished tools settle only in the interrupted turn: " + reason, () => {
+		const call = (id, status) => ({ sessionUpdate: "tool_call", toolCallId: id, title: "read", status, rawOutput: "partial" });
+		const prior = step(initialAcpProjection(), call("old", "in_progress"));
+		let s = appendAcpUserPrompt(prior, "run", null, AGENT);
+		s = step(s, call("a", "in_progress"));
+		s = step(s, call("b", "completed"));
+		s = step(s, call("c", "pending"));
+		const ended = settleAcpTurn(s, reason);
+		assert.equal(ended.messages[0], prior.messages[0]);
+		assert.equal(ended.messages[3], s.messages[3]);
+		for (const i of [2, 4]) {
+			assert.equal(s.messages[i].meta.status, "running");
+			assert.equal(ended.messages[i].meta.status, "error");
+			assert.equal(ended.messages[i].meta.turnStopReason, reason === "cancelled" ? "aborted" : "error");
+			assert.equal(ended.messages[i].meta.result, "partial");
+			assert.equal(ended.messages[i].id, s.messages[i].id);
+		}
+		const late = step(ended, { sessionUpdate: "tool_call_update", toolCallId: "a", status: "completed", rawOutput: "final" });
+		assert.equal(late.messages[2].meta.status, "completed");
+		assert.equal(late.messages[2].meta.turnStopReason, undefined);
+		assert.equal(late.messages[2].meta.result, "final");
+	});

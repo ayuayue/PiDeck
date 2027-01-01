@@ -10,7 +10,7 @@ import { lastRunningTool } from "../timeline/groupTurnProcess";
 import { activityCategoryLabelKey, toolActivityCategory, topActivityKinds, type ToolActivityCategory } from "../timeline/toolCategory";
 import { getToolPhraseFromArgs } from "../timeline/toolPhrase";
 
-type ProcessGroup = Extract<TurnProcessNode, { kind: "group" }>;
+type ProcessGroup = Extract<TurnProcessNode, { kind: "group" }> & { toolActivity?: { name: string; status: "running" | "error" | "aborted" | "done" } };
 
 /**
  * 类别 → 组头图标（契约 §4 冻结的映射）。
@@ -57,7 +57,9 @@ function runningGroupLabel(kind: ToolActivityCategory | undefined): string {
  * - 组内含扩展输出时追加扩展段（用户决策 2026-10：appendEntry 折进过程组后组头要有踪迹）；
  * - `counts` 为空且无扩展 = 组内只有思考（无工具活动）→「已完成分析」；纯扩展组只报扩展段。
  */
-function doneGroupLabel(group: Pick<ProcessGroup, "counts" | "extensionCount">): string {
+function doneGroupLabel(group: Pick<ProcessGroup, "counts" | "extensionCount" | "toolActivity">): string {
+	const tool = group.toolActivity;
+	if (tool && (tool.status === "error" || tool.status === "aborted")) return [tool.name, t(tool.status === "aborted" ? "tool.statusAborted" : "tool.statusError")].join(t("timeline.processGroup.separator"));
 	const kinds = topActivityKinds(group.counts, 3);
 	const extension = group.extensionCount > 0 ? extensionLabel(group.extensionCount) : "";
 	if (kinds.length === 0) return extension || t("timeline.processGroup.analyzed");
@@ -98,13 +100,13 @@ function lastToolDetail(message: ChatMessage | undefined): string | undefined {
 
 // 与组体 max-h-[min(640px,60vh)] 和成员标题 min-h-7（28px）对应，按最矮的行预留一屏。
 /** 单视口共享组头；已存索引提供分类统计，活动数据还提供正在运行的成员。 */
-export function ProcessGroupHead(props: { running: boolean; open: boolean; onToggle: (open: boolean) => void; group: Pick<ProcessGroup, "counts" | "extensionCount" | "members">; bodyId?: string }) {
+export function ProcessGroupHead(props: { running: boolean; open: boolean; onToggle: (open: boolean) => void; group: Pick<ProcessGroup, "counts" | "extensionCount" | "members" | "toolActivity">; bodyId?: string }) {
 	const topKind = topActivityKinds(props.group.counts, 1)[0];
 	// 运行中的「正在…」必须用**当前**工具类别，不能用 topKind（整组摘要）：
 	// 组内从搜索切到读取后，摘要仍是搜索 → 组头写「正在搜索代码」，右侧实时详情却是
 	// 「正在读取 main.ts」，同一行自相矛盾（2026-08 审计）。已结束的组头仍用摘要。
 	const runningTool = props.running ? lastRunningTool(props.group.members) : undefined;
-	const runningKind = runningTool ? toolActivityCategory(getToolName(runningTool)) : undefined;
+	const runningKind = (runningTool ? toolActivityCategory(getToolName(runningTool)) : undefined) ?? (props.group.toolActivity ? toolActivityCategory(props.group.toolActivity.name) : undefined);
 	const headKind = props.running ? runningKind : topKind;
 	// 纯扩展组（无工具类别）：已结束用 Puzzle 标识来源；运行中退回 Sparkles（无工具活动可报）。
 	const Icon = headKind ? CATEGORY_ICONS[headKind] : !props.running && props.group.extensionCount > 0 ? Puzzle : Sparkles;

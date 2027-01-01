@@ -17,6 +17,7 @@ export type WebToolPart = {
 	input?: unknown;
 	output?: unknown;
 	errorText?: string;
+	aborted?: boolean;
 };
 
 /** 回合内一段过程内容：合并后的思考块 / 工具调用 / 中间回复。思考块 running 取块内最后一个 reasoning part 的流式状态（AI SDK state 字段），不再用整轮流式标志。 */
@@ -253,6 +254,24 @@ export function sliceEntriesToBoundary(entries: TimelineEntry[], boundary: numbe
 	}
 	if (need !== 0) return null;
 	return entries.slice(0, cut);
+}
+
+export function webToolActivity(part: WebToolPart) {
+	const name = part.toolName || (part.type.startsWith("tool-") ? part.type.slice(5) : "tool");
+	const state = part.state ?? "input-streaming";
+	const status: "running" | "error" | "aborted" | "done" = part.aborted ? "aborted" : state === "output-error" || state === "error" || part.errorText ? "error" : state === "input-streaming" || state === "input-available" ? "running" : "done";
+	return { name, status };
+}
+export function webGroupActivity(steps: readonly TurnSegment[]) {
+	let failure: ReturnType<typeof webToolActivity> | undefined;
+	for (let i = steps.length - 1; i >= 0; i--) {
+		const step = steps[i];
+		if (step.kind !== "tool") continue;
+		const activity = webToolActivity(step.part);
+		if (activity.status === "running") return activity;
+		if (activity.status !== "done") failure ??= activity;
+	}
+	return failure;
 }
 
 /** Prose separates tool and reasoning groups; keep it in the original turn. */

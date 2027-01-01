@@ -309,6 +309,7 @@ export function chatMessagesToUiMessages(messages: ChatMessage[]): UIMessage[] {
 					type: `tool-${toolName}` as `tool-${string}`,
 					toolCallId: typeof meta?.toolCallId === "string" && meta.toolCallId ? meta.toolCallId : "hist-" + message.id,
 					state: isError ? "output-error" : running ? "input-available" : "output-available",
+					...(meta?.turnStopReason === "aborted" ? { aborted: true } : {}),
 					input,
 					// ACP content-only updates carry the tool body in fullText without rawOutput.
 					output: running ? undefined : (meta?.result ?? (typeof meta?.fullText === "string" ? meta.fullText : undefined)),

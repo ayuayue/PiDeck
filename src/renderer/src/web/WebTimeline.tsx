@@ -29,7 +29,7 @@ import { useTurnExecution } from "@/components/session/turn/useTurnExecution";
 import { activityCountsFromToolNames } from "../../../shared/toolActivityCategory";
 import { ProcessGroupHead } from "@/components/session/turn/ProcessGroupHead";
 import { TimelineProcessBody, type ProcessReadings, useProcessReadings } from "@/components/session/timeline/TimelineProcessBody";
-import { groupWebProcessSegments } from "./webTimelineGrouping";
+import { groupWebProcessSegments, webToolActivity, webGroupActivity } from "./webTimelineGrouping";
 import { TimelineMarker } from "../components/session/TimelineMarker";
 import { LogoMark } from "../components/app/LogoMark";
 import { copyTextToClipboard } from "./webClipboard";
@@ -282,11 +282,9 @@ export const WebThinkingBlock = memo(function WebThinkingBlock(props: {
 /** 工具卡片（复用桌面 tool-card 视觉：图标 + 工具名 + 状态）。 */
 export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart }) {
 	const { part } = props;
-	// 静态工具 part 不携带 toolName，名称嵌在 type 里（`tool-${name}`）；动态工具带 toolName
-	const toolName = part.toolName || (typeof part.type === "string" && part.type.startsWith("tool-") ? part.type.slice("tool-".length) : "tool");
-	const state = part.state ?? "input-streaming";
-	const running = state === "input-streaming" || state === "input-available";
-	const error = state === "output-error" || state === "error" || Boolean(part.errorText);
+	const { name: toolName, status } = webToolActivity(part);
+	const running = status === "running";
+	const error = status === "error" || status === "aborted";
 	const [expanded, setExpanded] = useState(false);
 	const inputText = prettyToolValue(part.input);
 	const outputText = prettyToolValue(part.output);
@@ -309,7 +307,7 @@ export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart 
 									{t("tool.statusRunning")}
 								</span>
 							) : error ? (
-								<span className="inline-flex items-center gap-1">{t("tool.statusError")}</span>
+								<span className="inline-flex items-center gap-1">{t(status === "aborted" ? "tool.statusAborted" : "tool.statusError")}</span>
 							) : null}
 						</span>
 						{hasBody ? expanded ? <ChevronDown size={14} className="ml-auto shrink-0 text-text-tertiary" aria-hidden="true" /> : <ChevronRight size={14} className="ml-auto shrink-0 text-text-tertiary" aria-hidden="true" /> : null}
@@ -362,12 +360,13 @@ function WebProcessGroups({ memory, readings, segments, streaming, suppressed, l
 			);
 		const active = streaming && g.id === latest;
 		const open = overrides.get(g.id) ?? (active && g.id !== suppressed);
-		const counts = activityCountsFromToolNames(g.steps.flatMap((s) => (s.kind === "tool" ? [s.part.toolName ?? s.part.type.replace(/^tool-/, "")] : [])));
+		const toolActivity = webGroupActivity(g.steps);
+		const counts = activityCountsFromToolNames(g.steps.flatMap((s) => (s.kind === "tool" ? [webToolActivity(s.part).name] : [])));
 		return (
 			<div key={g.id} data-process-group-id={g.id}>
 				<ProcessGroupHead
-					group={{ counts, extensionCount: 0, members: [] }}
-					running={active}
+					group={{ counts, extensionCount: 0, members: [], toolActivity }}
+					running={toolActivity ? toolActivity.status === "running" : active}
 					open={open}
 					onToggle={(value) => {
 						const next = new Map(overrides).set(g.id, value);
