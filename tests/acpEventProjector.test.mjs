@@ -711,3 +711,24 @@ for (const reason of ["cancelled", "error"])
 		assert.equal(late.messages[2].meta.turnStopReason, undefined);
 		assert.equal(late.messages[2].meta.result, "final");
 	});
+
+for (const advance of [false, true])
+	test("late ACP card patch leaves newer thinking open: " + advance, () => {
+		let s = appendAcpUserPrompt(initialAcpProjection(), "first", null, AGENT);
+		s = stepAt(s, { sessionUpdate: "tool_call", toolCallId: "old", title: "read", status: "in_progress" }, 100);
+		if (advance) s = appendAcpUserPrompt(settleAcpTurn(s, "cancelled", 200), "next", null, AGENT);
+		s = stepAt(s, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "work" } }, 300);
+		const current = s.messages.at(-1);
+		s = stepAt(s, { sessionUpdate: "tool_call_update", toolCallId: "old", status: "completed", rawOutput: "final" }, 400);
+		assert.equal(s.messages[1].meta.status, "completed");
+		assert.equal(s.messages[1].meta.result, "final");
+		assert.equal(s.messages.at(-1).id, current.id);
+		assert.equal(s.messages.at(-1).thinkingEndedAt, undefined);
+		assert.equal(settleAcpTurn(s, "end_turn", 800).messages.at(-1).thinkingEndedAt, 800);
+	});
+test("late ACP card patch for an unseen tool still closes thinking when it adds a card", () => {
+	let s = stepAt(initialAcpProjection(), { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "work" } }, 300);
+	s = stepAt(s, { sessionUpdate: "tool_call_update", toolCallId: "new", status: "completed", title: "read" }, 500);
+	assert.equal(s.messages[0].thinkingEndedAt, 500);
+	assert.equal(s.messages[1].role, "tool");
+});

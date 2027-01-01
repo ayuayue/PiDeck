@@ -336,12 +336,11 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 			const existing = cardIndex !== undefined ? state.messages[cardIndex] : undefined;
 			const { card, hiddenDiffs } = patchToolCard(existing?.role === "tool" ? existing : undefined, toolUpdate, agentId);
 			next.messages = [...state.messages];
-			// 思考后的第一张工具卡 = 这段思考的真实终点：工具卡落地后该 assistant 不再是末条，
-			// thought chunk 也不会再并回它（工具调用之间没有思考时，只能靠这里封口）。
-			const thinkingIndex = state.activeAssistantIndex ?? trailingAssistantIndex(state.messages);
+			const index = existing?.role === "tool" && cardIndex !== undefined ? cardIndex : next.messages.length;
+			// 只有追加工具卡才会打断末尾的思考。旧卡原位更新可能来自已中止的上一轮。
+			const thinkingIndex = index === next.messages.length ? (state.activeAssistantIndex ?? trailingAssistantIndex(state.messages)) : undefined;
 			const thinkingOwner = thinkingIndex !== undefined ? next.messages[thinkingIndex] : undefined;
 			if (thinkingIndex !== undefined && thinkingOwner?.role === "assistant") next.messages[thinkingIndex] = closeThinking(thinkingOwner, now);
-			const index = existing?.role === "tool" && cardIndex !== undefined ? cardIndex : next.messages.length;
 			next.messages[index] = card;
 			// 多文件补丁的其余文件：隐藏工具消息（时间线不渲染，文件聚合照常读取）。
 			if (hiddenDiffs.length > 0) {
