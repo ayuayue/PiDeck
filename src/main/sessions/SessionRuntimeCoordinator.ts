@@ -569,6 +569,7 @@ export class SessionRuntimeCoordinator {
 		const canonicalSessionId = this.canonicalSessionId(resolveSupersededSessionId(sessionId, (id) => this.catalog.get(id)) ?? sessionId);
 		try {
 			const tab = await this.ensureRuntime(canonicalSessionId);
+			if (this.isolatedAgents.has(tab.id)) throw new Error("Automation session is busy");
 			RuntimeActivation.checkReady(tab);
 			const resolvedSessionId = this.canonicalSessionId(canonicalSessionId);
 			if (resolvedSessionId !== canonicalSessionId) {
@@ -1456,6 +1457,8 @@ export class SessionRuntimeCoordinator {
 		const updating = this.contextUpdates.wait(canonicalSessionId);
 		if (updating) return updating.then(() => this.ensureRuntime(canonicalSessionId, isolated));
 		const existing = this.activationBySession.get(canonicalSessionId);
+		const bound = this.agentIdBySession.get(canonicalSessionId);
+		if (!isolated && bound && this.isolatedAgents.has(bound)) return Promise.reject(new Error("Automation session is busy"));
 		if (isolated && (existing || this.hasDispatchLease(canonicalSessionId) || this.hasBoundRuntime(canonicalSessionId))) return Promise.reject(new Error("Automation session is busy"));
 		if (existing) return existing;
 		const activation = this.activate(canonicalSessionId, isolated).finally(() => {

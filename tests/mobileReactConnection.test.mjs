@@ -74,6 +74,7 @@ async function renderer() {
 	const effects = [];
 	const cleanups = [];
 	const hooks = {
+		useCallback: (callback) => callback,
 		useRef: (current) => ({ current }),
 		useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}],
 		useEffect: (callback) => effects.push(callback),
@@ -511,7 +512,17 @@ test("desktop state and session SSE reconnect, replay and WebChat history catch-
 	const states = [];
 	const history = [];
 	web.useWebStateEvents((state) => states.push(state));
-	web.useExternalSessionStream({ sessionId: "session", enabled: true, runtimeBusy: true, onSettled: async (id) => history.push(web.chatMessagesToUiMessages((await web.api.fetchMessagePage(id)).messages)) });
+	web.useExternalSessionStream({
+		sessionId: "session",
+		enabled: true,
+		runtimeBusy: true,
+		messages: [],
+		onSettled: async (id) => {
+			const rows = web.chatMessagesToUiMessages((await web.api.fetchMessagePage(id)).messages);
+			history.push(rows);
+			return rows;
+		},
+	});
 	web.mount();
 	const path = "/api/sessions/session/stream";
 	await until(() => history.length === 1 && states.length === 1);

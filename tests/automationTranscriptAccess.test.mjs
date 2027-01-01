@@ -333,3 +333,20 @@ for (const bulk of [false, true]) {
 		assert.equal(f.store.getRun(active.id).readAt, undefined);
 	});
 }
+
+test("unavailable automation storage never authorizes a transcript or publishes an empty store", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "automation-unavailable-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const store = new AutomationStore(join(dir, "automation.json"));
+	assert.deepEqual(Array.from(store.transcriptRuns()), []);
+	assert.throws(() => store.getSnapshot(), /unavailable/i);
+	const { AutomationTranscriptReader } = loadTsCommonJs("src/main/automation/automationTranscript.ts");
+	const reader = new AutomationTranscriptReader(
+		dir,
+		(id) => ({ id, projectId: "p", automationRun: { taskId: "t", projectId: "p" } }),
+		() => store.transcriptRuns(),
+	);
+	const result = await reader.readAutomationRunPage("s", "run", undefined, 10, { getRuntimeMessages: () => assert.fail("no live fallback without an owner") });
+	assert.equal(result.unavailable, "automation-unavailable");
+	assert.equal((await reader.readAutomationTurns("s")).length, 0);
+});

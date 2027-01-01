@@ -2,11 +2,18 @@ import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import type { TimelineNodeReply, TimelineNodeRequest } from "../../shared/timelineNodeReads";
 import type { TimelineProcessIndex } from "../sessions/timelineProcessIndex";
-import type { SessionMessagePage } from "../../shared/types";
+import type { ChatMessage, SessionMessagePage } from "../../shared/types";
 import { isAutomationMessageId } from "../../shared/automationSessionEntries";
 import { isRecord, parseSessionId } from "./sessionIpcInputGuards";
 import type { SessionMessageReadIpcDeps } from "./sessionMessageReadIpc";
 
+// Share exports retain fullText. Runtime and remote projections normally
+// put the body in result, leaving only a status label in message.text.
+function projectedToolBody(message: ChatMessage) {
+	const meta = message.meta;
+	for (const value of [meta?.fullText, meta?.result, meta?.detailText]) if (typeof value === "string") return value;
+	return message.text;
+}
 function isTimelineKey(input: unknown): input is string {
 	return typeof input === "string" && input.length > 0 && input.length <= 512;
 }
@@ -65,16 +72,14 @@ export function registerSessionTimelineNodeIpc(
 				if (head.status !== "ok") return { kind, value: head };
 				const message = head.value.message;
 				if (!message) return { kind, value: { status: "not-found" } };
-				const fullText = message.meta?.fullText;
-				return { kind, value: { status: "ok", value: { text: typeof fullText === "string" ? fullText : message.text } } };
+				return { kind, value: { status: "ok", value: { text: projectedToolBody(message) } } };
 			}
 			const role = request.kind === "tool-result" ? "tool" : "assistant";
 			const page = await readBodyPage(sessionId, request.entryId, role);
 			if (!sameTimelineSource(entry, sessionCatalog.get(sessionId))) return { kind: request.kind, value: { status: "stale" } };
 			const message = page.messages.find((item) => item.role === role && item.meta?.entryId === request.entryId);
 			if (!message) return { kind: request.kind, value: { status: "not-found" } };
-			const fullText = message.meta?.fullText;
-			const text = request.kind === "assistant-body" ? (request.part === "thinking" ? (message.thinking ?? "") : message.text) : typeof fullText === "string" ? fullText : message.text;
+			const text = request.kind === "assistant-body" ? (request.part === "thinking" ? (message.thinking ?? "") : message.text) : projectedToolBody(message);
 			return { kind: request.kind, value: { status: "ok", value: { text } } };
 		}
 		const reader = agentManager.timelineNodes;

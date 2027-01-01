@@ -91,3 +91,50 @@ test("DSH process address limit reaches the reader and the same request can reco
 	limited = false;
 	assert.equal((await session.read(request)).value.length, 0);
 });
+
+test("SSH tool reads prefer the stored body to the status row", async () => {
+	for (const [meta, expected] of [
+		[{ result: "actual", detailText: "detail" }, "actual"],
+		[{ fullText: "", result: "ignored" }, ""],
+		[{ detailText: "explanation" }, "explanation"],
+		[{}, "✓ read"],
+	]) {
+		const tool = { id: "tool", role: "tool", text: "✓ read", meta: { entryId: "tool", toolName: "read", ...meta } };
+		const index = { toolHead: () => ({ status: "ok", value: { message: tool } }) };
+		const session = harness(
+			{ id: "session", locator: { kind: "ssh", hostId: "test", remotePath: "/session" } },
+			async () => ({ messages: [tool] }),
+			async () => index,
+		);
+		for (const request of [
+			{ kind: "tool-result", entryId: "tool" },
+			{ kind: "tool-body", entryId: "tool", groupId: "group", revision: "v" },
+		]) {
+			const reply = await session.read(request);
+			assert.equal(reply.value.value.text, expected);
+		}
+	}
+});
+
+test("a scheduled tool body on a mixed session never falls through to the Pi file", async () => {
+	const { automationMessageId } = loadTsCommonJs("src/shared/automationSessionEntries.ts");
+	const id = automationMessageId("task-run", 1);
+	const tool = { id, role: "tool", meta: { entryId: id, result: "transcript output" }, text: "✓ read" };
+	const s = harness(
+		{ id: "session", filePath: "older.jsonl", automationRun: { id: "task-run" } },
+		async (_, address, role) => {
+			assert.equal(address, id);
+			assert.equal(role, "tool");
+			return { messages: [tool] };
+		},
+		async (_, scheduled) => {
+			assert.equal(scheduled, true);
+			return { toolHead: () => ({ status: "ok", value: { message: tool } }) };
+		},
+	);
+	for (const request of [
+		{ kind: "tool-result", entryId: id },
+		{ kind: "tool-body", entryId: id, groupId: id, revision: "rev" },
+	])
+		assert.equal((await s.read(request)).value.value.text, "transcript output");
+});

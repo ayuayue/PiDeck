@@ -98,8 +98,9 @@ export class AutomationStore {
 
 	// History lookup needs ownership fields, not a deep copy of every event log.
 	transcriptRuns(): readonly AutomationRun[] {
-		this.assertLoaded();
-		return this.state.runs;
+		// No ownership proof while loading or after a failed read. An empty
+		// allowlist denies all transcripts; undefined would permit a disk scan.
+		return this.loaded ? this.state.runs : [];
 	}
 	listRuns(): AutomationRun[] {
 		return cloneSerializable(this.state.runs);

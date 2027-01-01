@@ -85,6 +85,9 @@ export class AutomationRunCoordinator {
 	 * 并发入口（completeRun vs abortRun/timeout）可能同时进入，用互斥集防止双重终态 + 双重通知。
 	 */
 	private readonly finalizing = new Set<string>();
+	// A failed capture remains inspectable until this same task runs again.
+	// Ownership is pinned to the exact runtime generation, never just a session.
+	private readonly retained = new Map<string, { runId: string; projectId: string; target: SessionRuntimeTarget; saved: boolean }>();
 	private draining = false;
 	/**
 	 * 已 dispose（应用退出路径）。置位后不再启动新 run、不再建会话、不再派发提示词、不再落库：
@@ -263,6 +266,7 @@ export class AutomationRunCoordinator {
 			if (tracker.timeoutHandle) clearTimeout(tracker.timeoutHandle);
 		}
 		this.activeTrackers.clear();
+		this.retained.clear();
 	}
 
 	/**
@@ -309,6 +313,36 @@ export class AutomationRunCoordinator {
 		}
 	}
 
+	/** Retry the prior capture before createDraft replaces the catalog owner. */
+	private async releasePrevious(task: AutomationTask) {
+		const prior = this.retained.get(task.id);
+		if (!prior || prior.projectId !== task.projectId) return;
+		const { target, runId } = prior;
+		const current = this.sessionRuntimeCoordinator.getTarget(target.sessionId);
+		if (!current || bindingKey(current) !== bindingKey(target)) {
+			this.retained.delete(task.id);
+			return;
+		}
+		const run = this.store.getRun(runId);
+		if (run && !isAutomationRunTerminal(run.status)) throw new Error("Automation session is busy");
+		if (!prior.saved && run && run.sessionId === target.sessionId && run.projectId === task.projectId && run.taskId === task.id) {
+			const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
+			if (snapshot && bindingKey(snapshot.target) !== bindingKey(target)) throw new Error("Automation runtime changed");
+			if (snapshot?.value.length) {
+				await this.catalog.saveAutomationTurn(target.sessionId, runId, snapshot.value);
+				prior.saved = true;
+			}
+		}
+		if (!this.disposed) await this.releaseOwned(task.id, target);
+	}
+	private async releaseOwned(taskId: string, target: SessionRuntimeTarget) {
+		const current = this.sessionRuntimeCoordinator.getTarget(target.sessionId);
+		if (current && bindingKey(current) === bindingKey(target)) {
+			const result = await this.sessionRuntimeCoordinator.stopRuntime(target);
+			if (result && !result.ok) throw new Error("Automation runtime could not be released");
+		}
+		if (this.retained.get(taskId)?.target === target) this.retained.delete(taskId);
+	}
 	/** 从登记启动状态到发出提示词，共用同一个跟踪器与异常出口。 */
 	private async startRun(run: AutomationRun, tracker: ActiveRunTracker, now: number): Promise<void> {
 		const runId = run.id;
@@ -317,7 +351,13 @@ export class AutomationRunCoordinator {
 		if (this.disposed || tracker.completed || tracker.settling) return;
 
 		// updateRun 落盘期间任务可能改绑项目、被禁用或被删除，创建会话前同步重查一次。
-		const check = this.checkRunnableTask(run);
+		let check = this.checkRunnableTask(run);
+		if (check.ok && this.retained.has(run.taskId)) {
+			await this.releasePrevious(check.task);
+			if (this.disposed || tracker.completed || tracker.settling) return;
+			check = this.checkRunnableTask(run);
+		}
+
 		if (!check.ok) {
 			await this.finalizeRun(runId, check.status, check.error, {
 				at: Date.now(),
@@ -581,10 +621,11 @@ export class AutomationRunCoordinator {
 					if (status === "succeeded") status = "failed";
 					error = [error, "Automation transcript save failed: " + (cause instanceof Error ? cause.message : String(cause))].filter(Boolean).join("\n");
 				}
+				if (this.disposed) return;
+				this.retained.set(tracker.taskId, { runId, projectId: tracker.projectId, target, saved });
 				if (saved) {
 					try {
-						const current = this.sessionRuntimeCoordinator.getTarget(target.sessionId);
-						if (current && bindingKey(current) === bindingKey(target)) await this.sessionRuntimeCoordinator.stopRuntime(target);
+						await this.releaseOwned(tracker.taskId, target);
 					} catch (cause) {
 						void this.logger?.warn("automation", "Failed to release automation runtime", { runId, error: String(cause) });
 					}

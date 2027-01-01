@@ -3475,3 +3475,13 @@ for (const backend of ["pi", "dsh"]) {
 		});
 	}
 }
+
+test("a background activation cannot attach to an automation execution", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const h = createHarness({ entry: { backend: "pi", status: "active", automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } } });
+	const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+	assert.equal((await c.send(prompt())).accepted, true);
+	assert.equal((await c.activateRuntime("session-1")).ok, false);
+	assert.equal(h.calls.create, 1);
+	assert.equal(c.hasBoundRuntime("session-1"), true);
+});

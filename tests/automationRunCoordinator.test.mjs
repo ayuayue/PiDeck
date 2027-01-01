@@ -1321,3 +1321,44 @@ for (const first of ["idle", "error", "budget", "cancel", "stale"]) {
 		}
 	});
 }
+
+for (const failure of ["missing", "save", "rebound", "swap-during-retry"])
+	test("next execution recovers only its previous diagnostic runtime: " + failure, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "recover-run-"));
+		const store = new AutomationStore(join(dir, "automation.json"));
+		await store.load();
+		const { deps, coordinator, task, run, sessionId } = await createStartedCoordinator(store);
+		t.after(async () => {
+			coordinator.dispose();
+			await store.flush();
+			await removeFixtureDir(dir);
+		});
+		const current = deps.sessionRuntimeCoordinator.getTarget(sessionId);
+		let saves = 0;
+		const stop = deps.sessionRuntimeCoordinator.stopRuntime;
+		let binding = current;
+		deps.sessionRuntimeCoordinator.getTarget = () => binding;
+		deps.sessionRuntimeCoordinator.stopRuntime = async (target) => {
+			await stop(target);
+			binding = undefined;
+			return { ok: true };
+		};
+		deps.catalog.saveAutomationTurn = async (sid, id) => {
+			assert.equal(id, run.id);
+			if (++saves === 1) throw Error("disk full");
+			if (failure === "swap-during-retry") binding = { ...current, runtimeGeneration: 2 };
+		};
+		if (failure === "missing") deps.sessionRuntimeCoordinator.getRuntimeMessages = () => undefined;
+		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "running"));
+		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "idle"));
+		await waitForRun(store, run.id, "failed");
+		assert.equal(deps.stoppedTargets.length, 0);
+		if (failure === "rebound") binding = { ...current, runtimeGeneration: 2 };
+		const send = deps.sessionRuntimeCoordinator.send;
+		deps.sessionRuntimeCoordinator.send = async (payload) => (binding ? { accepted: false, delivery: "rejected", error: "busy" } : send(payload));
+		const next = await coordinator.runNow(task.id);
+		assert.ok(await waitFor(() => ["failed", "running"].includes(store.getRun(next.id)?.status)));
+		assert.equal(store.getRun(next.id).status, failure === "rebound" || failure === "swap-during-retry" ? "failed" : "running");
+		assert.equal(saves, failure === "save" || failure === "swap-during-retry" ? 2 : failure === "missing" ? 0 : 1);
+		assert.equal(deps.stoppedTargets.length, failure === "rebound" || failure === "swap-during-retry" ? 0 : 1);
+	});
