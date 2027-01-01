@@ -246,3 +246,111 @@ test("address limits keep paging guidance without a retry button; read failures 
 	}
 	assert.equal(retries, 3);
 });
+
+test("stored group children can be requested before the reply without projecting siblings", () => {
+	const { createStoredToolRows, emptyStoredToolRows } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredToolRows.ts");
+	const branch = (id) => ({ group: { groupId: id, revision: "v1", order: 0, childCount: 1 }, slots: new Map() });
+	const peer = branch("peer");
+	Object.defineProperty(peer, "slots", { get: () => assert.fail("eager sibling projection") });
+	const view = createStoredToolRows({ ...emptyStoredToolRows(), groups: new Map([["r", [branch("g"), peer]]]) }, new Map([["root", "r"]]));
+	const first = view.children("process-group:g");
+	const [head] = view.children("root");
+	assert.equal(view.children(head.id).length, 1);
+	assert.equal(first, view.children(head.id));
+	assert.equal(view.request(first[0].id).groupId, "g");
+	assert.equal(view.parentOf(head.id), "root");
+	assert.equal(view.parentOf(first[0].id), head.id);
+});
+for (const issue of ["identity", "range"])
+	test(issue + " conflict invalidates only its page until explicit refresh", () => {
+		const { createStoredToolRows, emptyStoredToolRows, applyStoredToolRead, retryStoredToolRead } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredToolRows.ts");
+		const replies = new Map([["parent", "r"]]);
+		const heads = ["g", "peer"].map((groupId, order) => ({ groupId, replyId: "r", revision: "v1", order, childCount: 2 }));
+		const reply = (state, request, value) => applyStoredToolRead(state, { kind: "reply", request, value: { kind: request.kind, value } });
+		const groups = { kind: "groups", replyId: "r" };
+		const view = (state) => {
+			const rows = createStoredToolRows(state, replies);
+			rows.children("parent");
+			return rows;
+		};
+		const slot = (rows, g) => rows.children("process-group:" + g).at(-1).id;
+		const initial = reply(emptyStoredToolRows(), groups, heads);
+		const load = (state, g, ids, total = 2) => {
+			const rows = view(state);
+			return reply(state, rows.request(slot(rows, g)), { status: "ok", value: { groupId: g, revision: "v1", total, start: 0, slots: ids.map((entryId, order) => ({ entryId, order })) } });
+		};
+		const state = load(initial, "peer", ["p1", "p2"]);
+		const original = view(state),
+			id = slot(original, "g"),
+			key = original.resourceKey(id);
+		const conflict = () => load(state, "g", ["dup", "dup"], issue === "range" ? 1 : 2);
+		const failed = conflict();
+		const broken = view(failed);
+		const recovery = slot(broken, "g");
+		assert.equal(failed.groups.get("r")[0].slots, state.groups.get("r")[0].slots);
+		assert.equal(broken.resourceKey(recovery), key);
+		assert.equal(broken.content(recovery).failed, true);
+		assert.equal(broken.request(recovery), undefined);
+		const retry = retryStoredToolRead(failed, key);
+		const next = view(retry);
+		assert.deepEqual({ ...next.request(slot(next, "g")) }, groups);
+		const refreshed = reply(retry, groups, heads);
+		assert.equal(refreshed.groups.get("r")[1], state.groups.get("r")[1]);
+		const recovered = load(refreshed, "g", ["one", "two"]);
+		assert.equal(view(recovered).children("process-group:g").length, 2);
+		assert.equal(recovered.groups.get("r")[1], state.groups.get("r")[1]);
+		const sentinel = new Error("unexpected decoder failure");
+		assert.throws(
+			() =>
+				reply(state, original.request(id), {
+					status: "ok",
+					value: {
+						groupId: "g",
+						revision: "v1",
+						total: 2,
+						start: 0,
+						get slots() {
+							throw sentinel;
+						},
+					},
+				}),
+			(err) => err === sentinel,
+		);
+	});
+
+test("overlapping pages retain valid rows and a mounted recovery action across refresh", () => {
+	const { createStoredToolRows, emptyStoredToolRows, applyStoredToolRead, retryStoredToolRead, retainStoredToolPayloads } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredToolRows.ts");
+	const replies = new Map([["parent", "r"]]);
+	const heads = ["g", "peer"].map((groupId, order) => ({ groupId, replyId: "r", revision: "v1", order, childCount: 2 }));
+	const reply = (state, request, value) => applyStoredToolRead(state, { kind: "reply", request, value: { kind: request.kind, value } });
+	const groups = { kind: "groups", replyId: "r" };
+	const view = (state) => createStoredToolRows(state, replies);
+	const group = "process-group:g";
+	const initial = reply(emptyStoredToolRows(), groups, heads);
+	const rows = view(initial);
+	const gap = rows.children(group)[0].id;
+	const request = rows.request(gap),
+		key = rows.resourceKey(gap);
+	const page = (state, ids) => reply(state, request, { status: "ok", value: { groupId: "g", revision: "v1", total: 2, start: 0, slots: ids.map((entryId, order) => ({ entryId, order })) } });
+	const full = page(initial, ["one", "two"]);
+	const conflict = page(full, ["other"]);
+	const retained = retainStoredToolPayloads(conflict, new Set(), new Set(["r"]));
+	const marked = view(retained),
+		children = marked.children(group);
+	assert.deepEqual(
+		Array.from(children.slice(1), (r) => r.id),
+		["tool:one", "tool:two"],
+	);
+	assert.equal(marked.resourceKey(children[0].id), key);
+	assert.equal(marked.content(children[0].id).failed, true);
+	assert.equal(marked.request(children[0].id), undefined);
+	assert.equal(page(retained, ["other"]), retained);
+	const retry = retryStoredToolRead(retained, key);
+	assert.equal(page(retry, ["other"]), retry);
+	const refreshing = view(retry);
+	assert.deepEqual({ ...refreshing.request(refreshing.children(group)[0].id) }, groups);
+	const ready = reply(retry, groups, heads);
+	assert.equal(ready.groups.get("r")[1], full.groups.get("r")[1]);
+	assert.equal(page(ready, ["one", "two"]).groups.get("r")[0].slots.size, 2);
+	assert.equal(retainStoredToolPayloads(conflict, new Set(), new Set()).failures.size, 0);
+});

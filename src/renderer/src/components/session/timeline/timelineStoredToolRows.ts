@@ -1,10 +1,10 @@
 import type { TimelineProcessGroupHead, TimelineNodeRequest, TimelineToolHead, TimelineToolReadRef } from "../../../../../shared/timelineNodeReads";
 import { timelineNodeDemandKey, type TimelineNodeDemandResult } from "./timelineNodeDemand";
-import { createTimelineToolBranch, mergeTimelineToolPage, projectTimelineToolBranch, timelineProcessGroupRowId, type TimelineToolCompanion, type TimelineToolBranch } from "./timelineToolBranch";
+import { TimelineToolPageConflict, createTimelineToolBranch, mergeTimelineToolPage, projectTimelineToolBranch, timelineProcessGroupRowId, type TimelineToolCompanion, type TimelineToolBranch } from "./timelineToolBranch";
 import type { TimelineNodeLocator } from "./timelineTreeNavigation";
 import type { RowId, TimelineRowSlot, TimelineTreeSlots } from "./timelineVisibleRows";
 
-type StoredBranch = TimelineToolBranch & { refresh?: boolean };
+type StoredBranch = TimelineToolBranch & { refresh?: boolean; conflict?: Extract<TimelineNodeRequest, { kind: "children" }> };
 
 export interface StoredToolRowsState {
 	readonly groups: ReadonlyMap<string, readonly StoredBranch[]>;
@@ -24,7 +24,18 @@ export function retainStoredToolPayloads(state: StoredToolRowsState, mounted: Re
 	}
 	const groups = loadedReplies ? retain(state.groups, loadedReplies) : state.groups;
 	const headers = retain(state.headers, mounted);
-	const failures = retain(state.failures, mounted);
+	// A page conflict belongs to the loaded branch even while it is offscreen.
+	const keep = new Set(mounted);
+	for (const [key, request] of state.failures) {
+		if (request && request !== "limit" && request.kind === "children") {
+			for (const branches of groups.values())
+				if (branches.some((branch) => branch.conflict === request)) {
+					keep.add(key);
+					break;
+				}
+		}
+	}
+	const failures = retain(state.failures, keep);
 	return groups === state.groups && headers === state.headers && failures === state.failures ? state : { groups, headers, failures };
 }
 function replaceValue<K, V>(values: ReadonlyMap<K, V>, key: K, value: V): ReadonlyMap<K, V> {
@@ -42,7 +53,7 @@ export function retryStoredToolRead(state: StoredToolRowsState, key: string): St
 			if (index < 0) continue;
 			// Keep siblings mounted while fetching the current revision of this group.
 			const next = branches.slice();
-			next[index] = { ...createTimelineToolBranch(branches[index].group), refresh: true };
+			next[index] = { group: branches[index].group, slots: branches[index].slots, refresh: true };
 			return { ...state, failures, groups: replaceValue(state.groups, replyId, next) };
 		}
 	}
@@ -76,7 +87,18 @@ export function applyStoredToolRead(state: StoredToolRowsState, result: Timeline
 	for (const [replyId, branches] of state.groups) {
 		const index = branches.findIndex(({ group }) => group.groupId === request.groupId && group.revision === request.revision);
 		if (index < 0) continue;
-		const next = mergeTimelineToolPage(branches[index], page);
+		if (branches[index].refresh || branches[index].conflict || state.failures.has(key)) return state;
+		let next: TimelineToolBranch;
+		try {
+			next = mergeTimelineToolPage(branches[index], page);
+		} catch (error) {
+			if (error instanceof TimelineToolPageConflict) {
+				const marked = branches.slice();
+				marked[index] = { ...branches[index], conflict: request };
+				return { ...fail(true), groups: replaceValue(state.groups, replyId, marked) };
+			}
+			throw error;
+		}
 		if (next === branches[index]) return state;
 		const merged = branches.slice();
 		merged[index] = next;
@@ -141,12 +163,13 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 		}
 		return slot;
 	};
-	const groupChildren = (branch: TimelineToolBranch) => {
+	const groupChildren = (branch: StoredBranch) => {
 		const { groupId, revision } = branch.group;
 		const { rows, gaps, toolIds } = projectTimelineToolBranch(branch, companions?.get(timelineProcessGroupRowId(branch.group.groupId)));
 		for (const slot of rows) {
 			const gap = gaps.get(slot.id);
 			if (gap !== undefined) {
+				if (branch.conflict || branch.refresh) continue;
 				// Decorations split paint gaps, not the source cursor. Adjacent
 				// visible holes in the same metadata page share one request.
 				const pageSize = 48;
@@ -162,27 +185,38 @@ export function createStoredToolStructure(groups: StoredToolRowsState["groups"],
 			const key = timelineNodeDemandKey(request);
 			bind(slot, (state) => ({ kind: "header", entryId, readRef: request, header: state.headers.get(key), failed: state.failures.has(key), limit: state.failures.get(key) === "limit" }), request);
 		}
-		return rows;
+		if (!branch.refresh && !branch.conflict) return rows;
+		// The original gap may have disappeared when an overlapping page won.
+		// Keep valid rows, omit gaps, and expose exactly one recovery action.
+		return rows.filter((row) => !gaps.has(row.id)).map((row, i) => ({ ...row, order: i + 1 }));
 	};
 	for (const [parentId, replyId] of replies) {
-		nodes.set(parentId, () => {
-			const branches = groups.get(replyId);
-			if (branches === undefined) {
+		const branches = groups.get(replyId);
+		if (!branches) {
+			nodes.set(parentId, () => {
 				const request: TimelineNodeRequest = { kind: "groups", replyId };
 				const key = timelineNodeDemandKey(request);
 				return [bind({ id: parentId + "/groups-loading", parentId, order: 0, kind: "continuation" }, (state) => ({ kind: "groups-loading", failed: state.failures.has(key), limit: state.failures.get(key) === "limit" }), request)];
-			}
-			return branches.map((branch) => {
-				const { group } = branch;
-				const id = timelineProcessGroupRowId(group.groupId);
-				if (branch.refresh) {
-					const request: TimelineNodeRequest = { kind: "groups", replyId };
-					const key = timelineNodeDemandKey(request);
-					nodes.set(id, () => [bind({ id: id + "/refresh", parentId: id, order: 0, kind: "continuation" }, (state) => ({ kind: "groups-loading", failed: state.failures.has(key), limit: state.failures.get(key) === "limit" }), request)]);
-				} else if (group.childCount > 0) nodes.set(id, () => groupChildren(branch));
-				return bind({ id, parentId, order: group.order, kind: "header", expandable: group.childCount > 0 }, () => ({ kind: "group", group }));
 			});
-		});
+			continue;
+		}
+		// Index loaded group addresses independently of traversal order. Only a
+		// children lookup projects slots or creates the corresponding demand.
+		for (const branch of branches) {
+			const { group } = branch;
+			const id = timelineProcessGroupRowId(group.groupId);
+			parents.set(id, parentId);
+			material.set(id, () => ({ kind: "group", group }));
+			if (branch.conflict || branch.refresh) {
+				nodes.set(id, () => {
+					const request: TimelineNodeRequest = branch.conflict ?? { kind: "groups", replyId };
+					const key = timelineNodeDemandKey(request);
+					const recovery = bind({ id: id + "/refresh", parentId: id, order: 0, kind: "continuation" }, (state) => ({ kind: "groups-loading", failed: !!branch.conflict || state.failures.has(key), limit: state.failures.get(key) === "limit" }), request);
+					return [recovery, ...groupChildren(branch)];
+				});
+			} else if (group.childCount > 0) nodes.set(id, () => groupChildren(branch));
+		}
+		nodes.set(parentId, () => branches.map(({ group }) => ({ id: timelineProcessGroupRowId(group.groupId), parentId, order: group.order, kind: "header" as const, expandable: group.childCount > 0 })));
 	}
 	const structure: TimelineTreeSlots & TimelineNodeLocator = {
 		children(id) {

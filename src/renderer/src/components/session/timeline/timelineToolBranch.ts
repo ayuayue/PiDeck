@@ -30,11 +30,13 @@ export function timelineProcessGroupRowId(groupId: string): RowId {
 	return "process-group:" + groupId;
 }
 
+export class TimelineToolPageConflict extends Error {}
+
 /** The generation belongs to requests; the row identity belongs to the
  * source entry. Late pages do not change the new group's mounted rows. */
 export function mergeTimelineToolPage(branch: TimelineToolBranch, page: TimelineProcessChildPage): TimelineToolBranch {
 	if (page.groupId !== branch.group.groupId || page.revision !== branch.group.revision) return branch;
-	if (page.total !== branch.group.childCount || !Number.isSafeInteger(page.start) || page.start < 0 || page.slots.length === 0 || page.start > page.total - page.slots.length) throw new Error("TIMELINE_TOOL_PAGE_RANGE_CONFLICT");
+	if (page.total !== branch.group.childCount || !Number.isSafeInteger(page.start) || page.start < 0 || page.slots.length === 0 || page.start > page.total - page.slots.length) throw new TimelineToolPageConflict("TIMELINE_TOOL_PAGE_RANGE_CONFLICT");
 	const slots = new Map(branch.slots);
 	const indexes = new Map(Array.from(slots, ([position, slot]) => [slot.entryId, position]));
 	let changed = false;
@@ -44,7 +46,7 @@ export function mergeTimelineToolPage(branch: TimelineToolBranch, page: Timeline
 		const existing = slots.get(position);
 		const occupied = indexes.get(slot.entryId);
 		if ((occupied !== undefined && occupied !== position) || (existing && (existing.entryId !== slot.entryId || existing.order !== slot.order))) {
-			throw new Error("TIMELINE_TOOL_PAGE_IDENTITY_CONFLICT");
+			throw new TimelineToolPageConflict("TIMELINE_TOOL_PAGE_IDENTITY_CONFLICT");
 		}
 		if (!existing) {
 			slots.set(position, slot);
