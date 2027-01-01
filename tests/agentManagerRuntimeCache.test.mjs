@@ -1463,3 +1463,86 @@ for (const split of [0, 1, 2, 3, 4, 5]) {
 		}
 	});
 }
+
+for (const evicted of [false, true])
+	for (const rejected of [0, 1])
+		for (const acceptFirst of [false, true]) {
+			test("partial reload followed by a late rejection keeps one delivery: " + rejected + "/" + acceptFirst + "/evicted=" + evicted, async () => {
+				const { manager, directory, sessionPath } = await createHarness();
+				const id = "agent-1",
+					text = "same pending";
+				const gates = [Promise.withResolvers(), Promise.withResolvers()];
+				try {
+					const runtime = manager.agents.get(id);
+					runtime.process.isRunning = () => true;
+					await manager.loadMessages(id, true);
+					let calls = 0,
+						visible = [];
+					manager.onOutput((channel, payload) => {
+						if (channel === "agents:message" && payload.messages) visible = [...visible.slice(0, payload.upsertFrom ?? 0), ...structuredClone(payload.messages)];
+					});
+					runtime.process.client.request = async (req) => (req.type === "prompt" && calls < 2 ? gates[calls++].promise : { success: true, data: { disposition: "queued" } });
+					const send = (i) => manager.sendPrompt({ agentId: id, requestId: "req" + i, message: text, streamingBehavior: "steer" });
+					const pending = [send(0), send(1)];
+					for (let i = 0; i < 400 && calls < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+					assert.equal(calls, 2);
+					const matching = (rows) => Array.from(rows).filter((r) => r.role === "user" && r.text === text);
+					const current = () => matching(manager.messages.get(id));
+					const names = () => current().map((row) => [row.id, row.meta?.entryId]);
+					const entry = JSON.parse(entryLine("delivery", "e12", "user", text));
+					entry.message.timestamp = Date.now();
+					manager.handlePiEvent(id, { type: "message_start", message: entry.message });
+					await writeFile(sessionPath, JSON.stringify(entry) + "\n", { flag: "a" });
+					manager.handlePiEvent(id, { type: "message_end", message: entry.message });
+					await manager.loadMessages(id, true);
+					if (acceptFirst) await manager.loadMessages(id, false);
+					const partial = names();
+					assert.equal(partial.length, 2);
+					assert.equal(partial[0][1], "delivery");
+					assert.equal(partial[1][1], undefined);
+					if (evicted) {
+						let parent = "delivery";
+						const entries = [];
+						for (let i = 0; i < 64; i++) {
+							const key = "extra" + i;
+							entries.push(entryLine(key, parent, i % 2 ? "assistant" : "user", key));
+							parent = key;
+						}
+						await writeFile(sessionPath, entries.join("\n") + "\n", { flag: "a" });
+						await manager.loadMessages(id, false);
+						assert.deepEqual(names(), [["req1", undefined]]);
+					}
+					for (const i of acceptFirst ? [1 - rejected, rejected] : [rejected, 1 - rejected]) {
+						gates[i].resolve(i === rejected ? { success: false, error: "fixture rejection" } : { success: true, data: { disposition: "queued" } });
+						assert.equal((await pending[i]).accepted, i !== rejected);
+					}
+					if (manager.messageEmit.dirtyFromByAgent.has(id)) manager.messageEmit.flush(id);
+					const after = names();
+					const emitted = matching(visible).map((row) => [row.id, row.meta?.entryId]);
+					await manager.loadMessages(id, true);
+					const again = names();
+
+					for (const list of [after, emitted, again]) assert.deepEqual(list, evicted ? [] : [partial[0]]);
+					if (evicted) return;
+					assert.ok((await send(rejected)).accepted);
+					await manager.loadMessages(id, true);
+					assert.deepEqual(names(), [
+						[partial[0][0], "delivery"],
+						["req" + rejected, undefined],
+					]);
+					const retry = JSON.parse(entryLine("retry", "delivery", "user", text));
+					retry.message.timestamp = entry.message.timestamp + 1;
+					manager.handlePiEvent(id, { type: "message_start", message: retry.message });
+					await writeFile(sessionPath, JSON.stringify(retry) + "\n", { flag: "a" });
+					manager.handlePiEvent(id, { type: "message_end", message: retry.message });
+					await manager.loadMessages(id, false);
+					assert.deepEqual(names(), [
+						[partial[0][0], "delivery"],
+						["req" + rejected, "retry"],
+					]);
+				} finally {
+					for (const gate of gates) gate.resolve({ success: false, error: "cleanup" });
+					await rm(directory, { recursive: true, force: true });
+				}
+			});
+		}

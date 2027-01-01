@@ -18,6 +18,18 @@ export function rememberPromptStart(row: ChatMessage, timestamp: number) {
 }
 
 const dequeueOrder = new WeakMap<ChatMessage, number>();
+// Remember which anonymous slot a disk entry already consumed, even if
+// the next window drops the entry before a late rejection arrives.
+const slotEntries = new WeakMap<ChatMessage, string>();
+
+export function rejectedPromptIndex(rows: ChatMessage[], rejected: ChatMessage) {
+	const direct = rows.indexOf(rejected);
+	if (direct >= 0 || !slotEntries.has(rejected)) return direct;
+	const order = dequeueOrder.get(rejected);
+	if (order === undefined) return -1;
+	// Only the original event can transfer this slot. Never match a retry by ID or text.
+	return rows.findIndex((row) => !persistedEntryId(row) && dequeueOrder.get(row) === order);
+}
 let nextDequeue = 0;
 
 // A response and a user event can share an RPC read. Promise continuation
@@ -41,11 +53,12 @@ export function reserveAmbiguousStart(rows: ChatMessage[], timestamp: number) {
 	return candidates;
 }
 
-function reserveSlot(group: Set<ChatMessage>, early: EarlyStart) {
+function reserveSlot(group: Set<ChatMessage>, early: EarlyStart, entry?: string) {
 	for (const row of group) {
 		if (dequeueOrder.has(row)) continue;
 		dequeueOrder.set(row, early.order);
 		startTimes.set(row, early.start);
+		if (entry) slotEntries.set(row, entry);
 		break;
 	}
 }
@@ -62,9 +75,9 @@ function releaseCandidate(row: ChatMessage, early: EarlyStart) {
 	if (!group) return;
 	group.delete(row);
 	if (dequeueOrder.get(row) === early.order) {
-		dequeueOrder.delete(row);
+		// Retain the order on the excluded object for the immediate retraction.
 		startTimes.delete(row);
-		reserveSlot(group, early);
+		reserveSlot(group, early, slotEntries.get(row));
 	}
 	if (group.size !== 1) return;
 	const [survivor] = group;
@@ -337,7 +350,7 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 	const ordinary: ChatMessage[] = [];
 	const deferred: ChatMessage[] = [];
 	for (const row of currentMessages) {
-		if (dequeueOrder.has(row)) observed.push(row);
+		if (dequeueOrder.has(row) && !persisted.has(slotEntries.get(row))) observed.push(row);
 		else if (dispatch.get(row)?.kind === "followUp") deferred.push(row);
 		else ordinary.push(row);
 	}
@@ -345,7 +358,11 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 	const delivered = deliveredEntries(observed, sourceMessages, persisted);
 	if (delivered.size) {
 		const byEntry = new Map<string, string | undefined>();
-		for (const [row, entry] of delivered) byEntry.set(entry, ambiguousPromptRows.has(row) ? undefined : row.id);
+		for (const [row, entry] of delivered) {
+			const anonymous = ambiguousPromptRows.has(row);
+			if (anonymous) slotEntries.set(row, entry);
+			byEntry.set(entry, anonymous ? undefined : row.id);
+		}
 		historyMessages.forEach((row, index) => {
 			const entry = persistedEntryId(row);
 			if (!entry || !byEntry.has(entry)) return;
@@ -356,7 +373,7 @@ export function mergeHistoryWithPreservedMessages(historyMessages: ChatMessage[]
 	}
 	const claimOrder = observed.length || deferred.length ? [...observed, ...ordinary, ...deferred] : currentMessages;
 	const unmatched = claimOrder.filter((message) => {
-		if (delivered.has(message)) return false;
+		if (delivered.has(message) || persisted.has(slotEntries.get(message))) return false;
 		const state = promptHistory.get(message);
 		if (persistedEntryId(message) || (state ? state === "excluded" : message.timestamp < preserveMessagesAfter) || message.meta?.historyLoading === true) {
 			return false;

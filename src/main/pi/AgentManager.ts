@@ -83,7 +83,7 @@ import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCop
 import { remotePiDiscoveryCopyKey } from "../remote/remotePiDiscoveryCopy";
 // 会话身份稳定码的可读文案：与探测码同一套路，避免用户只看到一个裸码。
 import { remoteSessionCodeCopyKey } from "../remote/remoteSessionCopy";
-import { finishPromptHistory, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
+import { rejectedPromptIndex, finishPromptHistory, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
 import { buildAgentSessionKey, type AgentSessionIdentityDefaults } from "./agentSessionIdentity";
 // 远端 pi 的会话文件可能是相对 cwd 的（项目级 `sessionDir`）：归一化只允许这一份实现。
 import { isAbsoluteRemoteSessionPath, resolveRemoteReportedSessionPath } from "./remoteSessionPath";
@@ -798,8 +798,8 @@ export class AgentManager {
 			removeRejectedPrompt: (agentId, row) => {
 				const rows = this.messages.get(agentId);
 				if (!rows) return;
-				// A late rejection belongs only to this optimistic instance, never a retry or a disk row.
-				const index = rows.indexOf(row);
+				// A reload may already have replaced the rejected object with a disk row.
+				const index = rejectedPromptIndex(rows, row);
 				if (index < 0) return;
 				const next = rows.toSpliced(index, 1);
 				this.messages.set(agentId, next);
