@@ -216,17 +216,20 @@ export type TurnPrefixCache = { messages: UIMessage[]; entries: TimelineEntry[];
 
 /**
  * 校验缓存前缀在当前 messages 上仍逐引用稳定（编辑/删除/重排会让引用变化）。
- * 稳定返回缓存条目与消费数；失稳返回 null（调用方整段重算，行为退回全量分组）。
+ * 引用稳定仍需核对回合边界。追加助手片段或重新起流时，从原尾轮的提问开始重算。
  */
-export function validTurnPrefix(cache: TurnPrefixCache, messages: UIMessage[]): { entries: TimelineEntry[]; consumed: number } | null {
-	const limit = Math.min(messages.length, cache.messages.length, cache.consumed);
-	for (let index = 0; index < limit; index += 1) {
+export function validTurnPrefix(cache: TurnPrefixCache, messages: UIMessage[], isStreaming = false): { entries: TimelineEntry[]; consumed: number } | null {
+	if (cache.consumed > messages.length || cache.consumed !== cache.messages.length) return null;
+	// An assistant suffix can extend the last cached turn, even when a later
+	// user is in the same batch. Its timestamp also depends on the original question.
+	const reopen = messages[cache.consumed]?.role === "assistant" || (isStreaming && cache.consumed === messages.length);
+	const consumed = reopen ? turnPrefixBoundary(cache.messages, true) : cache.consumed;
+	if (!consumed) return null;
+	for (let index = 0; index < consumed; index++) {
 		if (messages[index] !== cache.messages[index]) return null;
 	}
-	// messages 比缓存短（删除尾部）或前缀失稳都被上面的循环覆盖；
-	// 消费数超出当前长度（不可能稳定）同样判失稳。
-	if (cache.consumed > messages.length) return null;
-	return { entries: cache.entries, consumed: cache.consumed };
+	const entries = reopen ? sliceEntriesToBoundary(cache.entries, consumed) : cache.entries;
+	return entries ? { entries, consumed } : null;
 }
 
 /**
@@ -235,11 +238,10 @@ export function validTurnPrefix(cache: TurnPrefixCache, messages: UIMessage[]): 
  */
 export function turnPrefixBoundary(messages: UIMessage[], isStreaming: boolean): number {
 	if (!isStreaming) return messages.length;
-	let lastUser = -1;
-	for (let index = 0; index < messages.length; index += 1) {
-		if (messages[index]?.role !== "assistant") lastUser = index;
+	for (let index = messages.length - 1; index > 0; index--) {
+		if (messages[index].role !== "assistant") return index;
 	}
-	return lastUser > 0 ? lastUser : 0;
+	return 0;
 }
 
 /**

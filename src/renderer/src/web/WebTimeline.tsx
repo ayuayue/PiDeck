@@ -833,7 +833,7 @@ export function WebTimeline(props: {
 	// 已完成回合按消息引用判据复用分组结果，每帧只对当前（流式尾）回合重分组。
 	const turnPrefixCacheRef = useRef<TurnPrefixCache | null>(null);
 	const timelineEntries = useMemo<TimelineEntry[]>(() => {
-		const cached = turnPrefixCacheRef.current ? validTurnPrefix(turnPrefixCacheRef.current, messages) : null;
+		const cached = turnPrefixCacheRef.current ? validTurnPrefix(turnPrefixCacheRef.current, messages, props.streaming) : null;
 		const consumed = cached ? cached.consumed : 0;
 		const prefixEntries = cached ? cached.entries : [];
 		const suffixEntries = groupTimelineEntries(messages.slice(consumed), { isStreaming: props.streaming });
@@ -841,12 +841,10 @@ export function WebTimeline(props: {
 		// 回写缓存：覆盖到可缓存边界（流式中=当前回合起点，非流式=全量）。
 		// 裁剪出的前缀条目引用与 entries 共享——历史回合对象跨帧稳定，memo 才有效。
 		const boundary = turnPrefixBoundary(messages, props.streaming);
-		const prefix = boundary > consumed ? sliceEntriesToBoundary(entries, boundary) : null;
-		if (prefix && prefix.length > 0) {
-			turnPrefixCacheRef.current = { messages: messages.slice(0, boundary), entries: prefix, consumed: boundary };
-		} else if (!props.streaming) {
-			// 非流式但边界不可裁（异常形态）：直接缓存全量结果
-			turnPrefixCacheRef.current = { messages: [...messages], entries, consumed: messages.length };
+		if (!boundary) turnPrefixCacheRef.current = null;
+		else if (!cached || boundary !== turnPrefixCacheRef.current?.consumed) {
+			const prefix = boundary === consumed ? prefixEntries : sliceEntriesToBoundary(entries, boundary);
+			turnPrefixCacheRef.current = prefix ? { messages: messages.slice(0, boundary), entries: prefix, consumed: boundary } : null;
 		}
 		return entries;
 	}, [messages, props.streaming]);

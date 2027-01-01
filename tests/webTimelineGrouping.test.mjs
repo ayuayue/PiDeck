@@ -386,3 +386,24 @@ test("asymmetric live suffixes reuse precisely the completed Web turns", () => {
 	const one = groupTimelineEntries([assistant("a", [text("x")]), assistant("b", [text("y")])]);
 	assert.equal(sliceEntriesToBoundary(one, 1), null);
 });
+
+for (const scenario of ["append", "restart", "timestamp", "next user"])
+	test("Web cached tail matches full grouping: " + scenario, () => {
+		const question = { ...user("new", "Q"), metadata: { timestamp: 100 } };
+		const frame = [user("old", "first"), assistant("answer", [text("done")]), question];
+		if (scenario !== "timestamp") frame.push(assistant("a", [text("before")]));
+		const entries = groupTimelineEntries(frame);
+		const cache = { messages: [...frame], entries, consumed: frame.length };
+		const next = scenario === "restart" ? frame : [...frame, assistant("late", [text("after")])];
+		if (scenario === "next user") next.push(user("last", "again"), assistant("last-a", [text("last")]));
+		const isStreaming = scenario === "restart" || scenario === "next user";
+		const hit = validTurnPrefix(cache, next, isStreaming);
+		assert.ok(hit);
+		assert.equal(hit.entries[1], entries[1]);
+		const actual = [...hit.entries, ...groupTimelineEntries(next.slice(hit.consumed), { isStreaming })];
+		assert.deepEqual(actual, [...groupTimelineEntries(next, { isStreaming })]);
+		assert.equal(hit.consumed, 2);
+		const independent = validTurnPrefix(cache, [...frame, user("another", "separate")], true);
+		assert.equal(independent.consumed, frame.length);
+		assert.equal(independent.entries, entries);
+	});
