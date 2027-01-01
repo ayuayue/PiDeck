@@ -2,8 +2,9 @@
  * 会话消息读取 IPC：全量消息 / 分支树 / 子代理 / 任务快照 / 消息分页。
  * 从 sessionIpc.ts 按通道域拆出（纯搬迁：通道常量、入参校验、错误文案与注册顺序不变）。
  */
+import { validPageCursor, validPageSize, validAutomationRunId } from "../sessions/sessionPageValidation";
 import { ipcMain } from "electron";
-import { isAutomationMessageId } from "../../shared/automationSessionEntries";
+import { automationHistoryPage } from "../sessions/automationHistoryPage";
 import { ipcChannels } from "../../shared/ipc";
 import { canonicalizeSessionPath, getSessionEnvironment } from "../../shared/sessionIdentity";
 import { createSessionModelPreference } from "../../shared/modelDisplayName";
@@ -19,18 +20,6 @@ import { indexMaterializedTimelineProcesses } from "../sessions/materializedTime
 import type { SessionIpcDeps, DshBackendIpcDeps } from "./sessionIpc";
 import { registerSessionTimelineNodeIpc } from "./sessionTimelineNodeIpc";
 
-function parseSessionPageCursor(value: unknown): number | undefined {
-	if (value === undefined) return undefined;
-	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new Error("INVALID_SESSION_PAGE_CURSOR");
-	return value;
-}
-
-function parseSessionPageSize(value: unknown): number | undefined {
-	if (value === undefined) return undefined;
-	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > 1000) throw new Error("INVALID_SESSION_PAGE_SIZE");
-	return value;
-}
-
 function parseSessionPageOptions(value: unknown):
 	| {
 			automationRunId?: string;
@@ -43,7 +32,7 @@ function parseSessionPageOptions(value: unknown):
 	| undefined {
 	if (value === undefined) return undefined;
 	if (isRecord(value) && Object.hasOwn(value, "automationRunId")) {
-		if (Object.keys(value).length !== 1 || typeof value.automationRunId !== "string" || !value.automationRunId.trim() || value.automationRunId.length > 256) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+		if (Object.keys(value).length !== 1 || !validAutomationRunId(value.automationRunId)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 		return { automationRunId: value.automationRunId };
 	}
 	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId" && key !== "deferPlainToolBodies" && key !== "entryOnly")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
@@ -284,33 +273,19 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 
 	async function readMessagePage(rawSessionId: unknown, rawBefore?: unknown, rawPageSize?: unknown, rawOptions?: unknown): Promise<SessionMessagePage> {
 		const sessionId = parseSessionId(rawSessionId);
-		let before = parseSessionPageCursor(rawBefore);
-		const pageSize = parseSessionPageSize(rawPageSize);
+		if (!validPageCursor(rawBefore)) throw new Error("INVALID_SESSION_PAGE_CURSOR");
+		if (!validPageSize(rawPageSize)) throw new Error("INVALID_SESSION_PAGE_SIZE");
+		let before = rawBefore;
+		const pageSize = rawPageSize;
 		let options = parseSessionPageOptions(rawOptions);
 		if (options?.automationRunId) return sessionCatalog.readAutomationRunPage(sessionId, options.automationRunId, before, pageSize, sessionRuntimeCoordinator);
 		if (options?.entryOnly && before !== undefined) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 		const entry = sessionCatalog.get(sessionId);
 		if (entry?.automationRun) {
-			// Older Pi files and DSH event streams retain their own cursors. Reserve
-			// the highest 2^32 safe integers for JS array positions on mixed histories.
-			const legacy = entry.backend === "dsh" ? entry.dshSessionId : entry.filePath;
-			const base = Number.MAX_SAFE_INTEGER - 0xffffffff;
-			const address = options?.afterEntryId ?? options?.beforeEntryId;
-			const scheduled = !legacy || (address ? isAutomationMessageId(address) : before === undefined || before >= base);
-			if (scheduled) {
-				const messages = await sessionCatalog.readAutomationTurns(entry.id);
-				if (address && !messages.length) return { messages: [], total: 0, nextBefore: null };
-				const position = legacy && before !== undefined ? before - base : before;
-				const boundary = legacy && !options?.includeBeforeEntry && !options?.entryOnly && !options?.afterEntryId && (address ? address === messages[0]?.id : position === 0);
-				if (!boundary && (!legacy || messages.length)) {
-					const source = options?.entryOnly ? messages : indexMaterializedTimelineProcesses(messages).messages;
-					const page = materializedTimelinePage(source, position, pageSize, options);
-					if (!legacy || options?.entryOnly || !page.messages.length) return page;
-					return { ...page, nextBefore: base + (page.nextBefore ?? 0), nextBeforeEntryId: page.messages[0].id };
-				}
-				before = undefined;
-				options = undefined;
-			}
+			const result = await automationHistoryPage(sessionCatalog, entry, before, pageSize, options, true);
+			if ("page" in result) return result.page;
+			before = result.before;
+			options = result.options;
 		}
 		// 顺序要求（2026-10 修复）：远端分流必须在 `localSessionFilePath(sessionId)` **之前**——那一步对 ssh locator
 		// 抛稳定码，放在前面会让整个远端分支变成不可达的死代码（重启后打开远端会话读不到历史的真因；运行中会话走

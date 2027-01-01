@@ -7,32 +7,71 @@ const { ipcChannels } = loadTsCommonJs("src/shared/ipc.ts");
 const { registerSessionMessageReadIpc } = loadTsCommonJs("src/main/ipc/sessionMessageReadIpc.ts", { stubs: { electron: { ipcMain: { handle: (k, v) => handlers.set(k, v) } } } });
 const { automationMessageId } = loadTsCommonJs("src/shared/automationSessionEntries.ts");
 
+const { createWebSurfaceDeps } = loadTsCommonJs("src/main/startup/webServiceDepsWeb.ts", { stubs: { electron: { app: {} }, "../web/MobileArchives": { MobileArchives: class {} } } });
 for (const backend of ["pi", "dsh"])
 	test("automation paging retains " + backend + " history and original process addresses", async () => {
 		const entry = { id: "session", projectId: "project", backend, automationRun: { id: "b" }, ...(backend === "pi" ? { filePath: "prior.jsonl" } : { dshSessionId: "host" }) };
 		const messages = ["a", "b"].flatMap((run) => ["user", "assistant"].map((role, i) => ({ role, id: automationMessageId(run, i), text: run + i, timestamp: i })));
 		const prior = (before, addr) => ({ messages: [{ id: addr ?? "prior", text: "old", role: "assistant" }], total: 2, nextBefore: before === undefined ? 1 : null });
 		const groups = [{ groupId: "prior" }];
+		let reads = 0;
+		const sessionCatalog = {
+			get: () => entry,
+			getLocalFilePath: () => entry.filePath,
+			readAutomationTurns: async () => {
+				reads++;
+				return messages;
+			},
+		};
+		const web = createWebSurfaceDeps({ getSessionCatalog: () => sessionCatalog, agentManager: { readSessionDisplayTurnPage: async (_path, _id, before) => prior(before) }, dshAgentManager: { readHistoryPage: async (_id, before) => prior(before) }, shouldUseDevRendererUrl: () => false });
 		registerSessionMessageReadIpc({
-			sessionCatalog: { get: () => entry, getLocalFilePath: () => entry.filePath, readAutomationTurns: async () => messages },
+			sessionCatalog,
 			sessionRuntimeCoordinator: { getTarget: () => undefined },
 			agentManager: { readSessionDisplayTurnPage: async (_path, _id, before, _size, addr) => prior(before, addr), timelineNodes: { readTimelineProcessGroups: async () => groups } },
 			dshBackend: { readDshHistoryPage: async (_id, before, opts) => prior(before, opts.target?.beforeEntryId), readDshTimelineProcessIndex: async () => ({ groupsForReply: () => groups }) },
 			appLogger: { warn() {}, info() {} },
 		});
 		const read = (before, opts) => handlers.get(ipcChannels.sessionsCatalogReadMessagePage)(null, entry.id, before, 1, opts);
+		// A numeric boundary must not require another read of all automation segments.
+		for (const fetch of [read, (before) => web.readSessionMessagePage(entry.id, before, 1)]) {
+			const current = await fetch();
+			assert.equal(current.messages[0].text, "b0");
+			const earlier = await fetch(current.nextBefore);
+			assert.equal(earlier.messages[0].text, "a0");
+			assert.ok(earlier.nextBefore > 0);
+			const priorReads = reads;
+			const original = await fetch(earlier.nextBefore);
+			assert.equal(original.messages[0].text, "old");
+			assert.equal((await fetch(original.nextBefore)).nextBefore, null);
+			assert.equal(reads, priorReads, backend + " duplicate transcript scan at legacy boundary");
+			assert.equal(earlier.nextBeforeEntryId, messages[0].id);
+		}
 		const current = await read();
-		assert.equal(current.messages[0].text, "b0");
 		const earlier = await read(current.nextBefore, { beforeEntryId: current.nextBeforeEntryId });
 		assert.equal(earlier.messages[0].text, "a0");
-		assert.ok(earlier.nextBefore > 0);
-		const original = await read(earlier.nextBefore, { beforeEntryId: earlier.nextBeforeEntryId });
-		assert.equal(original.messages[0].text, "old");
-		assert.equal((await read(original.nextBefore)).nextBefore, null);
+		assert.equal((await read(earlier.nextBefore, { beforeEntryId: earlier.nextBeforeEntryId })).messages[0].text, "old");
+		assert.equal((await read(undefined, { beforeEntryId: messages[0].id, includeBeforeEntry: true })).messages[0].text, "a0");
+		assert.equal((await read(undefined, { beforeEntryId: automationMessageId("missing", 0) })).messages.length, 0);
+		// A stable address wins when a numeric cursor was captured in the other source.
+		assert.equal((await read(earlier.nextBefore, { beforeEntryId: "prior", includeBeforeEntry: true })).messages[0].id, "prior");
 		const direct = await read(undefined, { beforeEntryId: "prior", includeBeforeEntry: true });
 		assert.equal(direct.messages[0].id, "prior");
 		const reply = await handlers.get(ipcChannels.sessionsCatalogReadTimelineNode)(null, entry.id, { kind: "groups", replyId: "prior" });
 		assert.equal(reply.value[0]?.groupId, "prior");
+		for (const fetch of [read, (before) => web.readSessionMessagePage(entry.id, before, 1)]) {
+			const saved = messages.splice(0);
+			assert.equal((await fetch()).messages[0].text, "old");
+			messages.push(...saved);
+		}
+		delete entry.filePath;
+		delete entry.dshSessionId;
+		for (const fetch of [read, (before) => web.readSessionMessagePage(entry.id, before, 1)]) {
+			const recent = await fetch();
+			assert.equal(recent.nextBefore, 2);
+			const oldest = await fetch(recent.nextBefore);
+			assert.equal(oldest.nextBefore, null);
+			assert.equal(oldest.messages[0].text, "a0");
+		}
 	});
 
 test("temporary DSH executions do not replace the adopted history or appear as unrelated sessions", async (t) => {

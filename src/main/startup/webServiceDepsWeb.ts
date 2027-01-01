@@ -1,3 +1,4 @@
+import { automationHistoryPage } from "../sessions/automationHistoryPage";
 import { app } from "electron";
 import { MobileArchives } from "../web/MobileArchives";
 import { isLocalProject } from "../../shared/projectLocation";
@@ -328,16 +329,9 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			if (automationRunId !== undefined) return catalog.readAutomationRunPage(sessionId, automationRunId, before, pageSize, getSessionRuntimeCoordinator());
 			const entry = catalog.get(sessionId);
 			if (entry?.automationRun) {
-				const base = Number.MAX_SAFE_INTEGER - 0xffffffff;
-				const legacy = entry.backend === "dsh" ? entry.dshSessionId : entry.filePath;
-				if (!legacy || before === undefined || before > base) {
-					const rows = await catalog.readAutomationTurns(entry.id);
-					if (rows.length || !legacy) {
-						const page = materializedTimelinePage(rows, legacy && before !== undefined ? before - base : before, pageSize);
-						return legacy ? { ...page, nextBefore: base + (page.nextBefore ?? 0) } : page;
-					}
-				}
-				if (before !== undefined && before >= base) before = undefined;
+				const result = await automationHistoryPage(catalog, entry, before, pageSize);
+				if ("page" in result) return result.page;
+				before = result.before;
 			}
 			// DSH 会话没有 pi 会话文件：历史浏览走 host 的 session.history 事件流翻页
 			// （游标 = 事件 seq），与 pi 的磁盘分页同形状（messages/total/nextBefore）。

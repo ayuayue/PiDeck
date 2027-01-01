@@ -1,3 +1,4 @@
+import { validPageCursor, validPageSize, validAutomationRunId } from "../sessions/sessionPageValidation";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, link, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -175,10 +176,11 @@ export class AutomationTranscriptReader {
 	}
 
 	async readAutomationRunPage(sessionId: string, runId: string, before: number | undefined, pageSize: number | undefined, runtime: Pick<import("../sessions/SessionRuntimeCoordinator").SessionRuntimeCoordinator, "getRuntimeMessages">): Promise<import("../../shared/types").SessionMessagePage> {
-		const empty = { messages: [], total: 0, nextBefore: null };
-		if (!runId.trim() || runId.length > 256 || (before !== undefined && (!Number.isSafeInteger(before) || before < 0))) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+		// Do not distinguish a missing session from a run outside this session.
+		const unavailable = { messages: [], total: 0, nextBefore: null, unavailable: "automation-unavailable" as const };
+		if (!validAutomationRunId(runId) || !validPageCursor(before) || !validPageSize(pageSize)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 		const matches = this.matchingRuns(sessionId, runId);
-		if (matches?.length !== 1) return empty;
+		if (matches?.length !== 1) return unavailable;
 		const [run] = matches;
 		const page = await readRunSlice(this.rootDir, sessionId, run, before, pageSize, () => {
 			if (run.status !== "running" || this.get(sessionId)?.automationRun?.id !== runId) return;
@@ -186,7 +188,7 @@ export class AutomationTranscriptReader {
 			if (live && live.target.sessionId === sessionId && live.target.agentId === run.agentId && live.target.runtimeGeneration === run.runtimeGeneration) return live.value;
 		});
 		const retained = this.matchingRuns(sessionId, runId);
-		if (retained?.length !== 1 || retained[0].queuedAt !== run.queuedAt || retained[0].taskId !== run.taskId || retained[0].projectId !== run.projectId) return empty;
+		if (retained?.length !== 1 || retained[0].queuedAt !== run.queuedAt || retained[0].taskId !== run.taskId || retained[0].projectId !== run.projectId) return unavailable;
 		return page;
 	}
 }

@@ -100,11 +100,51 @@ test("desktop and web page the whole execution and never cross session or run bo
 			[other.sessionId, run.id],
 			[run.sessionId, "missing"],
 			["missing", run.id],
-		])
-			assert.equal((await read(sid, id)).messages.length, 0);
+		]) {
+			const denied = await read(sid, id);
+			assert.equal(denied.messages.length, 0);
+			assert.equal(denied.unavailable, "automation-unavailable");
+		}
 	}
 	assert.equal((await f.surface.readSessionMessages(run.sessionId)).messages.at(-1).text, "later");
 	assert.equal((await f.surface.readSessionMessagePage(run.sessionId, undefined, 1)).messages.at(-1).text, "later");
+});
+test("ambiguous Web page parameters cannot trigger a fallback read", async () => {
+	for (const query of ["before=-1", "before=1&before=2", "pageSize=0", "pageSize=2&pageSize=2", "automationRunId=a&automationRunId=b"]) {
+		let page;
+		await WebApiReadRoutes.prototype.routeSessionMessagePage.call(
+			{
+				deps: { readSessionMessagePage: () => assert.fail("unexpected read") },
+				sendJson: (_, value) => {
+					page = value;
+				},
+			},
+			["", "s"],
+			new URL("http://localhost/?" + query),
+			{},
+			{},
+		);
+		assert.equal(page.messages.length, 0);
+		assert.equal(page.nextBefore, null);
+	}
+});
+test("invalid run page requests never return the latest transcript", async (t) => {
+	const f = await fixture(t);
+	const { sessionId, id } = await f.add([message("private")]);
+	for (const [run, before, size] of [
+		[id, -1, 2],
+		[id, 1.5, 2],
+		[id, Number.MAX_SAFE_INTEGER + 1, 2],
+		[id, undefined, 0],
+		[id, undefined, 1001],
+		[id, undefined, 1.5],
+		[" ", undefined, 1],
+		["x".repeat(257), undefined, 1],
+	]) {
+		await assert.rejects(f.desktop(sessionId, run, before, size), /INVALID_SESSION_PAGE/);
+		assert.equal((await f.web(sessionId, run, before, size)).messages.length, 0);
+		await assert.rejects(f.catalog.readAutomationRunPage(sessionId, run, before, size, {}), /INVALID_SESSION_PAGE/);
+	}
 });
 test("active transcript needs a matching runtime generation", async (t) => {
 	const f = await fixture(t);
@@ -176,7 +216,11 @@ test("a missing session cannot be read, but surviving runs still own their data"
 	const run = await f.add([message("saved")]);
 	const dir = join(f.root, "automation-history", (await readdir(join(f.root, "automation-history")))[0]);
 	assert.ok(await f.catalog.remove(run.sessionId));
-	assert.equal((await f.desktop(run.sessionId, run.id)).messages.length, 0);
+	for (const read of [f.desktop, f.web]) {
+		const page = await read(run.sessionId, run.id);
+		assert.equal(page.messages.length, 0);
+		assert.equal(page.unavailable, "automation-unavailable");
+	}
 	assert.equal((await readdir(dir)).length, 1);
 	await f.store.deleteRuns([run.id]);
 	assert.equal((await readdir(dir)).length, 0);

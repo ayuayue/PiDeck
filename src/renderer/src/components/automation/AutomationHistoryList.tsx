@@ -427,6 +427,7 @@ function RunMessagePages({ runId, sessionId, active }: RunMessagesProps) {
 	const [earlier, setEarlier] = useState<number | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
+	const [unavailable, setUnavailable] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
 		let cancelled = false;
@@ -437,6 +438,13 @@ function RunMessagePages({ runId, sessionId, active }: RunMessagesProps) {
 			try {
 				const page = await desktopApi.sessions.readRecordMessagePage(sessionId, before, 64, { automationRunId: runId });
 				if (cancelled) return;
+				if (page.unavailable) {
+					setText("");
+					setEarlier(null);
+					setUnavailable(true);
+					return;
+				}
+				setUnavailable(false);
 				if (page.messages.some((m) => m.meta?.automationRunId !== runId) || (page.nextBefore !== null && (page.nextBefore < 0 || page.nextBefore >= (before ?? page.total)))) throw new Error("Invalid automation page");
 				const body = page.messages
 					.filter((m) => m.role === "assistant" || m.role === "user" || m.role === "error")
@@ -471,7 +479,7 @@ function RunMessagePages({ runId, sessionId, active }: RunMessagesProps) {
 					</Button>
 				)
 			)}
-			<div>{text || (busy ? t("common.loading") : failed ? t("timeline.loadFailed") : t("automation.historyEmpty"))}</div>
+			<div>{unavailable ? t("favorites.sessionMissing") : text || (busy ? t("common.loading") : failed ? t("timeline.loadFailed") : t("automation.historyEmpty"))}</div>
 		</div>
 	);
 }
