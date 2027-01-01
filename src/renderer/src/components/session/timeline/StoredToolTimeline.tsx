@@ -41,7 +41,7 @@ function StoredNode({ content, open, onToggle, onRetry, message, sessionId, onOp
 	return (
 		<div role={content.failed ? "alert" : "status"} className="flex min-h-9 items-center text-xs text-muted-foreground">
 			{t(content.limit ? "timeline.remoteJumpLimit" : content.failed ? "timeline.loadFailed" : "timeline.loadingMore")}
-			{content.failed && (
+			{content.failed && !content.limit && (
 				<button type="button" className="ml-2 underline" onClick={onRetry}>
 					{t("common.retry")}
 				</button>

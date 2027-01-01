@@ -1,3 +1,4 @@
+import { RuntimeActivation } from "./runtime/runtimeActivation";
 import { SessionContextUpdateGate } from "./SessionContextUpdateGate";
 import type {
 	AgentBackend,
@@ -105,6 +106,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 export class SessionRuntimeCoordinator {
 	private readonly contextUpdates = new SessionContextUpdateGate();
+	private readonly activating = new Map<string, RuntimeActivation>();
 	private readonly activationBySession = new Map<string, Promise<AgentTab>>();
 	/** SSH live ID 不能在远端文件中直接定位；停止前只留受限摘要（32 会话 × 256 消息），不留正文。 */
 	private readonly remoteStoppedMessageIdentities = new StoppedMessageIdentityCache();
@@ -417,6 +419,8 @@ export class SessionRuntimeCoordinator {
 	/** Cancel old handshakes and drop late bindings; context writes hold the outer activation gate. */
 	async cancelActivation(sessionId: string): Promise<void> {
 		const canonicalSessionId = this.canonicalSessionId(sessionId);
+		const activationOwner = this.activating.get(canonicalSessionId);
+		const original = activationOwner ? undefined : this.getTarget(canonicalSessionId);
 		this.cancelledActivations.add(canonicalSessionId);
 		// 报告留到下次激活：IPC 失败分支要据此区分「被切换取消」和真正的启动失败。
 		this.cancelledActivationReports.add(canonicalSessionId);
@@ -426,7 +430,8 @@ export class SessionRuntimeCoordinator {
 			const activating = this.activationBySession.get(canonicalSessionId);
 			if (activating) await activating.catch(() => undefined);
 			const target = this.getTarget(canonicalSessionId);
-			if (target) {
+			const current = target && this.agents.list().find((t) => t.id === target.agentId);
+			if (target && (activationOwner ? current && activationOwner.owns(current) : original?.agentId === target.agentId && original.runtimeGeneration === target.runtimeGeneration)) {
 				this.unbindAgentUnchecked(target.agentId);
 				await this.agents.stop(target.agentId).catch(() => undefined);
 				void this.logger?.info("session-runtime", "Late runtime binding dropped after activation cancel", { sessionId: canonicalSessionId, agentId: target.agentId });
@@ -447,6 +452,13 @@ export class SessionRuntimeCoordinator {
 		const normalizedSessionId = this.canonicalSessionId(sessionId.trim());
 		if (!normalizedSessionId) throw new Error("Session ID is required");
 		if (this.activationBySession.has(normalizedSessionId)) return;
+		const entry = this.catalog.get(normalizedSessionId);
+		if (!entry) throw new Error("Session not found");
+		const owner = this.startActivation(normalizedSessionId, entry);
+		activation = activation.then((tab) => {
+			owner.capture(tab);
+			return owner.ready(tab);
+		});
 		this.activationBySession.set(normalizedSessionId, activation);
 		// Do not use Promise.finally here: its derived rejection would become an
 		// unhandled promise when nobody races the background activation. The
@@ -458,6 +470,7 @@ export class SessionRuntimeCoordinator {
 	}
 	private clearPendingRuntime(sessionId: string, activation: Promise<AgentTab>): void {
 		if (this.activationBySession.get(sessionId) === activation) {
+			this.activating.delete(sessionId);
 			this.activationBySession.delete(sessionId);
 		}
 	}
@@ -554,6 +567,7 @@ export class SessionRuntimeCoordinator {
 		const canonicalSessionId = this.canonicalSessionId(resolveSupersededSessionId(sessionId, (id) => this.catalog.get(id)) ?? sessionId);
 		try {
 			const tab = await this.ensureRuntime(canonicalSessionId);
+			RuntimeActivation.checkReady(tab);
 			const resolvedSessionId = this.canonicalSessionId(canonicalSessionId);
 			if (resolvedSessionId !== canonicalSessionId) {
 				// attach/扫描可在 activate 的 await 期间归并 catalog 身份。沿别名再走既有激活链路，
@@ -1335,6 +1349,7 @@ export class SessionRuntimeCoordinator {
 
 		let lease: DispatchLease;
 		try {
+			RuntimeActivation.checkReady(tab);
 			lease = this.acquireDispatchLease(input.sessionId, tab.id);
 		} catch (error) {
 			return this.rejected(input, errorMessage(error));
@@ -1378,6 +1393,12 @@ export class SessionRuntimeCoordinator {
 				agentId: lease.agentId,
 			});
 			try {
+				RuntimeActivation.checkReady(tab);
+			} catch (error) {
+				return this.rejected(input, errorMessage(error));
+			}
+			try {
+				if (this.replacementByAgent.has(lease.agentId) || this.replacementBySession.has(lease.sessionId) || !this.isCurrentDispatchLease(lease)) return this.rejected(input, "Session runtime changed before dispatch");
 				result = await this.sendAgentPrompt({
 					agentId: lease.agentId,
 					message: input.message,
@@ -1401,7 +1422,7 @@ export class SessionRuntimeCoordinator {
 					delivery: "unknown",
 				};
 			}
-			if (!this.isCurrentDispatchLease(lease)) return this.unknownDelivery(input, "Session runtime binding changed during prompt dispatch");
+			if (!this.isCurrentDispatchLease(lease) || this.replacementByAgent.has(lease.agentId) || this.replacementBySession.has(lease.sessionId)) return this.unknownDelivery(input, "Session runtime binding changed during prompt dispatch");
 			const currentTab = this.agents.list().find((candidate) => candidate.id === lease.agentId && !isTerminalAgent(candidate));
 			if (!currentTab) {
 				if (!result.accepted && result.delivery === "unknown" && result.i18nKey) return { ...result, sessionId: input.sessionId, requestId: input.requestId };
@@ -1448,6 +1469,7 @@ export class SessionRuntimeCoordinator {
 		const existing = this.activationBySession.get(canonicalSessionId);
 		if (existing) return existing;
 		const activation = this.activate(canonicalSessionId).finally(() => {
+			this.activating.delete(canonicalSessionId);
 			this.activationBySession.delete(canonicalSessionId);
 		});
 		this.activationBySession.set(canonicalSessionId, activation);
@@ -1465,6 +1487,24 @@ export class SessionRuntimeCoordinator {
 		return sessionId === target.sessionId ? target : { ...target, sessionId };
 	}
 
+	private startActivation(sessionId: string, entry: SessionCatalogEntry) {
+		const owner = new RuntimeActivation(sessionId, {
+			agents: this.agents,
+			generation: () => this.generationBySession.get(sessionId) ?? 0,
+			agent: () => this.agentIdBySession.get(sessionId),
+			session: (id) => {
+				const raw = this.sessionIdByAgent.get(id);
+				return raw && raw !== sessionId ? this.canonicalSessionId(raw) : raw;
+			},
+			reserved: (id) => this.replacementBySession.has(sessionId) || this.replacementByAgent.has(id),
+			cancelled: () => {
+				const latest = this.catalog.get(sessionId);
+				return this.deletingSessions.has(sessionId) || this.cancelledActivations.has(sessionId) || !latest || latest.backend !== entry.backend || latest.acpToolId !== entry.acpToolId;
+			},
+		});
+		this.activating.set(sessionId, owner);
+		return owner;
+	}
 	private readonly pendingInitialForkFrom = new Map<string, string>();
 
 	private async activate(sessionId: string): Promise<AgentTab> {
@@ -1481,11 +1521,10 @@ export class SessionRuntimeCoordinator {
 		// 进程怎么起来、cwd/plan/launcher 怎么定全在 `AgentManager.createRemoteUnlocked` 里（它才是远端
 		// 事实与端口的消费者）。协调器多知道的那一件事只是「这条会话的 runtime 在远端」。
 		const remoteHostId = this.remoteHostIdForSession(entry.projectId, locator);
-		if (this.replacementBySession.has(sessionId)) {
-			throw new Error(`Session runtime replacement reservation conflict: ${sessionId}`);
-		}
+		if (this.replacementBySession.has(sessionId)) throw new Error(`Session runtime replacement reservation conflict: ${sessionId}`);
 
 		const mappedAgentId = this.getAgentId(sessionId);
+		const owner = this.startActivation(sessionId, entry);
 		if (mappedAgentId) {
 			const mappedTab = this.agents.list().find((candidate) => candidate.id === mappedAgentId);
 			if (mappedTab) {
@@ -1494,11 +1533,15 @@ export class SessionRuntimeCoordinator {
 				if (isTerminalAgent(mappedTab) && !this.reviveTerminalAgent(mappedTab.id)) {
 					throw this.startupFailure(mappedTab);
 				}
+				owner.observe(mappedTab, this.generationBySession.get(sessionId) ?? 0);
+				owner.capture(mappedTab);
 				const ready = await this.waitUntilReady(mappedTab);
+				owner.check(ready);
 				// 预热已经 bind 后，用户仍可能改 catalog 模型再点发送。旧逻辑直接
 				// waitUntilReady 返回，跳过 applyPreferences，发送就会带着旧模型走。
 				try {
-					const applied = await this.applyLatestPreferences(sessionId, ready.id);
+					const applied = await this.preferences.applyLatestPreferences(sessionId, ready.id, () => owner.check(ready));
+					owner.check(ready);
 					if (applied) {
 						await this.agents.publishRuntimeState(ready.id).catch(() => undefined);
 					}
@@ -1506,7 +1549,7 @@ export class SessionRuntimeCoordinator {
 					// 进程已在跑：应用失败只拒绝本次激活/发送，不停掉现有 runtime。
 					throw new Error(`Failed to apply session preferences: ${errorMessage(error)}`);
 				}
-				return ready;
+				return owner.ready(ready);
 			}
 		}
 
@@ -1524,6 +1567,7 @@ export class SessionRuntimeCoordinator {
 				tab = undefined;
 			}
 		}
+		if (tab) owner.capture(tab);
 		if (tab?.status === "starting") tab = await this.waitUntilReady(tab);
 
 		const created = !tab;
@@ -1563,64 +1607,49 @@ export class SessionRuntimeCoordinator {
 				noSession: entry.noSession,
 			});
 		}
+		owner.capture(tab);
+		const activeTab = tab;
+		const check = () => owner.check(activeTab);
+		const cleanup = () => owner.cleanup(activeTab, created, this.catalog, () => this.hasDispatchLease(sessionId, activeTab.id));
 		if (tab.status === "starting") tab = await this.waitUntilReady(tab);
 		if (isTerminalAgent(tab)) {
 			// 启动错误卡必须**先读后停**：`stop()` 会删掉该 agent 的 messages，先停会让下面的
 			// startupFailure() 取不到带 debugDetails 的错误卡，只能回落到「(error)」这种零信息文案
 			// （用户报的「远端会话失败但看不到原因」就是这条顺序造成的）。
 			const failure = this.startupFailure(tab);
-			if (created) await this.agents.stop(tab.id).catch(() => undefined);
+			await cleanup();
 			throw failure;
 		}
 
 		try {
 			// 用最新 catalog，不用开头的 entry clone——create/waitUntilReady 期间
 			// 用户改模型必须在第一次 setModel 就生效。
-			await this.applyLatestPreferences(sessionId, tab.id);
+			check();
+			await this.preferences.applyLatestPreferences(sessionId, tab.id, check);
+			check();
 		} catch (error) {
-			if (created) {
-				// 激活失败兜底：DSH 的 host 会话已在 $DSH_HOME 创建，先落 dshSessionId
-				// 再停运行时，避免每次重试新建孤儿。保持 draft——还没开聊，不能抬成 active。
-				if (tab.backend === "dsh" && tab.sessionId) {
-					// 连同 host 实际 preset 一起回写：host 会话已存在，胶囊要展示真实模式而不是
-					// 回落默认值（否则界面显示一种、重试时用的又是另一种）。
-					await this.catalog.attachRuntime({ sessionId, dshSessionId: tab.sessionId, ...(tab.agentPreset ? { agentPreset: tab.agentPreset } : {}) }).catch(() => undefined);
-				}
-				// ACP 同理：agent 侧会话可能已创建，先落 acpSessionId 再停，避免重试新建孤儿。
-				if (tab.backend === "acp" && tab.sessionId) {
-					await this.catalog.attachRuntime({ sessionId, acpSessionId: tab.sessionId }).catch(() => undefined);
-				}
-				await this.agents.stop(tab.id).catch(() => undefined);
-			}
+			await cleanup();
+			if (owner.cancelled()) throw new Error(`Session activation cancelled: ${sessionId}`);
 			throw new Error(`Failed to apply session preferences: ${errorMessage(error)}`);
 		}
 
-		// 过期激活检查点：到这里已经过 create/claimStandby、waitUntilReady、applyLatestPreferences
-		// 三段 await（ACP 的握手就在第一段里，可达数秒）。这期间用户完全可能已经换了后端或 ACP
-		// 工具——此时 catalog 里的身份已变，本次激活不得再 bind：否则记录指向新后端，绑定和
-		// acpSessionId 回写却挂在旧后端的进程上（表现为「切了后端但还在等旧进程启动」）。
-		// 取消信号和 catalog 身份都要看：后端未变但同后端换了工具时只有前者能发现。
-		const latestEntry = this.catalog.get(sessionId);
-		if (this.cancelledActivations.has(sessionId) || !latestEntry || latestEntry.backend !== entry.backend || latestEntry.acpToolId !== entry.acpToolId) {
-			if (created) await this.agents.stop(tab.id).catch(() => undefined);
-			throw new Error(`Session activation cancelled: ${sessionId}`);
-		}
-
-		const runtimeGeneration = this.bind(sessionId, tab.id);
+		// A catalog scan can already have attached this exact instance during startup.
+		const runtimeGeneration = owner.generation ?? this.bind(sessionId, tab.id);
+		check();
 		tab.runtimeGeneration = runtimeGeneration;
-		// C9：attach patch 收拢 backend 特判——DSH 会话没有 pi 会话文件，DSH sessionId
-		// 由 host 持久化（$DSH_HOME），回写 catalog 后重启 activate 走 attach 恢复。
 		const activatePatch = this.buildAttachPatch(sessionId, tab, entry);
 		if (activatePatch) {
 			await this.catalog.attachRuntime(activatePatch);
+			check();
 		}
 		// 绑定完成后主动推送完整 runtime state：emitSessionRuntimeEvent 依赖 binding 才转发，
 		// 且在偏好应用（setModel/setThinking）之后执行，渲染层底栏拿到的是真实模型而不是旧残留。
 		await this.agents.publishRuntimeState(tab.id).catch(() => undefined);
+		check();
 		// standby 补热：本次激活可能消耗了池化进程（或用户正连续开新会话），后台补一个待命。
 		// 仅 pi 后端补（dsh 无进程池概念）；ensure 自身幂等，且受 standbyRuntimeEnabled 设置闸。
 		if (entry.backend !== "dsh" && entry.backend !== "acp") this.agents.ensureStandbyAgent?.(entry.projectId);
-		return tab;
+		return owner.ready(tab);
 	}
 
 	/**
@@ -1798,9 +1827,12 @@ export class SessionRuntimeCoordinator {
 		this.generationBySession.set(sessionId, runtimeGeneration);
 		this.agentIdBySession.set(sessionId, agentId);
 		this.sessionIdByAgent.set(agentId, sessionId);
-		runtimeEventBacklog.replay(agentId);
 		const tab = this.agents.list().find((candidate) => candidate.id === agentId);
-		if (tab) tab.runtimeGeneration = runtimeGeneration;
+		if (tab) {
+			this.activating.get(sessionId)?.observe(tab, runtimeGeneration);
+			tab.runtimeGeneration = runtimeGeneration;
+		}
+		runtimeEventBacklog.replay(agentId);
 		return runtimeGeneration;
 	}
 

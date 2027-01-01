@@ -3230,3 +3230,114 @@ test("context update cancels an in-flight old handshake before launching the tar
 	assert.equal(harness.calls.stop, 1);
 	assert.equal(harness.calls.createInputs[1].agentPreset, "tool-b");
 });
+
+for (const mode of ["read", "rebind", "published", "ready", "stopping", "after send", "hot", "snapshot", "swapped", "cancel replacement", "preferences"]) {
+	test("activation ownership: " + mode, async () => {
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		const hold = deferred(),
+			entered = deferred(),
+			release = deferred();
+		const harness = createHarness({ entry: { status: "active", filePath: "C:/sessions/session-1.jsonl" } });
+		const { agents, entry, tabs, calls, catalog } = harness;
+		const block = async () => {
+			entered.resolve();
+			await release.promise;
+		};
+		if (mode === "snapshot") {
+			const instance = {};
+			agents.runtimeIdentity = () => instance;
+			agents.list = () => tabs.map((tab) => ({ ...tab }));
+		}
+		const coordinator = new SessionRuntimeCoordinator(catalog, agents, async (input) => {
+			if (mode === "after send") await block();
+			return harness.sender(input);
+		});
+		const sid = entry.id;
+		const create = agents.create;
+		agents.create = async (input) => {
+			const tab = await create(input);
+			if (!["published", "hot", "preferences", "after send", "stopping"].includes(mode)) await block();
+			return tab;
+		};
+		if (mode === "published") agents.publishRuntimeState = block;
+		if (mode === "hot") {
+			assert.ok((await coordinator.activateRuntime(sid)).ok);
+			entry.thinkingLevel = "high";
+			agents.setThinking = block;
+		}
+		if (mode === "preferences") {
+			entry.model = { provider: "test", modelId: "model" };
+			entry.thinkingLevel = "high";
+			agents.setModel = block;
+		}
+		agents.getRuntimeState = () => hold.promise;
+		let stop;
+		if (mode === "stopping") {
+			agents.stop = block;
+			coordinator.runtimeModelMismatch = async () => {
+				stop = coordinator.stopRuntime(coordinator.getTarget(sid));
+				await entered.promise;
+				return undefined;
+			};
+		}
+		const swap = () => {
+			const old = tabs.pop();
+			assert.equal(coordinator.getAgentId(sid), undefined);
+			tabs.push({ ...old });
+			const [next] = coordinator.attachCatalogRuntimes([entry]);
+			assert.ok(next.runtimeGeneration > 1);
+		};
+		const activation = coordinator.activateRuntime(sid);
+		if (mode === "ready") coordinator.activationBySession.get(sid).then(swap);
+		const input = prompt({ requireAppliedModel: mode === "stopping" });
+		const sending = coordinator.send(input);
+		await entered.promise;
+		const target = coordinator.getTarget(sid) ?? coordinator.attachCatalogRuntimes([entry])[0];
+		assert.ok(target);
+		let query, cancel;
+		if (mode === "read") {
+			query = coordinator.getRuntimeState(target);
+			assert.throws(() => coordinator.bindExistingAgent(sid, target.agentId), /dispatch is in progress/);
+		}
+		if (mode === "cancel replacement") cancel = coordinator.cancelActivation(sid);
+		if (["rebind", "hot", "published", "cancel replacement", "preferences"].includes(mode)) swap();
+		if (mode === "swapped") tabs[0] = { ...tabs[0] };
+		if (mode === "after send") assert.ok((await coordinator.stopRuntime(target)).ok);
+		release.resolve();
+		const result = await sending;
+		hold.resolve({ isStreaming: false });
+		await Promise.all([activation, query, stop, cancel]);
+		assert.deepEqual(await coordinator.send(input), result);
+		const accepted = mode === "read" || mode === "snapshot";
+		assert.equal(result.accepted, accepted);
+		assert.equal(calls.send, Number(accepted || mode === "after send"));
+		if (mode === "after send") assert.equal(result.delivery, "unknown");
+		if (mode === "preferences") assert.equal(calls.setThinking, 0);
+		if (mode === "cancel replacement") {
+			assert.equal(calls.stop, 0);
+			assert.equal(coordinator.getTarget(sid).runtimeGeneration, 2);
+		}
+	});
+}
+
+test("standby claim rejects a replacement after the pool returns and never stops the new owner", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const h = createHarness();
+	const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+	const tab = { id: "pooled", projectId: h.entry.projectId, status: "idle", createdAt: 1 };
+	h.agents.claimStandbyAgent = async () => {
+		h.tabs.push(tab);
+		c.bindExistingAgent(h.entry.id, tab.id);
+		h.tabs.splice(0);
+		assert.equal(c.getAgentId(h.entry.id), undefined);
+		h.tabs.push({ ...tab });
+		c.bindExistingAgent(h.entry.id, tab.id);
+		return tab;
+	};
+	const result = await c.send(prompt());
+	assert.equal(result.accepted, false);
+	assert.equal(h.calls.send, 0);
+	assert.equal(h.calls.create, 0);
+	assert.equal(h.calls.stop, 0);
+	assert.equal(c.getTarget(h.entry.id).runtimeGeneration, 2);
+});

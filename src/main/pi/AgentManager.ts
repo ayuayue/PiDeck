@@ -1352,6 +1352,10 @@ export class AgentManager {
 	/** 相对 session 路径的归一化 + 日志去重（构造时固定 logger 的 warn 通道）。 */
 	private readonly reportedSessionPaths = new ReportedSessionPathResolver((message, detail) => void this.appLogger?.warn("agent", message, detail));
 
+	runtimeIdentity(tab: AgentTab) {
+		const runtime = this.agents.get(tab.id);
+		return runtime?.tab === tab ? runtime.process : undefined;
+	}
 	list() {
 		// standby 池化进程对一切 list 消费者不可见（UI 状态、IdleAgentReleaser 等），
 		// 否则闲置释放器会把预热进程当普通闲置 agent 释放掉；claim 转正后清标记即可见。

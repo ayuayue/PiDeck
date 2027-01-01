@@ -213,3 +213,36 @@ test("a failed lookup stays mounted until explicit retry and keeps other process
 	const recovered = applyStoredToolRead(retry, { kind: "ok", request, value: { kind: "groups", value: [] } });
 	assert.equal(createStoredToolRows(recovered, replies).children("first").length, 0);
 });
+
+test("address limits keep paging guidance without a retry button; read failures remain retryable", () => {
+	const { StoredNode } = loadTsCommonJs("src/renderer/src/components/session/timeline/StoredToolTimeline.tsx", {
+		rewriteSource: (source) => source.replace("function StoredNode(", "export function StoredNode("),
+		stubs: {
+			"../../../atoms/session-timeline-atoms": {},
+			"./useReadingState": {},
+			"../ToolCallComponents": {},
+			"../TimelineFormat": {},
+			"../LinkedSessionToolCard": {},
+			"../turn/ProcessGroupHead": {},
+			"./timelineDemandContext": {},
+			"../../../desktopApi": {},
+			"../../../i18n": { t: (key) => key },
+			"./FlatTimelineTree": {},
+			"./useStoredTimelineTools": {},
+		},
+	});
+	let retries = 0;
+	for (const kind of ["groups-loading", "children-loading", "header"]) {
+		const render = (failed, limit) => StoredNode({ content: { kind, failed, limit }, onRetry: () => retries++ }).props.children;
+		const [hint, action] = render(true, true);
+		assert.equal(hint, "timeline.remoteJumpLimit");
+		assert.ok(!action);
+		assert.ok(!render(false, false)[1]);
+		const [error, button] = render(true, false);
+		assert.equal(error, "timeline.loadFailed");
+		assert.equal(button.type, "button");
+		assert.equal(button.props.children, "common.retry");
+		button.props.onClick();
+	}
+	assert.equal(retries, 3);
+});

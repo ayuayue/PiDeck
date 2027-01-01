@@ -97,6 +97,8 @@ export interface SessionAgentGateway {
 	/** 本网关持有的可选能力；缺失项由 UI 按能力禁用，禁止硬造等价物。 */
 	readonly capabilities: ReadonlySet<AgentGatewayCapability>;
 	list(): AgentTab[];
+	/** Stable, process-local identity for snapshot backends. Live tabs use object identity by default. */
+	runtimeIdentity?(tab: AgentTab): object | undefined;
 	/** 发送提示词到 agent（pi: stdio RPC；dsh: session.prompt）。 */
 	sendPrompt(input: SendPromptInput): Promise<SendPromptResult>;
 	getMessages(agentId: string): ChatMessage[];
