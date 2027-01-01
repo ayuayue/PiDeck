@@ -483,3 +483,57 @@ for (const outcome of ["save", "run", "run failure"]) {
 		assert.equal(h.saves, 0);
 	});
 }
+
+for (const change of ["same", "drawer", "project", "unmount"])
+	test("AI create completion respects " + change, async (t) => {
+		const pending = deferred(),
+			onCreated = t.mock.fn(),
+			onDraftChange = t.mock.fn(),
+			runNow = t.mock.fn(async () => ({ status: "queued" }));
+		const h = harness("AutomationAiCreator", { createTask: () => pending.promise, runNow });
+		Object.assign(h.props, { projectId: "project", page: "tasks", draft: h.tasks[0], onDraftChange, onCreated });
+		const run = elements(h.render(), (node) => node.type === "Button" && node.props.children?.includes?.("automation.aiDraftTryRun"))[0];
+		run.props.onClick();
+		if (change === "drawer") h.props.page = "editor";
+		if (change === "project") h.props.projectId = "other";
+		if (change === "unmount") h.unmount();
+		else h.render();
+		pending.resolve(h.tasks[0]);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(
+			runNow.mock.calls.map((call) => [...call.arguments]),
+			[["a", "project"]],
+		);
+		assert.equal(onCreated.mock.callCount(), change === "same" ? 1 : 0);
+		assert.deepEqual(
+			onDraftChange.mock.calls.map((call) => [...call.arguments]),
+			change === "same" || change === "drawer" ? [[null]] : [],
+		);
+	});
+test("task form rejects new edits only while saving and unlocks on failure", async () => {
+	const request = deferred();
+	const h = harness("AutomationTaskEditor", { updateTask: () => request.promise });
+	h.props.task.schedule = { type: "manual" };
+	const save = h.render().props.onSubmit({ preventDefault() {} });
+	assert.equal(h.render().props.inert, true);
+	request.reject(Error("temporary"));
+	await save;
+	assert.equal(h.render().props.inert, false);
+	assert.equal(h.saves, 0);
+});
+test("changing project during AI generation releases the composer without accepting the old draft", async (t) => {
+	const pending = deferred(),
+		onDraftChange = t.mock.fn();
+	const h = harness("AutomationAiCreator", { generateDraft: () => pending.promise });
+	Object.assign(h.props, { projectId: "project", onDraftChange });
+	const input = () => elements(h.render(), (node) => node.type === "input")[0];
+	input().props.onChange({ target: { value: "generate" } });
+	elements(h.render(), (node) => node.type === "form")[0].props.onSubmit({ preventDefault() {} });
+	assert.equal(input().props.disabled, true);
+	h.props.projectId = "other";
+	h.render();
+	pending.resolve({ ok: true, draft: h.tasks[0] });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(onDraftChange.mock.callCount(), 0);
+	assert.equal(input().props.disabled, false);
+});

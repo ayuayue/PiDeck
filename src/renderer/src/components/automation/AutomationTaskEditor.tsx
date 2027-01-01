@@ -308,7 +308,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	};
 
 	return (
-		<form onSubmit={handleSubmit} className="flex flex-col gap-4 py-1">
+		<form onSubmit={handleSubmit} inert={isSubmitting} className="flex flex-col gap-4 py-1">
 			<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
 				<div className="flex flex-col gap-1">
 					<Label htmlFor="task-name" className="text-caption font-medium">
