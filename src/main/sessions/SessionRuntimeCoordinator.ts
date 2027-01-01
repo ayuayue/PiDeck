@@ -111,6 +111,7 @@ export class SessionRuntimeCoordinator {
 	private readonly activationBySession = new Map<string, Promise<AgentTab>>();
 	/** SSH live ID 不能在远端文件中直接定位；停止前只留受限摘要（32 会话 × 256 消息），不留正文。 */
 	private readonly remoteStoppedMessageIdentities = new StoppedMessageIdentityCache();
+	private readonly isolatedActivations = new WeakSet<Promise<AgentTab>>();
 	private readonly isolatedAgents = new Set<string>();
 	private readonly deliveryByRequest = new Map<string, PromptDelivery>();
 	private readonly agentIdBySession = new Map<string, string>();
@@ -282,9 +283,13 @@ export class SessionRuntimeCoordinator {
 		// 与 getAgentId 同口径：回复级错误（Issue #218）的进程仍活着、待用户答问时同样保护。
 		return tab.status === "error" && this.hasPendingUiRequest(canonicalSessionId, agentId);
 	}
-	/** 只读绑定查询（供归档守卫）：含 error 态未关闭会话与待答请求，不触发 reviveTerminalAgent。 */
+	/** 手动会话的占用从激活开始，包含进程创建中和已绑定的空闲期。 */
 	hasManualBinding(sessionId: string) {
 		const id = this.canonicalSessionId(sessionId);
+		// While create() is pending no agent exists yet. Keep the manual
+		// activation's address and preferences reserved across this interval.
+		const activation = this.activationBySession.get(id);
+		if (activation && !this.isolatedActivations.has(activation)) return true;
 		const agent = this.agentIdBySession.get(id);
 		return !!agent && !this.isolatedAgents.has(agent) && this.hasBoundRuntime(id);
 	}
@@ -1473,6 +1478,7 @@ export class SessionRuntimeCoordinator {
 			this.activating.delete(canonicalSessionId);
 			this.activationBySession.delete(canonicalSessionId);
 		});
+		if (isolated) this.isolatedActivations.add(activation);
 		this.activationBySession.set(canonicalSessionId, activation);
 		return activation;
 	}

@@ -3498,3 +3498,50 @@ test("automation process retains the persistent policy address without attaching
 	assert.equal(h.calls.createInputs[0].sessionPath, undefined);
 	assert.equal(c.hasManualBinding("session-1"), false);
 });
+
+for (const automated of [false, true]) {
+	test("distinguish pending manual activation from scheduled dispatch before binding: " + automated, async () => {
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		const createHold = deferred();
+		const h = createHarness({ createHold, entry: { backend: "pi", status: "active", automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } } });
+		const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+		const result = c.send(prompt({ requestId: automated ? "request-1" : "manual" }));
+		try {
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.equal(h.calls.create, 1);
+			assert.equal(c.hasBoundRuntime("session-1"), false);
+			assert.equal(c.hasManualBinding("session-1"), !automated);
+		} finally {
+			createHold.resolve();
+			await result;
+		}
+		assert.equal((await result).accepted, true);
+		assert.equal(c.hasManualBinding("session-1"), !automated);
+		assert.equal(h.calls.stop, 0);
+	});
+}
+for (const delivery of ["rejected", "unknown"]) {
+	test("temporary automation address survives only ambiguous delivery until terminal detach: " + delivery, async () => {
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		const h = createHarness({ entry: { backend: "pi", status: "active", noSession: true, automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } }, sender: async () => ({ accepted: false, delivery, error: "no receipt" }) });
+		let open = true;
+		h.catalog.automationParent = (id) => (open && id === "session-1" ? "durable" : undefined);
+		h.catalog.closeAutomationExecution = (id) => {
+			assert.equal(id, "session-1");
+			open = false;
+		};
+		const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+		const result = await c.send(prompt());
+		assert.equal(result.delivery, delivery);
+		assert.equal(open, delivery === "unknown");
+		assert.equal(h.calls.stop, delivery === "unknown" ? 0 : 1);
+		if (open) {
+			assert.equal((await c.send(prompt())).accepted, false);
+			assert.equal(h.calls.send, 1);
+			c.unbindTerminalAgent("agent-1");
+			assert.equal(open, false);
+			assert.equal(c.hasBoundRuntime("session-1"), false);
+			assert.equal(h.calls.stop, 0);
+		}
+	});
+}
