@@ -83,6 +83,11 @@ function replyTime(row: UIMessage) {
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+// A persisted stop ends the answer even before the following prompt arrives.
+function endsAnswer(row: UIMessage) {
+	return (row.metadata as { stopReason?: unknown } | undefined)?.stopReason === "stop";
+}
+
 // Disk pages store separate assistant and tool rows. The stream bundles
 // their parts. Compare only a contiguous assistant run anchored by a real
 // call ID and leave all stored rows addressable during partial catch-up.
@@ -97,6 +102,7 @@ function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number
 	let cursor = prefix.length;
 	while (start > prior + 1 && messages[start - 1].role === "assistant") {
 		const previous = messages[start - 1];
+		if (endsAnswer(previous)) break;
 		if (
 			previous.parts.some((part) => {
 				const key = toolKey(part);
@@ -109,7 +115,7 @@ function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number
 		cursor -= chunk.length;
 		start--;
 	}
-	while (end < messages.length && messages[end].role === "assistant") end++;
+	while (end < messages.length && messages[end].role === "assistant" && !endsAnswer(messages[end - 1])) end++;
 	if (end - start < 2) return;
 	const rows = messages.slice(start, end);
 	const stored = new Map<string, ReplyPart>();
@@ -194,7 +200,7 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 		let fallback = -1;
 		for (let i = prior + 1; i < messages.length; i++) {
 			const row = messages[i];
-			if (row.role === "user" && answered) {
+			if (answered && (row.role === "user" || endsAnswer(messages[i - 1]))) {
 				// Tool IDs are scoped to a turn. With no reliable boundary, check
 				// the rest of the window for conflicting turns before claiming one.
 				if (tools.size && anchored) break;
@@ -265,7 +271,7 @@ export function withExternalReply(messages: UIMessage[], live: UIMessage | null,
 	const merged = retained.length || parts.some((part, i) => part !== base.parts[i]) ? { ...base, parts: [...retained, ...parts] } : base;
 	// Keep the stored address while the text is still streaming. Search,
 	// virtual rows and fold state must survive the handoff back to disk.
-	const projected = storedEntryId(row.metadata) ? { ...merged, id: row.id, metadata: row.metadata } : merged;
+	const projected = storedEntryId(row.metadata) || endsAnswer(row) ? { ...merged, id: row.id, metadata: row.metadata } : merged;
 	return [...messages.slice(0, match.index), projected, ...messages.slice(end)];
 }
 

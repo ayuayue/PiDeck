@@ -514,3 +514,49 @@ test("stored identity beats a colliding transport alias on another tool row", ()
 	assert.equal(visibleReply(merged.slice(2)), "answer");
 	assert.deepEqual([...withExternalReply(rows, { ...reply, metadata: { entryId: "third" } })].slice(0, 3), rows);
 });
+
+function finishedAnswer(text = "ans") {
+	return { ...assistant("finished", text), metadata: { stopReason: "stop" } };
+}
+test("Web stop confines a late tool upgrade to its original answer", () => {
+	const { live, first, second } = reusedCallFixture();
+	const rows = [user("a", "Q"), first, finishedAnswer(), second, assistant("other", "wer")];
+	for (const [frame, boundary] of [
+		[live, "a"],
+		[{ ...live, metadata: first.metadata }, "missing"],
+	]) {
+		assert.equal(historyContainsReply(rows, frame, boundary), false);
+		const merged = withExternalReply(rows, frame, boundary);
+		assert.equal(visibleReply(merged.slice(0, 3)), "answer");
+		assert.equal(merged[3], second);
+		assert.equal(merged[4], rows[4]);
+	}
+});
+test("Web stop blocks a later tool ID even across empty records", () => {
+	const { live, second } = reusedCallFixture();
+	const rows = [user("a", "Q"), finishedAnswer(), { role: "assistant", id: "empty", parts: [], metadata: { entryId: "empty" } }, second];
+	const merged = withExternalReply(rows, live, "a");
+	assert.equal(merged[3], second);
+	assert.equal(visibleReply(merged.slice(0, 2)), "answer");
+	assert.equal(merged[1].metadata.stopReason, "stop");
+});
+test("Web stop prevents ambiguous reuse without a subscription anchor", () => {
+	const { live, first } = reusedCallFixture();
+	const rows = [first, finishedAnswer("answer"), { ...first, id: "later", metadata: { entryId: "later" } }];
+	assert.equal(historyContainsReply(rows, live, "missing"), false);
+	assert.deepEqual([...withExternalReply(rows, live, "missing")], [...rows, live]);
+});
+test("Web stop excludes previous matching text from an exact tool replay", () => {
+	const { live, second } = reusedCallFixture();
+	const frame = { ...live, metadata: second.metadata, parts: [...live.parts].reverse() };
+	const rows = [finishedAnswer("answer"), second];
+	assert.equal(historyContainsReply(rows, frame), false);
+	assert.equal(visibleReply(withExternalReply(rows, frame).slice(1)), "answer");
+});
+test("Web stop still allows toolUse and unmarked continuations", () => {
+	const { live, first } = reusedCallFixture();
+	for (const stopReason of ["toolUse", undefined]) {
+		const rows = [first, { ...assistant("part", "ans"), metadata: { stopReason } }, assistant("tail", "wer")];
+		assert.equal(historyContainsReply(rows, live), true);
+	}
+});
