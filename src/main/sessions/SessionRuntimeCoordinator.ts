@@ -452,14 +452,7 @@ export class SessionRuntimeCoordinator {
 			this.cancelledActivations.delete(canonicalSessionId);
 		}
 	}
-	/**
-	 * Register a runtime that is being started by a caller outside the normal
-	 * activateRuntime path (currently anonymous --no-session sessions).
-	 *
-	 * The promise is placed in the same per-Session activation gate before the
-	 * Session is returned to the renderer. Therefore a fast first send waits for
-	 * the already-created process instead of creating a second one.
-	 */
+	/** Register an external startup before exposing its session, so a fast send waits for the same process. */
 	registerPendingRuntime(sessionId: string, activation: Promise<AgentTab>): void {
 		const normalizedSessionId = this.canonicalSessionId(sessionId.trim());
 		if (!normalizedSessionId) throw new Error("Session ID is required");
@@ -471,20 +464,19 @@ export class SessionRuntimeCoordinator {
 			owner.capture(tab);
 			return owner.ready(tab);
 		});
-		this.activationBySession.set(normalizedSessionId, activation);
-		// Do not use Promise.finally here: its derived rejection would become an
-		// unhandled promise when nobody races the background activation. The
-		// original promise remains the gate consumed by any concurrent caller.
-		void activation.then(
-			() => this.clearPendingRuntime(normalizedSessionId, activation),
-			() => this.clearPendingRuntime(normalizedSessionId, activation),
-		);
+		this.trackActivation(normalizedSessionId, activation);
 	}
-	private clearPendingRuntime(sessionId: string, activation: Promise<AgentTab>): void {
-		if (this.activationBySession.get(sessionId) === activation) {
+	private trackActivation(sessionId: string, activation: Promise<AgentTab>, isolated = false) {
+		if (isolated) this.isolatedActivations.add(activation);
+		this.activationBySession.set(sessionId, activation);
+		const clear = () => {
+			if (this.activationBySession.get(sessionId) !== activation) return;
 			this.activating.delete(sessionId);
 			this.activationBySession.delete(sessionId);
-		}
+		};
+		// Observe both outcomes without leaving an unhandled rejection from finally().
+		void activation.then(clear, clear);
+		return activation;
 	}
 	/**
 	 * 删除前强制释放运行时：先解绑让侧栏立刻可删，再停进程并等它真的退出（停进程失败/超时也不挡
@@ -1474,13 +1466,7 @@ export class SessionRuntimeCoordinator {
 		if (!isolated && bound && this.isolatedAgents.has(bound)) return Promise.reject(new Error("Automation session is busy"));
 		if (isolated && (existing || this.hasDispatchLease(canonicalSessionId) || this.hasBoundRuntime(canonicalSessionId))) return Promise.reject(new Error("Automation session is busy"));
 		if (existing) return existing;
-		const activation = this.activate(canonicalSessionId, isolated).finally(() => {
-			this.activating.delete(canonicalSessionId);
-			this.activationBySession.delete(canonicalSessionId);
-		});
-		if (isolated) this.isolatedActivations.add(activation);
-		this.activationBySession.set(canonicalSessionId, activation);
-		return activation;
+		return this.trackActivation(canonicalSessionId, this.activate(canonicalSessionId, isolated), isolated);
 	}
 
 	/** 归并别名的归一化入口（网关未提供时按原 ID）。 */
