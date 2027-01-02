@@ -2,7 +2,7 @@ import { tr } from './i18n';
 import { cleanup, computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Check, ChevronDown, Plus, RefreshCw } from "nsh-icon-lucide";
-import type { MemoryAction, MemoryItem, MemoryReview, MemoryState, ModelInfo } from "./api";
+import type { LegacyMemoryPreview, MemoryAction, MemoryItem, MemoryReview, MemoryState, ModelInfo } from "./api";
 import { providerLabel } from "./ComposerPickers";
 import { Icon } from "./icon";
 import { stamp } from "./schedules";
@@ -97,6 +97,50 @@ function ReviewEditor(props: {
   );
 }
 
+function LegacyPreview(props: {
+  p: Palette; data: LegacyMemoryPreview; busy: boolean; project: (id: string) => string;
+  cancel: () => void; save: (ids: string[]) => void;
+}) {
+  const { p, data } = props;
+  const selected = signal<string[]>([]);
+  const page = signal(0);
+  const size = 8;
+  const hint = { fontFamily: FONT_SANS, fontSize: TYPE.caption, color: p.graphite, lineHeight: 18 };
+  return <View style={{ gap: GAP.group }}>
+    <Text style={{ ...hint, color: p.inkStrong, fontSize: TYPE.title }}>{tr("导入旧版记忆")}</Text>
+    <Text style={hint}>{tr("只读预览，不改动旧文件。仅导入选中的条目，不覆盖已有记忆。全局记忆可用于所有项目，请先检查敏感信息。")}</Text>
+    <Text style={hint}>{tr("可导入 %{count} 条 · 重复 %{duplicates} 条 · 不兼容 %{invalid} 项 · 未匹配项目 %{unmatched} 个",
+      { count: data.entries.length, duplicates: data.duplicates, invalid: data.invalid, unmatched: data.unmatched })}</Text>
+    <View style={row}>
+      <If when={data.entries.length > 0}>
+        <Btn p={p} small label={selected().length === data.entries.length ? tr("取消全选") : tr("全选")} disabled={props.busy}
+          onPress={() => selected.set(selected().length === data.entries.length ? [] : data.entries.map(e => e.id))} />
+      </If>
+      <If when={data.entries.length > size}>
+        <Btn p={p} small label={tr("上一组")} disabled={!page()} onPress={() => page.set(page() - 1)} />
+        <Text style={hint}>{page() + 1} / {Math.ceil(data.entries.length / size)}</Text>
+        <Btn p={p} small label={tr("下一组")} disabled={(page() + 1) * size >= data.entries.length} onPress={() => page.set(page() + 1)} />
+      </If>
+      <View style={{ flex: 1 }} />
+      <Btn p={p} label={tr("取消")} disabled={props.busy} onPress={props.cancel} />
+      <Btn p={p} label={tr("确认导入 %{count} 条", { count: selected().length })} disabled={props.busy || !selected().length}
+        tone="primary" onPress={() => props.save(selected())} />
+    </View>
+    <If when={!data.entries.length}><Text style={hint}>{tr("没有可导入的旧版记忆。")}</Text></If>
+    <Each of={data.entries.slice(page() * size, (page() + 1) * size)} key={e => e.id}>{(entry, index) => (
+      <View style={{ ...row, paddingVertical: SPACE.sm, borderTopWidth: 1, borderTopColor: p.hairline }}>
+        <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+          <Text style={{ ...hint, fontSize: TYPE.control, color: p.charcoal }}>{entry().content}</Text>
+          <Text style={hint}>{props.project(entry().project)} · {entry().file}</Text>
+        </View>
+        <Toggle p={p} label={tr("选择旧版记忆 %{number}", { number: page() * size + index() + 1 })}
+          disabled={props.busy} checked={selected().includes(entry().id)}
+          onChange={on => selected.set(on ? [...selected(), entry().id] : selected().filter(id => id !== entry().id))} />
+      </View>
+    )}</Each>
+  </View>;
+}
+
 function reviewError(code: string | null) {
   switch (code) {
     case "invalid": return tr("模型返回的记忆格式无效，待回顾输入已保留。");
@@ -127,6 +171,8 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
   const refreshing = signal(false);
   const loadError = signal(false);
   const configuring = signal(false);
+  const legacy = signal<LegacyMemoryPreview | null>(null);
+  const imported = signal("");
   const review = () => state()!.review;
   const canRun = () => !!state()?.enabled && review().enabled && !!review().model && !review().running && !configuring();
   const reviewMode = () => !review().enabled ? tr("已关闭") : state()?.enabled ? tr("已开启") : tr("记忆关闭，回顾已暂停");
@@ -147,6 +193,7 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
   });
   function describe(item: MemoryItem) {
     const source = item.source === "manual" ? tr("手动") : item.source === "pi" ? "Pi"
+      : item.source.startsWith("legacy:") ? tr("旧版记忆 · %{file}", { file: item.source.slice(7) })
       : item.source === "review" ? tr("模型回顾") : `ACP · ${item.source.slice(4)}`;
     const expiry = item.expires ? tr(" · %{date} 到期 (UTC)", { date: new Date(item.expires).toISOString().slice(0, 10) }) : "";
     return `${project(item.project)} · ${source} · ${item.pinned ? tr("优先带入") : tr("相关时带入")}${expiry}`;
@@ -156,7 +203,7 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
   let timer: ReturnType<typeof setTimeout>;
   function schedulePoll() {
     timer = setTimeout(() => {
-      if (editing() !== null || confirm() !== null || configuring()) schedulePoll();
+      if (editing() !== null || confirm() !== null || configuring() || legacy()) schedulePoll();
       else refresh();
     }, 5000);
   }
@@ -166,11 +213,17 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
     clearTimeout(timer);
     const id = ++version;
     refreshing.set(list);
-    if (!list) { busy.set(true); error.set(""); }
+    if (!list) { busy.set(true); error.set(""); imported.set(""); }
     try {
       const snapshot = await wb.api.memory(action);
       if (id !== version) return;
-      state.set(snapshot);
+      if (action.action === "previewLegacy") { confirm.set(null); legacy.set(snapshot.legacy ?? null); }
+      if (action.action === "importLegacy" && snapshot.legacy) {
+        legacy.set(null);
+        imported.set(tr("已导入 %{count} 条旧版记忆。", { count: snapshot.legacy.imported }));
+        query.set("");
+      }
+      state.set({ ...snapshot, legacy: undefined });
       loadError.set(false);
       if (action.action === "save") { editing.set(null); query.set(""); }
       if (action.action === "configureReview" || !snapshot.enabled) configuring.set(false);
@@ -178,6 +231,8 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
     } catch (e) {
       if (id !== version) return;
       if (list) loadError.set(true);
+      else if (action.action === "previewLegacy") error.set(tr("无法读取旧版记忆，请检查旧版数据目录。"));
+      else if (action.action === "importLegacy") { legacy.set(null); error.set(tr("导入失败，请重新预览并确认条目。")); }
       else if (action.action === "save" && e instanceof Error && e.message === "此范围已有相同记忆") error.set(tr("此范围已有相同记忆"));
       else error.set(tr("记忆操作失败，请检查设置后重试。"));
     } finally {
@@ -205,7 +260,7 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
       <View style={{ padding: SPACE.xl, gap: GAP.section }}>
-        <If when={editing() === null}>{() => <Card p={p}>
+        <If when={editing() === null && !legacy()}>{() => <Card p={p}>
           <Row p={p} last title={tr("启用记忆")} desc={tr("聊天时向当前后端发送相关记忆，最多 5 条。关闭后保留本地记录。")}>
             <Toggle p={p} label={tr("启用记忆")} checked={!!state()?.enabled} disabled={!state() || busy()}
               onChange={enabled => void run({ action: "configure", enabled, learn: !!state()?.learn })} />
@@ -254,13 +309,17 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
           </View>
         </If>
         <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()}</Text></If>
-        <If when={!!state()}>
+        <If when={!!imported()}><Text style={hint}>{imported()}</Text></If>
+        <If when={!!legacy()}>{() => <LegacyPreview p={p} data={legacy()!} busy={busy()} project={project}
+          cancel={() => legacy.set(null)} save={ids => void run({ action: "importLegacy", ids })} />}</If>
+        <If when={!!state() && !legacy()}>
           <View style={row}>
             <Text style={title}>{tr("已保存 · %{count}", { count: state()?.items.length ?? 0 })}</Text>
             <Input accessibilityLabel={tr("搜索记忆")} value={query()} placeholder={tr("搜索内容或项目")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
               onChange={({ value }) => { query.set(value); confirm.set(null); }} />
             <Btn p={p} icon={RefreshCw} accessibilityLabel={tr("刷新记忆")} label={tr("刷新")} disabled={busy() || refreshing()} onPress={refresh} />
             <If when={editing() === null}>
+              <Btn p={p} label={tr("导入旧版记忆")} disabled={busy() || configuring()} onPress={() => void run({ action: "previewLegacy" })} />
               <Btn p={p} icon={Plus} label={tr("新增记忆")} tone="primary" disabled={busy() || configuring()} onPress={() => edit()} />
             </If>
           </View>
@@ -296,7 +355,7 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
             </View>
           </View>
         </If>
-        <If when={editing() === null && !!state()}>
+        <If when={editing() === null && !!state() && !legacy()}>
           <View style={{ gap: GAP.group }}>
             <If when={!matches().length && !loadError()}>
               <Text style={hint}>{state()?.items.length ? tr("没有匹配的记忆") : !state()?.enabled ? tr("还没有记忆。启用记忆后才能在聊天中学习和使用记忆。") : tr("还没有记忆。可以手动添加，或开启自动记忆后在聊天中说“记住：这个项目用 pnpm”。")}</Text>

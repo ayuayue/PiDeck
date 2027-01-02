@@ -1,6 +1,27 @@
 import { expect } from "nsh/test";
 import { e2eTest } from "./testing/e2e";
 
+e2eTest("记忆：旧版预览可取消，确认仅导入所选条目并保留来源", async d => {
+  await d.openSettings();
+  await d.tap("设置分类 记忆");
+  await d.tap("导入旧版记忆");
+  await d.waitIncludes("可导入 2 条");
+  await d.waitIncludes("未匹配项目 1 个");
+  await d.tap("选择旧版记忆 1");
+  await d.tap("取消");
+  await d.waitText("已保存 · 0");
+  await d.tap("导入旧版记忆");
+  await d.tap("选择旧版记忆 1");
+  await d.tap("确认导入 1 条");
+  await d.waitText("已导入 1 条旧版记忆。");
+  await d.waitIncludes("Alpha · 旧版记忆 · MEMORY.md");
+  await d.waitNoIncludes("答复优先使用中文");
+  await d.tap("导入旧版记忆");
+  await d.waitIncludes("可导入 1 条 · 重复 1 条");
+  await d.tap("取消");
+  await d.waitText("已保存 · 1");
+}, { width: 1040, height: 640 });
+
 e2eTest("记忆：显式选择 Pi 模型，启用每日回顾，轮询学习结果并保留搜索和草稿", async d => {
   const { app } = d;
   await d.openSettings();

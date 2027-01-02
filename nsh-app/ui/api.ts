@@ -1161,7 +1161,13 @@ export interface MemoryReview extends MemoryReviewConfig {
   added: number;
   error: string | null;
 }
+export interface LegacyMemoryPreview {
+  entries: { id: string; project: string; file: string; content: string }[];
+  duplicates: number; invalid: number; unmatched: number; imported: number;
+}
 export type MemoryAction =
+  | { action: "previewLegacy" }
+  | { action: "importLegacy"; ids: string[] }
   | { action: "list" }
   | { action: "configure"; enabled: boolean; learn: boolean }
   | ({ action: "configureReview" } & MemoryReviewConfig)
@@ -1172,7 +1178,7 @@ export interface MemoryItem {
   id: number; project: string; content: string; pinned: boolean;
   source: string; session?: string | null; updated: number; expires: number | null;
 }
-export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[]; review: MemoryReview }
+export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[]; review: MemoryReview; legacy?: LegacyMemoryPreview }
 
 export interface PaymentTicket {
   ticket: string;

@@ -1417,6 +1417,14 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         return crate::commerce::dispatch(action, &payload, &pi_agent_dir(), state_dir)
             .map(|v| v.to_string());
     }
+    if matches!(route, "memory.previewLegacy" | "memory.importLegacy") {
+        let projects = visible_entries(root, &workspace::load(state_dir))?
+            .into_iter()
+            .map(|entry| (entry.id, entry.path))
+            .collect();
+        return crate::memory::legacy::run(root, state_dir, projects, route == "memory.importLegacy", &payload)
+            .map(|v| v.to_string());
+    }
     if let Some(action) = route.strip_prefix("memory.") {
         return crate::memory::manage(state_dir, action, &payload).map(|v| v.to_string());
     }
