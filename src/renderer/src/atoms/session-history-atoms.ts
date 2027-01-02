@@ -218,7 +218,7 @@ export const appendSessionMessagePageAtom = atom(
 			undefined,
 			false,
 			current.source === "remote" ? Infinity : current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
-			(current.source === "disk" || history) && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: base.length } : undefined,
+			history || (current.source === "disk" && input.visibleMessageIds) ? { visibleMessageIds: input.visibleMessageIds ?? [], split: base.length, runtime: !!history } : undefined,
 		);
 		const split = history ? splitLiveOverlap(bounded.messages, history.isolated ? [] : current.messages) : undefined;
 		// If the disk has already continued beyond the live tail and still has a
@@ -517,7 +517,7 @@ export const prependSessionHistoryPageAtom = atom(
 			input.replace ? input.targetEntryId : undefined,
 			false,
 			input.replace ? 18 : Infinity,
-			overlap ? { visibleMessageIds: overlap, split: incoming.messages.length } : undefined,
+			baseMessages.length ? { visibleMessageIds: overlap ?? [], split: incoming.messages.length, runtime: true } : undefined,
 		);
 		const trailingCount = input.replace ? split.trailingCount : baseMessages.length ? current.history?.trailingCount : split.trailingCount;
 		const bounded = {

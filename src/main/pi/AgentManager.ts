@@ -403,7 +403,8 @@ export class AgentManager {
 				// 给直达动作而不是让用户在菜单里找；渲染层按 action id 解析成重启。
 				action: "restartSessionRuntime",
 			}),
-		noteStillStreamingAfterAbort: (agentId) => this.noteStillStreamingAfterAbort(agentId),
+		noteStillStreamingAfterAbort: (agentId) => this.reconcileAbortStatus(agentId, "running"),
+		noteIdleAfterAbort: (agentId) => this.reconcileAbortStatus(agentId, "idle"),
 	});
 	/** 连点退避窗口：覆盖上一次 abort 的 clear_queue(3s)+abort(10s) 链，窗口内只补发 abort RPC。 */
 	private static readonly ABORT_REPEAT_COOLDOWN_MS = 2000;
@@ -4566,17 +4567,13 @@ export class AgentManager {
 		return this.streamingAgents.has(agentId) || this.recentlyAborted.has(agentId) || this.abortGate.isEscalationPending(agentId);
 	}
 
-	/**
-	 * abort 升级拿到 pi 权威回复「仍在流式」时调用（Issue #371）。
-	 * abort RPC 超时后 tab 已被乐观复位 idle，pi 却还在跑——把状态纠正回 running，
-	 * 让用户看得见忙碌（也能重新点停止），后续发送会自动带上 streamingBehavior。
-	 * 真正停下来时 agent_settled / markIdleIfPiReportsNoWork 会把它复位 idle。
-	 */
-	private noteStillStreamingAfterAbort(agentId: string): void {
+	/** 同一次中止的查询能纠正乐观 idle，也能在缺失 settled 时撤销迟到的 running。 */
+	private reconcileAbortStatus(agentId: string, status: "running" | "idle"): void {
 		const runtime = this.agents.get(agentId);
 		if (!runtime || runtime.tab.status === "closed" || runtime.tab.status === "error") return;
-		if (runtime.tab.status === "running") return;
-		runtime.tab.status = "running";
+		if (status === "idle" && !this.recentlyAborted.delete(agentId)) return;
+		if (runtime.tab.status === status) return;
+		runtime.tab.status = status;
 		this.emitState();
 	}
 

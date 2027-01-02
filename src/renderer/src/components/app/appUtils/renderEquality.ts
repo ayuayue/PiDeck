@@ -43,6 +43,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** 正文相同不代表是同一条时间线记录。翻页、补索引和工具结束均可只改变元数据。 */
 function sameTimelineMeta(a: ChatMessage["meta"], b: ChatMessage["meta"]): boolean {
+	if (a?.queuedDuringRun !== b?.queuedDuringRun || (a?.queuedDuringRun === true && (a.persistedTimestamp !== b?.persistedTimestamp || a.entryId !== b?.entryId))) return false;
 	if (a === b) return true;
 	// A patch can replace only a secondary file without changing the tool's title or status.
 	if (a?.additionalFileEdits !== undefined || b?.additionalFileEdits !== undefined) {

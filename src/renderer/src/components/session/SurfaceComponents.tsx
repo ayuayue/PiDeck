@@ -1,3 +1,5 @@
+import { userFormulaRanges } from "../../utils/normalizeMathDelimiters";
+import { UserFormula } from "./UserFormula";
 import { VisionBridgeDetail } from "./VisionBridgeDetail";
 import { useReadingState } from "./timeline/useReadingState";
 import { Fragment, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -1023,7 +1025,16 @@ function renderBubbleSegments(
 		// 否则每个 chip 独占一行（用户实测截图：「不像行内 chip」）。
 		if (index > 0) nodes.push(" ");
 		if (segment.kind === "text") {
-			nodes.push(...renderChipText(segment.value, props.onOpenFile, props.validCommandNames, props.validFilePaths, props.onFileContextMenu, `text-${index}-`));
+			let cursor = 0;
+			const appendText = (end: number) => {
+				if (end > cursor) nodes.push(...renderChipText(segment.value.slice(cursor, end), props.onOpenFile, props.validCommandNames, props.validFilePaths, props.onFileContextMenu, `text-${index}-${cursor}-`));
+			};
+			for (const formula of userFormulaRanges(segment.value)) {
+				appendText(formula.start);
+				nodes.push(<UserFormula key={`math-${index}-${formula.start}`} tex={formula.tex} raw={formula.raw} display={formula.display} />);
+				cursor = formula.end;
+			}
+			appendText(segment.value.length);
 			return;
 		}
 		const { block } = segment;

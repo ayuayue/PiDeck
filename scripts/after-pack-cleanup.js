@@ -14,6 +14,7 @@ const asar = require("@electron/asar");
 const { dirSize, replaceFileWithRetry, rmDir } = require("./after-pack-file-utils");
 const { assertLinuxNativeBaseline, assertNodePtyRuntimeArtifact, cleanNodePtyCompileTimeDirectories } = require("./after-pack-node-pty");
 const { verifyPackagedGoSidecars } = require("./go-sidecars");
+const verifyPackagedDependencies = require("./verify-packaged-dependencies");
 const { patchSharpIndexCjs } = require("./patch-sharp-index");
 
 /** 要保留的语言包列表（小写，无 .pak 后缀） */
@@ -487,6 +488,10 @@ exports.default = async function (context) {
 
 	// Electron 只有看到 leaf entry 的 unpacked 标记才会把 require() 映射到磁盘镜像。
 	// 合成测试夹具可显式关闭；真实 electron-builder context 永远走这条硬门禁。
+	if (context.packager) {
+		const count = verifyPackagedDependencies(asarPath);
+		console.log(`[afterPack] Verified ${count} packaged production dependencies`);
+	}
 	if (context.verifyNodePtyRuntime !== false && fs.existsSync(asarPath)) {
 		const artifact = assertNodePtyRuntimeArtifact(asarPath, CURRENT_PLATFORM);
 		console.log(`[afterPack] node-pty runtime: 已验证 ${artifact.relativePath}`);

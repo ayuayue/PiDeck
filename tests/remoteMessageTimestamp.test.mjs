@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { bindRemoteUserMessageTimestamp } = loadTsCommonJs("src/main/pi/remoteMessageTimestamp.ts");
+const { bindUserEvent, bindRemoteUserMessageTimestamp } = loadTsCommonJs("src/main/pi/remoteMessageTimestamp.ts");
 const { StoppedMessageIdentityCache } = loadTsCommonJs("src/main/pi/stoppedMessageIdentity.ts");
 const live = (id = "request-1") => ({ id, role: "user", text: "hello", timestamp: 1_700_000_010_000, meta: { requestId: id } });
 const persisted = { id: "viewer-history-u1", role: "user", text: "hello", timestamp: 1_700_000_000_000, meta: { entryId: "u1" } };
@@ -194,3 +194,14 @@ for (const mode of ["same", "reverse", "tied", "steer overtakes", "unknown", "re
 		assert.deepEqual([a.meta.persistedTimestamp, b.meta.persistedTimestamp], [undefined, undefined]);
 	});
 }
+
+test("a timestamp-less user start releases only a uniquely identified queued prompt", () => {
+	const pending = () => ({ ...live(), meta: { queuedDuringRun: true } });
+	const rows = [pending(), pending()];
+	assert.equal(bindUserEvent({}, rows, "message_start", persisted, undefined), undefined);
+	assert.ok(rows.every((row) => row.meta.queuedDuringRun));
+	rows.pop();
+	assert.equal(bindUserEvent({}, rows, "message_start", persisted, undefined), 0);
+	assert.equal(rows[0].meta.queuedDuringRun, false);
+	assert.equal(rows[0].meta.persistedTimestamp, undefined);
+});

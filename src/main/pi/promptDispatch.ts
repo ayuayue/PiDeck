@@ -291,6 +291,8 @@ export class PromptDispatch {
 		// 只展示用户原文；agentMessage 里的宿主指令不进 UI 气泡。
 		// 明确拒收时撤回本次乐观消息。投递结果未知时保留，避免误导用户重发。
 		const optimisticMeta = {
+			// 追加消息先回显。直到用户事件实际出队，它没有自己的助手回复。
+			...(alreadyBusy ? { queuedDuringRun: true } : {}),
 			...(promptDeliveryBehavior ? { streamingBehavior: promptDeliveryBehavior } : {}),
 			// 与渲染层乐观气泡共用 requestId：发送完成立刻中断再删时，
 			// 删除按钮仍拿着乐观 id，不能再另起 UUID 导致 Message not found。
@@ -305,10 +307,13 @@ export class PromptDispatch {
 			if (!response.success || registered) return;
 			registered = true;
 			const previous = optimistic.meta?.persistedTimestamp;
+			const disposition = (response.data as { disposition?: unknown } | undefined)?.disposition;
+			const changeQueue = (disposition === "started" || disposition === "queued") && (disposition === "queued") !== alreadyBusy;
+			if (changeQueue) optimistic.meta = { ...optimistic.meta, queuedDuringRun: disposition === "queued" };
 			settleHistory(true, response.data);
 			// Both user events may have arrived before this receipt. The optimistic
 			// snapshot has already crossed IPC; changing its meta alone cannot update it.
-			if (previous !== optimistic.meta?.persistedTimestamp) this.host.publishPromptIdentity(input.agentId);
+			if (changeQueue || previous !== optimistic.meta?.persistedTimestamp) this.host.publishPromptIdentity(input.agentId);
 			// An extension consumed this request without starting a user turn. Retract
 			// only this optimistic object; the RPC remains a successful submission.
 			if ((response.data as { disposition?: unknown } | undefined)?.disposition === "handled" && !optimistic.meta?.entryId) this.host.removeRejectedPrompt(input.agentId, optimistic);

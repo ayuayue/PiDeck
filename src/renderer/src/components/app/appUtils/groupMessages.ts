@@ -25,10 +25,16 @@ export function messageEndedAt(message: ChatMessage): number {
 	return typeof endedAt === "number" && Number.isFinite(endedAt) && endedAt > 0 ? endedAt : message.timestamp;
 }
 
+/** 发送回显与实际出队是两个事件。已出队或从磁盘恢复的消息仍是回合边界。 */
+export function isWaitingPrompt(message: Pick<ChatMessage, "role" | "meta">): boolean {
+	return message.role === "user" && message.meta?.queuedDuringRun === true && message.meta.persistedTimestamp === undefined && !message.meta.entryId;
+}
+
 export function groupToolMessages(messages: readonly ChatMessage[], options: { agentBusy?: boolean } = {}): RenderMessage[] {
 	// agentBusy 决定 error 诊断卡是否打断当前 run（见下方 error 分支）
 	const { agentBusy = false } = options;
 	const result: RenderMessage[] = [];
+	const waiting: MessageItem[] = [];
 	let currentTools: ChatMessage[] = [];
 	let currentThinking: ChatMessage[] = [];
 	let currentRun: Array<MessageItem | ToolGroupItem | ThinkingGroupItem | RetryGroupItem | ErrorGroupItem | ExtensionEntryGroupItem> = [];
@@ -182,6 +188,11 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 	let pendingRun: (MessageItem | ToolGroupItem | ThinkingGroupItem | RetryGroupItem | ErrorGroupItem | ExtensionEntryGroupItem)[] | null = null;
 
 	for (const message of messages) {
+		// 未出队的回显留在末尾。随后抵达的工具和正文仍属于原回复。
+		if (agentBusy && isWaitingPrompt(message)) {
+			waiting.push({ kind: "message", message });
+			continue;
+		}
 		// 完整消息列表仍供 toast 扫描；成功提示不参与回合边界、耗时或过程汇总。
 		if (isTransientRetryCard(message)) continue;
 		if (message.meta?.historyViewportSeam === true) {
@@ -362,6 +373,7 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 	}
 	flushRun();
 
+	for (const item of waiting) result.push(item);
 	return result;
 }
 const groupedMessageCache = new WeakMap<readonly ChatMessage[], Map<boolean, RenderMessage[]>>();

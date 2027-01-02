@@ -75,7 +75,7 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 	}
 	return { messages, start, end };
 }
-type HistoryOverlap = { visibleMessageIds: readonly string[]; split: number };
+type HistoryOverlap = { visibleMessageIds: readonly string[]; split: number; runtime?: boolean };
 /** Keep a contiguous source interval and at least one new entry. A painted
  * collapsed row does not require its entire source group to remain resident. */
 function retainVisibleEntries(messages: ChatMessage[], start: number, end: number, direction: "older" | "newer", overlap: HistoryOverlap): [number, number] {
@@ -131,8 +131,33 @@ function retainVisibleEntries(messages: ChatMessage[], start: number, end: numbe
 export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18, overlap?: HistoryOverlap): { messages: ChatMessage[]; page: Cursor } {
 	const range = historyRange(input, direction, targetEntryId, reserveOverlap, turnLimit, page.nextBefore);
 	const { messages } = range;
-	const [start, end] = overlap ? retainVisibleEntries(messages, range.start, range.end, direction, overlap) : [range.start, range.end];
+	let [start, end] = overlap ? retainVisibleEntries(messages, range.start, range.end, direction, overlap) : [range.start, range.end];
 	if (start === 0 && end === messages.length) return { messages, page };
+	// 滑出实时窗口的行可能尚无文件身份。只向外扩到真实锚点，不能丢掉这些行或伪造游标。
+	// 沿用滚动重叠区的硬预算；没有裁剪的一侧保留来源游标。
+	const transient = (row: ChatMessage) => row.role !== "tool" && row.meta?.type !== "compaction" && !entryIdOf(row);
+	if (overlap?.runtime) {
+		const lo = start,
+			hi = end;
+		if (start > 0) {
+			const firstLive = messages.findIndex((row, i) => i <= start && transient(row));
+			if (firstLive >= 0) {
+				start = firstLive;
+				while (start > 0 && !entryIdOf(messages[start])) start--;
+			}
+		}
+		if (end < messages.length) {
+			const lastLive = messages.findLastIndex((row, i) => i >= end - 1 && transient(row));
+			if (lastLive >= 0) {
+				end = lastLive + 1;
+				while (end < messages.length && !entryIdOf(messages[end - 1])) end++;
+			}
+		}
+		if (start !== lo || end !== hi) {
+			const bytes = messages.slice(start, end).reduce((sum, row) => sum + messagePayloadBytes(row), 0);
+			if (end - start > HISTORY_WINDOW_MESSAGE_LIMIT * 16 || bytes > HISTORY_WINDOW_BYTE_BUDGET * 2) throw new Error("SESSION_HISTORY_WINDOW_IDENTITY_MISSING");
+		}
+	}
 	const retained = messages.slice(start, end);
 	// 工具结果可能并入上一条回复而没有独立 entryId；保留展示行，以相邻文件条目
 	// 续读。重叠部分由调用方按消息身份去重。普通正文缺身份仍拒绝，不能静默跳页。
@@ -140,7 +165,7 @@ export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction
 	const head = retained.find(boundary);
 	const first = entryIdOf(head);
 	const last = entryIdOf(retained.findLast(boundary));
-	if (!first || !last) throw new Error("SESSION_HISTORY_WINDOW_IDENTITY_MISSING");
+	if ((!first && (start > 0 || !overlap?.runtime)) || (!last && (end < messages.length || !overlap?.runtime))) throw new Error("SESSION_HISTORY_WINDOW_IDENTITY_MISSING");
 	const next = { ...page, ...(end < messages.length ? { nextAfterEntryId: last } : {}) };
 	if (start > 0) {
 		if (page.indexVersion?.startsWith("remote:")) {

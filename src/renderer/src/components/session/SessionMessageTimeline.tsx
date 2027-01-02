@@ -35,6 +35,7 @@ import { useAcpRestoreHint } from "../../hooks/useAcpRestoreHint";
 import { buildNextUserMessageByRunId, replyForkProps, resolveTailUserActions } from "./timeline/nextUserByRun";
 import { SessionTimelineViewport, type SessionTimelineViewportHandle } from "./timeline/SessionTimelineViewport";
 import { isRenderableTimelineItem } from "./timeline/timelineRenderingPolicy";
+import { isWaitingPrompt } from "../app/appUtils/groupMessages";
 import { resolvePendingAssistantRun } from "./timeline/pendingAssistantRun";
 import { REVEAL_TIMELINE_ENTRY_EVENT, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS, timelineRevealTarget, type TimelineRevealDetail, type TimelineRevealTarget } from "../../hooks/timeline/timelineRevealChannel";
 
@@ -402,7 +403,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		return next;
 	}, [renderedRuns, sessionId]);
 	// 刚发送、assistant 骨架尚未入列：补一个只带行头的占位 run，别让回复区整段空白等到首字。
-	const pendingAssistantSource = activeMessages.at(-1);
+	const pendingAssistantSource = isTurnRunning ? activeMessages.findLast((message) => !isWaitingPrompt(message)) : activeMessages.at(-1);
 	const settleId = useSettlingAnswer(sessionId, isTurnRunning, pendingAssistantSource?.role === "assistant" && !controller.hasNewerMessages ? pendingAssistantSource.id : undefined);
 	const pendingAssistantRun = useMemo(
 		() =>
@@ -428,7 +429,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		if (!item) return undefined;
 		return item.kind === "message" ? item.message.id : item.id;
 	};
-	const lastDisplayedItemId = renderMessageId(displayRuns[displayRuns.length - 1]);
+	const lastDisplayedItemId = renderMessageId(isTurnRunning ? displayRuns.findLast((item) => item.kind !== "message" || !isWaitingPrompt(item.message)) : displayRuns.at(-1));
 	// 排队时最后一条可能是用户消息。只有真实末页的最后一个助手轮能接收实时正文。
 	const hasUnloadedNewer = controller.hasNewerMessages || Boolean(surfaceCachedEntry?.history?.isolated);
 	const latestAgentRunId = useMemo(() => {

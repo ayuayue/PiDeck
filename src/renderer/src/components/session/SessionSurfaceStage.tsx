@@ -74,11 +74,14 @@ export function SessionSurfaceStage(props: {
 		(id: string) => {
 			const target = isPendingRailItemId(id) ? pendingEntryIdOf(id) : id;
 			if (!target) return;
-			const entryId = railItems.find((item) => item.id === id)?.entryId ?? (isPendingRailItemId(id) ? target : undefined);
-			const detail = entryId ? { sessionId, entryId } : { sessionId, messageId: target };
+			// 目录可以先获知 entryId，实时投影仍只有 messageId。已加载的目标
+			// 用视口实际拥有的身份，不能为一次跳转重读磁盘并替换仍在更新的窗口。
+			const loaded = outlineItems.find((item) => item.id === id);
+			const entryId = loaded ? loaded.entryId : (railItems.find((item) => item.id === id)?.entryId ?? (isPendingRailItemId(id) ? target : undefined));
+			const detail = entryId ? { sessionId, entryId } : { sessionId, messageId: loaded?.id ?? target };
 			window.dispatchEvent(new CustomEvent(REVEAL_TIMELINE_ENTRY_EVENT, { detail }));
 		},
-		[railItems, sessionId],
+		[outlineItems, railItems, sessionId],
 	);
 	const mutationKind = useAtomValue(sessionHistoryMutationOverlayBySessionIdAtomFamily(sessionId));
 	const showScrollToBottom = flatViewport !== null && sessionTimeline.showScrollToBottom;
