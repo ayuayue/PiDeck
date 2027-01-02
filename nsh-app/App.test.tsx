@@ -215,6 +215,46 @@ test("formats relative time, durations and path tails", () => {
   expect(tailPath("", 2)).toBe("");
 });
 
+test("万条历史：抵达上边界按页加载，向下滚动可回到最新", async () => {
+  const app = await open("./testing/TimelinePreview.tsx", { width: 760, height: 640, platform: "windows" });
+  await app.press("label:history-10k");
+  await app.waitFor("text:历史答复 9999");
+  const viewport = () => app.layout("id:timeline-scroll")!;
+  const column = () => app.layout("id:timeline-column")!;
+  for (const start of [9904, 9856]) {
+    await app.scroll("id:timeline-scroll", column().y - viewport().y - 80);
+    await app.waitFor(`text:history-10k:${start}`);
+    await app.wait(120);
+    const anchor = app.layout(`text:历史问题 ${start + 48}`)!;
+    expect(Math.abs(anchor.y - viewport().y) < 160).toBe(true);
+  }
+  for (let i = 0; i < 2; i++) {
+    await app.scroll("id:timeline-scroll", column().y + column().height - viewport().y - viewport().height + 120);
+    await app.wait(120);
+  }
+  await app.waitFor("text:历史答复 9999");
+  expect(app.layout("text:历史答复 9999")!.clipped).toBe(false);
+  expect(app.texts()).toContain("history-10k:9856");
+}, 90000);
+
+test("工具全文：按需跨页查看，直接复制不会漏掉 4000 字后的原文", async () => {
+  const app = await open("./testing/TimelinePreview.tsx", { width: 660, height: 820, platform: "windows" });
+  await app.press("label:long-output");
+  await app.press("运行命令");
+  await app.waitFor("label:查看全文");
+  await app.press("label:复制全文");
+  const text = "诊断 😀".repeat(1000) + "后半段".repeat(800) + "结尾校验";
+  await app.waitUntil(() => app.clipboard() === text);
+  expect(app.texts().includes("1 / 2")).toBe(false);
+  await app.press("label:查看全文");
+  await app.waitFor("label:下一页");
+  await app.press("label:下一页");
+  await app.waitUntil(() => app.texts().some(t => t.endsWith("结尾校验")));
+  await app.press("label:收起全文");
+  await app.waitFor("label:查看全文");
+  expect(app.texts().some(t => t.endsWith("结尾校验"))).toBe(false);
+});
+
 test("读取图片：首次展开早于图片落盘，自动补上小图并可放大", async () => {
   const app = await open("./testing/TimelinePreview.tsx", { width: 660, height: 640, platform: "windows" });
   await app.press("label:read-delayed");

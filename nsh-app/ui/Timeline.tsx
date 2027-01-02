@@ -34,6 +34,7 @@ import {
   Bot,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   CircleAlert,
@@ -160,6 +161,25 @@ function outputPreview(text: string) {
   };
 }
 
+// 避免把数万行文本一次交给原生布局；页边界不拆代理对，复制始终来自原文。
+function ToolOutputPages(props: { p: Palette; text: string }) {
+  const p = props.p;
+  const pages = computed(() => props.text.match(/[\s\S]{1,6000}/gu) ?? []);
+  const page = signal(0);
+  return (
+    <View style={{ gap: GAP.tight }}>
+      <If when={pages().length > 1}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+          <MessageAction p={p} icon={ChevronLeft} label={tr("上一页")} tipText={tr("上一页")} disabled={!page()} onPress={() => page.set(page() - 1)} />
+          <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{`${page() + 1} / ${pages().length}`}</Text>
+          <MessageAction p={p} icon={ChevronRight} label={tr("下一页")} tipText={tr("下一页")} disabled={page() >= pages().length - 1} onPress={() => page.set(page() + 1)} />
+        </View>
+      </If>
+      <Text style={{ fontSize: TYPE.caption, lineHeight: 18, fontFamily: FONT_MONO, color: p.slate }}>{pages()[page()]}</Text>
+    </View>
+  );
+}
+
 function ExpandMiddle(props: { p: Palette; onPress: () => void }) {
   const p = props.p;
   return (
@@ -215,6 +235,39 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
       clearTimeout(timer);
     });
   });
+  // Rust 的历史和实时结果均按 Unicode 字符截取，不能用 JS 的 UTF-16 长度判定。
+  const truncated = computed(() => block().done !== false && output().endsWith("…")
+    && output().length >= 4001 && output().length <= 8001 && Array.from(output()).length === 4001);
+  const availableSession = computed(() => block().done !== false && truncated() ? props.wb.selectedSessionId() : null);
+  const requestKey = computed(() => expanded() ? availableSession() : null);
+  const full = linkedSignal<string | null>(() => {
+    void requestKey(); void callId(); void output();
+    return null;
+  });
+  const fetching = signal(false);
+  let revision = 0;
+  effect(() => {
+    void availableSession(); void callId(); void output();
+    cleanup(() => { revision++; });
+  });
+  const copyResult = (text: string) => props.wb.copyText(text, toolResultLabels.copied);
+  const fetchOutput = async (copy: boolean) => {
+    const session = availableSession();
+    if (!session || fetching()) return;
+    const token = revision;
+    fetching.set(true);
+    try {
+      const text = full() ?? (await props.wb.api.toolOutput?.(session, callId()))?.text;
+      if (token !== revision) return;
+      if (!text || !text.startsWith(output().slice(0, -1)) || text === output()) throw new Error();
+      if (copy) await copyResult(text);
+      else full.set(text);
+    } catch {
+      if (token === revision) props.wb.showToast(tr("未能读取对应的工具全文，已保留预览"), "danger");
+    } finally {
+      fetching.set(false);
+    }
+  };
   const displayed = computed(() => images().length ? output().replace(/(?:^|\r?\n)\[图片\](?=\r?\n|$)/g, "").trim() : output());
   const preview = computed(() => outputPreview(displayed()));
   const resultText = () => mode() === "full" ? displayed() : mode() === "summary" ? preview().summary : preview().head;
@@ -358,7 +411,17 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                 <Text style={{ flex: 1, ...detailLabel }}>
                   {tr("结果")}
                 </Text>
-                <If when={!!preview().more}>
+                <If when={!!requestKey()}>
+                  <View role="button" accessible focusable accessibilityLabel={full() ? tr("收起全文") : tr("查看全文")}
+                    onPress={() => full() ? full.set(null) : void fetchOutput(false)}
+                    style={{ minHeight: CONTROL.sm, justifyContent: "center", paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}
+                    hoverStyle={{ backgroundColor: p.ashHover }} focusVisibleStyle={{ backgroundColor: p.ashActive }}>
+                    <Text style={{ fontSize: TYPE.caption, color: p.info }}>
+                      {fetching() ? tr("读取中…") : full() ? tr("收起全文") : tr("查看全文")}
+                    </Text>
+                  </View>
+                </If>
+                <If when={!!preview().more && !requestKey()}>
                   <View
                     role="button"
                     accessible
@@ -379,9 +442,10 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                   <MessageAction
                     p={p}
                     icon={Copy}
-                    label={toolResultLabels.copy}
-                    tipText={toolResultLabels.copy}
-                    onPress={() => void props.wb.copyText(output(), toolResultLabels.copied)}
+                    label={availableSession() ? tr("复制全文") : toolResultLabels.copy}
+                    tipText={availableSession() ? tr("复制全文") : toolResultLabels.copy}
+                    busy={fetching()}
+                    onPress={() => availableSession() ? void fetchOutput(true) : void copyResult(output())}
                   />
                 </If>
               </View>
@@ -390,7 +454,10 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
                   gap: GAP.related,
                 }}
               >
-                <If when={!!displayed().trim() || !images().length}>
+                <If when={!!full()}>
+                  {() => <ToolOutputPages p={p} text={full()!} />}
+                </If>
+                <If when={!full() && (!!displayed().trim() || !images().length)}>
                   <Text style={resultStyle}>
                     {displayed().trim() ? resultText() : running() ? tr("等待工具返回…") : tr("（无输出）")}
                   </Text>
@@ -3686,7 +3753,14 @@ export function Timeline(props: {
     });
   });
 
-  const shiftWindow = (direction: -1 | 1) => {
+  let compensating = false;
+  // 布局补偿本身也会触发滚动事件，不能把它当成反向翻页的手势。
+  const compensate = (y: number) => {
+    compensating = true;
+    scrollRef?.scrollTo({ y: Math.max(0, y), animated: false });
+    requestAnimationFrame(() => { compensating = false; });
+  };
+  const shiftWindow = (direction: -1 | 1, automatic = false) => {
     const rows = shownEntries();
     const id = rows[direction === -1 ? 0 : rows.length - 1]?.id;
     if (!id || pendingAnchor || wb.historyLoadingMore()) return;
@@ -3703,11 +3777,11 @@ export function Timeline(props: {
       pendingAnchor = null;
       const y = rowOffsets.get(id);
       const overlap = Math.min(88, viewportHeight() * 0.45);
-      if (y !== undefined) scrollRef?.scrollTo({ y: Math.max(0, offset + y - anchor.y + direction * overlap), animated: false });
+      if (y !== undefined) compensate(offset + y - anchor.y + (automatic ? 0 : direction * overlap));
     });
   };
 
-  const loadEarlier = async (gap?: HistoryGap) => {
+  const loadEarlier = async (gap?: HistoryGap, automatic = false) => {
     if (wb.historyLoadingMore() || !wb.historyHasMore()) return;
     clearSendAnim();
     pendingSendPinSeq = null;
@@ -3716,7 +3790,7 @@ export function Timeline(props: {
     const list = wb.timeline();
     const from = gap ? list.findIndex((row) => row.historyGap === gap) + 1 : 0;
     const id = list.slice(from).find((row) => row.kind === "user")?.id;
-    const anchor = { y: id ? rowOffsets.get(id) ?? 0 : 0, height: contentHeight() };
+    const anchor = { y: id ? rowOffsets.get(id) ?? 0 : 0, height: contentHeight(), offset: scrollOffset() };
     pendingAnchor = anchor;
     const wasFollowing = follow();
     follow.set(false);
@@ -3729,6 +3803,10 @@ export function Timeline(props: {
       return;
     }
     const anchorIndex = id ? entries().findIndex((entry) => entry.id === id) : -1;
+    if (id && anchorIndex < 0) {
+      jumpToLatest();
+      return;
+    }
     if (!gap) readingStart.set(Math.max(0, anchorIndex - pageSize));
     else focusEntry(anchorIndex);
     // 等待插入后的布局再补偿。用原有用户行作锚点，避免把实时回复增长也算进前插高度。
@@ -3738,8 +3816,9 @@ export function Timeline(props: {
       const y = id ? rowOffsets.get(id) : undefined;
       const delta = y === undefined ? contentHeight() - anchor.height : y - anchor.y;
       const overlap = Math.min(88, viewportHeight() * 0.45);
-      const target = y !== undefined && !gap ? listTopOffset() + y - overlap : scrollOffset() + delta - overlap;
-      scrollRef?.scrollTo({ y: Math.max(0, target), animated: false });
+      const target = automatic ? anchor.offset + delta
+        : y !== undefined && !gap ? listTopOffset() + y - overlap : scrollOffset() + delta - overlap;
+      compensate(target);
     });
   };
 
@@ -3847,6 +3926,7 @@ export function Timeline(props: {
     >
       <View style={{ flex: 1, minHeight: 0 }}>
       <Scroll
+        testID="timeline-scroll"
         smoothWheel
         scrollEventThrottle={16}
         ref={(ref) => {
@@ -3884,8 +3964,18 @@ export function Timeline(props: {
           const viewportGrew = prevViewport > 0 && e.size.height > prevViewport + 0.5;
           const movedUp = !clampShrank && !viewportGrew && e.offset.y < prevOffset - 0.5;
           const movedDown = e.offset.y > prevOffset + 0.5;
-          if (Math.abs(e.offset.y - prevOffset) > 2) manualActiveId.set(null);
           const distance = e.contentSize.height - (e.offset.y + e.size.height);
+          const edge = Math.min(112, Math.max(64, e.size.height * 0.12));
+          if (!pendingAnchor && !compensating && !wb.historyLoadingMore() && matchEntry() === null
+            && !manualActiveId() && prevViewport === e.size.height && prevContent === e.contentSize.height) {
+            if (movedUp && e.offset.y < edge) {
+              if (windowStart() > 0) shiftWindow(-1, true);
+              else if (wb.historyStart() > 0) void loadEarlier(undefined, true);
+            } else if (movedDown && distance < edge && hasNewer()) {
+              shiftWindow(1, true);
+            }
+          }
+          if (Math.abs(e.offset.y - prevOffset) > 2) manualActiveId.set(null);
           // 尺寸变化也会触发 onScroll，离底变远不等于用户主动上翻；
           // 从底部启动动画跳转时首帧仍在底阈内，上移过程不能反手重新开启自动跟随。
           if (!pendingAnchor) {

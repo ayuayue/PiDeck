@@ -548,7 +548,7 @@ struct BranchEntry {
 }
 
 impl BranchEntry {
-    fn new(mut value: Value, keep_images: bool) -> Self {
+    fn new(mut value: Value, keep_content: bool) -> Self {
         let mut metadata_tokens = 0;
         let mut content_tokens = 0;
         if value["type"] == "message" && value["message"].is_object() {
@@ -556,7 +556,7 @@ impl BranchEntry {
             metadata_tokens = estimate_metadata_tokens(message);
             content_tokens = estimate_content_tokens(&message["content"]);
             if message["role"] == "toolResult" {
-                if !keep_images {
+                if !keep_content {
                     message["content"] = Value::String(tool_preview(&message["content"]));
                 }
                 if let Some(details) = message.get_mut("details") {
@@ -589,6 +589,7 @@ pub(crate) struct ArchiveOrigin {
 }
 
 struct History {
+    revision: std::sync::OnceLock<String>,
     origin: Option<ArchiveOrigin>,
     branch_model: Option<Value>,
     acp_state: Option<Value>,
@@ -600,6 +601,20 @@ struct History {
 }
 
 impl History {
+    // 同一投影只算一次。即使页边界相同，也不能拼接不同分支的其余行。
+    fn revision(&self) -> &str {
+        use std::hash::{Hash, Hasher};
+        self.revision.get_or_init(|| {
+            let mut hash = std::hash::DefaultHasher::new();
+            self.session_id.hash(&mut hash);
+            for item in &self.items {
+                item["id"].hash(&mut hash);
+                item["kind"].hash(&mut hash);
+            }
+            format!("{:016x}", hash.finish())
+        })
+    }
+
     fn page(
         &self,
         max_items: Option<usize>,
@@ -640,6 +655,8 @@ impl History {
         let mut page = json!({
             "sessionId": self.session_id, "cwd": self.cwd, "total": total,
             "items": &self.items[start..end], "start": start, "hasMore": start > 0,
+            "branchRevision": self.revision(),
+            "boundaryId": self.items.get(end).and_then(|item| item["id"].as_str()),
             "stats": self.stats.to_json(),
         });
         if before.is_none()
@@ -898,23 +915,33 @@ impl ImageTarget<'_> {
     }
 }
 
-// 普通分页只留图片块类型；显式点开才为指定消息保留数据。两条路径共用分支和编辑投影。
+// 共用分支和编辑投影；只有显式读图才保留图片数据，读原文只跳过目标结果的截断。
+enum BranchTarget<'a> {
+    Images(ImageTarget<'a>),
+    ToolOutput(&'a str),
+}
+
 fn read_branch(
     file_path: &str,
-    image_target: Option<ImageTarget<'_>>,
+    target: Option<BranchTarget<'_>>,
 ) -> Result<SessionBranch, String> {
     let path = Path::new(file_path);
     if file_path.trim().is_empty() || !path.is_file() {
         return Err(format!("会话文件不存在：{file_path}"));
     }
     let file = std::fs::File::open(path).map_err(|e| format!("读取会话文件失败：{e}"))?;
-    parse_branch(BufReader::new(file), image_target)
+    parse_branch(BufReader::new(file), target)
 }
 
 fn parse_branch(
     mut reader: impl BufRead,
-    image_target: Option<ImageTarget<'_>>,
+    target: Option<BranchTarget<'_>>,
 ) -> Result<SessionBranch, String> {
+    let (target, keep_images) = match target {
+        Some(BranchTarget::Images(target)) => (Some(target), true),
+        Some(BranchTarget::ToolOutput(id)) => (Some(ImageTarget::Tool(id)), false),
+        None => (None, false),
+    };
     let mut session_id = String::new();
     let mut cwd = String::new();
     let mut entries = HashMap::<String, BranchEntry>::new();
@@ -946,7 +973,7 @@ fn parse_branch(
             continue;
         }
         let edit = value["type"] == "context_edit";
-        let keep_images = image_target.is_some_and(|target| {
+        let keep_content = target.is_some_and(|target| {
             if edit {
                 value["targetId"]
                     .as_str()
@@ -956,7 +983,7 @@ fn parse_branch(
                 target.matches(&value)
             }
         });
-        if !keep_images {
+        if !keep_images || !keep_content {
             let field = if edit { "replacement" } else { "message" };
             if let Some(blocks) = value
                 .get_mut(field)
@@ -969,7 +996,7 @@ fn parse_branch(
             }
         }
         leaf = Some(id.clone());
-        entries.insert(id, BranchEntry::new(value, keep_images));
+        entries.insert(id, BranchEntry::new(value, keep_content));
     }
 
     // 倒序只采纳最近一次有效编辑。逐条移出索引也避免坏文件的 parentId 环重复显示。
@@ -1024,7 +1051,7 @@ fn parse_branch(
                     }
                     record.content_tokens = estimate_content_tokens(&content);
                     entry["message"]["content"] = if entry["message"]["role"] == "toolResult"
-                        && !image_target.is_some_and(|target| target.matches(entry))
+                        && !target.is_some_and(|target| target.matches(entry))
                     {
                         Value::String(tool_preview(&content))
                     } else {
@@ -1080,7 +1107,7 @@ pub fn read_message_images(file_path: &str, target: ImageTarget<'_>) -> Result<V
     if id.trim().is_empty() {
         return Err("缺少图片所在消息或工具调用的标识".into());
     }
-    let branch = read_branch(file_path, Some(target))?;
+    let branch = read_branch(file_path, Some(BranchTarget::Images(target)))?;
     let mut matches = branch
         .messages
         .iter()
@@ -1269,6 +1296,7 @@ fn project_branch(branch: SessionBranch, with_items: bool) -> History {
     }
 
     History {
+        revision: Default::default(),
         session_id,
         cwd,
         items,
@@ -1301,6 +1329,77 @@ pub fn read_acp_message_images(archive_path: &str, message_id: &str) -> Result<V
         })
         .ok_or("当前会话未找到该用户消息")?;
     crate::chat::checked_images(message["images"].as_array().into_iter().flatten())
+}
+
+pub fn read_tool_output(path: &str, archive: bool, tool_call_id: &str) -> Result<String, String> {
+    if tool_call_id.trim().is_empty() {
+        return Err("缺少 toolCallId".into());
+    }
+    if archive {
+        return read_acp_tool_output(path, tool_call_id);
+    }
+    let branch = read_branch(path, Some(BranchTarget::ToolOutput(tool_call_id)))?;
+    let mut results = branch
+        .messages
+        .iter()
+        .filter(|record| ImageTarget::Tool(tool_call_id).matches(&record.value));
+    let record = results
+        .next()
+        .ok_or("当前分支未找到工具结果，可能尚未保存或已删除")?;
+    if results.next().is_some() {
+        return Err("该 toolCallId 对应多个工具结果，无法确定原文".into());
+    }
+    let text = text_parts(&record.value["message"]["content"], true)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if text.is_empty() {
+        return Err("该工具结果未保存输出原文".into());
+    }
+    Ok(text)
+}
+
+fn acp_tool_text(meta: &Value) -> &str {
+    meta["fullText"]
+        .as_str()
+        .filter(|text| !text.trim().is_empty())
+        .or_else(|| meta["result"]["text"].as_str())
+        .or_else(|| meta["detailText"].as_str())
+        .unwrap_or_default()
+}
+
+fn read_acp_tool_output(path: &str, tool_call_id: &str) -> Result<String, String> {
+    let path = Path::new(path);
+    if !path.is_file() {
+        return Err(format!("会话归档不存在：{}", path.display()));
+    }
+    let raw = std::fs::read(path).map_err(|e| format!("读取会话归档失败：{e}"))?;
+    let payload: Value =
+        serde_json::from_slice(&raw).map_err(|e| format!("解析会话归档失败：{e}"))?;
+    let messages = payload["messages"].as_array().ok_or("归档没有已保存的消息")?;
+    let mut results = messages.iter().enumerate().filter(|(idx, message)| {
+        message["role"] == "tool"
+            && message["meta"]["toolCallId"]
+                .as_str()
+                .or_else(|| message["id"].as_str())
+                .map_or_else(
+                    || format!("acp-{idx}") == tool_call_id,
+                    |id| id == tool_call_id,
+                )
+    });
+    let (_, message) = results.next().ok_or("归档中未找到该工具结果")?;
+    if results.next().is_some() {
+        return Err("该 toolCallId 对应多个归档工具结果，无法确定原文".into());
+    }
+    let text = acp_tool_text(&message["meta"]);
+    // 部分 ACP 归档的 fullText 实际只写入了 4000 字预览，不能当作原文返回。
+    if text.trim().is_empty()
+        || text
+            .strip_suffix('…')
+            .is_some_and(|s| s.chars().count() == TOOL_PREVIEW_CHARS)
+    {
+        return Err("归档未保存该工具输出的完整原文".into());
+    }
+    Ok(text.to_owned())
 }
 
 pub fn read_acp_archive(
@@ -1421,17 +1520,7 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
                         .unwrap_or("tool")
                         .to_owned()
                 };
-                let result_text = meta
-                    .get("fullText")
-                    .and_then(Value::as_str)
-                    .filter(|t| !t.trim().is_empty())
-                    .or_else(|| {
-                        meta.get("result")
-                            .and_then(|r| r.get("text"))
-                            .and_then(Value::as_str)
-                    })
-                    .or_else(|| meta.get("detailText").and_then(Value::as_str))
-                    .unwrap_or_default();
+                let result_text = acp_tool_text(meta);
                 let block = json!({
                     "type": "tool",
                     "id": meta.get("toolCallId").and_then(Value::as_str).unwrap_or(id.as_str()),
@@ -1526,6 +1615,7 @@ fn parse_acp(raw: &[u8]) -> Result<History, String> {
         cwd: field("cwd"),
     });
     Ok(History {
+        revision: Default::default(),
         session_id,
         cwd: String::new(),
         items,
@@ -1542,6 +1632,73 @@ mod tests {
     use super::*;
 
     use std::fs;
+
+    #[test]
+    fn tool_output_pi_follows_branch_edits_and_keeps_previews_small() {
+        let file = temp_file("tool-output-pi");
+        let path = file.to_str().unwrap();
+        let long = "文".repeat(TOOL_PREVIEW_CHARS + 20);
+        let call = json!({"type":"message","id":"a","message":{"role":"assistant",
+            "content":[{"type":"toolCall","id":"t","name":"read"}]}});
+        let result = |id: &str, parent: &str| {
+            json!({"type":"message","id":id,"parentId":parent,"message":{
+                "role":"toolResult","toolCallId":"t","content":long,"details":"hidden"}})
+        };
+        let raw = format!("{call}\n{}\n{}", result("side", "a"), result("r", "a"));
+        fs::write(&file, &raw).unwrap();
+        let output = || read_tool_output(path, false, "t");
+        assert_eq!(output().unwrap(), long);
+        let edit = json!({"type":"context_edit","id":"e","parentId":"r","targetId":"r",
+            "replacement":{"content":[{"type":"text","text":"edited"},
+                {"type":"image","data":"not-for-display"},{"type":"thinking","text":"hidden"},
+                {"type":"text","text":long}]}});
+        let edited = format!("{raw}\n{edit}");
+        fs::write(&file, &edited).unwrap();
+        let full = format!("edited\n[图片]\n{long}");
+        assert_eq!(output().unwrap(), full);
+        let page = read_session_history(path, None, None).unwrap();
+        assert_eq!(
+            page["items"][0]["blocks"][0]["result"],
+            truncate_chars(&full, TOOL_PREVIEW_CHARS)
+        );
+        fs::write(&file, format!("{edited}\n{}", result("other", "e"))).unwrap();
+        assert!(output().unwrap_err().contains("多个"));
+        let delete = json!({"type":"context_edit","id":"d","parentId":"e",
+            "targetId":"r","replacement":null});
+        fs::write(&file, format!("{edited}\n{delete}")).unwrap();
+        assert!(output().unwrap_err().contains("已删除"));
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn tool_output_acp_requires_unique_saved_text_not_a_preview() {
+        let file = temp_file("tool-output-acp");
+        let path = file.to_str().unwrap();
+        let long = "存".repeat(TOOL_PREVIEW_CHARS + 2);
+        let preview = truncate_chars(&long, TOOL_PREVIEW_CHARS);
+        let archive = json!({"messages":[
+            {"role":"tool","id":"msg","meta":{"toolCallId":"t","fullText":long}},
+            {"role":"tool","id":"fallback","meta":{"fullText":" ","result":{"text":"old"}}},
+            {"role":"tool","meta":{"detailText":"detail"}},
+            {"role":"tool","id":"preview","meta":{"fullText":preview}},
+            {"role":"tool","id":"empty","text":"tool name","meta":{"args":{"text":"hidden"}}},
+            {"role":"tool","id":"dup","meta":{"fullText":"one"}},
+            {"role":"tool","meta":{"toolCallId":"dup","fullText":"two"}}
+        ]});
+        fs::write(&file, archive.to_string()).unwrap();
+        let output = |id: &str| read_tool_output(path, true, id);
+        assert_eq!(output("t").unwrap(), long);
+        let page = read_acp_archive(path, None, None).unwrap();
+        assert_eq!(page["items"][0]["blocks"][0]["result"], preview);
+        assert_eq!(output("fallback").unwrap(), "old");
+        assert_eq!(output("acp-2").unwrap(), "detail");
+        assert!(output("msg").unwrap_err().contains("未找到"));
+        assert!(output("dup").unwrap_err().contains("多个"));
+        for id in ["empty", "preview"] {
+            assert!(output(id).unwrap_err().contains("未保存"));
+        }
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
 
     #[test]
     fn tool_preview_releases_large_fields_but_counts_full_and_edited_tokens() {
@@ -1947,10 +2104,46 @@ mod tests {
     }
 
     #[test]
+    fn ten_thousand_history_items_have_bounded_pages_and_stable_cursors() {
+        use std::io::Write;
+        use std::time::Instant;
+        let file = temp_file("ten-thousand");
+        let mut writer = std::io::BufWriter::new(fs::File::create(&file).unwrap());
+        writeln!(writer, r#"{{"type":"session","id":"perf","cwd":"."}}"#).unwrap();
+        for i in 0..10000 {
+            let parent = (i > 0).then(|| (i - 1).to_string());
+            let role = if i % 2 == 0 { "user" } else { "assistant" };
+            writeln!(writer, "{}", json!({"type":"message","id":i.to_string(),"parentId":parent,
+                "message":{"role":role,"content":[{"type":"text","text":format!("历史消息 {i}")}]}})).unwrap();
+        }
+        drop(writer);
+        let path = file.to_str().unwrap();
+        let cache = TimelineCache::default();
+        let now = Instant::now();
+        let (tail, _) = cache.page(path, false, Some(200), None, Some(24)).unwrap();
+        let first = now.elapsed();
+        assert_eq!(tail["start"], 9952);
+        assert_eq!(tail["earlierTurns"].as_array().unwrap().len(), 4976);
+        let now = Instant::now();
+        for end in [9952, 5000, 48] {
+            let (page, _) = cache.page(path, false, Some(200), Some(end), Some(24)).unwrap();
+            assert_eq!(page["branchRevision"], tail["branchRevision"]);
+            assert_eq!(page["boundaryId"], end.to_string());
+            assert_eq!(page["items"][0]["id"], (end - 48).to_string());
+            assert_eq!(page["items"][47]["id"], (end - 1).to_string());
+            assert!(page.get("earlierTurns").is_none());
+        }
+        eprintln!("10k: cold={first:?}, 3 warm pages={:?}, first payload={}B",
+            now.elapsed(), serde_json::to_vec(&tail).unwrap().len());
+        fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn very_long_turn_is_bounded_and_can_be_read_to_the_start() {
         let mut items = vec![json!({"kind":"user", "id":"first", "imageCount":1})];
         items.extend((1..=1200).map(|i| json!({"kind":"assistant", "id":i})));
         let history = History {
+            revision: Default::default(),
             origin: None,
             branch_model: None,
             acp_state: None,

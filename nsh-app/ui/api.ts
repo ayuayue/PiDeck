@@ -338,6 +338,10 @@ export interface HistoryResponse {
   cwd: string;
   items: HistoryItem[];
   total: number;
+  /** 本页右侧相邻消息的稳定 ID，用于校验翻页期间分支是否错位。 */
+  boundaryId?: string | null;
+  branchRevision?: string;
+  cursorMismatch?: boolean;
   /** 本页第一条消息在活动分支中的绝对索引。 */
   start: number;
   hasMore: boolean;
@@ -1280,7 +1284,8 @@ export interface PideckApi {
   forkSession(sessionId: string, messageId: string): Promise<SessionForkResponse>;
   messageImages(sessionId: string, messageId: string): Promise<ChatImage[]>;
   toolImages?(sessionId: string, toolCallId: string): Promise<ChatImage[]>;
-  history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number, turnLimit?: number): Promise<HistoryResponse>;
+  toolOutput?(sessionId: string, toolCallId: string): Promise<{ text: string }>;
+  history(filePath: string, limit?: number, archivePath?: string, beforeIndex?: number, turnLimit?: number, beforeId?: string): Promise<HistoryResponse>;
   fileTree(projectId: string, path?: string): Promise<FileTreeResponse>;
   fileRead(projectId: string, path: string): Promise<FileContent>;
   fileReadPath?(input: { projectId?: string; path: string }): Promise<FileContent>;
@@ -1466,13 +1471,15 @@ export const coreApi: PideckApi = {
   forkSession: (sessionId, messageId) => request<SessionForkResponse>("sessions.fork", { sessionId, messageId }),
   messageImages: (sessionId, messageId) => request<ChatImage[]>("sessions.messageImages", { sessionId, messageId }),
   toolImages: (sessionId, toolCallId) => request<ChatImage[]>("sessions.messageImages", { sessionId, toolCallId }),
-  history: (filePath, limit, archivePath, beforeIndex, turnLimit) =>
+  toolOutput: (sessionId, toolCallId) => request<{ text: string }>("sessions.toolOutput", { sessionId, toolCallId }),
+  history: (filePath, limit, archivePath, beforeIndex, turnLimit, beforeId) =>
     request<HistoryResponse>("sessions.history", {
       filePath,
       ...(limit ? { limit } : {}),
       ...(archivePath ? { archivePath } : {}),
       ...(beforeIndex !== undefined ? { beforeIndex } : {}),
       ...(turnLimit !== undefined ? { turnLimit } : {}),
+      ...(beforeId ? { beforeId } : {}),
     }),
   fileTree: (projectId, path = "") => request<FileTreeResponse>("files.tree", { projectId, path }),
   fileRead: (projectId, path) => request<FileContent>("files.read", { projectId, path }),

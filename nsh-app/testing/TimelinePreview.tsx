@@ -8,9 +8,29 @@ import { applyLanguage } from "../ui/i18n";
 
 applyLanguage("zh-CN");
 
+const longText = "诊断 😀".repeat(1000) + "后半段".repeat(800) + "结尾校验";
 let pendingRead = true;
+function historyPage(end: number) {
+  const start = Math.max(0, end - 48);
+  const items = Array.from({ length: end - start }, (_, i) => {
+    const n = start + i;
+    return n % 2 === 0
+      ? { id: String(n), kind: "user" as const, text: `历史问题 ${n}` }
+      : { id: String(n), kind: "assistant" as const, blocks: [{ type: "text" as const, text: `历史答复 ${n}` }] };
+  });
+  return { sessionId: "perf", cwd: "", total: 10000, start, hasMore: start > 0,
+    boundaryId: String(end), items };
+}
+
 const wb = createWorkbench({
   ...coreApi,
+  async history(_file, _limit, _archive, before) {
+    return historyPage(before ?? 10000);
+  },
+  async toolOutput(session, id) {
+    if (session !== "long" || id !== "large") throw new Error("未知工具");
+    return { text: longText };
+  },
   async toolImages(sessionId, toolCallId) {
     if (sessionId !== "pictures" || !["pic", "delayed"].includes(toolCallId)) throw new Error("图片不可用");
     if (toolCallId === "delayed" && pendingRead) {
@@ -34,6 +54,25 @@ function finish() {
   }]);
 }
 
+function longSession() {
+  const page = historyPage(10000);
+  wb.sessions.set([{ id: "perf", title: "万条历史", projectId: "p", source: "pi", backend: "pi",
+    filePath: "perf.jsonl", archivePath: "", status: "ready", updatedAt: 1, model: "", provider: "" }]);
+  wb.selectedSessionId.set("perf");
+  wb.historyStart.set(page.start);
+  wb.historyHasMore.set(true);
+  wb.historyStatus.set("ready");
+  wb.historyTurns.set(Array.from({ length: page.start / 2 }, (_, i) =>
+    ({ id: String(2 * i), offset: 2 * i, preview: `历史问题 ${2 * i}` })));
+  wb.timeline.set(page.items);
+}
+
+function longOutput() {
+  wb.selectedSessionId.set("long");
+  wb.timeline.set([{ id: "large-step", kind: "assistant", streaming: true,
+    blocks: [{ ...tool, id: "large", done: true, result: "诊断 😀".repeat(1000) + "…" }] }]);
+}
+
 function picture(done: boolean, id = "pic") {
   const path = id === "delayed" ? ".nsh/aux-night-term-review.png" : "C:/Temp/preview.png";
   wb.selectedSessionId.set("pictures");
@@ -48,6 +87,10 @@ function Preview() {
   return (
     <View style={{ flex: 1 }}>
       <View role="button" accessible accessibilityLabel="finish" onPress={finish}><Text>finish</Text></View>
+      <View role="button" accessible accessibilityLabel="long-output" onPress={longOutput}><Text>long-output</Text></View>
+      <View role="button" accessible accessibilityLabel="history-10k" onPress={longSession}>
+        <Text>{`history-10k:${wb.historyStart()}`}</Text>
+      </View>
       <View style={{ flexDirection: "row" }}>
         <View role="button" accessible accessibilityLabel="read-start" onPress={() => picture(false)}><Text>read-start</Text></View>
         <View role="button" accessible accessibilityLabel="read-done" onPress={() => picture(true)}><Text>read-done</Text></View>

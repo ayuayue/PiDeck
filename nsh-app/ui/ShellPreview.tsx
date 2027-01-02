@@ -2165,12 +2165,13 @@ const api: PideckApi = {
     return { ok: true, sessionId: newId, projectId, filePath: newFile, title, forkedFrom: messageId };
   },
   messageImages: async () => { throw new Error("预览会话没有图片附件"); },
+  toolOutput: async () => { throw new Error("预览会话没有完整工具输出"); },
   toolImages: async () => [{ type: "image", mimeType: "image/png", data: FIXTURE_PNG_DATA_URL.split(",")[1] }],
   history: async (filePath, _limit, _archivePath, beforeIndex) => {
     const res = historyByFile[filePath];
     if (!res) throw new Error(`fixture 中没有历史：${filePath}`);
     if (filePath === "C:\\sessions\\s4.jsonl" && beforeIndex !== undefined) {
-      return { sessionId: "s4", cwd: "C:\\work\\beta", total: 4, start: 0, hasMore: false, items: olderBetaItems };
+      return { sessionId: "s4", cwd: "C:\\work\\beta", total: 4, start: 0, hasMore: false, boundaryId: "u4", items: olderBetaItems };
     }
     return res;
   },

@@ -1717,9 +1717,11 @@ export function createWorkbench(
   let searchTimer: number | undefined;
   let indexTimer: number | undefined;
   let historySeq = 0;
+  let branchRevision: string | undefined;
   let branchModel: HistoryResponse["branchModel"];
   function resetHistory() {
     historySeq++;
+    branchRevision = undefined;
     branchModel = undefined;
     timeline.set([]);
     todos.set(null);
@@ -1731,7 +1733,8 @@ export function createWorkbench(
     historyError.set("");
   }
 
-  function applyHistory(res: HistoryResponse) {
+  function applyHistory(res: HistoryResponse, replace = false) {
+    branchRevision = res.branchRevision;
     todos.set(res.todos ?? null);
     const prev = timeline();
     const prevKeys = new Map<string, string>();
@@ -1790,7 +1793,7 @@ export function createWorkbench(
     }
     // 后台结算和 ACP 重放只更新重叠的尾页，已翻过的历史与缺口仍可继续阅读。
     const overlap = items.length ? prev.findIndex((row) => row.id === items[0].id) : -1;
-    if (overlap > 0 && res.start > historyStart()) {
+    if (!replace && overlap > 0 && res.start > historyStart()) {
       timeline.set([...prev.slice(0, overlap), ...items]);
     } else {
       historyTurns.set(res.earlierTurns ?? []);
@@ -6078,7 +6081,7 @@ export function createWorkbench(
     return { id: `history-gap:${start}:${end}`, kind: "notice", historyGap: { start, end } };
   }
 
-  async function loadEarlier(offset?: number, gap?: HistoryGap): Promise<boolean> {
+  async function loadEarlier(offset?: number, gap?: HistoryGap, retry = true): Promise<boolean> {
     if (historyLoadingMore() || !historyHasMore()) return false;
     const session = selectedSession();
     if (!session) return false;
@@ -6112,19 +6115,49 @@ export function createWorkbench(
     const seq = historySeq;
     historyLoadingMore.set(true);
     try {
+      const initial = timeline();
+      const pos = gap ? initial.findIndex(row => row.historyGap === gap) : 0;
+      if (pos < 0) return false;
+      const rightId = initial[pos + (gap ? 1 : 0)]?.id;
+      const boundaryId = before === end ? rightId : index.find(turn => turn.offset === before)?.id;
+      const revision = branchRevision;
+      const valid = () => seq === historySeq && selectedSessionId() === session.id
+        && index === historyTurns() && revision === branchRevision;
       const res = await api.history(session.filePath, limit, archive || undefined, before,
-        offset === undefined ? HISTORY_TURNS : undefined);
-      if (seq !== historySeq || selectedSessionId() !== session.id || index !== historyTurns()) return false;
+        offset === undefined ? HISTORY_TURNS : undefined, boundaryId);
+      if (!valid()) return false;
       const current = timeline();
       const at = gap ? current.findIndex((row) => row.historyGap === gap) : 0;
       if (at < 0 || (!gap && end !== historyStart())) return false;
       const from = Math.max(start, res.start);
       const page = res.items.slice(from - res.start);
-      if (page.length !== before - from || !page.length || (target >= 0 && page[0].id !== index[target].id)) {
-        throw new Error(tr("会话内容已变化，请重新打开会话"));
+      const existing = new Set(current.map(row => row.id));
+      const duplicate = page.some(({ id }) => {
+        if (existing.has(id)) return true;
+        existing.add(id);
+        return false;
+      });
+      if (res.cursorMismatch || page.length !== before - from || !page.length
+        || (target >= 0 && page[0].id !== index[target].id)
+        || (boundaryId && res.boundaryId !== boundaryId)
+        || (revision && revision !== res.branchRevision)
+        || duplicate) {
+        // 切分支或重写历史时，旧索引与缺口一起失效。不能覆盖正在追加的实时回复。
+        const idle = () => !chat.streaming() && !chat.sending() && !chat.preparing();
+        if (!retry || !idle()) throw new Error(tr("会话正在更新，请稍后重试"));
+        const fresh = await api.history(session.filePath, HISTORY_PAGE_SIZE, archive || undefined, undefined, HISTORY_TURNS);
+        if (!valid() || current !== timeline() || !idle()) return false;
+        applyHistory(fresh, true);
+        const wanted = target >= 0 ? index[target].id : rightId;
+        const relocated = fresh.earlierTurns?.find(turn => turn.id === wanted);
+        if (relocated || (target < 0 && fresh.hasMore && fresh.items[0]?.id === wanted)) {
+          historyLoadingMore.set(false);
+          return await loadEarlier(relocated?.offset, undefined, false);
+        }
+        showToast(tr("会话内容已更新，已重新加载最新消息"), "info");
+        return true;
       }
-      const existing = new Set(current.map((row) => row.id));
-      const rows = page.filter((item) => !existing.has(item.id)).map(toUiMessage);
+      const rows = page.map(toUiMessage);
       if (gap && from > start) rows.unshift(gapRow(start, from));
       if (before < end) rows.push(gapRow(before, end));
       const next = [...current.slice(0, at), ...rows, ...current.slice(at + (gap ? 1 : 0))];
@@ -6611,7 +6644,7 @@ export function createWorkbench(
     if (job) {
       job.committed = true;
       switchingFrom = barrier;
-      const history = { start: historyStart(), more: historyHasMore(), turns: historyTurns(), stats: historyStats(), todos: todos() };
+      const history = { branchRevision, start: historyStart(), more: historyHasMore(), turns: historyTurns(), stats: historyStats(), todos: todos() };
       const lastSend = chat.lastSend();
       startupSends.set(owner, () => {
         pendingSend = attempt;
@@ -6620,6 +6653,7 @@ export function createWorkbench(
         chat.sending.set(true);
         if (!submitted) cancelPreparingSend = cancelSend;
         timeline.set(messages);
+        branchRevision = history.branchRevision;
         historyStart.set(history.start);
         historyHasMore.set(history.more);
         historyTurns.set(history.turns);

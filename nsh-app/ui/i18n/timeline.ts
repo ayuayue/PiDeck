@@ -1,4 +1,10 @@
 export const timelineMessages: Record<string, string> = {
+  "查看全文": "View full output",
+  "收起全文": "Hide full output",
+  "复制全文": "Copy full output",
+  "上一页": "Previous page",
+  "下一页": "Next page",
+  "未能读取对应的工具全文，已保留预览": "Full tool output unavailable. The preview is still available.",
   "展开预览": "Expand preview",
   "展开中间内容": "Show omitted content",
   "无法加载图片": "Could not load image",

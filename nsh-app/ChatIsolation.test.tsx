@@ -69,6 +69,7 @@ test("远处刻度一次定向读取，保留最新消息，空缺可按页补�
       calls.push(end);
       const start = before === undefined ? 500 : Math.max(0, end - (limit ?? 200));
       return { sessionId: file, cwd: "", total: items.length, start, hasMore: start > 0,
+        boundaryId: items[end]?.id ?? null,
         items: items.slice(start, end), earlierTurns: before === undefined
           ? items.slice(0, start).map(({ id, text }, offset) => ({ id, offset, preview: text })) : undefined };
     },
@@ -96,6 +97,52 @@ test("远处刻度一次定向读取，保留最新消息，空缺可按页补�
   } finally { wb.goHome(); }
 });
 
+test("分页边界移动后按稳定 ID 重新定位，不把旧页拼到新分支", async () => {
+  const calls: (string | undefined)[] = [];
+  const { wb, select } = setup({
+    async history(file, limit, _archive, before, _turns, beforeId) {
+      calls.push(beforeId);
+      const ids = calls.length === 1 ? ["anchor", "old"] : ["added", "anchor", "new"];
+      const start = before === undefined ? ids.length - 1 : Math.max(0, before - (limit ?? 200));
+      return { sessionId: file, cwd: "", total: ids.length, start, hasMore: !!start,
+        branchRevision: ids.at(-1), boundaryId: ids[before ?? ids.length],
+        cursorMismatch: before !== undefined && beforeId !== ids[before],
+        items: ids.slice(start, before).map(id => ({id, kind: "user", text: id})),
+        earlierTurns: ids.slice(0, start).map((id, offset) => ({id, offset, preview: id})) };
+    },
+  });
+  try {
+    await select("a");
+    expect(await wb.loadEarlier(0)).toBe(true);
+    expect(calls).toEqual([undefined, "old", undefined, "new"]);
+    expect(wb.timeline().map(r => r.id)).toEqual(["anchor", "new"]);
+    expect(wb.historyStart()).toBe(1);
+    expect(await wb.loadEarlier()).toBe(true);
+    expect(wb.timeline().map(r => r.id)).toEqual(["added", "anchor", "new"]);
+  } finally { wb.goHome(); }
+});
+
+test("同一边界下分支变化只刷新一次，连续失配保留可读内容", async () => {
+  let calls = 0;
+  const { wb, select } = setup({
+    async history(file, _limit, _archive, before) {
+      calls++;
+      const start = before === undefined ? 1 : 0;
+      return { sessionId: file, cwd: "", total: 2, start, hasMore: !!start,
+        branchRevision: String(calls), boundaryId: "tail",
+        items: [{id: start ? "tail" : "wrong", kind: "user", text: String(calls)}] };
+    },
+  });
+  try {
+    await select("a");
+    expect(await wb.loadEarlier()).toBe(false);
+    expect(calls).toBe(4);
+    expect(wb.timeline().map(r => r.id)).toEqual(["tail"]);
+    expect(wb.timeline()[0].text).toBe("3");
+    expect(wb.historyLoadingMore()).toBe(false);
+  } finally { wb.goHome(); }
+});
+
 test("旧会话的分页返回不会覆盖新会话或解除新会话的加载状态", async () => {
   const a = deferred<void>();
   const b = deferred<void>();
@@ -104,6 +151,7 @@ test("旧会话的分页返回不会覆盖新会话或解除新会话的加载�
       const start = before === undefined ? 1 : 0;
       if (!start) await (file === "a.jsonl" ? a : b).promise;
       return { sessionId: file, cwd: "", total: 2, start, hasMore: !!start,
+        boundaryId: before === undefined ? null : file + before,
         items: [{ id: file + start, kind: "user", text: file }],
         earlierTurns: [{ id: file + 0, offset: 0, preview: file }] };
     },

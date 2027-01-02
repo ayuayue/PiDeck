@@ -1959,6 +1959,22 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             let status = index::rebuild(root, state_dir);
             serde_json::to_string(&status).map_err(|e| format!("序列化索引状态失败: {e}"))
         }
+        "sessions.toolOutput" => {
+            let session_id = payload["sessionId"].as_str().unwrap_or_default();
+            let tool_call_id = payload["toolCallId"].as_str().unwrap_or_default();
+            let session = find_session_any(root, state_dir, session_id)?;
+            let text = if session.backend == "acp" {
+                if session.archive_path.trim().is_empty() {
+                    return Err("该 ACP 会话没有已保存的归档原文".into());
+                }
+                history::read_tool_output(&session.archive_path, true, tool_call_id)?
+            } else if session.backend == "pi" && !session.file_path.trim().is_empty() {
+                history::read_tool_output(&session.file_path, false, tool_call_id)?
+            } else {
+                return Err("该会话不支持读取工具输出原文".into());
+            };
+            Ok(display_chat(json!({ "text": text })))
+        }
         "sessions.messageImages" => {
             let session_id = payload["sessionId"].as_str().unwrap_or_default();
             let target = match payload["toolCallId"].as_str() {
@@ -2019,6 +2035,16 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                     .unwrap_or_default();
                 history::read_timeline(file_path, false, limit, before_index, turns)?
             };
+            if let Some(expected) = payload["beforeId"].as_str()
+                && value["boundaryId"].as_str() != Some(expected)
+            {
+                // 数字位置只是提示，边界 ID 失效时不下发错误分支的消息。
+                return Ok(display_chat(json!({
+                    "cursorMismatch": true, "items": [], "boundaryId": value["boundaryId"],
+                    "sessionId": value["sessionId"], "cwd": value["cwd"], "total": value["total"],
+                    "start": value["start"], "hasMore": value["hasMore"]
+                })));
+            }
             Ok(display_chat(value))
         }
         "files.tree" => {
@@ -3881,6 +3907,44 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             catalog_before
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tool_output_route_uses_only_catalog_paths() {
+        let root = fixture();
+        let state = state_for(&root);
+        write_fixture(&root);
+        let pi = root.join("session.jsonl");
+        let call = json!({"type":"message","id":"a","message":{"role":"assistant",
+            "content":[{"type":"toolCall","id":"t","name":"read"}]}});
+        let result = json!({"type":"message","id":"r","parentId":"a",
+            "message":{"role":"toolResult","toolCallId":"t","content":"pi text"}});
+        fs::write(&pi, format!("{call}\n{result}")).unwrap();
+        fs::create_dir_all(root.join("acp-sessions")).unwrap();
+        let archive = root.join("acp-sessions/old.json");
+        let data = json!({"acpSessionId":"native","messages":[
+            {"role":"tool","meta":{"toolCallId":"t","fullText":"acp text"}}
+        ]});
+        fs::write(&archive, data.to_string()).unwrap();
+        let catalog = json!({"sessions":[
+            {"id":"saved","projectId":"p1","backend":"pi","status":"archived","filePath":pi},
+            {"id":"old","projectId":"p1","backend":"acp","acpSessionId":"native"},
+            {"id":"unsaved","projectId":"p1","backend":"acp","acpSessionId":"missing"}
+        ]});
+        fs::write(root.join("session-catalog.json"), catalog.to_string()).unwrap();
+        let request = |session: &str, tool: &str| {
+            let body = json!({"sessionId":session,"toolCallId":tool,
+                "filePath":archive,"archivePath":pi});
+            dispatch_in(&root, &state, "sessions.toolOutput", &body.to_string())
+        };
+        for (id, text) in [("saved", "pi text"), ("old", "acp text")] {
+            let response: Value = serde_json::from_str(&request(id, "t").unwrap()).unwrap();
+            assert_eq!(response, json!({"text":text}));
+        }
+        assert!(request("saved", " ").unwrap_err().contains("toolCallId"));
+        assert!(request("unsaved", "t").unwrap_err().contains("归档"));
+        assert!(request("unknown", "t").unwrap_err().contains("未找到会话"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
