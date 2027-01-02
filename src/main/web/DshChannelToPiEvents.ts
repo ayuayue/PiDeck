@@ -66,7 +66,6 @@ export class DshChannelToPiEvents {
 	private thinkingOpen = false;
 	/** 本轮是否已发过 message_start（决定首次正文/工具帧前是否需要补开一条 UI 消息）。 */
 	private runOpen = false;
-	private runSeq = 0;
 	/** 已发过 tool-input 帧 / 已结算的工具卡（跨工具循环去重，防止同一条卡片被打回 running）。 */
 	private readonly startedTools = new Set<string>();
 	private readonly settledTools = new Set<string>();
@@ -101,8 +100,7 @@ export class DshChannelToPiEvents {
 	private openRun(): PiEvent[] {
 		if (this.runOpen) return [];
 		this.runOpen = true;
-		this.runSeq += 1;
-		return [{ type: "message_start", message: { role: "assistant", id: `dsh-run-${this.runSeq}` } }];
+		return [{ type: "message_start", message: { role: "assistant" } }];
 	}
 
 	private closeThinking(events: PiEvent[]): void {

@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { ChatMessage } from "../../shared/types";
 
+// Unresolved same-text events have no safe live ID for stop/restart recovery.
+export const ambiguousPromptRows = new WeakSet<ChatMessage>();
+
 export type StoppedMessageIdentity = {
 	entryId?: string;
 	role: "user" | "assistant";
@@ -42,6 +45,10 @@ export class StoppedMessageIdentityCache {
 		const identities = this.sessions.get(sessionPath) ?? new Map<string, StoppedMessageIdentity>();
 		for (const message of messages.slice(-StoppedMessageIdentityCache.MAX_MESSAGES)) {
 			if (message.role !== "user" && message.role !== "assistant") continue;
+			if (ambiguousPromptRows.has(message)) {
+				identities.delete(message.id);
+				continue;
+			}
 			// Map.set 对已存在的 key 只改值、不移动插入顺序：淘汰顺序始终按最早插入者。
 			identities.set(message.id, {
 				entryId: typeof message.meta?.entryId === "string" ? message.meta.entryId : undefined,

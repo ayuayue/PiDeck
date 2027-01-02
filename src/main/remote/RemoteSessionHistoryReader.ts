@@ -45,11 +45,12 @@
 import { randomBytes } from "node:crypto";
 // hostId 与 ssh 身份判据只允许有一份：与持久化边界共用 shared 的权威取值域。
 import { PROJECT_HOST_ID_PATTERN, readSshSessionLocator, type SshSessionLocator } from "../../shared/projectLocation";
-import { buildActiveBranchEntryIds } from "../pi/AgentMessageProjector";
-import { buildTimelineProjection, type ProjectedSessionEntry } from "../pi/sessionContextProjection";
-import { isRoleMessageRole } from "../pi/sessionEntryIds";
+import { isRecord, parseWindowEntries, type RemoteSessionHistoryLine } from "./remoteHistoryProjection";
 import type { ChatMessage, SessionMessagePage } from "../../shared/types";
-import { REMOTE_SESSION_HISTORY_CODES, REMOTE_SESSION_HISTORY_READER_OPTIONS_INVALID, REMOTE_SESSION_HISTORY_WINDOW_BYTES, REMOTE_SESSION_HISTORY_TRANSPORT_BYTES, REMOTE_SESSION_HISTORY_WINDOW_SKIPS } from "./RemoteSessionHistoryWindow";
+import { materializedTimelinePage, type MaterializedTimelinePageTarget } from "../sessions/materializedTimelinePage";
+import { indexMaterializedTimelineProcesses } from "../sessions/materializedTimelineProcesses";
+import type { TimelineProcessIndex } from "../sessions/timelineProcessIndex";
+import { REMOTE_SESSION_HISTORY_CODES, REMOTE_SESSION_HISTORY_READER_OPTIONS_INVALID, REMOTE_SESSION_HISTORY_WINDOW_BYTES, REMOTE_SESSION_HISTORY_WINDOW_SKIPS } from "./RemoteSessionHistoryWindow";
 export {
 	REMOTE_SESSION_HISTORY_CODES,
 	REMOTE_SESSION_HISTORY_READER_OPTIONS_INVALID,
@@ -79,10 +80,6 @@ const RELATIVE_SEGMENT_FORBIDDEN = /\\|(^|\/)\.\.?(\/|$)/;
 /** 一个稳定码错误：message 本身就是码（远端 IPC 一系的既有约定）。 */
 function stable(code: string): Error {
 	return new Error(code);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** 只让本身已经是稳定码的 message 通过；其余折叠成 fallback（路径/命令行/errno 永不外传）。 */
@@ -166,7 +163,7 @@ export function buildRemoteSessionWindowCommand(input: { remotePath: string; win
 }
 
 /** 一条**完整**行（含它在文件里的 1-based 起始偏移，用于下一页游标）。 */
-export type RemoteSessionHistoryLine = { text: string; offset: number };
+export type { RemoteSessionHistoryLine } from "./remoteHistoryProjection";
 
 export type RemoteSessionHistoryWindow = {
 	/** 本窗口在文件里的 1-based 起始偏移（首字节）。 */
@@ -344,13 +341,13 @@ export type RemoteSessionHistoryReaderPorts = {
 	windowBytes?: number;
 };
 
+export type RemoteTimelinePageRequest = MaterializedTimelinePageTarget & { hostId: string; locator: SshSessionLocator; before?: number; turnCount?: number };
+const MAX_ADDRESSED_TIMELINE_WINDOWS = 16;
 export type RemoteSessionHistoryReader = {
 	/** 读一页远端历史（有界窗口）。任何失败都返回/抛出稳定码，绝不裸异常。 */
-	readPage(input: { hostId: string; locator: SshSessionLocator; before?: number; beforeEntryId?: string }): Promise<SessionMessagePage>;
+	readPage(input: RemoteTimelinePageRequest): Promise<SessionMessagePage>;
+	readProcessIndex(input: Pick<RemoteTimelinePageRequest, "hostId" | "locator">): Promise<TimelineProcessIndex>;
 };
-
-/** 一行的解析结果：原始 pi 消息 + 它所在的条目（parentId 链要用）。 */
-type ParsedEntry = { id: string; parentId: string | null; type?: string; message?: { role?: string }; raw?: unknown };
 
 function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHistoryReader {
 	const windowBytes = ports.windowBytes ?? REMOTE_SESSION_HISTORY_WINDOW_BYTES;
@@ -364,207 +361,182 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 		return await resolveRemoteSessionPath({ hostId, locator, resolveSessionRoot: ports.resolveSessionRoot });
 	}
 
-	return {
-		async readPage(input) {
-			const hostId = input?.hostId;
-			const locator = readSshSessionLocator(input?.locator);
-			if (locator === undefined) throw stable(REMOTE_SESSION_HISTORY_CODES.locatorInvalid);
-			if (typeof hostId !== "string" || !PROJECT_HOST_ID_PATTERN.test(hostId) || locator.hostId !== hostId) throw stable(REMOTE_SESSION_HISTORY_CODES.hostIdInvalid);
-			const before = Number.isSafeInteger(input?.before) && (input.before as number) > 0 ? (input.before as number) : undefined;
-			// 上一页递来的活动链叶子种子（与本地 `nextBeforeEntryId` 同义）：窗口最后一行未必在活动链上，
-			// 没有它，跨页的分支归属就会回退成「拿窗口尾行的回溯结果当活动链」（旧分支被当成正文）。
-			const seedEntryId = typeof input?.beforeEntryId === "string" && input.beforeEntryId.trim().length > 0 && input.beforeEntryId.length <= 256 ? input.beforeEntryId : undefined;
-			// 游标 1（= 文件首字节）意味着没有更早的历史：不发起任何远端请求，直接答「到顶」。
-			// 否则 `endOffset = 0` 会变成一个看起来像装配错误的稳定码，而它其实是一个合法查询结果。
-			if (before === 1) return { messages: [], total: 0, nextBefore: null };
-			const remotePath = await resolveRemotePath(hostId, locator);
-			// 一页 = 连续的若干窗口（最多 1 + REMOTE_SESSION_HISTORY_WINDOW_SKIPS 个）。页边界按字节对齐，
-			// 单个超长行（带图用户消息）可能把整窗口吞掉：这种窗口没有可解析的行，但**位置仍然往前**。
-			// 继续向前读直到带回可呈现的消息或真正到文件头，否则渲染层看到的就是「点一次毫无变化」，
-			// 极端情况下（窗口全在一条行内）永远停在那一页。
-			const lines: RemoteSessionHistoryLine[] = [];
-			let cursor = before;
-			// indexVersion 用 inode + mtime + **真实文件体积**：原子替换换 inode，同体积原位重写改 mtime，截断会缩小体积，追加只增大体积。
-			let fileIdentity: string | undefined;
-			let fileModifiedAt: string | undefined;
-			let fileSize: number | undefined;
-			let generationRetried = false;
-			const pageOf = (messages: ChatMessage[], nextBefore: number | undefined, anchorParentId: string | undefined) => ({
-				messages,
-				// 说明见文件头「已知取舍」：远端不读整文件就只能给出窗口计数（下界），
-				// 「还有更早历史」只由 nextBefore 决定（渲染层同样只看它）。
-				total: messages.length,
-				nextBefore: nextBefore ?? null,
-				// 跨页活动链：把「链在窗口外的第一个祖先」交给下一页当叶子种子。
-				// 没有它，下一页只能从窗口尾行回溯；尾行恰好是 rewind 掉的旧分支时，
-				// 那一页就会显示旧分支、并把大量本该显示的消息排除在外。
-				...(typeof anchorParentId === "string" ? { nextBeforeEntryId: anchorParentId } : {}),
-				// 没有它，渲染层的 disk → runtime 交接会因「无法证明同代」把整页历史丢掉：
-				// 会话被运行时接管后只剩窗口段（用户实拍：重开远端会话只看得到最后一条）。
-				// 空页同样带版本：renderer 必须校验每个游标页，不能让中间的空页抹掉代际证据。
-				...(fileIdentity !== undefined && fileModifiedAt !== undefined && fileSize !== undefined ? { indexVersion: `remote:${fileIdentity}:${fileModifiedAt}:${fileSize}` } : {}),
-			});
-			for (let attempt = 0; attempt <= REMOTE_SESSION_HISTORY_WINDOW_SKIPS; attempt += 1) {
-				const nonce = randomBytes(16).toString("hex");
-				const remoteCommand = buildRemoteSessionWindowCommand({ remotePath, windowBytes, nonce, ...(cursor !== undefined ? { endOffset: cursor - 1 } : {}) });
-				const marker = remoteSessionHistoryMarker(nonce);
-				let result: { exitCode: number; stdout: string };
-				try {
-					result = await ports.transport.readRemoteWindow({ hostId, remoteCommand });
-				} catch (error) {
-					// 连接层自己的稳定码（SSH_HOST_NOT_READY / SSH_HOST_ROUTE_CHANGED …）原样转述。
-					throw stable(codeOf(error, REMOTE_SESSION_HISTORY_CODES.transportFailed));
-				}
-				if (!isRecord(result) || typeof result.stdout !== "string") throw stable(REMOTE_SESSION_HISTORY_CODES.transportFailed);
-				if (result.exitCode !== 0) throw stable(REMOTE_SESSION_HISTORY_CODES.commandFailed);
-				const window = parseRemoteSessionWindow(result.stdout, { marker, windowBytes, ...(cursor === undefined ? {} : { windowEnd: cursor - 1 }) });
-				// 文件被替换、截断，或读取期间跨到另一代：之前算出的偏移可能失效，不能拼接。
-				if (window.changedDuringRead || (fileSize !== undefined && (window.fileIdentity !== fileIdentity || window.size < fileSize || (window.size === fileSize && window.modifiedAt !== fileModifiedAt)))) {
-					if (generationRetried) throw stable(REMOTE_SESSION_HISTORY_CODES.stale);
-					generationRetried = true;
-					lines.length = 0;
-					cursor = before;
-					fileIdentity = undefined;
-					fileModifiedAt = undefined;
-					fileSize = undefined;
-					continue;
-				}
-				fileIdentity = window.fileIdentity;
-				fileModifiedAt = window.modifiedAt;
-				fileSize = window.size;
-				// 每轮读的是「更早」的一段：串起来要保持文件顺序（更早的在前），且两轮的行区间不重叠
-				// （游标是首完整行的偏移，上一轮丢掉的半行会在下一轮尾部完整读回）。
-				lines.unshift(...window.lines);
-				const parsed = parseWindowEntries(lines, seedEntryId);
-				if (parsed.corruptLines > 0) ports.logger?.warn("remote session history has unparsable lines", { hostId, corruptLines: parsed.corruptLines, lines: lines.length });
-				const messages = parsed.rawMessages.length === 0 ? [] : ports.project(parsed.rawMessages, parsed.activeEntryIds);
-				const next = window.nextBefore;
-				// 到文件头：没有更早内容可读，到此为止（页首可能是半轮，这是文件边界）。
-				if (next === undefined) return pageOf(messages, next, parsed.branchAnchorParentId);
-				// 种子还没出现在累积行里（窗口边界把上一页的链根切在更早的位置）：继续往前读，
-				// 不能用窗口尾行代替叶子——那正是「旧分支被当成正文」的成因。
-				if (typeof seedEntryId === "string" && !parsed.seedApplied) {
-					cursor = next;
-					continue;
-				}
-				// 本页还没有可呈现内容（整窗口落在一行内、窗口里全是非角色条目）：继续往前。
-				if (messages.length === 0) {
-					cursor = next;
-					continue;
-				}
-				// 有可呈现内容就交页：页边界按字节/行切分，**不**强行对齐到「轮起点」——
-				// 实测工具输出密集的会话里两条 user 常隔开不止 2 MiB，对齐只会多读窗口而仍对不齐
-				// （ZCode 能做到是因为它的 row 自带 turnHeader 标签）。跨页连续性由渲染层按消息顺序拼接，
-				// 扩窗按页内实际轮数（max(1, turns)）承接。
+	type AddressedHistory = {
+		hostId: string;
+		path: string;
+		stamp: string;
+		facts: ReturnType<typeof indexMaterializedTimelineProcesses>;
+		boundaries: ReturnType<typeof parseWindowEntries>["boundaries"];
+	};
+	let retainedAddressedHistory: AddressedHistory | undefined;
+	const scans = new Map<string, Promise<TimelineProcessIndex>>();
+	async function readView(input: RemoteTimelinePageRequest, indexOnly = false): Promise<SessionMessagePage & { processIndex?: TimelineProcessIndex }> {
+		const hostId = input?.hostId;
+		const locator = readSshSessionLocator(input?.locator);
+		if (locator === undefined) throw stable(REMOTE_SESSION_HISTORY_CODES.locatorInvalid);
+		if (typeof hostId !== "string" || !PROJECT_HOST_ID_PATTERN.test(hostId) || locator.hostId !== hostId) throw stable(REMOTE_SESSION_HISTORY_CODES.hostIdInvalid);
+		const addressed = indexOnly || Boolean(input.afterEntryId || ((input.includeBeforeEntry || input.entryOnly) && input.beforeEntryId));
+		const before = !addressed && Number.isSafeInteger(input.before) && (input.before ?? 0) > 0 ? input.before : undefined;
+		// 上一页递来的活动链叶子种子（与本地 `nextBeforeEntryId` 同义）：窗口最后一行未必在活动链上，
+		// 没有它，跨页的分支归属就会回退成「拿窗口尾行的回溯结果当活动链」（旧分支被当成正文）。
+		const seedEntryId = typeof input?.beforeEntryId === "string" && input.beforeEntryId.trim().length > 0 && input.beforeEntryId.length <= 256 ? input.beforeEntryId : undefined;
+		// 游标 1（= 文件首字节）意味着没有更早的历史：不发起任何远端请求，直接答「到顶」。
+		// 否则 `endOffset = 0` 会变成一个看起来像装配错误的稳定码，而它其实是一个合法查询结果。
+		if (before === 1) return { messages: [], total: 0, nextBefore: null };
+		const remotePath = await resolveRemotePath(hostId, locator);
+		// 一页 = 连续的若干窗口（最多 1 + REMOTE_SESSION_HISTORY_WINDOW_SKIPS 个）。页边界按字节对齐，
+		// 单个超长行（带图用户消息）可能把整窗口吞掉：这种窗口没有可解析的行，但**位置仍然往前**。
+		// 继续向前读直到带回可呈现的消息或真正到文件头，否则渲染层看到的就是「点一次毫无变化」，
+		// 极端情况下（窗口全在一条行内）永远停在那一页。
+		const lines: RemoteSessionHistoryLine[] = [];
+		let cursor = before;
+		// indexVersion 用 inode + mtime + **真实文件体积**：原子替换换 inode，同体积原位重写改 mtime，截断会缩小体积，追加只增大体积。
+		let fileIdentity: string | undefined;
+		let fileModifiedAt: string | undefined;
+		let fileSize: number | undefined;
+		let generationRetried = false;
+		const pageOf = (messages: ChatMessage[], nextBefore: number | undefined, anchorParentId: string | undefined) => ({
+			messages,
+			// 说明见文件头「已知取舍」：远端不读整文件就只能给出窗口计数（下界），
+			// 「还有更早历史」只由 nextBefore 决定（渲染层同样只看它）。
+			total: messages.length,
+			nextBefore: nextBefore ?? null,
+			// 跨页活动链：把「链在窗口外的第一个祖先」交给下一页当叶子种子。
+			// 没有它，下一页只能从窗口尾行回溯；尾行恰好是 rewind 掉的旧分支时，
+			// 那一页就会显示旧分支、并把大量本该显示的消息排除在外。
+			...(typeof anchorParentId === "string" ? { nextBeforeEntryId: anchorParentId } : {}),
+			// 没有它，渲染层的 disk → runtime 交接会因「无法证明同代」把整页历史丢掉：
+			// 会话被运行时接管后只剩窗口段（用户实拍：重开远端会话只看得到最后一条）。
+			// 空页同样带版本：renderer 必须校验每个游标页，不能让中间的空页抹掉代际证据。
+			...(fileIdentity !== undefined && fileModifiedAt !== undefined && fileSize !== undefined ? { indexVersion: `remote:${fileIdentity}:${fileModifiedAt}:${fileSize}` } : {}),
+		});
+		const finishAddressed = ({ facts, boundaries }: AddressedHistory) => {
+			if (indexOnly) return { ...pageOf([], undefined, undefined), processIndex: facts.index };
+			const page = materializedTimelinePage(facts.messages, undefined, input.turnCount, input);
+			if (input.afterEntryId && !facts.messages.some((message) => message.id === input.afterEntryId || message.meta?.entryId === input.afterEntryId)) throw new Error("REMOTE_TIMELINE_CURSOR_NOT_FOUND");
+			const boundary = page.nextBeforeEntryId ? boundaries.get(page.nextBeforeEntryId) : undefined;
+			if (page.nextBefore !== null && !boundary) throw new Error("REMOTE_TIMELINE_BOUNDARY_NOT_FOUND");
+			return {
+				...pageOf(page.messages, boundary?.offset, boundary?.parentId ?? undefined),
+				total: page.total,
+				...(page.nextAfterEntryId ? { nextAfterEntryId: page.nextAfterEntryId } : {}),
+			};
+		};
+		const maxWindows = addressed ? MAX_ADDRESSED_TIMELINE_WINDOWS : 1 + REMOTE_SESSION_HISTORY_WINDOW_SKIPS;
+		for (let attempt = 0; attempt < maxWindows; attempt += 1) {
+			const nonce = randomBytes(16).toString("hex");
+			const remoteCommand = buildRemoteSessionWindowCommand({ remotePath, windowBytes, nonce, ...(cursor !== undefined ? { endOffset: cursor - 1 } : {}) });
+			const marker = remoteSessionHistoryMarker(nonce);
+			let result: { exitCode: number; stdout: string };
+			try {
+				result = await ports.transport.readRemoteWindow({ hostId, remoteCommand });
+			} catch (error) {
+				// 连接层自己的稳定码（SSH_HOST_NOT_READY / SSH_HOST_ROUTE_CHANGED …）原样转述。
+				throw stable(codeOf(error, REMOTE_SESSION_HISTORY_CODES.transportFailed));
+			}
+			if (!isRecord(result) || typeof result.stdout !== "string") throw stable(REMOTE_SESSION_HISTORY_CODES.transportFailed);
+			if (result.exitCode !== 0) throw stable(REMOTE_SESSION_HISTORY_CODES.commandFailed);
+			const window = parseRemoteSessionWindow(result.stdout, { marker, windowBytes, ...(cursor === undefined ? {} : { windowEnd: cursor - 1 }) });
+			// 文件被替换、截断，或读取期间跨到另一代：之前算出的偏移可能失效，不能拼接。
+			if (window.changedDuringRead || (fileSize !== undefined && (window.fileIdentity !== fileIdentity || window.size < fileSize || (addressed && window.size !== fileSize) || (window.size === fileSize && window.modifiedAt !== fileModifiedAt)))) {
+				if (generationRetried) throw stable(REMOTE_SESSION_HISTORY_CODES.stale);
+				generationRetried = true;
+				lines.length = 0;
+				cursor = before;
+				fileIdentity = undefined;
+				fileModifiedAt = undefined;
+				fileSize = undefined;
+				continue;
+			}
+			fileIdentity = window.fileIdentity;
+			fileModifiedAt = window.modifiedAt;
+			fileSize = window.size;
+			const stamp = JSON.stringify([window.fileIdentity, window.modifiedAt, window.size]);
+			// Every reuse still checks the current remote file through the pinned transport.
+			const cached = retainedAddressedHistory;
+			if (addressed && cursor === undefined && cached?.hostId === hostId && cached.path === remotePath && cached.stamp === stamp) return finishAddressed(cached);
+			// 每轮读的是「更早」的一段：串起来要保持文件顺序（更早的在前），且两轮的行区间不重叠
+			// （游标是首完整行的偏移，上一轮丢掉的半行会在下一轮尾部完整读回）。
+			lines.unshift(...window.lines);
+			if (addressed && window.nextBefore !== undefined) {
+				cursor = window.nextBefore;
+				continue;
+			}
+			const parsed = parseWindowEntries(lines, addressed ? undefined : seedEntryId);
+			if (parsed.corruptLines > 0) ports.logger?.warn("remote session history has unparsable lines", { hostId, corruptLines: parsed.corruptLines, lines: lines.length });
+			const projected = parsed.rawMessages.length === 0 ? [] : ports.project(parsed.rawMessages, parsed.activeEntryIds);
+			// Sliding the renderer window must preserve the byte offset of its first
+			// retained line and the parent to follow before that line, even across forks.
+			const facts = indexMaterializedTimelineProcesses(
+				projected.map((message) => {
+					const id = message.meta?.entryId;
+					const boundary = typeof id === "string" ? parsed.boundaries.get(id) : undefined;
+					return boundary ? { ...message, meta: { ...message.meta, remoteHistoryOffset: boundary.offset, remoteHistoryParent: boundary.parentId } } : message;
+				}),
+			);
+			const next = window.nextBefore;
+			if (addressed) {
+				const snapshot: AddressedHistory = { hostId, path: remotePath, stamp, facts, boundaries: parsed.boundaries };
+				retainedAddressedHistory = snapshot;
+				return finishAddressed(snapshot);
+			}
+			// 到文件头：没有更早内容可读，到此为止（页首可能是半轮，这是文件边界）。
+			const messages = [...facts.messages];
+			if (next === undefined) {
+				if (seedEntryId && !parsed.seedApplied) throw stable(REMOTE_SESSION_HISTORY_CODES.stale);
 				return pageOf(messages, next, parsed.branchAnchorParentId);
 			}
-			// 连续跨完预算仍然没有可呈现的行（单行比一页上界还大，或整段都是非角色条目）：
-			// 给出**推进后的游标**而不是 null，让下一次「加载更早」接着往前走，不再永久卡在同一位置。
-			return {
-				messages: [],
-				total: 0,
-				nextBefore: cursor ?? null,
-				...(typeof seedEntryId === "string" ? { nextBeforeEntryId: seedEntryId } : {}),
-				...(fileIdentity !== undefined && fileModifiedAt !== undefined && fileSize !== undefined ? { indexVersion: `remote:${fileIdentity}:${fileModifiedAt}:${fileSize}` } : {}),
-			};
+			// 种子还没出现在累积行里（窗口边界把上一页的链根切在更早的位置）：继续往前读，
+			// 不能用窗口尾行代替叶子——那正是「旧分支被当成正文」的成因。
+			if (typeof seedEntryId === "string" && !parsed.seedApplied) {
+				cursor = next;
+				continue;
+			}
+			// 只在找到指定种子后认定分支根。窗口之前的字节不一定属于该分支。
+			if (parsed.reachedRoot) return pageOf(messages, undefined, undefined);
+			// 本页还没有可呈现内容（整窗口落在一行内、窗口里全是非角色条目）：继续往前。
+			if (messages.length === 0) {
+				cursor = next;
+				continue;
+			}
+			// 有可呈现内容就交页：页边界按字节/行切分，**不**强行对齐到「轮起点」——
+			// 实测工具输出密集的会话里两条 user 常隔开不止 2 MiB，对齐只会多读窗口而仍对不齐
+			// （ZCode 能做到是因为它的 row 自带 turnHeader 标签）。跨页连续性由渲染层按消息顺序拼接，
+			// 扩窗按页内实际轮数（max(1, turns)）承接。
+			return pageOf(messages, next, parsed.branchAnchorParentId);
+		}
+		// 连续跨完预算仍然没有可呈现的行（单行比一页上界还大，或整段都是非角色条目）：
+		// 给出**推进后的游标**而不是 null，让下一次「加载更早」接着往前走，不再永久卡在同一位置。
+		if (addressed) throw new Error("REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT");
+		return {
+			messages: [],
+			total: 0,
+			nextBefore: cursor ?? null,
+			...(typeof seedEntryId === "string" ? { nextBeforeEntryId: seedEntryId } : {}),
+			...(fileIdentity !== undefined && fileModifiedAt !== undefined && fileSize !== undefined ? { indexVersion: `remote:${fileIdentity}:${fileModifiedAt}:${fileSize}` } : {}),
+		};
+	}
+	return {
+		readPage: (input) => readView(input),
+		async readProcessIndex(input) {
+			const locator = readSshSessionLocator(input?.locator);
+			if (!locator) throw stable(REMOTE_SESSION_HISTORY_CODES.locatorInvalid);
+			if (typeof input.hostId !== "string" || locator.hostId !== input.hostId) throw stable(REMOTE_SESSION_HISTORY_CODES.hostIdInvalid);
+			// Only concurrent requests for this reader and this locator share a scan.
+			// After it settles, even a warm lookup must validate the remote generation.
+			const key = JSON.stringify(locator);
+			const pending = scans.get(key);
+			if (pending) return pending;
+			const scan = readView({ hostId: input.hostId, locator }, true)
+				.then(({ processIndex }) => {
+					if (!processIndex) throw new Error("REMOTE_TIMELINE_PROCESS_INDEX_MISSING");
+					return processIndex;
+				})
+				.finally(() => scans.delete(key));
+			scans.set(key, scan);
+			return scan;
 		},
 	};
-}
-
-/**
- * 窗口内的完整行 → pi 条目 + 投影输入。
- *
- * - 单行 JSON 坏掉（截断、非法 UTF-8 被替换、非对象、缺 id）：跳过并计数（fail-soft，当页照常返回）；
- * - 只有 `type === "message"` 且 role 是角色消息的行进入投影输入，且必须能在 parentId 链上走通
- *   （`buildActiveBranchEntryIds`，与本地显示分支同一份实现）：被 rewind/fork 甩掉的旧分支条目
- *   不会混进当页。
- * - **叶子可以是上一页递来的 `seedEntryId`**：窗口的最后一行未必在活动链上（它可能是 rewind 之前的
- *   旧分支条目，文件是 append-only 的，旧分支就在中间）。上一页把「链在窗口外的第一个祖先 id」递下来，
- *   这一页从它回溯，活动链才能跨页连续——否则那一页会把旧分支当活动链，用户看到的是「顺序乱、
- *   夹着别处的对话」以及一大批本来该显示的消息被排除。
- * - **必须用 `buildTimelineProjection` 应用 `context_edit`（但不裁剪 compaction）**：远端编辑/删除是追加
- *   context_edit（原文行保留），只把消息行原样交给消息投影器会让编辑后的正文永远停在原文、删除的
- *   消息继续显示。这里复用与本地/离线 Viewer 同一份投影纯函数，再按活动链把已生效的消息交给消息
- *   投影器；entryId 槽位同步只包含实际投影的消息，避免被排除的消息让后续 meta.entryId 整体错位。
- *   不能用 `buildSessionProjection`：它会按「窗口内最后一条 compaction」裁剪，而窗口里看不到更新的那条
- *   compaction 时，那段历史就被错误地当成「已被摘要替代」——真机现象是远端上翻时整段自己的消息消失。
- */
-function parseWindowEntries(lines: readonly RemoteSessionHistoryLine[], seedEntryId?: string): { rawMessages: unknown[]; activeEntryIds: string[] | undefined; corruptLines: number; branchAnchorParentId: string | undefined; seedApplied: boolean } {
-	const entries: ParsedEntry[] = [];
-	let corruptLines = 0;
-	for (const line of lines) {
-		if (line.text.trim().length === 0) continue;
-		let record: unknown;
-		try {
-			record = JSON.parse(line.text);
-		} catch {
-			corruptLines += 1;
-			continue;
-		}
-		if (!isRecord(record) || typeof record.id !== "string" || record.id.length === 0) {
-			corruptLines += 1;
-			continue;
-		}
-		entries.push({
-			id: record.id,
-			parentId: typeof record.parentId === "string" ? record.parentId : null,
-			...(typeof record.type === "string" ? { type: record.type } : {}),
-			...(isRecord(record.message) ? { message: { role: typeof record.message.role === "string" ? record.message.role : undefined } } : {}),
-			raw: record,
-		});
-	}
-	const seed = typeof seedEntryId === "string" && seedEntryId.length > 0 && entries.some((entry) => entry.id === seedEntryId) ? seedEntryId : undefined;
-	const leaf = seed === undefined ? entries[entries.length - 1] : entries.find((entry) => entry.id === seed);
-	// 链在窗口外的第一个祖先：交给下一页当叶子种子（无就不传，下一页退回自己的最后一行）。
-	const branchAnchorParentId = leaf === undefined ? seedEntryId : traceBranchAnchorParent(entries, leaf.id);
-	const activeEntryIds = leaf === undefined ? undefined : buildActiveBranchEntryIds(entries, leaf.id);
-	const activeSet = activeEntryIds === undefined ? undefined : new Set(activeEntryIds);
-	// 窗口内叶节点的上下文投影：应用 context_edit（替换正文 / 移出时间线），与本地读同一套语义。
-	const projection =
-		leaf === undefined
-			? undefined
-			: buildTimelineProjection(
-					entries.flatMap((entry) => (isRecord(entry.raw) ? [entry.raw] : [])),
-					leaf.id,
-				);
-	const projectedById = new Map<string, ProjectedSessionEntry>();
-	for (const projected of projection?.projectedEntries ?? []) projectedById.set(projected.entryId, projected);
-	const rawMessages: unknown[] = [];
-	const projectedEntryIds: string[] = [];
-	for (const entry of entries) {
-		if (entry.type !== "message") continue;
-		const role = entry.message?.role;
-		if (!isRoleMessageRole(role)) continue;
-		// 链上走不通（窗口外的祖先/失效分支）：不投影。宁可少显示一条，也不把分支归属编出来。
-		if (activeSet !== undefined && !activeSet.has(entry.id)) continue;
-		const projected = projectedById.get(entry.id);
-		// 被 context_edit 的 replacement:null 移出上下文（远端删除）、或已被压缩区间裁掉：不显示。
-		if (projected === undefined || projected.excluded || projected.messages.length === 0) continue;
-		rawMessages.push(projected.messages[0]);
-		projectedEntryIds.push(entry.id);
-	}
-	return { rawMessages, activeEntryIds: projectedEntryIds, corruptLines, branchAnchorParentId, seedApplied: seed !== undefined };
-}
-
-/**
- * 从叶子回溯，返回「第一个落在窗口外的祖先 id」。
- *
- * 这个 id 是下一页的叶子种子：本页的链走到窗口边界就断了，下一页接着往下走，活动链才能跨页连续。
- * 走到 parentId=null 说明真到了文件头；碰到环（脏文件）时放弃种子，不冒死循环风险。
- */
-function traceBranchAnchorParent(entries: readonly ParsedEntry[], leafId: string): string | undefined {
-	const entryById = new Map<string, ParsedEntry>();
-	for (const entry of entries) entryById.set(entry.id, entry);
-	const seen = new Set<string>();
-	let current: string | null = leafId;
-	while (current !== null) {
-		if (seen.has(current)) return undefined;
-		seen.add(current);
-		const entry = entryById.get(current);
-		if (entry === undefined) return current;
-		current = entry.parentId;
-	}
-	return undefined;
 }
 
 /** 构造远端历史读取器（构造期校验端口，任何非法装配立刻抛出）。 */

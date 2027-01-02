@@ -145,7 +145,8 @@ test("remaining renderer product copy is available in Chinese and English", asyn
 
 test("reachable renderer surfaces use i18n without changing their UI structure", () => {
 	assert.match(fileDiffViewer, /\{dirty && t\("editor\.unsavedMarker"\)\}/);
-	assert.match(timeline, /controller\.loadMoreError\.direction === "older" \? "timeline\.loadMoreFailed" : "timeline\.loadFailed"/);
+	assert.match(timeline, /<SessionTimelineViewport/);
+	assert.match(read("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx"), /page\.failure\.direction === "older" \? "timeline\.loadMoreFailed" : "timeline\.loadFailed"/);
 	assert.match(drawer, /className="drawer-content-frame[^"]*"[\s\S]*?\{t\("drawer\.lazyLoading"\)\}/);
 	// StorageTab 已随 SettingsTabPanels 自 SettingsModal 拆分为 lazy 加载（tab 级按需下载 chunk）
 	assert.match(settings, /const StorageTab = lazy\(\(\) => import\("\.\/SettingsStorageTab"\)/);

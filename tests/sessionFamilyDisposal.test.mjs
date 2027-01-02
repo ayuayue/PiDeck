@@ -12,6 +12,26 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const atoms = loadTsCommonJs("src/renderer/src/atoms/index.ts");
 
+test("timeline branches survive switching and retire only with their owning session", () => {
+	const store = createStore();
+	const id = 'a",';
+	const keys = [JSON.stringify([id, null]), JSON.stringify([id, "fork"]), JSON.stringify([id + "b", null])];
+	const families = [atoms.closedScope, atoms.readScope, atoms.liveOpenScope];
+	const before = families.map((family) => keys.map((key) => family(key)));
+	for (const [first, second] of before) {
+		store.set(first, new Set(["expanded"]));
+		store.get(second);
+		assert.deepEqual([...store.get(first)], ["expanded"]);
+	}
+	store.set(atoms.removeSessionStateAtom, id);
+	for (const [i, family] of families.entries()) {
+		const retained = new Set(family.getParams());
+		assert.ok(!retained.has(keys[0]) && !retained.has(keys[1]));
+		assert.equal(family(keys[2]), before[i][2]);
+		family.remove(keys[2]);
+	}
+});
+
 function session(id, projectId = "p1") {
 	return { id, projectId, title: id, environment: "native", source: "pi", createdAt: 1, updatedAt: 1 };
 }

@@ -6,14 +6,12 @@ import {
 	activeBrowserAnnotationsAtom,
 	bindSessionRuntimeAtom,
 	bumpNewTurnCollapseTickAtom,
-	cacheSessionMessagesAtom,
 	consumeActiveBrowserAnnotations,
 	currentSessionIdAtom,
 	getUsableBrowserAnnotations,
 	restoreActiveBrowserAnnotations,
 	type ActiveBrowserAnnotationsSnapshot,
 	sessionAttachmentsByIdAtom,
-	sessionMessagesCacheAtom,
 	sessionComposerModeByIdAtom,
 	sessionDraftByIdAtom,
 	sessionQuotesByIdAtom,
@@ -39,6 +37,7 @@ import { t, translateI18nDescriptor } from "../i18n";
 import { DSH_INSTALL_SETTINGS_TARGET, maybeHintMissingDshRunnerNode, showDshRuntimeBlockHint } from "../utils/dshRuntimeHint";
 import { toSessionRuntimeTarget } from "../utils/sessionCommands";
 import { sessionReloadingByIdAtom } from "../atoms/session-commands-atoms";
+import { patchSessionLocalMessagesAtom } from "../atoms/session-message-cache-atoms";
 import { logFromRenderer } from "../utils/rendererLog";
 import { shouldMarkRuntimeRunningAfterSend } from "../utils/sessionActivityClock";
 import { composeSideChatPendingContext } from "../utils/sideChatPrompt";
@@ -133,7 +132,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	const setDraft = useSetAtom(setSessionDraftAtom);
 	const setAttachments = useSetAtom(setSessionAttachmentsAtom);
 	const setQuotes = useSetAtom(setSessionQuotesAtom);
-	const setCacheMessages = useSetAtom(cacheSessionMessagesAtom);
+	const patchLocalMessages = useSetAtom(patchSessionLocalMessagesAtom);
 	const setSendState = useSetAtom(setSessionSendStateAtom);
 	const bindRuntime = useSetAtom(bindSessionRuntimeAtom);
 	const upsertSession = useSetAtom(upsertSessionAtom);
@@ -159,13 +158,8 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		setSendState({ sessionId: targetSessionId, state: { status: "idle" } });
 	};
 
-	// 本地发送只改消息内容，不替换宿主维护的分页窗口。
 	function updateLocalMessages(sessionId: string, update: (previous: ChatMessage[]) => ChatMessage[]) {
-		const entry = store.get(sessionMessagesCacheAtom)?.[sessionId];
-		const previous = entry?.messages ?? [];
-		const messages = update(previous);
-		if (messages === previous) return;
-		setCacheMessages({ sessionId, messages, source: "runtime", windowStart: entry?.windowStart, windowStartFilePos: entry?.windowStartFilePos, cardCount: entry?.cardCount, history: entry?.history });
+		patchLocalMessages({ sessionId, update });
 	}
 
 	function clearSnapshot(targetSessionId: string, onConsume?: () => void) {

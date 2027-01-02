@@ -138,11 +138,11 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 		}
 	};
 
-	const handleRerun = async (taskId: string) => {
+	const handleRerun = async ({ taskId, projectId: runProjectId }: AutomationRun) => {
 		if (rerunningTaskId) return;
 		setRerunningTaskId(taskId);
 		try {
-			const created = await desktopApi.automation.runNow(taskId);
+			const created = await desktopApi.automation.runNow(taskId, runProjectId);
 			showNotice(t("automation.runStarted"), 2500);
 			if (created?.id) {
 				setInternalSelectedId(created.id);
@@ -220,7 +220,7 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 
 	const activeMeta = activeRun ? runBadgeMeta(activeRun) : null;
 	const activeTotalTokens = activeRun ? (activeRun.inputTokens || 0) + (activeRun.outputTokens || 0) : 0;
-	const activeCanRerun = activeRun ? taskMap.has(activeRun.taskId) : false;
+	const activeCanRerun = activeRun ? taskMap.get(activeRun.taskId)?.projectId === activeRun.projectId : false;
 
 	return (
 		<div className="flex min-h-0 flex-col gap-3">
@@ -354,6 +354,7 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 							<div className="flex min-w-0 flex-col gap-2">
 								<span className="text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("automation.inboxSummaryHeading")}</span>
 								<div className="break-words [overflow-wrap:anywhere] rounded-md border border-border-subtle bg-surface-ink-subtle p-3 text-caption leading-6 whitespace-pre-wrap text-foreground">{activeRun.summary || t("automation.inboxNoSummary")}</div>
+								{activeRun.sessionId && <RunMessages key={JSON.stringify([activeRun.sessionId, activeRun.id])} active={!isAutomationRunTerminal(activeRun.status)} runId={activeRun.id} sessionId={activeRun.sessionId} />}
 							</div>
 
 							<div className="grid grid-cols-2 gap-2 rounded-md border border-border-subtle bg-surface-ink-subtle p-3 sm:grid-cols-4">
@@ -389,7 +390,7 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 									</Button>
 								)}
 								{activeCanRerun && (
-									<Button type="button" variant="outline" size="sm" className="gap-1" disabled={rerunningTaskId !== null} loading={rerunningTaskId === activeRun.taskId} onClick={() => void handleRerun(activeRun.taskId)}>
+									<Button type="button" variant="outline" size="sm" className="gap-1" disabled={rerunningTaskId !== null} loading={rerunningTaskId === activeRun.taskId} onClick={() => void handleRerun(activeRun)}>
 										<Play className="size-3.5" aria-hidden="true" />
 										{t("automation.inboxRerun")}
 									</Button>
@@ -404,6 +405,81 @@ export function AutomationHistoryList({ projectId, selectedRunId, onSelectRun, o
 
 			{confirm === "delete" && <ConfirmDialog title={t("common.deleteSelected")} message={t("common.deleteBatchConfirm", { count: selectedIds.size })} confirmLabel={t("common.delete")} danger onConfirm={() => void handleDeleteSelected()} onCancel={() => setConfirm(null)} />}
 			{confirm === "clear" && <ConfirmDialog title={t("automation.clearHistory")} message={t("automation.clearHistoryConfirm")} confirmLabel={t("common.clear")} danger onConfirm={() => void handleClear()} onCancel={() => setConfirm(null)} />}
+		</div>
+	);
+}
+
+type RunMessagesProps = { runId: string; sessionId: string; active: boolean };
+function RunMessages(props: RunMessagesProps) {
+	const [open, setOpen] = useState(false);
+	// Keep the disclosure open, but restart paging when live rows become a durable snapshot.
+	return (
+		<details onToggle={(e) => setOpen(e.currentTarget.open)}>
+			<summary className="cursor-pointer text-caption">{t("common.details")}</summary>
+			{open && <RunMessagePages key={props.active ? "live" : "saved"} {...props} />}
+		</details>
+	);
+}
+
+function RunMessagePages({ runId, sessionId, active }: RunMessagesProps) {
+	const [text, setText] = useState("");
+	const [before, setBefore] = useState<number>();
+	const [earlier, setEarlier] = useState<number | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const [unavailable, setUnavailable] = useState(false);
+	const [attempt, setAttempt] = useState(0);
+	useEffect(() => {
+		let cancelled = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const load = async () => {
+			setBusy(true);
+			setFailed(false);
+			try {
+				const page = await desktopApi.sessions.readRecordMessagePage(sessionId, before, 64, { automationRunId: runId });
+				if (cancelled) return;
+				if (page.unavailable) {
+					setText("");
+					setEarlier(null);
+					setUnavailable(true);
+					return;
+				}
+				setUnavailable(false);
+				if (page.messages.some((m) => m.meta?.automationRunId !== runId) || (page.nextBefore !== null && (page.nextBefore < 0 || page.nextBefore >= (before ?? page.total)))) throw new Error("Invalid automation page");
+				const body = page.messages
+					.filter((m) => m.role === "assistant" || m.role === "user" || m.role === "error")
+					.map((m) => m.text)
+					.filter(Boolean)
+					.join("\n\n");
+				setText((old) => (before === undefined ? body : [body, old].filter(Boolean).join("\n\n")));
+				setEarlier(page.nextBefore);
+				if (active && before === undefined) timer = setTimeout(load, 3000);
+			} catch {
+				if (!cancelled) setFailed(true);
+			} finally {
+				if (!cancelled) setBusy(false);
+			}
+		};
+		void load();
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	}, [before, sessionId, runId, attempt, active]);
+	return (
+		<div className="my-2 text-caption whitespace-pre-wrap [overflow-wrap:anywhere]">
+			{failed ? (
+				<Button type="button" size="sm" onClick={() => setAttempt((a) => a + 1)}>
+					{t("common.retry")}
+				</Button>
+			) : (
+				earlier !== null && (
+					<Button type="button" size="sm" disabled={busy} onClick={() => setBefore(earlier)}>
+						{t("timeline.loadMoreHistory", { count: earlier })}
+					</Button>
+				)
+			)}
+			<div>{unavailable ? t("favorites.sessionMissing") : text || (busy ? t("common.loading") : failed ? t("timeline.loadFailed") : t("automation.historyEmpty"))}</div>
 		</div>
 	);
 }

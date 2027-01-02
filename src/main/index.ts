@@ -3053,7 +3053,7 @@ function registerIpc() {
 		updateChannel,
 		usageStatsService,
 	});
-	let readRemoteSessionHistoryPageRef: ((input: { hostId: string; locator: import("../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<import("../shared/types").SessionMessagePage>) | undefined;
+	let readRemoteSessionHistoryPageRef: ((input: import("./remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<import("../shared/types").SessionMessagePage>) | undefined;
 	registerHostServicesStack({
 		acpAgentManager,
 		agentManager,
@@ -3109,7 +3109,7 @@ function registerIpc() {
 		sessionCatalog,
 	});
 	const remotePiConfig = remoteFeatureEnabled ? createRemotePiConfigBackend(createRemotePiConfigTransport(remoteHostServiceIfEnabled)) : undefined;
-	const { readRemoteSessionHistoryPage, remotePiModelCatalog, remoteModelCatalogForProject, exportRemoteCatalogSessionHtml, remoteSessionArchive, remoteSessionDelete, videoSessionStore } = registerMediaSessionStack({
+	const { readRemoteSessionHistoryPage, readRemoteTimelineProcessIndex, remotePiModelCatalog, remoteModelCatalogForProject, exportRemoteCatalogSessionHtml, remoteSessionArchive, remoteSessionDelete, videoSessionStore } = registerMediaSessionStack({
 		agentManager,
 		appLogger,
 		dshAgentManager,
@@ -3179,6 +3179,7 @@ function registerIpc() {
 		qoderSessionImporter,
 		readCatalogSessionReferenceMessages,
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		remoteSessionArchive,
 		remoteSessionDelete,
 		replaceAgentSession,
@@ -4153,6 +4154,8 @@ app
 			{ referenceGuard: referenceWriteGuard },
 		);
 		automationStore = new AutomationStore(join(app.getPath("userData"), "automation.json"));
+		const transcriptStore = automationStore;
+		sessionCatalog.setAutomationRuns(() => transcriptStore.transcriptRuns());
 		const automationStorePreload = automationStore.load().catch((error: unknown) => {
 			void appLogger.error("automation", "Could not load automation.json; automation is disabled for this launch", error);
 			return null;

@@ -3,6 +3,7 @@
 > 状态：**方案 + Wave 0 门禁已落地**，W1–W11 未开工。基线数据 2026-11-12。
 > 前三次拆分（`main-index-split-plan.md` / `app-tsx-split-plan.md` / `agent-manager-split-plan.md`）的波次已并入本文排期，那三份保留作历史勘界图，不再单独排期。
 > 门禁：`npm run check:file-size`（`scripts/check-file-size.mjs` + `scripts/fileSizeBaseline.json`）。
+> 下文拆分记录中的 `useTimelineScrollAnchor` 和 `useTimelineJumpNavigation` 已退役。表内行数保留当时的统计。当前会话的锚点和跳转由共享视口处理，见[过程组实现契约](process-group-implementation-contract.md)。
 
 ## 结论
 

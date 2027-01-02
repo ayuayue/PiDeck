@@ -81,7 +81,7 @@ export class PiRpcClient extends EventEmitter {
 		stdout.on("end", () => this.consumeEnd());
 	}
 
-	request(command: Record<string, unknown>, timeoutMs = 30_000): Promise<RpcResponse> {
+	request(command: Record<string, unknown>, timeoutMs = 30_000, onResponse?: (response: RpcResponse) => void): Promise<RpcResponse> {
 		const id = String(command.id ?? randomUUID());
 		const payload = { ...command, id };
 
@@ -98,7 +98,16 @@ export class PiRpcClient extends EventEmitter {
 				reject(new Error(`RPC command timed out after ${timeoutMs}ms: ${String(command.type)}`));
 			}, timeoutMs);
 
-			this.pending.set(id, { resolve, reject, timer });
+			// Apply request-specific state before the next line in this stdout chunk.
+			const receive = (response: RpcResponse) => {
+				try {
+					onResponse?.(response);
+					resolve(response);
+				} catch (error) {
+					reject(error);
+				}
+			};
+			this.pending.set(id, { resolve: receive, reject, timer });
 		});
 
 		this.write(payload);

@@ -37,6 +37,8 @@ import type { SessionCatalogEntry } from "../SessionCatalog";
  * 变成同一份 diff；搬出去后协调器文件只剩行为。宿主原样 re-export，调用方无需改动。
  */
 export interface SessionCatalogGateway {
+	automationParent?(sessionId: string): string | undefined;
+	closeAutomationExecution?(sessionId: string): void;
 	get(sessionId: string): SessionCatalogEntry | undefined;
 	getRecord(sessionId: string): SessionRecord | undefined;
 	getLocator(sessionId: string): SessionLocator | undefined;
@@ -97,6 +99,8 @@ export interface SessionAgentGateway {
 	/** 本网关持有的可选能力；缺失项由 UI 按能力禁用，禁止硬造等价物。 */
 	readonly capabilities: ReadonlySet<AgentGatewayCapability>;
 	list(): AgentTab[];
+	/** Stable, process-local identity for snapshot backends. Live tabs use object identity by default. */
+	runtimeIdentity?(tab: AgentTab): object | undefined;
 	/** 发送提示词到 agent（pi: stdio RPC；dsh: session.prompt）。 */
 	sendPrompt(input: SendPromptInput): Promise<SendPromptResult>;
 	getMessages(agentId: string): ChatMessage[];

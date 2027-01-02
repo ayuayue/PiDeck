@@ -13,7 +13,7 @@ import type { AcpToolConfig } from "../../shared/types/acp";
 import type { PiDeckMcpAcpMessage, PiDeckMcpAcpMessagesPage, PiDeckMcpAcpSendResult, PiDeckMcpAcpSession, PiDeckMcpAcpToolsView, PiDeckMcpAcpWaitResult } from "../../shared/types/piDeckMcp";
 import type { ChatMessage, SendSessionPromptResult } from "../../shared/types/session";
 import type { AppSettings } from "../../shared/types/settings";
-import { acpMessagePage } from "../acp/acpMessagePage";
+import { materializedTimelinePage } from "../sessions/materializedTimelinePage";
 import type { SessionCatalog } from "../sessions/SessionCatalog";
 import type { SessionRuntimeCoordinator } from "../sessions/SessionRuntimeCoordinator";
 
@@ -161,7 +161,7 @@ export class PiDeckMcpAcpSessions {
 	async messages(input: { projectId: string; sessionId: string; before?: number; pageSize?: number }): Promise<PiDeckMcpAcpMessagesPage> {
 		const entry = this.requireAcpSession(input.projectId, input.sessionId);
 		if (!entry.acpSessionId) return { messages: [], total: 0, nextBefore: null };
-		const page = acpMessagePage(await this.deps.readMessages(entry.acpSessionId), input.before, input.pageSize);
+		const page = materializedTimelinePage(await this.deps.readMessages(entry.acpSessionId), input.before, input.pageSize);
 		return {
 			messages: page.messages.map(
 				(message): PiDeckMcpAcpMessage => ({

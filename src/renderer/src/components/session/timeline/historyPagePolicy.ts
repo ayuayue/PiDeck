@@ -13,7 +13,7 @@
  *   没做同样的实测，不跟着放宽。DSH 会话的 backfill 会被夹到 10，回退成多次补页。
  */
 
-import { countUserTurns } from "./turnRenderWindow";
+import { countUserTurns } from "./timelineTurnCount";
 
 /** 显式点「加载更多对话」时的单页轮数：一次给 12 轮。工具密集会话不再每次只补一点。 */
 export const HISTORY_TURN_PAGE_SIZE = 12;
@@ -62,8 +62,7 @@ export const JUMP_PAGE_TURN_SIZE = 3;
  * 这是「数据」与「窗口」两个量的分界：页大小决定**数据**到齐多少轮（backfill 现在一次
  * 200 轮），这个上限只决定**真实挂载**多少轮。两者曾经是同一个数（页大小 10 → 开 10 轮），
  * 页大小一放到 200，若沿用同一个数就是一次挂载 200 轮 —— 那正是「点了就卡死」的形状。
- * 剩余轮次由跳转链的指数扩窗（resolveJumpPendingAction）与滚动展开接管，代价只是
- * 几帧的增量挂载，而不是一次性几百个组件树。
+ * 将读盘批量与视口投影上限分开，避免一次挂载数百个组件树。
  */
 export const HISTORY_MOUNTED_TURN_GROWTH_LIMIT = 12;
 
@@ -109,7 +108,7 @@ export interface EarlierHistoryCursorInput {
 	windowStartFilePos?: number | null;
 	/**
 	 * 投递窗口起点（runtime 数组下标）。ACP 没有会话文件、消息也不带 entryId，
-	 * 只能用它当游标：主进程 acpMessagePage 按「数组下标 before」按轮切片。
+	 * 只能用它当游标：主进程 materializedTimelinePage 按「数组下标 before」按轮切片。
 	 */
 	windowStart?: number | null;
 }

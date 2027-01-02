@@ -6,7 +6,7 @@
 //   check-doc.mjs 负责，两份一起跑才算全。
 //
 // 用法：
-//   node check-paths.mjs               校验 resources/skills/pideck/references/web-api/actions.md
+//   node check-paths.mjs               校验 scripts/skills/pideck/contracts/actions.md
 //   node check-paths.mjs <文件>        校验指定文件（可传聚合后的多文件拼接结果）
 //   node check-paths.mjs --selftest    只验判据自己，不读源码、不读文档（装了 PiDeck 的机器上也能跑）
 //
@@ -116,7 +116,7 @@ if (process.argv.includes("--selftest")) selftest();
 const srcArg = process.argv.find((a) => a.startsWith("--src="));
 const pick = (base) => (fs.existsSync(path.join(base, "web/WebApiRoutes.ts")) ? base : fs.existsSync(path.join(base, "main/web/WebApiRoutes.ts")) ? path.join(base, "main") : base);
 const SRC_BASE = pick(srcArg ? path.resolve(srcArg.slice(6)) : path.resolve(here, "../../../src/main"));
-const SKILL = process.argv.slice(2).find((a) => !a.startsWith("--")) || path.resolve(here, "../../..", "resources/skills/pideck/references/web-api/actions.md");
+const SKILL = process.argv.slice(2).find((a) => !a.startsWith("--")) || path.resolve(here, "../../..", "scripts/skills/pideck/contracts/actions.md");
 const SRC = path.join(SRC_BASE, "web/WebApiRoutes.ts");
 // 段集合的来源必须覆盖所有路由文件。曾经只读 WebApiRoutes.ts + WebServiceManager.ts，
 // 于是 `WebWorkspaceRoutes.ts`/`WebPromptTemplateRoutes.ts` 里的 files/file-content/git/prompts/

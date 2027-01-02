@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { ChevronDown, ChevronUp, Loader2, Play, Sparkles, X } from "lucide-react";
 import { dshSendBlockReason } from "../../../../shared/types/dshRuntime";
@@ -59,6 +59,8 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	const agents = useAtomValue(agentProfilesAtom);
 	const automationSettings = useAtomValue(automationSettingsAtom);
 	const seed = task ?? initialDraft ?? null;
+	// The draft keeps its source project even when a background refresh replaces the task prop.
+	const sourceProjectId = useRef(task?.projectId);
 	const defaultQuietWhenClean = automationSettings?.quietWhenClean ?? true;
 
 	const [name, setName] = useState(seed?.name ?? "");
@@ -78,6 +80,8 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	const [advancedOpen, setAdvancedOpen] = useState(Boolean(task && (task.backend === "dsh" || task.model || task.thinkingLevel || (task.mode && task.mode !== "normal") || task.budget?.timeoutMs || task.budget?.maxTokens || task.budget?.maxCostUsd)));
 	const [modelPickerOpen, setModelPickerOpen] = useState(false);
 	const [rewriting, setRewriting] = useState(false);
+	// Editing either input or submitting the draft supersedes a pending rewrite, even after undo or a failed save.
+	const rewriteRevision = useRef(0);
 	const [favoriteModels, setFavoriteModels] = useState<string[]>([]);
 	const [recentProviders, setRecentProviders] = useState<string[]>([]);
 	const [providerOrder, setProviderOrder] = useState<string[]>([]);
@@ -98,6 +102,14 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	const hasMissingProject = !lockProject && Boolean(projectId) && !projects.some((p) => p.id === projectId);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const submittingRef = useRef(false);
+	// A late save may finish after the user has closed this editor and opened another.
+	const mounted = useRef(false);
+	useLayoutEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 
 	useEffect(() => {
 		if (task || projectId) return;
@@ -178,18 +190,21 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	};
 
 	const handleRewritePrompt = async () => {
-		if (rewriting) return;
+		if (rewriting || submittingRef.current) return;
 		const source = prompt.trim() || name.trim();
 		if (!source) {
 			showNotice(t("automation.promptPlaceholder"), 2000);
 			return;
 		}
+		const revision = ++rewriteRevision.current;
+		const isCurrent = () => mounted.current && rewriteRevision.current === revision;
 		setRewriting(true);
 		try {
 			const result = await desktopApi.automation.rewritePrompt({
 				prompt: source,
 				...(name.trim() ? { name: name.trim() } : {}),
 			});
+			if (!isCurrent()) return;
 			if (!result.ok) {
 				showNotice(result.message, 3500);
 				return;
@@ -197,7 +212,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 			setPrompt(result.prompt);
 			showNotice(t("automation.aiRewritten"), 2000);
 		} catch (error) {
-			showNotice(error instanceof Error ? error.message : String(error), 3500);
+			if (isCurrent()) showNotice(error instanceof Error ? error.message : String(error), 3500);
 		} finally {
 			setRewriting(false);
 		}
@@ -222,6 +237,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 			return;
 		}
 
+		rewriteRevision.current++;
 		submittingRef.current = true;
 		setIsSubmitting(true);
 		try {
@@ -249,7 +265,7 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 					enabled,
 					budget,
 				};
-				saved = await desktopApi.automation.updateTask(task.id, patch);
+				saved = await desktopApi.automation.updateTask(task.id, patch, sourceProjectId.current);
 			} else {
 				const input: CreateAutomationTaskInput = {
 					name: name.trim(),
@@ -268,21 +284,22 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 				saved = await desktopApi.automation.createTask(input);
 			}
 
+			let ran = false;
 			if (runAfterSave && saved) {
 				try {
-					const run = await desktopApi.automation.runNow(saved.id);
+					const run = await desktopApi.automation.runNow(saved.id, saved.projectId);
 					showNotice(run?.status === "skipped" ? t("automation.runSkippedAlreadyRunning") : t("automation.runStarted"), 2500);
-					if (onSaveAndRun) onSaveAndRun(saved);
-					else onSave(saved);
+					ran = true;
 				} catch (runError) {
 					// 任务本身已成功落盘：关闭抽屉并走已保存回调，避免留在新建态重试时重复建任务。
 					showNotice(t("automation.savedButRunFailed", { error: runError instanceof Error ? runError.message : String(runError) }), 4000);
-					onSave(saved);
 				}
 			} else {
 				showNotice(t("automation.taskSaved"), 2000);
-				onSave(saved);
 			}
+			if (!mounted.current) return;
+			if (ran && onSaveAndRun) onSaveAndRun(saved);
+			else onSave(saved);
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3500);
 		} finally {
@@ -297,13 +314,23 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 	};
 
 	return (
-		<form onSubmit={handleSubmit} className="flex flex-col gap-4 py-1">
+		<form onSubmit={handleSubmit} inert={isSubmitting} className="flex flex-col gap-4 py-1">
 			<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
 				<div className="flex flex-col gap-1">
 					<Label htmlFor="task-name" className="text-caption font-medium">
 						{t("automation.name")} <span className="text-destructive">*</span>
 					</Label>
-					<Input id="task-name" size="sm" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("automation.namePlaceholder")} required />
+					<Input
+						id="task-name"
+						size="sm"
+						value={name}
+						onChange={(e) => {
+							rewriteRevision.current++;
+							setName(e.target.value);
+						}}
+						placeholder={t("automation.namePlaceholder")}
+						required
+					/>
 				</div>
 
 				<div className="flex flex-col gap-1">
@@ -340,7 +367,18 @@ export function AutomationTaskEditor({ task, initialDraft, defaultProjectId, loc
 						{rewriting ? t("automation.aiRewriting") : t("automation.aiRewritePrompt")}
 					</Button>
 				</div>
-				<Textarea id="task-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t("automation.promptPlaceholder")} rows={4} className="font-mono text-control" required />
+				<Textarea
+					id="task-prompt"
+					value={prompt}
+					onChange={(e) => {
+						rewriteRevision.current++;
+						setPrompt(e.target.value);
+					}}
+					placeholder={t("automation.promptPlaceholder")}
+					rows={4}
+					className="font-mono text-control"
+					required
+				/>
 			</div>
 
 			<div className="flex flex-col gap-2">

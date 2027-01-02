@@ -50,9 +50,9 @@ export const chatApi = {
 	automation: {
 		getSnapshot: () => ipcRenderer.invoke(ipcChannels.automationGetSnapshot) as Promise<AutomationSnapshot>,
 		createTask: (input: CreateAutomationTaskInput) => ipcRenderer.invoke(ipcChannels.automationCreateTask, input) as Promise<AutomationTask>,
-		updateTask: (taskId: string, patch: UpdateAutomationTaskInput) => ipcRenderer.invoke(ipcChannels.automationUpdateTask, taskId, patch) as Promise<AutomationTask>,
-		deleteTask: (taskId: string) => ipcRenderer.invoke(ipcChannels.automationDeleteTask, taskId) as Promise<boolean>,
-		runNow: (taskId: string) => ipcRenderer.invoke(ipcChannels.automationRunNow, taskId) as Promise<AutomationRun>,
+		updateTask: (taskId: string, patch: UpdateAutomationTaskInput, expectedProjectId?: string) => ipcRenderer.invoke(ipcChannels.automationUpdateTask, taskId, patch, expectedProjectId) as Promise<AutomationTask>,
+		deleteTask: (taskId: string, expectedProjectId?: string) => ipcRenderer.invoke(ipcChannels.automationDeleteTask, taskId, expectedProjectId) as Promise<boolean>,
+		runNow: (taskId: string, expectedProjectId?: string) => ipcRenderer.invoke(ipcChannels.automationRunNow, taskId, expectedProjectId) as Promise<AutomationRun>,
 		abortRun: (runId: string) => ipcRenderer.invoke(ipcChannels.automationAbortRun, runId) as Promise<boolean>,
 		deleteRuns: (runIds: string[]) => ipcRenderer.invoke(ipcChannels.automationDeleteRuns, runIds) as Promise<number>,
 		clearRuns: () => ipcRenderer.invoke(ipcChannels.automationClearRuns) as Promise<number>,

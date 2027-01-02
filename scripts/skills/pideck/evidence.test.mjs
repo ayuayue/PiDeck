@@ -25,7 +25,7 @@ test("Every shipped reference is reachable; missing pages and dead links both fa
 	verifyLinks(entry, files);
 	assert.throws(() => verifyLinks(entry, files.slice(1)));
 	assert.throws(() => verifyLinks(entry, [...files, "references/unlisted.md"]));
-	for (const page of ["image-gen", "pideck-doctor", "usage-probe", ...["actions", "boundaries", "collaboration", "connect", "endpoints", "maintenance", "message", "read", "restart"].map((name) => "web-api/" + name)]) assert.ok(docs.has("references/" + page + ".md"), page);
+	for (const page of ["image-gen", "pideck-doctor", "usage-probe", "evidence", ...["connect", "read", "message"].map((name) => "web-api/" + name)]) assert.ok(docs.has("references/" + page + ".md"), page);
 });
 
 test("References, scripts and diagnostic examples remain independently checkable", () => {
@@ -52,15 +52,54 @@ test("References, scripts and diagnostic examples remain independently checkable
 	}
 });
 
-test("Entrypoint keeps authority, correction and evidence boundaries", () => {
-	for (const signal of ["授权", "可废止推理", "独立支持", "撤回", "未验证", "未完成", "受阻"]) assert.ok(entry.includes(signal), signal);
-	assert.match(entry, /动态证据图/);
-	for (const reason of ["实现错误", "框架错误", "环境问题", "证据不足", "理论局限"]) assert.ok(entry.includes(reason), reason);
-	assert.match(entry, /验收失败.*推翻/);
-	assert.match(docs.get(web + "message.md"), /不能证明任务完成/);
-	assert.match(docs.get(web + "restart.md"), /身份不同/);
-	assert.match(docs.get(web + "boundaries.md"), /只读.*会话文件/);
+test("Local communication stays scoped and authenticated", () => {
+	const pages = files.filter((file) => file.startsWith(web)).sort();
+	assert.deepEqual(
+		pages,
+		["connect", "message", "read"].map((name) => web + name + ".md"),
+	);
+	for (const file of ["SKILL.md", ...pages]) assert.doesNotMatch(docs.get(file), /§|目标模式|goal\s*模式|轮签|分工|接管|协作编排|\/runtime\//i);
+	assert.match(entry, /只读.*会话文件/);
+	assert.match(docs.get(web + "connect.md"), /Authorization: Bearer/);
+	const message = docs.get(web + "message.md");
+	assert.match(message, /身份不同/);
+	assert.match(message, /trim\(\).*首尾空白/);
+	assert.match(message, /不能证明任务完成/);
+	assert.match(message, /result\.accepted/);
+	assert.match(docs.get("references/evidence.md"), /goal\.json/);
 	assert.doesNotMatch(docs.get("references/image-gen.md"), /读配置打印这三项/);
+	const routes = pages.flatMap((file) => Array.from(docs.get(file).matchAll(/\x60((?:GET|POST) \/api\/[^\x60]+)\x60/g), (m) => m[1])).sort();
+	assert.deepEqual(routes, ["GET /api/sessions/<id>/messages", "GET /api/state", "POST /api/sessions/<id>/prompt"]);
+});
+
+test("Bash examples preserve HTTP failures even with valid JSON (offline)", (t) => {
+	const bash = process.platform === "win32" ? join(process.env.ProgramFiles, "Git/bin/bash.exe") : "bash";
+	const blocks = (name) => [...docs.get(web + name + ".md").matchAll(/\x60{3}bash\r?\n([\s\S]*?)\x60{3}/g)].map((m) => m[1].replaceAll("\r", ""));
+	const [connect] = blocks("connect");
+	const reads = blocks("read");
+	assert.equal(reads.length, 2);
+	const dir = mkdtempSync(join(tmpdir(), "pideck-api-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const mock = [
+		"PIDECK_TOKEN=fixture PIDECK_PORT=8765 SESSION_ID=test",
+		"curl() {",
+		'  read -r header && [[ $header == "Authorization: Bearer fixture" ]] || return 91',
+		'  case "${!#}" in',
+		'    http://127.0.0.1:8765/api/state) echo \'{"sessions":[{"projectId":"project","id":"test"}]}\' ;;',
+		'    http://127.0.0.1:8765/api/sessions/test/messages) echo \'{"messages":[{"id":"new","role":"user"}]}\' ;;',
+		"    *) return 92 ;;",
+		"  esac",
+		'  return "$HTTP_EXIT"',
+		"}",
+	].join("\n");
+	for (const [i, block] of reads.entries()) {
+		for (const status of [0, 22]) {
+			const result = spawnSync(bash, ["--noprofile", "--norc", "-c", [mock, connect, block].join("\n")], { cwd: dir, encoding: "utf8", timeout: 10000, env: { ...process.env, BASH_ENV: "", HTTP_EXIT: String(status) } });
+			assert.ifError(result.error);
+			assert.equal(result.status, status, result.stderr);
+			assert.equal(result.stdout.trim(), i ? "new user" : "project test");
+		}
+	}
 });
 
 function sample(at, body) {
@@ -88,6 +127,15 @@ test("Only a fresh, unambiguous matching message in the same session is positive
 	const a = sample(10, { messages: [old] });
 	const b = sample(20, { messages: [old, msg] });
 	run("message", a, b, 0);
+	const earlier = { ...old, id: "earlier", timestamp: 7 };
+	const history = sample(10, { messages: [earlier, old], truncated: false });
+	// A shorter suffix needs explicit truncation. Reordered IDs cannot be a prefix extension.
+	run("message", history, sample(20, { messages: [old, msg], truncated: false }), 2);
+	run("message", history, sample(20, { messages: [old, msg], truncated: true }), 0);
+	run("message", history, sample(20, { messages: [old, msg, earlier], truncated: true }), 2);
+	run("message", a, sample(20, { messages: [old, { ...msg, id: "stale", timestamp: 8 }, msg] }), 2);
+	run("message", a, sample(20, { messages: [old, msg], truncated: "false" }), 2);
+
 	// Additional evidence can invalidate the conclusion without invalidating unrelated observations.
 	run("message", a, sample(20, { messages: [{ ...old, text: "changed" }, msg] }), 2);
 	run("message", a, sample(20, { messages: [old, msg], error: "bad" }), 2);
@@ -110,6 +158,73 @@ test("Only a fresh, unambiguous matching message in the same session is positive
 		{ messages: [old, { ...msg, text: "other" }] },
 	])
 		run("message", a, sample(20, body), 2);
+});
+
+test("Window coordinates and timestamps must agree with the shared boundary", (t) => {
+	const run = fixture(t);
+	const user = (id, timestamp) => ({
+		id,
+		role: "user",
+		text: "消息正文",
+		timestamp,
+	});
+	const one = user("1", 2),
+		two = user("2", 3),
+		fresh = user("3", 12);
+	const first = sample(10, {
+		messages: [one, two],
+		total: 2,
+		windowStart: 0,
+		truncated: false,
+	});
+	const slide = {
+		messages: [two, fresh],
+		total: 3,
+		windowStart: 1,
+		truncated: true,
+	};
+	run("message", first, sample(20, slide), 0);
+	for (const patch of [{ total: 0 }, { total: 4, windowStart: 2 }, { windowStart: null }, { windowStart: 1.5 }, { total: "3" }, { truncated: false }, { messages: [two, { ...fresh, timestamp: 10 }] }]) {
+		run("message", first, sample(20, { ...slide, ...patch }), 2);
+	}
+	run("message", sample(10, { messages: [two], truncated: true }), sample(20, { messages: [two, fresh], windowStart: 0 }), 2);
+	run("message", sample(10, { messages: [two], truncated: true }), sample(20, { messages: [one, two, fresh], windowStart: 0 }), 0);
+	const short = sample(10, {
+		messages: [two],
+		total: 2,
+		windowStart: 1,
+		truncated: true,
+	});
+	run(
+		"message",
+		short,
+		sample(20, {
+			messages: [one, two, fresh],
+			windowStart: 0,
+			total: 3,
+			truncated: false,
+		}),
+		0,
+	);
+	run(
+		"message",
+		short,
+		sample(20, {
+			messages: [{ ...one, timestamp: 11 }, two, fresh],
+			windowStart: 0,
+			total: 3,
+			truncated: false,
+		}),
+		2,
+	);
+	run(
+		"message",
+		first,
+		sample(20, {
+			messages: [one, two, { ...user("4", 9), role: "assistant" }, fresh],
+		}),
+		2,
+	);
 });
 
 test("A stale or conflicting runtime cannot verify a restart", (t) => {

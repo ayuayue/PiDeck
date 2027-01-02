@@ -26,12 +26,6 @@ const sandbox = createTsSandbox({
 		// i18n 只用到 t()：测试不校验文案，桩成直返 key。
 		"../i18n": { t: (key) => key },
 		"./timeline/autoExpandThreshold": { TURN_WINDOW_AUTO_EXPAND_THRESHOLD: 120, resolveAutoExpandThreshold: (h) => Math.max(120, Math.round(h * 0.4)) },
-		"./timeline/scrollHistoryPolicy": {},
-		"../components/session/timeline/turnRenderWindow": {
-			TIMELINE_MOUNTED_TURN_LIMIT: 3,
-			TIMELINE_SCROLLED_TURN_LIMIT: 3,
-			TIMELINE_WINDOW_EXPAND_STEP: 3,
-		},
 	},
 	globals: { Date },
 });
@@ -85,7 +79,8 @@ test("timeline controller exposes surface loading for the bottom composer gate",
 	// 预热写 filePath/dshSessionId 后仍粘住空会话，避免起始页 / 历史骨架抽搐。
 	assert.match(controllerSource, /stickyEmptyRef/);
 	// 无锚点恢复必须等读盘完成，否则冷会话 scrollHeight≈0 把 restorePhase 钉成 complete。
-	assert.match(controllerSource, /if \(isSurfaceLoading\) return;\s*const requestOwnerKey = ownerKey;\s*if \(!anchor\)/);
+	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+	assert.match(viewport, /if \(!entryId \|\| items\.length === 0 \|\| byEntry\.has\(entryId\) \|\| restoreStarted\.current\) return;/);
 	const timelineSource = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 	assert.match(timelineSource, /controller\.knownEmpty/);
 	assert.doesNotMatch(timelineSource, /isKnownEmptySessionRecord\(/);
@@ -135,10 +130,11 @@ test("ACP restore loading uses its own anchor and shows the tool name during act
 
 	// 占位行和真实助手行共用等待判定，收到空骨架时保持可见。
 	const timelineSource = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
-	const turnRowSource = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
+	const projection = readFileSync("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts", "utf8");
+	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 	assert.match(timelineSource, /agentRunning=\{isPendingAssistant \|\| isRunStreaming\}/);
-	assert.match(turnRowSource, /shouldShowReplyLoading\(displayItems, isRunLive, liveInterimId\)/);
-	assert.match(turnRowSource, /showReplyLoading && <SessionReplyLoading \/>/);
+	assert.match(projection, /shouldShowReplyLoading\(display, live, mount\?\.id\)/);
+	assert.match(viewport, /row\.loading && <SessionReplyLoading \/>/);
 });
 
 test("awaiting reply shares the opening dot wave and skeleton, wired to the pending assistant turn", () => {
@@ -191,6 +187,7 @@ test("isKnownEmptySessionRecord only treats drafts and file-less empty sessions 
 	assert.equal(isKnownEmptySessionRecord(undefined), false);
 	assert.equal(isKnownEmptySessionRecord({ status: "draft", messageCount: 0 }), true);
 	assert.equal(isKnownEmptySessionRecord({ status: "active", messageCount: 0 }), true);
+	assert.equal(isKnownEmptySessionRecord({ status: "active", messageCount: 0, automationRun: { id: "r", taskId: "task", projectId: "p" } }), false);
 	assert.equal(
 		isKnownEmptySessionRecord({
 			status: "active",

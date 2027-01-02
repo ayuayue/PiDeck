@@ -239,8 +239,10 @@ export function createBrowserApi(): PiDesktopApi {
 				const result = await request<{ messages: ChatMessage[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/messages`);
 				return result.messages;
 			},
-			readRecordMessagePage: async (sessionId, before, pageSize) => {
+			readTimelineNode: async () => ({ kind: "unsupported" }),
+			readRecordMessagePage: async (sessionId, before, pageSize, options) => {
 				const params = new URLSearchParams();
+				if (options?.automationRunId !== undefined) params.set("automationRunId", options.automationRunId);
 				if (before !== undefined) params.set("before", String(before));
 				if (pageSize !== undefined) params.set("pageSize", String(pageSize));
 				const suffix = params.size ? `?${params}` : "";

@@ -30,13 +30,12 @@ const MAX_RESTORE_MISSES = 8;
 const KEYBOARD_RESTORE_QUIET_MS = 250;
 
 /**
- * 在 TurnRow 的根节点上挂「选区保持」监听。
- *
- * rootRef 指向整轮容器（article.turn-row）：live 正文与 settled 正文都在里面，
- * 所以流式 churn 与 settle 换树两种替换都能被同一个 MutationObserver 覆盖。
+ * 保住正文更新前的选区。独立 TurnRow 直接以整轮为范围；共享视口的 live 和定稿行会换挂载点，
+ * 从稳定的会话节点观察，并只在同一轮的回答范围恢复选区。
  */
-export function useStreamSelectionPreserve(rootRef: RefObject<HTMLElement | null>): void {
+export function useStreamSelectionPreserve(rootRef: RefObject<HTMLElement | null>, timelineScope?: string): void {
 	const observedRootRef = useRef<HTMLElement | null>(null);
+	const observedScopeRef = useRef<string | undefined>(undefined);
 	const disposeRef = useRef<(() => void) | null>(null);
 
 	// 故意不写依赖数组：TurnRow 在 displayItems 为空时先 return null（没有 <article>），
@@ -45,10 +44,11 @@ export function useStreamSelectionPreserve(rootRef: RefObject<HTMLElement | null
 	// 同一个根不重复挂，根节点换了才重建。
 	useEffect(() => {
 		const root = rootRef.current;
-		if (observedRootRef.current === root) return;
+		if (observedRootRef.current === root && observedScopeRef.current === timelineScope) return;
+		observedScopeRef.current = timelineScope;
 		disposeRef.current?.();
 		observedRootRef.current = root;
-		disposeRef.current = root ? attachSelectionPreserve(root) : null;
+		disposeRef.current = root ? attachSelectionPreserve(root, timelineScope !== undefined) : null;
 	});
 
 	// 卸载清理：上面的 effect 只负责「根节点变化时换挂」，真正的收尾在这里。
@@ -62,7 +62,9 @@ export function useStreamSelectionPreserve(rootRef: RefObject<HTMLElement | null
 }
 
 /** 给单个根节点挂监听，返回解绑函数（observer + 事件监听 + 快照一起释放）。 */
-function attachSelectionPreserve(root: HTMLElement): () => void {
+function attachSelectionPreserve(root: HTMLElement, isolateAnswer: boolean): () => void {
+	const answerSelector = "[data-timeline-selection-run]";
+	let answerId: string | null = null;
 	/** 当前划选快照；null = 没有需要保护的选区（observer 热路径直接返回）。 */
 	let snapshot: SelectionSnapshot | null = null;
 	/** 指针是否按下（拖选中）：按下期间一律不恢复，也不把 DOM 变更当作「选区被搞坏」。 */
@@ -76,6 +78,7 @@ function attachSelectionPreserve(root: HTMLElement): () => void {
 
 	const dropSnapshot = () => {
 		snapshot = null;
+		answerId = null;
 		misses = 0;
 	};
 
@@ -106,9 +109,16 @@ function attachSelectionPreserve(root: HTMLElement): () => void {
 			// 一旦被当成快照，之后每次还原都按错误锚点走，再也修不回来。
 			if (!snapshot || snapshot.text !== text) return;
 		}
-		const next = captureSelectionSnapshot(root, range);
+		const element = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+		const captureRoot = isolateAnswer ? element?.closest<HTMLElement>(answerSelector) : root;
+		if (!captureRoot || !root.contains(captureRoot) || !isRangeInsideElement(captureRoot, range)) return;
+		const id = captureRoot.dataset.timelineSelectionRun ?? null;
+		// Only a live selection starts a handoff; never adopt a different answer with coincidentally equal text.
+		if (isolateAnswer && (trusted ? !captureRoot.hasAttribute("data-timeline-selection-live") : answerId !== id)) return;
+		const next = captureSelectionSnapshot(captureRoot, range);
 		if (!next) return;
 		snapshot = next;
+		answerId = id;
 		misses = 0;
 	};
 
@@ -129,7 +139,12 @@ function attachSelectionPreserve(root: HTMLElement): () => void {
 		}
 		// 只有键盘输入需要让位：鼠标拖选由 pointerDown 拦住，松手后的恢复越快越好
 		if (now() - lastKeyboardInputAt < KEYBOARD_RESTORE_QUIET_MS) return;
-		const restored = restoreSelectionSnapshot(root, snapshot);
+		let target: HTMLElement | null = root;
+		if (isolateAnswer) {
+			const matches = answerId === null ? [] : root.querySelectorAll<HTMLElement>(`[data-timeline-selection-run="${CSS.escape(answerId)}"]`);
+			target = matches.length === 1 ? matches[0] : null;
+		}
+		const restored = target ? restoreSelectionSnapshot(target, snapshot) : null;
 		if (!restored) {
 			misses += 1;
 			if (misses >= MAX_RESTORE_MISSES) dropSnapshot();

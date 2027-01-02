@@ -184,7 +184,7 @@ async function sendMdemoAndSettle(window: Page, composer: Locator, prompt: strin
 	await window.keyboard.press("Enter");
 	const answer = timeline.locator("[data-final-answer]").last();
 	await expect(answer).toContainText("以下是渲染元素巡检", { timeout: 30_000 });
-	await expect(timeline.locator(".turn-row--complete")).toHaveCount(1, { timeout: 60_000 });
+	await expect(answer).toBeVisible({ timeout: 60_000 });
 	await expect(timeline.locator("[data-live-answer]")).toHaveCount(0, { timeout: 30_000 });
 	// live 副本卸载只代表「settled 副本接管」——MarkdownStream 这时仍可能顶着流式末帧的
 	// 轻量渲染，等待 requestIdleCallback（timeout 1500）空闲时才切全量渲染并整块重挂正文。
@@ -195,10 +195,13 @@ async function sendMdemoAndSettle(window: Page, composer: Locator, prompt: strin
 	return answer;
 }
 
-test("message context menu: right click on a selection copies exactly the selected text", async ({ window }) => {
+test("message context menu: right click on a selection copies exactly the selected text", async ({ app, window }) => {
 	test.setTimeout(180_000);
 	const composer = await startComposer(window);
 	const answer = await sendMdemoAndSettle(window, composer, "MDEMO 右键复制选区回归");
+	const timeline = window.locator("[data-flat-timeline-viewport]");
+	await expect(timeline).toHaveCount(1);
+	await expect(answer.locator("xpath=ancestor::*[@data-flat-timeline-viewport][1]")).toHaveCount(1);
 
 	// 第一段是单行短句：拖选后段内选区稳定，右键落点按实时选区矩形取（见 selectionCenterPoint）。
 	// 坐标全部走页面内量取，避免 locator 在 settle 重挂/定位漂移时 detached。
@@ -216,9 +219,25 @@ test("message context menu: right click on a selection copies exactly the select
 	await expect(menu.getByRole("menuitem", { name: "复制为文本", exact: true })).toHaveCount(0);
 	await expect(menu.getByRole("menuitem", { name: "复制为 Markdown", exact: true })).toHaveCount(0);
 	await expect(menu.getByRole("menuitem", { name: "全选", exact: true })).toBeVisible();
-	await menu.getByRole("menuitem", { name: "复制", exact: true }).click();
-
-	// 剪贴板写入是异步 IPC：poll 到内容到位或超时（不能立即读，避免时序假红）。
+	const copyItem = menu.getByRole("menuitem", { name: "复制", exact: true });
+	if (process.env.PIDECK_CONTEXT_COPY_PROBE === "1") {
+		// Probe the real UI → preload → main pipeline without changing the desktop clipboard.
+		await app.evaluate(({ clipboard }, expected) => {
+			const writes: boolean[] = [];
+			let contents = "";
+			Object.defineProperty(globalThis, "__pideckContextCopyWrites", { value: writes });
+			clipboard.writeText = (text) => {
+				contents = text;
+				writes.push(text === expected);
+			};
+			clipboard.readText = () => contents;
+		}, selected);
+		await copyItem.click();
+		await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, "__pideckContextCopyWrites")), { timeout: 5_000 }).toEqual([true]);
+		await expect.poll(() => readClipboard(window), { timeout: 5_000 }).toBe(selected);
+		return;
+	}
+	await copyItem.click();
 	await expect.poll(() => readClipboard(window), { timeout: 5_000 }).toBe(selected);
 });
 

@@ -1,131 +1,95 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
-import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
+import { readFileSync } from "node:fs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-/** 渲染真实折叠区，检查内容顺序、挂载预算与滚动归属；子行只替换绘制。 */
-function foldHarness(count = 6) {
-	const host = quickMessageHookHost();
-	const jsx = (type, props, key) => ({ type, props, key });
-	let scrollEngines = 0;
-	const load = createTsSandbox({
-		stubs: {
-			react: { ...host.react, memo: (component) => component },
-			"react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
-			"lucide-react": { ChevronUp: "icon" },
-			"../timeline/useReadingState": { useReadingState: () => host.react.useState(undefined) },
-			"../../../i18n": { t: (key) => key },
-			"../../../lib/hooks/use-render-reuse": { useStableKeyedHandlers: (factory) => factory },
-			"../../../lib/stick-to-bottom": {
-				useStickToBottom: () => {
-					scrollEngines++;
-					return { scrollRef: { current: null }, contentRef: { current: null }, noteWheel() {} };
-				},
-			},
-			"../../ui-shadcn/virtual-stack": { VirtualStack: "stack" },
-			"./ErrorStep": { ErrorStep: "error" },
-			"./InterimAnswer": { InterimAnswer: "interim" },
-			"./ProcessGroupStep": { ProcessGroupStep: "group" },
-			"./RetryStep": { RetryStep: "retry" },
-			"./useProcessGroupState": { isGroupOpen: () => false },
-		},
-	});
-	const { ProcessFold } = load("src/renderer/src/components/session/turn/ProcessFold.tsx");
-	const { PROCESS_FOLD_NODE_LIMIT: limit } = load("src/renderer/src/components/session/timeline/turnMountBudget.ts");
-	let nodes = Array.from({ length: count }, (_, index) => ({ kind: "interim", id: `row-${index}`, message: { text: `detail-${index}` } }));
-	const render = (overrides = {}) => host.render(() => ProcessFold({ nodes, stepsVisible: true, groupState: {}, onToggleGroup() {}, onOpenExternal() {}, onCollapse() {}, ...overrides }));
-	return {
-		render,
-		limit,
-		engines: () => scrollEngines,
-		append: () => {
-			nodes = [...nodes, { kind: "interim", id: `row-${nodes.length}`, message: { text: "appended" } }];
-		},
-		unmount: host.unmount,
-	};
-}
+const source = "src/renderer/src/components/session/timeline/";
+const { groupToolMessages } = loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts");
+const { projectStoredHistory } = loadTsCommonJs(source + "timelineStoredHistoryProjection.ts");
+const { projectTimelineRows } = loadTsCommonJs(source + "timelineVisibleRows.ts");
+const { buildTimelineRowLayout, timelinePaintWindow } = loadTsCommonJs(source + "timelineRowGeometry.ts");
 
-function descendants(tree) {
-	if (!tree || typeof tree !== "object") return [];
-	return [tree, ...[tree.props?.children].flat(Infinity).flatMap(descendants)];
-}
+const text = (id, value, stopReason) => ({ id, role: "assistant", text: value, stopReason, timestamp: 1 });
+const tool = (id) => ({ id, role: "tool", text: "result", timestamp: 2, meta: { toolName: "read", status: "done" } });
+const withUser = (facts) => groupToolMessages([{ id: "question", role: "user", text: "Review", timestamp: 0 }, ...facts]);
+const rowFor = (projection, messageId) => projection.material.get(projection.byMessage.get(messageId));
 
-test("展开的执行过程自然参与会话布局，不建立独立滚动或追底引擎", () => {
-	const h = foldHarness();
-	const tree = descendants(h.render({ agentRunning: true }));
-	assert.equal(h.engines(), 0, "流式跟随应只由会话滚动区管理");
-	for (const element of tree) {
-		assert.doesNotMatch(element.props?.className ?? "", /overflow-(?:y-)?(?:auto|scroll)|max-h-/);
-		assert.equal(element.props?.onWheel, undefined, "过程区不得认领滚轮");
-	}
-	assert.deepEqual(
-		tree.filter((node) => node.type === "interim").map((node) => node.props.messageId),
-		["row-0", "row-1", "row-2", "row-3", "row-4", "row-5"],
-	);
-	h.unmount();
+test("the execution disclosure uses the session viewport rather than creating a new conversation engine", () => {
+	const session = readFileSync(source + "SessionTimelineViewport.tsx", "utf8");
+	const tree = readFileSync(source + "StoredToolTimeline.tsx", "utf8");
+	assert.ok((tree.match(/<FlatTimelineTree/g) ?? []).length > 0);
+	assert.ok((tree.match(/<FlatTimelineTree/g) ?? []).length > 0);
+	assert.doesNotMatch(session, /<VirtualStack\\b/);
 });
 
-test("过程区按时序显示已落盘正文，跳过外层已挂载的 live 正文", () => {
-	const h = foldHarness();
-	const rows = descendants(h.render({ liveInterimId: "row-3" })).filter((node) => node.type === "interim");
-	assert.deepEqual(
-		rows.map((node) => node.props.messageId),
-		["row-0", "row-1", "row-2", "row-4", "row-5"],
-	);
-	h.unmount();
+test("the row tree preserves process order and emits only one live body", () => {
+	const facts = withUser([text("interim", "Settled checkpoint", "toolUse"), tool("tool"), text("tail", "", "pending")]);
+	const run = facts.find((item) => item.kind === "agent-run");
+	assert.ok(run);
+	const projection = projectStoredHistory(facts, true, run.id, true);
+	const all = Array.from(projection.material.values());
+	assert.equal(rowFor(projection, "interim")?.kind, "answer");
+	assert.equal(rowFor(projection, "interim")?.process, true);
+	assert.equal(rowFor(projection, "tail")?.kind, "live-answer");
+	assert.equal(all.filter((row) => row.kind === "live-answer").length, 1);
+	assert.ok(all.indexOf(rowFor(projection, "interim")) < all.indexOf(rowFor(projection, "tool")));
+	assert.ok(all.indexOf(rowFor(projection, "tool")) < all.indexOf(rowFor(projection, "tail")));
 });
 
-test("无内部虚拟视口后仍限制初始 DOM，按批展开的旧内容不会被追加内容挤走", () => {
-	const h = foldHarness(200);
-	assert.ok(h.limit <= 32, "自然高度的过程区必须保持较小的默认挂载量");
-	let tree = descendants(h.render());
-	assert.equal(tree.filter((node) => node.type === "interim").length, h.limit);
-	const earlier = tree.find((node) => node.type === "button" && node.props.title === "timeline.showEarlierSteps");
-	assert.ok(earlier, "更早的内容必须有可达入口");
-	earlier.props.onClick();
-	tree = descendants(h.render());
-	const expanded = tree.filter((node) => node.type === "interim");
-	assert.equal(expanded.length, h.limit * 2);
-	h.append();
-	const appended = descendants(h.render()).filter((node) => node.type === "interim");
-	assert.equal(appended[0].props.messageId, expanded[0].props.messageId);
-	assert.equal(appended.at(-1).props.text, "appended");
-	h.unmount();
+test("a dense process projects only open branches and the viewport paints a bounded row window", () => {
+	const calls = Array.from({ length: 120 }, (_, i) => tool("tool-" + i));
+	const facts = withUser([text("interim", "Reading", "toolUse"), ...calls, text("done", "Finished", "stop")]);
+	const projection = projectStoredHistory(facts, true);
+	const key = (kind) => [...projection.material].find(([, row]) => row.kind === kind)?.[0];
+	const exec = key("execution");
+	const group = key("runtime-group");
+	assert.ok(exec && group);
+	const closed = projectTimelineRows(projection.tree, new Set());
+	assert.ok(closed.every((row) => row.id !== group && projection.material.get(row.id)?.kind !== "runtime-tool"));
+	const onlyExecution = projectTimelineRows(projection.tree, new Set([exec]));
+	assert.ok(
+		onlyExecution.some((row) => row.id === group),
+		"opening the turn shows the group head",
+	);
+	assert.ok(
+		onlyExecution.every((row) => projection.material.get(row.id)?.kind !== "runtime-tool"),
+		"a closed group does not project its members",
+	);
+	const expanded = projectTimelineRows(projection.tree, new Set([exec, group]));
+	const toolRows = expanded.filter((row) => projection.material.get(row.id)?.kind === "runtime-tool");
+	assert.equal(toolRows.length, 120);
+	const layout = buildTimelineRowLayout(
+		expanded.map((row) => ({ id: row.id, estimatedHeight: 30 })),
+		() => undefined,
+	);
+	const first = timelinePaintWindow(layout, 0, 450, 75);
+	const middle = timelinePaintWindow(layout, 1500, 450, 75);
+	assert.ok(first.range.end - first.range.start < 30);
+	assert.ok(middle.range.end - middle.range.start < 30);
+	assert.ok(middle.range.start > first.range.end);
+	assert.ok(
+		expanded.slice(middle.range.start, middle.range.end).some((row) => row.id === toolRows[47].id),
+		"older members remain reachable without mounting the whole group",
+	);
+	assert.equal(rowFor(projection, "done")?.outcome?.run.kind, "agent-run");
 });
 
-test("ACP 等无独立 text-stream 后端：仅运行中末尾 pending 中间回答启用流式模式", () => {
-	const h = foldHarness(2);
-	const pendingNodes = [
-		{ kind: "interim", id: "prev", message: { text: "已完成段落", stopReason: "toolUse" } },
-		{ kind: "interim", id: "active", message: { text: "正在流式输出", stopReason: "pending" } },
-	];
-	const runningRows = descendants(h.render({ nodes: pendingNodes, agentRunning: true })).filter((node) => node.type === "interim");
-	assert.deepEqual(
-		runningRows.map((node) => [node.props.messageId, node.props.isStreaming]),
-		[
-			["prev", false],
-			["active", true],
-		],
-	);
-	const idleRows = descendants(h.render({ nodes: pendingNodes, agentRunning: false })).filter((node) => node.type === "interim");
-	assert.deepEqual(
-		idleRows.map((node) => [node.props.messageId, node.props.isStreaming]),
-		[
-			["prev", false],
-			["active", false],
-		],
-	);
-	const settledTailNodes = [
-		{ kind: "interim", id: "prev", message: { text: "已完成段落", stopReason: "toolUse" } },
-		{ kind: "interim", id: "done", message: { text: "已收口中间段", stopReason: "toolUse" } },
-	];
-	const settledTailRows = descendants(h.render({ nodes: settledTailNodes, agentRunning: true })).filter((node) => node.type === "interim");
-	assert.deepEqual(
-		settledTailRows.map((node) => [node.props.messageId, node.props.isStreaming]),
-		[
-			["prev", false],
-			["done", false],
-		],
-	);
-	h.unmount();
+test("an ACP-style source without live text streams only its pending final process segment", () => {
+	const facts = withUser([text("interim", "Settled checkpoint", "toolUse"), tool("tool"), text("tail", "Still writing", "pending")]);
+	const run = facts.find((item) => item.kind === "agent-run");
+	assert.ok(run);
+	const running = projectStoredHistory(facts, true, run.id, false);
+	assert.equal(rowFor(running, "interim")?.streaming, false);
+	assert.equal(rowFor(running, "tail")?.process, true);
+	assert.equal(rowFor(running, "tail")?.streaming, true);
+	assert.equal(running.material.get(running.autoGroup).running, false, "the previous tool group is no longer active");
+	assert.ok(running.autoGroup, "the latest group remains available for automatic expansion");
+	const active = withUser([text("interim", "Settled checkpoint", "toolUse"), tool("tool")]);
+	const activeRun = active.find((item) => item.kind === "agent-run");
+	const atTool = projectStoredHistory(active, true, activeRun.id, false);
+	assert.ok(atTool.autoGroup);
+	assert.equal(atTool.material.get(atTool.autoGroup).running, true);
+	assert.equal(atTool.autoGroup, running.autoGroup);
+	const idle = projectStoredHistory(facts, true);
+	assert.equal(rowFor(idle, "tail")?.streaming, false);
 });

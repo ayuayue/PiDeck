@@ -267,7 +267,6 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 			"lucide-react": new Proxy({}, { get: (_target, prop) => String(prop) }),
 			"../../../lib/utils": utils,
 			"../../../i18n": { t: (k, args) => args?.summary ?? k },
-			"../../agents/message-scroller-context": { MessageScrollerGeometryContext: { _currentValue: null } },
 			"../timeline/segmentSummary": { isEmptySummary: () => false },
 		},
 	})("src/renderer/src/components/session/turn/ProcessSummaryToggle.tsx");
@@ -290,11 +289,6 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 	assert.ok(expandedChevron, "展开态应复用同一 ChevronRight 并平滑旋转");
 	assert.match(expandedChevron.props.className, /\brotate-90\b/);
 	toggleHost.unmount();
-
-	// 3) 虚拟行内必须压制折叠高度动画/过渡，避免逐帧改高进入 VirtualRunList measure 回路
-	const timelineCss = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
-	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \[data-slot="collapsible-content"\]\s*\{[\s\S]*?animation:\s*none\s*!important;/);
-	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \.collapse-motion,[\s\S]*?\.clamp-height-motion-close\s*\{[\s\S]*?transition-duration:\s*0\.001ms\s*!important;/);
 });
 
 test("Tailwind 编译产物在 :root 输出动效与微字号变量，避免 @theme inline reference 导致 animation/transition 静默失效", async () => {

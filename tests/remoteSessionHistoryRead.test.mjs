@@ -169,6 +169,79 @@ test("a non-empty page carries an indexVersion so the disk page survives the run
 	assert.equal(page.indexVersion, `remote:42:1700000000:${remote.bytes.length}`);
 });
 
+test("SSH exact and forward pages keep the shared identity and byte cursor", async () => {
+	const source = fakeRemote(conversation(8));
+	const service = reader(source, { windowBytes: 410 });
+	const address = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/history.jsonl") };
+	const jumped = await service.readPage({ ...address, beforeEntryId: "a4", includeBeforeEntry: true, turnCount: 1 });
+	assert.deepEqual(texts(jumped), ["question-4", "answer-4"]);
+	assert.equal(jumped.nextBeforeEntryId, "a3");
+	assert.equal(jumped.nextAfterEntryId, "a4");
+	const older = await service.readPage({ ...address, before: jumped.nextBefore, beforeEntryId: jumped.nextBeforeEntryId });
+	assert.ok(texts(older).includes("answer-3"));
+	assert.ok(!texts(older).includes("question-4"));
+	const newer = await service.readPage({ ...address, afterEntryId: jumped.nextAfterEntryId, turnCount: 1 });
+	assert.deepEqual(texts(newer), ["question-5", "answer-5"]);
+});
+
+test("SSH forward cursor cannot read a rewound branch", async () => {
+	const source = fakeRemote(conversation(3) + line("replacement", "a0", "user", "new branch"));
+	const service = reader(source);
+	const address = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/history.jsonl") };
+	await assert.rejects(service.readPage({ ...address, afterEntryId: "a1" }), /REMOTE_TIMELINE_CURSOR_NOT_FOUND/);
+	const exact = await service.readPage({ ...address, beforeEntryId: "a1", includeBeforeEntry: true });
+	assert.deepEqual(texts(exact), []);
+});
+test("SSH sequential pages share tool addresses without losing byte cursors", async () => {
+	const original = conversation(5) + line("u", "a4", "user", "start") + line("tool", "u", "toolResult", "output") + line("a", "tool", "assistant", "done");
+	const remote = fakeRemote(original);
+	const request = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/history.jsonl") };
+	const service = createRemoteSessionHistoryReader({
+		transport: remote.transport,
+		windowBytes: 420,
+		project: (raw, ids) =>
+			fakeProject(raw, ids).map((message) => {
+				if (message.role === "toolResult") return { ...message, role: "tool" };
+				return message.role === "assistant" ? { ...message, stopReason: "stop" } : message;
+			}),
+	});
+	const page = await service.readPage(request);
+	assert.ok(page.nextBefore > 0);
+	assert.equal(remote.commands.length, 1);
+	assert.equal(page.nextBeforeEntryId, "a4");
+	assert.equal(page.messages.at(-1).meta.historyReplyId, "tool");
+	const index = await service.readProcessIndex(request);
+	const [head] = index.groupsForReply("tool");
+	assert.equal(index.children(head, 0, 1).value.slots[0].entryId, "tool");
+});
+
+test("SSH addressed pages and node reads use one checked active-branch snapshot", async () => {
+	const original = line("u", null, "user", "start") + line("tool", "u", "toolResult", "old output") + line("a", "tool", "assistant", "done");
+	let remote = fakeRemote(original);
+	const request = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/history.jsonl") };
+	const service = createRemoteSessionHistoryReader({
+		transport: { readRemoteWindow: (input) => remote.transport.readRemoteWindow(input) },
+		windowBytes: 210,
+		project: (raw, ids) =>
+			fakeProject(raw, ids).map((message) => {
+				if (message.role === "toolResult") return { ...message, role: "tool", meta: { ...message.meta, toolName: "read" } };
+				return message.role === "assistant" ? { ...message, stopReason: "stop" } : message;
+			}),
+	});
+	const page = await service.readPage({ ...request, beforeEntryId: "tool", includeBeforeEntry: true, turnCount: 1 });
+	assert.ok(page.messages.some((message) => message.meta?.historyReplyId === "tool"));
+	const before = remote.commands.length;
+	const index = await service.readProcessIndex(request);
+	assert.equal(remote.commands.length, before + 1, "cache still revalidates the remote tail");
+	const [group] = index.groupsForReply("tool");
+	assert.equal(index.children(group, 0, 1).value.slots[0].entryId, "tool");
+	assert.equal(index.toolHead({ ...group, entryId: "tool" }).value.message.text, "old output");
+
+	remote = fakeRemote(original + line("rewrite", "u", "assistant", "rewound"));
+	const replacement = await service.readProcessIndex(request);
+	assert.deepEqual(plain(replacement.groupsForReply("tool")), []);
+	assert.equal(replacement.children(group, 0, 1).status, "not-found");
+});
 test("the tail page reaches EOF and reports an earlier cursor", async () => {
 	const remote = fakeRemote(conversation(40));
 	const page = await reader(remote, { windowBytes: 400 }).readPage({ hostId: HOST_ID, locator: sshLocator("/s/a.jsonl") });
@@ -537,7 +610,10 @@ test("wiring: the message-page path routes ssh locators to the remote reader", (
 	const assembly = mainIpcSource;
 	const manager = agentManagerSource;
 	// 读消息页的 handler 必须先按 locator 分流，且远端口缺失时按稳定码拒绝（绝不落回本机读空页）。
-	assert.match(ipc, /sessionsCatalogReadMessagePage[\s\S]{0,4000}?locator\?\.kind === "ssh"[\s\S]{0,600}?REMOTE_SESSION_HISTORY_UNAVAILABLE/);
+	assert.match(ipc, /ipcMain\.handle\(\s*ipcChannels\.sessionsCatalogReadMessagePage,\s*[^;]*?=>\s*readMessagePage\(\s*rawSessionId,\s*rawBefore,\s*rawPageSize,\s*rawOptions\s*\)/);
+	const reader = ipc.slice(ipc.indexOf("async function readMessagePage("), ipc.indexOf("ipcMain.handle(ipcChannels.sessionsCatalogReadMessagePage"));
+	assert.match(reader, /const\s+remoteLocator\s*=\s*entry\?\.locator\?\.kind\s*===\s*"ssh"\s*\?\s*entry\.locator\s*:\s*undefined/);
+	assert.match(reader, /if\s*\(remoteLocator\)\s*\{[\s\S]*?if\s*\(!readRemoteSessionHistoryPage\)\s*throw new Error\("REMOTE_SESSION_HISTORY_UNAVAILABLE"\)[\s\S]*?return await readRemoteSessionHistoryPage\(\{\s*hostId:\s*remoteLocator\.hostId,\s*locator:\s*remoteLocator,/);
 	assert.match(assembly, /readRemoteSessionHistoryPage,/);
 	assert.match(assembly, /createRemoteSessionHistoryReader\(\{/);
 	assert.match(manager, /projectRemoteHistoryMessages\(/);
@@ -548,4 +624,75 @@ test("a cursor at the first byte is answered locally instead of asking the remot
 	const page = await reader(remote).readPage({ hostId: HOST_ID, locator: sshLocator("/s/a.jsonl"), before: 1 });
 	assert.deepEqual(plain(page), { messages: [], total: 0, nextBefore: null });
 	assert.equal(remote.commands.length, 0);
+});
+
+test("concurrent SSH process scans share one cold read per locator, then revalidate", async () => {
+	const remote = fakeRemote(conversation(1));
+	const service = createRemoteSessionHistoryReader({ transport: remote.transport, project: fakeProject });
+	const read = (name) => service.readProcessIndex({ hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/" + name + ".jsonl") });
+	const [a, b, c] = await Promise.all([read("one"), read("one"), read("two")]);
+	assert.equal(a, b);
+	assert.notEqual(a, c);
+	assert.equal(remote.commands.length, 2);
+	await read("one");
+	assert.equal(remote.commands.length, 3);
+});
+
+test("SSH 16-window exhaustion neither loses the sequential page nor sticks on retry", async () => {
+	const data = (parent) => line("q", parent, "user", "ask") + line("tool", "q", "toolResult", "ok") + line("answer", "tool", "assistant", "done");
+	let remote = fakeRemote(conversation(100) + data("a99"));
+	const service = createRemoteSessionHistoryReader({
+		transport: { readRemoteWindow: (input) => remote.transport.readRemoteWindow(input) },
+		windowBytes: 450,
+		project: (raw, ids) => fakeProject(raw, ids).map((m) => (m.role === "toolResult" ? { ...m, role: "tool" } : m.role === "assistant" ? { ...m, stopReason: "stop" } : m)),
+	});
+	const input = { hostId: HOST_ID, locator: sshLocator("/home/test/.pi/agent/sessions/a.jsonl") };
+	const page = await service.readPage(input);
+	const before = structuredClone(page);
+	const count = remote.commands.length;
+	await assert.rejects(service.readProcessIndex(input), /REMOTE_TIMELINE_ADDRESS_WINDOW_LIMIT/);
+	assert.equal(remote.commands.length - count, 16);
+	assert.ok(page.nextBefore > 0);
+	assert.equal(page.messages.at(-1).meta.historyReplyId, "tool");
+	assert.deepEqual(structuredClone(page), before);
+	remote = fakeRemote(data(null));
+	assert.equal((await service.readProcessIndex(input)).groupsForReply("tool")[0].childCount, 1);
+});
+
+test("dense SSH windows preserve byte and parent boundaries when the resident slice moves", async () => {
+	const service = reader(fakeRemote(conversation(300)));
+	const address = { hostId: HOST_ID, locator: sshLocator("/s/dense.jsonl") };
+	const page = await service.readPage(address);
+	const { boundHistoryWindow } = loadTsCommonJs("src/renderer/src/atoms/session-history-window.ts");
+	const slice = boundHistoryWindow(page.messages, page, "newer", undefined, false, Infinity);
+	assert.equal(slice.messages.length, 512);
+	assert.equal(slice.page.nextBeforeEntryId, "a43");
+	const previous = await service.readPage({ ...address, before: slice.page.nextBefore, beforeEntryId: slice.page.nextBeforeEntryId });
+	assert.equal(previous.messages.at(-1).meta.entryId, "a43");
+	const back = boundHistoryWindow([...previous.messages, ...slice.messages], previous, "older", undefined, false, Infinity);
+	assert.equal(back.page.nextAfterEntryId, "a255");
+	const forward = await service.readPage({ ...address, afterEntryId: back.page.nextAfterEntryId });
+	assert.equal(forward.messages[0].meta.entryId, "u256");
+});
+test("a missing remote branch seed cannot select the abandoned leaf at BOF", async () => {
+	const pageReader = reader(fakeRemote(line("old", null, "user", "abandoned")));
+	await assert.rejects(pageReader.readPage({ hostId: HOST_ID, locator: sshLocator("/s/lost.jsonl"), beforeEntryId: "missing" }), new RegExp(REMOTE_SESSION_HISTORY_CODES.stale));
+});
+
+test("a new root terminates the active chain even with complete older branches outside the window", async () => {
+	const tail = line("fresh", null, "user", "new question") + line("done", "fresh", "assistant", "new answer");
+	const file = conversation(5) + tail;
+	for (const windowBytes of [Buffer.byteLength(file), Buffer.byteLength(tail) + 11, Buffer.byteLength(tail) - 10]) {
+		const service = reader(fakeRemote(file), { windowBytes });
+		const address = { hostId: HOST_ID, locator: sshLocator("/s/detached.jsonl") };
+		const rows = [];
+		let page = await service.readPage(address);
+		for (let i = 0; i < 8; i++) {
+			rows.unshift(...texts(page));
+			if (page.nextBefore === null) break;
+			page = await service.readPage({ ...address, before: page.nextBefore, beforeEntryId: page.nextBeforeEntryId });
+		}
+		assert.equal(page.nextBefore, null);
+		assert.deepEqual(rows, ["new question", "new answer"]);
+	}
 });

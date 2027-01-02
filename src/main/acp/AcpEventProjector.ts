@@ -21,13 +21,15 @@
  * - available_commands_update:listCommands 数据源(PiCommand[])。
  * - unknown update:忽略(前向兼容,规范允许新增 update 类型)。
  */
-import type { AcpContentBlock, AcpSessionUpdate, AcpStopReason, AcpToolCallUpdate } from "./acpProtocol";
+import type { AcpContentBlock, AcpSessionUpdate, AcpToolCallUpdate } from "./acpProtocol";
 import { canMergeAcpUserChunk, parseUsageUpdate, readAcpChunkMessageId, readAcpCommandsUpdate, readAcpSessionTitle, readAcpPlanEntries, toAcpCommands, type AcpSessionUsage } from "./acpWireTolerance";
 import { fallbackSessionTitle } from "../dsh/dshSessionTitleFold";
 import { defaultToolDetailTranslate, formatToolDetail, type ToolDetailStatus } from "../../shared/formatToolDetail";
 import type { TodoItem } from "../../shared/types/todo";
 import type { ChatMessage } from "../../shared/types/session";
 import type { PiCommand } from "../../shared/types/app";
+import { closeThinking, settleAcpTurn } from "./acpTurnSettlement";
+export { settleAcpTurn };
 
 /** 工具卡展开区截断上限(对齐 dshEventProjector 的 TOOL_RESULT_MAX_CHARS 契约)。 */
 export const ACP_TOOL_RESULT_MAX_CHARS = 2000;
@@ -37,7 +39,7 @@ export type AcpProjectionState = {
 	/** 当前回合流式 assistant 消息下标(messages 内);无活动回合为 undefined。 */
 	activeAssistantIndex?: number;
 	/** toolCallId → messages 下标,收口更新按 callId 精确回写。 */
-	toolCardIndex: Map<string, number>;
+	toolCardIndex: Map<string, { index: number; title: string; rawInput: unknown }>;
 	todos?: TodoItem[];
 	commands: PiCommand[];
 	/** 最近一次 session_info_update 的标题(供 catalog 回写)。 */
@@ -64,8 +66,6 @@ export type AcpProjectionState = {
 	lastTouched?: number[];
 	/** 任意 update 到达过(load 重放也置位)。 */
 	replayed: boolean;
-	/** 已落地的多文件隐藏 diff 消息 id（toolCallId + path）：重复 tool_call_update 不得重复追加。 */
-	hiddenDiffIds?: Set<string>;
 	/** 当前回合自动重试状态卡的 message id：一张卡原地推进（running → success/error），不堆叠。 */
 	retryStatusMessageId?: string;
 };
@@ -115,9 +115,9 @@ function toolStatus(status: AcpToolCallUpdate["status"]): "running" | "completed
  *
  * ACP 规范允许 agent 用 `{type:"diff", path, oldText, newText}` 上报改动（SDK 1.4 字段名），
  * v1 draft 与部分 CLI 用 `oldValue/newValue`。两种都归一成 `{filePath, oldText, newText}`，
- * 交给 shared/fileChanges 的既有解析（工具名 edit + 这组参数），不新增私有字段。
+ * 每个文件使用相同的参数格式。附加文件留在原卡上，不向消息尾部追加虚构的调用。
  */
-type AcpToolDiff = { path: string; oldText: string; newText: string };
+type AcpToolDiff = { filePath: string; oldText: string; newText: string };
 
 function toolContentDiffs(blocks: readonly unknown[]): AcpToolDiff[] {
 	const diffs: AcpToolDiff[] = [];
@@ -132,7 +132,7 @@ function toolContentDiffs(blocks: readonly unknown[]): AcpToolDiff[] {
 		const newText = typeof value.newText === "string" ? value.newText : typeof value.newValue === "string" ? value.newValue : undefined;
 		if (!path || newText === undefined) continue;
 		const oldText = typeof value.oldText === "string" ? value.oldText : typeof value.oldValue === "string" ? value.oldValue : "";
-		diffs.push({ path, oldText, newText });
+		diffs.push({ filePath: path, oldText, newText });
 	}
 	return diffs;
 }
@@ -152,13 +152,16 @@ function toolContentImages(blocks: readonly unknown[]): NonNullable<ChatMessage[
 }
 
 /** 仅应用出现的字段；正文空数组是清空，不能用 truthy 判断丢掉。 */
-function patchToolCard(existing: ChatMessage | undefined, update: AcpToolCallUpdate, agentId: string): { card: ChatMessage; hiddenDiffs: AcpToolDiff[] } {
+function patchToolCard(existing: ChatMessage | undefined, update: AcpToolCallUpdate, agentId: string, title: string, rawInput: unknown): ChatMessage {
 	const meta: NonNullable<ChatMessage["meta"]> = { ...(existing?.meta ?? {}), toolCallId: update.toolCallId };
-	const title = typeof update.title === "string" && update.title.trim() ? update.title : typeof meta.toolName === "string" && meta.toolName.trim() ? meta.toolName : update.toolCallId;
-	meta.toolName = title;
-	if (update.status != null || !existing) meta.status = toolStatus(update.status);
+	if (update.status != null || !existing) {
+		const status = toolStatus(update.status);
+		if (!meta.turnStopReason || status !== "running") {
+			meta.status = status;
+			delete meta.turnStopReason;
+		}
+	}
 	if (typeof update.kind === "string") meta.kind = update.kind;
-	if (update.rawInput !== undefined) meta.args = update.rawInput;
 	if (update.rawOutput !== undefined) meta.result = update.rawOutput;
 	if (Array.isArray(update.locations)) meta.locations = update.locations;
 	if (Array.isArray(update.content)) {
@@ -166,12 +169,18 @@ function patchToolCard(existing: ChatMessage | undefined, update: AcpToolCallUpd
 		meta.fullText = text;
 		meta.truncated = text.length > ACP_TOOL_RESULT_MAX_CHARS;
 	}
-	// 规范 diff 块优先于 rawInput：agent 只把改动放 content 时，rawInput 里没有可解析的路径。
-	const diffs = Array.isArray(update.content) ? toolContentDiffs(update.content) : [];
-	if (diffs.length > 0) {
-		const first = diffs[0];
-		meta.toolName = "edit";
-		meta.args = { filePath: first.path, oldText: first.oldText, newText: first.newText };
+	// content 出现时整表替换，省略时保留；移除最后一个 diff 后恢复原始工具参数。
+	if (Array.isArray(update.content)) {
+		const [first, ...rest] = toolContentDiffs(update.content);
+		if (first) {
+			meta.args = first;
+			meta.additionalFileEdits = rest;
+		} else delete meta.additionalFileEdits;
+	}
+	if (Array.isArray(meta.additionalFileEdits)) meta.toolName = "edit";
+	else {
+		meta.toolName = title;
+		meta.args = rawInput;
 	}
 	// content 是整表替换语义:图片随表替换(0 图即清空);省略 content 的补丁保留旧图。
 	const contentImages = Array.isArray(update.content) ? toolContentImages(update.content) : undefined;
@@ -183,9 +192,7 @@ function patchToolCard(existing: ChatMessage | undefined, update: AcpToolCallUpd
 	const detailStatus: ToolDetailStatus = meta.status === "error" ? "error" : meta.status === "running" ? "running" : "done";
 	meta.detailText = formatToolDetail(title, meta.args, result, detailStatus, defaultToolDetailTranslate);
 	const base = existing ?? { id: nextMessageId(), agentId, role: "tool" as const, timestamp: Date.now() };
-	// 多文件补丁：第一块给可见卡片出 diff，其余落隐藏工具消息（与 DSH PTC 同一机制），
-	// 否则轮末「本轮修改的文件」只会有第一个文件。
-	return { card: { ...base, ...(contentImages !== undefined ? { images: contentImages.length > 0 ? contentImages : undefined } : {}), text: title, meta }, hiddenDiffs: diffs.slice(1) };
+	return { ...base, ...(contentImages !== undefined ? { images: contentImages.length > 0 ? contentImages : undefined } : {}), text: title, meta };
 }
 
 /**
@@ -197,20 +204,6 @@ function patchToolCard(existing: ChatMessage | undefined, update: AcpToolCallUpd
 function trailingAssistantIndex(messages: ReadonlyArray<ChatMessage>): number | undefined {
 	const last = messages.length - 1;
 	return last >= 0 && messages[last]?.role === "assistant" ? last : undefined;
-}
-
-/**
- * 思考段终点（本地计时）：ACP wire 每帧都不带时间戳（`_meta` 是各厂商开放命名空间，没有
- * 可依赖的字段），所以思考区间只能在 chunk 到达时本地测量——起点 = 首帧 thought 到达时刻，
- * 终点 = 思考之后第一个非思考事件（正文 / 工具卡 / 切段 / 回合结算，含 abort）到达的时刻。
- *
- * 不补这一步，渲染层只能回落到 `message.timestamp`（buildTurnDisplay / groupMessages 的兜底）：
- * 它与 ACP 写入的 `thinkingStartedAt` 同值，两端相减恒为 0，用户看到「思考了 0ms」。
- * pi（timestamp + durationMs）与 DSH（事件时间）两条链路各自都写好了区间，只有 ACP 缺这一段。
- */
-function closeThinking(message: ChatMessage, now: number): ChatMessage {
-	if (message.thinkingStartedAt === undefined || message.thinkingEndedAt !== undefined) return message;
-	return { ...message, thinkingEndedAt: Math.max(message.thinkingStartedAt, now) };
 }
 
 export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSessionUpdate, agentId: string, now: number = Date.now()): AcpProjectionState {
@@ -338,37 +331,21 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 			// fallback 宽类型容纳未知 update，已知帧仍要校验工具身份。
 			const toolUpdate = update as AcpToolCallUpdate;
 			if (typeof toolUpdate.toolCallId !== "string" || !toolUpdate.toolCallId) return state;
-			const cardIndex = state.toolCardIndex.get(toolUpdate.toolCallId);
+			const prior = state.toolCardIndex.get(toolUpdate.toolCallId);
+			const cardIndex = prior?.index;
+			const title = (typeof toolUpdate.title === "string" && toolUpdate.title.trim()) || prior?.title || toolUpdate.toolCallId;
+			const rawInput = toolUpdate.rawInput === undefined ? prior?.rawInput : toolUpdate.rawInput;
 			const existing = cardIndex !== undefined ? state.messages[cardIndex] : undefined;
-			const { card, hiddenDiffs } = patchToolCard(existing?.role === "tool" ? existing : undefined, toolUpdate, agentId);
+			const card = patchToolCard(existing?.role === "tool" ? existing : undefined, toolUpdate, agentId, title, rawInput);
 			next.messages = [...state.messages];
-			// 思考后的第一张工具卡 = 这段思考的真实终点：工具卡落地后该 assistant 不再是末条，
-			// thought chunk 也不会再并回它（工具调用之间没有思考时，只能靠这里封口）。
-			const thinkingIndex = state.activeAssistantIndex ?? trailingAssistantIndex(state.messages);
+			const index = existing?.role === "tool" && cardIndex !== undefined ? cardIndex : next.messages.length;
+			// 只有追加工具卡才会打断末尾的思考。旧卡原位更新可能来自已中止的上一轮。
+			const thinkingIndex = index === next.messages.length ? (state.activeAssistantIndex ?? trailingAssistantIndex(state.messages)) : undefined;
 			const thinkingOwner = thinkingIndex !== undefined ? next.messages[thinkingIndex] : undefined;
 			if (thinkingIndex !== undefined && thinkingOwner?.role === "assistant") next.messages[thinkingIndex] = closeThinking(thinkingOwner, now);
-			const index = existing?.role === "tool" && cardIndex !== undefined ? cardIndex : next.messages.length;
 			next.messages[index] = card;
-			// 多文件补丁的其余文件：隐藏工具消息（时间线不渲染，文件聚合照常读取）。
-			if (hiddenDiffs.length > 0) {
-				const seen = new Set(state.hiddenDiffIds ?? []);
-				for (const diff of hiddenDiffs) {
-					const hiddenId = `${toolUpdate.toolCallId}:diff:${diff.path}`;
-					if (seen.has(hiddenId)) continue;
-					seen.add(hiddenId);
-					next.messages.push({
-						id: hiddenId,
-						agentId,
-						role: "tool",
-						text: "edit",
-						timestamp: Date.now(),
-						meta: { toolCallId: hiddenId, toolName: "edit", status: "completed", args: { filePath: diff.path, oldText: diff.oldText, newText: diff.newText }, ptcNested: true },
-					});
-				}
-				next.hiddenDiffIds = seen;
-			}
 			next.toolCardIndex = new Map(state.toolCardIndex);
-			next.toolCardIndex.set(toolUpdate.toolCallId, index);
+			next.toolCardIndex.set(toolUpdate.toolCallId, { index, title, rawInput });
 			next.lastTouched = [index];
 			return next;
 		}
@@ -402,19 +379,6 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 			// 未知 update 类型:规范允许前向扩展,忽略。
 			return state;
 	}
-}
-
-/** session/prompt 结算(stopReason 回填 + 活动流式消息收口 + 思考区间收尾)。
- *
- * 思考区间收尾与切段/工具卡同一判据（closeThinking）：回合结束时思考必然已经停了，
- * abort 打断思考的场景同样按结算时刻封口——不然渲染层只能取 message.timestamp 兜底得 0ms。 */
-export function settleAcpTurn(state: AcpProjectionState, stopReason: AcpStopReason | "aborted" | "error", now: number = Date.now()): AcpProjectionState {
-	const active = state.activeAssistantIndex !== undefined ? state.messages[state.activeAssistantIndex] : undefined;
-	if (!active || state.activeAssistantIndex === undefined) return { ...state, activeAssistantIndex: undefined };
-	const reason = stopReason === "end_turn" || stopReason === "refusal" ? "stop" : stopReason === "max_tokens" || stopReason === "max_turn_requests" ? "length" : stopReason === "cancelled" || stopReason === "aborted" ? "aborted" : "error";
-	const messages = [...state.messages];
-	messages[state.activeAssistantIndex] = { ...closeThinking(active, now), stopReason: reason };
-	return { ...state, messages, activeAssistantIndex: undefined };
 }
 
 /** user 消息内容构造:文本 + 图片块(SendPromptInput.images → AcpContentBlock[])。 */

@@ -733,7 +733,8 @@ export function projectDshEvent(
 			// 中断/异常收口：无 assistant/message 终态时（如被停止/出错），把流式累积
 			// 写回骨架——已渲染的思考/正文不因 turn/end 清 pending 而丢失。
 			if (base.pendingAssistantId && (base.pendingAssistantText || base.pendingAssistantThinking)) {
-				const messages = [...base.messages];
+				// Keep the error appended above when settling the streaming row.
+				const messages = [...next.messages];
 				const skeletonIndex = messages.findIndex((candidate) => candidate.id === base.pendingAssistantId && candidate.role === "assistant");
 				if (skeletonIndex >= 0) {
 					const previous = messages[skeletonIndex];
@@ -936,6 +937,16 @@ export function projectDshEvent(
 	// 无骨架时渲染层没有可挂的 assistant 条目——思考/正文只能等终态一次性出现
 	// （表现为「思考/中间回答不渲染，等十几秒直接显示最后回答」）。
 	if (next.pendingAssistantId && !base.pendingAssistantId && !next.messagesChanged) {
+		// Attempt counters restart with the host. Only disambiguate a fresh live
+		// skeleton, never rename a journal entry or an in-flight continuation.
+		if (type === "assistant/live-chunk" && base.messages.some((row) => row.id === next.pendingAssistantId)) {
+			const ids = new Set(base.messages.map((row) => row.id));
+			const attempt = next.pendingAssistantId;
+			let suffix = ids.size;
+			do {
+				next.pendingAssistantId = attempt + ":row:" + suffix++;
+			} while (ids.has(next.pendingAssistantId));
+		}
 		// 思考开始时间 = 首个增量时间（思考块耗时 endedAt - startedAt）。
 		// 纯正文回合该字段无害（无 thinking 就不渲染思考块）；live 阶段主进程
 		// 发的 startedAt 优先（atom），终态回退到消息字段。

@@ -27,12 +27,18 @@ import { rehypeHeadingAnchors } from "./markdownHeadingAnchors";
 /** 整棵子树都丢掉的标签：`<style>` 留下文本会把 CSS 源码当正文显示，`<iframe>`/`<object>` 会发起外部请求。 */
 const DANGEROUS_TAGS = new Set(["style", "script", "iframe", "frame", "frameset", "object", "embed", "foreignobject", "link", "meta", "base", "template", "noscript", "form", "textarea", "select", "option", "button", "marquee", "canvas"]);
 
-/** 允许的内联 SVG 标签：只有几何与文字，不含 `<style>`/`<image>`（外链）/`<use>`/`<foreignObject>`。 */
-const SVG_TAGS = ["svg", "g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "text", "tspan", "defs", "lineargradient", "radialgradient", "stop", "clippath", "symbol"];
+/** 只保留绘图子集。use 只能指向同一张图中的几何图形。 */
+const SVG_TAGS = ["svg", "g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "text", "tspan", "defs", "linearGradient", "radialGradient", "stop", "clipPath", "symbol", "use"];
 
 /** SVG 属性白名单：只放行绘制相关属性（hast 里的属性名是 camelCase）。 */
 const SVG_ATTRIBUTES = [
 	"viewBox",
+	"width",
+	"height",
+	"fx",
+	"fy",
+	"fr",
+	"clipPathUnits",
 	"xmlns",
 	"fill",
 	"stroke",
@@ -86,6 +92,7 @@ export const MARKDOWN_SANITIZE_SCHEMA = (() => {
 	const { src: _unusedSrcProtocols, ...protocolsWithoutSrc } = baseProtocols;
 	const attributes: Record<string, unknown[]> = { ...baseAttributes };
 	for (const tag of SVG_TAGS) attributes[tag] = [...SVG_ATTRIBUTES];
+	attributes.use = [...SVG_ATTRIBUTES, ["href", /^#user-content-drawing-[a-f0-9-]+$/]];
 	return {
 		...defaultSchema,
 		tagNames: [...(defaultSchema.tagNames ?? []), ...SVG_TAGS],
@@ -103,10 +110,111 @@ export const MARKDOWN_SANITIZE_SCHEMA = (() => {
 })();
 
 /** hast 节点的最小结构：只用到遍历必需字段（类型从 hast 的 Root 里取会退化成字面量 "root"）。 */
-type HastNode = { type: string; tagName?: string; properties?: Record<string, unknown>; children?: HastNode[] };
+type HastNode = { type: string; value?: string; tagName?: string; properties?: Record<string, unknown>; children?: HastNode[] };
+
+// Keep paint servers and reusable geometry local to one drawing. The sanitizer
+// prefixes ids after this pass, so fragment references must include that prefix.
+const svgTargets = new Set(["g", "symbol", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "text"]);
+const paintServers = new Set(["linearGradient", "radialGradient"]);
+const presentation = new Set(["fill", "stroke", "strokeWidth", "strokeLinecap", "strokeLinejoin", "strokeDasharray", "strokeOpacity", "fillOpacity", "opacity", "fillRule", "clipPath", "stopColor", "stopOpacity", "fontSize", "fontWeight", "textAnchor"]);
+function presentationProps(text: string) {
+	const props: Record<string, string> = {};
+	for (const declaration of text.split(";")) {
+		const i = declaration.indexOf(":");
+		if (i < 1) continue;
+		const name = declaration
+			.slice(0, i)
+			.trim()
+			.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+		const value = declaration.slice(i + 1).trim();
+		if (presentation.has(name) && (/^[\w.,%+\s#-]+$/.test(value) || /^(?:url|rgba?|hsla?)\([\w.,%+\s#'"\/-]+\)$/i.test(value))) props[name] = value;
+	}
+	return props;
+}
+
+// Charge each copy, including nested uses and repeated siblings, before the
+// browser instantiates it. Failed walks also spend budget. Depth bounds cycles.
+function limitDrawingCopies(copies: Map<HastNode, HastNode>) {
+	let remaining = 4096;
+	function fits(node: HastNode, depth: number): boolean {
+		if (remaining <= 0 || depth > 64) return false;
+		remaining--;
+		const target = copies.get(node);
+		if (target) return fits(target, depth + 1);
+		return !node.children || node.children.every((child) => fits(child, depth + 1));
+	}
+	for (const [use, target] of copies) {
+		if (fits(target, 1)) continue;
+		use.tagName = "g";
+		use.properties = {};
+		copies.delete(use);
+	}
+}
+
+function prepareDrawing(svg: HastNode) {
+	const copies = new Map<HastNode, HastNode>();
+	const nodes: HastNode[] = [];
+	const ids = new Map<string, { key: string; tag: string; node: HastNode }>();
+	const classes = new Map<string, Record<string, string>>();
+	const prefix = "drawing-" + crypto.getRandomValues(new Uint32Array(2)).join("-") + "-";
+	function collect(node: HastNode) {
+		if (node.type !== "element" || !node.tagName) return;
+		const props = (node.properties ??= {});
+		if (node.tagName === "style") {
+			// Only simple class rules become presentation attributes. Never mount CSS.
+			for (const child of node.children ?? []) {
+				if (child.type !== "text" || !child.value) continue;
+				for (const rule of child.value.split("}")) {
+					const parts = rule.match(/^\s*\.([a-zA-Z_][\w-]*)\s*\{([^{}]*)$/);
+					if (parts) classes.set(parts[1], { ...classes.get(parts[1]), ...presentationProps(parts[2]) });
+				}
+			}
+			return;
+		}
+		if (!SVG_TAGS.includes(node.tagName)) return;
+		if (node.children) node.children = node.children.filter((child) => child.type === "text" || child.tagName === "style" || SVG_TAGS.includes(child.tagName ?? ""));
+		nodes.push(node);
+		if (typeof props.id === "string") {
+			const key = prefix + nodes.length;
+			if (!ids.has(props.id)) ids.set(props.id, { key: "#" + defaultSchema.clobberPrefix + key, tag: node.tagName, node });
+			props.id = key;
+		}
+		for (const child of node.children ?? []) collect(child);
+	}
+	collect(svg);
+	for (const node of nodes) {
+		const props = node.properties ?? {};
+		if (Array.isArray(props.className)) for (const name of props.className) Object.assign(props, classes.get(String(name)));
+		if (typeof props.style === "string") Object.assign(props, presentationProps(props.style));
+		delete props.style;
+		if (node.tagName === "use") {
+			node.children = [];
+			const ref = props.href ?? props.xLinkHref;
+			const target = typeof ref === "string" && ref.startsWith("#") ? ids.get(ref.slice(1)) : undefined;
+			delete props.xLinkHref;
+			if (!target || !svgTargets.has(target.tag)) {
+				node.tagName = "g";
+				node.properties = {};
+				node.children = [];
+				continue;
+			}
+			props.href = target.key;
+			copies.set(node, target.node);
+		}
+		for (const name of ["fill", "stroke", "clipPath", "stopColor"]) {
+			const value = props[name];
+			if (typeof value !== "string") continue;
+			const match = value.trim().match(/^url\(\s*(['"]?)#([^\s'")]+)\1\s*\)$/i);
+			const target = match && ids.get(match[2]);
+			if (target && (name === "clipPath" ? target.tag === "clipPath" : paintServers.has(target.tag))) props[name] = "url(" + target.key + ")";
+			else if (!/^(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?)\([\d.,%+\s/-]+\))$/i.test(value.trim())) delete props[name];
+		}
+	}
+	limitDrawingCopies(copies);
+}
 
 /** 递归摘除危险元素子树；返回被摘掉的个数（纯函数，测试可直接断言）。 */
-export function pruneDangerousHtml(parent: HastNode): number {
+export function pruneDangerousHtml(parent: HastNode, inDrawing = false): number {
 	const children = parent.children;
 	if (!children || children.length === 0) return 0;
 	let removed = 0;
@@ -117,7 +225,12 @@ export function pruneDangerousHtml(parent: HastNode): number {
 			removed += 1;
 			continue;
 		}
-		removed += pruneDangerousHtml(child);
+		if (!inDrawing && child.tagName === "use") {
+			removed++;
+			continue;
+		}
+		if (!inDrawing && child.tagName === "svg") prepareDrawing(child);
+		removed += pruneDangerousHtml(child, inDrawing || child.tagName === "svg");
 		kept.push(child);
 	}
 	parent.children = kept;

@@ -273,7 +273,9 @@ export async function fetchMessagePage(sessionId: string, before?: number, pageS
 function historyMessageMetadata(message: ChatMessage): Record<string, unknown> {
 	return {
 		...(message.meta ?? {}),
+		...(message.role === "error" ? { historyError: true } : {}),
 		timestamp: message.timestamp,
+		...(message.role === "assistant" && message.stopReason ? { stopReason: message.stopReason } : {}),
 		...(message.model ? { model: message.model } : {}),
 	};
 }
@@ -282,8 +284,7 @@ function historyMessageMetadata(message: ChatMessage): Record<string, unknown> {
  * 历史 ChatMessage 列表 → useChat 的 UIMessage[]。
  * - text/thinking：同前（正文 + reasoning part）。
  * - P2：用户消息 images → file part（data URL），工具消息（role="tool"，meta 携带
- *   toolName/args/result/detailText）→ `tool-${name}` part（output-available/error），
- *   历史会话也能展开工具卡片；流式期间的实时工具由 SSE 构建，不与此重叠。
+ *   toolName/args/result/fullText）→ `tool-${name}` part。运行中快照保留输入状态，等待 SSE 或历史补齐结果。
  */
 export function chatMessagesToUiMessages(messages: ChatMessage[]): UIMessage[] {
 	const result: UIMessage[] = [];
@@ -293,8 +294,11 @@ export function chatMessagesToUiMessages(messages: ChatMessage[]): UIMessage[] {
 		if (message.role === "tool") {
 			const meta = message.meta as Record<string, unknown> | undefined;
 			const toolName = typeof meta?.toolName === "string" && meta.toolName ? meta.toolName : "";
-			if (toolName) {
-				const isError = meta?.isError === true || message.text.startsWith("✗");
+			// 旧 ACP 用「调用 ID:diff:路径」的隐藏行记录附加文件。保留分页和定位槽位，不生成第二张工具卡。
+			const legacyDiff = meta?.ptcNested === true && toolName === "edit" && message.id === meta.toolCallId && message.id?.includes(":diff:");
+			if (toolName && !legacyDiff) {
+				const isError = meta?.isError === true || meta?.status === "error" || message.text.startsWith("✗");
+				const running = !isError && meta?.status === "running";
 				let input: unknown = meta?.args;
 				if (typeof input === "string" && input) {
 					try {
@@ -307,14 +311,16 @@ export function chatMessagesToUiMessages(messages: ChatMessage[]): UIMessage[] {
 				// 与 WebTimeline:151 对 SSE part 的同型转换保持一致。
 				const toolPart = {
 					type: `tool-${toolName}` as `tool-${string}`,
-					toolCallId: `hist-${message.id}`,
-					state: isError ? "output-error" : "output-available",
+					toolCallId: typeof meta?.toolCallId === "string" && meta.toolCallId ? meta.toolCallId : "hist-" + message.id,
+					state: isError ? "output-error" : running ? "input-available" : "output-available",
+					...(meta?.turnStopReason === "aborted" ? { aborted: true } : {}),
 					input,
-					output: meta?.result,
+					// ACP content-only updates carry the tool body in fullText without rawOutput.
+					output: running ? undefined : (meta?.result ?? (typeof meta?.fullText === "string" ? meta.fullText : undefined)),
 					errorText: isError ? (typeof meta?.detailText === "string" ? meta.detailText : message.text) : undefined,
 				};
 				parts.push(toolPart as unknown as UIMessage["parts"][number]);
-			} else if (message.text) {
+			} else if (!legacyDiff && message.text) {
 				parts.push({ type: "text", text: message.text });
 			}
 			// meta 携带 entryId/toolName 等，fork 化重发需要 metadata.entryId 解析 fork 锚点

@@ -199,15 +199,15 @@ test("渠道与契约接线：IPC 常量、preload 白名单、主进程 handler
 	assert.match(pane, /<SessionFindOverlay/);
 	assert.match(pane, /sessionId=\{sessionId\}/);
 	assert.doesNotMatch(pane, /record\?\.filePath \?\? sessionId/);
-	// 点击命中必须真的跳得过去：命中 id 是会话文件条目 id（meta.entryId），时间线节点
-	// 用的是投影 id，controller 必须先归一（否则查不到 DOM，点击毫无反应——2027-02 用户反馈）。
+	// The search result is dispatched with its stable entry identity; only the shared viewport positions it.
 	assert.match(pane, /onJump=\{\(messageId\) => \{[\s\S]{0,80}?sessionTimeline\.jumpToMessage\(messageId\)/);
-	const controller = sessionTimelineControllerSource;
-	assert.match(controller, /resolveJumpMessageIndex\(combinedMessages, \{ kind: "unknown", id: messageId \}\)/);
-	assert.match(controller, /resolveJumpMessageIndex\(combinedMessages, \{ kind: "unknown", id: pendingJump\.value\.messageId \}\)/);
-	assert.match(controller, /resolveJumpScrollTarget\(/);
-	const jumpTarget = read("src/renderer/src/components/session/timeline/jumpTarget.ts");
-	assert.match(jumpTarget, /readEntryId\(message\.meta\)/);
+	assert.match(sessionTimelineControllerSource, /planSessionTimelineReveal\(options\.sessionId, messageId, combinedMessages\)/);
+	assert.match(sessionTimelineControllerSource, /dispatchEvent\(new CustomEvent\(REVEAL_TIMELINE_ENTRY_EVENT, \{ detail \}\)\)/);
+	const viewport = read("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx");
+	assert.match(viewport, /findTimelineRevealRow\(address, byEntry, byMessage\)/);
+	assert.match(viewport, /scrollToRow\(group \?\? row, "start", !group, wait\)/);
+	assert.match(viewport, /member: row/);
+	assert.match(read("src/renderer/src/components/session/timeline/TimelineProcessBody.tsx"), /scrollToRow\(reveal.member, "start", true\)/);
 
 	// 锚点必须是本栏消息区（时间线视口）：锚整栏聊天区会让图标落到窗口关闭键那一行
 	assert.match(pane, /anchorRef=\{sessionTimeline\.timelineRef\}/);

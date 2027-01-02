@@ -9,7 +9,7 @@ import type { ChatMessage } from "../../shared/types";
  * 轮起点上——把一轮切成两半会让工具卡缺上下文。
  *
  * 窗口只是**投递**窗口：更早的历史仍可经「加载更多」按轮翻回来
- * （主进程 acpMessagePage 按轮切片，游标就是这里的 windowStart 下标）。
+ * （主进程 materializedTimelinePage 按轮切片，游标就是这里的 windowStart 下标）。
  */
 
 /** 尾部窗口的条数预算：实测 p50 0.21MB / p90 0.28MB。 */

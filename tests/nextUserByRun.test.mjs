@@ -32,3 +32,19 @@ test("empty or user-only timeline yields empty map", () => {
 	assert.equal(buildNextUserMessageByRunId([]).size, 0);
 	assert.equal(buildNextUserMessageByRunId([userItem("u1")]).size, 0);
 });
+
+test("a page tail cannot clone the session before the next user is loaded", () => {
+	const { replyForkProps } = loadTsCommonJs("src/renderer/src/components/session/timeline/nextUserByRun.ts");
+	const fork = () => {},
+		r = run("r"),
+		next = userItem("u2");
+	const action = (items, more) => replyForkProps(buildNextUserMessageByRunId(items).get(r.id), more, fork);
+	assert.equal(action([r], true).onForkAssistantTurn, undefined);
+	assert.equal(action([r], false).onForkAssistantTurn, fork);
+	for (const more of [true, false]) {
+		const ready = action([r, next], more);
+		assert.equal(ready.onForkAssistantTurn, fork);
+		assert.equal(ready.forkNextUserMessage, next.message);
+	}
+	assert.equal(replyForkProps(next.message, false, undefined).onForkAssistantTurn, undefined);
+});

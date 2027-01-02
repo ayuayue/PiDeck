@@ -40,6 +40,8 @@ export type SeedSessionFile = {
 	fileName?: string;
 	/** JSONL 行（header + message entries），格式与 mock-pi.cjs appendSessionMessages 一致 */
 	entries: unknown[];
+	/** Stream opt-in large fixtures directly to the temporary session file. */
+	writeSeed?: (path: string) => void;
 };
 
 /** 把 cwd 编码成 pi sessions 目录名（与 mock-pi.cjs encodeSessionDir / SessionScanner.decodeSessionDir 对偶） */
@@ -77,6 +79,13 @@ export type SeedSettings = Record<string, unknown>;
 export type SeedImageGenConfig = ImageGenConfigFile;
 
 const repoRoot = resolve(__dirname, "..");
+
+// Diagnostics are opt-in and never print a window URL, DOM, or fixture data.
+function startupPhase(phase: string): void {
+	if (process.env.PIDECK_E2E_STARTUP_PHASES === "1") {
+		console.log("PIDECK_E2E_STARTUP_PHASE", phase, Math.round(performance.now()));
+	}
+}
 
 /**
  * 主窗口识别：主窗口加载渲染层入口（打包态 file://…/index.html，dev 态 localhost 根），
@@ -303,7 +312,9 @@ export const test = base.extend<
 				for (const seedFile of sessionFiles) {
 					const sessionsDir = join(seedFile.projectPath, ".pi", "sessions");
 					mkdirSync(sessionsDir, { recursive: true });
-					writeFileSync(join(sessionsDir, seedFile.fileName ?? encodeSessionDir(seedFile.projectPath) + ".jsonl"), seedFile.entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+					const path = join(sessionsDir, seedFile.fileName ?? encodeSessionDir(seedFile.projectPath) + ".jsonl");
+					if (seedFile.writeSeed) seedFile.writeSeed(path);
+					else writeFileSync(path, seedFile.entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 					writeFileSync(join(seedFile.projectPath, ".pi", "settings.json"), JSON.stringify({ sessionDir: ".pi/sessions" }, null, 2));
 				}
 			}
@@ -320,8 +331,9 @@ export const test = base.extend<
 			// 重定向 USERPROFILE 后，shell 文件夹解析要求配置目录骨架存在
 			// （否则 app.getPath("appData") 抛错、主进程启动即崩，见 ./win-profile.ts）。
 			if (process.platform === "win32") ensureWindowsProfileSkeleton(userDataRoot);
-			const env = {
-				...process.env,
+			const inheritedEnv = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+			const env: Record<string, string> = {
+				...inheritedEnv,
 				CI: "1",
 				// PIDECK_E2E：主进程 isE2E 开关，窗口不抢焦点、不最大化，并默认摆到屏幕外（见 main/index.ts）
 				PIDECK_E2E: "1",
@@ -342,21 +354,31 @@ export const test = base.extend<
 			delete env.PI_CODING_AGENT_SESSION_DIR;
 			const packagedExecutablePath = process.env.PIDEK_E2E_EXECUTABLE_PATH ? resolve(process.env.PIDEK_E2E_EXECUTABLE_PATH) : undefined;
 			if (packagedExecutablePath && !existsSync(packagedExecutablePath)) throw new Error(`Packaged E2E executable does not exist: ${packagedExecutablePath}`);
+			const isolatedBuiltRoot = process.env.PIDECK_E2E_BUILT_APP_DIR ? resolve(process.env.PIDECK_E2E_BUILT_APP_DIR) : undefined;
+			if (isolatedBuiltRoot && (packagedExecutablePath || !existsSync(join(isolatedBuiltRoot, "out", "main", "index.js")))) {
+				throw new Error("Isolated built app requires a built main entry and cannot be combined with packaged mode");
+			}
 			const profileArg = `--user-data-dir=${join(userDataRoot, "profile")}`;
+			startupPhase("electron-launch-started");
 			const app = await electron.launch({
 				...(process.env.PIDECK_DRAG_VIDEO ? { recordVideo: { dir: process.env.PIDECK_DRAG_VIDEO, size: { width: 960, height: 600 } } } : {}),
 				...(packagedExecutablePath ? { executablePath: packagedExecutablePath } : {}),
-				args: packagedExecutablePath ? [profileArg, ...launchArgs] : [repoRoot, profileArg, ...launchArgs],
+				args: packagedExecutablePath ? [profileArg, ...launchArgs] : [isolatedBuiltRoot ?? repoRoot, profileArg, ...launchArgs],
 				env,
 			});
 			try {
 				if (packagedExecutablePath) {
+					// Verify packaged identity after the real first window, not while the main CDP context is starting.
+					await app.firstWindow();
 					const expectedVersion = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).version;
 					expect(await app.evaluate(({ app }) => ({ packaged: app.isPackaged, version: app.getVersion() }))).toEqual({ packaged: true, version: expectedVersion });
 				}
+				startupPhase("electron-launch-ready");
 				await use(app);
 			} finally {
+				startupPhase("app-cleanup-started");
 				await app.close();
+				startupPhase("app-cleanup-finished");
 			}
 		} finally {
 			// 调试可用 PIDECK_E2E_KEEP=1 保留 userData（含主进程日志），排查 spawn/状态问题
@@ -372,10 +394,20 @@ export const test = base.extend<
 		}
 	},
 	window: async ({ app, dismissStartupOverlays }, use) => {
+		startupPhase("main-window-discovery-started");
 		const window = await waitForMainWindow(app);
+		startupPhase("main-window-identified");
+		if (process.env.PIDECK_E2E_STARTUP_PHASES === "1") {
+			window.once("crash", () => startupPhase("window-reported-crash"));
+			window.once("close", () => startupPhase("window-reported-close"));
+			if (window.isClosed()) startupPhase("window-already-closed");
+		}
 		await window.waitForLoadState("domcontentloaded");
+		startupPhase("domcontentloaded");
 		// 普通用例统一关掉启动引导；引导自身的行为测试可显式关闭这个默认值。
+		startupPhase("startup-overlay-arm-started");
 		if (dismissStartupOverlays) await armStartupOverlayDismissal(window);
+		startupPhase("window-ready");
 		await use(window);
 	},
 });

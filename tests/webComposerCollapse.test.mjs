@@ -105,5 +105,6 @@ test("接线契约：输入区收起复用顶栏 slot 范式，且由时间线�
 	assert.match(composer, /props\.onEngagedChange\?\.\(engaged\)/);
 
 	const timeline = readFileSync("src/renderer/src/web/WebTimeline.tsx", "utf8");
-	assert.match(timeline, /props\.onNearBottomChange\?\.\(nearBottom\)/, "贴底状态必须在既有滚动回调里上报，且只在值变化时回调");
+	assert.match(timeline, /onWindow=\{reportWindow\}/, "共享视口必须接入贴底状态上报");
+	assert.match(timeline, /if \((\w+) !== nearBottomRef\.current\) \{\s*nearBottomRef\.current = \1;\s*setNearBottom\(\1\);\s*props\.onNearBottomChange\?\.\(\1\);\s*\}/, "共享视口只在贴底状态变化时上报");
 });

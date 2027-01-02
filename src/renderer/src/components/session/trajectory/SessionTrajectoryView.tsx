@@ -18,7 +18,7 @@ import { bucketOverviewTicks, buildTrajectoryWindow } from "./trajectoryWindow";
 import { VirtualStack, VIRTUAL_STACK_MIN_ROWS } from "../../ui-shadcn/virtual-stack";
 import { defaultFoldedTurns, foldedTurnPeek, foldTurnRecords, summarizeTurn } from "./trajectoryFold";
 import { ModelTraceDetail } from "../../workspace/ModelTraceDetail";
-import { countUserTurns } from "../timeline/turnRenderWindow";
+import { countUserTurns } from "../timeline/timelineTurnCount";
 
 const LANE_ORDER: TrajectoryLane[] = ["input", "model", "tools", "process"];
 const MIN_DRAG_PX = 4;

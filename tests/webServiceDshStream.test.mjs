@@ -299,7 +299,9 @@ test("/api/sessions/:id/stream 保活：整轮结束后连接保留，下一轮�
 		harness.emit("agents:text-stream", { agentId: AGENT_ID, text: "第二轮", done: false });
 		const secondTurn = await collectFrames(reader, 3);
 		assert.deepEqual(types(secondTurn), ["start", "text-start", "text-delta"]);
-		assert.equal(secondTurn[0].messageId, "dsh-run-2");
+		assert.match(firstTurn[0].messageId, /^msg_[0-9a-f-]{36}$/);
+		assert.match(secondTurn[0].messageId, /^msg_[0-9a-f-]{36}$/);
+		assert.notEqual(secondTurn[0].messageId, firstTurn[0].messageId);
 		assert.equal(secondTurn[2].delta, "第二轮");
 		await response.body.cancel().catch(() => undefined);
 	} finally {

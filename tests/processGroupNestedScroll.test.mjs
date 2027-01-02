@@ -1,7 +1,18 @@
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { processDisclosureSample } from "./helpers/processDisclosureSample.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+test("runtime tool rows inherit the process body scroll policy", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	assert.equal(model.material.get(toolRow).kind, "runtime-tool");
+	assert.equal(model.material.get(groupRow).kind, "runtime-group");
+	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+	const runtimeTool = viewport.match(/if \(row\?\.kind === "runtime-tool"\)([\s\S]*?)(?=\n\s*if \(row\?\.kind)/);
+	assert.ok(runtimeTool, "the shared viewport must render runtime tool rows");
+	assert.match(runtimeTool[1], /<ProcessGroupBodyScrollContext\.Provider value>/);
+});
 /**
  * 过程组组体的“只有一条滚轮”契约断言。
  *
@@ -19,7 +30,6 @@ import test from "node:test";
  */
 const toolResultSource = () => readFileSync("src/renderer/src/components/agents/tool-result.tsx", "utf8");
 const fileDiffSource = () => readFileSync("src/renderer/src/components/agents/file-diff.tsx", "utf8");
-const groupStepSource = () => readFileSync("src/renderer/src/components/session/turn/ProcessGroupStep.tsx", "utf8");
 const contextSource = () => readFileSync("src/renderer/src/components/session/turn/processGroupScrollContext.ts", "utf8");
 const stickySource = () => readFileSync("src/renderer/src/components/session/turn/useProcessEntryStickyHeader.ts", "utf8");
 const toolCardSource = () => readFileSync("src/renderer/src/components/session/ToolCallComponents.tsx", "utf8");
@@ -31,13 +41,7 @@ test("scroll context exists and defaults to false outside a group body", () => {
 	assert.match(context, /useContext\(ProcessGroupBodyScrollContext\)/);
 });
 
-test("group body provides the context only while open", () => {
-	const group = groupStepSource();
-	// Provider 必须包住整个组体，且位于 CollapseMotion(open={props.open}) 内（折叠稳态不挂载，收起过渡播完即卸载）。
-	assert.ok(/<CollapseMotion\s+open=\{props\.open\}\s+presence=\{bodyPresence\}[\s\S]*?<ProcessGroupBodyScrollContext\.Provider\s+value=\{true\}>/.test(group), "group body must open the provider inside CollapseMotion(open={props.open})");
-	assert.ok(group.indexOf("<ProcessGroupBodyScrollContext.Provider") < group.indexOf("data-process-group-content"), "provider must wrap the group content");
-	assert.ok(group.indexOf("data-process-group-content") < group.indexOf("</ProcessGroupBodyScrollContext.Provider>"), "provider must close after the group content");
-});
+// E2E process-layout verifies group tools and keyboard scrolling in the mounted session viewport.
 
 test("tool card drops inner maxHeight inside a group body", () => {
 	const card = toolCardSource();

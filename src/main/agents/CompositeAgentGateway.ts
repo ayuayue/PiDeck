@@ -90,6 +90,10 @@ export class CompositeAgentGateway implements SessionAgentGateway {
 		}
 	}
 
+	runtimeIdentity(tab: AgentTab) {
+		const gateway = this.owner(tab.id);
+		return gateway.runtimeIdentity ? gateway.runtimeIdentity(tab) : tab;
+	}
 	list(): AgentTab[] {
 		return this.gateways.flatMap((gateway) => gateway.list());
 	}

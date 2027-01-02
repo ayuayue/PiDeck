@@ -16,10 +16,10 @@
  * 纯函数、无 React 依赖（node 单测直接加载）。
  */
 import type { ChatMessage } from "../../../../../shared/types";
-import { getToolName, getToolStatus } from "../TimelineFormat.ts";
+import { getToolName, getToolStatus, toolFailure } from "../TimelineFormat.ts";
 import { activityCountsFromToolNames, type ActivityCount } from "./toolCategory";
 import type { TurnDisplayItem, TurnProcessEntry } from "./types";
-import { cleanAnswerText } from "./answerText.ts";
+import { hasTimelineAnswerBody } from "./answerText.ts";
 
 /**
  * 一级过程行只可能是「重试 / 错误诊断」两种（`isStandaloneEntry` 保证）。
@@ -31,7 +31,7 @@ export type TurnStandaloneEntry = Extract<TurnProcessEntry, { kind: "retry-entry
 export type TurnProcessNode =
 	| { kind: "interim"; id: string; message: ChatMessage }
 	/** 一组连续的过程条目（思考 / 工具 / 扩展输出），组头显示 `counts` 摘要。 */
-	| { kind: "group"; id: string; members: TurnProcessEntry[]; counts: ActivityCount[]; toolCount: number; hasThinking: boolean /** 组内扩展输出条目总数（appendEntry 投影卡）：组头摘要的扩展段，不入工具计数 */; extensionCount: number }
+	| { kind: "group"; id: string; members: TurnProcessEntry[]; toolActivity?: { name: string; status: "error" | "aborted" | "running" | "done" }; counts: ActivityCount[]; toolCount: number; hasThinking: boolean /** 组内扩展输出条目总数（appendEntry 投影卡）：组头摘要的扩展段，不入工具计数 */; extensionCount: number }
 	/** 与中间回复同级的一级过程行（重试 / 错误诊断），同时作为组边界。 */
 	| { kind: "entry"; id: string; entry: TurnStandaloneEntry };
 
@@ -47,10 +47,10 @@ export function toolNamesOfEntry(entry: TurnProcessEntry): string[] {
 }
 
 /** 并行工具可乱序结束。扩展输出不切断当前活动，切回思考后则不能沿用先前工具。 */
-export function lastRunningTool(members: readonly TurnProcessEntry[]): ChatMessage | undefined {
+export function lastRunningTool(members: readonly TurnProcessEntry[], includeBackground = false): ChatMessage | undefined {
 	for (let i = members.length - 1; i >= 0; i--) {
 		const entry = members[i];
-		if (entry.kind === "extension-entry") continue;
+		if (entry.kind === "extension-entry" || (includeBackground && entry.kind === "thinking-entry")) continue;
 		if (entry.kind !== "tool-entry") break;
 		const current = entry.group.messages.findLast((message) => getToolStatus(message) === "running");
 		if (current) return current;
@@ -73,6 +73,16 @@ function flushGroup(members: TurnProcessEntry[], nodes: TurnProcessNode[]): void
 		else if (member.kind === "extension-entry") extensionCount += member.messages.length;
 		else toolNames.push(...toolNamesOfEntry(member));
 	}
+	// Match the Web header: once execution settles, retain the last
+	// unsuccessful result even when a sibling subsequently succeeds.
+	let toolActivity: Extract<TurnProcessNode, { kind: "group" }>["toolActivity"];
+	for (const entry of members) {
+		if (entry.kind !== "tool-entry") continue;
+		for (const message of entry.group.messages) {
+			const status = toolFailure(message);
+			if (status) toolActivity = { name: getToolName(message), status };
+		}
+	}
 	const first = members[0];
 	const origin = first.kind === "thinking-entry" || first.kind === "tool-entry" ? first.group.messages[0]?.meta?.historyGroupId : undefined;
 	nodes.push({
@@ -80,6 +90,7 @@ function flushGroup(members: TurnProcessEntry[], nodes: TurnProcessNode[]): void
 		// 同一组跨页时首成员会换；没有历史索引的实时消息仍按首成员标识。
 		id: typeof origin === "string" ? "history-group:" + origin : "grp:" + first.id,
 		members,
+		...(toolActivity ? { toolActivity } : {}),
 		counts: activityCountsFromToolNames(toolNames),
 		toolCount: toolNames.length,
 		hasThinking,
@@ -106,7 +117,7 @@ export function groupTurnProcess(items: readonly TurnDisplayItem[]): TurnProcess
 		if (item.kind === "final-answer") continue;
 		if (item.kind === "interim-answer") {
 			// 原文非空不代表有正文；不可见消息不能切断相邻过程组。
-			if (!cleanAnswerText(item.message.text)) continue;
+			if (!hasTimelineAnswerBody(item.message)) continue;
 			flushGroup(current, nodes);
 			current = [];
 			nodes.push({ kind: "interim", id: item.id, message: item.message });

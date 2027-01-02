@@ -15,7 +15,6 @@ export function useTurnExecution(opts: {
 	isLatestRun?: boolean;
 	expandInterimDuringStream?: boolean;
 	newTurnCollapseTick?: number;
-	sendPinAnimating?: boolean;
 	stepsVisibleMemory?: RunStepsVisibleMemoryEntry;
 	onStepsVisibleMemoryChange?: (entry: RunStepsVisibleMemoryEntry | undefined) => void;
 }): TurnExecutionState {
@@ -25,7 +24,7 @@ export function useTurnExecution(opts: {
 	// 挂载、切回和实时更新共用同一条规则。流中打开的过程不等于读完后主动复查。
 	const [local, setLocal] = useState<{ runId: string; entry: RunStepsVisibleMemoryEntry }>();
 	const memory = stepsVisibleMemory ?? (local?.runId === runId ? local.entry : undefined);
-	const previousTurn = isLatestRun === false && !opts.sendPinAnimating;
+	const previousTurn = isLatestRun === false;
 	const expired = !!memory && ((complete && !memory.afterAnswer) || (previousTurn && memory.atTick < tick));
 	// 中断、失败或最终快照尚未送达时，不主动关闭读者正在看的过程。
 	const [expandedDuring, setExpandedDuring] = useState<{ runId: string; tick: number }>();

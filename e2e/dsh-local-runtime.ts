@@ -20,7 +20,7 @@ export async function installLocalDshRuntime(userDataRoot: string): Promise<void
 		appVersion: () => packageJson.version,
 		extract: createTarExtractor(),
 	});
-	const archive = resolve("dist-runtime", `dsh-runtime-${process.platform}-${process.arch}.tgz`);
+	const archive = resolve(process.env.PIDECK_E2E_DSH_RUNTIME_DIR ?? "dist-runtime", `dsh-runtime-${process.platform}-${process.arch}.tgz`);
 	const result = await manager.installFromArchive(archive);
 	if (!result.ok) throw new Error(`Cannot install the local DSH runtime for E2E: ${result.error}`);
 	if (packageJson.dshRuntimeVersion && packageJson.dshRuntimeVersion !== result.manifest.runtimeVersion) {

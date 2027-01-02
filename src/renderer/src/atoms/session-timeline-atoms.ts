@@ -7,7 +7,8 @@
  * 入口 `session-atoms.ts` 用 `export *` 转出，所有既有 import 不变。
  */
 import { atom } from "jotai";
-import { atomFamily, selectAtom } from "jotai/utils";
+import { selectAtom } from "jotai/utils";
+import { atomFamily } from "jotai/utils";
 import { cleanAnswerText } from "../components/session/timeline/answerText";
 import type { StreamingThinkingEntry } from "./session-atoms-types";
 
@@ -35,66 +36,49 @@ export const setSessionHistoryMutationOverlayAtom = atom(null, (get, set, input:
 		[input.sessionId]: input.kind,
 	});
 });
-/**
- * 会话切换时的滚动位置锚点（per-session，切走保存、切回恢复）。
- * 只保存「非跟底」状态：用户正在查看历史时切走，回来时停留在原位置；
- * 在底部跟流切走的会话不存锚点，切回继续跟底。
- */
-export type SessionScrollAnchor = {
-	/** 锚点行 id（timeline 内 [data-message-id] 的值：可能是 run id 或消息 id） */
-	messageId: string;
-	/** 锚点行的 meta.entryId：pi 预热重投影/pi 重启会改写投影 id 前缀，恢复时按它反查当前 id */
+/** A branch-scoped snapshot of the shared viewport's reading position. */
+export type TimelineReadingSnapshot = {
+	anchors: readonly { rowId: string; offsetPx: number }[];
 	entryId?: string;
-	/** 锚点行顶边相对视口顶部的偏移（px），恢复时按此对齐 */
-	offsetTop: number;
-	/**
-	 * 切走时实际用于裁剪 DOM 的尾部 agent-run 窗口轮数。恢复必须先采用相同窗口，
-	 * 否则锚点行上方的文档高度会变化，按 offsetTop 恢复的位置会被截断或漂移。
-	 * undefined 兼容热更新期间仍在内存中的旧锚点，恢复时退回基础窗口并按需扩窗。
-	 */
-	windowTurns?: number;
-	/**
-	 * 锚定窗口的锚点 run id（跳转后窗口不再贴尾，起点由它决定）。
-	 *
-	 * 为什么存 id 不存下标：历史 prepend 是「新页插在头部」，所有 run 的下标整体后移，
-	 * 存下标会在下一次数据变多时错位（点「显示更早」会往回跳）。id 不漂移，
-	 * startRun 由它派生。
-	 */
-	anchoredRunId?: string;
-	/** 保存时间戳，防止乱序事件用陈旧状态覆盖新状态 */
-	savedAt: number;
+	entryOffsetPx?: number;
 };
 
-export const sessionScrollAnchorByIdAtom = atom<Record<string, SessionScrollAnchor>>({});
+// Branch keys are [sessionId, parentSessionPath]. Switching tabs must keep
+// their folds, but deleting a session retires every branch owned by it.
+export const closedScope = atomFamily((_branchKey: string) => atom<ReadonlySet<string>>(new Set<string>()));
+export const readScope = atomFamily((_branchKey: string) => atom<ReadonlySet<string>>(new Set<string>()));
+export const liveOpenScope = atomFamily((_branchKey: string) => atom<ReadonlySet<string>>(new Set<string>()));
 
-/** 锚点内容比较：messageId/offsetTop/windowTurns 相同视为未变化（savedAt 不计入）。
- *  滚动节流写入时，内容不变则跳过——引用稳定，订阅者不会因无效写入重渲染。 */
-export function sameSessionScrollAnchor(a: SessionScrollAnchor | undefined, b: SessionScrollAnchor | undefined): boolean {
-	if (a === b) return true;
-	if (!a || !b) return false;
-	// anchoredRunId 必须参与比较：否则「只有锚点 run 变了」被判成未变化 -> 跳过写入 ->
-	// 新锚点不落盘，回到该会话才发现恢复成旧起点。不报错、不写盘、看不出。
-	return a.messageId === b.messageId && a.entryId === b.entryId && a.offsetTop === b.offsetTop && a.windowTurns === b.windowTurns && a.anchoredRunId === b.anchoredRunId;
-}
+type TimelineReadingEntry = { sessionId: string; snapshot: TimelineReadingSnapshot };
+export const timelineReadingByBranchAtom = atom<ReadonlyMap<string, TimelineReadingEntry>>(new Map());
+const TIMELINE_READING_LIMIT = 32;
 
-/** 保存/清除某会话的滚动锚点。anchor 为 null 时清除（如回到底部或会话关闭）。
- *  内容未变化时不写（保持引用稳定，避免订阅者无谓重渲染）；savedAt 乱序保护防陈旧覆盖。 */
-export const saveSessionScrollAnchorAtom = atom(null, (get, set, input: { sessionId: string; anchor: SessionScrollAnchor | null }) => {
-	const { sessionId, anchor } = input;
-	set(sessionScrollAnchorByIdAtom, (prevMap) => {
-		if (anchor === null) {
-			if (!(sessionId in prevMap)) return prevMap;
-			const nextMap = { ...prevMap };
-			delete nextMap[sessionId];
-			return nextMap;
-		}
-		const prev = prevMap[sessionId];
-		// 内容未变化：跳过写入（引用稳定，订阅者零重渲染）
-		if (prev && sameSessionScrollAnchor(prev, anchor)) return prevMap;
-		// 乱序写入保护：只有更新（时间戳更新）才覆盖，防止陈旧滚动事件覆盖新保存。
-		if (prev && prev.savedAt > anchor.savedAt) return prevMap;
-		return { ...prevMap, [sessionId]: anchor };
-	});
+export const rememberTimelineReadingAtom = atom(null, (get, set, input: { sessionId: string; branchKey: string; snapshot: TimelineReadingSnapshot | null }) => {
+	const current = get(timelineReadingByBranchAtom);
+	const previous = current.get(input.branchKey);
+	if (!input.snapshot && !previous) return;
+	if (previous && previous.sessionId !== input.sessionId) return;
+	const before = previous?.snapshot;
+	const after = input.snapshot;
+	if (before && after && before.entryId === after.entryId && before.entryOffsetPx === after.entryOffsetPx && before.anchors.length === after.anchors.length && before.anchors.every((anchor, index) => anchor.rowId === after.anchors[index].rowId && anchor.offsetPx === after.anchors[index].offsetPx)) return;
+	const next = new Map(current);
+	next.delete(input.branchKey);
+	if (input.snapshot) {
+		next.set(input.branchKey, { sessionId: input.sessionId, snapshot: input.snapshot });
+		const oldest = next.keys().next().value;
+		if (next.size > TIMELINE_READING_LIMIT && oldest !== undefined) next.delete(oldest);
+	}
+	set(timelineReadingByBranchAtom, next);
+});
+
+export const removeSessionTimelineReadingAtom = atom(null, (get, set, sessionId: string) => {
+	const prefix = "[" + JSON.stringify(sessionId) + ",";
+	for (const family of [closedScope, readScope, liveOpenScope]) {
+		for (const branch of family.getParams()) if (branch.startsWith(prefix)) family.remove(branch);
+	}
+	const current = get(timelineReadingByBranchAtom);
+	const next = new Map([...current].filter(([, entry]) => entry.sessionId !== sessionId));
+	if (next.size !== current.size) set(timelineReadingByBranchAtom, next);
 });
 /**
  * 会话级独立流式正文（阶段1：独立存储）。
@@ -193,19 +177,6 @@ export const bumpNewTurnCollapseTickAtom = atom(null, (_get, set, sessionId: str
 export const newTurnCollapseTickBySessionIdAtomFamily = atomFamily((sessionId: string) => selectAtom(newTurnCollapseTickByIdAtom, (map) => map[sessionId] ?? 0, Object.is));
 
 /**
- * 「发送置顶动画进行中」信号（sessionId 键）。
- *
- * 发送那一刻时间线会把刚发出的消息平滑滚到视口顶部（SendScrollPositioner）。同一窗口内
- * 若「新一轮折叠」把上一轮执行过程收掉，上方内容会整体骤缩数百到上千 px；动画中的视口
- * 补偿只能把 scrollTop 瞬间往回带，于是用户看到的是「先向上再向下」的来回滚动（2026-10
- * 反馈）。折叠信号因此等动画结束再消费（见 useTurnExecution），两者分属 controller 与
- * TurnRow 两棵子树，用 atom 传递而不是互相 import。
- */
-export const sendPinAnimatingByIdAtom = atom<Record<string, boolean>>({});
-
-export const sendPinAnimatingBySessionIdAtomFamily = atomFamily((sessionId: string) => selectAtom(sendPinAnimatingByIdAtom, (map) => map[sessionId] === true, Object.is));
-
-/**
  * run 级「执行过程展开状态」的跨挂载记忆条目。
  * atTick 记录写入时的 newTurnCollapseTick：新一轮只压过早于它的旧记忆，
  * 从新一轮之后再次写入的记忆必须在下一次重挂载时恢复（用户明确的最新意愿）。
@@ -222,39 +193,5 @@ export type RunStepsVisibleMemoryEntry = {
 /** 每轮只记最近一次手动开合。切换标签或虚拟列表卸载后恢复，重启后按历史状态显示。 */
 export const runStepsVisibleMemoryBySessionIdAtomFamily = atomFamily((sessionId: string) => atom<Record<string, RunStepsVisibleMemoryEntry>>({}));
 
-export type ReadingState = { expanded?: boolean; steps?: { anchor: number; batches: number } };
+export type ReadingState = { expanded?: boolean; atTail?: boolean; steps?: { anchor: number; batches: number } };
 export const readingStateBySessionAtomFamily = atomFamily((sessionId: string) => atom<Record<string, ReadingState>>({}));
-
-/**
- * 过程组手风琴状态（契约 §3）。
- *
- * 定义在 atoms 而不是 hook 里，是为了保持依赖方向：**atom 拥有这个值**，hook 从 atoms 取类型，
- * 而不是 atoms 反向 import components（那会形成 atoms → components 的层级倒置）。
- * 归属与相邻的 `RunStepsVisibleMemoryEntry` 一致。
- *
- * 两条互不干扰的通道 + 一个抑制位：
- * - `autoGroupId`：自动通道，只有一个槽位，永远指向「最新的过程组」；新组出现时推进，旧自动组因此关闭；
- * - `manualGroupIds`：手动通道，用户亲手点开的组集合，新内容不影响它们；
- * - `suppressedAutoGroupId`：用户主动点关的那个自动组，「我就是要它关着」优先于自动展开。
- */
-export interface ProcessGroupOpenState {
-	/** 自动通道：只有一个槽位，永远指向「最新的组」。新组出现时推进到新组，旧自动组因此关闭。 */
-	readonly autoGroupId: string | undefined;
-	/** 手动通道：用户亲手点开的组，互不干扰；新内容不影响它们。 */
-	readonly manualGroupIds: readonly string[];
-	/**
-	 * 抑制位：用户**主动点关**的那个自动组 id。
-	 *
-	 * 为什么必须进状态、不能放组件 ref：ref 不会被「大折叠栏关闭（reset）」清掉，
-	 * 于是重开折叠栏时最新组的同步会被同值短路吃掉，**最新组不再自动展开**（已复现的缺陷）。
-	 * 放进状态后「关闭 → 清空」天然解除抑制，整条行为也能用纯函数验证。
-	 */
-	readonly suppressedAutoGroupId: string | undefined;
-}
-
-/**
- * 过程组手风琴状态，按 sessionId → runId 两级记忆（内存级，不持久化，与 runStepsVisibleMemory 同规约）。
- *
- * 只记「展开意愿」（自动槽 + 手动集合）；组内卡片的展开态随 Radix 子树卸载自然销毁（契约 §3）。
- */
-export const processGroupOpenBySessionIdAtomFamily = atomFamily((sessionId: string) => atom<Record<string, ProcessGroupOpenState>>({}));

@@ -3,6 +3,11 @@ name: Build Linux
 # 仅手动触发，从最新的 main 分支构建 Linux arm64 和 x64 安装包
 on:
   workflow_dispatch:
+    inputs:
+      upload_installer:
+        description: 上传安装包及配套文件到 Actions 制品
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,6 +77,7 @@ jobs:
           REMOTE_SFTP_ARCH: ${{ matrix.arch }}
 
       - name: Upload Linux ${{ matrix.arch }} artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_installer
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-linux-${{ matrix.arch }}

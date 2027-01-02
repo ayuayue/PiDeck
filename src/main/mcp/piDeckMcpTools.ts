@@ -77,8 +77,8 @@ export type PiDeckMcpToolDeps = {
 		listRuns: (projectId: string) => AutomationRun[];
 		getRun: (runId: string) => AutomationRun | undefined;
 		createTask: (input: CreateAutomationTaskInput) => Promise<AutomationTask>;
-		updateTask: (taskId: string, patch: UpdateAutomationTaskInput) => Promise<AutomationTask>;
-		deleteTask: (taskId: string) => Promise<boolean>;
+		updateTask: (taskId: string, patch: UpdateAutomationTaskInput, expectedProjectId: string) => Promise<AutomationTask>;
+		deleteTask: (taskId: string, expectedProjectId: string) => Promise<boolean>;
 		runNow: (taskId: string) => Promise<AutomationRun>;
 		abortRun: (runId: string) => Promise<boolean>;
 	};
@@ -406,7 +406,7 @@ export function createPiDeckMcpServer(deps: PiDeckMcpToolDeps): McpServer {
 				if (input.permissionPreset !== undefined) patch.permissionPreset = input.permissionPreset;
 				if (input.budget !== undefined) patch.budget = input.budget;
 				if (Object.keys(patch).length === 0) throw new Error("automation-patch-empty");
-				const task = await deps.automation.updateTask(input.taskId, patch);
+				const task = await deps.automation.updateTask(input.taskId, patch, current.projectId);
 				deps.authorize(current.projectId);
 				return buildPiDeckMcpAutomationTaskDetail(task);
 			},
@@ -421,7 +421,7 @@ export function createPiDeckMcpServer(deps: PiDeckMcpToolDeps): McpServer {
 				const current = deps.automation.getTask(taskId);
 				if (!current) throw new Error("automation-task-not-found");
 				deps.authorize(current.projectId);
-				const deleted = await deps.automation.deleteTask(taskId);
+				const deleted = await deps.automation.deleteTask(taskId, current.projectId);
 				if (!deleted) throw new Error("automation-task-not-found");
 				deps.authorize(current.projectId);
 				return { taskId, deleted: true };

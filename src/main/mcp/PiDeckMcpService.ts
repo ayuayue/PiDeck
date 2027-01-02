@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { PiDeckMcpAccess, PiDeckMcpProject, PiDeckMcpState } from "../../shared/types/piDeckMcp";
 import type { McpConfigFile } from "../../shared/types/mcp";
 import type { AgentProfile, BindAgentSessionInput, CreateAgentProfileInput } from "../../shared/types/agentProfile";
-import type { AutomationRun, AutomationTask, AutomationTaskSummary, CreateAutomationTaskInput, UpdateAutomationTaskInput } from "../../shared/types/automation";
+import type { PiDeckMcpToolDeps } from "./piDeckMcpTools";
 import type { SessionCommandResult, SessionRuntimeInfo, SessionRuntimeTarget } from "../../shared/types/session";
 import type { FavoriteEntry } from "../../shared/types/favorites";
 import type { NormalizedFavoriteInput } from "../favorites/favoriteInput";
@@ -68,17 +68,7 @@ export class PiDeckMcpService {
 			 */
 			acp: PiDeckMcpAcpSessions;
 			skillSediment?: () => PiDeckMcpSkillSedimentPort | null;
-			automation: {
-				listTasks: (projectId: string) => AutomationTaskSummary[];
-				getTask: (taskId: string) => AutomationTaskSummary | undefined;
-				listRuns: (projectId: string) => AutomationRun[];
-				getRun: (runId: string) => AutomationRun | undefined;
-				createTask: (input: CreateAutomationTaskInput) => Promise<AutomationTask>;
-				updateTask: (taskId: string, patch: UpdateAutomationTaskInput) => Promise<AutomationTask>;
-				deleteTask: (taskId: string) => Promise<boolean>;
-				runNow: (taskId: string) => Promise<AutomationRun>;
-				abortRun: (runId: string) => Promise<boolean>;
-			};
+			automation: PiDeckMcpToolDeps["automation"];
 			warn: (code: string) => void;
 		},
 	) {

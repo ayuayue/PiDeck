@@ -198,6 +198,10 @@
   border-bottom-color: transparent;
 }
 
+/* Web 原版只在溢出时占用原生滚动槽。 */
+.web-app .message-timeline[data-flat-timeline-viewport] {
+  scrollbar-gutter: auto;
+}
 /* 时间线消息列：与 DeepSeek 一致采用 776px 阅读宽，长回复不换行过宽。 */
 .web-app .message-timeline .message-list {
   max-width: 776px;

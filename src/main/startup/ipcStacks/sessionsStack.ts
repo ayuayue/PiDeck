@@ -106,6 +106,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 		qoderSessionImporter,
 		readCatalogSessionReferenceMessages,
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		remoteSessionArchive,
 		remoteSessionDelete,
 		replaceAgentSession,
@@ -180,6 +181,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 		// 无 pi 会话文件（纯生图草稿）历史读取回退：ImageSession 独立存储
 		readImageSessionMessages: (sessionId) => imageSessionStore.readMessages(sessionId),
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		// videogen 后端会话历史回退：VideoSession 独立存储（同生图策略）
 		readVideoSessionMessages: (sessionId) => videoSessionStore.readMessages(sessionId),
 		copyCatalogSession,
@@ -296,6 +298,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 				}
 			},
 			readDshHistoryPage: (dshSessionId, beforeSeq, options) => dshAgentManager.readHistoryPage(dshSessionId, beforeSeq, options),
+			readDshTimelineProcessIndex: (dshSessionId) => dshAgentManager.readTimelineProcessIndex(dshSessionId),
 			// 打开 DSH 历史会话时补录 catalog 模型（host 投影冷读，不激活）：catalog 缺 model
 			// 时底栏会回退全局部署默认，看起来像「别的会话的模型也被改了」。
 			readDshSessionModel: (dshSessionId) => dshAgentManager.readSessionModelSelection(dshSessionId),
@@ -304,7 +307,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 			readAcpMessages: (acpSessionId) => acpAgentManager.readMessagesWithArchive(acpSessionId),
 			readDshProcessEvents: (agentId, dshSessionId) => dshAgentManager.readProcessEvents(agentId, dshSessionId),
 			readSessionFacts: (sessionPath) => agentManager.readSessionFacts(sessionPath),
-			readSessionOutline: (sessionPath, limit, search) => agentManager.readSessionOutline(sessionPath, limit, search),
+			readSessionOutline: (sessionPath, limit, search, live) => agentManager.readSessionOutline(sessionPath, limit, search, live),
 			readDshMessageFullText: (agentId, messageId) => dshAgentManager.readMessageFullText(agentId, messageId),
 			resolveDshSessionFilePath: async (sessionId) => {
 				// F5：DSH 会话没有 pi 会话文件，「复制会话文件路径」按 catalog 的

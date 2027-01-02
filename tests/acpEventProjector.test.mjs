@@ -588,7 +588,7 @@ test("content diff 归一成 pi/DSH 同形的 meta.args（SDK 与 draft 两种�
 	assert.equal(card.meta.args.newText, "fresh");
 });
 
-test("多文件 diff：第一块进可见卡片，其余落隐藏工具消息且重复 update 不重复追加", () => {
+test("多文件 diff：一个工具对应一张卡，重复更新不重复计数", () => {
 	const update = {
 		sessionUpdate: "tool_call",
 		toolCallId: "tc-multi",
@@ -600,13 +600,30 @@ test("多文件 diff：第一块进可见卡片，其余落隐藏工具消息且
 		],
 	};
 	let state = step(initialAcpProjection(), update);
-	assert.equal(state.messages.length, 2);
+	const { collectSessionFileChanges } = loadTsCommonJs("src/shared/fileChanges.ts");
+	const { sameChatMessageForRender } = loadTsCommonJs("src/renderer/src/components/app/appUtils/renderEquality.ts");
+	const paths = (s) => Array.from(collectSessionFileChanges(s.messages), (f) => [f.path, f.count, f.content]);
+	assert.equal(state.messages.length, 1);
 	assert.equal(state.messages[0].meta.args.filePath, "a.ts");
-	assert.equal(state.messages[1].meta.ptcNested, true, "其余文件走隐藏工具消息（时间线不渲染）");
-	assert.equal(state.messages[1].meta.args.filePath, "b.ts");
-	// 同一 toolCall 的后续状态更新不得重复追加隐藏消息
-	state = step(state, update);
-	assert.equal(state.messages.length, 2);
+	assert.deepEqual(paths(state), [
+		["a.ts", 1, "2"],
+		["b.ts", 1, "new"],
+	]);
+	const repeat = step(state, update);
+	assert.equal(repeat.messages.length, 1);
+	assert.deepEqual(paths(repeat), paths(state));
+	assert.equal(sameChatMessageForRender(state.messages[0], repeat.messages[0]), true);
+	const patch = { sessionUpdate: "tool_call_update", toolCallId: update.toolCallId };
+	const changed = step(repeat, { ...patch, content: [update.content[0], { ...update.content[1], newValue: "changed" }] });
+	assert.equal(sameChatMessageForRender(state.messages[0], changed.messages[0]), false);
+	assert.deepEqual(paths(changed), [
+		["a.ts", 1, "2"],
+		["b.ts", 1, "changed"],
+	]);
+	const raw = step(changed, { ...patch, rawInput: { filePath: "source.ts", oldText: "", newText: "source" } });
+	assert.deepEqual(paths(raw), paths(changed));
+	assert.deepEqual(paths(step(raw, { ...patch, content: [] })), [["source.ts", 1, "source"]]);
+	assert.deepEqual(paths(step(changed, { ...patch, content: [update.content[1]] })), [["b.ts", 1, "new"]]);
 });
 
 test("replayed /compact and following user message stay separate bubbles", () => {
@@ -686,4 +703,49 @@ test("重试尝试产出首帧即把进行中的重试卡收口为成功", () =>
 	// 无进行中重试卡时不动消息
 	const plain = initialAcpProjection();
 	assert.equal(settleAcpRetrySuccess(plain, AGENT), plain);
+});
+
+for (const reason of ["cancelled", "error"])
+	test("ACP unfinished tools settle only in the interrupted turn: " + reason, () => {
+		const call = (id, status) => ({ sessionUpdate: "tool_call", toolCallId: id, title: "read", status, rawOutput: "partial" });
+		const prior = step(initialAcpProjection(), call("old", "in_progress"));
+		let s = appendAcpUserPrompt(prior, "run", null, AGENT);
+		s = step(s, call("a", "in_progress"));
+		s = step(s, call("b", "completed"));
+		s = step(s, call("c", "pending"));
+		const ended = settleAcpTurn(s, reason);
+		assert.equal(ended.messages[0], prior.messages[0]);
+		assert.equal(ended.messages[3], s.messages[3]);
+		for (const i of [2, 4]) {
+			assert.equal(s.messages[i].meta.status, "running");
+			assert.equal(ended.messages[i].meta.status, "error");
+			assert.equal(ended.messages[i].meta.turnStopReason, reason === "cancelled" ? "aborted" : "error");
+			assert.equal(ended.messages[i].meta.result, "partial");
+			assert.equal(ended.messages[i].id, s.messages[i].id);
+		}
+		const late = step(ended, { sessionUpdate: "tool_call_update", toolCallId: "a", status: "completed", rawOutput: "final" });
+		assert.equal(late.messages[2].meta.status, "completed");
+		assert.equal(late.messages[2].meta.turnStopReason, undefined);
+		assert.equal(late.messages[2].meta.result, "final");
+	});
+
+for (const advance of [false, true])
+	test("late ACP card patch leaves newer thinking open: " + advance, () => {
+		let s = appendAcpUserPrompt(initialAcpProjection(), "first", null, AGENT);
+		s = stepAt(s, { sessionUpdate: "tool_call", toolCallId: "old", title: "read", status: "in_progress" }, 100);
+		if (advance) s = appendAcpUserPrompt(settleAcpTurn(s, "cancelled", 200), "next", null, AGENT);
+		s = stepAt(s, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "work" } }, 300);
+		const current = s.messages.at(-1);
+		s = stepAt(s, { sessionUpdate: "tool_call_update", toolCallId: "old", status: "completed", rawOutput: "final" }, 400);
+		assert.equal(s.messages[1].meta.status, "completed");
+		assert.equal(s.messages[1].meta.result, "final");
+		assert.equal(s.messages.at(-1).id, current.id);
+		assert.equal(s.messages.at(-1).thinkingEndedAt, undefined);
+		assert.equal(settleAcpTurn(s, "end_turn", 800).messages.at(-1).thinkingEndedAt, 800);
+	});
+test("late ACP card patch for an unseen tool still closes thinking when it adds a card", () => {
+	let s = stepAt(initialAcpProjection(), { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "work" } }, 300);
+	s = stepAt(s, { sessionUpdate: "tool_call_update", toolCallId: "new", status: "completed", title: "read" }, 500);
+	assert.equal(s.messages[0].thinkingEndedAt, 500);
+	assert.equal(s.messages[1].role, "tool");
 });

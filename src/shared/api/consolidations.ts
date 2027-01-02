@@ -6,7 +6,7 @@
  * （FIND-2 方案 a）：门面按组做 Pick 视图，缺失方法静默缺席（S3：不 throw）。
  *
  * 方法名全集与 src/preload/index.ts 的 sessions/config 命名空间逐一核对
- * （sessions 125、config 54，探针快照 tests/unifiedApiChannelSnapshot.test.mjs 锚定通道数）。
+ * （探针快照 tests/unifiedApiChannelSnapshot.test.mjs 锚定通道数）。
  */
 import type { ConfigSubstoreId, SessionSubdomainId } from "./domainTypes";
 
@@ -47,6 +47,7 @@ export const SESSIONS_SUBDOMAINS = {
 		"prepareCatalogResend",
 		"readRecordMessagePage",
 		"readRecordMessages",
+		"readTimelineNode",
 		"removeCatalogMessageImage",
 		"searchContent",
 		"searchInSession",

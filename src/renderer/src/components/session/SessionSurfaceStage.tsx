@@ -2,6 +2,7 @@ import { CircleArrowDown } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
+import { REVEAL_TIMELINE_ENTRY_EVENT } from "../../hooks/timeline/timelineRevealChannel";
 import type { SessionTimelineController } from "../../hooks/useSessionTimelineController";
 import type { SessionMessageTimelineProps } from "./SessionMessageTimeline";
 import { SessionMessageTimeline } from "./SessionMessageTimeline";
@@ -14,7 +15,6 @@ import { replaceExpandedRefBlocksWithLabels } from "../../../../shared/expandedR
 import { Button } from "../ui-shadcn/button";
 import { chatContentWidthStyle } from "./chatContentWidth";
 import { getI18nLocale, t, type TranslationKey } from "../../i18n";
-import type { AgentRunItem } from "./timeline/types";
 import { ConversationOutline } from "./SurfaceComponents";
 import { areOutlineRailItemsEqual } from "./timeline/outlineRailActive";
 
@@ -43,16 +43,9 @@ export function SessionSurfaceStage(props: {
 }) {
 	const { sessionId, sessionTimeline, timelineProps, isRestarting, isReloading = false, outlineDirectory } = props;
 	// 切换已缓存的会话时，目录可能先于正文挂载。按实际节点更新滑块与目录的订阅。
-	const [viewport, setViewport] = useState<HTMLElement | null>(null);
-	const timelineRef = timelineProps.timelineRef ?? sessionTimeline.timelineRef;
-	const attachViewport = useCallback(
-		(node: HTMLElement | null) => {
-			timelineRef.current = node;
-			setViewport(node);
-		},
-		[timelineRef],
-	);
-	const outlineViewport = useMemo(() => ({ current: viewport }), [viewport]);
+	const flat = sessionTimeline.flatTimelineRef;
+	const [flatViewport, attachFlatViewport] = useState<HTMLDivElement | null>(null);
+	const outlineViewport = useMemo(() => ({ current: flatViewport }), [flatViewport]);
 	// Assistant streaming rebuilds the derived array; equal user checkpoints should not rerender the rail.
 	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
 	const outlineItems = useAtomValue(outlineItemsAtom);
@@ -67,27 +60,28 @@ export function SessionSurfaceStage(props: {
 	// 时间与已加载项同一格式化口（此前误塞原始 ISO）。
 	// 标题兜底走 t()，而 t() 读模块级 locale 且不订阅变化：locale 必须进依赖，
 	// 否则切语言后未加载项的标题会停在旧语言（依赖里那次调用就是判据本身）。
-	const directoryRailItems = useMemo(
-		() =>
-			directory.map((entry) => ({
-				entryId: entry.entryId,
-				persistedTimestamp: entry.persistedTimestamp,
-				title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
-				time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
-			})),
-		[directory, getI18nLocale()],
-	);
+	const directoryRailItems = useMemo(() => outlineDirectoryForRail(directory), [directory, getI18nLocale()]);
 	const railItems = useMemo(() => mergeOutlineRailItems(outlineItems, directoryRailItems), [outlineItems, directoryRailItems]);
+	const [outlineActive, setOutlineActive] = useState<{ sessionId: string; id: string | undefined }>();
+	const reportOutlineActive = useCallback(
+		(id: string | undefined) => {
+			setOutlineActive((prior) => (prior?.sessionId === sessionId && prior.id === id ? prior : { sessionId, id }));
+		},
+		[sessionId],
+	);
 	// 由同一控制器处理双向精确条目读取，导轨仅解析目标身份。
 	const pendingRailJump = useCallback(
 		(id: string) => {
 			const target = isPendingRailItemId(id) ? pendingEntryIdOf(id) : id;
-			if (target) sessionTimeline.jumpToMessage(target);
+			if (!target) return;
+			const entryId = railItems.find((item) => item.id === id)?.entryId ?? (isPendingRailItemId(id) ? target : undefined);
+			const detail = entryId ? { sessionId, entryId } : { sessionId, messageId: target };
+			window.dispatchEvent(new CustomEvent(REVEAL_TIMELINE_ENTRY_EVENT, { detail }));
 		},
-		[sessionTimeline],
+		[railItems, sessionId],
 	);
 	const mutationKind = useAtomValue(sessionHistoryMutationOverlayBySessionIdAtomFamily(sessionId));
-	const showScrollToBottom = sessionTimeline.showScrollToBottom;
+	const showScrollToBottom = flatViewport !== null && sessionTimeline.showScrollToBottom;
 	// 热重载（扩展/技能）不重启进程、也不改会话文件，但它会重建扩展运行时；
 	// 只转小按钮时用户看不出会话侧有任何变化，所以同样落一层「正在重载」遮罩。
 	const liveOverlayVisible = isRestarting || isReloading || Boolean(mutationKind);
@@ -126,19 +120,20 @@ export function SessionSurfaceStage(props: {
 			<ConversationOutline
 				older={sessionTimeline.hasMoreMessages}
 				newer={sessionTimeline.hasNewerMessages}
-				isReadingRowFrozen={sessionTimeline.isReadingRowFrozen}
+				activeOutlineId={outlineActive?.sessionId === sessionId ? outlineActive.id : undefined}
+				onActiveOutlineId={reportOutlineActive}
 				directoryKey={directory.length ? sessionId : undefined}
 				className="session-outline-pane"
 				timelineRef={outlineViewport}
-				onTimelineWheel={sessionTimeline.scrollTimelineBy}
+				onTimelineWheel={(delta) => flat.current?.wheelBy(delta)}
 				items={railItems}
 				onJump={pendingRailJump}
 			/>
 			<ReadingSession value={sessionId}>
-				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} viewportRef={attachViewport} />
+				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} readingViewport={outlineViewport} flatRef={flat} onFlatViewport={attachFlatViewport} onFlatFollowing={sessionTimeline.onViewportFollowChange} outlineItems={railItems} onOutlineActiveId={reportOutlineActive} />
 			</ReadingSession>
 
-			{sessionTimeline.showScrollToBottom && (
+			{showScrollToBottom && (
 				// 右下角小圆形按钮，跟随消息列/输入框列宽（chatContentWidthStyle 同一基准），
 				// 不贴面板最右：输入框宽度可设比例，按钮右缘必须与内容列右缘对齐。
 				// 外层 pointer-events-none 不影响时间线交互；按钮自身恢复接收点击。
@@ -153,7 +148,7 @@ export function SessionSurfaceStage(props: {
 							// 浮动提问卡压住列底中线时由 FloatingAskLayer 下发抬高量，按钮停在卡片上方而不是被盖住。
 							style={{ bottom: "calc(0.375rem + var(--ask-float-scroll-lift, 0px))" }}
 							className="pointer-events-auto absolute left-1/2 size-8 -translate-x-1/2 border border-border-strong bg-bg-panel text-text-secondary shadow-md backdrop-blur-sm animate-in fade-in-0 zoom-in-90 slide-in-from-bottom-2 transition-[background-color,color,border-color,box-shadow,transform] duration-fast ease-out-quint hover:-translate-y-0.5 hover:border-accent hover:bg-bg-hover hover:text-foreground active:translate-y-0 active:scale-95"
-							onClick={sessionTimeline.scrollToBottom}
+							onClick={() => flat.current?.followLatest()}
 							title={t("app.scrollToBottom")}
 							aria-label={t("app.scrollToBottom")}
 						>
@@ -171,4 +166,14 @@ export function SessionSurfaceStage(props: {
 			</div>
 		</div>
 	);
+}
+
+export function outlineDirectoryForRail(directory: SessionOutlineEntry[]) {
+	return directory.map((entry) => ({
+		entryId: entry.entryId,
+		persistedTimestamp: entry.persistedTimestamp,
+		liveMessageId: entry.liveMessageId,
+		title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
+		time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
+	}));
 }

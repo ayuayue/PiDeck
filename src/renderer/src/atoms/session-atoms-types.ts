@@ -64,8 +64,10 @@ export type SessionLoadState = {
 export type SessionMessageCacheEntry = {
 	messages: ChatMessage[];
 	revision: number;
+	/** A rejected disk observation fences subsequent growth until a fresh window replaces it. */
+	rejectedPageVersion?: string;
 	/** 当前历史接缝从哪个消息版本起有效。仅末尾实时更新可以沿用它。 */
-	historyBoundary?: { since: number; generation: number; agentId: string; fileVersion?: string };
+	historyBoundary?: { since: number; generation: number; agentId: string; fileVersion?: string; runtimeVersion?: string; displacedVersion?: string; snapshotSequence?: number };
 	// "remote" = 这条历史来自远端会话文件（ssh locator）经主进程有界窗口读回：
 	// 游标语义与本地**不同**（远端是字节偏移，本地是活动分支消息下标），因此不能走本地那套数值算术。
 	source: "disk" | "runtime" | "remote";
@@ -100,6 +102,14 @@ export type SessionMessageCacheEntry = {
 	 */
 	history?: {
 		messages: ChatMessage[];
+		/** Count of disk rows following the live tail, included in the history budget. */
+		trailingCount?: number;
+		/** Interior disk rows keyed to their next resident entry. */
+		before?: ReadonlyMap<string, string>;
+		/** Independent active-branch window while the runtime still serves an obsolete branch. */
+		isolated?: boolean;
+		/** An unverified runtime tail offers a latest read, never a synthetic forward cursor. */
+		latestPending?: boolean;
 		nextBefore: number | null;
 		/** 下一页续页锚点（页最旧条目的 entryId，2026-11 缓存优先路径用） */
 		nextBeforeEntryId?: string | null;

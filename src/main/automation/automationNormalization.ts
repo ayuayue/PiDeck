@@ -45,6 +45,15 @@ export function normalizePersistedState(value: unknown): { state: PersistedAutom
 		settings: normalizeSettings(value.settings),
 		tasks,
 		runs,
+		...(Array.isArray(value.retiredTurns)
+			? {
+					retiredTurns: value.retiredTurns.flatMap((item) => {
+						if (!isRecord(item)) return [];
+						const { id, sessionId, taskId, projectId, queuedAt } = item;
+						return typeof id === "string" && typeof sessionId === "string" && typeof taskId === "string" && typeof projectId === "string" && typeof queuedAt === "number" && Number.isSafeInteger(queuedAt) ? [{ id, sessionId, taskId, projectId, queuedAt }] : [];
+					}),
+				}
+			: {}),
 	};
 	const changed = value.version !== SCHEMA_VERSION || legacyBudgetMigrated || tasks.length !== (Array.isArray(value.tasks) ? value.tasks.length : 0) || runs.length !== (Array.isArray(value.runs) ? value.runs.length : 0);
 	return { state, changed };

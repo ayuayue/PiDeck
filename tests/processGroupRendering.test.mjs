@@ -1,23 +1,19 @@
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { processDisclosureSample } from "./helpers/processDisclosureSample.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
-// 过程组渲染的**结构性契约**（源码级断言）。
-//
-// 为什么这些必须由测试钉住而不是靠注释：
-// 1. 「组头全宽」是用户反复强调的硬要求（悬停框必须与流式输出同宽），
-//    退回 inline-flex / self-start 就是返工——靠人眼 review 会漏。
-// 2. 两级挂载预算只有在前置不变量「组体关闭时不挂载成员」成立时才是真预算。
-//    若有人为了动画把组体改成常驻挂载（forceMount），预算就形同虚设——必须由测试守住。
-// 3. 特性开关关闭时必须**完整保留**原有扁平渲染路径（行为与改动前一致），
-//    两个分支都要在，不能因为加了新路径就把旧路径删掉。
-//
-// 正则一律空白容忍（AGENTS.md：源码扫面型测试不得写死缩进/字面空格）。
+// Guard UI roles and the shared viewport wiring. Projection and mounted-window budgets
+// are exercised in processFoldScroll.test.mjs and process-layout.spec.ts.
 
-const foldSource = readFileSync("src/renderer/src/components/session/turn/ProcessFold.tsx", "utf8");
-const groupSource = readFileSync("src/renderer/src/components/session/turn/ProcessGroupStep.tsx", "utf8");
+const groupSource = readFileSync("src/renderer/src/components/session/turn/ProcessGroupHead.tsx", "utf8");
+const storedToolSource = readFileSync("src/renderer/src/components/session/timeline/StoredToolTimeline.tsx", "utf8");
+const legacyContext = readFileSync("src/renderer/src/components/session/turn/processGroupScrollContext.ts", "utf8");
+const disclosureSource = readFileSync("src/renderer/src/components/session/timeline/useTimelineDisclosure.ts", "utf8");
+const foldSource = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+const collapseSource = readFileSync("src/renderer/src/components/session/turn/ProcessCollapseButton.tsx", "utf8");
 
 /** WCAG 相对亮度 → 该色对白底的对比度。把「组头静止色必须过 AA」写成可执行断言，而不是注释里的口头承诺。 */
 function contrastOnWhite(hex) {
@@ -29,7 +25,7 @@ function contrastOnWhite(hex) {
 	return 1.05 / (luminance + 0.05);
 }
 const turnRowSource = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
-const budgetSource = readFileSync("src/renderer/src/components/session/timeline/turnMountBudget.ts", "utf8");
+const projectionSource = readFileSync("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts", "utf8");
 
 test("过程组组头必须全宽：占满内容列，不许按文字宽度收缩", () => {
 	// 取组头 <button> 的开标签（到 aria-expanded 为止），只看它的 class
@@ -42,72 +38,51 @@ test("过程组组头必须全宽：占满内容列，不许按文字宽度收�
 	assert.doesNotMatch(header, /w-fit/);
 });
 
-test("组体默认不挂载——这是两级挂载预算成立的前提", () => {
-	// 组体容器必须由 CollapseMotion(open={props.open}) 门控渲染（默认折叠零 DOM，收起播完卸载）
-	const bodyIndex = groupSource.indexOf('className="relative ml-5 mt-1 border-l-2');
-	assert.ok(bodyIndex > 0, "组体容器必须存在");
-	const guardIndex = groupSource.lastIndexOf("<CollapseMotion open={props.open} presence={bodyPresence}", bodyIndex);
-	assert.ok(guardIndex > 0, "组体必须在 `<CollapseMotion open={props.open} presence={bodyPresence}` 内渲染；改成常驻挂载会让预算失效");
-	// 反向守卫：不允许出现「常驻挂载 + forceMount」这类写法
-	assert.doesNotMatch(groupSource, /forceMount/);
+test("process group heads delegate disclosure to the shared viewport", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const { projectTimelineRows } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+	const opened = projectTimelineRows(model.tree, new Set([executionRow, groupRow]));
+	assert.equal(opened.find((r) => r.id === toolRow).depth, 2);
+	assert.match(foldSource, /<StoredToolTimeline\b/);
+	assert.match(storedToolSource, /<FlatTimelineTree\b/);
+	assert.doesNotMatch(groupSource, /CollapseMotion|forceMount/);
 });
 
-test("两级挂载预算各自落在真正会一次性挂载的那一层", () => {
-	// 组内成员：每组一份预算（原 OOM 事故的入口）
-	assert.match(groupSource, /boundMountedSteps\(\s*props\.group\.members\s*,\s*PROCESS_GROUP_MEMBER_LIMIT/);
-	assert.match(groupSource, /timeline\.showEarlierSteps/);
-	// 大折叠栏一级节点：每轮一份预算（中间回复是重量级节点）
-	assert.match(foldSource, /boundMountedSteps\(\s*props\.nodes\s*,\s*PROCESS_FOLD_NODE_LIMIT/);
-	assert.match(foldSource, /timeline\.showEarlierSteps/);
-	// 两个预算是两种风险面，不是同一个数字的两份拷贝（2026-10 审查后定死）：
-	// - 组体成员：组体默认不挂载（`{props.open && (`），点开才付，风险面 = 一个被展开的组；
-	//   实测常见组只有个位数成员，32 足够覆盖，超出走「显示更早」。
-	// - 大折叠栏一级节点：随时间线自然滚动，默认挂最近 16 个重量级节点。
-	assert.match(budgetSource, /export const PROCESS_GROUP_MEMBER_LIMIT = 32;/);
-	assert.match(budgetSource, /export const PROCESS_FOLD_NODE_LIMIT = 16;/);
-	// 反向守卫一：两者不得再并成同一个常量——那等于把「一个组」与「一轮」的风险面混为一谈。
-	assert.doesNotMatch(budgetSource, /PROCESS_GROUP_MEMBER_LIMIT = TIMELINE_MOUNTED_STEP_LIMIT/);
-	// 反向守卫二：组体预算必须真小于单轮档；相等意味着又回到「一轮全挂」口径，这层预算白设。
-	// 用运行时导入取两个常量，不从源码正则抠数字：后者在常量改成表达式（= BASE * 2）时得到 NaN，
-	// 报出来是「组体预算 32 必须小于单轮档 NaN」这种真红假因。
-	const budget = loadTsCommonJs("src/renderer/src/components/session/timeline/turnMountBudget.ts");
-	assert.ok(budget.PROCESS_GROUP_MEMBER_LIMIT > 0 && budget.PROCESS_GROUP_MEMBER_LIMIT < budget.TIMELINE_MOUNTED_STEP_LIMIT, "组体预算 " + budget.PROCESS_GROUP_MEMBER_LIMIT + " 必须小于单轮档 " + budget.TIMELINE_MOUNTED_STEP_LIMIT);
-});
-
-test("过程组是唯一展示路径：TurnRow 不再有二选一分支", () => {
-	// 2027-02 用户决策：过程组转正为唯一展示方式，平铺渲染与设置开关一并下线。
-	assert.doesNotMatch(turnRowSource, /processGroupDisplay/);
-	assert.match(turnRowSource, /<ProcessFold/);
-	assert.doesNotMatch(turnRowSource, /boundMountedSteps\(foldableItems/);
-	assert.doesNotMatch(turnRowSource, /mountedSteps/);
-	// 一级节点挂载预算与「显示更早」入口改在 ProcessFold（过程区唯一的渲染层）
-	assert.match(foldSource, /boundMountedSteps\(\s*props\.nodes\s*,\s*PROCESS_FOLD_NODE_LIMIT/);
-	assert.match(foldSource, /timeline\.showEarlierSteps/);
-	// 折叠区内的中间段仍用 process 样式
-	assert.match(foldSource, /variant="process"/);
+test("the unified row tree owns execution disclosure and preserves final-answer placement", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const answer = model.byMessage.get("answer");
+	assert.equal(model.tree.parentOf(answer), null);
+	assert.equal(model.material.get(answer).outcome.execution, executionRow);
+	assert.match(projectionSource, /groupTurnProcess\(display\)/);
+	assert.match(foldSource, /<ProcessGroupHead/);
+	assert.match(foldSource, /<StoredToolTimeline/);
+	assert.match(foldSource, /<ProcessCollapseButton/);
+	assert.match(collapseSource, /execution-summary-collapse/);
 	assert.match(turnRowSource, /<FinalAnswer/);
-	assert.match(turnRowSource, /<Collapsible/);
-	assert.match(turnRowSource, /<CollapsibleContent/);
+	assert.doesNotMatch(turnRowSource, /<ProcessFold|<CollapsibleContent/);
 });
 
-test("过程组模式复用既有行组件，不新造行样", () => {
-	assert.match(groupSource, /<ThinkingStep/);
-	assert.match(groupSource, /<ToolStep/);
-	assert.match(foldSource, /<InterimAnswer/);
-	assert.match(foldSource, /<RetryStep/);
-	assert.match(foldSource, /<ErrorStep/);
-	// live 中间回复仍由 TurnRow 挂在大折叠栏外，折叠内必须跳过以免双份
-	assert.match(foldSource, /node\.id === props\.liveInterimId/);
-	assert.match(turnRowSource, /liveInterimId/);
+test("shared viewport reuses the reasoning, tool and diagnostic cards", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const tool = model.material.get(toolRow);
+	assert.equal(tool.message.meta.toolName, "read");
+	assert.equal(tool.message.text, "result");
+	for (const card of ["ThinkingStep", "ThinkingBlock", "ToolCard", "RetryStep", "ErrorStep"]) {
+		assert.match(foldSource, new RegExp("<" + card + "\\b"));
+	}
+	assert.match(foldSource, /<InterimAnswer\s+mode="live"/);
 });
 
-test("组开合走手风琴 hook，且大折叠栏关闭时清空两个通道", () => {
-	assert.match(turnRowSource, /useProcessGroupOpenState\(/);
-	assert.match(turnRowSource, /syncLatestProcessGroup\(latestProcessGroupId\)/);
-	assert.match(turnRowSource, /resetProcessGroups\(pending\?\.latestGroupId \?\? latestProcessGroupId\)/);
-	assert.match(turnRowSource, /resetNestedReading\(\)/);
-	// 最新组必须按 id 判定（按下标会在尾部切片后错位）
-	assert.match(foldSource, /node\.id === runningGroupId/);
+test("manual run disclosure is owned by the shared history viewport", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const { projectTimelineRows } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+	const visible = (expanded) => projectTimelineRows(model.tree, new Set(expanded)).map((r) => r.id);
+	assert.ok(!visible([]).includes(groupRow));
+	assert.ok(visible([executionRow]).includes(groupRow));
+	assert.ok(!visible([executionRow]).includes(toolRow));
+	assert.match(disclosureSource, /const \[manual, setManual\] = useAtom\(readScope\(branchKey\)\)/);
+	assert.match(disclosureSource, /setManual\(\(previous\) => \(previous\.size \? new Set<RowId>\(\) : previous\)\)/);
+	assert.match(foldSource, /setOpen\(\(before\) =>/);
 });
 
 test("组头不得小于组体里的行（用户反馈：容器比内容小 = 层级倒置）", () => {
@@ -171,8 +146,8 @@ test("过程层组件不得回退到界面字号轨道", () => {
 		"ToolCallComponents.tsx": "src/renderer/src/components/session/ToolCallComponents.tsx",
 		"RetryStep.tsx": "src/renderer/src/components/session/turn/RetryStep.tsx",
 		"ErrorStep.tsx": "src/renderer/src/components/session/turn/ErrorStep.tsx",
-		"ProcessGroupStep.tsx": "src/renderer/src/components/session/turn/ProcessGroupStep.tsx",
-		"ProcessFold.tsx": "src/renderer/src/components/session/turn/ProcessFold.tsx",
+		"ProcessGroupHead.tsx": "src/renderer/src/components/session/turn/ProcessGroupHead.tsx",
+		"SessionTimelineViewport.tsx": "src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx",
 		"TurnRow.tsx": "src/renderer/src/components/session/turn/TurnRow.tsx",
 	};
 	for (const [name, path] of Object.entries(wholeFiles)) {
@@ -234,20 +209,14 @@ test("运行中组头报「正在」必须用当前工具类别，不能用整�
 	assert.match(groupSource, /lastToolDetail\(runningTool\)/);
 });
 
-test("running 只看尾部节点是不是该组：尾部追加中间回复 / 重试后旧组不得再 shimmer", () => {
-	// 2026-08 审计：旧实现用 lastProcessGroup(props.nodes)（= 最后一个**组**）判定 running。
-	// 组后面再追加中间回复 / 重试 / 错误行时，那个组已经跑完，继续报「正在…」是在撒谎。
-	assert.match(foldSource, /const lastNode = props\.nodes\[props\.nodes\.length - 1\];/);
-	assert.match(foldSource, /const runningGroupId = props\.agentRunning && lastNode\?\.kind === "group" \? lastNode\.id : undefined;/);
-	// 旧的「最后一个组」判定不得回来
-	assert.doesNotMatch(foldSource, /props\.agentRunning \? lastProcessGroup\(props\.nodes\)\?\.id : undefined/);
-});
-
-test("组头 / 组体有稳定 DOM 锚点（e2e 依赖，不许改名）", () => {
-	assert.match(groupSource, /data-process-group-id=\{props\.group\.id\}/);
+test("both source paths provide a group anchor for the shared viewport", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	assert.equal(model.material.get(groupRow).group.id.length > 0, true);
+	assert.equal(model.tree.parentOf(executionRow), null);
 	assert.match(groupSource, /data-process-group-head=""/);
-	assert.match(groupSource, /data-process-group-body=""/);
-	assert.match(groupSource, /data-process-group-content=""/);
+	assert.match(foldSource, /data-process-group-id=\{row\.group\.id\}/);
+	assert.match(storedToolSource, /data-process-group-id=\{content\.kind === "group" \? content\.group\.groupId/);
+	assert.match(foldSource, /running=\{row\.running\}/);
 });
 
 test("回到底部按钮不能被 aria-hidden 父层从辅助技术中隐藏", () => {

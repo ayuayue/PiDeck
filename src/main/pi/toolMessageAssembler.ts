@@ -74,6 +74,7 @@ export class ToolMessageAssembler {
 		}
 
 		let existingIndex = list.findIndex((message) => message.id === messageId);
+		const activeSlot = existingIndex >= 0;
 		// 重载后事件迟到：activeAssistantMessageIds 指向的运行期 id 在列表里已不存在
 		// （loadMessages 替换为投影身份）。此时不能盲目 append——列表里可能已有同一条
 		// pi 消息的投影版，append 会造出双份（同内容消息被用户消息切分到两个 run）。
@@ -120,6 +121,13 @@ export class ToolMessageAssembler {
 		};
 
 		if (existing) {
+			// A stream can reserve its answer before emitting tools. Commit that live
+			// slot after its contiguous tool suffix, retaining its ID and dirty start.
+			// Never move a rebound disk record or cross another message boundary.
+			if (extractedStopReason === "stop" && activeSlot && !existing.stopReason && !existing.meta?.entryId && existingIndex < list.length - 1 && list.slice(existingIndex + 1).every((item) => item.role === "tool")) {
+				list.splice(existingIndex, 1);
+				list.push(existing);
+			}
 			// 已有骨架：有抽出文本才覆盖；fallbackDelta 仅作追加兜底（终态路径）。
 			// thinking 不在此写入——仅 finalizeThinkingIntoMessage 在终态写一次。
 			if (extractedText || fallbackDelta) {

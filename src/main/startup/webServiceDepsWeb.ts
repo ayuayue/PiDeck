@@ -1,10 +1,11 @@
+import { automationCursor, automationHistoryPage } from "../sessions/automationHistoryPage";
 import { app } from "electron";
 import { MobileArchives } from "../web/MobileArchives";
 import { isLocalProject } from "../../shared/projectLocation";
 import { agentEventTags } from "../../shared/ipc";
 import type { SessionRecord } from "../../shared/types";
 import { createSessionModelPreference } from "../../shared/modelDisplayName";
-import { acpMessagePage } from "../acp/acpMessagePage";
+import { materializedTimelinePage } from "../sessions/materializedTimelinePage";
 import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
 import { isAcpEntryVisible } from "../../shared/acpSessionVisibility";
 import { runForScatteredSubtreeFiles } from "../sessions/sessionSubtreeFiles";
@@ -297,6 +298,14 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 		readSessionReferenceMessages: (sessionId) => readCatalogSessionReferenceMessages(sessionId),
 		readSessionMessages: async (sessionId) => {
 			const entry = getSessionCatalog().get(sessionId);
+			if (entry?.automationRun) {
+				const rows = await getSessionCatalog().readAutomationTurns(entry.id);
+				if (rows.length) {
+					const start = Math.max(0, rows.length - 256);
+					const nextBefore = automationCursor(entry, start);
+					return { messages: rows.slice(start), total: rows.length, windowStart: start, nextBefore, truncated: nextBefore !== null };
+				}
+			}
 			// DSH 会话没有 pi 会话文件：读 host 历史事件流的一页（有界），
 			// 与分页路径同源；未挂载 DSH 后端时返回空窗口。
 			if (entry?.backend === "dsh" && entry.dshSessionId && dshAgentManager) {
@@ -305,7 +314,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			}
 			// ACP 会话同样没有 pi 会话文件：历史来自运行时投影 / 内存快照 / deck 侧归档
 			// （readMessagesWithArchive 异步读口）。没有 acpSessionId（草稿）或归档为空时
-			// 退化成空窗口，与分页接口同源（acpMessagePage 按轮次切片）。
+			// 退化成空窗口，与分页接口同源（materializedTimelinePage 按轮次切片）。
 			if (entry?.backend === "acp" && entry.acpSessionId) {
 				const messages = await getAcpAgentManager().readMessagesWithArchive(entry.acpSessionId);
 				return { messages, total: messages.length, windowStart: 0, truncated: false };
@@ -316,8 +325,15 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			const window = await agentManager.readSessionLoadWindow(entry.filePath, sessionId, { projectId: entry.projectId });
 			return { ...window, truncated: window.windowStart > 0 };
 		},
-		readSessionMessagePage: async (sessionId, before, pageSize) => {
-			const entry = getSessionCatalog().get(sessionId);
+		readSessionMessagePage: async (sessionId, before, pageSize, automationRunId) => {
+			const catalog = getSessionCatalog();
+			if (automationRunId !== undefined) return catalog.readAutomationRunPage(sessionId, automationRunId, before, pageSize, getSessionRuntimeCoordinator());
+			const entry = catalog.get(sessionId);
+			if (entry?.automationRun) {
+				const result = await automationHistoryPage(catalog, entry, before, pageSize);
+				if ("page" in result) return result.page;
+				before = result.before;
+			}
 			// DSH 会话没有 pi 会话文件：历史浏览走 host 的 session.history 事件流翻页
 			// （游标 = 事件 seq），与 pi 的磁盘分页同形状（messages/total/nextBefore）。
 			if (entry?.backend === "dsh" && entry.dshSessionId && dshAgentManager) {
@@ -325,7 +341,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			}
 			// ACP 分页：归档/投影消息按轮次切片（与桌面 IPC sessions:catalog-read-message-page 同源）。
 			if (entry?.backend === "acp" && entry.acpSessionId) {
-				return acpMessagePage(await getAcpAgentManager().readMessagesWithArchive(entry.acpSessionId), before, pageSize);
+				return materializedTimelinePage(await getAcpAgentManager().readMessagesWithArchive(entry.acpSessionId), before, pageSize);
 			}
 			if (!entry?.filePath) return { messages: [], total: 0, nextBefore: null };
 			return agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, before, pageSize, undefined, { projectId: entry.projectId });

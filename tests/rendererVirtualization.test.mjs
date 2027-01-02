@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Virtualizer } from "@tanstack/virtual-core";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
@@ -29,26 +29,6 @@ import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
  * 项目根相对导入、vm 独立 realm 的 Error 身份、构建期 define 常量），复用它是唯一正解。
  */
 const loadTs = loadTsCommonJs;
-
-/** 抽出某次调用的参数文本（按括号配平）。源码契约断言用它，正则写不死缩进与换行。 */
-function callArguments(source, callee, occurrence = 0) {
-	const needle = callee + "(";
-	let from = -1;
-	for (let seen = 0; seen <= occurrence; seen += 1) {
-		from = source.indexOf(needle, from + 1);
-		if (from < 0) return null;
-	}
-	let depth = 0;
-	for (let index = from + callee.length; index < source.length; index += 1) {
-		const char = source[index];
-		if (char === "(") depth += 1;
-		else if (char === ")") {
-			depth -= 1;
-			if (depth === 0) return source.slice(from + callee.length + 1, index);
-		}
-	}
-	return null;
-}
 
 const STRUCTURE = "src/renderer/src/components/session/timeline/structureReuse.ts";
 const FILE_CHANGES = "src/shared/fileChanges.ts";
@@ -334,57 +314,56 @@ test("VirtualStack 在滚动窗 ref 迟到挂载时必须补一次渲染", () =>
 	assert.match(code, /if \(element === attachedScrollElement\.current\) return;/, "必须比对上次元素，否则每次渲染都多触发一次");
 });
 
-/* ── 结构复用必须真接线（防死代码回归） ── */
-
-test("structureReuse 必须被生产代码引用（不许是死代码）", () => {
-	// 审计抓到过一次：`structureReuse.ts` 写好了、注释写着「缺任何一层，下游 memo 就按新引用
-	// 判为变化」，但 src/ 里 0 引用——那层根本没接线，属于文档与实盘不符。
-	//
-	// 用 fs 递归而不是 `git grep`：新文件在提交前不被 git 跟踪，`grep -l` 会漏掉它自己，
-	// 而 uncommitted 状态正是这条判据最该生效的时候。
-	const hits = [];
-	const walk = (dir) => {
-		for (const entry of readdirSync(dir, { withFileTypes: true })) {
-			const full = `${dir}/${entry.name}`;
-			if (entry.isDirectory()) {
-				walk(full);
-				continue;
-			}
-			if (!/\.(ts|tsx)$/.test(entry.name)) continue;
-			if (full.endsWith("timeline/structureReuse.ts")) continue; // 排除自身
-			if (readFileSync(full, "utf8").includes("structureReuse")) hits.push(full);
-		}
+/* 视口现在直接复用历史前缀和行树，尾部内容必须独立更新。 */
+test("the session viewport keeps one history projector across stream frames", () => {
+	const { createHistoryProjector, projectStoredHistory } = loadTs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts");
+	const { groupToolMessages } = loadTs("src/renderer/src/components/app/appUtils/groupMessages.ts");
+	const view = createHistoryProjector(),
+		other = createHistoryProjector();
+	const user = { kind: "message", message: { id: "q", role: "user", text: "question", timestamp: 1 } };
+	const frame = (project, text) => {
+		const [run] = groupToolMessages([{ id: "a", role: "assistant", text, stopReason: "pending", timestamp: 2 }], { agentBusy: true });
+		const p = project([user, run], true, run.id, false);
+		return { tree: p.tree, head: p.material.get(p.byMessage.get("q")), tail: p.material.get(p.byMessage.get("a")) };
 	};
-	walk("src");
-	assert.ok(hits.length >= 1, "structureReuse 至少要被一个生产文件引用（否则是死代码）");
-	assert.ok(
-		hits.some((file) => file.includes("TurnRow.tsx")),
-		`TurnRow 必须接线结构复用（现有引用：${hits.join(", ") || "无"}）`,
-	);
+	const first = frame(view, "a"),
+		second = frame(view, "ab"),
+		parallel = frame(other, "x");
+	assert.ok(first.head && first.tail);
+	assert.equal(first.head, second.head);
+	assert.notEqual(first.head, parallel.head);
+	assert.equal(first.tail.text, "a");
+	assert.equal(second.tail.text, "ab");
+	assert.equal(second.tail.streaming, true);
+	assert.equal(parallel.tail.text, "x");
+	assert.deepEqual(second.tail, frame(projectStoredHistory, "ab").tail);
+	const source = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+	assert.match(source, /const project = useMemo\(createHistoryProjector, \[\]\)/);
+	assert.match(source, /project\(items, showThinking, liveRunId, liveTextActive\)/);
 });
-
-test("TurnRow 的两层复用都用对了同一性判据", () => {
-	const source = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
-	const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-	// displayItems 层必须用 sameTurnDisplayItem，processNodes 层必须用 sameTurnProcessNode。
-	// 用错判据（例如两层都用 id 比较）不会报错，只会静默地复用内容已变的条目。
-	//
-	// 断言对象从「内联样板」换成「useReusedList 的调用参数」：TurnRow 已把那段样板收进
-	// hook（lib/hooks/use-render-reuse.ts），继续找旧写法等于在测一段不存在的代码。
-	const displayArgs = callArguments(code, "useReusedList", 0);
-	const processArgs = callArguments(code, "useReusedList", 1);
-	assert.ok(displayArgs !== null && processArgs !== null, "两层派生都必须走 useReusedList：写回 useMemo 等于丢掉结构复用");
-	// 变量名也要钉：只钉「参数里出现哪个判据」的话，把 displayItems 与 processNodes 的
-	// 赋值目标互换照样全绿（两处参数文本各自仍然成立）。
-	assert.match(code, /const displayItems = useReusedList\(/);
-	assert.match(code, /const processNodes = useReusedList\(/);
-	assert.match(displayArgs, /buildTurnDisplay\(/, "第一处复用必须是 displayItems 层");
-	assert.match(displayArgs, /sameTurnDisplayItem/, "displayItems 层判据");
-	assert.doesNotMatch(displayArgs, /sameTurnProcessNode/, "两层判据不得互换");
-	assert.match(processArgs, /groupTurnProcess\(displayItems\)/, "第二处复用必须是 processNodes 层");
-	assert.match(processArgs, /sameTurnProcessNode/, "processNodes 层判据");
-	assert.doesNotMatch(processArgs, /sameTurnDisplayItem/, "两层判据不得互换");
-	assert.equal(callArguments(code, "useReusedList", 2), null, "只应有这两处复用点；新增复用点要同时定判据并更新本断言");
+test("stable row topology reuses the prefix without hiding tool updates or reusing a replaced prefix", () => {
+	const { createHistoryProjector } = loadTs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts");
+	const { groupToolMessages } = loadTs("src/renderer/src/components/app/appUtils/groupMessages.ts");
+	const project = createHistoryProjector();
+	const user = { kind: "message", message: { id: "q", role: "user", text: "first", timestamp: 1 } };
+	function frame(prefix, status, id = "call") {
+		const [run] = groupToolMessages([{ role: "tool", id, timestamp: 2, text: "read", meta: { toolName: "read", toolCallId: id, status } }], { agentBusy: true });
+		const p = project([prefix, run], true, run.id);
+		const tool = p.byMessage.get(id);
+		return { tree: p.tree, question: p.material.get(p.byMessage.get("q")), tool: p.material.get(tool), group: p.material.get(p.tree.parentOf(tool)) };
+	}
+	const first = frame(user, "running"),
+		next = frame(user, "error");
+	assert.ok(first.question && first.group.running);
+	assert.equal(next.tree, first.tree);
+	assert.equal(next.question, first.question);
+	assert.equal(next.tool.message.meta.status, "error");
+	assert.equal(next.group.running, false);
+	const moved = frame(user, "running", "new");
+	assert.notEqual(moved.tree, next.tree);
+	const edited = frame({ ...user, message: { ...user.message, text: "second" } }, "running", "new");
+	assert.notEqual(edited.question, moved.question);
+	assert.equal(edited.question.item.message.text, "second");
 });
 /**
  * 两条虚拟列表的「列表语义」契约（2026-10 审查后补）。

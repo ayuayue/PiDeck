@@ -125,7 +125,9 @@ test("dshManualStopped: 停止后时间线给「启动 host」专态，不说成
 		assert.ok(reads > 0, `${name} 没找到读页调用（统计口径要同步更新）`);
 		assert.equal(gates, reads, `${name} 读页点与闸门数量不一致（${gates}/${reads}）`);
 	}
-	assert.match(timelineController, /sessionHistoryUnavailableState\(result\)[^{}]+\{\s*cache\.delete\(nextCursor\);\s*return;/);
+	// 拒绝预取与不可读页共用清理逻辑，迟到失败不能删掉同游标的新请求。
+	assert.match(timelineController, /sessionHistoryUnavailableState\(result\)[^{}]+\{\s*rejectPage\(\);\s*return;/);
+	assert.match(timelineController, /const rejectPage = \(\) => \{\s*if \(cache\.get\(nextCursor\)\?\.page !== page\) return;\s*cache\.delete\(nextCursor\);/);
 	// 早退必须发生在写缓存之前（顺序反了等于没修）
 	assert.match(appShell, /sessionHistoryUnavailableState\(page\)[\s\S]{0,400}?setCacheMessages\(\{/);
 	assert.match(historyMutations, /sessionHistoryUnavailableState\(page\)[\s\S]{0,400}?cacheMessages\(\{/);

@@ -7521,6 +7521,7 @@ export const zhCN = {
 	"tool.diff": "diff",
 	"tool.viewDiff": "查看本次 diff",
 	"editor.unsavedMarker": " · 未保存",
+	"timeline.remoteJumpLimit": "历史记录超出单次定位读取范围。已保留当前页，请逐页查看更早的消息。",
 	"timeline.loadFailed": "会话历史加载失败",
 	"timeline.loadFailedHint": "暂时无法加载会话历史。请根据下方错误详情重试或反馈问题；此提示不代表会话文件已丢失。",
 	// DSH host 被手动停止：不是文件失效（DSH 会话没有 pi 会话文件），而是运行时没在跑，
@@ -7539,6 +7540,7 @@ export const zhCN = {
 	"timeline.showEarlierSteps": "显示更早的 {count} 条步骤",
 	"timeline.loadMoreHistory": "加载更多历史消息 ({count} 条)",
 	"timeline.loadMoreTurns": "加载更多对话",
+	"timeline.toolResultEmpty": "无文本输出",
 	"timeline.loadMoreFailed": "更早的历史加载失败",
 	"timeline.loadMoreFailedHint": "可能是会话文件或 DSH host 暂时不可用；按钮可再点重试。",
 	"timeline.loadMoreRetryable": "会话在翻页期间有新内容，再点一次即可",

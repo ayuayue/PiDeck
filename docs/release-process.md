@@ -121,7 +121,9 @@ npm run e2e -- e2e/release-core.spec.ts e2e/smoke.spec.ts e2e/session-bootstrap-
 
 `npm run pack`（--dir 快速验证）→ `dist:win/mac/linux`；发版前至少跑过一次目标平台完整安装包的人工 smoke，不依赖 CI 构建成功即发布。
 
-候选提交可在未打 tag 时先验证安装与签名。以下工作流只上传 Actions 制品，不创建 Release。用候选完整 SHA 固定打包 checkout：
+候选提交可在未打 tag 时先验证安装与签名。Build Windows、Build Linux、Build macOS 和 Mac Test Build 默认不上传安装包。需要下载时，在手动运行页面勾选上传安装包，或在相应构建命令末尾加 `-f upload_installer=true`。这四个构建流程仅手动触发，提交 PR 不会自动打包。手动构建 Windows x64 时勾选 `smoke` 可执行安装烟测，失败时保留日志。正式发布与 Dev 预发布不受此开关影响。
+
+以下命令用完整 SHA 指定 Windows 和 macOS 的候选代码。
 
 ```bash
 gh workflow run build-windows.yml --ref dev -f ref=<候选SHA> -f arch=x64 -f smoke=true

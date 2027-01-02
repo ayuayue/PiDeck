@@ -21,7 +21,7 @@ function activityLabel(activity: ProcessSummary["activity"]) {
 }
 
 /** 摘要固定从正文左缘开始。窄栏按整项折行，状态和计数不被截断。 */
-export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { summary: ProcessSummary; expanded: boolean; onToggle: () => void }) {
+export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { flat?: boolean; turnId?: string; summary: ProcessSummary; expanded: boolean; onToggle: () => void }) {
 	const { summary } = props;
 	if (isEmptySummary(summary)) return null;
 
@@ -30,6 +30,7 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 	const stats = [
 		activity?.kind === "tool" && activity.count > 1 ? { key: "running", label: t("sessionStatus.subagentsRunning", { count: activity.count }), tone: "" } : null,
 		summary.toolCount > 0 ? { key: "tools", label: t("activity.executionToolCount", { count: summary.toolCount }), tone: "" } : null,
+		summary.abortedToolCount ? { key: "aborted", label: `${t("tool.statusAborted")} × ${summary.abortedToolCount}`, tone: "warning" } : null,
 		summary.failedToolCount > 0 ? { key: "failed", label: `${summary.failedToolCount}${t("tool.failedSuffix")}`, tone: "danger" } : null,
 		summary.thinkingCount > 0 ? { key: "thinking", label: t("activity.executionThinkingCount", { count: summary.thinkingCount }), tone: "" } : null,
 		summary.interimCount > 0 ? { key: "interim", label: t("activity.executionInterimCount", { count: summary.interimCount }), tone: "" } : null,
@@ -44,12 +45,14 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 	return (
 		<button
 			type="button"
+			data-stored-execution={props.flat ? "" : undefined}
 			className="execution-summary-toggle group flex min-h-7 w-full cursor-pointer items-start gap-1.5 border-0 bg-transparent px-0 py-1 text-left text-chat-detail leading-5 text-text-secondary transition-colors focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-[var(--focus-ring)]"
 			onClick={() => {
-				// 展开/收起的跟底暂停与落点动画统一由 TurnRow.setExecutionOpen 处理（避免先解锁导致读不到点开前是否跟底）。
+				// TurnRow owns follow and reveal for the legacy presentation.
 				props.onToggle();
 			}}
 			aria-expanded={props.expanded}
+			data-timeline-turn-id={props.turnId}
 			aria-label={label}
 			title={label}
 		>

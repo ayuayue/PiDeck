@@ -179,6 +179,9 @@ test("copy-as-image paths use writeClipboardImage instead of ClipboardItem", () 
 
 	// 多选分享同样走共用实现（不得再自带 toBlob / ClipboardItem）
 	assert.match(timeline, /copySelectedMessagesAsPng/);
+	assert.match(timeline, /data-export-item-id=\{id\}/);
+	assert.match(exportCopy, /const id = item\.dataset\.exportItemId;/);
+	assert.doesNotMatch(exportCopy, /dataset\.(?:solidRunId|virtualRunId)\b/);
 	assert.doesNotMatch(timeline, /toBlob\(/);
 	assert.doesNotMatch(timeline, /navigator\.clipboard\.write\(\[\s*new ClipboardItem/);
 

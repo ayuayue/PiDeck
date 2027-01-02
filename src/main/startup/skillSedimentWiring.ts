@@ -51,7 +51,7 @@ export type SkillSedimentWiringDeps = {
 	remoteFeatureEnabled?: boolean;
 	remoteHostServiceIfEnabled?: () => Promise<RemoteHostConnectionService> | undefined;
 	runPinnedRemoteCommand?: (input: { hostId: string; remoteCommand: string; timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr?: string }>;
-	getReadRemoteSessionHistoryPage?: () => ((input: { hostId: string; locator: SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<SessionMessagePage>) | undefined;
+	getReadRemoteSessionHistoryPage?: () => ((input: import("../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<SessionMessagePage>) | undefined;
 };
 
 export type SkillSedimentWiringHandle = {

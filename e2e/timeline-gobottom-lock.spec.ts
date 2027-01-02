@@ -159,7 +159,7 @@ async function resizeComposerSibling(window: Page, growBy: number) {
 async function dispatchCollapsedSelectionScroll(window: Page) {
 	await window.locator(".message-timeline").evaluate(async (timeline) => {
 		const target = timeline.querySelector<HTMLElement>(".turn-row") ?? timeline;
-		const selection = window.getSelection();
+		const selection = globalThis.getSelection();
 		if (!selection) throw new Error("selection unavailable");
 		const range = document.createRange();
 		range.selectNodeContents(target);
@@ -211,8 +211,15 @@ async function wheel(window: Page, deltaY: number, steps = 24) {
 		await window.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 	}
 }
-async function expectTail(window: Page) {
-	await expect(window.locator("[data-solid-run-id] .turn-row")).toHaveCount(3);
+async function expectTail(window: Page, fixture: "short" | "long") {
+	const turns = window.locator("[data-flat-timeline-rows] [data-timeline-row-id] article.user-turn");
+	// A short session fits all three user turns. A long session only needs to
+	// paint its latest turn at the tail; assistant fragments do not count as turns.
+	if (fixture === "short") {
+		await expect(turns).toHaveText([/滚动回归前置第 1 轮/, /滚动回归前置第 2 轮/, /活动运行中的收缩回归/]);
+	} else {
+		await expect(turns.last()).toHaveText(/滚动回归前置第 10 轮：构造长历史。/);
+	}
 	await expect.poll(async () => Math.abs((await geometry(window)).dist)).toBeLessThanOrEqual(2);
 }
 
@@ -267,7 +274,7 @@ test("go-bottom survives shrink clamp; real browsing still expands and relocks",
 	expect(activeFitted.maxTop).toBeLessThan(activeFitted.expandThreshold);
 	await pulseShrink(window, 180);
 	await expect(window.getByRole("button", { name: "停止", exact: true })).toBeVisible();
-	await expectTail(window);
+	await expectTail(window, "short");
 	await expect(bottomButton(window), "active shrink clamp must not re-show the go-bottom button").toHaveCount(0);
 	const afterShrink = await geometry(window);
 	expect(afterShrink.dist, "viewport stays at the bottom after active shrink").toBeLessThanOrEqual(2);
@@ -282,7 +289,7 @@ test("go-bottom survives shrink clamp; real browsing still expands and relocks",
 	});
 	// 等 live→settled 交接收束，再验证明确的历史浏览手势。
 	await window.waitForTimeout(400);
-	await expectTail(window);
+	await expectTail(window, "short");
 	await expect(bottomButton(window), "live-to-settled handoff must keep following").toHaveCount(0);
 
 	await app.evaluate(({ BrowserWindow }) => {
@@ -291,7 +298,7 @@ test("go-bottom survives shrink clamp; real browsing still expands and relocks",
 		w.setBounds({ width: 1280, height: 800 });
 	});
 	for (let i = 4; i <= 10; i++) await sendPrompt(window, `滚动回归前置第 ${i} 轮：构造长历史。`);
-	await expectTail(window);
+	await expectTail(window, "long");
 	await wheel(window, -240);
 	await expect(window.locator(".turn-row").filter({ hasText: "滚动回归前置第 1 轮" }).first()).toBeInViewport();
 	await expect(bottomButton(window)).toHaveCount(1);
@@ -300,7 +307,7 @@ test("go-bottom survives shrink clamp; real browsing still expands and relocks",
 	await bottomButton(window).click();
 	await expect(bottomButton(window)).toHaveCount(0);
 	await window.waitForTimeout(400);
-	await expectTail(window);
+	await expectTail(window, "long");
 	await expect.poll(async () => Math.abs((await geometry(window)).dist), { timeout: 1_200 }).toBeLessThanOrEqual(2);
 
 	// ── 回底后再次上滚仍须上报新的 up 意图；方向去重不能吞掉新浏览周期 ──
@@ -314,11 +321,11 @@ test("go-bottom survives shrink clamp; real browsing still expands and relocks",
 	await expect(bottomButton(window)).toHaveCount(0);
 	const back = await geometry(window);
 	expect(back.dist, "after scrolling down to the bottom viewport must be at the physical bottom").toBeLessThanOrEqual(2);
-	await expectTail(window);
+	await expectTail(window, "long");
 
 	// ── 已到底后继续下滑（无位移）：不得掉开 / 弹出按钮 ──
 	await wheel(window, 160, 6);
 	await window.waitForTimeout(150);
 	await expect(bottomButton(window)).toHaveCount(0);
-	await expectTail(window);
+	await expectTail(window, "long");
 });

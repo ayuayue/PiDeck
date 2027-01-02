@@ -24,7 +24,8 @@
  * 不挂 80ms 流式 flush——那里每次都写会持续吃 IO，且中间态没有任何读者。
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { sealArchiveSnapshot } from "../sessions/archiveSnapshot";
 import { join, resolve, sep } from "node:path";
 import type { ChatMessage, ImageContent } from "../../shared/types/session";
 
@@ -121,6 +122,7 @@ export class AcpSessionArchive {
 			await writeFile(tmpPath, JSON.stringify(buildPayload(acpSessionId, messages)), "utf8");
 			// rename 在同一卷上是原子的：读者要么看到旧快照，要么看到新快照，不会看到半截。
 			await rename(tmpPath, file);
+			this.cached = undefined;
 			tmpPath = undefined;
 		} catch (error) {
 			this.deps.logger?.warn("acp", "ACP session archive write failed", { acpSessionId, error: describeError(error) });
@@ -136,10 +138,40 @@ export class AcpSessionArchive {
 	 * 而不是让一次 IPC 失败或把异常透给渲染层。
 	 */
 	async read(acpSessionId: string): Promise<ChatMessage[]> {
+		return structuredClone(await this.readSnapshot(acpSessionId));
+	}
+
+	// Keep at most one decoded archive. Revalidate on every lookup, including
+	// same-size replacements. Missing/corrupt reads never poison the next retry.
+	private cached?: { key: string; messages: ChatMessage[] };
+	private readonly decoding = new Map<string, Promise<ChatMessage[]>>();
+	async readSnapshot(acpSessionId: string): Promise<ChatMessage[]> {
 		if (!acpSessionId) return [];
+		const file = this.filePathFor(acpSessionId);
+		try {
+			const info = await stat(file, { bigint: true });
+			const key = JSON.stringify([acpSessionId, ...[info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].map(String)]);
+			if (this.cached?.key === key) return this.cached.messages;
+			const pending = this.decoding.get(key);
+			if (pending) return pending;
+			const work = this.decode(acpSessionId, file)
+				.then((messages) => {
+					if (messages.length) this.cached = { key, messages };
+					return messages;
+				})
+				.finally(() => this.decoding.delete(key));
+			this.decoding.set(key, work);
+			return await work;
+		} catch (error) {
+			if (!isMissingFileError(error)) this.deps.logger?.warn("acp", "ACP session archive read failed", { acpSessionId, error: describeError(error) });
+			return [];
+		}
+	}
+
+	private async decode(acpSessionId: string, file: string): Promise<ChatMessage[]> {
 		let raw: string;
 		try {
-			raw = await readFile(this.filePathFor(acpSessionId), "utf8");
+			raw = await readFile(file, "utf8");
 		} catch (error) {
 			// ENOENT = 还没归档过（正常路径，不必刷警告）；其余读失败记一次日志留证据。
 			if (!isMissingFileError(error)) {
@@ -153,7 +185,7 @@ export class AcpSessionArchive {
 			this.deps.logger?.warn("acp", "ACP session archive ignored corrupt payload", { acpSessionId, bytes: raw.length });
 			return [];
 		}
-		return messages;
+		return sealArchiveSnapshot(messages);
 	}
 
 	/**

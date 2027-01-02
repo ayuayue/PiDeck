@@ -65,7 +65,7 @@ test("ErrorStep / RetryStep 保留行语言契约（tool-card 与 aria-expanded�
  * 折叠原语的高度测量（ResizeObserver）会被逐帧触发，抖动外层过程面板——
  * 与 config 批次对 ProcessGroupStep 的取舍同源（见 configDisclosureCollapseMotion）。
  */
-const STREAMING = ["components/session/ToolCallComponents.tsx", "components/session/TimelineEventCards.tsx", "components/session/turn/ProcessGroupStep.tsx"];
+const STREAMING = ["components/session/ToolCallComponents.tsx", "components/session/TimelineEventCards.tsx", "components/session/timeline/SessionTimelineViewport.tsx"];
 
 for (const path of STREAMING) {
 	test(`${path} 流式折叠体刻意不迁折叠原语`, () => {

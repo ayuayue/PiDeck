@@ -6,12 +6,13 @@ import type { SessionCatalogEntry } from "../SessionCatalog";
 import { acpDismissalKey } from "./catalogFileStore";
 import { catalogDisplayTitle, isPlaceholderCatalogTitle, resolveTitleOrigin } from "./catalogTitleOwnership";
 
-export function acpAgentCreateFields(entry: SessionCatalogEntry): Partial<CreateAgentInput> {
+export function acpAgentCreateFields(entry: SessionCatalogEntry, isolated = false): Partial<CreateAgentInput> {
 	if (entry.backend !== "acp") return {};
 	return {
-		acpSessionId: entry.acpSessionId,
-		acpResumeRequired: entry.acpOrigin !== undefined,
-		acpResumeCwd: entry.acpOrigin?.cwd,
+		// noSession alone does not prevent ACP from loading a previous conversation.
+		acpSessionId: isolated ? undefined : entry.acpSessionId,
+		acpResumeRequired: !isolated && entry.acpOrigin !== undefined,
+		acpResumeCwd: isolated ? undefined : entry.acpOrigin?.cwd,
 		agentPreset: entry.acpToolId ?? entry.agentPreset,
 		additionalDirectories: entry.additionalDirectories,
 		acpMode: entry.acpMode,

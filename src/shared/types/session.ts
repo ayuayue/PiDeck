@@ -285,6 +285,7 @@ export type RemoteArchivedSessionDeleteAnswerResult =
 export type SessionRecord = AcpSessionMetadata & {
 	id: string;
 	projectId: string;
+	automationRun?: import("../automationSessionEntries").AutomationSessionOwner;
 	title: string;
 	/**
 	 * Runtime-only anonymous conversations are deliberately kept out of the

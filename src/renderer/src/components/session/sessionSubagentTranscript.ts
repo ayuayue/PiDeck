@@ -13,7 +13,7 @@
 import type { ChatMessage, SessionMessagePage } from "../../../../shared/types";
 import { sessionHistoryUnavailableState } from "../../utils/sessionHistoryAvailability";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
-import { countUserTurns } from "./timeline/turnRenderWindow";
+import { countUserTurns } from "./timeline/timelineTurnCount";
 
 /** 历史会话（disk 路径）首开数据页的轮数：与运行时窗口 DISPLAY_WINDOW_TURNS(9) 对齐，
  *  首次上滚 9 轮内零延迟；翻页与 runtime 同用 3 轮 cohort。

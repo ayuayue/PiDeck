@@ -19,7 +19,7 @@ const rowText = readFileSync("src/renderer/src/components/session/RowText.tsx", 
 const ROWS = {
 	toolCall: "src/renderer/src/components/session/ToolCallComponents.tsx",
 	thinking: "src/renderer/src/components/session/TimelineEventCards.tsx",
-	processHead: "src/renderer/src/components/session/turn/ProcessGroupStep.tsx",
+	processHead: "src/renderer/src/components/session/turn/ProcessGroupHead.tsx",
 };
 
 test("RowText 原语：共基线策略单点定义，并带 e2e 稳定锚点", () => {

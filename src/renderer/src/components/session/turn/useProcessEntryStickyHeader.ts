@@ -1,36 +1,20 @@
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
-import { MessageScrollerGeometryContext, usePauseSessionFollow } from "../../agents/message-scroller-context";
-import { useInsideProcessGroupBody, useProcessGroupScrollControls } from "./processGroupScrollContext";
+import { TimelineViewportGeometryContext, usePauseTimelineFollow } from "../../agents/timeline-viewport-geometry";
+import { useInsideProcessGroupBody } from "./processGroupScrollContext";
 import { processEntryStartOffset, resolveProcessEntryStickyState, type ProcessEntryStickyState } from "./processEntryStickyPolicy";
-
 export function usePauseProcessFollow() {
-	const insideProcessGroup = useInsideProcessGroupBody();
-	const groupControls = useProcessGroupScrollControls();
-	/**
-	 * 展开/收起这类「会当场长高」的动作前停跟底：先停组体，再停会话。
-	 *
-	 * 为什么两层都要停：组体还没到限高时，展开一个成员会把**会话**也一起撑高，
-	 * 只停内层盖不住（实测外层的跟底引擎会把刚展开的标题拽出视口）。组外是 no-op
-	 * （扁平路径保持既有行为，不为一次展开改会话滚动）。
-	 */
-	const pauseSessionFollow = usePauseSessionFollow();
-	return useCallback(() => {
-		if (!insideProcessGroup) return;
-		const scroll = groupControls?.scrollRef.current;
-		if (scroll) groupControls?.restoreAt(scroll.scrollTop);
-		pauseSessionFollow();
-	}, [groupControls, insideProcessGroup, pauseSessionFollow]);
+	const pause = usePauseTimelineFollow();
+	return useCallback(() => pause(), [pause]);
 }
 
 /**
  * 思考标题随正文滚动。沿用原有长项几何判据，决定是否在正文末尾提供回到开头入口。
- * 组内以最近的限高滚动窗为准，折叠或卸载时解除几何订阅。
+ * 组内以共享时间线视口为准，折叠或卸载时解除几何订阅。
  */
 export function useProcessEntryStickyHeader(expanded: boolean) {
-	const geometry = useContext(MessageScrollerGeometryContext);
+	const geometry = useContext(TimelineViewportGeometryContext);
 	const insideProcessGroup = useInsideProcessGroupBody();
-	const groupControls = useProcessGroupScrollControls();
-	const controls = groupControls ?? (insideProcessGroup ? geometry : null);
+	const controls = insideProcessGroup ? geometry : null;
 	const entryRef = useRef<HTMLElement | null>(null);
 	const headerRef = useRef<HTMLDivElement | null>(null);
 	const [state, setState] = useState<ProcessEntryStickyState>({ sticky: false, pinned: false });
@@ -74,10 +58,10 @@ export function useProcessEntryStickyHeader(expanded: boolean) {
 	/** 开合成员前的统一入口：变大才停跟底，标题已滚走则先回本项开头。 */
 	const prepareToggle = useCallback(
 		(expanding: boolean) => {
-			if (expanding) pauseFollowForGrowth();
+			if (expanding && insideProcessGroup) pauseFollowForGrowth();
 			prepareCollapse();
 		},
-		[pauseFollowForGrowth, prepareCollapse],
+		[insideProcessGroup, pauseFollowForGrowth, prepareCollapse],
 	);
 
 	return { ...state, entryRef, headerRef, returnToStart, prepareCollapse, prepareToggle, insideProcessGroup };

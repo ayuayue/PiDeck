@@ -20,8 +20,8 @@ test("Web API docs keep ACP configuration fields separate from runtime actions",
 test("moving a field between runtime and ACP docs fails both endpoint checks", (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "pideck-web-api-docs-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
-	cpSync("resources/skills/pideck", dir, { recursive: true });
-	const docs = join(dir, "references", "web-api");
+	cpSync("scripts/skills/pideck/contracts", dir, { recursive: true });
+	const docs = dir;
 	const actions = join(docs, "actions.md");
 	const endpoints = join(docs, "endpoints.md");
 	writeFileSync(actions, readFileSync(actions, "utf8").replace("`prompt?`", "`optionId`"));

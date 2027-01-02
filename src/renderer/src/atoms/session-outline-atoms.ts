@@ -1,3 +1,4 @@
+import { visibleHistory } from "./historySeam";
 /**
  * 会话大纲 / 修改文件清单的派生 atom。
  *
@@ -123,7 +124,7 @@ function createOutlineItemsAtom(readEntry: (get: Getter) => OutlineEntrySource |
 			if (cached) return cached;
 		}
 
-		const messages = entry.history?.nextAfterEntryId ? entry.history.messages : entry.history ? [...entry.history.messages, ...entry.messages] : entry.messages;
+		const messages = visibleHistory(entry.history, entry.messages);
 		const items = buildOutline(messages);
 		if (entry.outlineRevision !== undefined) {
 			setSessionOutlineProjection(sessionId, entry.outlineRevision, items);

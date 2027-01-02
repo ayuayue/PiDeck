@@ -112,6 +112,8 @@ export function reconcileRuns(previous: RenderMessage[] | undefined, next: Rende
 			changed = true;
 			return item;
 		}
+		// 身份匹配只允许复用该行；同长度的重排不能连旧数组顺序一起复用。
+		if (prev !== previous[index]) changed = true;
 		if (sameAgentRunForRender(prev, item)) return prev;
 		changed = true;
 		// 外层字段（endedAt / askWaitMs 等）真的变了，所以 run 必须新建；但 items 一律用复用后的结果：

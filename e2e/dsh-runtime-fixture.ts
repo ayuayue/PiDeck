@@ -63,6 +63,7 @@ export function createIsolatedDshHome(baseUrl: string): string {
 
 /** 仅接受回环连接；提供确定性的模型响应，不依赖真实服务商或 External 网络。 */
 async function startLocalModelServer() {
+	const requestCounts = { streaming: 0, nonStreaming: 0 };
 	const server = createServer((request, response) => {
 		let body = "";
 		request.setEncoding("utf8");
@@ -71,6 +72,7 @@ async function startLocalModelServer() {
 		});
 		request.on("end", () => {
 			const streaming = JSON.parse(body || "{}").stream !== false;
+			requestCounts[streaming ? "streaming" : "nonStreaming"]++;
 			if (!streaming) {
 				response.writeHead(200, { "content-type": "application/json" });
 				response.end(JSON.stringify({ id: "e2e-local", object: "chat.completion", model: "deepseek-v4-flash", choices: [{ index: 0, message: { role: "assistant", content: LOCAL_MODEL_TITLE }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
@@ -90,6 +92,7 @@ async function startLocalModelServer() {
 		close: async () => {
 			server.closeAllConnections();
 			await new Promise<void>((resolve) => server.close(() => resolve()));
+			if (process.env.PIDECK_E2E_DSH_LOG_SUMMARY === "1") console.log("DSH_E2E_LOOPBACK_COUNTS", JSON.stringify(requestCounts));
 		},
 	};
 }

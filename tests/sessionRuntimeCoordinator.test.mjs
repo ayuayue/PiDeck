@@ -3230,3 +3230,318 @@ test("context update cancels an in-flight old handshake before launching the tar
 	assert.equal(harness.calls.stop, 1);
 	assert.equal(harness.calls.createInputs[1].agentPreset, "tool-b");
 });
+
+test("automation activation uses a fresh execution context for an existing session, including after a retry", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	for (const backend of ["pi", "dsh"]) {
+		const harness = createHarness({ entry: { backend, status: "active", automationRun: { id: "request-1", taskId: "task", projectId: "project-1" }, filePath: "old.jsonl", dshSessionId: "host-old" } });
+		const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+		const result = await coordinator.send(prompt());
+		assert.equal(result.accepted, true);
+		assert.equal(harness.calls.createInputs[0].deckSessionId, "session-1");
+		assert.equal(harness.calls.createInputs[0].noSession, true);
+		assert.equal(harness.calls.createInputs[0].sessionPath, undefined);
+		assert.equal(harness.calls.createInputs[0].sessionLocator, undefined);
+		assert.equal(harness.calls.createInputs[0].dshSessionId, undefined);
+		harness.entry.automationRun.id = "request-2";
+		const busy = await coordinator.send(prompt({ requestId: "request-2" }));
+		assert.equal(busy.accepted, false);
+		assert.equal(harness.calls.send, 1);
+		const target = coordinator.getTarget("session-1");
+		assert.equal((await coordinator.stopRuntime(target)).ok, true);
+		harness.entry.automationRun.id = "request-3";
+		assert.equal((await coordinator.send(prompt({ requestId: "request-3" }))).accepted, true);
+		assert.equal(harness.calls.createInputs.length, 2);
+		assert.equal(harness.calls.createInputs[1].sessionPath, undefined);
+		assert.equal(harness.calls.createInputs[1].dshSessionId, undefined);
+	}
+});
+
+for (const mode of ["read", "rebind", "published", "ready", "stopping", "after send", "hot", "snapshot", "swapped", "cancel replacement", "preferences"]) {
+	test("activation ownership: " + mode, async () => {
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		const hold = deferred(),
+			entered = deferred(),
+			release = deferred();
+		const harness = createHarness({ entry: { status: "active", filePath: "C:/sessions/session-1.jsonl" } });
+		const { agents, entry, tabs, calls, catalog } = harness;
+		const block = async () => {
+			entered.resolve();
+			await release.promise;
+		};
+		if (mode === "snapshot") {
+			const instance = {};
+			agents.runtimeIdentity = () => instance;
+			agents.list = () => tabs.map((tab) => ({ ...tab }));
+		}
+		const coordinator = new SessionRuntimeCoordinator(catalog, agents, async (input) => {
+			if (mode === "after send") await block();
+			return harness.sender(input);
+		});
+		const sid = entry.id;
+		const create = agents.create;
+		agents.create = async (input) => {
+			const tab = await create(input);
+			if (!["published", "hot", "preferences", "after send", "stopping"].includes(mode)) await block();
+			return tab;
+		};
+		if (mode === "published") agents.publishRuntimeState = block;
+		if (mode === "hot") {
+			assert.ok((await coordinator.activateRuntime(sid)).ok);
+			entry.thinkingLevel = "high";
+			agents.setThinking = block;
+		}
+		if (mode === "preferences") {
+			entry.model = { provider: "test", modelId: "model" };
+			entry.thinkingLevel = "high";
+			agents.setModel = block;
+		}
+		agents.getRuntimeState = () => hold.promise;
+		let stop;
+		if (mode === "stopping") {
+			agents.stop = block;
+			coordinator.runtimeModelMismatch = async () => {
+				stop = coordinator.stopRuntime(coordinator.getTarget(sid));
+				await entered.promise;
+				return undefined;
+			};
+		}
+		const swap = () => {
+			const old = tabs.pop();
+			assert.equal(coordinator.getAgentId(sid), undefined);
+			tabs.push({ ...old });
+			const [next] = coordinator.attachCatalogRuntimes([entry]);
+			assert.ok(next.runtimeGeneration > 1);
+		};
+		const activation = coordinator.activateRuntime(sid);
+		if (mode === "ready") coordinator.activationBySession.get(sid).then(swap);
+		const input = prompt({ requireAppliedModel: mode === "stopping" });
+		const sending = coordinator.send(input);
+		await entered.promise;
+		const target = coordinator.getTarget(sid) ?? coordinator.attachCatalogRuntimes([entry])[0];
+		assert.ok(target);
+		let query, cancel;
+		if (mode === "read") {
+			query = coordinator.getRuntimeState(target);
+			assert.throws(() => coordinator.bindExistingAgent(sid, target.agentId), /dispatch is in progress/);
+		}
+		if (mode === "cancel replacement") cancel = coordinator.cancelActivation(sid);
+		if (["rebind", "hot", "published", "cancel replacement", "preferences"].includes(mode)) swap();
+		if (mode === "swapped") tabs[0] = { ...tabs[0] };
+		if (mode === "after send") assert.ok((await coordinator.stopRuntime(target)).ok);
+		release.resolve();
+		const result = await sending;
+		hold.resolve({ isStreaming: false });
+		await Promise.all([activation, query, stop, cancel]);
+		assert.deepEqual(await coordinator.send(input), result);
+		const accepted = mode === "read" || mode === "snapshot";
+		assert.equal(result.accepted, accepted);
+		assert.equal(calls.send, Number(accepted || mode === "after send"));
+		if (mode === "after send") assert.equal(result.delivery, "unknown");
+		if (mode === "preferences") assert.equal(calls.setThinking, 0);
+		if (mode === "cancel replacement") {
+			assert.equal(calls.stop, 0);
+			assert.equal(coordinator.getTarget(sid).runtimeGeneration, 2);
+		}
+	});
+}
+
+test("standby claim rejects a replacement after the pool returns and never stops the new owner", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const h = createHarness();
+	const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+	const tab = { id: "pooled", projectId: h.entry.projectId, status: "idle", createdAt: 1 };
+	h.agents.claimStandbyAgent = async () => {
+		h.tabs.push(tab);
+		c.bindExistingAgent(h.entry.id, tab.id);
+		h.tabs.splice(0);
+		assert.equal(c.getAgentId(h.entry.id), undefined);
+		h.tabs.push({ ...tab });
+		c.bindExistingAgent(h.entry.id, tab.id);
+		return tab;
+	};
+	const result = await c.send(prompt());
+	assert.equal(result.accepted, false);
+	assert.equal(h.calls.send, 0);
+	assert.equal(h.calls.create, 0);
+	assert.equal(h.calls.stop, 0);
+	assert.equal(c.getTarget(h.entry.id).runtimeGeneration, 2);
+});
+
+for (const isolated of [true, false]) {
+	test("ACP activation separates isolated executions from ordinary resume: " + isolated, async (t) => {
+		const { harness: acpHarness } = await import("./helpers/acpAgentHarness.mjs");
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		let created = 0;
+		const acp = acpHarness(t, {
+			handler(frame) {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+				if (frame.method === "session/new") return { sessionId: "new-" + ++created };
+				if (frame.method === "session/load") return {};
+			},
+		});
+		const h = createHarness({ entry: { backend: "acp", status: "active", acpToolId: "gemini", acpMode: "accept-edits", additionalDirectories: ["D:/extra"], acpSessionId: "prior", acpOrigin: { cwd: "D:/proj-project-1/imported" } } });
+		const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+		const requests = [];
+		h.agents.create = async (input) => {
+			requests.push(input);
+			const tab = await acp.manager.create(input);
+			h.tabs.push(tab);
+			return tab;
+		};
+		const stop = h.agents.stop;
+		h.agents.stop = async (id) => {
+			await acp.manager.stop(id);
+			await stop(id);
+		};
+		for (const id of ["first", "again", "failure", "retry"]) {
+			if (id === "failure") {
+				const create = h.agents.create;
+				h.agents.create = async (input) => {
+					assert.equal(input.acpSessionId, isolated ? undefined : h.entry.acpSessionId);
+					throw new Error("fixture activation failure");
+				};
+				if (isolated) h.entry.automationRun = { id, taskId: "task", projectId: h.entry.projectId };
+				const failed = await c.send(prompt({ requestId: id }));
+				assert.equal(failed.accepted, false);
+				assert.match(failed.error, /fixture activation failure/);
+				h.agents.create = create;
+				continue;
+			}
+			if (isolated) h.entry.automationRun = { id, taskId: "task", projectId: h.entry.projectId };
+			const result = await c.send(prompt({ requestId: id }));
+			assert.equal(result.accepted, true, result.error);
+			const input = requests.at(-1);
+			const frames = acp.lastProc().frames.filter((f) => ["session/load", "session/new"].includes(f.method));
+			assert.deepEqual(
+				frames.map((f) => f.method),
+				[isolated ? "session/new" : "session/load"],
+			);
+			assert.equal(frames[0].params.sessionId, isolated ? undefined : h.entry.acpSessionId);
+			assert.equal(input.acpSessionId, isolated ? undefined : h.entry.acpSessionId);
+			assert.equal(input.acpResumeCwd, isolated ? undefined : h.entry.acpOrigin.cwd);
+			assert.equal(Boolean(input.acpResumeRequired), !isolated);
+			assert.equal(input.agentPreset, "gemini");
+			assert.equal(input.acpMode, "accept-edits");
+			assert.deepEqual(Array.from(input.additionalDirectories), ["D:/extra"]);
+			assert.equal((await c.stopRuntime(c.getTarget(h.entry.id))).ok, true);
+			h.entry.acpSessionId = "previous-" + id;
+		}
+	});
+}
+
+for (const backend of ["pi", "dsh"]) {
+	for (const outcome of ["rejected", "unknown", "accepted", "replaced"]) {
+		test("automation owns its dispatch and releases only its rejected generation: " + backend + "/" + outcome, async () => {
+			const { SessionRuntimeCoordinator } = loadCoordinator();
+			const started = deferred(),
+				done = deferred();
+			const h = createHarness({
+				entry: { backend, status: "active", filePath: "C:/sessions/session-1.jsonl", automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } },
+				sender: async () => {
+					if (h.calls.send !== 1) return { accepted: true };
+					started.resolve();
+					return done.promise;
+				},
+			});
+			const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+			const sending = c.send(prompt());
+			await started.promise;
+			assert.equal((await c.send(prompt({ requestId: "manual" }))).accepted, false);
+			if (outcome === "replaced") {
+				assert.equal((await c.stopRuntime(c.getTarget("session-1"))).ok, true);
+				h.entry.automationRun.id = "next";
+				// The original dispatch lease still blocks replacement until the late receipt settles.
+				assert.equal((await c.send(prompt({ requestId: "next" }))).accepted, false);
+			}
+			done.resolve(outcome === "accepted" ? { accepted: true } : { accepted: false, delivery: outcome === "unknown" ? "unknown" : "rejected", error: "synthetic" });
+			const result = await sending;
+			assert.equal(result.accepted, outcome === "accepted");
+			if (outcome === "rejected") {
+				assert.equal(c.hasBoundRuntime("session-1"), false);
+				h.entry.automationRun.id = "next";
+				assert.equal((await c.send(prompt({ requestId: "next" }))).accepted, true);
+				assert.equal(h.calls.create, 2);
+			} else {
+				if (outcome === "replaced") {
+					assert.equal(result.delivery, "unknown");
+					h.entry.automationRun.id = "retry";
+					assert.equal((await c.send(prompt({ requestId: "retry" }))).accepted, true);
+					assert.ok(c.getTarget("session-1").runtimeGeneration > 1);
+				} else assert.equal((await c.send(prompt({ requestId: "manual-after" }))).accepted, false);
+				assert.equal(c.hasBoundRuntime("session-1"), true);
+			}
+			assert.equal(h.calls.stop, outcome === "rejected" || outcome === "replaced" ? 1 : 0);
+		});
+	}
+}
+
+test("a background activation cannot attach to an automation execution", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const h = createHarness({ entry: { backend: "pi", status: "active", automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } } });
+	const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+	assert.equal((await c.send(prompt())).accepted, true);
+	assert.equal((await c.activateRuntime("session-1")).ok, false);
+	assert.equal(h.calls.create, 1);
+	assert.equal(c.hasBoundRuntime("session-1"), true);
+});
+
+test("automation process retains the persistent policy address without attaching its session file", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const h = createHarness({ entry: { backend: "pi", status: "active", noSession: true, automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } } });
+	h.catalog.automationParent = (id) => (id === "session-1" ? "durable" : undefined);
+	const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+	assert.equal((await c.activateRuntime("session-1")).ok, false);
+	assert.equal((await c.send(prompt())).accepted, true);
+	assert.equal(h.calls.createInputs[0].deckSessionId, "durable");
+	assert.equal(h.calls.createInputs[0].noSession, true);
+	assert.equal(h.calls.createInputs[0].sessionPath, undefined);
+	assert.equal(c.hasManualBinding("session-1"), false);
+});
+
+for (const automated of [false, true]) {
+	test("distinguish pending manual activation from scheduled dispatch before binding: " + automated, async () => {
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		const createHold = deferred();
+		const h = createHarness({ createHold, entry: { backend: "pi", status: "active", automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } } });
+		const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+		const result = c.send(prompt({ requestId: automated ? "request-1" : "manual" }));
+		try {
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.equal(h.calls.create, 1);
+			assert.equal(c.hasBoundRuntime("session-1"), false);
+			assert.equal(c.hasManualBinding("session-1"), !automated);
+		} finally {
+			createHold.resolve();
+			await result;
+		}
+		assert.equal((await result).accepted, true);
+		assert.equal(c.hasManualBinding("session-1"), !automated);
+		assert.equal(h.calls.stop, 0);
+	});
+}
+for (const delivery of ["rejected", "unknown"]) {
+	test("temporary automation address survives only ambiguous delivery until terminal detach: " + delivery, async () => {
+		const { SessionRuntimeCoordinator } = loadCoordinator();
+		const h = createHarness({ entry: { backend: "pi", status: "active", noSession: true, automationRun: { id: "request-1", taskId: "task", projectId: "project-1" } }, sender: async () => ({ accepted: false, delivery, error: "no receipt" }) });
+		let open = true;
+		h.catalog.automationParent = (id) => (open && id === "session-1" ? "durable" : undefined);
+		h.catalog.closeAutomationExecution = (id) => {
+			assert.equal(id, "session-1");
+			open = false;
+		};
+		const c = new SessionRuntimeCoordinator(h.catalog, h.agents, h.sender);
+		const result = await c.send(prompt());
+		assert.equal(result.delivery, delivery);
+		assert.equal(open, delivery === "unknown");
+		assert.equal(h.calls.stop, delivery === "unknown" ? 0 : 1);
+		if (open) {
+			assert.equal((await c.send(prompt())).accepted, false);
+			assert.equal(h.calls.send, 1);
+			c.unbindTerminalAgent("agent-1");
+			assert.equal(open, false);
+			assert.equal(c.hasBoundRuntime("session-1"), false);
+			assert.equal(h.calls.stop, 0);
+		}
+	});
+}

@@ -1,3 +1,5 @@
+import { dirname } from "node:path";
+import { retireAutomationTurn } from "./automationTranscript";
 import { randomUUID } from "node:crypto";
 import type {
 	AutomationBudget,
@@ -19,7 +21,7 @@ import type {
 import { isAutomationRunTerminal } from "../../shared/types";
 import { appendRunEvent, cloneSerializable, createEmptyState, createRunEvent, DEFAULT_AUTOMATION_BUDGET, DEFAULT_AUTOMATION_SETTINGS, normalizePersistedBudget, normalizePersistedState, normalizeSettings, normalizeTaskInput, statusToEventType, summarizeTask } from "./automationNormalization";
 export { DEFAULT_AUTOMATION_BUDGET, DEFAULT_AUTOMATION_SETTINGS };
-import { trimAutomationRunHistory } from "./automationPolicy";
+import { hasActiveAutomationRun, trimAutomationRunHistory } from "./automationPolicy";
 import { readAutomationFile } from "./readAutomationFile";
 import { persistTask, type TaskEdit, writeAutomationFile, type PersistedAutomationState } from "./writeAutomationFile";
 
@@ -56,8 +58,11 @@ export class AutomationStore {
 			run.events = appendRunEvent(run.events, "interrupted", endedAt, run.error);
 			shouldPersist = true;
 		}
-		this.state.runs = trimAutomationRunHistory(this.state.runs, this.state.settings.historyLimit);
-		if (shouldPersist) await this.persist();
+		const before = this.state.runs;
+		this.state.runs = trimAutomationRunHistory(before, this.state.settings.historyLimit);
+		this.noteRemoved(before);
+		shouldPersist ||= before.length !== this.state.runs.length || !!this.state.retiredTurns?.length;
+		if (shouldPersist) await this.enqueueWrite(() => this.persist());
 		this.loaded = true;
 		return this.getSnapshot(now);
 	}
@@ -91,6 +96,12 @@ export class AutomationStore {
 		return cloneSerializable(this.state.tasks);
 	}
 
+	// History lookup needs ownership fields, not a deep copy of every event log.
+	transcriptRuns(): readonly AutomationRun[] {
+		// No ownership proof while loading or after a failed read. An empty
+		// allowlist denies all transcripts; undefined would permit a disk scan.
+		return this.loaded ? this.state.runs : [];
+	}
 	listRuns(): AutomationRun[] {
 		return cloneSerializable(this.state.runs);
 	}
@@ -120,8 +131,8 @@ export class AutomationStore {
 		return cloneSerializable(task);
 	}
 
-	async updateTask(taskId: string, patch: UpdateAutomationTaskInput, now = Date.now()): Promise<AutomationTask> {
-		const updated = await this.commitTask(taskId, (current) => current && this.mergeTask(current, patch, now));
+	async updateTask(taskId: string, patch: UpdateAutomationTaskInput, now = Date.now(), expectedProjectId?: string): Promise<AutomationTask> {
+		const updated = await this.commitTask(taskId, (current) => current && this.mergeTask(current, patch, now), expectedProjectId);
 		if (!updated) throw new Error("Automation task not found");
 		return updated;
 	}
@@ -160,8 +171,8 @@ export class AutomationStore {
 		};
 	}
 
-	async deleteTask(taskId: string): Promise<boolean> {
-		return Boolean(await this.commitTask(taskId, () => undefined));
+	async deleteTask(taskId: string, expectedProjectId?: string): Promise<boolean> {
+		return Boolean(await this.commitTask(taskId, () => undefined, expectedProjectId));
 	}
 
 	async updateSettings(patch: UpdateAutomationSettingsInput): Promise<AutomationSettings> {
@@ -184,6 +195,7 @@ export class AutomationStore {
 			task: AutomationTask;
 			trigger: AutomationRun["trigger"];
 			scheduledFor?: number;
+			exclusiveTask?: boolean;
 			status?: AutomationRunStatus;
 			error?: string;
 			skippedReason?: AutomationRun["skippedReason"];
@@ -211,6 +223,12 @@ export class AutomationStore {
 			events: [createRunEvent(statusToEventType(status), now, input.error)],
 		};
 		await this.mutate((state) => {
+			// Check and reserve inside the same serialized write. Two callers can
+			// both observe an idle task before the first write has completed.
+			if (input.exclusiveTask && status === "queued" && hasActiveAutomationRun(state.runs, run.taskId)) {
+				const error = "Task already has an active run";
+				Object.assign(run, { status: "skipped", skippedReason: "task-already-running", error, endedAt: now, durationMs: 0, events: [createRunEvent(statusToEventType("skipped"), now, error)] });
+			}
 			state.runs.unshift(cloneSerializable(run));
 			state.runs = trimAutomationRunHistory(state.runs, state.settings.historyLimit);
 		});
@@ -254,24 +272,24 @@ export class AutomationStore {
 	async markRunsRead(runIds: string[] | "all", read: boolean, projectId?: string, now = Date.now()): Promise<number> {
 		const idSet = runIds === "all" ? null : new Set(runIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()));
 		if (idSet && idSet.size === 0) return 0;
+		this.assertLoaded();
 		let updated = 0;
-		await this.mutate((state) => {
-			updated = 0;
-			for (const run of state.runs) {
-				if (!isAutomationRunTerminal(run.status)) continue;
-				if (projectId && run.projectId !== projectId) continue;
-				if (idSet && !idSet.has(run.id)) continue;
-				if (read) {
-					if (run.readAt === undefined) {
-						run.readAt = now;
-						updated += 1;
-					}
-				} else if (run.readAt !== undefined) {
-					delete run.readAt;
-					updated += 1;
-				}
-			}
-			return updated > 0;
+		// Read markers are user edits, not runtime observations. Publish only after
+		// the entire batch is durable, including when another write is already queued.
+		await this.enqueueWrite(async () => {
+			const runs = this.state.runs.map((run) => {
+				if (!isAutomationRunTerminal(run.status) || (projectId && run.projectId !== projectId) || (idSet && !idSet.has(run.id)) || read === (run.readAt !== undefined)) return run;
+				const next = { ...run };
+				if (read) next.readAt = now;
+				else delete next.readAt;
+				updated++;
+				return next;
+			});
+			if (!updated) return;
+			const next = { ...this.state, runs, revision: this.state.revision + 1 };
+			await writeAutomationFile(this.filePath, next);
+			this.state = next;
+			this.emitChanged();
 		});
 		return updated;
 	}
@@ -299,37 +317,91 @@ export class AutomationStore {
 
 	saveSchedulerCheckpoint(checkedThrough: number): Promise<void> {
 		this.assertLoaded();
-		this.state.schedulerCheckedThrough = checkedThrough;
-		return this.persist();
+		return this.enqueueWrite(() => this.persistCheckpoint(checkedThrough));
 	}
 
+	private async persistCheckpoint(checkedThrough: number) {
+		const old = this.state.schedulerCheckedThrough;
+		this.state.schedulerCheckedThrough = checkedThrough;
+		try {
+			await this.persist();
+		} catch (error) {
+			this.state.schedulerCheckedThrough = old;
+			throw error;
+		}
+	}
 	async flush(): Promise<void> {
 		await this.saveQueue;
 	}
 
 	private async mutate(mutator: (draft: PersistedAutomationState) => boolean | void): Promise<void> {
 		this.assertLoaded();
-		const changed = mutator(this.state);
-		if (changed === false) return;
-		this.state.revision += 1;
-		await this.persist();
-		this.emitChanged();
+		// Mutate only at the head of the queue. No earlier checkpoint can commit a later removal.
+		await this.enqueueWrite(async () => {
+			const settings = this.state.settings;
+			const previous = this.state.runs.slice();
+			const changed = mutator(this.state);
+			if (changed === false) return;
+			this.state.runs = trimAutomationRunHistory(this.state.runs, this.state.settings.historyLimit);
+			const currentRows = new Set(this.state.runs);
+			const removed = previous.filter((row) => !currentRows.has(row));
+			this.noteRemoved(removed);
+			this.state.revision += 1;
+			try {
+				await this.persist();
+			} catch (error) {
+				this.state.settings = settings;
+				// Roll back membership, retaining in-place runtime state needed for recovery.
+				this.state.runs = previous;
+				if (removed.length) {
+					const ids = new Set(removed.map((row) => row.id));
+					this.state.retiredTurns = this.state.retiredTurns?.filter((row) => !ids.has(row.id));
+				}
+				throw error;
+			}
+			this.emitChanged();
+		});
 	}
 
 	/** 在写队列头读取最新任务，落盘前不向调度器公开候选定义。 */
-	private async commitTask(taskId: string, edit: TaskEdit): Promise<AutomationTask | undefined> {
+	private async commitTask(taskId: string, edit: TaskEdit, expectedProjectId?: string): Promise<AutomationTask | undefined> {
 		this.assertLoaded();
 		let committed: AutomationTask | undefined;
 		await this.enqueueWrite(async () => {
-			committed = await persistTask(this.filePath, this.state, taskId, edit);
+			committed = await persistTask(this.filePath, this.state, taskId, (current) => {
+				// A move queued ahead of this edit may still be invisible at request time.
+				if (expectedProjectId !== undefined && current && current.projectId !== expectedProjectId) throw new Error("Automation task changed projects. Reopen the task and try again.");
+				return edit(current);
+			});
 			if (committed) this.emitChanged();
 		});
 		return committed && cloneSerializable(committed);
 	}
 
-	private persist(): Promise<void> {
-		// Take the snapshot at the front of the queue, after any preceding acknowledgement settles.
-		return this.enqueueWrite(() => writeAutomationFile(this.filePath, this.state));
+	// Keep a restartable list of exact terminal transcripts, never a directory sweep.
+	private noteRemoved(previous: AutomationRun[]) {
+		if (previous.length === 0) return;
+		const kept = new Set(this.state.runs.map((run) => run.id));
+		for (const run of previous) {
+			if (!run.sessionId || kept.has(run.id) || !isAutomationRunTerminal(run.status)) continue;
+			const { id, projectId, taskId, queuedAt, sessionId } = run;
+			(this.state.retiredTurns ??= []).push({ id, projectId, taskId, queuedAt, sessionId });
+		}
+	}
+
+	private async persist(): Promise<void> {
+		const retired = this.state.retiredTurns?.slice() ?? [];
+		await writeAutomationFile(this.filePath, this.state);
+		for (const row of retired) {
+			if (this.state.runs.some((run) => run.id === row.id)) continue;
+			try {
+				await retireAutomationTurn(dirname(this.filePath), row);
+				// Missing files are harmless on restart. The next normal write drops completed work.
+				this.state.retiredTurns = this.state.retiredTurns?.filter((other) => other !== row);
+			} catch {
+				// Keep the durable intent on an IO error or ownership mismatch.
+			}
+		}
 	}
 
 	private enqueueWrite(write: () => Promise<void>): Promise<void> {

@@ -43,6 +43,7 @@ export function cloneSessionLocator(locator: SessionLocator | undefined): Sessio
 export function cloneEntry(entry: SessionCatalogEntry): SessionCatalogEntry {
 	return {
 		...entry,
+		...(entry.automationRun && { automationRun: { ...entry.automationRun } }),
 		...(entry.locator ? { locator: cloneSessionLocator(entry.locator) } : {}),
 		model: cloneModelPreference(entry.model),
 	};
@@ -150,6 +151,7 @@ export function recordFromEntry(entry: SessionCatalogEntry, summary?: SessionSum
 	return {
 		id: entry.id,
 		projectId: entry.projectId,
+		...(entry.automationRun && { automationRun: { ...entry.automationRun } }),
 		title: catalogDisplayTitle(entry.title) || "Untitled",
 		noSession: entry.noSession,
 		source: recordSummary?.source ?? entry.source,

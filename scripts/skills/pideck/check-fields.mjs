@@ -19,7 +19,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const SELFTEST = process.argv.includes("--selftest");
 const srcArg = process.argv.find((a) => a.startsWith("--src="));
 const skillArg = process.argv.slice(2).find((a) => !a.startsWith("--"));
-const SKILL = skillArg || path.resolve(here, "../../..", "resources/skills/pideck/references/web-api/actions.md");
+const SKILL = skillArg || path.resolve(here, "../../..", "scripts/skills/pideck/contracts/actions.md");
 const SRC = srcArg ? srcArg.slice(6) : path.resolve(here, "../../../src/main");
 const TICK = String.fromCharCode(96);
 

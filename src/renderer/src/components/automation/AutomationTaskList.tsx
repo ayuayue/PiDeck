@@ -52,18 +52,19 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask, onSele
 	const agentMap = useMemo(() => new Map((agents ?? []).map((agent) => [agent.id, agent.name])), [agents]);
 	const latestRunByTaskId = useMemo(() => {
 		const result = new Map<string, AutomationRun>();
+		const projectByTask = new Map(tasks.map((task) => [task.id, task.projectId]));
 		for (const run of runs) {
-			if (!result.has(run.taskId)) result.set(run.taskId, run);
+			if (projectByTask.get(run.taskId) === run.projectId && !result.has(run.taskId)) result.set(run.taskId, run);
 		}
 		return result;
-	}, [runs]);
+	}, [runs, tasks]);
 
 	const handleToggleEnable = async (task: AutomationTaskSummary, enabled: boolean) => {
 		if (pendingUpdates.current.has(task.id)) return;
 		pendingUpdates.current.add(task.id);
 		setUpdatingTaskIds((current) => new Set(current).add(task.id));
 		try {
-			await desktopApi.automation.updateTask(task.id, { enabled });
+			await desktopApi.automation.updateTask(task.id, { enabled }, task.projectId);
 			showNotice(t("automation.taskSaved"), 2000);
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3000);
@@ -82,7 +83,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask, onSele
 		pendingTriggers.current.add(task.id);
 		setTriggeringTaskIds((current) => new Set(current).add(task.id));
 		try {
-			const run = await desktopApi.automation.runNow(task.id);
+			const run = await desktopApi.automation.runNow(task.id, task.projectId);
 			showNotice(run?.status === "skipped" ? t("automation.runSkippedAlreadyRunning") : t("automation.runStarted"), 2500);
 			if (run?.id && onInspectRun) onInspectRun(run.id);
 		} catch (error) {
@@ -103,7 +104,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask, onSele
 		setDeletingTaskId(deletingTask.id);
 		setIsDeleting(true);
 		try {
-			await desktopApi.automation.deleteTask(deletingTask.id);
+			await desktopApi.automation.deleteTask(deletingTask.id, deletingTask.projectId);
 			showNotice(t("automation.taskDeleted"), 2000);
 			setDeletingTask(null);
 		} catch (error) {

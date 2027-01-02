@@ -3,6 +3,14 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
+test("the context menu boundary owns the shared session viewport", () => {
+	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+	const [interactive] = [...timeline.matchAll(/<MessageMenuBoundary\b([^>]+)>\s*<SessionTimelineViewport\b/g)];
+	assert.ok(interactive, "the interactive viewport must be inside the context menu boundary");
+	for (const binding of ["flat", "messages={activeMessages}", "scopeKey={sessionId}", "favoriteContext={favoriteContext}", "favoritedMessageKeys={favoritedMessageKeys}"]) {
+		assert.ok(interactive[1].split(/\s+/).includes(binding), binding);
+	}
+});
 const { CONTEXT_MENU_IGNORE_SELECTOR, LIVE_ANSWER_SELECTOR, MESSAGE_BODY_SELECTOR, cleanMessageCopyText, hasMessageContextMenuCopy, isPointInsideRects, planMessageContextMenu, planMessageContextMenuCopyKinds } = loadTsCommonJs("src/renderer/src/components/session/timeline/messageContextMenuPolicy.ts");
 
 /** 默认输入：无选区、无 live、无命中消息 */
@@ -108,19 +116,7 @@ test("cleanMessageCopyText strips model-context protocol and ANSI before copying
 	assert.equal(cleanMessageCopyText("\n## 标题\n\n- 列表\n"), "## 标题\n\n- 列表");
 });
 
-test("timeline mounts the context menu on the message list wrapper", () => {
-	// 挂载点契约（用户反馈「回复里选中没有操作」的回归点）：右键处理器必须挂在
-	// .message-list 容器上（消息 / 用户气泡 / 工具卡都在容器内），菜单视图在同一条时间线渲染。
-	// 正则按类名定位并容忍属性间距——改格式不应让契约测试误红。
-	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
-	const boundary = readFileSync("src/renderer/src/components/session/timeline/MessageContextMenu.tsx", "utf8");
-	assert.match(timeline, /<MessageMenuBoundary\s+messages=\{activeMessages\}\s+scopeKey=\{sessionId\}\s+favoriteContext=\{favoriteContext\}\s+favoritedMessageKeys=\{favoritedMessageKeys\}>[\s\S]*?<VirtualRunList[\s\S]*?<\/MessageMenuBoundary>/);
-	assert.match(boundary, /const menu = useMessageContextMenu\(options\)/);
-	assert.match(boundary, /className="message-list[^"]*"[\s\S]{0,120}?onContextMenu=\{menu\.handleContextMenu\}>\s*\{children\}/);
-	assert.match(boundary, /<MessageContextMenu\s+state=\{menu\.state\}/);
-	// 收藏来源元信息随 hook 选项下发：右键菜单里的「收藏这条回复/收藏所选」要带会话上下文。
-	assert.match(timeline, /const favoriteContext = useMemo\(\(\) => \(\{ sessionId,/);
-});
+// e2e/message-context-menu.spec.ts checks one mounted viewport and a right-click selection reaching Electron clipboard IPC.
 
 test("selectors cover live body, message bodies and native editing controls", () => {
 	// live 正文标记：右键落在流式回答里必须走 DOM 文本回退

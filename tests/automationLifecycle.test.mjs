@@ -48,11 +48,16 @@ function harness(component, automation = {}) {
 			});
 		},
 	};
+	react.useLayoutEffect = react.useEffect;
 	const tasks = ["a", "b"].map((id) => ({ id, name: `Task ${id}`, projectId: "project", prompt: "Keep this prompt", enabled: true, schedule: { type: "cron", expression: "0 9 * * *" } }));
 	const atoms = { automationTasksAtom: "tasks", automationRunningTaskIdsAtom: "running", automationRunsAtom: "runs", automationSettingsAtom: "settings" };
 	const values = { tasks, running: new Set(), runs: [], settings: { maxConcurrentRuns: 1, historyLimit: 200, quietWhenClean: true }, projects: [{ id: "project", name: "Project" }], agents: [], dsh: { state: "ready" } };
 	const notices = [];
 	const stubs = {
+		"../../utils/relativeTime": { formatFullDateTime: () => "now" },
+		"../ui-shadcn/checkbox": { Checkbox: "Checkbox" },
+		"../ui-shadcn/ConfirmDialog": { ConfirmDialog: "ConfirmDialog" },
+		"../../../../shared/types": { isAutomationRunTerminal: (status) => ["failed", "succeeded"].includes(status) },
 		react,
 		jotai: { useAtomValue: (atom) => values[atom] },
 		"lucide-react": Object.fromEntries(["Clock", "Edit", "Loader2", "Play", "Plus", "Trash2", "ChevronDown", "ChevronUp", "Sparkles", "X"].map((name) => [name, name])),
@@ -70,7 +75,7 @@ function harness(component, automation = {}) {
 		"../session/sessionPickerOptions": { THINKING_LEVELS: [] },
 		"../../hooks/useBackendModelCatalog": { useBackendModelCatalog: () => ({ models: [] }) },
 		"./CronScheduleBuilder": { CronScheduleBuilder: "CronScheduleBuilder" },
-		"./automationPresentation": { formatScheduleHuman: () => "daily", formatShortRunTime: () => "now", runBadgeMeta: () => ({ label: "ok", variant: "success" }) },
+		"./automationPresentation": { formatRunDuration: () => "short", formatRunTrigger: () => "manual", formatScheduleHuman: () => "daily", formatShortRunTime: () => "now", runBadgeMeta: () => ({ label: "ok", variant: "success" }) },
 		"./AutomationTemplateGallery": { AutomationTemplateGallery: "AutomationTemplateGallery" },
 	};
 	for (const [file, names] of [
@@ -93,6 +98,9 @@ function harness(component, automation = {}) {
 		notices,
 		tasks,
 		props,
+		unmount() {
+			for (const slot of slots) slot?.cleanup?.();
+		},
 		get saves() {
 			return saves;
 		},
@@ -281,7 +289,8 @@ for (const fails of [false, true]) {
 			const request = deferred();
 			let calls = 0;
 			const save = (...args) => {
-				assert.deepEqual(structuredClone(args.at(-1).schedule), create ? { type: "cron", expression: "0 9 * * 1-5" } : h.props.task.schedule);
+				if (!create) assert.equal(args[2], h.props.task.projectId);
+				assert.deepEqual(structuredClone(args[create ? 0 : 1].schedule), create ? { type: "cron", expression: "0 9 * * 1-5" } : h.props.task.schedule);
 				calls++;
 				return request.promise;
 			};
@@ -319,4 +328,245 @@ for (const fails of [false, true]) {
 			}
 		});
 	}
+}
+
+test("task card only opens the latest result in the task's current project", () => {
+	const h = harness("AutomationTaskList");
+	const opened = [];
+	h.props.onInspectRun = (id) => opened.push(id);
+	const old = { id: "old", taskId: "a", projectId: "previous", status: "failed", error: "previous error", updatedAt: 3 };
+	h.values.runs = [old];
+	const cards = () => elements(h.render(), (node) => node.type === "button" && elements(node, (child) => child.type === "Badge").length > 0);
+	assert.equal(cards().length, 0);
+	h.values.runs = [old, { ...old, id: "current", projectId: "project", updatedAt: 2 }, { ...old, id: "earlier", projectId: "project", updatedAt: 1 }];
+	assert.equal(cards().length, 1);
+	cards()[0].props.onClick();
+	assert.deepEqual(opened, ["current"]);
+});
+
+function inboxAction(h, key) {
+	return elements(h.render(), (node) => node.type === "Button" && Array.isArray(node.props.children) && node.props.children.includes(key))[0];
+}
+test("moved task cannot be rerun from the old inbox, but opens the original session", () => {
+	const h = harness("AutomationHistoryList");
+	const viewed = [];
+	h.props.onViewSession = (...args) => viewed.push(args);
+	h.values.runs = [{ id: "first", taskId: "a", taskName: "old", projectId: "old", sessionId: "original", status: "failed", queuedAt: 1, events: [] }];
+	for (const scope of [undefined, "old"]) {
+		h.props.projectId = scope;
+		inboxAction(h, "automation.inboxContinueSession").props.onClick();
+		assert.deepEqual(viewed.at(-1), ["old", "original"]);
+		assert.equal(!!inboxAction(h, "automation.inboxRerun"), false);
+	}
+});
+test("inbox and task list carry the rendered project on manual execution", async () => {
+	for (const component of ["AutomationHistoryList", "AutomationTaskList"]) {
+		const calls = [];
+		const h = harness(component, {
+			runNow: async (...args) => {
+				calls.push(args);
+				return { id: "next" };
+			},
+		});
+		h.values.runs = [{ id: "first", taskId: "a", taskName: "ok", projectId: "project", sessionId: "original", status: "failed", queuedAt: 1, events: [] }];
+		const action = component === "AutomationHistoryList" ? inboxAction(h, "automation.inboxRerun") : button(h, "automation.runNow");
+		await action.props.onClick();
+		assert.deepEqual(calls, [["a", "project"]]);
+	}
+});
+test("a delayed desktop run request cannot follow a task to a different project", async () => {
+	const handlers = new Map();
+	const ipcChannels = { automationRunNow: "run" };
+	const ipcMain = { handle: (key, fn) => handlers.set(key, fn) };
+	const ipcRenderer = { invoke: (key, ...args) => handlers.get(key)({}, ...args) };
+	const stubs = { electron: { ipcMain, ipcRenderer }, "../../shared/ipc": { ipcChannels }, "./ipcHelpers": { subscribe: () => {} } };
+	const { chatApi } = loadTsCommonJs("src/preload/api/chat.ts", { stubs });
+	const { registerAutomationIpc } = loadTsCommonJs("src/main/ipc/automationIpc.ts", { stubs });
+	const { AutomationRunCoordinator } = loadTsCommonJs("src/main/automation/AutomationRunCoordinator.ts");
+	let projectId = "current";
+	const store = { onChanged: () => () => {}, getTask: (id) => ({ id, projectId }) };
+	const runner = new AutomationRunCoordinator({ store });
+	const calls = [];
+	runner.enqueueRun = async (task) => {
+		calls.push(task.projectId);
+		return task;
+	};
+	registerAutomationIpc({ automationStore: store, automationRunCoordinator: runner, appLogger: { info() {}, error() {} } });
+	await assert.rejects(chatApi.automation.runNow("a", "old"));
+	assert.deepEqual(calls, []);
+	await chatApi.automation.runNow("a", "current");
+	projectId = "later";
+	await assert.rejects(chatApi.automation.runNow("a", "current"));
+	await chatApi.automation.runNow("a");
+	assert.deepEqual(calls, ["current", "later"]);
+});
+
+test("task edit keeps the original project across a task refresh", async (t) => {
+	const updateTask = t.mock.fn(async () => ({}));
+	const h = harness("AutomationTaskEditor", { updateTask });
+	h.props.task.schedule = { type: "manual" };
+	h.render();
+	h.props.task = { ...h.props.task, projectId: "moved" };
+	await h.render().props.onSubmit({ preventDefault() {} });
+	assert.equal(updateTask.mock.calls[0].arguments[2], "project");
+});
+test("task toggle and deletion keep the project shown before confirmation", async () => {
+	const calls = [];
+	const h = harness("AutomationTaskList", { updateTask: async (...args) => calls.push(args), deleteTask: async (...args) => calls.push(args) });
+	const toggle = elements(h.render(), (node) => node.type === "Switch")[0];
+	button(h, "automation.deleteTask").props.onClick();
+	h.values.tasks = [{ ...h.tasks[0], projectId: "moved" }];
+	await toggle.props.onCheckedChange(false);
+	await elements(h.render(), (node) => node.type === "Button" && node.props.children === "automation.delete")[0].props.onClick();
+	assert.deepEqual(structuredClone(calls), [
+		["a", { enabled: false }, "project"],
+		["a", "project"],
+	]);
+});
+for (const action of ["edit", "toggle", "delete"])
+	test("queued project move rejects stale " + action, async (t) => {
+		const { mkdtemp, rm } = await import("node:fs/promises");
+		const { join } = await import("node:path");
+		const { tmpdir } = await import("node:os");
+		const root = await mkdtemp(join(tmpdir(), "pideck-queued-task-"));
+		const { AutomationStore } = loadTsCommonJs("src/main/automation/AutomationStore.ts");
+		const file = join(root, "tasks.json");
+		const store = new AutomationStore(file);
+		t.after(async () => {
+			await store.flush();
+			await rm(root, { recursive: true, force: true, maxRetries: 3 });
+		});
+		await store.load();
+		const task = await store.createTask({ name: "original", projectId: "p1", prompt: "sample", enabled: true, schedule: { type: "manual" } });
+		const handlers = new Map();
+		const ipcChannels = { automationUpdateTask: "edit", automationDeleteTask: "delete" };
+		const ipcMain = { handle: (key, fn) => handlers.set(key, fn) };
+		const ipcRenderer = { invoke: (key, ...args) => handlers.get(key)({}, ...args) };
+		const stubs = { electron: { ipcMain, ipcRenderer }, "../../shared/ipc": { ipcChannels }, "./ipcHelpers": { subscribe: () => {} } };
+		const { chatApi } = loadTsCommonJs("src/preload/api/chat.ts", { stubs });
+		const { registerAutomationIpc } = loadTsCommonJs("src/main/ipc/automationIpc.ts", { stubs });
+
+		registerAutomationIpc({ automationStore: store, onNotifyChanged() {}, automationScheduler: { tick() {} }, appLogger: { info() {}, error() {} } });
+		const api = chatApi.automation;
+		const moved = api.updateTask(task.id, { projectId: "p2" }, "p1");
+		assert.equal(store.getTask(task.id).projectId, "p1");
+		const stale = action === "delete" ? api.deleteTask(task.id, "p1") : api.updateTask(task.id, action === "edit" ? { projectId: "p1", name: "stale" } : { enabled: false }, "p1");
+		await Promise.all([moved, assert.rejects(stale, /project/i)]);
+		const reopened = new AutomationStore(file);
+		await reopened.load();
+		const saved = reopened.getTask(task.id);
+		assert.deepEqual([saved.projectId, saved.name, saved.enabled], ["p2", "original", true]);
+		await reopened.flush();
+		await api.updateTask(task.id, { name: "second" }, "p2");
+		await api.updateTask(task.id, { enabled: false }, "p2");
+		assert.equal(store.getTask(task.id).name, "second");
+		assert.equal(await api.deleteTask(task.id, "p2"), true);
+	});
+
+for (const outcome of ["save", "run", "run failure"]) {
+	test("closed editor cannot dismiss a newer draft after " + outcome, async (t) => {
+		const request = deferred();
+		const runNow = t.mock.fn(async () => {
+			if (outcome === "run failure") throw new Error("offline");
+			return { status: "queued" };
+		});
+		const h = harness("AutomationTaskEditor", { updateTask: () => request.promise, runNow });
+		h.props.task = { ...h.tasks[0], schedule: { type: "manual" } };
+		h.props.onSaveAndRun = h.props.onSave;
+		const form = h.render();
+		if (outcome === "save") void form.props.onSubmit({ preventDefault() {} });
+		else elements(form, (node) => node.type === "Button" && node.props.children?.includes?.("automation.saveAndRun"))[0].props.onClick();
+		h.unmount();
+		request.resolve(h.props.task);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(runNow.mock.callCount(), outcome === "save" ? 0 : 1);
+		assert.equal(h.saves, 0);
+	});
+}
+
+for (const change of ["same", "drawer", "project", "unmount"])
+	test("AI create completion respects " + change, async (t) => {
+		const pending = deferred(),
+			onCreated = t.mock.fn(),
+			onDraftChange = t.mock.fn(),
+			runNow = t.mock.fn(async () => ({ status: "queued" }));
+		const h = harness("AutomationAiCreator", { createTask: () => pending.promise, runNow });
+		Object.assign(h.props, { projectId: "project", page: "tasks", draft: h.tasks[0], onDraftChange, onCreated });
+		const run = elements(h.render(), (node) => node.type === "Button" && node.props.children?.includes?.("automation.aiDraftTryRun"))[0];
+		run.props.onClick();
+		if (change === "drawer") h.props.page = "editor";
+		if (change === "project") h.props.projectId = "other";
+		if (change === "unmount") h.unmount();
+		else h.render();
+		pending.resolve(h.tasks[0]);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(
+			runNow.mock.calls.map((call) => [...call.arguments]),
+			[["a", "project"]],
+		);
+		assert.equal(onCreated.mock.callCount(), change === "same" ? 1 : 0);
+		assert.deepEqual(
+			onDraftChange.mock.calls.map((call) => [...call.arguments]),
+			change === "same" || change === "drawer" ? [[null]] : [],
+		);
+	});
+test("task form rejects new edits only while saving and unlocks on failure", async () => {
+	const request = deferred();
+	const h = harness("AutomationTaskEditor", { updateTask: () => request.promise });
+	h.props.task.schedule = { type: "manual" };
+	const save = h.render().props.onSubmit({ preventDefault() {} });
+	assert.equal(h.render().props.inert, true);
+	request.reject(Error("temporary"));
+	await save;
+	assert.equal(h.render().props.inert, false);
+	assert.equal(h.saves, 0);
+});
+test("changing project during AI generation releases the composer without accepting the old draft", async (t) => {
+	const pending = deferred(),
+		onDraftChange = t.mock.fn();
+	const h = harness("AutomationAiCreator", { generateDraft: () => pending.promise });
+	Object.assign(h.props, { projectId: "project", onDraftChange });
+	const input = () => elements(h.render(), (node) => node.type === "input")[0];
+	input().props.onChange({ target: { value: "generate" } });
+	elements(h.render(), (node) => node.type === "form")[0].props.onSubmit({ preventDefault() {} });
+	assert.equal(input().props.disabled, true);
+	h.props.projectId = "other";
+	h.render();
+	pending.resolve({ ok: true, draft: h.tasks[0] });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(onDraftChange.mock.callCount(), 0);
+	assert.equal(input().props.disabled, false);
+});
+
+for (const action of ["prompt", "name", "undo", "submit", "closed", "closed error", "normal", "error"]) {
+	test("AI rewrite receipt: " + action, async (t) => {
+		const answer = deferred();
+		const updateTask = t.mock.fn(async () => {
+			throw new Error("save failed");
+		});
+		const h = harness("AutomationTaskEditor", { rewritePrompt: () => answer.promise, updateTask });
+		h.props.task = { ...h.tasks[0], schedule: { type: "manual" } };
+		const field = (id) => elements(h.render(), (n) => n.props?.id === id)[0].props;
+		const change = (id, value) => field(id).onChange({ target: { value } });
+		const rewrite = () => elements(h.render(), (n) => n.type === "Button" && n.props.children?.includes?.("automation.aiRewritePrompt"))[0];
+		rewrite().props.onClick();
+		if (action === "prompt" || action === "undo") change("task-prompt", "manual text");
+		if (action === "undo") change("task-prompt", h.props.task.prompt);
+		if (action === "name") change("task-name", "updated");
+		if (action === "submit") {
+			await h.render().props.onSubmit({ preventDefault() {} });
+			assert.equal(updateTask.mock.calls[0].arguments[1].prompt, h.props.task.prompt);
+			assert.ok(h.notices.includes("save failed"));
+		}
+		if (action.startsWith("closed")) h.unmount();
+		if (action.endsWith("error")) answer.reject(new Error("rewrite failed"));
+		else answer.resolve({ ok: true, prompt: "AI output" });
+		await new Promise((resolve) => setImmediate(resolve));
+		if (!action.startsWith("closed")) {
+			assert.equal(field("task-prompt").value, action === "normal" ? "AI output" : action === "prompt" ? "manual text" : h.props.task.prompt);
+			assert.equal(rewrite().props.disabled, false);
+		}
+		assert.equal(h.notices.includes("automation.aiRewritten"), action === "normal");
+		assert.equal(h.notices.includes("rewrite failed"), action === "error");
+	});
 }

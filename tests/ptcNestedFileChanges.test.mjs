@@ -24,7 +24,7 @@ const { collectRunFileChanges } = loadTsCommonJs("src/renderer/src/components/se
  *
  * 不要再拿 collectLatestTurnFileChanges 测：它按「最后一个 user 消息」切轮，是已下线的
  * 横栏时代的取数函数，与现在 chip 行使用的 collectRunFileChanges（按 run 聚合、
- * 并合并 hiddenFileMessages）不是同一条链路——用它会把 PTC 的回归测成绿的。
+ * 包含隐藏调用）不是同一条链路——用它会把 PTC 的回归测成绿的。
  */
 function lastRunFiles(messages) {
 	const runs = Array.from(groupToolMessages(Array.from(messages))).filter((item) => item.kind === "agent-run");
@@ -142,4 +142,40 @@ test("上一轮的嵌套修改不串到本轮（两轮各自独立聚合）", ()
 		lastRunFiles(p.messages).map((entry) => entry.path),
 		["new.md"],
 	);
+});
+
+const { sameAgentRunForRender } = loadTsCommonJs("src/renderer/src/components/app/appUtils/renderEquality.ts");
+const { collectSessionFileChanges } = loadTsCommonJs("src/shared/fileChanges.ts");
+function editEvents() {
+	const args = { file_path: "a.md", old_string: "middle", new_string: "final" };
+	return [
+		event("tool/call", 1, { toolName: "run_code", callId: "rc-1", arguments: "{}" }),
+		dispatchEvent(2, "write", { file_path: "a.md", content: "middle" }),
+		event("tool/result", 3, { message: { toolCallId: "rc-1", content: [{ type: "text", text: "ok" }], isError: false } }),
+		event("tool/call", 4, { toolName: "edit", callId: "edit-1", arguments: JSON.stringify(args) }),
+		event("tool/result", 5, { message: { toolCallId: "edit-1", content: [{ type: "text", text: "ok" }], isError: false } }),
+	];
+}
+test("mixed file edits keep the last payload in source order even at equal timestamps", () => {
+	const rows = Array.from(projectAll(editEvents()).messages, (m) => ({ ...m, timestamp: 1 }));
+	const view = (files) => Array.from(files, (f) => [f.path, f.count, f.originalContent, f.content]);
+	const expected = [["a.md", 2, "middle", "final"]];
+	assert.deepEqual(view(collectSessionFileChanges(rows)), expected);
+	assert.deepEqual(view(lastRunFiles(rows)), expected);
+});
+test("moving a hidden edit across a visible edit invalidates the run", () => {
+	const [outer, hidden, visible] = Array.from(projectAll(editEvents()).messages, (m) => ({ ...m, timestamp: 1 }));
+	const run = (messages) => groupToolMessages(messages)[0];
+	const a = run([outer, hidden, visible]),
+		b = run([outer, visible, hidden]);
+	assert.equal(sameAgentRunForRender(a, b), false);
+	assert.equal(collectRunFileChanges(b)[0].content, "middle");
+});
+test("correcting a nested edit with the same ID refreshes the run", () => {
+	const [outer, hidden] = projectAll(editEvents()).messages;
+	const changed = { ...hidden, meta: { ...hidden.meta, args: { ...hidden.meta.args, content: "corrected" } } };
+	const a = groupToolMessages([outer, hidden])[0],
+		b = groupToolMessages([outer, changed])[0];
+	assert.equal(sameAgentRunForRender(a, b), false);
+	assert.equal(collectRunFileChanges(b)[0].content, "corrected");
 });

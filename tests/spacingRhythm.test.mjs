@@ -96,7 +96,7 @@ test("process fold and session groups keep inner gap below the enclosing gap", (
 	const tools = read("src/renderer/src/components/session/ToolCallComponents.tsx");
 	const images = read("src/renderer/src/components/session/ToolResultImages.tsx");
 	assert.match(block(timeline, "\\.execution-summary-details"), /margin-top:\s*var\(--space-2\)/);
-	assert.match(turn, /className="flex min-w-0 flex-col gap-3"/);
+	assert.match(turn, /className="flex min-w-0 flex-col gap-3 pt-3"/);
 	assert.match(turn, /turn-row group\/turn mb-6/);
 	assert.match(groups, /aria-label=\{t\("sidebar\.sessionGroups"\)\}\s+className="group\/section\s+mb-4"/);
 	assert.match(groups, /contentClassName="space-y-1"/);
@@ -122,7 +122,7 @@ test("web, phone, and slash menu keep inner gap below the enclosing gap", () => 
 	const assistantTurn = timeline.slice(timeline.indexOf("function WebAssistantTurn"), timeline.indexOf("function WebAskCard"));
 	const thinking = timeline.match(/function WebThinkingBlock[\s\S]*?^\}\);/m)?.[0] ?? "";
 	assert.doesNotMatch(userTurn, /user-turn group\/user mb-4/);
-	assert.match(timeline, /rowClassName="pb-4"/);
+	assert.match(timeline, /if \(row\.kind === "entry"\)[\s\S]*?<div [^>]*className=\{cn\("px-3 pb-4 sm:px-6"/);
 	assert.match(assistantTurn, /group\/assistant flex w-full min-w-0 flex-col gap-3/);
 	assert.doesNotMatch(assistantTurn, /execution-fold-details mt-1/);
 	assert.match(sidebar, /ml-2 flex flex-col gap-0 border-l/);

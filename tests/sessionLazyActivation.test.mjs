@@ -239,12 +239,10 @@ test("App derives activeAgentId from Session runtime binding atom", () => {
 });
 
 test("Session has no Agent runtime before first send", () => {
-	// Verify sessionRuntimeByIdAtom is the only source of truth
-	const atomsSource = readFileSync("src/renderer/src/atoms/session-atoms.ts", "utf8");
-	assert.match(atomsSource, /sessionRuntimeByIdAtom/);
-
-	// The atom's initial state is an empty record (no pre-bound agents)
-	assert.match(atomsSource, /sessionRuntimeByIdAtom\s*=\s*atom.*Record.*\{\}/);
+	// Exercise the exported atom through the production store, regardless of its source module.
+	const { store, atoms } = createSendHarness({ sessionId: SESSION_ID });
+	assert.deepEqual(Object.keys(store.get(atoms.sessionRuntimeByIdAtom)), []);
+	assert.equal(store.get(atoms.currentSessionRuntimeAtom), undefined);
 });
 
 test("active Agent identity does not use useState", () => {

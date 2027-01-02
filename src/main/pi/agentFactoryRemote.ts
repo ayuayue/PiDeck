@@ -180,6 +180,7 @@ export class AgentFactoryRemote {
 			remoteTrustUnhandled: true,
 			// 不写 wslDistro/wslUser/importedSourceId：它们是本机（WSL/导入器）身份，远端会话没有这些维度。
 			noSession: input.noSession,
+			...(input.automationRunId ? { automationRunId: input.automationRunId } : {}),
 			createdAt: Date.now(),
 		};
 

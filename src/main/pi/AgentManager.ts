@@ -83,7 +83,7 @@ import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCop
 import { remotePiDiscoveryCopyKey } from "../remote/remotePiDiscoveryCopy";
 // 会话身份稳定码的可读文案：与探测码同一套路，避免用户只看到一个裸码。
 import { remoteSessionCodeCopyKey } from "../remote/remoteSessionCopy";
-import { mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
+import { rejectedPromptIndex, finishPromptHistory, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
 import { buildAgentSessionKey, type AgentSessionIdentityDefaults } from "./agentSessionIdentity";
 // 远端 pi 的会话文件可能是相对 cwd 的（项目级 `sessionDir`）：归一化只允许这一份实现。
 import { isAbsoluteRemoteSessionPath, resolveRemoteReportedSessionPath } from "./remoteSessionPath";
@@ -95,7 +95,7 @@ import { SessionFileEditor } from "./SessionFileEditor";
 import { SessionHistoryReader, applySessionContextEdits, boundTurnWindowStart } from "./SessionHistoryReader";
 import { createTrajectoryFactsReader, type TrajectoryFactsReader } from "../sessions/trajectoryFactsReader";
 import { estimateMessagesPayloadBytes } from "./messagePayloadSize";
-import { bindRemoteUserMessageTimestamp } from "./remoteMessageTimestamp";
+import { bindUserEvent } from "./remoteMessageTimestamp";
 import { StoppedMessageIdentityCache } from "./stoppedMessageIdentity";
 import { currentIndexTree, diffCheckpoints, loadAllCheckpoints, loadCheckpointFromRef, MUTATING_TOOLS, restoreCheckpointWithBackup as applyCheckpointRestore, toCheckpointSummary } from "../rewind/index.ts";
 import { AgentMessageProjector, buildActiveBranchEntryIds as buildActiveBranchEntryIdsForDisplay } from "./AgentMessageProjector";
@@ -123,6 +123,7 @@ import {
 	turnTrimStartIndex,
 	countRoleMessagesBefore,
 	buildMessageFlushPayload,
+	nextSnapshotSequence,
 	leadingSummaryCards,
 	stripToolResultForDelivery,
 	cleanTitle,
@@ -794,6 +795,18 @@ export class AgentManager {
 			isCompacting: (agentId) => this.compaction.isCompacting(agentId),
 			isAborting: (agentId) => this.abortGate.isAborting(agentId),
 			settleAcceptedPrompt: (agentId, runtime, agentMessage, responseData, alreadyBusy) => this.settleAcceptedPrompt(agentId, runtime, agentMessage, responseData, alreadyBusy),
+			publishPromptIdentity: (agentId) => this.scheduleMessageEmit(agentId, true),
+			removeRejectedPrompt: (agentId, row) => {
+				const rows = this.messages.get(agentId);
+				if (!rows) return;
+				// A reload may already have replaced the rejected object with a disk row.
+				const index = rejectedPromptIndex(rows, row);
+				if (index < 0) return;
+				const next = rows.toSpliced(index, 1);
+				this.messages.set(agentId, next);
+				// Retraction can move the window back to zero. A patch would still use the old origin.
+				this.scheduleMessageEmit(agentId, true);
+			},
 			addMessage: (agentId, role, text, meta, images) => this.addMessage(agentId, role, text, meta, images),
 			addLocalizedMessage: (agentId, role, i18nKey, fallbackText, options) => this.addLocalizedMessage(agentId, role, i18nKey, fallbackText, options),
 			executeBashCommand: (agentId, command, excludeFromContext) => this.executeBashCommand(agentId, command, excludeFromContext),
@@ -1340,6 +1353,10 @@ export class AgentManager {
 	/** 相对 session 路径的归一化 + 日志去重（构造时固定 logger 的 warn 通道）。 */
 	private readonly reportedSessionPaths = new ReportedSessionPathResolver((message, detail) => void this.appLogger?.warn("agent", message, detail));
 
+	runtimeIdentity(tab: AgentTab) {
+		const runtime = this.agents.get(tab.id);
+		return runtime?.tab === tab ? runtime.process : undefined;
+	}
 	list() {
 		// standby 池化进程对一切 list 消费者不可见（UI 状态、IdleAgentReleaser 等），
 		// 否则闲置释放器会把预热进程当普通闲置 agent 释放掉；claim 转正后清标记即可见。
@@ -1535,8 +1552,16 @@ export class AgentManager {
 		if (!project) return null;
 		// standby 池服务的是一次本机 spawn 的 pi 进程：远端项目没有本机 cwd，也从不入池。
 		if (!isLocalProject(project)) return null;
-		const entry = this.standbyPool.peek(projectId);
-		if (!entry || entry.fingerprint !== this.computeStandbyFingerprintFor(project)) return null;
+		const fingerprint = this.computeStandbyFingerprintFor(project);
+		let entry = this.standbyPool.peek(projectId);
+		// 首条模板命令可能早于握手。只等已在进行的同项目预热，不触发预热或认领。
+		if (entry?.fingerprint !== fingerprint && this.standbyWarmup.matches(projectId, fingerprint)) {
+			const ready = await this.standbyWarmup.waitForClaim(projectId, fingerprint, 10_000);
+			const latest = this.getProject(projectId);
+			if (!ready?.ok || ready.cancelled || !this.settingsStore.get().standbyRuntimeEnabled || !latest || !isLocalProject(latest) || this.computeStandbyFingerprintFor(latest) !== fingerprint) return null;
+			entry = this.standbyPool.peek(projectId);
+		}
+		if (!entry || entry.fingerprint !== fingerprint) return null;
 		const runtime = this.agents.get(entry.agentId);
 		if (!runtime || runtime.tab.status !== "idle") return null;
 		try {
@@ -1674,6 +1699,8 @@ export class AgentManager {
 		windowStart?: number;
 		totalLength: number;
 		fileVersion?: string;
+		fileVersionSource?: "runtime-load";
+		snapshotSequence?: number;
 		windowStartFilePos?: number;
 	} {
 		const all = this.messages.get(agentId) ?? [];
@@ -1699,7 +1726,7 @@ export class AgentManager {
 			messages: stripToolResultForDelivery([...summaryCards, ...all.slice(windowStart)], fileVersion),
 			totalLength: all.length,
 			...(windowStart > 0 ? { windowStart } : {}),
-			...(fileVersion ? { fileVersion } : {}),
+			...(fileVersion ? { fileVersion, fileVersionSource: "runtime-load" as const, snapshotSequence: nextSnapshotSequence() } : {}),
 			...(windowStartFilePos !== undefined ? { windowStartFilePos } : {}),
 		};
 	}
@@ -1728,20 +1755,16 @@ export class AgentManager {
 		return this.sessionHistoryReader.readMessageFullText(sessionPath, messageId, entryId);
 	}
 
-	/**
-	 * The reader owns persisted JSONL parsing and paging. This facade keeps the
-	 * Session-first public contract on AgentManager while runtime remains inactive.
-	 */
+	get timelineNodes() {
+		return this.sessionHistoryReader.timelineNodes;
+	}
 	async readSessionDisplayMessages(sessionPath: string, agentId = "_viewer", sessionContent?: string, options?: { projectId?: string }): Promise<ChatMessage[]> {
 		return stripToolResultForDelivery(await this.sessionHistoryReader.readSessionDisplayMessages(sessionPath, agentId, sessionContent, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) }));
 	}
 
 	/**
-	 * 「加载窗口」内的历史消息（有界）+ total/windowStart。
-	 *
-	 * 供 Web 的整量读入口使用：与桌面启动/重载时的窗口口径一致（9 轮 + 条目预算），
-	 * 而不是把整份历史一次吐出——大会话全量下发会同时顶爆主进程与渲染层（#213）。
-	 * 需要更早历史走轮次分页（readSessionDisplayTurnPage / Web 的 /messages/page）。
+	 * Web 与桌面统一按 9 轮及条目预算加载，避免长会话全量下发（#213）。
+	 * 更早历史走 readSessionDisplayTurnPage / Web 的 /messages/page。
 	 */
 	async readSessionLoadWindow(sessionPath: string, agentId = "_viewer", options?: { projectId?: string }): Promise<{ messages: ChatMessage[]; total: number; windowStart: number }> {
 		const window = await this.sessionHistoryReader.readLoadWindow(sessionPath, agentId, AgentManager.DISPLAY_WINDOW_TURNS, AgentManager.MAX_DISPLAY_WINDOW_ENTRIES, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) });
@@ -1777,13 +1800,20 @@ export class AgentManager {
 	}
 
 	/** 用户检查点目录（导轨）：活动消息索引派生，超预算裁剪并标记。 */
-	async readSessionOutline(sessionPath: string, limit?: number, search?: boolean): Promise<SessionOutlineSnapshot> {
-		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit, search);
+	async readSessionOutline(sessionPath: string, limit?: number, search?: boolean, live?: readonly ChatMessage[]): Promise<SessionOutlineSnapshot> {
+		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit, search, live);
 	}
 
 	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */
-	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount?: number, beforeEntryId?: string, options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }): Promise<SessionMessagePage> {
-		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId), includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
+	async readSessionDisplayTurnPage(
+		sessionPath: string,
+		agentId = "_viewer",
+		before?: number,
+		turnCount?: number,
+		beforeEntryId?: string,
+		options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; entryOnly?: boolean; deferPlainToolBodies?: boolean; deferAssistantBodies?: boolean },
+	): Promise<SessionMessagePage> {
+		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { ...options, entryRendererTypes: await this.resolveEntryRendererTypesForProject(options?.projectId) });
 		return { ...page, messages: stripToolResultForDelivery(page.messages) };
 	}
 
@@ -3503,9 +3533,9 @@ export class AgentManager {
 		}
 
 		const startMessage = isRecord(typed.message) ? typed.message : undefined;
-		if (typed.type === "message_start" && startMessage?.role === "user" && typeof startMessage.timestamp === "number" && Number.isFinite(startMessage.timestamp) && runtime) {
+		if ((typed.type === "message_start" || typed.type === "message_end") && startMessage?.role === "user" && runtime) {
 			const messages = this.messages.get(agentId) ?? [];
-			const index = bindRemoteUserMessageTimestamp(messages, this.messageProjector.convert("_viewer", [startMessage])[0]);
+			const index = bindUserEvent(runtime, messages, typed.type, this.messageProjector.convert("_viewer", [startMessage])[0], startMessage.timestamp);
 			if (index !== undefined) {
 				this.markMessagesDirtyFrom(agentId, index);
 				this.scheduleMessageEmit(agentId);
@@ -3784,6 +3814,7 @@ export class AgentManager {
 			// 任一取消信号命中都不得触发「已完成」提醒。
 			const isAbortSettled = typed.aborted === true || this.recentlyAborted.has(agentId) || this.abortGate.hasSettledFallback(agentId);
 			if (this.noteAgentAbortSettled(agentId)) return;
+			finishPromptHistory(this.messages.get(agentId) ?? []);
 			this.recentlyAborted.delete(agentId);
 			if (runtime && runtime.tab.status !== "error" && runtime.tab.status !== "closed") {
 				// 超过 RPC 行上限的 agent_end 会被丢弃；轻量的 settled 仍是可靠的回合终点。
@@ -4247,7 +4278,7 @@ export class AgentManager {
 	private addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]) {
 		const list = this.messages.get(agentId) ?? [];
 		const requestId = typeof meta?.requestId === "string" ? meta.requestId.trim() : "";
-		list.push({
+		const row: ChatMessage = {
 			// 有上层 requestId 时复用，让乐观气泡 / 编辑删除 / 主进程缓存对上同一条
 			id: requestId || randomUUID(),
 			agentId,
@@ -4256,10 +4287,12 @@ export class AgentManager {
 			timestamp: Date.now(),
 			meta,
 			...(images && images.length > 0 ? { images } : {}),
-		});
+		};
+		list.push(row);
 		this.messages.set(agentId, list);
 		if (role === "user" || role === "assistant") this.refreshAutoTitle(agentId);
 		this.scheduleMessageEmit(agentId, true);
+		return row;
 	}
 
 	private addLocalizedMessage(
@@ -4360,22 +4393,21 @@ export class AgentManager {
 		timer.unref?.();
 	}
 
+	private readonly idleProbes = new WeakMap<AgentRuntime, symbol>();
 	private async markIdleIfPiReportsNoWork(agentId: string) {
 		const runtime = this.agents.get(agentId);
-		if (!runtime || runtime.tab.status !== "running") return;
-		if (this.uiGate.hasPendingUIRequests(agentId)) return;
-		if (this.rpcCompactingAgents.has(agentId) || this.compactingAgents.has(agentId)) return;
-		if (this.activeAssistantMessageIds.has(agentId)) return;
-		// 这里刻意不再用本地 toolExecutingByAgent 做否决：pi 的 isStreaming 就是
-		// `_isAgentRunActive`（见 pi dist/core/agent-session.js 的 getter 注释
-		// "processing an agent run or post-run continuation"），工具执行期间为 true，
-		// 因此下面的 get_state 已经覆盖「工具还在跑」这一情形。本地标志一旦因为丢事件而
-		// 卡在 true（例如 tool_execution_end 缺 toolCallId 时按空串删不掉），
-		// 用它否决就会让本函数永远提前返回——兜底判空闲失效、会话永久 running，
-		// 正是本函数要修的那个 bug。分歧只记录不改判，便于事后定位丢事件。
+		const eligible = () => runtime?.tab.status === "running" && !this.uiGate.hasPendingUIRequests(agentId) && !this.rpcCompactingAgents.has(agentId) && !this.compactingAgents.has(agentId) && !this.activeAssistantMessageIds.has(agentId);
+		if (!runtime || !eligible()) return;
+		const { process, tab } = runtime;
+		const { deckSessionId, runtimeGeneration, activity } = tab;
+		const probe = Symbol();
+		this.idleProbes.set(runtime, probe);
+		// pi 的 isStreaming 覆盖工具执行。本地工具标志可能因丢事件残留，只记录分歧，不否决空闲。
 		const staleToolFlag = this.toolExecutingByAgent.get(agentId);
 
-		const response = await runtime.process.client.request({ type: "get_state" }, 10_000).catch(() => undefined);
+		const response = await process.client.request({ type: "get_state" }, 10_000).catch(() => undefined);
+		// The same RPC read can deliver a new turn before the promise continuation.
+		if (this.agents.get(agentId) !== runtime || runtime.process !== process || runtime.tab !== tab || tab.deckSessionId !== deckSessionId || tab.runtimeGeneration !== runtimeGeneration || tab.activity !== activity || this.idleProbes.get(runtime) !== probe || !eligible()) return;
 		if (!response?.success || !response.data) return;
 
 		const state = response.data as {
@@ -4400,7 +4432,10 @@ export class AgentManager {
 		this.setAgentTurnActive(agentId, false);
 		runtime.tab.status = "idle";
 		this.finalizeThinkingIntoMessage(agentId);
-		this.flushMessageEmit(agentId);
+		// A slow compaction read owns the next full snapshot. The idle timer
+		// may still flush real changes, but must not replay an unchanged old window.
+		if (!this.historyLoader.isReloadingAfterCompaction(agentId) || this.messageEmit.hasPendingChanges(agentId)) this.flushMessageEmit(agentId);
+		else this.emitStreamingStatePatch(agentId);
 		// 兜底确认空闲同样视为一轮结束：重算尾部 9 轮窗口并裁剪运行期缓存。
 		this.trimRuntimeCache(agentId);
 		this.liveStream.finishThinkingChannel(agentId);
@@ -4584,6 +4619,8 @@ export class AgentManager {
 	}
 
 	private advanceActivity(agentId: string, phase: import("../../shared/types").AgentActivityPhase, startNewCycle = false): void {
+		const runtime = this.agents.get(agentId);
+		if (runtime) this.idleProbes.delete(runtime);
 		this.activityRuntime.advanceActivity(agentId, phase, startNewCycle);
 	}
 
@@ -4632,7 +4669,10 @@ export class AgentManager {
 		const list = this.messages.get(agentId);
 		if (!list || list.length === 0) return;
 		const summaryCards = leadingSummaryCards(list, list.length);
-		const trimmedStart = boundTurnWindowStart(list, list.length, AgentManager.MAX_RUNTIME_CACHE_TURNS, AgentManager.MAX_RUNTIME_CACHE_ENTRIES);
+		// Isolated automation has no backing Pi file. Preserve this run until the
+		// coordinator records its transcript, while display windows stay bounded.
+		const tab = this.agents.get(agentId)?.tab;
+		const trimmedStart = tab?.noSession && tab.automationRunId ? 0 : boundTurnWindowStart(list, list.length, AgentManager.MAX_RUNTIME_CACHE_TURNS, AgentManager.MAX_RUNTIME_CACHE_ENTRIES);
 		const trimmed = list.slice(trimmedStart);
 		const didTrim = trimmed.length !== list.length;
 		const currentWindowStart = this.messageEmit.windowStart(agentId);

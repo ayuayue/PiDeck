@@ -1,3 +1,4 @@
+import { validPageCursor, validPageSize, validAutomationRunId } from "../sessions/sessionPageValidation";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentBackend, AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
@@ -230,7 +231,12 @@ export class WebApiReadRoutes extends WebApiRouteContext {
 		const pageSizeValue = url.searchParams.get("pageSize");
 		const before = beforeValue === null ? undefined : Number(beforeValue);
 		const pageSize = pageSizeValue === null ? undefined : Number(pageSizeValue);
-		const page = await this.deps.readSessionMessagePage(decodeURIComponent(sessionMessagePageMatch[1]), Number.isSafeInteger(before) ? before : undefined, Number.isSafeInteger(pageSize) ? pageSize : undefined);
+		const runId = url.searchParams.get("automationRunId");
+		if (!validPageCursor(before) || !validPageSize(pageSize) || (runId !== null && !validAutomationRunId(runId)) || ["automationRunId", "before", "pageSize"].some((key) => url.searchParams.getAll(key).length > 1)) {
+			this.sendJson(response, { messages: [], total: 0, nextBefore: null });
+			return true;
+		}
+		const page = await this.deps.readSessionMessagePage(decodeURIComponent(sessionMessagePageMatch[1]), before, pageSize, ...(runId === null ? [] : ([runId] as [string])));
 		this.sendJson(response, page);
 		return true;
 	}
@@ -244,6 +250,7 @@ export class WebApiReadRoutes extends WebApiRouteContext {
 			messages: window.messages,
 			total: window.total,
 			windowStart: window.windowStart,
+			...(window.nextBefore !== undefined ? { nextBefore: window.nextBefore } : {}),
 			truncated: window.truncated,
 		});
 		return true;

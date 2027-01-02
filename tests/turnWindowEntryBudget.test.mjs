@@ -1,38 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import ts from "typescript";
-import vm from "node:vm";
-
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // boundTurnWindowStart：轮数窗口之上再叠一层条目预算（2026-08 #213）。
 // 核心契约：预算只决定「一次展示多少轮」，页边界永远对齐完整轮次，
 // 单轮自身超预算也必须整轮保留（至少保最后一轮），不允许返回空页。
 // 回归背景：#213 里「12 轮」= 2162 条消息，一次读盘 + 全量 IPC 把渲染进程推到 OOM。
 
-function compile(filePath) {
-	const output = ts.transpileModule(readFileSync(filePath, "utf8"), {
-		compilerOptions: {
-			module: ts.ModuleKind.CommonJS,
-			target: ts.ScriptTarget.ES2022,
-			esModuleInterop: true,
-		},
-		fileName: filePath,
-	}).outputText;
-	const module = { exports: {} };
-	vm.runInNewContext(
-		output,
-		{
-			module,
-			exports: module.exports,
-			require: () => ({}),
-		},
-		{ filename: filePath },
-	);
-	return module.exports;
-}
-
-const { boundTurnWindowStart, findTurnPageStart } = compile("src/main/pi/sessionReader/sessionTurnWindow.ts");
-
+const { findTurnPageStart, boundTurnWindowStart } = loadTsCommonJs("src/main/pi/sessionReader/sessionTurnWindow.ts");
 /** 构造轮次：每个 user 后面跟 steps 条造轮内容，角色序列决定轮次边界。 */
 function buildTurns(turns, stepsPerTurn) {
 	const entries = [];

@@ -1,3 +1,5 @@
+import { entryIdOf, forEachTurnStart } from "../../../shared/historyIdentity";
+export { entryIdOf } from "../../../shared/historyIdentity";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 
 /**
@@ -7,10 +9,6 @@ import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 export const HISTORY_WINDOW_MESSAGE_LIMIT = 512;
 export const HISTORY_WINDOW_BYTE_BUDGET = 8 * 1024 * 1024;
 type Cursor = Pick<SessionMessagePage, "total" | "nextBefore" | "nextBeforeEntryId" | "nextAfterEntryId" | "indexVersion">;
-export function entryIdOf(message: ChatMessage | undefined): string | undefined {
-	const id = message?.meta?.entryId;
-	return typeof id === "string" && id.length > 0 ? id : undefined;
-}
 const weights = new WeakMap<ChatMessage, number>();
 export function messagePayloadBytes(message: ChatMessage): number {
 	let value = weights.get(message);
@@ -40,15 +38,7 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 	const edge = messages[direction === "older" ? start : end - 1];
 	const byteLimit = reserveOverlap && edge && messagePayloadBytes(edge) <= HISTORY_WINDOW_BYTE_BUDGET / 2 ? HISTORY_WINDOW_BYTE_BUDGET / 2 : HISTORY_WINDOW_BYTE_BUDGET;
 	const turns: number[] = [];
-	// 和 sessionTurnWindow 的 speaker-hold 语义一致：系统等杂项不拆分连续 user，assistant 才结束当前轮。
-	let userTurnOpen = false;
-	for (let i = 0; i < messages.length; i++) {
-		const role = messages[i].role;
-		if (role === "assistant") userTurnOpen = false;
-		if (role !== "user" || userTurnOpen) continue;
-		userTurnOpen = true;
-		turns.push(i);
-	}
+	forEachTurnStart(messages, (i) => turns.push(i));
 	const budget = Math.ceil(turnLimit / divisor);
 	if (turns.length > budget) {
 		const targetTurn = target < 0 ? -1 : turns.findLastIndex((i) => i <= target);
@@ -147,8 +137,22 @@ export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction
 	// 工具结果可能并入上一条回复而没有独立 entryId；保留展示行，以相邻文件条目
 	// 续读。重叠部分由调用方按消息身份去重。普通正文缺身份仍拒绝，不能静默跳页。
 	const boundary = (m: ChatMessage) => m.meta?.type !== "compaction" && (m.role !== "tool" || !!entryIdOf(m));
-	const first = entryIdOf(retained.find(boundary));
+	const head = retained.find(boundary);
+	const first = entryIdOf(head);
 	const last = entryIdOf(retained.findLast(boundary));
 	if (!first || !last) throw new Error("SESSION_HISTORY_WINDOW_IDENTITY_MISSING");
-	return { messages: retained, page: { ...page, ...(start > 0 ? { nextBefore: Math.max(1, page.nextBefore ?? 1), nextBeforeEntryId: first } : {}), ...(end < messages.length ? { nextAfterEntryId: last } : {}) } };
+	const next = { ...page, ...(end < messages.length ? { nextAfterEntryId: last } : {}) };
+	if (start > 0) {
+		if (page.indexVersion?.startsWith("remote:")) {
+			const offset = head?.meta?.remoteHistoryOffset;
+			const parent = head?.meta?.remoteHistoryParent;
+			if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 1 || (parent !== null && typeof parent !== "string")) throw new Error("REMOTE_TIMELINE_BOUNDARY_NOT_FOUND");
+			next.nextBefore = parent && offset > 1 ? offset : null;
+			next.nextBeforeEntryId = parent ?? undefined;
+		} else {
+			next.nextBefore = Math.max(1, page.nextBefore ?? 1);
+			next.nextBeforeEntryId = first;
+		}
+	}
+	return { messages: retained, page: next };
 }

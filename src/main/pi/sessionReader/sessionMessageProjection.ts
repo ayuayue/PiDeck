@@ -149,13 +149,24 @@ export function syntheticHistoryEntryId(messageId: string): string | undefined {
 	return entryId || undefined;
 }
 
-export function deriveSessionHistoryMetadata(activeBranch: readonly SessionDisplayEntry[]): SessionHistoryMetadata {
-	let modelProvider: string | undefined;
-	let modelId: string | undefined;
-	let lastAssistantModel: SessionModelSelection | undefined;
-	let thinkingLevel: string | undefined;
+type SessionHistoryMetadataFacts = Readonly<{
+	modelProvider?: string;
+	modelId?: string;
+	lastAssistantModel?: SessionModelSelection;
+	thinkingLevel?: string;
+}>;
 
-	for (const entry of activeBranch) {
+export type SessionHistoryMetadataState = {
+	metadata: SessionHistoryMetadata;
+	metadataFacts: SessionHistoryMetadataFacts;
+};
+
+/** Extend facts only on a linear append; a new branch starts with no inherited facts. */
+export function extendSessionHistoryMetadata(entries: readonly SessionDisplayEntry[], previous?: SessionHistoryMetadataState): SessionHistoryMetadataState {
+	const prior = previous?.metadataFacts;
+	let { modelProvider, modelId, lastAssistantModel, thinkingLevel } = prior ?? {};
+
+	for (const entry of entries) {
 		if (entry.type === "model_change") {
 			modelProvider = entry.modelChangeProvider ?? modelProvider;
 			modelId = entry.modelChangeId ?? modelId;
@@ -165,12 +176,14 @@ export function deriveSessionHistoryMetadata(activeBranch: readonly SessionDispl
 		if (entry.assistantModel) lastAssistantModel = entry.assistantModel;
 	}
 
+	if (previous && prior && modelProvider === prior.modelProvider && modelId === prior.modelId && lastAssistantModel === prior.lastAssistantModel && thinkingLevel === prior.thinkingLevel) {
+		return { metadata: previous.metadata, metadataFacts: prior };
+	}
 	const model = modelProvider && modelId ? { provider: modelProvider, modelId } : lastAssistantModel;
-	if (thinkingLevel === undefined && model) thinkingLevel = "off";
-
+	const displayedLevel = thinkingLevel ?? (model ? "off" : undefined);
 	return {
-		...(model ? { model } : {}),
-		...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
+		metadata: { ...(model ? { model } : {}), ...(displayedLevel === undefined ? {} : { thinkingLevel: displayedLevel }) },
+		metadataFacts: { modelProvider, modelId, lastAssistantModel, thinkingLevel },
 	};
 }
 

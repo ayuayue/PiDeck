@@ -93,3 +93,13 @@ export function SessionReplyLoading() {
 		</div>
 	);
 }
+
+/** IPC may prefix a thrown message. Keep paths and unrelated parse errors intact. */
+export function SessionHistoryErrorDetail({ error }: { error?: string }) {
+	if (!error) return null;
+	const reason = error
+		.trim()
+		.replace(/^Error invoking remote method ['"][^'"]+['"]:\s*/, "")
+		.replace(/^Error:\s*/, "");
+	return <p className="max-w-[560px] whitespace-pre-wrap break-all text-xs text-muted-foreground">{reason === "history-changed" ? t("timeline.loadMoreRetryable") : error}</p>;
+}

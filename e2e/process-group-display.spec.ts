@@ -8,7 +8,7 @@ import type { Page } from "@playwright/test";
  * 尤其这三件事只有真跑起来才知道：
  * 1. 组头宽度是否等于内容列宽度 —— 用户反复强调「hover 框要和流式输出同宽，不许按文字宽度收缩」，
  *    `inline-flex` 或 `self-start` 会让它退化成「文字多宽框多宽」；
- * 2. 组体自然展开且不生成第二条纵向滚动；
+ * 2. 组体限高、组内可滚、到边交回唯一主视口；
  * 3. 默认（不自动展开）必须真的保持折叠，且点组头能展开。
  *
  * mock pi 按 prompt 关键字分支：含 THINK 推 thinking_delta、含 TOOL 推 tool_execution_start/end，
@@ -113,7 +113,7 @@ async function expectSharedTextBaseline(row: import("@playwright/test").Locator,
 test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true）", () => {
 	test.use({ seedSettings: { expandLatestProcessGroup: true } });
 
-	test("组头与内容列同宽，组体限高且滚动条隐藏", async ({ window }) => {
+	test("组头与内容列同宽，组体限高且不重复绘制滚动条", async ({ window }) => {
 		test.setTimeout(90_000);
 		await runProcessTurn(window);
 
@@ -133,7 +133,7 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		expect(headMetrics.display).toBe("flex");
 		expect(headMetrics.parentWidth).toBeGreaterThan(0);
 		expect(headMetrics.selfWidth).toBeGreaterThan(headMetrics.parentWidth - 2);
-
+		await expect(window.locator("[data-flat-timeline-viewport]")).toHaveCount(1);
 		// ② 组体是限高视口：≈ min(640px,60vh)（行高 28px ≈ 22 行）、滚动条隐藏、到边不切断滚动链。
 		//    限高只在这一层，内容盒必须保持自然高度（否则就是双层滚动条）。
 		const scroller = window.locator("[data-process-group-scroller]").first();
@@ -171,7 +171,7 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		// 实时详情只在运行中且组体收起时显示；持续工具流为两次开合留出真实运行窗口。
 		const head = window.locator("[data-process-group-head]").first();
 		await expect(head).toBeVisible({ timeout: 20_000 });
-		const toolRow = window.locator("[data-process-group-body] .tool-card").first();
+		const toolRow = window.locator("[data-flat-timeline-viewport]:visible .tool-card").first();
 		await expect(toolRow).toBeVisible({ timeout: 20_000 });
 		await head.click();
 		await expect(head).toHaveAttribute("aria-expanded", "false");
@@ -194,13 +194,25 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		});
 		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 		const composer = await startAgent(window);
-		await composer.fill("SLOW TOOLMANY 45 unified-scroll");
+		// Keep the reply running through Home/End. Completion intentionally
+		// collapses the group and is covered by the completion tests.
+		await composer.fill("HOLD_STREAM SLOW TOOLMANY 45 unified-scroll");
 		await window.keyboard.press("Enter");
 		const timeline = window.locator(".message-timeline").first();
+		await expect(window.locator("[data-flat-timeline-viewport]:visible")).toHaveCount(1);
 		const body = window.locator("[data-process-group-scroller]").first();
 		await expect(body).toContainText("step-29", { timeout: 45_000 });
+		await expect
+			.poll(() =>
+				timeline.evaluate((el) => {
+					const native = getComputedStyle(el).scrollbarWidth !== "none" && el.scrollHeight > el.clientHeight;
+					const bound = Array.from(document.querySelectorAll("input.turn-scrollbar[data-bound]")).filter((track) => getComputedStyle(track).visibility === "visible");
+					return Number(native) + bound.length;
+				}),
+			)
+			.toBe(1);
 
-		await expect(body.locator("[data-virtual-stack]")).toHaveCount(1);
+		await expect(body.locator("[data-flat-timeline-rows]")).toHaveCount(1);
 		expect(await body.locator(".tool-card").count()).toBeLessThan(24);
 		const bottomGap = () => timeline.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
 		const innerGap = () => body.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
@@ -241,13 +253,64 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		const first = body.locator(".tool-card").filter({ hasText: "echo step-0" }).locator("button[aria-expanded]").first();
 		await first.click();
 		await expect(first).toHaveAttribute("aria-expanded", "true");
+		// The first text delta follows the last tool. End must run after step-44 exists.
+		await expect(timeline).toContainText("Mock 回复", { timeout: 15_000 });
 		await body.focus();
 		await window.keyboard.press("End");
 		await expect(body).toContainText("step-44", { timeout: 15000 });
-		await expect(first).toHaveAttribute("aria-expanded", "true");
 		await window.keyboard.press("Home");
+		await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeLessThan(1);
+		await expect(first).toHaveAttribute("aria-expanded", "true");
 		await expect(first).toBeInViewport();
+		const outerTop = () => timeline.evaluate((el) => el.scrollTop);
+		const anchor = await outerTop();
 		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "false");
+		await expect.poll(outerTop).toBeCloseTo(anchor, 0);
+		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "true");
+		await window.waitForTimeout(300);
+		expect(await outerTop()).toBeCloseTo(anchor, 0);
+		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "false");
+		await body.focus();
+		await expect.poll(() => body.evaluate((el) => getComputedStyle(el).maskImage)).toContain("linear-gradient");
+		await window.keyboard.press("PageDown");
+		await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(40);
+		expect(await outerTop()).toBeCloseTo(anchor, 0);
+		await window.keyboard.press("Home");
+		await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeLessThan(1);
+		// Start a new touch gesture at the inner top. Chromium should chain
+		// the downward finger movement to the conversation.
+		const cdp = await window.context().newCDPSession(window);
+		try {
+			const point = await body.evaluate((el) => {
+				const box = el.getBoundingClientRect(),
+					parent = el.closest(".message-timeline")!.getBoundingClientRect();
+				return { x: box.left + 40, y: Math.max(box.top, parent.top) + 20, room: Math.min(box.bottom, parent.bottom) - Math.max(box.top, parent.top) };
+			});
+			expect(point.room).toBeGreaterThan(80);
+			await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+			const beforeTouch = await outerTop();
+			expect(beforeTouch).toBeGreaterThan(20);
+			for (let i = 0; i <= 7; i++) {
+				await cdp.send("Input.dispatchTouchEvent", { type: i ? "touchMove" : "touchStart", touchPoints: [{ x: point.x, y: point.y + i * Math.min(15, (point.room - 30) / 7) }] });
+				await window.waitForTimeout(18);
+			}
+			await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+			await expect.poll(outerTop).toBeLessThan(beforeTouch - 10);
+			expect(await body.evaluate((el) => el.scrollTop)).toBeLessThan(1);
+		} finally {
+			await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+			await cdp.detach();
+		}
+		const head = timeline.locator("[data-process-group-head]").first();
+		await head.click();
+		await expect(body).toHaveCount(0);
+		await head.click();
+		await expect(first).toBeInViewport();
+		await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeLessThan(1);
+		await expect(first).toHaveAttribute("aria-expanded", "false");
 		await expect(first).toHaveAttribute("aria-expanded", "false");
 	});
 });
@@ -263,10 +326,10 @@ test.describe("默认（不自动展开最新过程组）", () => {
 		const head = window.locator("[data-process-group-head]").first();
 		await expect(head).toBeVisible({ timeout: 30_000 });
 		await expect(head).toHaveAttribute("aria-expanded", "false");
-		await expect(window.locator("[data-process-group-body]")).toHaveCount(0);
+		await expect(window.locator("[data-flat-timeline-viewport]:visible .tool-card")).toHaveCount(0);
 
 		await head.click();
 		await expect(head).toHaveAttribute("aria-expanded", "true");
-		await expect(window.locator("[data-process-group-body] .tool-card").first()).toBeVisible({ timeout: 15_000 });
+		await expect(window.locator("[data-flat-timeline-viewport]:visible .tool-card").first()).toBeVisible({ timeout: 15_000 });
 	});
 });

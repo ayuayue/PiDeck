@@ -10,6 +10,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { loopbackRequest } from "./helpers/loopbackRequest.mjs";
 import { createHash } from "node:crypto";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
@@ -256,9 +257,9 @@ test("真实回环服务：浏览器把 code 重定向回本机端口后，await
 
 	const pending = store.awaitKey(started.flowId, 5000);
 	// 模拟平台重定向：保留路径与查询参数并追加 code
-	const response = await fetch(`${callbackUrl}?code=${encodeURIComponent("real-code")}`);
+	const response = await loopbackRequest(`${callbackUrl}?code=${encodeURIComponent("real-code")}`);
 	assert.equal(response.status, 200);
-	assert.match(await response.text(), /授权已完成/);
+	assert.match(response.body, /授权已完成/);
 
 	assertOkKey(await pending);
 	assert.equal(exchange.calls[0].body.code, "real-code");
@@ -274,14 +275,14 @@ test("真实回环服务：错误路径的探测请求不消费流程，端口�
 
 	const pending = store.awaitKey(started.flowId, 5000);
 	// 同端口但路径不对（本机其它页面误访问）→ 400，且不得提前结束流程
-	const probe = await fetch(`http://127.0.0.1:${expected.port}/callback/not-the-token?code=steal`);
+	const probe = await loopbackRequest(`http://127.0.0.1:${expected.port}/callback/not-the-token?code=steal`);
 	assert.equal(probe.status, 400);
 	assert.equal(exchange.calls.length, 0);
 
-	await fetch(`${callbackUrl}?code=real-code`);
+	await loopbackRequest(`${callbackUrl}?code=real-code`);
 	assertOkKey(await pending);
 	store.cancel(started.flowId);
 
 	// 交换成功后端口应已释放：再打同一地址连接失败
-	await assert.rejects(() => fetch(callbackUrl));
+	await assert.rejects(() => loopbackRequest(callbackUrl), { code: "ECONNREFUSED" });
 });
