@@ -193,16 +193,19 @@ function settingsPanel(health, diagnostics, access, notices) {
 		save([...new Set([url, ...saved])]);
 		field.value = "";
 	}, "outline");
-	const content = el("div", "stack scroll inset", appearance(), el("div", "stack tight",
-		el("div", "row", el("h3", "grow", "当前电脑"), health), el("strong", "wrap", location.origin), access, diagnostics));
+	const computer = el("section", "stack tight", el("div", "row", el("h3", "grow", "当前电脑"), health),
+		el("strong", "wrap", location.origin), access, diagnostics);
+	const content = el("div", "stack scroll inset settings", appearance(), computer);
 	if (nativeSettings) {
 		const link = el("a", "native-settings outline", icon("settings"), "原生通知与设备设置");
 		link.href = "pideck-settings://open";
 		content.append(el("div", "stack tight", link, el("p", "meta", "在应用内开启后台任务提醒、切换电脑或设置设备锁。")), warning);
 	}
-	else content.append(button("收藏当前电脑", () => save([...new Set([location.origin, ...saved])]), "outline"),
-		el("h3", "", "切换电脑"), el("div", "row", field, add), warning, box,
-		el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。"), button("连接与安装指南", guide, "outline"));
+	else {
+		computer.append(button("收藏当前电脑", () => save([...new Set([location.origin, ...saved])]), "outline"));
+		content.append(el("section", "stack", el("h3", "", "切换电脑"), el("div", "row", field, add), warning, box,
+			el("p", "meta", "只收藏地址，不保存凭据。首次切换后需配对。"), button("连接与安装指南", guide, "outline")));
+	}
 	if (health) content.append(notices?.settings || "", button("退出登录", async event => {
 		const control = event.currentTarget;
 		control.disabled = true;
@@ -622,7 +625,7 @@ function workbench(host) {
 					};
 					const title = t.title || "未命名会话";
 					const row = button(title, jump, "task-link wide", clip(title),
-						el("span", "meta clip", [names[t.status], target?.name || "请刷新项目", t.backend].join(" · ")), el("time", "meta"));
+						el("span", "meta clip", el("span", "outcome", names[t.status]), " · ", target?.name || "请刷新项目", " · ", t.backend), el("time", "meta"));
 					row.dataset.status = t.status;
 					row.disabled = !target;
 					links.append(row);

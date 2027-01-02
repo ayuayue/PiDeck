@@ -926,7 +926,15 @@ test("Android 返回逐层收起设置和聊天，不丢草稿；主题独立于
 	await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
 	await click("跟随系统");
 	await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
-	await shot("settings-keyboard", 390, 355);
+	for (const [width, height] of [[320, 640], [1280, 800], [390, 355]]) {
+		await shot(width === 390 ? "settings-keyboard" : "settings-" + width, width, height);
+		const settings = page.locator("dialog .settings");
+		assert.ok(await settings.evaluate(node => node.scrollWidth <= node.clientWidth), `${width}：设置横向溢出`);
+		await button("退出登录").scrollIntoViewIfNeeded();
+		await expect(button("退出登录")).toBeInViewport({ ratio: 1 });
+		await expect(button("关闭")).toBeInViewport({ ratio: 1 });
+		await settings.evaluate(node => { node.scrollTop = 0; });
+	}
 	assert.equal(await back(), false);
 	await expect(button("新建会话")).toBeVisible();
 	assert.equal(await back(), true);
@@ -1604,8 +1612,11 @@ test("跨项目任务按状态筛选、显示耗时，唤醒立即同步并提�
 	await expect(rows.first()).toContainText("01:02");
 	await expect(rows.nth(1)).toContainText("1:01:01");
 	await expect(page.locator("dialog")).not.toContainText("刚刚结束");
-	await shot("monitor-320", 320, 640);
-	await shot("monitor-760", 760, 720);
+	for (const width of [320, 760]) {
+		await shot("monitor-" + width, width, width === 320 ? 640 : 720);
+		assert.ok(await page.locator(".task-filters").evaluate(el => el.scrollWidth <= el.clientWidth &&
+			[...el.children].every(btn => btn.offsetHeight >= 44 && btn.offsetWidth >= 44)));
+	}
 	await page.emulateMedia({ colorScheme: "dark" });
 	await shot("monitor-761", 761, 720);
 	await shot("monitor-dark");
@@ -1741,7 +1752,7 @@ test("跨项目任务优先待确认，切换同名会话保留原项目草稿",
 });
 
 test("终端回执丢失后只核对序号和输出，收回权限立即关面板", async t => {
-	const { page, api, click, button, calls } = await fixture(t);
+	const { page, api, click, button, calls, shot } = await fixture(t);
 	await expect(button("新建会话")).toBeVisible();
 	await expect(button("项目终端")).toBeHidden();
 	const rights = { terminal: true };
@@ -1758,6 +1769,9 @@ test("终端回执丢失后只核对序号和输出，收回权限立即关面�
 	await click("执行命令");
 	await expect(page.getByLabel("终端输出")).toHaveText("fixture result");
 	await expect(input).toHaveValue("");
+	await shot("console-320", 320, 640);
+	await expect(button("执行命令")).toBeInViewport({ ratio: 1 });
+	assert.ok(await page.locator(".console").evaluate(node => node.scrollWidth <= node.clientWidth));
 	await wake();
 	await expect.poll(() => calls("termPoll").at(-1)?.since).toBe(1);
 	assert.deepEqual(calls("termInput"), [{ projectId: "demo", handle: "test", line: "echo fixture", sequence: 0 }]);
