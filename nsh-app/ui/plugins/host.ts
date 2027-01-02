@@ -8,7 +8,7 @@ import { createAiPluginHost } from "./aiWorkflows";
 import {
   BACKGROUND_PLUGIN, THEME_PLUGIN, canonicalPrefId, cleanAppearanceChoice, defaultAppearanceChoice,
   isAppearancePrefKey, migratePluginPrefs, preference, registerPlugins, resolveAppearance,
-  resolvePlugins, type Channel, type PluginPrefs,
+  resolvePlugins, type Channel, type Plugin, type PluginPrefs,
 } from "./registry";
 
 function sortFontNames(names: string[]): string[] {
@@ -40,6 +40,8 @@ export function createPluginHost(
   const fontsError = signal("");
   // 字体面板状态放在 workbench 级：换字体触发 ShellBody 重挂时保留目标、展开与筛选状态。
   const fontTarget = signal<FontTarget>("sans");
+  // 切换主题或字体会重挂设置面板，保留正在浏览的插件详情。
+  const settingsPage = signal<"list" | "guide" | Plugin>("list");
   const fontPickerOpen = signal(false);
   const fontFilter = signal("");
   let lastLight: ThemeId = DEFAULT_THEME;
@@ -179,6 +181,6 @@ export function createPluginHost(
       void loadBackground("");
       configure(BACKGROUND_PLUGIN, true, "none");
     },
-    systemFonts, fontsLoading, fontsError, loadFonts, fontTarget, fontPickerOpen, fontFilter,
+    systemFonts, fontsLoading, fontsError, loadFonts, fontTarget, fontPickerOpen, fontFilter, settingsPage,
   };
 }

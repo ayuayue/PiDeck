@@ -16,6 +16,7 @@ test("预览标签可从插件页启用、跨项目复用、右键保留并批�
   await app.waitFor("label:打开设置");
   await app.press("label:打开设置");
   await app.press("label:设置分类 插件系统");
+  await app.press("label:插件详情：外观");
   await app.waitFor("id:plugin-settings-scroll");
   for (let i = 0; i < 20 && !app.shows("label:标签打开方式：固定"); i++) {
     await app.scroll("id:plugin-settings-scroll", 300);

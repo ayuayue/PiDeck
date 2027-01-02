@@ -1,15 +1,15 @@
 import { tr } from "../i18n";
 import { cleanup, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Check, Copy, RefreshCw } from "nsh-icon-lucide";
+import { ArrowLeft, BookOpen, Check, ChevronRight, Copy, PackageCheck, RefreshCw, Settings, Sparkles } from "nsh-icon-lucide";
 import { Icon } from "../icon";
 import { Toggle } from "../SettingsToggle";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "../theme";
 import { inputStyle } from "../SettingsControls";
 import type { Workbench } from "../workbench";
 import { AppearancePluginCard } from "./AppearancePluginCard";
-import { preference, type Plugin } from "./registry";
-import { GIT_COMMIT_MESSAGE, INPUT_ENHANCE, INPUT_PREDICTION, type AiPluginId, type AiPluginPreference } from "./aiWorkflows";
+import { APPEARANCE_PLUGIN, preference, type Plugin } from "./registry";
+import { AI_PLUGIN_IDS, type AiPluginId, type AiPluginPreference } from "./aiWorkflows";
 
 const pluginTemplate = () => `{
   "apiVersion": 1,
@@ -51,7 +51,7 @@ const CAPABILITIES = [
 const DEV_STEPS = [
   "复制模板，在上方插件目录中保存为 ocean.json，使用 UTF-8 编码。每个文件只放一个插件。",
   "修改 id 和名称，再编辑 choices 中的选项。用 brand 设置强调色，用 titleBadge 将 DEV 换成自己的标记。",
-  "点击「重新扫描」，在「已安装插件」中启用新插件并选择效果。修改或移除文件后再次扫描，无需重启。",
+  "点击「重新扫描」，返回插件列表，打开新插件并启用，选择所需效果。修改或移除文件后再次扫描，无需重启。",
 ];
 
 const DEV_RULES = [
@@ -67,10 +67,9 @@ export const pluginCopy = {
     get label() { return tr("插件系统"); },
     get title() { return tr("插件系统"); },
     get hint() { return tr("调整外观、字体与布局，管理本地插件"); },
-    get subtitle() { return tr("管理插件，或参考下方的开发指南和 JSON 模板定制界面"); },
+    get subtitle() { return tr("管理内置与本地插件，选择插件查看说明和设置"); },
   },
   installed: "已安装插件",
-  installedDesc: "内置「外观」集中管理主题、字体与布局；本地插件可单独启停，更改立即生效并自动保存。",
   local: "本地插件目录",
   localDesc: "把 JSON 文件放入此目录，再点击「重新扫描」。如果目录不存在，请先创建。",
   capabilities: "开放能力",
@@ -189,55 +188,142 @@ function AiPluginEditor(props: { wb: Workbench; p: Palette; id: AiPluginId }) {
   );
 }
 
-function PluginRow(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
+function pluginName(plugin: Plugin) {
+  return plugin.builtin ? tr(plugin.name) : plugin.name;
+}
+
+function pluginState(wb: Workbench, plugin: Plugin) {
+  const host = wb.plugins;
+  const aiId = AI_PLUGIN_IDS.find(id => id === plugin.id);
+  const enabled = () => aiId ? host.ai.pref(aiId).enabled : plugin.builtin || preference(plugin, host.prefs()).enabled;
+  return { aiId, enabled };
+}
+
+function PluginRow(props: { wb: Workbench; p: Palette; plugin: Plugin; onOpen: () => void }) {
   const { p, plugin } = props;
-  const host = props.wb.plugins;
-  const state = () => preference(plugin, host.prefs());
-  const isAi = plugin.id === INPUT_ENHANCE || plugin.id === GIT_COMMIT_MESSAGE || plugin.id === INPUT_PREDICTION;
-  const enabled = () => isAi ? host.ai.pref(plugin.id as AiPluginId).enabled : state().enabled;
+  const { enabled } = pluginState(props.wb, plugin);
+  return (
+    <View role="button" accessible focusable class="cursor-pointer"
+      accessibilityLabel={tr("插件详情：%{name}", { name: pluginName(plugin) })} onPress={props.onOpen}
+      style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: SPACE.md, paddingVertical: SPACE.md,
+        gap: GAP.group, borderRadius: RADIUS.control, ...EASE_OUT }}
+      hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}
+      focusVisibleStyle={{ backgroundColor: p.ashHover }}>
+      <Icon icon={plugin.id === APPEARANCE_PLUGIN ? Settings : plugin.builtin ? Sparkles : PackageCheck} size={TYPE.title} style={{ color: p.graphite }} />
+      <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.control, fontWeight: 500, color: p.inkStrong, numberOfLines: 1, textOverflow: "ellipsis" }}>{pluginName(plugin)}</Text>
+      <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{plugin.builtin ? tr(pluginCopy.builtin) : tr("本地")}</Text>
+      <Text style={{ fontSize: TYPE.caption, color: enabled() ? p.success : p.graphite }}>{tr(enabled() ? pluginCopy.enabled : pluginCopy.disabled)}</Text>
+      <Icon icon={ChevronRight} size={TYPE.body} style={{ color: p.graphite }} />
+    </View>
+  );
+}
+
+function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
+  const { wb, p, plugin } = props;
+  if (plugin.id === APPEARANCE_PLUGIN) return <AppearancePluginCard wb={wb} p={p} description={plugin.description} />;
+  const host = wb.plugins;
+  const { aiId, enabled } = pluginState(wb, plugin);
   return (
     <View style={{ gap: GAP.group, padding: SPACE.lg, borderWidth: 1, borderRadius: RADIUS.panel, borderColor: p.hairline, backgroundColor: p.paper }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
         <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-            <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.ink, flexShrink: 1 }}>{plugin.builtin ? tr(plugin.name) : plugin.name}</Text>
-            <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{plugin.builtin ? tr(pluginCopy.builtin) : plugin.id}</Text>
+            <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.ink, flexShrink: 1 }}>{pluginName(plugin)}</Text>
+            <Text style={{ fontSize: TYPE.caption, color: p.graphite, flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>{plugin.builtin ? tr(pluginCopy.builtin) : plugin.id}</Text>
           </View>
-          <Text style={{ fontSize: TYPE.control, lineHeight: 20, color: p.slate }}>{plugin.builtin ? tr(plugin.description) : plugin.description}</Text>
+          <Text style={{ fontSize: TYPE.control, lineHeight: 20, color: p.graphite }}>{plugin.builtin ? tr(plugin.description) : plugin.description}</Text>
         </View>
         <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(enabled() ? pluginCopy.enabled : pluginCopy.disabled)}</Text>
-        <Toggle p={p} checked={enabled()} label={pluginCopy.toggle(plugin.builtin ? tr(plugin.name) : plugin.name)}
-          onChange={(checked) => isAi ? void host.ai.save(plugin.id as AiPluginId, { ...host.ai.pref(plugin.id as AiPluginId), enabled: checked }) : host.configure(plugin.id, checked)}
-          disabled={isAi && host.ai.busy(plugin.id as AiPluginId)} />
+        <Toggle p={p} checked={enabled()} label={pluginCopy.toggle(pluginName(plugin))}
+          onChange={(checked) => aiId ? void host.ai.save(aiId, { ...host.ai.pref(aiId), enabled: checked }) : host.configure(plugin.id, checked)}
+          disabled={!!aiId && host.ai.busy(aiId)} />
       </View>
       <If when={enabled()}>
-        <If when={isAi}>
-          <AiPluginEditor wb={props.wb} p={p} id={plugin.id as AiPluginId} />
-        </If>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
-          {plugin.choices.map((item) => {
-            const selected = () => state().choice.id === item.id;
-            return (
-              <View role="button" accessible focusable accessibilityLabel={tr("%{plugin}：%{choice}", {
-                  plugin: plugin.builtin ? tr(plugin.name) : plugin.name, choice: plugin.builtin ? tr(item.label) : item.label,
-                })}
-                accessibilityState={{ selected: selected() }} onPress={() => host.configure(plugin.id, true, item.id)}
-                style={{ height: CONTROL.md, minWidth: 88, paddingHorizontal: SPACE.md, flexDirection: "row", gap: GAP.tight,
-                  alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control, borderWidth: 1,
-                  borderColor: selected() ? p.brandBorder : p.hairlineStrong, backgroundColor: selected() ? p.brandSoft : p.paper }}
-                hoverStyle={{ borderColor: p.brand }}>
-                <If when={selected()}><Icon icon={Check} size={TYPE.control} style={{ color: p.brand }} /></If>
-                <Text style={{ fontSize: TYPE.control, fontWeight: selected() ? 600 : 500, color: p.charcoal }}>{plugin.builtin ? tr(item.label) : item.label}</Text>
-              </View>
-            );
-          })}
-        </View>
+        {() => aiId ? <AiPluginEditor wb={wb} p={p} id={aiId} /> : (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
+            {plugin.choices.map((item) => {
+              const selected = () => preference(plugin, host.prefs()).choice.id === item.id;
+              return (
+                <View role="button" accessible focusable accessibilityLabel={tr("%{plugin}：%{choice}", {
+                    plugin: pluginName(plugin), choice: plugin.builtin ? tr(item.label) : item.label,
+                  })}
+                  accessibilityState={{ selected: selected() }} onPress={() => host.configure(plugin.id, true, item.id)}
+                  style={{ height: CONTROL.md, minWidth: 88, paddingHorizontal: SPACE.md, flexDirection: "row", gap: GAP.tight,
+                    alignItems: "center", justifyContent: "center", borderRadius: RADIUS.control, borderWidth: 1,
+                    borderColor: selected() ? p.brandBorder : p.hairlineStrong, backgroundColor: selected() ? p.brandSoft : p.paper }}
+                  hoverStyle={{ borderColor: p.brand }}>
+                  <If when={selected()}><Icon icon={Check} size={TYPE.control} style={{ color: p.brand }} /></If>
+                  <Text style={{ fontSize: TYPE.control, fontWeight: selected() ? 600 : 500, color: p.charcoal }}>{plugin.builtin ? tr(item.label) : item.label}</Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
       </If>
     </View>
   );
 }
 
 export function PluginSettings(props: { wb: Workbench; p: Palette }) {
+  const { wb, p } = props;
+  const host = wb.plugins;
+  const panel = { borderWidth: 1, borderRadius: RADIUS.panel, borderColor: p.hairline, backgroundColor: p.paper } as const;
+  const heading = { fontSize: TYPE.control, fontWeight: 600, color: p.inkStrong } as const;
+  const detail = { fontSize: TYPE.caption, lineHeight: 18 } as const;
+  const page = host.settingsPage;
+  cleanup(() => {
+    if (!wb.settingsOpen() || wb.settingsCategory() !== "plugins") page.set("list");
+  });
+  return (
+    <View style={{ flex: 1, minHeight: 0, gap: GAP.group, paddingHorizontal: SPACE.xl, paddingTop: SPACE.lg }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+        <If when={page() === "list"} else={
+          <ActionButton p={p} icon={ArrowLeft} label="返回插件列表" onPress={() => page.set("list")} />
+        }>
+          <Text style={{ ...heading, flex: 1 }}>{tr(pluginCopy.installed)} · {host.catalog().plugins.length}</Text>
+          <ActionButton p={p} icon={RefreshCw} label={pluginCopy.reload} onPress={() => void wb.reloadSettings()} />
+          <ActionButton p={p} icon={BookOpen} label="开发指南" onPress={() => page.set("guide")} />
+        </If>
+      </View>
+      <If when={!!host.error()}><Text style={{ ...detail, color: p.danger }}>{host.error()}</Text></If>
+      <If when={page() === "list"}>
+        {() => (
+          <Scroll testID="plugin-settings-scroll" style={{ flex: 1, minHeight: 0 }}>
+            <View style={{ gap: GAP.related, paddingBottom: SPACE.xl }}>
+              <View style={{ ...panel, padding: SPACE.xs, gap: 0 }}>
+                <Each of={host.catalog().plugins} key={(plugin) => JSON.stringify(plugin)}>
+                  {(plugin) => <PluginRow wb={wb} p={p} plugin={plugin()} onOpen={() => page.set(plugin())} />}
+                </Each>
+              </View>
+              <Each of={host.catalog().errors} key={(message) => message}>
+                {(message) => <Text style={{ ...detail, color: p.danger }}>{message()}</Text>}
+              </Each>
+            </View>
+          </Scroll>
+        )}
+      </If>
+      <If when={typeof page() === "object"}>
+        {() => {
+          const plugin = page();
+          if (typeof plugin === "string") return null;
+          return (
+            <Scroll testID="plugin-settings-scroll" style={{ flex: 1, minHeight: 0 }}>
+              <View style={{ gap: GAP.group, paddingBottom: SPACE.xl }}>
+                <If when={plugin.id === APPEARANCE_PLUGIN && reduceMotion()}>
+                  <Text style={{ ...detail, color: p.warning }}>{tr(pluginCopy.reduced)}</Text>
+                </If>
+                <PluginDetail wb={wb} p={p} plugin={plugin} />
+              </View>
+            </Scroll>
+          );
+        }}
+      </If>
+      <If when={page() === "guide"}>{() => <PluginGuide wb={wb} p={p} />}</If>
+    </View>
+  );
+}
+
+function PluginGuide(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const host = wb.plugins;
   const copiedKey = signal<"" | "path" | "template">("");
@@ -269,20 +355,7 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
   const surface = { padding: SPACE.md, borderRadius: RADIUS.control, borderWidth: 1, borderColor: p.hairline, backgroundColor: p.codeSurface } as const;
   return (
     <Scroll testID="plugin-settings-scroll" style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ padding: SPACE.xl, gap: GAP.region }}>
-        <If when={!!host.error() || reduceMotion()}>
-          <Text style={{ ...detail, color: host.error() ? p.danger : p.warning }}>{host.error() || tr(pluginCopy.reduced)}</Text>
-        </If>
-        <View style={{ gap: GAP.group }}>
-          <SectionHeader p={p} title={pluginCopy.installed} desc={pluginCopy.installedDesc} />
-          <AppearancePluginCard wb={wb} p={p} />
-          <PluginRow wb={wb} p={p} plugin={{ id: INPUT_ENHANCE, name: "输入增强", description: "按需润色当前草稿；仅调用模型，不会自动发送。", builtin: true, choices: [] }} />
-          <PluginRow wb={wb} p={p} plugin={{ id: GIT_COMMIT_MESSAGE, name: "Git 提交信息生成", description: "按需根据已暂存差异生成提交信息。", builtin: true, choices: [] }} />
-          <PluginRow wb={wb} p={p} plugin={{ id: INPUT_PREDICTION, name: "输入预测", description: "在回答结束后预测下一步输入，不会自动发送。", builtin: true, choices: [] }} />
-          <Each of={host.catalog().plugins.filter((item) => !item.builtin)} key={(plugin) => JSON.stringify(plugin)}>
-            {(plugin) => <PluginRow wb={wb} p={p} plugin={plugin()} />}
-          </Each>
-        </View>
+      <View style={{ paddingBottom: SPACE.xl, gap: GAP.region }}>
         <View style={{ gap: GAP.group }}>
           <SectionHeader p={p} title={pluginCopy.local} desc={pluginCopy.localDesc}
             right={<ActionButton p={p} icon={RefreshCw} label={pluginCopy.reload} onPress={() => void wb.reloadSettings()} />} />

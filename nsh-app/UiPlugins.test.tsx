@@ -323,6 +323,7 @@ test("宽度插件原位调整标签、正文和输入框，铺满及窄屏不�
   const settings = async () => {
     await tap("打开设置");
     await tap("设置分类 插件系统");
+    await tap("插件详情：外观");
     await app.waitFor("id:plugin-settings-scroll");
   };
   await tap("打开会话 重构 PiDeck");
@@ -374,6 +375,36 @@ test("宽度插件原位调整标签、正文和输入框，铺满及窄屏不�
   expect(app.value("id:composer-input")).toBe("调整宽度保留草稿");
 }, 45000);
 
+test("插件列表按需打开详情和指南，启用状态在返回后保留", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  const tap = async (name: string) => {
+    await app.waitFor(`label:${name}`);
+    await app.press(`label:${name}`);
+  };
+  await tap("打开设置");
+  await tap("设置分类 插件系统");
+  await app.waitFor("label:插件详情：输入增强");
+  expect(app.shows("label:插件详情：输入预测")).toBe(true);
+  expect(app.shows("label:主题配色：暗色")).toBe(false);
+  expect(app.shows("label:启用输入增强")).toBe(false);
+  expect(app.shows("label:复制插件目录路径")).toBe(false);
+  await tap("插件详情：输入增强");
+  expect(app.shows("label:保存 AI 插件设置")).toBe(false);
+  await tap("启用输入增强");
+  await app.waitFor("label:保存 AI 插件设置");
+  await tap("返回插件列表");
+  await tap("插件详情：输入增强");
+  await app.waitFor("label:保存 AI 插件设置");
+  await tap("启用输入增强");
+  await app.waitUntil(() => !app.shows("label:保存 AI 插件设置"));
+  await tap("返回插件列表");
+  await tap("开发指南");
+  await app.waitFor("label:复制插件目录路径");
+  await tap("返回插件列表");
+  await app.waitFor("label:插件详情：外观");
+  expect(app.shows("label:复制插件目录路径")).toBe(false);
+});
+
 test("插件页可原位切换主题、切换动效档位并保留标签预览", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   const tap = async (name: string) => {
@@ -391,13 +422,16 @@ test("插件页可原位切换主题、切换动效档位并保留标签预览",
   const selected = (name: string) => app.accessibility(`label:${name}`)?.selected === true;
   await tap("打开设置");
   await tap("设置分类 插件系统");
-  await tapPlugin("界面动效：一般");
-  await app.wait(350);
-  expect(selected("界面动效：一般")).toBe(true);
+  await tap("开发指南");
   await tapPlugin("复制插件目录路径");
   await app.waitUntil(() => app.clipboard() === "C:\\fixture\\nsh-state\\ui-plugins");
   await tapPlugin("复制插件清单模板");
   await app.waitUntil(() => app.clipboard() === pluginCopy.template);
+  await tap("返回插件列表");
+  await tap("插件详情：外观");
+  await tapPlugin("界面动效：一般");
+  await app.wait(350);
+  expect(selected("界面动效：一般")).toBe(true);
   await tapPlugin("界面动效：关闭");
   await app.waitUntil(() => selected("界面动效：关闭"));
   await tapPlugin("界面动效：极致");
@@ -406,7 +440,8 @@ test("插件页可原位切换主题、切换动效档位并保留标签预览",
   await app.setViewport(1440, 900);
   await app.wait(450);
   expect(selected("主题配色：暗色")).toBe(true);
-  await tapPlugin("重新扫描");
+  await tap("返回插件列表");
+  await tap("重新扫描");
   await tap("关闭设置");
   await tap("打开会话 重构 PiDeck");
   await app.waitFor("id:composer-input");
@@ -422,6 +457,7 @@ test("插件页可原位切换主题、切换动效档位并保留标签预览",
   expect((app.viewStyle("id:composer-caret")?.opacity ?? 0) > 0).toBe(true);
   await tap("打开设置");
   await tap("设置分类 插件系统");
+  await tap("插件详情：外观");
   await tapPlugin("界面动效：一般");
   await app.waitUntil(() => selected("界面动效：一般"));
   await tap("关闭设置");
@@ -446,6 +482,7 @@ test("外观插件合并内置项并支持系统字体选择、自定义字体�
   await app.waitFor("label:打开设置");
   await app.press("label:打开设置");
   await app.press("label:设置分类 插件系统");
+  await app.press("label:插件详情：外观");
   await app.waitFor("id:plugin-settings-scroll");
   expect(app.shows("label:启用标签宽度")).toBe(false);
   expect(app.shows("label:启用界面动效")).toBe(false);
@@ -455,7 +492,7 @@ test("外观插件合并内置项并支持系统字体选择、自定义字体�
   await app.type("id:custom-font-name-input", "Custom Font X");
   await app.press("label:应用自定义字体");
   await app.waitUntil(() => previewFont().includes("Custom Font X"));
-  const settingsFont = () => app.spanStyle("text:管理插件，或参考下方的开发指南和 JSON 模板定制界面").fontFamily;
+  const settingsFont = () => app.spanStyle("text:管理内置与本地插件，选择插件查看说明和设置").fontFamily;
   expect(settingsFont()).toBe(previewFont());
   expect(app.spanStyle("text:通用").fontFamily).toBe(previewFont());
   await app.screenshot(".nsh/font-custom-settings.png");

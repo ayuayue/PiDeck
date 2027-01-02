@@ -122,7 +122,7 @@ function ChoicePills(props: {
   );
 }
 
-export function AppearancePluginCard(props: { wb: Workbench; p: Palette }) {
+export function AppearancePluginCard(props: { wb: Workbench; p: Palette; description: string }) {
   const { wb, p } = props;
   const host = wb.plugins;
   const fontTarget = host.fontTarget;
@@ -219,6 +219,7 @@ export function AppearancePluginCard(props: { wb: Workbench; p: Palette }) {
           <Text style={{ fontSize: TYPE.body, fontWeight: 600, color: p.ink }}>{tr("外观")}</Text>
           <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(APPEARANCE_COPY.builtin)}</Text>
         </View>
+        <Text style={{ fontSize: TYPE.control, lineHeight: 20, color: p.graphite }}>{props.description}</Text>
       </View>
 
       <View style={{ height: 1, backgroundColor: p.hairline }} />
