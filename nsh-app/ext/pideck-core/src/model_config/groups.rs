@@ -77,7 +77,10 @@ impl Groups {
             };
             let group = self.get(id);
             let disabled = self.check(id).is_err();
-            if group.is_some() || self.has_children(id) {
+            // Root providers only carry a self-entry to override the default group's name or
+            // disabled flag; they are a group only while child groups exist.
+            let is_child = group.is_some_and(|g| g.parent_id != id);
+            if is_child || self.has_children(id) {
                 let parent = json!(group.map_or(id, |g| &g.parent_id));
                 model["providerName"] = parent;
                 model["groupName"] = json!(group.map_or("默认分组", |g| &g.name));
@@ -196,7 +199,11 @@ pub(super) fn update(
             {
                 return Err("同一供应商下的分组名不能重复".into());
             }
-            groups.0.insert(id.into(), Some(g));
+            if g.parent_id == id && g.name == "默认分组" && !g.disabled {
+                groups.0.remove(id);
+            } else {
+                groups.0.insert(id.into(), Some(g));
+            }
         }
     }
     let parent = groups.get(id).map_or(id, |g| &g.parent_id);

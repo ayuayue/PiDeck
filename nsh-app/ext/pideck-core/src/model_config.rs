@@ -1672,6 +1672,59 @@ mod tests {
     }
 
     #[test]
+    fn default_and_child_group_renames_persist_without_changing_keys() {
+        let (agent, state, _guard) = make_tmp("group-rename");
+        let save = |p: &Value| save_provider_in(&agent, &state, p);
+        let mut root = json!({"id":"relay","apiKey":"fixture-root","baseUrl":"https://relay.invalid/v1",
+            "api":"openai-completions","models":[{"id":"shared"}]});
+        save(&root).unwrap();
+        let mut child = json!({"id":"pd-1","originalId":"pd-1","apiKey":"fixture-child","baseUrl":"https://relay.invalid/v1",
+            "api":"openai-completions","models":[{"id":"shared"}],
+            "group":{"parentId":"relay","name":"分组 2","inheritBaseUrl":true,"inheritApi":true}});
+        save(&child).unwrap();
+        let auth_before = fs::read(agent.join("auth.json")).unwrap();
+
+        // Default group can rename, rejects sibling collision, and propagates to catalog groupName.
+        root["originalId"] = json!("relay");
+        root["group"] = json!({"parentId":"relay","name":"主线路"});
+        let renamed_root = save(&root).unwrap();
+        let models = renamed_root["catalog"]["models"].as_array().unwrap();
+        assert!(models.iter().any(|m| m["provider"] == "relay" && m["groupName"] == "主线路"));
+        assert!(models.iter().any(|m| m["provider"] == "pd-1" && m["groupName"] == "分组 2"));
+        assert_eq!(fs::read(agent.join("auth.json")).unwrap(), auth_before);
+
+        let mut colliding_child = child.clone();
+        colliding_child["group"]["name"] = json!("主线路");
+        assert!(save(&colliding_child).is_err());
+
+        child["group"]["name"] = json!("备用线路");
+        let renamed_child = save(&child).unwrap();
+        assert!(renamed_child["catalog"]["models"].as_array().unwrap().iter()
+            .any(|m| m["provider"] == "pd-1" && m["groupName"] == "备用线路"));
+        assert_eq!(fs::read(agent.join("auth.json")).unwrap(), auth_before);
+
+        // Resetting the default group name removes its redundant self-entry.
+        root["group"] = json!({"parentId":"relay","name":" 默认分组 "});
+        let reset_root = save(&root).unwrap();
+        assert!(reset_root["catalog"]["models"].as_array().unwrap().iter()
+            .any(|m| m["provider"] == "relay" && m["groupName"] == "默认分组"));
+        let stored: Value = serde_json::from_slice(&fs::read(agent.join("models.json")).unwrap()).unwrap();
+        assert!(stored["pideckGroups"].get("relay").is_none());
+        assert!(stored["pideckGroups"].get("pd-1").is_some());
+
+        // A leftover root self-name never makes a standalone provider look grouped.
+        let mut child_payload = get_in(&agent, &state)["providers"].as_array().unwrap().iter()
+            .find(|p| p["id"] == "pd-1").unwrap().clone();
+        child_payload["originalId"] = json!("pd-1");
+        child_payload["group"] = Value::Null;
+        save(&child_payload).unwrap();
+        root["group"] = json!({"parentId":"relay","name":"仅名称"});
+        let solo = save(&root).unwrap();
+        assert!(solo["catalog"]["models"].as_array().unwrap().iter()
+            .filter(|m| m["provider"] == "relay").all(|m| m.get("groupName").is_none()));
+    }
+
+    #[test]
     fn merging_existing_providers_is_reversible_and_does_not_share_keys() {
         let (agent, state, _guard) = make_tmp("existing-groups");
         let save = |p: &Value| save_provider_in(&agent, &state, p);

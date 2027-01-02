@@ -90,6 +90,55 @@ test("密钥分组：添加、导入模型、改名、继承和覆盖，父组�
   await app.waitFor("label:覆盖请求头");
 }, 60000);
 
+test("密钥分组：菜单中可重命名默认分组和已保存分组，重名拦截且持久生效", async () => {
+  const { app, tap, group, save } = await openSettings();
+  const apiKeyBefore = app.value("label:API 密钥输入");
+
+  await group("添加分组");
+  await app.clear("label:分组名称输入");
+  await app.type("label:分组名称输入", "原备用");
+  await app.type("label:API 密钥输入", "fixture-renamed-key");
+  await save();
+
+  // 默认分组：通过分组菜单行内的铅笔入口重命名。
+  await tap("密钥分组");
+  await tap("重命名分组 默认分组");
+  await app.waitFor("label:重命名分组名称输入");
+  expect(app.value("label:重命名分组名称输入")).toBe("默认分组");
+  await app.clear("label:重命名分组名称输入");
+  await app.type("label:重命名分组名称输入", "主线路");
+  await tap("确认重命名分组");
+  await app.waitUntil(() => !app.shows("label:重命名分组名称输入"));
+  await app.waitFor("已重命名分组「主线路」");
+
+  // 已保存的新增分组：重命名后切到默认分组再切回，确认名称与密钥未串。
+  await tap("密钥分组");
+  await tap("重命名分组 原备用");
+  await app.waitFor("label:重命名分组名称输入");
+  await app.clear("label:重命名分组名称输入");
+  await app.type("label:重命名分组名称输入", "备用密钥");
+  await app.submit("label:重命名分组名称输入");
+  await app.waitUntil(() => !app.shows("label:重命名分组名称输入"));
+
+  await group("切换分组 主线路");
+  expect(app.value("label:分组名称输入")).toBe("主线路");
+  expect(app.value("label:API 密钥输入")).toBe(apiKeyBefore);
+
+  // 重名提示且不关闭弹层。
+  await tap("密钥分组");
+  await tap("重命名分组 主线路");
+  await app.clear("label:重命名分组名称输入");
+  await app.type("label:重命名分组名称输入", "备用密钥");
+  await tap("确认重命名分组");
+  await app.waitFor("同一供应商下的分组名不能重复");
+  expect(app.shows("label:确认重命名分组")).toBe(true);
+  await app.keyboard.press("escape");
+
+  await group("切换分组 备用密钥");
+  expect(app.value("label:分组名称输入")).toBe("备用密钥");
+  expect(app.value("label:API 密钥输入")).toBe("fixture-renamed-key");
+}, 60000);
+
 test("密钥分组：合并独立供应商保留 ID 和地址，解除后重新单列", async () => {
   const { app, tap, group, save } = await openSettings();
   await tap("添加模型供应商");

@@ -473,11 +473,12 @@ function rebuildFixtureModels() {
   }
   for (const m of out) {
     const group = fixtureModelProviders.find((p) => p.id === m.provider)?.group;
-    if (group || fixtureModelProviders.some((p) => p.group?.parentId === m.provider)) {
+    const isChildGroup = !!group && group.parentId !== m.provider;
+    if (isChildGroup || fixtureModelProviders.some((p) => p.id !== m.provider && p.group?.parentId === m.provider)) {
       m.providerName = group?.parentId ?? m.provider;
       m.groupName = group?.name ?? "默认分组";
-      m.groupDisabled = group?.disabled;
     }
+    m.groupDisabled = group?.disabled;
   }
   models = out.filter((m) => !m.groupDisabled);
 }
@@ -2998,6 +2999,17 @@ const api: PideckApi = {
     const originalId = input.originalId?.trim() || id;
     const prev = fixtureModelProviders.find((p) => p.id === originalId);
     const group = input.group === undefined ? prev?.group : input.group ?? undefined;
+    if (group) {
+      const name = group.name.trim();
+      const familyId = group.parentId;
+      const siblingNames = fixtureModelProviders
+        .filter((p) => p.id !== id && (p.group?.parentId ?? p.id) === familyId)
+        .map((p) => p.group?.name ?? "默认分组");
+      if (!name || name.length > 64) throw new Error("分组名需为 1–64 个字符");
+      if (siblingNames.some((n) => n.toLowerCase() === name.toLowerCase())) {
+        throw new Error("同一供应商下的分组名不能重复");
+      }
+    }
     const parent = fixtureModelProviders.find((p) => p.id === group?.parentId);
     const nextProv: ModelConfigProvider = {
       id, group,

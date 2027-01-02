@@ -433,7 +433,8 @@ export function ModelSettingsSection(props: {
   };
   const groupLabel = (id: string) => {
     const item = byId().get(id);
-    return item && (item.group || families().has(id)) ? groupName(item) : "";
+    const isChildGroup = !!item?.group && item.group.parentId !== id;
+    return item && (isChildGroup || families().has(id)) ? groupName(item) : "";
   };
   const providerLabel = (id: string) => [providerDisplayName(rootId(id)), groupLabel(id)].filter(Boolean).join(" · ");
   const root = computed(() => byId().get(draft()?.group?.parentId ?? rootId(selectedId())));
@@ -441,8 +442,8 @@ export function ModelSettingsSection(props: {
     const parent = root();
     return parent ? families().get(parent.id) ?? [parent] : [];
   });
-  const grouped = () => !!draft()?.group || members().length > 1;
   const child = () => !!draft()?.group && draft()?.id !== root()?.id;
+  const grouped = () => members().length > 1 || child();
   const candidates = computed(() => providers().filter(item => item.id !== root()?.id && !item.group && !families().has(item.id) && canGroup(item)));
   const filteredProviders = computed(() => {
     const q = providerQuery().trim().toLowerCase();
@@ -593,6 +594,45 @@ export function ModelSettingsSection(props: {
     savedFingerprint.set("");
     advancedOpen.set(false);
     resetEditorTransient();
+  }
+
+  async function renameGroup(item: ModelConfigProvider, name: string): Promise<string | null> {
+    if (!api.modelConfigSaveProvider) return tr("当前环境不支持保存供应商配置");
+    if (saving()) return tr("正在保存，请稍候");
+    if (!canLeaveDraft()) return tr("请先保存或撤销当前修改");
+    const trimmed = name.trim();
+    if (!trimmed) return tr("请填写分组名称");
+    if (trimmed.length > 64) return tr("分组名需为 1–64 个字符");
+    const parentId = item.group?.parentId ?? item.id;
+    const parent = byId().get(parentId) ?? item;
+    const siblings = families().get(parent.id) ?? [parent];
+    if (siblings.some(s => s.id !== item.id && groupName(s).trim().toLowerCase() === trimmed.toLowerCase())) {
+      return tr("同一供应商下的分组名不能重复");
+    }
+    const isChildGroup = !!item.group && item.group.parentId !== item.id;
+    const group: ProviderGroup = {
+      parentId: isChildGroup ? item.group!.parentId : item.id,
+      name: trimmed,
+      disabled: !!item.group?.disabled,
+      inheritBaseUrl: isChildGroup && !!item.group?.inheritBaseUrl,
+      inheritApi: isChildGroup && !!item.group?.inheritApi,
+      inheritHeaders: isChildGroup && !!item.group?.inheritHeaders,
+    };
+    saving.set(true);
+    try {
+      const res = await api.modelConfigSaveProvider(buildSavePayload(providerToDraft({ ...item, group })));
+      config.set(res.config);
+      wb.applyModelCatalog(res.catalog);
+      const currentId = draft()?.id;
+      const refreshed = currentId ? res.config.providers.find(p => p.id === currentId) : undefined;
+      if (refreshed) loadProviderIntoDraft(refreshed);
+      props.onNotice(tr("已重命名分组「%{name}」", { name: trimmed }), "success");
+      return null;
+    } catch (e) {
+      return errText(e);
+    } finally {
+      saving.set(false);
+    }
   }
 
   function mergeProvider(item: ModelConfigProvider) {
@@ -1867,7 +1907,7 @@ export function ModelSettingsSection(props: {
                       <If when={!!root() && canGroup(root()!) && !confirmDelete()}>
                         {() => <ProviderGroupMenu p={p} title={grouped() ? groupTitle() : tr("密钥分组")} id={cur().id}
                           members={members()} candidates={candidates()} onSwitch={switchProvider} onCreate={createGroup}
-                          onMerge={mergeProvider} onImport={importModels} />}
+                          onMerge={mergeProvider} onImport={importModels} onRename={renameGroup} />}
                       </If>
                       <If when={(!cur().isNew || child()) && isDirty()}>
                         <View
