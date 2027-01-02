@@ -56,9 +56,13 @@ test("远程连接：首次使用按顺序引导，检测问题可重试，启�
   await app.setViewport(1040, 640);
   const actions = ["下载 Tailscale", "打开登录页", "打开 DNS 设置", "检测 Tailscale", "启用远程连接"];
   const panel = app.layout("id:remote-settings")!;
+  const guideColumn = app.layout("label:下载 Tailscale")!;
   let bottom = panel.y;
   for (const label of actions) {
     const box = app.layout(`label:${label}`)!;
+    expect(box.clipped).toBe(false);
+    expect(box.x).toBe(guideColumn.x);
+    expect(box.width).toBe(guideColumn.width);
     expect(box.y >= bottom && box.x + box.width <= panel.x + panel.width).toBe(true);
     bottom = box.y + box.height;
   }

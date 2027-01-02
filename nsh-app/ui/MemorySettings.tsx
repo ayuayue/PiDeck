@@ -200,6 +200,8 @@ export function MemorySettings(props: { p: Palette; wb: MemoryHost }) {
   const temporary = signal(false);
   const hint = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite };
   const title = { fontFamily: FONT_SANS, fontSize: TYPE.body, fontWeight: 600, color: p.inkStrong } as const;
+  const option = { ...row, flex: 1, minWidth: CONTROL.md * 5, minHeight: CONTROL.md, justifyContent: "space-between" } as const;
+  const optionLabel = { ...hint, fontSize: TYPE.control, color: p.charcoal, flex: 1 } as const;
   const names = computed(() => new Map(wb.projects().map(item => [item.id, item.name])));
   const project = (id: string) => id ? names().get(id) ?? id : tr("全局");
   const page = () => state()?.page?.index ?? 0;
@@ -380,21 +382,21 @@ export function MemorySettings(props: { p: Palette; wb: MemoryHost }) {
             </View>
             <Input multiline accessibilityLabel={tr("记忆内容")} value={content()} placeholder={tr("例如：这个项目用 pnpm 运行测试")} readonly={busy()}
               style={multilineInputStyle(p, 5)} onChange={({ value }) => content.set(value)} />
-            <View style={{ ...row, flexWrap: "wrap", columnGap: GAP.block }}>
-              <View style={row}>
-                <Text style={hint}>{tr("全局共享")}</Text>
+            <View style={{ ...row, flexWrap: "wrap", columnGap: GAP.region }}>
+              <View style={option}>
+                <Text style={optionLabel}>{tr("全局共享")}</Text>
                 <Toggle p={p} label={tr("全局共享")} checked={global()} disabled={!scope() || busy()} onChange={next => global.set(next)} />
               </View>
-              <View style={row}>
-                <Text style={hint}>{tr("优先带入")}</Text>
+              <View style={option}>
+                <Text style={optionLabel}>{tr("优先带入")}</Text>
                 <Toggle p={p} label={tr("优先带入")} checked={pinned()} disabled={busy()} onChange={next => pinned.set(next)} />
               </View>
-              <View style={row}>
-                <Text style={hint}>{tr("7 天后过期")}</Text>
+              <View style={option}>
+                <Text style={optionLabel}>{tr("7 天后过期")}</Text>
                 <Toggle p={p} label={tr("7 天后过期")} checked={temporary()} disabled={busy()} onChange={next => temporary.set(next)} />
               </View>
             </View>
-            <View style={row}>
+            <View style={{ ...row, paddingTop: SPACE.md, borderTopWidth: 1, borderTopColor: p.hairline }}>
               <Text style={{ ...hint, flex: 1 }}>{global() ? tr("所有项目可用") : tr("仅限 %{project}", { project: project(scope()) })} · {pinned() ? tr("不要求关键词匹配") : tr("按关键词匹配")}</Text>
               <Btn p={p} label={tr("取消")} disabled={busy()} onPress={() => { editing.set(null); error.set(""); }} />
               <Btn p={p} label={tr("保存记忆")} tone="primary" disabled={busy() || invalid()} onPress={() => void run({
@@ -419,8 +421,8 @@ export function MemorySettings(props: { p: Palette; wb: MemoryHost }) {
                 <Each of={matches()} key={item => `${item.id}:${item.updated}`}>
                   {(item, index) => (
                     <View style={{ ...row, gap: GAP.block, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md,
-                      borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}
-                      hoverStyle={{ backgroundColor: p.ash }}>
+                      borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline, backgroundColor: confirm() === item().id ? p.dangerBg : p.paper }}
+                      hoverStyle={{ backgroundColor: confirm() === item().id ? p.dangerBg : p.ash }}>
                       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                         <Text style={{ ...title, fontWeight: 500, lineHeight: 21 }}>{item().content}</Text>
                         <View style={{ ...row, gap: GAP.tight }}>

@@ -19,6 +19,7 @@ function Action(props: {
   p: Palette;
   label: string;
   name?: string;
+  guide?: boolean;
   tone?: "primary" | "danger";
   selected?: boolean;
   disabled?: boolean;
@@ -30,7 +31,7 @@ function Action(props: {
   return (
     <Button
       accessibilityLabel={props.name ?? props.label} disabled={props.disabled} selected={props.selected} onPress={props.onPress}
-      style={{ height: CONTROL.md, paddingHorizontal: SPACE.md, flexShrink: 0, justifyContent: "center", alignItems: "center",
+      style={{ height: CONTROL.md, minWidth: props.guide ? CONTROL.md * 4 : 0, paddingHorizontal: SPACE.md, flexShrink: 0, justifyContent: "center", alignItems: "center",
         backgroundColor: primary() ? p.brand : p.paper, borderRadius: RADIUS.control, borderCurve: "continuous",
         borderWidth: 1, borderColor: primary() ? p.brand : p.hairlineStrong, ...EASE_OUT }}
       selectedStyle={{ backgroundColor: p.accentSoft, borderColor: p.ink }}
@@ -417,7 +418,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
             ? tr("%{reason}。访问已暂停，恢复后会自动连接。", { reason: issue() ?? "" }) : feedback() ?? ""}</Text>
         </If>
         <If when={setup()}>
-          <View style={{ ...card, paddingVertical: SPACE.md, gap: GAP.related }}>
+          <View style={{ ...card, paddingVertical: SPACE.md, gap: GAP.group }}>
             {guides.map(([step, link]) => (
               <View style={row}>
                 <View style={stepText}>
@@ -425,22 +426,22 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
                   <Text style={text}>{tr(step.hint)}</Text>
                   <If when={step === t.https}><Text style={{ ...text, color: p.warning }}>{tr(t.privacy)}</Text></If>
                 </View>
-                <Action p={p} label={tr(step.action)} disabled={!!busy()} onPress={() => void guide(link)} />
+                <Action p={p} guide label={tr(step.action)} disabled={!!busy()} onPress={() => void guide(link)} />
               </View>
             ))}
-            <View style={{ ...row, borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.sm }}>
+            <View style={{ ...row, borderTopWidth: 1, borderTopColor: p.hairline, paddingTop: SPACE.md }}>
               <View style={stepText}>
                 <Text style={title}>{diagnostic() ? tr(t.testResult) : tr(t.testComputer)}</Text>
                 <Text style={{ ...text, color: diagnostic() ? p.charcoal : p.graphite }}>{diagnostic() || tr(t.testHint)}</Text>
               </View>
-              <Action p={p} label={busy() === "diagnose" ? tr(t.diagnosing) : tr(t.diagnose.tailscale)} disabled={!!busy()} onPress={diagnose} />
+              <Action p={p} guide label={busy() === "diagnose" ? tr(t.diagnosing) : tr(t.diagnose.tailscale)} disabled={!!busy()} onPress={diagnose} />
             </View>
             <View style={row}>
               <View style={stepText}>
                 <Text style={title}>{issue() ? tr(t.enableFailed) : tr(t.enable)}</Text>
                 <Text style={{ ...text, color: issue() ? p.danger : p.graphite }}>{issue() || tr(t.enableHint)}</Text>
               </View>
-              <Action p={p} label={busy() === "start" ? tr(t.starting) : tr(t.start)} tone="primary" disabled={!!busy()} onPress={toggle} />
+              <Action p={p} guide label={busy() === "start" ? tr(t.starting) : tr(t.start)} tone="primary" disabled={!!busy()} onPress={toggle} />
             </View>
           </View>
         </If>

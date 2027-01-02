@@ -11,6 +11,13 @@ test("记忆：切换、保存、编辑、搜索和二次确认删除", async ()
   expect(app.enabled("label:自动记住项目偏好")).toBe(true);
   await app.press("label:新增记忆");
   expect(app.layout("label:记忆内容")!.height).toBeGreaterThanOrEqual(100);
+  const options = ["全局共享", "优先带入", "7 天后过期"].map(label => app.layout("label:" + label)!);
+  for (const option of options) {
+    expect(option.clipped).toBe(false);
+    expect(option.y).toBe(options[0].y);
+  }
+  const editor = app.layout("label:记忆内容")!;
+  expect(Math.abs(options[2].x + options[2].width - editor.x - editor.width)).toBeLessThan(1);
   const draft = "先检查改动\n运行 pnpm test\n记录结果";
   await app.paste("label:记忆内容", { text: draft });
   expect(app.value("label:记忆内容")).toBe(draft);

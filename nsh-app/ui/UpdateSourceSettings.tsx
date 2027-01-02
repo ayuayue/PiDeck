@@ -19,9 +19,11 @@ export function UpdateSourceSettings(props: { wb: Workbench; p: Palette }) {
   const savedCnb = computed(() => status()?.cnbRepo ?? "");
   const customDraft = linkedSignal(() => savedCustom());
   const cnbDraft = linkedSignal(() => savedCnb());
+  const hint = { fontSize: TYPE.caption, lineHeight: 18, color: palette.graphite };
+  const field = { ...inputStyle(palette), flex: 1, minWidth: 0, fontFamily: FONT_MONO };
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: palette.hairline }}>
-      <View style={{ padding: SPACE.lg, gap: GAP.group }}>
+      <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
           <Text style={{ fontSize: TYPE.control, fontWeight: 500, color: palette.charcoal }}>{tr("首选更新源")}</Text>
           <Btn p={palette} small tone="ghost" label={configOpen() ? "收起配置" : "配置更新源"}
@@ -37,9 +39,9 @@ export function UpdateSourceSettings(props: { wb: Workbench; p: Palette }) {
                   selected={source() === id}
                   disabled={!canSwitch() || (id === "cnb" && !status()?.cnbRepo) || (id === "custom" && !status()?.customFeedUrl)}
                   onPress={() => void wb.updateUpdaterPrefs({ updateSource: id })}
-                  style={{ height: CONTROL.sm, paddingHorizontal: SPACE.sm, justifyContent: "center", borderRadius: RADIUS.control }}
-                  selectedStyle={{ backgroundColor: palette.accentSoft, borderColor: palette.ink, borderWidth: 1 }}
-                  hoverStyle={{ backgroundColor: palette.ashHover }} focusVisibleStyle={{ borderColor: palette.inkStrong, borderWidth: 2 }}
+                  style={{ height: CONTROL.md, paddingHorizontal: SPACE.md, justifyContent: "center", borderRadius: RADIUS.control, borderWidth: 1, borderColor: palette.hairlineStrong }}
+                  selectedStyle={{ backgroundColor: palette.accentSoft, borderColor: palette.ink }}
+                  hoverStyle={{ backgroundColor: palette.ashHover }} focusVisibleStyle={{ borderColor: palette.inkStrong, backgroundColor: palette.ashActive }}
                   disabledStyle={{ opacity: 0.45 }}>
                   <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: source() === id ? palette.inkStrong : palette.graphite }}>
                     {id === "custom" ? tr("自定义更新源") : UPDATE_SOURCE_NAMES[id]}
@@ -57,12 +59,12 @@ export function UpdateSourceSettings(props: { wb: Workbench; p: Palette }) {
                 <Input
                   value={cnbDraft()} placeholder={tr("组织/仓库（尚未配置）")} accessibilityLabel={tr("CNB 更新仓库")}
                   onChange={({ value }) => cnbDraft.set(value)}
-                  style={{ ...inputStyle(palette), flex: 1, minWidth: 0, height: CONTROL.md, fontFamily: FONT_MONO }}
+                  style={field}
                 />
                 <Btn p={palette} small label="应用" disabled={!canSwitch() || cnbDraft().trim() === (status()?.cnbRepo ?? "")}
                   onPress={() => void wb.updateUpdaterPrefs({ cnbRepo: cnbDraft().trim() })} accessibilityLabel="保存 CNB 更新仓库" />
               </View>
-              <Text style={{ fontSize: TYPE.micro, color: palette.graphite }}>{tr("发布到 CNB 需要注册；配置公开分发仓库后才启用此源。")}</Text>
+              <Text style={hint}>{tr("发布到 CNB 需要注册；配置公开分发仓库后才启用此源。")}</Text>
             </View>
             <View style={{ gap: GAP.related }}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
@@ -73,7 +75,7 @@ export function UpdateSourceSettings(props: { wb: Workbench; p: Palette }) {
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                 <Input value={customDraft()} placeholder={tr("自定义 latest.json 地址")} accessibilityLabel={tr("自定义更新源地址")}
                   onChange={({ value }) => customDraft.set(value)}
-                  style={{ ...inputStyle(palette), flex: 1, minWidth: 0, height: CONTROL.md, fontFamily: FONT_MONO }} />
+                  style={field} />
                 <Btn p={palette} small label="应用" disabled={!canSwitch() || customDraft().trim() === (status()?.customFeedUrl ?? "")}
                   onPress={() => void wb.updateUpdaterPrefs({ customFeedUrl: customDraft().trim(), updateSource: customDraft().trim() ? "custom" : DEFAULT_RELEASE_SOURCE })} accessibilityLabel="保存自定义更新源" />
                 <If when={!!status()?.customFeedUrl}>
@@ -82,9 +84,7 @@ export function UpdateSourceSettings(props: { wb: Workbench; p: Palette }) {
                 </If>
               </View>
             </View>
-            <View style={{ padding: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: palette.ash }}>
-              <Text style={{ fontSize: TYPE.micro, color: palette.graphite }}>{tr("自定义源独立使用，不自动切换到公开源；代码包下载无法中断，换源将在本次下载结束后执行。")}</Text>
-            </View>
+            <Text style={hint}>{tr("自定义源独立使用，不自动切换到公开源；代码包下载无法中断，换源将在本次下载结束后执行。")}</Text>
           </View>
         </If>
       </View>
