@@ -13,6 +13,8 @@
 ![React](https://img.shields.io/badge/React-19-61dafb)
 ![Version](https://img.shields.io/badge/version-0.15.0-blue)
 
+> 🐱 **推荐中转：[猫猫API](https://api.caoayu.eu.org)**
+
 国内 AtomGit 托管：https://atomgit.com/ayuayue/PiDeck
 <!-- 预留 AtomGit G-Star 徽章位（替换占位链接后启用）
 <p>
