@@ -124,6 +124,8 @@ export type SessionIndicatorState = "none" | "running" | "completed" | "failed";
 
 export interface TerminalTabState extends TerminalTabInfo {
   output: string;
+  outputEnd: number;
+  stream: { rendered: number };
   cursor: number;
 }
 
@@ -578,14 +580,15 @@ export interface Workbench {
     shells: Signal<TerminalShellInfo[]>;
     defaultShell: Signal<string>;
     shellPickerOpen: Signal<boolean>;
-    draft: Signal<string>;
+
   };
   terminalTabs: () => TerminalTabState[];
   activeTerminal: () => TerminalTabState | null;
   ensureTerminal: () => Promise<void>;
   newTerminal: (shell?: string) => Promise<void>;
   selectTerminal: (id: string) => void;
-  sendTerminal: (command: string) => Promise<void>;
+  sendTerminal: (tab: TerminalTabState, data: string) => Promise<void>;
+  resizeTerminal: (tab: TerminalTabState, cols: number, rows: number) => Promise<void>;
   stopTerminal: (id?: string) => Promise<void>;
   restartTerminal: (id?: string) => Promise<void>;
   closeTerminal: (id: string) => Promise<void>;
@@ -1208,7 +1211,7 @@ export function createWorkbench(
     shells: signal<TerminalShellInfo[]>([]),
     defaultShell: signal(""),
     shellPickerOpen: signal(false),
-    draft: signal(""),
+
   };
 
   let settingsRequest = 0;
@@ -3457,12 +3460,17 @@ export function createWorkbench(
   const terminalPolls = new Map<string, Promise<void>>();
   let terminalShellsPromise: Promise<void> | null = null;
 
-  function terminalBanner(tab: TerminalTabInfo): string {
-    return tr("PiDeck 终端 · %{shell}\n%{cwd}\n", { shell: tab.shellLabel, cwd: tab.cwd });
+  function makeTerminalTab(tab: TerminalTabInfo, cursor: number): TerminalTabState {
+    return { ...tab, cursor, output: "", outputEnd: 0, stream: { rendered: 0 } };
   }
 
-  function makeTerminalTab(tab: TerminalTabInfo, cursor: number): TerminalTabState {
-    return { ...tab, cursor, output: terminalBanner(tab) };
+  // 保留有限的重放窗口；用绝对偏移追踪增量，裁剪历史时不重置正在显示的屏幕。
+  function terminalOutput(tab: TerminalTabState, data: string, reset = false) {
+    return {
+      output: ((reset ? "" : tab.output) + data).slice(-360_000),
+      outputEnd: (reset ? 0 : tab.outputEnd) + data.length,
+      stream: reset ? { rendered: 0 } : tab.stream,
+    };
   }
 
   function persistTerminal(projectId: string) {
@@ -3569,7 +3577,7 @@ export function createWorkbench(
             res.running === current.running && res.exitCode === current.exitCode) return current;
         return {
           ...current,
-          output: res.dropped ? terminalBanner(current) + res.data : current.output + res.data,
+          ...terminalOutput(current, res.data, res.dropped),
           cursor: res.cursor,
           running: res.running,
           exitCode: res.exitCode,
@@ -3579,7 +3587,7 @@ export function createWorkbench(
       updateTerminalTab(projectId, tab.id, (current) => isCurrent(current) ? {
         ...current,
         running: false,
-        output: current.output + `\n${tr("[连接终端失败] %{error}", { error: errorMessage(e) })}\n`,
+        ...terminalOutput(current, `\r\n${tr("[连接终端失败] %{error}", { error: errorMessage(e) })}\r\n`),
       } : current);
     }
   }
@@ -3675,30 +3683,36 @@ export function createWorkbench(
     if (projectId) persistTerminal(projectId);
   }
 
-  async function sendTerminal(command: string) {
-    const projectId = selectedProjectId();
-    const tab = activeTerminal();
-    const text = command.replace(/\r\n/g, "\n").trim();
-    if (!projectId || !tab) return;
-    if (!text) return;
-    if (!tab.running) {
-      showToast(tr("终端进程已退出，请重启终端"), "danger");
-      return;
-    }
-    updateTerminalTab(projectId, tab.id, (current) => ({
-      ...current,
-      output: current.output + `❯ ${text}\n`,
-    }));
-    try {
-      await api.terminalInput(tab.id, text);
-      startTerminalPolling();
-    } catch (e) {
-      updateTerminalTab(projectId, tab.id, (current) => ({
-        ...current,
-        output: current.output + `${tr("[写入失败] %{error}", { error: errorMessage(e) })}\n`,
-      }));
-      showToast(errorMessage(e), "danger");
-    }
+  // 原生调用可并行完成；同一 PTY 必须按键入顺序写入，回显完全交给程序。
+  const terminalWrites = new Map<string, Promise<void>>();
+  function queueTerminal(tab: TerminalTabState, write: () => Promise<unknown>) {
+    const request = (terminalWrites.get(tab.id) ?? Promise.resolve()).then(async () => {
+      const current = terminal.tabs().find((item) => item.id === tab.id);
+      if (!current?.running || current.startedAt !== tab.startedAt) return;
+      try {
+        await write();
+      } catch (e) {
+        if (activeTerminal()?.id === tab.id) terminal.error.set(errorMessage(e));
+      }
+    }).finally(() => {
+      if (terminalWrites.get(tab.id) === request) terminalWrites.delete(tab.id);
+    });
+    terminalWrites.set(tab.id, request);
+    return request;
+  }
+
+  function sendTerminal(tab: TerminalTabState, data: string) {
+    return queueTerminal(tab, async () => {
+      await api.terminalInput(tab.id, data);
+      const current = activeTerminal();
+      if (current?.id === tab.id && current.startedAt === tab.startedAt && current.running) {
+        void pollTerminalOnce(tab.projectId, current);
+      }
+    });
+  }
+
+  function resizeTerminal(tab: TerminalTabState, cols: number, rows: number) {
+    return queueTerminal(tab, () => api.terminalResize(tab.id, cols, rows));
   }
 
   async function stopTerminal(id?: string) {
@@ -3775,7 +3789,7 @@ export function createWorkbench(
     if (!projectId || !tab) return;
     updateTerminalTab(projectId, tab.id, (current) => ({
       ...current,
-      output: terminalBanner(current),
+      ...terminalOutput(current, "", true),
     }));
   }
 
@@ -8300,6 +8314,7 @@ export function createWorkbench(
     newTerminal,
     selectTerminal,
     sendTerminal,
+    resizeTerminal,
     stopTerminal,
     restartTerminal,
     closeTerminal,

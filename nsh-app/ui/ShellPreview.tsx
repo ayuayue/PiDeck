@@ -1131,7 +1131,11 @@ const FIXTURE_SHELLS: TerminalShellInfo[] = [
 interface FixtureTerminal {
   tab: TerminalTabInfo;
   chunks: string[];
+  line: string;
+  size?: string;
 }
+
+const fixturePrompt = "\x1b[32mPS\x1b[0m C:\\work\\alpha> ";
 
 const fixtureTerminals = new Map<string, FixtureTerminal>();
 let fixtureTerminalSeq = 0;
@@ -1170,7 +1174,7 @@ function fixtureCreateTerminal(projectId: string, shell = "pwsh"): TerminalCreat
     exitCode: null,
     startedAt: Date.now(),
   };
-  fixtureTerminals.set(tab.id, { tab, chunks: [] });
+  fixtureTerminals.set(tab.id, { tab, chunks: ["\x1b[6n"], line: "" });
   return { tab: { ...tab }, cursor: 0 };
 }
 
@@ -1410,12 +1414,43 @@ const api: PideckApi = {
     tabs: [...fixtureTerminals.values()].filter((entry) => entry.tab.projectId === projectId).map((entry) => ({ ...entry.tab })),
   }),
   terminalCreate: async (projectId, shell) => fixtureCreateTerminal(projectId, shell ?? "pwsh"),
+  terminalResize: async (id, cols, rows) => {
+    const entry = fixtureTerminals.get(id);
+    if (!entry) throw new Error("终端不存在或已关闭");
+    entry.size = `${cols}x${rows}`;
+    return { ok: true };
+  },
   terminalInput: async (id, data) => {
     const entry = fixtureTerminals.get(id);
     if (!entry) throw new Error("终端不存在或已关闭");
     if (!entry.tab.running) throw new Error("终端进程已退出，请重启终端");
-    const command = data.trim();
-    const push = (text: string) => entry.chunks.push(text);
+    if (data === "\x1b[1;1R") {
+      entry.chunks.push(fixturePrompt);
+      return { ok: true };
+    }
+    for (const ch of data) {
+      if (ch === "\x7f") {
+        entry.line = entry.line.slice(0, -1);
+        entry.chunks.push("\b \b");
+      } else if (ch === "\x03") {
+        entry.line = "";
+        entry.chunks.push("^C\r\n" + fixturePrompt);
+      } else if (ch === "\r") {
+        entry.chunks.push("\r\n");
+        break;
+      } else {
+        entry.line += ch;
+        entry.chunks.push(ch);
+      }
+    }
+    if (!data.includes("\r")) return { ok: true };
+    const command = entry.line.trim();
+    entry.line = "";
+    const push = (text: string) => entry.chunks.push(text.replace(/\n/g, "\r\n") + (entry.tab.running ? fixturePrompt : ""));
+    if (command === "size") {
+      push(`${entry.size}\n`);
+      return { ok: true };
+    }
     if (/^exit$/i.test(command)) {
       entry.tab = { ...entry.tab, running: false, exitCode: 0 };
       push("\n[进程已退出，代码 0]\n");
@@ -1425,6 +1460,7 @@ const api: PideckApi = {
     if (redirect) {
       const content = redirect[1].replace(/^['"]|['"]$/g, "");
       fixtureExternalWrite(entry.tab.projectId, redirect[2], `${content}\n`);
+      push("");
       return { ok: true };
     }
     const echo = command.match(/^(?:echo|Write-Output)\s+(.+)$/i);
@@ -1461,7 +1497,7 @@ const api: PideckApi = {
     if (!entry) throw new Error("终端不存在或已关闭");
     if (entry.tab.running) {
       entry.tab = { ...entry.tab, running: false, exitCode: 1 };
-      entry.chunks.push("\n[进程已退出，代码 1]\n");
+      entry.chunks.push("\r\n[进程已退出，代码 1]\r\n");
     }
     return { ok: true, tab: { ...entry.tab } };
   },
@@ -1469,7 +1505,8 @@ const api: PideckApi = {
     const entry = fixtureTerminals.get(id);
     if (!entry) throw new Error("终端不存在或已关闭");
     entry.tab = { ...entry.tab, running: true, exitCode: null, startedAt: Date.now() };
-    entry.chunks = [];
+    entry.line = "";
+    entry.chunks = ["\x1b[6n"];
     return { tab: { ...entry.tab }, cursor: 0 };
   },
   terminalClose: async (id) => {

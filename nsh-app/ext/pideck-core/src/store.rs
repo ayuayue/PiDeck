@@ -2193,6 +2193,12 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 .unwrap_or_default();
             Ok(terminal::input(id, data)?.to_string())
         }
+        "terminal.resize" => {
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or_default();
+            let cols = payload.get("cols").and_then(Value::as_u64).unwrap_or(0);
+            let rows = payload.get("rows").and_then(Value::as_u64).unwrap_or(0);
+            Ok(terminal::resize(id, cols, rows)?.to_string())
+        }
         "terminal.poll" => {
             let id = payload
                 .get("id")

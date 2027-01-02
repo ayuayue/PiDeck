@@ -3,7 +3,7 @@ import { computed, effect, List, Scroll, signal, Text, View } from "nsh";
 import { isImageFilePath } from "./fileLinks";
 import { FilePreview } from "./FilePreview";
 import { fileUrl, ResourceMenu } from "./LinkActions";
-import { Input, Menu, MenuItem, MenuSeparator, Tab, Tabs } from "nsh/base";
+import { Menu, MenuItem, MenuSeparator, Tab, Tabs, Terminal as NativeTerminal, type TerminalRef } from "nsh/base";
 import { Icon } from "./icon";
 import { tabTransition } from "./plugins/motion";
 import { FileIcon, FileIconTile } from "./FileIcon";
@@ -789,8 +789,61 @@ function ChevronRight_(props: { size: number; color: string }) {
   return <Icon icon={ChevronRight} size={props.size} style={{ color: props.color }} />;
 }
 
-function terminalVisibleOutput(text: string): string {
-  return text.length > 60_000 ? tr('…（仅显示末尾 60000 字符）\n%{text}', { text: text.slice(-60_000) }) : text;
+function TerminalScreen(props: { wb: Workbench; p: Palette }) {
+  const { wb, p } = props;
+  const tab = wb.activeTerminal;
+  const size = signal<{ cols: number; rows: number } | null>(null);
+  let ref: TerminalRef | undefined;
+  let stream: object | undefined;
+  let written = 0;
+  let session = "";
+  let lastSize = "";
+
+  effect(() => {
+    const current = tab();
+    const cells = size();
+    if (!current || !cells || !ref) return;
+    const key = `${current.id}:${current.startedAt}`;
+    const dimensions = `${key}:${cells.cols}:${cells.rows}`;
+    if (lastSize !== dimensions && current.running) {
+      lastSize = dimensions;
+      void wb.resizeTerminal(current, cells.cols, cells.rows);
+    }
+    const start = current.outputEnd - current.output.length;
+    if (stream !== current.stream || written < start) {
+      ref.reset();
+      ref.clearInput();
+      stream = current.stream;
+      written = start;
+      if (session !== key && current.running) ref.focus();
+      session = key;
+    }
+    if (written === current.outputEnd) return;
+    // 重放已显示的历史时不再回答光标位置等查询，避免把答复打进 shell。
+    const seen = Math.max(written, current.stream.rendered);
+    const replay = current.output.slice(written - start, seen - start)
+      .replace(/\x1b\[\??[56]n|\x1b\[[>=]?0?c|\x1b\](?:10|11|12);\?(?:\x07|\x1b\\)/g, "");
+    ref.write(replay + current.output.slice(seen - start));
+    written = current.stream.rendered = current.outputEnd;
+  });
+
+  return (
+    <NativeTerminal
+      ref={(node) => { ref = node; }}
+      accessibilityLabel={tr("终端命令输入")}
+      readOnly={!tab()?.running}
+      onData={({ data }) => {
+        const current = tab();
+        if (data && current?.running && current.stream === stream) void wb.sendTerminal(current, data);
+      }}
+      onResize={(cells) => { if (cells.cols && cells.rows) size.set(cells); }}
+      fontFamily={FONT_MONO}
+      fontSize={TYPE.caption}
+      lineHeight={18}
+      palette={{ foreground: p.charcoal, background: p.paper }}
+      style={{ flex: 1, minHeight: 0, padding: SPACE.sm, backgroundColor: p.paper }}
+    />
+  );
 }
 
 function TerminalTab(props: { wb: Workbench; p: Palette }) {
@@ -799,28 +852,6 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
   const tabs = wb.terminal.tabs;
   const active = wb.activeTerminal;
   const activeId = wb.terminal.activeId;
-  let scrollRef: { scrollToEnd?: (options?: { animated?: boolean }) => void } | null = null;
-
-  effect(() => {
-    const tab = active();
-    const key = `${tab?.id ?? ""}:${tab?.output.length ?? 0}:${tab?.running ? 1 : 0}`;
-    void key;
-    requestAnimationFrame(() => {
-      scrollRef?.scrollToEnd?.({ animated: false });
-    });
-  });
-
-  const submit = () => {
-    const tab = active();
-    if (!tab) return;
-    if (!tab.running) {
-      wb.showToast(tr("终端进程已退出，请重启终端"), "danger");
-      return;
-    }
-    const text = wb.terminal.draft();
-    wb.terminal.draft.set("");
-    void wb.sendTerminal(text);
-  };
 
   return (
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
@@ -880,7 +911,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                         height: 5,
                         borderRadius: 3,
                         flexShrink: 0,
-                        backgroundColor: tab.running ? p.success : p.mist,
+                        backgroundColor: item().running ? p.success : p.mist,
                       }}
                     />
                     <Text
@@ -1120,84 +1151,7 @@ function TerminalTab(props: { wb: Workbench; p: Palette }) {
                 />
               </View>
 
-              <Scroll
-                ref={(ref) => {
-                  scrollRef = ref;
-                }}
-                style={{ flex: 1, minHeight: 0, backgroundColor: p.paper }}
-              >
-                <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm, paddingBottom: SPACE.lg }}>
-                  <Text
-                    style={{
-                      fontSize: 11.5,
-                      lineHeight: 17,
-                      fontFamily: FONT_MONO,
-                      color: tab().running ? p.charcoal : p.graphite,
-                    }}
-                  >
-                    {terminalVisibleOutput(tab().output)}
-                  </Text>
-                </View>
-              </Scroll>
-
-              <View
-                style={{
-                  flexShrink: 0,
-                  paddingHorizontal: SPACE.sm,
-                  paddingTop: SPACE.sm,
-                  paddingBottom: SPACE.sm,
-                  borderTopWidth: 1,
-                  borderTopColor: p.hairline,
-                  backgroundColor: p.canvasRaised,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: GAP.tight,
-                    paddingHorizontal: SPACE.sm,
-                    borderRadius: 8,
-                    borderWidth: 1,
-                    borderColor: tab().running ? p.hairlineStrong : p.hairline,
-                    backgroundColor: p.paper,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontFamily: FONT_MONO,
-                      fontSize: 12,
-                      lineHeight: 16,
-                      color: tab().running ? p.accent : p.mist,
-                    }}
-                  >
-                    ❯
-                  </Text>
-                  <Input
-                    autoFocus
-                    value={wb.terminal.draft()}
-                    onChange={({ value }) => wb.terminal.draft.set(value)}
-                    onSubmit={() => submit()}
-                    submitBehavior="submit"
-                    accessibilityLabel={tr("终端命令输入")}
-                    placeholder={tr(tab().running ? "输入命令，Enter 执行" : "进程已退出，点击重启后继续输入")}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      height: 32,
-                      paddingHorizontal: 0,
-                      borderWidth: 0,
-                      backgroundColor: "transparent",
-                      color: p.charcoal,
-                      fontSize: 12,
-                      lineHeight: 17,
-                      fontFamily: FONT_MONO,
-                      placeholderColor: p.mist,
-                      caretColor: p.ink,
-                    }}
-                  />
-                </View>
-              </View>
+              <TerminalScreen wb={wb} p={p} />
             </View>
           );
         }}

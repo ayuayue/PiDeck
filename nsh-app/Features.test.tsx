@@ -652,27 +652,28 @@ test("terminal drawer runs commands, manages tabs, and file watcher refreshes ch
   // 打开终端抽屉：自动创建首个终端标签
   await app.press("终端");
   await app.waitUntil(() => app.shows("label:终端标签 终端 1"), { timeout: 4000 });
-  await app.waitUntil(() => app.texts().some((text) => text.includes("PiDeck 终端 · PowerShell 7")), { timeout: 4000 });
+  // 模拟 ConPTY 初始光标查询，只有收到 NSH 的应答后才出现提示符。
+  const prompt = "PS C:\\work\\alpha>";
+  await app.waitUntil(() => app.texts().includes(prompt), { timeout: 4000 });
   expect(app.shows("label:停止终端进程")).toBe(true);
   expect(app.texts().some((text) => text.includes("PowerShell 7 · C:\\work\\alpha"))).toBe(true);
 
-  // 执行命令并等待轮询回显输出
-  await app.paste("label:终端命令输入", { text: "version" });
-  expect(app.value("label:终端命令输入")).toBe("version");
+  // 按键到达模拟 PTY 后才能回显，回车前不得提前执行。
+  for (const key of "version") await app.keyboard.press(key);
+  await app.waitUntil(() => app.texts().includes(`${prompt} version`), { timeout: 4000 });
+  expect(app.texts().includes("PiDeck Terminal Fixture 1.0")).toBe(false);
   await app.keyboard.press("enter");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("PiDeck Terminal Fixture 1.0")), { timeout: 4000 });
-  expect(app.value("label:终端命令输入")).toBe("");
-  const transcript = () => app.texts().find((text) => text.includes("PiDeck Terminal Fixture 1.0")) ?? "";
-  expect(transcript()).toContain("❯ version");
-  expect(transcript()).toContain("PiDeck Terminal Fixture 1.0");
+  await app.waitUntil(() => app.texts().includes("PiDeck Terminal Fixture 1.0"), { timeout: 4000 });
+  expect(app.texts().filter((text) => text === `${prompt} version`).length).toBe(1);
+  for (const key of ["s", "i", "z", "e", "enter"]) await app.keyboard.press(key);
+  await app.waitUntil(() => app.texts().some((text) => /^[1-9]\d*x[1-9]\d*$/.test(text)), { timeout: 4000 });
 
-  // 停止终端：显示退出码、隐藏停止按钮、禁用输入提示
+  // 停止终端：保留退出码、隐藏停止按钮、切到只读模式
   await app.press("label:停止终端进程");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("进程已退出，代码 1")), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().join("").includes("[进程已退出，代码 1]"), { timeout: 4000 });
   await app.waitUntil(() => !app.shows("label:停止终端进程"), { timeout: 4000 });
-  await app.paste("label:终端命令输入", { text: "" });
-  await app.keyboard.press("enter");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("已退出，请重启终端")), { timeout: 4000 });
+  await app.keyboard.press("a");
+  expect(app.texts().join("").includes("[进程已退出，代码 1]")).toBe(true);
   await dismissNotifications(app);
 
   // 重启终端：清空旧输出并可继续执行
@@ -680,6 +681,7 @@ test("terminal drawer runs commands, manages tabs, and file watcher refreshes ch
   await app.waitUntil(() => app.shows("label:停止终端进程"), { timeout: 4000 });
   await dismissNotifications(app);
   expect(app.texts().some((text) => text.includes("PiDeck Terminal Fixture 1.0"))).toBe(false);
+  await app.waitUntil(() => app.texts().includes(prompt), { timeout: 4000 });
   await app.paste("label:终端命令输入", { text: "version" });
   await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().some((text) => text.includes("PiDeck Terminal Fixture 1.0")), { timeout: 4000 });
@@ -702,7 +704,7 @@ test("terminal drawer runs commands, manages tabs, and file watcher refreshes ch
   // 终端里写入文件 → 后台文件指纹触发文件树与 Git 自动刷新
   await app.paste("label:终端命令输入", { text: "echo auto-refresh > auto.txt" });
   await app.keyboard.press("enter");
-  await app.waitUntil(() => app.texts().some((text) => text.includes("❯ echo auto-refresh > auto.txt")), { timeout: 4000 });
+  await app.waitUntil(() => app.texts().join("").includes("echo auto-refresh > auto.txt"), { timeout: 4000 });
   await app.press("文件");
   await app.waitUntil(() => app.shows("label:文件 auto.txt"), { timeout: 9000 });
   await app.press("Git");

@@ -1,7 +1,4 @@
-//! 内置终端：按项目启动本地 shell 进程，逐行输入命令并轮询增量输出。
-//!
-//! 采用系统 shell 的标准输入/输出管道实现（非完整 PTY）：支持命令历史、
-//! 多标签、持续 shell 状态（`cd` / 变量）、停止与重启；不依赖额外原生库。
+//! 桌面终端使用 ConPTY / Unix PTY；移动端保留独立的行式管道协议。
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
@@ -11,6 +8,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde_json::{Value, json};
 
 const MAX_OUTPUT_CHARS: usize = 180_000;
@@ -54,12 +52,12 @@ impl Buffer {
         }
         (out, self.next_seq, dropped)
     }
+}
 
-    fn reset(&mut self) {
-        self.chunks.clear();
-        self.next_seq = 0;
-        self.chars = 0;
-    }
+struct Pty {
+    master: Box<dyn MasterPty + Send>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    child: Box<dyn portable_pty::Child + Send + Sync>,
 }
 
 struct Session {
@@ -71,10 +69,9 @@ struct Session {
     cwd: String,
     running: bool,
     exit_code: Option<i32>,
-    footer_pushed: bool,
     started_at: u64,
-    stdin: Option<Arc<Mutex<ChildStdin>>>,
-    child: Option<Child>,
+    pty: Option<Pty>,
+    size: PtySize,
     readers: Arc<AtomicUsize>,
     buffer: Arc<Mutex<Buffer>>,
 }
@@ -334,48 +331,42 @@ fn clean_text(raw: &str) -> String {
     out
 }
 
-fn push_bytes(buffer: &Arc<Mutex<Buffer>>, pending: &mut Vec<u8>, bytes: &[u8]) {
+fn push_bytes(buffer: &Mutex<Buffer>, pending: &mut Vec<u8>, bytes: &[u8], plain: bool) {
     pending.extend_from_slice(bytes);
-    match std::str::from_utf8(pending) {
-        Ok(text) => {
-            let cleaned = clean_text(text);
-            if let Ok(mut guard) = buffer.lock() {
-                guard.push(&cleaned);
+    let mut consumed = 0;
+    let mut decoded = String::new();
+    while consumed < pending.len() {
+        match std::str::from_utf8(&pending[consumed..]) {
+            Ok(text) => {
+                decoded.push_str(text);
+                consumed = pending.len();
             }
-            pending.clear();
-        }
-        Err(err) => {
-            let valid = err.valid_up_to();
-            if valid > 0 {
-                if let Ok(text) = std::str::from_utf8(&pending[..valid]) {
-                    let cleaned = clean_text(text);
-                    if let Ok(mut guard) = buffer.lock() {
-                        guard.push(&cleaned);
-                    }
-                }
-            }
-            if err.error_len().is_some() {
-                // 非法字节序列：用替换字符兜底并丢弃无法解码的部分。
-                let tail = String::from_utf8_lossy(&pending[valid..]).into_owned();
-                let cleaned = clean_text(&tail);
-                if let Ok(mut guard) = buffer.lock() {
-                    guard.push(&cleaned);
-                }
-                pending.clear();
-            } else {
-                // 末尾是不完整的多字节字符，留到下一次读取拼接。
-                let rest = pending[valid..].to_vec();
-                pending.clear();
-                pending.extend_from_slice(&rest);
+            Err(err) => {
+                let end = consumed + err.valid_up_to();
+                decoded.push_str(&String::from_utf8_lossy(&pending[consumed..end]));
+                consumed = end;
+                // 不完整的 UTF-8 字符留到下一次读取。
+                let Some(len) = err.error_len() else { break };
+                decoded.push('\u{fffd}');
+                consumed += len;
             }
         }
     }
+    pending.drain(..consumed);
+    if plain {
+        decoded = clean_text(&decoded);
+    }
+    buffer
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(&decoded);
 }
 
 fn spawn_reader<R: Read + Send + 'static>(
     mut reader: R,
     buffer: Arc<Mutex<Buffer>>,
     readers: Arc<AtomicUsize>,
+    plain: bool,
 ) {
     std::thread::spawn(move || {
         let mut buf = vec![0u8; READ_CHUNK];
@@ -383,15 +374,15 @@ fn spawn_reader<R: Read + Send + 'static>(
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
-                Ok(n) => push_bytes(&buffer, &mut pending, &buf[..n]),
+                Ok(n) => push_bytes(&buffer, &mut pending, &buf[..n], plain),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
             }
         }
         if !pending.is_empty() {
             let tail = String::from_utf8_lossy(&pending).into_owned();
-            let cleaned = clean_text(&tail);
             if let Ok(mut guard) = buffer.lock() {
-                guard.push(&cleaned);
+                guard.push(&tail);
             }
         }
         readers.fetch_sub(1, Ordering::SeqCst);
@@ -402,18 +393,16 @@ type ShellPipes = (Child, ChildStdin, Arc<Mutex<Buffer>>, Arc<AtomicUsize>);
 
 pub(crate) fn remote_shell(cwd: &Path) -> Result<(String, ShellPipes), String> {
     let spec = resolve_shell(None)?;
-    let pipes = spawn_shell(&spec, cwd, true)?;
+    let pipes = spawn_remote_shell(&spec, cwd)?;
     Ok((spec.label, pipes))
 }
 
-fn spawn_shell(spec: &ShellSpec, cwd: &Path, remote: bool) -> Result<ShellPipes, String> {
+fn spawn_remote_shell(spec: &ShellSpec, cwd: &Path) -> Result<ShellPipes, String> {
     let mut command = Command::new(&spec.program);
     // Keep the local PowerShell execution policy for mobile sessions.
     command
         .args(spec.args.iter().filter(|arg| {
-            !(remote
-                && spec.id == "powershell"
-                && matches!(arg.as_str(), "-ExecutionPolicy" | "Bypass"))
+            !(spec.id == "powershell" && matches!(arg.as_str(), "-ExecutionPolicy" | "Bypass"))
         }))
         .current_dir(cwd)
         .stdin(Stdio::piped())
@@ -426,7 +415,7 @@ fn spawn_shell(spec: &ShellSpec, cwd: &Path, remote: bool) -> Result<ShellPipes,
         command.creation_flags(CREATE_NO_WINDOW);
     }
     #[cfg(unix)]
-    if remote {
+    {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
@@ -447,9 +436,44 @@ fn spawn_shell(spec: &ShellSpec, cwd: &Path, remote: bool) -> Result<ShellPipes,
         .ok_or_else(|| "无法连接终端标准错误".to_owned())?;
     let buffer = Arc::new(Mutex::new(Buffer::default()));
     let readers = Arc::new(AtomicUsize::new(2));
-    spawn_reader(stdout, buffer.clone(), readers.clone());
-    spawn_reader(stderr, buffer.clone(), readers.clone());
+    spawn_reader(stdout, buffer.clone(), readers.clone(), true);
+    spawn_reader(stderr, buffer.clone(), readers.clone(), true);
     Ok((child, stdin, buffer, readers))
+}
+
+fn spawn_pty(
+    spec: &ShellSpec,
+    cwd: &Path,
+    size: PtySize,
+    buffer: Arc<Mutex<Buffer>>,
+    readers: Arc<AtomicUsize>,
+) -> Result<Pty, String> {
+    let pair = native_pty_system()
+        .openpty(size)
+        .map_err(|e| format!("创建 PTY 失败：{e}"))?;
+    let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let mut cmd = CommandBuilder::new(&spec.program);
+    cmd.cwd(cwd);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    // 不复用移动端的 -NonInteractive / -Command -；让 shell 自己接管行编辑。
+    match spec.id.as_str() {
+        "pwsh" | "powershell" => cmd.args(["-NoLogo", "-NoProfile"]),
+        "cmd" => cmd.arg("/D"),
+        _ => cmd.arg("-i"),
+    }
+    let child = pair
+        .slave
+        .spawn_command(cmd)
+        .map_err(|e| format!("启动 {} 失败：{e}", spec.label))?;
+    drop(pair.slave);
+    spawn_reader(reader, buffer, readers, false);
+    Ok(Pty {
+        master: pair.master,
+        writer: Arc::new(Mutex::new(writer)),
+        child,
+    })
 }
 
 fn tab_json(session: &Session) -> Value {
@@ -509,7 +533,10 @@ pub fn create(project_id: &str, cwd: &Path, shell: Option<&str>) -> Result<Value
     }
     let cwd_string = cwd.to_string_lossy().to_string();
     let spec = resolve_shell(shell)?;
-    let (child, stdin, buffer, readers) = spawn_shell(&spec, cwd, false)?;
+    let size = PtySize::default();
+    let buffer = Arc::new(Mutex::new(Buffer::default()));
+    let readers = Arc::new(AtomicUsize::new(1));
+    let pty = spawn_pty(&spec, cwd, size, buffer.clone(), readers.clone())?;
     let mut map = sessions().lock().unwrap_or_else(|e| e.into_inner());
     let title = next_title(project_id, &map);
     let id = next_id();
@@ -522,10 +549,9 @@ pub fn create(project_id: &str, cwd: &Path, shell: Option<&str>) -> Result<Value
         cwd: cwd_string,
         running: true,
         exit_code: None,
-        footer_pushed: false,
         started_at: now_ms(),
-        stdin: Some(Arc::new(Mutex::new(stdin))),
-        child: Some(child),
+        pty: Some(pty),
+        size,
         readers,
         buffer,
     };
@@ -535,30 +561,27 @@ pub fn create(project_id: &str, cwd: &Path, shell: Option<&str>) -> Result<Value
 }
 
 fn refresh_exit(session: &mut Session) {
-    if session.exit_code.is_none() {
-        if let Some(child) = session.child.as_mut() {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    session.exit_code = status.code();
-                }
-                Ok(None) => {}
-                Err(_) => {
-                    session.exit_code = Some(-1);
-                }
-            }
-        }
+    if let Some(pty) = session.pty.as_mut() {
+        session.exit_code = match pty.child.try_wait() {
+            Ok(Some(status)) => Some(status.exit_code() as i32),
+            Ok(None) => return,
+            Err(_) => Some(-1),
+        };
+        // ConPTY 要先关 master，读取线程才能收尾。
+        session.pty = None;
     }
-    if session.exit_code.is_some() && session.readers.load(Ordering::SeqCst) == 0 {
-        if session.running {
-            session.running = false;
-        }
-        if !session.footer_pushed {
-            session.footer_pushed = true;
-            let code = session.exit_code.unwrap_or(-1);
-            if let Ok(mut buffer) = session.buffer.lock() {
-                buffer.push(&format!("\n[进程已退出，代码 {code}]\n"));
-            }
-        }
+    if session.running && session.readers.load(Ordering::SeqCst) == 0 {
+        finish(session);
+    }
+}
+
+fn finish(session: &mut Session) {
+    session.running = false;
+    let code = session.exit_code.unwrap_or(-1);
+    if let Ok(mut buffer) = session.buffer.lock() {
+        buffer.push(&format!(
+            "\x1b[?1049l\x1b[0m\r\n[进程已退出，代码 {code}]\r\n"
+        ));
     }
 }
 
@@ -589,44 +612,46 @@ pub fn input(id: &str, data: &str) -> Result<Value, String> {
         return Err("终端不存在或已关闭".to_owned());
     };
     refresh_exit(session);
-    if !session.running {
+    let Some(pty) = &session.pty else {
         return Err("终端进程已退出，请重启终端".to_owned());
-    }
-    let Some(stdin) = session.stdin.as_ref() else {
-        return Err("终端标准输入不可用".to_owned());
     };
-    let mut text = data.to_owned();
-    if !text.ends_with('\n') {
-        text.push('\n');
+    let writer = pty.writer.clone();
+    drop(map);
+    let mut writer = writer.lock().unwrap_or_else(|e| e.into_inner());
+    writer
+        .write_all(data.as_bytes())
+        .and_then(|_| writer.flush())
+        .map_err(|err| format!("写入终端失败：{err}"))?;
+    Ok(json!({ "ok": true }))
+}
+
+pub fn resize(id: &str, cols: u64, rows: u64) -> Result<Value, String> {
+    if !(1..=1000).contains(&cols) || !(1..=1000).contains(&rows) {
+        return Err("终端尺寸无效".to_owned());
     }
-    let write_result = {
-        let mut guard = stdin.lock().unwrap_or_else(|e| e.into_inner());
-        guard.write_all(text.as_bytes()).and_then(|_| guard.flush())
+    let mut map = sessions().lock().unwrap_or_else(|e| e.into_inner());
+    let session = map.get_mut(id).ok_or("终端不存在或已关闭")?;
+    let size = PtySize {
+        cols: cols as u16,
+        rows: rows as u16,
+        ..PtySize::default()
     };
-    if let Err(err) = write_result {
-        // 进程可能刚好退出；交由下一次 poll 报告退出码。
-        refresh_exit(session);
-        return Err(format!("写入终端失败：{err}"));
+    if let Some(pty) = &session.pty {
+        pty.master
+            .resize(size)
+            .map_err(|e| format!("调整终端尺寸失败：{e}"))?;
     }
+    session.size = size;
     Ok(json!({ "ok": true }))
 }
 
 fn terminate(session: &mut Session) {
-    if let Some(child) = session.child.as_mut() {
-        let _ = child.kill();
-        let status = child.wait().ok();
-        if session.exit_code.is_none() {
-            session.exit_code = status.and_then(|value| value.code()).or(Some(-1));
-        }
+    if let Some(mut pty) = session.pty.take() {
+        let _ = pty.child.kill();
+        drop(pty.master);
+        session.exit_code = Some(pty.child.wait().map(|s| s.exit_code() as i32).unwrap_or(-1));
     }
-    session.running = false;
-    if !session.footer_pushed {
-        session.footer_pushed = true;
-        let code = session.exit_code.unwrap_or(-1);
-        if let Ok(mut buffer) = session.buffer.lock() {
-            buffer.push(&format!("\n[进程已退出，代码 {code}]\n"));
-        }
-    }
+    finish(session);
 }
 
 pub fn stop(id: &str) -> Result<Value, String> {
@@ -660,25 +685,27 @@ pub fn restart(id: &str) -> Result<Value, String> {
     let Some(old) = map.get_mut(id) else {
         return Err("终端不存在或已关闭".to_owned());
     };
-    refresh_exit(old);
+    let spec = resolve_shell(Some(&old.shell_id)).or_else(|_| resolve_shell(None))?;
+    let buffer = Arc::new(Mutex::new(Buffer::default()));
+    let readers = Arc::new(AtomicUsize::new(1));
+    let pty = spawn_pty(
+        &spec,
+        Path::new(&old.cwd),
+        old.size,
+        buffer.clone(),
+        readers.clone(),
+    )?;
     if old.running {
         terminate(old);
     }
-    let spec = resolve_shell(Some(&old.shell_id)).or_else(|_| resolve_shell(None))?;
-    let (child, stdin, buffer, readers) = spawn_shell(&spec, Path::new(&old.cwd), false)?;
     old.shell_id = spec.id;
     old.shell_label = spec.label;
-    old.child = Some(child);
-    old.stdin = Some(Arc::new(Mutex::new(stdin)));
+    old.pty = Some(pty);
     old.buffer = buffer;
     old.readers = readers;
     old.running = true;
     old.exit_code = None;
-    old.footer_pushed = false;
-    old.started_at = now_ms();
-    if let Ok(mut guard) = old.buffer.lock() {
-        guard.reset();
-    }
+    old.started_at = now_ms().max(old.started_at + 1);
     let tab = tab_json(old);
     Ok(json!({ "tab": tab, "cursor": 0 }))
 }
@@ -686,6 +713,14 @@ pub fn restart(id: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 无头测试没有 NSH 模拟器，代答 ConPTY 的初始光标位置查询。
+    fn ready(id: &str) {
+        if cfg!(windows) {
+            wait_for(id, "\x1b[6n");
+            input(id, "\x1b[1;1R").unwrap();
+        }
+    }
 
     fn wait_for(id: &str, needle: &str) -> (String, Value) {
         let mut all = String::new();
@@ -739,10 +774,11 @@ mod tests {
         assert_eq!(listed["tabs"].as_array().unwrap().len(), 1);
 
         let (command, needle) = echo_and_exit_commands();
-        input(&id, command).expect("input command");
+        ready(&id);
+        input(&id, &format!("{command}\r")).expect("input command");
         let (all, _) = wait_for(&id, needle);
         assert!(all.contains(needle));
-        assert!(input(&id, "exit").is_ok());
+        assert!(input(&id, "exit\r").is_ok());
 
         let mut exited = false;
         for _ in 0..100 {
@@ -780,11 +816,48 @@ mod tests {
         assert_eq!(restarted["tab"]["running"], json!(true));
         assert_eq!(restarted["cursor"], json!(0));
         let (command, needle) = echo_and_exit_commands();
-        input(&id, command).expect("input after restart");
+        ready(&id);
+        input(&id, &format!("{command}\r")).expect("input after restart");
         let (all, _) = wait_for(&id, needle);
         assert!(all.contains(needle));
         close(&id).expect("close terminal");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pty_accepts_partial_input_and_reports_real_terminal_size() {
+        let dir = temp_project();
+        let created = create(&next_id(), &dir, None).unwrap();
+        let id = created["tab"]["id"].as_str().unwrap();
+        ready(id);
+        assert!(resize(id, 0, 25).is_err());
+        resize(id, 72, 25).unwrap();
+        #[cfg(windows)]
+        let (first, rest) = (
+            "Write-Out",
+            "put ('tty-' + [Console]::IsInputRedirected + '-' + [Console]::WindowWidth + 'x' + [Console]::WindowHeight)\r",
+        );
+        #[cfg(unix)]
+        let (first, rest) = (
+            "test -t ",
+            "0 && test -t 1 && echo tty-False-$(stty size | awk '{print $2 \"x\" $1}')\r",
+        );
+        input(id, first).unwrap();
+        input(id, rest).unwrap();
+        wait_for(id, "tty-False-72x25");
+        close(id).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pty_preserves_control_sequences_and_split_utf8() {
+        let buf = Mutex::new(Buffer::default());
+        let mut pending = Vec::new();
+        let data = "\x1b[?1049h中文\r\x08\x1b[2J\x1b[?1049l";
+        for byte in data.as_bytes() {
+            push_bytes(&buf, &mut pending, &[*byte], false);
+        }
+        assert_eq!(buf.lock().unwrap().read(0).0, data);
     }
 
     #[test]

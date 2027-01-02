@@ -1258,6 +1258,7 @@ export interface PideckApi {
   terminalList(projectId: string): Promise<{ tabs: TerminalTabInfo[] }>;
   terminalCreate(projectId: string, shell?: string): Promise<TerminalCreateResponse>;
   terminalInput(id: string, data: string): Promise<{ ok: boolean }>;
+  terminalResize(id: string, cols: number, rows: number): Promise<{ ok: boolean }>;
   terminalPoll(id: string, since: number): Promise<TerminalPollResponse>;
   terminalStop(id: string): Promise<{ ok: boolean; tab: TerminalTabInfo }>;
   terminalRestart(id: string): Promise<TerminalCreateResponse>;
@@ -1445,6 +1446,7 @@ export const coreApi: PideckApi = {
   terminalCreate: (projectId, shell) =>
     request<TerminalCreateResponse>("terminal.create", { projectId, ...(shell ? { shell } : {}) }),
   terminalInput: (id, data) => request<{ ok: boolean }>("terminal.input", { id, data }),
+  terminalResize: (id, cols, rows) => request<{ ok: boolean }>("terminal.resize", { id, cols, rows }),
   terminalPoll: (id, since) => request<TerminalPollResponse>("terminal.poll", { id, since }),
   terminalStop: (id) => request<{ ok: boolean; tab: TerminalTabInfo }>("terminal.stop", { id }),
   terminalRestart: (id) => request<TerminalCreateResponse>("terminal.restart", { id }),
