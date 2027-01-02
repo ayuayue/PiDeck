@@ -1,5 +1,6 @@
 //! Desktop-only TokenDance and voluntary support actions. No arbitrary URL or headers from UI.
 mod payment;
+mod pricing;
 mod provider;
 
 use crate::codes::{nonce, qr};
@@ -19,6 +20,7 @@ pub(crate) fn dispatch(
     state: &Path,
 ) -> Result<Value, String> {
     match action {
+        "discounts" => pricing::discounts(),
         "start" | "cancel" | "finish" | "install" | "sync" | "balance" => {
             provider::handle(action, input, agent)
         }

@@ -61,9 +61,12 @@ test("TokenDance：预设入口、取消浏览器授权、直接提供密钥和�
   await app.waitFor("label:同步模型");
   await app.press("label:同步模型");
   await app.waitFor("label:编辑模型 td-demo");
+  await app.waitFor("省 20%");
   await app.press("label:批量删除");
   await app.type("label:筛选当前供应商模型", "td-demo-119");
   await app.waitFor("label:选择模型 td-demo-119");
+  await app.waitFor("省 37.5%");
+  expect(app.shows("省 20%")).toBe(false);
   expect(app.shows("label:选择模型 td-demo")).toBe(false);
   await app.press("label:全选匹配项");
   await app.waitFor("label:删除所选 (1)");

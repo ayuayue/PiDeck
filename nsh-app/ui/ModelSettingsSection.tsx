@@ -56,6 +56,7 @@ import {
 } from "./modelPresets";
 import { PiAuthPanel } from "./PiAuthPanel";
 import { TokenDancePanel } from "./Commerce";
+import { DiscountLabel, tokenDanceDiscounts } from "./TokenDanceDiscount";
 import { ProviderNetwork } from "./NetworkSettings";
 import { canGroup, groupName, newGroupId, ProviderGroupMenu } from "./ProviderGroupMenu";
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
@@ -402,6 +403,7 @@ export function ModelSettingsSection(props: {
     return known;
   });
   const tokenDance = () => !!api.commerce && (draft()?.originalId || draft()?.id) === TOKEN_DANCE.id;
+  const discounts = tokenDanceDiscounts(api.commerce, () => tokenDance() && !draft()?.isNew);
   const isDirty = computed(() => {
     const cur = draft();
     if (!cur) return false;
@@ -2954,6 +2956,7 @@ export function ModelSettingsSection(props: {
                                             >
                                               {m().name || m().id}
                                             </Text>
+                                            <DiscountLabel p={p} percent={() => tokenDance() ? discounts()[m().id] : undefined} />
                                             <If when={isDef()}>
                                               <View
                                                 style={{

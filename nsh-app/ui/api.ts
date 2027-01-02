@@ -1171,6 +1171,7 @@ export interface CommerceApi {
   finish(flow: string, code?: string): Promise<{ pending: true } | { count: number }>;
   install(apiKey: string): Promise<{ count: number }>;
   sync(): Promise<{ count: number }>;
+  discounts(): Promise<Record<string, number>>;
   balance(): Promise<{ balance: number }>;
   account(): Promise<{ account: string; mask: string }>;
   create(account: string, amount: number): Promise<PaymentTicket>;
@@ -1363,6 +1364,7 @@ export const coreApi: PideckApi = {
     finish: (flow, code) => request("commerce.finish", { flow, code }),
     install: (apiKey) => request("commerce.install", { apiKey }),
     sync: () => request("commerce.sync"),
+    discounts: () => request("commerce.discounts"),
     balance: () => request("commerce.balance"),
     account: () => request("commerce.account"),
     create: (account, amount) => request("commerce.create", { account, amount }),

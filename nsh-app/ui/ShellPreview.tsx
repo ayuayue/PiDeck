@@ -1343,6 +1343,7 @@ const api: PideckApi = {
     },
     cancel: async () => {}, install: fixtureInstall, sync: fixtureInstall,
     balance: async () => ({ balance: fixtureBalance }),
+    discounts: async () => ({ "td-demo": 20, "td-demo-119": 37.5 }),
     account: async () => ({ mask: "••••1234", account: "fixture" }),
     create: async (_, amount) => fixturePayment(amount), watcha: async () => fixturePayment(),
     status: async (ticket) => ({ status: fixtureOrders.get(ticket)?.paid ? "paid" : "pending" }),

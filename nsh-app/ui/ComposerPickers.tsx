@@ -28,6 +28,7 @@ import cursorLogo from "../assets/brands/cursor.svg";
 import piLogo from "../assets/brands/pi.svg";
 import qwenLogo from "../assets/brands/qwen.svg";
 import type { AcpConfigOption, AcpConfigOptionValue, AcpModelRate, ModelInfo } from "./api";
+import { DiscountLabel, tokenDanceDiscounts } from "./TokenDanceDiscount";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
 import { BRIGHT_WHITE, CONTROL, GAP, LAYOUT, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE } from "./theme";
@@ -418,6 +419,7 @@ export function ModelPickerPanel(props: {
     ),
   );
   const flatModels = computed(() => sections().flatMap((section) => section.items));
+  const discounts = tokenDanceDiscounts(wb.api.commerce, () => !isAcp() && wb.chat.models().some(m => m.provider === "tokendance"));
   const favoriteSet = computed(() => new Set(wb.favoriteModels()));
 
   const isCurrent = (model: ModelInfo) => {
@@ -781,6 +783,7 @@ export function ModelPickerPanel(props: {
                                     </Text>
                                   </If>
                                 </View>
+                                <DiscountLabel p={p} percent={() => !isAcp() && model().provider === "tokendance" ? discounts()[model().id] : undefined} />
                                 <ModelRateBadge p={p} rate={() => model().rate} />
                                 <If when={isSelected()}>
                                   <Icon icon={Check} size={13.5} style={{ color: p.brand, flexShrink: 0 }} />
