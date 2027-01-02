@@ -33,6 +33,44 @@ for (const start of [undefined, 1010, 1000]) {
 		assert.equal(sessionTurnCountOf(outline(messages), other), 2);
 	});
 }
+test("late user identity takes precedence over a stale receipt without swallowing its sender", () => {
+	const a = outline([live("a")])[0],
+		b = { ...a, id: "b", persistedTimestamp: 1000 };
+	const stale = [{ ...dir[0], liveMessageId: "a" }];
+	for (const items of [
+		[a, b],
+		[b, a],
+	]) {
+		assert.deepEqual(
+			Array.from(mergeOutlineRailItems(items, stale), (r) => [r.id, r.entryId]),
+			[
+				["b", "A"],
+				["a", undefined],
+			],
+		);
+		assert.equal(sessionTurnCountOf(items, stale), 2);
+	}
+});
+test("a resident history overlap cannot append acknowledged user rows a second time", () => {
+	const directory = [
+		{ entryId: "a", title: "one", time: "16:30", persistedTimestamp: 1798878615321 },
+		{ entryId: "b", title: "two", time: "16:33", persistedTimestamp: 1798878815287 },
+	];
+	const disk = directory.map((row) => ({ ...row, role: "user", id: "disk-" + row.entryId, searchText: row.title }));
+	const sent = directory.map((row) => ({ id: "live-" + row.entryId, role: "user", title: row.title, searchText: row.title, time: row.time, persistedTimestamp: row.persistedTimestamp }));
+	for (const overlap of [0, 1, 2]) {
+		const rows = [...disk.slice(0, overlap), ...sent];
+		assert.deepEqual(
+			Array.from(mergeOutlineRailItems(rows, directory), (m) => m.time),
+			["16:30", "16:33"],
+		);
+		assert.equal(sessionTurnCountOf(rows, directory), 2);
+	}
+	const another = { ...sent[1], id: "third", persistedTimestamp: undefined };
+	assert.equal(sessionTurnCountOf([...disk, ...sent, another], directory), 3);
+	assert.equal(sessionTurnCountOf([...disk, { ...sent[1], searchText: "different body" }], directory), 3);
+	assert.equal(sessionTurnCountOf([...disk, sent[1], { ...sent[1], id: "tie" }], directory), 4);
+});
 test("no evidence cannot identify equal text and equal minute", () => {
 	assert.equal(mergeOutlineRailItems(outline([live("unconfirmed")]), dir).length, 2);
 });

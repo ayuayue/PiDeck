@@ -172,6 +172,7 @@ export function outlineDirectoryForRail(directory: SessionOutlineEntry[]) {
 	return directory.map((entry) => ({
 		entryId: entry.entryId,
 		persistedTimestamp: entry.persistedTimestamp,
+		liveMessageId: entry.liveMessageId,
 		title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
 		time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
 	}));

@@ -795,6 +795,7 @@ export class AgentManager {
 			isCompacting: (agentId) => this.compaction.isCompacting(agentId),
 			isAborting: (agentId) => this.abortGate.isAborting(agentId),
 			settleAcceptedPrompt: (agentId, runtime, agentMessage, responseData, alreadyBusy) => this.settleAcceptedPrompt(agentId, runtime, agentMessage, responseData, alreadyBusy),
+			publishPromptIdentity: (agentId) => this.scheduleMessageEmit(agentId, true),
 			removeRejectedPrompt: (agentId, row) => {
 				const rows = this.messages.get(agentId);
 				if (!rows) return;
@@ -1799,8 +1800,8 @@ export class AgentManager {
 	}
 
 	/** 用户检查点目录（导轨）：活动消息索引派生，超预算裁剪并标记。 */
-	async readSessionOutline(sessionPath: string, limit?: number, search?: boolean): Promise<SessionOutlineSnapshot> {
-		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit, search);
+	async readSessionOutline(sessionPath: string, limit?: number, search?: boolean, live?: readonly ChatMessage[]): Promise<SessionOutlineSnapshot> {
+		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit, search, live);
 	}
 
 	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */

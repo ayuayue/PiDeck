@@ -40,6 +40,7 @@ export interface PromptDispatchHost {
 	isAborting(agentId: string): boolean;
 	settleAcceptedPrompt(agentId: string, runtime: PromptRuntime, agentMessage: string, responseData: unknown, alreadyBusy: boolean): Promise<void>;
 	removeRejectedPrompt(agentId: string, row: ChatMessage): void;
+	publishPromptIdentity(agentId: string): void;
 	addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]): ChatMessage;
 	addLocalizedMessage(agentId: string, role: ChatMessage["role"], i18nKey: string, fallbackText: string, options?: { params?: I18nParams; debugDetails?: string; meta?: Record<string, unknown> }): void;
 	executeBashCommand(agentId: string, command: string, excludeFromContext: boolean): Promise<SendPromptResult>;
@@ -303,7 +304,11 @@ export class PromptDispatch {
 		const registerPrompt = (response: RpcResponse) => {
 			if (!response.success || registered) return;
 			registered = true;
+			const previous = optimistic.meta?.persistedTimestamp;
 			settleHistory(true, response.data);
+			// Both user events may have arrived before this receipt. The optimistic
+			// snapshot has already crossed IPC; changing its meta alone cannot update it.
+			if (previous !== optimistic.meta?.persistedTimestamp) this.host.publishPromptIdentity(input.agentId);
 			// An extension consumed this request without starting a user turn. Retract
 			// only this optimistic object; the RPC remains a successful submission.
 			if ((response.data as { disposition?: unknown } | undefined)?.disposition === "handled" && !optimistic.meta?.entryId) this.host.removeRejectedPrompt(input.agentId, optimistic);

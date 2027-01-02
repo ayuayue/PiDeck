@@ -5,6 +5,7 @@ import { isSubagentDerivationInput } from "./derivedSubagents";
 import { MAX_JSONL_LINE_BYTES, scanJsonlLines } from "../sessions/jsonlLineStream";
 import { readBoundedEntryPage } from "../sessions/boundedEntryPage";
 import type { HostPluginEntriesPage, HostPluginEntryCursor } from "../../shared/types/hostPlugin";
+import { bindOutlineReceipts } from "./sessionReader/outlineReceipts";
 import type { SessionOutlineEntry, SessionOutlineSnapshot } from "../../shared/types/outline";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
 import type { RpcResponse } from "./PiRpcClient";
@@ -391,7 +392,7 @@ export class SessionHistoryReader {
 	 * 用户检查点目录（右侧导轨）：活动消息索引派生，过滤 context_edit 移出的条目。
 	 * 超预算时保留首个与最近检查点，并告诉调用方被裁剪（不静默丢历史）。
 	 */
-	async readSessionOutline(sessionPath: string, limit = OUTLINE_DIRECTORY_LIMIT, search = false): Promise<SessionOutlineSnapshot> {
+	async readSessionOutline(sessionPath: string, limit = OUTLINE_DIRECTORY_LIMIT, search = false, live?: readonly ChatMessage[]): Promise<SessionOutlineSnapshot> {
 		const index = await this.getSessionDisplayIndex(sessionPath);
 		const excluded = new Set(index.contextEdits.excludedEntryIds);
 		const all: SessionOutlineEntry[] = [];
@@ -411,6 +412,7 @@ export class SessionHistoryReader {
 			});
 			ordinal += 1;
 		}
+		if (!search && live?.length) await bindOutlineReceipts(all, index, live, (entries) => this.readVerifiedPage(index, entries), this.deps.convertMessages);
 		if (search) await hydrateOutlineText(all, index.activeMessageEntries, index.contextEdits.replacementText, (entries) => this.readIndexedLines(index.hostPath, entries, OUTLINE_SEARCH_MAX_LINE_BYTES));
 		if (search || all.length <= limit) return { entries: all, total: all.length, truncated: false };
 		// 保留首个 + 最近 (limit-1) 个：会话开头的问题与当下的上下文同样重要。

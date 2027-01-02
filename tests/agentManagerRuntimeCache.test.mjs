@@ -1339,6 +1339,149 @@ test("deferred tenth prompt restores the nine-turn window with a full snapshot",
 	}
 });
 
+test("an outstanding identical request can still own a queued receipt's apparent disk match", async () => {
+	const { manager: m, directory, sessionPath: file } = await createHarness();
+	const id = "agent-1",
+		runtime = m.agents.get(id);
+	try {
+		runtime.process.isRunning = () => true;
+		await m.loadMessages(id, true);
+		const pending = [];
+		runtime.process.client.request = async (r) => (r.type === "prompt" ? new Promise((resolve) => pending.push(resolve)) : { success: true, data: { isStreaming: true } });
+		const send = (requestId) => m.sendPrompt({ agentId: id, requestId, message: "same" });
+		const a = send("A"),
+			b = send("B");
+		await new Promise((resolve) => setImmediate(resolve));
+		const entry = JSON.parse(entryLine("D0", "e12", "user", "same"));
+		entry.message.timestamp = Date.now();
+		await writeFile(file, JSON.stringify(entry) + "\n", { flag: "a" });
+		pending[0]({ success: true, data: { disposition: "queued" } });
+		await a;
+		const snapshot = await m.readSessionOutline(file, undefined, false, m.getMessages(id));
+		pending[1]({ success: true, data: { disposition: "started" } });
+		await b;
+		assert.equal(snapshot.entries.at(-1).liveMessageId, undefined);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+test("ambiguous receipts and lookalike titles never claim another submission", async () => {
+	const { manager: m, sessionPath: file, directory } = await createHarness();
+	const id = "agent-1",
+		runtime = m.agents.get(id);
+	try {
+		runtime.process.isRunning = () => true;
+		await m.loadMessages(id, true);
+		const text = "x".repeat(150);
+		let stamp;
+		runtime.process.client.request = async (r) => {
+			if (r.type !== "prompt") return { success: true, data: { isStreaming: false } };
+			stamp = Date.now();
+			return { success: true, data: { disposition: "started" } };
+		};
+		await m.sendPrompt({ agentId: id, requestId: "a", message: text });
+		const append = async (key, parent, body, timestamp) => {
+			const row = JSON.parse(entryLine(key, parent, "user", body));
+			row.message.timestamp = timestamp;
+			await writeFile(file, JSON.stringify(row) + "\n", { flag: "a" });
+		};
+		const aliases = async () =>
+			Array.from(
+				(await m.readSessionOutline(file, undefined, false, m.getMessages(id))).entries.filter((e) => e.liveMessageId),
+				(e) => e.entryId,
+			);
+		await append("other", "e12", text + "!", stamp);
+		await append("later", "other", text, stamp + 60000);
+		assert.deepEqual(await aliases(), []);
+		await append("first", "later", text, stamp);
+		assert.deepEqual(await aliases(), ["first"]);
+		await append("second", "first", text, stamp);
+		assert.deepEqual(await aliases(), []);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+test("an early user event publishes the binding when the RPC receipt arrives", async () => {
+	const { manager: m, directory } = await createHarness();
+	const id = "agent-1",
+		runtime = m.agents.get(id);
+	try {
+		runtime.process.isRunning = () => true;
+		await m.loadMessages(id, true);
+		let published;
+		m.onOutput((ch, p) => {
+			if (ch === "agents:message" && p.messages) {
+				const row = p.messages.find((x) => x.id === "early");
+				if (row) published = structuredClone(row);
+			}
+		});
+		runtime.process.client.request = async (r) => {
+			if (r.type !== "prompt") return { success: true, data: { isStreaming: true } };
+			for (const type of ["message_start", "message_end"]) m.handlePiEvent(id, { type, message: { role: "user", content: "early question", timestamp: 12345 } });
+			return { success: true, data: { disposition: "queued" } };
+		};
+		assert.ok((await m.sendPrompt({ agentId: id, requestId: "early", message: "early question" })).accepted);
+		assert.equal(published.meta.persistedTimestamp, 12345);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+test("outline joins delayed disk writes to the two acknowledged requests without a replayed user event", async () => {
+	const { manager: m, sessionPath: file, directory } = await createHarness();
+	const id = "agent-1",
+		runtime = m.agents.get(id);
+	const { mergeOutlineRailItems } = loadTsCommonJs("src/renderer/src/components/session/timeline/outlineRailTicks.ts");
+	try {
+		runtime.process.isRunning = () => true;
+		await m.loadMessages(id, true);
+		let parent = "e12",
+			n = 0;
+		const saved = [];
+		runtime.process.client.request = async (r) => {
+			if (r.type !== "prompt") return { success: true, data: { isStreaming: false } };
+			const stamp = Date.now(),
+				key = "new-" + ++n;
+			const entry = JSON.parse(entryLine(key, parent, "user", r.message));
+			entry.timestamp = new Date(stamp + 19500).toISOString();
+			entry.message.timestamp = stamp;
+			saved.push(entry);
+			parent = key;
+			return { success: true, data: { disposition: "started" } };
+		};
+		const read = async () => {
+			const outline = await m.readSessionOutline(file, undefined, false, m.getMessages(id));
+			const live = m
+				.getMessages(id)
+				.filter((x) => x.meta?.requestId)
+				.map((x) => ({ id: x.id, role: x.role, title: x.text, time: "local", ...x.meta }));
+			return Array.from(
+				mergeOutlineRailItems(
+					live,
+					outline.entries.map((e) => ({ ...e, title: e.preview, time: e.timestamp })),
+				),
+				(e) => e.id,
+			);
+		};
+		for (const [requestId, message] of [
+			["first", "review"],
+			["second", "handoff"],
+		]) {
+			assert.ok((await m.sendPrompt({ agentId: id, requestId, message })).accepted);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		assert.deepEqual((await read()).slice(6), ["first", "second"]);
+		await writeFile(file, saved.map((x) => JSON.stringify(x) + "\n").join(""), { flag: "a" });
+		assert.deepEqual((await read()).slice(6), ["first", "second"]);
+		assert.ok((await m.sendPrompt({ agentId: id, requestId: "third", message: "review" })).accepted);
+		assert.deepEqual((await read()).slice(6), ["first", "second", "third"]);
+		const third = saved.at(-1);
+		await writeFile(file, JSON.stringify(third) + "\n", { flag: "a" });
+		assert.deepEqual((await read()).slice(6), ["first", "second", "third"]);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 for (const mode of ["wrong start", "wrong end", "early event", "reject", "defer", "unknown"]) {
 	test("prompt identity across RPC and user events: " + mode, async () => {
 		const { manager: m, sessionPath: file, directory } = await createHarness(),

@@ -12,6 +12,10 @@ const promptHistory = new WeakMap<ChatMessage, "pending" | "excluded" | "settled
 const dispatch = new WeakMap<ChatMessage, { kind: "started" | "steer" | "followUp"; order: number }>();
 let nextDispatch = 0;
 const acknowledged = new WeakSet<ChatMessage>();
+const receivedAt = new WeakMap<ChatMessage, number>();
+export function outlineReceipt(row: ChatMessage) {
+	return promptHistory.get(row) !== "excluded" && !ambiguousPromptRows.has(row) ? receivedAt.get(row) : undefined;
+}
 const startTimes = new WeakMap<ChatMessage, number>();
 const expandedDeliveries = new WeakMap<ChatMessage, string>();
 export function rememberExpandedDelivery(row: ChatMessage, event: ChatMessage) {
@@ -202,6 +206,7 @@ export function trackPromptHistory(row: ChatMessage) {
 			if (early) releaseCandidate(row, early);
 			return;
 		}
+		if (disposition === "started" || disposition === "queued") receivedAt.set(row, Date.now());
 		if (early && !early.candidates) {
 			earlyStarts.delete(row);
 			commitEarlyStart(row, early);

@@ -19,6 +19,8 @@ export type SessionOutlineEntry = {
 	/** 仅展开搜索时读取，保留完整用户文本。 */
 	searchText?: string;
 	persistedTimestamp?: number;
+	/** Local display alias verified against an acknowledged request and its full disk content. */
+	liveMessageId?: string;
 };
 
 export type SessionOutlineSnapshot = {
