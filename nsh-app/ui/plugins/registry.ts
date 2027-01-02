@@ -2,6 +2,7 @@ import { tr } from "../i18n";
 import { DEFAULT_FONT_MONO, DEFAULT_FONT_SANS, DEFAULT_THEME, LAYOUT, MOTION, THEME_OPTIONS, normalizeThemeId, paletteFor, type Palette, type ThemeId } from "../theme";
 import { DEFAULT_FONT_CHOICE, fontStack, normalizeFontChoice } from "./fontModel";
 import { AI_PLUGIN_IDS, AI_PLUGIN_INFO } from "./aiWorkflows";
+import { readContributions, type Contributions } from "./contributions";
 
 /** 「外观」及其各设置项在 uiPluginPrefs 中的存储键。 */
 export const APPEARANCE_PLUGIN = "pideck.appearance";
@@ -53,6 +54,7 @@ interface Choice {
   colors?: Partial<Palette>;
   motion?: Partial<Record<Channel, MotionLevel>>;
   titleBadge?: string;
+  commands?: string[];
 }
 export interface Plugin {
   id: string;
@@ -60,6 +62,7 @@ export interface Plugin {
   description: string;
   builtin: boolean;
   choices: Choice[];
+  contributes?: Contributions;
 }
 
 const APPEARANCE_DESC = "主题配色、界面与代码字体、界面动效和标签布局集中在这里调整，更改立即生效并自动保存。";
@@ -144,12 +147,16 @@ function line(value: unknown, max: number): value is string {
   return typeof value === "string" && !!value.trim() && value.length <= max && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value);
 }
 // Only inert data crosses this boundary. No component props, asset URLs, actions or code.
-function readChoice(value: unknown): Choice {
+function readChoice(value: unknown, allowCommands = false): Choice {
   if (!object(value) || !safeId(value.id) || !line(value.label, 24)) throw Error("选项标识或名称无效");
   const choice: Choice = { id: value.id, label: value.label };
   for (const [key, entry] of Object.entries(value)) {
     if (key === "id" || key === "label") continue;
-    if (key === "colors" && object(entry)) {
+    if (key === "commands" && allowCommands) {
+      if (!Array.isArray(entry) || entry.some((command) => !safeId(command))) throw Error("选项命令列表无效");
+      choice.commands = entry as string[];
+    } else if (allowCommands) throw Error("不支持的选项字段");
+    else if (key === "colors" && object(entry)) {
       const colors: Partial<Palette> = {};
       for (const [token, color] of Object.entries(entry)) {
         if (token !== "brand" && token !== "brandHover" && token !== "onBrand" && token !== "brandSoft" && token !== "brandBorder" && token !== "rail" && token !== "canvas" && token !== "paper") throw Error("不支持的配色令牌");
@@ -168,7 +175,7 @@ function readChoice(value: unknown): Choice {
     } else if (key === "titleBadge" && line(entry, 16)) choice.titleBadge = entry;
     else throw Error("不支持的选项字段");
   }
-  if (!choice.colors && !choice.motion && !choice.titleBadge) throw Error("没有可用的界面扩展");
+  if (!choice.colors && !choice.motion && !choice.titleBadge && !choice.commands) throw Error("没有可用的界面扩展");
   return choice;
 }
 
@@ -179,14 +186,35 @@ export function registerPlugins(files?: PluginFiles) {
   for (const [i, raw] of (files?.manifests ?? []).entries()) {
     const id = object(raw) && safeId(raw.id) ? raw.id : null;
     try {
-      if (!object(raw) || raw.apiVersion !== 1) throw Error("仅支持 apiVersion 1");
-      if (Object.keys(raw).some((key) => !["apiVersion", "id", "name", "description", "choices"].includes(key))) throw Error("不支持的清单字段");
+      if (!object(raw) || (raw.apiVersion !== 1 && raw.apiVersion !== 2)) throw Error("仅支持 apiVersion 1 或 2");
+      const version = raw.apiVersion;
+      const allowed = version === 1 ? ["apiVersion", "id", "name", "description", "choices"] : ["apiVersion", "id", "name", "description", "contributes", "permissions", "choices"];
+      if (Object.keys(raw).some((key) => !allowed.includes(key))) throw Error("不支持的清单字段");
       if (!id || id.startsWith("pideck.") || plugins.some((plugin) => plugin.id === id)) throw Error("标识无效、重复或保留");
       if (!line(raw.name, 32) || !line(raw.description, 120)) throw Error("名称或说明无效");
-      if (!Array.isArray(raw.choices) || raw.choices.length < 1 || raw.choices.length > 8) throw Error("需要 1–8 个选项");
-      const choices = raw.choices.map(readChoice);
-      if (new Set(choices.map((choice) => choice.id)).size !== choices.length) throw Error("选项标识重复");
-      plugins.push({ id, name: raw.name, description: raw.description, builtin: false, choices });
+      if (version === 1) {
+        if (!Array.isArray(raw.choices) || raw.choices.length < 1 || raw.choices.length > 8) throw Error("需要 1–8 个选项");
+        const choices = raw.choices.map((choice) => readChoice(choice));
+        if (new Set(choices.map((choice) => choice.id)).size !== choices.length) throw Error("选项标识重复");
+        plugins.push({ id, name: raw.name, description: raw.description, builtin: false, choices });
+      } else {
+        if (raw.permissions !== undefined && (!Array.isArray(raw.permissions) || raw.permissions.some((permission) => permission !== "composer.insert") || new Set(raw.permissions).size !== raw.permissions.length)) throw Error("权限无效，仅支持 composer.insert");
+        const permissions = (raw.permissions ?? []) as string[];
+        const contributes = readContributions(raw.contributes, permissions);
+        const choicesRaw = raw.choices;
+        let choices: Choice[] = [{ id: "default", label: "默认" }];
+        if (choicesRaw !== undefined) {
+          if (!Array.isArray(choicesRaw) || choicesRaw.length < 1 || choicesRaw.length > 8) throw Error("需要 1–8 个选项");
+          choices = choicesRaw.map((choice) => readChoice(choice, true));
+          if (new Set(choices.map((choice) => choice.id)).size !== choices.length) throw Error("选项标识重复");
+          for (const choice of choices) {
+            const ids = choice.commands;
+            if (!ids?.length || new Set(ids).size !== ids.length) throw Error("选项命令列表无效");
+            if (ids.some(cmd => !contributes.commands.some(c => c.id === cmd && c.locations.length))) throw Error("选项只能引用有入口的命令");
+          }
+        }
+        plugins.push({ id, name: raw.name, description: raw.description, builtin: false, choices, contributes });
+      }
     } catch (error) {
       invalid.push({ id, index: i + 1, message: error instanceof Error ? error.message : "清单无效" });
     }

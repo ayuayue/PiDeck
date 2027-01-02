@@ -1,0 +1,115 @@
+export type Location = "sidebar" | "composer" | "message" | "messageMenu" | "palette";
+
+export type Action =
+  | { type: "page.open" | "panel.open"; page: string }
+  | { type: "composer.insert"; text: string }
+  | { type: "drawer.open"; tab: "files" | "git" | "context" };
+
+export interface PluginCommand {
+  id: string;
+  title: string;
+  action: Action;
+  locations: Location[];
+  order: number;
+  icon: "book" | "star" | "panel" | "puzzle";
+}
+
+export interface PluginPage {
+  id: string;
+  title: string;
+  content: ({ type: "heading" | "text"; text: string } | { type: "button"; command: string })[];
+}
+
+export interface Contributions {
+  commands: PluginCommand[];
+  pages: PluginPage[];
+}
+
+export const CONTRIBUTION_LIMITS = {
+  commands: 32,
+  pages: 16,
+  pageContent: 32,
+  commandTitle: 48,
+  pageTitle: 48,
+  text: 500,
+} as const;
+
+function object(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function exact(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(value).every((key) => keys.includes(key));
+}
+function id(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z][a-z0-9.-]{0,63}$/.test(value) && value !== "constructor" && value !== "prototype";
+}
+function text(value: unknown, max: number): value is string {
+  return typeof value === "string" && !!value.trim() && value.length <= max && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value);
+}
+function fail(message: string): never { throw Error(message); }
+
+function readAction(raw: unknown): Action {
+  if (!object(raw) || typeof raw.type !== "string") return fail("动作无效");
+  if (raw.type === "page.open" || raw.type === "panel.open") {
+    if (!exact(raw, ["type", "page"]) || !id(raw.page)) return fail("页面动作字段无效");
+    return { type: raw.type, page: raw.page };
+  }
+  if (raw.type === "composer.insert") {
+    if (!exact(raw, ["type", "text"]) || !text(raw.text, CONTRIBUTION_LIMITS.text)) return fail("输入动作文本无效");
+    return { type: "composer.insert", text: raw.text };
+  }
+  if (raw.type === "drawer.open") {
+    if (!exact(raw, ["type", "tab"]) || (raw.tab !== "files" && raw.tab !== "git" && raw.tab !== "context")) return fail("抽屉标签无效");
+    return { type: "drawer.open", tab: raw.tab };
+  }
+  return fail("不支持的动作类型");
+}
+
+export function readContributions(raw: unknown, permissions: readonly string[]): Contributions {
+  if (!object(raw) || !exact(raw, ["commands", "pages"])) return fail("贡献字段无效");
+  if (!Array.isArray(raw.commands) || raw.commands.length < 1 || raw.commands.length > CONTRIBUTION_LIMITS.commands) return fail("需要 1–32 个命令");
+  const pageRaw = raw.pages === undefined ? [] : raw.pages;
+  if (!Array.isArray(pageRaw) || pageRaw.length > CONTRIBUTION_LIMITS.pages) return fail("页面最多 16 个");
+  const commands = raw.commands.map((entry): PluginCommand => {
+    if (!object(entry) || !exact(entry, ["id", "title", "action", "locations", "order", "icon"]) || !id(entry.id)) return fail("命令字段或标识无效");
+    if (!text(entry.title, CONTRIBUTION_LIMITS.commandTitle)) return fail("命令标题无效（最多 48 个字符）");
+    const action = readAction(entry.action);
+    const locationsRaw = entry.locations === undefined ? ["palette"] : entry.locations;
+    if (!Array.isArray(locationsRaw) || locationsRaw.length > 5 || locationsRaw.some((loc) => typeof loc !== "string" || !["sidebar", "composer", "message", "messageMenu", "palette"].includes(loc)) || new Set(locationsRaw).size !== locationsRaw.length) return fail("命令入口无效");
+    const order = entry.order === undefined ? 0 : entry.order;
+    if (typeof order !== "number" || !Number.isInteger(order) || order < -1000 || order > 1000) return fail("命令顺序必须为 -1000 到 1000 的整数");
+    const icon = entry.icon === undefined ? "puzzle" : entry.icon;
+    if (typeof icon !== "string" || !["book", "star", "panel", "puzzle"].includes(icon)) return fail("命令图标无效");
+    if (action.type === "composer.insert" && !permissions.includes("composer.insert")) return fail("composer.insert 动作需要声明权限");
+    return { id: entry.id, title: entry.title, action, locations: locationsRaw as Location[], order, icon: icon as PluginCommand["icon"] };
+  });
+  if (new Set(commands.map((item) => item.id)).size !== commands.length) return fail("命令标识重复");
+  const pages = pageRaw.map((entry): PluginPage => {
+    if (!object(entry) || !exact(entry, ["id", "title", "content"]) || !id(entry.id)) return fail("页面字段或标识无效");
+    if (!text(entry.title, CONTRIBUTION_LIMITS.pageTitle)) return fail("页面标题无效（最多 48 个字符）");
+    if (!Array.isArray(entry.content) || entry.content.length > CONTRIBUTION_LIMITS.pageContent) return fail("页面内容最多 32 项");
+    const content = entry.content.map((item) => {
+      if (!object(item) || typeof item.type !== "string") return fail("页面内容项无效");
+      if (item.type === "heading" || item.type === "text") {
+        if (!exact(item, ["type", "text"]) || !text(item.text, CONTRIBUTION_LIMITS.text)) return fail("页面文本无效（最多 500 个字符）");
+        return { type: item.type, text: item.text } as const;
+      }
+      if (item.type === "button") {
+        if (!exact(item, ["type", "command"]) || !id(item.command)) return fail("页面按钮命令无效");
+        return { type: "button", command: item.command } as const;
+      }
+      return fail("不支持的页面内容类型");
+    });
+    return { id: entry.id, title: entry.title, content };
+  });
+  if (new Set(pages.map((item) => item.id)).size !== pages.length) return fail("页面标识重复");
+  if (pages.some((page) => commands.some((command) => command.id === page.id))) return fail("命令与页面标识不能重复");
+  const commandIds = new Set(commands.map((item) => item.id));
+  for (const { action } of commands) if ((action.type === "page.open" || action.type === "panel.open") && !pages.some(page => page.id === action.page)) return fail("命令引用了不存在的页面");
+  const pageButtons = pages.flatMap((page) => page.content.filter((item) => item.type === "button").map((item) => item.command));
+  if (pageButtons.some((command) => !commandIds.has(command))) return fail("页面按钮引用了不存在的命令");
+  if (!commands.some((item) => item.locations.length > 0)) return fail("至少需要一个工作台入口");
+  if (commands.some((item) => item.locations.length === 0 && !pageButtons.includes(item.id))) return fail("无入口命令必须由页面按钮引用");
+  if (pages.some((page) => !commands.some((item) => item.locations.length > 0 && (item.action.type === "page.open" || item.action.type === "panel.open") && item.action.page === page.id))) return fail("每个页面都必须由工作台入口打开");
+  return { commands, pages };
+}

@@ -2,6 +2,7 @@
 import { mount } from "nsh";
 import { fixtureMemory } from "../testing/fixtureMemory";
 import { fixtureSchedules } from "../testing/fixtureSchedules";
+import promptLibrary from "../examples/ui-plugins/prompts.json";
 import { AppShell } from "./AppShell";
 import type {
   AcpPresetInfo,
@@ -1005,6 +1006,7 @@ const fixtureImportSession = {
 
 function fixtureSettings(): SettingsResponse {
   return {
+    uiPlugins: { manifests: [promptLibrary], errors: [] },
     settings: { ...fixturePrefs, acpToolCount: fixtureTools.length },
     paths: {
       stateDir: "C:\\fixture\\nsh-state",

@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import type { SettingsResponse } from "./ui/api";
 import { applyLanguage } from "./ui/i18n";
+import promptLibrary from "./examples/ui-plugins/prompts.json";
 import { createPluginHost } from "./ui/plugins/host";
 import { pluginCopy } from "./ui/plugins/PluginSettings";
 import {
@@ -463,6 +464,66 @@ test("插件页可原位切换主题、切换动效档位并保留标签预览",
   await tap("关闭设置");
   await app.waitUntil(() => app.layout("id:composer-caret-trail") === null);
   expect(app.layout("id:composer-caret")).not.toBeNull();
+});
+
+test("提示词库预设筛选入口，停用和重扫移除时释放已打开页面", () => {
+  const host = createPluginHost({ settingsUpdate: async () => ({ ok: true, settings: {} }) }, () => {});
+  host.load({ settings: {}, uiPlugins: { manifests: [promptLibrary], errors: [] } });
+  const { locations, surface } = host.extensions;
+  expect(locations.palette()).toEqual([]);
+  host.configure(promptLibrary.id, true);
+  const plugin = locations.sidebar()[0].plugin;
+  const page = plugin.contributes!.pages[0];
+  expect(locations.palette().map(c => c.id)).toEqual(["library", "quick"]);
+  host.configure(plugin.id, true, "compact");
+  expect(locations.sidebar()).toEqual([]);
+  for (const get of [locations.palette, locations.composer, locations.message, locations.messageMenu]) {
+    expect(get().map(c => c.key)).toEqual(["demo.prompts:quick"]);
+  }
+  surface.set({ plugin, page, mode: "panel" });
+  host.configure(plugin.id, false);
+  expect(surface()).toBeNull();
+  expect(locations.composer()).toEqual([]);
+  host.configure(plugin.id, true);
+  surface.set({ plugin, page, mode: "page" });
+  host.load({ settings: {}, uiPlugins: { manifests: [], errors: [] } });
+  expect(surface()).toBeNull();
+  expect(locations.palette()).toEqual([]);
+});
+
+test("提示词库从侧栏打开页面并将预设追加到草稿，不自动发送", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.press("label:打开设置");
+  await app.press("label:设置分类 插件系统");
+  await app.waitFor("label:插件详情：提示词库");
+  await app.press("label:插件详情：提示词库");
+  await app.press("label:启用提示词库");
+  await app.press("label:返回插件列表");
+  await app.press("label:关闭设置");
+  await app.press("label:提示词库 · 提示词库");
+  await app.waitFor("id:extension-page");
+  await app.screenshot(".nsh/plugin-prompt-library.png");
+  await app.press("label:代码审查");
+  await app.waitUntil(() => app.value("id:composer-input")?.includes("请审查当前项目的改动") === true);
+  expect(app.value("id:composer-input") ?? "").toContain("请审查当前项目的改动");
+  expect(app.texts()).toContain("待发送");
+  expect(app.texts()).toContain("发送首条消息后生成");
+  const first = app.value("id:composer-input");
+  await app.setViewport(1440, 900);
+  await app.press("label:切换主题");
+  await app.press("id:plugin-actions-composer");
+  await app.waitFor("label:快捷提示词 · 提示词库");
+  await app.press("label:快捷提示词 · 提示词库");
+  await app.waitFor("id:extension-panel");
+  await app.wait(350);
+  await app.screenshot(".nsh/plugin-prompt-panel-dark.png");
+  await app.type("id:plugin-filter", "总结");
+  await app.waitUntil(() => !app.shows("label:代码审查"));
+  await app.press("label:工作总结");
+  await app.waitUntil(() => app.value("id:composer-input") === `${first}\n请总结这次会话的关键决策、未解决问题和下一步安排。`);
+  await app.press("label:返回工作台");
+  await app.waitUntil(() => !app.shows("id:extension-panel"));
+  expect(app.texts()).toContain("当前上下文");
 });
 
 test("外观插件合并内置项并支持系统字体选择、自定义字体输入与推荐字体", async () => {

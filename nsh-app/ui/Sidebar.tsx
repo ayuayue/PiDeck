@@ -2,6 +2,8 @@ import { tr } from './i18n';
 import { Clipboard, List, signal, Scroll, Text, View, type Signal } from "nsh";
 import { ContextMenu, Input, MenuItem, MenuSeparator, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
+import { pluginActions, runPluginAction } from "./plugins/actions";
+import { BookOpen, Star, PanelRight, Puzzle } from "nsh-icon-lucide";
 import {
   Activity,
   Archive,
@@ -1904,7 +1906,7 @@ function SidebarAction(props: {
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <Icon icon={props.icon} size={15} style={{ color: p.slate }} />
-      <Text style={{ flex: 1, fontSize: TYPE.control, fontFamily: FONT_SANS, fontWeight: 500, color: p.charcoal }}>{props.label}</Text>
+      <Text style={{ flex: 1, fontSize: TYPE.control, fontFamily: FONT_SANS, fontWeight: 500, color: p.charcoal, numberOfLines: 1, textOverflow: "ellipsis" }}>{props.label}</Text>
       {props.shortcut ? <Kbd p={p}>{props.shortcut}</Kbd> : <Icon icon={ChevronRight} size={14} style={{ color: p.graphite }} />}
     </View>
   );
@@ -1927,6 +1929,8 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
     dialog.set(null);
     editingGroup.set(null);
   };
+  const entries = () => pluginActions(wb, "sidebar");
+  const icons = { book: BookOpen, star: Star, panel: PanelRight, puzzle: Puzzle };
   const scopeTabs: { key: WorkspaceScope; label: string; icon: any; shortcut: string }[] = [
     { key: "activity", label: "活动", icon: Activity, shortcut: "1" },
     { key: "chat", label: "聊天", icon: MessageSquare, shortcut: "2" },
@@ -2021,6 +2025,15 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
         />
         <SidebarAction p={p} icon={Clock} label={scheduleCopy.title} onPress={() => dialog.set("schedule")} />
       </View>
+      <If when={entries().length > 0}>
+        {() => <Scroll style={{ height: Math.min(3, entries().length) * CONTROL.md, flexShrink: 0, paddingHorizontal: SPACE.md }}>
+          <Each of={entries()} key={item => item.key + ":" + item.title + ":" + item.icon}>
+            {item => <SidebarAction p={p} icon={icons[item().icon]} label={item().title}
+              accessibilityLabel={item().pluginName + " · " + item().title}
+              onPress={() => void runPluginAction(wb, item().key)} />}
+          </Each>
+        </Scroll>}
+      </If>
       {/* 统一工作区切换：活动 / 聊天 / 项目 */}
       <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm, paddingBottom: GAP.related }}>
         <ToggleGroup

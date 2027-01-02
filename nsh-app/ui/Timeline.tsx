@@ -2,6 +2,8 @@ import { tr } from "./i18n";
 import { cleanup, computed, effect, fontScale, Image, linkedSignal, List, pixelRatio, Scroll, signal, Text, View, type JSX, type ScrollRef, type ViewRef, type WheelEvent } from "nsh";
 import { ContextMenu, MenuItem, MenuSeparator, Scrollbar, TextView, type TextViewCodeBlock, type TextViewImage, type TextViewImageContext, type TextViewTable } from "nsh/base";
 import { linkActions, linkMenu, ResourceMenu } from "./LinkActions";
+import { pluginActions, runPluginAction } from "./plugins/actions";
+import { PluginActions, pluginActionLabel } from "./plugins/PluginActions";
 import { ReadingSurface } from "./ReadingSurface";
 import { ChatImages } from "./ImageStrip";
 import { matchQuickReplies } from "./quickReplies";
@@ -722,13 +724,37 @@ export function textViewStyles(p: Palette) {
   };
 }
 
+function createMessagePlugins(wb: Workbench, p: Palette) {
+  const actions = computed(() => pluginActions(wb, "message"));
+  const menuActions = computed(() => pluginActions(wb, "messageMenu"));
+  const menu = computed(() => {
+    const items = menuActions();
+    return items.length ? [...linkMenu, ...items.map(action => ({
+      id: `plugin:${action.key}`, label: pluginActionLabel(action),
+    }))] : linkMenu;
+  });
+  // 共用操作列表，但每个正文视图仍独立维护链接与选区。
+  const links = () => {
+    const base = linkActions(wb, p);
+    const select: typeof base.select = event => {
+      if (!event.id.startsWith("plugin:")) return base.select(event);
+      const action = menuActions().find(item => `plugin:${item.key}` === event.id);
+      if (action) void runPluginAction(wb, action.key);
+    };
+    return { ...base, menu, select };
+  };
+  return { actions, links };
+}
+
+type MessagePlugins = ReturnType<typeof createMessagePlugins>;
+
 function MarkdownTableNode(props: {
   p: Palette;
   table: TextViewTable;
   initialWidth?: number;
   renderImage: (image: TextViewImage, context: TextViewImageContext) => JSX.Element;
   onImagePress: (event: { image: TextViewImage }) => void;
-  links: ReturnType<typeof linkActions>;
+  links: ReturnType<MessagePlugins["links"]>;
 }) {
   const trackHeight = 8;
   const thumbHeight = 6;
@@ -778,7 +804,7 @@ function MarkdownTableNode(props: {
             styles={stylesFor()}
             renderImage={props.renderImage}
             onImagePress={props.onImagePress}
-            contextMenu={linkMenu}
+            contextMenu={props.links.menu()}
             renderCustom={props.links.render}
             onSelectionChange={props.links.selection}
             onContextMenuSelect={props.links.select}
@@ -802,7 +828,7 @@ function MarkdownTableNode(props: {
                   styles={stylesFor()}
                   renderImage={props.renderImage}
                   onImagePress={props.onImagePress}
-                  contextMenu={linkMenu}
+                  contextMenu={props.links.menu()}
                   renderCustom={props.links.render}
                   onSelectionChange={props.links.selection}
                   onContextMenuSelect={props.links.select}
@@ -839,6 +865,7 @@ function MarkdownSegmentView(props: {
   wb: Workbench;
   p: Palette;
   segment: () => TextSegment;
+  plugins: MessagePlugins;
   imagesReady?: () => boolean;
 }) {
   const segmentWidth = signal<number>(LAYOUT.contentMax);
@@ -882,7 +909,7 @@ function MarkdownSegmentView(props: {
     openImage(image);
   };
 
-  const links = linkActions(props.wb, props.p);
+  const links = props.plugins.links();
 
   return (
     <View
@@ -931,7 +958,7 @@ function MarkdownSegmentView(props: {
         onSelectionChange={links.selection}
         renderImage={renderImage}
         onImagePress={onImagePress}
-        contextMenu={linkMenu}
+        contextMenu={links.menu()}
         onContextMenuSelect={links.select}
         onLinkPress={links.press}
       />
@@ -1891,6 +1918,7 @@ function AssistantTurnView(props: {
   p: Palette;
   turn: () => AssistantTurnEntry;
   selection: ReturnType<typeof createShareSelection>;
+  plugins: MessagePlugins;
   actionsReady: () => boolean;
   imagesReady?: () => boolean;
   onInspect: () => void;
@@ -1966,6 +1994,7 @@ function AssistantTurnView(props: {
                     wb={props.wb}
                     p={p}
                     segment={() => seg() as TextSegment}
+                    plugins={props.plugins}
                     imagesReady={props.imagesReady}
                   />
                 }
@@ -2077,6 +2106,12 @@ function AssistantTurnView(props: {
                     if (current) void props.wb.forkSessionAt(current, turn().id);
                   }}
                 />
+              ))}
+            </If>
+            <If when={props.plugins.actions().length > 0}>
+              {() => actionSlot(() => (
+                <PluginActions wb={props.wb} p={p} location="message" actions={props.plugins.actions}
+                  index={turn().lastIndex + 1} align="start" />
               ))}
             </If>
           </View>
@@ -3339,6 +3374,7 @@ export function Timeline(props: {
     buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() && !wb.chat.compacting(), previous }),
   );
   const shareSelection = createShareSelection(contextKey, entries, wb, p);
+  const messagePlugins = createMessagePlugins(wb, p);
   // 正文只挂载相邻两页。上翻后固定起点，避免新增消息挤走正在读的行。
   const pageSize = 48;
   const readingStart = linkedSignal<number | null>(() => {
@@ -3983,6 +4019,7 @@ export function Timeline(props: {
                                 p={p}
                                 turn={() => entry() as AssistantTurnEntry}
                                 selection={shareSelection}
+                                plugins={messagePlugins}
                                 actionsReady={actionsReady}
                                 imagesReady={longWindow() ? imagesReady : undefined}
                                 onInspect={() => inspected.set(true)}
@@ -3995,7 +4032,7 @@ export function Timeline(props: {
                             {() => {
                               const userEntry = () => entry() as Extract<ReturnType<typeof entry>, { kind: "user" }>;
                               const message = () => userEntry().message;
-                              const userLinks = linkActions(wb, p);
+                              const userLinks = messagePlugins.links();
                               const linked = computed(() => linkifyUserFilePaths(message().text ?? "", wb.info()?.stateDir));
                               const doc = computed(() => parseManagedDocument(linked()));
                               const userTextStyles = () => {
@@ -4052,7 +4089,7 @@ export function Timeline(props: {
                                         renderCustom={userLinks.render}
                                         onSelectionChange={userLinks.selection}
                                         styles={userTextStyles()}
-                                        contextMenu={linkMenu}
+                                        contextMenu={userLinks.menu()}
                                         onLinkPress={userLinks.press}
                                         onContextMenuSelect={userLinks.select}
                                         onImagePress={({ image }) => openUserMarkdownImage(image)}
@@ -4096,6 +4133,10 @@ export function Timeline(props: {
                                     </If>
                                     <If when={actionsReady()}>
                                       {() => <ShareAction p={p} selection={shareSelection} entry={userEntry()} index={userEntry().messageIndex} />}
+                                    </If>
+                                    <If when={actionsReady() && messagePlugins.actions().length > 0}>
+                                      {() => <PluginActions wb={wb} p={p} location="message" actions={messagePlugins.actions}
+                                        index={userEntry().messageIndex + 1} />}
                                     </If>
                                   </View>
                                 </View>

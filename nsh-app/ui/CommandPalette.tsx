@@ -1,3 +1,4 @@
+import { pluginActions, runPluginAction } from "./plugins/actions";
 import { tr } from './i18n';
 import { dialogAnimation } from "./plugins/motion";
 import { Text, View } from "nsh";
@@ -157,6 +158,9 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       : [];
     const commandItems = [
       ...goalItems,
+      ...pluginActions(wb, "palette").map(c => ({
+        id: "plugin:" + c.key, label: c.title, group: c.pluginName, keywords: [c.pluginName, c.key],
+      })),
       ...(inSession
         ? [
             { id: "action:find", label: "在当前会话中查找", group: "操作", keywords: ["find", "search", "chazhao", "sousuo"], shortcut: "mod+f" },
@@ -220,11 +224,12 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       keywords: [session.model, session.source, session.provider, session.filePath],
       checked: wb.selectedSessionId() === session.id,
     }));
-    return [...commandItems.map((item) => ({ ...item, label: item.id.startsWith('theme:') ? item.label : tr(item.label), group: tr(item.group) })), ...projectItems.map((item) => ({ ...item, group: tr(item.group) })), ...sessionItems.map((item) => ({ ...item, group: tr(item.group) }))];
+    return [...commandItems.map((item) => ({ ...item, label: item.id.startsWith('theme:') || item.id.startsWith('plugin:') ? item.label : tr(item.label), group: item.id.startsWith('plugin:') ? item.group : tr(item.group) })), ...projectItems.map((item) => ({ ...item, group: tr(item.group) })), ...sessionItems.map((item) => ({ ...item, group: tr(item.group) }))];
   };
 
   const run = (id: string) => {
     close();
+    if (id.startsWith("plugin:")) return void runPluginAction(wb, id.slice(7));
     if (id === "action:find") {
       if (wb.view() === "session" && wb.selectedSessionId()) wb.chatSearchOpen.set(true);
     } else if (id === "goal:open") {

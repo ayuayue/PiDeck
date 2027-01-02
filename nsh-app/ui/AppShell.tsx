@@ -10,7 +10,9 @@ import {
   Search,
 } from "nsh-icon-lucide";
 import { NotificationCards } from "./NotificationCards";
-import { ChatView, isSelectedSessionReadOnly } from "./ChatView";
+import { ChatView } from "./ChatView";
+import { isSelectedSessionReadOnly } from "./sessionAccess";
+import { ExtensionView } from "./plugins/ExtensionView";
 import { EditorPane } from "./EditorPane";
 import { EditorPickerModal } from "./EditorPickerModal";
 import { GoalDialog } from "./GoalPanel";
@@ -235,7 +237,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
       },
       "ctrl+tab": () => wb.cycleSessionTab(1),
       "ctrl+shift+tab": () => wb.cycleSessionTab(-1),
-      "mod+w": () => wb.closeActiveSessionTab(),
+      "mod+w": () => wb.plugins.extensions.surface()?.mode === "page" ? wb.plugins.extensions.close() : wb.closeActiveSessionTab(),
       "mod+1": () => wb.setScope("activity"),
       "mod+2": () => wb.setScope("chat"),
       "mod+3": () => wb.setScope("projects"),
@@ -479,7 +481,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
           </ResizablePanel>
 
           <ResizablePanel minSize={chatMin} style={{ minHeight: 0, backgroundColor: `color-mix(in srgb, ${p.canvas} 84%, transparent)` }}>
-            <ChatView wb={wb} p={p} scheme={scheme} />
+            <If when={wb.plugins.extensions.surface()?.mode === "page"} else={<ChatView wb={wb} p={p} scheme={scheme} />}>
+              {() => <ExtensionView wb={wb} p={p} />}
+            </If>
           </ResizablePanel>
 
           <ResizablePanel

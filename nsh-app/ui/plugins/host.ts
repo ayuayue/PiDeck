@@ -4,6 +4,7 @@ import type { PideckApi, SettingsResponse } from "../api";
 import { DEFAULT_THEME, normalizeThemeId, setFontFamilies, type ThemeId } from "../theme";
 import { fetchSystemFonts } from "./systemFonts";
 import type { FontTarget } from "./fontModel";
+import { createExtensions } from "./actions";
 import { createAiPluginHost } from "./aiWorkflows";
 import {
   BACKGROUND_PLUGIN, THEME_PLUGIN, canonicalPrefId, cleanAppearanceChoice, defaultAppearanceChoice,
@@ -23,6 +24,7 @@ export function createPluginHost(
 ) {
   const catalog = signal(registerPlugins());
   const prefs = signal<PluginPrefs>({});
+  const extensions = createExtensions(() => catalog().plugins, prefs);
   const ai = createAiPluginHost(api, report);
   const active = computed(() => resolvePlugins(catalog().plugins, prefs()));
   const theme = computed(() => active().theme);
@@ -84,6 +86,8 @@ export function createPluginHost(
     if (appearance.fontSans !== current.fontSans || appearance.fontMono !== current.fontMono) {
       setFontFamilies(appearance.fontSans, appearance.fontMono);
     }
+    const open = extensions.surface();
+    if (open && !preference(open.plugin, next).enabled) extensions.close();
     prefs.set(next);
     const selected = appearance.theme;
     if (selected !== "dark") lastLight = selected;
@@ -95,6 +99,8 @@ export function createPluginHost(
     const key = JSON.stringify(res.uiPlugins ?? null);
     if (key !== filesKey) {
       filesKey = key;
+      extensions.close();
+      if (typeof settingsPage() !== "string") settingsPage.set("list");
       catalog.set(registerPlugins(res.uiPlugins));
     }
     if (ready()) return;
@@ -168,7 +174,7 @@ export function createPluginHost(
   const setTheme = (id: ThemeId) => configure(THEME_PLUGIN, true, normalizeThemeId(id));
   const toggleTheme = () => setTheme(theme() === "dark" ? lastLight : "dark");
   return {
-    catalog, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme, ai,
+    catalog, extensions, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme, ai,
     backgroundSrc, backgroundLoading, backgroundError,
     rejectBackground: (src: string) => {
       if (src !== backgroundSrc()) return;

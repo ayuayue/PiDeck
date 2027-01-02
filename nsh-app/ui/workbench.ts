@@ -5556,6 +5556,7 @@ export function createWorkbench(
 
   // ---------- navigation ----------
   function selectProject(id: string) {
+    plugins.extensions.close("page");
     ensureProjectExpanded(id, false);
     if (selectedProjectId() === id && view() === "home") {
       persistSidebarState();
@@ -5590,6 +5591,7 @@ export function createWorkbench(
   }
 
   function goHome() {
+    plugins.extensions.close("page");
     selectedSessionId.set(null);
     newSessionMode.set(false);
     liveSessionId.set(null);
@@ -5609,6 +5611,7 @@ export function createWorkbench(
   }
 
   function startNewSessionFor(projectId: string): Promise<boolean> {
+    plugins.extensions.close("page");
     const project = projects().find((item) => item.id === projectId);
     if (!project) {
       showToast(tr("所属项目已不在当前工作区，无法开始新会话"), "danger");
@@ -5911,6 +5914,7 @@ export function createWorkbench(
   }
 
   function selectSession(id: string) {
+    plugins.extensions.close("page");
     if (selectedSessionId() === id && liveSessionId() === id) {
       ensureSessionTab(id);
       return;
@@ -7436,6 +7440,7 @@ export function createWorkbench(
 
   function toggleDrawer() {
     const next = !drawerOpen();
+    if (!next) plugins.extensions.close("panel");
     drawerOpen.set(next);
     if (next && selectedProjectId()) {
       if (!files.tree()[""]) void loadDir("");
@@ -7445,6 +7450,7 @@ export function createWorkbench(
   }
 
   function setDrawerTab(tab: DrawerTab) {
+    plugins.extensions.close("panel");
     drawerTab.set(tab);
     terminal.shellPickerOpen.set(false);
     if (!selectedProjectId()) return;
@@ -7548,6 +7554,7 @@ export function createWorkbench(
     const clean = relativePath.replace(/^[\\/]+/, "").replace(/\\/g, "/");
     if (!clean) return;
     drawerOpen.set(true);
+    plugins.extensions.close("panel");
     drawerTab.set("files");
     if (!files.tree()[""]) void loadDir("");
     void openFile(clean);

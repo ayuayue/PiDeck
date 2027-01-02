@@ -37,6 +37,7 @@ import { ContextTab } from "./ContextPanel";
 import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
 import { GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, tailPath } from "./theme";
+import { ExtensionView } from "./plugins/ExtensionView";
 import { fileManagerAction, type DrawerTab, type Workbench } from "./workbench";
 import { IconButton, Pill, Spinner, tip } from "./widgets";
 
@@ -1251,7 +1252,7 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
         >
           <Each of={showComputer() ? withComputer : tabs} key={(item) => item.id}>
             {(item) => {
-              const selected = () => tab() === item().id;
+              const selected = () => wb.plugins.extensions.surface()?.mode !== "panel" && tab() === item().id;
               return (
                 <Tab
                   selected={selected()}
@@ -1300,7 +1301,8 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
         />
       </View>
 
-      <View style={{ flex: 1, minHeight: 0, opacity: tabOpacity }}>
+      <If when={wb.plugins.extensions.surface()?.mode !== "panel"} else={<ExtensionView wb={wb} p={p} />}>
+      {() => <View style={{ flex: 1, minHeight: 0, opacity: tabOpacity }}>
         <If when={tab() === "files"}>
           {() => <FilesTab wb={wb} p={p} />}
         </If>
@@ -1322,7 +1324,8 @@ export function Drawer(props: { wb: Workbench; p: Palette }) {
         <If when={tab() === "context"}>
           {() => <ContextTab wb={wb} p={p} />}
         </If>
-      </View>
+      </View>}
+      </If>
     </View>
   );
 }

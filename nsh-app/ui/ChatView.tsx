@@ -22,6 +22,7 @@ import { GAP, CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, LAYOUT, RADIUS, relTime, 
 import type { PermissionOption, Workbench } from "./workbench";
 import { ReadingSurface } from "./ReadingSurface";
 import { Composer } from "./Composer";
+import { isSelectedSessionReadOnly } from "./sessionAccess";
 import { SessionTabsBar } from "./SessionTabsBar";
 import { Timeline } from "./Timeline";
 import { createMessageSearch } from "./timelineModel";
@@ -864,20 +865,6 @@ function SessionFindBar(props: {
       </View>
     </View>
   );
-}
-
-/** 判断当前选中会话是否处于只读状态（归档/旧版 ACP/DSH/目录缺失等不可续聊场景）。 */
-export function isSelectedSessionReadOnly(wb: Workbench): boolean {
-  if (wb.view() !== "session") return false;
-  const ses = wb.selectedSession();
-  if (!ses) return false;
-  const owner = wb.projects().find((item) => item.id === ses.projectId) ?? null;
-  const ownerReady = !!owner && (owner.exists !== false || owner.kind === "chat");
-  const canChat =
-    ownerReady &&
-    (((ses.backend === "pi" || ses.source === "pi") && !!ses.filePath) ||
-      (ses.backend === "acp" && !!ses.acpResumable));
-  return !canChat;
 }
 
 export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "dark" }) {

@@ -7,6 +7,8 @@ import { ChatImages } from "./ImageStrip";
 import { addImages, IMAGE_LIMIT, imageReadMessage, pickImages, type ImageSource } from "./chatImages";
 import { Icon } from "./icon";
 import { smoothCaret, typingFeedback } from "./plugins/motion";
+import { pluginActions } from "./plugins/actions";
+import { PluginActions } from "./plugins/PluginActions";
 import { FileIcon } from "./FileIcon";
 import {
   ArrowUp,
@@ -508,6 +510,7 @@ export function Composer(props: {
   });
   const docked = () => wb.drawerOpen() && wb.drawerTab() === "computer";
   const computerHistory = () => !computerActive(wb) && historyStep() === lastStep()?.id;
+  const composerActions = computed(() => pluginActions(wb, "composer"));
   const toolbarWidth = signal<number>(LAYOUT.contentMax);
   const compact = () => toolbarWidth() < LAYOUT.actionMin * 2;
   const stackedQueue = () => !wb.usesAcp() && compact();
@@ -1388,7 +1391,7 @@ export function Composer(props: {
               paddingTop: SPACE.xs,
             }}
           >
-            <If when={wb.canChooseBackend() || !wb.usesAcp()}>
+            <If when={wb.canChooseBackend() || !wb.usesAcp() || composerActions().length > 0}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                 <If when={wb.canChooseBackend()}>
                   {() => <BackendPicker wb={wb} p={p} />}
@@ -1396,6 +1399,9 @@ export function Composer(props: {
                 <If when={!wb.usesAcp()}>
                   <IconButton p={p} icon={ImagePlus} size={CONTROL.sm} iconSize={15} accessibilityLabel={tr("添加图片")}
                     tooltip={tr("添加图片（也可粘贴或拖入）")} onPress={() => void attach()} />
+                </If>
+                <If when={composerActions().length > 0}>
+                  {() => <PluginActions wb={wb} p={p} location="composer" actions={composerActions} align="start" />}
                 </If>
               </View>
             </If>

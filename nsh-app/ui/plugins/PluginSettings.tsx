@@ -1,3 +1,4 @@
+import promptLibrary from "../../examples/ui-plugins/prompts.json";
 import { tr } from "../i18n";
 import { cleanup, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -238,7 +239,13 @@ function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
           onChange={(checked) => aiId ? void host.ai.save(aiId, { ...host.ai.pref(aiId), enabled: checked }) : host.configure(plugin.id, checked)}
           disabled={!!aiId && host.ai.busy(aiId)} />
       </View>
-      <If when={enabled()}>
+      <If when={!!plugin.contributes}>
+        {() => <Text style={{ fontSize: TYPE.caption, color: p.slate }}>
+          {plugin.contributes?.commands.some(c => c.action.type === "composer.insert")
+            ? tr("工作台插件 · 点击操作可追加草稿，不会自动发送") : tr("工作台插件 · 仅打开页面或面板")}
+        </Text>}
+      </If>
+      <If when={enabled() && (!plugin.contributes || !!plugin.choices[0]?.commands)}>
         {() => aiId ? <AiPluginEditor wb={wb} p={p} id={aiId} /> : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
             {plugin.choices.map((item) => {
@@ -326,7 +333,7 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
 function PluginGuide(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const host = wb.plugins;
-  const copiedKey = signal<"" | "path" | "template">("");
+  const copiedKey = signal<"" | "path" | "template" | "v2">("");
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
@@ -337,7 +344,7 @@ function PluginGuide(props: { wb: Workbench; p: Palette }) {
 
   const pluginDir = () => pluginCopy.directory(wb.settings()?.paths.stateDir);
 
-  async function handleCopy(kind: "path" | "template", text: string, toast: string) {
+  async function handleCopy(kind: "path" | "template" | "v2", text: string, toast: string) {
     if (!text) return;
     const ok = await wb.copyText(text, toast);
     if (!ok || disposed) return;
@@ -370,7 +377,14 @@ function PluginGuide(props: { wb: Workbench; p: Palette }) {
           </Each>
         </View>
         <View style={{ gap: GAP.group }}>
-          <SectionHeader p={p} title={pluginCopy.capabilities} desc={pluginCopy.capabilitiesDesc} />
+          <SectionHeader p={p} title="工作台插件 · v2" desc="注册侧栏、命令面板、输入框和消息操作，打开原生页面或右侧面板。" />
+          <View style={panel}>
+            <Text style={detail}>{tr("复制示例，保存为 prompts.json。修改 commands 中的提示词和入口，重新扫描后启用「提示词库」。仅支持预设动作，不执行脚本。")}</Text>
+            <ActionButton p={p} icon={copiedKey() === "v2" ? Check : Copy}
+              label={copiedKey() === "v2" ? pluginCopy.copied : "复制提示词库示例"} accessibilityLabel={tr("复制提示词库示例")}
+              onPress={() => void handleCopy("v2", JSON.stringify(promptLibrary, null, 2), tr("已复制插件清单模板"))} />
+          </View>
+          <SectionHeader p={p} title="外观插件 · v1" desc={pluginCopy.capabilitiesDesc} />
           <View style={{ ...panel, padding: 0, gap: 0 }}>
             {CAPABILITIES.map((cap, index) => (
               <View style={{ padding: SPACE.lg, gap: GAP.related, borderTopWidth: index ? 1 : 0, borderTopColor: p.hairline }}>
