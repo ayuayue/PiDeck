@@ -67,7 +67,7 @@ export function ShareAction(props: { p: Palette; selection: Selection; entry: Ti
   const key = () => props.entry.renderKey;
   const checked = () => selection.keys()?.has(key()) ?? false;
   const title = () => checked() ? tr("取消选择") : tr("加入分享");
-  const button = { width: SPACE.xl, height: SPACE.xl, borderRadius: RADIUS.xs, alignItems: "center", justifyContent: "center" } as const;
+  const button = { width: CONTROL.sm, height: CONTROL.sm, borderRadius: RADIUS.xs, alignItems: "center", justifyContent: "center" } as const;
   const option = (label: string, icon: string, onSelect: () => void) => (
     <MenuItem accessibilityLabel={label} onSelect={onSelect}
       style={{ minHeight: CONTROL.md, flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}
@@ -81,7 +81,8 @@ export function ShareAction(props: { p: Palette; selection: Selection; entry: Ti
     <View role="button" accessible focusable
       accessibilityLabel={`${multiple() ? title() : tr("分享消息")} ${props.index + 1}`}
       accessibilityState={{ selected: checked() }} tooltip={tip(p, multiple() ? title() : tr("分享当前消息"))} onPress={onPress}
-      style={{ ...button, backgroundColor: checked() ? p.ashActive : "transparent" }} hoverStyle={{ backgroundColor: p.ashHover }}>
+      style={{ ...button, backgroundColor: checked() ? p.ashActive : "transparent" }} hoverStyle={{ backgroundColor: p.ashHover }}
+      focusVisibleStyle={{ backgroundColor: p.ashHover }}>
       <Icon icon={multiple() ? (checked() ? SquareCheck : Square) : Share2} size={multiple() ? TYPE.title : TYPE.control}
         style={{ color: checked() ? p.ink : p.graphite }} />
     </View>

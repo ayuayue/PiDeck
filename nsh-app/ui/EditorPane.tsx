@@ -234,7 +234,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
       {/* 顶部标签栏 */}
       <View
         style={{
-          height: 38,
+          height: 40,
           flexShrink: 0,
           flexDirection: "row",
           alignItems: "center",
@@ -246,10 +246,10 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
           gap: GAP.tight,
         }}
       >
-        <Scroll horizontal style={{ flex: 1, minWidth: 0, height: 38 }}>
+        <Scroll horizontal style={{ flex: 1, minWidth: 0, height: 40 }}>
           <View
             style={{
-              height: 38,
+              height: 40,
               flexDirection: "row",
               alignItems: "center",
               gap: 2,
@@ -263,7 +263,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                 return (
                   <View
                     style={{
-                      height: 30,
+                      height: 32,
                       maxWidth: 210,
                       flexShrink: 0,
                       flexDirection: "row",
@@ -287,6 +287,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       accessibilityLabel={tr("切换编辑器标签 %{name}", { name: getTab().name })}
                       tooltip={tip(p, getTab().displayPath)}
                       onPress={() => wb.selectEditorTab(getTab().id)}
+                      focusVisibleStyle={{ backgroundColor: p.ash }}
                       style={{
                         flexShrink: 1,
                         minWidth: 0,
@@ -328,7 +329,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                     <IconButton
                       p={p}
                       icon={X}
-                      size={18}
+                      size={22}
                       iconSize={11}
                       tooltip={tr("关闭标签")}
                       accessibilityLabel={tr("关闭编辑器标签 %{name}", { name: getTab().name })}
@@ -387,7 +388,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
               {/* 次级文件工具栏 */}
               <View
                 style={{
-                  height: 36,
+                  height: 40,
                   flexShrink: 0,
                   flexDirection: "row",
                   alignItems: "center",
@@ -460,8 +461,9 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       accessibilityLabel={tab().previewMode ? tr("切换到源码编辑") : tr("切换到文档预览")}
                       tooltip={tip(p, tab().previewMode ? tr("切换到源码编辑") : tr("切换到文档预览"))}
                       onPress={() => wb.setEditorTabPreviewMode(tab().id, !tab().previewMode)}
+                      focusVisibleStyle={{ backgroundColor: p.ashHover }}
                       style={{
-                        height: 24,
+                        height: CONTROL.sm,
                         paddingHorizontal: SPACE.sm,
                         borderRadius: 6,
                         borderWidth: 1,
@@ -491,8 +493,9 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       onPress={() => {
                         if (dirty() && !tab().saving) void wb.saveEditorTab(tab().id);
                       }}
+                      focusVisibleStyle={{ borderColor: p.inkStrong }}
                       style={{
-                        height: 24,
+                        height: CONTROL.sm,
                         paddingHorizontal: SPACE.sm,
                         borderRadius: 6,
                         borderWidth: 1,

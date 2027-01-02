@@ -16,7 +16,7 @@ import {
 } from "./theme";
 import { Dot, tip } from "./widgets";
 
-const ROW_HEIGHT = 32;
+const ROW_HEIGHT = 34;
 
 const labels = {
   expand: "展开会话进度", collapse: "收起会话进度",
@@ -134,6 +134,7 @@ export function SessionProgressBar(props: {
           <View
             role="button"
             accessible
+            focusable
             accessibilityLabel={tr(expanded() ? labels.collapse : labels.expand)}
             onPress={() => expanded.set(!expanded())}
             style={{
@@ -146,6 +147,7 @@ export function SessionProgressBar(props: {
               ...EASE_OUT,
             }}
             hoverStyle={{ backgroundColor: p.ash }}
+            focusVisibleStyle={{ backgroundColor: p.ashHover }}
             activeStyle={{ backgroundColor: p.ashHover }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.block, flexShrink: 0 }}>
@@ -277,7 +279,7 @@ export function SessionProgressBar(props: {
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
-                            height: ROW_HEIGHT - 6,
+                            height: ROW_HEIGHT - 4,
                             paddingHorizontal: SPACE.sm,
                             borderRadius: RADIUS.control - 2,
                             borderCurve: "continuous",
@@ -306,18 +308,29 @@ export function SessionProgressBar(props: {
                           >
                             {item().text}
                           </Text>
-                          <Text
+                          <View
                             style={{
-                              fontSize: TYPE.micro,
-                              lineHeight: 15,
-                              fontWeight: emphasized() ? 500 : 400,
-                              fontFamily: FONT_SANS,
-                              color: color(status()),
                               flexShrink: 0,
+                              paddingHorizontal: SPACE.xs,
+                              borderRadius: RADIUS.xs,
+                              backgroundColor:
+                                status() === "failed" ? p.dangerBg :
+                                status() === "running" ? p.accentSoft :
+                                status() === "completed" ? p.successBg : p.ash,
                             }}
                           >
-                            {tr(labels.status[status()])}
-                          </Text>
+                            <Text
+                              style={{
+                                fontSize: TYPE.micro,
+                                lineHeight: 15,
+                                fontWeight: emphasized() ? 500 : 400,
+                                fontFamily: FONT_SANS,
+                                color: color(status()),
+                              }}
+                            >
+                              {tr(labels.status[status()])}
+                            </Text>
+                          </View>
                         </View>
                       </View>
                     );

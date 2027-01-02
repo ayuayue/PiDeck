@@ -1928,7 +1928,7 @@ function AssistantTurnView(props: {
   const session = () => props.wb.selectedSession();
   // 回复操作栏可换行，逐个留出按钮的位置，确保窄列测得的行高不变。
   const actionSlot = (render: () => JSX.Element) => (
-    <If when={props.actionsReady()} else={<View style={{ width: SPACE.xl, height: SPACE.xl }} />}>
+    <If when={props.actionsReady()} else={<View style={{ width: CONTROL.sm, height: CONTROL.sm }} />}>
       {render}
     </If>
   );
@@ -2409,6 +2409,7 @@ function MessageAction(props: {
   return (
     <View
       role="button"
+      focusable
       accessible
       accessibilityLabel={props.label}
       tooltip={tip(p, props.busy ? tr("正在处理…") : props.tipText)}
@@ -2416,15 +2417,16 @@ function MessageAction(props: {
         if (!props.disabled && !props.busy) props.onPress();
       }}
       style={{
-        width: SPACE.xl,
-        height: SPACE.xl,
-        borderRadius: 6,
+        width: CONTROL.sm,
+        height: CONTROL.sm,
+        borderRadius: RADIUS.xs,
         alignItems: "center",
         justifyContent: "center",
         opacity: props.disabled ? 0.35 : 1,
         ...EASE_OUT,
       }}
       hoverStyle={{ backgroundColor: p.ashHover }}
+      focusVisibleStyle={{ backgroundColor: p.ashHover }}
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <If when={!!props.busy} else={<Icon icon={props.icon} size={13} style={{ color: p.graphite }} />}>

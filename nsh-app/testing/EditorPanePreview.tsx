@@ -3,9 +3,11 @@ import { Button, ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base"
 import { Window } from "nsh/desktop";
 import { coreApi, type FileContent } from "../ui/api";
 import { EditorPane } from "../ui/EditorPane";
+import { applyLanguage } from "../ui/i18n";
 import { DARK, GAP, LIGHT, SPACE } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 
+applyLanguage("zh-CN");
 const dark = signal(false);
 const longTabFile = "group-rename-dialog-1440-dark.png";
 const files = new Map<string, string>([

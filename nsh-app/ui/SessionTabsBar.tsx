@@ -24,7 +24,7 @@ import type { Project, Session } from "./api";
 import { AcpToolLogo } from "./BackendPicker";
 import { GoalSessionBadge } from "./GoalPanel";
 import type { Palette } from "./theme";
-import { GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
+import { CONTROL, GAP, LAYOUT, RADIUS, SPACE, TYPE, EASE_OUT, FONT_MONO, FONT_SANS } from "./theme";
 import { draftTabProject } from "./sessionTabs";
 import type { Workbench } from "./workbench";
 import { Dot, Spinner, tip } from "./widgets";
@@ -37,12 +37,11 @@ function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: str
   return (
     <View
       style={{
-        flexDirection: "row", alignItems: "center", height: 30, maxWidth: 168, flexShrink: 0,
-        borderRadius: 7, borderCurve: "continuous", borderWidth: 1,
+        flexDirection: "row", alignItems: "center", height: CONTROL.md, maxWidth: 168, flexShrink: 0,
+        borderRadius: RADIUS.control, borderCurve: "continuous", borderWidth: 1,
         borderColor: active() ? p.hairlineStrong : "transparent",
         backgroundColor: active() ? p.paper : "transparent",
-        boxShadow: active() ? p.shadowCard : undefined,
-        paddingLeft: SPACE.sm, paddingRight: SPACE.xs, gap: GAP.related,
+        paddingLeft: SPACE.sm, paddingRight: SPACE.xs, gap: GAP.tight,
       }}
       hoverStyle={active() ? undefined : { backgroundColor: p.ashHover }}
     >
@@ -50,14 +49,16 @@ function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: str
         role="button" focusable accessible
         accessibilityLabel={tr('标签 新会话 %{name}', { name: name() })}
         onPress={() => wb.activateSessionTab(id)}
+        tooltip={tip(p, active() ? wb.newSessionTitle() : tr('%{name} / 新会话', { name: name() }))}
+        focusVisibleStyle={{ borderRadius: RADIUS.control, backgroundColor: p.ashActive }}
         style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 1, height: "100%" }}
       >
         <If when={!!wb.draftToolId(projectId)} else={<Icon icon={Sparkles} size={12.5} style={{ color: p.brand, flexShrink: 0 }} />}>
           {() => <AcpToolLogo wb={wb} toolId={wb.draftToolId(projectId)} />}
         </If>
         <Text style={{
-          fontSize: 12.5, lineHeight: 16, fontWeight: active() ? 600 : 500, letterSpacing: -0.1,
-          color: active() ? p.inkStrong : p.slate, fontFamily: FONT_SANS, numberOfLines: 1, flexShrink: 1,
+          fontSize: TYPE.control, lineHeight: 18, fontWeight: active() ? 600 : 500,
+          color: active() ? p.inkStrong : p.slate, fontFamily: FONT_SANS, numberOfLines: 1, flexShrink: 1, textOverflow: "ellipsis",
         }}>
           {active() ? wb.newSessionTitle() : tr('%{name} / 新会话', { name: name() })}
         </Text>
@@ -66,8 +67,9 @@ function DraftTab(props: { wb: Workbench; p: Palette; id: string; projectId: str
         role="button" focusable accessible accessibilityLabel={tr("关闭新会话标签")}
         tooltip={tip(p, tr("关闭标签 (Ctrl+W)"))}
         onPress={() => wb.closeSessionTab(id)}
-        style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: 0.72, ...EASE_OUT }}
+        style={{ width: 22, height: 22, borderRadius: 4, alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: 0.72, ...EASE_OUT }}
         hoverStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
+        focusVisibleStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
         activeStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
       >
         <Icon icon={X} size={11} style={{ color: p.graphite }} />
@@ -316,15 +318,14 @@ function SessionTabPill(props: {
         position: "relative",
         flexDirection: "row",
         alignItems: "center",
-        height: 30,
+        height: CONTROL.md,
         maxWidth: pinned() ? wb.plugins.active().layout.pinnedTabMaxWidth : wb.plugins.active().layout.tabMaxWidth,
         flexShrink: 0,
-        borderRadius: 7,
+        borderRadius: RADIUS.control,
         borderCurve: "continuous",
         borderWidth: 1,
         borderColor: active() ? p.hairlineStrong : "transparent",
         backgroundColor: active() ? p.paper : "transparent",
-        boxShadow: active() ? p.shadowCard : undefined,
         paddingRight: pinned() ? 0 : SPACE.xs,
         ...EASE_OUT,
       }}
@@ -358,6 +359,7 @@ function SessionTabPill(props: {
           if (event.clickCount >= 2) wb.keepSessionTab(sessionId);
           wb.activateSessionTab(sessionId);
         }}
+        focusVisibleStyle={{ borderRadius: RADIUS.control, backgroundColor: p.ashActive }}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -399,11 +401,11 @@ function SessionTabPill(props: {
         </If>
         <Text
           style={{
-            fontSize: 12.5,
-            lineHeight: 16,
+            fontSize: TYPE.control,
+            lineHeight: 18,
             fontWeight: active() ? 600 : 500,
             fontStyle: preview() ? "italic" : "normal",
-            letterSpacing: -0.1,
+            textOverflow: "ellipsis",
             color: active() ? p.inkStrong : p.slate,
             fontFamily: FONT_SANS,
             numberOfLines: 1,
@@ -424,8 +426,8 @@ function SessionTabPill(props: {
             tooltip={tip(p, tr("关闭标签 (Ctrl+W)"))}
             onPress={() => wb.closeSessionTab(sessionId)}
             style={{
-              width: 18,
-              height: 18,
+              width: 22,
+              height: 22,
               borderRadius: 4,
               alignItems: "center",
               justifyContent: "center",
@@ -434,6 +436,7 @@ function SessionTabPill(props: {
               ...EASE_OUT,
             }}
             hoverStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
+            focusVisibleStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
             activeStyle={{ backgroundColor: p.ashActive, opacity: 1 }}
           >
             <Icon icon={X} size={11} style={{ color: p.graphite }} />
@@ -690,24 +693,22 @@ export function SessionTabsBar(props: {
                   flexDirection: "row",
                   alignItems: "center",
                   gap: GAP.tight,
-                  height: 30,
+                  height: CONTROL.md,
                   paddingHorizontal: SPACE.sm,
-                  borderRadius: 7,
+                  borderRadius: RADIUS.control,
                   borderCurve: "continuous",
                   borderWidth: 1,
                   borderColor: p.hairlineStrong,
                   backgroundColor: p.paper,
-                  boxShadow: p.shadowCard,
                   flexShrink: 0,
                 }}
               >
                 <Icon icon={FolderOpen} size={13} style={{ color: p.graphite, flexShrink: 0 }} />
                 <Text
                   style={{
-                    fontSize: 12.5,
-                    lineHeight: 16,
+                    fontSize: TYPE.control,
+                    lineHeight: 18,
                     fontWeight: 600,
-                    letterSpacing: -0.1,
                     color: p.inkStrong,
                     fontFamily: FONT_SANS,
                     numberOfLines: 1,
