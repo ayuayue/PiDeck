@@ -265,6 +265,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                     style={{
                       height: 30,
                       maxWidth: 210,
+                      flexShrink: 0,
                       flexDirection: "row",
                       alignItems: "center",
                       gap: GAP.tight,
@@ -287,7 +288,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       tooltip={tip(p, getTab().displayPath)}
                       onPress={() => wb.selectEditorTab(getTab().id)}
                       style={{
-                        flex: 1,
+                        flexShrink: 1,
                         minWidth: 0,
                         flexDirection: "row",
                         alignItems: "center",
@@ -295,7 +296,7 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                       }}
                     >
                       <If when={!!getTab().kind} else={<FileIcon p={p} path={getTab().name} size={13} />}>
-                        <Icon icon={FileDiff} size={13} style={{ color: p.slate }} />
+                        <Icon icon={FileDiff} size={13} style={{ color: p.slate, flexShrink: 0 }} />
                       </If>
                       <Text
                         style={{
@@ -305,6 +306,9 @@ export function EditorPane(props: { wb: Workbench; p: Palette }) {
                           color: active() ? p.inkStrong : p.slate,
                           fontFamily: FONT_SANS,
                           numberOfLines: 1,
+                          flexShrink: 1,
+                          minWidth: 0,
+                          textOverflow: "ellipsis",
                         }}
                       >
                         {getTab().name}

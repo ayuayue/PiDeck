@@ -7,9 +7,11 @@ import { DARK, GAP, LIGHT, SPACE } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 
 const dark = signal(false);
+const longTabFile = "group-rename-dialog-1440-dark.png";
 const files = new Map<string, string>([
   ["README.md", "# 编辑器夹具\n\n批量关闭只移除标签，不删除磁盘文件。"],
   ["main.ts", "export const message = 'hello';\n"],
+  [longTabFile, "long tab title fixture"],
 ]);
 const wb = createWorkbench({
   ...coreApi,
@@ -32,6 +34,9 @@ mount(() => (
           void wb.openInEditorPane({ path: "README.md" });
           void wb.openInEditorPane({ path: "main.ts" });
         }}><Text>打开测试文件</Text></Button>
+        <Button accessibilityLabel="打开长文件名标签" onPress={() => {
+          void wb.openInEditorPane({ path: longTabFile });
+        }}><Text>打开长文件名标签</Text></Button>
         <Button accessibilityLabel="切换主题" onPress={() => {
           dark.set(!dark()); setColorScheme(dark() ? "dark" : "light");
         }}><Text>切换主题</Text></Button>

@@ -92,6 +92,31 @@ for (const dark of [false, true]) {
   });
 }
 
+test("长文件名编辑器标签省略收缩，不与关闭按钮重叠", async () => {
+  for (const dark of [false, true]) {
+    const app = await open("./testing/EditorPanePreview.tsx", { width: 1040, height: 640, platform: "windows" });
+    await app.waitFor("label:打开长文件名标签");
+    if (dark) await app.press("label:切换主题");
+    await app.press("label:打开长文件名标签");
+    const closeSelector = "label:关闭编辑器标签 group-rename-dialog-1440-dark.png";
+    await app.waitFor(closeSelector);
+    await app.wait(200);
+    const expectSeparated = () => {
+      const title = app.layout("label:切换编辑器标签 group-rename-dialog-1440-dark.png >> text:group-rename-dialog-1440-dark.png")!;
+      const close = app.layout(closeSelector)!;
+      expect(title).not.toBeNull();
+      expect(close).not.toBeNull();
+      expect(title.width).toBeGreaterThan(20);
+      expect(title.x + title.width).toBeLessThanOrEqual(close.x);
+    };
+    await app.screenshot(`.nsh/editor-tab-long-${dark ? "dark" : "light"}-long.png`);
+    expectSeparated();
+    // 出现未保存圆点后仍保持标题与关闭按钮分离。
+    await app.type("label:代码编辑器 group-rename-dialog-1440-dark.png", "// dirty");
+    expectSeparated();
+  }
+});
+
 test("顶栏编辑器计数只在分屏打开时显示，收起隐藏、重开恢复", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1440, height: 900, platform: "windows" });
   await app.press("label:新建会话");
