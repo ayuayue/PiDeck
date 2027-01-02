@@ -572,3 +572,23 @@ test("failed newer speculation stops for this cursor while manual retry and a ne
 		h.host.unmount();
 	}
 });
+
+test("older pages keep a transient runtime row at the trim edge and resume on a real disk entry", async () => {
+	for (const position of [331, 332, 333, 334, 335]) {
+		const h = harness();
+		const { get, send } = streamingHistory(h);
+		const slideOut = Array.from({ length: 500 }, (_, i) => row(1000 + i));
+		slideOut[position] = { id: "pending-output", role: "assistant", text: "streamed" };
+		send({ windowStart: 500, windowStartFilePos: 510, totalLength: 502, slideOut });
+		h.render().loadTimelinePage("older", () => [slideOut[0].id]);
+		const earlier = Array.from({ length: 180 }, (_, i) => row(820 + i));
+		h.reads[0].resolve({ messages: earlier, total: 1600, nextBefore: 820, indexVersion: "1:500" });
+		await flushMicrotasks();
+		assert.equal(h.render().loadMoreError, null);
+		const prefix = get().history;
+		assert.equal(prefix.messages[0].id, earlier[0].id);
+		assert.equal(prefix.nextAfterEntryId, prefix.messages.at(-1).meta.entryId);
+		assert.equal(prefix.messages.filter((m) => m.id === "pending-output").length, 1);
+		h.host.unmount();
+	}
+});
