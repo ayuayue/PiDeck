@@ -2726,6 +2726,8 @@ export const zhCN = {
 	"config.mcp.catalog.notionHint": "Notion 官方远程服务：语义搜索工作区、用 Markdown 读写页面。OAuth 授权后自动沿用账号权限。",
 	"config.mcp.catalog.taskade": "Taskade",
 	"config.mcp.catalog.taskadeHint": "Taskade 官方远程服务：项目、任务、AI 智能体与自动化的读写。保存后在状态区点「登录」完成授权。",
+	"config.mcp.catalog.supabird": "SupaBird",
+	"config.mcp.catalog.supabirdHint": "SupaBird 官方远程服务：为 X、LinkedIn、Threads、Bluesky、Instagram、TikTok 和 Facebook 公共主页撰写、定时发布和同步发帖，并查看帖子表现。需要 SupaBird 账号（付费，提供免费试用）；帖子可能会真实发布。保存后在状态区点「登录」完成授权。",
 	"config.mcp.catalog.roam": "Roam Virtual Office",
 	"config.mcp.catalog.roamHint": "Roam 官方远程服务：会议、转写与聊天的搜索和读取，日历查看与消息发送。保存后在状态区点「登录」完成授权；Roam 管理员可能需要先批准连接。",
 	"config.mcp.catalog.questionpunk": "QuestionPunk",

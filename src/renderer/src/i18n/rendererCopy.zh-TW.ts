@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 13eb0c5fb7a4144f164412e46bec5ab4a72f472e75e25d74eb96e9315e145750（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: fd85359e0c8e8d56ccda7be013cd6b818a85d8fec78d3d37a6775a57cf07c244（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2733,6 +2733,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.notionHint": "Notion 官方遠端服務：語義搜尋工作區、用 Markdown 讀寫頁面。OAuth 授權後自動沿用帳號權限。",
 	"config.mcp.catalog.taskade": "Taskade",
 	"config.mcp.catalog.taskadeHint": "Taskade 官方遠端服務：專案、任務、AI 智慧體與自動化的讀寫。儲存後在狀態區點「登入」完成授權。",
+	"config.mcp.catalog.supabird": "SupaBird",
+	"config.mcp.catalog.supabirdHint": "SupaBird 官方遠端服務：為 X、LinkedIn、Threads、Bluesky、Instagram、TikTok 和 Facebook 公共主頁撰寫、定時釋出和同步發帖，並檢視帖子表現。需要 SupaBird 帳號（付費，提供免費試用）；帖子可能會真實發布。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.roam": "Roam Virtual Office",
 	"config.mcp.catalog.roamHint": "Roam 官方遠端服務：會議、轉寫與聊天的搜尋和讀取，日曆檢視與訊息傳送。儲存後在狀態區點「登入」完成授權；Roam 管理員可能需要先批准連線。",
 	"config.mcp.catalog.questionpunk": "QuestionPunk",

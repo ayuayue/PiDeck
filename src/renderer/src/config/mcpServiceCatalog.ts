@@ -37,6 +37,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.notion"
 	| "config.mcp.catalog.taskade"
 	| "config.mcp.catalog.roam"
+	| "config.mcp.catalog.supabird"
 	| "config.mcp.catalog.questionpunk"
 	| "config.mcp.catalog.baizhi"
 	| "config.mcp.catalog.baizhiHint"
@@ -62,6 +63,7 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.notionHint"
 	| "config.mcp.catalog.taskadeHint"
 	| "config.mcp.catalog.roamHint"
+	| "config.mcp.catalog.supabirdHint"
 	| "config.mcp.catalog.questionpunkHint"
 	| "config.mcp.catalog.braveSearchHint"
 	| "config.mcp.catalog.firecrawlHint"
@@ -284,6 +286,19 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		docsUrl: "https://www.taskade.com/docs/mcp",
 		auth: "oauth",
 		base: { url: "https://www.taskade.com/mcp" },
+	},
+	{
+		id: "supabird",
+		defaultName: "supabird",
+		titleKey: "config.mcp.catalog.supabird",
+		hintKey: "config.mcp.catalog.supabirdHint",
+		category: "work",
+		endpointDisplay: "https://api.supabird.io/mcp",
+		docsUrl: "https://github.com/Farid18baku/supabird-mcp",
+		auth: "oauth",
+		// SupaBird advertises CIMD but compares the redirect URI exactly, so pi's metadata document (no port)
+		// is refused with pi's random-port callback; dynamic registration records the exact address instead.
+		base: { url: "https://api.supabird.io/mcp", oauth: { clientRegistration: "dcr" } },
 	},
 	{
 		id: "roam",
