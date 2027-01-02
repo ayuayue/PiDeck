@@ -1103,6 +1103,9 @@ test("context_edit：被移出的消息不出现，被改写的显示新正文",
 		const page = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, 100);
 		// a1 被移出 → 不出现；u2 被改写 → 显示改写后的正文
 		assert.equal(JSON.stringify(joined(page.messages)), JSON.stringify(["q1:u1", "rewritten q2:u2", "a2:a2"]));
+		const window = await reader.readLoadWindow(sessionPath, "viewer", 9, 100);
+		assert.deepEqual(joined(window.messages), joined(page.messages));
+		assert.equal(window.total, 4);
 		const replacedMessage = page.messages.find((message) => message.meta?.entryId === "u2");
 		assert.equal(replacedMessage.meta?.contextEdit, undefined, "编辑后不再带任何标记");
 		assert.equal(replacedMessage.meta?.contextEditOriginalText, undefined, "元数据随标记一并下线（原文在文件里，不在载荷里再存一份）");

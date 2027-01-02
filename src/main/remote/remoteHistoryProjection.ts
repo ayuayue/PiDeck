@@ -32,7 +32,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function parseWindowEntries(
 	lines: readonly RemoteSessionHistoryLine[],
 	seedEntryId?: string,
-): { rawMessages: unknown[]; activeEntryIds: string[] | undefined; corruptLines: number; branchAnchorParentId: string | undefined; seedApplied: boolean; boundaries: ReadonlyMap<string, { offset: number; parentId: string | null }> } {
+): { rawMessages: unknown[]; activeEntryIds: string[] | undefined; corruptLines: number; branchAnchorParentId: string | undefined; reachedRoot: boolean; seedApplied: boolean; boundaries: ReadonlyMap<string, { offset: number; parentId: string | null }> } {
 	const entries: ParsedEntry[] = [];
 	const boundaries = new Map<string, { offset: number; parentId: string | null }>();
 	let corruptLines = 0;
@@ -60,8 +60,8 @@ export function parseWindowEntries(
 	}
 	const seed = typeof seedEntryId === "string" && seedEntryId.length > 0 && entries.some((entry) => entry.id === seedEntryId) ? seedEntryId : undefined;
 	const leaf = seed === undefined ? entries[entries.length - 1] : entries.find((entry) => entry.id === seed);
-	// 链在窗口外的第一个祖先：交给下一页当叶子种子（无就不传，下一页退回自己的最后一行）。
-	const branchAnchorParentId = leaf === undefined ? seedEntryId : traceBranchAnchorParent(entries, leaf.id);
+	// 链在窗口外的第一个祖先：交给下一页当叶子种子。显式根终止分页，窗口缺行时继续查找。
+	const ancestor = leaf === undefined ? seedEntryId : traceBranchAnchorParent(entries, leaf.id);
 	const activeEntryIds = leaf === undefined ? undefined : buildActiveBranchEntryIds(entries, leaf.id);
 	const activeSet = activeEntryIds === undefined ? undefined : new Set(activeEntryIds);
 	// 窗口内叶节点的上下文投影：应用 context_edit（替换正文 / 移出时间线），与本地读同一套语义。
@@ -88,16 +88,16 @@ export function parseWindowEntries(
 		rawMessages.push(projected.messages[0]);
 		projectedEntryIds.push(entry.id);
 	}
-	return { rawMessages, activeEntryIds: projectedEntryIds, corruptLines, branchAnchorParentId, seedApplied: seed !== undefined, boundaries };
+	return { rawMessages, activeEntryIds: projectedEntryIds, corruptLines, branchAnchorParentId: ancestor ?? undefined, reachedRoot: ancestor === null, seedApplied: seed !== undefined, boundaries };
 }
 
 /**
  * 从叶子回溯，返回「第一个落在窗口外的祖先 id」。
  *
  * 这个 id 是下一页的叶子种子：本页的链走到窗口边界就断了，下一页接着往下走，活动链才能跨页连续。
- * 走到 parentId=null 说明真到了文件头；碰到环（脏文件）时放弃种子，不冒死循环风险。
+ * 走到 parentId=null 说明已到活动分支根，文件前面仍可能有废弃分支；碰到环（脏文件）时放弃种子，不冒死循环风险。
  */
-function traceBranchAnchorParent(entries: readonly ParsedEntry[], leafId: string): string | undefined {
+function traceBranchAnchorParent(entries: readonly ParsedEntry[], leafId: string): string | null | undefined {
 	const entryById = new Map<string, ParsedEntry>();
 	for (const entry of entries) entryById.set(entry.id, entry);
 	const seen = new Set<string>();
@@ -107,7 +107,8 @@ function traceBranchAnchorParent(entries: readonly ParsedEntry[], leafId: string
 		seen.add(current);
 		const entry = entryById.get(current);
 		if (entry === undefined) return current;
+		if (entry.parentId === null && (!isRecord(entry.raw) || entry.raw.parentId !== null)) return undefined;
 		current = entry.parentId;
 	}
-	return undefined;
+	return null;
 }

@@ -492,6 +492,8 @@ function createReader(ports: RemoteSessionHistoryReaderPorts): RemoteSessionHist
 				cursor = next;
 				continue;
 			}
+			// 只在找到指定种子后认定分支根。窗口之前的字节不一定属于该分支。
+			if (parsed.reachedRoot) return pageOf(messages, undefined, undefined);
 			// 本页还没有可呈现内容（整窗口落在一行内、窗口里全是非角色条目）：继续往前。
 			if (messages.length === 0) {
 				cursor = next;

@@ -60,7 +60,7 @@ import { resolveComposerHidden } from "./composerCollapse";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { useExternalSessionStream } from "./webExternalStream";
 import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
-import { verifyMixedPrefix, canPrependWebHistory, canExtendWebHistory, webPageMeta, catchUpRetryDelay, decideHistorySnapshotApplication, prependHistory, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
+import { verifyMixedPrefix, canPrependWebHistory, webHistoryChanged, webPageMeta, catchUpRetryDelay, decideHistorySnapshotApplication, prependHistory, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
@@ -927,7 +927,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			const older = chatMessagesToUiMessages(page.messages);
 			const merged = prependHistory(older, messagesBySessionRef.current[activeSessionId]);
 			historyMetaRef.current[activeSessionId] = {
-				...webPageMeta(page),
+				...webPageMeta(page, meta),
 				paged: true,
 			};
 			messagesBySessionRef.current[activeSessionId] = merged;
@@ -1032,7 +1032,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				// 应用它会把已显示的历史抹成空白，并让首屏误判「加载完成」。
 				if (!shouldApplyHistorySnapshot({ backend, nextCount: incoming.length, previousCount: previous.length, acpRuntimePending })) return;
 				const meta = historyMetaRef.current[sessionId];
-				const changed = !!meta && !canExtendWebHistory(meta, page);
+				const changed = webHistoryChanged(meta, page, previous);
 				if (changed && (meta !== startedMeta || startedWhileStreaming || statusRef.current === "streaming" || statusRef.current === "submitted") && !authoritative) return;
 				const window = reconcileHistoryWindow(previous, meta, incoming, page, authoritative);
 				if (!window) return;

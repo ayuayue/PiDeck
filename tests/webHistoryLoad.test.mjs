@@ -621,3 +621,27 @@ test("a shared Web seam cannot retain rows across a rewrite, even with a larger 
 	assert.equal(canPrependWebHistory({ nextBefore: firstAutomationCursor, total: 1 }, old), true);
 	assert.equal(canPrependWebHistory({ nextBefore: 3, total: 5 }, old), false);
 });
+
+test("a retired run must not survive a shared Web seam or a shorter snapshot", () => {
+	const { canExtendWebHistory, canPrependWebHistory, webPageMeta, webHistoryChanged } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+	const prior = { ...paged, automationVersion: "old" };
+	const page = { ...latest, automationVersion: "new" };
+	const current = stored("current", "current");
+	assert.equal(canExtendWebHistory(prior, page), false);
+	assert.equal(canPrependWebHistory(prior, page), false);
+	assert.equal(canExtendWebHistory(prior, { total: 0, nextBefore: null }), false);
+	assert.deepEqual([...reconcileHistoryWindow([stored("deleted", "deleted"), current], prior, [current], page, false).messages], [current]);
+	assert.equal(webPageMeta(page).automationVersion, "new");
+	const { automationMessageId, firstAutomationCursor } = loadTsCommonJs("src/shared/automationSessionEntries.ts");
+	const cached = stored("cache", automationMessageId("removed", 0));
+	assert.ok(webHistoryChanged(undefined, { total: 0, nextBefore: null }, [cached]));
+	assert.equal(webHistoryChanged(undefined, page, [current]), false);
+	for (const indexVersion of [undefined, "1:100"]) {
+		const native = { nextBefore: 3, total: 4, indexVersion };
+		assert.ok(canPrependWebHistory({ ...prior, nextBefore: firstAutomationCursor }, native));
+		const mixed = { ...webPageMeta(native, prior), paged: true };
+		assert.equal(mixed.automationVersion, "old");
+		assert.ok(canPrependWebHistory(mixed, { ...native, nextBefore: null }));
+		assert.equal(canExtendWebHistory(mixed, page), false);
+	}
+});

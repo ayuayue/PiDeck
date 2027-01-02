@@ -38,4 +38,6 @@ export type SessionMessagePage = {
 	indexVersion?: string;
 	/** First observed version of this uninterrupted linear projection. */
 	appendOrigin?: string;
+	/** Ordered membership of immutable automation records, independent of a mixed native prefix. */
+	automationVersion?: string;
 };

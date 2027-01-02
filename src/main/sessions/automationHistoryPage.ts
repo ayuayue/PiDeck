@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { firstAutomationCursor, isAutomationMessageId } from "../../shared/automationSessionEntries";
 import type { SessionMessagePage } from "../../shared/types";
 import type { SessionCatalog, SessionCatalogEntry } from "./SessionCatalog";
@@ -7,9 +8,9 @@ import { indexMaterializedTimelineProcesses } from "./materializedTimelineProces
 // A retained window can end entirely in legacy history. Reaching its
 // last message must still allow scrolling back into the saved executions.
 export async function continueIntoAutomation(catalog: Pick<SessionCatalog, "readAutomationTurns">, entry: SessionCatalogEntry, page: SessionMessagePage, options: MaterializedTimelinePageTarget | undefined, size?: number) {
-	if (!entry.automationRun || !options?.afterEntryId || page.anchorLost || page.unavailable || page.nextAfterEntryId) return page;
+	if (!entry.automationRun || !options || (!options.afterEntryId && !options.includeBeforeEntry) || options.entryOnly || page.anchorLost || page.unavailable || page.nextAfterEntryId) return page;
 	const rows = await catalog.readAutomationTurns(entry.id);
-	if (!rows.length) return page;
+	if (!rows.length || (!page.messages.length && !options.afterEntryId)) return page;
 	const last = page.messages.at(-1);
 	if (last) return { ...page, nextAfterEntryId: timelineEntryId(last) };
 	const source = indexMaterializedTimelineProcesses(rows).messages;
@@ -39,6 +40,13 @@ export async function automationHistoryPage<T extends MaterializedTimelinePageTa
 	// Desktop exposes addressable process nodes. Web renders the raw rows.
 	const source = projectProcesses && !options?.entryOnly ? indexMaterializedTimelineProcesses(rows).messages : rows;
 	const page = materializedTimelinePage(source, position, pageSize, options);
+	// Web retains pages across refreshes. Immutable runs can disappear or be
+	// replaced without changing the total or the first row of the latest page.
+	if (!projectProcesses && rows.length) {
+		const hash = createHash("sha256");
+		for (const row of rows) hash.update(row.id).update("\n");
+		page.automationVersion = hash.digest("hex");
+	}
 	if (!mixed || options?.entryOnly || !page.messages.length) return { page };
 	return { page: { ...page, nextBefore: automationCursor(entry, page.nextBefore ?? 0), nextBeforeEntryId: page.messages[0].id } };
 }

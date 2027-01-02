@@ -454,7 +454,7 @@ export class SessionDisplayPaging {
 		});
 		const messages = this.host.convertMessages(agentId, finalRaw, roleMessageEntryIds(entries));
 		return {
-			messages: identifyReplies(index, this.host.cards.applyCustomMessageCards(messages, cards, entries, windowStart, this.host.cards.resolveCompactionInsertOffset(index))),
+			messages: identifyReplies(index, applySessionContextEdits(this.host.cards.applyCustomMessageCards(messages, cards, entries, windowStart, this.host.cards.resolveCompactionInsertOffset(index)), index.contextEdits)),
 			total,
 			windowStart,
 		};

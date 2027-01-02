@@ -11,34 +11,43 @@
  * 覆盖了本地已有缓存，切走再切回就会一直空白。历史在 ACP 里不可删除，所以空结果
  * 永远不是「历史被清空」的权威信号。
  */
-import { firstAutomationCursor } from "../../../shared/automationSessionEntries";
+import { firstAutomationCursor, isAutomationMessageId } from "../../../shared/automationSessionEntries";
 import { isReplyRow } from "./webMessageParts";
 import { stripThinkingTags } from "../components/session/TimelineFormat";
 import { endsAnswer as isAnswerStop, joinHistory, historyDifference, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 import type { AgentBackend } from "../../../shared/types";
 import type { UIMessage } from "ai";
 
-export type HistoryMeta = { total: number; nextBefore: number | null; paged?: boolean; indexVersion?: string; appendOrigin?: string };
+export type HistoryMeta = { total: number; nextBefore: number | null; paged?: boolean; indexVersion?: string; automationVersion?: string; appendOrigin?: string };
 export function canExtendWebHistory(prior: HistoryMeta, next: HistoryMeta) {
+	if (prior.automationVersion !== next.automationVersion) return false;
 	if (prior.indexVersion === next.indexVersion) return true;
 	if (!prior.indexVersion || !next.indexVersion || !prior.appendOrigin || prior.appendOrigin !== next.appendOrigin) return false;
 	return Number(next.indexVersion.split(":").at(-1)) > Number(prior.indexVersion.split(":").at(-1));
 }
 // The cursor at zero saved runs deliberately crosses into native history.
 export function canPrependWebHistory(prior: HistoryMeta, page: HistoryMeta) {
-	return prior.nextBefore === firstAutomationCursor || canExtendWebHistory(prior, page);
+	if (prior.nextBefore === firstAutomationCursor) return true;
+	if (prior.nextBefore != null && prior.nextBefore < firstAutomationCursor && prior.paged && prior.automationVersion && !page.automationVersion) return canExtendWebHistory({ ...prior, automationVersion: undefined }, page);
+	return canExtendWebHistory(prior, page);
 }
-// A mixed session refresh starts on the unversioned automation tail. Confirm
+// A mixed session refresh starts on the separately versioned automation tail. Confirm
 // the retained Pi prefix independently before carrying its version forward.
 export async function verifyMixedPrefix<T extends HistoryMeta>(prior: HistoryMeta | undefined, page: T, readNative: (before: number) => Promise<HistoryMeta>): Promise<T> {
-	if (!prior?.paged || !prior.indexVersion || page.indexVersion || page.nextBefore == null || page.nextBefore < firstAutomationCursor) return page;
+	if (!prior?.paged || prior.automationVersion !== page.automationVersion || !prior.indexVersion || page.indexVersion || page.nextBefore == null || page.nextBefore < firstAutomationCursor) return page;
 	const native = await readNative(firstAutomationCursor);
 	if (native.indexVersion !== prior.indexVersion) return page;
 	return { ...page, indexVersion: prior.indexVersion, appendOrigin: prior.appendOrigin };
 }
-export function webPageMeta(page: HistoryMeta): HistoryMeta {
+export function webHistoryChanged(meta: HistoryMeta | undefined, page: HistoryMeta, previous: readonly WebHistoryRow[]) {
+	if (meta) return !canExtendWebHistory(meta, page);
+	// Restored Web caches contain rows but no cursor metadata.
+	return previous.some((row) => isAutomationMessageId(storedEntryId(row.metadata) ?? row.id));
+}
+export function webPageMeta(page: HistoryMeta, prior?: HistoryMeta): HistoryMeta {
 	const { total, nextBefore, indexVersion, appendOrigin } = page;
-	return { total, nextBefore, ...(indexVersion ? { indexVersion } : {}), ...(appendOrigin ? { appendOrigin } : {}) };
+	const automationVersion = page.automationVersion ?? prior?.automationVersion;
+	return { total, nextBefore, ...(automationVersion ? { automationVersion } : {}), ...(indexVersion ? { indexVersion } : {}), ...(appendOrigin ? { appendOrigin } : {}) };
 }
 
 type WebHistoryRow = { id: string; metadata?: unknown };

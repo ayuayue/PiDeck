@@ -47,6 +47,13 @@ for (const backend of ["pi", "dsh"])
 			assert.equal(reads, priorReads, backend + " duplicate transcript scan at legacy boundary");
 			assert.equal(earlier.nextBeforeEntryId, messages[0].id);
 		}
+		const initial = await web.readSessionMessagePage(entry.id, undefined, 1);
+		assert.ok(initial.automationVersion);
+		const savedFirst = messages[0];
+		messages[0] = { ...savedFirst, id: automationMessageId("replacement", 0) };
+		assert.notEqual((await web.readSessionMessagePage(entry.id, undefined, 1)).automationVersion, initial.automationVersion);
+		messages[0] = savedFirst;
+		assert.equal((await web.readSessionMessagePage(entry.id, initial.nextBefore, 1)).automationVersion, initial.automationVersion);
 		const current = await read();
 		const earlier = await read(current.nextBefore, { beforeEntryId: current.nextBeforeEntryId });
 		assert.equal(earlier.messages[0].text, "a0");
@@ -59,6 +66,7 @@ for (const backend of ["pi", "dsh"])
 		assert.equal(direct.messages[0].id, "prior");
 		const lastLegacy = await read(undefined, { afterEntryId: "older" });
 		assert.equal(lastLegacy.nextAfterEntryId, "prior");
+		assert.equal(direct.nextAfterEntryId, lastLegacy.nextAfterEntryId, "jumping to the last legacy row must also reach automation");
 		const firstNew = await read(undefined, { afterEntryId: lastLegacy.nextAfterEntryId });
 		assert.deepEqual(firstNew.messages.map((m) => m.text).join(","), "a0,a1");
 		assert.equal((await read(undefined, { afterEntryId: firstNew.nextAfterEntryId })).messages[0].text, "b0");
