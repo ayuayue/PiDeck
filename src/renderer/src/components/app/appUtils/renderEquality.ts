@@ -3,6 +3,7 @@
  * 上游是 groupToolMessages 的全量重建；这里决定「内容没变就复用旧引用」。
  */
 
+import { getToolDiffTarget } from "../../../../../shared/fileChanges";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { AgentRunItem, RenderMessage } from "./renderTypes";
 
@@ -77,6 +78,12 @@ function sameTimelineMeta(a: ChatMessage["meta"], b: ChatMessage["meta"]): boole
 export function sameChatMessageForRender(previous: ChatMessage, next: ChatMessage): boolean {
 	if (previous === next) return true;
 	if (!sameTimelineMeta(previous.meta, next.meta)) return false;
+	// 同一工具的补录可能只改路径或内容。按文件清单实际读取的字段比较。
+	if (previous.role === "tool" && (previous.meta?.args !== next.meta?.args || previous.meta?.kind !== next.meta?.kind)) {
+		const a = getToolDiffTarget(previous),
+			b = getToolDiffTarget(next);
+		if (a?.path !== b?.path || a?.originalContent !== b?.originalContent || a?.content !== b?.content) return false;
+	}
 	if (
 		previous.id !== next.id ||
 		previous.role !== next.role ||
@@ -111,7 +118,6 @@ export function sameChatMessageForRender(previous: ChatMessage, next: ChatMessag
 	);
 }
 
-/** `hiddenFileMessages` 的按本体比较（只喂轮末文件 chip，量小）。 */
 function sameFileMessageList(previous: ChatMessage[] | undefined, next: ChatMessage[] | undefined): boolean {
 	if (previous === next) return true;
 	if (!previous || !next) return previous === next;
@@ -125,10 +131,8 @@ export function sameAgentRunForRender(previous: AgentRunItem, next: AgentRunItem
 	if (previous.id !== next.id || previous.startedAt !== next.startedAt || previous.endedAt !== next.endedAt || previous.askWaitMs !== next.askWaitMs || previous.askPending !== next.askPending || previous.askPendingAt !== next.askPendingAt || previous.items.length !== next.items.length) {
 		return false;
 	}
-	// hiddenFileMessages 只喂轮末「改了哪些文件」的 chip 行，不在 items 里，但同样是 run 的
-	// 显示内容。漏比它会让 `hiddenFileMessages` 内容变了而整轮被判为未变 → chip 行不更新
-	// （PTC 会话里 agent 静默改文件、本轮无可见文本时，用户看到的是上一轮的文件清单）。
-	if (!sameFileMessageList(previous.hiddenFileMessages, next.hiddenFileMessages)) return false;
+	// 可见卡片顺序不变时，隐藏编辑的相对位置仍会改变轮末清单。
+	if (!sameFileMessageList(previous.orderedTools, next.orderedTools)) return false;
 	return previous.items.every((item, index) => {
 		const other = next.items[index];
 		if (!other || item.kind !== other.kind) return false;

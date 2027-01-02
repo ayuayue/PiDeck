@@ -57,16 +57,9 @@ export type TurnFileDiffLine = {
 	content: string;
 };
 
-/**
- * 收集一轮 agent-run 内修改的文件：展开 run.items 的全部消息后复用
- * collectSessionFileChanges。run 完成后其内容不再变化，因此每轮底部展示天然固定，
- * 不会被后续消息清掉。
- *
- * 额外合并 `hiddenFileMessages`：DSH PTC 模式下文件修改是 run_code 内部的子调用、
- * 旧版 ACP 档案中多文件补丁的其余文件，被投影成隐藏消息（meta.ptcNested）不进入 items，
- * 但它们是这类会话「改了哪些文件」的唯一数据源——漏了它们 PTC 会话的轮末清单恒为空。
- */
+/** 按原序聚合本轮工具。DSH 子调用和旧 ACP 多文件编辑不显示卡片，也不能移到轮末。 */
 export function collectRunFileChanges(run: AgentRunItem): Array<{ path: string; count: number; originalContent: string; content: string }> {
+	if (run.orderedTools) return collectSessionFileChanges(run.orderedTools);
 	const msgs: ChatMessage[] = [];
 	for (const item of run.items) {
 		if (item.kind === "message") {
@@ -75,7 +68,6 @@ export function collectRunFileChanges(run: AgentRunItem): Array<{ path: string; 
 			msgs.push(...item.messages);
 		}
 	}
-	if (run.hiddenFileMessages) msgs.push(...run.hiddenFileMessages);
 	return collectSessionFileChanges(msgs);
 }
 

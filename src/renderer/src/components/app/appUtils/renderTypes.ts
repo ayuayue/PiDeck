@@ -62,16 +62,8 @@ export type AgentRunItem = {
 	askPending: boolean;
 	/** 阻塞中的提问弹起时刻（ask 工具 beganAt），用于把尾部耗时冻结在该时刻。 */
 	askPendingAt?: number;
-	/**
-	 * 本轮内被时间线隐藏、但必须参与「修改的文件」汇总的工具消息。
-	 *
-	 * 目前唯一来源：DSH PTC 模式（preset 走 run_code 单工具）的文件类子调用。它们由
-	 * dshEventProjector 投影成 meta.ptcNested=true 的隐藏消息——时间线只显示外层 run_code 卡，
-	 * 但如果直接丢弃，轮末 chip 行就完全拿不到本轮改了哪些文件（2027-02 实测 PTC 会话恒为空）。
-	 *
-	 * 因此这些消息**不进 items**（不渲染），而是存在这里专供 collectRunFileChanges 聚合。
-	 */
-	hiddenFileMessages?: ChatMessage[];
+	/** 仅含隐藏调用的轮次需要保留所有工具的原始顺序。可见卡片仍由 items 决定。 */
+	orderedTools?: ChatMessage[];
 };
 
 /** 扩展输出条目组：同一 run 内连续到达的 appendEntry 投影卡合为一个过程组成员（用户决策 2026-10：不单独成块，折进过程组）。 */

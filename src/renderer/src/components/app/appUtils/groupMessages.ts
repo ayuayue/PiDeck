@@ -34,8 +34,9 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 	let currentRun: Array<MessageItem | ToolGroupItem | ThinkingGroupItem | RetryGroupItem | ErrorGroupItem | ExtensionEntryGroupItem> = [];
 	let runStartedAt = 0;
 	let runEndedAt = 0;
-	/** 当前 run 内被时间线隐藏、但需参与文件汇总的工具消息（见 AgentRunItem.hiddenFileMessages）。 */
-	let currentHiddenFileMessages: ChatMessage[] = [];
+	// 工具输入按事件顺序记录。ask_question 暂存只改变展示位置，工具归属直到 flushRun 才确定。
+	let orderedTools: ChatMessage[] = [];
+	let hasHiddenTools = false;
 	/** 当前回合的触发用户消息时间戳，用于替代 assistant/tool 时间戳作为回合起点 */
 	let lastUserTimestamp = 0;
 
@@ -83,11 +84,11 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 		// 只有隐藏文件消息的轮也要成组：PTC 会话常见「agent 静默改文件、本轮没有任何可见
 		// 文本或工具」——若在这里提前返回，轮末 chip 行会整个消失（用户看不到本轮改了什么）。
 		// 这种 run 的 items 为空，时间线不渲染任何内容，仅提供 chip 行数据。
-		if (currentRun.length === 0 && currentHiddenFileMessages.length === 0) return;
+		if (currentRun.length === 0 && !hasHiddenTools) return;
 
 		// 不再合并连续 assistant 消息：issue #130 要求多段回答原位平铺，
 		// 合并会把后段的 thinking 串接到前段消息上，导致思考被上移到两段文本之前。
-		const runStableId = currentRun.length > 0 ? (currentRun[0].kind === "message" ? currentRun[0].message.id : currentRun[0].id) : `hidden-files:${currentHiddenFileMessages[0]?.id ?? "run"}`;
+		const runStableId = currentRun.length > 0 ? (currentRun[0].kind === "message" ? currentRun[0].message.id : currentRun[0].id) : `hidden-files:${orderedTools[0]?.id ?? "run"}`;
 		// 汇总本轮 ask_question 的用户等待时长：等待段不计入「回复耗时」。
 		// ask_question 工具结束时主进程已把等待从 durationMs 中扣除（见 AgentManager
 		// settleAskWait / upsertToolMessage），因此每笔等待量可反推：
@@ -125,10 +126,11 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			askWaitMs,
 			askPending,
 			...(askPendingAt !== undefined ? { askPendingAt } : {}),
-			...(currentHiddenFileMessages.length > 0 ? { hiddenFileMessages: currentHiddenFileMessages } : {}),
+			...(hasHiddenTools ? { orderedTools } : {}),
 		});
 		currentRun = [];
-		currentHiddenFileMessages = [];
+		orderedTools = [];
+		hasHiddenTools = false;
 		runStartedAt = 0;
 		runEndedAt = 0;
 		lastUserTimestamp = 0;
@@ -170,7 +172,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 		if (pendingRun) {
 			currentRun.push(...pendingRun);
 			pendingRun = null;
-			restorePendingHidden();
 		}
 		if (hasFinishedTurnInRun()) flushRun();
 	}
@@ -179,15 +180,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 	// 暂存起来，等下一条 assistant 到来后合并为同一 agent-run。
 	// 普通「上一轮只有工具/思考、用户又发新问题」场景不得使用此暂存，否则会串轮。
 	let pendingRun: (MessageItem | ToolGroupItem | ThinkingGroupItem | RetryGroupItem | ErrorGroupItem | ExtensionEntryGroupItem)[] | null = null;
-	/** pendingRun 的隐藏文件消息伙伴：跟随 currentRun 一同暂存/回填，避免跨段落错位。 */
-	let pendingHiddenFileMessages: ChatMessage[] | null = null;
-
-	/** 把暂存的隐藏文件消息回填到当前 run（必须紧跟每次 pendingRun 回填，否则跨段串数据）。 */
-	function restorePendingHidden() {
-		if (!pendingHiddenFileMessages) return;
-		currentHiddenFileMessages.push(...pendingHiddenFileMessages);
-		pendingHiddenFileMessages = null;
-	}
 
 	for (const message of messages) {
 		// 完整消息列表仍供 toast 扫描；成功提示不参与回合边界、耗时或过程汇总。
@@ -196,7 +188,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			if (pendingRun) {
 				currentRun.push(...pendingRun);
 				pendingRun = null;
-				restorePendingHidden();
 			}
 			flushRun();
 		}
@@ -218,7 +209,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			if (pendingRun) {
 				currentRun.push(...pendingRun);
 				pendingRun = null;
-				restorePendingHidden();
 			}
 			appendRunMessage(message);
 		} else if (message.role === "tool") {
@@ -227,11 +217,12 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			// 时间线仍只展示外层 run_code 卡——否则一轮 PTC 会凭空冒出几十张嵌套工具卡。
 			// 但**不能直接丢弃**：这类消息是 PTC 会话「修改的文件」的唯一数据源（run_code 永远
 			// 命中不到 write/edit 工具名）。直接丢弃会让轮末 chip 行对 PTC 会话恒为空。
-			// 因此收进 hiddenFileMessages（不进 items，不渲染），供 collectRunFileChanges 聚合。
+			// 因此收进 orderedTools（不进 items，不渲染），供 collectRunFileChanges 聚合。
 			// 必须在任何分组动作（flushRunForTurnBoundary/flushThinking）之前处理：
 			// 隐藏消息不应制造回合边界，也不能把思考组打散。
 			if (message.meta?.ptcNested === true) {
-				currentHiddenFileMessages.push(message);
+				orderedTools.push(message);
+				hasHiddenTools = true;
 				// 隐藏消息也要撑起轮内时间轴：若本轮没有任何可见内容，
 				// startedAt/endedAt 只能靠它们推导（否则 chip 行所属轮的时间为 0）。
 				if (currentRun.length === 0 && runStartedAt === 0) runStartedAt = message.timestamp;
@@ -242,6 +233,7 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			flushRunForTurnBoundary();
 			flushThinking();
 			if (currentRun.length === 0) runStartedAt = message.timestamp;
+			orderedTools.push(message);
 			currentTools.push(message);
 		} else if (isRetryStatusMessage(message)) {
 			// 自动重试状态消息（正在重试/成功/最终失败）收进当前 run 的过程序列：
@@ -256,7 +248,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			if (pendingRun && currentRun.length === 0) {
 				currentRun.push(...pendingRun);
 				pendingRun = null;
-				restorePendingHidden();
 			}
 			if (currentRun.length === 0) runStartedAt = message.timestamp;
 			currentRun.push({ kind: "retry-group", id: message.id, message });
@@ -275,7 +266,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			if (pendingRun && currentRun.length === 0) {
 				currentRun.push(...pendingRun);
 				pendingRun = null;
-				restorePendingHidden();
 			}
 			if (currentRun.length === 0) {
 				result.push({ kind: "message", message });
@@ -314,7 +304,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			} else if (pendingRun) {
 				currentRun.push(...pendingRun);
 				pendingRun = null;
-				restorePendingHidden();
 				flushRun();
 			}
 			result.push({ kind: "message", message });
@@ -328,7 +317,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			if (pendingRun && currentRun.length === 0) {
 				currentRun.push(...pendingRun);
 				pendingRun = null;
-				restorePendingHidden();
 			}
 			if (currentRun.length === 0) {
 				result.push({ kind: "message", message });
@@ -341,7 +329,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 			if (pendingRun) {
 				currentRun.push(...pendingRun);
 				pendingRun = null;
-				restorePendingHidden();
 				flushRun();
 			}
 			// 用户消息到来时，当前 run 可能只有工具/思考、没有最终回答文本。
@@ -358,11 +345,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 				flushThinking();
 				pendingRun = [...currentRun];
 				currentRun = [];
-				// 隐藏文件消息跟随暂存：它们属于刚结束的这一段，不能潦到续答后的新段。
-				if (currentHiddenFileMessages.length > 0) {
-					pendingHiddenFileMessages = [...currentHiddenFileMessages];
-					currentHiddenFileMessages = [];
-				}
 				runStartedAt = 0;
 				runEndedAt = 0;
 			} else {
@@ -377,7 +359,6 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 	if (pendingRun) {
 		currentRun.push(...pendingRun);
 		pendingRun = null;
-		restorePendingHidden();
 	}
 	flushRun();
 
