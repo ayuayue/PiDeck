@@ -133,12 +133,19 @@ test("Web timeline groups assistant messages into collapsible execution folds", 
 // 历史行 metadata（chatMessagesToUiMessages 写入 timestamp/endedAt/model）→ 分组计算轮时间
 // → 用户气泡下时间、回复行头时间、轮尾「耗时 | 模型」。
 test("Web timeline shows question time and reply time/duration/model like the desktop", () => {
-	const webGrouping = readFileSync("src/renderer/src/web/webTimelineGrouping.ts", "utf8");
-	// 分组层：回合起点取触发用户消息时间、终点取最后一条消息结束点、模型最后一条带 model 的段
-	assert.match(webGrouping, /lastUserTimestamp = uiMessageTimestamp\(message\)/);
-	assert.match(webGrouping, /turnStartedAt = lastUserTimestamp \?\? messageTimestamp/);
-	assert.match(webGrouping, /turnEndedAt === undefined \|\| messageEndedAt > turnEndedAt/);
-	assert.match(webGrouping, /if \(messageModel\) turnModel = messageModel/);
+	const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+	const row = (id, role, timestamp, extra = {}) => ({ id, role, metadata: { timestamp, ...extra }, parts: [{ type: "text", text: id }] });
+	const model = { provider: "fixture", modelId: "one" };
+	const entries = groupTimelineEntries([row("q", "user", 100), row("a", "assistant", 200, { endedAt: 550, model: { provider: "fixture", modelId: "old" } }), row("b", "assistant", 300, { model }), row("err", "assistant", 600, { historyError: true }), row("after", "assistant", 700)]);
+	assert.deepEqual(
+		Array.from(entries, (e) => e.kind),
+		["user", "turn", "error", "turn"],
+	);
+	const turn = entries[1].turn;
+	assert.equal(turn.startedAt, 100);
+	assert.equal(turn.endedAt, 550);
+	assert.deepEqual({ ...turn.model }, model);
+	assert.equal(entries[3].turn.startedAt, 700, "a diagnostic must not start the next answer's clock");
 	// 用户气泡：气泡下方时间行（桌面 UserBubble 同款），数据来自 metadata.timestamp
 	assert.match(webTimeline, /const timestamp = uiMessageTimestamp\(props\.message\)/);
 	assert.match(webTimeline, /<time dateTime=\{new Date\(timestamp\)\.toISOString\(\)\}>\{formatTime\(timestamp\)\}<\/time>/);
