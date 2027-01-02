@@ -52,7 +52,7 @@ mod agent_api;
 #[path = "remote/mod.rs"]
 mod remote;
 #[path = "schedules/mod.rs"]
-mod schedules;
+pub(crate) mod schedules;
 #[path = "shared_catalog.rs"]
 mod shared_catalog;
 
@@ -1434,6 +1434,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         && let Some(expanded) = crate::paste::expand(state_dir, text)?
     {
         payload[field] = Value::String(expanded);
+        payload["expandedPaste"] = Value::Bool(true);
     }
 
     match route {
@@ -2775,6 +2776,7 @@ pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
         // Startup must not depend on opening the task manager or on a healthy task file.
         let _ = chat::computer_settings(&state_dir, &Value::Null);
         let _ = schedules::start(&root, &state_dir);
+        crate::memory::start(&state_dir);
     }
     if route == "schedules" {
         return schedules::dispatch(

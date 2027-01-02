@@ -8,6 +8,9 @@ use std::{
     time::Duration,
 };
 
+mod review;
+pub(crate) use review::start;
+
 const FILE: &str = "memory.sqlite3";
 const WEEK: i64 = 7 * 86_400_000;
 const MAX_CHARS: usize = 400;
@@ -28,14 +31,16 @@ fn setup(db: &Connection) -> rusqlite::Result<()> {
         "CREATE TABLE IF NOT EXISTS preferences (
         id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, learn INTEGER NOT NULL
     );
-    INSERT OR IGNORE INTO preferences VALUES(1,0,1);
+    INSERT OR IGNORE INTO preferences(id,enabled,learn) VALUES(1,0,1);
     CREATE TABLE IF NOT EXISTS memories (
         id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT NOT NULL,
         content TEXT NOT NULL, normalized TEXT NOT NULL, pinned INTEGER NOT NULL,
         source TEXT NOT NULL, session TEXT, updated INTEGER NOT NULL, expires INTEGER,
         UNIQUE(project, normalized)
-    );",
-    )
+    );
+    ",
+    )?;
+    review::setup(db)
 }
 
 fn prefs(db: &Connection) -> rusqlite::Result<(bool, bool)> {
@@ -67,6 +72,12 @@ enum Action {
         enabled: bool,
         learn: bool,
     },
+    ConfigureReview {
+        enabled: bool,
+        time: String,
+        model: Option<crate::settings::ai_plugins::Model>,
+    },
+    RunReview,
     Save {
         id: Option<i64>,
         project: String,
@@ -100,7 +111,18 @@ pub fn manage(state: &Path, route: &str, body: &Value) -> Result<Value, String> 
                 (enabled, learn),
             )
             .map_err(|e| e.to_string())?;
+            if !enabled {
+                review::pause(&tx).map_err(|e| e.to_string())?;
+            }
         }
+        Action::ConfigureReview {
+            enabled,
+            time,
+            model,
+        } => {
+            review::configure(&tx, enabled, &time, model.as_ref(), at)?;
+        }
+        Action::RunReview => review::request(&tx)?,
         Action::Save {
             id,
             project,
@@ -143,6 +165,13 @@ pub fn manage(state: &Path, route: &str, body: &Value) -> Result<Value, String> 
     }
     let result = snapshot(&tx).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
+    if matches!(route, "configure" | "configureReview" | "runReview")
+        && result["enabled"] == true
+        && result["review"]["enabled"] == true
+    {
+        #[cfg(not(test))]
+        start(state);
+    }
     Ok(result)
 }
 
@@ -153,7 +182,7 @@ fn snapshot(db: &Connection) -> rusqlite::Result<Value> {
         "id":row.get::<_,i64>(0)?, "project":row.get::<_,String>(1)?, "content":row.get::<_,String>(2)?,
         "pinned":row.get::<_,bool>(3)?, "source":row.get::<_,String>(4)?, "updated":row.get::<_,i64>(5)?, "expires":row.get::<_,Option<i64>>(6)?
     })))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({"enabled":enabled,"learn":learn,"items":items}))
+    Ok(json!({"enabled":enabled,"learn":learn,"items":items,"review":review::snapshot(db)?}))
 }
 
 // English/code tokens and adjacent Han characters, without a tokenizer service.
@@ -238,34 +267,10 @@ fn recall(db: &Connection, project: &str, text: &str, at: i64) -> rusqlite::Resu
 
 // Only learn short, explicit statements, never pasted blocks, tool output or model replies.
 fn extract(text: &str) -> Option<(String, bool, bool)> {
-    if text.contains(['\n', '\r', '`', '?', '？', '\0']) || text.chars().count() > MAX_CHARS {
+    if text.contains(['?', '？']) || !safe_short_text(text) {
         return None;
     }
     let lower = text.to_lowercase();
-    if [
-        "密码",
-        "口令",
-        "密钥",
-        "令牌",
-        "私钥",
-        "验证码",
-        "password",
-        "secret",
-        "token",
-        "api key",
-        "apikey",
-        "api_key",
-        "api-key",
-        "bearer ",
-        "sk-",
-        "private key",
-        "://",
-    ]
-    .iter()
-    .any(|s| lower.contains(s))
-    {
-        return None;
-    }
     let preference = [
         "我偏好",
         "我喜欢用",
@@ -305,7 +310,8 @@ fn extract(text: &str) -> Option<(String, bool, bool)> {
 pub struct Learning {
     state: PathBuf,
     project: String,
-    content: String,
+    content: Option<String>,
+    review_input: Option<(i64, String)>,
     temporary: bool,
     pinned: bool,
 }
@@ -314,27 +320,61 @@ impl Learning {
     pub fn commit(self, backend: &str, session: Option<&str>) -> rusqlite::Result<()> {
         let mut db = db(&self.state)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if prefs(&tx)? != (true, true) {
+        let (enabled, learn) = prefs(&tx)?;
+        if !enabled {
             return Ok(());
         }
         let at = now();
         purge(&tx, at)?;
-        tx.execute(
-            "INSERT INTO memories(project,content,normalized,pinned,source,session,updated,expires)
-            VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(project,normalized) DO NOTHING",
-            params![
-                self.project,
-                self.content,
-                key(&self.content),
-                self.pinned,
-                backend,
-                session,
-                at,
-                self.temporary.then_some(at + WEEK)
-            ],
-        )?;
+        if learn && let Some(content) = self.content {
+            tx.execute(
+                "INSERT INTO memories(project,content,normalized,pinned,source,session,updated,expires)
+                VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(project,normalized) DO NOTHING",
+                params![self.project,content,key(&content),self.pinned,backend,session,at,self.temporary.then_some(at+WEEK)],
+            )?;
+        }
+        if let Some((generation, content)) = self.review_input {
+            review::enqueue(&tx, generation, &self.project, session, &content)?;
+        }
         tx.commit()
     }
+}
+
+fn safe_short_text(text: &str) -> bool {
+    if text.trim().is_empty()
+        || text.chars().count() > MAX_CHARS
+        || text.contains(['\n', '\r', '`', '\0'])
+        || text.trim_start().starts_with(['/', '!'])
+        || text.contains("@paste-")
+    {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    if [
+        "密码",
+        "口令",
+        "密钥",
+        "令牌",
+        "私钥",
+        "验证码",
+        "password",
+        "secret",
+        "token",
+        "api key",
+        "apikey",
+        "api_key",
+        "api-key",
+        "bearer ",
+        "sk-",
+        "private key",
+        "://",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
+    {
+        return false;
+    }
+    true
 }
 
 /// Storage failure is never a chat failure. The wire suffix is not part of local history.
@@ -350,11 +390,26 @@ pub fn prepare(state: &Path, project: &str, message: &str) -> (Option<String>, O
     };
     let hits = recall(&db, project, message, now()).unwrap_or_default();
     let wire = (!hits.is_empty()).then(|| format!("{message}{MARK}{NOTE}{}", json!(hits)));
-    let pending = if learn && !project.trim().is_empty() {
-        extract(message).map(|(content, temporary, pinned)| Learning {
+    // Explicit memories (including temporary ones) never need an extra model call.
+    if project.trim().is_empty() || !safe_short_text(message) {
+        return (wire, None);
+    }
+    let explicit = extract(message);
+    let review_input = if explicit.is_none()
+        && !message.contains("暂时")
+        && !message.to_lowercase().contains("temporar")
+    {
+        review::generation(&db).map(|generation| (generation, clean(message)))
+    } else {
+        None
+    };
+    let pending = if learn && explicit.is_some() || review_input.is_some() {
+        let (content, temporary, pinned) = explicit.unwrap_or_default();
+        Some(Learning {
             state: state.into(),
             project: project.into(),
-            content,
+            content: (!content.is_empty()).then_some(content),
+            review_input,
             temporary,
             pinned,
         })
@@ -392,6 +447,19 @@ pub(crate) fn fixture() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_candidates_are_bounded_and_exclude_commands_secrets_and_pastes() {
+        for input in [
+            " /help",
+            "记住密码 abc",
+            "line1\nline2",
+            "@paste-123.txt",
+            &"x".repeat(401),
+        ] {
+            assert!(!safe_short_text(input));
+        }
+    }
 
     #[test]
     fn memory_project_scope_dedup_expiry_global_and_limits() {

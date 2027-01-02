@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 mod content;
 mod cua;
 mod cua_driver;
+mod legacy_mcp;
 use content::content_text;
 pub use cua::{computer, computer_apps, computer_settings};
 pub use cua_driver::computer_driver;
@@ -3886,6 +3887,7 @@ fn spawn_engine(
         &["--mode", "rpc", "--no-themes", "--offline", "--approve"],
         false,
     );
+    legacy_mcp::isolate(&mut cmd, state_dir, cli.wsl)?;
     let cfg = crate::network::load(state_dir)?;
     let provider = provider.filter(|s| !s.trim().is_empty());
     let intended = selection::launch_provider(provider, session_file, cli.wsl)?;
@@ -4764,6 +4766,7 @@ fn send_from(body: &Value, desktop: bool) -> Result<Value, String> {
         .map_or(0, Vec::len);
     let (wire, learning) =
         crate::memory::prepare(&engine.state_dir, &engine.project_id, &prompt_text);
+    let learning = learning.filter(|_| body["expandedPaste"] != true && prompt_images == 0);
     if let Some(wire) = wire {
         prompt["message"] = Value::String(wire);
     }

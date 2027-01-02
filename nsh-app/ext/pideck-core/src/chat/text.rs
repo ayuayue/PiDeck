@@ -199,7 +199,11 @@ fn launch(
     let mut cmd = build_pi_command(&cli, Some(cwd), None, &args, false);
     let cfg = network::load(state).ok()?;
     let route = cfg
-        .launch(&mut cmd, &cfg.pi_scope(None, None), false)
+        .launch(
+            &mut cmd,
+            &cfg.pi_scope(model.map(|m| m.provider.as_str()), None),
+            false,
+        )
         .ok()?;
     let child = cmd
         .stdin(Stdio::piped())

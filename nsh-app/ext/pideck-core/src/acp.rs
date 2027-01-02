@@ -2698,6 +2698,7 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
     }
     sync_permission(&engine)?;
     let (wire, learning) = crate::memory::prepare(&engine.state_dir, &engine.project_id, &message);
+    let learning = learning.filter(|_| body["expandedPaste"] != true && images.is_empty());
     // 独立锁约束 prompt/cancel 线序；管道写入不能持有 reader 处理通知所需的 shared 锁。
     let _prompt = engine.prompt_order.lock().unwrap();
     let mut shared = engine.shared.lock().unwrap();
