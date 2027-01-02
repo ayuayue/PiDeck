@@ -813,6 +813,12 @@ export class DshAgentManager implements SessionAgentGateway {
 				runtime.thinkingId = undefined;
 				runtime.thinkingStartedAt = undefined;
 				runtime.projectionSeq.clear();
+				// The host cannot finish the previous stream. Preserve its partial text
+				// even if recovery cannot read the journal before a new attempt starts.
+				if (runtime.projection.pendingAssistantId) {
+					runtime.projection = projectDshEvent(runtime.projection, { type: "turn/end", time: Date.now() }, agentId);
+					runtime.messages = runtime.projection.messages;
+				}
 				const history = await this.historyPage(String(runtime.sessionId), { maxMessages: 200 }).catch(() => null);
 				if (history?.result.ok) {
 					const entries = (history.result.value.events ?? [])

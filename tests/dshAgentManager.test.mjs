@@ -2382,3 +2382,52 @@ test("a truncated DSH export never becomes a cached addressable snapshot", async
 	await manager.readTimelineProcessIndex("scope");
 	assert.equal(reads, 2);
 });
+
+for (const interrupted of [true, false])
+	test("DSH host restart with unavailable history keeps each reply and echo separate, interrupted=" + interrupted, async () => {
+		const { host, client, muxCalls } = makeFakeHost();
+		let ready;
+		host.onHostReady = (fn) => {
+			ready = fn;
+			return () => {};
+		};
+		const manager = new DshAgentManager(host, () => PROJECT);
+		const tab = await manager.create({ projectId: "project-1", backend: "dsh" });
+		await flush();
+		const push = (...es) => client.pushFrames(...es.map((e) => sessionEventFrame("session-fake-1", e)));
+		const live = (text) => ({ type: "assistant/live-chunk", time: Date.now(), data: { liveId: "dsh:live:session-fake-1:1", chunk: { type: "text-delta", text } } });
+		const finish = (seq, text) => event("assistant/message", seq, { message: { role: "assistant", content: [{ type: "text", text }] } });
+		push(event("turn/start", 1), live("old"));
+		if (!interrupted) push(finish(2, "old"), event("turn/end", 3));
+		await flush();
+		const original = manager.getMessages(tab.id)[0];
+		if (!interrupted) assert.equal(original.text, "old");
+		client.sessions.history = async () => {
+			throw Error("unavailable");
+		};
+		host.triggerExit();
+		host.restartHost();
+		ready();
+		for (let i = 0; i < 100 && muxCalls.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+		assert.ok(muxCalls.length >= 2);
+		push(event("turn/start", 4), live("n"));
+		await flush();
+		const anchorMessageId = manager.getMessages(tab.id).at(-1).id;
+		push(live("ew"), finish(5, "new"), event("turn/end", 6));
+		await flush();
+		const rows = manager.getMessages(tab.id);
+
+		assert.deepEqual(
+			Array.from(rows, (m) => m.text),
+			["old", "new"],
+		);
+		assert.notEqual(rows[0].id, rows[1].id);
+		assert.equal(rows[0].id, original.id);
+		assert.equal(rows[1].id, anchorMessageId);
+		const { injectAskEchoMessage } = loadTsCommonJs("src/renderer/src/utils/askUi.ts");
+		const echoed = injectAskEchoMessage(rows, { agentId: tab.id, anchorMessageId, answeredAt: 9, echo: { requestId: "r", cancelled: false, items: [{ question: "Q", answer: "A", answered: true }] } });
+		assert.deepEqual(
+			Array.from(echoed, (m) => m.id),
+			[original.id, anchorMessageId, "dsh-ask-echo:r"],
+		);
+	});
