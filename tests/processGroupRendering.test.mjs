@@ -216,7 +216,7 @@ test("both source paths provide a group anchor for the shared viewport", () => {
 	assert.match(groupSource, /data-process-group-head=""/);
 	assert.match(foldSource, /data-process-group-id=\{row\.group\.id\}/);
 	assert.match(storedToolSource, /data-process-group-id=\{content\.kind === "group" \? content\.group\.groupId/);
-	assert.match(foldSource, /running=\{id === liveGroup\}/);
+	assert.match(foldSource, /running=\{row\.running\}/);
 });
 
 test("回到底部按钮不能被 aria-hidden 父层从辅助技术中隐藏", () => {

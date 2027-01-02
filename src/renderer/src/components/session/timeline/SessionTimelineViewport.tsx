@@ -265,7 +265,7 @@ export function SessionTimelineViewport({
 	const onWheel = (event: WheelEvent<HTMLDivElement>) => recordInput(event.currentTarget, event.deltaY, event.deltaMode);
 	const project = useMemo(createHistoryProjector, []);
 	const liveTextActive = useAtomValue(liveTextActiveBySessionAtom(sessionId));
-	const { tree, material, deferredReplies: replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, liveGroup, autoGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
+	const { tree, material, deferredReplies: replies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow, liveExecution, autoGroup } = useMemo(() => project(items, showThinking, liveRunId, liveTextActive), [project, items, showThinking, liveRunId, liveTextActive]);
 	const outlinePositions = useMemo(() => {
 		const byLayout = new WeakMap<TimelinePaintWindow["layout"], ReturnType<typeof projectOutlineRailPositions>>();
 		return (layout: TimelinePaintWindow["layout"]) => {
@@ -519,7 +519,7 @@ export function SessionTimelineViewport({
 					if (row?.kind === "runtime-group")
 						return (
 							<div data-stored-timeline-row="group" data-process-group-id={row.group.id}>
-								<ProcessGroupHead group={row.group} running={id === liveGroup} open={expanded.has(id)} onToggle={onToggle} />
+								<ProcessGroupHead group={row.group} running={row.running} open={expanded.has(id)} onToggle={onToggle} />
 							</div>
 						);
 					if (row?.kind === "runtime-tool")

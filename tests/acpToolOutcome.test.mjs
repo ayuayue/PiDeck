@@ -58,12 +58,62 @@ test("pending prose does not settle a parallel tool or reactivate a finished one
 		const items = groupToolMessages(rows, { agentBusy: true });
 		const projection = projectStoredHistory(items, true, items[0].id);
 		const group = projection.material.get(projection.autoGroup).group;
-		const head = render(ProcessGroupHead, { group, running: projection.liveGroup === projection.autoGroup, open: false });
+		const head = render(ProcessGroupHead, { group, running: projection.material.get(projection.autoGroup).running, open: false });
 		const turn = groupTimelineEntries(chatMessagesToUiMessages(rows), { isStreaming: true })[0].turn;
 		const activity = webGroupActivity(turn.segments);
 		const expected = status === "running" ? "timeline.processGroup.running.read" : status === "completed" ? "timeline.processGroup.done.read" : "tool.statusError";
 		assert.ok(head.includes(expected), head);
 		assert.equal(head, render(ProcessGroupHead, { group: { ...group, members: [], toolActivity: activity }, running: activity?.status === "running", open: false }));
-		assert.equal(projectStoredHistory(items, true).liveGroup, undefined);
+		assert.equal(projectStoredHistory(items, true).material.get(projection.autoGroup).running, false);
 	}
+});
+
+test("parallel ACP calls separated by prose keep independent headers and one auto-open target", () => {
+	const { groupToolMessages } = load("src/renderer/src/components/app/appUtils/groupMessages.ts");
+	const { projectStoredHistory, createHistoryProjector } = load(root + "timeline/timelineStoredHistoryProjection.ts");
+	const { groupWebProcessSegments } = load("src/renderer/src/web/webTimelineGrouping.ts");
+	const cached = createHistoryProjector();
+	let state = appendAcpUserPrompt(initialAcpProjection(), "q", null, "sim");
+	const push = (u) => (state = projectAcpSessionUpdate(state, u, "sim"));
+	for (const [id, title] of [
+		["one", "read"],
+		["two", "bash"],
+	]) {
+		push({ sessionUpdate: "tool_call", title, toolCallId: id, status: "in_progress" });
+		push({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "after " + id } });
+	}
+	function check(expected) {
+		const rows = state.messages;
+		const items = groupToolMessages(rows, { agentBusy: true });
+		const turn = groupTimelineEntries(chatMessagesToUiMessages(rows), { isStreaming: true }).at(-1).turn;
+		const steps = groupWebProcessSegments(turn.segments).filter((g) => g.kind === "group");
+		assert.deepEqual(
+			Array.from(steps, (g) => webGroupActivity(g.steps)?.status === "running"),
+			expected,
+		);
+		for (const project of [projectStoredHistory, cached]) {
+			const p = project(items, true, items.at(-1).id);
+			const groups = rows
+				.filter((m) => m.role === "tool")
+				.map((m) => {
+					const key = p.tree.parentOf(p.byMessage.get(m.id));
+					return [key, p.material.get(key)];
+				});
+			assert.equal(groups.length, 2);
+			assert.equal(p.autoGroup, groups[1][0]);
+			const heads = groups.map(([, row]) => render(ProcessGroupHead, { group: row.group, running: row.running, open: false }));
+			assert.deepEqual(
+				Array.from(heads, (h) => h.includes(".running.")),
+				expected,
+				heads.join(","),
+			);
+			const idle = project(items, true);
+			for (const [key] of groups) assert.equal(idle.material.get(key).running, false);
+		}
+	}
+	check([true, true]);
+	push({ sessionUpdate: "tool_call_update", toolCallId: "two", status: "completed" });
+	check([true, false]);
+	push({ sessionUpdate: "tool_call_update", toolCallId: "one", status: "failed" });
+	check([false, false]);
 });

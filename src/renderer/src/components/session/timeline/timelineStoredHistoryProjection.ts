@@ -17,7 +17,7 @@ export type StoredHistoryRow =
 	| { kind: "extension"; messages: readonly ChatMessage[] }
 	| { kind: "execution"; id: RowId; runId: string; summary: ProcessSummary }
 	| { kind: "thinking"; text: string; body?: readonly TimelineBodySegment[]; messageId: string; startedAt?: number; endedAt?: number }
-	| { kind: "runtime-group"; group: Extract<TurnProcessNode, { kind: "group" }> }
+	| { kind: "runtime-group"; running: boolean; group: Extract<TurnProcessNode, { kind: "group" }> }
 	| { kind: "runtime-tool"; message: ChatMessage; stopped: boolean }
 	| { kind: "runtime-thinking"; group: Extract<TurnProcessEntry, { kind: "thinking-entry" }>["group"]; stopped: boolean }
 	| { kind: "live-answer"; messageId: string; execution: RowId; run: Run }
@@ -126,7 +126,6 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 	const entryByRow = new Map<RowId, string>();
 	const indexed = new Map<Run, IndexedReply>();
 	let liveExecution: RowId | undefined;
-	let liveGroup: RowId | undefined;
 	let autoGroup: RowId | undefined;
 	const hasTools = new Set<string>();
 	const useRuntimeFacts = new Set<string>();
@@ -190,8 +189,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		const processNodes = groupTurnProcess(display);
 		const lastProcessNode = processNodes.at(-1);
 		const latestGroup = lastProcessGroup(processNodes);
-		const activeGroup = live && latestGroup && (lastRunningTool(latestGroup.members) || (latestGroup === lastProcessNode && !latestGroup.toolActivity)) ? latestGroup : undefined;
-		const groupAddresses = new Map<TurnProcessNode, string>();
+		const groupAddresses = new Map<TurnProcessNode, { id: string; running: boolean }>();
 		const used = new Set<string>();
 		for (const node of processNodes) {
 			if (node.kind !== "group") continue;
@@ -200,7 +198,10 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 			const origin = node.id.startsWith("history-group:") ? node.id.slice("history-group:".length) : node.id;
 			const address = used.has(origin) ? JSON.stringify([origin, node.members[0].id]) : origin;
 			used.add(address);
-			groupAddresses.set(node, address);
+			// Several calls can still be running across prose boundaries.
+			// Compute once per group. Only the latest group owns auto-expansion.
+			const running = live && (!!lastRunningTool(node.members) || (node === lastProcessNode && !node.toolActivity));
+			groupAddresses.set(node, { id: timelineProcessGroupRowId(address), running });
 		}
 		const loaded = new Set<string>();
 		for (const step of display) {
@@ -248,14 +249,11 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 				}
 				const node = groups.get(entry);
 				if (!node) continue;
-				const group = timelineProcessGroupRowId(groupAddresses.get(node) ?? (node.id.startsWith("history-group:") ? node.id.slice("history-group:".length) : node.id));
-				// Prose may arrive before a parallel tool settles. Keep expansion
-				// independent of the tool outcome and never revive an idle run.
-				if (live && node === latestGroup) {
-					autoGroup = group;
-					if (node === activeGroup) liveGroup = group;
-				}
-				add(group, execution, { kind: "runtime-group", group: node });
+				const address = groupAddresses.get(node);
+				if (!address) continue;
+				const group = address.id;
+				if (live && node === latestGroup) autoGroup = group;
+				add(group, execution, { kind: "runtime-group", group: node, running: address.running });
 				if (step.entry.kind === "tool-entry") {
 					const first = step.entry.group.messages[0];
 					if (!first) continue;
@@ -343,7 +341,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 			const parent = thinking ? timelineProcessGroupRowId(groupId) : execution;
 			if (thinking && !inGroup) {
 				// The disk tool index has no header for an analysis-only group.
-				add(parent, execution, { kind: "runtime-group", group: { kind: "group", id: "history-group:" + groupId, counts: [], members: [], hasThinking: true, toolCount: 0, extensionCount: 0 } }, { order: source });
+				add(parent, execution, { kind: "runtime-group", running: false, group: { kind: "group", id: "history-group:" + groupId, counts: [], members: [], hasThinking: true, toolCount: 0, extensionCount: 0 } }, { order: source });
 				if (!sourceByRow.has(parent)) sourceByRow.set(parent, step.messages[0].id);
 			} else if (thinking) parents.set(parent, execution);
 			const order = { order: source, ...(thinking && inGroup ? { beforeTool: toolsBefore } : {}) };
@@ -367,7 +365,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		children: (id) => children.get(id) ?? [],
 		parentOf: (id) => parents.get(id),
 	};
-	return { tree, liveExecution, liveGroup, autoGroup, material: rows, replies, deferredReplies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow };
+	return { tree, liveExecution, autoGroup, material: rows, replies, deferredReplies, companions, projectedTools, byEntry, byMessage, sourceByRow, entryByRow };
 }
 
 type Projection = ReturnType<typeof projectStoredHistory>;
@@ -462,7 +460,6 @@ export function createHistoryProjector() {
 			companions: head.companions,
 			projectedTools: overlay(head.projectedTools, tail.projectedTools),
 			liveExecution: tail.liveExecution,
-			liveGroup: tail.liveGroup,
 			autoGroup: tail.autoGroup,
 		};
 	};
