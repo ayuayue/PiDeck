@@ -119,3 +119,26 @@ test("repeated identities cannot change a binding, and equal timestamps are inde
 		],
 	);
 });
+
+test("multiline queued prompts keep their identity when the event and disk projections arrive", () => {
+	const { extractMessageText } = loadTsCommonJs("src/main/pi/messageContent.ts");
+	const text = "state\n\n\n\n\nphase\tvalue\n\nend";
+	const similar = text.replace(/\n{3,}/, "\n\n");
+	const sent = [
+		{ ...live("long"), text },
+		{ ...live("short"), text: similar },
+	];
+	const runtime = {};
+	const items = [];
+	for (const [index, body] of [text, similar].entries()) {
+		const time = 2000 + index;
+		const projected = extractMessageText([{ type: "text", text: body }]);
+		assert.equal(projected, body);
+		for (const phase of ["message_start", "message_end"]) bindUserEvent(runtime, sent, phase, { ...event(time), text: projected }, time);
+		items.push({ entryId: "entry-" + index, title: "state", persistedTimestamp: time, time: "19:38" });
+		const merged = mergeOutlineRailItems(outline(sent), items);
+		assert.equal(merged.length, 2);
+		assert.equal(merged[index].id, sent[index].id);
+		assert.equal(merged[index].entryId, items[index].entryId);
+	}
+});

@@ -57,3 +57,48 @@ test("one outline entry per acknowledged submission, including repeated identica
 		await expect(count).toHaveAttribute("data-count", String(90 + round));
 	}
 });
+
+test("jump to a live multiline prompt keeps the same bubble, count and stream without paging", async ({ window, app }) => {
+	test.setTimeout(65000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	await window
+		.getByRole("button", { name: new RegExp(project.name) })
+		.first()
+		.press("Enter");
+	await window
+		.getByRole("button", { name: new RegExp(title) })
+		.first()
+		.click();
+	const count = window.locator(".turn-scrollbar").first();
+	await expect(count).toHaveAttribute("data-count", "90", { timeout: 20000 });
+	const input = window.locator(".composer .rich-input").first();
+	await input.fill("SLOWDRIP OUTLINE_ACK\n\n\n\n\nphase\tvalue\nrepeat");
+	await input.press("Enter");
+	const live = window.locator("[data-session-timeline]:visible [data-live-answer]").last();
+	await expect(live).toBeVisible({ timeout: 15000 });
+	const bubble = window.locator("article.user-turn").filter({ hasText: "OUTLINE_ACK" });
+	await expect(bubble).toHaveCount(1);
+	await expect(count).toHaveAttribute("data-count", "91");
+	const marker = await app.evaluate(({ ipcMain }) => {
+		const channel = "sessions:catalog-read-message-page";
+		const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => unknown>;
+		const read = handlers.get(channel)!;
+		const state = { reads: 0 };
+		Reflect.set(globalThis, "outlineJumpReads", state);
+		ipcMain.removeHandler(channel);
+		ipcMain.handle(channel, (...args) => {
+			state.reads++;
+			return read(...args);
+		});
+		return state.reads;
+	});
+	const rail = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+	const before = (await live.innerText()).length;
+	await rail.last().click();
+	await expect(bubble).toBeInViewport();
+	await expect.poll(async () => (await live.innerText()).length).toBeGreaterThan(before);
+	await expect(count).toHaveAttribute("data-count", "91");
+	await expect(bubble).toHaveCount(1);
+	expect(await app.evaluate(() => Reflect.get(globalThis, "outlineJumpReads").reads)).toBe(marker);
+});
