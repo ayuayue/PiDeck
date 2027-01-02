@@ -7,7 +7,7 @@ import { ChatImages } from "./ImageStrip";
 import { matchQuickReplies } from "./quickReplies";
 import { quickReplyRules } from "./quickReplyRules";
 import { createActivityClock, formatElapsed } from "./activityClock";
-import { createShareSelection, MessageShareBar, ShareAction } from "./MessageShareBar";
+import { createShareSelection, MessageShareBar, ShareAction, SharePreview } from "./MessageShareBar";
 import { turnCopyText } from "./messageShare";
 import { TaskPanel } from "./TaskPanel";
 import { SessionProgressBar } from "./SessionProgressBar";
@@ -3229,7 +3229,6 @@ export function Timeline(props: {
     prevFirstRowKey = firstKey;
     return `${contextEpoch}`;
   });
-  const shareSelection = createShareSelection(contextKey);
   const sendSeqSig = computed(() => wb.chat.lastSend?.()?.seq ?? 0);
   const follow = linkedSignal(() => {
     void contextKey();
@@ -3338,6 +3337,7 @@ export function Timeline(props: {
   const entries = computed<TimelineEntry[]>((previous) =>
     buildTimelineEntries(wb.timeline(), { activeTurn: wb.chat.streaming() && !wb.chat.compacting(), previous }),
   );
+  const shareSelection = createShareSelection(contextKey, entries, wb, p);
   // 正文只挂载相邻两页。上翻后固定起点，避免新增消息挤走正在读的行。
   const pageSize = 48;
   const readingStart = linkedSignal<number | null>(() => {
@@ -4214,8 +4214,11 @@ export function Timeline(props: {
           </View>
         )}
       </If>
-      <If when={shareSelection.keys().size > 0}>
-        {() => <MessageShareBar p={p} wb={wb} selection={shareSelection} entries={entries} />}
+      <If when={shareSelection.keys() !== null}>
+        {() => <MessageShareBar p={p} selection={shareSelection} />}
+      </If>
+      <If when={shareSelection.preview()}>
+        {(images) => <SharePreview p={p} wb={wb} images={images()} close={() => shareSelection.preview.set(null)} />}
       </If>
       <TaskPanel wb={wb} p={p} />
     </View>

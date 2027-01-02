@@ -434,6 +434,7 @@ test("长会话首屏只挂载附近的操作按钮，滚回历史后仍能选�
   // 统计到跟底完成，避免仅把 96 行按钮的挂载推到下一帧。
   expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(6000);
   await app.press("label:分享消息 300");
+  await app.press("label:多选分享");
   await app.wheel("id:reader", { y: -30000 });
   await app.waitUntil(() => visible(app, 205));
   await app.press("label:加入分享 205");

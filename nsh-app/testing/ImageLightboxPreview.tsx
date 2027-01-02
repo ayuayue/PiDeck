@@ -2,6 +2,7 @@ import { keymap, mount, setColorScheme, signal, Text, View } from "nsh";
 import { TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { coreApi, type ChatImage } from "../ui/api";
+import { SharePreview } from "../ui/MessageShareBar";
 import { Timeline } from "../ui/Timeline";
 import { ImageLightbox, ImageLightboxView } from "../ui/ImageLightbox";
 import { applyLanguage } from "../ui/i18n";
@@ -35,6 +36,7 @@ wb.timeline.set([{ id: "gallery", kind: "assistant", blocks: [{ type: "text",
 }] }]);
 const attachments: ChatImage[] = images.map(({ src }) => ({ type: "image", mimeType: "image/png", data: src.split(",")[1] }));
 const shown = signal(false);
+const share = signal(false);
 const dark = signal(false);
 const index = signal(0);
 const notice = signal("");
@@ -54,6 +56,11 @@ mount(() => (
         wb.openImageLightbox([{ src }, images[1]]);
       }}><Text>英文无名预览</Text></View>
       <ChatImages wb={wb} p={dark() ? DARK : LIGHT} images={attachments} />
+      <View accessibilityLabel="预览分享图片" onPress={() => share.set(true)}><Text>预览分享图片</Text></View>
+      <If when={share()}>
+        {() => <SharePreview wb={wb} p={LIGHT} images={images.map((image, i) => ({ ...image, height: i ? 3200 : 240 }))}
+          close={() => share.set(false)} />}
+      </If>
       <View accessibilityLabel="多图回复" onPress={() => gallery.set(true)}><Text>多图回复</Text></View>
       <If when={gallery()}>
         {() => <View style={{ flex: 1 }}>

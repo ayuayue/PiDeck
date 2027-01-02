@@ -1,5 +1,26 @@
 import { expect, open, test } from "nsh/test";
 
+test("分享图片小窗支持翻页、复制、点击图片或按 Esc 关闭", async () => {
+  const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.press("label:预览分享图片");
+  await app.waitFor("label:点击图片关闭预览");
+  expect(app.shows("保存图片")).toBe(true);
+  expect(app.layout("label:点击图片关闭预览")!.width).toBeLessThan(520);
+  await app.press("label:下一张图片");
+  expect(app.texts()).toContain("2 / 2");
+  expect(app.layout("复制图片")!.y).toBeLessThan(600);
+  await app.press("复制图片");
+  await app.press("label:上一张图片");
+  await app.press("label:点击图片关闭预览");
+  await app.waitUntil(() => !app.shows("分享图片预览"));
+  await app.press("label:预览分享图片");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("分享图片预览"));
+  await app.press("label:预览分享图片");
+  await app.press("id:share-preview-backdrop", { position: { x: 40, y: 80 } });
+  await app.waitUntil(() => !app.shows("分享图片预览"));
+});
+
 test("英文图片预览仅翻译无名图片的无障碍标签，保留原文件名", async () => {
   const app = await open("./testing/ImageLightboxPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.press("label:英文无名预览");

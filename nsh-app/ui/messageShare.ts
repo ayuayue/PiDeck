@@ -5,7 +5,8 @@ import { TextView } from "nsh/base";
 import type { TextBlock } from "./api";
 import { FONT_SANS, GAP, LAYOUT, SPACE, TYPE, type Palette } from "./theme";
 import type { AssistantTurnEntry, TimelineEntry } from "./timelineModel";
-import type { LightboxImageItem } from "./workbench";
+
+export interface ShareImage { src: string; name: string; height: number }
 
 export function turnCopyText(turn: AssistantTurnEntry): string {
   return turn.messages
@@ -68,14 +69,14 @@ export function wrapShareLine(line: string, fits: (text: string) => boolean) {
   return rows.length ? rows : [""];
 }
 
-export async function shareImages(messages: ShareMessage[], p: Palette): Promise<LightboxImageItem[]> {
+export async function shareImages(messages: ShareMessage[], p: Palette): Promise<ShareImage[]> {
   const width = LAYOUT.contentMax;
   const margin = SPACE.xxl;
   const bodyWidth = width - 2 * margin;
   const font = `${TYPE.title}px ${FONT_SANS}`;
   const measure = new OffscreenCanvas(1, 1).getContext("2d");
   measure.font = font;
-  const images: LightboxImageItem[] = [];
+  const images: ShareImage[] = [];
   const rows: { text: string; y: number; heading: boolean }[] = [];
   let y = margin;
   const flush = async () => {
@@ -91,7 +92,7 @@ export async function shareImages(messages: ShareMessage[], p: Palette): Promise
     }
     const png = await canvas.convertToBlob({ scale: 2 });
     const data = Buffer.from(new Uint8Array(await png.arrayBuffer())).toString("base64");
-    images.push({ src: `data:image/png;base64,${data}`, name: `PiDeck-${images.length + 1}.png` });
+    images.push({ src: `data:image/png;base64,${data}`, name: `PiDeck-${images.length + 1}.png`, height: canvas.height });
     rows.length = 0;
     y = margin;
   };
