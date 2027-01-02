@@ -236,24 +236,31 @@ function pluginState(wb: Workbench, plugin: Plugin) {
   const host = wb.plugins;
   const aiId = AI_PLUGIN_IDS.find(id => id === plugin.id);
   const enabled = () => aiId ? host.ai.pref(aiId).enabled : plugin.builtin || preference(plugin, host.prefs()).enabled;
-  return { aiId, enabled };
+  const toggle = (p: Palette) => (
+    <Toggle p={p} checked={enabled()} label={pluginCopy.toggle(pluginName(plugin))}
+      onChange={checked => aiId ? void host.ai.save(aiId, { ...host.ai.pref(aiId), enabled: checked }) : host.configure(plugin.id, checked)}
+      disabled={!!aiId && host.ai.busy(aiId)} />
+  );
+  return { aiId, enabled, toggle };
 }
 
 function PluginRow(props: { wb: Workbench; p: Palette; plugin: Plugin; onOpen: () => void }) {
   const { p, plugin } = props;
-  const { enabled } = pluginState(props.wb, plugin);
+  const { toggle } = pluginState(props.wb, plugin);
   return (
-    <View role="button" accessible focusable class="cursor-pointer"
-      accessibilityLabel={tr("插件详情：%{name}", { name: pluginName(plugin) })} onPress={props.onOpen}
-      style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: SPACE.md, paddingVertical: SPACE.md,
-        gap: GAP.group, borderRadius: RADIUS.control, ...EASE_OUT }}
-      hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}
-      focusVisibleStyle={{ backgroundColor: p.ashHover }}>
-      <Icon icon={plugin.id === APPEARANCE_PLUGIN ? Settings : plugin.builtin ? Sparkles : PackageCheck} size={TYPE.title} style={{ color: p.graphite }} />
-      <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.control, fontWeight: 500, color: p.inkStrong, numberOfLines: 1, textOverflow: "ellipsis" }}>{pluginName(plugin)}</Text>
-      <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{plugin.builtin ? tr(pluginCopy.builtin) : tr("本地")}</Text>
-      <Text style={{ fontSize: TYPE.caption, color: enabled() ? p.success : p.graphite }}>{tr(enabled() ? pluginCopy.enabled : pluginCopy.disabled)}</Text>
-      <Icon icon={ChevronRight} size={TYPE.body} style={{ color: p.graphite }} />
+    <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingRight: SPACE.md }}>
+      <View role="button" accessible focusable class="cursor-pointer"
+        accessibilityLabel={tr("插件详情：%{name}", { name: pluginName(plugin) })} onPress={props.onOpen}
+        style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", paddingHorizontal: SPACE.md, paddingVertical: SPACE.md,
+          gap: GAP.group, borderRadius: RADIUS.control, ...EASE_OUT }}
+        hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}
+        focusVisibleStyle={{ backgroundColor: p.ashHover }}>
+        <Icon icon={plugin.id === APPEARANCE_PLUGIN ? Settings : plugin.builtin ? Sparkles : PackageCheck} size={TYPE.title} style={{ color: p.graphite }} />
+        <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.control, fontWeight: 500, color: p.inkStrong, numberOfLines: 1, textOverflow: "ellipsis" }}>{pluginName(plugin)}</Text>
+        <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{plugin.builtin ? tr(pluginCopy.builtin) : tr("本地")}</Text>
+        <Icon icon={ChevronRight} size={TYPE.body} style={{ color: p.graphite }} />
+      </View>
+      {plugin.id === APPEARANCE_PLUGIN ? <View style={{ width: CONTROL.lg }} /> : toggle(p)}
     </View>
   );
 }
@@ -262,7 +269,7 @@ function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
   const { wb, p, plugin } = props;
   if (plugin.id === APPEARANCE_PLUGIN) return <AppearancePluginCard wb={wb} p={p} description={plugin.description} />;
   const host = wb.plugins;
-  const { aiId, enabled } = pluginState(wb, plugin);
+  const { aiId, enabled, toggle } = pluginState(wb, plugin);
   const fields = new Set(plugin.contributes?.pages.flatMap(page => page.content.flatMap(block => block.type === "context" ? block.fields : [])));
   return (
     <View style={{ gap: GAP.group, padding: SPACE.lg, borderWidth: 1, borderRadius: RADIUS.panel, borderColor: p.hairline, backgroundColor: p.paper }}>
@@ -275,9 +282,7 @@ function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
           <Text style={{ fontSize: TYPE.control, lineHeight: 20, color: p.graphite }}>{plugin.builtin ? tr(plugin.description) : plugin.description}</Text>
         </View>
         <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(enabled() ? pluginCopy.enabled : pluginCopy.disabled)}</Text>
-        <Toggle p={p} checked={enabled()} label={pluginCopy.toggle(pluginName(plugin))}
-          onChange={(checked) => aiId ? void host.ai.save(aiId, { ...host.ai.pref(aiId), enabled: checked }) : host.configure(plugin.id, checked)}
-          disabled={!!aiId && host.ai.busy(aiId)} />
+        {toggle(p)}
       </View>
       <If when={!!plugin.contributes}>
         {() => <Text style={{ fontSize: TYPE.caption, color: p.slate }}>
