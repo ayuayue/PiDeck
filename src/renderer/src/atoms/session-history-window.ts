@@ -135,18 +135,23 @@ export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction
 	if (start === 0 && end === messages.length) return { messages, page };
 	// 滑出实时窗口的行可能尚无文件身份。只向外扩到真实锚点，不能丢掉这些行或伪造游标。
 	// 沿用滚动重叠区的硬预算；没有裁剪的一侧保留来源游标。
+	const transient = (row: ChatMessage) => row.role !== "tool" && row.meta?.type !== "compaction" && !entryIdOf(row);
 	if (overlap?.runtime) {
 		const lo = start,
 			hi = end;
 		if (start > 0) {
-			const firstLive = messages.findIndex((row, i) => i <= start && !entryIdOf(row) && row.meta?.type !== "compaction");
-			if (firstLive >= 0) start = firstLive;
-			while (start > 0 && !entryIdOf(messages[start])) start--;
+			const firstLive = messages.findIndex((row, i) => i <= start && transient(row));
+			if (firstLive >= 0) {
+				start = firstLive;
+				while (start > 0 && !entryIdOf(messages[start])) start--;
+			}
 		}
 		if (end < messages.length) {
-			const lastLive = messages.findLastIndex((row, i) => i >= end - 1 && !entryIdOf(row) && row.meta?.type !== "compaction");
-			if (lastLive >= 0) end = lastLive + 1;
-			while (end < messages.length && !entryIdOf(messages[end - 1])) end++;
+			const lastLive = messages.findLastIndex((row, i) => i >= end - 1 && transient(row));
+			if (lastLive >= 0) {
+				end = lastLive + 1;
+				while (end < messages.length && !entryIdOf(messages[end - 1])) end++;
+			}
 		}
 		if (start !== lo || end !== hi) {
 			const bytes = messages.slice(start, end).reduce((sum, row) => sum + messagePayloadBytes(row), 0);
