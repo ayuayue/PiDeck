@@ -184,6 +184,34 @@ test("内置候选包含 OpenRouter、Kimi For Coding 与 Moonshot balance", () 
 	assert.equal(kimi.parse.resolver, "kimi-credits");
 });
 
+test("Kunavo 官方基址优先使用同源 /v1/balance，保留通用 /usage 兜底", () => {
+	for (const root of ["https://api.kunavo.com", "https://api.kunavo.com/", "https://api.kunavo.com/v1", "https://api.kunavo.com/v1/"]) {
+		const applicable = probe.USAGE_PROBE_CANDIDATES.filter((c) => probe.candidateApplies(c, root, "openai-completions"));
+		assert.equal(applicable[0].templateId, "kunavo-balance");
+		assert.deepEqual(Array.from(probe.usageProbeUrls(applicable[0], root, ensureVersion)), ["https://api.kunavo.com/v1/balance"]);
+		assert.equal(applicable.at(-1).path, "/usage");
+	}
+});
+
+test("Kunavo 探针不匹配其他源、代理路径或明文连接，按模板 ID 测试也不生成请求地址", () => {
+	const candidate = probe.USAGE_PROBE_CANDIDATES.find((c) => c.templateId === "kunavo-balance");
+	for (const root of ["https://api.kunavo.com.example.org/v1", "https://example.org/api.kunavo.com/v1", "https://api.kunavo.com/proxy/v1", "http://api.kunavo.com/v1", "https://api.kunavo.com:9443/v1"]) {
+		assert.equal(probe.candidateApplies(candidate, root, "openai-completions"), false);
+		assert.equal(probe.usageProbeUrls(candidate, root, ensureVersion).length, 0);
+	}
+});
+
+test("Kunavo 显示已扣预留的美元钱包余额，零余额与缺失字段分开处理", () => {
+	const { parse } = probe.USAGE_PROBE_CANDIDATES.find((c) => c.templateId === "kunavo-balance");
+	const read = (body) => probe.parseUsageResponseBody(body, "RAW", parse);
+	const wallet = { balance_usd: 12.5, reserved_usd: 3.06, available_usd: 9.44, api_key: { monthly_limit: { remaining_usd: 0 } } };
+	assert.deepEqual(structuredClone(read(wallet)), { matched: true, kind: "balance", balance: { value: 9.44, currency: "USD" } });
+	assert.deepEqual(structuredClone(read({ available_usd: 0 }).balance), { value: 0, currency: "USD" });
+	for (const body of [{ balance_usd: 12.5 }, { available_usd: null }, { available_usd: false }, { available_usd: "unknown" }]) {
+		assert.equal(read(body).matched, false);
+	}
+});
+
 test("OpenRouter 候选：普通 inference key 走 /api/v1/key 而非 /credits", () => {
 	const cand = probe.USAGE_PROBE_CANDIDATES.find((c) => c.baseUrlContains?.includes("openrouter.ai"));
 	// /credits 需要 Management key，已改用 /key（普通 key 即可用）

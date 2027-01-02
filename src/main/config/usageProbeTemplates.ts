@@ -38,6 +38,7 @@ export const USAGE_PROBE_TEMPLATES: readonly UsageProbeTemplateMeta[] = [
 export const USAGE_PROBE_CATEGORY_BY_TEMPLATE_ID: Record<string, UsageProbeTemplateCategory> = {
 	"opencode-usage": "plan",
 	"deepseek-balance": "balance",
+	"kunavo-balance": "balance",
 	"openrouter-credits": "balance",
 	"kimi-credits": "plan",
 	"moonshot-balance": "balance",

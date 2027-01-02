@@ -71,8 +71,8 @@ export type UsageProbeBooster = {
 export type UsageProbeParse =
 	/** 三档百分比（默认；不填 parse 即此形态）。 */
 	| { kind: "periods" }
-	/** 剩余额度：valuePath 必填，currencyPath 可选。 */
-	| { kind: "balance"; valuePath: string; currencyPath?: string }
+	/** 剩余额度：币种可取自响应（currencyPath）或端点约定的固定单位（fixedCurrency）。 */
+	| { kind: "balance"; valuePath: string; currencyPath?: string; fixedCurrency?: string }
 	/**
 	 * 额度点数：三个路径至少给一个；remaining 缺省由 total-used 反推。
 	 * scale 可选：命中值先除以它（New API 等中转站的 quota 是原始积分，500000 积分 = 1 美元）。
@@ -128,6 +128,8 @@ export type UsageProbeCandidate = {
 	headers?: Record<string, string>;
 	/** 判定该 provider 适用此候选的条件：baseUrl 包含任一关键字（小写匹配）。 */
 	baseUrlContains?: string[];
+	/** 仅匹配指定的完整基址（忽略末尾斜杠），防止路径或相似域名触发专用探针。 */
+	exactBaseUrls?: string[];
 	/** 判定适用的 api 类型（normalizeApiType 归一化后；缺省任意）。 */
 	apiTypes?: string[];
 	/**
@@ -202,6 +204,15 @@ export const USAGE_PROBE_CANDIDATES: UsageProbeCandidate[] = [
 			valuePath: "balance_infos[0].total_balance",
 			currencyPath: "balance_infos[0].currency",
 		},
+	},
+	// Kunavo 的 /usage 返回调用统计。/v1/balance 的 available_usd 已扣除任务预留，
+	// 余额按账户共享，与单独的密钥月限额不同，不能再扣一次 reserved_usd。
+	{
+		path: "/v1/balance",
+		rootPath: true,
+		exactBaseUrls: ["https://api.kunavo.com", "https://api.kunavo.com/v1"],
+		templateId: "kunavo-balance",
+		parse: { kind: "balance", valuePath: "available_usd", fixedCurrency: "USD" },
 	},
 	// OpenRouter：/api/v1/key 直接给出 per-key 额度与已用（无需 Management key，普通
 	// inference key 即可；/credits 需要 Management key 已被此端点取代）。
@@ -402,8 +413,14 @@ export const USAGE_PROBE_CANDIDATES: UsageProbeCandidate[] = [
 	},
 ];
 
+/** 自动识别和按模板 ID 直接测试都必须满足同一基址约束。 */
+function acceptsBaseUrl(candidate: Pick<UsageProbeCandidate, "exactBaseUrls">, baseUrl: string): boolean {
+	return !candidate.exactBaseUrls || candidate.exactBaseUrls.includes(baseUrl.replace(/\/+$/, ""));
+}
+
 /** 判断候选是否适用于给定 baseUrl / apiType。 */
 export function candidateApplies(candidate: UsageProbeCandidate, baseUrl: string, apiType: string): boolean {
+	if (!acceptsBaseUrl(candidate, baseUrl)) return false;
 	if (candidate.baseUrlContains) {
 		const lower = baseUrl.toLowerCase();
 		const hit = candidate.baseUrlContains.some((needle) => lower.includes(needle));
@@ -414,7 +431,8 @@ export function candidateApplies(candidate: UsageProbeCandidate, baseUrl: string
 }
 
 /** 候选适用 provider 的探测 URL 列表（含版本化 baseUrl 与原样 baseUrl 两条尝试路径）。 */
-export function usageProbeUrls(candidate: Pick<UsageProbeCandidate, "path" | "absoluteUrl" | "rootPath" | "noVersionPath">, baseUrl: string, ensureVersionPath: (url: string) => string): string[] {
+export function usageProbeUrls(candidate: Pick<UsageProbeCandidate, "path" | "absoluteUrl" | "rootPath" | "noVersionPath" | "exactBaseUrls">, baseUrl: string, ensureVersionPath: (url: string) => string): string[] {
+	if (!acceptsBaseUrl(candidate, baseUrl)) return [];
 	// absoluteUrl：端点与 baseUrl 不同 host（如 xAI 用量端点在 cli-chat-proxy.grok.com），
 	// 直接使用完整官方 URL，不拼 baseUrl、不走版本化补齐。
 	if (candidate.absoluteUrl) {
@@ -469,7 +487,7 @@ export function parseUsageResponseBody(body: unknown, raw: string, parse: UsageP
 	if (parse.kind === "balance") {
 		const value = toNumber(getByPath(body, parse.valuePath));
 		if (value === undefined) return { matched: false, raw };
-		const currency = getByPath(body, parse.currencyPath ?? "");
+		const currency = parse.fixedCurrency ?? getByPath(body, parse.currencyPath ?? "");
 		return {
 			matched: true,
 			kind: "balance",
