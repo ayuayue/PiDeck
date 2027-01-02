@@ -351,6 +351,9 @@ dialog:has(.browser) { width: min(100%, 900px); }
 	:root { --edge: var(--gap-group); }
 	.chat-head > .grow { padding-inline: 0; }
 }
+@media (max-width: 760px), (max-height: 500px) {
+	.panel:has(.model-options) { max-height: calc(var(--view) - var(--gap-related)); }
+}
 @media (max-width: 760px) {
 	.workspace:not(.in-chat) .stage, .in-chat .rail { display: none; }
 	dialog { margin: 0; inset: auto 0 calc(100% - var(--view) - var(--top)); border-radius: var(--lg) var(--lg) 0 0; width: 100%; }

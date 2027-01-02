@@ -377,6 +377,49 @@ test("动态只读中止听写并卸下编辑操作，恢复权限只重新连�
 	assert.equal(sends, 1);
 });
 
+test("短键盘视口下模型选择面板利用可用高度且列表可滚动", async t => {
+	const { page, click, button, shot, replies } = await fixture(t);
+	replies.open.models = Array.from({ length: 12 }, (_, i) => ({
+		name: i === 0 ? "Atlas" : `Long reasoning model ${String(i + 1).padStart(2, "0")}`,
+		provider: `Provider ${i % 3 + 1}`,
+		id: `provider-${i % 3 + 1}/long-reasoning-model-${i + 1}`,
+	}));
+	await click("返回会话");
+	await click("第二个会话");
+	await page.setViewportSize({ width: 390, height: 844 });
+	await click("选择模型");
+	const panel = page.locator("dialog .panel");
+	const search = page.getByRole("searchbox", { name: "搜索模型" });
+	const rows = page.locator("dialog .model-options > button");
+	await expect(search).toBeVisible();
+	await expect(rows).toHaveCount(12);
+	await search.focus();
+	// Some mobile keyboards shrink only the visual viewport, leaving innerHeight unchanged.
+	await page.evaluate(() => {
+		Object.defineProperty(visualViewport, "height", { configurable: true, value: 355 });
+		visualViewport.dispatchEvent(new Event("resize"));
+	});
+	const layout = await panel.evaluate(node => {
+		const { top, bottom } = node.getBoundingClientRect();
+		const list = node.querySelector(".model-options");
+		return { top, bottom, listHeight: list.clientHeight, listScroll: list.scrollHeight };
+	});
+	assert.ok(layout.top >= 0 && layout.top <= 12 && layout.bottom === 355, JSON.stringify(layout));
+	assert.ok(layout.listHeight > 0 && layout.listScroll > layout.listHeight);
+	await page.evaluate(() => {
+		delete visualViewport.height;
+		visualViewport.dispatchEvent(new Event("resize"));
+	});
+	await expect(panel).toBeInViewport({ ratio: 1 });
+	assert.equal((await panel.boundingBox()).height > 355, true);
+	await page.setViewportSize({ width: 390, height: 355 });
+	await shot("model-390-355");
+	await rows.last().scrollIntoViewIfNeeded();
+	await expect(rows.last()).toBeInViewport({ ratio: 1 });
+	await page.keyboard.press("Escape");
+	await expect(button("选择模型")).toBeVisible();
+});
+
 test("长模型名、双主题、键盘高度与 760/761 断点均保留操作和滚动范围", async t => {
 	const { page, field, click, button, shot } = await fixture(t);
 	await field.fill("请复查以下变更。\n".repeat(6));
