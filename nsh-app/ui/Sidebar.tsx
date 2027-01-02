@@ -2,7 +2,7 @@ import { tr } from './i18n';
 import { Clipboard, List, signal, Scroll, Text, View, type Signal } from "nsh";
 import { ContextMenu, Input, MenuItem, MenuSeparator, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "./icon";
-import { pluginActions, runPluginAction } from "./plugins/actions";
+import { pluginActions, runPluginAction, shortcutLabel } from "./plugins/actions";
 import { BookOpen, Star, PanelRight, Puzzle } from "nsh-icon-lucide";
 import {
   Activity,
@@ -1934,6 +1934,10 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
     editingGroup.set(null);
   };
   const entries = () => pluginActions(wb, "sidebar");
+  const hint = (entry: ReturnType<typeof entries>[number]) => {
+    const key = wb.plugins.extensions.activeShortcut(entry);
+    return key ? shortcutLabel(key) : undefined;
+  };
   const icons = { book: BookOpen, star: Star, panel: PanelRight, puzzle: Puzzle };
   const scopeTabs: { key: WorkspaceScope; label: string; icon: any; shortcut: string }[] = [
     { key: "activity", label: "活动", icon: Activity, shortcut: "1" },
@@ -2023,8 +2027,8 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
       </View>
       <If when={entries().length > 0}>
         {() => <Scroll style={{ height: Math.min(3, entries().length) * CONTROL.md, flexShrink: 0, paddingHorizontal: SPACE.md }}>
-          <Each of={entries()} key={item => item.key + ":" + item.title + ":" + item.icon}>
-            {item => <SidebarAction p={p} icon={icons[item().icon]} label={item().title}
+          <Each of={entries()} key={item => item.key + ":" + item.title + ":" + item.icon + ":" + hint(item)}>
+            {item => <SidebarAction p={p} icon={icons[item().icon]} label={item().title} shortcut={hint(item())}
               accessibilityLabel={item().pluginName + " · " + item().title}
               onPress={() => void runPluginAction(wb, item().key)} />}
           </Each>

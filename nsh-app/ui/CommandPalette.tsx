@@ -183,6 +183,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       })),
       ...pluginActions(wb, "palette").map(c => ({
         id: "plugin:" + c.key, label: c.title, group: c.pluginName, keywords: [c.pluginName, c.key],
+        shortcut: wb.plugins.extensions.activeShortcut(c),
       })),
       ...(inSession
         ? [

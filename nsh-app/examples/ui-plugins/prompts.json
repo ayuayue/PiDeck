@@ -5,14 +5,14 @@
   "description": "选择常用提示词追加到草稿，不会自动发送。",
   "permissions": ["composer.insert"],
   "choices": [
-    { "id": "all", "label": "全部入口", "commands": ["library", "quick"] },
+    { "id": "all", "label": "全部入口", "commands": ["library", "quick", "review"] },
     { "id": "compact", "label": "仅快捷面板", "commands": ["quick"] }
   ],
   "contributes": {
     "commands": [
-      { "id": "library", "title": "提示词库", "icon": "book", "locations": ["sidebar", "palette"], "action": { "type": "page.open", "page": "prompts" } },
+      { "id": "library", "title": "提示词库", "icon": "book", "shortcut": "mod+alt+l", "locations": ["sidebar", "palette"], "action": { "type": "page.open", "page": "prompts" } },
       { "id": "quick", "title": "快捷提示词", "icon": "panel", "locations": ["composer", "message", "messageMenu", "palette"], "action": { "type": "panel.open", "page": "prompts" } },
-      { "id": "review", "title": "代码审查", "locations": [], "action": { "type": "composer.insert", "text": "请审查当前项目的改动，按严重程度列出问题和验证建议。", "settings": ["focus", "include-tests"] } },
+      { "id": "review", "title": "代码审查", "icon": "star", "locations": ["sidebar"], "action": { "type": "composer.insert", "text": "请审查当前项目的改动，按严重程度列出问题和验证建议。", "settings": ["focus", "include-tests"] } },
       { "id": "summary", "title": "工作总结", "locations": [], "action": { "type": "composer.insert", "text": "请总结这次会话的关键决策、未解决问题和下一步安排。" } },
       { "id": "style", "title": "按语气改写", "locations": [], "action": { "type": "composer.insert", "text": "请按所选语气改写：", "settings": ["tone"] } }
     ],

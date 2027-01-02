@@ -49,6 +49,10 @@ struct Profile {
     content: String,
     tabs: String,
     muted: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sidebar_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sidebar_hidden: Vec<String>,
 }
 
 pub(super) fn parse_profiles(raw: &Value) -> Result<Profiles, String> {
@@ -58,6 +62,26 @@ pub(super) fn parse_profiles(raw: &Value) -> Result<Profiles, String> {
         return Err(format!("工作台预设不能超过 {MAX_PROFILES} 项"));
     }
     for item in items {
+        for field in ["sidebarOrder", "sidebarHidden"] {
+            if let Some(value) = item.get(field) {
+                // At most 64 manifests with 32 commands each.
+                let keys = value
+                    .as_array()
+                    .filter(|list| list.len() <= 64 * 32)
+                    .ok_or("工作台预设的侧栏列表无效")?;
+                let mut seen = HashSet::new();
+                for key in keys {
+                    let key = key.as_str().ok_or("侧栏入口格式无效")?;
+                    if !seen.insert(key)
+                        || !key.split_once(':').is_some_and(|(plugin, command)| {
+                            local_plugin(plugin) && valid_key(command)
+                        })
+                    {
+                        return Err("侧栏入口标识无效或重复".into());
+                    }
+                }
+            }
+        }
         if item["muted"]
             .as_array()
             .is_none_or(|ids| ids.len() > MAX_MUTED)
@@ -193,8 +217,11 @@ mod tests {
     #[test]
     fn roundtrip_replaces_profiles_and_merges_only_supplied_plugin_tables() {
         let state = temp_state();
+        let mut custom = profiles();
+        custom["items"][0]["sidebarOrder"] = json!(["a:two", "a:one"]);
+        custom["items"][0]["sidebarHidden"] = json!(["a:one"]);
         let patch = json!({
-            "workspaceProfiles": profiles(),
+            "workspaceProfiles": custom,
             "uiPluginValues": {"local.notes": {"label": " 标题 ", "pinned": false}, "other": {"a": ""}},
             "uiPluginPrefs": {"local.notes": {"enabled": true, "choice": "normal"}}
         });
@@ -214,7 +241,7 @@ mod tests {
             merged["settings"]["uiPluginValues"],
             json!({"local.notes": {"pinned": true}, "other": {"a": ""}})
         );
-        assert_eq!(merged["settings"]["workspaceProfiles"], profiles());
+        assert_eq!(merged["settings"]["workspaceProfiles"], custom);
         let empty = json!({"version": 1, "startup": "default", "items": []});
         update_prefs(
             &state,
@@ -296,6 +323,32 @@ mod tests {
             raw["items"] = json!([item(1), item(2)]);
             raw["items"][1][key] = bad;
             assert!(parse_profiles(&raw).is_err(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn sidebar_preferences_are_bounded_and_isolated_by_command() {
+        let mut data = profiles();
+        data["items"][0]["sidebarOrder"] = json!(["a:two", "a:one", "b:one"]);
+        data["items"][0]["sidebarHidden"] = json!(["a:one"]);
+        assert_eq!(
+            serde_json::to_value(parse_profiles(&data).unwrap()).unwrap(),
+            data
+        );
+        for field in ["sidebarOrder", "sidebarHidden"] {
+            for invalid in [
+                json!(["a:one", "a:one"]),
+                json!(["a"]),
+                json!(["pideck.theme:x"]),
+                json!(["a:prototype"]),
+                json!(["a:one:two"]),
+                json!(false),
+                (0..2049).map(|n| json!(format!("a:c{n}"))).collect(),
+            ] {
+                let mut raw = data.clone();
+                raw["items"][0][field] = invalid;
+                assert!(parse_profiles(&raw).is_err());
+            }
         }
     }
 

@@ -14,7 +14,7 @@ const manifest = {
       { id: "include-tests", label: "包含测试", type: "toggle", default: false },
       { id: "tone", label: "语气", type: "select", default: "简洁", options: ["简洁", "详细"] },
     ],
-    commands: [{ id: "insert", title: "插入", action: { type: "composer.insert", text: "静态文本", settings: ["question", "include-tests", "tone"] } }],
+    commands: [{ id: "insert", title: "插入", locations: ["palette"], shortcut: "mod+alt+r", action: { type: "composer.insert", text: "静态文本", settings: ["question", "include-tests", "tone"] } }],
     pages: [],
   },
 };
@@ -56,7 +56,11 @@ test("插件设置表单可见、保存后重开保留，并按声明顺序追�
 
 test("v2 插件设置 schema 严格校验字段、默认值、选项和 action 引用", () => {
   expect(pluginFrom().contributes?.settings?.length).toBe(3);
+  expect(pluginFrom().contributes?.commands[0].shortcut).toBe("mod+alt+r");
   const badManifests = [
+    { ...manifest, contributes: { ...manifest.contributes, commands: [{ ...manifest.contributes.commands[0], shortcut: "mod+k" }] } },
+    { ...manifest, contributes: { ...manifest.contributes, commands: [{ ...manifest.contributes.commands[0], shortcut: "mod+alt+R" }] } },
+    { ...manifest, contributes: { ...manifest.contributes, commands: [{ ...manifest.contributes.commands[0], shortcut: "mod+alt+r" }, { ...manifest.contributes.commands[0], id: "second", shortcut: "mod+alt+r" }] } },
     { ...manifest, contributes: { ...manifest.contributes, settings: [{ id: "x", label: "坏", type: "wat", default: "" }] } },
     { ...manifest, contributes: { ...manifest.contributes, settings: [{ id: "x", label: "坏", type: "text", default: "x", extra: true }] } },
     { ...manifest, contributes: { ...manifest.contributes, settings: [{ id: "x", label: "坏", type: "select", default: "x", options: ["x", "x"] }] } },

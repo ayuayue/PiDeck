@@ -1,9 +1,11 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { copyProfile } from "./profiles";
+import { orderSidebar } from "./actions";
+import { computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { inputStyle } from "../SettingsControls";
+import { Btn, inputStyle } from "../SettingsControls";
 import type { ProfileContent, ProfileTabs, WorkspaceProfileItem } from "./profiles";
 import { Toggle } from "../SettingsToggle";
-import { Check, Plus, Save, Trash2 } from "nsh-icon-lucide";
+import { ArrowDown, ArrowUp, Check, Plus, Save, Trash2 } from "nsh-icon-lucide";
 import { tr } from "../i18n";
 import { Icon } from "../icon";
 import { CONTROL, GAP, RADIUS, SPACE, TYPE, type Palette } from "../theme";
@@ -13,16 +15,12 @@ export function ProfileSettings(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const profiles = wb.plugins.profiles;
   const newName = signal("");
-  const editing = signal<WorkspaceProfileItem | null>(profiles.current().builtin ? null : {
-    id: profiles.current().id, name: profiles.current().name, sidebar: profiles.current().sidebar,
-    drawer: profiles.current().drawer, content: profiles.current().content, tabs: profiles.current().tabs, muted: [...profiles.current().muted],
-  });
+  const editing = signal<WorkspaceProfileItem | null>(profiles.current().builtin ? null : copyProfile(profiles.current()));
   const deleteConfirm = signal(false);
   const panel = { padding: SPACE.lg, gap: GAP.group, borderWidth: 1, borderRadius: RADIUS.panel, borderColor: p.hairline, backgroundColor: p.paper } as const;
   const beginEdit = (item = profiles.current()) => {
     deleteConfirm.set(false);
-    editing.set({ id: item.id, name: item.name, sidebar: item.sidebar,
-      drawer: item.drawer, content: item.content, tabs: item.tabs, muted: [...item.muted] });
+    editing.set(copyProfile(item));
   };
   const change = (patch: Partial<WorkspaceProfileItem>) => {
     const item = editing();
@@ -111,6 +109,19 @@ export function ProfileSettings(props: { wb: Workbench; p: Palette }) {
           <If when={!profiles.current().builtin}>
             {() => {
               const draft = () => editing() ?? profiles.current();
+              const entries = computed(() => {
+                const muted = new Set(draft().muted);
+                return orderSidebar(wb.plugins.extensions.sidebarCandidates().filter(c => !muted.has(c.plugin.id)), draft().sidebarOrder);
+              });
+              const move = (key: string, delta: -1 | 1) => {
+                const ids = entries().map(c => c.key);
+                const from = ids.indexOf(key), to = from + delta;
+                if (from < 0 || to < 0 || to >= ids.length) return;
+                [ids[from], ids[to]] = [ids[to], ids[from]];
+                const active = new Set(ids);
+                const rest = (draft().sidebarOrder ?? []).filter(id => !active.has(id));
+                change({ sidebarOrder: [...ids, ...rest].slice(0, 64 * 32) });
+              };
               const setContent = (content: ProfileContent) => change({ content });
               const setTabs = (tabs: ProfileTabs) => change({ tabs });
               return <View style={{ ...panel, gap: GAP.related }}>
@@ -138,6 +149,30 @@ export function ProfileSettings(props: { wb: Workbench; p: Palette }) {
                       onChange={on => change({ muted: on ? draft().muted.filter(id => id !== item.id) : [...draft().muted, item.id] })} />
                   </View>;
                 }}</Each>
+                <If when={entries().length > 0}>
+                  {() => <View style={{ gap: GAP.related, paddingTop: SPACE.sm }}>
+                    <Text style={{ fontSize: TYPE.control, color: p.ink, fontWeight: 600 }}>{tr("侧栏插件入口")}</Text>
+                    <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr("隐藏按钮不影响其他入口。保存预设后生效。")}</Text>
+                    <Each of={entries()} key={entry => entry.key + ":" + entry.title + ":" + entry.pluginName}>
+                      {entry => {
+                        const { key, title, pluginName } = entry();
+                        const index = () => entries().findIndex(c => c.key === key);
+                        const hidden = () => draft().sidebarHidden ?? [];
+                        return <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minHeight: CONTROL.md }}>
+                          <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.control, color: p.ink }}>{title} · {pluginName}</Text>
+                          <If when={entries().length > 1}>
+                            <Btn p={p} small icon={ArrowUp} label="上移" accessibilityLabel={tr("上移侧栏入口：%{name}", { name: title })}
+                              disabled={index() <= 0} onPress={() => move(key, -1)} />
+                            <Btn p={p} small icon={ArrowDown} label="下移" accessibilityLabel={tr("下移侧栏入口：%{name}", { name: title })}
+                              disabled={index() >= entries().length - 1} onPress={() => move(key, 1)} />
+                          </If>
+                          <Toggle p={p} checked={!hidden().includes(key)} label={tr("显示侧栏入口：%{name}", { name: title })}
+                            onChange={on => change({ sidebarHidden: on ? hidden().filter(id => id !== key) : [...hidden(), key] })} />
+                        </View>;
+                      }}
+                    </Each>
+                  </View>}
+                </If>
                 <View style={{ flexDirection: "row", gap: GAP.related }}>
                   <View role="button" accessible focusable accessibilityLabel={tr("保存预设")} onPress={() => void save()}
                     style={{ height: CONTROL.md, paddingHorizontal: SPACE.md, gap: GAP.tight, flexDirection: "row", alignItems: "center", borderRadius: RADIUS.control, backgroundColor: p.brand }}>

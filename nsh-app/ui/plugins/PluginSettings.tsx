@@ -12,6 +12,7 @@ import { AppearancePluginCard } from "./AppearancePluginCard";
 import { APPEARANCE_PLUGIN, preference, type Plugin } from "./registry";
 import { AI_PLUGIN_IDS, type AiPluginId, type AiPluginPreference } from "./aiWorkflows";
 import { ProfileSettings } from "./ProfileSettings";
+import { shortcutLabel } from "./actions";
 import { type PluginSetting } from "./contributions";
 import type { FieldValues } from "./pluginValues";
 
@@ -289,9 +290,23 @@ function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
       <If when={!!plugin.contributes}>
         {() => <Text style={{ fontSize: TYPE.caption, color: p.slate }}>
           {plugin.contributes?.commands.some(c => c.action.type === "composer.insert")
-            ? tr("工作台插件 · 点击操作可追加草稿，不会自动发送") : tr("工作台插件 · 仅打开页面或面板")}
+            ? tr("工作台插件 · 可追加草稿，不会自动发送") : tr("工作台插件 · 仅打开页面或面板")}
         </Text>}
       </If>
+      <Each of={(plugin.contributes?.commands ?? []).filter(c => !!c.shortcut)} key={c => c.id}>
+        {command => {
+          const key = command().shortcut!;
+          const conflict = () => host.extensions.shortcuts().get(key) === null;
+          const active = () => host.extensions.shortcuts().get(key) === `${plugin.id}:${command().id}`;
+          return <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+            <Text style={{ flex: 1, fontSize: TYPE.caption, color: p.slate }}>{command().title}</Text>
+            <Text style={{ fontFamily: FONT_MONO, fontSize: TYPE.caption, color: p.ink }}>{shortcutLabel(key)}</Text>
+            <If when={!active()}>
+              <Text style={{ fontSize: TYPE.caption, color: conflict() ? p.warning : p.graphite }}>{tr(conflict() ? "快捷键冲突" : "未生效")}</Text>
+            </If>
+          </View>;
+        }}
+      </Each>
       <If when={enabled() && !!plugin.contributes?.settings?.length}>
         {() => <PluginValuesEditor wb={wb} p={p} plugin={plugin} />}
       </If>

@@ -14,6 +14,7 @@ import { NotificationCards } from "./NotificationCards";
 import { ChatView } from "./ChatView";
 import { isSelectedSessionReadOnly } from "./sessionAccess";
 import { ExtensionView } from "./plugins/ExtensionView";
+import { runPluginAction } from "./plugins/actions";
 import { EditorPane } from "./EditorPane";
 import { EditorPickerModal } from "./EditorPickerModal";
 import { GoalDialog } from "./GoalPanel";
@@ -252,6 +253,17 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
     },
     { when: "always" },
   );
+  effect(() => {
+    if (wb.settingsOpen() || wb.paletteOpen() || wb.picker() || wb.goalDialog() || wb.chat.dialog() ||
+        wb.editors.pickerRequest() || wb.lightbox.images().length) return;
+    const { shortcuts } = wb.plugins.extensions;
+    const bindings = [...shortcuts().keys()].map(shortcut => keymap.bind(shortcut, () => {
+      const key = shortcuts().get(shortcut);
+      if (key === null) wb.showToast(tr("插件快捷键冲突，请调整清单中的快捷键"), "info");
+      else if (key) void runPluginAction(wb, key);
+    }));
+    return () => { for (const off of bindings) off(); };
+  });
 
   return (
     <View

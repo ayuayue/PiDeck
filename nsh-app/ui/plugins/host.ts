@@ -32,7 +32,7 @@ export function createPluginHost(
     error.set(message);
     if (message) report(message);
   });
-  const extensions = createExtensions(plugins, profiles.effective);
+  const extensions = createExtensions(plugins, prefs, profiles.current);
   const ai = createAiPluginHost(api, report);
   const active = computed(() => resolvePlugins(plugins(), profiles.effective()));
   const theme = computed(() => active().theme);

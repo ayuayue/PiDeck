@@ -1,4 +1,5 @@
-import { computed, signal } from "nsh";
+import { computed, platform, signal } from "nsh";
+import type { WorkspaceProfileItem } from "./profiles";
 import { tr } from "../i18n";
 import { isSelectedSessionReadOnly } from "../sessionAccess";
 import type { Workbench } from "../workbench";
@@ -11,9 +12,20 @@ export interface PluginSurface {
   page: PluginPage;
 }
 
-export function createExtensions(plugins: () => Plugin[], prefs: () => PluginPrefs) {
+export function shortcutLabel(shortcut: string) {
+  return (platform.os === "macos" ? "⌘⌥" : "Ctrl+Alt+") + shortcut.slice(-1).toUpperCase();
+}
+
+export function orderSidebar<T extends { key: string }>(entries: T[], order: string[] = []) {
+  if (!order.length) return entries;
+  const ranks = new Map(order.map((key, i) => [key, i]));
+  return [...entries].sort((a, b) => (ranks.get(a.key) ?? order.length) - (ranks.get(b.key) ?? order.length));
+}
+
+export function createExtensions(plugins: () => Plugin[], prefs: () => PluginPrefs,
+  profile: () => WorkspaceProfileItem) {
   const surface = signal<PluginSurface | null>(null);
-  const commands = computed(() => {
+  const candidates = computed(() => {
     const entries = [] as (PluginCommand & { key: string; pluginName: string; plugin: Plugin })[];
     for (const plugin of plugins()) {
       if (!plugin.contributes) continue;
@@ -26,12 +38,36 @@ export function createExtensions(plugins: () => Plugin[], prefs: () => PluginPre
     }
     return entries.sort((a, b) => a.order - b.order);
   });
+  // The editor previews its draft, including plugins just unmuted but not saved yet.
+  const sidebarCandidates = computed(() => candidates().filter(c => c.locations.includes("sidebar")));
+  const commands = computed(() => {
+    const muted = new Set(profile().muted);
+    return candidates().filter(c => !muted.has(c.plugin.id));
+  });
   const at = (location: Location) => computed(() => commands().filter(c => c.locations.includes(location)));
-  const locations = { sidebar: at("sidebar"), palette: at("palette"), composer: at("composer"), message: at("message"), messageMenu: at("messageMenu") };
+  const enabledSidebar = at("sidebar");
+  const sidebar = computed(() => {
+    const { sidebarOrder, sidebarHidden } = profile();
+    const hidden = new Set(sidebarHidden);
+    return orderSidebar(enabledSidebar().filter(c => !hidden.has(c.key)), sidebarOrder);
+  });
+  const locations = { sidebar, palette: at("palette"), composer: at("composer"), message: at("message"), messageMenu: at("messageMenu") };
+  // No first-wins: conflicting shortcuts remain discoverable but dispatch neither command.
+  const shortcuts = computed(() => {
+    const keys = new Map<string, string | null>();
+    const visible = new Set(profile().sidebar ? sidebar().map(c => c.key) : []);
+    for (const c of commands()) {
+      if (!c.shortcut || (!c.locations.includes("palette") && !visible.has(c.key))) continue;
+      keys.set(c.shortcut, keys.has(c.shortcut) ? null : c.key);
+    }
+    return keys;
+  });
+  const activeShortcut = (c: { key: string; shortcut?: string }) =>
+    c.shortcut && shortcuts().get(c.shortcut) === c.key ? c.shortcut : undefined;
   function close(mode?: PluginSurface["mode"]) {
     if (!mode || surface()?.mode === mode) surface.set(null);
   }
-  return { surface, locations, close };
+  return { surface, locations, sidebarCandidates, shortcuts, activeShortcut, close };
 }
 
 export function pluginActions(wb: Workbench, location: Location) {

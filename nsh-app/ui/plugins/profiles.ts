@@ -11,6 +11,8 @@ export interface WorkspaceProfileItem {
   content: ProfileContent;
   tabs: ProfileTabs;
   muted: string[];
+  sidebarOrder?: string[];
+  sidebarHidden?: string[];
 }
 export interface WorkspaceProfiles {
   version: 1;
@@ -27,6 +29,23 @@ export type Profile = WorkspaceProfileItem & { label: string; description: strin
 export const DEFAULT_WORKSPACE_PROFILES: WorkspaceProfiles = { version: 1, startup: "default", items: [] };
 const validId = (id: string) => id === "default" || /^(focus|develop|custom-[0-9]{1,6})$/.test(id);
 const validPluginId = (id: string) => /^[a-z][a-z0-9.-]{0,63}$/.test(id) && !id.startsWith("pideck.") && id !== "constructor" && id !== "prototype";
+
+function validEntries(keys: unknown) {
+  return keys === undefined || (Array.isArray(keys) && keys.length <= 64 * 32 && new Set(keys).size === keys.length &&
+    keys.every(key => {
+      if (typeof key !== "string") return false;
+      const parts = key.split(":");
+      return parts.length === 2 && validPluginId(parts[0]) && /^[a-z][a-z0-9.-]{0,63}$/.test(parts[1])
+        && parts[1] !== "constructor" && parts[1] !== "prototype";
+    }));
+}
+
+export function copyProfile(item: WorkspaceProfileItem): WorkspaceProfileItem {
+  const { id, name, sidebar, drawer, content, tabs, muted, sidebarOrder, sidebarHidden } = item;
+  return { id, name, sidebar, drawer, content, tabs, muted: [...muted],
+    ...(sidebarOrder?.length ? { sidebarOrder: [...sidebarOrder] } : {}),
+    ...(sidebarHidden?.length ? { sidebarHidden: [...sidebarHidden] } : {}) };
+}
 
 /** Persisted profile definitions are separate from the ephemeral active preview. */
 export function createProfiles(
@@ -55,7 +74,7 @@ export function createProfiles(
       selected.set("default");
       return;
     }
-    persisted.set({ ...raw, items: raw.items.map(item => ({ ...item, muted: [...item.muted] })) });
+    persisted.set({ ...raw, items: raw.items.map(copyProfile) });
     const startup = get(raw.startup);
     selected.set(startup ? startup.id : "default");
   }
@@ -111,8 +130,8 @@ export function createProfiles(
     await update(nextProfile);
   }
   async function update(profile: WorkspaceProfileItem) {
-    const { id, name, sidebar, drawer, content, tabs, muted } = profile;
-    const clean = { id, name: name.trim(), sidebar, drawer, content, tabs, muted: [...muted] };
+    const { id, name } = profile;
+    const clean = copyProfile({ ...profile, name: name.trim() });
     const saved = await persist(base => {
       if (!base.items.some(item => item.id === id)) return null;
       return { ...base, items: base.items.map(item => item.id === id ? clean : item) };
@@ -129,8 +148,7 @@ export function createProfiles(
       if (base.items.length >= 12 || base.items.some(item => item.name === trimmed)) return null;
       let n = 1;
       while (base.items.some(item => item.id === `custom-${n}`)) n++;
-      const profile: WorkspaceProfileItem = { id: `custom-${n}`, name: trimmed, sidebar: active.sidebar, drawer: active.drawer,
-        content: active.content, tabs: active.tabs, muted: [...active.muted] };
+      const profile = copyProfile({ ...active, id: `custom-${n}`, name: trimmed });
       return { ...base, items: [...base.items, profile] };
     });
     return saved ? saved.items[saved.items.length - 1].id : null;
@@ -172,7 +190,9 @@ export function isWorkspaceProfiles(value: unknown): value is WorkspaceProfiles 
     data.items.every(item => item && typeof item.id === "string" && /^custom-[0-9]{1,6}$/.test(item.id) && typeof item.name === "string" &&
       !!item.name.trim() && item.name.trim() === item.name && item.name.length <= 32 && !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(item.name) &&
       typeof item.sidebar === "boolean" && typeof item.drawer === "boolean" && ["standard", "wide", "full"].includes(item.content) &&
-      ["standard", "compact", "wide"].includes(item.tabs) && Array.isArray(item.muted) && item.muted.length <= 64 && new Set(item.muted).size === item.muted.length && item.muted.every(id => typeof id === "string" && validPluginId(id))) &&
+      ["standard", "compact", "wide"].includes(item.tabs) && Array.isArray(item.muted) && item.muted.length <= 64 && new Set(item.muted).size === item.muted.length &&
+      item.muted.every(id => typeof id === "string" && validPluginId(id)) &&
+      validEntries(item.sidebarOrder) && validEntries(item.sidebarHidden)) &&
     new Set(data.items.map(item => item.id)).size === data.items.length && new Set(data.items.map(item => item.name)).size === data.items.length &&
     (data.startup === "default" || data.startup === "focus" || data.startup === "develop" || data.items.some(item => item.id === data.startup));
 }

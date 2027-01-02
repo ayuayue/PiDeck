@@ -20,6 +20,7 @@ export interface PluginCommand {
   locations: Location[];
   order: number;
   icon: "book" | "star" | "panel" | "puzzle";
+  shortcut?: string;
 }
 
 export interface PluginPage {
@@ -124,7 +125,7 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
   const pageRaw = raw.pages === undefined ? [] : raw.pages;
   if (!Array.isArray(pageRaw) || pageRaw.length > CONTRIBUTION_LIMITS.pages) return fail("页面最多 16 个");
   const commands = raw.commands.map((entry): PluginCommand => {
-    if (!object(entry) || !exact(entry, ["id", "title", "action", "locations", "order", "icon"]) || !id(entry.id)) return fail("命令字段或标识无效");
+    if (!object(entry) || !exact(entry, ["id", "title", "action", "locations", "order", "icon", "shortcut"]) || !id(entry.id)) return fail("命令字段或标识无效");
     if (!text(entry.title, CONTRIBUTION_LIMITS.commandTitle)) return fail("命令标题无效（最多 48 个字符）");
     const action = readAction(entry.action);
     const locationsRaw = entry.locations === undefined ? ["palette"] : entry.locations;
@@ -133,10 +134,18 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
     if (typeof order !== "number" || !Number.isInteger(order) || order < -1000 || order > 1000) return fail("命令顺序必须为 -1000 到 1000 的整数");
     const icon = entry.icon === undefined ? "puzzle" : entry.icon;
     if (typeof icon !== "string" || !["book", "star", "panel", "puzzle"].includes(icon)) return fail("命令图标无效");
+    // A dedicated chord family, disjoint from the shell's mod / mod+shift bindings.
+    const shortcut = entry.shortcut;
+    if (shortcut !== undefined && (typeof shortcut !== "string" || !/^mod\+alt\+[a-z]$/.test(shortcut))) {
+      return fail("快捷键仅支持 mod+alt+小写英文字母");
+    }
+    if (shortcut && !locationsRaw.includes("palette") && !locationsRaw.includes("sidebar")) return fail("快捷键命令必须有侧栏或命令面板入口");
     if (action.type === "composer.insert" && !permissions.includes("composer.insert")) return fail("composer.insert 动作需要声明权限");
-    return { id: entry.id, title: entry.title, action, locations: locationsRaw as Location[], order, icon: icon as PluginCommand["icon"] };
+    return { id: entry.id, title: entry.title, action, locations: locationsRaw as Location[], order, icon: icon as PluginCommand["icon"], ...(shortcut ? { shortcut } : {}) };
   });
   if (new Set(commands.map((item) => item.id)).size !== commands.length) return fail("命令标识重复");
+  const shortcuts = commands.flatMap(command => command.shortcut ? [command.shortcut] : []);
+  if (new Set(shortcuts).size !== shortcuts.length) return fail("插件内快捷键重复");
   const settings = "settings" in raw ? readSettings(raw.settings) : undefined;
   const settingIds = new Set(settings?.map(({ id }) => id));
   for (const command of commands) if (command.action.type === "composer.insert" && command.action.settings?.some((setting) => !settingIds.has(setting))) return fail("输入动作引用了不存在的设置");
