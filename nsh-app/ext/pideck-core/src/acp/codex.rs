@@ -599,7 +599,11 @@ impl CodexShared {
         let mut guard = self.turn.lock().unwrap();
         match guard.as_mut() {
             Some(turn) => {
+                // turn/start 确认前可能混入上轮迟到的通知，不能用它们结算新回合。
+                turn.queued
+                    .retain(|(method, params)| event_turn_id(method, params) == Some(id.as_str()));
                 turn.turn_id = Some(id);
+                turn.interrupt_sent = turn.cancelled;
                 (std::mem::take(&mut turn.queued), turn.cancelled)
             }
             None => (Vec::new(), false),
@@ -838,6 +842,13 @@ pub(super) fn handle_server_request(
     }
 }
 
+fn event_turn_id<'a>(method: &str, params: &'a Value) -> Option<&'a str> {
+    match method {
+        "turn/completed" | "turn/started" => params["turn"]["id"].as_str(),
+        _ => params["turnId"].as_str(),
+    }
+}
+
 pub(super) fn handle_notification(
     shared: &Arc<Mutex<AcpShared>>,
     message: &Value,
@@ -908,18 +919,13 @@ pub(super) fn handle_notification(
     {
         let mut guard = cx.turn.lock().unwrap();
         let Some(turn) = guard.as_mut() else { return };
-        let tid = if method == "turn/completed" || method == "turn/started" {
-            params["turn"]["id"].as_str()
-        } else {
-            params["turnId"].as_str()
-        };
         if turn.turn_id.is_none() {
             if turn.queued.len() < 4000 {
                 turn.queued.push((method.to_owned(), params));
             }
             return;
         }
-        if turn.turn_id.as_deref() != tid {
+        if turn.turn_id.as_deref() != event_turn_id(method, &params) {
             return;
         }
     }
@@ -975,6 +981,29 @@ fn emit_turn_event(
             }
         }
     }
+}
+
+// interrupt 的响应不代表回合已结束。只限时等待用户取消，不限制正常推理或审批。
+pub(super) fn watch_interrupt(engine: Arc<AcpEngine>, assistant_id: String) {
+    std::thread::spawn(move || {
+        let shared = engine.shared.lock().unwrap();
+        let wake = shared.wake.clone();
+        let pending = |s: &AcpShared| {
+            s.streaming && s.assistant_id == assistant_id && !engine.closed.load(Ordering::SeqCst)
+        };
+        let (mut shared, _) = wake
+            .wait_timeout_while(shared, Duration::from_secs(5), |s| pending(s))
+            .unwrap();
+        // 在同一把锁下核对回合并禁止复用，不能让旧计时器关闭下一轮。
+        if !pending(&shared) || engine.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        shared.error = Some("Codex 停止超时，下次发送时将重新连接原会话".into());
+        drop(shared);
+        // 先打断可能阻塞的管道写入，再复用关闭流程归档未完成的回复。
+        let _ = engine.child.lock().unwrap().kill();
+        engine.finish_stop();
+    });
 }
 
 fn send_interrupt(engine: &AcpEngine, thread_id: &str, turn_id: &str) {
@@ -1205,7 +1234,16 @@ mod tests {
             &cx,
         );
         assert_eq!(cx.turn.lock().unwrap().as_ref().unwrap().queued.len(), 1);
+        handle_notification(
+            &shared,
+            &json!({
+                "method": "turn/completed",
+                "params": { "threadId": "thread-1", "turn": { "id": "previous", "status": "interrupted" } }
+            }),
+            &cx,
+        );
         let (queued, _) = cx.arm_turn_id("turn-1".into());
+        assert_eq!(queued.len(), 1);
         for (method, params) in queued {
             emit_turn_event(&shared, &cx, "thread-1", &method, &params);
         }

@@ -143,6 +143,30 @@ const setup = () => config === 'legacy' ? {
 } : { configOptions: options() };
 rl.on('line', line => {
   const m = JSON.parse(line);
+  if (config.startsWith('codex-')) {
+    const reply = result => send({ id: m.id, result });
+    const done = (id, status) => send({ method: 'turn/completed', params: { threadId: 'th', turn: { id, status } } });
+    if (m.method === 'initialize') reply({});
+    if (m.method === 'model/list') reply({ data: [{ id: 'local', model: 'local', isDefault: true }] });
+    if (m.method === 'thread/start') reply({ thread: { id: 'th' }, model: 'local' });
+    if (m.method === 'thread/resume' && m.params.threadId === 'th') {
+      loaded = true;
+      reply({ thread: { id: 'th' }, model: 'local' });
+    }
+    if (m.method === 'thread/items/list') reply({ data: [] });
+    if (m.method === 'turn/start') {
+      const id = m.params.input[0].text;
+      if (id === 'first' && config === 'codex-no-start') return;
+      reply({ turn: { id, status: 'inProgress' } });
+      if (id === 'second' && (loaded || config === 'codex-normal')) done(id, 'completed');
+      else send({ method: 'item/agentMessage/delta', params: { threadId: 'th', turnId: id, itemId: 'i', delta: 'partial' } });
+    }
+    if (m.method === 'turn/interrupt' && m.params.threadId === 'th' && m.params.turnId === 'first') {
+      reply({});
+      if (config === 'codex-normal') done('first', 'interrupted');
+    }
+    return;
+  }
   if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: config !== 'new-fallback', promptCapabilities: { image: process.env.FIXTURE_IMAGES === 'true' } } } });
   if (m.method === 'session/new' || m.method === 'session/load') {
     loaded = m.method === 'session/load';
@@ -202,7 +226,11 @@ rl.on('line', line => {
             name: "Fixture".into(),
             command: "node".into(),
             args: vec![script.to_string_lossy().into_owned()],
-            protocol: "acp".into(),
+            protocol: if config.starts_with("codex-") {
+                "codex-app-server".into()
+            } else {
+                "acp".into()
+            },
             env: [
                 ("FIXTURE_IMAGES".into(), images.to_string()),
                 ("FIXTURE_CONFIG".into(), config.into()),
@@ -255,6 +283,67 @@ impl Drop for Fixture {
         self.engine.stop();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+fn codex_stop_and_resend(mode: &str) {
+    let mut f = Fixture::with_config(false, mode);
+    send_for(f.engine.clone(), &json!({"message":"first"})).unwrap();
+    if mode != "codex-no-start" {
+        f.wait_for(|s| !s.turn_blocks.is_empty());
+    }
+    abort_for(&f.engine).unwrap();
+    let s = f.engine.shared.lock().unwrap();
+    let wake = s.wake.clone();
+    let (s, _) = wake
+        .wait_timeout_while(s, Duration::from_secs(8), |s| s.streaming)
+        .unwrap();
+    let id = s.session_id.clone();
+    let stopped = !s.streaming;
+    drop(s);
+    assert!(stopped, "stop must release the original turn");
+    if mode == "codex-normal" {
+        assert!(f.engine.alive());
+    } else {
+        assert!(!f.engine.alive());
+        let meta = registry_sessions(&f.engine.state_dir).pop().unwrap();
+        f.engine = spawn_engine(
+            "fixture",
+            &f.dir.to_string_lossy(),
+            f.engine.tool.clone(),
+            Some(meta),
+            &f.engine.state_dir,
+            true,
+        )
+        .unwrap();
+    }
+    send_for(f.engine.clone(), &json!({"message":"second"})).unwrap();
+    f.wait_for(|s| !s.streaming);
+    let s = f.engine.shared.lock().unwrap();
+    assert_eq!(s.session_id, id);
+    assert_eq!(s.acp_session_id, "th");
+    if mode != "codex-no-start" {
+        assert_eq!(s.messages[1]["stopReason"], "cancelled");
+    }
+    assert!(
+        s.events
+            .iter()
+            .any(|e| e["kind"] == "assistant_end" && e["stopReason"] == "end_turn")
+    );
+}
+
+#[test]
+fn codex_stop_reuses_live_engine() {
+    codex_stop_and_resend("codex-normal");
+}
+
+#[test]
+fn codex_stop_recovers_when_only_interrupt_ack_arrives() {
+    codex_stop_and_resend("codex-ack-only");
+}
+
+#[test]
+fn codex_stop_recovers_before_start_ack() {
+    codex_stop_and_resend("codex-no-start");
 }
 
 fn screenshot() -> Value {

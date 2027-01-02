@@ -510,10 +510,17 @@ impl AcpEngine {
     }
 
     fn stop(&self) {
-        if self.closed.swap(true, Ordering::SeqCst) {
-            return;
+        if !self.closed.swap(true, Ordering::SeqCst) {
+            self.finish_stop();
         }
+    }
+
+    fn finish_stop(&self) {
         let _prompt = self.prompt_order.lock().unwrap();
+        if let Some(cx) = &self.codex {
+            // 主动关闭时 reader 不会报告进程退出，必须唤醒等待 turn/completed 的线程。
+            codex::fail_active_turn(cx, "Codex 连接已关闭");
+        }
         {
             let mut shared = self.shared.lock().unwrap();
             shared.permissions.clear();
@@ -2742,14 +2749,20 @@ fn send_for(engine: Arc<AcpEngine>, body: &Value) -> Result<Value, String> {
 
     drop(shared);
     if let Some(cx) = engine.codex.clone() {
-        drop(_prompt);
+        // 持有 prompt_order 直到登记回合，避免紧随发送的停止找不到目标。
         {
             let snapshot = engine.shared.lock().unwrap();
             if snapshot.messages.len() == 1 {
                 let _ = persist_archive(&engine, &snapshot);
             }
         }
-        return codex::start_turn(engine, cx, wire.unwrap_or(message), images, learning);
+        return codex::start_turn(
+            engine.clone(),
+            cx,
+            wire.unwrap_or(message),
+            images,
+            learning,
+        );
     }
     let id = NEXT_RID.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::channel::<Value>();
@@ -2886,10 +2899,13 @@ pub fn abort() -> Result<Value, String> {
     abort_for(&engine)
 }
 
-fn abort_for(engine: &AcpEngine) -> Result<Value, String> {
+fn abort_for(engine: &Arc<AcpEngine>) -> Result<Value, String> {
     let _prompt = engine.prompt_order.lock().unwrap();
     let (acp_session_id, requests) = {
         let mut shared = engine.shared.lock().unwrap();
+        if engine.codex.is_some() && shared.streaming && !shared.cancelling {
+            codex::watch_interrupt(engine.clone(), shared.assistant_id.clone());
+        }
         shared.cancelling = true;
         let requests = std::mem::take(&mut shared.permissions);
         for request in &requests {
