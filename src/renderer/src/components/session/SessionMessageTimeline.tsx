@@ -32,7 +32,7 @@ import { injectAskEchoMessage } from "../../utils/askUi";
 import { resolveFreshTailIds } from "../../lib/pinTurnScroll";
 import { useSessionVisionBridgeExpected } from "../../hooks/useSessionVisionBridgeExpected";
 import { useAcpRestoreHint } from "../../hooks/useAcpRestoreHint";
-import { buildNextUserMessageByRunId, replyForkProps } from "./timeline/nextUserByRun";
+import { buildNextUserMessageByRunId, replyForkProps, resolveTailUserActions } from "./timeline/nextUserByRun";
 import { SessionTimelineViewport, type SessionTimelineViewportHandle } from "./timeline/SessionTimelineViewport";
 import { isRenderableTimelineItem } from "./timeline/timelineRenderingPolicy";
 import { resolvePendingAssistantRun } from "./timeline/pendingAssistantRun";
@@ -430,14 +430,15 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	};
 	const lastDisplayedItemId = renderMessageId(displayRuns[displayRuns.length - 1]);
 	// 排队时最后一条可能是用户消息。只有真实末页的最后一个助手轮能接收实时正文。
+	const hasUnloadedNewer = controller.hasNewerMessages || Boolean(surfaceCachedEntry?.history?.isolated);
 	const latestAgentRunId = useMemo(() => {
-		if (controller.hasNewerMessages) return undefined;
+		if (hasUnloadedNewer) return undefined;
 		for (let index = displayRuns.length - 1; index >= 0; index -= 1) {
 			const item = displayRuns[index];
 			if (item?.kind === "agent-run") return item.id;
 		}
 		return undefined;
-	}, [displayRuns, controller.hasNewerMessages]);
+	}, [displayRuns, hasUnloadedNewer]);
 
 	// 文件修改由 SessionView 提取最近一轮并放在 composer 上方；时间线只负责渲染消息。
 	// 时间线里已有用户图片才解析模型目录：原生看图时气泡不能显示视觉桥「转换中」。
@@ -458,48 +459,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		}
 		return ids;
 	}, [activeMessages]);
-	const lastUserMessageId = useMemo(() => {
-		for (let index = activeMessages.length - 1; index >= 0; index -= 1) {
-			if (activeMessages[index].role === "user") {
-				return activeMessages[index].id;
-			}
-		}
-		return undefined;
-	}, [activeMessages]);
-
-	// Only show resend when last user message is followed by error/abort (not normal assistant)
-	const resendableMessageIds = useMemo(() => {
-		const ids = new Set<string>();
-		for (let i = activeMessages.length - 1; i >= 0; i--) {
-			const msg = activeMessages[i];
-			if (msg.role !== "user") continue;
-			let hasAbortOrError = false;
-			for (let j = i + 1; j < activeMessages.length; j++) {
-				const next = activeMessages[j];
-				if (next.role === "user") break;
-				if (next.role === "error") {
-					hasAbortOrError = true;
-					break;
-				}
-				if (next.role === "system") {
-					const meta = next.meta as Record<string, unknown> | undefined;
-					if (meta?.i18nKey === "app.abortRequested") {
-						hasAbortOrError = true;
-						break;
-					}
-				}
-				if (next.role === "assistant" && next.text?.trim()) {
-					// Only block if assistant completed normally (done marker); partial output may precede error
-					const am = next.meta as Record<string, unknown> | undefined;
-					if (am?.done === true || am?.stopReason) break;
-					continue;
-				}
-			}
-			if (hasAbortOrError) ids.add(msg.id);
-			break;
-		}
-		return ids;
-	}, [activeMessages]);
+	const { lastUserMessageId, resendableMessageIds } = useMemo(() => resolveTailUserActions(activeMessages, hasUnloadedNewer), [activeMessages, hasUnloadedNewer]);
 
 	const isAwaitingAssistant = Boolean(hasActiveConversation && !cancellingUi && isTurnRunning && activeMessages.at(-1)?.role !== "assistant");
 
@@ -679,7 +639,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onOpenFile={props.onOpenFile}
 				onDiffFile={props.onDiffFile}
 				onDeleteMessage={props.onDeleteMessage}
-				{...replyForkProps(nextUserByRunId.get(item.id), controller.hasNewerMessages || Boolean(surfaceCachedEntry?.history?.isolated), props.onForkAssistantTurn)}
+				{...replyForkProps(nextUserByRunId.get(item.id), hasUnloadedNewer, props.onForkAssistantTurn)}
 				onEnterMultiSelect={handleEnterMultiSelect}
 				onFavoriteReply={handleFavoriteReply}
 				favoritedMessageKeys={favoritedMessageKeys}

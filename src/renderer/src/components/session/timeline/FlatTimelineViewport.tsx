@@ -547,7 +547,6 @@ export function FlatTimelineViewport({
 		onWheel?.(event);
 	};
 	return (
-		// scroll-ok: bounded — FlatTimelineRows mounts only the indexed paint window, not the source history.
 		<TimelineViewportGeometryContext value={sharedGeometry}>
 			<div
 				ref={viewport}
@@ -580,6 +579,7 @@ export function FlatTimelineViewport({
 				data-process-group-scroller={processBody ? "" : undefined}
 				data-flat-timeline-viewport={processBody ? undefined : ""}
 				data-timeline-following={followingEnd || undefined}
+				// scroll-ok: bounded — FlatTimelineRows mounts only the indexed paint window, not the source history.
 				className={processBody ? "max-h-[min(640px,60vh)] overflow-y-auto [scrollbar-width:none] [overflow-anchor:none] focus-visible:-outline-offset-2" : `message-timeline overflow-y-auto [scrollbar-gutter:stable] [overflow-anchor:none] [scroll-behavior:auto] ${className ?? ""}`}
 			>
 				<div
