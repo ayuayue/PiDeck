@@ -572,6 +572,17 @@
   background: var(--color-surface-ink-subtle);
 }
 
+/* #817：图片是静态产物，导出副本内的表格应完整展开。聊天里的滚动容器照常保留。 */
+.multi-select-image-export [data-streamdown="table-wrapper"] > div:last-child {
+  max-height: none;
+  overflow: visible;
+}
+
+.multi-select-image-export [data-streamdown="table-wrapper"] :is(th, td, code) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* ── 流式 Markdown 格式收敛平滑过渡 ─────────────────────────────────────
  * 搭配 streamingMarkdownTail + streamFadePlugin（仅活跃流式 tail 生效，终态零额外节点）：
  * - 末尾裸开符号（`**`/`*`/`` ` ``/`###`/`>`）先降透明度静候；
