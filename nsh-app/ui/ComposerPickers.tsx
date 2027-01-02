@@ -2,7 +2,7 @@ import { displayLanguage, tr } from "./i18n";
 import { cleanup, computed, effect, Image, keymap, List, Scroll, signal, Text, View, type ImageAsset, type InputRef, type ListRef } from "nsh";
 import { Input, Popover, Slider, Switch } from "nsh/base";
 import { Icon } from "./icon";
-import { Brain, Check, ChevronDown, ChevronUp, Layers, Search, Settings, Star, X } from "nsh-icon-lucide";
+import { Brain, Check, ChevronDown, ChevronUp, Layers, Power, Search, Settings, Sparkles, Star, X } from "nsh-icon-lucide";
 import acpLogo from "../assets/brands/acp.svg";
 import anthropicLogo from "../assets/brands/anthropic.svg";
 import antigravityLogo from "../assets/brands/antigravity.svg";
@@ -1050,7 +1050,11 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
   const count = () => Math.max(1, items().length);
   // 原生 Slider 的两端落在首尾标签中心，轨道、刻度与文字共用等分列。
   const inset = () => `${50 / count()}%` as const;
-  const strength = () => index() / Math.max(1, count() - 1);
+  // 每档一个对称波峰，随可用档位数调整采样密度，峰值始终对齐滑块。
+  const wave = computed(() => {
+    const half = Math.max(1, Math.floor(LAYOUT.actionMin / count() / 10));
+    return Array.from({ length: 2 * half + 1 }, (_, j) => Math.cos((j - half) * Math.PI / (2 * half + 2)) ** 3);
+  });
   return (
     <Popover open={open()} placement="top" align="start" offset={SPACE.sm} margin={SPACE.md}
       closeOnEscape closeOnPressOutside onOpenChange={({ open: next }) => open.set(next)}
@@ -1082,34 +1086,36 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
         </View>
         <If when={items().length > 1}>
           <View style={{ gap: GAP.tight }}>
-            <View style={{ height: CONTROL.md, justifyContent: "center" }}>
-              <View style={{ position: "absolute", left: 0, right: 0, height: SPACE.xl, justifyContent: "center",
-                backgroundColor: p.ashHover, borderRadius: RADIUS.control, overflow: "hidden", pointerEvents: "none" }}>
-                <View style={{ position: "absolute", left: 0, height: "100%", width: `${(index() + 0.5) * 100 / count()}%`,
-                  backgroundImage: `linear-gradient(90deg, ${p.thinkingBg}, color-mix(in srgb, ${tone()} ${Math.round(24 + strength() * 56)}%, ${p.paper}))`,
-                  opacity: active()?.level === "off" ? 0 : 1, ...EASE_OUT }} />
-                <View style={row}>
-                  <Each of={items()} key={item => item.level}>
-                    {(_, i) => (
-                      <View style={{ flex: 1, alignItems: "center" }}>
-                        <View style={{ width: SPACE.xs, height: SPACE.xs,
-                          borderRadius: RADIUS.pill, backgroundColor: i() < index() ? p.thinking : p.mist }} />
-                      </View>
-                    )}
-                  </Each>
-                </View>
+            <View style={{ height: SPACE.empty, justifyContent: "center" }}>
+              <View style={{ ...row, position: "absolute", left: 0, right: 0, pointerEvents: "none" }}>
+                <Each of={items()} key={item => item.level}>
+                  {(item, i) => (
+                    <View style={{ ...row, flex: 1, minWidth: 0, justifyContent: "space-around" }}>
+                      <Each of={wave()}>
+                        {(amplitude) => (
+                          <View style={{ width: 3, borderRadius: RADIUS.pill,
+                            height: item().level === "off" ? 3 : SPACE.xs + Math.round(amplitude() *
+                              (SPACE.sm + SPACE.xl * i() / Math.max(1, count() - 1))),
+                            maxHeight: i() === index() ? SPACE.lg : CONTROL.lg,
+                            backgroundColor: i() <= index() && item().level !== "off" ? p.thinking : p.graphite,
+                            opacity: i() === index() ? 1 : i() < index() ? 0.8 : 0.48, ...EASE_OUT }} />
+                        )}
+                      </Each>
+                    </View>
+                  )}
+                </Each>
               </View>
               <View style={{ marginHorizontal: inset() }}>
                 <Slider accessibilityLabel={tr("思考强度")} min={0} max={count() - 1} step={1} value={index()}
                   onChange={({ value }) => apply(typeof value === "number" ? value : value[0])}
-                  style={{ width: "100%" }} trackStyle={{ height: CONTROL.md, justifyContent: "center" }}
-                  indicatorStyle={{ height: SPACE.xl, backgroundColor: "transparent" }}
+                  style={{ width: "100%" }} trackStyle={{ height: SPACE.empty, justifyContent: "center" }}
+                  indicatorStyle={{ height: SPACE.empty, backgroundColor: "transparent" }}
                   rangeStyle={{ backgroundColor: "transparent" }}
-                  thumbStyle={{ width: SPACE.lg, height: CONTROL.sm, borderRadius: RADIUS.xs, backgroundColor: p.paper,
-                    borderWidth: 1, borderColor: tone(), boxShadow: p.shadowSegment }}
+                  thumbStyle={{ width: CONTROL.sm, height: CONTROL.sm, borderRadius: RADIUS.pill,
+                    backgroundColor: tone(), borderWidth: 2, borderColor: p.paper, boxShadow: p.shadowSegment }}
                   renderThumb={() => (
                     <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-                      <View style={{ width: 2, height: SPACE.md, borderRadius: RADIUS.pill, backgroundColor: tone() }} />
+                      <Icon icon={active()?.level === "off" ? Power : Sparkles} size={TYPE.body} style={{ color: p.paper }} />
                     </View>
                   )} />
               </View>
@@ -1118,8 +1124,10 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
               <Each of={items()} key={item => item.level}>
                 {(item, i) => (
                   <View role="button" accessible focusable accessibilityLabel={`${item().label}（${item().level}）`}
+                    accessibilityState={{ selected: i() === index() }}
                     onPress={() => apply(i())} hoverStyle={{ backgroundColor: p.ashHover }}
                     style={{ flex: 1, minWidth: 0, height: CONTROL.sm, alignItems: "center", justifyContent: "center",
+                      backgroundColor: i() === index() ? p.thinkingBg : "transparent",
                       borderRadius: RADIUS.control, ...EASE_OUT }}>
                     <Text style={{ fontSize: TYPE.caption, fontWeight: i() === index() ? 650 : 450,
                       color: i() === index() ? tone() : p.graphite, fontFamily: FONT_SANS, numberOfLines: 1 }}>
