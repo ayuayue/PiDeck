@@ -32,3 +32,27 @@ test("记忆：切换、保存、编辑、搜索和二次确认删除", async ()
   await app.press("label:确认删除");
   await app.waitFor("text:已保存 · 0");
 });
+
+test("记忆：千条分页、搜索防抖、慢响应不覆盖新结果、删完末页自动回退", async () => {
+  const app = await open("./testing/MemoryListPreview.tsx", { width: 720, height: 640, platform: "windows" });
+  await app.waitFor("text:已保存 · 1001");
+  await app.waitFor("text:1 / 51");
+  expect(app.texts().filter(t => t.includes(" #")).length).toBe(20);
+  await app.press("label:下一页记忆 >> nth=1");
+  await app.waitFor("text:2 / 51");
+  await app.waitFor("text:提交前运行 pnpm lint #21");
+  await app.type("label:搜索记忆", "Alpha");
+  await app.waitFor("text:请求次数 3");
+  await app.clear("label:搜索记忆");
+  await app.type("label:搜索记忆", "Beta");
+  await app.waitFor("text:匹配 21 条记忆");
+  await app.wait(950);
+  expect(app.texts().includes("1 / 2")).toBe(true);
+  await app.press("label:下一页记忆 >> nth=0");
+  await app.waitFor("text:提交前运行 pnpm lint #1001");
+  await app.press("label:删除");
+  await app.press("label:确认删除");
+  await app.waitFor("text:已保存 · 1000");
+  await app.waitFor("text:匹配 20 条记忆");
+  await app.waitFor("text:提交前运行 pnpm lint #981");
+});

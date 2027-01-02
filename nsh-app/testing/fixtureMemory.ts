@@ -1,4 +1,4 @@
-import type { MemoryState, PideckApi } from "../ui/api";
+import type { MemoryPageRequest, MemoryState, PideckApi } from "../ui/api";
 import { preview, week } from "../ui/schedules";
 
 let next = 1;
@@ -8,6 +8,15 @@ let state: MemoryState = {
     nextAt: null, lastAt: null, lastResult: null, added: 0, error: null },
 };
 const nextAt = (time: string) => preview({ kind: "weekly", days: week, time }, Date.now());
+
+export function memoryPage(state: MemoryState, page?: MemoryPageRequest): MemoryState {
+  if (!page) return state;
+  const items = state.items.filter(m => m.content.toLowerCase().includes(page.term) || page.projects.includes(m.project));
+  const pages = Math.max(1, Math.ceil(items.length / 20));
+  const index = Math.min(page.index, pages - 1);
+  return { ...state, items: items.slice(index * 20, index * 20 + 20),
+    page: { index, pages, matched: items.length, total: state.items.length } };
+}
 
 export const fixtureMemory: PideckApi["memory"] = async action => {
   const { review } = state;
@@ -22,7 +31,7 @@ export const fixtureMemory: PideckApi["memory"] = async action => {
       const imported = selected.map(e => ({ id: next++, project: e.project, content: e.content,
         source: "legacy:" + e.file, updated: Date.now(), pinned: false, expires: null }));
       state = { ...state, items: [...imported, ...state.items] };
-      return { ...state, legacy: { entries, duplicates: 2 - entries.length, invalid: 1, unmatched: 1, imported: imported.length } };
+      return { ...memoryPage(state, action.page), legacy: { entries, duplicates: 2 - entries.length, invalid: 1, unmatched: 1, imported: imported.length } };
     }
     case "configure":
       state = { ...state, enabled: action.enabled, learn: action.learn,
@@ -64,5 +73,5 @@ export const fixtureMemory: PideckApi["memory"] = async action => {
     case "delete":
       state = { ...state, items: state.items.filter(item => item.id !== action.id) };
   }
-  return state;
+  return memoryPage(state, action.page);
 };

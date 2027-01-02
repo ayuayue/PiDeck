@@ -164,7 +164,7 @@ pub fn manage(state: &Path, route: &str, body: &Value) -> Result<Value, String> 
                 .map_err(|e| e.to_string())?;
         }
     }
-    let result = snapshot(&tx).map_err(|e| e.to_string())?;
+    let result = snapshot(&tx, body).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     if matches!(route, "configure" | "configureReview" | "runReview")
         && result["enabled"] == true
@@ -176,14 +176,51 @@ pub fn manage(state: &Path, route: &str, body: &Value) -> Result<Value, String> 
     Ok(result)
 }
 
-fn snapshot(db: &Connection) -> rusqlite::Result<Value> {
+fn snapshot(db: &Connection, body: &Value) -> rusqlite::Result<Value> {
+    const SIZE: i64 = 20;
     let (enabled, learn) = prefs(db)?;
-    let mut stmt = db.prepare("SELECT id,project,content,pinned,source,updated,expires FROM memories ORDER BY updated DESC,id DESC")?;
-    let items = stmt.query_map([], |row| Ok(json!({
+    let mut result = json!({"enabled":enabled,"learn":learn,"review":review::snapshot(db)?});
+    let page = &body["page"];
+    let term = page["term"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    let projects = page["projects"].to_string();
+    // Match literal text, including punctuation stripped from the normalized dedup key.
+    let filter = if term.is_empty() {
+        ""
+    } else {
+        "WHERE instr(normalized,?1) OR instr(lower(content),?1) OR project IN (SELECT value FROM json_each(?2))"
+    };
+    let (limit, offset) = if page.is_object() {
+        let total: i64 = db.query_row("SELECT count(*) FROM memories", [], |r| r.get(0))?;
+        let matched = if term.is_empty() {
+            total
+        } else {
+            db.query_row(
+                &format!("SELECT count(*) FROM memories {filter}"),
+                (&term, &projects),
+                |r| r.get(0),
+            )?
+        };
+        let pages = ((matched + SIZE - 1) / SIZE).max(1);
+        let index = page["index"].as_i64().unwrap_or(0).clamp(0, pages - 1);
+        result["page"] = json!({"total":total,"matched":matched,"pages":pages,"index":index});
+        (SIZE, index * SIZE)
+    } else {
+        (-1, 0)
+    };
+    let mut stmt = db.prepare(&format!(
+        "SELECT id,project,content,pinned,source,updated,expires FROM memories
+        {filter} ORDER BY updated DESC,id DESC LIMIT ?3 OFFSET ?4"
+    ))?;
+    let items = stmt.query_map(params![term,projects,limit,offset], |row| Ok(json!({
         "id":row.get::<_,i64>(0)?, "project":row.get::<_,String>(1)?, "content":row.get::<_,String>(2)?,
         "pinned":row.get::<_,bool>(3)?, "source":row.get::<_,String>(4)?, "updated":row.get::<_,i64>(5)?, "expires":row.get::<_,Option<i64>>(6)?
     })))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({"enabled":enabled,"learn":learn,"items":items,"review":review::snapshot(db)?}))
+    result["items"] = Value::Array(items);
+    Ok(result)
 }
 
 // English/code tokens and adjacent Han characters, without a tokenizer service.
@@ -450,6 +487,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pages_filter_before_limit_and_clamp_after_deletion() {
+        let dir = fixture();
+        let conn = db(&dir).unwrap();
+        conn.execute_batch("WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<1001)
+            INSERT INTO memories(project,content,normalized,pinned,source,updated)
+            SELECT CASE WHEN i<=21 THEN 'alpha' ELSE '' END,'部署 PNPM '||i||'%', '部署 pnpm '||i||'%',0,'pi',1 FROM seq").unwrap();
+        let list = |index, term: &str, projects: &[&str]| {
+            manage(
+                &dir,
+                "list",
+                &json!({"page":{"index":index,"term":term,"projects":projects}}),
+            )
+            .unwrap()
+        };
+        let first = list(0, "", &[]);
+        assert_eq!(first["items"].as_array().unwrap().len(), 20);
+        assert_eq!(first["items"][0]["id"], 1001);
+        assert_eq!(
+            first["page"],
+            json!({"total":1001,"matched":1001,"index":0,"pages":51})
+        );
+        assert_eq!(list(0, "pnpm 2%", &[])["page"]["matched"], 1);
+        assert_eq!(list(0, "部署", &[])["page"]["matched"], 1001);
+        assert_eq!(list(0, "missing", &[])["items"], json!([]));
+        let last = list(1, "alpha", &["alpha"]);
+        assert_eq!(last["items"][0]["id"], 1);
+        let after = manage(
+            &dir,
+            "delete",
+            &json!({"id":1,"page":{"index":1,"term":"alpha","projects":["alpha"]}}),
+        )
+        .unwrap();
+        assert_eq!(
+            after["page"],
+            json!({"total":1000,"matched":20,"index":0,"pages":1})
+        );
+        assert_eq!(after["items"].as_array().unwrap().len(), 20);
+        assert_eq!(
+            manage(&dir, "list", &json!({})).unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1000
+        );
+        drop(conn);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn review_candidates_are_bounded_and_exclude_commands_secrets_and_pastes() {
         for input in [
             " /help",
@@ -489,7 +575,7 @@ mod tests {
         let conn = db(&dir).unwrap();
         assert!(recall(&conn, "p", "部署", expiry).unwrap().is_empty());
         purge(&conn, expiry).unwrap();
-        assert_eq!(snapshot(&conn).unwrap()["items"], json!([]));
+        assert_eq!(snapshot(&conn, &Value::Null).unwrap()["items"], json!([]));
         for i in 0..7 {
             manage(&dir,"save",&json!({"content":format!("global {i}"),"project":"","pinned":true,"temporary":false})).unwrap();
         }
