@@ -733,7 +733,8 @@ export function projectDshEvent(
 			// 中断/异常收口：无 assistant/message 终态时（如被停止/出错），把流式累积
 			// 写回骨架——已渲染的思考/正文不因 turn/end 清 pending 而丢失。
 			if (base.pendingAssistantId && (base.pendingAssistantText || base.pendingAssistantThinking)) {
-				const messages = [...base.messages];
+				// Keep the error appended above when settling the streaming row.
+				const messages = [...next.messages];
 				const skeletonIndex = messages.findIndex((candidate) => candidate.id === base.pendingAssistantId && candidate.role === "assistant");
 				if (skeletonIndex >= 0) {
 					const previous = messages[skeletonIndex];

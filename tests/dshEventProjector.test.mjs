@@ -669,6 +669,26 @@ test("turn/start 清空并行工具集合（上一轮残留不污染新回合）
 	assert.equal(p.executingTool, undefined);
 });
 
+test("turn/end keeps the partial reply and the terminal error, except on user cancellation", () => {
+	for (const type of ["text-delta", "reasoning-delta"]) {
+		const live = projectDshEvent(undefined, event("assistant/live-chunk", 0, { liveId: "dsh:live:partial", chunk: { type, text: "partial" } }), AGENT);
+		const end = event("turn/end", 8, { reason: { kind: "error", error: { message: "failed" } } });
+		for (const skipErrorTurnEnd of [false, true]) {
+			const finish = (p) => projectDshEvent(p, end, AGENT, undefined, { skipErrorTurnEnd });
+			const result = finish(live);
+			assert.deepEqual(
+				Array.from(result.messages, (m) => m.role),
+				skipErrorTurnEnd ? ["assistant"] : ["assistant", "error"],
+			);
+			assert.equal(result.messages[0][type === "text-delta" ? "text" : "thinking"], "partial");
+			if (!skipErrorTurnEnd) assert.equal(result.messages[1].text, "failed");
+			assert.equal(result.pendingAssistantId, undefined);
+			assert.equal(finish(result).messages.length, result.messages.length);
+			assert.equal(live.messages.length, 1);
+		}
+	}
+});
+
 test("turn/end 兜底清掉未收到 result 的 running 工具卡", () => {
 	let p = projectDshEvent(
 		undefined,
