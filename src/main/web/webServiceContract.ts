@@ -130,6 +130,8 @@ export type WebServiceDependencies = {
 		messages: ChatMessage[];
 		total: number;
 		windowStart: number;
+		/** Opaque continuation when the displayed window spans different stores. */
+		nextBefore?: number | null;
 		truncated: boolean;
 	}>;
 	readSessionMessagePage: (sessionId: string, before?: number, pageSize?: number, automationRunId?: string) => Promise<SessionMessagePage>;

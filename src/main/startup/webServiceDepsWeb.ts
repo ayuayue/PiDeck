@@ -1,4 +1,4 @@
-import { automationHistoryPage } from "../sessions/automationHistoryPage";
+import { automationCursor, automationHistoryPage } from "../sessions/automationHistoryPage";
 import { app } from "electron";
 import { MobileArchives } from "../web/MobileArchives";
 import { isLocalProject } from "../../shared/projectLocation";
@@ -302,7 +302,8 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 				const rows = await getSessionCatalog().readAutomationTurns(entry.id);
 				if (rows.length) {
 					const start = Math.max(0, rows.length - 256);
-					return { messages: rows.slice(start), total: rows.length, windowStart: start, truncated: start > 0 };
+					const nextBefore = automationCursor(entry, start);
+					return { messages: rows.slice(start), total: rows.length, windowStart: start, nextBefore, truncated: nextBefore !== null };
 				}
 			}
 			// DSH 会话没有 pi 会话文件：读 host 历史事件流的一页（有界），

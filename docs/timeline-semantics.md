@@ -40,6 +40,16 @@
 
 文件清单复用 [fileChanges.ts](../src/shared/fileChanges.ts)。检查 [嵌套调用测试](../tests/ptcNestedFileChanges.test.mjs) 时同时核对渲染顺序、缓存更新和汇总内容。
 
+## Web 历史窗口与续页
+
+`GET /api/sessions/<id>/messages` 返回有界窗口。`windowStart` 是窗口在当前来源内的起点，`total` 是该来源的计数。两者不能用来推算混合历史的续页位置。
+
+- 响应含 `nextBefore` 时，把这个值原样传给 `GET /api/sessions/<id>/messages/page?before=<nextBefore>`。后续每次使用刚收到的游标，直到它为 `null`。若首窗没有这个字段且 `truncated` 为真，从不带参数的 `/messages/page` 重新开始分页。
+- 例如，260 条自动化消息的首窗包含下标 4 至 259。沿游标继续读应先得到 0 至 3，再进入旧 Pi 或 DSH 历史。只有 4 条自动化消息时，窗口起点为 0，若还有旧来源，仍然需要续读。
+- 从旧 Pi 历史刷新到自动化尾页时，先核对旧文件版本。版本变化时不拼接旧前缀。打开旧节点地址也要应用当前分支的删改，不能从详情里读回已经删除的内容。
+
+检查 [混合来源翻页](../tests/automationHistoryPaging.test.mjs)、[刷新接缝](../tests/webHistoryLoad.test.mjs) 和 [工具节点展示](../tests/sharedTimelineToolCard.test.mjs)。
+
 ## 验收与交接
 
 从原事件列出预期身份、顺序、回合边界、工具配对和文件归属。对同一批事件分别做整页读取、分页补齐、实时追加、断流重连和重复回放。将各端输出分别与原事件核对，避免两个端共享同一个错误。再按[手动验收清单](./timeline-manual-qa.md)核对滚动锚点和跳转目标。

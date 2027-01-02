@@ -70,6 +70,22 @@ for (const backend of ["pi", "dsh"])
 			assert.equal((await fetch()).messages[0].text, "old");
 			messages.push(...saved);
 		}
+		const small = await web.readSessionMessages(entry.id);
+		assert.equal(small.windowStart, 0);
+		assert.equal(small.truncated, true);
+		assert.equal((await web.readSessionMessagePage(entry.id, small.nextBefore, 1)).messages[0].text, "old");
+		const original = messages.slice();
+		messages.push(...Array.from({ length: 256 }, (_, i) => ({ role: "user", id: automationMessageId("more", i), text: String(i) })));
+		const large = await web.readSessionMessages(entry.id);
+		assert.equal(large.windowStart, 4);
+		assert.equal(large.messages.length, 256);
+		const rest = await web.readSessionMessagePage(entry.id, large.nextBefore, 10);
+		assert.deepEqual(
+			Array.from(rest.messages, (m) => m.text),
+			original.map((m) => m.text),
+		);
+		assert.equal((await web.readSessionMessagePage(entry.id, rest.nextBefore, 1)).messages[0].text, "old");
+		messages.splice(4);
 		delete entry.filePath;
 		delete entry.dshSessionId;
 		for (const fetch of [read, (before) => web.readSessionMessagePage(entry.id, before, 1)]) {

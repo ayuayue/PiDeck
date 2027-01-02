@@ -250,6 +250,7 @@ export class WebApiReadRoutes extends WebApiRouteContext {
 			messages: window.messages,
 			total: window.total,
 			windowStart: window.windowStart,
+			...(window.nextBefore !== undefined ? { nextBefore: window.nextBefore } : {}),
 			truncated: window.truncated,
 		});
 		return true;

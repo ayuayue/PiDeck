@@ -585,6 +585,24 @@ test("cold Web history can remove stale interior rows only between the same anch
 	}
 });
 
+test("mixed refresh preserves a verified native prefix and drops a rewritten prefix", async () => {
+	const { verifyMixedPrefix } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+	const { firstAutomationCursor } = loadTsCommonJs("src/shared/automationSessionEntries.ts");
+	const meta = { ...paged, indexVersion: "1:200", appendOrigin: "1:200" };
+	const latest = { nextBefore: firstAutomationCursor, total: 2 };
+	const old = stored("legacy", "legacy"),
+		head = stored("a", "a"),
+		tail = stored("b", "b");
+	const fresh = await verifyMixedPrefix(meta, latest, async (before) => {
+		assert.equal(before, firstAutomationCursor);
+		return meta;
+	});
+	const joined = reconcileHistoryWindow([old, head], meta, [head, tail], fresh, false);
+	assert.deepEqual([...joined.messages], [old, head, tail]);
+	assert.equal(joined.meta.nextBefore, meta.nextBefore);
+	const changed = await verifyMixedPrefix(meta, latest, async () => ({ ...meta, indexVersion: "2:200" }));
+	assert.deepEqual([...reconcileHistoryWindow([old, head], meta, [head, tail], changed, false).messages], [head, tail]);
+});
 test("a shared Web seam cannot retain rows across a rewrite, even with a larger file", () => {
 	const old = { ...paged, indexVersion: "1:100", appendOrigin: "1:100" };
 	const prev = [stored("obsolete", "b"), stored("shared", "c")];

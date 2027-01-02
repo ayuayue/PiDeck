@@ -60,7 +60,7 @@ import { resolveComposerHidden } from "./composerCollapse";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { useExternalSessionStream } from "./webExternalStream";
 import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
-import { canPrependWebHistory, canExtendWebHistory, webPageMeta, catchUpRetryDelay, decideHistorySnapshotApplication, prependHistory, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
+import { verifyMixedPrefix, canPrependWebHistory, canExtendWebHistory, webPageMeta, catchUpRetryDelay, decideHistorySnapshotApplication, prependHistory, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
@@ -1020,7 +1020,9 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				const runtimeStatus = snapshot.runtimes.find((runtime) => runtime.sessionId === sessionId)?.status;
 				const acpRuntimePending = !options?.authoritative && backend === "acp" && (runtimeStatus === undefined || runtimeStatus === "starting");
 				const startedMeta = historyMetaRef.current[sessionId];
-				const page = await fetchMessagePage(sessionId);
+				const latestPage = await fetchMessagePage(sessionId);
+				if (!isCurrent()) return;
+				const page = authoritative ? latestPage : await verifyMixedPrefix(startedMeta, latestPage, (before) => fetchMessagePage(sessionId, before, 1));
 				// 期间本地发起了新一轮：这份响应可能是在发送前取回的旧窗口，套用会把刚发出的
 				// 消息与回复整段抹掉（用户报障的根因）。丢弃，等收尾时的新代际请求。
 				if (!isCurrent()) return;

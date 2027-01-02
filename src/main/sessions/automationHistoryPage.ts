@@ -17,12 +17,16 @@ export async function continueIntoAutomation(catalog: Pick<SessionCatalog, "read
 	return { ...materializedTimelinePage(source, undefined, size, { beforeEntryId: timelineEntryId(source[0]), includeBeforeEntry: true }), indexVersion: page.indexVersion };
 }
 
+export function automationCursor(entry: SessionCatalogEntry, start: number) {
+	const mixed = entry.backend === "dsh" ? entry.dshSessionId : entry.filePath;
+	return mixed ? firstAutomationCursor + start : start || null;
+}
 type PageOrLegacy<T> = { page: SessionMessagePage } | { before?: number; options?: T };
 
 /** The caller retains its native Pi/DSH reader and its error handling.
  * An explicit entry address takes precedence over a possibly stale numeric position. */
 export async function automationHistoryPage<T extends MaterializedTimelinePageTarget>(catalog: Pick<SessionCatalog, "readAutomationTurns">, entry: SessionCatalogEntry, before: number | undefined, pageSize: number | undefined, options?: T, projectProcesses = false): Promise<PageOrLegacy<T>> {
-	const mixed = Boolean(entry.backend === "dsh" ? entry.dshSessionId : entry.filePath);
+	const mixed = automationCursor(entry, 0) !== null;
 	const address = options?.afterEntryId ?? options?.beforeEntryId;
 	if (mixed) {
 		if (address && !isAutomationMessageId(address)) return { before: before !== undefined && before >= firstAutomationCursor ? undefined : before, options };
@@ -36,5 +40,5 @@ export async function automationHistoryPage<T extends MaterializedTimelinePageTa
 	const source = projectProcesses && !options?.entryOnly ? indexMaterializedTimelineProcesses(rows).messages : rows;
 	const page = materializedTimelinePage(source, position, pageSize, options);
 	if (!mixed || options?.entryOnly || !page.messages.length) return { page };
-	return { page: { ...page, nextBefore: firstAutomationCursor + (page.nextBefore ?? 0), nextBeforeEntryId: page.messages[0].id } };
+	return { page: { ...page, nextBefore: automationCursor(entry, page.nextBefore ?? 0), nextBeforeEntryId: page.messages[0].id } };
 }

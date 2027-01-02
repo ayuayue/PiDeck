@@ -143,6 +143,7 @@ function fixture(overrides = {}) {
 			messages: [{ id: "w1", role: "assistant", text: "window", timestamp: 1 }],
 			total: 42,
 			windowStart: 30,
+			nextBefore: 400,
 			truncated: true,
 		}),
 		listSessionSubagents: async (sessionId) => {
@@ -565,6 +566,7 @@ test("whole-history read endpoint returns a bounded window with truncation metad
 		assert.equal(body.messages[0].text, "window");
 		assert.equal(body.total, 42);
 		assert.equal(body.windowStart, 30);
+		assert.equal(body.nextBefore, 400);
 		assert.equal(body.truncated, true);
 	});
 });

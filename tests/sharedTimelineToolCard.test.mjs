@@ -8,7 +8,7 @@ const readerPath = "src/main/pi/sessionReader/sessionTimelineNodeReads.ts";
 const call = { role: "assistant", content: [{ type: "toolCall", id: "call", name: "bash", arguments: { command: "pwd" } }] };
 const result = { role: "toolResult", toolCallId: "call", toolName: "bash", isError: false, content: "output" };
 
-function setup({ rich = false } = {}) {
+function setup({ rich = false, contextEdits = { excludedEntryIds: [], replacedEntryIds: [], replacementText: new Map() } } = {}) {
 	const assistant = { id: "call-entry", role: "assistant", assistantTopology: { calls: [{ id: "call" }] } };
 	const tool = { id: "result-entry", role: "toolResult", toolName: "bash", plainToolCallId: rich ? undefined : "call" };
 	const index = {
@@ -17,7 +17,7 @@ function setup({ rich = false } = {}) {
 			[assistant.id, 0],
 			[tool.id, 1],
 		]),
-		contextEdits: {},
+		contextEdits,
 	};
 	const groups = [{ groupId: "g", replyId: "r", finished: true, order: 0, tools: [{ entryId: tool.id, order: 1, toolName: tool.toolName }] }];
 	const { SessionTimelineNodeReader, readTimelineProcessGroupHeads } = loadTsCommonJs(readerPath, {
@@ -43,7 +43,7 @@ function setup({ rich = false } = {}) {
 			];
 		},
 	});
-	const group = readTimelineProcessGroupHeads(index, "r")[0];
+	const group = readTimelineProcessGroupHeads(index, "r")[0] ?? { groupId: "g", revision: "removed" };
 	return {
 		reader,
 		reads,
@@ -53,6 +53,30 @@ function setup({ rich = false } = {}) {
 		ref: { groupId: group.groupId, revision: group.revision, entryId: tool.id },
 	};
 }
+
+test("local node reads use the current context for an old address, including plain and rich tools", async () => {
+	const { SessionTimelineNodeReader } = loadTsCommonJs(readerPath);
+	const entry = { id: "a", role: "assistant" };
+	let index = { activeMessageEntries: [entry], activeMessagePositionById: new Map([["a", 0]]), contextEdits: { excludedEntryIds: [], replacedEntryIds: [], replacementText: new Map() } };
+	const reader = new SessionTimelineNodeReader({ getSessionDisplayIndex: async () => index, readSessionFactLines: async () => [JSON.stringify({ id: "a", message: { role: "assistant", content: "original" } })] });
+	const read = () => reader.readTimelineAssistantBody("session", "a", "text");
+	assert.equal((await read()).value.text, "original");
+	index = { ...index, contextEdits: { excludedEntryIds: [], replacedEntryIds: ["a"], replacementText: new Map([["a", "revised"]]) } };
+	assert.equal((await read()).value.text, "revised");
+	index = { ...index, contextEdits: { excludedEntryIds: ["a"], replacedEntryIds: [], replacementText: new Map() } };
+	assert.equal((await read()).status, "not-found");
+	for (const rich of [false, true]) {
+		const contextEdits = { excludedEntryIds: [], replacedEntryIds: ["result-entry"], replacementText: new Map([["result-entry", "changed"]]) };
+		const edited = setup({ rich, contextEdits });
+		assert.equal((await edited.reader.readTimelineToolResult("session", "result-entry")).value.text, "changed");
+		assert.equal((await edited.reader.readTimelineToolBody("session", edited.ref)).value.text, "changed");
+		assert.doesNotMatch(JSON.stringify(await edited.reader.readTimelineToolHeader("session", edited.ref)), /output/);
+		const hidden = setup({ rich, contextEdits: { excludedEntryIds: ["result-entry"], replacedEntryIds: [], replacementText: new Map() } });
+		assert.equal((await hidden.reader.readTimelineToolResult("session", "result-entry")).status, "not-found");
+		assert.notEqual((await hidden.reader.readTimelineToolHeader("session", edited.ref)).status, "ok");
+		assert.equal((await hidden.reader.readTimelineProcessGroups("session", "r")).length, 0);
+	}
+});
 
 test("indexed plain tool header projects the original call args without reading the result body", async () => {
 	const { reader, reads, ref } = setup();

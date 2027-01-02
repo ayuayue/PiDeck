@@ -28,6 +28,14 @@ export function canExtendWebHistory(prior: HistoryMeta, next: HistoryMeta) {
 export function canPrependWebHistory(prior: HistoryMeta, page: HistoryMeta) {
 	return prior.nextBefore === firstAutomationCursor || canExtendWebHistory(prior, page);
 }
+// A mixed session refresh starts on the unversioned automation tail. Confirm
+// the retained Pi prefix independently before carrying its version forward.
+export async function verifyMixedPrefix<T extends HistoryMeta>(prior: HistoryMeta | undefined, page: T, readNative: (before: number) => Promise<HistoryMeta>): Promise<T> {
+	if (!prior?.paged || !prior.indexVersion || page.indexVersion || page.nextBefore == null || page.nextBefore < firstAutomationCursor) return page;
+	const native = await readNative(firstAutomationCursor);
+	if (native.indexVersion !== prior.indexVersion) return page;
+	return { ...page, indexVersion: prior.indexVersion, appendOrigin: prior.appendOrigin };
+}
 export function webPageMeta(page: HistoryMeta): HistoryMeta {
 	const { total, nextBefore, indexVersion, appendOrigin } = page;
 	return { total, nextBefore, ...(indexVersion ? { indexVersion } : {}), ...(appendOrigin ? { appendOrigin } : {}) };

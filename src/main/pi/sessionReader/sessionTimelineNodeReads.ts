@@ -29,7 +29,9 @@ function groupRevision(index: SessionDisplayIndex, group: HistoryProcessNodeHead
 function snapshot(index: SessionDisplayIndex): TimelineProcessIndex {
 	const previous = snapshots.get(index);
 	if (previous) return previous;
-	const created = createTimelineProcessIndex(indexHistoryProcessNodeHeaders(index).map((group) => ({ ...group, revision: groupRevision(index, group) })));
+	const excluded = new Set(index.contextEdits.excludedEntryIds);
+	const groups = indexHistoryProcessNodeHeaders(index).map((group) => (excluded.size ? { ...group, tools: group.tools.filter((tool) => !excluded.has(tool.entryId)) } : group));
+	const created = createTimelineProcessIndex(groups.filter((group) => group.tools.length).map((group) => ({ ...group, revision: groupRevision(index, group) })));
 	snapshots.set(index, created);
 	return created;
 }
@@ -102,7 +104,7 @@ export class SessionTimelineNodeReader {
 	private async readActiveBody(sessionPath: string, entryId: string, role: "assistant" | "toolResult", index: SessionDisplayIndex, toolRef?: TimelineToolReadRef): Promise<TimelineNodeRead<Record<string, unknown>>> {
 		const position = index.activeMessagePositionById.get(entryId);
 		const entry = position === undefined ? undefined : index.activeMessageEntries[position];
-		if (entry?.role !== role || entry.oversized) return { status: "not-found" };
+		if (entry?.role !== role || index.contextEdits.excludedEntryIds.includes(entryId) || entry.oversized) return { status: "not-found" };
 		const [line] = await this.history.readSessionFactLines(sessionPath, [entry]);
 		const latest = await this.history.getSessionDisplayIndex(sessionPath);
 		if (latest !== index && (position === undefined || latest.activeMessageEntries[position] !== entry || latest.contextEdits !== index.contextEdits)) return { status: "stale" };
@@ -111,14 +113,22 @@ export class SessionTimelineNodeReader {
 		if (!line) return { status: "not-found" };
 		const row: unknown = JSON.parse(line);
 		if (!isRecord(row) || row.id !== entry.id || !isRecord(row.message) || row.message.role !== role) return { status: "stale" };
+		// A replacement changes visible text, not the archived fact. Never append
+		// the old structured tool details to a replacement body.
+		const replacement = index.contextEdits.replacementText.get(entryId);
+		if (replacement !== undefined && role === "toolResult") {
+			const { toolName, toolCallId, isError } = row.message;
+			return { status: "ok", value: { role, toolName, toolCallId, isError, content: replacement } };
+		}
 		return { status: "ok", value: row.message };
 	}
 
 	async readTimelineAssistantBody(sessionPath: string, entryId: string, part: TimelineAssistantPart): Promise<TimelineNodeRead<{ text: string }>> {
-		const row = await this.readActiveBody(sessionPath, entryId, "assistant", await this.history.getSessionDisplayIndex(sessionPath));
+		const index = await this.history.getSessionDisplayIndex(sessionPath);
+		const row = await this.readActiveBody(sessionPath, entryId, "assistant", index);
 		if (row.status !== "ok") return row;
 		const { content } = row.value;
-		const text = part === "thinking" ? reasoningText(stripAnsiCsi(extractThinkingRaw(content))) : extractMessageText(content, { includeThinking: false });
+		const text = part === "thinking" ? reasoningText(stripAnsiCsi(extractThinkingRaw(content))) : (index.contextEdits.replacementText.get(entryId) ?? extractMessageText(content, { includeThinking: false }));
 		return { status: "ok", value: { text } };
 	}
 
