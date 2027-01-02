@@ -1,7 +1,7 @@
 import type { TimelineAssistantPart } from "../../../../../shared/timelineNodeReads";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { RenderMessage } from "../../app/AppUtils";
-import { groupTurnProcess, lastProcessGroup, type TurnProcessNode, type TurnStandaloneEntry } from "./groupTurnProcess";
+import { groupTurnProcess, lastProcessGroup, lastRunningTool, type TurnProcessNode, type TurnStandaloneEntry } from "./groupTurnProcess";
 import type { TurnDisplayItem, TurnProcessEntry } from "./types";
 import { buildProcessSummary, type ProcessSummary } from "./segmentSummary";
 import { buildTurnDisplay, hasFoldableContent, shouldShowReplyLoading } from "./buildTurnDisplay";
@@ -190,6 +190,7 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 		const processNodes = groupTurnProcess(display);
 		const lastProcessNode = processNodes.at(-1);
 		const latestGroup = lastProcessGroup(processNodes);
+		const activeGroup = live && latestGroup && (lastRunningTool(latestGroup.members) || (latestGroup === lastProcessNode && !latestGroup.toolActivity)) ? latestGroup : undefined;
 		const groupAddresses = new Map<TurnProcessNode, string>();
 		const used = new Set<string>();
 		for (const node of processNodes) {
@@ -248,9 +249,12 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 				const node = groups.get(entry);
 				if (!node) continue;
 				const group = timelineProcessGroupRowId(groupAddresses.get(node) ?? (node.id.startsWith("history-group:") ? node.id.slice("history-group:".length) : node.id));
-				// Text after a tool ends its activity indicator, not its auto-expansion.
-				if (live && node === latestGroup) autoGroup = group;
-				if (live && node === lastProcessNode) liveGroup = group;
+				// Prose may arrive before a parallel tool settles. Keep expansion
+				// independent of the tool outcome and never revive an idle run.
+				if (live && node === latestGroup) {
+					autoGroup = group;
+					if (node === activeGroup) liveGroup = group;
+				}
 				add(group, execution, { kind: "runtime-group", group: node });
 				if (step.entry.kind === "tool-entry") {
 					const first = step.entry.group.messages[0];

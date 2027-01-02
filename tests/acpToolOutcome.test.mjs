@@ -9,7 +9,7 @@ const { buildProcessSummary } = load(root + "timeline/segmentSummary.ts");
 const { chatMessagesToUiMessages } = load("src/renderer/src/web/webApi.ts");
 const { webGroupActivity, groupTimelineEntries } = load("src/renderer/src/web/webTimelineGrouping.ts");
 const { initialAcpProjection, appendAcpUserPrompt, projectAcpSessionUpdate, settleAcpTurn } = load("src/main/acp/AcpEventProjector.ts");
-const stubs = { "../../../i18n": { t: (k, v) => v?.summary ?? k }, "../ShimmerText": {}, "../RowText": {} };
+const stubs = { "../../../i18n": { t: (k, v) => v?.summary ?? k }, "../ShimmerText": { ShimmerText: ({ text }) => text }, "../RowText": { RowText: ({ children }) => children } };
 const { ProcessGroupHead } = load(root + "turn/ProcessGroupHead.tsx", { stubs });
 const { ProcessSummaryToggle } = load(root + "turn/ProcessSummaryToggle.tsx", { stubs });
 const render = (component, props) => renderToStaticMarkup(createElement(component, props)).replace(/<[^>]+>/g, "");
@@ -46,4 +46,24 @@ test("success after interruption cannot erase the earlier outcome", () => {
 	assert.equal(groupTurnProcess(display([done]))[0].toolActivity, undefined);
 	const group = groupTurnProcess(display([sample("cancelled"), done]))[0];
 	assert.match(render(ProcessGroupHead, { group, running: false }), /tool.statusAborted/);
+});
+
+test("pending prose does not settle a parallel tool or reactivate a finished one", () => {
+	const { groupToolMessages } = load("src/renderer/src/components/app/appUtils/groupMessages.ts");
+	const { projectStoredHistory } = load(root + "timeline/timelineStoredHistoryProjection.ts");
+	for (const status of ["running", "completed", "error"]) {
+		const call = { id: "call", agentId: "sim", timestamp: 1, role: "tool", text: "read", meta: { toolName: "read", toolCallId: "call", status } };
+		const tail = { id: "tail", agentId: "sim", timestamp: 2, role: "assistant", text: "working", stopReason: "pending" };
+		const rows = [call, tail];
+		const items = groupToolMessages(rows, { agentBusy: true });
+		const projection = projectStoredHistory(items, true, items[0].id);
+		const group = projection.material.get(projection.autoGroup).group;
+		const head = render(ProcessGroupHead, { group, running: projection.liveGroup === projection.autoGroup, open: false });
+		const turn = groupTimelineEntries(chatMessagesToUiMessages(rows), { isStreaming: true })[0].turn;
+		const activity = webGroupActivity(turn.segments);
+		const expected = status === "running" ? "timeline.processGroup.running.read" : status === "completed" ? "timeline.processGroup.done.read" : "tool.statusError";
+		assert.ok(head.includes(expected), head);
+		assert.equal(head, render(ProcessGroupHead, { group: { ...group, members: [], toolActivity: activity }, running: activity?.status === "running", open: false }));
+		assert.equal(projectStoredHistory(items, true).liveGroup, undefined);
+	}
 });
