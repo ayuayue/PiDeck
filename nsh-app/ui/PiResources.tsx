@@ -346,10 +346,13 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
               </If>
               <Each of={matches()} key={item => item.id}>
                 {(item, index) => (
-                  <View style={{ ...row, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
+                  <View style={{ ...row, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline,
+                    backgroundColor: removing() === item().id ? (updating() ? p.warningBg : p.dangerBg) : "transparent" }}>
                     <View tooltip={tip(p, `${item().name} · ${resourceDetail(item(), kind())}`)} style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                      <Text style={{ ...label, numberOfLines: 1 }}>{kind() === "prompts" ? `/${item().name}` : item().name}</Text>
-                      <Text style={{ ...hint, numberOfLines: 1 }}>{removing() === item().id ? tr(updating() ? "更新可能执行第三方代码，请确认信任此包。" : item().installed ? "将卸载此包并移除资源筛选设置" : item().package ? "将移除整个包及其资源筛选设置" : kind() === "skills" || kind() === "prompts" ? "将永久删除此文件，无法撤销。" : "确认从用户配置中移除？") : resourceDetail(item(), kind())}</Text>
+                      <Text style={{ ...label, color: p.inkStrong, fontWeight: 600, numberOfLines: 1 }}>{kind() === "prompts" ? `/${item().name}` : item().name}</Text>
+                      <If when={removing() === item().id} else={<Text style={{ ...hint, numberOfLines: 1 }}>{resourceDetail(item(), kind())}</Text>}>
+                        <Text style={{ ...hint, color: p.charcoal }}>{tr(updating() ? "更新可能执行第三方代码，请确认信任此包。" : item().installed ? "将卸载此包并移除资源筛选设置" : item().package ? "将移除整个包及其资源筛选设置" : kind() === "skills" || kind() === "prompts" ? "将永久删除此文件，无法撤销。" : "确认从用户配置中移除？")}</Text>
+                      </If>
                     </View>
                     <If when={removing() === item().id}>
                       <Btn p={p} small label="取消" disabled={busy()} onPress={() => removing.set(null)} />
@@ -358,7 +361,7 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
                     </If>
                     <If when={removing() !== item().id}>
                       <If when={kind() !== "extensions" && !item().reference}>
-                        <Btn p={p} small label="编辑" accessibilityLabel={tr("编辑 %{name}", { name: item().name })} disabled={busy()} onPress={() => void run({ action: "read", id: item().id })} />
+                        <Btn p={p} small label="编辑" tone="ghost" accessibilityLabel={tr("编辑 %{name}", { name: item().name })} disabled={busy()} onPress={() => void run({ action: "read", id: item().id })} />
                       </If>
                       <If when={(kind() === "skills" || kind() === "prompts") && !item().reference}>
                         <Btn p={p} small label="删除" tone="ghost" accessibilityLabel={tr("删除 %{name}", { name: item().name })} disabled={busy()} onPress={() => { updating.set(false); removing.set(item().id); }} />
@@ -375,7 +378,7 @@ export function PiResources(props: { p: Palette; api: PideckApi; takeReviewGrant
                         <Btn p={p} small label="禁用" disabled={busy()} onPress={() => toggle(item().id, false)} />
                       </If>
                       <If when={item().enabled != null}>
-                        <Text style={hint}>{tr(item().enabled ? "已启用" : "已禁用")}</Text>
+                        <Text style={{ ...hint, marginLeft: SPACE.sm, color: item().enabled ? p.charcoal : p.graphite }}>{tr(item().enabled ? "已启用" : "已禁用")}</Text>
                         <Toggle p={p} checked={!!item().enabled} disabled={busy()} label={tr("切换 %{name}", { name: item().name })} onChange={enabled => toggle(item().id, enabled)} />
                       </If>
                     </If>

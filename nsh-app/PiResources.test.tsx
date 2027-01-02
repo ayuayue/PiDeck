@@ -188,8 +188,17 @@ e2eTest("设置 · MCP 与扩展：禁用、移除确认、扩展来源、技能
   await d.tap("设置分类 MCP 与扩展");
   await d.tap("切换 browser");
   await d.tap("刷新 Pi 资源");
+  const nextRow = d.app.layout("label:切换 local-files")!;
   await d.tap("移除 docs");
+  const warning = d.app.layout("text:确认从用户配置中移除？")!;
+  const cancel = d.app.layout("label:取消")!;
+  const confirm = d.app.layout("label:确认移除")!;
+  expect(warning.clipped).toBe(false);
+  expect(warning.x + warning.width).toBeLessThanOrEqual(cancel.x);
+  expect(confirm.clipped).toBe(false);
+  expect(confirm.y + confirm.height).toBeLessThanOrEqual(nextRow.y);
   await d.tap("取消");
+  expect(d.app.layout("label:切换 local-files")!.y).toBe(nextRow.y);
   await d.tap("移除 docs");
   await d.tap("确认移除");
   await d.waitNoLabel("移除 docs");
@@ -209,4 +218,4 @@ e2eTest("设置 · MCP 与扩展：禁用、移除确认、扩展来源、技能
   if (d.app.value("label:资源内容") !== "检查 $ARGUMENTS") throw new Error("重新打开的提示词内容不一致");
   await d.tap("取消");
   await d.closeSettings();
-});
+}, { width: 1040, height: 640 });

@@ -15,6 +15,10 @@ import { publicReleaseOrigin, PUBLIC_RELEASE_SOURCES, UPDATE_SOURCE_NAMES } from
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
 const fill = { flex: 1, minWidth: 0 } as const;
 const modes = [{ id: "auto", name: "自动" }, { id: "direct", name: "直连" }, { id: "manual", name: "手动" }] as const;
+const profileFields = [
+  { key: "name", label: "代理配置名称", placeholder: "配置名称" },
+  { key: "url", label: "代理地址", placeholder: "http://127.0.0.1:7890" },
+] as const;
 const optionalFields = [
   { key: "usernameEnv", label: "用户名环境变量", placeholder: "PIDECK_PROXY_USER" },
   { key: "passwordEnv", label: "密码环境变量", placeholder: "PIDECK_PROXY_PASS" },
@@ -52,7 +56,7 @@ function Picker(props: {
         <View role="button" accessible focusable accessibilityLabel={props.label} tooltip={tip(p, `${props.label} · ${choice()}`)}
           style={{ ...row, width: CONTROL.md * 5, height: CONTROL.md, paddingHorizontal: SPACE.sm, borderWidth: 1,
             borderColor: open() ? p.accentBorder : p.hairlineStrong, backgroundColor: p.canvas, borderRadius: RADIUS.control,
-            opacity: props.disabled ? 0.45 : 1 }} hoverStyle={{ borderColor: p.hairlineBold }}>
+            opacity: props.disabled ? 0.45 : 1 }} hoverStyle={{ borderColor: p.hairlineBold }} focusVisibleStyle={{ borderColor: p.ink }}>
           <Text style={text}>{choice()}</Text>
           <Icon icon={ChevronDown} size={TYPE.caption} style={{ color: p.graphite }} />
         </View>
@@ -65,7 +69,7 @@ function Picker(props: {
                 <View role="button" accessible focusable accessibilityLabel={`${props.label} ${item().name}`} tooltip={tip(p, item().name)}
                   onPress={() => { const id = item().id; open.set(false); if (!props.disabled) props.onChange(id); }}
                   style={{ ...row, height: CONTROL.md, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.xs }}
-                  hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
+                  hoverStyle={{ backgroundColor: p.ashHover }} focusVisibleStyle={{ backgroundColor: p.ashActive }} activeStyle={{ backgroundColor: p.ashActive }}>
                   <Text style={text}>{item().name}</Text>
                   <If when={props.value === item().id}><Icon icon={Check} size={TYPE.body} style={{ color: p.ink }} /></If>
                 </View>
@@ -142,8 +146,8 @@ export function ProviderNetwork(props: { wb: Workbench; p: Palette; provider: st
   void sync();
   return (
     <View style={row}>
-      <Text style={{ fontSize: TYPE.control, color: p.inkStrong }}>{tr("网络策略")}</Text>
-      <Text style={{ ...fill, fontSize: TYPE.caption, color: error() ? p.danger : p.graphite }}>
+      <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.control, fontWeight: 500, color: p.inkStrong }}>{tr("网络策略")}</Text>
+      <Text style={{ ...fill, fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: error() ? p.danger : p.graphite }}>
         {tr(error()) || tr("选择后单独保存，代理配置在「网络」中管理")}
       </Text>
       <If when={!!config()} else={<Btn p={p} small label={saving() ? tr("读取中…") : tr("重新读取")} disabled={saving()} onPress={() => void sync()} />}>
@@ -315,7 +319,7 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
                 </Tabs>
               </View>
               <If when={editor()}>
-                <View style={{ ...line, ...inset, gap: GAP.group }}>
+                <View style={{ ...line, ...inset, gap: GAP.related }}>
                   <View style={row}>
                     <Text style={label}>{tr("当前代理")}</Text>
                     <If when={!!profiles().length}>
@@ -335,34 +339,30 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
                     </View>
                   </If>
                   <If when={!!profile() && !removing()}>
-                    <View style={row}>
-                      <Input accessibilityLabel={tr("代理配置名称")} placeholder={tr("配置名称")} value={profile()?.name ?? ""} readonly={busy()}
-                        style={input} onChange={({ value }) => edit({ name: value })} />
-                      <Input accessibilityLabel={tr("代理地址")} placeholder="http://127.0.0.1:7890" value={profile()?.url ?? ""} readonly={busy()}
-                        style={{ ...input, flex: 2 }} onChange={({ value }) => edit({ url: value })} />
-                    </View>
+                    {[profileFields, optionalFields].map(fields => (
+                      <View style={row}>
+                        {fields.map(field => (
+                          <View style={{ flex: field.key === "url" ? 2 : 1, minWidth: 0, gap: GAP.tight }}>
+                            <Text style={hint}>{tr(field.label)}</Text>
+                            <Input accessibilityLabel={tr(field.label)} placeholder={tr(field.placeholder)} value={profile()?.[field.key] ?? ""} readonly={busy()}
+                              style={inputStyle(p)} onChange={({ value }) => edit({ [field.key]: value })} />
+                          </View>
+                        ))}
+                      </View>
+                    ))}
                     <Text style={hint}>{tr("支持 HTTP、HTTPS 和 SOCKS5，地址不含凭据。认证可选，须成对填写 PIDECK_PROXY_ 开头的变量名。")}</Text>
-                    <View style={row}>
-                      {optionalFields.map(field => (
-                        <View style={{ ...fill, gap: GAP.tight }}>
-                          <Text style={hint}>{tr(field.label)}</Text>
-                          <Input accessibilityLabel={tr(field.label)} placeholder={tr(field.placeholder)} value={profile()?.[field.key] ?? ""} readonly={busy()}
-                            style={inputStyle(p)} onChange={({ value }) => edit({ [field.key]: value })} />
-                        </View>
-                      ))}
-                    </View>
                   </If>
                 </View>
               </If>
-              <View style={{ ...row, ...inset, ...line, gap: GAP.group }}>
+              <View style={{ ...row, ...inset, ...line, paddingVertical: SPACE.sm, gap: GAP.group }}>
                 <Text style={label}>{tr("绕过代理")}</Text>
                 <Input multiline accessibilityLabel={tr("绕过代理")} placeholder={tr("每行一条，或用逗号分隔，例如 localhost, .example.com")} value={draft().bypass} readonly={busy()}
                   style={{ ...multilineInputStyle(p), ...fill }} onChange={({ value }) => change({ bypass: value })} />
                 <Text style={label}>{tr("本地直连")}</Text>
                 <Toggle p={p} label={tr("本地直连")} checked={draft().local} disabled={busy()} onChange={local => change({ local })} />
               </View>
-              <View role="button" focusable accessible accessibilityLabel={tr("按范围设置")} style={{ ...row, ...line, ...inset }}
-                hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}
+              <View role="button" focusable accessible accessibilityLabel={tr("按范围设置")} style={{ ...row, ...line, ...inset, paddingVertical: SPACE.sm }}
+                hoverStyle={{ backgroundColor: p.ashHover }} focusVisibleStyle={{ backgroundColor: p.ashActive }} activeStyle={{ backgroundColor: p.ashActive }}
                 onPress={() => { expanded.set(!expanded()); if (expanded()) void loadProviders(); }}>
                 <Icon icon={expanded() ? ChevronDown : ChevronRight} size={TYPE.body} style={{ color: p.graphite }} />
                 <Text style={{ ...label, ...fill }}>{tr("按范围设置")}</Text>
@@ -421,7 +421,7 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
             <Text style={hint}>{tr("测试使用当前设置，仅在点击时发起请求。NSH 原生更新不受此处设置控制。")}</Text>
           </View>
         </Scroll>
-        <View style={{ ...row, ...line, flexShrink: 0, paddingHorizontal: SPACE.xl, paddingVertical: SPACE.md, backgroundColor: p.paper }}>
+        <View style={{ ...row, ...line, flexShrink: 0, paddingHorizontal: SPACE.xl, paddingVertical: SPACE.sm, backgroundColor: p.paper }}>
           <View style={{ ...fill, gap: GAP.tight }}>
             <If when={!!error() || !!message()}><Text style={{ ...hint, color: error() ? p.danger : p.graphite }}>{tr(error() || message())}</Text></If>
             <Text style={hint}>{state()?.stale ? tr("%{count} 个 Agent 需重启。右键会话选择「重启 Agent」，当前任务不会自动中断。", { count: state()?.stale ?? 0 }) : tr("保存不会中断运行中的 Agent。")}</Text>

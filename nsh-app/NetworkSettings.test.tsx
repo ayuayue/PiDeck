@@ -38,6 +38,24 @@ e2eTest("网络：小窗口展开范围后仍能保存，继承移除规则", as
   d.expectNoText("服务可达（HTTP 401）");
 }, { width: 1040, height: 640, colorScheme: "dark" });
 
+e2eTest("网络：小窗口填入手动代理后字段名、范围和保存仍完整可见", async d => {
+  await openNetwork(d);
+  await d.tap("代理模式 手动");
+  await addProfile(d, "办公", "http://127.0.0.1:7890");
+  for (const name of ["代理配置名称", "代理地址", "用户名环境变量", "密码环境变量", "WSL 主机"]) {
+    const label = d.app.layout("text:" + name)!;
+    const field = d.app.layout("label:" + name)!;
+    expect(label.clipped).toBe(false);
+    expect(field.clipped).toBe(false);
+    expect(label.y + label.height).toBeLessThanOrEqual(field.y);
+  }
+  const scope = d.app.layout("label:按范围设置")!;
+  const save = d.app.layout("label:保存网络设置")!;
+  expect(scope.clipped).toBe(false);
+  expect(save.clipped).toBe(false);
+  expect(scope.y + scope.height).toBeLessThanOrEqual(save.y);
+}, { width: 1040, height: 640 });
+
 e2eTest("网络：拒绝内嵌认证，只接受成对的 PIDECK_PROXY_ 变量名", async d => {
   await openNetwork(d);
   await d.tap("代理模式 手动");
