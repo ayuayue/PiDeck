@@ -42,7 +42,10 @@ function Preview() {
       return JSON.stringify({ url: `${base}/releases/download/nsh-mobile-stable/PiDeckRemote.apk`, qr });
     }
     switch (route) {
-      case "remote.status": reads.set(reads() + 1); break;
+      case "remote.status":
+        reads.set(reads() + 1);
+        if (state.running && state.mode === "tailscale") state.issue = offline ? "正在等待 Tailscale 恢复连接" : undefined;
+        break;
       case "remote.diagnose":
         if (body.mode === "tailscale" && !("address" in body)) {
           state.diagnostic = offline ? offlineHint : state.running ? "私网服务正在运行。" : "Tailscale 已登录且在线，18443 端口可用。首次连接可能需要管理员开启 HTTPS 证书并授权 Serve。";
@@ -86,6 +89,7 @@ function Preview() {
       }
       case "remote.revoke": state.devices = state.devices.filter(d => d.id !== body.id); break;
       case "remote.stop":
+        state.issue = undefined;
         state.running = false;
         state.pending = undefined;
         state.devices = state.devices.filter(d => d.mode === "tailscale").map(d => ({ ...d, online: false }));

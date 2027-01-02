@@ -1,2 +1,15 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/workbench" android:layout_width="match_parent" android:layout_height="match_parent" />
+    android:id="@+id/workbench" android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:id="@+id/connection_progress" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:orientation="vertical" android:gravity="center"
+        android:background="@color/paper" android:padding="@dimen/page_edge" android:clickable="true">
+        <ProgressBar android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:importantForAccessibility="no" />
+        <TextView style="@style/Heading" android:text="@string/connecting_pc" android:gravity="center"
+            android:accessibilityLiveRegion="polite" />
+        <TextView style="@style/Hint" android:text="@string/connecting_hint" android:gravity="center"
+            android:layout_marginTop="@dimen/gap_related" />
+        <Button android:id="@+id/cancel_connection" style="@style/Action" android:layout_width="wrap_content"
+            android:layout_marginTop="@dimen/gap_group" android:text="@string/cancel_connection" />
+    </LinearLayout>
+</FrameLayout>

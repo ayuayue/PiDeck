@@ -89,6 +89,27 @@ test("远程连接：首次使用按顺序引导，检测问题可重试，启�
   expect(app.enabled("label:启用远程连接")).toBe(true);
 });
 
+test("远程连接：离线时明确提示，恢复后不再报警，手动停用优先", async () => {
+  const app = await settings();
+  await app.press("label:启用远程连接");
+  await app.waitFor("label:停用远程连接");
+  await app.keyboard.press("mod+o");
+  await app.waitFor("正在重连…");
+  expect(app.texts().some(line => line.includes("访问已暂停"))).toBe(true);
+  expect(app.enabled("label:停用远程连接")).toBe(true);
+  await app.keyboard.press("mod+o");
+  await app.waitFor("已启用");
+  expect(app.shows("正在重连…")).toBe(false);
+  await app.keyboard.press("mod+o");
+  await app.waitFor("正在重连…");
+  await app.press("label:停用远程连接");
+  await app.waitFor("label:启用远程连接");
+  await app.keyboard.press("mod+o");
+  await app.wait(1200);
+  expect(app.shows("未启用")).toBe(true);
+  expect(app.shows("正在重连…")).toBe(false);
+});
+
 test("远程连接：默认 Tailscale，手动检测，刷新配对码，复制地址不带配对信息", async () => {
   const app = await settings();
   expect(app.texts().some(t => t.includes("证书透明度日志"))).toBe(true);

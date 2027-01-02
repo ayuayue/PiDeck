@@ -362,6 +362,7 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
     return status()?.issue;
   };
   const feedback = () => failure() || pollFailure() || (setup() ? "" : issue());
+  const recovering = () => running() && !!issue() && !pollFailure() && !failure();
   const stepText = { flex: 1, minWidth: 0, gap: GAP.tight } as const;
 
   return (
@@ -395,7 +396,9 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
               <Text style={title}>{tr(t.mode[mode()])}</Text>
               <View style={{ flex: 1 }} />
             </If>
-            <Text style={{ ...text, color: running() ? p.success : p.graphite }}>{running() ? tr(t.enabled) : tr(t.disabled)}</Text>
+            <Text style={{ ...text, color: pollFailure() || issue() ? p.warning : running() ? p.success : p.graphite }}>
+              {pollFailure() ? tr(t.failed) : !running() ? tr(t.disabled) : issue() ? tr("正在重连…") : tr(t.enabled)}
+            </Text>
             <If when={!activeRequest().length}>
               <Action p={p} label={downloading() ? tr("收起下载") : tr("下载手机版")} selected={downloading()}
                 onPress={() => downloading.set(!downloading())} />
@@ -409,7 +412,10 @@ export function RemoteSettings(props: { p: Palette; api?: typeof remoteApi }) {
         <If when={downloading()}>
           {() => <AndroidDownload p={p} api={request} close={() => downloading.set(false)} />}
         </If>
-        <If when={!!feedback()}><Text style={{ ...text, color: p.danger }}>{feedback() ?? ""}</Text></If>
+        <If when={!!feedback()}>
+          <Text style={{ ...text, color: recovering() ? p.warning : p.danger }}>{recovering()
+            ? tr("%{reason}。访问已暂停，恢复后会自动连接。", { reason: issue() ?? "" }) : feedback() ?? ""}</Text>
+        </If>
         <If when={setup()}>
           <View style={{ ...card, paddingVertical: SPACE.md, gap: GAP.related }}>
             {guides.map(([step, link]) => (

@@ -43,6 +43,7 @@ final class Workspace {
     private int requestCode;
     private boolean document;
     private ValueCallback<Uri[]> picker;
+    private static final long CONNECT_TIMEOUT_MS = 12_000;
     private boolean closed, loaded;
     private int noticeRevision;
     DocumentSave save;
@@ -255,7 +256,7 @@ final class Workspace {
         stopSync();
         view.onResume();
         view.removeCallbacks(deadline);
-        if (!loaded) view.postDelayed(deadline, 30000);
+        if (!loaded) view.postDelayed(deadline, CONNECT_TIMEOUT_MS);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -263,7 +264,7 @@ final class Workspace {
         this.activity = activity;
         endpoint = target;
         deadline = () -> {
-            if (!closed && !loaded && activity.unlocked()) activity.pageResult(this, false);
+            if (!closed && !loaded && activity.unlocked()) activity.pageResult(this, false, R.string.connection_timeout);
         };
         view = new WebView(activity);
         view.setSaveEnabled(false);

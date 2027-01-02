@@ -326,7 +326,9 @@ public final class MainActivity extends Activity {
         shell.getWindowInsetsController().hide(WindowInsets.Type.ime());
         workspace = new Workspace(this, target);
         FrameLayout frame = (FrameLayout) getLayoutInflater().inflate(R.layout.workspace, content, false);
-        frame.addView(workspace.view);
+        frame.addView(workspace.view, 0);
+        workspace.view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        frame.findViewById(R.id.cancel_connection).setOnClickListener(v -> home());
         content.addView(frame);
         installSettings();
         workspace.resume();
@@ -334,12 +336,20 @@ public final class MainActivity extends Activity {
     }
 
     void pageResult(Workspace source, boolean loaded) {
+        pageResult(source, loaded, R.string.open_failed);
+    }
+
+    void pageResult(Workspace source, boolean loaded, int failure) {
         if (workspace != source) return;
+        if (loaded) {
+            content.findViewById(R.id.connection_progress).setVisibility(View.GONE);
+            source.view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        }
         lastLoad.put(source.endpoint.origin, loaded);
         if (loaded && settings.isShown()) source.bindAppearance(settings);
         if (!loaded) {
             home();
-            error(R.string.open_failed);
+            error(failure);
             Button retry = content.findViewById(R.id.retry);
             retry.setVisibility(View.VISIBLE);
             String origin = source.endpoint.origin;
@@ -395,6 +405,7 @@ public final class MainActivity extends Activity {
     private void back() {
         if (!unlocked()) finish();
         else if (settings.getVisibility() == View.VISIBLE) showSettings(false);
+        else if (workspace != null && content.findViewById(R.id.connection_progress).isShown()) home();
         else if (workspace != null) workspace.back();
         else finish();
     }

@@ -165,7 +165,6 @@ pub(super) struct Serve {
     target: String,
     origin: String,
     session: String,
-    offline_checks: u8,
 }
 
 impl Serve {
@@ -188,7 +187,6 @@ impl Serve {
             target,
             origin,
             session: String::new(),
-            offline_checks: 0,
         };
         let deadline = Instant::now() + timeout;
         loop {
@@ -245,15 +243,7 @@ impl Serve {
         if identity(&status)? != self.device || self.exited()? {
             return Err(CHANGED.into());
         }
-        // After sleep the original node and lease can still be valid while the link reconnects.
-        if status["Self"]["Online"] == false {
-            self.offline_checks += 1;
-            if self.offline_checks > 3 {
-                return Err(OFFLINE.into());
-            }
-            return Ok(false);
-        }
-        self.offline_checks = 0;
-        Ok(true)
+        // 仅原节点和原私有映射均通过校验时保留租约。离线期间由 Host::online 拒绝请求。
+        Ok(status["Self"]["Online"] == true)
     }
 }

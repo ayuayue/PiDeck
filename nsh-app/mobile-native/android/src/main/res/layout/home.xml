@@ -6,6 +6,10 @@
         <TextView style="@style/Heading" android:layout_marginTop="0dp" android:textSize="18sp"
             android:gravity="center_vertical" android:minHeight="@dimen/touch_target" android:accessibilityHeading="true"
             android:drawableStart="@drawable/mark" android:drawablePadding="@dimen/gap_related" android:text="@string/app_name" />
+        <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/danger" android:accessibilityLiveRegion="polite" android:visibility="gone" />
+        <Button android:id="@+id/retry" style="@style/Action" android:layout_marginTop="@dimen/gap_group"
+            android:visibility="gone" android:text="@string/retry" />
         <TextView android:id="@+id/last_pc" style="@style/Heading" android:text="@string/last_pc" android:visibility="gone" />
         <Button android:id="@+id/reconnect" style="@style/Action" android:layout_marginTop="@dimen/gap_related"
             android:textSize="14sp" android:padding="@dimen/gap_group" android:visibility="gone" />
@@ -23,10 +27,6 @@
             android:imeOptions="actionGo|flagNoPersonalizedLearning" android:importantForAutofill="no" android:saveEnabled="false"
             android:singleLine="true" android:textSize="16sp" android:maxLength="320" android:hint="@string/address_hint"
             android:textColor="@color/ink" android:textColorHint="@color/muted" />
-        <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textColor="@color/danger" android:accessibilityLiveRegion="polite" android:visibility="gone" />
-        <Button android:id="@+id/retry" style="@style/Action" android:layout_marginTop="@dimen/gap_group"
-            android:visibility="gone" android:text="@string/retry" />
         <Button android:id="@+id/connect" style="@style/Action" android:layout_marginTop="@dimen/gap_group" android:text="@string/connect" />
         <Space android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"

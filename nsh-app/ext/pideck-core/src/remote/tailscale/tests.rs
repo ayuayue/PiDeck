@@ -182,10 +182,15 @@ fn only_the_original_lease_can_wait_for_network_recovery() {
     fake.0.lock().unwrap().identity = None;
     assert!(serve.check().unwrap());
     fake.0.lock().unwrap().identity = Some(offline.clone());
-    for _ in 0..3 {
+    // A laptop can sleep or lose connectivity for much longer than four checks.
+    for _ in 0..300 {
         assert!(!serve.check().unwrap());
     }
-    assert!(serve.check().is_err());
+    assert_eq!(fake.0.lock().unwrap().stops, 0);
+    fake.0.lock().unwrap().identity = None;
+    assert!(serve.check().unwrap());
+    assert_eq!(fake.0.lock().unwrap().launches, 1);
+    drop(serve);
     assert_eq!(fake.0.lock().unwrap().stops, 1);
 
     let fake = Fake::default();

@@ -316,6 +316,8 @@ export const auxiliaryMessages: Record<string, string> = {
   "无法读取连接状态": "Unable to read connection status",
   "未启用": "Disabled",
   "启用远程连接": "Enable remote access",
+  "正在重连…": "Reconnecting…",
+  "%{reason}。访问已暂停，恢复后会自动连接。": "%{reason}. Access is paused and will resume automatically.",
   "停用远程连接": "Disable remote access",
   "正在启用…": "Enabling…",
   "正在停用…": "Disabling…",

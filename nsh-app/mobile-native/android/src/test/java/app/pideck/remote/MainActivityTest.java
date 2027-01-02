@@ -70,6 +70,11 @@ public class MainActivityTest {
             assertFalse(activity.findViewById(R.id.manual).isShown());
             View root = activity.findViewById(android.R.id.content);
             activity.findViewById(R.id.reconnect).performClick();
+            assertTrue(activity.findViewById(R.id.connection_progress).isShown());
+            activity.findViewById(R.id.cancel_connection).performClick();
+            assertNull(findWebView(root));
+            assertFalse(activity.findViewById(R.id.retry).isShown());
+            activity.findViewById(R.id.reconnect).performClick();
             WebView web = findWebView(root);
             assertEquals(origin + "/", shadowOf(web).getLastLoadedUrl());
             web.getWebViewClient().onRenderProcessGone(web, null);
@@ -177,7 +182,8 @@ public class MainActivityTest {
         }
     }
 
-    @Test public void slowOpenOnlyTimesOutInForegroundAndRetryRequiresNewLANConsentWithoutPairCode() {
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void slowOpenOnlyTimesOutInForegroundAndRetryRequiresNewLANConsentWithoutPairCode() throws IOException {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity activity = controller.get();
             ((EditText) activity.findViewById(R.id.address)).setText(SAMPLE + "/#pair=12345678");
@@ -192,8 +198,18 @@ public class MainActivityTest {
             main.idleFor(java.time.Duration.ofSeconds(31));
             controller.restart().start().resume();
             assertSame(original, findWebView(root));
-            main.idleFor(java.time.Duration.ofSeconds(31));
+            assertTrue(activity.findViewById(R.id.connection_progress).isShown());
+            View progress = activity.findViewById(R.id.connection_progress);
+            layoutHome(root, progress, 320, 640);
+            assertTrue(activity.findViewById(R.id.cancel_connection).getBottom() <= progress.getHeight());
+            screenshot(root, "compact-connecting");
+            main.idleFor(java.time.Duration.ofSeconds(13));
             assertNull(findWebView(root));
+            assertEquals(activity.getString(R.string.connection_timeout),
+                    ((TextView) activity.findViewById(R.id.error)).getText().toString());
+            layoutHome(root, activity.findViewById(R.id.error), 320, 640);
+            assertTrue(activity.findViewById(R.id.retry).isShown());
+            screenshot(root, "compact-timeout");
             activity.findViewById(R.id.retry).performClick();
             assertNull(findWebView(root));
             ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
@@ -201,6 +217,7 @@ public class MainActivityTest {
             WebView retry = findWebView(root);
             assertEquals(SAMPLE + "/", shadowOf(retry).getLastLoadedUrl());
             retry.getWebViewClient().onPageFinished(retry, SAMPLE + "/");
+            assertFalse(activity.findViewById(R.id.connection_progress).isShown());
             main.idleFor(java.time.Duration.ofSeconds(31));
             assertSame(retry, findWebView(root));
         }
@@ -436,6 +453,11 @@ public class MainActivityTest {
             View root = activity.findViewById(android.R.id.content);
             activity.findViewById(R.id.reconnect).performClick();
             WebView web = findWebView(root);
+            View connecting = activity.findViewById(R.id.connection_progress);
+            layoutHome(root, connecting, width, height);
+            assertTrue(connecting.isShown());
+            assertTrue(activity.findViewById(R.id.cancel_connection).getBottom() <= connecting.getHeight());
+            screenshot(root, name + "-connecting");
             var client = web.getWebViewClient();
             String url = shadowOf(web).getLastLoadedUrl();
             client.onPageFinished(web, url);
