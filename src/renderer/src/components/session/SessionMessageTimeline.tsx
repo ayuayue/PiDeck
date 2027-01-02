@@ -32,7 +32,7 @@ import { injectAskEchoMessage } from "../../utils/askUi";
 import { resolveFreshTailIds } from "../../lib/pinTurnScroll";
 import { useSessionVisionBridgeExpected } from "../../hooks/useSessionVisionBridgeExpected";
 import { useAcpRestoreHint } from "../../hooks/useAcpRestoreHint";
-import { buildNextUserMessageByRunId } from "./timeline/nextUserByRun";
+import { buildNextUserMessageByRunId, replyForkProps } from "./timeline/nextUserByRun";
 import { SessionTimelineViewport, type SessionTimelineViewportHandle } from "./timeline/SessionTimelineViewport";
 import { isRenderableTimelineItem } from "./timeline/timelineRenderingPolicy";
 import { resolvePendingAssistantRun } from "./timeline/pendingAssistantRun";
@@ -416,7 +416,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		[hasActiveConversation, controller.hasNewerMessages, isTurnRunning, sendState?.status, pendingAssistantSource],
 	);
 	const displayRuns = useMemo(() => (pendingAssistantRun ? [...reconciledRuns, pendingAssistantRun] : reconciledRuns), [reconciledRuns, pendingAssistantRun]);
-	// 每轮 AI 回复的「下一条用户消息」锚点：预计算一次，供 AI 栏「分叉」使用（最后一轮不在表中 → clone）。
+	// 每轮 AI 回复的「下一条用户消息」锚点：预计算一次，供 AI 栏「分叉」使用。
 	const nextUserByRunId = useMemo(() => buildNextUserMessageByRunId(reconciledRuns), [reconciledRuns]);
 	// 身份判定（2026-08 perf）：位置判定（index / displayRuns.length）随滚动窗口切片
 	// 变化会让窗口内所有 TurnRow 的位置相关 props 一起翻转 → memo 全部失效 →
@@ -679,8 +679,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onOpenFile={props.onOpenFile}
 				onDiffFile={props.onDiffFile}
 				onDeleteMessage={props.onDeleteMessage}
-				onForkAssistantTurn={props.onForkAssistantTurn}
-				forkNextUserMessage={nextUserByRunId.get(item.id)}
+				{...replyForkProps(nextUserByRunId.get(item.id), controller.hasNewerMessages || Boolean(surfaceCachedEntry?.history?.isolated), props.onForkAssistantTurn)}
 				onEnterMultiSelect={handleEnterMultiSelect}
 				onFavoriteReply={handleFavoriteReply}
 				favoritedMessageKeys={favoritedMessageKeys}

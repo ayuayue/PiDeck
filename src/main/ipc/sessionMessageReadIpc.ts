@@ -226,33 +226,35 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 				records = downgradeRunningStartedBefore(records, liveTab.createdAt);
 			}
 		}
-		// 回填 childSessionPath：按 parentSessionPath === 本会话 filePath 收集所有子会话，
-		// 再按子会话名 `${type}#${id前8位}` 精确匹配。
-		// 编排插件的条目 id 是派发 toolCallId（call_xxx），名字匹配永远不中；但它会在
-		// tasks[].sessionFile 里直接给出子会话文件，所以再按 filePath 补一轮精确匹配（#598）。
+		// 仅在同一父会话下解析。明确的文件路径优先，缺少路径时才允许唯一的名称前缀。
 		const children = sessionCatalog
 			.listEntries()
 			.filter((e) => e.parentSessionPath === entry.filePath)
 			.map((e) => sessionCatalog.getRecord(e.id))
 			.filter((r): r is NonNullable<typeof r> => r != null);
-		const childByFilePath = new Map<string, (typeof children)[number]>();
+		const childByFilePath = new Map<string, (typeof children)[number] | undefined>();
 		for (const child of children) {
 			const filePath = child.locator?.kind === "local" ? child.locator.filePath : undefined;
 			if (!filePath) continue;
-			childByFilePath.set(canonicalizeSessionPath(filePath, getSessionEnvironment(child)), child);
+			const key = canonicalizeSessionPath(filePath, getSessionEnvironment(child));
+			childByFilePath.set(key, childByFilePath.has(key) ? undefined : child);
 		}
 		// 提示路径来自父会话的编排结果，环境也按父会话算（WSL 项目的子会话同样是 WSL 路径）。
 		const parentEnvironment = getSessionEnvironment({
 			wsl: entry.environment === "wsl",
 		});
-		for (const record of records) {
+		// 不把本次目录解析出的 ID 写回历史缓存。下次查询可能已经改名或新增同名前缀。
+		records = records.map((source) => {
+			const record = { ...source };
+			delete record.childSessionId;
 			const namePrefix = `${record.type}#${record.id.slice(0, 8)}`;
-			const hintedChild = record.childSessionPath ? childByFilePath.get(canonicalizeSessionPath(record.childSessionPath, parentEnvironment)) : undefined;
-			const child = children.find((s) => (s.title ?? "").startsWith(namePrefix)) ?? hintedChild;
+			const matches = record.childSessionPath ? [] : children.filter((s) => s.title?.startsWith(namePrefix));
+			const child = record.childSessionPath ? childByFilePath.get(canonicalizeSessionPath(record.childSessionPath, parentEnvironment)) : matches.length === 1 ? matches[0] : undefined;
 			const childSessionPath = child?.locator?.kind === "local" ? child.locator.filePath : undefined;
 			if (childSessionPath) record.childSessionPath = childSessionPath;
 			if (child) record.childSessionId = child.id;
-		}
+			return record;
+		});
 		// 列举子代理时顺带刷新会话级性能区间（按 id 幂等覆盖，重复列举不会膨胀）；
 		// 读接口不推状态事件，避免把「看子代理列表」变成高频 runtime 推送。
 		if (liveTarget?.agentId) {

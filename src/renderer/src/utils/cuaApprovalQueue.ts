@@ -41,7 +41,7 @@ export function peekApproval<T>(queue: readonly T[]): T | undefined {
 	return queue[0];
 }
 
-/** 出队：移除队首（响应/取消后调用）。 */
-export function dequeueApproval<T>(queue: readonly T[]): T[] {
-	return queue.slice(1);
+/** 回执到达时原请求可能已经超时或被挤出队列，不能移除新的队首。 */
+export function dequeueApproval<T extends { requestId: string }>(queue: readonly T[], requestId: string): T[] {
+	return queue.filter((item) => item.requestId !== requestId);
 }

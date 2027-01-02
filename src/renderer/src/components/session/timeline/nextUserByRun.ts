@@ -8,7 +8,7 @@ import type { RenderMessage } from "../../app/AppUtils";
  * 且固定 `position: "before"`（新分支 leaf = 该 user 的 `parentId`）。
  * 因此对「第 k 轮 AI 回复之后分叉」，用紧接着的第 k+1 条用户消息作为锚点，
  * 新分支恰好包含本轮回复、不含下一轮及之后的提问。
- * 若本轮之后没有任何用户消息（最后一轮），Map 中不出现该 run id，调用方改走 `clone`。
+ * 缺少下一问既可能是末轮，也可能只到达了分页边界。
  *
  * 逆序一次扫描 O(N)，按 run id 索引（不用位置下标，滚动窗口扩展/收缩不影响引用稳定性）。
  */
@@ -24,4 +24,9 @@ export function buildNextUserMessageByRunId(runs: readonly RenderMessage[]): Map
 		}
 	}
 	return result;
+}
+
+/** 没有锚点的分叉会克隆整个会话。还有后页时，等下一问加载再开放该操作。 */
+export function replyForkProps(next: ChatMessage | undefined, hasNewer: boolean, fork: ((nextUserMessage: ChatMessage | undefined) => void) | undefined) {
+	return { onForkAssistantTurn: hasNewer && !next ? undefined : fork, forkNextUserMessage: next };
 }

@@ -131,7 +131,7 @@ export function CuaApprovalDialog(props: { request: CuaApprovalPayload | null; p
  */
 export function useCuaApproval() {
 	const [queue, setQueue] = useState<CuaApprovalPayload[]>([]);
-	const [responding, setResponding] = useState(false);
+	const [respondingId, setRespondingId] = useState<string | null>(null);
 	const request = peekApproval(queue) ?? null;
 
 	useEffect(() => {
@@ -155,15 +155,15 @@ export function useCuaApproval() {
 	const respond = useCallback(
 		async (allowed: boolean) => {
 			if (!request) return;
-			setResponding(true);
+			setRespondingId(request.requestId);
 			try {
 				await window.piDesktop.cua.sendApprovalResponse(request.requestId, {
 					allowed,
 					reason: allowed ? undefined : "user_denied",
 				});
 			} finally {
-				setResponding(false);
-				setQueue((prev) => dequeueApproval(prev));
+				setRespondingId((id) => (id === request.requestId ? null : id));
+				setQueue((prev) => dequeueApproval(prev, request.requestId));
 			}
 		},
 		[request],
@@ -177,8 +177,8 @@ export function useCuaApproval() {
 				allowed: false,
 				reason: "cancelled",
 			});
+			setQueue((prev) => dequeueApproval(prev, request.requestId));
 		}
-		setQueue((prev) => dequeueApproval(prev));
 	}, [request]);
 
 	const open = queue.length > 0;
@@ -194,7 +194,7 @@ export function useCuaApproval() {
 	return {
 		request,
 		pendingCount: queue.length,
-		responding,
+		responding: respondingId === request?.requestId,
 		open,
 		setOpen,
 		respond,
