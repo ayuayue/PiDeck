@@ -12,6 +12,18 @@ const nextAt = (time: string) => preview({ kind: "weekly", days: week, time }, D
 export const fixtureMemory: PideckApi["memory"] = async action => {
   const { review } = state;
   switch (action.action) {
+    case "previewLegacy":
+    case "importLegacy": {
+      const entries = [
+        { id: "old1", project: "p1", file: "MEMORY.md", content: "构建前先运行 pnpm lint" },
+        { id: "old2", project: "", file: "USER.md", content: "答复优先使用中文" },
+      ].filter(e => !state.items.some(m => m.content === e.content && m.project === e.project));
+      const selected = action.action === "importLegacy" ? entries.filter(e => action.ids.includes(e.id)) : [];
+      const imported = selected.map(e => ({ id: next++, project: e.project, content: e.content,
+        source: "legacy:" + e.file, updated: Date.now(), pinned: false, expires: null }));
+      state = { ...state, items: [...imported, ...state.items] };
+      return { ...state, legacy: { entries, duplicates: 2 - entries.length, invalid: 1, unmatched: 1, imported: imported.length } };
+    }
     case "configure":
       state = { ...state, enabled: action.enabled, learn: action.learn,
         review: { ...review, nextAt: action.enabled && review.enabled ? nextAt(review.time) : null } };

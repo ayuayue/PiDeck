@@ -8,6 +8,7 @@ use std::{
     time::Duration,
 };
 
+pub(crate) mod legacy;
 mod review;
 pub(crate) use review::start;
 
