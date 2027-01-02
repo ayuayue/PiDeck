@@ -559,6 +559,7 @@ export function parseModelsEndpointResponse(body: unknown, apiType?: string, pro
     const cw = plausibleContextWindow(
       firstPositive(obj.context_window, obj.context_length, obj.inputTokenLimit, obj.input_token_limit, obj.contextWindow),
     );
+    const top = obj.top_provider;
     const mt = plausibleMaxTokens(
       firstPositive(
         obj.max_output_tokens,
@@ -569,22 +570,30 @@ export function parseModelsEndpointResponse(body: unknown, apiType?: string, pro
         obj.output_token_limit,
         obj.maxOutputTokens,
         obj.maxTokens,
+        top && typeof top === "object" && "max_completion_tokens" in top ? top.max_completion_tokens : undefined,
       ),
       cw,
     );
 
-    const reasoning = typeof obj.reasoning === "boolean" ? obj.reasoning : undefined;
+    // 网关可能只通过支持的参数和输入模态声明能力；未声明不等于禁用。
+    const params = obj.supported_parameters;
+    const reasoning = typeof obj.reasoning === "boolean" ? obj.reasoning
+      : typeof obj.supports_reasoning === "boolean" ? obj.supports_reasoning
+      : Array.isArray(params) && params.some(p => p === "reasoning" || p === "reasoning_effort") ? true : undefined;
+    const arch = obj.architecture;
+    const modalities = arch && typeof arch === "object" && "input_modalities" in arch ? arch.input_modalities : undefined;
     let input: Array<"text" | "image"> = [];
-    if (Array.isArray(obj.input)) {
-      const valid = obj.input.filter((x): x is "text" | "image" => x === "text" || x === "image");
-      if (valid.length > 0) input = valid;
+    for (const values of [obj.input, obj.input_modalities, modalities]) {
+      if (!Array.isArray(values)) continue;
+      input = values.filter((x): x is "text" | "image" => x === "text" || x === "image");
+      if (input.length) break;
     }
 
     out.push(completeFromFamily({
       id,
       name,
       type: "chat",
-      thinkingLevelMap: parseMapping(obj.thinkingLevelMap ?? obj.thinking_level_map),
+      thinkingLevelMap: reasoning === false ? undefined : parseMapping(obj.thinkingLevelMap ?? obj.thinking_level_map),
       api: "",
       reasoning,
       input,

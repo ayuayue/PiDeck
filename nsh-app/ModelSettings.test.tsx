@@ -53,6 +53,20 @@ test("自动补全不跨供应商套价、不混用日期版容量；同 ID 可�
   expect(saved.cost).toEqual(cost);
 });
 
+test("拉取模型识别网关的推理参数、输入模态及输出上限，显式禁用优先于名称猜测", () => {
+  const [model] = parseModelsEndpointResponse({ data: [{ id: "relay/custom-model",
+    architecture: { input_modalities: ["text", "image", "audio"] }, supported_parameters: ["reasoning_effort"],
+    context_length: 128000, top_provider: { max_completion_tokens: 8192 } }] }, "openai-completions", "tokendance");
+  expect(model.reasoning).toBe(true);
+  expect(model.input).toEqual(["text", "image"]);
+  expect(model.maxTokens).toBe(8192);
+  const [disabled] = parseModelsEndpointResponse([{ id: flash.id, supports_reasoning: false,
+    supported_parameters: ["reasoning"], input_modalities: ["text"], thinking_level_map: { high: "high" } }]);
+  expect(disabled.reasoning).toBe(false);
+  expect(disabled.thinkingLevelMap).toBe(undefined);
+  expect(disabled.input).toEqual(["text"]);
+});
+
 test("中转站推荐：猫猫API 排在首位，按分类和搜索过滤，配置不带入其他密钥", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitFor("Alpha");
