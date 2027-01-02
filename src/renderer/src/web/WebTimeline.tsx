@@ -280,10 +280,11 @@ export const WebThinkingBlock = memo(function WebThinkingBlock(props: {
 });
 
 /** 工具卡片（复用桌面 tool-card 视觉：图标 + 工具名 + 状态）。 */
-export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart }) {
+export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart; stopped?: boolean }) {
 	const { part } = props;
 	const { name: toolName, status } = webToolActivity(part);
-	const running = status === "running";
+	const stopped = props.stopped && status === "running";
+	const running = status === "running" && !stopped;
 	const error = status === "error" || status === "aborted";
 	const [expanded, setExpanded] = useState(false);
 	const inputText = prettyToolValue(part.input);
@@ -293,7 +294,7 @@ export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart 
 	const hasBody = Boolean(inputText || outputText || errorText);
 	return (
 		<TimelineMarker kind="tool" tone={error ? "error" : running ? "active" : "success"} contentClassName="pb-1">
-			<section className={cn("tool-card w-full min-w-0 overflow-hidden", running && "tone-running", error && "tone-error")} data-status={error ? "error" : running ? "running" : "done"} data-tool-name={toolName}>
+			<section className={cn("tool-card w-full min-w-0 overflow-hidden", running && "tone-running", error && "tone-error")} data-status={error ? "error" : running ? "running" : stopped ? "stopped" : "done"} data-tool-name={toolName}>
 				<button type="button" className="relative flex min-h-7 w-full cursor-pointer items-center rounded-md px-1 py-1 text-left pointer-coarse:min-h-9" onClick={() => hasBody && setExpanded((value) => !value)} aria-expanded={expanded}>
 					<span className="tool-card-trigger flex min-w-0 items-center gap-2 text-control leading-5 text-text-secondary">
 						<span className="tool-card-icon">
@@ -306,6 +307,8 @@ export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart 
 									<span className="tool-card-spinner animate-pideck-spin" aria-hidden="true" />
 									{t("tool.statusRunning")}
 								</span>
+							) : stopped ? (
+								t("tool.statusStopped")
 							) : error ? (
 								<span className="inline-flex items-center gap-1">{t(status === "aborted" ? "tool.statusAborted" : "tool.statusError")}</span>
 							) : null}
@@ -344,13 +347,31 @@ type WebFoldMemory = {
 	suppressed?: string;
 };
 
-function WebProcessGroups({ memory, readings, segments, streaming, suppressed, liveTextId, onOpenFile }: { memory: WebFoldMemory; readings: ProcessReadings; segments: TurnSegment[]; streaming: boolean; suppressed?: string; liveTextId?: string; onOpenFile?: (path: string, line?: number) => void }) {
+function WebProcessGroups({
+	memory,
+	readings,
+	segments,
+	streaming,
+	stoppedTools,
+	suppressed,
+	liveTextId,
+	onOpenFile,
+}: {
+	memory: WebFoldMemory;
+	readings: ProcessReadings;
+	segments: TurnSegment[];
+	streaming: boolean;
+	stoppedTools?: boolean;
+	suppressed?: string;
+	liveTextId?: string;
+	onOpenFile?: (path: string, line?: number) => void;
+}) {
 	const groups = useMemo(() => groupWebProcessSegments(segments), [segments]);
 	const latest = groups.findLast((g) => g.kind === "group")?.id;
 	const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => memory.groups ?? new Map());
 	// A manually reopened outer fold starts closed below it. New streaming
 	// groups may still advance the auto-open slot.
-	const renderStep = (segment: Exclude<TurnSegment, { kind: "interim" }>) => (segment.kind === "thinking" ? <WebThinkingBlock key={segment.id} text={segment.texts.join("\n\n")} running={segment.running ?? false} /> : <WebToolCard key={segment.id} part={segment.part} />);
+	const renderStep = (segment: Exclude<TurnSegment, { kind: "interim" }>) => (segment.kind === "thinking" ? <WebThinkingBlock key={segment.id} text={segment.texts.join("\n\n")} running={segment.running ?? false} /> : <WebToolCard key={segment.id} part={segment.part} stopped={stoppedTools} />);
 	return groups.map((g) => {
 		if (g.kind === "interim")
 			return streaming && g.id === liveTextId ? null : (
@@ -361,7 +382,7 @@ function WebProcessGroups({ memory, readings, segments, streaming, suppressed, l
 		const active = streaming && g.id === latest;
 		const open = overrides.get(g.id) ?? (active && g.id !== suppressed);
 		const liveTail = streaming && g === groups.at(-1);
-		const toolActivity = webGroupActivity(g.steps, liveTail);
+		const toolActivity = webGroupActivity(g.steps, liveTail, stoppedTools);
 		const counts = activityCountsFromToolNames(g.steps.flatMap((s) => (s.kind === "tool" ? [webToolActivity(s.part).name] : [])));
 		return (
 			<div key={g.id} data-process-group-id={g.id}>
@@ -463,7 +484,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { rowId?: 
 					</button>
 					{processOpen ? (
 						<div className="execution-fold-details flex flex-col">
-							<WebProcessGroups memory={memory} readings={readings} suppressed={suppressedGroup} segments={turn.segments} streaming={props.isStreaming} liveTextId={turn.liveTextId} onOpenFile={props.onOpenFile} />
+							<WebProcessGroups memory={memory} readings={readings} suppressed={suppressedGroup} segments={turn.segments} streaming={props.isStreaming} stoppedTools={turn.stoppedTools} liveTextId={turn.liveTextId} onOpenFile={props.onOpenFile} />
 							<button
 								type="button"
 								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:min-h-9 pointer-coarse:px-2"

@@ -407,3 +407,24 @@ for (const scenario of ["append", "restart", "timestamp", "next user"])
 		assert.equal(independent.consumed, frame.length);
 		assert.equal(independent.entries, entries);
 	});
+
+test("settled history stops stale tool activity without losing failures or mutating the stream", () => {
+	const { webGroupActivity } = load("src/renderer/src/web/webTimelineGrouping.ts");
+	const steps = [
+		{ kind: "tool", id: "failed", part: { type: "tool-bash", state: "output-error" } },
+		{ kind: "tool", id: "live", part: { type: "tool-read", state: "input-available" } },
+	];
+	const call = { role: "assistant", id: "t", parts: steps.map((s) => s.part) };
+	for (const [reason, streaming, expected] of [
+		["stop", false, "error"],
+		["pending", false, "running"],
+		[undefined, true, "running"],
+		[undefined, false, "error"],
+	]) {
+		const answer = { id: "a", role: "assistant", metadata: { stopReason: reason }, parts: [{ type: "text", text: "answer" }] };
+		const turn = groupTimelineEntries([call, answer], { isStreaming: streaming })[0].turn;
+		assert.equal(webGroupActivity(steps, false, turn.stoppedTools)?.status, expected);
+		assert.equal(webGroupActivity(steps.slice(1), false, turn.stoppedTools)?.status, expected === "error" ? undefined : "running");
+		assert.equal(call.parts[1].state, "input-available");
+	}
+});

@@ -127,6 +127,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const messageLoadState = useAtomValue(messageLoadStateSelector);
 	const sendState = useAtomValue(sendStateSelector);
 	const controller = props.controller;
+	// reloadFromDisk records the failure in the load state before rejecting.
+	const retryHistory = () => void controller.reloadFromDisk().catch(() => undefined);
 	const localViewportRef = useRef<SessionTimelineViewportHandle>(null);
 	const viewportHandleRef = props.flatRef ?? localViewportRef;
 	// DSH host 被用户手动停止：历史暂时读不了（main 侧降级成带原因的空页）。
@@ -788,8 +790,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					<p className="text-sm font-medium">{t("timeline.loadFailed")}</p>
 					<p className="max-w-[560px] text-xs text-muted-foreground">{t("timeline.loadFailedHint")}</p>
 					{/* 解析/读取错误不等于文件丢失：直接展示原因，避免误导用户删除合法会话。 */}
-					{messageLoadState.error && <p className="max-w-[560px] whitespace-pre-wrap break-all text-xs text-muted-foreground">{messageLoadState.error}</p>}
-					<Button type="button" variant="outline" size="sm" onClick={() => void controller.reloadFromDisk()}>
+					{messageLoadState.error && <p className="max-w-[560px] whitespace-pre-wrap break-all text-xs text-muted-foreground">{messageLoadState.error === "history-changed" ? t("timeline.loadMoreRetryable") : messageLoadState.error}</p>}
+					<Button type="button" variant="outline" size="sm" onClick={retryHistory}>
 						{t("common.retry")}
 					</Button>
 				</div>
@@ -807,7 +809,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 							{startingDshHost ? <LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" /> : <Power className="size-3.5" aria-hidden="true" />}
 							{t("timeline.dshHostStoppedStart")}
 						</Button>
-						<Button type="button" variant="outline" size="sm" onClick={() => void controller.reloadFromDisk()}>
+						<Button type="button" variant="outline" size="sm" onClick={retryHistory}>
 							{t("common.retry")}
 						</Button>
 					</div>
@@ -820,7 +822,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				<div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
 					<p className="text-sm font-medium">{t("timeline.dshRuntimeMissing")}</p>
 					<p className="max-w-[560px] text-xs text-muted-foreground">{t("timeline.dshRuntimeMissingHint")}</p>
-					<Button type="button" variant="outline" size="sm" onClick={() => void controller.reloadFromDisk()}>
+					<Button type="button" variant="outline" size="sm" onClick={retryHistory}>
 						{t("common.retry")}
 					</Button>
 				</div>
@@ -832,7 +834,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				<div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
 					<p className="text-sm font-medium">{t("timeline.emptySessionFile")}</p>
 					<p className="max-w-[560px] text-xs text-muted-foreground">{t("timeline.emptySessionFileHint")}</p>
-					<Button type="button" variant="outline" size="sm" onClick={() => void controller.reloadFromDisk()}>
+					<Button type="button" variant="outline" size="sm" onClick={retryHistory}>
 						{t("common.retry")}
 					</Button>
 				</div>

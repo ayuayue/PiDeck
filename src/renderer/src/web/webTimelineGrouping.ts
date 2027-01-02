@@ -39,6 +39,8 @@ export interface AssistantTurn {
 	segments: TurnSegment[];
 	/** 最后一段非空正文：常驻折叠容器外；仅在回合结束后提升（见 groupTimelineEntries） */
 	finalText: string;
+	/** A pending snapshot may precede stream attachment. */
+	stoppedTools?: boolean;
 	/** 流式中的末段正文段 id：挂折叠容器外常显（打字机），不提升为 finalText。
 	 * 对齐桌面 buildTurnDisplay 的 liveInterimId 语义（末条 Live 正文挂在折叠容器外）。 */
 	liveTextId?: string;
@@ -97,8 +99,9 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 	/** 最近一条用户消息的墙钟时间：下一个回合的起点。 */
 	let lastUserTimestamp: number | undefined;
 	let stopped = false;
+	let pending = false;
 	/** 回合收口。complete：用户消息断开（必完整）或末尾回合且已结束（!isStreaming）。 */
-	const flush = (complete: boolean) => {
+	const flush = (complete: boolean, atEnd = false) => {
 		if (!messageIds.length) return;
 		const id = turnId || messageIds[0];
 		const tail = segments.at(-1);
@@ -124,6 +127,7 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 				messageIds,
 				segments: processSegments,
 				finalText,
+				...(complete && !(atEnd && pending) && segments.some((s) => s.kind === "tool" && webToolActivity(s.part).status === "running") ? { stoppedTools: true } : {}),
 				...(liveTextId ? { liveTextId } : {}),
 				toolCount: processSegments.filter((segment) => segment.kind === "tool").length,
 				thinkingCount: processSegments.reduce((sum, segment) => sum + (segment.kind === "thinking" ? segment.texts.length : 0), 0),
@@ -134,6 +138,7 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 			},
 		});
 		stopped = false;
+		pending = false;
 		messageIds = [];
 		entryAliases = [];
 		segments = [];
@@ -167,6 +172,7 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 		if (stored && stored !== message.id) entryAliases.push(stored);
 		// 隐藏文件记录保留定位别名，不能决定可见回复的折叠键或起止时间。
 		if (meta?.ptcNested === true) continue;
+		if (meta?.stopReason) pending = meta.stopReason === "pending";
 		if (endsAnswer(meta?.stopReason)) stopped = true;
 		if (!turnId) {
 			turnId = message.id;
@@ -209,7 +215,7 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 		}
 	}
 	// 末尾回合：isStreaming 时它仍在流式（不提升），否则按完成收口
-	flush(!isStreaming);
+	flush(!isStreaming, true);
 	return entries;
 }
 
@@ -282,7 +288,7 @@ export function webToolActivity(part: WebToolPart) {
 	const status: "running" | "error" | "aborted" | "done" = part.aborted ? "aborted" : state === "output-error" || state === "error" || part.errorText ? "error" : state === "input-streaming" || state === "input-available" ? "running" : "done";
 	return { name, status };
 }
-export function webGroupActivity(steps: readonly TurnSegment[], liveTail = false) {
+export function webGroupActivity(steps: readonly TurnSegment[], liveTail = false, stopped = false) {
 	const thinking = liveTail && steps.at(-1)?.kind === "thinking";
 	let pending: ReturnType<typeof webToolActivity> | undefined;
 	let failure: ReturnType<typeof webToolActivity> | undefined;
@@ -290,8 +296,9 @@ export function webGroupActivity(steps: readonly TurnSegment[], liveTail = false
 		const step = steps[i];
 		if (step.kind !== "tool") continue;
 		const activity = webToolActivity(step.part);
-		if (activity.status === "running") pending ??= activity;
-		else if (activity.status !== "done") failure ??= activity;
+		if (activity.status === "running") {
+			if (!stopped) pending ??= activity;
+		} else if (activity.status !== "done") failure ??= activity;
 		if (pending && !thinking) break;
 	}
 	return groupHeaderActivity(pending, failure, thinking);
