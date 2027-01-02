@@ -512,6 +512,8 @@ export const settingsMessages: Record<string, string> = {
   '添加': 'Add',
   '筛选当前供应商模型': 'Filter current provider models',
   '省 %{percent}%': 'Save %{percent}%',
+  '请更新桌面端以查看折扣': 'Update the desktop app to see discounts',
+  '报价暂不可用': 'Pricing unavailable',
   '批量删除': 'Bulk delete',
   '清空模型': 'Clear models',
   '全选': 'Select all',

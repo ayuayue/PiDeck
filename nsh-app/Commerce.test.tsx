@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { loadDiscounts } from "./ui/TokenDanceDiscount";
 
 async function settings(category: string) {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
@@ -45,6 +46,45 @@ test("TokenDance：授权码失败可重试，接入后保留默认模型，确�
   await app.waitUntil(() => app.texts().includes("¥20 已到账"), { timeout: 6000 });
   await app.press("label:关闭支付");
   await app.waitFor("余额 ¥32.50");
+});
+
+test("TokenDance：默认模型与输入框下拉搜索及收藏均保留折扣", async () => {
+  const app = await settings("模型与供应商");
+  await app.waitFor("label:接入 TokenDance");
+  await app.press("label:接入 TokenDance");
+  await app.press("label:填写 API Key");
+  await app.type("label:TokenDance 凭据", "demo");
+  await app.press("label:确认接入");
+  await app.waitFor("label:编辑模型 td-demo");
+  await app.waitFor("省 20%");
+  await app.press("label:选择默认模型");
+  await app.waitFor("label:搜索默认模型");
+  await app.type("label:搜索默认模型", "td-demo-119");
+  await app.waitFor("label:设默认模型 tokendance/td-demo-119");
+  await app.waitFor("省 37.5%");
+  await app.keyboard.press("escape");
+  await app.press("label:关闭设置");
+  await app.waitFor("label:切换模型");
+  await app.press("label:切换模型");
+  await app.waitFor("label:搜索模型");
+  await app.waitFor("label:收藏 GPT-5.4");
+  await app.type("label:搜索模型", "td-demo-119");
+  await app.waitFor("label:收藏 TokenDance Demo 119");
+  await app.waitFor("省 37.5%");
+  await app.press("label:收藏 TokenDance Demo 119");
+  await app.waitFor("已收藏");
+  await app.waitFor("省 37.5%");
+  expect(app.shows("省 20%")).toBe(false);
+});
+
+test("TokenDance：区分旧基座、网络失败和正常无折扣，失败请求也共享退避", async () => {
+  let calls = 0;
+  const old = { discounts: async () => { calls++; throw new Error("未知的供应商或支付操作"); } };
+  expect((await loadDiscounts(old)).issue).toBe("unsupported");
+  await loadDiscounts(old);
+  expect(calls).toBe(1);
+  expect((await loadDiscounts({ discounts: async () => { throw new Error("offline"); } })).issue).toBe("unavailable");
+  expect((await loadDiscounts({ discounts: async () => ({}) })).issue).toBe(undefined);
 });
 
 test("TokenDance：预设入口、取消浏览器授权、直接提供密钥和同步模型", async () => {

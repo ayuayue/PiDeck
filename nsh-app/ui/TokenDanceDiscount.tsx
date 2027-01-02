@@ -4,28 +4,43 @@ import { tr } from "./i18n";
 import { TYPE, type Palette } from "./theme";
 
 type Discounts = Record<string, number>;
-const cache = new WeakMap<CommerceApi, { until: number; request: Promise<Discounts> }>();
+type PriceSource = Pick<CommerceApi, "discounts">;
+type Quote = { prices: Discounts; issue?: "unsupported" | "unavailable" };
+const cache = new WeakMap<PriceSource, { until: number; request: Promise<Quote> }>();
 
-// 两个列表共用一次公开报价请求；失败后短暂退避，不阻塞模型加载。
-export function loadDiscounts(api: CommerceApi): Promise<Discounts> {
+// 共享公开报价请求。旧基座不支持报价路由，不能将它或网络错误解释成原价。
+export function loadDiscounts(api: PriceSource): Promise<Quote> {
   const cached = cache.get(api);
   if (cached && Date.now() < cached.until) return cached.request;
-  const entry = { until: Infinity, request: api.discounts().then(
-    (data) => { entry.until = Date.now() + 6 * 60 * 60 * 1000; return data; },
-    () => { entry.until = Date.now() + 60_000; return {}; },
+  const entry = { until: Infinity, request: api.discounts().then<Quote, Quote>(
+    (prices) => { entry.until = Date.now() + 6 * 60 * 60 * 1000; return { prices }; },
+    (error) => {
+      entry.until = Date.now() + 60_000;
+      return { prices: {}, issue: String(error).includes("未知的供应商或支付操作") ? "unsupported" : "unavailable" };
+    },
   ) };
   cache.set(api, entry);
   return entry.request;
 }
 
 export function tokenDanceDiscounts(api: CommerceApi | undefined, visible: () => boolean) {
-  const prices = signal<Discounts>({});
+  const quote = signal<Quote>({ prices: {} });
   let disposed = false;
   cleanup(() => { disposed = true; });
   effect(() => {
-    if (api && visible()) void loadDiscounts(api).then((data) => { if (!disposed) prices.set(data); });
+    if (api && visible()) void loadDiscounts(api).then((data) => { if (!disposed) quote.set(data); });
   });
-  return prices;
+  return quote;
+}
+
+export function DiscountStatus(props: { p: Palette; issue: () => Quote["issue"] }) {
+  return (
+    <If when={!!props.issue()}>
+      <Text style={{ color: props.p.graphite, fontSize: TYPE.micro, flexShrink: 1, numberOfLines: 1 }}>
+        {props.issue() === "unsupported" ? tr("请更新桌面端以查看折扣") : tr("报价暂不可用")}
+      </Text>
+    </If>
+  );
 }
 
 export function DiscountLabel(props: { p: Palette; percent: () => number | undefined }) {

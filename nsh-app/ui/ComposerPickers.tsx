@@ -28,7 +28,7 @@ import cursorLogo from "../assets/brands/cursor.svg";
 import piLogo from "../assets/brands/pi.svg";
 import qwenLogo from "../assets/brands/qwen.svg";
 import type { AcpConfigOption, AcpConfigOptionValue, AcpModelRate, ModelInfo } from "./api";
-import { DiscountLabel, tokenDanceDiscounts } from "./TokenDanceDiscount";
+import { DiscountLabel, DiscountStatus, tokenDanceDiscounts } from "./TokenDanceDiscount";
 import { clampLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
 import { BRIGHT_WHITE, CONTROL, GAP, LAYOUT, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE } from "./theme";
@@ -639,7 +639,8 @@ export function ModelPickerPanel(props: {
           {() => (
             <Scroll style={{ maxHeight: props.maxListHeight ?? 300 }}>
               <View style={{ padding: SPACE.xs, gap: GAP.group }}>
-                <Each of={sections()} key={(section) => section.id}>
+                {/* 筛选后同组可能从视口外移到首行，重建该组的虚拟列表，避免沿用旧的可见区。 */}
+                <Each of={sections()} key={(section) => JSON.stringify([section.id, section.items[0]?.id, section.items.length])}>
                   {(section) => {
                     let list: ListRef | undefined;
                     // 各组共用外层滚动区，只有命中的组能定位；ACP 的当前模型可能晚于列表到达。
@@ -690,6 +691,9 @@ export function ModelPickerPanel(props: {
                         >
                           {section().items.length}
                         </Text>
+                        <If when={!isAcp() && section().id === "provider:tokendance"}>
+                          <DiscountStatus p={p} issue={() => discounts().issue} />
+                        </If>
                       </View>
                       <List
                         each={section().items}
@@ -783,7 +787,7 @@ export function ModelPickerPanel(props: {
                                     </Text>
                                   </If>
                                 </View>
-                                <DiscountLabel p={p} percent={() => !isAcp() && model().provider === "tokendance" ? discounts()[model().id] : undefined} />
+                                <DiscountLabel p={p} percent={() => !isAcp() && model().provider === "tokendance" ? discounts().prices[model().id] : undefined} />
                                 <ModelRateBadge p={p} rate={() => model().rate} />
                                 <If when={isSelected()}>
                                   <Icon icon={Check} size={13.5} style={{ color: p.brand, flexShrink: 0 }} />

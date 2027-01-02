@@ -56,7 +56,7 @@ import {
 } from "./modelPresets";
 import { PiAuthPanel } from "./PiAuthPanel";
 import { TokenDancePanel } from "./Commerce";
-import { DiscountLabel, tokenDanceDiscounts } from "./TokenDanceDiscount";
+import { DiscountLabel, DiscountStatus, tokenDanceDiscounts } from "./TokenDanceDiscount";
 import { ProviderNetwork } from "./NetworkSettings";
 import { canGroup, groupName, newGroupId, ProviderGroupMenu } from "./ProviderGroupMenu";
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
@@ -403,7 +403,6 @@ export function ModelSettingsSection(props: {
     return known;
   });
   const tokenDance = () => !!api.commerce && (draft()?.originalId || draft()?.id) === TOKEN_DANCE.id;
-  const discounts = tokenDanceDiscounts(api.commerce, () => tokenDance() && !draft()?.isNew);
   const isDirty = computed(() => {
     const cur = draft();
     if (!cur) return false;
@@ -508,6 +507,11 @@ export function ModelSettingsSection(props: {
     }
     return out;
   });
+
+  const discounts = tokenDanceDiscounts(api.commerce, () =>
+    (tokenDance() && !draft()?.isNew) ||
+    (defaultModelPopoverOpen() && allSelectableDefaultModels().some(m => m.provider === TOKEN_DANCE.id)),
+  );
 
   const filteredDefaultModels = computed(() => {
     const q = defaultModelSearch().trim().toLowerCase();
@@ -1257,6 +1261,7 @@ export function ModelSettingsSection(props: {
                                   {providerLabel(item().provider)} · {item().id}
                                 </Text>
                               </View>
+                              <DiscountLabel p={p} percent={() => item().provider === TOKEN_DANCE.id ? discounts().prices[item().id] : undefined} />
                               <If when={isActive()}>
                                 <Icon icon={Check} size={13} style={{ color: p.brand, flexShrink: 0 }} />
                               </If>
@@ -2385,6 +2390,9 @@ export function ModelSettingsSection(props: {
                                   {cur().models.length}
                                 </Text>
                               </View>
+                              <If when={tokenDance()}>
+                                <DiscountStatus p={p} issue={() => discounts().issue} />
+                              </If>
                             </View>
 
                             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
@@ -2956,7 +2964,7 @@ export function ModelSettingsSection(props: {
                                             >
                                               {m().name || m().id}
                                             </Text>
-                                            <DiscountLabel p={p} percent={() => tokenDance() ? discounts()[m().id] : undefined} />
+                                            <DiscountLabel p={p} percent={() => tokenDance() ? discounts().prices[m().id] : undefined} />
                                             <If when={isDef()}>
                                               <View
                                                 style={{
