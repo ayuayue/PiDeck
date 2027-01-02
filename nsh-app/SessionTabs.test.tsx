@@ -157,6 +157,45 @@ test("sessionTabs pure helpers maintain pin, project grouping, cycling, fallback
   expect(onlyOne).toEqual({ tabs: ["a1"], pinned: [] });
 });
 
+test("三栏会话内搜索在最小窗口和宽屏均保留输入、导航及关闭按钮", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:打开会话 重构 PiDeck");
+  await app.press("label:打开会话 重构 PiDeck");
+  await app.waitFor("label:在会话中查找");
+  await app.keyboard.press("mod+f");
+  await app.waitFor("label:会话内搜索");
+  const checkLayout = () => {
+    const pane = app.layout("id:session-tab-content");
+    const field = app.layout("label:会话内搜索");
+    if (!pane || !field) throw new Error("未找到会话中栏或搜索框");
+    expect(field.width).toBeGreaterThan(100);
+    let right = field.x + field.width;
+    for (const name of ["上一个搜索匹配", "下一个搜索匹配", "关闭会话内搜索"]) {
+      const button = app.layout(`label:${name}`);
+      if (!button) throw new Error(`未找到搜索按钮：${name}`);
+      expect(button.x).toBeGreaterThanOrEqual(right);
+      expect(Math.abs(button.y + button.height / 2 - field.y - field.height / 2)).toBeLessThan(2);
+      right = button.x + button.width;
+    }
+    expect(right).toBeLessThanOrEqual(pane.x + pane.width);
+  };
+  checkLayout();
+  await app.type("label:会话内搜索", "继续");
+  await app.waitFor("text:1 / 2");
+  checkLayout();
+  await app.press("label:下一个搜索匹配");
+  await app.waitFor("text:2 / 2");
+  await app.setViewport(1440, 900);
+  checkLayout();
+  await app.setViewport(1040, 640);
+  await app.press("label:清空搜索关键词");
+  await app.type("label:会话内搜索", "无结果的关键词");
+  await app.waitFor("text:无匹配");
+  checkLayout();
+  await app.press("label:关闭会话内搜索");
+  await app.waitUntil(() => !app.shows("label:会话内搜索"));
+});
+
 test("会话标题栏收起管理操作，重启运行中的 Agent 须确认，只读会话不提供重启", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitUntil(() => app.shows("label:打开会话 重构 PiDeck"));

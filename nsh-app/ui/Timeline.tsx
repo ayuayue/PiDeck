@@ -2069,16 +2069,7 @@ function AssistantTurnView(props: {
             }}
           >
             <If when={!!formatMessageTime(turn().timestamp)}>
-              <Text
-                style={{
-                  fontSize: TYPE.micro,
-                  lineHeight: 16,
-                  color: p.mist,
-                  fontFamily: FONT_SANS,
-                  fontVariant: ["tabular-nums"],
-                  marginRight: SPACE.xs,
-                }}
-              >
+              <Text style={{ ...messageTimeStyle(p), marginRight: SPACE.xs }}>
                 {formatMessageTime(turn().timestamp)}
               </Text>
             </If>
@@ -2399,6 +2390,10 @@ function PendingThinkingRow(props: { wb: Workbench; p: Palette; timing?: () => A
       )}
     </If>
   );
+}
+
+function messageTimeStyle(p: Palette) {
+  return { fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS, fontVariant: TABULAR_NUMS };
 }
 
 function formatMessageTime(timestamp?: number): string {
@@ -2885,14 +2880,7 @@ function TurnRuler(props: {
                             {item().preview}
                           </Text>
                           <If when={!!formatMessageTime(item().timestamp)}>
-                            <Text
-                              style={{
-                                fontSize: 10,
-                                lineHeight: 13,
-                                color: p.mist,
-                                fontVariant: ["tabular-nums"],
-                              }}
-                            >
+                            <Text style={messageTimeStyle(p)}>
                               {formatMessageTime(item().timestamp)}
                             </Text>
                           </If>
@@ -4114,15 +4102,7 @@ export function Timeline(props: {
                                   </View>
                                   <View style={{ flexDirection: "row", minHeight: SPACE.xl, alignItems: "center", gap: GAP.tight, marginRight: -SPACE.xs }}>
                                     <If when={!!formatMessageTime(message().timestamp)}>
-                                      <Text
-                                        style={{
-                                          fontSize: 10.5,
-                                          lineHeight: 15,
-                                          color: p.mist,
-                                          fontVariant: ["tabular-nums"],
-                                          marginRight: SPACE.xs,
-                                        }}
-                                      >
+                                      <Text style={{ ...messageTimeStyle(p), marginRight: SPACE.xs }}>
                                         {formatMessageTime(message().timestamp)}
                                       </Text>
                                     </If>

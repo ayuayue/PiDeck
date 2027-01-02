@@ -710,21 +710,24 @@ function FindNavButton(props: {
       accessible
       accessibilityLabel={tr(props.label)}
       tooltip={tip(p, tr(props.tipText))}
+      focusable={!props.disabled}
       onPress={() => {
         if (!props.disabled) props.onPress();
       }}
       style={{
-        width: 26,
-        height: 26,
-        borderRadius: 6,
+        width: CONTROL.sm,
+        height: CONTROL.sm,
+        flexShrink: 0,
+        borderRadius: RADIUS.control,
         alignItems: "center",
         justifyContent: "center",
         opacity: props.disabled ? 0.35 : 1,
       }}
       hoverStyle={{ backgroundColor: p.ashHover }}
+      focusVisibleStyle={{ backgroundColor: p.ashActive }}
       activeStyle={{ backgroundColor: p.ashActive }}
     >
-      <Icon icon={props.icon} size={14} style={{ color: p.graphite }} />
+      <Icon icon={props.icon} size={TYPE.body} style={{ color: p.graphite }} />
     </View>
   );
 }
@@ -761,7 +764,7 @@ function SessionFindBar(props: {
     >
       <View
         style={{
-          height: 46,
+          height: CONTROL.md + SPACE.lg,
           width: "100%",
           maxWidth: LAYOUT.contentMax,
           alignSelf: "center",
@@ -772,19 +775,21 @@ function SessionFindBar(props: {
       >
         <View
           style={{
-            width: 300,
-            height: 32,
+            flex: 1,
+            minWidth: 0,
+            maxWidth: 300,
+            height: CONTROL.md,
             flexDirection: "row",
             alignItems: "center",
             gap: GAP.tight,
             paddingHorizontal: SPACE.sm,
-            borderRadius: 8,
+            borderRadius: RADIUS.control,
             borderWidth: 1,
             borderColor: p.hairlineStrong,
             backgroundColor: p.paper,
           }}
         >
-          <Icon icon={Search} size={13} style={{ color: p.mist, flexShrink: 0 }} />
+          <Icon icon={Search} size={TYPE.control} style={{ color: p.graphite, flexShrink: 0 }} />
           <Input
             autoFocus
             accessibilityLabel={tr("会话内搜索")}
@@ -795,11 +800,11 @@ function SessionFindBar(props: {
             style={{
               flex: 1,
               minWidth: 0,
-              height: 28,
+              height: CONTROL.sm,
               borderWidth: 0,
               backgroundColor: "transparent",
               paddingHorizontal: 0,
-              fontSize: 12.5,
+              fontSize: TYPE.control,
               lineHeight: 18,
               fontFamily: FONT_SANS,
               color: p.charcoal,
@@ -811,11 +816,13 @@ function SessionFindBar(props: {
                 role="button"
                 accessible
                 accessibilityLabel={tr("清空搜索关键词")}
+                focusable
                 onPress={() => props.onQuery("")}
-                style={{ width: 18, height: 18, borderRadius: 4, alignItems: "center", justifyContent: "center" }}
+                style={{ width: SPACE.xl, height: SPACE.xl, flexShrink: 0, borderRadius: RADIUS.xs, alignItems: "center", justifyContent: "center" }}
                 hoverStyle={{ backgroundColor: p.ashHover }}
+                focusVisibleStyle={{ backgroundColor: p.ashActive }}
               >
-                <Icon icon={X} size={12} style={{ color: p.mist }} />
+                <Icon icon={X} size={TYPE.caption} style={{ color: p.graphite }} />
               </View>
             )}
           </If>
@@ -823,8 +830,9 @@ function SessionFindBar(props: {
 
         <Text
           style={{
-            fontSize: 11.5,
+            fontSize: TYPE.caption,
             lineHeight: 16,
+            flexShrink: 0,
             color: empty() && !!props.query().trim() ? p.warning : p.graphite,
             fontVariant: ["tabular-nums"],
             minWidth: 54,
@@ -857,12 +865,12 @@ function SessionFindBar(props: {
           tipText={tr("关闭搜索（Ctrl+F）")}
           onPress={props.onClose}
         />
-        <If when={props.partialHistory}>
-          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
-            {tr('仅搜索已加载消息')}
-          </Text>
-        </If>
       </View>
+      <If when={props.partialHistory}>
+        <Text style={{ width: "100%", maxWidth: LAYOUT.contentMax, alignSelf: "center", marginBottom: SPACE.sm, fontSize: TYPE.micro, lineHeight: 16, color: p.graphite }}>
+          {tr("仅搜索已加载消息")}
+        </Text>
+      </If>
     </View>
   );
 }
