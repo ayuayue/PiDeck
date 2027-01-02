@@ -166,6 +166,7 @@ function ExpandMiddle(props: { p: Palette; onPress: () => void }) {
     <View role="button" accessible focusable accessibilityLabel={tr("展开中间内容")} onPress={props.onPress}
       style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight,
         minHeight: CONTROL.md, backgroundColor: p.ash, borderRadius: RADIUS.control }}
+      focusVisibleStyle={{ backgroundColor: p.ashActive }}
       hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
       <Icon icon={ChevronDown} size={TYPE.caption} style={{ color: p.graphite }} />
       <Text style={{ fontSize: TYPE.caption, fontFamily: FONT_SANS, color: p.graphite }}>{tr("展开中间内容")}</Text>
@@ -205,27 +206,20 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   const displayed = computed(() => images().length ? output().replace(/(?:^|\r?\n)\[图片\](?=\r?\n|$)/g, "").trim() : output());
   const preview = computed(() => outputPreview(displayed()));
   const resultText = () => mode() === "full" ? displayed() : mode() === "summary" ? preview().summary : preview().head;
-  const resultStyle = { fontSize: 11.5, lineHeight: 17, fontFamily: FONT_MONO, color: p.slate };
+  const resultStyle = { fontSize: TYPE.caption, lineHeight: 18, fontFamily: FONT_MONO, color: p.slate };
+  const detailLabel = { fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.graphite } as const;
   const meta = () => toolMeta(block().name);
   const done = () => block().done ?? true;
   const failed = () => !!block().isError;
   const running = () => !done();
-  const statusColor = () => (failed() ? p.warning : running() ? p.info : p.graphite);
+  const statusColor = () => failed() ? p.danger : p.info;
 
   return (
-    <View
-      style={{
-        borderRadius: 8,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: expanded() ? p.hairlineStrong : p.hairline,
-        backgroundColor: p.canvasRaised,
-        overflow: "hidden",
-      }}
-    >
+    <View>
       <View
         role="button"
         accessible
+        focusable
         accessibilityLabel={`${meta().label} ${block().summary ?? ""}`}
         accessibilityState={{ expanded: expanded() }}
         onPress={() => {
@@ -234,7 +228,8 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
           if (next) props.onInspect?.();
         }}
         style={{
-          minHeight: 30,
+          minHeight: CONTROL.md,
+          borderRadius: RADIUS.control,
           flexDirection: "row",
           alignItems: "center",
           gap: GAP.related,
@@ -242,15 +237,20 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
           paddingVertical: SPACE.xs,
           ...EASE_OUT,
         }}
+        focusVisibleStyle={{ backgroundColor: p.ashActive }}
         hoverStyle={{ backgroundColor: p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
-        <View style={{ width: 15, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <Icon icon={meta().icon} size={13} style={{ color: statusColor() }} />
+        <View style={{ width: 16, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <Icon icon={meta().icon} size={14} style={{ color: statusColor() }} />
         </View>
         <Text
+          tooltip={tip(p, meta().label)}
           style={{
-            fontSize: 12,
+            fontSize: TYPE.control,
+            maxWidth: "46%",
+            numberOfLines: 1,
+            textOverflow: "ellipsis",
             lineHeight: 16,
             fontWeight: 600,
             letterSpacing: -0.1,
@@ -263,14 +263,16 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
         </Text>
         <If when={!!(block().summary ?? "").trim()}>
           <Text
+            tooltip={tip(p, block().summary ?? "")}
             style={{
               flex: 1,
               minWidth: 0,
-              fontSize: 11.5,
+              fontSize: TYPE.caption,
               lineHeight: 16,
               color: p.graphite,
               fontFamily: FONT_MONO,
               numberOfLines: 1,
+              textOverflow: "ellipsis",
             }}
           >
             {block().summary ?? ""}
@@ -282,20 +284,20 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
         <If when={running()}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, flexShrink: 0 }}>
             <Spinner p={p} color={p.info} size={10.5} />
-            <Text style={{ fontSize: 11, lineHeight: 14, color: p.info, fontFamily: FONT_SANS }}>{tr("运行中")}</Text>
+            <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.info, fontFamily: FONT_SANS }}>{tr("运行中")}</Text>
           </View>
         </If>
         <If when={done() && failed()}>
-          <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 500, color: p.warning, flexShrink: 0 }}>{tr("失败")}</Text>
+          <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 500, color: p.danger, flexShrink: 0 }}>{tr("失败")}</Text>
         </If>
         <If when={done() && (block().durationMs ?? 0) > 0}>
           <Text
             style={{
-              fontSize: 11,
+              fontSize: TYPE.micro,
               lineHeight: 14,
-              color: p.mist,
+              color: p.graphite,
               fontFamily: FONT_SANS,
-              fontVariant: ["tabular-nums"],
+              fontVariant: TABULAR_NUMS,
               flexShrink: 0,
             }}
           >
@@ -304,9 +306,9 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
         </If>
         <Icon
           icon={expanded() ? ChevronDown : ChevronRight}
-          size={11.5}
+          size={12}
           style={{
-            color: p.mist,
+            color: p.graphite,
             flexShrink: 0,
           }}
         />
@@ -316,29 +318,23 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
         {() => (
           <View
             style={{
-              borderTopWidth: 1,
-              borderTopColor: p.hairline,
-              paddingHorizontal: SPACE.sm,
-              paddingVertical: SPACE.sm,
-              backgroundColor: p.paper,
+              marginLeft: SPACE.lg,
+              borderLeftWidth: 1,
+              borderLeftColor: statusColor(),
+              paddingLeft: SPACE.lg,
+              paddingRight: SPACE.sm,
+              marginVertical: SPACE.xs,
               gap: GAP.related,
             }}
           >
             <If when={args().trim().length > 2}>
               {() => (
                 <View style={{ gap: GAP.tight }}>
-                  <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
+                  <Text style={detailLabel}>
                     {tr("参数")}
                   </Text>
-                  <View style={{ backgroundColor: p.ash, borderRadius: 6, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
-                    <Text
-                      style={{
-                        fontSize: 11.5,
-                        lineHeight: 17,
-                        fontFamily: FONT_MONO,
-                        color: p.slate,
-                      }}
-                    >
+                  <View style={{ backgroundColor: p.ash, borderRadius: RADIUS.control, paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
+                    <Text style={resultStyle}>
                       {args()}
                     </Text>
                   </View>
@@ -347,20 +343,22 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
             </If>
             <View style={{ gap: GAP.tight }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-                <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, fontWeight: 600, letterSpacing: 0.4, color: p.mist }}>
+                <Text style={{ flex: 1, ...detailLabel }}>
                   {tr("结果")}
                 </Text>
                 <If when={!!preview().more}>
                   <View
                     role="button"
                     accessible
+                    focusable
                     accessibilityLabel={mode() === "summary" ? toolResultLabels.expand : toolResultLabels.collapse}
                     accessibilityState={{ expanded: mode() !== "summary" }}
                     onPress={() => mode.set(mode() === "summary" ? "preview" : "summary")}
-                    style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: 6 }}
+                    style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs, borderRadius: RADIUS.control }}
+                    focusVisibleStyle={{ backgroundColor: p.ashActive }}
                     hoverStyle={{ backgroundColor: p.ashHover }}
                   >
-                    <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>
+                    <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite }}>
                       {mode() === "summary" ? preview().more : toolResultLabels.less}
                     </Text>
                   </View>
@@ -377,12 +375,6 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
               </View>
               <View
                 style={{
-                  backgroundColor: p.canvasRaised,
-                  borderWidth: 1,
-                  borderColor: p.hairline,
-                  borderRadius: 6,
-                  paddingHorizontal: SPACE.sm,
-                  paddingVertical: SPACE.xs,
                   gap: GAP.related,
                 }}
               >
@@ -433,39 +425,37 @@ function ProcessGroupView(props: {
     <View
       style={{
         alignSelf: pureThinking() && !open() ? "flex-start" : "stretch",
-        borderRadius: 10,
-        borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: open() ? p.hairlineStrong : p.hairline,
-        backgroundColor: open() ? p.canvasRaised : p.paper,
-        overflow: "hidden",
+        maxWidth: "100%",
       }}
     >
       <View
         role="button"
         accessible
+        focusable
         accessibilityLabel={pureThinking() ? tr("思考过程") : tr("执行过程 %{summary}", { summary: seg().summary })}
         accessibilityState={{ expanded: open() }}
         onPress={() => setOpen(!open())}
         style={{
           minHeight: CONTROL.md,
+          borderRadius: RADIUS.control,
           flexDirection: "row",
           alignItems: "center",
-          gap: GAP.tight,
+          gap: GAP.related,
           paddingHorizontal: SPACE.sm,
           paddingVertical: SPACE.xs,
           ...EASE_OUT,
         }}
+        focusVisibleStyle={{ backgroundColor: p.ashActive }}
         hoverStyle={{ backgroundColor: pureThinking() ? p.thinkingBg : p.ashHover }}
         activeStyle={{ backgroundColor: p.ashActive }}
       >
-        <View style={{ width: 15, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        <View style={{ width: 16, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <If
             when={seg().live}
             else={
               <Icon
                 icon={pureThinking() ? Lightbulb : Layers}
-                size={13}
+                size={14}
                 style={{ color: pureThinking() ? p.thinking : p.graphite }}
               />
             }
@@ -478,9 +468,9 @@ function ProcessGroupView(props: {
           style={{
             flex: pureThinking() && !open() ? undefined : 1,
             minWidth: 0,
-            fontSize: 12.5,
-            lineHeight: 17,
-            fontWeight: 500,
+            fontSize: TYPE.control,
+            lineHeight: 18,
+            fontWeight: 600,
             letterSpacing: -0.1,
             color: headerToneColor(),
             fontFamily: FONT_SANS,
@@ -494,12 +484,12 @@ function ProcessGroupView(props: {
           <View
             style={{
               paddingHorizontal: SPACE.sm,
-              borderRadius: 999,
-              backgroundColor: p.warningBg,
+              borderRadius: RADIUS.control,
+              backgroundColor: p.dangerBg,
               flexShrink: 0,
             }}
           >
-            <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: p.warning }}>
+            <Text style={{ fontSize: TYPE.micro, lineHeight: 16, fontWeight: 500, color: p.danger }}>
               {tr("%{count} 项异常", { count: seg().failedCount })}
             </Text>
           </View>
@@ -508,11 +498,11 @@ function ProcessGroupView(props: {
         <If when={!seg().live && seg().totalDurationMs > 0}>
           <Text
             style={{
-              fontSize: 11,
+              fontSize: TYPE.micro,
               lineHeight: 14,
-              color: p.mist,
+              color: p.graphite,
               fontFamily: FONT_SANS,
-              fontVariant: ["tabular-nums"],
+              fontVariant: TABULAR_NUMS,
               flexShrink: 0,
             }}
           >
@@ -524,7 +514,7 @@ function ProcessGroupView(props: {
           icon={open() ? ChevronDown : ChevronRight}
           size={12}
           style={{
-            color: pureThinking() ? p.thinking : p.mist,
+            color: pureThinking() ? p.thinking : p.graphite,
             flexShrink: 0,
           }}
         />
@@ -534,12 +524,12 @@ function ProcessGroupView(props: {
         {() => (
           <View
             style={{
-              borderTopWidth: 1,
-              borderTopColor: p.hairline,
-              backgroundColor: p.paper,
-              paddingHorizontal: SPACE.sm,
-              paddingVertical: SPACE.sm,
-              gap: GAP.related,
+              marginLeft: SPACE.lg,
+              borderLeftWidth: 1,
+              borderLeftColor: pureThinking() ? p.thinking : p.hairlineStrong,
+              paddingLeft: pureThinking() ? SPACE.lg : SPACE.sm,
+              paddingVertical: SPACE.xs,
+              gap: GAP.tight,
             }}
           >
             <If when={hiddenSteps() > 0}>
@@ -553,6 +543,7 @@ function ProcessGroupView(props: {
                   stepLimit.set(stepLimit() + 24);
                 }}
                 style={{ alignItems: "center", paddingVertical: SPACE.xs, borderRadius: RADIUS.control }}
+                focusVisibleStyle={{ backgroundColor: p.ashActive }}
                 hoverStyle={{ backgroundColor: p.ashHover }}
               >
                 <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr("显示更早的步骤（还有 %{count} 步）", { count: hiddenSteps() })}</Text>
@@ -581,20 +572,21 @@ function ProcessGroupView(props: {
                             style={{
                               flexDirection: "row",
                               alignItems: "flex-start",
+                              paddingHorizontal: pureThinking() ? 0 : SPACE.sm,
                               gap: GAP.related,
                             }}
                           >
                             <If when={!pureThinking()}>
-                              <View style={{ width: 15, alignItems: "center", paddingTop: SPACE.xs, flexShrink: 0 }}>
-                                <Icon icon={Lightbulb} size={12} style={{ color: p.thinking }} />
+                              <View style={{ width: 16, alignItems: "center", paddingTop: SPACE.xs, flexShrink: 0 }}>
+                                <Icon icon={Lightbulb} size={14} style={{ color: p.thinking }} />
                               </View>
                             </If>
                             <Text
                               style={{
                                 flex: 1,
                                 minWidth: 0,
-                                fontSize: 12.5,
-                                lineHeight: 19,
+                                fontSize: TYPE.control,
+                                lineHeight: 20,
                                 color: p.slate,
                                 fontFamily: FONT_SANS,
                               }}
@@ -2002,7 +1994,7 @@ function AssistantTurnView(props: {
                 {() => (
                   <If
                     when={props.actionsReady() || fontScale() !== 1}
-                    else={<View style={{ borderWidth: 1, opacity: 0 }}><View style={{ height: CONTROL.md }} /></View>}
+                    else={<View style={{ height: CONTROL.md }} />}
                   >
                     {() => (
                       <ProcessGroupView wb={props.wb} p={p} segment={() => seg() as ProcessGroupSegment}

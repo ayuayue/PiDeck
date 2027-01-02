@@ -249,6 +249,16 @@ test("流式工具切换正式消息 ID 后保持展开，可查看和复制预�
   expect(app.texts()).toContain("结果");
   expect(app.texts()).toContain("123ms");
   expect(app.texts()).not.toContain("运行中");
+  await app.setViewport(420, 600);
+  const args = app.layout("text:参数")!;
+  const result = app.layout("text:结果")!;
+  const expand = app.layout("label:展开工具结果")!;
+  const copy = app.layout("label:复制工具结果")!;
+  expectPoint(args.x, result.x);
+  expect(expand.clipped).toBe(false);
+  expect(copy.clipped).toBe(false);
+  expect(copy.x - expand.x - expand.width).toBeGreaterThanOrEqual(GAP.tight);
+  await app.setViewport(660, 820);
   const hasLastLine = () => app.texts().some((text) => text.includes("诊断 15"));
   expect(hasLastLine()).toBe(false);
   await app.press("label:复制工具结果");
