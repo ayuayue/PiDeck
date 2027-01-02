@@ -107,10 +107,7 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 .feedback { padding: var(--gap-related); display: flex; align-items: center; justify-content: center; gap: var(--gap-group); }
 .bar { min-height: 56px; flex: none; gap: 0; padding: var(--gap-tight) var(--gap-related) var(--gap-tight) var(--edge); }
 .brand { font: 700 18px/24px var(--mono); letter-spacing: .02em; display: flex; gap: var(--gap-related); align-items: center; flex: 1; }
-.brand svg { width: 22px; height: 22px; stroke: none; fill: #15222e; }
-.brand svg path:last-child { fill: #e04a1d; }
-:root:is([data-theme="dark"], .auto-dark) .brand svg { fill: #faf8f2; }
-:root:is([data-theme="dark"], .auto-dark) .brand svg path:last-child { fill: #ff7445; }
+.brand img { width: 32px; height: 32px; flex: none; border-radius: 22.27%; box-shadow: 0 0 0 1px var(--line); }
 .welcome { display: flex; flex-direction: column; align-items: center; height: 100%; background: var(--paper); padding-bottom: var(--safe); }
 .welcome .bar { width: 100%; }
 .welcome > button { align-self: flex-start; margin-left: var(--gap-related); }
@@ -142,7 +139,7 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 
 .directory > .search { margin-top: var(--gap-related); }
 .rail .brand { flex: none; margin-right: var(--gap-related); }
-.rail .brand svg { width: 20px; height: 20px; }
+.rail .brand img { width: 28px; height: 28px; }
 .home-actions button { gap: var(--gap-tight); padding: 0 var(--gap-tight); }
 .home-actions .primary { min-height: var(--hit); min-width: calc(2 * var(--hit)); margin-left: var(--gap-tight); }
 .project { margin-bottom: var(--gap-related); }

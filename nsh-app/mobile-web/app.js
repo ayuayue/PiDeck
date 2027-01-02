@@ -34,15 +34,9 @@ function appearance() {
 }
 const settingsButton = open => button("设置", open, "row", icon("settings"), "设置");
 function brand(compact = false) {
-	const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-	mark.setAttribute("viewBox", "2.5 2.5 11 11");
-	mark.setAttribute("aria-hidden", "true");
-	// The desktop header uses the unboxed PiDeck mark, not the launcher tile.
-	for (const d of ["M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z", "M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"]) {
-		const path = document.createElementNS(mark.namespaceURI, "path");
-		path.setAttribute("d", d);
-		mark.append(path);
-	}
+	const mark = el("img");
+	mark.alt = "";
+	mark.src = "/icon.svg";
 	return el("strong", "brand", mark, compact ? null : "PiDeck");
 }
 
