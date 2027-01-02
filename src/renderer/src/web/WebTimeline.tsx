@@ -360,13 +360,14 @@ function WebProcessGroups({ memory, readings, segments, streaming, suppressed, l
 			);
 		const active = streaming && g.id === latest;
 		const open = overrides.get(g.id) ?? (active && g.id !== suppressed);
-		const toolActivity = webGroupActivity(g.steps);
+		const liveTail = streaming && g === groups.at(-1);
+		const toolActivity = webGroupActivity(g.steps, liveTail);
 		const counts = activityCountsFromToolNames(g.steps.flatMap((s) => (s.kind === "tool" ? [webToolActivity(s.part).name] : [])));
 		return (
 			<div key={g.id} data-process-group-id={g.id}>
 				<ProcessGroupHead
 					group={{ counts, extensionCount: 0, members: [], toolActivity }}
-					running={toolActivity ? toolActivity.status === "running" : active}
+					running={toolActivity ? toolActivity.status === "running" : liveTail}
 					open={open}
 					onToggle={(value) => {
 						const next = new Map(overrides).set(g.id, value);

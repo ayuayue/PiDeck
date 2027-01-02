@@ -1,3 +1,5 @@
+import { groupHeaderActivity } from "../../../../../shared/toolActivityCategory";
+import { getToolName } from "../TimelineFormat";
 import type { TimelineAssistantPart } from "../../../../../shared/timelineNodeReads";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { RenderMessage } from "../../app/AppUtils";
@@ -200,7 +202,13 @@ export function projectStoredHistory(items: readonly RenderMessage[], showThinki
 			used.add(address);
 			// Several calls can still be running across prose boundaries.
 			// Compute once per group. Only the latest group owns auto-expansion.
-			const running = live && (!!lastRunningTool(node.members) || (node === lastProcessNode && !node.toolActivity));
+			const tail = node === lastProcessNode;
+			if (live) {
+				const pending = lastRunningTool(node.members, true);
+				const thinking = tail && node.members.findLast((entry) => entry.kind !== "extension-entry")?.kind === "thinking-entry";
+				node.toolActivity = groupHeaderActivity(pending ? { name: getToolName(pending), status: "running" as const } : undefined, node.toolActivity, thinking);
+			}
+			const running = live && (node.toolActivity ? node.toolActivity.status === "running" : tail);
 			groupAddresses.set(node, { id: timelineProcessGroupRowId(address), running });
 		}
 		const loaded = new Set<string>();

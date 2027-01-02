@@ -47,10 +47,10 @@ export function toolNamesOfEntry(entry: TurnProcessEntry): string[] {
 }
 
 /** 并行工具可乱序结束。扩展输出不切断当前活动，切回思考后则不能沿用先前工具。 */
-export function lastRunningTool(members: readonly TurnProcessEntry[]): ChatMessage | undefined {
+export function lastRunningTool(members: readonly TurnProcessEntry[], includeBackground = false): ChatMessage | undefined {
 	for (let i = members.length - 1; i >= 0; i--) {
 		const entry = members[i];
-		if (entry.kind === "extension-entry") continue;
+		if (entry.kind === "extension-entry" || (includeBackground && entry.kind === "thinking-entry")) continue;
 		if (entry.kind !== "tool-entry") break;
 		const current = entry.group.messages.findLast((message) => getToolStatus(message) === "running");
 		if (current) return current;

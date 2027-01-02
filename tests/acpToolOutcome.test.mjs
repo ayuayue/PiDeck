@@ -117,3 +117,48 @@ test("parallel ACP calls separated by prose keep independent headers and one aut
 	push({ sessionUpdate: "tool_call_update", toolCallId: "one", status: "failed" });
 	check([false, false]);
 });
+
+test("thinking changes focus without settling a tool or revealing old arguments", () => {
+	const { groupToolMessages } = load("src/renderer/src/components/app/appUtils/groupMessages.ts");
+	const { projectStoredHistory } = load(root + "timeline/timelineStoredHistoryProjection.ts");
+	const { groupWebProcessSegments, webToolActivity } = load("src/renderer/src/web/webTimelineGrouping.ts");
+	for (const [sequence, expected] of [
+		["RT", "analyzing"],
+		["RTM", "running.read"],
+		["RTB", "running.commands"],
+		["RTBT", "analyzing"],
+		["RTBC", "running.read"],
+		["RTBF", "running.read"],
+		["RTBTF", "statusError"],
+		["RTA", "statusAborted"],
+		["RTE", "statusError"],
+	]) {
+		let state = appendAcpUserPrompt(initialAcpProjection(), "q", null, "sim");
+		const push = (u) => (state = projectAcpSessionUpdate(state, u, "sim"));
+		for (const c of sequence) {
+			if (c === "R" || c === "B") push({ sessionUpdate: "tool_call", title: c === "R" ? "read" : "bash", toolCallId: c, status: "in_progress", rawInput: c === "R" ? { path: "old-detail.txt" } : {} });
+			else if (c === "T" || c === "M") push({ sessionUpdate: c === "T" ? "agent_thought_chunk" : "agent_message_chunk", content: { type: "text", text: c } });
+			else if (c === "A" || c === "E") state = settleAcpTurn(state, c === "A" ? "cancelled" : "error");
+			else push({ sessionUpdate: "tool_call_update", toolCallId: "B", status: c === "F" ? "failed" : "completed" });
+		}
+		const live = !/[AE]/.test(sequence);
+		const rows = state.messages,
+			items = groupToolMessages(rows, { agentBusy: live });
+		const p = projectStoredHistory(items, true, live ? items.at(-1).id : undefined);
+		const desktop = Array.from(p.material.values()).find((v) => v.kind === "runtime-group");
+		const web = groupTimelineEntries(chatMessagesToUiMessages(rows), { isStreaming: live }).at(-1).turn;
+		const groups = groupWebProcessSegments(web.segments),
+			g = groups[0];
+		const tail = live && g === groups.at(-1);
+		const activity = webGroupActivity(g.steps, tail);
+		const labels = [render(ProcessGroupHead, { group: desktop.group, running: desktop.running, open: false }), render(ProcessGroupHead, { group: { ...desktop.group, members: [], toolActivity: activity }, running: activity ? activity.status === "running" : tail, open: false })];
+		for (const label of labels) {
+			assert.ok(label.includes(expected), sequence + " " + label);
+			assert.doesNotMatch(label, /old-detail/);
+		}
+		const read = g.steps.find((s) => s.kind === "tool" && s.part.toolCallId === "R");
+		assert.equal(webToolActivity(read.part).status, live ? "running" : sequence === "RTA" ? "aborted" : "error");
+		const card = p.material.get(p.byMessage.get(rows.find((r) => r.meta?.toolCallId === "R").id));
+		assert.equal(card.message.meta.turnStopReason ?? card.message.meta.status, webToolActivity(read.part).status);
+	}
+});

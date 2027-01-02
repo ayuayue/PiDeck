@@ -134,3 +134,10 @@ export type ActivityCategoryLabelKey = `timeline.processGroup.${"running" | "don
 export function activityCategoryLabelKey(kind: ToolActivityCategory, phase: "running" | "done"): ActivityCategoryLabelKey {
 	return `timeline.processGroup.${phase}.${kind}`;
 }
+
+/** A thought at the live edge owns the header, not a previous tool's
+ * arguments. Keep terminal evidence visible. Once prose follows, an
+ * unfinished parallel call can again supply its category, never its args. */
+export function groupHeaderActivity<T extends { name: string; status: string }>(pending: T | undefined, failure: T | undefined, thinkingAtTail: boolean) {
+	return thinkingAtTail ? failure : (pending ?? failure);
+}

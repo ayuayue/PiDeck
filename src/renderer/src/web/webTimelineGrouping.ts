@@ -1,3 +1,4 @@
+import { groupHeaderActivity } from "../../../shared/toolActivityCategory";
 import { endsAnswer, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 /**
  * webTimelineGrouping — Web 时间线分组纯函数（叶子模块，无 React 依赖，vm 沙箱可单测）。
@@ -280,16 +281,19 @@ export function webToolActivity(part: WebToolPart) {
 	const status: "running" | "error" | "aborted" | "done" = part.aborted ? "aborted" : state === "output-error" || state === "error" || part.errorText ? "error" : state === "input-streaming" || state === "input-available" ? "running" : "done";
 	return { name, status };
 }
-export function webGroupActivity(steps: readonly TurnSegment[]) {
+export function webGroupActivity(steps: readonly TurnSegment[], liveTail = false) {
+	const thinking = liveTail && steps.at(-1)?.kind === "thinking";
+	let pending: ReturnType<typeof webToolActivity> | undefined;
 	let failure: ReturnType<typeof webToolActivity> | undefined;
 	for (let i = steps.length - 1; i >= 0; i--) {
 		const step = steps[i];
 		if (step.kind !== "tool") continue;
 		const activity = webToolActivity(step.part);
-		if (activity.status === "running") return activity;
-		if (activity.status !== "done") failure ??= activity;
+		if (activity.status === "running") pending ??= activity;
+		else if (activity.status !== "done") failure ??= activity;
+		if (pending && !thinking) break;
 	}
-	return failure;
+	return groupHeaderActivity(pending, failure, thinking);
 }
 
 /** Prose separates tool and reasoning groups; keep it in the original turn. */
