@@ -1,5 +1,6 @@
 import { locale, localeSettings, signal } from "nsh";
 import { setLocale } from "nsh/i18n";
+import { profileMessages } from "./i18n/profiles";
 import { coreMessages } from "./i18n/core";
 import { settingsMessages } from "./i18n/settings";
 import { auxiliaryMessages } from "./i18n/auxiliary";
@@ -12,7 +13,7 @@ import { normalizeLanguage, resolveLanguage, translateMessage, type Language, ty
 export { normalizeLanguage, resolveLanguage } from "./i18n/format";
 export type { Language } from "./i18n/format";
 
-const messages: Record<string, string> = { ...coreMessages, ...settingsMessages, ...auxiliaryMessages, ...helperMessages, ...timelineMessages, ...desktopMessages, ...resourceMessages };
+const messages: Record<string, string> = { ...coreMessages, ...settingsMessages, ...auxiliaryMessages, ...helperMessages, ...timelineMessages, ...desktopMessages, ...resourceMessages, ...profileMessages };
 const preference = signal<Language>("system");
 
 export function applyLanguage(value?: unknown): void {

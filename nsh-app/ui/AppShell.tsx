@@ -7,6 +7,7 @@ import { Icon } from "./icon";
 import {
   Columns2,
   PanelRight,
+  RotateCcw,
   Search,
 } from "nsh-icon-lucide";
 import { NotificationCards } from "./NotificationCards";
@@ -192,8 +193,9 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
   const editorMin = 300;
   const drawerMin = 264;
   // 四栏放不下时临时让出导航栏，避免右侧操作被裁掉。
-  const showSidebar = () => !wb.editorPane.open() || !wb.drawerOpen() || !panelWidth() ||
-    panelWidth() >= leftSize() + chatMin + editorMin + drawerMin + 3;
+  const showSidebar = () => wb.plugins.profiles.current().id !== "focus" &&
+    (!wb.editorPane.open() || !wb.drawerOpen() || !panelWidth() ||
+      panelWidth() >= leftSize() + chatMin + editorMin + drawerMin + 3);
   const project = wb.selectedProject;
   const session = wb.selectedSession;
   const view = wb.view;
@@ -372,6 +374,16 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
           </Button>
         </If>
 
+        <If when={wb.plugins.profiles.current().id !== "default"}>
+          {() => <View role="button" accessible focusable accessibilityLabel={tr("恢复常规工作台")}
+            tooltip={tip(p, tr("恢复常规工作台"))} onPress={() => wb.plugins.profiles.select("default", wb.drawerOpen)}
+            style={{ height: CONTROL.sm, gap: GAP.tight, flexDirection: "row", alignItems: "center", paddingHorizontal: SPACE.sm,
+              borderRadius: RADIUS.control, backgroundColor: p.ash }}
+            hoverStyle={{ backgroundColor: p.ashHover }} focusVisibleStyle={{ backgroundColor: p.ashHover }}>
+            <Icon icon={RotateCcw} size={TYPE.control} style={{ color: p.slate }} />
+            <Text style={{ fontSize: TYPE.caption, color: p.charcoal }}>{tr(wb.plugins.profiles.current().label)}</Text>
+          </View>}
+        </If>
         {/* 命令面板触发 */}
         <View
           role="button"

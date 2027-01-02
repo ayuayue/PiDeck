@@ -1,0 +1,16 @@
+export const profileMessages: Record<string, string> = {
+  "工作区预设": "Workspace profiles",
+  "常规工作台": "Default workspace",
+  "专注写作": "Focus writing",
+  "日常开发": "Daily development",
+  "工作区预设：%{name}": "Workspace profile: %{name}",
+  "使用原来的外观和插件设置；退出其他预设时恢复右侧抽屉开关。": "Use the existing appearance and plugin settings. Returning here restores the previous drawer state.",
+  "隐藏侧栏与右侧抽屉，使用 960 点阅读宽度。": "Hide the sidebar and drawer, and use a 960-point reading width.",
+  "显示侧栏与右侧抽屉，紧凑标签并铺满会话区。": "Show the sidebar and drawer, use compact tabs, and fill the conversation area.",
+  "当前预设只作用于此窗口，不覆盖已保存的全局设置。切回常规工作台即可还原。": "The active profile applies only to this window and does not overwrite saved global settings. Return to Default workspace to restore them.",
+  "本地插件组合": "Local plugin combination",
+  "仅对当前预设隐藏已启用的本地插件；不会停用插件或改写全局设置。": "Hide enabled local plugins in this profile only. This does not disable plugins or change global settings.",
+  "启用本地工作台插件后，可在预设中组合。": "Enable a local workbench plugin to include it in a profile.",
+  "在预设中使用%{name}": "Include %{name} in this profile",
+  "恢复常规工作台": "Restore default workspace",
+};

@@ -5,6 +5,7 @@ import { DEFAULT_THEME, normalizeThemeId, setFontFamilies, type ThemeId } from "
 import { fetchSystemFonts } from "./systemFonts";
 import type { FontTarget } from "./fontModel";
 import { createExtensions } from "./actions";
+import { createProfiles } from "./profiles";
 import { createAiPluginHost } from "./aiWorkflows";
 import {
   BACKGROUND_PLUGIN, THEME_PLUGIN, canonicalPrefId, cleanAppearanceChoice, defaultAppearanceChoice,
@@ -24,9 +25,11 @@ export function createPluginHost(
 ) {
   const catalog = signal(registerPlugins());
   const prefs = signal<PluginPrefs>({});
-  const extensions = createExtensions(() => catalog().plugins, prefs);
+  const plugins = () => catalog().plugins;
+  const profiles = createProfiles(plugins, prefs, () => extensions.close());
+  const extensions = createExtensions(plugins, profiles.effective);
   const ai = createAiPluginHost(api, report);
-  const active = computed(() => resolvePlugins(catalog().plugins, prefs()));
+  const active = computed(() => resolvePlugins(plugins(), profiles.effective()));
   const theme = computed(() => active().theme);
   const scheme = () => theme() === "dark" ? "dark" as const : "light" as const;
   const level = (channel: Channel) => reduceMotion() ? "off" as const : active().motion[channel];
@@ -43,7 +46,7 @@ export function createPluginHost(
   // 字体面板状态放在 workbench 级：换字体触发 ShellBody 重挂时保留目标、展开与筛选状态。
   const fontTarget = signal<FontTarget>("sans");
   // 切换主题或字体会重挂设置面板，保留正在浏览的插件详情。
-  const settingsPage = signal<"list" | "guide" | Plugin>("list");
+  const settingsPage = signal<"list" | "guide" | "profiles" | Plugin>("list");
   const fontPickerOpen = signal(false);
   const fontFilter = signal("");
   let lastLight: ThemeId = DEFAULT_THEME;
@@ -174,7 +177,7 @@ export function createPluginHost(
   const setTheme = (id: ThemeId) => configure(THEME_PLUGIN, true, normalizeThemeId(id));
   const toggleTheme = () => setTheme(theme() === "dark" ? lastLight : "dark");
   return {
-    catalog, extensions, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme, ai,
+    catalog, extensions, profiles, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme, ai,
     backgroundSrc, backgroundLoading, backgroundError,
     rejectBackground: (src: string) => {
       if (src !== backgroundSrc()) return;

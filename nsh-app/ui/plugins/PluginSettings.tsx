@@ -2,7 +2,7 @@ import promptLibrary from "../../examples/ui-plugins/prompts.json";
 import { tr } from "../i18n";
 import { cleanup, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { ArrowLeft, BookOpen, Check, ChevronRight, Copy, PackageCheck, RefreshCw, Settings, Sparkles } from "nsh-icon-lucide";
+import { ArrowLeft, BookOpen, Check, ChevronRight, Copy, LayoutTemplate, PackageCheck, RefreshCw, Settings, Sparkles } from "nsh-icon-lucide";
 import { Icon } from "../icon";
 import { Toggle } from "../SettingsToggle";
 import { CONTROL, EASE_OUT, FONT_MONO, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "../theme";
@@ -11,6 +11,7 @@ import type { Workbench } from "../workbench";
 import { AppearancePluginCard } from "./AppearancePluginCard";
 import { APPEARANCE_PLUGIN, preference, type Plugin } from "./registry";
 import { AI_PLUGIN_IDS, type AiPluginId, type AiPluginPreference } from "./aiWorkflows";
+import { ProfileSettings } from "./ProfileSettings";
 
 const pluginTemplate = () => `{
   "apiVersion": 1,
@@ -289,6 +290,7 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
         }>
           <Text style={{ ...heading, flex: 1 }}>{tr(pluginCopy.installed)} · {host.catalog().plugins.length}</Text>
           <ActionButton p={p} icon={RefreshCw} label={pluginCopy.reload} onPress={() => void wb.reloadSettings()} />
+          <ActionButton p={p} icon={LayoutTemplate} label="工作区预设" onPress={() => page.set("profiles")} />
           <ActionButton p={p} icon={BookOpen} label="开发指南" onPress={() => page.set("guide")} />
         </If>
       </View>
@@ -325,6 +327,7 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
           );
         }}
       </If>
+      <If when={page() === "profiles"}>{() => <ProfileSettings wb={wb} p={p} />}</If>
       <If when={page() === "guide"}>{() => <PluginGuide wb={wb} p={p} />}</If>
     </View>
   );

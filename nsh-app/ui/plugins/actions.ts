@@ -44,7 +44,7 @@ export async function runPluginAction(wb: Workbench, key: string) {
   const host = wb.plugins;
   const plugin = host.catalog().plugins.find(item => item.id === id);
   const command = plugin?.contributes?.commands.find(item => item.id === commandId);
-  if (!plugin?.contributes || !command || !preference(plugin, host.prefs()).enabled) return;
+  if (!plugin?.contributes || !command || !preference(plugin, host.profiles.effective()).enabled) return;
   const action = command.action;
   if (action.type === "composer.insert") {
     if (isSelectedSessionReadOnly(wb) || (wb.view() === "session" && !wb.selectedSession())) {
@@ -54,7 +54,7 @@ export async function runPluginAction(wb: Workbench, key: string) {
     if (wb.view() === "home") {
       const project = wb.selectedProjectId();
       if (!await wb.startNewSession() || project !== wb.selectedProjectId() || wb.view() !== "new" ||
-          !host.catalog().plugins.includes(plugin) || !preference(plugin, host.prefs()).enabled) return;
+          !host.catalog().plugins.includes(plugin) || !preference(plugin, host.profiles.effective()).enabled) return;
     }
     const draft = wb.draft();
     wb.draft.set(draft + (draft && !draft.endsWith("\n") ? "\n" : "") + action.text);
