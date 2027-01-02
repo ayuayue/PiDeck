@@ -454,6 +454,7 @@
     "@deepseek-ai/dsh-workspace": "0.2.1-rc.5",
     "@earendil-works/pi-ai": "1.12.0",
     "@fiahfy/icns": "^0.0.7",
+    "@gglint/cli": "^0.8.0",
     "@lezer/highlight": "^1.2.3",
     "@pierre/diffs": "^1.7.3",
     "@playwright/test": "^1.62.0",

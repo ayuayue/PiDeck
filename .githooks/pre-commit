@@ -21,4 +21,9 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)"
 gate="$root/scripts/preCommitGate.mjs"
 [ -f "$gate" ] || exit 0
 
+# gglint：暂存的 agent 配置文件里不能有密钥；尚未 npm install 时放行，CI 仍会再挡一次
+if [ "$PI_DECK_SKIP_PRECOMMIT" != "1" ] && [ -e "$root/node_modules/.bin/gglint" ]; then
+	npx --no -- gglint secrets --staged || exit 1
+fi
+
 exec node "$gate"
