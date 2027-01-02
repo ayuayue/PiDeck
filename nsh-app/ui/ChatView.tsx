@@ -400,21 +400,23 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                   gap: GAP.tight,
                   paddingHorizontal: SPACE.md,
                   paddingVertical: SPACE.xs,
-                  borderRadius: 999,
+                  borderRadius: RADIUS.pill,
+                  maxWidth: "100%",
                   backgroundColor: p.ash,
                 }}
               >
-                <If when={wb.activeViewIndicator() !== "none"}>
+                <If when={preparing()}>{() => <Spinner p={p} size={TYPE.body} />}</If>
+                <If when={!preparing() && wb.activeViewIndicator() !== "none"}>
                   {() => {
                     const st = wb.activeViewIndicator();
                     const color = st === "running" ? p.statusRunning : st === "failed" ? p.danger : p.info;
                     return <Dot color={color} size={6} pulse={st === "running"} />;
                   }}
                 </If>
-                <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: error() && !preparing() ? p.danger : p.slate, fontFamily: FONT_SANS }}>
+                <Text style={{ flexShrink: 1, minWidth: 0, fontSize: TYPE.caption, lineHeight: 16, fontWeight: 500, color: error() && !preparing() ? p.danger : p.slate, fontFamily: FONT_SANS }}>
                   {project() ? `${project()?.name} · ` : ""}
                   {preparing()
-                    ? tr("正在准备会话运行时…")
+                    ? tr('正在启动 %{backend} 会话运行时…', { backend: backendLabel() })
                     : error()
                       ? tr('%{backend} 启动失败', { backend: backendLabel() })
                       : wb.activeViewIndicator() === "completed"
@@ -437,18 +439,21 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                 {tr('开始一个新会话')}
               </Text>
 
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: GAP.tight }}>
-                <Text style={{ fontSize: 13, lineHeight: 19, color: p.graphite, fontFamily: FONT_SANS }}>
+              <View style={{ width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: GAP.tight }}>
+                <Text style={{ fontSize: TYPE.control, lineHeight: 20, color: p.graphite, fontFamily: FONT_SANS }}>
                   {tr('%{backend} 将在以下目录工作：', { backend: backendLabel() })}
                 </Text>
                 <Text
+                  testID="new-session-directory"
+                  tooltip={tip(p, project()?.path || tr("当前目录"))}
                   style={{
-                    fontSize: 12,
+                    maxWidth: "100%",
+                    fontSize: TYPE.caption,
                     lineHeight: 18,
                     color: p.slate,
                     fontFamily: FONT_MONO,
                     paddingHorizontal: SPACE.sm,
-                    borderRadius: 6,
+                    borderRadius: RADIUS.xs,
                     borderCurve: "continuous",
                     backgroundColor: p.ash,
                     numberOfLines: 1,
@@ -458,57 +463,6 @@ function NewSessionHero(props: { wb: Workbench; p: Palette }) {
                 </Text>
               </View>
             </View>
-
-            <If when={preparing()}>
-              {() => (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: GAP.related,
-                    backgroundColor: p.paper,
-                    borderWidth: 1,
-                    borderColor: p.hairline,
-                    borderRadius: 10,
-                    borderCurve: "continuous",
-                    paddingHorizontal: SPACE.md,
-                    paddingVertical: SPACE.sm,
-                  }}
-                >
-                  <Spinner p={p} size={14} />
-                  <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite }}>
-                    {tr('正在启动 %{backend} 会话运行时…', { backend: backendLabel() })}
-                  </Text>
-                </View>
-              )}
-            </If>
-
-            <If when={!!error() && !preparing()}>
-              {() => (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "flex-start",
-                    gap: GAP.related,
-                    backgroundColor: p.dangerBg,
-                    borderRadius: 10,
-                    borderCurve: "continuous",
-                    paddingHorizontal: SPACE.md,
-                    paddingVertical: SPACE.sm,
-                  }}
-                >
-                  <Icon icon={CircleAlert} size={14} style={{ color: p.danger }} />
-                  <View style={{ flex: 1, gap: GAP.tight }}>
-                    <Text style={{ fontSize: 12.5, lineHeight: 18, fontWeight: 500, color: p.danger }}>
-                      {tr('无法启动 %{backend} 会话', { backend: backendLabel() })}
-                    </Text>
-                    <Text style={{ fontSize: 11.5, lineHeight: 17, color: p.danger }}>
-                      {error()}
-                    </Text>
-                  </View>
-                </View>
-              )}
-            </If>
 
             <View style={{ gap: GAP.block }}>
               <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 500, letterSpacing: 0.2, color: p.graphite, fontFamily: FONT_SANS }}>
@@ -600,7 +554,7 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
         const req = current()!;
         const sending = () => wb.chat.permissionSending();
         return (
-          <View style={{ paddingHorizontal: LAYOUT.gutter, paddingBottom: SPACE.sm, alignItems: "center" }}>
+          <View style={{ paddingHorizontal: LAYOUT.gutter, paddingVertical: SPACE.sm, alignItems: "center" }}>
             <View
               style={{
                 width: "100%",
@@ -663,6 +617,7 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
                         style={{
                           flexShrink: 0,
                           minWidth: CONTROL.md * 2,
+                          maxWidth: "100%",
                           minHeight: CONTROL.md,
                           paddingHorizontal: SPACE.md,
                           paddingVertical: SPACE.xs,
@@ -677,9 +632,10 @@ function PermissionCard(props: { wb: Workbench; p: Palette }) {
                           ...EASE_OUT,
                         }}
                         hoverStyle={{ backgroundColor: primary ? p.charcoal : reject ? p.dangerBg : p.ash }}
+                        focusVisibleStyle={{ borderColor: primary ? p.graphite : p.ink, backgroundColor: primary ? p.charcoal : p.ash }}
                         activeStyle={{ opacity: 0.8 }}
                       >
-                        <Text style={{ fontSize: TYPE.control, lineHeight: 18, fontWeight: 500, color: primary ? p.paper : reject ? p.danger : p.charcoal, fontFamily: FONT_SANS }}>
+                        <Text style={{ maxWidth: "100%", textAlign: "center", fontSize: TYPE.control, lineHeight: 18, fontWeight: 500, color: primary ? p.paper : reject ? p.danger : p.charcoal, fontFamily: FONT_SANS }}>
                           {label()}
                         </Text>
                       </View>

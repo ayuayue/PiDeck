@@ -157,6 +157,34 @@ test("sessionTabs pure helpers maintain pin, project grouping, cycling, fallback
   expect(onlyOne).toEqual({ tabs: ["a1"], pinned: [] });
 });
 
+test("窄中栏启动提示、长目录和审批选项不外溢，连接错误只显示一次", async () => {
+  const app = await open("./testing/ChatStatesPreview.tsx", { width: 420, height: 600, platform: "windows" });
+  await app.waitFor("id:new-session-directory");
+  const column = app.layout("id:composer-column");
+  if (!column) throw new Error("未找到输入区");
+  const inColumn = (selector: string) => {
+    const box = app.layout(selector);
+    if (!box) throw new Error(`未找到 ${selector}`);
+    expect(box.x).toBeGreaterThanOrEqual(column.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(column.x + column.width);
+    return box;
+  };
+  inColumn("text:pi 将在以下目录工作：");
+  inColumn("id:new-session-directory");
+  expect(app.texts().filter(text => text.includes("会话运行时…")).length).toBe(1);
+  await app.press("label:连接失败");
+  await app.waitUntil(() => app.texts().some(text => text.includes("ECONNREFUSED")));
+  expect(app.texts().filter(text => text.includes("ECONNREFUSED")).length).toBe(1);
+  await app.press("label:权限请求");
+  await app.waitFor("label:允许本次");
+  const once = inColumn("label:允许本次");
+  const custom = inColumn("label:仅允许本次在当前项目目录内修改应用程序配置文件及本地工具运行参数，不允许修改用户级配置、其他工作区或当前目录之外的任何文件");
+  const reject = inColumn("label:拒绝");
+  expect(custom.height).toBeGreaterThan(once.height);
+  expect(reject.y).toBeGreaterThanOrEqual(custom.y + custom.height);
+  expect(reject.y + reject.height).toBeLessThanOrEqual(inColumn("id:composer-card").y);
+});
+
 test("三栏会话内搜索在最小窗口和宽屏均保留输入、导航及关闭按钮", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitFor("label:打开会话 重构 PiDeck");
