@@ -1,6 +1,6 @@
 import { tr } from './i18n';
 import { tabTransition } from "./plugins/motion";
-import { computed, Image, linkedSignal, Scroll, Text, View } from "nsh";
+import { computed, linkedSignal, Scroll, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -940,7 +940,7 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
         minHeight: 0,
         height: "100%",
         flexDirection: "column",
-        backgroundColor: p.canvas,
+        backgroundColor: `color-mix(in srgb, ${p.canvas} 84%, transparent)`,
       }}
     >
       {/* 会话多 Tab 栏（对齐原版 PiDeck：固定前置、按项目聚拢、中键关闭、拖拽排序、右侧紧凑操作） */}
@@ -968,20 +968,6 @@ export function ChatView(props: { wb: Workbench; p: Palette; scheme: "light" | "
 
       {/* 主体 */}
       <View testID="session-tab-content" style={{ flex: 1, minHeight: 0, flexDirection: "column", opacity: tabOpacity }}>
-        <Each of={wb.plugins.backgroundSrc() ? [wb.plugins.backgroundSrc()] : []} key={(src) => src}>
-          {(src) => (
-            <View
-              testID="chat-background"
-              style={{
-                position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-                pointerEvents: "none", opacity: 1 - wb.plugins.active().transparency / 100,
-              }}
-            >
-              <Image src={src()} fadeDuration={0} onError={() => wb.plugins.rejectBackground(src())}
-                style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            </View>
-          )}
-        </Each>
         <If when={view() === "home"}>
           {() => (
             <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>

@@ -13,6 +13,7 @@ export function BackgroundSettings(props: { wb: Workbench; p: Palette }) {
   const host = props.wb.plugins;
   const path = () => host.active().backgroundPath;
   const transparency = () => host.active().transparency;
+  const display = () => 100 - transparency();
   const pick = async () => {
     try {
       const selected = await FileDialog.openFile({
@@ -31,7 +32,7 @@ export function BackgroundSettings(props: { wb: Workbench; p: Palette }) {
         <If when={!!host.backgroundSrc()}>
           {() => (
             <View style={{ width: SPACE.empty, height: CONTROL.md, borderRadius: RADIUS.xs, overflow: "hidden", backgroundColor: p.canvas }}>
-              <Image src={host.backgroundSrc()} fadeDuration={0} style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 1 - transparency() / 100 }} />
+              <Image src={host.backgroundSrc()} fadeDuration={0} style={{ width: "100%", height: "100%", objectFit: "cover", opacity: display() / 100 }} />
             </View>
           )}
         </If>
@@ -52,15 +53,15 @@ export function BackgroundSettings(props: { wb: Workbench; p: Palette }) {
       <If when={!!path()}>
         {() => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
-            <Text style={{ fontSize: TYPE.caption, color: p.slate }}>{tr("图片透明度")}</Text>
+            <Text style={{ fontSize: TYPE.caption, color: p.slate }}>{tr("图片显示程度")}</Text>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Slider accessibilityLabel={tr("图片透明度")} min={0} max={100} step={1} value={transparency()}
-                onChange={({ value }) => host.configure(TRANSPARENCY_PLUGIN, true, String(typeof value === "number" ? value : value[0]))}
+              <Slider accessibilityLabel={tr("图片显示程度")} min={0} max={100} step={1} value={display()}
+                onChange={({ value }) => host.configure(TRANSPARENCY_PLUGIN, true, String(100 - (typeof value === "number" ? value : value[0])))}
                 style={{ width: "100%" }} trackStyle={{ height: CONTROL.sm, justifyContent: "center" }}
                 indicatorStyle={{ height: SPACE.xs, backgroundColor: p.hairlineBold }} rangeStyle={{ backgroundColor: p.brand }}
                 thumbStyle={{ width: SPACE.lg, height: SPACE.lg, borderRadius: RADIUS.pill, borderWidth: 2, borderColor: p.brand, backgroundColor: p.paper }} />
             </View>
-            <Text style={{ width: SPACE.empty, textAlign: "right", fontSize: TYPE.caption, fontVariant: TABULAR_NUMS, color: p.charcoal }}>{transparency()}%</Text>
+            <Text style={{ width: SPACE.empty, textAlign: "right", fontSize: TYPE.caption, fontVariant: TABULAR_NUMS, color: p.charcoal }}>{display()}%</Text>
           </View>
         )}
       </If>

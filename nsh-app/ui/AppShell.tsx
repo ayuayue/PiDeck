@@ -257,16 +257,25 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
         minHeight: 0,
         minWidth: 0,
         flexDirection: "column",
-        backgroundColor: p.canvas,
+        backgroundColor: "transparent",
       }}
     >
+      <Each of={wb.plugins.backgroundSrc() ? [wb.plugins.backgroundSrc()] : []} key={(src) => src}>
+        {(src) => (
+          <View testID="interface-background" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, pointerEvents: "none",
+            opacity: (100 - wb.plugins.active().transparency) / 100 }}>
+            <Image src={src()} fadeDuration={0} onError={() => wb.plugins.rejectBackground(src())}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          </View>
+        )}
+      </Each>
       {/* 自绘标题栏：系统按钮由 NSH 绘制，TitleBar 自动避让 */}
       <TitleBar
         style={{
           height: LAYOUT.titleBarHeight,
           minHeight: LAYOUT.titleBarHeight,
           flexShrink: 0,
-          backgroundColor: p.rail,
+          backgroundColor: `color-mix(in srgb, ${p.rail} 84%, transparent)`,
           borderBottomWidth: 1,
           borderBottomColor: p.hairline,
         }}
@@ -464,12 +473,12 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
             maxSize={340}
             fixed
             onResize={({ size }) => leftSize.set(size)}
-            style={{ minHeight: 0, backgroundColor: p.rail }}
+            style={{ minHeight: 0, backgroundColor: `color-mix(in srgb, ${p.rail} 84%, transparent)` }}
           >
             <Sidebar wb={wb} p={p} scheme={scheme} />
           </ResizablePanel>
 
-          <ResizablePanel minSize={chatMin} style={{ minHeight: 0, backgroundColor: p.canvas }}>
+          <ResizablePanel minSize={chatMin} style={{ minHeight: 0, backgroundColor: `color-mix(in srgb, ${p.canvas} 84%, transparent)` }}>
             <ChatView wb={wb} p={p} scheme={scheme} />
           </ResizablePanel>
 
@@ -479,7 +488,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
             maxSize={960}
             visible={wb.editorPane.open()}
             onResize={({ size }) => editorSize.set(size)}
-            style={{ minHeight: 0, backgroundColor: p.paper }}
+            style={{ minHeight: 0, backgroundColor: `color-mix(in srgb, ${p.paper} 84%, transparent)` }}
           >
             <EditorPane wb={wb} p={p} />
           </ResizablePanel>
@@ -490,7 +499,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
             maxSize={520}
             visible={wb.drawerOpen()}
             onResize={({ size }) => rightSize.set(size)}
-            style={{ minHeight: 0, backgroundColor: p.canvasRaised }}
+            style={{ minHeight: 0, backgroundColor: `color-mix(in srgb, ${p.canvasRaised} 84%, transparent)` }}
           >
             <Drawer wb={wb} p={p} />
           </ResizablePanel>
