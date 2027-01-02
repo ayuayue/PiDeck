@@ -13,6 +13,7 @@ mod content;
 mod cua;
 mod cua_driver;
 mod legacy_mcp;
+mod skill_scope;
 use content::content_text;
 pub use cua::{computer, computer_apps, computer_settings};
 pub use cua_driver::computer_driver;
@@ -3888,6 +3889,7 @@ fn spawn_engine(
         false,
     );
     legacy_mcp::isolate(&mut cmd, state_dir, cli.wsl)?;
+    skill_scope::apply(&mut cmd, state_dir, cli.wsl)?;
     let cfg = crate::network::load(state_dir)?;
     let provider = provider.filter(|s| !s.trim().is_empty());
     let intended = selection::launch_provider(provider, session_file, cli.wsl)?;
