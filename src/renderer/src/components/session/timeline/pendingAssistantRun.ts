@@ -7,11 +7,12 @@
  * 真实骨架一到（最后一条消息变成 assistant）占位立即撤掉，不留双份。
  */
 import type { ChatMessage } from "../../../../../shared/types";
+import { isWaitingPrompt } from "../../app/appUtils/groupMessages";
 import type { AgentRunItem } from "../../app/AppUtils";
 
 const PENDING_ASSISTANT_PREFIX = "pending-assistant:";
 
-export type PendingAssistantSource = Pick<ChatMessage, "id" | "agentId" | "role" | "timestamp">;
+export type PendingAssistantSource = Pick<ChatMessage, "id" | "agentId" | "role" | "timestamp" | "meta">;
 
 export function pendingAssistantRunId(userMessageId: string): string {
 	return `${PENDING_ASSISTANT_PREFIX}${userMessageId}`;
@@ -25,7 +26,7 @@ export function resolvePendingAssistantRun(input: { hasActiveConversation: boole
 	const last = input.lastMessage;
 	if (!input.hasActiveConversation || input.hasNewerMessages || !last) return undefined;
 	// 只在「刚发完、助手还没接上」的等待窗口出现：工具运行中（最后一条是 tool）不算。
-	if (last.role !== "user") return undefined;
+	if (last.role !== "user" || (input.isTurnRunning && isWaitingPrompt(last))) return undefined;
 	if (!input.isTurnRunning && input.sendStatus !== "sending" && input.sendStatus !== "activating") return undefined;
 	const id = pendingAssistantRunId(last.id);
 	const timestamp = Number.isFinite(last.timestamp) && last.timestamp > 0 ? last.timestamp : Date.now();

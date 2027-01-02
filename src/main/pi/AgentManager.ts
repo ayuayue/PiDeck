@@ -404,6 +404,14 @@ export class AgentManager {
 				action: "restartSessionRuntime",
 			}),
 		noteStillStreamingAfterAbort: (agentId) => this.noteStillStreamingAfterAbort(agentId),
+		noteIdleAfterAbort: (agentId) => {
+			const runtime = this.agents.get(agentId);
+			if (!runtime || !this.recentlyAborted.delete(agentId)) return;
+			if (runtime.tab.status === "running") {
+				runtime.tab.status = "idle";
+				this.emitState();
+			}
+		},
 	});
 	/** 连点退避窗口：覆盖上一次 abort 的 clear_queue(3s)+abort(10s) 链，窗口内只补发 abort RPC。 */
 	private static readonly ABORT_REPEAT_COOLDOWN_MS = 2000;

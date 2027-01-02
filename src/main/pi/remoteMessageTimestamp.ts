@@ -61,7 +61,12 @@ export function bindUserEvent(runtime: object, messages: ChatMessage[], phase: "
 		if (invocation) rememberExpandedDelivery(candidate.message, event);
 		pending.add(candidate.message);
 		pendingUserEvents.set(runtime, pending);
-		if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
+		if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) {
+			// 旧版 pi 的出队事件可能没有时间。只更新确认出队的那一条，不编造落盘时间。
+			if (candidate.message.meta?.queuedDuringRun !== true) return;
+			candidate.message.meta = { ...candidate.message.meta, queuedDuringRun: false };
+			return candidate.index;
+		}
 		rememberPromptStart(candidate.message, timestamp);
 		candidate.message.meta = { ...candidate.message.meta, persistedTimestamp: timestamp };
 		return candidate.index;
