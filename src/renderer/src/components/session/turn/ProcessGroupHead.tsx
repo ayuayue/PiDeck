@@ -10,7 +10,7 @@ import { lastRunningTool } from "../timeline/groupTurnProcess";
 import { activityCategoryLabelKey, toolActivityCategory, topActivityKinds, type ToolActivityCategory } from "../timeline/toolCategory";
 import { getToolPhraseFromArgs } from "../timeline/toolPhrase";
 
-type ProcessGroup = Extract<TurnProcessNode, { kind: "group" }> & { toolActivity?: { name: string; status: "running" | "error" | "aborted" | "done" } };
+type ProcessGroup = Extract<TurnProcessNode, { kind: "group" }>;
 
 /**
  * 类别 → 组头图标（契约 §4 冻结的映射）。
@@ -106,7 +106,7 @@ export function ProcessGroupHead(props: { running: boolean; open: boolean; onTog
 	// 组内从搜索切到读取后，摘要仍是搜索 → 组头写「正在搜索代码」，右侧实时详情却是
 	// 「正在读取 main.ts」，同一行自相矛盾（2026-08 审计）。已结束的组头仍用摘要。
 	const runningTool = props.running ? lastRunningTool(props.group.members) : undefined;
-	const runningKind = (runningTool ? toolActivityCategory(getToolName(runningTool)) : undefined) ?? (props.group.toolActivity ? toolActivityCategory(props.group.toolActivity.name) : undefined);
+	const runningKind = (runningTool ? toolActivityCategory(getToolName(runningTool)) : undefined) ?? (props.group.toolActivity?.status === "running" ? toolActivityCategory(props.group.toolActivity.name) : undefined);
 	const headKind = props.running ? runningKind : topKind;
 	// 纯扩展组（无工具类别）：已结束用 Puzzle 标识来源；运行中退回 Sparkles（无工具活动可报）。
 	const Icon = headKind ? CATEGORY_ICONS[headKind] : !props.running && props.group.extensionCount > 0 ? Puzzle : Sparkles;

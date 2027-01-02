@@ -30,6 +30,7 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 	const stats = [
 		activity?.kind === "tool" && activity.count > 1 ? { key: "running", label: t("sessionStatus.subagentsRunning", { count: activity.count }), tone: "" } : null,
 		summary.toolCount > 0 ? { key: "tools", label: t("activity.executionToolCount", { count: summary.toolCount }), tone: "" } : null,
+		summary.abortedToolCount ? { key: "aborted", label: `${t("tool.statusAborted")} × ${summary.abortedToolCount}`, tone: "warning" } : null,
 		summary.failedToolCount > 0 ? { key: "failed", label: `${summary.failedToolCount}${t("tool.failedSuffix")}`, tone: "danger" } : null,
 		summary.thinkingCount > 0 ? { key: "thinking", label: t("activity.executionThinkingCount", { count: summary.thinkingCount }), tone: "" } : null,
 		summary.interimCount > 0 ? { key: "interim", label: t("activity.executionInterimCount", { count: summary.interimCount }), tone: "" } : null,

@@ -26,7 +26,7 @@ import { ToolResult, ToolResultOutput } from "../agents/tool-result";
 import { FileDiff } from "../agents/file-diff";
 import { desktopApi } from "../../desktopApi";
 import { copyTextWithCopiedNotice } from "../../utils/clipboardNotice";
-import { formatDuration, getToolDetailText, getToolDiffTarget, getToolLiveStartTimestamp, getToolName, getToolStatus, getToolSubtitle, fileChangeToDiffLines } from "./TimelineFormat";
+import { formatDuration, getToolDetailText, getToolDiffTarget, getToolLiveStartTimestamp, getToolName, getToolStatus, toolFailure, getToolSubtitle, fileChangeToDiffLines } from "./TimelineFormat";
 import { hasFileChangePayload } from "../../../../shared/fileChanges";
 import { useInsideProcessGroupBody } from "./turn/processGroupScrollContext";
 import { LINKED_SESSION_TOOL_NAMES, LinkedSessionToolCard } from "./LinkedSessionToolCard";
@@ -245,7 +245,7 @@ export const ToolCard = memo(function ToolCard(props: {
 			return (
 				<Badge variant="outline" className="gap-1 border-danger/40 bg-danger-soft px-1 py-0 text-chat-detail text-danger">
 					<CircleX size={9} aria-hidden="true" />
-					{t("tool.statusError")}
+					{t(toolFailure(props.message) === "aborted" ? "tool.statusAborted" : "tool.statusError")}
 				</Badge>
 			);
 		}

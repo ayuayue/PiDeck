@@ -11,6 +11,14 @@ export function stripThinkingTags(text: string): string {
 	return text.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "").trim();
 }
 
+/** ACP settles a pending tool as an error on interruption. A tool that
+ * already failed keeps its own result and has no interruption marker. */
+export function toolFailure(message: ChatMessage): "aborted" | "error" | undefined {
+	if (message.meta?.turnStopReason === "aborted") return "aborted";
+	if (getToolStatus(message) === "error" || message.meta?.isError === true) return "error";
+	return undefined;
+}
+
 export function getToolStatus(message: ChatMessage): "running" | "done" | "error" {
 	const status = String(message.meta?.status ?? "");
 	if (status === "running") return "running";

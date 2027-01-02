@@ -1,4 +1,4 @@
-import { getToolName, getToolStatus } from "../TimelineFormat.ts";
+import { getToolName, getToolStatus, toolFailure } from "../TimelineFormat.ts";
 import { hasTimelineAnswerBody } from "./answerText.ts";
 import { toolActivityCategory, type ToolActivityCategory } from "./toolCategory.ts";
 import type { TurnDisplayItem } from "./types";
@@ -8,6 +8,7 @@ type ProcessActivity = { kind: "tool"; category: ToolActivityCategory; count: nu
 export type ProcessSummary = {
 	toolCount: number;
 	failedToolCount: number;
+	abortedToolCount?: number;
 	thinkingCount: number;
 	interimCount: number;
 	extensionCount: number;
@@ -41,7 +42,11 @@ export function buildProcessSummary(items: readonly TurnDisplayItem[], running =
 					if (status === "running") {
 						// 并行结果可能乱序返回，取仍在执行的最后一个，而不是数组末项。
 						if (running) activity = { kind: "tool", category: toolActivityCategory(getToolName(message)), count: (activity?.count ?? 0) + 1 };
-					} else if (status === "error" || message.meta?.isError === true) summary.failedToolCount++;
+					} else {
+						const failure = toolFailure(message);
+						if (failure === "aborted") summary.abortedToolCount = (summary.abortedToolCount ?? 0) + 1;
+						else if (failure) summary.failedToolCount++;
+					}
 				}
 				break;
 			case "thinking-entry":
