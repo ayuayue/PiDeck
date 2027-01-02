@@ -1246,3 +1246,32 @@ test("verified reads reject a new branch, changed bytes and file replacement", a
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+for (const change of ["append", "root", "orphan", "reparent"]) {
+	test(`history pages agree with a cold read after ${change} during paging`, async () => {
+		const dir = await mkdtemp(join(tmpdir(), "history-parent-"));
+		try {
+			const path = join(dir, "session.jsonl");
+			const line = (id, parentId) => JSON.stringify({ id, parentId, type: "message", message: { role: "user", content: [{ type: "text", text: id }] } }) + "\n";
+			const prefix = Array.from({ length: 12 }, (_, i) => line("e" + (i + 1), i ? "e" + i : null)).join("");
+			await writeFile(path, prefix);
+			const reader = createReader((p) => p);
+			const read = reader.readIndexedSessionMessages.bind(reader);
+			reader.readIndexedSessionMessages = async (...args) => {
+				const result = await read(...args);
+				reader.readIndexedSessionMessages = read;
+				if (change === "reparent") await writeFile(path, prefix.replace('"parentId":"e5"', '"parentId":"e1"'));
+				await appendFile(path, line("e13", change === "root" ? null : change === "orphan" ? "missing" : "e12") + line("e14", "e13"));
+				return result;
+			};
+			const page = async (r) => Array.from((await r.readSessionDisplayTurnPage(path, "view", 4, 4)).messages, (m) => m.id);
+			const during = await page(reader);
+			const cold = await page(createReader((p) => p));
+			assert.deepEqual(cold, change === "append" ? ["e1", "e2", "e3", "e4"] : change === "reparent" ? ["e1", "e6", "e7", "e8"] : ["e13", "e14"]);
+			assert.deepEqual(during, cold);
+			assert.deepEqual(await page(reader), cold);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+}

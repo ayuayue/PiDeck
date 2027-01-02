@@ -1088,16 +1088,9 @@ export class SessionHistoryReader {
 		try {
 			const handle = await open(hostPath, "r");
 			try {
-				// 前置校验：SessionFileEditor.atomicReplace 会整文件重写（temp + rename），
-				// 若重写使文件变大，仅凭 size 增长会被误判为 append，从旧 offset 读新内容会
-				// 解析出半行 JSON（曾复现 SyntaxError: Unexpected token）。
-				// 抽查旧索引首/末条目的 offset/byteLength 是否仍能解析出相同 id：
-				// 纯 append 保证 [0, oldSize) 字节不变 → 校验通过；整文件重写必然破坏末条目（或首条目）
-				// 的旧 offset 内容 → 返回 null，调用方回退全量重建。
-				// 合并索引（fork 链）首条目可能来自祖先文件：探针只取宿主自身条目，
-				// 否则用宿主句柄读祖先 offset 必然 id 不匹配 → 每次都误判回退全量重建。
-				// 探针只取首/末两条宿主条目：`[...cached.entries.values()]` 每次 append 都要复制
-				// 整张条目表（万级条目），而下面只用到两条（#483）。
+				// The normal writer only appends or replaces the file atomically.
+				// Edge probes detect misplaced offsets, not arbitrary interior edits.
+				// Fork ancestors use a different handle. Do not copy the entry table.
 				const hostEntries = { first: undefined as SessionDisplayEntry | undefined, last: undefined as SessionDisplayEntry | undefined };
 				for (const entry of cached.entries.values()) {
 					if (entry.chainHostPath) continue;
@@ -1174,6 +1167,8 @@ export class SessionHistoryReader {
 			current = current.parentId ? (entries.get(current.parentId) ?? cached.entries.get(current.parentId)) : undefined;
 		}
 		chain.reverse();
+		// New roots and orphans have no pivot in the old active branch.
+		if (!current && tail) return null;
 		if (current && current !== tail) branchPositions = new Map(cached.activeBranch.map((entry, index) => [entry.id, index]));
 		const pivotIndex = current && current !== tail ? branchPositions?.get(current.id) : undefined;
 		if (current && current !== tail && pivotIndex === undefined) return null;
@@ -1285,6 +1280,17 @@ export class SessionHistoryReader {
 			// and compactions rebuild it even when the visible bytes match.
 			const extended = canExtendHistory(index, current) ? await this.appendIndexFromTail(index, index.hostPath, current) : null;
 			if (!extended || extended.contextEdits !== index.contextEdits) throw new Error("history-changed");
+			// A later parent link can detach an older page without touching its
+			// bytes. A page reaching the branch tip has no such successor.
+			if (entries.at(-1)?.id !== index.activeBranch.at(-1)?.id) {
+				// Stop at the original size so continuing appends cannot starve this read.
+				const original = index.activeBranch.filter((entry) => !entry.chainHostPath);
+				const reread = (await this.buildOwnIndex(index.hostPath, index, undefined, true)).index.activeBranch;
+				if (reread.length !== original.length || reread.some((entry, i) => entry.id !== original[i].id || entry.parentId !== original[i].parentId || entry.offset !== original[i].offset || entry.byteLength !== original[i].byteLength)) {
+					this.sessionDisplayIndexes.delete(index.hostPath);
+					throw new Error("history-changed");
+				}
+			}
 		}
 		return messages;
 	}
