@@ -60,16 +60,15 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
     flexBasis: LAYOUT.actionMin,
     backgroundColor: p.paper,
     borderWidth: 1,
-    borderColor: p.hairline,
-    borderRadius: RADIUS.card,
+    borderColor: p.hairlineStrong,
+    borderRadius: RADIUS.panel,
     borderCurve: "continuous",
     paddingHorizontal: SPACE.lg,
     paddingVertical: SPACE.md,
     flexDirection: "row",
     alignItems: "center",
-    gap: GAP.related,
-    boxShadow: p.shadowCard,
-    ...SPRING_SOFT,
+    gap: GAP.group,
+    ...EASE_OUT,
   } as const;
   const branch = () => (wb.git.status()?.isRepo ? wb.git.status()?.branch ?? "" : "");
 
@@ -97,7 +96,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
               <View style={{ gap: GAP.block }}>
                 <View style={{ gap: GAP.tight }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                    <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+                    <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 500, color: p.graphite }}>
                       {tr('当前项目')}
                     </Text>
                     <If when={proj().pinned}>
@@ -115,7 +114,8 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     <Text
                       style={{
                         flex: 1,
-                        fontSize: 28,
+                        minWidth: 0,
+                        fontSize: TYPE.display,
                         lineHeight: 36,
                         fontWeight: 600,
                         letterSpacing: -0.45,
@@ -132,7 +132,8 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                           role="button"
                           accessible
                           accessibilityLabel={tr("查看 Git 改动")}
-                          tooltip={tip(p, tr("打开 Git 面板"))}
+                          focusable
+                          tooltip={tip(p, `${tr("打开 Git 面板")} · ${branch()}`)}
                           onPress={() => {
                             if (!wb.drawerOpen()) wb.toggleDrawer();
                             wb.setDrawerTab("git");
@@ -143,16 +144,18 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                             gap: GAP.tight,
                             paddingHorizontal: SPACE.sm,
                             paddingVertical: SPACE.xs,
-                            borderRadius: 7,
+                            maxWidth: "48%",
+                            borderRadius: RADIUS.control,
                             borderWidth: 1,
-                            borderColor: p.hairlineStrong,
-                            backgroundColor: p.paper,
+                            borderColor: "transparent",
+                            backgroundColor: p.ash,
                           }}
-                          hoverStyle={{ borderColor: p.hairlineBold }}
+                          hoverStyle={{ backgroundColor: p.ashHover }}
+                          focusVisibleStyle={{ borderColor: p.ink }}
                           activeStyle={{ backgroundColor: p.ash }}
                         >
                           <Icon icon={GitBranch} size={12} style={{ color: p.graphite }} />
-                          <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.slate, numberOfLines: 1 }}>
+                          <Text style={{ flexShrink: 1, minWidth: 0, fontSize: TYPE.caption, lineHeight: 16, color: p.slate, numberOfLines: 1 }}>
                             {branch()}
                           </Text>
                           <If when={!wb.git.status()?.clean}>
@@ -164,7 +167,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                       )}
                     </If>
                   </View>
-                  <Text style={{ fontSize: 12, lineHeight: 17, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
+                  <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.graphite, fontFamily: FONT_MONO, numberOfLines: 1 }}>
                     {proj().path || tr("（无本地路径）")}
                   </Text>
                 </View>
@@ -199,6 +202,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.group }}>
                   <View
                     role="button"
+                    focusable
                     accessible
                     accessibilityLabel={tr("新建会话")}
                     onPress={() => {
@@ -207,9 +211,12 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                     }}
                     style={{
                       ...actionStyle,
+                      backgroundColor: p.brandSoft,
+                      borderColor: p.brandBorder,
                       opacity: proj().exists || proj().kind === "chat" ? 1 : 0.55,
                     }}
-                    hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.paper, boxShadow: p.shadowComposer, transform: "translateY(-1px)" }}
+                    hoverStyle={{ borderColor: p.brand }}
+                    focusVisibleStyle={{ borderColor: p.ink }}
                     activeStyle={{ backgroundColor: p.ash }}
                   >
                     <View
@@ -218,13 +225,13 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                         height: CONTROL.md,
                         borderRadius: RADIUS.control,
                         borderCurve: "continuous",
-                        backgroundColor: p.ink,
+                        backgroundColor: p.brand,
                         alignItems: "center",
                         justifyContent: "center",
                         flexShrink: 0,
                       }}
                     >
-                      <Icon icon={MessageSquarePlus} size={15} style={{ color: p.paper }} />
+                      <Icon icon={MessageSquarePlus} size={16} style={{ color: p.onBrand }} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                       <Text testID="overview-new-session-title" style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>
@@ -239,13 +246,15 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
 
                   <View
                     role="button"
+                    focusable={recent().length > 0}
                     accessible
                     accessibilityLabel={tr("继续最近会话")}
                     onPress={() => {
                       if (recent().length > 0) wb.selectSession(recent()[0].id);
                     }}
-                    style={actionStyle}
-                    hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.paper, boxShadow: p.shadowComposer, transform: "translateY(-1px)" }}
+                    style={{ ...actionStyle, opacity: recent().length ? 1 : 0.6 }}
+                    hoverStyle={{ borderColor: p.hairlineBold, backgroundColor: p.ash }}
+                    focusVisibleStyle={{ borderColor: p.ink }}
                     activeStyle={{ backgroundColor: p.ash }}
                   >
                     <View
@@ -275,23 +284,20 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
 
                 {/* 最近会话 */}
                 <View style={{ gap: GAP.related }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: TYPE.micro, lineHeight: 14, fontWeight: 600, letterSpacing: 0.7, color: p.graphite }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: GAP.tight, justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: TYPE.control, lineHeight: 18, fontWeight: 600, color: p.ink }}>
                       {tr('最近会话')}
                     </Text>
-                    <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.graphite }}>
+                    <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.graphite }}>
                       {tr('共 %{count} 条 · 全部会话在左侧按日期排列', { count: wb.sessionTotal() })}
                     </Text>
                   </View>
                   <View
                     style={{
-                      backgroundColor: p.paper,
-                      borderWidth: 1,
-                      borderColor: p.hairline,
-                      borderRadius: RADIUS.card,
-                      borderCurve: "continuous",
-                      boxShadow: p.shadowCard,
-                      overflow: "hidden",
+                      borderTopWidth: 1,
+                      borderTopColor: p.hairlineStrong,
+                      borderBottomWidth: 1,
+                      borderBottomColor: p.hairlineStrong,
                     }}
                   >
                     <If
@@ -311,6 +317,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                           {(session, index) => (
                             <View
                               role="button"
+                              focusable
                               accessible
                               accessibilityLabel={tr('打开会话 %{title}', { title: session().title })}
                               onPress={() => wb.selectSession(session().id)}
@@ -318,13 +325,14 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                                 flexDirection: "row",
                                 alignItems: "center",
                                 gap: GAP.group,
-                                paddingHorizontal: SPACE.lg,
-                                paddingVertical: SPACE.md,
+                                paddingHorizontal: SPACE.sm,
+                                paddingVertical: SPACE.sm,
                                 borderTopWidth: index() === 0 ? 0 : 1,
                                 borderTopColor: p.hairline,
                                 ...EASE_OUT,
                               }}
-                              hoverStyle={{ backgroundColor: p.ashHover }}
+                              hoverStyle={{ backgroundColor: p.ash }}
+                              focusVisibleStyle={{ backgroundColor: p.ashActive }}
                               activeStyle={{ backgroundColor: p.ashActive }}
                             >
                               <View style={{ flex: 1, gap: GAP.tight, minWidth: 0 }}>
@@ -339,7 +347,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                                 >
                                   {session().title}
                                 </Text>
-                                <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>
+                                <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
                                   {session().model || tr("默认模型")}
                                   {session().provider ? ` · ${session().provider}` : ""}
                                 </Text>
@@ -349,7 +357,7 @@ function HomeOverview(props: { wb: Workbench; p: Palette }) {
                                   {session().source}
                                 </Pill>
                               </If>
-                              <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.graphite, flexShrink: 0 }}>
+                              <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, flexShrink: 0, fontVariant: ["tabular-nums"] }}>
                                 {relTime(session().updatedAt, now)}
                               </Text>
                             </View>

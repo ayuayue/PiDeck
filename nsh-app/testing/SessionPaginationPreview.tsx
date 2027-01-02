@@ -138,6 +138,7 @@ const wb = createWorkbench({
   settingsGet: async () => ({
     settings: {
       version: 1,
+      language: "zh-CN",
       defaultBackend: "pi",
       defaultAcpToolId: "",
       acpEnabled: false,

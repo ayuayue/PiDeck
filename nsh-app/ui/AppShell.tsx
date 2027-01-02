@@ -186,7 +186,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
   const editorSize = signal(460);
   const rightSize = signal(320);
   const panelWidth = signal(0);
-  const chatMin = 340;
+  const chatMin = 420;
   const editorMin = 300;
   const drawerMin = 264;
   // 四栏放不下时临时让出导航栏，避免右侧操作被裁掉。

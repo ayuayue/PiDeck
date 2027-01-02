@@ -433,9 +433,13 @@ test("续聊、响应式、图片发送、模型和思考、流式审批及停�
 	await expect(page.getByText("先检查请求参数和分页游标。")).toBeVisible();
 	assert.doesNotMatch(await page.locator("body").innerText(), /private/);
 	await shot("expanded");
-	for (const width of [760, 761, 390]) {
+	for (const width of [320, 360, 760, 761, 1440, 390]) {
 		await shot(`responsive-${width}`, width, width === 390 ? 355 : 720);
 		await expect(button("发送")).toBeInViewport({ ratio: 1 });
+		const feed = await page.locator(".messages").boundingBox();
+		const composer = await page.locator(".composer").boundingBox();
+		assert.ok(feed.width <= 720 && Math.abs(feed.width - composer.width) <= 1 && Math.abs(feed.x - composer.x) <= 1, `${width}：消息与输入框应同列`);
+		assert.ok(await page.locator(".chat-head").evaluate(el => el.scrollWidth <= el.clientWidth), `${width}：会话标题栏溢出`);
 		await expect(page.getByLabel("搜索会话")).toHaveCount(1);
 		assert.equal(await page.getByLabel("搜索会话").isVisible(), width > 760);
 	}
