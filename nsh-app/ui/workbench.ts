@@ -463,6 +463,8 @@ export interface Workbench {
   cancelQueued: (id: number) => void;
   editQueued: (id: number, text: string | undefined) => void;
   saveQueued: (id: number) => void;
+  setQueueMode: (id: number, mode: NonNullable<QueuedMessage["mode"]>) => void;
+  canResumeQueue: () => boolean;
   canInterruptQueue: () => boolean;
   interruptQueued: (id: number) => Promise<void>;
   resumeQueue: () => Promise<void>;
@@ -982,10 +984,9 @@ export function createWorkbench(
   let turnBlocked = false;
   let sendSeq = 0;
   let cancelPreparingSend: (() => void) | null = null;
-  let acpInterrupt: { id: number; acknowledged: boolean; settled: boolean } | null = null;
+  let interrupt: { id: number; acknowledged: boolean; settled: boolean } | null = null;
   function clearInterrupt() {
-    if (acpInterrupt) drafts.finishSubmission(acpInterrupt.id, false);
-    acpInterrupt = null;
+    interrupt = null;
   }
   function blockQueue(reason = "") {
     clearInterrupt();
@@ -1832,6 +1833,7 @@ export function createWorkbench(
   let runtimeModel: ModelInfo | null = null;
   let needsModelConfirmation = false;
   let selectionChange: Promise<boolean> | null = null;
+  let selectionRevision = 0;
   let pendingThinkingSelection: string | null = null;
   const draftSelections = new Map<string, { model: ModelInfo | null; thinking: string | null }>();
   let catalogSyncPromise: Promise<void> | null = null;
@@ -3833,7 +3835,7 @@ export function createWorkbench(
 
   // 旧轮询可能在回答成功后返回，不能重新展示已答的卡片。
   let answeredId = "";
-  function applyChatState(state: ChatState, revision = modeRevision) {
+  function applyChatState(state: ChatState, revision = modeRevision, selectionAtStart = selectionRevision) {
     if (state.supportsImages !== undefined) chat.supportsImages.set(state.supportsImages);
     if (revision === modeRevision) {
       chat.planning.set(!!state.planning);
@@ -3847,14 +3849,15 @@ export function createWorkbench(
     if (state.status) chat.status.set(state.status);
     chat.streaming.set(!!state.streaming);
     chat.error.set(state.error ?? "");
-    if (state.model) {
+    const currentSelection = selectionAtStart === selectionRevision;
+    if (currentSelection && state.model) {
       if (!needsModelConfirmation) runtimeModel = state.model;
       if (!modelChoice || sameModel(state.model, modelChoice)) chat.model.set(state.model);
     } else if (usesAcp() && state.model === null && !modelChoice) {
       runtimeModel = null;
       chat.model.set(null);
     }
-    if (!pendingThinkingSelection) {
+    if (currentSelection && !pendingThinkingSelection) {
       if (state.thinkingLevel) chat.thinkingLevel.set(state.thinkingLevel);
       else if (usesAcp() && state.thinkingLevel !== undefined) chat.thinkingLevel.set("");
     }
@@ -4100,6 +4103,7 @@ export function createWorkbench(
     pendingGoalSettlement = false;
     clearGoalContinueTimer();
     clearInterrupt();
+    steeringWindow = "waiting";
     queuePaused.set(true);
     turnBlocked = false;
     goalTurnError = "";
@@ -4613,7 +4617,8 @@ export function createWorkbench(
         const errorText =
           typeof ev.errorMessage === "string" && ev.errorMessage.trim() ? ev.errorMessage : null;
         const failure = errorText || goalFailure(String(ev.stopReason));
-        if (failure && !(acpInterrupt && ev.stopReason === "cancelled" && !errorText)) blockQueue(failure);
+        const expectedStop = interrupt && (usesAcp() ? ev.stopReason === "cancelled" && !errorText : ev.stopReason === "aborted");
+        if (failure && !expectedStop) blockQueue(failure);
         if (merged.length === 0) {
           if (placeholder) {
             const copy = list.slice();
@@ -4650,6 +4655,7 @@ export function createWorkbench(
         break;
       }
       case "stream_error": {
+        if (interrupt && !usesAcp() && ev.reason === "aborted") break;
         blockQueue(String(ev.error || tr("模型输出失败")));
         pushNotice(goalTurnError, "danger");
         break;
@@ -4725,7 +4731,8 @@ export function createWorkbench(
         break;
       }
       case "settled": {
-        if (!acpInterrupt && (ev.aborted || chat.stopping())) blockQueue(goalTurnError || tr("本轮生成被中止"));
+        if (!interrupt && (ev.aborted || chat.stopping())) blockQueue(goalTurnError || tr("本轮生成被中止"));
+        steeringWindow = "waiting";
         finishTurn(false);
         if (ev.aborted) pushNotice(tr("已停止生成"), "muted");
         break;
@@ -4889,9 +4896,10 @@ export function createWorkbench(
     void refreshRuntimes();
     try {
       const modeAtSync = modeRevision;
+      const selectionAtSync = selectionRevision;
       const res = await api.chatSync(chat.runtimeId() ?? undefined);
       if (seq !== openSeq) return;
-      if (turn === sendSeq) applyChatState(res.state, modeAtSync);
+      if (turn === sendSeq) applyChatState(res.state, modeAtSync, selectionAtSync);
       else applyChatIdentity(res.state);
     } catch {
       // pi 可能刚好退出；保留当前界面状态。
@@ -4983,6 +4991,7 @@ export function createWorkbench(
       const targetRuntime = chat.runtimeId() ?? undefined;
       const revision = computerRevision;
       const modeAtPoll = modeRevision;
+      const selectionAtPoll = selectionRevision;
       const res = targetRuntime !== undefined ? await api.chatPoll(chat.cursor(), targetRuntime) : await api.chatPoll(chat.cursor());
       if (seq !== openSeq) return;
       // 指令完成之前发出的 poll 仍可推进聊天，但不能恢复已经处理的审批。
@@ -5016,6 +5025,7 @@ export function createWorkbench(
       if (res.skipped && !reattachedStreaming) reattachedLive = true;
       for (let i = 0; i < res.events.length; i++) {
         const ev = res.events[i];
+        if (ev.kind === "thinking_changed" && selectionAtPoll !== selectionRevision) continue;
         if (reattachedStreaming) {
           if (ev.kind === "settled") {
             reattachedStreaming = false;
@@ -5049,7 +5059,7 @@ export function createWorkbench(
           applyEvent(ev);
         }
       }
-      applyChatState(res.state, modeAtPoll);
+      applyChatState(res.state, modeAtPoll, selectionAtPoll);
       if (pollTimer !== undefined) {
         const idle = !res.events.length && res.state.status === "ready" && !busy() && !pendingSend && !chat.retry();
         ensurePolling(idle ? 500 : receivedText && res.state.streaming ? streamingPollMs : activePollMs);
@@ -5116,10 +5126,16 @@ export function createWorkbench(
       if (settled) {
         if (busy() || chat.status() !== "ready" || chat.retry()) blockQueue();
         void onSettled();
-        if (acpInterrupt) {
-          acpInterrupt.settled = true;
+        if (interrupt) {
+          interrupt.settled = true;
           sendAfterInterrupt();
         } else if (!queuePaused() && queued().length) void resumeQueue();
+      } else if (!usesAcp() && chat.streaming()) {
+        for (const ev of res.events) {
+          if (ev.kind === "assistant_start") steeringWindow = "waiting";
+          if (steeringWindow === "waiting" && (ev.kind === "toolcall_start" || ev.kind === "tool_start")) steeringWindow = "open";
+        }
+        if (steeringWindow === "open" && !queuePaused()) void sendSteering();
       }
     } catch {
       // 轮询失败不打断界面；下一次继续。
@@ -6274,7 +6290,9 @@ export function createWorkbench(
 
   function editQueued(id: number, editingText: string | undefined) {
     const item = queued().find((row) => row.id === id);
-    if (item && !item.submitting) drafts.updateQueued(id, { editingText });
+    if (!item || item.submitting) return;
+    if (interrupt?.id === id) clearInterrupt();
+    drafts.updateQueued(id, { editingText });
   }
 
   function saveQueued(id: number) {
@@ -6291,15 +6309,55 @@ export function createWorkbench(
   const queueTarget = () => usesAcp() ? chat.engineId() : chat.runtimeId();
   const canInterruptQueue = () => chat.streaming() && queueTarget() !== null && !chat.sending() &&
     !chat.preparing() && !chat.stopping() && !chat.compacting() && !chat.permission() && !chat.dialog() &&
-    !chat.retry() && !queued().some((row) => row.submitting);
+    !chat.retry() && !interrupt && !queued().some((row) => row.submitting);
 
-  // ACP 必须同时等 session/cancel 写入成功和原 prompt 结算，二者可能乱序到达。
+  function setQueueMode(id: number, mode: NonNullable<QueuedMessage["mode"]>) {
+    const item = queued().find((row) => row.id === id);
+    if (usesAcp() || !item || item.submitting || item.editingText !== undefined) return;
+    if (interrupt?.id === id) clearInterrupt();
+    drafts.updateQueued(id, { mode });
+  }
+
+  const nextSteering = () => usesAcp() ? undefined : queued().find((row) => row.mode === "steer");
+  const nextQueued = () => nextSteering() ?? queued()[0];
+  const canResumeQueue = () => !interrupt && !chat.stopping() && !chat.permission() && !chat.dialog() && !chat.retry() &&
+    !queued().some((row) => row.submitting) && nextQueued()?.editingText === undefined;
+
+  // 仍在生成正文时留在本地可改可撤。工具阶段交给 pi，未经过工具阶段则在正常结算时优先发。
+  let steeringWindow: "waiting" | "open" | "sent" = "waiting";
+  async function sendSteering() {
+    const item = nextSteering();
+    const engine = chat.runtimeId();
+    if (!item || item.editingText !== undefined || engine === null || !canInterruptQueue() || selectionChange) return;
+    const text = item.text.trim();
+    if (text.startsWith("/") || !canSubmit(text, item.images)) {
+      blockQueue();
+      return;
+    }
+    const seq = openSeq;
+    steeringWindow = "sent";
+    drafts.updateQueued(item.id, { submitting: true });
+    try {
+      const result = await api.chatSend(text, item.images.length ? item.images : undefined, engine, "pi", "steer");
+      if (!result.ok) throw new Error(tr("插入消息失败"));
+      drafts.finishSubmission(item.id, true);
+      if (seq !== openSeq) return;
+      if (!queuePaused() && !busy() && chat.status() === "ready" && !chat.retry()) void resumeQueue();
+    } catch (error) {
+      drafts.finishSubmission(item.id, false);
+      if (seq !== openSeq) return;
+      blockQueue();
+      showToast(errorMessage(error), "danger");
+    }
+  }
+
+  // 停止确认和原轮结算可能乱序。期间仍允许撤回或修改，不能沿用点击时的内容。
   function sendAfterInterrupt() {
-    if (!acpInterrupt?.acknowledged || !acpInterrupt.settled) return;
-    const id = acpInterrupt.id;
+    if (!interrupt?.acknowledged || !interrupt.settled) return;
+    const id = interrupt.id;
     clearInterrupt();
     const item = queued().find((row) => row.id === id);
-    if (item && !busy() && chat.status() === "ready" && !chat.retry()) void dispatchMessage(item);
+    if (item && item.editingText === undefined && !busy() && chat.status() === "ready" && !chat.retry()) void dispatchMessage(item);
   }
 
   async function interruptQueued(id: number) {
@@ -6309,41 +6367,37 @@ export function createWorkbench(
     const text = item.text.trim();
     if (text.startsWith("/") || !canSubmit(text, item.images)) return;
     const seq = openSeq;
-    const acp = usesAcp();
-    drafts.updateQueued(id, { submitting: true });
+    const request = { id, acknowledged: false, settled: false };
+    interrupt = request;
+    queuePaused.set(true);
+    chat.stopping.set(true);
     try {
-      if (acp) {
-        acpInterrupt = { id, acknowledged: false, settled: false };
-        queuePaused.set(true);
-        chat.stopping.set(true);
-        const result = await api.chatAbort(undefined, engine);
-        if (seq !== openSeq || acpInterrupt?.id !== id) return;
-        if (!result.ok) throw new Error(tr("未能停止当前回复"));
-        acpInterrupt.acknowledged = true;
-        sendAfterInterrupt();
-      } else {
-        const result = await api.chatSend(text, item.images.length ? item.images : undefined, engine, "pi", "steer");
-        if (!result.ok) throw new Error(tr("插入消息失败"));
-        drafts.finishSubmission(id, true);
-        if (seq !== openSeq) return;
-        showToast(tr("消息已交给 pi"), "info");
-        // 结算可能先于插话确认到达。原轮已正常结束时，补放行剩余队首。
-        if (!queuePaused() && !busy() && chat.status() === "ready" && !chat.retry()) void resumeQueue();
-      }
-    } catch (error) {
-      drafts.finishSubmission(id, false);
+      const result = await (usesAcp() ? api.chatAbort(undefined, engine) : api.chatAbort(engine));
       if (seq !== openSeq) return;
-      if (acp) chat.stopping.set(false);
+      if (!result.ok) throw new Error(tr("未能停止当前回复"));
+      if (interrupt !== request) return;
+      interrupt.acknowledged = true;
+      sendAfterInterrupt();
+    } catch (error) {
+      if (seq !== openSeq) return;
+      chat.stopping.set(false);
       blockQueue();
       showToast(errorMessage(error), "danger");
     }
   }
 
   async function resumeQueue() {
-    const item = queued()[0];
-    if (!item || sendBlocked() || queued().some((row) => row.submitting)) return;
+    const item = nextQueued();
+    if (!item || !canResumeQueue()) {
+      if (item?.editingText !== undefined) queuePaused.set(true);
+      return;
+    }
+    if (busy()) {
+      queuePaused.set(false);
+      turnBlocked = false;
+      return;
+    }
     queuePaused.set(true);
-    if (item.editingText !== undefined) return;
     await dispatchMessage(item);
   }
 
@@ -7204,6 +7258,7 @@ export function createWorkbench(
           }
           if (job?.result) job.result.state = { ...job.result.state, ...state };
           if (seq !== openSeq) return true;
+          if (!usesAcp() && (desired || thinking)) selectionRevision++;
           if (desired) {
             needsModelConfirmation = false;
             runtimeModel = state.model ?? desired;
@@ -7294,8 +7349,13 @@ export function createWorkbench(
       return;
     }
     rememberDraftSelection();
+    const seq = openSeq;
     const changing = syncSelection();
-    if ((!changing || await changing) && modelChoice === choice) showToast(tr("已切换模型"), "success");
+    if (changing && !(await changing)) return;
+    if (seq !== openSeq || modelChoice !== choice) return;
+    showToast(!usesAcp() && chat.streaming()
+      ? tr("已切换到 %{model}，下次调用生效", { model: chat.model()?.name || modelId })
+      : tr("已切换模型"), "success");
   }
 
   async function setThinking(level: string): Promise<void> {
@@ -7307,7 +7367,11 @@ export function createWorkbench(
       if (level && usesAcp() && view() === "session" && !chat.preparing()) warmupEngine(true);
       return;
     }
-    await syncSelection();
+    const seq = openSeq;
+    const changed = await syncSelection();
+    if (seq !== openSeq || !changed || usesAcp() || !chat.thinkingLevel()) return;
+    const actual = chat.thinkingLevel();
+    showToast(tr(chat.streaming() ? "思考强度：%{level}，下次调用生效" : "思考强度：%{level}", { level: actual }), "success");
   }
 
   async function setConfigOption(configId: string, value: string | boolean): Promise<void> {
@@ -8142,7 +8206,12 @@ export function createWorkbench(
     busy,
     queued,
     queuePaused,
-    cancelQueued: drafts.remove,
+    cancelQueued: (id) => {
+      if (interrupt?.id === id) clearInterrupt();
+      drafts.remove(id);
+    },
+    setQueueMode,
+    canResumeQueue,
     editQueued,
     saveQueued,
     canInterruptQueue,

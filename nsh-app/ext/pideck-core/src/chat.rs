@@ -4896,8 +4896,8 @@ pub fn set_model(body: &Value) -> Result<Value, String> {
         return Err("还没有打开会话".to_owned());
     };
     let mut confirmed = engine.model_confirmed.lock().unwrap();
-    if engine.shared.lock().unwrap().busy() {
-        return Err("当前任务尚未结束，无法切换模型".into());
+    if engine.shared.lock().unwrap().compaction != Compaction::Idle {
+        return Err("正在压缩上下文，无法切换模型".into());
     }
     engine.check_network(&provider_scope(provider))?;
     *confirmed = false;
@@ -5691,7 +5691,8 @@ let sessionId = "sid-" + path.basename(sessionFile).replace(/[^a-zA-Z0-9]/g, "-"
 let streaming = false;
 let aborted = false;
 let timers = [];
-const model = { provider: "mock", id: "mock-1", name: "Mock 1", reasoning: false };
+let model = { provider: "mock", id: "mock-1", name: "Mock 1", reasoning: false };
+let thinkingLevel = "medium";
 function send(obj) { process.stdout.write(JSON.stringify(obj) + "\n"); }
 function respond(id, data) { send({ type: "response", id, success: true, data }); }
 const rl = readline.createInterface({ input: process.stdin });
@@ -5699,11 +5700,11 @@ rl.on("line", (line) => {
   if (!line.trim()) return;
   const cmd = JSON.parse(line);
   const id = cmd.id;
-  if (cmd.type === "get_state") { respond(id, { sessionFile, sessionId, model, thinkingLevel: "medium", isStreaming: streaming }); return; }
+  if (cmd.type === "get_state") { respond(id, { sessionFile, sessionId, model, thinkingLevel, isStreaming: streaming }); return; }
   if (cmd.type === "get_available_models") { respond(id, { models: [model] }); return; }
   if (cmd.type === "get_commands") { respond(id, { commands: [] }); return; }
-  if (cmd.type === "set_model") { respond(id, model); return; }
-  if (cmd.type === "set_thinking_level") { respond(id, { level: cmd.level }); return; }
+  if (cmd.type === "set_model") { model = { ...model, id: cmd.modelId }; respond(id, model); return; }
+  if (cmd.type === "set_thinking_level") { thinkingLevel = cmd.level; respond(id, { level: cmd.level }); return; }
   if (cmd.type === "compact") { respond(id, { summary: "compacted" }); return; }
   if (cmd.type === "abort") {
     aborted = true;
@@ -5875,6 +5876,12 @@ rl.on("line", (line) => {
             send(&json!({"runtimeId":id_a, "message":"adjust", "streamingBehavior":"steer"}))
                 .unwrap();
         assert_eq!(steered["disposition"], "steered");
+        let switched = set_model(&json!({"runtimeId":id_a,"provider":"mock","modelId":"mock-2"}))
+            .expect("switch model while streaming");
+        assert_eq!(switched["state"]["model"]["id"], "mock-2");
+        let thinking = set_thinking(&json!({"runtimeId":id_a, "level":"high"})).unwrap();
+        assert_eq!(thinking["state"]["thinkingLevel"], "high");
+        assert_eq!(thinking["state"]["streaming"], true);
 
         let open_b = open(&json!({ "projectId": "p", "cwd": b_cwd, "sessionFile": file_b }))
             .expect("open B");

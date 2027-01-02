@@ -488,10 +488,12 @@ test("图片发送失败只恢复到原会话，纯文本模型不会丢图发�
   } finally { wb.goHome(); }
 });
 
+const toolBatch = { state: { ...ready, streaming: true }, events: [{ kind: "tool_start", toolCallId: "t", toolName: "read" }] };
+
 test("pi 下次调用只提交所选图文，确认前不重复发送，保留其余队列与草稿", async () => {
   const gate = deferred<{ ok: boolean }>();
   const calls: string[] = [];
-  const { wb, start } = queueSetup({ chatSend: async (text, images, id, backend, mode) => {
+  const { wb, start, poll } = queueSetup({ chatSend: async (text, images, id, backend, mode) => {
     calls.push(`${backend}:${id}:${mode}:${text}:${images?.length}`);
     return gate.promise;
   } });
@@ -503,36 +505,91 @@ test("pi 下次调用只提交所选图文，确认前不重复发送，保留�
     const id = wb.queued()[2].id;
     wb.editQueued(id, "看图");
     wb.saveQueued(id);
-    const sending = wb.interruptQueued(id);
+    wb.setQueueMode(id, "steer");
+    expect(calls).toEqual([]);
+    await poll.deliver(toolBatch);
     await wb.interruptQueued(id);
     wb.cancelQueued(id);
     expect(wb.queued().length).toBe(3);
     expect(calls).toEqual(["pi:1:steer:看图:1"]);
     gate.resolve({ ok: true });
-    await sending;
+    await Promise.resolve();
+    await Promise.resolve();
     expect(wb.queued().map(row => row.text)).toEqual(["第二条", "第三条"]);
     expect(wb.chat.streaming()).toBe(true);
     expect(wb.draft()).toBe("草稿");
   } finally { wb.goHome(); }
 });
 
-test("pi 先结算后确认插话，剩余队首只放行一次", async () => {
-  const ack = deferred<{ ok: boolean }>();
-  const calls: string[] = [];
-  const { wb, start, poll } = queueSetup({ chatSend: async (text, _, __, ___, mode) => {
-    calls.push(text);
-    return mode ? ack.promise : { ok: true };
-  } });
+for (const scenario of ["先结算", "先确认", "撤回", "编辑", "真实错误"]) {
+  test("pi 打断并发送：" + scenario, async () => {
+    const ack = deferred<{ ok: boolean }>();
+    const calls: string[] = [];
+    const { wb, start, poll } = queueSetup({
+      chatAbort: async (id, acp) => { calls.push(`stop:${id}:${acp}`); return ack.promise; },
+      chatSend: async (text) => { calls.push(text); return { ok: true }; },
+    });
+    try {
+      await start();
+      const id = wb.queued()[1].id;
+      const sending = wb.interruptQueued(id);
+      if (scenario === "撤回") wb.cancelQueued(id);
+      if (scenario === "编辑") wb.editQueued(id, "修改中");
+      if (scenario !== "先结算") {
+        ack.resolve({ ok: true });
+        await sending;
+      }
+      expect(calls).toEqual(["stop:1:undefined"]);
+      await poll.deliver({ events: [
+        { kind: "stream_error", reason: "aborted" },
+        { kind: "assistant_end", stopReason: scenario === "真实错误" ? "error" : "aborted", errorMessage: "aborted" },
+        { kind: "settled", aborted: true },
+      ] });
+      if (scenario === "先结算") {
+        expect(calls.length).toBe(1);
+        ack.resolve({ ok: true });
+        await sending;
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      const sent = scenario === "先结算" || scenario === "先确认";
+      expect(calls.slice(1)).toEqual(sent ? ["第三条"] : []);
+      expect(wb.queued().length).toBe(sent || scenario === "撤回" ? 1 : 2);
+      expect(wb.draft()).toBe("写到一半");
+    } finally { wb.goHome(); }
+  }, 3000);
+}
+
+test("切换发送时机不提交，结算时优先发送未撤回的下次调用", async () => {
+  const { wb, start, poll, sent } = queueSetup();
   try {
     await start();
-    const sending = wb.interruptQueued(wb.queued()[1].id);
+    const [first, second] = wb.queued();
+    wb.setQueueMode(first.id, "steer");
+    wb.setQueueMode(first.id, "followUp");
+    wb.setQueueMode(second.id, "steer");
+    wb.editQueued(second.id, "改后");
+    wb.saveQueued(second.id);
+    expect(sent).toEqual([]);
     await poll.deliver({ events: [settled] });
-    expect(calls).toEqual(["第三条"]);
-    ack.resolve({ ok: true });
-    await sending;
     await Promise.resolve();
-    expect(calls).toEqual(["第三条", "第二条"]);
-    expect(wb.queued().length).toBe(0);
+    expect(sent).toEqual(["改后"]);
+    expect(wb.queued()[0].text).toBe("第二条");
+  } finally { wb.goHome(); }
+}, 3000);
+
+test("同一批多个工具只消费一条下次调用，下一次回复才再消费", async () => {
+  const polls = [controlledPoll(), controlledPoll(), controlledPoll()];
+  let index = 0;
+  const { wb, start, sent } = queueSetup({ chatPoll: () => polls[index++].chatPoll() });
+  try {
+    await start();
+    for (const row of wb.queued()) wb.setQueueMode(row.id, "steer");
+    await polls[0].deliver(toolBatch);
+    await polls[1].deliver({ ...toolBatch, events: [{ kind: "tool_start", toolCallId: "u", toolName: "read" }] });
+    expect(sent).toEqual(["第二条"]);
+    await polls[2].deliver({ ...toolBatch, events: [{ kind: "assistant_start" }, ...toolBatch.events] });
+    expect(sent).toEqual(["第二条", "第三条"]);
   } finally { wb.goHome(); }
 }, 3000);
 
@@ -545,11 +602,12 @@ test("pi 插入失败后原位保留，编辑中的队首不自动发送", async
     wb.saveQueued(id);
     expect(wb.queued()[0].text).toBe("第二条");
     wb.editQueued(id, undefined);
-    await wb.interruptQueued(id);
+    wb.setQueueMode(id, "steer");
+    await poll.deliver(toolBatch);
+    await Promise.resolve();
     expect(wb.queuePaused()).toBe(true);
     expect(wb.queued()[0].submitting).toBe(false);
     wb.editQueued(id, "修改中");
-    await poll.deliver({ events: [settled] });
     await wb.resumeQueue();
     expect(wb.queued()[0].editingText).toBe("修改中");
     expect(wb.draft()).toBe("写到一半");
@@ -605,7 +663,7 @@ for (const scenario of ["先确认", "先结算", "漏事件", "停止失败", "
         if (scenario !== "切换会话") {
           expect(wb.queuePaused()).toBe(true);
           expect(wb.queued().length).toBe(2);
-          expect(wb.queued()[1].submitting).toBe(false);
+          expect(!!wb.queued()[1].submitting).toBe(false);
         }
       }
     } finally { wb.goHome(); }
@@ -1132,7 +1190,7 @@ test("冷启动切走后按原运行时应用预选模型和思考级别，再�
   const calls: unknown[] = [];
   const { wb } = setup({
     chatOpen: () => gate.promise,
-    chatSetModel: async (provider, model, id) => { calls.push([provider, model, id]); return { ok: true, state: ready }; },
+    chatSetModel: async (provider, model, id) => { calls.push([provider, model, id]); return { ok: true, state: { ...ready, model: { provider, id: model, name: model } } }; },
     chatSetThinking: async (level, id) => { calls.push([level, id]); return { ok: true, state: ready }; },
     chatSend: async (text, _, id, backend) => { calls.push([text, id, backend]); return { ok: true }; },
   });
@@ -1941,6 +1999,7 @@ test("ACP 冷启动切到 pi 后，首条消息仍先交给原工具，切回从
 test("历史末轮模型在启动前显示，目录刷新不覆盖，重名优先原供应商", async () => {
   const { wb } = setup({
     history: async (file) => ({ sessionId: file, cwd: "", total: 3, start: 0, hasMore: false,
+      branchModel: { provider: picked.provider, id: picked.id },
       items: [{ id: "1", kind: "assistant", model: fallback.id }, { id: "2", kind: "assistant", model: picked.id }, { id: "3", kind: "user", text: "追问" }] }),
   });
   try {
@@ -2100,6 +2159,24 @@ test("冷启动切走后重连仍在生成，首条图文回到原会话暂停�
     expect(wb.queuePaused()).toBe(true);
   } finally { wb.goHome(); }
 });
+
+test("生成中模型和思考强度回读后提示下次调用，旧轮询不覆盖实际档位", async () => {
+  const { wb, start, poll } = queueSetup({
+    chatSetModel: async () => ({ ok: true, state: { ...ready, model: picked, thinkingLevel: "low" } }),
+    chatSetThinking: async () => ({ ok: true, state: { ...ready, model: picked, thinkingLevel: "medium" } }),
+  });
+  try {
+    await start();
+    await poll.started.promise;
+    await wb.setModel(picked.provider, picked.id);
+    expect(wb.toast()?.text).toContain("选择的模型，下次调用生效");
+    await wb.setThinking("high");
+    expect(wb.toast()?.text).toContain("medium，下次调用生效");
+    await poll.deliver({ state: { ...ready, streaming: true, thinkingLevel: "low" } });
+    expect(wb.chat.thinkingLevel()).toBe("medium");
+    expect(wb.chat.streaming()).toBe(true);
+  } finally { wb.goHome(); }
+}, 3000);
 
 test("思考强度切换失败不得用旧档位偷发，重试成功后只发一次", async () => {
   const calls: string[] = [];

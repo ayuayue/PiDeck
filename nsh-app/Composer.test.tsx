@@ -133,17 +133,21 @@ test("文件抽屉可直接拖到对话输入框", async () => {
   expect(app.value(field)).toBe("@README.md ");
 });
 
-test("逐条编辑、保存并插入下次调用，不覆盖输入草稿", async () => {
+test("逐条切换时机、编辑和撤回，不覆盖输入草稿", async () => {
   const app = await preview();
   await app.type(input, "原消息");
   await app.keyboard.press("enter");
   await app.type(input, "未写完");
+  await app.press("label:下次调用 1");
+  expect(app.texts("id:count")).toContain("1");
+  expect(app.shows("label:打断并发送 1")).toBe(true);
   await app.press("label:编辑排队消息 1");
   expect(app.value("id:queue-input-1")).toBe("原消息");
   await app.type("id:queue-input-1", "补充");
   await app.press("label:保存排队消息 1");
   expect(app.shows("原消息补充")).toBe(true);
-  await app.press("label:下次调用 1");
+  await app.press("label:本轮结束 1");
+  await app.press("label:取消排队 1");
   await app.waitUntil(() => app.texts("id:count").includes("0"));
   expect(app.value(field)).toBe("未写完");
 });

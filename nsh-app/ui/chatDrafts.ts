@@ -6,6 +6,7 @@ export interface QueuedMessage {
   images: ChatImage[];
   id: number;
   text: string;
+  mode?: "steer" | "followUp";
   editingText?: string;
   submitting?: boolean;
 }
@@ -83,7 +84,7 @@ export function createChatDrafts(projectId: () => string | null, sessionId: () =
     enqueue(text: string, images: ChatImage[]) {
       setQueue(key(), [...queued(), { id: ++nextId, text, images }]);
     },
-    updateQueued(id: number, patch: Partial<Pick<QueuedMessage, "text" | "editingText" | "submitting">>) {
+    updateQueued(id: number, patch: Partial<Pick<QueuedMessage, "text" | "mode" | "editingText" | "submitting">>) {
       setQueue(key(), queued().map((item) => item.id === id ? { ...item, ...patch } : item));
     },
     // pi 的确认可能晚于切换会话或首发草稿迁移。队列 ID 在工作台内唯一。

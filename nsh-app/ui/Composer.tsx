@@ -482,8 +482,13 @@ export function Composer(props: {
   const ready = () => !wb.switchingMode() && !savingPaste() && !reading() && (!!inputText().trim() || (!recall() && wb.images().length > 0));
   const running = () => wb.chat.streaming() || wb.chat.sending() || wb.chat.compacting();
   const canQueue = () => running() && !wb.chat.stopping() && !wb.chat.permission();
-  const interruptLabel = () => tr(wb.usesAcp() ? "打断并发送" : "下次调用");
   const sendBlocked = () => running() || wb.chat.stopping() || wb.chat.permission() !== null;
+  const queueModes: ("followUp" | "steer")[] = ["followUp", "steer"];
+  const queueTitle = () => {
+    if (wb.chat.stopping()) return tr("等待停止…");
+    if (wb.queuePaused()) return tr("已暂停，不会自动发送");
+    return tr("待发送消息");
+  };
   const submit = () => {
     if (props.disabled || !ready() || (sendBlocked() && !canQueue())) return;
     const recalled = recall() ? inputText() : undefined;
@@ -505,6 +510,8 @@ export function Composer(props: {
   const computerHistory = () => !computerActive(wb) && historyStep() === lastStep()?.id;
   const toolbarWidth = signal<number>(LAYOUT.contentMax);
   const compact = () => toolbarWidth() < LAYOUT.actionMin * 2;
+  const stackedQueue = () => !wb.usesAcp() && compact();
+  const queueRowHeight = () => stackedQueue() ? CONTROL.md * 2 : CONTROL.md;
   const backend = () => wb.usesAcp() ? "ACP" : "pi";
   const activeAcpTool = () => {
     const toolId = wb.view() === "session" ? wb.selectedSession()?.acpToolId : wb.draftToolId();
@@ -896,25 +903,25 @@ export function Composer(props: {
             }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.xs }}>
                 <Text style={{ flex: 1, fontSize: TYPE.caption, fontWeight: 600, color: p.slate }}>
-                  {tr(wb.queuePaused() ? "排队已暂停" : "下轮发送")}
+                  {queueTitle()}
                 </Text>
                 <View style={{ minWidth: 22, height: 20, justifyContent: "center", alignItems: "center",
                   paddingHorizontal: SPACE.xs, borderRadius: RADIUS.pill, backgroundColor: p.ash }}>
                   <Text style={{ fontSize: TYPE.micro, fontWeight: 600, color: p.graphite }}>{wb.queued().length}</Text>
                 </View>
-                <If when={wb.queuePaused() && !sendBlocked() && !props.disabled && wb.queued()[0]?.editingText === undefined && !wb.queued().some((row) => row.submitting)}>
+                <If when={wb.queuePaused() && !props.disabled && wb.canResumeQueue()}>
                   {() => (
-                    <View role="button" accessible accessibilityLabel={tr("继续发送")} onPress={() => void wb.resumeQueue()}>
+                    <View role="button" focusable accessible accessibilityLabel={tr("继续发送")} onPress={() => void wb.resumeQueue()}>
                       <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: p.brand }}>{tr('继续发送')}</Text>
                     </View>
                   )}
                 </If>
               </View>
               <View style={{ height: 1, backgroundColor: p.hairline }} />
-              <List each={wb.queued()} keyExtractor={(item) => String(item.id)} estimatedItemSize={CONTROL.md}
-                style={{ height: Math.min(wb.queued().length, 3) * CONTROL.md }}>
+              <List each={wb.queued()} keyExtractor={(item) => String(item.id)} estimatedItemSize={queueRowHeight()}
+                style={{ height: Math.min(wb.queued().length, stackedQueue() ? 2 : 3) * queueRowHeight() }}>
                 {(item, index) => (
-                  <View style={{ height: CONTROL.md, flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.xs }}>
+                  <View style={{ height: queueRowHeight(), flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.xs }}>
                     <View style={{ width: 20, height: 20, justifyContent: "center", alignItems: "center", borderRadius: RADIUS.xs,
                       backgroundColor: p.paper, borderWidth: 1, borderColor: p.hairline }}>
                       <Text style={{ fontSize: TYPE.micro, color: p.graphite }}>{index() + 1}</Text>
@@ -937,28 +944,51 @@ export function Composer(props: {
                     </If>
                     <If when={item().editingText === undefined}>
                       {() => (
-                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                        <View style={{ flex: 1, height: stackedQueue() ? queueRowHeight() - SPACE.sm : CONTROL.md, flexDirection: stackedQueue() ? "column" : "row", alignItems: stackedQueue() ? "stretch" : "center", gap: GAP.tight }}>
                           <Text style={{ flex: 1, fontSize: TYPE.caption, color: p.charcoal, numberOfLines: 1 }}>
                             {(item().images.length ? tr('%{count} 张图片', { count: item().images.length }) + (item().text.trim() ? " · " : "") : "") + item().text.trim().slice(0, 180)}
                           </Text>
-                          <If when={!!item().submitting}>
-                            <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr(wb.usesAcp() ? "等待停止…" : "提交中…")}</Text>
-                          </If>
-                          <If when={!props.disabled && wb.canInterruptQueue()}>
-                            {() => (
-                              <View role="button" accessible accessibilityLabel={interruptLabel() + " " + (index() + 1)}
-                                tooltip={tip(p, tr(wb.usesAcp() ? "停止当前回复后优先发送这条消息" : "立即交给 pi，在下次模型调用前插入"))}
-                                onPress={() => void wb.interruptQueued(item().id)} hoverStyle={{ backgroundColor: p.brandSoft }}
-                                style={{ height: CONTROL.sm, justifyContent: "center", paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control,
-                                  backgroundColor: p.brandSoft }}>
-                                <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: p.brand }}>{interruptLabel()}</Text>
-                              </View>
-                            )}
-                          </If>
-                          <IconButton p={p} icon={Pencil} tooltip={tr("编辑消息")} disabled={!!item().submitting}
-                            accessibilityLabel={tr('编辑排队消息 %{number}', { number: index() + 1 })} onPress={() => wb.editQueued(item().id, item().text)} />
-                          <IconButton p={p} icon={X} tooltip={tr("撤回消息")} disabled={!!item().submitting}
-                            accessibilityLabel={tr('取消排队 %{number}', { number: index() + 1 })} onPress={() => wb.cancelQueued(item().id)} />
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                            <If when={!!item().submitting}>
+                              <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{tr("提交中…")}</Text>
+                            </If>
+                            <If when={!wb.usesAcp() && !item().submitting}>
+                              {() => (
+                                <View style={{ flexDirection: "row", backgroundColor: p.ash, padding: SPACE.xs / 2, borderRadius: RADIUS.control }}>
+                                  <Each of={queueModes} key={(mode) => mode}>
+                                    {(mode) => {
+                                      const active = () => (item().mode ?? "followUp") === mode();
+                                      const label = () => tr(mode() === "steer" ? "下次调用" : "本轮结束");
+                                      return (
+                                        <View role="button" focusable accessible accessibilityLabel={label() + " " + (index() + 1)}
+                                          tooltip={tip(p, tr(mode() === "steer" ? "在下次模型调用前插入，不停止当前回复" : "等当前回复结束后按顺序发送"))}
+                                          onPress={() => wb.setQueueMode(item().id, mode())}
+                                          style={{ height: CONTROL.sm - SPACE.xs, justifyContent: "center", paddingHorizontal: SPACE.sm,
+                                            borderRadius: RADIUS.xs, backgroundColor: active() ? p.paper : "transparent" }}>
+                                          <Text style={{ fontSize: TYPE.caption, fontWeight: active() ? 600 : 400,
+                                            color: active() ? p.ink : p.graphite }}>{label()}</Text>
+                                        </View>
+                                      );
+                                    }}
+                                  </Each>
+                                </View>
+                              )}
+                            </If>
+                            <If when={!props.disabled && wb.canInterruptQueue()}>
+                              {() => (
+                                <View role="button" focusable accessible accessibilityLabel={tr("打断并发送") + " " + (index() + 1)}
+                                  tooltip={tip(p, tr("停止当前回复后优先发送这条消息"))}
+                                  onPress={() => void wb.interruptQueued(item().id)} hoverStyle={{ backgroundColor: p.brandSoft }}
+                                  style={{ height: CONTROL.sm, justifyContent: "center", paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}>
+                                  <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: p.brand }}>{tr("打断并发送")}</Text>
+                                </View>
+                              )}
+                            </If>
+                            <IconButton p={p} icon={Pencil} tooltip={tr("编辑消息")} disabled={!!item().submitting}
+                              accessibilityLabel={tr('编辑排队消息 %{number}', { number: index() + 1 })} onPress={() => wb.editQueued(item().id, item().text)} />
+                            <IconButton p={p} icon={X} tooltip={tr("撤回消息")} disabled={!!item().submitting}
+                              accessibilityLabel={tr('取消排队 %{number}', { number: index() + 1 })} onPress={() => wb.cancelQueued(item().id)} />
+                          </View>
                         </View>
                       )}
                     </If>
