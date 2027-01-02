@@ -6,6 +6,7 @@
 // 3. 端点：只绑回环、token 头不对不放行、调用方身份来自 token。
 import assert from "node:assert/strict";
 import test from "node:test";
+import { loopbackRequest } from "./helpers/loopbackRequest.mjs";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
@@ -93,7 +94,7 @@ test("端点：只绑 127.0.0.1，token 头不对 403，调用方身份来自 to
 	try {
 		const env = server.registerAgent("agent-1");
 		assert.match(env.PIDECK_LINKED_SESSIONS_URL, /^http:\/\/127\.0\.0\.1:\d+\/linked\//);
-		const post = (headers) => fetch(env.PIDECK_LINKED_SESSIONS_URL, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ op: "list" }) });
+		const post = (headers) => loopbackRequest(env.PIDECK_LINKED_SESSIONS_URL, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ op: "list" }) });
 		assert.equal((await post({})).status, 403);
 		assert.equal((await post({ "x-pideck-linked-token": "wrong" })).status, 403);
 		const ok = await post({ "x-pideck-linked-token": env.PIDECK_LINKED_SESSIONS_TOKEN });

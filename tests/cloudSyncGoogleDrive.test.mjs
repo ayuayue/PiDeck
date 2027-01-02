@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { loopbackRequest } from "./helpers/loopbackRequest.mjs";
 
 import { GoogleDriveObjectStorage } from "../src/main/cloudSync/adapters/GoogleDriveObjectStorage.ts";
 import { createCloudSyncObjectStorage } from "../src/main/cloudSync/adapters/index.ts";
@@ -322,6 +323,7 @@ function minimalSettings() {
 
 test("manager Google OAuth flow completes via loopback callback and configures the provider", async () => {
 	const base = await mkdtemp(join(tmpdir(), "pideck-google-mgr-"));
+	let manager;
 	try {
 		const userDataDir = join(base, "userData");
 		const homeDir = join(base, "home");
@@ -361,7 +363,7 @@ test("manager Google OAuth flow completes via loopback callback and configures t
 		};
 
 		let exchangedCode = "";
-		const manager = new CloudSyncManager({
+		manager = new CloudSyncManager({
 			userDataDir,
 			homeDir,
 			deviceName: "test",
@@ -393,7 +395,7 @@ test("manager Google OAuth flow completes via loopback callback and configures t
 		assert.equal((await manager.pollGoogleOAuth()).status, "pending");
 
 		const state = new URL(flow.verificationUrl).searchParams.get("state");
-		const callback = await fetch(`http://127.0.0.1:${flow.port}/?code=the-auth-code&state=${state}`);
+		const callback = await loopbackRequest(`http://127.0.0.1:${flow.port}/?code=the-auth-code&state=${state}`);
 		assert.equal(callback.status, 200);
 
 		let result = await manager.pollGoogleOAuth();
@@ -409,20 +411,20 @@ test("manager Google OAuth flow completes via loopback callback and configures t
 		assert.equal(snapshot.providers.google.status, "connected");
 
 		assert.equal((await manager.pollGoogleOAuth()).status, "error");
-
-		await manager.dispose();
 	} finally {
+		await manager?.dispose();
 		await rm(base, { recursive: true, force: true });
 	}
 });
 
 test("manager Google OAuth rejects a callback with a mismatched state", async () => {
 	const base = await mkdtemp(join(tmpdir(), "pideck-google-mgr-"));
+	let manager;
 	try {
 		const userDataDir = join(base, "userData");
 		const homeDir = join(base, "home");
 		await mkdir(homeDir, { recursive: true });
-		const manager = new CloudSyncManager({
+		manager = new CloudSyncManager({
 			userDataDir,
 			homeDir,
 			deviceName: "test",
@@ -439,12 +441,11 @@ test("manager Google OAuth rejects a callback with a mismatched state", async ()
 		await manager.setupMasterKey("correct horse battery staple");
 
 		const flow = await manager.startGoogleOAuth("client-google-123");
-		const callback = await fetch(`http://127.0.0.1:${flow.port}/?code=x&state=wrong-state`);
+		const callback = await loopbackRequest(`http://127.0.0.1:${flow.port}/?code=x&state=wrong-state`);
 		assert.equal(callback.status, 404);
 		assert.equal((await manager.pollGoogleOAuth()).status, "pending");
-
-		await manager.dispose();
 	} finally {
+		await manager?.dispose();
 		await rm(base, { recursive: true, force: true });
 	}
 });
