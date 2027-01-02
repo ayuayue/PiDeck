@@ -51,10 +51,10 @@ mod native {
     use std::thread;
     use std::time::{Duration, Instant};
     use windows_sys::Win32::{
-        Foundation::{HINSTANCE, HWND, RECT},
+        Foundation::{HINSTANCE, HWND, POINT, RECT},
         Graphics::{Dwm::*, Gdi::*},
         System::LibraryLoader::GetModuleHandleW,
-        UI::{HiDpi::*, WindowsAndMessaging::*},
+        UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     };
     use windows_sys::w;
 
@@ -118,7 +118,6 @@ mod native {
         instance: HINSTANCE,
         handles: [HWND; 6],
         shown: Option<Highlight>,
-        bar: Option<Bounds>,
     }
 
     impl Drop for Windows {
@@ -166,7 +165,6 @@ mod native {
                     instance,
                     handles: [null_mut(); 6],
                     shown: None,
-                    bar: None,
                 };
                 for (i, hwnd) in windows.handles.iter_mut().enumerate() {
                     let extra = if i == BAR { 0 } else { PASS_THROUGH };
@@ -210,6 +208,22 @@ mod native {
                 drop(owner);
                 if reset {
                     self.refresh(Some((Vec::new(), None)));
+                }
+                // A non-activating popup can miss mouse messages outside its client area.
+                if VIEW.with_borrow(|v| v.drag.is_some()) {
+                    unsafe {
+                        let mut point = POINT::default();
+                        let key = if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
+                            VK_LBUTTON
+                        } else {
+                            VK_RBUTTON
+                        };
+                        if GetAsyncKeyState(key as i32) < 0 && GetCursorPos(&mut point) != 0 {
+                            drag_to(self.handles[BAR], point);
+                        } else {
+                            cancel_pointer(self.handles[BAR]);
+                        }
+                    }
                 }
                 let snapshot = overlay_snapshot();
                 if OWNER.lock().unwrap().epoch != epoch {
@@ -302,7 +316,7 @@ mod native {
                 show(hwnd);
             }
             self.shown = Some(next);
-            if self.bar.is_some() {
+            if VIEW.with_borrow(|v| v.bar.is_some()) {
                 unsafe {
                     SetWindowPos(
                         self.handles[BAR],
@@ -320,7 +334,8 @@ mod native {
         fn update_bar(&mut self, rows: Vec<Row>) {
             let bar = self.handles[BAR];
             if rows.is_empty() {
-                if self.bar.take().is_some() {
+                if VIEW.with_borrow(|v| v.bar.is_some()) {
+                    cancel_pointer(bar);
                     unsafe {
                         ShowWindow(bar, SW_HIDE);
                     }
@@ -328,12 +343,15 @@ mod native {
                 VIEW.with_borrow_mut(|v| *v = View::default());
                 return;
             }
-            let mut work = RECT::default();
+            let (previous, manual) = VIEW.with_borrow(|v| (v.bar, v.manual));
+            let origin = previous
+                .filter(|_| manual)
+                .map(|b| POINT { x: b.x, y: b.y });
+            let Some(work) = work_area(origin.unwrap_or_default()) else {
+                return;
+            };
             let dpi = unsafe { GetDpiForWindow(bar) };
-            if dpi == 0
-                || unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0) }
-                    == 0
-            {
+            if dpi == 0 {
                 return;
             }
             let layout = Layout { dpi };
@@ -341,16 +359,18 @@ mod native {
                 .px(ROW * rows.len().min(PAGE) as i32 + if rows.len() > PAGE { ROW } else { 0 });
             let width = layout.px(WIDTH);
             let bounds = Bounds {
-                x: work.left + (work.right - work.left - width) / 2,
-                y: work.top + layout.px(12),
+                x: origin.map_or(work.left + (work.right - work.left - width) / 2, |p| p.x),
+                y: origin.map_or(work.top + layout.px(12), |p| p.y),
                 width,
                 height,
-            };
-            let moved = self.bar != Some(bounds);
+            }
+            .within(work);
+            let moved = previous != Some(bounds);
             if moved && !bounds.place(bar) {
                 return;
             }
             let changed = VIEW.with_borrow_mut(|view| {
+                view.bar = Some(bounds);
                 if view.rows == rows && view.layout == layout {
                     return false;
                 }
@@ -362,7 +382,17 @@ mod native {
             if moved || changed {
                 show(bar);
             }
-            self.bar = Some(bounds);
+        }
+    }
+
+    fn work_area(point: POINT) -> Option<RECT> {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+            (GetMonitorInfoW(monitor, &mut info) != 0).then_some(info.rcWork)
         }
     }
 
@@ -385,6 +415,18 @@ mod native {
     }
 
     impl Bounds {
+        fn within(self, work: RECT) -> Self {
+            let right = work.right - self.width;
+            Self {
+                // Keep Stop reachable even on a work area narrower than the bar.
+                x: self.x.clamp(work.left.min(right), right),
+                y: self
+                    .y
+                    .clamp(work.top, (work.bottom - self.height).max(work.top)),
+                ..self
+            }
+        }
+
         fn place(self, hwnd: HWND) -> bool {
             unsafe {
                 SetWindowPos(
@@ -590,6 +632,9 @@ mod native {
         rows: Vec<Row>,
         page: usize,
         layout: Layout,
+        bar: Option<Bounds>,
+        manual: bool,
+        drag: Option<POINT>,
         pressed: Option<Action>,
         color: u32,
     }
@@ -601,9 +646,15 @@ mod native {
             self.rows.iter().skip(self.page * PAGE).take(PAGE)
         }
 
+        fn draggable(&self, p: POINT) -> bool {
+            p.x >= 0
+                && p.x < self.layout.pause(0).left
+                && p.y >= 0
+                && p.y < self.layout.px(self.rows.len().min(PAGE) as i32 * ROW)
+        }
+
         fn hit(&self, lparam: isize) -> Option<Action> {
-            let x = lparam as i16 as i32;
-            let y = (lparam >> 16) as i16 as i32;
+            let POINT { x, y } = client_point(lparam);
             let inside = |r: RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
             for (i, row) in self.visible().enumerate() {
                 if inside(self.layout.pause(i)) {
@@ -723,6 +774,47 @@ mod native {
         }
     }
 
+    fn client_point(l: isize) -> POINT {
+        POINT {
+            x: l as i16 as i32,
+            y: (l >> 16) as i16 as i32,
+        }
+    }
+
+    fn cancel_pointer(hwnd: HWND) {
+        VIEW.with_borrow_mut(|v| {
+            v.drag = None;
+            v.pressed = None;
+        });
+        unsafe {
+            if GetCapture() == hwnd {
+                ReleaseCapture();
+            }
+        }
+    }
+
+    fn drag_to(hwnd: HWND, point: POINT) {
+        let Some((bar, offset)) = VIEW.with_borrow(|v| v.bar.zip(v.drag)) else {
+            return;
+        };
+        let Some(work) = work_area(point) else {
+            return;
+        };
+        let next = Bounds {
+            x: point.x - offset.x,
+            y: point.y - offset.y,
+            ..bar
+        }
+        .within(work);
+        // SetWindowPos can synchronously re-enter window_proc. Never hold VIEW across it.
+        if next != bar && next.place(hwnd) {
+            VIEW.with_borrow_mut(|v| {
+                v.bar = Some(next);
+                v.manual = true;
+            });
+        }
+    }
+
     unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
         let transparent =
             unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0 };
@@ -748,17 +840,47 @@ mod native {
                 EndPaint(hwnd, &paint);
                 0
             },
-            WM_CANCELMODE | WM_CAPTURECHANGED => {
-                VIEW.with_borrow_mut(|v| v.pressed = None);
+            WM_SETCURSOR if !transparent && l as u16 == HTCLIENT as u16 => unsafe {
+                let mut p = POINT::default();
+                if GetCursorPos(&mut p) != 0
+                    && ScreenToClient(hwnd, &mut p) != 0
+                    && VIEW.with_borrow(|v| v.draggable(p))
+                {
+                    SetCursor(LoadCursorW(null_mut(), IDC_SIZEALL));
+                    return 1;
+                }
+                DefWindowProcW(hwnd, msg, w, l)
+            },
+            WM_CANCELMODE | WM_CAPTURECHANGED if !transparent => {
+                cancel_pointer(hwnd);
                 0
             }
             WM_LBUTTONDOWN if !transparent => {
-                VIEW.with_borrow_mut(|v| v.pressed = v.hit(l));
+                let p = client_point(l);
+                let dragging = VIEW.with_borrow_mut(|v| {
+                    v.pressed = v.hit(l);
+                    v.drag = v.draggable(p).then_some(p);
+                    v.drag.is_some()
+                });
+                if dragging {
+                    unsafe {
+                        SetCapture(hwnd);
+                    }
+                }
+                0
+            }
+            WM_MOUSEMOVE if !transparent && VIEW.with_borrow(|v| v.drag.is_some()) => {
+                let mut point = client_point(l);
+                if w & 1 == 0 || unsafe { ClientToScreen(hwnd, &mut point) } == 0 {
+                    cancel_pointer(hwnd);
+                } else {
+                    drag_to(hwnd, point);
+                }
                 0
             }
             WM_LBUTTONUP if !transparent => {
-                let clicked =
-                    VIEW.with_borrow_mut(|v| v.pressed.take().filter(|a| Some(*a) == v.hit(l)));
+                let clicked = VIEW.with_borrow(|v| v.pressed.filter(|a| Some(*a) == v.hit(l)));
+                cancel_pointer(hwnd);
                 match clicked {
                     Some(Action::Pause(id, key, pause)) => {
                         let _ = thread::Builder::new()
@@ -784,6 +906,40 @@ mod native {
             }
             _ => unsafe { DefWindowProcW(hwnd, msg, w, l) },
         }
+    }
+
+    #[test]
+    fn bar_stays_in_work_area() {
+        let work = RECT {
+            left: -1600,
+            top: -120,
+            right: 0,
+            bottom: 900,
+        };
+        let bar = Bounds {
+            x: -1800,
+            y: -180,
+            width: 535,
+            height: 50,
+        };
+        let top = bar.within(work);
+        assert_eq!((top.x, top.y), (-1600, -120));
+        let bottom = Bounds {
+            x: -20,
+            y: 890,
+            ..bar
+        }
+        .within(work);
+        assert_eq!((bottom.x, bottom.y), (-535, 850));
+        assert_eq!(
+            Bounds {
+                height: 100,
+                ..bottom
+            }
+            .within(work)
+            .y,
+            800
+        );
     }
 
     #[cfg(test)]
@@ -854,6 +1010,26 @@ mod native {
             let center =
                 ((pause.bottom + pause.top) / 2 << 16 | (pause.left + pause.right) / 2) as isize;
             assert!(VIEW.with_borrow(|v| v.hit(center) == Some(Action::Pause(42, 7, true))));
+            let rect = || {
+                let mut r = RECT::default();
+                assert_ne!(GetWindowRect(bar, &mut r), 0);
+                (r.left, r.top)
+            };
+            let start = rect();
+            let grip = (12 << 16) | 24;
+            SendMessageW(bar, WM_LBUTTONDOWN, 1, grip);
+            assert_eq!(GetCapture(), bar);
+            SendMessageW(bar, WM_MOUSEMOVE, 1, (48 << 16) | 40);
+            assert_eq!(rect(), (start.0 + 16, start.1 + 36));
+            // Releasing over a button must not click it.
+            assert!(VIEW.with_borrow(|v| v.pressed.is_none()));
+            SendMessageW(bar, WM_LBUTTONUP, 0, center);
+            assert_ne!(GetCapture(), bar);
+            assert_eq!(focus, GetForegroundWindow());
+            SendMessageW(bar, WM_LBUTTONDOWN, 1, grip);
+            SendMessageW(bar, WM_CANCELMODE, 0, 0);
+            SendMessageW(bar, WM_MOUSEMOVE, 1, center);
+            assert_eq!(rect(), (start.0 + 16, start.1 + 36));
             let paused = Row {
                 paused: true,
                 pause_id: 9,
@@ -861,12 +1037,15 @@ mod native {
                 ..row
             };
             windows.refresh(Some((vec![paused], None)));
+            assert_eq!(rect(), (start.0 + 16, start.1 + 36));
             assert!(VIEW.with_borrow(|v| v.hit(center) == Some(Action::Pause(42, 9, false))));
             assert!(windows.shown.is_none());
             let stop = VIEW.with_borrow(|v| v.layout.stop(0));
             let pos = ((stop.top + 1) << 16 | (stop.left + 1)) as isize;
             SendMessageW(bar, WM_LBUTTONDOWN, 1, pos);
-            assert!(VIEW.with_borrow(|v| v.pressed == Some(Action::Stop(42, 7))));
+            assert!(
+                VIEW.with_borrow(|v| v.pressed == Some(Action::Stop(42, 7)) && v.drag.is_none())
+            );
             let reopened = Row {
                 generation: 8,
                 ..row
@@ -905,6 +1084,15 @@ mod native {
             identity.title.push('!');
             windows.refresh(Some((vec![row], Some(identity))));
             assert!(windows.shown.is_none());
+            windows.refresh(Some((vec![row; PAGE + 1], None)));
+            VIEW.with_borrow(|v| {
+                let footer = (v.layout.px(ROW * PAGE as i32 + 10) << 16 | 24) as isize;
+                assert!(!v.draggable(client_point(footer)));
+                assert!(v.hit(footer) == Some(Action::Next));
+            });
+            windows.refresh(Some((vec![], None)));
+            windows.refresh(Some((vec![row], None)));
+            assert_eq!(rect(), start);
             DestroyWindow(target);
         }
         drop(windows);
