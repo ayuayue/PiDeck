@@ -1,4 +1,4 @@
-import { historyDifference, historyKey } from "../../../shared/historyIdentity";
+import { historyDifference, historyKey, joinHistory } from "../../../shared/historyIdentity";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import type { SessionMessageCacheEntry } from "./session-atoms-types";
 
@@ -13,9 +13,7 @@ export function splitLiveOverlap(rows: ChatMessage[], live: ChatMessage[]) {
 export function visibleHistory(history: SessionMessageCacheEntry["history"], live: ChatMessage[]) {
 	if (!history) return live;
 	if (history.isolated || history.nextAfterEntryId) return history.messages;
-	const n = history.trailingCount;
-	if (!n) return [...history.messages, ...live];
-	return [...history.messages.slice(0, -n), ...live, ...history.messages.slice(-n)];
+	return joinHistory(history, live);
 }
 export function needsDiskWindow(entry: SessionMessageCacheEntry | undefined, page: SessionMessagePage) {
 	if (page.anchorLost) return entry?.source === "disk" || entry?.source === "runtime";

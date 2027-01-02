@@ -12,7 +12,7 @@
  * 永远不是「历史被清空」的权威信号。
  */
 import { stripThinkingTags } from "../components/session/TimelineFormat";
-import { historyDifference, historyKey, storedEntryId } from "../../../shared/historyIdentity";
+import { endsAnswer as isAnswerStop, joinHistory, historyDifference, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 import type { AgentBackend } from "../../../shared/types";
 import type { UIMessage } from "ai";
 
@@ -30,8 +30,7 @@ export function uniqueMessage(messages: readonly UIMessage[], id: string) {
 	return messages[index];
 }
 export function prependHistory(older: UIMessage[], current: UIMessage[]) {
-	const fresh = historyDifference(older, current, webKey).messages;
-	return fresh.length ? [...fresh, ...current] : current;
+	return joinHistory(historyDifference(older, current, webKey), current);
 }
 
 /** 只有主动翻页才保留旧前缀；最新窗口本身也会随回合增长向前移动。 */
@@ -85,7 +84,7 @@ function replyTime(row: UIMessage) {
 
 // A persisted stop ends the answer even before the following prompt arrives.
 function endsAnswer(row: UIMessage) {
-	return (row.metadata as { stopReason?: unknown } | undefined)?.stopReason === "stop";
+	return isAnswerStop((row.metadata as { stopReason?: unknown } | undefined)?.stopReason);
 }
 
 // Disk pages store separate assistant and tool rows. The stream bundles

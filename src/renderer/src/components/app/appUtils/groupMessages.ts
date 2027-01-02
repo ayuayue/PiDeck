@@ -1,3 +1,4 @@
+import { endsAnswer } from "../../../../../shared/historyIdentity";
 /**
  * 从 AppUtils 拆出的「消息分组」域：把扁平消息列表装配成时间线条目（agent-run / 工具组 / 思考组 / 重试 / 错误 / 扩展输出）。
  * 这里是回合边界的唯一裁决处，改动前先读 groupToolMessages 内的边界注释。
@@ -159,7 +160,7 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 		for (let i = currentRun.length - 1; i >= 0; i -= 1) {
 			const item = currentRun[i];
 			if (item.kind !== "message" || item.message.role !== "assistant") continue;
-			return item.message.stopReason === "stop";
+			return endsAnswer(item.message.stopReason);
 		}
 		return false;
 	}

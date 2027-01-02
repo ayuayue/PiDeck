@@ -44,3 +44,15 @@ export function historyDifference<T>(incoming: readonly T[], resident: readonly 
 	}
 	return { messages, joined: seam >= 0, trailingCount: seam < 0 ? 0 : messages.length - seam };
 }
+
+/** A tool request or an interrupted stream does not prove normal completion. */
+export function endsAnswer(reason: unknown) {
+	return reason === "stop";
+}
+
+/** Keep the resident payload at an overlap, with any disk suffix after it. */
+export function joinHistory<T>(history: { messages: T[]; trailingCount?: number }, resident: T[]): T[] {
+	const { messages, trailingCount: n } = history;
+	if (!messages.length) return resident;
+	return n ? [...messages.slice(0, -n), ...resident, ...messages.slice(-n)] : [...messages, ...resident];
+}

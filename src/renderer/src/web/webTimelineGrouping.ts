@@ -1,4 +1,4 @@
-import { historyKey, storedEntryId } from "../../../shared/historyIdentity";
+import { endsAnswer, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 /**
  * webTimelineGrouping — Web 时间线分组纯函数（叶子模块，无 React 依赖，vm 沙箱可单测）。
  *
@@ -155,7 +155,7 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 		// 与桌面一致：历史已明确收尾时，下一段输出不必等新提问落盘才分轮。
 		// 空占位（含旧 ACP 隐藏文件）只保留定位，不能消耗这个边界。
 		const meta = message.metadata as { ptcNested?: boolean; stopReason?: string } | undefined;
-		if (stopped && message.parts.length) {
+		if (stopped && message.parts.length && meta?.ptcNested !== true) {
 			flush(true);
 			usedPartPrefixes.clear();
 			lastUserTimestamp = undefined;
@@ -164,8 +164,8 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 		const stored = storedEntryId(message.metadata);
 		if (stored && stored !== message.id) entryAliases.push(stored);
 		// 隐藏文件记录保留定位别名，不能决定可见回复的折叠键或起止时间。
-		if (!message.parts.length && meta?.ptcNested === true) continue;
-		if (meta?.stopReason === "stop") stopped = true;
+		if (meta?.ptcNested === true) continue;
+		if (endsAnswer(meta?.stopReason)) stopped = true;
 		if (!turnId) {
 			turnId = message.id;
 			turnKey = historyKey(message.id, message.metadata);
