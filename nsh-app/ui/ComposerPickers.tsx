@@ -491,7 +491,7 @@ export function ModelPickerPanel(props: {
             backgroundColor: p.paper,
           }}
         >
-          <Icon icon={Search} size={13} style={{ color: p.mist, flexShrink: 0 }} />
+          <Icon icon={Search} size={TYPE.body} style={{ color: p.graphite, flexShrink: 0 }} />
           <Input
             ref={(ref) => {
               searchRef = ref;
@@ -509,13 +509,13 @@ export function ModelPickerPanel(props: {
             }}
             style={{
               flex: 1,
-              height: 26,
+              height: CONTROL.md,
               backgroundColor: "transparent",
               color: p.inkStrong,
-              fontSize: 12.5,
-              lineHeight: 18,
+              fontSize: TYPE.control,
+              lineHeight: 20,
               fontFamily: FONT_SANS,
-              placeholderColor: p.mist,
+              placeholderColor: p.graphite,
               caretColor: p.brand,
             }}
           />
@@ -523,6 +523,8 @@ export function ModelPickerPanel(props: {
             <View
               role="button"
               accessible
+              focusable
+              focusVisibleStyle={{ backgroundColor: p.ashHover }}
               accessibilityLabel={tr("清空模型搜索")}
               onPress={() => {
                 query.set("");
@@ -530,9 +532,9 @@ export function ModelPickerPanel(props: {
                 searchRef?.focus();
               }}
               style={{
-                width: 22,
-                height: 22,
-                borderRadius: 6,
+                width: CONTROL.sm,
+                height: CONTROL.sm,
+                borderRadius: RADIUS.control,
                 alignItems: "center",
                 justifyContent: "center",
                 flexShrink: 0,
@@ -546,6 +548,8 @@ export function ModelPickerPanel(props: {
             <View
               role="button"
               accessible
+              focusable
+              focusVisibleStyle={{ borderColor: p.ink }}
               accessibilityLabel={tr(favoritesOnly() ? "显示全部模型" : "仅看收藏模型")}
               tooltip={tip(p, tr(favoritesOnly() ? "显示全部模型" : "仅看收藏模型"))}
               onPress={() => {
@@ -553,9 +557,9 @@ export function ModelPickerPanel(props: {
                 activeIndex.set(0);
               }}
               style={{
-                height: 24,
+                height: CONTROL.sm,
                 paddingHorizontal: SPACE.sm,
-                borderRadius: 6,
+                borderRadius: RADIUS.control,
                 flexDirection: "row",
                 alignItems: "center",
                 gap: GAP.tight,
@@ -685,7 +689,7 @@ export function ModelPickerPanel(props: {
                           style={{
                             fontSize: 10.5,
                             lineHeight: 14,
-                            color: p.mist,
+                            color: p.graphite,
                             fontVariant: ["tabular-nums"],
                           }}
                         >
@@ -699,7 +703,7 @@ export function ModelPickerPanel(props: {
                         each={section().items}
                         keyExtractor={(model) => modelFavoriteKey(model.provider, model.id)}
                         viewport="parent"
-                        estimatedItemSize={43}
+                        estimatedItemSize={44}
                         ref={(ref) => { list = ref; }}
                         contentStyle={{ gap: GAP.tight }}
                       >
@@ -719,8 +723,8 @@ export function ModelPickerPanel(props: {
                               style={{
                                 flexDirection: "row",
                                 alignItems: "center",
-                                minHeight: 38,
-                                borderRadius: 8,
+                                minHeight: CONTROL.lg,
+                                borderRadius: RADIUS.control,
                                 borderCurve: "continuous",
                                 backgroundColor: isSelected()
                                   ? p.brandSoft
@@ -734,12 +738,15 @@ export function ModelPickerPanel(props: {
                               <View
                                 role="button"
                                 accessible
+                                focusable
+                                focusVisibleStyle={{ backgroundColor: p.ashActive }}
                                 accessibilityLabel={model().groupName ? label() + " · " + providerLabel(model()) : label()}
                                 tooltip={tip(p, modelDetails(model()))}
                                 onPress={() => pick(model())}
                                 style={{
                                   flex: 1,
                                   minWidth: 0,
+                                  borderRadius: RADIUS.control,
                                   flexDirection: "row",
                                   alignItems: "center",
                                   gap: GAP.related,
@@ -752,8 +759,8 @@ export function ModelPickerPanel(props: {
                                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                                   <Text
                                     style={{
-                                      fontSize: 12.5,
-                                      lineHeight: 17,
+                                      fontSize: TYPE.control,
+                                      lineHeight: 18,
                                       fontWeight: isSelected() ? 600 : 500,
                                       color: isSelected() ? p.inkStrong : p.charcoal,
                                       fontFamily: FONT_SANS,
@@ -764,9 +771,9 @@ export function ModelPickerPanel(props: {
                                   </Text>
                                   <Text
                                     style={{
-                                      fontSize: 11,
+                                      fontSize: TYPE.micro,
                                       lineHeight: 14,
-                                      color: p.mist,
+                                      color: p.graphite,
                                       fontFamily: FONT_SANS,
                                       numberOfLines: 1,
                                     }}
@@ -797,20 +804,22 @@ export function ModelPickerPanel(props: {
                                 <View
                                   role="button"
                                   accessible
+                                  focusable
                                   accessibilityLabel={tr(isFav() ? '取消收藏 %{name}' : '收藏 %{name}', { name: label() })}
                                   tooltip={tip(p, tr(isFav() ? "取消收藏" : "收藏模型"))}
                                   onPress={() => void wb.toggleFavoriteModel(model().provider, model().id)}
                                   style={{
-                                    width: 28,
-                                    height: 28,
+                                    width: CONTROL.lg,
+                                    height: CONTROL.lg,
                                     marginRight: SPACE.xs,
-                                    borderRadius: 6,
+                                    borderRadius: RADIUS.control,
                                     alignItems: "center",
                                     justifyContent: "center",
                                     flexShrink: 0,
                                     ...EASE_OUT,
                                   }}
                                   hoverStyle={{ backgroundColor: p.ashHover }}
+                                  focusVisibleStyle={{ backgroundColor: p.ashHover }}
                                   activeStyle={{ backgroundColor: p.ashActive }}
                                 >
                                   <Icon
@@ -853,14 +862,15 @@ export function ModelPickerPanel(props: {
             }}
             style={{
               flex: 1,
-              height: 26,
+              height: CONTROL.md,
               paddingHorizontal: SPACE.sm,
-              borderRadius: 6,
+              borderRadius: RADIUS.control,
               flexDirection: "row",
               alignItems: "center",
               gap: GAP.tight,
               ...EASE_OUT,
             }}
+            focusVisibleStyle={{ backgroundColor: p.ashHover }}
             hoverStyle={{ backgroundColor: p.ashHover }}
             activeStyle={{ backgroundColor: p.ashActive }}
           >
@@ -916,7 +926,7 @@ export function ModelDropdown(props: {
         backgroundColor: p.paper,
         borderWidth: 1,
         borderColor: p.hairlineStrong,
-        borderRadius: 12,
+        borderRadius: RADIUS.panel,
         borderCurve: "continuous",
         boxShadow: p.shadowPopover,
         overflow: "hidden",
@@ -925,6 +935,8 @@ export function ModelDropdown(props: {
         <View
           role="button"
           accessible
+          focusable
+          focusVisibleStyle={{ backgroundColor: p.ashActive }}
           accessibilityLabel={tr("切换模型")}
           tooltip={tip(p, current() ? modelDetails(current()!) : props.displayName() || tr("切换模型"), { placement: "top" })}
           style={{
@@ -932,8 +944,8 @@ export function ModelDropdown(props: {
             alignItems: "center",
             gap: GAP.tight,
             paddingHorizontal: SPACE.xs,
-            paddingVertical: SPACE.xs,
-            borderRadius: 8,
+            height: CONTROL.sm,
+            borderRadius: RADIUS.control,
             borderCurve: "continuous",
             flexShrink: 1,
             minWidth: 0,
@@ -952,7 +964,7 @@ export function ModelDropdown(props: {
           />
           <Text
             style={{
-              fontSize: 12,
+              fontSize: TYPE.control,
               lineHeight: 16,
               fontWeight: 500,
               color: open() ? p.inkStrong : p.slate,
@@ -1065,6 +1077,7 @@ export function ThinkingDropdown(props: { wb: Workbench; p: Palette }) {
           tooltip={tip(p, tr("思考强度 · %{level}", { level: active()?.label || current() }))}
           style={{ ...row, height: CONTROL.sm, gap: GAP.tight, paddingHorizontal: SPACE.xs, borderRadius: RADIUS.control,
             backgroundColor: open() ? p.thinkingBg : "transparent", ...EASE_OUT }}
+          focusVisibleStyle={{ backgroundColor: p.ashActive }}
           hoverStyle={{ backgroundColor: p.ashHover }} activeStyle={{ backgroundColor: p.ashActive }}>
           <Icon icon={Brain} size={TYPE.body} style={{ color: tone(), flexShrink: 0 }} />
           <Text style={{ fontSize: TYPE.caption, fontWeight: 500, color: open() ? tone() : p.slate,

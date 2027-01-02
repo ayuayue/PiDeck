@@ -1056,6 +1056,7 @@ export function Composer(props: {
           <If when={menuOpen()}>
             {() => (
               <View
+                testID="composer-suggestions"
                 style={{
                   position: "absolute",
                   left: 0,
@@ -1066,7 +1067,7 @@ export function Composer(props: {
                   backgroundColor: p.paper,
                   borderWidth: 1,
                   borderColor: p.hairlineStrong,
-                  borderRadius: 14,
+                  borderRadius: RADIUS.panel,
                   borderCurve: "continuous",
                   boxShadow: p.shadowPopover,
                   overflow: "hidden",
@@ -1084,18 +1085,18 @@ export function Composer(props: {
                     backgroundColor: p.canvasRaised,
                   }}
                 >
-                  <Text style={{ fontSize: 11, lineHeight: 14, fontWeight: 600, letterSpacing: 0.3, color: p.graphite }}>
+                  <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.slate, flexShrink: 0 }}>
                     {tr(slashOpen() ? "斜杠命令" : "引用文件")}
                   </Text>
                   <If when={!slashOpen() && !!project()}>
                     {() => (
-                      <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+                      <Text tooltip={tip(p, project()?.name ?? "")} style={{ flexShrink: 1, minWidth: 0, fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
                         · {project()?.name}
                       </Text>
                     )}
                   </If>
                   <View style={{ flex: 1 }} />
-                  <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+                  <Text style={{ fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
                     {!slashOpen() && fileLoading() && entryCount() === 0
                       ? tr("正在搜索…")
                       : !entryCount() ? tr("Esc 关闭") : tr('%{count} 项 · ↑↓ 选择 · Enter 确认 · Esc 关闭', { count: entryCount() })}
@@ -1104,8 +1105,8 @@ export function Composer(props: {
 
                 <If when={entryCount() === 0}>
                   {() => (
-                    <View style={{ paddingVertical: SPACE.lg, alignItems: "center" }}>
-                      <Text style={{ fontSize: 12, lineHeight: 18, color: p.mist }}>
+                    <View style={{ paddingVertical: SPACE.lg, paddingHorizontal: SPACE.md, alignItems: "center" }}>
+                      <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: p.graphite }}>
                         {tr(slashOpen()
                           ? "没有匹配的命令，直接发送会作为普通消息"
                           : fileLoading()
@@ -1128,6 +1129,7 @@ export function Composer(props: {
                             <View
                               role="button"
                               accessible
+                              tooltip={tip(p, row.kind === "file" ? row.path : `${row.label} · ${row.subText}`)}
                               accessibilityLabel={
                                 row.kind === "slash" ? tr('使用命令 %{name}', { name: row.name }) : tr('引用文件 %{path}', { path: row.path })
                               }
@@ -1141,7 +1143,7 @@ export function Composer(props: {
                                 gap: GAP.related,
                                 paddingHorizontal: SPACE.sm,
                                 paddingVertical: SPACE.sm,
-                                borderRadius: 8,
+                                borderRadius: RADIUS.control,
                                 backgroundColor: isActive() ? p.brandSoft : "transparent",
                                 ...EASE_OUT,
                               }}
@@ -1170,8 +1172,8 @@ export function Composer(props: {
                               <View style={{ flex: 1, minWidth: 0 }}>
                                 <Text
                                   style={{
-                                    fontSize: 12.5,
-                                    lineHeight: 17,
+                                    fontSize: TYPE.control,
+                                    lineHeight: 18,
                                     fontWeight: isActive() ? 600 : 500,
                                     color: isActive() ? p.inkStrong : p.charcoal,
                                     fontFamily: row.kind === "slash" ? FONT_MONO : FONT_SANS,
@@ -1182,9 +1184,9 @@ export function Composer(props: {
                                 </Text>
                                 <Text
                                   style={{
-                                    fontSize: 11,
-                                    lineHeight: 14,
-                                    color: p.mist,
+                                    fontSize: TYPE.caption,
+                                    lineHeight: 16,
+                                    color: p.graphite,
                                     fontFamily: row.kind === "file" ? FONT_MONO : FONT_SANS,
                                     numberOfLines: 1,
                                   }}
@@ -1194,9 +1196,9 @@ export function Composer(props: {
                               </View>
                               <Text
                                 style={{
-                                  fontSize: 10.5,
+                                  fontSize: TYPE.micro,
                                   lineHeight: 14,
-                                  color: isActive() ? p.brand : p.mist,
+                                  color: isActive() ? p.brand : p.graphite,
                                   flexShrink: 0,
                                 }}
                               >
@@ -1385,14 +1387,14 @@ export function Composer(props: {
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: GAP.group,
+              gap: compact() ? GAP.related : GAP.group,
               paddingHorizontal: compact() ? SPACE.sm : SPACE.md,
               paddingBottom: SPACE.sm,
               paddingTop: SPACE.xs,
             }}
           >
             <If when={wb.canChooseBackend() || !wb.usesAcp() || composerActions().length > 0}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: compact() ? GAP.tight : GAP.related }}>
                 <If when={wb.canChooseBackend()}>
                   {() => <BackendPicker wb={wb} p={p} />}
                 </If>
@@ -1408,14 +1410,14 @@ export function Composer(props: {
             <If
               when={wb.usesAcp()}
               else={
-                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0, flexShrink: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: compact() ? GAP.tight : GAP.related, minWidth: 0, flexShrink: 1 }}>
                   <ModelDropdown wb={wb} p={p} displayName={() => modelName() || wb.selectedSession()?.model || ""} />
                   <ThinkingDropdown wb={wb} p={p} />
                 </View>
               }
             >
               {() => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, minWidth: 0, flexShrink: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: compact() ? GAP.tight : GAP.related, minWidth: 0, flexShrink: 1 }}>
                   <ModelDropdown
                     wb={wb}
                     p={p}
@@ -1486,6 +1488,8 @@ export function Composer(props: {
                   <View
                     role="button"
                     accessible
+                    focusable={ready() && !props.disabled}
+                    focusVisibleStyle={{ borderColor: p.ink }}
                     accessibilityLabel={tr(ready() ? "发送消息" : "输入消息后可发送")}
                     tooltip={tip(p, tr(preparing() ? "发送（Enter · 启动完成后自动发出）" : "发送（Enter）"))}
                     onPress={submit}
@@ -1493,6 +1497,8 @@ export function Composer(props: {
                       width: CONTROL.sm,
                       height: CONTROL.sm,
                       borderRadius: RADIUS.control,
+                      borderWidth: 1,
+                      borderColor: "transparent",
                       borderCurve: "continuous",
                       alignItems: "center",
                       justifyContent: "center",
@@ -1530,15 +1536,18 @@ export function Composer(props: {
                   </If>
                   <If when={canQueue() && !props.disabled && ready()}>
                     {() => (
-                      <View role="button" accessible accessibilityLabel={tr("加入队列")} tooltip={tip(p, tr("加入队列（Enter）"))}
-                        onPress={submit} style={{ paddingHorizontal: SPACE.sm, paddingVertical: SPACE.xs }}>
-                        <Text style={{ fontSize: 12, color: p.brand }}>{tr('排队')}</Text>
+                      <View role="button" accessible focusable accessibilityLabel={tr("加入队列")} tooltip={tip(p, tr("加入队列（Enter）"))}
+                        onPress={submit} style={{ height: CONTROL.sm, justifyContent: "center", paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }}
+                        hoverStyle={{ backgroundColor: p.ashHover }} focusVisibleStyle={{ backgroundColor: p.brandSoft }}>
+                        <Text style={{ fontSize: TYPE.caption, color: p.brand }}>{tr('排队')}</Text>
                       </View>
                     )}
                   </If>
                   <View
                     role="button"
                     accessible
+                    focusable
+                    focusVisibleStyle={{ borderColor: p.brand }}
                     accessibilityLabel={tr(wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消发送" : "停止生成")}
                     tooltip={tip(p, tr(wb.chat.compacting() ? "取消压缩" : waitingStartToSend() ? "取消待发送消息" : "停止生成"))}
                     onPress={() => void wb.stop()}
@@ -1546,6 +1555,8 @@ export function Composer(props: {
                       width: CONTROL.sm,
                       height: CONTROL.sm,
                       borderRadius: RADIUS.control,
+                      borderWidth: 1,
+                      borderColor: "transparent",
                       borderCurve: "continuous",
                       alignItems: "center",
                       justifyContent: "center",

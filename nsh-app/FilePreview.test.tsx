@@ -124,6 +124,15 @@ test("文件抽屉：Markdown 和 HTML 支持预览与源码，文档内链接�
 test("文件抽屉：图片放大、二进制十六进制，文件树右键定位", async () => {
   const app = await workbench();
   await app.press("文件");
+  await app.waitFor("label:文件 logo.png");
+  const folder = app.layout("label:目录 src");
+  const file = app.layout("label:文件 logo.png");
+  const openMenu = app.layout("label:选择编辑器打开");
+  if (!folder || !file || !openMenu) throw new Error("缺少文件树或编辑器菜单");
+  expect(folder.height).toBe(file.height);
+  expect(file.height).toBeGreaterThan(28);
+  expect(openMenu.width).toBeGreaterThan(24);
+  expect(openMenu.height).toBeGreaterThan(24);
   await app.press("logo.png");
   await app.waitUntil(() => app.shows("label:预览图片 logo.png"));
   const image = app.layout("label:预览图片 logo.png");

@@ -244,11 +244,39 @@ test("buildTimelineEntries 在多步工具空窗期保持末尾过程组为 live
   expect(computeTimelinePaddingRight(640, false)).toBe(28);
 });
 
+test("三栏窄窗口：工具栏不挤压发送按钮，建议菜单在输入框上方", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.waitFor("label:切换模型");
+  await app.press("文件");
+  await app.waitFor("label:文件 index.html");
+  await app.type("id:composer-input", "/");
+  await app.waitFor("label:使用命令 normal");
+  const card = app.layout("id:composer-card");
+  const menu = app.layout("id:composer-suggestions");
+  const send = app.layout("label:发送消息");
+  const thinking = app.layout("label:切换思考强度");
+  const model = app.layout("label:切换模型");
+  if (!card || !menu || !send || !thinking || !model) throw new Error("缺少输入区布局");
+  expect(menu.y).toBeGreaterThan(0);
+  expect(menu.y + menu.height).toBeLessThan(card.y);
+  expect(Math.abs(menu.width - card.width)).toBeLessThan(3);
+  expect(model.x + model.width).toBeLessThan(thinking.x);
+  expect(thinking.x + thinking.width).toBeLessThan(send.x);
+  expect(send.x + send.width).toBeLessThan(card.x + card.width);
+  expect(model.height).toBe(send.height);
+});
+
 test("模型下拉可直接打开模型与供应商设置", async () => {
   const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
   await app.waitUntil(() => app.shows("label:切换模型"));
   await app.press("label:切换模型");
   await app.waitUntil(() => app.shows("label:管理模型与供应商"));
+  const search = app.layout("label:搜索模型");
+  const filter = app.layout("label:仅看收藏模型");
+  if (!search || !filter) throw new Error("缺少模型搜索栏");
+  expect(search.x + search.width).toBeLessThan(filter.x);
+  expect(Math.abs(search.y + search.height / 2 - filter.y - filter.height / 2)).toBeLessThan(1);
+  expect(filter.height).toBeGreaterThan(24);
   await app.press("label:管理模型与供应商");
   await app.waitUntil(() => app.shows("label:选择默认模型"));
   expect(app.shows("label:添加模型供应商")).toBe(true);

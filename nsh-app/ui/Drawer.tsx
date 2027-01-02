@@ -36,7 +36,7 @@ import { computerActive, ComputerPanel } from "./ComputerUse";
 import { ContextTab } from "./ContextPanel";
 import { GitTab } from "./GitPanel";
 import type { Palette } from "./theme";
-import { GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, tailPath } from "./theme";
+import { CONTROL, GAP, LAYOUT, RADIUS, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TYPE, tailPath } from "./theme";
 import { ExtensionView } from "./plugins/ExtensionView";
 import { fileManagerAction, type DrawerTab, type Workbench } from "./workbench";
 import { IconButton, Pill, Spinner, tip } from "./widgets";
@@ -71,7 +71,7 @@ function FileTree(props: { wb: Workbench; p: Palette }) {
     return rows;
   });
   return (
-    <List each={rows()} viewport="parent" estimatedItemSize={29} keyExtractor={(row) => row.entry.path}>
+    <List each={rows()} viewport="parent" estimatedItemSize={CONTROL.md} keyExtractor={(row) => row.entry.path}>
       {(item) => (
         <Each of={[item()]} key={(row) => row.entry.path + (row.entry.isDir ? "/" : "")}>
           {(row) => <FileTreeRow wb={wb} p={p} entry={row().entry} depth={row().depth} />}
@@ -92,22 +92,25 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
         <View
           role="button"
           accessible
+          focusable
           accessibilityLabel={tr('目录 %{name}', { name: value.name })}
+          tooltip={tip(p, value.path)}
           onPress={() => wb.toggleDir(value.path)}
           style={{
-            height: 29,
+            height: CONTROL.md,
             flexDirection: "row",
             alignItems: "center",
             gap: GAP.tight,
             paddingLeft: pad,
             paddingRight: SPACE.sm,
-            borderRadius: 7,
+            borderRadius: RADIUS.control,
             borderCurve: "continuous",
             backgroundColor: expanded() ? p.ash : "transparent",
             ...EASE_OUT,
           }}
           hoverStyle={{ backgroundColor: p.ashHover }}
           activeStyle={{ backgroundColor: p.ashActive }}
+          focusVisibleStyle={{ backgroundColor: p.brandSoft }}
         >
           <Icon
             icon={ChevronRight}
@@ -129,8 +132,8 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
           <Text
             style={{
               flex: 1,
-              fontSize: 12.5,
-              lineHeight: 17,
+              fontSize: TYPE.control,
+              lineHeight: 18,
               fontWeight: expanded() ? 600 : 500,
               color: expanded() ? p.inkStrong : p.charcoal,
               numberOfLines: 1,
@@ -154,6 +157,7 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
     <View
       role="button"
       accessible
+      focusable
       accessibilityLabel={tr('文件 %{name}', { name: value.name })}
       dragValue={{ projectId: wb.selectedProjectId(), filePath: value.path }}
       tooltip={tip(p, tr('%{path} · 拖到输入框引用', { path: value.path }))}
@@ -171,21 +175,19 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
         }
       }}
       style={{
-        height: 29,
+        height: CONTROL.md,
         flexDirection: "row",
         alignItems: "center",
         gap: GAP.tight,
         paddingLeft: pad + GAP.block,
         paddingRight: SPACE.sm,
-        borderRadius: 7,
+        borderRadius: RADIUS.control,
         borderCurve: "continuous",
-        borderWidth: 1,
-        borderColor: selected() ? p.hairline : "transparent",
-        backgroundColor: selected() ? p.paper : "transparent",
-        boxShadow: selected() ? p.shadowCard : undefined,
+        backgroundColor: selected() ? p.brandSoft : "transparent",
         ...EASE_OUT,
       }}
-      hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
+      hoverStyle={{ backgroundColor: selected() ? p.brandSoft : p.ashHover }}
+      focusVisibleStyle={{ backgroundColor: p.brandSoft }}
       activeStyle={{ backgroundColor: p.ashActive }}
     >
       <FileIcon
@@ -197,8 +199,8 @@ function FileTreeRow(props: { wb: Workbench; p: Palette; entry: FileEntry; depth
       <Text
         style={{
           flex: 1,
-          fontSize: 12.5,
-          lineHeight: 17,
+          fontSize: TYPE.control,
+          lineHeight: 18,
           fontWeight: selected() ? 600 : 400,
           color: selected() ? p.inkStrong : p.charcoal,
           numberOfLines: 1,
@@ -225,8 +227,8 @@ function OpenWithEditorMenuItem(props: {
     <MenuItem
       onSelect={props.onSelect}
       style={{
-        minHeight: 28,
-        borderRadius: 6,
+        minHeight: CONTROL.md,
+        borderRadius: RADIUS.control,
         paddingHorizontal: SPACE.sm,
         paddingVertical: SPACE.xs,
         flexDirection: "row",
@@ -243,8 +245,8 @@ function OpenWithEditorMenuItem(props: {
       <Text
         style={{
           flex: 1,
-          fontSize: 12,
-          lineHeight: 16,
+          fontSize: TYPE.control,
+          lineHeight: 18,
           fontWeight: props.checked ? 600 : 400,
           color: props.checked ? p.inkStrong : p.charcoal,
           fontFamily: FONT_SANS,
@@ -313,10 +315,10 @@ function OpenWithEditorButton(props: {
   return (
     <View
       style={{
-        height: 24,
+        height: CONTROL.sm,
         flexDirection: "row",
         alignItems: "center",
-        borderRadius: 6,
+        borderRadius: RADIUS.control,
         borderCurve: "continuous",
         borderWidth: 1,
         borderColor: p.hairline,
@@ -331,9 +333,10 @@ function OpenWithEditorButton(props: {
         accessible
         accessibilityLabel={tr("以默认编辑器打开")}
         tooltip={tip(p, mainTip())}
+        focusVisibleStyle={{ backgroundColor: p.brandSoft }}
         onPress={openDefault}
         style={{
-          height: 22,
+          height: "100%",
           flexDirection: "row",
           alignItems: "center",
           gap: GAP.tight,
@@ -364,12 +367,13 @@ function OpenWithEditorButton(props: {
             accessibilityLabel={tr("选择编辑器打开")}
             tooltip={tip(p, tr("选择打开方式与默认编辑器"))}
             style={{
-              width: 20,
-              height: 22,
+              width: CONTROL.sm,
+              height: "100%",
               alignItems: "center",
               justifyContent: "center",
               ...EASE_OUT,
             }}
+            focusVisibleStyle={{ backgroundColor: p.brandSoft }}
             hoverStyle={{ backgroundColor: p.ashHover }}
             activeStyle={{ backgroundColor: p.ashActive }}
           >
@@ -382,8 +386,8 @@ function OpenWithEditorButton(props: {
           backgroundColor: p.paper,
           borderWidth: 1,
           borderColor: p.hairlineStrong,
-          borderRadius: 10,
-          boxShadow: p.shadowModal,
+          borderRadius: RADIUS.panel,
+          boxShadow: p.shadowPopover,
         }}
       >
         <OpenWithEditorMenuItem
@@ -395,10 +399,10 @@ function OpenWithEditorButton(props: {
         <MenuSeparator style={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }} />
         <Text
           style={{
-            fontSize: 10.5,
+            fontSize: TYPE.micro,
             lineHeight: 14,
             fontWeight: 600,
-            color: p.mist,
+            color: p.graphite,
             paddingHorizontal: SPACE.sm,
             paddingTop: SPACE.xs,
             paddingBottom: SPACE.xs,
@@ -435,10 +439,10 @@ function OpenWithEditorButton(props: {
 
         <Text
           style={{
-            fontSize: 10.5,
+            fontSize: TYPE.micro,
             lineHeight: 14,
             fontWeight: 600,
-            color: p.mist,
+            color: p.graphite,
             paddingHorizontal: SPACE.sm,
             paddingTop: SPACE.sm,
             paddingBottom: SPACE.xs,
@@ -539,18 +543,19 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                   wb.showToast(tr(next ? "已开启自动刷新" : "已关闭自动刷新"));
                 }}
                 style={{
-                  height: 22,
+                  height: CONTROL.sm,
                   flexDirection: "row",
                   alignItems: "center",
                   gap: GAP.tight,
                   paddingHorizontal: SPACE.sm,
-                  borderRadius: 6,
+                  borderRadius: RADIUS.control,
                   borderCurve: "continuous",
                   borderWidth: 1,
                   borderColor: wb.watch.enabled() ? p.hairline : "transparent",
                   backgroundColor: wb.watch.enabled() ? p.ash : "transparent",
                   ...EASE_OUT,
                 }}
+                focusVisibleStyle={{ borderColor: p.ink }}
                 hoverStyle={{ backgroundColor: p.ashHover }}
                 activeStyle={{ backgroundColor: p.ashActive }}
               >
@@ -562,15 +567,15 @@ function FilesTab(props: { wb: Workbench; p: Palette }) {
                     backgroundColor: wb.watch.enabled() ? p.success : p.mist,
                   }}
                 />
-                <Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: 500, color: wb.watch.enabled() ? p.slate : p.mist }}>
+                <Text style={{ fontSize: TYPE.caption, lineHeight: 14, fontWeight: 500, color: wb.watch.enabled() ? p.slate : p.graphite }}>
                   {tr(wb.watch.enabled() ? "自动" : "手动")}
                 </Text>
               </View>
               <IconButton
                 p={p}
                 icon={RefreshCw}
-                size={24}
-                iconSize={12}
+                size={CONTROL.sm}
+                iconSize={TYPE.body}
                 tooltip={tr("刷新文件树")}
                 onPress={() => wb.refreshFiles()}
               />
