@@ -12,7 +12,8 @@ for (const backend of ["pi", "dsh"])
 	test("automation paging retains " + backend + " history and original process addresses", async () => {
 		const entry = { id: "session", projectId: "project", backend, automationRun: { id: "b" }, ...(backend === "pi" ? { filePath: "prior.jsonl" } : { dshSessionId: "host" }) };
 		const messages = ["a", "b"].flatMap((run) => ["user", "assistant"].map((role, i) => ({ role, id: automationMessageId(run, i), text: run + i, timestamp: i })));
-		const prior = (before, addr) => ({ messages: [{ id: addr ?? "prior", text: "old", role: "assistant" }], total: 2, nextBefore: before === undefined ? 1 : null });
+		const prior = (before, addr, after) =>
+			after === "prior" ? { messages: [], nextBefore: null, total: 2 } : after === "lost" ? { messages: [], nextBefore: null, total: 2, anchorLost: true } : { messages: [{ id: addr ?? "prior", text: "old", role: "assistant" }], total: 2, nextBefore: before === undefined ? 1 : null };
 		const groups = [{ groupId: "prior" }];
 		let reads = 0;
 		const sessionCatalog = {
@@ -27,8 +28,8 @@ for (const backend of ["pi", "dsh"])
 		registerSessionMessageReadIpc({
 			sessionCatalog,
 			sessionRuntimeCoordinator: { getTarget: () => undefined },
-			agentManager: { readSessionDisplayTurnPage: async (_path, _id, before, _size, addr) => prior(before, addr), timelineNodes: { readTimelineProcessGroups: async () => groups } },
-			dshBackend: { readDshHistoryPage: async (_id, before, opts) => prior(before, opts.target?.beforeEntryId), readDshTimelineProcessIndex: async () => ({ groupsForReply: () => groups }) },
+			agentManager: { readSessionDisplayTurnPage: async (_path, _id, before, _size, addr, opts) => prior(before, addr, opts?.afterEntryId), timelineNodes: { readTimelineProcessGroups: async () => groups } },
+			dshBackend: { readDshHistoryPage: async (_id, before, opts) => prior(before, opts.target?.beforeEntryId, opts.target?.afterEntryId), readDshTimelineProcessIndex: async () => ({ groupsForReply: () => groups }) },
 			appLogger: { warn() {}, info() {} },
 		});
 		const read = (before, opts) => handlers.get(ipcChannels.sessionsCatalogReadMessagePage)(null, entry.id, before, 1, opts);
@@ -56,6 +57,12 @@ for (const backend of ["pi", "dsh"])
 		assert.equal((await read(earlier.nextBefore, { beforeEntryId: "prior", includeBeforeEntry: true })).messages[0].id, "prior");
 		const direct = await read(undefined, { beforeEntryId: "prior", includeBeforeEntry: true });
 		assert.equal(direct.messages[0].id, "prior");
+		const lastLegacy = await read(undefined, { afterEntryId: "older" });
+		assert.equal(lastLegacy.nextAfterEntryId, "prior");
+		const firstNew = await read(undefined, { afterEntryId: lastLegacy.nextAfterEntryId });
+		assert.deepEqual(firstNew.messages.map((m) => m.text).join(","), "a0,a1");
+		assert.equal((await read(undefined, { afterEntryId: firstNew.nextAfterEntryId })).messages[0].text, "b0");
+		assert.equal((await read(undefined, { afterEntryId: "lost" })).anchorLost, true);
 		const reply = await handlers.get(ipcChannels.sessionsCatalogReadTimelineNode)(null, entry.id, { kind: "groups", replyId: "prior" });
 		assert.equal(reply.value[0]?.groupId, "prior");
 		for (const fetch of [read, (before) => web.readSessionMessagePage(entry.id, before, 1)]) {

@@ -71,7 +71,7 @@ export const prependSessionMessagePageAtom = atom(
 		// （正常路径无重叠，过滤是幂等保险）。
 		const diff = splitLiveOverlap(input.page.messages, current.messages);
 		const freshMessages = diff.messages;
-		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
+		const incoming = boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0, remotePage ? Infinity : undefined);
 		const merged = joinHistory({ ...diff, messages: incoming.messages, trailingCount: Math.min(diff.trailingCount, incoming.messages.length) }, current.messages, messageEntryKey);
 		const seamIndex = merged.indexOf(current.messages[0]);
 		// Do not rebuild the first visible reply from an older prefix on the commit frame.
@@ -90,7 +90,6 @@ export const prependSessionMessagePageAtom = atom(
 			remotePage ? Infinity : input.scrolling ? SCROLL_WINDOW_TURNS : undefined,
 			!remotePage && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: seamIndex } : undefined,
 		);
-		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
 		const nextBefore = bounded.page.nextBefore;
 		releaseSessionOutlineProjection(input.sessionId);
@@ -218,7 +217,7 @@ export const appendSessionMessagePageAtom = atom(
 			"newer",
 			undefined,
 			false,
-			current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
+			current.source === "remote" ? Infinity : current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
 			(current.source === "disk" || history) && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: base.length } : undefined,
 		);
 		const split = history ? splitLiveOverlap(bounded.messages, history.isolated ? [] : current.messages) : undefined;

@@ -1021,6 +1021,7 @@ export class DshAgentManager implements SessionAgentGateway {
 			const snapshot = await this.readAddressableTimelineSnapshot(dshSessionId);
 			const messages = target.entryOnly ? snapshot.messages : indexMaterializedTimelineProcesses(snapshot.messages).messages;
 			const page = materializedTimelinePage(messages, undefined, options.turnCount, target);
+			if (target.afterEntryId && !page.messages.length && !messages.some((m) => (m.meta?.entryId ?? m.id) === target.afterEntryId || m.id === target.afterEntryId)) return { ...page, anchorLost: true };
 			const client = await this.ensureClient();
 			return { ...page, messages: await this.hydrateDshImageRefs(client, dshSessionId as SessionId, page.messages) };
 		}

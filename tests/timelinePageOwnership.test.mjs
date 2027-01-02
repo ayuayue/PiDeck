@@ -3,7 +3,7 @@ import { setImmediate as flush } from "node:timers/promises";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function setup(runtime = false, { reject = false, empty = false, revision = 4, following = true, pending, owner = { current: "s" } } = {}) {
+function setup(runtime = false, { remote = false, reject = false, empty = false, revision = 4, following = true, pending, owner = { current: "s" } } = {}) {
 	const updates = [];
 	const writes = [],
 		reads = [],
@@ -26,7 +26,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, f
 		ownerKey: "s",
 		ownerKeyRef: owner,
 		controllerEnabled: true,
-		cachedEntry: { revision: 4, source: runtime ? "runtime" : "disk", page },
+		cachedEntry: { revision: 4, source: runtime ? "runtime" : remote ? "remote" : "disk", page },
 		runtimeHistory: runtime ? { ...page, nextAfterEntryId: undefined } : undefined,
 		messages,
 		combinedMessages: messages,
@@ -60,6 +60,17 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4, f
 	});
 	return { view, generation, writes, reads, timeline, timers, updates };
 }
+test("SSH cache can read both directions with the original byte cursor and branch seed", async () => {
+	const older = setup(false, { remote: true });
+	older.view.loadMoreMessages("button");
+	await flush();
+	assert.equal(older.reads[0]?.[1], 40);
+	assert.equal(older.reads[0]?.[3].beforeEntryId, "older");
+	const newer = setup(false, { remote: true });
+	newer.view.loadNewerMessages();
+	await flush();
+	assert.equal(newer.reads[0]?.[3].afterEntryId, "newer");
+});
 test("旧版本滚动意图不读旧游标，也不锁死后续滚动", async () => {
 	for (const newer of [false, true]) {
 		const stale = setup(false, { revision: 5 });

@@ -584,3 +584,22 @@ test("cold Web history can remove stale interior rows only between the same anch
 		assert.equal(decideHistorySnapshotApplication({ ...input, ...diff }), "skip", JSON.stringify(diff));
 	}
 });
+
+test("a shared Web seam cannot retain rows across a rewrite, even with a larger file", () => {
+	const old = { ...paged, indexVersion: "1:100", appendOrigin: "1:100" };
+	const prev = [stored("obsolete", "b"), stored("shared", "c")];
+	const next = [stored("shared", "c"), stored("new", "d")];
+	const { canExtendWebHistory, canPrependWebHistory } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+	for (const indexVersion of ["2:100", "2:120", "2:80"]) {
+		const page = { ...latest, indexVersion, appendOrigin: indexVersion };
+		assert.deepEqual([...reconcileHistoryWindow(prev, old, next, page, false).messages], next);
+		assert.equal(canExtendWebHistory(old, page), false);
+	}
+	const append = { ...latest, indexVersion: "2:120", appendOrigin: "1:100" };
+	assert.equal(canExtendWebHistory(old, append), true);
+	assert.equal(reconcileHistoryWindow(prev, old, next, append, false).messages[0], prev[0]);
+	assert.equal(canExtendWebHistory(append, old), false);
+	const { firstAutomationCursor } = loadTsCommonJs("src/shared/automationSessionEntries.ts");
+	assert.equal(canPrependWebHistory({ nextBefore: firstAutomationCursor, total: 1 }, old), true);
+	assert.equal(canPrependWebHistory({ nextBefore: 3, total: 5 }, old), false);
+});

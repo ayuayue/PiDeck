@@ -1,12 +1,21 @@
-import { isAutomationMessageId } from "../../shared/automationSessionEntries";
+import { firstAutomationCursor, isAutomationMessageId } from "../../shared/automationSessionEntries";
 import type { SessionMessagePage } from "../../shared/types";
 import type { SessionCatalog, SessionCatalogEntry } from "./SessionCatalog";
-import { materializedTimelinePage, type MaterializedTimelinePageTarget } from "./materializedTimelinePage";
+import { timelineEntryId, materializedTimelinePage, type MaterializedTimelinePageTarget } from "./materializedTimelinePage";
 import { indexMaterializedTimelineProcesses } from "./materializedTimelineProcesses";
 
-// Only mixed histories need a separate cursor range. A JS array has at most
-// 2^32 - 1 entries. Its zero cursor leads to the newest page of the older source.
-const firstAutomationCursor = Number.MAX_SAFE_INTEGER - 0xffffffff;
+// A retained window can end entirely in legacy history. Reaching its
+// last message must still allow scrolling back into the saved executions.
+export async function continueIntoAutomation(catalog: Pick<SessionCatalog, "readAutomationTurns">, entry: SessionCatalogEntry, page: SessionMessagePage, options: MaterializedTimelinePageTarget | undefined, size?: number) {
+	if (!entry.automationRun || !options?.afterEntryId || page.anchorLost || page.unavailable || page.nextAfterEntryId) return page;
+	const rows = await catalog.readAutomationTurns(entry.id);
+	if (!rows.length) return page;
+	const last = page.messages.at(-1);
+	if (last) return { ...page, nextAfterEntryId: timelineEntryId(last) };
+	const source = indexMaterializedTimelineProcesses(rows).messages;
+	if (!source.length) return page;
+	return { ...materializedTimelinePage(source, undefined, size, { beforeEntryId: timelineEntryId(source[0]), includeBeforeEntry: true }), indexVersion: page.indexVersion };
+}
 
 type PageOrLegacy<T> = { page: SessionMessagePage } | { before?: number; options?: T };
 

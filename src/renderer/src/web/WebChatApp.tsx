@@ -60,7 +60,7 @@ import { resolveComposerHidden } from "./composerCollapse";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { useExternalSessionStream } from "./webExternalStream";
 import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
-import { catchUpRetryDelay, decideHistorySnapshotApplication, prependHistory, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
+import { canPrependWebHistory, canExtendWebHistory, webPageMeta, catchUpRetryDelay, decideHistorySnapshotApplication, prependHistory, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
@@ -917,15 +917,18 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			// Another cursor update (refresh, replacement) does not prove success.
 			const current = historyMetaRef.current[activeSessionId];
 			if (current !== meta) return pending.committed !== undefined && current === pending.committed;
+			if (!canPrependWebHistory(meta, page)) {
+				await refreshSessionMessages(activeSessionId, { fresh: true });
+				return false;
+			}
 			if (!olderCursorAdvanced(meta.nextBefore, page.nextBefore)) return false;
 			// Empty projections still advance past non-message entries.
 			// 前插更早的消息：更新缓存与游标后，把「旧页 + 当前全部消息」重新注入
 			const older = chatMessagesToUiMessages(page.messages);
 			const merged = prependHistory(older, messagesBySessionRef.current[activeSessionId]);
 			historyMetaRef.current[activeSessionId] = {
+				...webPageMeta(page),
 				paged: true,
-				total: page.total,
-				nextBefore: page.nextBefore,
 			};
 			messagesBySessionRef.current[activeSessionId] = merged;
 			setMessages(merged);
@@ -1016,6 +1019,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				const backend = snapshot.sessions.find((session) => session.id === sessionId)?.backend;
 				const runtimeStatus = snapshot.runtimes.find((runtime) => runtime.sessionId === sessionId)?.status;
 				const acpRuntimePending = !options?.authoritative && backend === "acp" && (runtimeStatus === undefined || runtimeStatus === "starting");
+				const startedMeta = historyMetaRef.current[sessionId];
 				const page = await fetchMessagePage(sessionId);
 				// 期间本地发起了新一轮：这份响应可能是在发送前取回的旧窗口，套用会把刚发出的
 				// 消息与回复整段抹掉（用户报障的根因）。丢弃，等收尾时的新代际请求。
@@ -1026,6 +1030,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				// 应用它会把已显示的历史抹成空白，并让首屏误判「加载完成」。
 				if (!shouldApplyHistorySnapshot({ backend, nextCount: incoming.length, previousCount: previous.length, acpRuntimePending })) return;
 				const meta = historyMetaRef.current[sessionId];
+				const changed = !!meta && !canExtendWebHistory(meta, page);
+				if (changed && (meta !== startedMeta || startedWhileStreaming || statusRef.current === "streaming" || statusRef.current === "submitted") && !authoritative) return;
 				const window = reconcileHistoryWindow(previous, meta, incoming, page, authoritative);
 				if (!window) return;
 				const history = window.messages;
@@ -1034,7 +1040,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				// 或本地已翻过更早分页时，短快照不得覆盖缓存与时间线。
 				const decision = decideHistorySnapshotApplication({
 					localMessages: previous,
-					windowAdvanced: advanced,
+					windowAdvanced: changed || advanced,
 					completeCacheRefresh: !meta && epochAtStart === 0 && page.nextBefore === null && page.total === history.length,
 					incomingMessages: history,
 					localStreamLive: statusRef.current === "submitted" || statusRef.current === "streaming",

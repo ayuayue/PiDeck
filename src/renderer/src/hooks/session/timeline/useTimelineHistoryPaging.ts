@@ -142,7 +142,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		return true;
 	}, [reloadFromDisk, startDshHost]);
 
-	const diskPage = controllerEnabled && cachedEntry?.source === "disk" ? cachedEntry.page : undefined;
+	const diskPage = controllerEnabled && (cachedEntry?.source === "disk" || cachedEntry?.source === "remote") ? cachedEntry.page : undefined;
 	// 窗口前还有历史可加载：判断与「这次点击真能推进一页」必须同源，否则按钮变成死按钮
 	// （2026-12 真机：已经是第一条消息了按钮还在，点了无任何变化）。旧写法两份实现：
 	// 可见性看 `nextBefore !== null` / `windowStart > 0`，请求侧拿不到锚点就静默 return。

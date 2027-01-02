@@ -8,6 +8,15 @@ import { readTimelinePageMessageSource } from "./sessionTimelinePageProjection";
 import { applySessionContextEdits, collectSessionContextEdits, roleMessageEntryIds } from "./sessionMessageProjection";
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageEnd, turnIndex, resolveTurnPageBefore } from "./sessionTurnWindow";
 
+// Only a linear append reuses the same context object. A rebuild, rewind,
+// compaction or edit must invalidate retained Web prefixes.
+const appendOrigins = new WeakMap<SessionDisplayIndex["contextEdits"], string>();
+function pageVersion(index: SessionDisplayIndex) {
+	const indexVersion = historyVersion(index);
+	const appendOrigin = appendOrigins.get(index.contextEdits) ?? indexVersion;
+	appendOrigins.set(index.contextEdits, appendOrigin);
+	return { indexVersion, appendOrigin };
+}
 export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById"> {
 	const activeMessageEntries = entries.filter((entry) => entry.type === "message" && entry.hasMessage);
 	const activeMessagePositionById = new Map(activeMessageEntries.map((entry, position) => [entry.id, position]));
@@ -297,7 +306,7 @@ export class SessionDisplayPaging {
 			nextBefore: start > 0 ? start : null,
 			nextBeforeEntryId: start > 0 ? entries[0]?.id : undefined,
 			...(nextAfterEntryId ? { nextAfterEntryId } : {}),
-			indexVersion: historyVersion(index),
+			...pageVersion(index),
 			...index.metadata,
 		};
 	}

@@ -4,7 +4,7 @@
  */
 import { validPageCursor, validPageSize, validAutomationRunId } from "../sessions/sessionPageValidation";
 import { ipcMain } from "electron";
-import { automationHistoryPage } from "../sessions/automationHistoryPage";
+import { automationHistoryPage, continueIntoAutomation } from "../sessions/automationHistoryPage";
 import { ipcChannels } from "../../shared/ipc";
 import { canonicalizeSessionPath, getSessionEnvironment } from "../../shared/sessionIdentity";
 import { createSessionModelPreference } from "../../shared/modelDisplayName";
@@ -348,7 +348,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 				// 打开会话（首屏/上翻）顺带把 host 会话模型补录回 catalog：
 				// 冷会话真值只在 host 投影里，缺 model 时底栏会错误显示全局部署默认。
 				void backfillDshSessionModel(sessionId);
-				return page;
+				return continueIntoAutomation(sessionCatalog, entry, page, options, pageSize);
 			} catch (error) {
 				// 手动停止态下历史读取必然失败且不会自愈（预热/按需兜底/崩溃重启全被门控）：
 				// 转成带原因的空页，让渲染层出「运行时已停止 + 启动 host」专态，而不是把
@@ -399,7 +399,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 				// The original turn renderer and text export consume materialized assistant messages.
 			});
 			await backfillHistoricalSessionMetadata(sessionId, page);
-			return page;
+			return continueIntoAutomation(sessionCatalog, entry, page, options, pageSize);
 		} catch (error) {
 			// 文件还不存在（新建会话在发出第一条消息前不落盘，微信/飞书桥建的会话尤其常见）：
 			// 这是「还没有内容」而不是读取故障，返回带原因的友好空页，

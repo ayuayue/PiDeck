@@ -365,3 +365,26 @@ test("both clients query the executing generation, never a manual binding on the
 	f.catalog.closeAutomationExecution(exec);
 	assert.equal(f.catalog.get(exec), undefined);
 });
+
+test("successful publication survives temp cleanup failure without accepting overwrite", async () => {
+	const fs = await import("node:fs/promises");
+	const folder = await fs.mkdtemp((await import("node:path")).join((await import("node:os")).tmpdir(), "turn-cleanup-"));
+	const { saveAutomationTurn, readAutomationTurns } = loadTsCommonJs("src/main/automation/automationTranscript.ts", {
+		stubs: {
+			"node:fs/promises": {
+				...fs,
+				unlink: async () => {
+					throw new Error("busy temp");
+				},
+			},
+		},
+	});
+	const owner = { id: "run", taskId: "task", projectId: "project", queuedAt: 42 };
+	try {
+		await saveAutomationTurn(folder, "s", owner, [{ role: "user", text: "first" }]);
+		await assert.rejects(saveAutomationTurn(folder, "s", owner, [{ role: "user", text: "other" }]), { code: "EEXIST" });
+		assert.equal((await readAutomationTurns(folder, "s"))[0].text, "first");
+	} finally {
+		await fs.rm(folder, { recursive: true, force: true });
+	}
+});

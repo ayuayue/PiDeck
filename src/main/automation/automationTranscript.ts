@@ -23,7 +23,8 @@ export async function saveAutomationTurn(root: string, sessionId: string, owner:
 		// Atomic publish without replacing an earlier result for the same run.
 		await link(part, join(dir, name));
 	} finally {
-		await unlink(part);
+		// Cleanup must neither undo a committed link nor mask a publication error.
+		await unlink(part).catch(() => process.emitWarning("Automation transcript temporary file cleanup failed"));
 	}
 }
 

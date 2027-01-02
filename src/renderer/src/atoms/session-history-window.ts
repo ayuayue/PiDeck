@@ -137,8 +137,22 @@ export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction
 	// 工具结果可能并入上一条回复而没有独立 entryId；保留展示行，以相邻文件条目
 	// 续读。重叠部分由调用方按消息身份去重。普通正文缺身份仍拒绝，不能静默跳页。
 	const boundary = (m: ChatMessage) => m.meta?.type !== "compaction" && (m.role !== "tool" || !!entryIdOf(m));
-	const first = entryIdOf(retained.find(boundary));
+	const head = retained.find(boundary);
+	const first = entryIdOf(head);
 	const last = entryIdOf(retained.findLast(boundary));
 	if (!first || !last) throw new Error("SESSION_HISTORY_WINDOW_IDENTITY_MISSING");
-	return { messages: retained, page: { ...page, ...(start > 0 ? { nextBefore: Math.max(1, page.nextBefore ?? 1), nextBeforeEntryId: first } : {}), ...(end < messages.length ? { nextAfterEntryId: last } : {}) } };
+	const next = { ...page, ...(end < messages.length ? { nextAfterEntryId: last } : {}) };
+	if (start > 0) {
+		if (page.indexVersion?.startsWith("remote:")) {
+			const offset = head?.meta?.remoteHistoryOffset;
+			const parent = head?.meta?.remoteHistoryParent;
+			if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 1 || (parent !== null && typeof parent !== "string")) throw new Error("REMOTE_TIMELINE_BOUNDARY_NOT_FOUND");
+			next.nextBefore = parent && offset > 1 ? offset : null;
+			next.nextBeforeEntryId = parent ?? undefined;
+		} else {
+			next.nextBefore = Math.max(1, page.nextBefore ?? 1);
+			next.nextBeforeEntryId = first;
+		}
+	}
+	return { messages: retained, page: next };
 }

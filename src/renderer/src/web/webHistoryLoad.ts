@@ -11,13 +11,27 @@
  * 覆盖了本地已有缓存，切走再切回就会一直空白。历史在 ACP 里不可删除，所以空结果
  * 永远不是「历史被清空」的权威信号。
  */
+import { firstAutomationCursor } from "../../../shared/automationSessionEntries";
 import { isReplyRow } from "./webMessageParts";
 import { stripThinkingTags } from "../components/session/TimelineFormat";
 import { endsAnswer as isAnswerStop, joinHistory, historyDifference, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 import type { AgentBackend } from "../../../shared/types";
 import type { UIMessage } from "ai";
 
-export type HistoryMeta = { total: number; nextBefore: number | null; paged?: boolean };
+export type HistoryMeta = { total: number; nextBefore: number | null; paged?: boolean; indexVersion?: string; appendOrigin?: string };
+export function canExtendWebHistory(prior: HistoryMeta, next: HistoryMeta) {
+	if (prior.indexVersion === next.indexVersion) return true;
+	if (!prior.indexVersion || !next.indexVersion || !prior.appendOrigin || prior.appendOrigin !== next.appendOrigin) return false;
+	return Number(next.indexVersion.split(":").at(-1)) > Number(prior.indexVersion.split(":").at(-1));
+}
+// The cursor at zero saved runs deliberately crosses into native history.
+export function canPrependWebHistory(prior: HistoryMeta, page: HistoryMeta) {
+	return prior.nextBefore === firstAutomationCursor || canExtendWebHistory(prior, page);
+}
+export function webPageMeta(page: HistoryMeta): HistoryMeta {
+	const { total, nextBefore, indexVersion, appendOrigin } = page;
+	return { total, nextBefore, ...(indexVersion ? { indexVersion } : {}), ...(appendOrigin ? { appendOrigin } : {}) };
+}
 
 type WebHistoryRow = { id: string; metadata?: unknown };
 export function webKey(row: WebHistoryRow) {
@@ -37,12 +51,12 @@ export function prependHistory(older: UIMessage[], current: UIMessage[]) {
 /** 只有主动翻页才保留旧前缀；最新窗口本身也会随回合增长向前移动。 */
 export function reconcileHistoryWindow(previous: UIMessage[], meta: HistoryMeta | undefined, incoming: UIMessage[], page: HistoryMeta, authoritative: boolean) {
 	const rows = historyDifference(incoming, [], webKey).messages;
-	const latest = { messages: rows, meta: { total: page.total, nextBefore: page.nextBefore } };
-	if (!meta || authoritative) return latest;
+	const latest = { messages: rows, meta: webPageMeta(page) };
+	if (!meta || authoritative || !canExtendWebHistory(meta, page)) return latest;
 	if (meta.paged && page.nextBefore != null) {
 		const head = rows[0] && webKey(rows[0]);
 		const overlap = previous.findIndex((message) => webKey(message) === head);
-		if (overlap >= 0) return { messages: prependHistory(previous.slice(0, overlap), rows), meta: { ...meta, total: page.total } };
+		if (overlap >= 0) return { messages: prependHistory(previous.slice(0, overlap), rows), meta: { ...webPageMeta(page), paged: true, nextBefore: meta.nextBefore } };
 		if (page.total <= meta.total) return null;
 	}
 	return latest;

@@ -36,4 +36,6 @@ export type SessionMessagePage = {
 	nextAfterEntryId?: string;
 	/** 会话文件版本标识：本机为 `mtime:size`，远端为 `remote:<inode>:<mtime>:<size>`，用于跨页拒绝异代历史。 */
 	indexVersion?: string;
+	/** First observed version of this uninterrupted linear projection. */
+	appendOrigin?: string;
 };

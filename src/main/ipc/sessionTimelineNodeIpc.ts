@@ -83,12 +83,17 @@ export function registerSessionTimelineNodeIpc(
 			return { kind: request.kind, value: { status: "ok", value: { text } } };
 		}
 		const reader = agentManager.timelineNodes;
-		const { kind } = request;
-		if (kind === "assistant-body") return { kind, value: await reader.readTimelineAssistantBody(entry.filePath, request.entryId, request.part) };
-		if (kind === "tool-result") return { kind, value: await reader.readTimelineToolResult(entry.filePath, request.entryId) };
-		if (kind === "groups") return { kind, value: await reader.readTimelineProcessGroups(entry.filePath, request.replyId) };
-		if (kind === "children") return { kind, value: await reader.readTimelineProcessChildren(entry.filePath, request, request.start, request.count) };
-		if (kind === "tool-header") return { kind, value: await reader.readTimelineToolHeader(entry.filePath, request) };
-		return { kind, value: await reader.readTimelineToolBody(entry.filePath, request) };
+		const readLocal = async (path: string): Promise<TimelineNodeReply> => {
+			const { kind } = request;
+			if (kind === "assistant-body") return { kind, value: await reader.readTimelineAssistantBody(path, request.entryId, request.part) };
+			if (kind === "tool-result") return { kind, value: await reader.readTimelineToolResult(path, request.entryId) };
+			if (kind === "groups") return { kind, value: await reader.readTimelineProcessGroups(path, request.replyId) };
+			if (kind === "children") return { kind, value: await reader.readTimelineProcessChildren(path, request, request.start, request.count) };
+			if (kind === "tool-header") return { kind, value: await reader.readTimelineToolHeader(path, request) };
+			return { kind, value: await reader.readTimelineToolBody(path, request) };
+		};
+		const reply = await readLocal(entry.filePath);
+		if (sameTimelineSource(entry, sessionCatalog.get(sessionId))) return reply;
+		return request.kind === "groups" ? { kind: "groups", value: [] } : { kind: request.kind, value: { status: "stale" } };
 	});
 }

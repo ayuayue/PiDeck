@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function harness(entry, readBodyPage, readProcessIndex) {
+function harness(entry, readBodyPage, readProcessIndex, timelineNodes) {
 	let source = entry;
 	let handle;
 	const { registerSessionTimelineNodeIpc } = loadTsCommonJs("src/main/ipc/sessionTimelineNodeIpc.ts", {
 		stubs: { electron: { ipcMain: { handle: (_channel, callback) => (handle = callback) } } },
 	});
-	registerSessionTimelineNodeIpc({ sessionCatalog: { get: () => ({ ...source }) }, agentManager: {} }, readBodyPage, readProcessIndex);
+	registerSessionTimelineNodeIpc({ sessionCatalog: { get: () => ({ ...source }) }, agentManager: { timelineNodes } }, readBodyPage, readProcessIndex);
 	return { read: (request) => handle(null, "session", request), switchSource: (next) => (source = next) };
 }
 
@@ -137,4 +137,14 @@ test("a scheduled tool body on a mixed session never falls through to the Pi fil
 		{ kind: "tool-body", entryId: id, groupId: id, revision: "rev" },
 	])
 		assert.equal((await s.read(request)).value.value.text, "transcript output");
+});
+
+test("local Pi does not return a delayed body after a catalog rebind", async () => {
+	const h = harness({ id: "session", filePath: "a" }, undefined, undefined, {
+		async readTimelineToolResult() {
+			h.switchSource({ id: "session", filePath: "b" });
+			return { status: "ok", value: { text: "old" } };
+		},
+	});
+	assert.equal((await h.read({ kind: "tool-result", entryId: "x" })).value.status, "stale");
 });

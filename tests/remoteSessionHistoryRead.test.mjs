@@ -657,3 +657,23 @@ test("SSH 16-window exhaustion neither loses the sequential page nor sticks on r
 	remote = fakeRemote(data);
 	assert.equal((await service.readProcessIndex(input)).groupsForReply("tool")[0].childCount, 1);
 });
+
+test("dense SSH windows preserve byte and parent boundaries when the resident slice moves", async () => {
+	const service = reader(fakeRemote(conversation(300)));
+	const address = { hostId: HOST_ID, locator: sshLocator("/s/dense.jsonl") };
+	const page = await service.readPage(address);
+	const { boundHistoryWindow } = loadTsCommonJs("src/renderer/src/atoms/session-history-window.ts");
+	const slice = boundHistoryWindow(page.messages, page, "newer", undefined, false, Infinity);
+	assert.equal(slice.messages.length, 512);
+	assert.equal(slice.page.nextBeforeEntryId, "a43");
+	const previous = await service.readPage({ ...address, before: slice.page.nextBefore, beforeEntryId: slice.page.nextBeforeEntryId });
+	assert.equal(previous.messages.at(-1).meta.entryId, "a43");
+	const back = boundHistoryWindow([...previous.messages, ...slice.messages], previous, "older", undefined, false, Infinity);
+	assert.equal(back.page.nextAfterEntryId, "a255");
+	const forward = await service.readPage({ ...address, afterEntryId: back.page.nextAfterEntryId });
+	assert.equal(forward.messages[0].meta.entryId, "u256");
+});
+test("a missing remote branch seed cannot select the abandoned leaf at BOF", async () => {
+	const pageReader = reader(fakeRemote(line("old", null, "user", "abandoned")));
+	await assert.rejects(pageReader.readPage({ hostId: HOST_ID, locator: sshLocator("/s/lost.jsonl"), beforeEntryId: "missing" }), new RegExp(REMOTE_SESSION_HISTORY_CODES.stale));
+});

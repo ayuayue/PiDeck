@@ -229,6 +229,12 @@ test("SessionHistoryReader updates metadata when incremental history append chan
 		assert.equal(after.model?.provider, "anthropic");
 		assert.equal(after.model?.modelId, "claude-sonnet-4");
 		assert.equal(after.thinkingLevel, "max");
+		assert.ok(first.appendOrigin);
+		assert.equal(after.appendOrigin, first.appendOrigin);
+		assert.notEqual(after.indexVersion, first.indexVersion);
+		await appendFile(sessionPath, JSON.stringify({ id: "edit", type: "context_edit", parentId: "e4", targetId: "e1", replacement: null }) + "\n");
+		const edited = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, 10);
+		assert.notEqual(edited.appendOrigin, after.appendOrigin);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
