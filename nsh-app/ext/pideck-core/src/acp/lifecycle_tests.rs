@@ -158,8 +158,17 @@ rl.on('line', line => {
       const id = m.params.input[0].text;
       if (id === 'first' && config === 'codex-no-start') return;
       reply({ turn: { id, status: 'inProgress' } });
-      if (id === 'second' && (loaded || config === 'codex-normal')) done(id, 'completed');
-      else send({ method: 'item/agentMessage/delta', params: { threadId: 'th', turnId: id, itemId: 'i', delta: 'partial' } });
+      if (id === 'second') {
+        if (loaded || config !== 'codex-error-stuck') done(id, 'completed');
+        return;
+      }
+      send({ method: 'item/agentMessage/delta', params: { threadId: 'th', turnId: id, itemId: 'i', delta: 'partial' } });
+      if (config.startsWith('codex-error-')) {
+        const willRetry = config === 'codex-error-retry';
+        send({ method: 'error', params: { threadId: 'th', turnId: id, willRetry, error: { message: 'upstream unavailable' } } });
+        if (config === 'codex-error-failed') done(id, 'failed');
+        if (willRetry) setTimeout(() => done(id, 'completed'), 5500);
+      }
     }
     if (m.method === 'turn/interrupt' && m.params.threadId === 'th' && m.params.turnId === 'first') {
       reply({});
@@ -285,13 +294,15 @@ impl Drop for Fixture {
     }
 }
 
-fn codex_stop_and_resend(mode: &str) {
+fn codex_recover_and_resend(mode: &str) {
     let mut f = Fixture::with_config(false, mode);
     send_for(f.engine.clone(), &json!({"message":"first"})).unwrap();
-    if mode != "codex-no-start" {
-        f.wait_for(|s| !s.turn_blocks.is_empty());
+    if !mode.starts_with("codex-error-") {
+        if mode != "codex-no-start" {
+            f.wait_for(|s| !s.turn_blocks.is_empty());
+        }
+        abort_for(&f.engine).unwrap();
     }
-    abort_for(&f.engine).unwrap();
     let s = f.engine.shared.lock().unwrap();
     let wake = s.wake.clone();
     let (s, _) = wake
@@ -299,9 +310,26 @@ fn codex_stop_and_resend(mode: &str) {
         .unwrap();
     let id = s.session_id.clone();
     let stopped = !s.streaming;
+    let error = s.error.clone();
+    let reason = s.messages.get(1).map(|m| m["stopReason"].clone());
     drop(s);
-    assert!(stopped, "stop must release the original turn");
-    if mode == "codex-normal" {
+    assert!(stopped, "must release the original turn: {mode}");
+    match mode {
+        "codex-error-stuck" | "codex-error-failed" => {
+            assert_eq!(error.as_deref(), Some("upstream unavailable"));
+            assert_eq!(reason, Some(json!("error")));
+        }
+        "codex-error-retry" => {
+            assert!(error.is_none());
+            assert_eq!(reason, Some(json!("end_turn")));
+        }
+        "codex-no-start" => {}
+        _ => assert_eq!(reason, Some(json!("cancelled"))),
+    }
+    if matches!(
+        mode,
+        "codex-normal" | "codex-error-failed" | "codex-error-retry"
+    ) {
         assert!(f.engine.alive());
     } else {
         assert!(!f.engine.alive());
@@ -321,29 +349,40 @@ fn codex_stop_and_resend(mode: &str) {
     let s = f.engine.shared.lock().unwrap();
     assert_eq!(s.session_id, id);
     assert_eq!(s.acp_session_id, "th");
-    if mode != "codex-no-start" {
-        assert_eq!(s.messages[1]["stopReason"], "cancelled");
-    }
-    assert!(
-        s.events
-            .iter()
-            .any(|e| e["kind"] == "assistant_end" && e["stopReason"] == "end_turn")
-    );
+    assert!(s.error.is_none());
+    assert!(s.events.iter().any(|e| e["kind"] == "assistant_end"
+        && e["id"] == s.assistant_id
+        && e["stopReason"] == "end_turn"));
 }
 
 #[test]
 fn codex_stop_reuses_live_engine() {
-    codex_stop_and_resend("codex-normal");
+    codex_recover_and_resend("codex-normal");
 }
 
 #[test]
 fn codex_stop_recovers_when_only_interrupt_ack_arrives() {
-    codex_stop_and_resend("codex-ack-only");
+    codex_recover_and_resend("codex-ack-only");
 }
 
 #[test]
 fn codex_stop_recovers_before_start_ack() {
-    codex_stop_and_resend("codex-no-start");
+    codex_recover_and_resend("codex-no-start");
+}
+
+#[test]
+fn codex_error_recovers_without_completion() {
+    codex_recover_and_resend("codex-error-stuck");
+}
+
+#[test]
+fn codex_error_with_failed_completion_reuses_engine() {
+    codex_recover_and_resend("codex-error-failed");
+}
+
+#[test]
+fn codex_error_retry_can_exceed_stop_timeout() {
+    codex_recover_and_resend("codex-error-retry");
 }
 
 fn screenshot() -> Value {

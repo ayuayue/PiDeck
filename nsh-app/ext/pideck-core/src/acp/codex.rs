@@ -571,6 +571,8 @@ impl CodexProjection {
 }
 
 struct CodexTurn {
+    engine: std::sync::Weak<AcpEngine>,
+    error_since: Option<Instant>,
     thread_id: String,
     turn_id: Option<String>,
     cancelled: bool,
@@ -952,10 +954,26 @@ fn emit_turn_event(
             .as_str()
             .unwrap_or("Codex app-server 错误")
             .to_owned();
+        let mut state = shared.lock().unwrap();
+        let mut guard = cx.turn.lock().unwrap();
+        let Some(turn) = guard.as_mut() else { return };
+        if turn.turn_id.as_deref() != event_turn_id(method, params) {
+            return;
+        }
         if params["willRetry"] == true {
-            shared.lock().unwrap().push(json!({ "kind": "notice", "tone": "muted", "text": format!("Codex 重试中：{msg}") }));
-        } else if let Some(turn) = cx.turn.lock().unwrap().as_mut() {
+            turn.error_since = None;
+            turn.last_error = None;
+            state.push(json!({ "kind": "notice", "tone": "muted", "text": format!("Codex 重试中：{msg}") }));
+        } else {
             turn.last_error = Some(msg);
+            if params["willRetry"] == false
+                && !turn.cancelled
+                && turn.error_since.is_none()
+                && let Some(engine) = turn.engine.upgrade()
+            {
+                turn.error_since = Some(Instant::now());
+                watch_turn_end(engine, state.assistant_id.clone(), turn.error_since);
+            }
         }
     }
     if method == "turn/completed" {
@@ -983,8 +1001,12 @@ fn emit_turn_event(
     }
 }
 
-// interrupt 的响应不代表回合已结束。只限时等待用户取消，不限制正常推理或审批。
-pub(super) fn watch_interrupt(engine: Arc<AcpEngine>, assistant_id: String) {
+// 只在用户中断或上游明确不再重试后限时等待 turn/completed。
+pub(super) fn watch_turn_end(
+    engine: Arc<AcpEngine>,
+    assistant_id: String,
+    error_since: Option<Instant>,
+) {
     std::thread::spawn(move || {
         let shared = engine.shared.lock().unwrap();
         let wake = shared.wake.clone();
@@ -994,15 +1016,27 @@ pub(super) fn watch_interrupt(engine: Arc<AcpEngine>, assistant_id: String) {
         let (mut shared, _) = wake
             .wait_timeout_while(shared, Duration::from_secs(5), |s| pending(s))
             .unwrap();
-        // 在同一把锁下核对回合并禁止复用，不能让旧计时器关闭下一轮。
-        if !pending(&shared) || engine.closed.swap(true, Ordering::SeqCst) {
+        // 同时核对回合和本次错误，避免迟到的计时器关闭重试或下一轮。
+        if !pending(&shared) {
             return;
         }
-        shared.error = Some("Codex 停止超时，下次发送时将重新连接原会话".into());
+        let mut guard = engine.codex.as_ref().unwrap().turn.lock().unwrap();
+        let Some(turn) = guard.as_mut() else { return };
+        if error_since.is_some() && turn.error_since != error_since {
+            return;
+        }
+        if engine.closed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let error = turn.error_since.and_then(|_| turn.last_error.take());
+        if error.is_none() {
+            shared.error = Some("Codex 停止超时，下次发送时将重新连接原会话".into());
+        }
+        drop(guard);
         drop(shared);
         // 先打断可能阻塞的管道写入，再复用关闭流程归档未完成的回复。
         let _ = engine.child.lock().unwrap().kill();
-        engine.finish_stop();
+        engine.finish_stop(error);
     });
 }
 
@@ -1070,6 +1104,8 @@ pub(super) fn start_turn(
     let (tx, rx) = mpsc::channel::<Result<Value, String>>();
     {
         *cx.turn.lock().unwrap() = Some(CodexTurn {
+            engine: Arc::downgrade(&engine),
+            error_since: None,
             thread_id: thread_id.clone(),
             turn_id: None,
             cancelled: false,
@@ -1217,6 +1253,8 @@ mod tests {
         let cx = CodexShared::new();
         let (tx, rx) = mpsc::channel();
         *cx.turn.lock().unwrap() = Some(CodexTurn {
+            engine: std::sync::Weak::new(),
+            error_since: None,
             thread_id: "thread-1".into(),
             turn_id: None,
             cancelled: false,

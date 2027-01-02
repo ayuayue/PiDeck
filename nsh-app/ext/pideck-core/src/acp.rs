@@ -511,11 +511,11 @@ impl AcpEngine {
 
     fn stop(&self) {
         if !self.closed.swap(true, Ordering::SeqCst) {
-            self.finish_stop();
+            self.finish_stop(None);
         }
     }
 
-    fn finish_stop(&self) {
+    fn finish_stop(&self, upstream_error: Option<String>) {
         let _prompt = self.prompt_order.lock().unwrap();
         if let Some(cx) = &self.codex {
             // 主动关闭时 reader 不会报告进程退出，必须唤醒等待 turn/completed 的线程。
@@ -525,21 +525,26 @@ impl AcpEngine {
             let mut shared = self.shared.lock().unwrap();
             shared.permissions.clear();
             if shared.streaming || !shared.turn_blocks.is_empty() {
-                let mut blocks = std::mem::take(&mut shared.turn_blocks);
-                for block in &mut blocks {
+                for block in &mut shared.turn_blocks {
                     if block["type"] == "tool" && block["done"] != true {
                         block["done"] = json!(true);
                         block["isError"] = json!(true);
                     }
                 }
-                let messages = archive_messages_from_blocks(
-                    &blocks,
-                    &shared.assistant_id,
-                    now_ms(),
-                    "cancelled",
-                );
-                shared.messages.extend(messages);
-                let _ = persist_archive(self, &shared);
+                if let Some(error) = upstream_error {
+                    settle_prompt(self, &mut shared, Err(error), None);
+                    shared.status = "error".into();
+                } else {
+                    let messages = archive_messages_from_blocks(
+                        &shared.turn_blocks,
+                        &shared.assistant_id,
+                        now_ms(),
+                        "cancelled",
+                    );
+                    shared.turn_blocks.clear();
+                    shared.messages.extend(messages);
+                    let _ = persist_archive(self, &shared);
+                }
             }
         }
         let mut stdin_guard = self.stdin.lock().unwrap();
@@ -2599,6 +2604,15 @@ fn finish_prompt(
     if engine.closed.load(Ordering::SeqCst) {
         return;
     }
+    settle_prompt(engine, &mut shared, response, learning);
+}
+
+fn settle_prompt(
+    engine: &AcpEngine,
+    shared: &mut AcpShared,
+    response: Result<Value, String>,
+    learning: Option<crate::memory::Learning>,
+) {
     shared.permissions.clear();
     if !shared.cancelling
         && response
@@ -2635,7 +2649,7 @@ fn finish_prompt(
     let arch_messages = archive_messages_from_blocks(&blocks, &assistant_id, ts, &stop_reason);
     shared.messages.extend(arch_messages);
     shared.turn_blocks.clear();
-    let _ = persist_archive(engine, &shared);
+    let _ = persist_archive(engine, shared);
     shared.push(json!({
         "kind": "assistant_end",
         "id": assistant_id,
@@ -2904,7 +2918,7 @@ fn abort_for(engine: &Arc<AcpEngine>) -> Result<Value, String> {
     let (acp_session_id, requests) = {
         let mut shared = engine.shared.lock().unwrap();
         if engine.codex.is_some() && shared.streaming && !shared.cancelling {
-            codex::watch_interrupt(engine.clone(), shared.assistant_id.clone());
+            codex::watch_turn_end(engine.clone(), shared.assistant_id.clone(), None);
         }
         shared.cancelling = true;
         let requests = std::mem::take(&mut shared.permissions);
