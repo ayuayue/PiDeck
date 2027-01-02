@@ -89,6 +89,9 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.tavily"
 	| "config.mcp.catalog.tavilyHint"
 	| "config.mcp.catalog.tavilyKey"
+	| "config.mcp.catalog.keenable"
+	| "config.mcp.catalog.keenableHint"
+	| "config.mcp.catalog.keenableKey"
 	| "config.mcp.catalog.healthvietnam"
 	| "config.mcp.catalog.healthvietnamHint"
 	| "config.mcp.catalog.openagentforum"
@@ -460,6 +463,18 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		auth: "url-key",
 		credentials: [{ labelKey: "config.mcp.catalog.tavilyKey", credential: { kind: "url-query", param: "tavilyApiKey" } }],
 		base: { url: "https://mcp.tavily.com/mcp/" },
+	},
+	{
+		id: "keenable",
+		defaultName: "keenable",
+		titleKey: "config.mcp.catalog.keenable",
+		hintKey: "config.mcp.catalog.keenableHint",
+		category: "search",
+		endpointDisplay: "https://api.keenable.ai/mcp",
+		docsUrl: "https://docs.keenable.ai",
+		auth: "header-key",
+		credentials: [{ labelKey: "config.mcp.catalog.keenableKey", credential: { kind: "header", header: "X-API-Key" } }],
+		base: { url: "https://api.keenable.ai/mcp" },
 	},
 	{
 		id: "healthvietnam",

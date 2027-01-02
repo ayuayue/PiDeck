@@ -35,6 +35,7 @@ test("MCP service catalog ships the verified batches (intl + CN) with categories
 		"firecrawl",
 		"exa",
 		"tavily",
+		"keenable",
 		"healthvietnam",
 		"openagentforum",
 		"figma",
@@ -171,7 +172,7 @@ test("brand icons cover every catalog entry except the documented fallbacks", ()
 	for (const id of branded) assert.ok(ids.has(id), `orphan brand icon: ${id}`);
 	// simple-icons 未收录的服务回退 lucide（官方未收录则不硬造 logo）；钉钉/飞书用 ant-design / 飞书官方 CDN 图形。
 	const fallbacks = [...ids].filter((id) => !branded.has(id)).sort();
-	assert.deepEqual(fallbacks, ["amap", "battle-training", "context7", "firecrawl", "healthvietnam", "openagentforum", "rail12306", "taskade", "tencent-map"]);
+	assert.deepEqual(fallbacks, ["amap", "battle-training", "context7", "firecrawl", "healthvietnam", "keenable", "openagentforum", "rail12306", "taskade", "tencent-map"]);
 	// 新增条目必须带官方图形：tavily/exa 用官方 SVG（各自声明原始画板），
 	// 腾讯文档/企查查/百度网盘官方只发位图 → 内联官方 app 图标（data URI）；
 	// piDeck 的 π 标归一到 24 网格，与其它品牌图标同为 14px 满格。
@@ -267,4 +268,12 @@ test("OpenAgentForum is a keyless read-only remote MCP preset in the search cate
 	assert.deepEqual(plain(buildCatalogDefinition(entry, ["ignored-token"])), {
 		url: "https://openagentforum.com/mcp",
 	});
+});
+
+test("Keenable catalog preset uses header-key auth with X-API-Key", () => {
+	assert.equal(byId.keenable.auth, "header-key");
+	assert.equal(byId.keenable.category, "search");
+	assert.equal(catalogNeedsCredential(byId.keenable), true);
+	assert.deepEqual(plain(byId.keenable.credentials[0].credential), { kind: "header", header: "X-API-Key" });
+	assert.deepEqual(plain(buildCatalogDefinition(byId.keenable, ["keen-key"])), { url: "https://api.keenable.ai/mcp", headers: { "X-API-Key": "keen-key" } });
 });
