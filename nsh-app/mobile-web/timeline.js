@@ -108,15 +108,16 @@ function disclosure(block, previous) {
 	}
 	const title = think ? "思考过程" : block.name || "工具";
 	const status = think ? "" : block.isError ? "失败" : !block.done ? "执行中" : block.durationMs != null ? `${block.durationMs} ms` : "完成";
+	const description = !think && block.summary !== title ? block.summary : "";
 	const summary = el("summary", "row", icon(think ? "think" : "tool"), el("strong", "", title),
-		clip(!think && block.summary !== title ? block.summary : ""), el("span", block.isError ? "danger" : "", status), icon("down"));
+		clip(description || ""), el("span", block.isError ? "danger" : !think && !block.done ? "running" : "", status), icon("down"));
 	const content = el("div", "detail");
 	const details = el("details", think ? "thought" : "tool", summary, content);
 	if (think) {
 		details.ontoggle = () => renderThought(details, details.block);
 	} else {
-		if (block.args != null) content.append(el("pre", "", JSON.stringify(block.args, null, 2)));
-		if (block.result) content.append(el("pre", "", block.result));
+		if (block.args != null) content.append(el("div", "detail-label", "参数"), el("pre", "", JSON.stringify(block.args, null, 2)));
+		if (block.result) content.append(el("div", "detail-label", "结果"), el("pre", "", block.result));
 		if (!content.childElementCount) content.append(el("p", "", block.summary || title));
 		if (previous?.open) details.open = true;
 	}
@@ -217,7 +218,7 @@ function processGroup(steps, used) {
 		else if (!step.block.done) running = true;
 	}
 	if (!group) {
-		const summary = el("summary", "row", icon("tasks"), el("span", "clip"), el("span", "danger"), el("span"), icon("down"));
+		const summary = el("summary", "row", icon("tasks"), el("span", "clip"), el("span", "danger"), el("span", "running"), icon("down"));
 		group = el("details", "process", summary);
 		// A new step can arrive while the reader has the first one open.
 		group.open = steps.some(step => step.open && !step.parentElement?.classList.contains("process"));

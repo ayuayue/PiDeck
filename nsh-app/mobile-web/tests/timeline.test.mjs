@@ -176,6 +176,31 @@ test("连续过程跨助手消息默认合并，正文和错误保持可见，�
 	await expect(page.getByText("缺少依赖")).toBeVisible();
 });
 
+test("工具摘要窄屏独占第二行，展开后长命令可读且参数与结果分开", async t => {
+	const page = await fixture(t);
+	await page.evaluate(() => log.reset([{ kind: "assistant", blocks: [
+		{ type: "thinking", text: "检查依赖" },
+		{ type: "tool", name: "inspect_workspace_dependencies", summary: "src/".repeat(40), args: { path: "src" }, result: "缺少依赖", isError: true, done: true },
+		{ type: "tool", name: "read", done: false },
+	] }]));
+	await page.locator(".process > summary").click();
+	const tool = page.locator(".tool").first();
+	const summary = tool.locator("summary");
+	for (const width of [320, 480, 481, 900]) {
+		await page.setViewportSize({ width, height: 640 });
+		const title = await summary.locator("strong").boundingBox();
+		const description = await summary.locator(".clip").boundingBox();
+		assert.equal(description.y >= title.y + title.height, width <= 480);
+		assert.ok((await summary.boundingBox()).height >= 44);
+		await expect(summary.locator(".danger")).toHaveText("失败");
+		await summary.press("Enter");
+		await expect(tool.locator(".detail-label")).toHaveText(["参数", "结果"]);
+		assert.ok(await summary.locator(".clip").evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight));
+		assert.ok(await page.locator(".thread").evaluate(node => node.scrollWidth <= node.clientWidth));
+		await summary.press("Enter");
+	}
+});
+
 test("连续过程流式追加、迟到的结果及向前翻页不重置手动开合", async t => {
 	const page = await fixture(t);
 	await page.evaluate(() => log.apply([{ kind: "thinking_delta", delta: "分析" }, { kind: "tool_start", toolCallId: "t" }]));

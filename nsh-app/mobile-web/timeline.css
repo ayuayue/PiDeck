@@ -7,10 +7,29 @@
 .messages ::highlight(message-hit) { color: var(--inverse); background-color: var(--ink); }
 .find-previous svg, .latest-message svg { transform: rotate(180deg); }
 .messages .user { flex-direction: column; align-items: flex-end; }
-.process > summary .clip { color: var(--text); font-weight: 500; }
+.messages .markdown + details { margin-top: var(--gap-related); }
+.messages summary.row { min-height: var(--hit); line-height: 20px; border-radius: var(--r); }
+.messages summary strong, .process > summary .clip { color: var(--text); font-weight: 600; }
+.process > summary .clip { white-space: normal; text-wrap: balance; }
 .process > summary span:empty { display: none; }
-.process > summary span:not(.clip) { flex: none; }
+.messages summary span:not(.clip) { flex: none; white-space: nowrap; font-size: var(--caption); font-variant-numeric: tabular-nums; }
+.messages summary .running { color: var(--info); }
 .process > details { margin-left: var(--gap-related); padding-left: var(--gap-group); border-left: 1px solid var(--line); }
+.thought > .detail { border-color: var(--thought); }
+.tool > .detail { border-color: var(--info); }
+.tool > .detail pre { color: var(--text); overflow-wrap: anywhere; }
+.detail-label { font-size: var(--caption); font-weight: 600; margin-bottom: var(--gap-tight); }
+.tool pre + .detail-label { margin-top: var(--gap-related); padding-top: var(--gap-related); border-top: 1px solid var(--line); }
+.tool[open] > summary strong, .tool[open] > summary .clip { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+	.tool > summary.row {
+		display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
+		row-gap: 0; padding-block: var(--gap-related);
+	}
+	.tool > summary strong { max-width: none; }
+	.tool > summary .clip { grid-area: 2 / 2 / 3 / -1; }
+	.tool > summary .clip:empty { display: none; }
+}
 .messages .bubble > span {
 	display: block; max-width: 100%; aspect-ratio: var(--image-ratio);
 	width: min(var(--image-width), calc(200px * var(--image-ratio)));
@@ -37,5 +56,6 @@
 .messages .snippet button:focus-visible { outline-color: currentColor; }
 .messages .snippet button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
 @media (hover: hover) {
+	.messages summary:hover { background: var(--ash); }
 	.messages .snippet button:hover:not(:disabled) { background-color: color-mix(in srgb, var(--code-ink) 12%, transparent); }
 }
