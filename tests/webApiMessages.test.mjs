@@ -255,3 +255,32 @@ test("Web answer boundary separates consecutive persisted Pi turns with no visib
 		],
 	);
 });
+
+for (const partial of [false, true])
+	test("DSH terminal errors stay addressable outside reply text: " + partial, () => {
+		const { projectDshEvent } = loadTsCommonJs("src/main/dsh/dshEventProjector.ts");
+		const { groupTimelineEntries, sliceEntriesToBoundary } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+		const { projectWebTimelineRows } = loadTsCommonJs("src/renderer/src/web/webTimelineRows.ts");
+		const { historyContainsReply, withExternalReply } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+		let state;
+		const push = (type, seq, data) => (state = projectDshEvent(state, { type, seq, time: seq, data }, "sim"));
+		push("user/message", 1, { content: [{ type: "text", text: "question" }] });
+		if (partial) push("assistant/chunk", 2, { chunk: { type: "text-delta", text: "partial" } });
+		push("turn/end", 3, { reason: { kind: "error", error: { message: "failure" } } });
+		const rows = chatMessagesToUiMessages(state.messages);
+		const entries = groupTimelineEntries(rows);
+		assert.deepEqual(
+			Array.from(entries, (e) => e.kind),
+			partial ? ["user", "turn", "error"] : ["user", "error"],
+		);
+		if (partial) assert.equal(entries[1].turn.finalText, "partial");
+		assert.equal(entries.at(-1).message.parts[0].text, "failure");
+		assert.equal(sliceEntriesToBoundary(entries, rows.length).length, entries.length);
+		const projection = projectWebTimelineRows(entries, {});
+		assert.equal(projection.rowByMessage.get("dsh:3"), "web:entry:m:dsh:3");
+		for (const id of ["sse", "dsh:3"]) {
+			const live = { role: "assistant", id, parts: [{ type: "text", text: "failure" }] };
+			assert.equal(historyContainsReply(rows, live, rows[0].id), false);
+			assert.equal(withExternalReply(rows, live, rows[0].id).at(-2), rows.at(-1));
+		}
+	});

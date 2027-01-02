@@ -913,10 +913,14 @@ export function WebTimeline(props: {
 		if (row.kind === "entry") {
 			const { entry } = row;
 			const addressable = !projection.ambiguous.has(entry.id);
-			const exiting = entry.kind === "user" ? props.exitingMessageIds?.has(entry.id) : entry.turn.messageIds.some((messageId) => props.exitingMessageIds?.has(messageId));
+			const exiting = entry.kind !== "turn" ? props.exitingMessageIds?.has(entry.id) : entry.turn.messageIds.some((messageId) => props.exitingMessageIds?.has(messageId));
 			return (
 				<div id={addressable ? "web-msg-" + entry.id : undefined} className={cn("px-3 pb-4 sm:px-6", exiting && "web-msg-exiting")}>
-					{entry.kind === "user" ? (
+					{entry.kind === "error" ? (
+						<div role="alert" className="diagnostic-card tone-error whitespace-pre-wrap break-words p-3 text-control text-danger">
+							{uiMessageText(entry.message)}
+						</div>
+					) : entry.kind === "user" ? (
 						<WebUserBubble
 							message={entry.message}
 							canManage={addressable && props.canManageMessages}

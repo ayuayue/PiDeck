@@ -273,6 +273,7 @@ export async function fetchMessagePage(sessionId: string, before?: number, pageS
 function historyMessageMetadata(message: ChatMessage): Record<string, unknown> {
 	return {
 		...(message.meta ?? {}),
+		...(message.role === "error" ? { historyError: true } : {}),
 		timestamp: message.timestamp,
 		...(message.role === "assistant" && message.stopReason ? { stopReason: message.stopReason } : {}),
 		...(message.model ? { model: message.model } : {}),

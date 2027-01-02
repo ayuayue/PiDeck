@@ -11,6 +11,7 @@
  * 覆盖了本地已有缓存，切走再切回就会一直空白。历史在 ACP 里不可删除，所以空结果
  * 永远不是「历史被清空」的权威信号。
  */
+import { isReplyRow } from "./webMessageParts";
 import { stripThinkingTags } from "../components/session/TimelineFormat";
 import { endsAnswer as isAnswerStop, joinHistory, historyDifference, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 import type { AgentBackend } from "../../../shared/types";
@@ -99,7 +100,7 @@ function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number
 	const anchorIndex = anchor ? live.parts.findIndex((part) => toolKey(part) === anchor) : -1;
 	const prefix = anchorIndex < 0 ? "" : visibleParts(live.parts.slice(0, anchorIndex));
 	let cursor = prefix.length;
-	while (start > prior + 1 && messages[start - 1].role === "assistant") {
+	while (start > prior + 1 && isReplyRow(messages[start - 1])) {
 		const previous = messages[start - 1];
 		if (endsAnswer(previous)) break;
 		if (
@@ -114,7 +115,7 @@ function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number
 		cursor -= chunk.length;
 		start--;
 	}
-	while (end < messages.length && messages[end].role === "assistant" && !endsAnswer(messages[end - 1])) end++;
+	while (end < messages.length && isReplyRow(messages[end]) && !endsAnswer(messages[end - 1])) end++;
 	if (end - start < 2) return;
 	const rows = messages.slice(start, end);
 	const stored = new Map<string, ReplyPart>();
@@ -183,7 +184,7 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 	// A live frame may only have a transport ID. Once it carries a stored
 	// entry, a different entry cannot be rescued by text or a tool call.
 	const entry = storedEntryId(live.metadata);
-	const exact = entry ? messages.findIndex((m) => m.role === "assistant" && webKey(m) === webKey(live)) : live.id ? messages.findIndex((m) => m.role === "assistant" && m.id === live.id) : -1;
+	const exact = entry ? messages.findIndex((m) => isReplyRow(m) && webKey(m) === webKey(live)) : live.id ? messages.findIndex((m) => isReplyRow(m) && m.id === live.id) : -1;
 	if (entry && exact < 0) return;
 	if (!entry && exact >= 0 && !uniqueMessage(messages, live.id)) return;
 	const text = visibleParts(live.parts);
@@ -199,14 +200,14 @@ function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: s
 		let fallback = -1;
 		for (let i = prior + 1; i < messages.length; i++) {
 			const row = messages[i];
-			if (answered && (row.role === "user" || endsAnswer(messages[i - 1]))) {
+			if (answered && (!isReplyRow(row) || endsAnswer(messages[i - 1]))) {
 				// Tool IDs are scoped to a turn. With no reliable boundary, check
 				// the rest of the window for conflicting turns before claiming one.
 				if (tools.size && anchored) break;
 				if (index >= 0) pastToolTurn = true;
 				allowText = false;
 			}
-			if (row.role !== "assistant") continue;
+			if (!isReplyRow(row)) continue;
 			answered = true;
 			if (tools.size && row.parts.some((part) => tools.has(toolKey(part) ?? ""))) {
 				if (pastToolTurn || ambiguousBoundary) return;
@@ -257,7 +258,7 @@ export function withExternalReply(messages: UIMessage[], live: UIMessage | null,
 	// Only empty placeholders are expendable. Separate tool output, system
 	// records and later turns survive even if the stream arrives late.
 	let end = match.index + 1;
-	while (messages[end]?.role === "assistant" && !messages[end].parts.length && !storedEntryId(messages[end].metadata)) end++;
+	while (messages[end] && isReplyRow(messages[end]) && !messages[end].parts.length && !storedEntryId(messages[end].metadata)) end++;
 	const row = messages[match.index];
 	const base = match.longer ? row : live;
 	const other = match.longer ? match.tools : match.diskTools;

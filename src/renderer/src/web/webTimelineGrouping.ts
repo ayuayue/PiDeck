@@ -8,7 +8,7 @@ import { endsAnswer, historyKey, storedEntryId } from "../../../shared/historyId
  * 提升规则与桌面 buildTurnDisplay 逐条对齐（差异仅在数据形状，语义相同）。
  */
 import type { UIMessage } from "ai";
-import { uiMessageEndedAt, uiMessageModel, uiMessageTimestamp } from "./webMessageParts";
+import { isHistoryError, uiMessageEndedAt, uiMessageModel, uiMessageTimestamp } from "./webMessageParts";
 
 export type WebToolPart = {
 	type: string;
@@ -60,7 +60,7 @@ export interface AssistantTurn {
 	model?: { provider: string; modelId: string };
 }
 
-export type TimelineEntry = { kind: "user"; id: string; message: UIMessage } | { kind: "turn"; id: string; turn: AssistantTurn };
+export type TimelineEntry = { kind: "user"; id: string; message: UIMessage } | { kind: "error"; id: string; message: UIMessage } | { kind: "turn"; id: string; turn: AssistantTurn };
 
 /**
  * 把扁平 messages 聚合成「用户气泡 / 助手回合」交替序列（桌面 groupToolMessages +
@@ -146,11 +146,12 @@ export function groupTimelineEntries(messages: UIMessage[], options: { isStreami
 	};
 	const usedPartPrefixes = new Map<string, number>();
 	for (const message of messages) {
-		if (message.role !== "assistant") {
+		const diagnostic = isHistoryError(message);
+		if (message.role !== "assistant" || diagnostic) {
 			flush(true);
 			usedPartPrefixes.clear();
-			lastUserTimestamp = uiMessageTimestamp(message);
-			entries.push({ kind: "user", id: message.id, message });
+			lastUserTimestamp = diagnostic ? undefined : uiMessageTimestamp(message);
+			entries.push({ kind: diagnostic ? "error" : "user", id: message.id, message });
 			continue;
 		}
 		// 与桌面一致：历史已明确收尾时，下一段输出不必等新提问落盘才分轮。
@@ -258,7 +259,7 @@ export function turnPrefixBoundary(messages: UIMessage[], isStreaming: boolean):
 
 /**
  * 从全量 entries 裁出恰好覆盖 messages[0..boundary) 的前缀条目：从首条开始按每条
- * entry 覆盖的消息数（user=1、turn=messageIds.length）累计。边界不落在 entry 交界
+ * entry 覆盖的消息数（user/error=1、turn=messageIds.length）累计。边界不落在 entry 交界
  * 上（不应发生——boundary 一定是回合边界）返回 null，调用方放弃本次缓存。
  */
 export function sliceEntriesToBoundary(entries: TimelineEntry[], boundary: number): TimelineEntry[] | null {
@@ -268,7 +269,7 @@ export function sliceEntriesToBoundary(entries: TimelineEntry[], boundary: numbe
 	while (need > 0 && cut < entries.length) {
 		const entry = entries[cut];
 		if (!entry) return null;
-		need -= entry.kind === "user" ? 1 : entry.turn.messageIds.length;
+		need -= entry.kind !== "turn" ? 1 : entry.turn.messageIds.length;
 		cut += 1;
 	}
 	if (need !== 0) return null;

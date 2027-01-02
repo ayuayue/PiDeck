@@ -26,12 +26,12 @@ export function projectWebTimelineRows(entries: readonly TimelineEntry[], option
 	if (options.empty) rows.push({ id: "web:empty", kind: "empty", estimatedHeight: 320 });
 	for (const entry of entries) {
 		if (entry.kind === "turn" && entry.turn.addressOnly) continue;
-		const key = entry.kind === "user" ? historyKey(entry.id, entry.message?.metadata) : (entry.turn.historyKey ?? historyKey(entry.id, undefined));
+		const key = entry.kind !== "turn" ? historyKey(entry.id, entry.message?.metadata) : (entry.turn.historyKey ?? historyKey(entry.id, undefined));
 		let id = "web:entry:" + key;
 		if (used.has(id)) id = "web:duplicate:" + rows.length;
 		used.add(id);
-		rows.push({ id, kind: "entry", entry, estimatedHeight: entry.kind === "user" ? 92 : 180 });
-		if (entry.kind === "user") {
+		rows.push({ id, kind: "entry", entry, estimatedHeight: entry.kind !== "turn" ? 92 : 180 });
+		if (entry.kind !== "turn") {
 			register(entry.id, id);
 			const stored = storedEntryId(entry.message?.metadata);
 			if (stored && stored !== entry.id) register(stored, id);
