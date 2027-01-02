@@ -1420,6 +1420,10 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
     if let Some(action) = route.strip_prefix("memory.") {
         return crate::memory::manage(state_dir, action, &payload).map(|v| v.to_string());
     }
+    let display_chat = |mut response: Value| {
+        crate::paste::restore(state_dir, &mut response);
+        response.to_string()
+    };
     let field = match route {
         "chat.send" => Some("message"),
         "chat.compact" => Some("customInstructions"),
@@ -1991,7 +1995,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                     .unwrap_or_default();
                 history::read_timeline(file_path, false, limit, before_index, turns)?
             };
-            Ok(value.to_string())
+            Ok(display_chat(value))
         }
         "files.tree" => {
             let project_id = payload
@@ -2594,13 +2598,13 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 set_chat_backend("pi");
                 let res = chat::open_with_settings(&request, &loaded, state_dir)?;
                 catalog::merge_from_open(state_dir, &res);
-                Ok(res.to_string())
+                Ok(display_chat(res))
             }
         }
         "chat.runtimes" => Ok(chat::runtimes()?.to_string()),
         "chat.poll" => {
             if current_chat_backend() == "acp" {
-                Ok(acp::poll(&payload)?.to_string())
+                Ok(display_chat(acp::poll(&payload)?))
             } else {
                 let mut poll = chat::desktop_poll(&payload)?;
                 // 仅收到改名时检查持久化的手动覆盖，不在每次轮询读取工作区。
@@ -2613,7 +2617,7 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
                 {
                     events.retain(|event| event["kind"] != "session_renamed");
                 }
-                Ok(poll.to_string())
+                Ok(display_chat(poll))
             }
         }
         "chat.state" => {

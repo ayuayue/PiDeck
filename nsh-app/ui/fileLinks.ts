@@ -684,6 +684,14 @@ export function createStreamingFileLinker() {
   };
 }
 
+export function linkifyUserFilePaths(markdown: string, stateDir?: string): string {
+  if (!stateDir || !markdown.includes("@paste-")) return linkifyLocalFilePaths(markdown);
+  const folder = stateDir.replace(/[\\/]+$/, "") + "/paste-files/";
+  return linkifyLocalFilePaths(markdown.replace(/(^|[\s(])(@paste-[a-fA-F0-9]{20}\.txt)(?=$|[\s)])/g,
+    (_, before, token) => before + "[" + token + "](" + encodePideckFileUrl(folder + token.slice(1)) + ")",
+  ));
+}
+
 /** 正文与行内代码中的本地路径走 pideck-file，HTTP(S) 地址直接交给外部打开。 */
 export function linkifyLocalFilePaths(markdown: string): string {
   return scanMarkdown(markdown);

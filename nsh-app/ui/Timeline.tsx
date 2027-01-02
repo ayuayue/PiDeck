@@ -17,6 +17,7 @@ import {
   isLocalImageSrc,
   createStreamingFileLinker,
   linkifyLocalFilePaths,
+  linkifyUserFilePaths,
 } from "./fileLinks";
 import {
   computeTableLayout,
@@ -3995,7 +3996,7 @@ export function Timeline(props: {
                               const userEntry = () => entry() as Extract<ReturnType<typeof entry>, { kind: "user" }>;
                               const message = () => userEntry().message;
                               const userLinks = linkActions(wb, p);
-                              const linked = computed(() => linkifyLocalFilePaths(message().text ?? ""));
+                              const linked = computed(() => linkifyUserFilePaths(message().text ?? "", wb.info()?.stateDir));
                               const doc = computed(() => parseManagedDocument(linked()));
                               const userTextStyles = () => {
                                 const base = textViewStyles(p);

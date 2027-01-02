@@ -1,3 +1,4 @@
+import { linkifyUserFilePaths } from "./ui/fileLinks";
 import { TextView } from "nsh/base";
 import { expect, test } from "nsh/test";
 import {
@@ -10,6 +11,16 @@ import {
   linkifyLocalFilePaths,
   parseFileLinkTarget,
 } from "./ui/fileLinks";
+
+test("长粘贴引用指向独立数据目录，普通项目路径和相似名称保持原样", () => {
+  const token = "@paste-0123456789abcdef0123.txt";
+  const input = `看 (${token}) @src/main.ts ${token}.bak`;
+  const linked = linkifyUserFilePaths(input, "C:/fixture data/");
+  expect(linked.includes(encodePideckFileUrl("C:/fixture data/paste-files/" + token.slice(1)))).toBe(true);
+  expect(linked.includes(encodePideckFileUrl("C:/fixture data/paste-files/" + token.slice(1) + ".bak"))).toBe(false);
+  expect(linked.includes(linkifyLocalFilePaths("@src/main.ts"))).toBe(true);
+  expect(linkifyUserFilePaths(input)).toBe(linkifyLocalFilePaths(input));
+});
 
 test("流式链接逐段追加、修订和收尾与整篇扫描一致，跨行保留围栏状态", () => {
   const linkify = createStreamingFileLinker();
