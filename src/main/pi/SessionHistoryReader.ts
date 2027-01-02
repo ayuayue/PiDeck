@@ -334,7 +334,7 @@ export class SessionHistoryReader {
 		this.paging = new SessionDisplayPaging({
 			getDisplayIndex: (sessionPath) => this.getSessionDisplayIndex(sessionPath),
 			convertMessages: (agentId, rawMessages, activeEntryIds) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds),
-			readSessionMessages: (hostPath, entries, index) => (index ? this.readVerifiedPage(index, entries) : this.readIndexedSessionMessages(hostPath, entries)),
+			readSessionMessages: (hostPath, entries, index, prefetch) => (index ? this.readVerifiedPage(index, entries, prefetch) : this.readIndexedSessionMessages(hostPath, entries)),
 			scanCompactions: (sessionPath, sessionContent) => this.scanCompactions(sessionPath, sessionContent),
 			cards: this.cards,
 			translate: (key) => this.deps.translate(key),
@@ -1268,7 +1268,10 @@ export class SessionHistoryReader {
 		}
 	}
 
-	private async readVerifiedPage(index: SessionDisplayIndex, entries: SessionDisplayEntry[]) {
+	private async readVerifiedPage(index: SessionDisplayIndex, entries: SessionDisplayEntry[], prefetch = false) {
+		// A speculative older page is cached only under the original generation.
+		// Avoid both the read and the branch rescan if that key is already stale.
+		if (prefetch && fileGeneration(await stat(index.hostPath)) !== index.generation) throw new Error("history-changed");
 		const body = historyWindowHash();
 		const messages = await this.readIndexedSessionMessages(index.hostPath, entries, body.add);
 		const check = historyWindowHash();
@@ -1276,6 +1279,7 @@ export class SessionHistoryReader {
 		if (body.finish() !== check.finish() || !(await this.chainSourcesUnchanged(index))) throw new Error("history-changed");
 		const current = await stat(index.hostPath);
 		if (fileGeneration(current) !== index.generation) {
+			if (prefetch) throw new Error("history-changed");
 			// Only a linear append shares the previous context. Rewinds, edits
 			// and compactions rebuild it even when the visible bytes match.
 			const extended = canExtendHistory(index, current) ? await this.appendIndexFromTail(index, index.hostPath, current) : null;

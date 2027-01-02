@@ -1275,3 +1275,87 @@ for (const change of ["append", "root", "orphan", "reparent"]) {
 		}
 	});
 }
+
+test("older page prefetch preserves viewer identity and renderer boundaries", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "prefetch-viewer-"));
+	try {
+		const file = join(dir, "history.jsonl");
+		await writeFile(file, Array.from({ length: 12 }, (_, i) => JSON.stringify({ type: "message", id: "m" + i, parentId: i ? "m" + (i - 1) : null, message: { role: i % 2 ? "assistant" : "user", content: "q" + i } }) + "\n").join(""));
+		const r = createReader((x) => x);
+		const convert = r.deps.convertMessages;
+		const jobs = [];
+		const core = r.paging.readTurnPageCore.bind(r.paging);
+		r.paging.readTurnPageCore = (...args) => {
+			const job = core(...args);
+			jobs.push(job);
+			return job;
+		};
+		let reads = 0;
+		r.deps.convertMessages = (agent, ...args) => {
+			reads++;
+			return convert(agent, ...args).map((m) => ({ ...m, agentId: agent }));
+		};
+		const page = (viewer, before, entryRendererTypes) => r.readSessionDisplayTurnPage(file, viewer, before, 1, undefined, { entryRendererTypes });
+		const first = await page("a", undefined, ["x,y"]);
+		const older = first.nextBefore;
+		assert.ok(older > 0);
+		// Wait for the background result before checking whether it is reused.
+		await Promise.allSettled(jobs);
+		assert.equal(r.paging.prefetchCache.size, 1);
+		const beforeHit = reads;
+		const cached = await page("a", older, ["x,y"]);
+		assert.equal(reads, beforeHit);
+		assert.equal(cached.messages[0].agentId, "a");
+		const other = await page("b", older, ["x,y"]);
+		assert.equal(other.messages[0].agentId, "b");
+		await Promise.allSettled(jobs);
+		const beforeSplit = reads;
+		await page("a", older, ["x", "y"]);
+		assert.ok(reads > beforeSplit);
+		await Promise.allSettled(jobs);
+	} finally {
+		await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+	}
+});
+
+for (const timing of ["foreground", "prefetch"]) {
+	test(`discard obsolete older prefetch without rescanning after growth during ${timing}`, async () => {
+		const dir = await mkdtemp(join(tmpdir(), "obsolete-prefetch-"));
+		try {
+			const file = join(dir, "history.jsonl");
+			const line = (i) => JSON.stringify({ type: "message", id: "m" + i, parentId: i ? "m" + (i - 1) : null, message: { role: i % 2 ? "assistant" : "user", content: "q" + i } }) + "\n";
+			await writeFile(file, Array.from({ length: 16 }, (_, i) => line(i)).join(""));
+			const reader = createReader((x) => x);
+			const fetch = reader.readIndexedSessionMessages.bind(reader);
+			const build = reader.buildOwnIndex.bind(reader);
+			const core = reader.paging.readTurnPageCore.bind(reader.paging);
+			let reads = 0,
+				scans = 0;
+			const jobs = [];
+			reader.buildOwnIndex = (...args) => {
+				if (args[3]) scans++;
+				return build(...args);
+			};
+			reader.readIndexedSessionMessages = async (...args) => {
+				const result = await fetch(...args);
+				if (++reads === (timing === "foreground" ? 1 : 2)) await appendFile(file, line(16));
+				return result;
+			};
+			reader.paging.readTurnPageCore = (...args) => {
+				const job = core(...args);
+				jobs.push(job);
+				return job;
+			};
+			const page = await reader.readSessionDisplayTurnPage(file, "v", undefined, 1);
+			await Promise.allSettled(jobs);
+			assert.equal(page.messages.at(-1).id, "m15");
+			assert.equal(reads, timing === "foreground" ? 1 : 2);
+			assert.equal(scans, 0);
+			assert.equal(reader.paging.prefetchCache.size, 0);
+			assert.equal((await reader.readSessionDisplayTurnPage(file, "v", undefined, 1)).messages.at(-1).id, "m16");
+			await Promise.allSettled(jobs);
+		} finally {
+			await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+		}
+	});
+}

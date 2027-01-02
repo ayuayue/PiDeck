@@ -178,7 +178,7 @@ export type SessionDisplayPagingHost = {
 	/** 原始消息 → 显示消息（运行时/离线共用同一投影器）。 */
 	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[]) => ChatMessage[];
 	/** 按条目 offset/byteLength 定向读行并取 `message` 体（并发与字节预算由宿主统一）。 */
-	readSessionMessages: (hostPath: string, entries: SessionDisplayEntry[], index?: SessionDisplayIndex) => Promise<unknown[]>;
+	readSessionMessages: (hostPath: string, entries: SessionDisplayEntry[], index?: SessionDisplayIndex, prefetch?: boolean) => Promise<unknown[]>;
 	/** 压缩归档扫描（离线 viewer 已持有全文时直接走全文分支）。 */
 	scanCompactions: (sessionPath: string, sessionContent?: string) => Promise<SessionArchiveData>;
 	/** 合成卡片（通知卡/扩展输出卡/压缩摘要卡）。 */
@@ -261,10 +261,10 @@ export class SessionDisplayPaging {
 		const branchPosition = index.activeBranch.indexOf(card);
 		return index.activeBranch.slice(0, branchPosition).filter((entry) => entry.type === "message" && entry.hasMessage).length;
 	}
-	private async readRange(index: SessionDisplayIndex, agentId: string, start: number, end: number, entryRendererTypes: readonly string[], sourceMode?: SessionDisplayReadOptions): Promise<SessionMessagePage> {
+	private async readRange(index: SessionDisplayIndex, agentId: string, start: number, end: number, entryRendererTypes: readonly string[], sourceMode?: SessionDisplayReadOptions, prefetch = false): Promise<SessionMessagePage> {
 		const total = index.activeMessageEntries.length;
 		const entries = index.activeMessageEntries.slice(start, end);
-		const readRanges = (selected: SessionDisplayEntry[]) => this.host.readSessionMessages(index.hostPath, selected, index);
+		const readRanges = (selected: SessionDisplayEntry[]) => this.host.readSessionMessages(index.hostPath, selected, index, prefetch);
 		const source =
 			(sourceMode?.deferPlainToolBodies || sourceMode?.deferAssistantBodies) && !index.hasCompaction && index.contextEdits.excludedEntryIds.length === 0 && index.contextEdits.replacedEntryIds.length === 0
 				? await readTimelinePageMessageSource(
@@ -517,10 +517,10 @@ export class SessionDisplayPaging {
 			return { messages: [], total, nextBefore: null, nextBeforeEntryId: undefined, indexVersion: historyVersion(index), ...index.metadata };
 		}
 
-		// 预取命中：直接返回缓存页（键 = 文件版本 + 游标 + 页大小，版本变化即失效）。
+		// 预取命中：直接返回缓存页（键 = 文件版本 + 查看者 + 游标 + 页大小 + 渲染配置，版本变化即失效）。
 		const entryRendererTypes = options?.entryRendererTypes ?? [];
 		if (options?.deferPlainToolBodies || options?.deferAssistantBodies) return this.readTurnPageCore(index, agentId, boundedBefore, boundedTurnCount, entryRendererTypes, options);
-		const prefetchKey = this.buildPrefetchKey(sessionPath, index, boundedBefore, boundedTurnCount, entryRendererTypes);
+		const prefetchKey = this.buildPrefetchKey(sessionPath, index, agentId, boundedBefore, boundedTurnCount, entryRendererTypes);
 		if (prefetchKey) {
 			const cached = this.prefetchCache.get(prefetchKey);
 			if (cached) {
@@ -533,7 +533,7 @@ export class SessionDisplayPaging {
 
 		const page = await this.readTurnPageCore(index, agentId, boundedBefore, boundedTurnCount, entryRendererTypes);
 		// 预取下一页（仅当还有更早历史）——不阻塞当前请求、失败静默。
-		this.enqueuePrefetch(page, sessionPath, index, boundedTurnCount, entryRendererTypes);
+		this.enqueuePrefetch(page, sessionPath, index, agentId, boundedTurnCount, entryRendererTypes);
 		return page;
 	}
 
@@ -541,19 +541,19 @@ export class SessionDisplayPaging {
 	 * 读单页核心实现（无缓存、不触发预取）：预取调用本方法而非公共分页方法，
 	 * 保证「预取不再触发预取」，避免连锁递归读盘。
 	 */
-	private async readTurnPageCore(index: SessionDisplayIndex, agentId: string, boundedBefore: number, boundedTurnCount: number, entryRendererTypes: readonly string[], sourceMode?: SessionDisplayReadOptions): Promise<SessionMessagePage> {
+	private async readTurnPageCore(index: SessionDisplayIndex, agentId: string, boundedBefore: number, boundedTurnCount: number, entryRendererTypes: readonly string[], sourceMode?: SessionDisplayReadOptions, prefetch = false): Promise<SessionMessagePage> {
 		const start = clampTurnWindowStart(boundTurnWindowStart(index.activeMessageEntries, boundedBefore, boundedTurnCount, this.host.maxPageWindowEntries), boundedBefore);
-		return this.readRange(index, agentId, start, boundedBefore, entryRendererTypes, sourceMode);
+		return this.readRange(index, agentId, start, boundedBefore, entryRendererTypes, sourceMode, prefetch);
 	}
 
 	/**
-	 * 预取页缓存键：文件版本 + 页码游标 + 页大小。版本变化（pi 追加/外部重写）自动失效；
+	 * 预取页缓存键：文件版本 + 查看者 + 页码游标 + 页大小 + 渲染配置。版本变化（pi 追加/外部重写）自动失效；
 	 * 无文件（匿名会话）返回 undefined（不缓存也不预取）。
 	 */
-	private buildPrefetchKey(sessionPath: string, index: SessionDisplayIndex, before: number, turnCount: number, entryRendererTypes: readonly string[]): string | undefined {
+	private buildPrefetchKey(sessionPath: string, index: SessionDisplayIndex, agentId: string, before: number, turnCount: number, entryRendererTypes: readonly string[]): string | undefined {
 		if (!index.hostPath) return undefined;
 		// 注册集合参与键：用户改扩展配置后（类型集合变化），旧缓存页的扩展输出卡口径随之失效。
-		return `${sessionPath}|${historyVersion(index)}|${before}|${turnCount}|${entryRendererTypes.join(",")}`;
+		return JSON.stringify([sessionPath, historyVersion(index), agentId, before, turnCount, entryRendererTypes]);
 	}
 
 	/**
@@ -561,13 +561,13 @@ export class SessionDisplayPaging {
 	 * 并存入 LRU（上限 PREFETCH_CACHE_LIMIT 页）。失败静默——预取是优化不是功能。
 	 * 只预取一页不连锁（下一页到达时不再次触发预取），避免无限递归读盘。
 	 */
-	private enqueuePrefetch(page: SessionMessagePage, sessionPath: string, index: SessionDisplayIndex, turnCount: number, entryRendererTypes: readonly string[]): void {
+	private enqueuePrefetch(page: SessionMessagePage, sessionPath: string, index: SessionDisplayIndex, agentId: string, turnCount: number, entryRendererTypes: readonly string[]): void {
 		if (page.nextBefore === null || page.nextBefore <= 0) return;
-		const nextKey = this.buildPrefetchKey(sessionPath, index, page.nextBefore, turnCount, entryRendererTypes);
+		const nextKey = this.buildPrefetchKey(sessionPath, index, agentId, page.nextBefore, turnCount, entryRendererTypes);
 		if (!nextKey || this.prefetchCache.has(nextKey)) return;
 		// 后台读，不阻塞当前请求；单错不传播（预取失败下次点击仍可正常读盘）。
 		// 走 readTurnPageCore 而不是公共分页方法：预取不再触发预取（无连锁递归）。
-		void this.readTurnPageCore(index, "_prefetch", page.nextBefore, turnCount, entryRendererTypes)
+		void this.readTurnPageCore(index, agentId, page.nextBefore, turnCount, entryRendererTypes, undefined, true)
 			.then((nextPage) => {
 				this.prefetchCache.delete(nextKey);
 				this.prefetchCache.set(nextKey, nextPage);
