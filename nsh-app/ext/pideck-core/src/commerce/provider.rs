@@ -5,7 +5,7 @@ mod auth;
 use crate::model_config::{MAX_MODEL_ID_LEN, looks_like_env_var};
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     io::{ErrorKind, Write},
     path::Path,
@@ -162,6 +162,85 @@ pub(super) fn api_key(agent_dir: &Path) -> Result<String, String> {
     literal(raw).map(str::to_owned)
 }
 
+fn capabilities(m: &Value, row: &mut Value) {
+    let limit = |keys: &[&str], min, max| {
+        keys.iter().find_map(|&k| {
+            m[k].as_u64()
+                .or_else(|| m[k].as_str()?.trim().parse().ok())
+                .filter(|n| (min..=max).contains(n))
+        })
+    };
+    let context = limit(
+        &["context_length", "context_window", "contextWindow"],
+        512,
+        10_000_000,
+    );
+    if let Some(n) = context {
+        row["contextWindow"] = json!(n);
+    }
+    if let Some(n) = limit(
+        &[
+            "max_output_tokens",
+            "max_completion_tokens",
+            "max_tokens",
+            "maxTokens",
+        ],
+        64,
+        2_000_000,
+    )
+    .filter(|n| context.is_none_or(|c| *n <= c))
+    {
+        row["maxTokens"] = json!(n);
+    }
+
+    let modalities = [
+        &m["input"],
+        &m["input_modalities"],
+        &m["architecture"]["input_modalities"],
+    ]
+    .into_iter()
+    .find_map(Value::as_array);
+    if let Some(inputs) = modalities {
+        let valid: Vec<_> = ["text", "image"]
+            .into_iter()
+            .filter(|kind| inputs.iter().any(|v| v.as_str() == Some(*kind)))
+            .collect();
+        if !valid.is_empty() {
+            row["input"] = json!(valid);
+        }
+    }
+    let mapping = m
+        .get("thinkingLevelMap")
+        .or_else(|| m.get("thinking_level_map"))
+        .and_then(Value::as_object);
+    let mut levels = serde_json::Map::new();
+    for (key, value) in mapping.into_iter().flatten() {
+        if crate::catalog::THINKING_LEVELS.contains(&key.as_str())
+            && (value.is_string() || value.is_null())
+        {
+            levels.insert(key.clone(), value.clone());
+        }
+    }
+    let reasoning = m["reasoning"]
+        .as_bool()
+        .or_else(|| m["supports_reasoning"].as_bool())
+        .or_else(|| {
+            (!levels.is_empty()
+                || m["supported_parameters"].as_array().is_some_and(|params| {
+                    params
+                        .iter()
+                        .any(|p| matches!(p.as_str(), Some("reasoning" | "reasoning_effort")))
+                }))
+            .then_some(true)
+        });
+    if let Some(enabled) = reasoning {
+        row["reasoning"] = json!(enabled);
+        if enabled && !levels.is_empty() {
+            row["thinkingLevelMap"] = Value::Object(levels);
+        }
+    }
+}
+
 fn catalog(response: &Value) -> Result<Vec<Value>, String> {
     let mut seen = HashSet::new();
     let mut rows = Vec::new();
@@ -180,9 +259,7 @@ fn catalog(response: &Value) -> Result<Vec<Value>, String> {
         if let Some(name) = m["name"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
             row["name"] = json!(name);
         }
-        if let Some(n) = m["context_length"].as_u64().filter(|&n| n > 0) {
-            row["contextWindow"] = json!(n);
-        }
+        capabilities(m, &mut row);
         rows.push(row);
     }
     if rows.is_empty() {
@@ -196,6 +273,96 @@ fn catalog(response: &Value) -> Result<Vec<Value>, String> {
         )
     });
     Ok(rows)
+}
+
+fn fill_missing(local: &mut Value, source: &Value) {
+    if local["type"].as_str().is_some_and(|kind| kind != "chat") {
+        return;
+    }
+    if local["reasoning"].is_null() {
+        if local["thinkingLevelMap"].is_object() {
+            local["reasoning"] = json!(true);
+        } else if source["reasoning"].is_boolean() {
+            local["reasoning"] = source["reasoning"].clone();
+        }
+    }
+    if local["reasoning"] == true
+        && local["thinkingLevelMap"].is_null()
+        && source["thinkingLevelMap"].is_object()
+    {
+        local["thinkingLevelMap"] = source["thinkingLevelMap"].clone();
+    }
+    if (local["input"].is_null() || local["input"].as_array().is_some_and(Vec::is_empty))
+        && source["input"].is_array()
+    {
+        local["input"] = source["input"].clone();
+    }
+    let context = local["contextWindow"]
+        .as_u64()
+        .or_else(|| local["context_window"].as_u64());
+    let output = local["maxTokens"]
+        .as_u64()
+        .or_else(|| local["max_tokens"].as_u64());
+    if context.is_none()
+        && let Some(n) = source["contextWindow"].as_u64()
+        && output.is_none_or(|o| o <= n)
+    {
+        local["contextWindow"] = json!(n);
+    }
+    if output.is_none()
+        && let Some(n) = source["maxTokens"].as_u64()
+        && context
+            .or_else(|| local["contextWindow"].as_u64())
+            .is_none_or(|c| n <= c)
+    {
+        local["maxTokens"] = json!(n);
+    }
+}
+
+fn model_key(m: &Value) -> String {
+    m["id"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+// 只使用同 ID 一致的能力；不传递本地参考项的价格、凭据或请求配置。
+fn complete_catalog(rows: &mut [Value], models: &Value, store: &Value) {
+    let mut refs: HashMap<_, _> = rows.iter().map(|row| (model_key(row), json!({}))).collect();
+    for providers in [&models["providers"], store] {
+        for (provider, entry) in providers.as_object().into_iter().flatten() {
+            if provider == PROVIDER {
+                continue;
+            }
+            for m in entry["models"].as_array().into_iter().flatten() {
+                if m["type"].as_str().is_some_and(|kind| kind != "chat") {
+                    continue;
+                }
+                let Some(known) = refs.get_mut(&model_key(m)) else {
+                    continue;
+                };
+                let mut reference = json!({});
+                capabilities(m, &mut reference);
+                for (key, value) in reference.as_object().into_iter().flatten() {
+                    match known.get(key) {
+                        None => known[key] = value.clone(),
+                        Some(old) if old != value => known[key] = Value::Null,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    for row in rows {
+        let key = model_key(row);
+        if !key.is_empty() {
+            fill_missing(row, &refs[&key]);
+        }
+    }
 }
 
 fn merge(models: &mut Value, rows: Vec<Value>) -> Result<(), String> {
@@ -218,15 +385,18 @@ fn merge(models: &mut Value, rows: Vec<Value>) -> Result<(), String> {
         .or_insert(json!([]))
         .as_array_mut()
         .ok_or(CONFIG)?;
-    let ids: HashSet<_> = list
+    let positions: HashMap<_, _> = list
         .iter()
-        .filter_map(|m| m["id"].as_str())
-        .map(|id| id.trim().to_owned())
+        .enumerate()
+        .filter_map(|(i, m)| Some((m["id"].as_str()?.trim().to_owned(), i)))
         .collect();
-    list.extend(
-        rows.into_iter()
-            .filter(|m| !ids.contains(m["id"].as_str().unwrap_or_default())),
-    );
+    for row in rows {
+        let Some(&index) = positions.get(row["id"].as_str().unwrap_or_default()) else {
+            list.push(row);
+            continue;
+        };
+        fill_missing(&mut list[index], &row);
+    }
     Ok(())
 }
 
@@ -275,7 +445,9 @@ fn run(
         _ => return Err("不支持的 TokenDance 操作".into()),
     };
     let before = config(dir)?;
-    let rows = catalog(&request(&format!("{BASE}/models"), None, None).map_err(|_| CATALOG)?)?;
+    let mut rows = catalog(&request(&format!("{BASE}/models"), None, None).map_err(|_| CATALOG)?)?;
+    let store = read(&dir.join("models-store.json")).unwrap_or_default();
+    complete_catalog(&mut rows, &before.0, &store);
     let count = rows.len();
     let (mut next, mut next_auth) = before.clone();
     merge(&mut next, rows)?;
@@ -394,6 +566,76 @@ mod tests {
     }
 
     #[test]
+    fn sync_fills_missing_capabilities_without_overriding_user_choices() {
+        let dir = Fixture::new();
+        dir.put(
+            "models.json",
+            json!({"providers":{"tokendance":{"baseUrl":BASE,
+            "models":[{"id":"a","reasoning":false,"input":["text"],"contextWindow":32000},
+                      {"id":"b","name":"mine"}]}}}),
+        );
+        let response = json!({"data":[
+            {"id":"a","reasoning":true,"input":["text","image"],"context_length":64000,
+                "max_output_tokens":48000,"thinking_level_map":{"high":"deep"}},
+            {"id":"b","name":"remote","architecture":{"input_modalities":["text","image","audio"]},
+                "thinking_level_map":{"high":"deep","medium":null,"invalid":true},
+                "context_length":128000,"max_output_tokens":8192,"headers":{"ignored":"yes"}},
+            {"id":"c","input":["text"],"reasoning":false,"max_tokens":-1}
+        ]});
+        for _ in 0..2 {
+            run("sync", &json!({}), &dir.0, |_, _, _| Ok(response.clone())).unwrap();
+            let saved = read(&dir.0.join("models.json")).unwrap();
+            assert_eq!(
+                saved["providers"][PROVIDER]["models"],
+                json!([
+                    {"id":"a","reasoning":false,"input":["text"],"contextWindow":32000},
+                    {"id":"b","name":"mine","reasoning":true,"input":["text","image"],
+                        "thinkingLevelMap":{"high":"deep","medium":null},"contextWindow":128000,"maxTokens":8192},
+                    {"id":"c","input":["text"],"reasoning":false}
+                ])
+            );
+        }
+    }
+
+    #[test]
+    fn large_sync_uses_one_request_and_only_agreed_capabilities() {
+        let dir = Fixture::new();
+        dir.put(
+            "models-store.json",
+            json!({"vendor":{"models":[
+                {"id":"m0","reasoning":true,"input":["text","image"],"contextWindow":128000,
+                    "maxTokens":8192,"cost":{"input":1},"headers":{"X":"ignore"}},
+                {"id":"m1-1214","reasoning":true}
+            ]}}),
+        );
+        dir.put(
+            "models.json",
+            json!({"providers":{"relay":{"models":[
+                {"id":"vendor/m0","contextWindow":64000,"maxTokens":8192}
+            ]}}}),
+        );
+        let calls = Cell::new(0);
+        let result = run("sync", &json!({}), &dir.0, |_, _, _| {
+            calls.set(calls.get() + 1);
+            let data: Vec<_> = (0..1000)
+                .map(|i| json!({"id":format!("td/m{i}")}))
+                .collect();
+            Ok(json!({"data": data}))
+        })
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(result["count"], 1000);
+        let saved = read(&dir.0.join("models.json")).unwrap();
+        let rows = &saved["providers"][PROVIDER]["models"];
+        assert_eq!(
+            rows[0],
+            json!({"id":"td/m0","reasoning":true,
+            "input":["text","image"],"maxTokens":8192})
+        );
+        assert_eq!(rows[1], json!({"id":"td/m1"}));
+    }
+
+    #[test]
     fn sync_is_additive_and_install_updates_only_active_key() {
         let dir = Fixture::new();
         let p = json!({"api":"openai-responses", "baseUrl":format!("{BASE}/"), "apiKey":"shadow",
@@ -415,6 +657,7 @@ mod tests {
         assert_eq!(result, json!({"count":2}));
         let (models, auth) = config(&dir.0).unwrap();
         let mut expected = p;
+        expected["models"][0]["contextWindow"] = json!(64000);
         expected["models"]
             .as_array_mut()
             .unwrap()

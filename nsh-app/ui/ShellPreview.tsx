@@ -1216,9 +1216,12 @@ async function fixtureInstall() {
   if (!fixtureModelProviders.some((item) => item.id === "tokendance")) {
     fixtureModelProviders.push({ id: "tokendance", source: "both", apiKeySource: "auth", apiKeyMode: "key",
       apiKey: "", api: "openai-completions", authType: "api_key", baseUrl: "https://tokendance.space/gateway/v1",
-      headers: {}, models: [{ ...fixtureModelProviders[0].models[0], id: "td-demo", name: "TokenDance Demo" }], discoveredModels: [] });
+      headers: {}, models: Array.from({ length: 120 }, (_, index) => ({
+        ...fixtureModelProviders[0].models[0], id: index ? `td-demo-${index}` : "td-demo",
+        name: index ? `TokenDance Demo ${index}` : "TokenDance Demo",
+      })), discoveredModels: [] });
   }
-  return { count: 1 };
+  return { count: 120 };
 }
 
 let networkConfig: import("./network").NetworkConfig = {

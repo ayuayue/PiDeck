@@ -432,13 +432,25 @@ export function capacityReferences(id: string, references: ModelInfo[]) {
   return references.filter((ref) => family(ref.id) === key && (ref.contextWindow || ref.maxTokens));
 }
 
+const presetById = new Map<string, SuggestedModelSpec>();
+for (const provider of PROVIDER_PRESETS) {
+  for (const preset of provider.suggestedModels ?? []) {
+    const id = modelKey(preset.id);
+    if (!presetById.has(id)) presetById.set(id, preset);
+  }
+}
+
 export function completeModel(model: ModelConfigItem, provider: string, references: ModelInfo[]): ModelConfigItem {
+  const key = family(model.id);
+  return completeFromFamily(model, provider, references.filter((ref) => family(ref.id) === key));
+}
+
+function completeFromFamily(model: ModelConfigItem, provider: string, candidates: ModelInfo[]): ModelConfigItem {
   if (model.type !== "chat") return model;
   const id = modelKey(model.id);
-  const candidates = references.filter((ref) => family(ref.id) === family(id));
   const exact = candidates.find((ref) => ref.provider === provider && ref.id === model.id);
   const matched = candidates.filter((ref) => modelKey(ref.id) === id);
-  const preset = PROVIDER_PRESETS.flatMap((p) => p.suggestedModels ?? []).find((m) => modelKey(m.id) === id);
+  const preset = presetById.get(id);
   const inferred = inferModelCapabilities(model.id);
   const flash = /^deepseek-v4\.1-flash(?:-\d{4,8})?$/.test(id);
   const same = matched.length ? matched : candidates;
@@ -509,6 +521,13 @@ export function parseModelsEndpointResponse(body: unknown, apiType?: string, pro
 
   const seen = new Set<string>();
   const out: ModelConfigItem[] = [];
+  const byFamily = new Map<string, ModelInfo[]>();
+  for (const ref of references) {
+    const key = family(ref.id);
+    const group = byFamily.get(key);
+    if (group) group.push(ref);
+    else byFamily.set(key, [ref]);
+  }
 
   for (const item of rawList) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
@@ -561,7 +580,7 @@ export function parseModelsEndpointResponse(body: unknown, apiType?: string, pro
       if (valid.length > 0) input = valid;
     }
 
-    out.push(completeModel({
+    out.push(completeFromFamily({
       id,
       name,
       type: "chat",
@@ -572,7 +591,7 @@ export function parseModelsEndpointResponse(body: unknown, apiType?: string, pro
       contextWindow: cw,
       maxTokens: mt,
       cost: parseCost(obj.cost),
-    }, provider, references));
+    }, provider, byFamily.get(family(id)) ?? []));
   }
 
   out.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id, undefined, { sensitivity: "base" }));
@@ -581,31 +600,26 @@ export function parseModelsEndpointResponse(body: unknown, apiType?: string, pro
 
 /** 合并远端新选模型到已有列表：保留已有模型的自定义展示名、能力、容量与价格覆盖 */
 export function mergeFetchedModels(existing: ModelConfigItem[], selected: ModelConfigItem[]): ModelConfigItem[] {
-  const byId = new Map<string, ModelConfigItem>();
-  for (const item of existing) {
-    byId.set(item.id, item);
-  }
+  const byId = new Map(existing.map((m, index) => [m.id, index]));
   const result = [...existing];
   for (const inc of selected) {
-    const prev = byId.get(inc.id);
-    if (!prev) {
+    const idx = byId.get(inc.id);
+    if (idx === undefined) {
+      byId.set(inc.id, result.length);
       result.push(inc);
-      byId.set(inc.id, inc);
-    } else {
-      const idx = result.findIndex((m) => m.id === inc.id);
-      if (idx >= 0) {
-        result[idx] = {
-          ...prev,
-          name: prev.name || inc.name,
-          reasoning: prev.reasoning ?? inc.reasoning,
-          input: prev.input.length ? prev.input : inc.input,
-          thinkingLevelMap: prev.thinkingLevelMap ?? inc.thinkingLevelMap,
-          cost: prev.cost ?? inc.cost,
-          contextWindow: prev.contextWindow ?? inc.contextWindow ?? null,
-          maxTokens: prev.maxTokens ?? inc.maxTokens ?? null,
-        };
-      }
+      continue;
     }
+    const prev = result[idx];
+    result[idx] = {
+      ...prev,
+      name: prev.name || inc.name,
+      reasoning: prev.reasoning ?? inc.reasoning,
+      input: prev.input.length ? prev.input : inc.input,
+      thinkingLevelMap: prev.thinkingLevelMap ?? inc.thinkingLevelMap,
+      cost: prev.cost ?? inc.cost,
+      contextWindow: prev.contextWindow ?? inc.contextWindow ?? null,
+      maxTokens: prev.maxTokens ?? inc.maxTokens ?? null,
+    };
   }
   return result;
 }

@@ -239,7 +239,7 @@ test("命令面板可直接跳转到模型与供应商设置", async () => {
   expect(app.texts()).toContain("模型与供应商");
 });
 
-test("拉取远端模型：传递供应商和 /models 地址给桌面路由，只导入勾选的新模型", async () => {
+async function openProviderModels() {
   const app = await open("./ui/ShellPreview.tsx", {
     width: 1440,
     height: 900,
@@ -252,6 +252,61 @@ test("拉取远端模型：传递供应商和 /models 地址给桌面路由，�
   await app.waitUntil(() => app.shows("label:关闭设置"));
   await app.press("设置分类 模型与供应商");
   await app.waitUntil(() => app.shows("label:从接口拉取模型列表"));
+  return app;
+}
+
+test("批量删除模型：按筛选全选、取消、逐行勾选，确认后只移除已选项", async () => {
+  const app = await openProviderModels();
+  await app.press("label:批量删除");
+  await app.press("label:选择模型 deepseek-reasoner");
+  await app.type("label:筛选当前供应商模型", "V4");
+  await app.waitUntil(() => app.shows("label:全选匹配项"));
+  await app.press("label:全选匹配项");
+  await app.waitUntil(() => app.shows("label:删除所选 (3)"));
+  await app.press("label:取消全选");
+  await app.waitUntil(() => app.shows("label:删除所选 (1)"));
+  await app.press("label:选择模型 codebuddy/deepseek-v4.1-flash-experimental-long-model-id");
+  await app.press("label:删除所选 (2)");
+  await app.waitUntil(() => app.shows("删除选中的 2 个模型？保存后生效。"));
+  await app.press("label:取消移除模型");
+  await app.press("label:删除所选 (2)");
+  await app.press("label:确认删除");
+  await app.waitUntil(() => app.shows("label:还原未保存修改"));
+  expect(app.shows("label:删除模型 deepseek-v4")).toBe(true);
+  expect(app.shows("label:删除模型 deepseek-reasoner")).toBe(false);
+  expect(app.shows("label:删除模型 codebuddy/deepseek-v4.1-flash-experimental-long-model-id")).toBe(false);
+  await app.press("label:还原未保存修改");
+  await app.waitUntil(() => app.shows("label:删除模型 deepseek-reasoner"));
+});
+
+test("清空模型：包含筛选隐藏项，可取消，保存后只清空当前供应商", async () => {
+  const app = await openProviderModels();
+  await app.type("label:筛选当前供应商模型", "reasoner");
+  await app.press("label:清空模型");
+  await app.waitUntil(() => app.shows("清空当前列表的全部 3 个模型？保存后生效。"));
+  await app.press("label:取消移除模型");
+  expect(app.shows("label:还原未保存修改")).toBe(false);
+  await app.press("label:清空模型");
+  await app.press("label:确认清空");
+  await app.waitUntil(() => app.shows("还没有配置模型"));
+  expect(app.shows("label:清空模型")).toBe(false);
+  await app.press("label:保存供应商配置");
+  await app.waitUntil(() => app.texts().includes("已保存"));
+  await app.press("label:供应商 Anthropic");
+  await app.waitUntil(() => app.shows("label:删除模型 claude-sonnet-4-6"));
+  await app.press("label:批量删除");
+  await app.press("label:全选");
+  await app.press("label:供应商 OpenAI");
+  await app.waitUntil(() => app.texts().includes("GPT-5.4 Mini"));
+  expect(app.shows("label:清空模型")).toBe(false);
+  await app.press("label:供应商 Anthropic");
+  await app.waitUntil(() => app.shows("label:批量删除"));
+  await app.press("label:供应商 DeepSeek");
+  await app.waitUntil(() => app.shows("还没有配置模型"));
+});
+
+test("拉取远端模型：传递供应商和 /models 地址给桌面路由，只导入勾选的新模型", async () => {
+  const app = await openProviderModels();
 
   await app.press("label:从接口拉取模型列表");
   await app.waitUntil(() => app.shows("label:选择远端模型 deepseek-r2-preview"), { timeout: 4000 });

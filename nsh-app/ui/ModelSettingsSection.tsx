@@ -1,5 +1,5 @@
 import { tr } from './i18n';
-import { computed, List, Scroll, signal, Text, View, type InputRef } from "nsh";
+import { cleanup, computed, List, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { Input, Popover } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -22,6 +22,8 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Square,
+  SquareCheck,
   Star,
   Trash2,
   X,
@@ -59,7 +61,7 @@ import { canGroup, groupName, newGroupId, ProviderGroupMenu } from "./ProviderGr
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
 import { clampLevel, supportedLevels } from "./modelThinking";
 import type { Palette } from "./theme";
-import { GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, TYPE } from "./theme";
+import { CONTROL, GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -309,6 +311,28 @@ function parseOptionalInt(text: string): number | null {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 }
 
+// 大目录只节流列表计算，输入框始终跟手。清空或切换供应商时立即取消尾次更新。
+function modelSearch() {
+  const text = signal("");
+  const query = signal("");
+  let timer: number | undefined;
+  function flush() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    query.set(text().trim().toLowerCase());
+  }
+  cleanup(() => { if (timer !== undefined) clearTimeout(timer); });
+  return {
+    text, query,
+    pending: () => query() !== text().trim().toLowerCase(),
+    set(value: string, count = 0) {
+      text.set(value);
+      if (!value.trim() || count < 100) flush();
+      else if (timer === undefined) timer = setTimeout(flush, 100);
+    },
+  };
+}
+
 export function ModelSettingsSection(props: {
   wb: Workbench;
   p: Palette;
@@ -335,7 +359,11 @@ export function ModelSettingsSection(props: {
   const saving = signal(false);
   const confirmDelete = signal(false);
 
-  const modelFilter = signal("");
+  const modelFilter = modelSearch();
+  const selectedModels = signal<Set<string> | null>(null);
+  const confirmRemoval = signal<"all" | "selected" | null>(null);
+  const selectingModels = () => selectedModels() !== null;
+  const selectedCount = () => selectedModels()?.size ?? 0;
   const addingModel = signal(false);
   const newModelId = signal("");
   const newModelName = signal("");
@@ -347,7 +375,7 @@ export function ModelSettingsSection(props: {
   const fetchedModels = signal<ModelConfigItem[]>([]);
   const fetchEndpoint = signal("");
   const fetchSuggestedBaseUrl = signal<string | undefined>(undefined);
-  const fetchFilter = signal("");
+  const fetchFilter = modelSearch();
   const fetchSelected = signal<Record<string, boolean>>({});
 
   const testStates = signal<Record<string, TestState>>({});
@@ -441,9 +469,14 @@ export function ModelSettingsSection(props: {
   const filteredDraftModels = computed(() => {
     const cur = draft();
     if (!cur) return [];
-    const q = modelFilter().trim().toLowerCase();
+    const q = modelFilter.query();
     if (!q) return cur.models;
     return cur.models.filter((m) => `${m.name} ${m.id}`.toLowerCase().includes(q));
+  });
+
+  const allMatchesSelected = computed(() => {
+    const ids = selectedModels();
+    return !!ids && filteredDraftModels().length > 0 && filteredDraftModels().every(m => ids.has(m.id));
   });
 
   const allSelectableDefaultModels = computed(() => {
@@ -510,6 +543,7 @@ export function ModelSettingsSection(props: {
     newModelId.set("");
     newModelName.set("");
     editingModelId.set(null);
+    resetModelSelection();
     modelFilter.set("");
   }
 
@@ -644,6 +678,7 @@ export function ModelSettingsSection(props: {
     const prev = draft();
     if (!prev || saving()) return;
     const next = updater(prev);
+    if (next.models !== prev.models || next.id !== prev.id) resetModelSelection();
     if (next.group?.inheritHeaders && !next.group.inheritBaseUrl && next.baseUrl.trim() !== root()?.baseUrl.trim()) {
       next.group = { ...next.group, inheritHeaders: false };
       props.onNotice(tr("接口地址不同，已取消共享请求头"), "info");
@@ -731,6 +766,7 @@ export function ModelSettingsSection(props: {
         showApiKey.set(false);
         galleryOrigin.set(null);
         selectedId.set(updated.id);
+        resetModelSelection();
         draft.set(next);
         savedFingerprint.set(draftFingerprint(next));
       }
@@ -849,12 +885,32 @@ export function ModelSettingsSection(props: {
     }));
   }
 
-  function removeModel(modelId: string) {
-    if (editingModelId() === modelId) editingModelId.set(null);
-    updateDraft((prev) => ({
-      ...prev,
-      models: prev.models.filter((item) => item.id !== modelId),
-    }));
+  function resetModelSelection() {
+    selectedModels.set(null);
+    confirmRemoval.set(null);
+  }
+
+  function toggleModels(ids: string[], checked: boolean) {
+    if (!selectingModels() || confirmRemoval() || saving()) return;
+    const next = new Set(selectedModels() ?? []);
+    for (const id of ids) {
+      if (checked) next.add(id);
+      else next.delete(id);
+    }
+    selectedModels.set(next);
+  }
+
+  function removeModels(ids: ReadonlySet<string>) {
+    if (saving() || !ids.size) return;
+    const editing = editingModelId();
+    if (editing && ids.has(editing)) editingModelId.set(null);
+    if (confirmRemoval() || ids.size === draftModelIds().size) modelFilter.set("");
+    updateDraft(prev => ({ ...prev, models: prev.models.filter(m => !ids.has(m.id)) }));
+  }
+
+  function confirmModelRemoval() {
+    const ids = confirmRemoval() === "all" ? draftModelIds() : selectedModels();
+    if (confirmRemoval() && ids) removeModels(ids);
   }
 
   function promoteDiscoveredModel(model: ModelInfo) {
@@ -1011,7 +1067,7 @@ export function ModelSettingsSection(props: {
   const defaultThinkingLabel = () => THINKING_LEVELS.find((t) => t.level === defaultThinking())?.label ?? defaultThinking();
 
   const filteredFetchedModels = computed(() => {
-    const q = fetchFilter().trim().toLowerCase();
+    const q = fetchFilter.query();
     const list = fetchedModels();
     if (!q) return list;
     return list.filter((m) => `${m.id} ${m.name}`.toLowerCase().includes(q));
@@ -1801,7 +1857,7 @@ export function ModelSettingsSection(props: {
                         </Text>
                       </View>
 
-                      <If when={!!root() && canGroup(root()!) && cur().group !== null && !confirmDelete()}>
+                      <If when={!!root() && canGroup(root()!) && !confirmDelete()}>
                         {() => <ProviderGroupMenu p={p} title={grouped() ? groupTitle() : tr("密钥分组")} id={cur().id}
                           members={members()} candidates={candidates()} onSwitch={switchProvider} onCreate={createGroup}
                           onMerge={mergeProvider} onImport={importModels} />}
@@ -2441,16 +2497,16 @@ export function ModelSettingsSection(props: {
                                   <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
                                     <Input
                                       accessibilityLabel={tr("过滤远端模型")}
-                                      value={fetchFilter()}
+                                      value={fetchFilter.text()}
                                       placeholder={tr("在 %{count} 个远端模型中筛选…", { count: fetchedModels().length })}
-                                      onChange={({ value }) => fetchFilter.set(value)}
+                                      onChange={({ value }) => fetchFilter.set(value, fetchedModels().length)}
                                       style={{ ...inputStyle(p, false, 28), flex: 1 }}
                                     />
                                     <Btn
                                       p={p}
                                       small
                                       tone="ghost"
-                                      label="全选新模型"
+                                      label="全选新模型" disabled={fetchFilter.pending()}
                                       onPress={() => {
                                         const existing = new Set(cur().models.map((m) => m.id));
                                         const next: Record<string, boolean> = { ...fetchSelected() };
@@ -2620,38 +2676,47 @@ export function ModelSettingsSection(props: {
                             </View>
                           </If>
 
-                          {/* 模型搜索框（列表较长时自动出现） */}
-                          <If when={cur().models.length >= 6}>
-                            <View
-                              style={{
-                                height: 29,
-                                paddingHorizontal: SPACE.sm,
-                                borderRadius: 7,
-                                borderWidth: 1,
-                                borderColor: p.hairline,
-                                backgroundColor: p.paper,
-                                flexDirection: "row",
-                                alignItems: "center",
-                                gap: GAP.tight,
-                              }}
-                            >
-                              <Icon icon={Search} size={12.5} style={{ color: p.mist }} />
-                              <Input
-                                accessibilityLabel={tr("筛选当前供应商模型")}
-                                value={modelFilter()}
-                                placeholder={tr("按名称或 ID 筛选模型…")}
-                                onChange={({ value }) => modelFilter.set(value)}
-                                style={{
-                                  flex: 1,
-                                  height: 23,
-                                  backgroundColor: "transparent",
-                                  color: p.charcoal,
-                                  fontSize: 12,
-                                  lineHeight: 16,
-                                  placeholderColor: p.mist,
-                                  caretColor: p.ink,
-                                }}
-                              />
+                          <If when={cur().models.length > 0}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexWrap: "wrap" }}>
+                              <If when={!confirmRemoval()}>
+                                <View style={{ flex: 1, minWidth: CONTROL.md * 4, height: CONTROL.sm, paddingHorizontal: SPACE.sm,
+                                  borderRadius: RADIUS.control, borderWidth: 1, borderColor: p.hairlineStrong, backgroundColor: p.paper,
+                                  flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+                                  <Icon icon={Search} size={TYPE.control} style={{ color: p.graphite }} />
+                                  <Input
+                                    accessibilityLabel={tr("筛选当前供应商模型")}
+                                    value={modelFilter.text()}
+                                    placeholder={tr("按名称或 ID 筛选模型…")}
+                                    onChange={({ value }) => modelFilter.set(value, cur().models.length)}
+                                    style={{ flex: 1, minWidth: 0, height: CONTROL.sm - GAP.tight, backgroundColor: "transparent",
+                                      color: p.charcoal, fontSize: TYPE.caption, placeholderColor: p.mist, caretColor: p.ink }}
+                                  />
+                                </View>
+                                <If when={!selectingModels()}>
+                                  <Btn p={p} small label="批量删除" icon={SquareCheck} disabled={saving()}
+                                    onPress={() => { editingModelId.set(null); selectedModels.set(new Set()); }} />
+                                  <Btn p={p} small tone="ghost" label="清空模型" icon={Trash2} disabled={saving()}
+                                    onPress={() => confirmRemoval.set("all")} />
+                                </If>
+                                <If when={selectingModels()}>
+                                  <Btn p={p} small tone="ghost" disabled={modelFilter.pending() || !filteredDraftModels().length || saving()}
+                                    label={allMatchesSelected() ? "取消全选" : modelFilter.query() ? "全选匹配项" : "全选"}
+                                    onPress={() => toggleModels(filteredDraftModels().map(m => m.id), !allMatchesSelected())} />
+                                  <Btn p={p} small tone="danger" label={tr("删除所选 (%{count})", { count: selectedCount() })}
+                                    disabled={!selectedCount() || saving()} onPress={() => confirmRemoval.set("selected")} />
+                                  <Btn p={p} small label="取消" accessibilityLabel="取消批量删除" onPress={resetModelSelection} />
+                                </If>
+                              </If>
+                              <If when={!!confirmRemoval()}>
+                                <Text style={{ flex: 1, minWidth: CONTROL.md * 4, fontSize: TYPE.caption, color: p.charcoal }}>
+                                  {confirmRemoval() === "all"
+                                    ? tr("清空当前列表的全部 %{count} 个模型？保存后生效。", { count: cur().models.length })
+                                    : tr("删除选中的 %{count} 个模型？保存后生效。", { count: selectedCount() })}
+                                </Text>
+                                <Btn p={p} small label="取消" accessibilityLabel="取消移除模型" onPress={() => confirmRemoval.set(null)} />
+                                <Btn p={p} small tone="danger" label={confirmRemoval() === "all" ? "确认清空" : "确认删除"}
+                                  disabled={saving()} onPress={confirmModelRemoval} />
+                              </If>
                             </View>
                           </If>
 
@@ -2834,6 +2899,7 @@ export function ModelSettingsSection(props: {
                                 {(m, idx) => {
                                   const isDef = () => defaultProviderId() === cur().id && defaultModelId() === m().id;
                                   const isEditing = () => editingModelId() === m().id;
+                                  const checked = () => selectedModels()?.has(m().id) ?? false;
                                   const hasVision = () => m().input.includes("image");
                                   const tKey = () => `${cur().id.trim()}/${m().id}`;
                                   const tState = () => testStates()[tKey()];
@@ -2854,7 +2920,13 @@ export function ModelSettingsSection(props: {
                                       }}
                                     >
                                       <View
+                                        role={selectingModels() ? "checkbox" : undefined}
+                                        focusable={selectingModels() || undefined}
+                                        accessible={selectingModels() || undefined}
+                                        accessibilityLabel={selectingModels() ? tr("选择模型 %{id}", { id: m().id }) : undefined}
+                                        onPress={selectingModels() ? () => toggleModels([m().id], !checked()) : undefined}
                                         style={{
+                                          backgroundColor: checked() ? p.accentSoft : "transparent",
                                           paddingHorizontal: SPACE.md,
                                           paddingVertical: SPACE.sm,
                                           flexDirection: "row",
@@ -2862,6 +2934,9 @@ export function ModelSettingsSection(props: {
                                           gap: GAP.group,
                                         }}
                                       >
+                                        <If when={selectingModels()}>
+                                          <Icon icon={checked() ? SquareCheck : Square} size={SPACE.lg} style={{ color: checked() ? p.brand : p.graphite }} />
+                                        </If>
                                         <View style={{ flex: 1, minWidth: 0, overflow: "hidden", gap: GAP.tight }}>
                                           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight, minWidth: 0, overflow: "hidden" }}>
                                             <Text
@@ -2943,6 +3018,7 @@ export function ModelSettingsSection(props: {
                                           </View>
                                         </View>
 
+                                        <If when={!selectingModels()}>
                                         {/* 一键切换能力胶囊 */}
                                         <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flexShrink: 0 }}>
                                           <View
@@ -3079,7 +3155,7 @@ export function ModelSettingsSection(props: {
                                             accessible
                                             accessibilityLabel={tr("删除模型 %{id}", { id: m().id })}
                                             tooltip={tip(p, tr("从列表移除"))}
-                                            onPress={() => removeModel(m().id)}
+                                            onPress={() => removeModels(new Set([m().id]))}
                                             style={{
                                               width: 26,
                                               height: 26,
@@ -3092,6 +3168,7 @@ export function ModelSettingsSection(props: {
                                             <Icon icon={Trash2} size={12} style={{ color: p.graphite }} />
                                           </View>
                                         </View>
+                                        </If>
                                       </View>
 
                                       {/* 探针失败明细 */}
