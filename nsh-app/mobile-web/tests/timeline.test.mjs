@@ -149,6 +149,54 @@ test("折叠后 40 批增量不改写相同预览，重新展开保留折行、�
 	assert.deepEqual(await page.evaluate(() => copied), ["const n = 1;", source + "\n\n尾段" + "续".repeat(40)]);
 });
 
+test("连续过程跨助手消息默认合并，正文和错误保持可见，展开后可查看单步", async t => {
+	const page = await fixture(t);
+	await page.evaluate(() => log.reset([
+		{ kind: "user", text: "检查一下构建结果" },
+		{ kind: "assistant", blocks: [{ type: "thinking", text: "检查配置" }, { type: "tool", name: "read", done: true }] },
+		{ kind: "assistant", blocks: [{ type: "text", text: "\n" }, { type: "thinking", text: "检查输出" },
+			{ type: "tool", name: "bash", done: true, isError: true, result: "缺少依赖" }, { type: "text", text: "正在重试。" },
+			{ type: "tool", name: "read", done: true }, { type: "tool", name: "bash", done: true }], errorMessage: "重试中断" },
+		{ kind: "assistant", blocks: [{ type: "thinking", text: "复查" }, { type: "text", text: "请先安装依赖。" }] },
+	]));
+	const headers = page.locator(".process > summary");
+	await expect(headers).toHaveCount(2);
+	await expect(headers.first()).toContainText("2 次思考");
+	await expect(headers.first()).toContainText("2 次工具调用");
+	await expect(headers.first()).toContainText("1 次失败");
+	await expect(page.locator("summary:visible")).toHaveCount(3);
+	for (const text of ["正在重试。", "重试中断", "请先安装依赖。"]) await expect(page.getByText(text)).toBeVisible();
+	await headers.first().click();
+	await expect(page.locator(".process[open] strong")).toHaveText(["思考过程", "read", "思考过程", "bash"]);
+	await page.locator(".tool summary:visible").last().click();
+	await expect(page.getByText("缺少依赖")).toBeVisible();
+	await headers.first().click();
+	await expect(page.getByText("缺少依赖")).toBeHidden();
+	await headers.first().click();
+	await expect(page.getByText("缺少依赖")).toBeVisible();
+});
+
+test("连续过程流式追加、迟到的结果及向前翻页不重置手动开合", async t => {
+	const page = await fixture(t);
+	await page.evaluate(() => log.apply([{ kind: "thinking_delta", delta: "分析" }, { kind: "tool_start", toolCallId: "t" }]));
+	const header = page.locator(".process > summary");
+	await expect(header).toContainText("执行中");
+	await header.click();
+	await page.locator(".tool summary").click();
+	await page.evaluate(() => {
+		log.apply([{ kind: "assistant_end" }, { kind: "assistant_start", id: "next" }, { kind: "thinking_delta", delta: "继续" }]);
+		log.apply([{ kind: "tool_end", toolCallId: "t", preview: "输出" }]);
+		log.prepend([{ kind: "assistant", blocks: [{ type: "text", text: "先检查配置。" }, { type: "tool", name: "read", done: true }] }]);
+	});
+	await expect(header).toContainText("2 次工具调用");
+	await expect(header).not.toContainText("执行中");
+	await expect(page.getByText("输出")).toBeVisible();
+	await header.click();
+	await page.evaluate(() => log.apply([{ kind: "text_delta", delta: "结论" }, { kind: "settled" }]));
+	await expect(page.getByText("输出")).toBeHidden();
+	await expect(page.getByText("结论")).toBeVisible();
+});
+
 test("收起的长思考按需渲染，展开后继续接收增量并保留代码折行", async t => {
 	const page = await fixture(t);
 	await page.evaluate(() => {

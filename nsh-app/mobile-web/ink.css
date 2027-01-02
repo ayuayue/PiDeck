@@ -230,7 +230,7 @@ summary strong { font-weight: 500; max-width: 46%; white-space: nowrap; overflow
 summary svg { width: 16px; height: 16px; }
 .thought summary svg:first-child { color: var(--thought); }
 .tool summary svg:first-child { color: var(--info); }
-details[open] summary svg:last-child, .steps[open] summary svg { transform: rotate(180deg); }
+details[open] > summary svg:last-child, .steps[open] summary svg { transform: rotate(180deg); }
 .detail { margin: 0 0 var(--gap-related) var(--gap-related); padding-left: var(--gap-block); border-left: 1px solid var(--strong); font-size: var(--body); color: var(--muted); }
 .detail pre { max-height: 240px; white-space: pre-wrap; }
 details + .markdown { margin-top: var(--gap-related); }

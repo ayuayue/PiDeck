@@ -7,6 +7,10 @@
 .messages ::highlight(message-hit) { color: var(--inverse); background-color: var(--ink); }
 .find-previous svg, .latest-message svg { transform: rotate(180deg); }
 .messages .user { flex-direction: column; align-items: flex-end; }
+.process > summary .clip { color: var(--text); font-weight: 500; }
+.process > summary span:empty { display: none; }
+.process > summary span:not(.clip) { flex: none; }
+.process > details { margin-left: var(--gap-related); padding-left: var(--gap-group); border-left: 1px solid var(--line); }
 .messages .bubble > span {
 	display: block; max-width: 100%; aspect-ratio: var(--image-ratio);
 	width: min(var(--image-width), calc(200px * var(--image-ratio)));

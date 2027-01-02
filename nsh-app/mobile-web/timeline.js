@@ -162,7 +162,7 @@ function actions(item, text, reuse) {
 		item.actions = el("div", "row tight message-actions", copyButton("复制消息", () => item.copyText));
 		if (typeof reuse === "function") item.actions.append(button("重新编辑", () => reuse(item.copyText)));
 	}
-	if (!item.actions.parentNode) item.node.append(item.actions);
+	if (item.kind === "user" && !item.actions.parentNode) item.node.append(item.actions);
 	if (text.length > 600 || text.split("\n", 13).length > 12) {
 		if (!item.fold) {
 			item.expanded = !!item.streaming;
@@ -181,7 +181,10 @@ function actions(item, text, reuse) {
 function toggleFold(item) {
 	item.expanded = !item.expanded;
 	if (item.kind === "user") item.bubble.firstChild.replaceWith(updateFold(item) || el("div", "", item.copyText));
-	else renderAssistant(item);
+	else {
+		renderAssistant(item);
+		item.layout();
+	}
 }
 
 // Keep only the fence controls while folded, not the old Markdown tree or code payload.
@@ -195,24 +198,89 @@ function detachSnippets(part) {
 	return snippets;
 }
 
+// Reconcile in place: replacing the whole row on every delta loses focus and selection.
+function place(parent, children) {
+	children.forEach((child, i) => {
+		if (parent.children[i] !== child) parent.insertBefore(child, parent.children[i] || null);
+	});
+	while (parent.childElementCount > children.length) parent.lastChild.remove();
+}
+
+function processGroup(steps, used) {
+	if (steps.length === 1) return steps[0];
+	let group, thoughts = 0, failed = 0, running = false;
+	for (const step of steps) {
+		const parent = step.parentElement;
+		if (!group && parent?.classList.contains("process") && !used.has(parent)) group = parent;
+		if (step.block.type === "thinking") thoughts++;
+		else if (step.block.isError) failed++;
+		else if (!step.block.done) running = true;
+	}
+	if (!group) {
+		const summary = el("summary", "row", icon("tasks"), el("span", "clip"), el("span", "danger"), el("span"), icon("down"));
+		group = el("details", "process", summary);
+		// A new step can arrive while the reader has the first one open.
+		group.open = steps.some(step => step.open && !step.parentElement?.classList.contains("process"));
+	}
+	used.add(group);
+	const tools = steps.length - thoughts;
+	const title = [thoughts && `${thoughts} 次思考`, tools && `${tools} 次工具调用`].filter(Boolean).join(" · ");
+	const summary = group.firstChild;
+	const labels = [title, failed ? `${failed} 次失败` : "", running ? "执行中" : ""];
+	labels.forEach((label, i) => {
+		const span = summary.children[i + 1];
+		if (span.textContent !== label) span.textContent = label;
+	});
+	place(group, [summary, ...steps]);
+	return group;
+}
+
+// A single run of steps can span several assistant messages, even across a history page.
+// Only change visual placement; each message still owns its blocks, search and copy actions.
+function layoutRows(rows, start, end = start + 1) {
+	while (rows[start - 1]?.kind === "assistant") start--;
+	while (rows[end]?.kind === "assistant") end++;
+	const used = new Set();
+	const targets = new Map();
+	let steps;
+	for (let i = start; i < end; i++) {
+		const item = rows[i];
+		if (item.kind !== "assistant") { steps = null; continue; }
+		const children = [];
+		targets.set(item.node, children);
+		for (const part of item.content) {
+			if (part?.block && part.block.type !== "text") {
+				if (!steps) children.push(steps = []);
+				steps.push(part);
+			} else {
+				steps = null;
+				if (part) children.push(part);
+			}
+		}
+		if (item.copyText) children.push(item.actions);
+	}
+	for (const [node, children] of targets) {
+		place(node, children.map(child => Array.isArray(child) ? processGroup(child, used) : child));
+	}
+}
+
 function renderAssistant(item) {
-	const { node, blocks = [] } = item;
+	const { blocks = [] } = item;
 	const text = blocks.filter(b => b.type === "text").map(b => display(b.text)).filter(value => value.trim()).join("\n\n");
 	const preview = actions(item, text);
 	// Snapshots may insert tools or thinking ahead of already interactive prose.
 	const previous = item.parts || new Map();
 	const counts = new Map();
 	item.parts = new Map();
-	let index = 0;
+	item.content = [];
 	for (const block of blocks) {
 		const { type } = block;
+		if (type === "text" && !block.text?.trim()) continue;
 		const ordinal = counts.get(type) || 0;
 		counts.set(type, ordinal + 1);
 		if (preview && type === "text") {
-			if (!ordinal) {
-				if (node.children[index] !== preview) node.insertBefore(preview, node.children[index] || null);
-				index++;
-			}
+			// Hidden prose is still a boundary between processes.
+			item.content.push(ordinal ? null : preview);
 			continue;
 		}
 		const key = type === "tool" && block.id ? `tool-id:${block.id}` : `${type}:${ordinal}`;
@@ -228,8 +296,7 @@ function renderAssistant(item) {
 			next.block = block;
 			if (old !== next) old?.replaceWith(next);
 		}
-		if (node.children[index] !== next) node.insertBefore(next, node.children[index] || null);
-		index++;
+		item.content.push(next);
 		item.parts.set(key, next);
 	}
 	for (const [key, old] of previous) {
@@ -249,9 +316,9 @@ function renderAssistant(item) {
 		if (item.errorMessage) {
 			item.error = el("p", "danger", item.errorMessage);
 			item.error.message = item.errorMessage;
-			node.insertBefore(item.error, item.actions?.parentNode ? item.actions : null);
 		}
 	}
+	if (item.error) item.content.push(item.error);
 }
 
 // Final assistant blocks replace deltas, but tool execution may finish before OR after them.
@@ -426,13 +493,17 @@ export function timeline(reuse) {
 			}
 			if (item.imageCount && !item.images?.length) bubble.append(el("p", "meta", `${item.imageCount} 张图片`));
 		} else if (item.kind === "notice") node.append(el("p", item.tone === "danger" ? "danger" : "meta", item.text));
-		else renderAssistant(message);
+		else {
+			message.layout = () => layoutRows(rows, rows.lastIndexOf(message));
+			renderAssistant(message);
+		}
 		return message;
 	}
 	function append(item) {
 		const next = row(item);
 		rows.push(next);
 		feed.append(next.node);
+		if (next.content?.length) next.layout();
 		return next;
 	}
 	function reset(items, live = []) {
@@ -444,12 +515,14 @@ export function timeline(reuse) {
 		observer?.disconnect();
 		finder.close(false);
 		rows = [...items, ...live].map(row);
+		layoutRows(rows, 0, rows.length);
 		feed.replaceChildren(...rows.map(item => item.node));
 	}
 	function prepend(items) {
 		const more = items.map(row);
 		feed.prepend(...more.map(item => item.node));
 		rows = more.concat(rows);
+		layoutRows(rows, 0, more.length);
 		return finder.refresh(new Set(more));
 	}
 	function current(match) {
@@ -529,7 +602,12 @@ export function timeline(reuse) {
 			}
 		}
 		if (settled) finish();
-		for (const m of dirty) renderAssistant(m);
+		let start = rows.length;
+		for (const m of dirty) {
+			renderAssistant(m);
+			start = Math.min(start, rows.lastIndexOf(m));
+		}
+		if (dirty.size) layoutRows(rows, start, rows.length);
 		if (finder.active && (dirty.size || rows.length !== added)) {
 			for (let index = added; index < rows.length; index++) dirty.add(rows[index]);
 			finder.refresh(dirty);
