@@ -1634,6 +1634,8 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
             Ok(json!({ "ok": true }).to_string())
         }
         "models.catalog" => Ok(catalog::catalog(state_dir).to_string()),
+        "configSync" => crate::config_sync::dispatch(&pi_agent_dir(), state_dir, payload)
+            .map(|v| v.to_string()),
         "models.sync" => Ok(catalog::sync(state_dir).to_string()),
         "models.auth" => Ok(chat::pi_auth::dispatch(state_dir, &payload)?.to_string()),
         "models.config.get" => Ok(model_config::get(state_dir).to_string()),

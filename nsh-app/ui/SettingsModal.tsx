@@ -66,6 +66,7 @@ import { ModelSettingsSection } from "./ModelSettingsSection";
 import { Btn, Card, inputStyle, multilineInputStyle, Row } from "./SettingsControls";
 import { PiResources } from "./PiResources";
 import { NetworkSettings } from "./NetworkSettings";
+import { ConfigSync } from "./ConfigSync";
 import { MemorySettings } from "./MemorySettings";
 import { RemoteSettings } from "./RemoteSettings";
 import { PluginSettings, pluginCopy } from "./plugins/PluginSettings";
@@ -2878,6 +2879,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           <If when={category() === "data"}>
             <Scroll style={{ flex: 1, minHeight: 0 }}>
               <View style={SETTINGS_PAGE}>
+                <ConfigSync p={p} wb={wb} />
+
                 <View>
                   <SectionTitle p={p} title="会话内容索引" desc="后台扫描会话 JSONL 建立的全文索引，用于全局搜索定位会话内容" />
                   <Card p={p}>

@@ -59,6 +59,7 @@ import type {
 } from "./api";
 import type { SessionGoal } from "./goalMode";
 import { createWorkbench } from "./workbench";
+import { fixtureConfigSync } from "./configSyncFixture";
 
 const now = Date.now();
 
@@ -1263,6 +1264,7 @@ function fixtureDelegations(projectIds: string[]): AgentApiDelegation[] {
 const recordStore = new Map<string, PluginRecords>();
 const recordKey = (s: PluginRecordScope) => JSON.stringify([s.pluginId, s.projectId, s.collection]);
 const api: PideckApi = {
+  ...fixtureConfigSync(),
   pluginRecordsGet: async scope => recordStore.get(recordKey(scope)) ?? { revision: 0, items: [] },
   pluginRecordsSave: async input => {
     const key = recordKey(input);

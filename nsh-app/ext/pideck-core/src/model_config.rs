@@ -23,6 +23,7 @@ use crate::paths::pi_agent_dir;
 mod groups;
 pub(crate) use groups::{Groups, check_group, decorate_models, routing_provider};
 
+pub(crate) static PROVIDER_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -45,7 +46,7 @@ fn has_control_char(value: &str) -> bool {
     value.bytes().any(|b| b < 0x20 || b == 0x7f)
 }
 
-fn is_safe_provider_name(name: &str) -> bool {
+pub(crate) fn is_safe_provider_name(name: &str) -> bool {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_PROVIDER_NAME_LEN {
         return false;
@@ -253,7 +254,7 @@ fn normalize_cost_for_pi(raw: &Value) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-fn normalize_model_item(
+pub(crate) fn normalize_model_item(
     raw: &Value,
     existing: Option<&Map<String, Value>>,
 ) -> Result<Value, String> {
@@ -689,6 +690,7 @@ pub fn save_provider_in(
     state_dir: &Path,
     payload: &Value,
 ) -> Result<Value, String> {
+    let _guard = PROVIDER_WRITE.lock().map_err(|_| "供应商配置锁不可用")?;
     let id = payload
         .get("id")
         .and_then(Value::as_str)
@@ -1022,6 +1024,7 @@ pub fn delete_provider_in(
     state_dir: &Path,
     payload: &Value,
 ) -> Result<Value, String> {
+    let _guard = PROVIDER_WRITE.lock().map_err(|_| "供应商配置锁不可用")?;
     let id = payload
         .get("id")
         .and_then(Value::as_str)

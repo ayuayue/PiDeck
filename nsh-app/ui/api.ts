@@ -1,6 +1,8 @@
 import { searchPiMarket, type MarketResult } from "./piMarket";
 import type { NetworkApi, NetworkReply } from "./network";
 import { randomBytes } from "crypto";
+import { FileDialog } from "nsh/desktop";
+import { tr } from "./i18n";
 import { Core } from "pideck-core";
 import type { SessionGoal } from "./goalMode";
 import type { ScheduleAction, ScheduledTask } from "./schedules";
@@ -1212,7 +1214,31 @@ export type PluginRecordScope = { pluginId: string; projectId: string; collectio
 export type PluginRecord = { id: string; title: string; body: string };
 export type PluginRecords = { revision: number; items: PluginRecord[] };
 
+export interface ConfigSyncRequest {
+  action: "push" | "pull" | "export" | "import";
+  token?: string;
+  path?: string;
+  password: string;
+  providers: boolean;
+  auth: boolean;
+  preferences: boolean;
+  revision?: string;
+  overwrite?: boolean;
+}
+
+export interface ConfigSyncReply {
+  revision: string;
+  providers: number;
+  auth: number;
+  preferences: boolean;
+  added: string[];
+  conflicts: string[];
+  remoteExists: boolean;
+}
+
 export interface PideckApi {
+  configSync(input: ConfigSyncRequest): Promise<ConfigSyncReply>;
+  pickConfigPath(action: "export" | "import"): Promise<string | null>;
   pluginRecordsGet(scope: PluginRecordScope): Promise<PluginRecords>;
   pluginRecordsSave(input: PluginRecordScope & PluginRecords): Promise<PluginRecords>;
   commerce?: CommerceApi;
@@ -1366,6 +1392,13 @@ async function request<T>(route: string, body: Record<string, unknown> = {}): Pr
 
 /** 真实实现：所有调用都落到 ext/pideck-core 的 Rust 模块。 */
 export const coreApi: PideckApi = {
+  configSync: input => request<ConfigSyncReply>("configSync", { ...input }),
+  pickConfigPath: action => {
+    const filters = [{ name: tr("PiDeck 配置"), extensions: ["json"] }];
+    return action === "export"
+      ? FileDialog.saveFile({ title: tr("导出到新文件"), fileName: "pideck-config.json", filters })
+      : FileDialog.openFile({ title: tr("选择配置文件"), filters });
+  },
   memory: ({ action, ...args }) => request<MemoryState>("memory." + action, args),
   schedules: (action) => request<ScheduledTask[]>("schedules", action),
   info: () => request<AppInfo>("app.info"),

@@ -11,6 +11,7 @@ mod catalog;
 mod chat;
 mod codes;
 mod commerce;
+mod config_sync;
 mod editors;
 mod export;
 mod files;
