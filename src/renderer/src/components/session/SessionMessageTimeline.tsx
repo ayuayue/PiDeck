@@ -24,7 +24,7 @@ import { LoaderCircle, Power } from "lucide-react";
 import { showNotice } from "../../utils/notice";
 import { composeFailureNotice, isRetryStatusMessage, reduceFailureNoticePass, type FailureNoticePassState } from "./timelineFailureNotice";
 import { SessionStartSurface } from "./SessionStartSurface";
-import { SessionAcpRestoreLoading, SessionTimelineOpeningState } from "./SessionTimelineOpeningState";
+import { SessionAcpRestoreLoading, SessionTimelineOpeningState, SessionHistoryErrorDetail } from "./SessionTimelineOpeningState";
 import { NotifyMessageCard, shouldRenderNotifyCard } from "./NotifyMessageCard";
 import { ExtensionEntryCard } from "./ExtensionEntryCard";
 import { askEchoBySessionIdAtomFamily } from "../../atoms/ask-echo-atoms";
@@ -790,7 +790,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					<p className="text-sm font-medium">{t("timeline.loadFailed")}</p>
 					<p className="max-w-[560px] text-xs text-muted-foreground">{t("timeline.loadFailedHint")}</p>
 					{/* 解析/读取错误不等于文件丢失：直接展示原因，避免误导用户删除合法会话。 */}
-					{messageLoadState.error && <p className="max-w-[560px] whitespace-pre-wrap break-all text-xs text-muted-foreground">{messageLoadState.error === "history-changed" ? t("timeline.loadMoreRetryable") : messageLoadState.error}</p>}
+					<SessionHistoryErrorDetail error={messageLoadState.error} />
 					<Button type="button" variant="outline" size="sm" onClick={retryHistory}>
 						{t("common.retry")}
 					</Button>
