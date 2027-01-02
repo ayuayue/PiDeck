@@ -1,6 +1,7 @@
 import { tr } from './i18n';
 import { computed, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { multilineInputStyle } from "./SettingsControls";
 import type { ModelConfigItem, ModelCostConfig, ModelInfo, ModelRates } from "./api";
 import { capacityReferences, completeModel } from "./modelPresets";
 import { editLevel, PI_LEVELS, supportedLevels } from "./modelThinking";
@@ -83,6 +84,7 @@ export function ModelCapabilityEditor(props: {
     fontFamily: FONT_MONO, fontSize: TYPE.caption, height: CONTROL.sm, paddingHorizontal: SPACE.xs,
     borderRadius: RADIUS.xs, borderWidth: 1, borderColor: p.hairlineStrong, minWidth: 0,
   };
+  const jsonInput = { ...multilineInputStyle(p, 4), fontFamily: FONT_MONO, minWidth: 0 };
   function chip(label: string, press: () => void, active = () => false, name = () => tr(label)) {
     return (
       <View role="button" accessible focusable accessibilityLabel={name()} onPress={press}
@@ -216,8 +218,8 @@ export function ModelCapabilityEditor(props: {
           {options.map((key) => (
             <View style={{ gap: GAP.tight }}>
               <Text style={caption}>{`${tr(copy.fields[key])} · ${key}`}</Text>
-              <Input accessibilityLabel={tr(copy.fields[key])} style={input} placeholder="{}"
-                value={m().optionText?.[key] ?? (m()[key] ? JSON.stringify(m()[key]) : "")}
+              <Input multiline accessibilityLabel={tr(copy.fields[key])} style={jsonInput} placeholder="{}"
+                value={m().optionText?.[key] ?? (m()[key] ? JSON.stringify(m()[key], null, 2) : "")}
                 onChange={({ value }) => update((prev) => ({ ...prev, optionText: { ...prev.optionText, [key]: value } }))} />
             </View>
           ))}

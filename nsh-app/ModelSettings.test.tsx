@@ -176,7 +176,12 @@ test("模型设置：默认偏好切换、预设添加供应商、模型能力�
   await app.waitUntil(() => app.shows("label:阶梯 1 阈值"));
   await app.type("label:阶梯 1 阈值", "200000");
   await app.press("label:高级参数 · JSON");
-  await app.type("label:缓存有效期", '{"short":300}');
+  for (const label of ["缓存有效期", "请求与图片限制", "采样参数", "分档采样", "协议兼容性"]) {
+    expect(app.layout(`label:${label}`)!.height).toBeGreaterThanOrEqual(80);
+  }
+  const cacheDraft = '{\n    "short":300\n}';
+  await app.paste("label:缓存有效期", { text: cacheDraft });
+  expect(app.value("label:缓存有效期")).toBe(cacheDraft);
   await app.press("label:保存供应商配置");
   await app.waitUntil(() => app.texts().includes("已保存"), { timeout: 4000 });
 
@@ -184,6 +189,11 @@ test("模型设置：默认偏好切换、预设添加供应商、模型能力�
   expect(app.shows("label:阶梯 1 阈值")).toBe(true);
   await app.press("label:编辑模型 deepseek-v4");
   await app.waitUntil(() => !app.shows("label:模型显示名称"));
+
+  await app.press("label:编辑模型 deepseek-v4");
+  await app.press("label:高级参数 · JSON");
+  expect(app.value("label:缓存有效期")).toBe('{\n  "short": 300\n}');
+  await app.press("label:编辑模型 deepseek-v4");
 
   // 手动添加模型并设为默认
   await app.press("label:手动添加模型");

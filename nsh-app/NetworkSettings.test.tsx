@@ -18,7 +18,10 @@ e2eTest("网络：小窗口展开范围后仍能保存，继承移除规则", as
   await openNetwork(d);
   await d.tap("代理模式 直连");
   await d.waitText("默认不使用代理");
-  await d.app.type("label:绕过代理", "localhost, .example.com");
+  const rules = "localhost, .example.com\n127.0.0.1\n\n.test";
+  await d.app.paste("label:绕过代理", { text: rules });
+  expect(d.app.value("label:绕过代理")).toBe(rules);
+  expect(d.app.layout("label:绕过代理")!.height).toBeGreaterThanOrEqual(60);
   await d.tap("本地直连");
   await d.tap("按范围设置");
   await d.tap("路由 pi");
@@ -31,6 +34,7 @@ e2eTest("网络：小窗口展开范围后仍能保存，继承移除规则", as
   expect(d.app.layout("label:保存网络设置")!.clipped).toBe(false);
   await d.tap("保存网络设置");
   await d.waitText("网络设置已保存");
+  expect(d.app.value("label:绕过代理")).toBe("localhost,.example.com,127.0.0.1,.test");
   d.expectNoText("服务可达（HTTP 401）");
 }, { width: 1040, height: 640, colorScheme: "dark" });
 

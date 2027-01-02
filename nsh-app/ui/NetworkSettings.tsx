@@ -5,7 +5,7 @@ import { Check, ChevronDown, ChevronRight, Plus } from "nsh-icon-lucide";
 import { Icon } from "./icon";
 import { findProviderPreset } from "./modelPresets";
 import { networkDiagnostic, networkRoute, type NetworkConfig, type NetworkProfile, type NetworkReport, type NetworkState } from "./network";
-import { Btn, Card, inputStyle } from "./SettingsControls";
+import { Btn, Card, inputStyle, multilineInputStyle } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import { tip } from "./widgets";
@@ -236,9 +236,15 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
   function setRule(key: string, value: string) {
     change(withRule(draft(), key, value));
   }
+  // 编辑时允许分行，保存和连接测试都使用原来的逗号列表。
+  function requestConfig(): NetworkConfig {
+    const config = draft();
+    const bypass = config.bypass.split(/[,\r\n]+/).map(rule => rule.trim()).filter(Boolean).join(",");
+    return { ...config, bypass };
+  }
   async function sync(action: "load" | "save") {
     if (busy() || removing()) return;
-    const config = draft();
+    const config = requestConfig();
     error.set(action === "save" ? configError(config) : "");
     if (error()) return;
     pending.set(action);
@@ -254,7 +260,7 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
   }
   async function test() {
     if (busy() || removing()) return;
-    const config = draft();
+    const config = requestConfig();
     const endpoint = url();
     resetResults();
     error.set(configError(config));
@@ -350,8 +356,8 @@ export function NetworkSettings(props: { wb: Workbench; p: Palette }) {
               </If>
               <View style={{ ...row, ...inset, ...line, gap: GAP.group }}>
                 <Text style={label}>{tr("绕过代理")}</Text>
-                <Input accessibilityLabel={tr("绕过代理")} placeholder={tr("例如 localhost, .example.com")} value={draft().bypass} readonly={busy()}
-                  style={input} onChange={({ value }) => change({ bypass: value })} />
+                <Input multiline accessibilityLabel={tr("绕过代理")} placeholder={tr("每行一条，或用逗号分隔，例如 localhost, .example.com")} value={draft().bypass} readonly={busy()}
+                  style={{ ...multilineInputStyle(p), ...fill }} onChange={({ value }) => change({ bypass: value })} />
                 <Text style={label}>{tr("本地直连")}</Text>
                 <Toggle p={p} label={tr("本地直连")} checked={draft().local} disabled={busy()} onChange={local => change({ local })} />
               </View>

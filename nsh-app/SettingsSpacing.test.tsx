@@ -57,3 +57,30 @@ test("设置左右标题对齐，四边留白一致，组内间距小于分区�
   expect(fetchModels.clipped).toBe(false);
   expect(panel.y + panel.height - fetchModels.y - fetchModels.height).toBeGreaterThanOrEqual(GAP.related);
 });
+
+test("ACP 工具：新增、编辑都可分行输入参数，保存时按空白分隔", async () => {
+  const app = await open("./ui/ShellPreview.tsx", { width: 1040, height: 640, platform: "windows" });
+  await app.press("label:打开设置");
+  await app.press("label:设置分类 ACP 工具");
+  await app.press("label:添加自定义工具 >> nth=0");
+  expect(app.shows("text:还没有添加 ACP 工具")).toBe(false);
+  await app.type("text:例如：本地 ACP Mock", "Fixture");
+  await app.type("text:例如：node 或 npx", "fixture");
+  const args = "--mode local\n--profile demo\n--verbose";
+  await app.paste("id:custom-acp-args", { text: args });
+  expect(app.value("id:custom-acp-args")).toBe(args);
+  expect(app.layout("id:custom-acp-args")!.height).toBeGreaterThanOrEqual(60);
+  expect(app.layout("label:添加")!.clipped).toBe(false);
+  await app.press("label:添加");
+  await app.waitFor("label:编辑");
+  await app.press("label:编辑");
+  expect(app.value("id:edit-acp-args")).toBe("--mode local --profile demo --verbose");
+  expect(app.layout("id:edit-acp-args")!.height).toBeGreaterThanOrEqual(60);
+  await app.clear("id:edit-acp-args");
+  await app.paste("id:edit-acp-args", { text: "--profile dev\n--verbose" });
+  expect(app.value("id:edit-acp-args")).toBe("--profile dev\n--verbose");
+  await app.press("label:保存");
+  await app.waitFor("label:编辑");
+  await app.press("label:编辑");
+  expect(app.value("id:edit-acp-args")).toBe("--profile dev --verbose");
+});

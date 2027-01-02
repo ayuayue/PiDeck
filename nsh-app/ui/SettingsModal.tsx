@@ -63,7 +63,7 @@ import type { SettingsCategory as Category, Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 import { SupportAuthor } from "./Commerce";
 import { ModelSettingsSection } from "./ModelSettingsSection";
-import { Btn, Card, inputStyle, Row } from "./SettingsControls";
+import { Btn, Card, inputStyle, multilineInputStyle, Row } from "./SettingsControls";
 import { PiResources } from "./PiResources";
 import { NetworkSettings } from "./NetworkSettings";
 import { MemorySettings } from "./MemorySettings";
@@ -2338,8 +2338,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                             </View>
                           </View>
                           <View style={{ gap: GAP.tight }}>
-                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("启动参数（以空格分隔）")}</Text>
-                            <Input value={customArgs()} onChange={({ value }) => customArgs.set(value)} placeholder={tr("例如：-y @agentclientprotocol/claude-agent-acp")} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
+                            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("启动参数（以空格或换行分隔）")}</Text>
+                            <Input multiline testID="custom-acp-args" accessibilityLabel={tr("启动参数（以空格或换行分隔）")}
+                              value={customArgs()} onChange={({ value }) => customArgs.set(value)} placeholder={tr("例如：-y @agentclientprotocol/claude-agent-acp")} style={{ ...multilineInputStyle(p), fontFamily: FONT_MONO }} />
                           </View>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
                             <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite }}>{tr("权限策略")}</Text>
@@ -2351,7 +2352,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                       </If>
 
                       <If
-                        when={tools().length > 0}
+                        when={addingCustom() || tools().length > 0}
                         else={
                           <Card p={p} style={{ paddingVertical: SPACE.xxl, alignItems: "center", gap: GAP.related }}>
                             <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: p.ash, alignItems: "center", justifyContent: "center" }}>
@@ -2443,8 +2444,9 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                                       </View>
                                     </View>
                                     <View style={{ gap: GAP.tight }}>
-                                      <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("启动参数（以空格分隔）")}</Text>
-                                      <Input value={editArgs()} onChange={({ value }) => editArgs.set(value)} style={{ ...inputStyle(p), fontFamily: FONT_MONO }} />
+                                      <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr("启动参数（以空格或换行分隔）")}</Text>
+                                      <Input multiline testID="edit-acp-args" accessibilityLabel={tr("启动参数（以空格或换行分隔）")}
+                                        value={editArgs()} onChange={({ value }) => editArgs.set(value)} style={{ ...multilineInputStyle(p), fontFamily: FONT_MONO }} />
                                     </View>
                                     <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
                                       <View style={{ flex: 1 }} />

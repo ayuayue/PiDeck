@@ -7,7 +7,7 @@ import { providerLabel } from "./ComposerPickers";
 import { Icon } from "./icon";
 import { IconButton } from "./widgets";
 import { stamp } from "./schedules";
-import { Btn, Card, inputStyle, Row } from "./SettingsControls";
+import { Btn, Card, inputStyle, multilineInputStyle, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
 import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import type { Workbench } from "./workbench";
@@ -378,8 +378,8 @@ export function MemorySettings(props: { p: Palette; wb: MemoryHost }) {
               <Text style={{ ...title, flex: 1 }}>{editing() ? tr("编辑记忆") : tr("新增记忆")}</Text>
               <Text style={{ ...hint, color: invalid() && content() ? p.danger : p.graphite }}>{Array.from(content().trim()).length} / 400</Text>
             </View>
-            <Input accessibilityLabel={tr("记忆内容")} value={content()} placeholder={tr("例如：这个项目用 pnpm 运行测试")} readonly={busy()}
-              style={inputStyle(p)} onChange={({ value }) => content.set(value)} />
+            <Input multiline accessibilityLabel={tr("记忆内容")} value={content()} placeholder={tr("例如：这个项目用 pnpm 运行测试")} readonly={busy()}
+              style={multilineInputStyle(p, 5)} onChange={({ value }) => content.set(value)} />
             <View style={{ ...row, flexWrap: "wrap", columnGap: GAP.block }}>
               <View style={row}>
                 <Text style={hint}>{tr("全局共享")}</Text>

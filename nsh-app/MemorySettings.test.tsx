@@ -10,6 +10,12 @@ test("记忆：切换、保存、编辑、搜索和二次确认删除", async ()
   await app.press("label:启用记忆");
   expect(app.enabled("label:自动记住项目偏好")).toBe(true);
   await app.press("label:新增记忆");
+  expect(app.layout("label:记忆内容")!.height).toBeGreaterThanOrEqual(100);
+  const draft = "先检查改动\n运行 pnpm test\n记录结果";
+  await app.paste("label:记忆内容", { text: draft });
+  expect(app.value("label:记忆内容")).toBe(draft);
+  expect(app.layout("label:保存记忆")!.clipped).toBe(false);
+  await app.clear("label:记忆内容");
   await app.type("label:记忆内容", "运行 pnpm test");
   await app.press("label:优先带入");
   await app.press("label:7 天后过期");

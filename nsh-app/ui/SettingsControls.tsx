@@ -20,6 +20,17 @@ export function inputStyle(p: Palette) {
   };
 }
 
+export function multilineInputStyle(p: Palette, rows = 3) {
+  const lineHeight = TYPE.heading;
+  return {
+    ...inputStyle(p),
+    lineHeight,
+    height: rows * lineHeight + SPACE.sm * 2 + 2,
+    paddingVertical: SPACE.sm,
+    flexShrink: 0,
+  };
+}
+
 export function Btn(props: {
   p: Palette;
   label: string;
