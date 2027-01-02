@@ -126,6 +126,9 @@ test("文件抽屉：图片放大、二进制十六进制，文件树右键定�
   await app.press("文件");
   await app.press("logo.png");
   await app.waitUntil(() => app.shows("label:预览图片 logo.png"));
+  const image = app.layout("label:预览图片 logo.png");
+  if (!image) throw new Error("缺少图片预览");
+  expect(image.height).toBeGreaterThan(500);
   await app.press("label:预览图片 logo.png");
   await app.waitUntil(() => app.texts().includes("100%"));
   await app.keyboard.press("escape");

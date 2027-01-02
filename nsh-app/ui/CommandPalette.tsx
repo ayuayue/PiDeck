@@ -2,7 +2,7 @@ import { PROFILES } from "./plugins/profiles";
 import { pluginActions, runPluginAction } from "./plugins/actions";
 import { tr } from './i18n';
 import { dialogAnimation } from "./plugins/motion";
-import { Text, View } from "nsh";
+import { Text, View, windowSize } from "nsh";
 import { Command, Dialog } from "nsh/base";
 import { Icon } from "./icon";
 import {
@@ -36,7 +36,7 @@ import {
 } from "nsh-icon-lucide";
 import { ModelPickerPanel, THINKING_LEVELS, thinkingOptions } from "./ComposerPickers";
 import type { Palette } from "./theme";
-import { GAP, SPACE, THEME_OPTIONS, type ThemeId } from "./theme";
+import { CONTROL, GAP, RADIUS, SPACE, TYPE, THEME_OPTIONS, type ThemeId } from "./theme";
 import type { Workbench } from "./workbench";
 import { Kbd } from "./widgets";
 
@@ -54,6 +54,24 @@ function dialogStyle(p: Palette, width: number) {
     overflow: "hidden" as const,
     boxShadow: p.shadowModal,
   };
+}
+
+function searchStyles(p: Palette) {
+  return {
+    bar: {
+      flexDirection: "row", alignItems: "center", gap: GAP.related,
+      paddingHorizontal: SPACE.lg, paddingVertical: SPACE.sm,
+      borderBottomWidth: 1, borderBottomColor: p.hairline, backgroundColor: p.paper,
+    },
+    input: {
+      flex: 1, minWidth: 0, height: CONTROL.lg, backgroundColor: "transparent",
+      fontSize: TYPE.body, lineHeight: 20, color: p.inkStrong, placeholderColor: p.graphite, caretColor: p.brand,
+    },
+    group: {
+      fontSize: TYPE.caption, fontWeight: 600, color: p.graphite,
+      paddingHorizontal: SPACE.md, paddingVertical: SPACE.xs,
+    },
+  } as const;
 }
 
 function cmdFooter(p: Palette, hints: [string, string][]) {
@@ -74,12 +92,12 @@ function cmdFooter(p: Palette, hints: [string, string][]) {
         {(item) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
             <Kbd p={p}>{item()[0]}</Kbd>
-            <Text style={{ fontSize: 11, lineHeight: 14, color: p.graphite }}>{tr(item()[1])}</Text>
+            <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.graphite }}>{tr(item()[1])}</Text>
           </View>
         )}
       </Each>
       <View style={{ flex: 1 }} />
-      <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>Ink Workbench</Text>
+      <Text style={{ fontSize: TYPE.micro, lineHeight: 14, color: p.graphite }}>Ink Workbench</Text>
     </View>
   );
 }
@@ -119,6 +137,7 @@ function commandIcon(id: string, dark: boolean): any {
 export function CommandPalette(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
+  const search = searchStyles(p);
   const close = () => wb.paletteOpen.set(false);
 
   const items = () => {
@@ -333,65 +352,45 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       animation={dialogAnimation(props.wb)}
       accessibilityLabel={tr("命令面板")}
       backdropStyle={{ backgroundColor: p.overlay }}
-      style={dialogStyle(p, 640)}
+      style={{ ...dialogStyle(p, 640), marginTop: Math.round(windowSize().height * 0.12), marginBottom: "auto" }}
       onCancel={close}
       onOpenChange={({ open }) => {
         if (!open) close();
       }}
     >
-      <View style={{ width: "100%" }}>
+      <View testID="command-palette-content" style={{ width: "100%" }}>
         <Command
           items={items()}
           autoFocus
           placeholder={tr("搜索会话、项目或命令…")}
           onSelect={({ id }) => run(id)}
           onCancel={close}
-          searchPrefix={<Icon icon={Search} size={14} style={{ color: p.graphite }} />}
-          searchBarStyle={{
-            borderBottomWidth: 1,
-            borderBottomColor: p.hairline,
-            paddingHorizontal: SPACE.md,
-            paddingVertical: SPACE.sm,
-            backgroundColor: p.paper,
-          }}
-          searchStyle={{
-            height: 36,
-            backgroundColor: "transparent",
-            color: p.inkStrong,
-            fontSize: 14,
-            lineHeight: 20,
-            placeholderColor: p.mist,
-            caretColor: p.brand,
-          }}
-          listStyle={{ maxHeight: 400, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs }}
+          searchPrefix={<Icon icon={Search} size={16} style={{ color: p.graphite }} />}
+          searchBarStyle={search.bar}
+          searchStyle={search.input}
+          listStyle={{ maxHeight: Math.min(480, Math.floor(windowSize().height * 0.6)), paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs }}
           itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
-            minHeight: 38,
-            borderRadius: 7,
-            paddingHorizontal: SPACE.sm,
-            fontSize: 13,
+            minHeight: CONTROL.lg,
+            borderRadius: RADIUS.control,
+            paddingHorizontal: SPACE.md,
+            fontSize: TYPE.control,
             color: p.charcoal,
           }}
           renderItem={(value) => (
             <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, flex: 1, minWidth: 0 }}>
               <View
                 style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 6,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: value.id.startsWith("session:") ? p.brandSoft : p.ash,
-                  flexShrink: 0,
+                  width: 16, alignItems: "center", justifyContent: "center", flexShrink: 0,
                 }}
               >
                 <Icon
                   icon={commandIcon(value.id, wb.scheme() === "dark")}
-                  size={12}
+                  size={14}
                   style={{ color: value.id.startsWith("session:") ? p.brand : p.graphite }}
                 />
               </View>
-              <Text style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18, color: p.charcoal, numberOfLines: 1 }}>
+              <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.control, lineHeight: 18, color: p.charcoal, numberOfLines: 1 }}>
                 {value.label}
               </Text>
               <If when={value.checked}>
@@ -402,19 +401,11 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
               </If>
             </View>
           )}
-          groupStyle={{
-            fontSize: 11,
-            fontWeight: 600,
-            letterSpacing: 0.6,
-            color: p.mist,
-            paddingHorizontal: SPACE.sm,
-            paddingTop: SPACE.xs,
-            paddingBottom: SPACE.xs,
-          }}
+          groupStyle={search.group}
           separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }}
           empty={
             <View style={{ alignItems: "center", paddingVertical: SPACE.xl }}>
-              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>{tr('没有匹配的命令或会话')}</Text>
+              <Text style={{ fontSize: TYPE.control, lineHeight: 18, color: p.graphite }}>{tr('没有匹配的命令或会话')}</Text>
             </View>
           }
           footer={cmdFooter(p, [
@@ -431,6 +422,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
 export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
+  const search = searchStyles(p);
   const close = () => wb.picker.set(null);
   const projects = () => wb.projects();
 
@@ -462,41 +454,19 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
             wb.selectProject(id);
           }}
           onCancel={close}
-          searchPrefix={<Icon icon={FolderOpen} size={14} style={{ color: p.graphite }} />}
-          searchBarStyle={{
-            borderBottomWidth: 1,
-            borderBottomColor: p.hairline,
-            paddingHorizontal: SPACE.md,
-            paddingVertical: SPACE.sm,
-            backgroundColor: p.paper,
-          }}
-          searchStyle={{
-            height: 36,
-            backgroundColor: "transparent",
-            color: p.inkStrong,
-            fontSize: 14,
-            lineHeight: 20,
-            placeholderColor: p.mist,
-            caretColor: p.brand,
-          }}
+          searchPrefix={<Icon icon={FolderOpen} size={16} style={{ color: p.graphite }} />}
+          searchBarStyle={search.bar}
+          searchStyle={search.input}
           listStyle={{ maxHeight: 380, paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs }}
           itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
             minHeight: 46,
-            borderRadius: 7,
-            paddingHorizontal: SPACE.sm,
-            fontSize: 13,
+            borderRadius: RADIUS.control,
+            paddingHorizontal: SPACE.md,
+            fontSize: TYPE.control,
             color: p.charcoal,
           }}
-          groupStyle={{
-            fontSize: 11,
-            fontWeight: 600,
-            letterSpacing: 0.6,
-            color: p.mist,
-            paddingHorizontal: SPACE.sm,
-            paddingTop: SPACE.xs,
-            paddingBottom: SPACE.xs,
-          }}
+          groupStyle={search.group}
           separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }}
           renderItem={(entry) => {
             const project = projects().find((item) => item.id === entry.id);
@@ -505,7 +475,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
                 <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
                   <Text
                     style={{
-                      fontSize: 13,
+                      fontSize: TYPE.control,
                       lineHeight: 18,
                       fontWeight: entry.checked ? 600 : 500,
                       color: entry.checked ? p.inkStrong : p.charcoal,
@@ -514,7 +484,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
                   >
                     {project?.name ?? entry.label}
                   </Text>
-                  <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist, numberOfLines: 1 }}>
+                  <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>
                     {project ? tr('%{path} · %{count} 个会话', { path: project.path, count: project.sessionCount }) : ""}
                   </Text>
                 </View>
@@ -526,7 +496,7 @@ export function ProjectPicker(props: { wb: Workbench; p: Palette }) {
           }}
           empty={
             <View style={{ alignItems: "center", paddingVertical: SPACE.xl }}>
-              <Text style={{ fontSize: 12.5, lineHeight: 18, color: p.mist }}>{tr('没有匹配的项目')}</Text>
+              <Text style={{ fontSize: TYPE.control, lineHeight: 18, color: p.graphite }}>{tr('没有匹配的项目')}</Text>
             </View>
           }
           footer={cmdFooter(p, [
@@ -572,6 +542,7 @@ export function ModelPicker(props: { wb: Workbench; p: Palette }) {
 export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
+  const search = searchStyles(p);
   const close = () => wb.picker.set(null);
   const current = wb.chat.thinkingLevel;
 
@@ -604,30 +575,16 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
             void wb.setThinking(id);
           }}
           onCancel={close}
-          searchPrefix={<Icon icon={Lightbulb} size={14} style={{ color: p.thinking }} />}
-          searchBarStyle={{
-            borderBottomWidth: 1,
-            borderBottomColor: p.hairline,
-            paddingHorizontal: SPACE.md,
-            paddingVertical: SPACE.sm,
-            backgroundColor: p.paper,
-          }}
-          searchStyle={{
-            height: 36,
-            backgroundColor: "transparent",
-            color: p.inkStrong,
-            fontSize: 14,
-            lineHeight: 20,
-            placeholderColor: p.mist,
-            caretColor: p.brand,
-          }}
+          searchPrefix={<Icon icon={Lightbulb} size={16} style={{ color: p.thinking }} />}
+          searchBarStyle={search.bar}
+          searchStyle={search.input}
           listStyle={{ paddingHorizontal: SPACE.xs, paddingVertical: SPACE.xs }}
           itemClass="rounded-md focus:bg-brand-soft"
           itemStyle={{
             minHeight: 42,
-            borderRadius: 7,
-            paddingHorizontal: SPACE.sm,
-            fontSize: 13,
+            borderRadius: RADIUS.control,
+            paddingHorizontal: SPACE.md,
+            fontSize: TYPE.control,
             color: p.charcoal,
           }}
           separatorStyle={{ height: 1, backgroundColor: p.hairline, marginVertical: SPACE.xs }}
@@ -636,10 +593,10 @@ export function ThinkingPicker(props: { wb: Workbench; p: Palette }) {
             return (
               <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingVertical: SPACE.xs }}>
                 <View style={{ flex: 1, gap: GAP.tight }}>
-                  <Text style={{ fontSize: 13, lineHeight: 18, fontWeight: entry.checked ? 600 : 500, color: entry.checked ? p.inkStrong : p.charcoal }}>
+                  <Text style={{ fontSize: TYPE.control, lineHeight: 18, fontWeight: entry.checked ? 600 : 500, color: entry.checked ? p.inkStrong : p.charcoal }}>
                     {level ? `${level.label}（${level.level}）` : entry.label}
                   </Text>
-                  <Text style={{ fontSize: 11, lineHeight: 14, color: p.mist }}>{level?.hint ?? ""}</Text>
+                  <Text style={{ fontSize: TYPE.caption, lineHeight: 14, color: p.graphite }}>{level?.hint ?? ""}</Text>
                 </View>
                 <If when={entry.checked}>
                   <Icon icon={Check} size={14} style={{ color: p.brand }} />

@@ -339,9 +339,13 @@ test("shell renders workspace scopes, content search, groups and streams a reply
   expect(app.texts()).toContain("工具读取完成");
 
   // 内容索引搜索：Beta 规划标题不含“发布清单”，靠会话内容命中并显示片段
+  const searchBefore = app.layout("id:sidebar-search");
   await app.type("text:搜索全部会话（标题或内容）", "发布清单");
   await app.waitUntil(() => app.texts().includes("内容"), { timeout: 3000 });
   await app.waitUntil(() => app.texts().some((text) => text.includes("Beta 发布清单")), { timeout: 3000 });
+  const searchAfter = app.layout("id:sidebar-search");
+  if (!searchBefore || !searchAfter) throw new Error("缺少侧栏搜索框");
+  expect(Math.abs(searchAfter.y - searchBefore.y)).toBeLessThanOrEqual(1);
   await app.press("label:会话 Beta 规划");
   await app.waitUntil(() => app.texts().some((text) => text.includes("发布清单已整理")));
   await app.press("label:加载更早消息");

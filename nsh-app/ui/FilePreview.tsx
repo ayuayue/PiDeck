@@ -6,7 +6,7 @@ import { isImageFilePath, isLocalImageSrc } from "./fileLinks";
 import { parseManagedDocument } from "./markdownTable";
 import { documentUrl, fileUrl, linkActions, linkMenu, ResourceMenu } from "./LinkActions";
 import { MarkdownImageNode, textViewStyles } from "./Timeline";
-import { SPACE, FONT_MONO, type Palette } from "./theme";
+import { CONTROL, FONT_MONO, SPACE, TYPE, type Palette } from "./theme";
 import type { Workbench } from "./workbench";
 import { Spinner, tip } from "./widgets";
 
@@ -21,7 +21,7 @@ function DocumentPreview(props: PreviewProps) {
   const styles = textViewStyles(p);
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ paddingHorizontal: SPACE.lg, paddingBottom: SPACE.xl, paddingTop: SPACE.sm, minWidth: 0 }}>
+      <View style={{ paddingHorizontal: SPACE.lg, paddingBottom: SPACE.xl, paddingTop: SPACE.md, minWidth: 0 }}>
         <TextView
           selectable
           html={!doc() && html() ? file().content : undefined}
@@ -29,7 +29,7 @@ function DocumentPreview(props: PreviewProps) {
           document={doc()}
           renderCustom={links.render}
           onSelectionChange={links.selection}
-          styles={{ ...styles, root: { ...styles.root, fontSize: 13, lineHeight: 21 } }}
+          styles={{ ...styles, root: { ...styles.root, fontSize: TYPE.body, lineHeight: 22 } }}
           contextMenu={linkMenu}
           onLinkPress={links.press}
           onContextMenuSelect={links.select}
@@ -97,7 +97,9 @@ function PicturePreview(props: PreviewProps) {
         {() => (
           <ResourceMenu wb={wb} p={p} url={fileUrl(image()?.path ?? "")} trigger={
             <View role="button" focusable accessible accessibilityLabel={tr("预览图片 %{name}", { name: file().name })}
-              tooltip={tip(p, tr("点击查看大图"))} onPress={open} style={{ padding: SPACE.md, width: "100%", height: 300 }}>
+              tooltip={tip(p, tr("点击查看大图"))} onPress={open}
+              focusVisibleStyle={{ borderColor: p.ink }}
+              style={{ padding: SPACE.lg, width: "100%", flex: 1, minHeight: 0, borderWidth: 1, borderColor: "transparent" }}>
               <Image src={image()?.dataUrl} onError={() => failed.set(true)}
                 style={{ width: "100%", height: "100%", objectFit: "contain" }} />
             </View>
@@ -117,13 +119,13 @@ export function FilePreview(props: { wb: Workbench; p: Palette }) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={document()}>
         <Tabs orientation="horizontal" accessibilityLabel={tr("文档显示方式")}
-          style={{ height: 32, flexDirection: "row", paddingHorizontal: SPACE.sm, borderBottomWidth: 1, borderBottomColor: p.hairline }}
+          style={{ height: CONTROL.lg, flexShrink: 0, flexDirection: "row", paddingHorizontal: SPACE.xs, borderBottomWidth: 1, borderBottomColor: p.hairline }}
           indicatorStyle={{ height: 1.5, backgroundColor: p.inkStrong, bottom: 0 }}>
           <Each of={["预览", "源码"]}>
             {label => (
               <Tab selected={raw() === (label() === "源码")} onPress={() => raw.set(label() === "源码")}
-                style={{ paddingHorizontal: SPACE.sm, justifyContent: "center" }}>
-                <Text style={{ fontSize: 12, fontWeight: 500, color: raw() === (label() === "源码") ? p.inkStrong : p.graphite }}>{tr(label())}</Text>
+                style={{ paddingHorizontal: SPACE.md, justifyContent: "center" }}>
+                <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: raw() === (label() === "源码") ? 600 : 500, color: raw() === (label() === "源码") ? p.inkStrong : p.graphite }}>{tr(label())}</Text>
               </Tab>
             )}
           </Each>

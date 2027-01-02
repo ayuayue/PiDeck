@@ -705,13 +705,13 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: () => Sear
       accessible
       accessibilityLabel={tr('会话 %{title}', { title: session().title })}
       onPress={() => wb.openSearchSession(session())}
+      tooltip={tip(p, session().title)}
+      focusVisibleStyle={{ borderColor: p.ink }}
       hoverStyle={{ backgroundColor: selected() ? p.paper : p.ashHover }}
       activeStyle={{ backgroundColor: selected() ? p.paper : p.ashActive }}
       style={{
-        paddingHorizontal: SPACE.sm,
-        paddingTop: SPACE.sm,
-        paddingBottom: SPACE.sm,
-        borderRadius: 8,
+        padding: SPACE.sm,
+        borderRadius: RADIUS.control,
         borderWidth: 1,
         borderColor: selected() ? p.hairlineStrong : "transparent",
         backgroundColor: selected() ? p.paper : "transparent",
@@ -722,7 +722,8 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: () => Sear
         <Text
           style={{
             flex: 1,
-            fontSize: 13,
+            minWidth: 0,
+            fontSize: TYPE.control,
             lineHeight: 18,
             fontWeight: selected() ? 600 : 500,
             color: selected() ? p.inkStrong : p.charcoal,
@@ -741,8 +742,8 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: () => Sear
       <If when={!!session().snippet}>
         <Text
           style={{
-            fontSize: 11.5,
-            lineHeight: 16,
+            fontSize: TYPE.caption,
+            lineHeight: 18,
             color: p.slate,
             numberOfLines: 2,
           }}
@@ -751,10 +752,10 @@ function SearchResultRow(props: { wb: Workbench; p: Palette; session: () => Sear
         </Text>
       </If>
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-        <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, color: p.mist, numberOfLines: 1 }}>
+        <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>
           {projectName()} · {shortModel(session().model)}
         </Text>
-        <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, flexShrink: 0 }}>
+        <Text style={{ fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, flexShrink: 0 }}>
           {relTime(session().updatedAt, props.now)}
         </Text>
       </View>
@@ -1804,9 +1805,11 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
   const wb = props.wb;
   const p = props.p;
   const index = () => wb.indexState();
-  const projectName = (id: string) => wb.projects().find((project) => project.id === id)?.name ?? tr("未归属项目");
   return (
     <View style={{ paddingBottom: SPACE.sm }}>
+      <Text style={{ paddingHorizontal: SPACE.lg, paddingTop: SPACE.sm, fontSize: TYPE.caption, lineHeight: 18, fontWeight: 600, color: p.charcoal }}>
+        {tr('跨项目搜索标题与已索引的会话内容')}
+      </Text>
       <If when={index().indexing || (!index().ready && index().total === 0)}>
         <View
           style={{
@@ -1818,12 +1821,12 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
             marginBottom: SPACE.xs,
             paddingHorizontal: SPACE.sm,
             paddingVertical: SPACE.xs,
-            borderRadius: 7,
+            borderRadius: RADIUS.control,
             backgroundColor: p.accentSoft,
           }}
         >
           <Spinner p={p} size={12} />
-          <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, color: p.graphite, fontFamily: FONT_SANS }}>
+          <Text style={{ flex: 1, fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>
             {index().total > 0
               ? tr('内容索引构建中 %{indexed}/%{total}，其余会话可能暂未可搜', { indexed: index().indexed, total: index().total })
               : tr("正在准备后台内容索引…")}
@@ -1831,9 +1834,9 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
         </View>
       </If>
       <If when={!index().indexing && index().ready && index().total > 0}>
-        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.xs, paddingBottom: SPACE.xs, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
-          <Icon icon={Search} size={11} style={{ color: p.mist }} />
-          <Text style={{ flex: 1, fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+        <View style={{ paddingLeft: SPACE.lg, paddingRight: SPACE.sm, flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
+          <Icon icon={Search} size={11} style={{ color: p.graphite }} />
+          <Text style={{ flex: 1, fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>
             {tr('已索引 %{count} 个会话文件的内容', { count: index().total })}
           </Text>
           <View
@@ -1843,17 +1846,18 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
             accessibilityLabel={tr("重建内容索引")}
             tooltip={tip(p, tr("重建内容索引"))}
             onPress={() => wb.rebuildIndex()}
+            focusVisibleStyle={{ borderColor: p.ink }}
             hoverStyle={{ backgroundColor: p.ashHover }}
-            style={{ width: 20, height: 20, borderRadius: 5, alignItems: "center", justifyContent: "center" }}
+            style={{ width: CONTROL.sm, height: CONTROL.sm, borderRadius: RADIUS.control, borderWidth: 1, borderColor: "transparent", alignItems: "center", justifyContent: "center" }}
           >
-            <Icon icon={RefreshCw} size={11} style={{ color: p.mist }} />
+            <Icon icon={RefreshCw} size={13} style={{ color: p.graphite }} />
           </View>
         </View>
       </If>
       <If when={wb.searchStatus() === "loading"}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm }}>
           <Spinner p={p} size={12} />
-          <Text style={{ fontSize: 11.5, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>{tr('搜索中…')}</Text>
+          <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>{tr('搜索中…')}</Text>
         </View>
       </If>
       <If when={wb.searchStatus() === "error"}>
@@ -1870,13 +1874,13 @@ function SearchContent(props: { wb: Workbench; p: Palette; now: number }) {
         />
       </If>
       <View style={{ paddingHorizontal: SPACE.sm }}>
-        <List each={wb.searchResults()} viewport="parent" estimatedItemSize={86} keyExtractor={(session) => session.id}>
+        <List each={wb.searchResults()} viewport="parent" estimatedItemSize={96} keyExtractor={(session) => session.id}>
           {(session) => <SearchResultRow wb={wb} p={p} session={session} now={props.now} />}
         </List>
       </View>
       <If when={wb.searchResults().length > 0}>
-        <View style={{ paddingHorizontal: SPACE.md, paddingTop: SPACE.sm }}>
-          <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS }}>
+        <View style={{ paddingHorizontal: SPACE.lg, paddingTop: SPACE.sm }}>
+          <Text style={{ fontSize: TYPE.micro, lineHeight: 16, color: p.graphite, fontFamily: FONT_SANS }}>
             {tr('显示 %{count} 条结果 · 点击会话会切换到所属项目', { count: wb.searchResults().length })}
           </Text>
         </View>
@@ -2004,14 +2008,6 @@ export function Sidebar(props: { wb: Workbench; p: Palette; scheme: "light" | "d
             />
           </If>
         </View>
-        <If when={searchActive()}>
-          <View style={{ paddingTop: SPACE.xs, paddingHorizontal: SPACE.xs, flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-            <Icon icon={Search} size={10} style={{ color: p.mist }} />
-            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist, fontFamily: FONT_SANS, numberOfLines: 1 }}>
-              {tr('跨项目搜索标题与已索引的会话内容')}
-            </Text>
-          </View>
-        </If>
       </View>
 
       <View style={{ paddingHorizontal: SPACE.md }}>
