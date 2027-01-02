@@ -16,10 +16,11 @@ export function Action(props: {
   const color = () => props.primary ? p.onBrand : props.danger ? p.danger : props.active ? p.brand : p.charcoal;
   return (
     <View role="button" accessible focusable accessibilityLabel={tr(props.label)} onPress={() => { if (!props.disabled) props.onPress(); }}
+      focusVisibleStyle={{ borderColor: p.ink }}
       hoverStyle={{ backgroundColor: props.primary ? p.brandHover : p.ashHover }}
       style={{ height: CONTROL.md, paddingHorizontal: SPACE.md, borderRadius: RADIUS.control, flexDirection: "row", gap: GAP.tight,
         alignItems: "center", justifyContent: "center", opacity: props.disabled ? 0.5 : 1,
-        backgroundColor: props.primary ? p.brand : props.active ? p.brandSoft : props.danger ? p.dangerBg : p.ash,
+        backgroundColor: props.primary ? p.brand : props.active ? p.brandSoft : props.danger ? p.dangerBg : "transparent",
         borderWidth: 1, borderColor: props.active ? p.brandBorder : "transparent" }}>
       <If when={!!props.icon}>{() => <Icon icon={props.icon!} size={14} style={{ color: color() }} />}</If>
       <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.control, fontWeight: 500, color: color() }}>{tr(props.label)}</Text>
@@ -88,12 +89,12 @@ export function ScheduleEditor(props: {
   const options = () => (picker() === "project" ? projects().map((x) => ({ id: x.id, label: x.name, detail: x.path }))
     : models().map((x) => ({ id: key(x), label: x.name || x.id, detail: modelLabel(x) })))
     .filter((x) => `${x.label} ${x.detail}`.toLowerCase().includes(query().trim().toLowerCase()));
-  const label = { fontFamily: FONT_SANS, fontSize: TYPE.control, color: p.charcoal, fontWeight: 500 as const };
+  const label = { fontFamily: FONT_SANS, fontSize: TYPE.control, color: p.charcoal, fontWeight: 600 as const };
   const hint = { fontFamily: FONT_SANS, fontSize: TYPE.caption, color: p.graphite };
   const field = { height: CONTROL.lg, paddingHorizontal: SPACE.md, borderWidth: 1, borderColor: p.hairlineStrong,
     backgroundColor: p.canvasRaised, borderRadius: RADIUS.control, color: p.ink, fontFamily: FONT_SANS, fontSize: TYPE.control, placeholderColor: p.graphite };
   const row = { flexDirection: "row" as const, alignItems: "center" as const, gap: GAP.related };
-  const footer = { ...row, padding: SPACE.lg, borderTopWidth: 1, borderTopColor: p.hairline };
+  const footer = { ...row, backgroundColor: p.rail, paddingHorizontal: SPACE.panel, paddingVertical: SPACE.md, borderTopWidth: 1, borderTopColor: p.hairline };
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={!!picker()}>
@@ -107,7 +108,8 @@ export function ScheduleEditor(props: {
             <If when={!options().length}><Text style={hint}>{tr(loading() ? c.loading : query() ? c.noMatch : picker() === "project" ? c.noProject : c.noModel)}</Text></If>
             <Each of={options()} key={(x) => x.id}>{(get) => (
               <View accessible role="button" focusable accessibilityLabel={get().label} hoverStyle={{ backgroundColor: p.ashHover }}
-                style={{ ...row, padding: SPACE.md, borderRadius: RADIUS.control }} onPress={() => {
+                focusVisibleStyle={{ backgroundColor: p.ashActive }}
+                style={{ ...row, backgroundColor: get().id === (picker() === "project" ? projectId() : modelKey()) ? p.ash : "transparent", padding: SPACE.md, borderRadius: RADIUS.control }} onPress={() => {
                   if (picker() === "project") projectId.set(get().id); else modelKey.set(get().id);
                   picker.set(null);
                 }}>
@@ -134,7 +136,7 @@ export function ScheduleEditor(props: {
                     <Text style={label}>{tr(id() === "project" ? c.project : c.model)}</Text>
                     <View accessible role="button" focusable accessibilityLabel={tr(id() === "project" ? c.chooseProject : c.chooseModel)}
                       onPress={() => { query.set(""); picker.set(id() === "project" ? "project" : "model"); }}
-                      hoverStyle={{ backgroundColor: p.ashHover }} style={{ ...field, ...row }}>
+                      focusVisibleStyle={{ borderColor: p.ink }} hoverStyle={{ backgroundColor: p.ashHover }} style={{ ...field, ...row }}>
                       <Text style={{ ...label, flex: 1, numberOfLines: 1 }}>{id() === "project" ? project()?.name ?? tr(c.chooseProject) : loading() ? tr(c.loading) : model() ? modelLabel(model()!) : tr(c.chooseModel)}</Text>
                       <Icon icon={ChevronDown} size={14} style={{ color: p.graphite }} />
                     </View>
@@ -146,15 +148,17 @@ export function ScheduleEditor(props: {
                 <Input multiline value={prompt()} placeholder={tr(c.promptHint)} accessibilityLabel={tr(c.instruction)} onChange={({ value }) => prompt.set(value)}
                   style={{ ...field, height: 76, paddingVertical: SPACE.sm, lineHeight: 19 }} />
               </View>
-              <View style={row}>
+              <View style={{ ...row, gap: GAP.group }}>
                 <Text style={label}>{tr(c.frequency)}</Text>
-                <Action p={p} label={c.weekdays} active={kind() === "weekly" && days().join() === workdays.join()} onPress={() => { days.set(workdays); kind.set("weekly"); }} />
-                <Action p={p} label={c.daily} active={kind() === "weekly" && days().length === 7} onPress={() => { days.set(week); kind.set("weekly"); }} />
-                <Action p={p} label={c.weekly} active={kind() === "weekly" && days().length !== 7 && days().join() !== workdays.join()} onPress={() => { days.set([1]); kind.set("weekly"); }} />
-                <Action p={p} label={c.interval} active={kind() === "interval"} onPress={() => kind.set("interval")} />
-                <Action p={p} label={c.once} active={kind() === "once"} onPress={() => kind.set("once")} />
+                <View style={{ ...row, flexShrink: 1, flexWrap: "wrap", gap: GAP.tight, borderRadius: RADIUS.panel, backgroundColor: p.ash, padding: SPACE.xs }}>
+                  <Action p={p} label={c.weekdays} active={kind() === "weekly" && days().join() === workdays.join()} onPress={() => { days.set(workdays); kind.set("weekly"); }} />
+                  <Action p={p} label={c.daily} active={kind() === "weekly" && days().length === 7} onPress={() => { days.set(week); kind.set("weekly"); }} />
+                  <Action p={p} label={c.weekly} active={kind() === "weekly" && days().length !== 7 && days().join() !== workdays.join()} onPress={() => { days.set([1]); kind.set("weekly"); }} />
+                  <Action p={p} label={c.interval} active={kind() === "interval"} onPress={() => kind.set("interval")} />
+                  <Action p={p} label={c.once} active={kind() === "once"} onPress={() => kind.set("once")} />
+                </View>
               </View>
-              <View style={row}>
+              <View style={{ ...row, flexWrap: "wrap" }}>
                 <If when={kind() === "weekly"}>
                   <Each of={week} key={(day) => day}>{(day) => (
                     <Action p={p} label={c.days[day()]} active={days().includes(day())}

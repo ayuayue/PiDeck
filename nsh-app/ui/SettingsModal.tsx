@@ -162,8 +162,8 @@ function SectionTitle(props: { p: Palette; title: string; desc?: string; right?:
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: GAP.group, marginBottom: GAP.group }}>
       <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-        <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: 600, letterSpacing: -0.1, color: props.p.inkStrong, fontFamily: FONT_SANS }}>{tr(props.title)}</Text>
-        {props.desc ? <Text style={{ fontSize: 11.5, lineHeight: 16, color: props.p.graphite, fontFamily: FONT_SANS }}>{tr(props.desc)}</Text> : null}
+        <Text style={{ fontSize: TYPE.body, lineHeight: 20, fontWeight: 600, letterSpacing: -0.1, color: props.p.inkStrong, fontFamily: FONT_SANS }}>{tr(props.title)}</Text>
+        {props.desc ? <Text style={{ fontSize: TYPE.caption, lineHeight: 18, color: props.p.graphite, fontFamily: FONT_SANS }}>{tr(props.desc)}</Text> : null}
       </View>
       {props.right ?? null}
     </View>
@@ -1014,7 +1014,7 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               style={{
                 width: CONTROL.sm,
                 height: CONTROL.sm,
-                borderRadius: 8,
+                borderRadius: RADIUS.control,
                 alignItems: "center",
                 justifyContent: "center",
                 backgroundColor: p.brandSoft,
@@ -1026,8 +1026,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               <Icon icon={Settings} size={14} style={{ color: p.brand }} />
             </View>
             <View style={{ minWidth: 0, gap: GAP.tight }}>
-              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 700, color: p.inkStrong }}>{tr("设置")}</Text>
-              <Text style={{ fontSize: 11, lineHeight: 15, color: p.mist }}>PiDeck</Text>
+              <Text style={{ fontSize: TYPE.title, lineHeight: 22, fontWeight: 600, color: p.inkStrong }}>{tr("设置")}</Text>
+              <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite }}>PiDeck</Text>
             </View>
           </View>
           <Scroll style={{ flex: 1, minHeight: 0, marginHorizontal: SPACE.lg, marginVertical: SPACE.sm }}>
@@ -1037,11 +1037,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
             indicatorStyle={{
               left: 0,
               right: 0,
-              backgroundColor: p.paper,
-              borderWidth: 1,
-              borderColor: p.hairline,
-              borderRadius: 8,
-              boxShadow: p.shadowSegment,
+              backgroundColor: p.ashActive,
+              borderRadius: RADIUS.control,
             }}
             style={{ flexDirection: "column" }}
           >
@@ -1057,23 +1054,24 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                     notice.set(null);
                   }}
                   style={{
-                    height: CONTROL.lg,
+                    height: CONTROL.md,
                     flexDirection: "row",
                     alignItems: "center",
                     gap: GAP.related,
                     paddingHorizontal: SPACE.sm,
-                    borderRadius: 8,
+                    borderRadius: RADIUS.control,
                     borderCurve: "continuous",
                     backgroundColor: "transparent",
                     ...EASE_OUT,
                   }}
+                  focusVisibleStyle={{ backgroundColor: p.ashHover }}
                   hoverStyle={{ backgroundColor: selected() ? "transparent" : p.ashHover }}
                   activeStyle={{ backgroundColor: p.ashActive }}
                 >
                   <View style={{ width: CONTROL.sm, alignItems: "center" }}>
                     <Icon icon={item.icon} size={14} style={{ color: selected() ? p.inkStrong : p.graphite }} />
                   </View>
-                  <Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: selected() ? 600 : 500, color: selected() ? p.inkStrong : p.slate }}>
+                  <Text style={{ flex: 1, minWidth: 0, fontSize: TYPE.control, lineHeight: 18, fontWeight: selected() ? 600 : 500, color: selected() ? p.inkStrong : p.slate }}>
                     {tr(item.label)}
                   </Text>
                 </Tab>
@@ -1082,10 +1080,10 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
           </Tabs>
           </Scroll>
           <View style={{ paddingHorizontal: SPACE.xl, gap: GAP.tight }}>
-            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>
+            <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.graphite }}>
               v{appVersion() ?? "—"} · {tr("旧版数据只读")}
             </Text>
-            <Text style={{ fontSize: 10.5, lineHeight: 14, color: p.mist }}>{tr("Esc 关闭设置")}</Text>
+            <Text style={{ fontSize: TYPE.micro, lineHeight: 15, color: p.graphite }}>{tr("Esc 关闭设置")}</Text>
           </View>
         </View>
 
@@ -1093,8 +1091,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
         <View style={{ flex: 1, minWidth: 0, flexDirection: "column", backgroundColor: p.canvas, opacity: categoryOpacity }}>
           <View testID="settings-page-header" style={headerStyle}>
             <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-              <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: 600, color: p.inkStrong }}>{tr(activeCategory().title)}</Text>
-              <Text style={{ fontSize: 11.5, lineHeight: 15, color: p.graphite, numberOfLines: 1 }}>{tr(activeCategory().subtitle)}</Text>
+              <Text style={{ fontSize: TYPE.title, lineHeight: 22, fontWeight: 600, color: p.inkStrong }}>{tr(activeCategory().title)}</Text>
+              <Text style={{ fontSize: TYPE.caption, lineHeight: 16, color: p.graphite, numberOfLines: 1 }}>{tr(activeCategory().subtitle)}</Text>
             </View>
             <View
               role="button"
@@ -1103,7 +1101,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               accessibilityLabel={tr("关闭设置")}
               tooltip={tip(p, tr("关闭 (Esc)"))}
               onPress={close}
-              style={{ width: 28, height: 28, borderRadius: 6, alignItems: "center", justifyContent: "center" }}
+              style={{ width: CONTROL.md, height: CONTROL.md, borderRadius: RADIUS.control, alignItems: "center", justifyContent: "center" }}
+              focusVisibleStyle={{ backgroundColor: p.ashActive }}
               hoverStyle={{ backgroundColor: p.ashHover }}
               activeStyle={{ backgroundColor: p.ashActive }}
             >
@@ -1167,23 +1166,22 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
               <View style={SETTINGS_PAGE}>
                 <View testID="language-section">
                   <SectionTitle p={p} title={tr("界面语言")} desc={tr("选择 PiDeck 的显示语言；跟随系统时使用系统语言，其他语言回退到英语。仅影响界面，不翻译会话内容。")} />
-                  <Card p={p}>
-                    <View style={{ padding: SPACE.lg, flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
-                      {LANGUAGE_OPTIONS.map((option) => (
-                        <View role="button" focusable accessible testID={`language-${option.id}`}
-                          accessibilityLabel={option.id === "system" ? tr("跟随系统") : option.id === "zh-CN" ? "简体中文" : "English"}
-                          onPress={() => void act("language", () => api.settingsUpdate({ language: option.id }))}
-                          style={{ minHeight: CONTROL.md, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, borderRadius: RADIUS.control,
-                            borderWidth: 1, borderColor: normalizeLanguage(prefs()?.language) === option.id ? p.accentBorder : p.hairlineStrong,
-                            backgroundColor: normalizeLanguage(prefs()?.language) === option.id ? p.accentSoft : p.paper, opacity: busy() === "language" ? 0.45 : 1 }}
-                          hoverStyle={{ backgroundColor: p.ashHover }}>
-                          <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.control, lineHeight: 20, color: p.charcoal }}>
-                            {option.id === "system" ? tr("跟随系统") : option.id === "zh-CN" ? "简体中文" : "English"}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  </Card>
+                  <View style={{ alignSelf: "flex-start", padding: SPACE.xs, flexDirection: "row", flexWrap: "wrap", gap: GAP.tight, backgroundColor: p.ash, borderRadius: RADIUS.panel }}>
+                    {LANGUAGE_OPTIONS.map((option) => (
+                      <View role="button" focusable accessible testID={`language-${option.id}`}
+                        accessibilityLabel={option.id === "system" ? tr("跟随系统") : option.id === "zh-CN" ? "简体中文" : "English"}
+                        onPress={() => void act("language", () => api.settingsUpdate({ language: option.id }))}
+                        style={{ minHeight: CONTROL.md, paddingHorizontal: SPACE.md, justifyContent: "center", borderRadius: RADIUS.control,
+                          borderWidth: 1, borderColor: normalizeLanguage(prefs()?.language) === option.id ? p.hairline : "transparent",
+                          backgroundColor: normalizeLanguage(prefs()?.language) === option.id ? p.paper : "transparent", opacity: busy() === "language" ? 0.45 : 1 }}
+                        focusVisibleStyle={{ borderColor: p.ink }}
+                        hoverStyle={{ borderColor: p.hairlineStrong }}>
+                        <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.control, lineHeight: 18, fontWeight: normalizeLanguage(prefs()?.language) === option.id ? 600 : 500, color: p.ink }}>
+                          {option.id === "system" ? tr("跟随系统") : option.id === "zh-CN" ? "简体中文" : "English"}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
                 </View>
                 <View>
                   <SectionTitle p={p} title="聊天后端" desc="新建会话时默认使用哪个运行时；已有会话仍按各自来源打开" />
@@ -1198,11 +1196,12 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         flex: 1,
                         gap: GAP.tight,
                         padding: SPACE.md,
-                        borderRadius: 10,
+                        borderRadius: RADIUS.panel,
                         borderWidth: 1,
                         borderColor: prefs()?.defaultBackend === "pi" ? p.accentBorder : p.hairline,
                         backgroundColor: prefs()?.defaultBackend === "pi" ? p.accentSoft : p.paper,
                       }}
+                      focusVisibleStyle={{ borderColor: p.ink }}
                       hoverStyle={{ borderColor: p.hairlineBold }}
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
@@ -1250,12 +1249,13 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         flex: 1,
                         gap: GAP.tight,
                         padding: SPACE.md,
-                        borderRadius: 10,
+                        borderRadius: RADIUS.panel,
                         borderWidth: 1,
                         borderColor: prefs()?.defaultBackend === "acp" ? p.accentBorder : p.hairline,
                         backgroundColor: prefs()?.defaultBackend === "acp" ? p.accentSoft : p.paper,
                         opacity: prefs()?.acpEnabled ? 1 : 0.6,
                       }}
+                      focusVisibleStyle={{ borderColor: p.ink }}
                       hoverStyle={{ borderColor: p.hairlineBold }}
                     >
                       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.tight }}>
@@ -2196,8 +2196,8 @@ export function SettingsModal(props: { wb: Workbench; p: Palette; scheme: "light
                         <Btn p={p} label="切换主题" small onPress={() => wb.toggleTheme()} />
                       </View>
                     </Row>
-                    <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group }}>
-                      <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>{tr("内置主题")}</Text>
+                    <View testID="appearance-options" style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.group }}>
+                      <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 500, color: p.charcoal }}>{tr("内置主题")}</Text>
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
                         <Each of={THEME_OPTIONS} key={(opt) => opt.id}>
                           {(getOpt) => {

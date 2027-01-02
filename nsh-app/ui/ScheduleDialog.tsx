@@ -55,8 +55,8 @@ export function ScheduleDialog(props: Props & { close: () => void }) {
       style={{ width: 680, height: 552, alignSelf: "center", marginHorizontal: "auto", marginVertical: "auto", backgroundColor: p.paper,
         borderRadius: RADIUS.card, borderCurve: "continuous", overflow: "hidden", boxShadow: p.shadowModal }}>
       <View style={{ width: "100%", height: "100%", minHeight: 0 }}>
-        <View style={{ ...row, paddingHorizontal: SPACE.panel, paddingVertical: SPACE.md, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
-          <Icon icon={Clock} size={18} style={{ color: p.brand }} />
+        <View style={{ ...row, backgroundColor: p.rail, paddingHorizontal: SPACE.panel, paddingVertical: SPACE.md, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
+          <Icon icon={Clock} size={18} style={{ color: p.graphite }} />
           <View style={{ flex: 1, gap: GAP.tight }}>
             <Text style={{ ...title, fontSize: TYPE.title }}>{tr(editing() ? editing() === "new" ? c.create : c.edit : c.title)}</Text>
             <Text style={hint}>{tr(c.note)}</Text>
@@ -93,7 +93,9 @@ export function ScheduleDialog(props: Props & { close: () => void }) {
                     <View style={{ paddingHorizontal: SPACE.panel, paddingVertical: SPACE.lg, gap: GAP.related, borderBottomWidth: 1, borderBottomColor: p.hairline }}>
                       <View style={row}>
                         <Text tooltip={tip(p, t().name)} style={{ ...title, flex: 1, numberOfLines: 1 }}>{t().name}</Text>
-                        <Text style={{ ...hint, color: t().nextAt ? p.success : p.graphite }}>{status(t())}</Text>
+                        <View style={{ paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: t().nextAt ? p.successBg : p.ash }}>
+                          <Text style={{ ...hint, color: t().nextAt ? p.success : p.graphite }}>{status(t())}</Text>
+                        </View>
                         <Action p={p} icon={Play} label={c.run} disabled={disabled(t())} onPress={() => void request({ action: "run", id: t().id })} />
                         <If when={!ended(t())}><Action p={p} label={t().nextAt ? c.pause : c.resume} disabled={disabled(t())}
                           onPress={() => void request({ action: "enable", id: t().id, enabled: !t().nextAt })} /></If>

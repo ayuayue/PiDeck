@@ -29,7 +29,7 @@ import {
 import type { GitCommitFile, GitCommitSummary, GitFile } from "./api";
 import { buildGitFileTree, formatCommitDateTime, splitDirAndName, visibleGitRows, type GitRow } from "./gitTree";
 import type { Palette } from "./theme";
-import { GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TABULAR_NUMS, relTime } from "./theme";
+import { CONTROL, RADIUS, TYPE, GAP, LAYOUT, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, TABULAR_NUMS, relTime } from "./theme";
 import type { Workbench } from "./workbench";
 import { IconButton, IconTile, Pill, Spinner, tip } from "./widgets";
 import { GIT_COMMIT_MESSAGE, useDraftGeneration } from "./plugins/aiWorkflows";
@@ -117,7 +117,9 @@ function GitMiniButton(props: {
       style={{
         paddingHorizontal: SPACE.sm,
         paddingVertical: SPACE.xs,
-        borderRadius: 6,
+        borderRadius: RADIUS.control,
+        minHeight: CONTROL.sm,
+        justifyContent: "center",
         borderWidth: 1,
         borderColor: accent() ? p.ink : danger() ? "transparent" : p.hairlineStrong,
         backgroundColor: accent() ? p.ink : danger() ? p.dangerBg : p.paper,
@@ -129,11 +131,12 @@ function GitMiniButton(props: {
         backgroundColor: accent() ? p.charcoal : danger() ? p.dangerBg : p.ashHover,
         borderColor: accent() ? p.charcoal : danger() ? "transparent" : p.hairlineBold,
       }}
+      focusVisibleStyle={{ borderColor: p.ink }}
       activeStyle={{ backgroundColor: accent() ? p.charcoal : danger() ? p.dangerBg : p.ashActive }}
     >
       <Text
         style={{
-          fontSize: 11,
+          fontSize: TYPE.micro,
           lineHeight: 14,
           fontWeight: accent() ? 600 : 500,
           color: accent() ? p.paper : danger() ? p.danger : p.graphite,
@@ -826,7 +829,7 @@ function CommitHistoryRow(props: {
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  fontSize: 10.5,
+                  fontSize: TYPE.micro,
                   lineHeight: 14,
                   color: p.graphite,
                   numberOfLines: 1,
@@ -836,9 +839,9 @@ function CommitHistoryRow(props: {
               </Text>
               <Text
                 style={{
-                  fontSize: 10.5,
+                  fontSize: TYPE.micro,
                   lineHeight: 14,
-                  color: selected() ? p.slate : p.mist,
+                  color: selected() ? p.slate : p.graphite,
                   fontVariant: TABULAR_NUMS,
                   flexShrink: 0,
                 }}
@@ -1504,6 +1507,14 @@ function GitList(props: { wb: Workbench; p: Palette }) {
   const wb = props.wb;
   const p = props.p;
   const status = wb.git.status;
+  const sectionHeader = {
+    marginHorizontal: SPACE.md,
+    paddingVertical: SPACE.sm,
+    borderTopWidth: 1,
+    borderTopColor: p.hairlineStrong,
+    flexDirection: "row",
+    alignItems: "center",
+  } as const;
   const project = wb.selectedProject;
   const files = computed(() => status()?.files ?? []);
   const rows = gitRows(wb, files, () => "wt");
@@ -1658,12 +1669,11 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     marginBottom: SPACE.sm,
                     paddingHorizontal: SPACE.md,
                     paddingVertical: SPACE.sm,
-                    borderRadius: 10,
+                    borderRadius: RADIUS.control,
                     borderCurve: "continuous",
                     backgroundColor: p.paper,
                     borderWidth: 1,
                     borderColor: p.hairline,
-                    boxShadow: p.shadowCard,
                     flexDirection: "row",
                     alignItems: "center",
                     gap: GAP.related,
@@ -1673,7 +1683,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     style={{
                       width: 24,
                       height: 24,
-                      borderRadius: 7,
+                      borderRadius: RADIUS.control,
                       alignItems: "center",
                       justifyContent: "center",
                       backgroundColor: gone() ? p.dangerBg : p.ash,
@@ -1683,12 +1693,12 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     <Icon icon={Cloud} size={13} style={{ color: gone() ? p.danger : p.graphite }} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: GAP.tight }}>
-                    <Text style={{ fontSize: 11.5, lineHeight: 15, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
+                    <Text style={{ fontSize: TYPE.caption, lineHeight: 16, fontWeight: 600, color: p.inkStrong, numberOfLines: 1 }}>
                       {upstream() || tr("未关联远程分支")}
                     </Text>
                     <Text
                       style={{
-                        fontSize: 10.5,
+                        fontSize: TYPE.micro,
                         lineHeight: 14,
                         color: syncColor(),
                         numberOfLines: 1,
@@ -1974,7 +1984,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                       lineHeight: 17,
                                       fontFamily: FONT_SANS,
                                       color: p.charcoal,
-                                      placeholderColor: p.mist,
+                                      placeholderColor: p.graphite,
                                       caretColor: p.brand,
                                       boxShadow: commitFocused() ? `0 0 0 2px ${p.brandSoft}` : undefined,
                                       transitionProperty: "border-color, box-shadow, background-color",
@@ -1989,7 +1999,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                                   </If>
                                 </View>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.related }}>
-                                  <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: p.mist, fontVariant: TABULAR_NUMS }}>
+                                  <Text style={{ flex: 1, fontSize: TYPE.micro, lineHeight: 14, color: p.graphite, fontVariant: TABULAR_NUMS }}>
                                     {tr('已暂存 %{count} 项', { count: stagedFiles().length })}
                                   </Text>
                                   <GitMiniButton
@@ -2069,16 +2079,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                     >
                       <View
                         style={{
-                          marginHorizontal: SPACE.md,
-                          paddingHorizontal: SPACE.sm,
-                          paddingVertical: SPACE.sm,
-                          borderRadius: 9,
-                          backgroundColor: p.paper,
-                          borderWidth: 1,
-                          borderColor: p.hairline,
-                          boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
-                          flexDirection: "row",
-                          alignItems: "center",
+                          ...sectionHeader,
                           gap: GAP.related,
                         }}
                       >
@@ -2088,6 +2089,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                           accessible
                           accessibilityLabel={tr(changesOpen() ? "折叠未提交变更" : "展开未提交变更")}
                           accessibilityState={{ expanded: changesOpen() }}
+                          focusVisibleStyle={{ backgroundColor: p.ashActive }}
                           onPress={() => changesOpen.set(!changesOpen())}
                           style={{
                             flex: 1,
@@ -2101,7 +2103,7 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                             icon={ChevronRight}
                             size={12}
                             style={{
-                              color: p.mist,
+                              color: p.graphite,
                               flexShrink: 0,
                               transform: changesOpen() ? "rotate(90deg)" : "rotate(0deg)",
                               transitionProperty: "transform",
@@ -2256,26 +2258,18 @@ function GitList(props: { wb: Workbench; p: Palette }) {
                         accessibilityState={{ expanded: historyOpen() }}
                         onPress={() => historyOpen.set(!historyOpen())}
                         style={{
-                          marginHorizontal: SPACE.md,
-                          paddingHorizontal: SPACE.sm,
-                          paddingVertical: SPACE.sm,
-                          borderRadius: 9,
-                          backgroundColor: p.paper,
-                          borderWidth: 1,
-                          borderColor: p.hairline,
-                          boxShadow: "0 1px 2px rgba(9,9,11,0.04)",
-                          flexDirection: "row",
-                          alignItems: "center",
+                          ...sectionHeader,
                           gap: GAP.tight,
                           ...EASE_OUT,
                         }}
+                        focusVisibleStyle={{ backgroundColor: p.ashActive }}
                         hoverStyle={{ backgroundColor: p.ashHover }}
                       >
                         <Icon
                           icon={ChevronRight}
                           size={12}
                           style={{
-                            color: p.mist,
+                            color: p.graphite,
                             flexShrink: 0,
                             transform: historyOpen() ? "rotate(90deg)" : "rotate(0deg)",
                             transitionProperty: "transform",

@@ -45,9 +45,12 @@ test("设置左右标题对齐，四边留白一致，组内间距小于分区�
   const panel = app.layout("id:settings-dialog-panel")!;
   const lastTheme = app.layout("label:主题：暗色")!;
   expect(lastTheme.clipped).toBe(false);
-  // 最后一张主题卡与底边之间还有行内边距和 1 点边框。
-  // 125% 缩放时 1 点边框会吸附到物理像素，滚动末端按整点核对。
-  expect(Math.round(panel.y + panel.height - lastTheme.y - lastTheme.height)).toBe(SPACE.xl + SPACE.md + 1);
+  // 主题卡下还有会话背景；按整个外观区域的底边检查，分数缩放时边框按整点核对。
+  const appearance = app.layout("id:appearance-options")!;
+  const background = app.layout("label:选择背景图片")!;
+  expect(background.clipped).toBe(false);
+  expect(background.y - lastTheme.y - lastTheme.height).toBeGreaterThanOrEqual(GAP.group);
+  expect(Math.round(panel.y + panel.height - appearance.y - appearance.height)).toBe(SPACE.xl + 1);
   await app.press("label:设置分类 模型与供应商");
   await app.waitFor("label:从接口拉取模型列表");
   const fetchModels = app.layout("label:从接口拉取模型列表")!;

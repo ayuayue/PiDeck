@@ -1,6 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { coreApi, type GitCommitSummary, type GitStatus } from "../ui/api";
 import { Drawer } from "../ui/Drawer";
+import { applyLanguage } from "../ui/i18n";
 import { DARK, LIGHT } from "../ui/theme";
 import { createWorkbench } from "../ui/workbench";
 
@@ -38,6 +39,7 @@ const wb = createWorkbench({
     files: status.files.map((file) => ({ ...file, insertions: 1, deletions: 0, binary: false })),
   }),
 });
+applyLanguage("zh-CN");
 wb.projects.set([{
   id: "demo", name: "Demo", kind: "local", path: "C:\\demo", exists: true, environment: "local",
   pinned: false, sortOrder: 0, lastOpenedAt: 0, sessionCount: 0, activeSessionCount: 0,
