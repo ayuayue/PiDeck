@@ -1035,6 +1035,27 @@ test("整轮计时跨步骤连续，流式更新不重置当前计时，并行�
   expect(clock("next", [], thinking, null, t + 17000)).toEqual({ totalStart: t + 17000, stepStart: t + 17000 });
 });
 
+test("恢复长回合时从本轮首个有效时间计时，迟到的发送时间只修正总计", () => {
+  const clock = createActivityClock();
+  const t = 1_800_000_000_000;
+  const thinking = { kind: "thinking", label: "思考", tone: "thinking" } as const;
+  const messages: UiMessage[] = [
+    { id: "old", kind: "assistant", timestamp: t - 600_000 },
+    { id: "u", kind: "user" },
+    { id: "a1", kind: "assistant", timestamp: (t - 310_000) / 1000 },
+    { id: "a2", kind: "assistant", timestamp: t - 19_000 },
+  ];
+  const tick = (now: number) => clock("s", buildTimelineEntries(messages), thinking, null, now);
+  expect(tick(t)).toEqual({ totalStart: t - 310_000, stepStart: t });
+  messages[1].timestamp = t - 320_000;
+  expect(tick(t + 1000)).toEqual({ totalStart: t - 320_000, stepStart: t });
+  messages[1].timestamp = t - 10_000;
+  expect(tick(t + 2000)?.totalStart).toBe(t - 320_000);
+  messages.push({ id: "next", kind: "user", timestamp: t + 60_000 },
+    { id: "a3", kind: "assistant", timestamp: t + 3000 });
+  expect(tick(t + 4000)?.totalStart).toBe(t + 3000);
+});
+
 test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合并回到最新入口，结束后自动收起", async () => {
   const app = await preview();
   // 短会话工具空窗期不重复弹出底部常驻条
@@ -1088,6 +1109,9 @@ test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合�
   await app.press("label:longDone");
   await app.waitUntil(() => !app.layout("id:timeline-live-activity-bar"));
   expect(app.layout("id:timeline-live-timing")).toBeNull();
+
+  await app.press("label:restoredGap");
+  await app.waitUntil(() => app.texts().some(text => text.startsWith("总计 5分")));
 });
 
 test("工具之后续写正文跟底，上翻后继续追加不抢回滚动位置", async () => {

@@ -396,6 +396,16 @@ const actions = {
       },
     ]);
   },
+  restoredGap: () => {
+    actions.longGap();
+    const now = Date.now();
+    const [user, tail] = wb.timeline();
+    wb.timeline.set([
+      user,
+      { id: "a-first", kind: "assistant", timestamp: now - 310_000, blocks: [{ type: "text", text: "开始检查。" }] },
+      { ...tail, timestamp: now - 19_000 },
+    ]);
+  },
   longDone: () => {
     wb.chat.streaming.set(false);
     wb.timeline.set(

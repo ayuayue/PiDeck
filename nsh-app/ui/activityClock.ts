@@ -11,7 +11,8 @@ export function formatElapsed(ms: number) {
   return minutes ? tr("%{minutes}分%{seconds}秒", time) : tr("%{seconds}秒", time);
 }
 
-// 时钟只在活动变化时记录起点，定时刷新不重算消息列表。并行调用分别计时，
+// 时钟只在活动变化时记录起点，恢复运行中的会话时用本轮首条消息时间补齐总计，
+// 发送消息时间晚到时只允许把总计起点提前。定时刷新不重算消息列表。并行调用分别计时，
 // 和运行条一样显示最后一个未结束的调用，切回较早的调用时沿用原起点。
 export function createActivityClock() {
   let turn = "";
@@ -25,17 +26,32 @@ export function createActivityClock() {
       tools.clear();
       return null;
     }
-    const user = entries.findLast(entry => entry.kind === "user");
-    const tail = entries[entries.length - 1];
-    const assistant = tail?.kind === "assistant-turn" ? tail.messages[tail.messages.length - 1] : undefined;
-    const key = `${context}:${user?.renderKey ?? ""}`;
+    const lastUserIndex = entries.findLastIndex(entry => entry.kind === "user");
+    const user = lastUserIndex >= 0 ? entries[lastUserIndex] : undefined;
+    const assistantEntries = entries.slice(lastUserIndex + 1)
+      .filter((entry): entry is Extract<TimelineEntry, { kind: "assistant-turn" }> => entry.kind === "assistant-turn");
+    const firstAssistantTime = assistantEntries
+      .flatMap(entry => entry.messages)
+      .map(message => message.timestamp)
+      .find((timestamp): timestamp is number => typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp > 0);
+    const assistant = assistantEntries[assistantEntries.length - 1]?.messages.at(-1);
+    const key = `${context}:${user?.renderKey ?? assistant?.renderKey ?? assistant?.id ?? ""}`;
     if (key !== turn) {
       turn = key;
       step = "";
       tools.clear();
-      const timestamp = user?.message.timestamp ?? assistant?.timestamp;
-      const start = timestamp && timestamp < 10_000_000_000 ? timestamp * 1000 : timestamp;
-      totalStart = start && start > 0 && start <= now ? start : now;
+      stepStart = 0;
+      totalStart = now;
+    }
+    const userTimestamp = user?.kind === "user" ? user.message.timestamp : undefined;
+    const normalizeTimestamp = (timestamp: number | undefined) => {
+      if (typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp <= 0) return undefined;
+      const milliseconds = timestamp < 10_000_000_000 ? timestamp * 1000 : timestamp;
+      return milliseconds <= now ? milliseconds : undefined;
+    };
+    const candidateStart = normalizeTimestamp(userTimestamp) ?? normalizeTimestamp(firstAssistantTime);
+    if (candidateStart !== undefined && candidateStart < totalStart) {
+      totalStart = candidateStart;
     }
     const ids = activity.runningToolIds;
     if (ids?.length) {
