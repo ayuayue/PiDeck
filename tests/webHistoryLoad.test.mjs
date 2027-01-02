@@ -560,3 +560,27 @@ test("Web stop still allows toolUse and unmarked continuations", () => {
 		assert.equal(historyContainsReply(rows, live), true);
 	}
 });
+
+test("cold Web history can remove stale interior rows only between the same anchors", () => {
+	const u = { id: "question" },
+		p = { id: "partial" },
+		tail = { id: "old", metadata: { entryId: "end", historyError: true } };
+	const disk = { ...tail, id: "new" };
+	const input = { localMessages: [u, p, tail], incomingMessages: [u, disk], localStreamLive: false, requestStartedWhileStreaming: false, hasOlderPagesLoaded: false, authoritative: false, completeCacheRefresh: true };
+	assert.equal(decideHistorySnapshotApplication(input), "apply");
+	assert.equal(decideHistorySnapshotApplication({ ...input, localMessages: [u, tail, tail] }), "apply", "deduplicate when every key remains");
+	for (const diff of [
+		{ completeCacheRefresh: false },
+		{ localStreamLive: true },
+		{ requestStartedWhileStreaming: true },
+		{ hasOlderPagesLoaded: true },
+		{ incomingMessages: [u, { id: "old" }] },
+		{ incomingMessages: [u, { id: "old", metadata: { entryId: "other" } }] },
+		{ incomingMessages: [{ id: "another" }, disk] },
+		{ localMessages: [u, tail, p] },
+		{ localMessages: [u, p, tail, tail] },
+		{ localMessages: [u, p, { id: "b" }, tail], incomingMessages: [u, { id: "c" }, disk] },
+	]) {
+		assert.equal(decideHistorySnapshotApplication({ ...input, ...diff }), "skip", JSON.stringify(diff));
+	}
+});

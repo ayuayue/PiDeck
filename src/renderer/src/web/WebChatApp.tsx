@@ -1035,6 +1035,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				const decision = decideHistorySnapshotApplication({
 					localMessages: previous,
 					windowAdvanced: advanced,
+					completeCacheRefresh: !meta && epochAtStart === 0 && page.nextBefore === null && page.total === history.length,
 					incomingMessages: history,
 					localStreamLive: statusRef.current === "submitted" || statusRef.current === "streaming",
 					requestStartedWhileStreaming: startedWhileStreaming && !options?.recovery,

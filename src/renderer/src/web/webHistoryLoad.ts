@@ -333,7 +333,22 @@ export function shouldActivateAcpHistory(input: { backend?: AgentBackend; hasRun
  * 已经知道内容变了（编辑/删除/压缩），必须以磁盘为准。本地发送代际（epoch）护栏
  * 由调用方另行把关——那一条与 force 无关，发送期间的任何快照都不可信。
  */
+// A complete first read may correct the interior of a restored cache. A
+// display ID alone cannot prove the last stored event has been reached.
+function sameStoredWindow(local: readonly WebHistoryRow[], incoming: readonly WebHistoryRow[]) {
+	const end = storedEntryId(incoming.at(-1)?.metadata);
+	if (!end || end !== storedEntryId(local.at(-1)?.metadata) || incoming.length < 2 || webKey(local[0]) !== webKey(incoming[0])) return false;
+	const keys = local.map(webKey);
+	if (new Set(keys).size !== keys.length) return false;
+	let index = 0;
+	for (const key of keys) {
+		if (index < incoming.length && key === webKey(incoming[index])) index++;
+	}
+	return index === incoming.length;
+}
+
 export function decideHistorySnapshotApplication(input: {
+	completeCacheRefresh?: boolean;
 	localMessages: ReadonlyArray<WebHistoryRow>;
 	incomingMessages: ReadonlyArray<WebHistoryRow>;
 	/** 本端 SSE 是否还在收帧（submitted / streaming）。 */
@@ -357,6 +372,7 @@ export function decideHistorySnapshotApplication(input: {
 	const incomingCount = input.incomingMessages.length;
 	if (isStaleAgainstLiveStream({ localStreamLive: input.localStreamLive, nextCount: incomingCount, previousCount })) return "skip";
 	if (incomingCount < previousCount && !input.windowAdvanced) {
+		if (input.completeCacheRefresh && sameStoredWindow(input.localMessages, input.incomingMessages)) return "apply";
 		const incomingIds = new Set(input.incomingMessages.map(webKey));
 		// 本地有快照里不存在的消息 = 快照比本地旧（乐观/流式尾巴、发送前取回的旧窗口）。
 		if (input.localMessages.some((message) => !incomingIds.has(webKey(message)))) return "skip";
