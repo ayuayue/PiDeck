@@ -609,7 +609,7 @@ function packageMacos() {
 	const signing = resolveMacSigning(opts.requireSigning);
 	try {
 		const stage = join(stageRoot, "macos");
-		runNshPackage("macos", stage, ["--arch", opts.arch, ...(signing.identity ? ["--sign", signing.identity] : ["--sign", "-"])]);
+		runNshPackage("macos", stage, ["--arch", opts.arch === "x64" ? "x86_64" : opts.arch, ...(signing.identity ? ["--sign", signing.identity] : ["--sign", "-"])]);
 
 		const appPath = join(stage, `${APP_NAME}.app`);
 		if (!existsSync(appPath)) throw new Error(`NSH 未生成预期的 macOS 应用：${appPath}`);

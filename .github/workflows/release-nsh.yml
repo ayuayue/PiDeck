@@ -17,6 +17,14 @@ on:
   push:
     tags:
       - "v1.*"
+    branches:
+      - nsh
+    paths:
+      - .github/workflows/release-nsh.yml
+      - .github/workflows/ci-nsh.yml
+      - nsh-app/scripts/package.mjs
+      - nsh-app/scripts/updater-signing.mjs
+      - nsh-app/scripts/release-nsh.test.mjs
   workflow_dispatch:
     inputs:
       ref:
@@ -117,7 +125,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ "$EVENT_NAME" = "push" ]; then
+          if [[ "$EVENT_NAME" == push && "$GITHUB_REF_VALUE" == refs/tags/* ]]; then
             TAG="$REF_NAME"
             VERSION="${TAG#v}"
             REF="$GITHUB_REF_VALUE"
@@ -176,12 +184,21 @@ jobs:
             process.stdout.write(JSON.stringify(entries));
           ')"
 
+          if [[ "$PUBLISH" == true && "$REQUIRE_SIGNING" != true ]]; then
+            echo "::error::正式发布不能关闭 macOS 签名/公证"
+            exit 1
+          fi
+          if [[ "$PUBLISH" == true && "$HOT_ONLY" != true && "$SELECTED_PLATFORMS" != all ]]; then
+            echo "::error::正式外壳发布必须构建全部平台，避免通道清单丢失其他平台"
+            exit 1
+          fi
+
           NSH_VERSION=$(node nsh-app/scripts/nsh-version.mjs)
           {
             echo "nsh_version=$NSH_VERSION"
             echo "version=$VERSION"
             echo "tag=$TAG"
-            echo "ref=$REF"
+            echo "ref=$(git rev-parse HEAD)"
             echo "target_commitish=$(git rev-parse HEAD)"
             echo "publish=$PUBLISH"
             echo "prerelease=$PRERELEASE"
@@ -201,9 +218,25 @@ jobs:
             echo "- 平台矩阵：\`$MATRIX\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check updater signing configuration
+        if: steps.resolve.outputs.publish == 'true' || steps.resolve.outputs.hot_only == 'true'
+        env:
+          NSH_MANIFEST_SECRET: ${{ secrets.NSH_MANIFEST_SECRET }}
+          NSH_RELEASE_SECRET: ${{ secrets.NSH_RELEASE_SECRET }}
+          NSH_RELEASE_CERT: ${{ secrets.NSH_RELEASE_CERT }}
+          NSH_REQUIRE_PACKAGE_KEY: ${{ steps.resolve.outputs.hot_only }}
+        run: node nsh-app/scripts/updater-signing.mjs
+
+  gate:
+    name: Validate release source
+    needs: meta
+    uses: ./.github/workflows/ci-nsh.yml
+    with:
+      ref: ${{ needs.meta.outputs.ref }}
+
   build:
     name: ${{ matrix.id }}
-    needs: meta
+    needs: [meta, gate]
     if: needs.meta.outputs.hot_only != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -322,8 +355,8 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [meta, build]
-    if: always() && needs.meta.result == 'success' && (needs.build.result == 'success' || (needs.meta.outputs.hot_only == 'true' && needs.build.result == 'skipped')) && (needs.meta.outputs.publish == 'true' || needs.meta.outputs.hot_only == 'true')
+    needs: [meta, gate, build]
+    if: always() && needs.meta.result == 'success' && needs.gate.result == 'success' && (needs.build.result == 'success' || (needs.meta.outputs.hot_only == 'true' && needs.build.result == 'skipped')) && (needs.meta.outputs.publish == 'true' || needs.meta.outputs.hot_only == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -349,6 +382,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: pideck-nsh-*
           merge-multiple: true
 
       - name: Prepare dist directory (hot-only)
@@ -371,18 +405,12 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ -z "${NSH_MANIFEST_SECRET:-}" ]; then
-            if [ "$HOT_ONLY" = "true" ]; then
-              echo "hot_only 模式需要配置 NSH_MANIFEST_SECRET / NSH_RELEASE_SECRET / NSH_RELEASE_CERT 三个 Secrets" >&2
-              exit 1
-            fi
-            echo "未配置 NSH_MANIFEST_SECRET，跳过 NSH 更新清单（latest.json）生成。" >> "$GITHUB_STEP_SUMMARY"
-            echo "generated=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          NSH_REQUIRE_PACKAGE_KEY="$HOT_ONLY" node nsh-app/scripts/updater-signing.mjs
 
           KEYS_DIR="$RUNNER_TEMP/nsh-updater-keys"
+          umask 077
           mkdir -p "$KEYS_DIR"
+          trap 'rm -rf -- "$KEYS_DIR"' EXIT
           printf '%s' "$NSH_MANIFEST_SECRET" > "$KEYS_DIR/manifest.secret"
           HAS_RELEASE_KEY="false"
           if [ -n "${NSH_RELEASE_SECRET:-}" ] && [ -n "${NSH_RELEASE_CERT:-}" ]; then

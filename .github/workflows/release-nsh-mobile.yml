@@ -1,0 +1,230 @@
+name: Release NSH Android
+
+# 新版原生 app.pideck.remote。默认仅产出签名 APK，沿用已有 MOBILE_* Secrets。
+on:
+  push:
+    branches: [nsh]
+    paths:
+      - .github/workflows/release-nsh-mobile.yml
+      - nsh-app/mobile-native/android/**
+      - nsh-app/scripts/apk-release*.mjs
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "源码分支、tag 或 SHA（留空使用所选分支）"
+        type: string
+        default: ""
+      version_name:
+        description: "versionName（留空使用新版原生 build.gradle）"
+        type: string
+        default: ""
+      version_code:
+        description: "versionCode（正式发布必须高于 nsh-mobile-stable）"
+        type: string
+        default: ""
+      publish_release:
+        description: "发布版本 APK 并更新 nsh-mobile-stable（默认只上传 Actions 制品）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-nsh-mobile
+  cancel-in-progress: false
+
+env:
+  PIDECK_RELEASE_BUILD: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Pin source
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+
+      - name: Test APK validation
+        run: node --test nsh-app/scripts/apk-release.test.mjs
+
+      - name: Validate version and signing configuration
+        id: version
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          MOBILE_SIGNING_KEYSTORE_BASE64: ${{ secrets.MOBILE_SIGNING_KEYSTORE_BASE64 }}
+          MOBILE_STORE_PASSWORD: ${{ secrets.MOBILE_STORE_PASSWORD }}
+          MOBILE_KEY_ALIAS: ${{ secrets.MOBILE_KEY_ALIAS }}
+          MOBILE_KEY_PASSWORD: ${{ secrets.MOBILE_KEY_PASSWORD }}
+          MOBILE_EXPECTED_CERT_SHA256: ${{ secrets.MOBILE_EXPECTED_CERT_SHA256 }}
+        run: node nsh-app/scripts/apk-release.mjs prepare
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Test and build native release APK
+        working-directory: nsh-app/mobile-native/android
+        env:
+          PIDECK_ANDROID_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          PIDECK_ANDROID_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: sh ../../../mobile-capacitor/android/gradlew -p . --no-daemon :testDebugUnitTest :assembleRelease
+
+      - name: Align, sign and verify APK
+        env:
+          MOBILE_SIGNING_KEYSTORE_BASE64: ${{ secrets.MOBILE_SIGNING_KEYSTORE_BASE64 }}
+          MOBILE_STORE_PASSWORD: ${{ secrets.MOBILE_STORE_PASSWORD }}
+          MOBILE_KEY_ALIAS: ${{ secrets.MOBILE_KEY_ALIAS }}
+          MOBILE_KEY_PASSWORD: ${{ secrets.MOBILE_KEY_PASSWORD }}
+          MOBILE_EXPECTED_CERT_SHA256: ${{ secrets.MOBILE_EXPECTED_CERT_SHA256 }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/nsh-mobile-release.jks"
+          trap 'rm -f -- "$KEYSTORE"' EXIT
+          printf '%s' "$MOBILE_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p dist-apk
+          "$TOOLS/zipalign" -f -P 16 4 nsh-app/.nsh/android-build/outputs/apk/release/PiDeckRemote-release-unsigned.apk "$RUNNER_TEMP/nsh-mobile-aligned.apk"
+          "$TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$MOBILE_KEY_ALIAS" \
+            --ks-pass env:MOBILE_STORE_PASSWORD --key-pass env:MOBILE_KEY_PASSWORD \
+            --out dist-apk/PiDeckRemote.apk "$RUNNER_TEMP/nsh-mobile-aligned.apk"
+          "$TOOLS/zipalign" -c -P 16 4 dist-apk/PiDeckRemote.apk
+          "$TOOLS/apksigner" verify --verbose --print-certs dist-apk/PiDeckRemote.apk > dist-apk/signature.txt
+          "$TOOLS/aapt" dump badging dist-apk/PiDeckRemote.apk > dist-apk/badging.txt
+          node nsh-app/scripts/apk-release.mjs verify dist-apk
+
+      - name: Upload verified APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pideck-nsh-android
+          path: dist-apk/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: inputs.publish_release == true
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION_NAME: ${{ needs.build.outputs.version_name }}
+      VERSION_CODE: ${{ needs.build.outputs.version_code }}
+    steps:
+      - name: Checkout validated source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: sdkmanager "build-tools;36.0.0"
+
+      - name: Download verified APK
+        uses: actions/download-artifact@v4
+        with:
+          name: pideck-nsh-android
+          path: dist-apk
+
+      - name: Locate current native stable release
+        id: previous
+        uses: actions/github-script@v7
+        with:
+          script: |
+            try {
+              await github.rest.repos.getReleaseByTag({ ...context.repo, tag: 'nsh-mobile-stable' });
+              core.setOutput('exists', 'true');
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              core.setOutput('exists', 'false');
+            }
+
+      - name: Reject APK downgrade
+        if: steps.previous.outputs.exists == 'true'
+        run: |
+          set -euo pipefail
+          gh release download nsh-mobile-stable --pattern PiDeckRemote.apk --dir "$RUNNER_TEMP/previous-apk"
+          if cmp -s "$RUNNER_TEMP/previous-apk/PiDeckRemote.apk" dist-apk/PiDeckRemote.apk; then
+            echo "相同 APK 的重跑，允许重复上传"
+            exit 0
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$RUNNER_TEMP/previous-apk/PiDeckRemote.apk" > "$RUNNER_TEMP/previous-apk.txt"
+          node nsh-app/scripts/apk-release.mjs check-previous "$RUNNER_TEMP/previous-apk.txt"
+
+      - name: Recheck downloaded APK
+        working-directory: dist-apk
+        run: sha256sum --check SHA256SUMS.txt
+
+      - name: Publish version APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nsh-mobile-v${{ needs.build.outputs.version_name }}-b${{ needs.build.outputs.version_code }}
+          target_commitish: ${{ needs.build.outputs.source_sha }}
+          name: PiDeck NSH Android ${{ needs.build.outputs.version_name }} (${{ needs.build.outputs.version_code }})
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          files: |
+            dist-apk/PiDeckRemote.apk
+            dist-apk/apk-metadata.json
+            dist-apk/SHA256SUMS.txt
+
+      - name: Update native stable APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nsh-mobile-stable
+          target_commitish: ${{ needs.build.outputs.source_sha }}
+          name: PiDeck NSH Android stable
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          files: |
+            dist-apk/PiDeckRemote.apk
+            dist-apk/apk-metadata.json
+            dist-apk/SHA256SUMS.txt
+
+      - name: Verify uploaded APK bytes
+        run: |
+          set -euo pipefail
+          gh release download nsh-mobile-stable --pattern PiDeckRemote.apk --dir "$RUNNER_TEMP/published-apk"
+          cp dist-apk/SHA256SUMS.txt "$RUNNER_TEMP/published-apk/"
+          cd "$RUNNER_TEMP/published-apk"
+          sha256sum --check SHA256SUMS.txt

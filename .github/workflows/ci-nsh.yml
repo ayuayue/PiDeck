@@ -16,12 +16,17 @@ on:
       - "nsh-app/**"
       - ".github/workflows/ci-nsh.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-nsh-${{ github.ref }}
+  group: ci-nsh-${{ github.workflow }}-${{ github.ref }}-${{ inputs.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -32,6 +37,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Resolve NSH CLI version
         id: nsh
@@ -53,9 +60,9 @@ jobs:
         with:
           node-version: 24.13.0
 
-      - name: Test NSH version checks
+      - name: Test NSH release scripts
         working-directory: nsh-app
-        run: node --test scripts/nsh-version.test.mjs
+        run: node --test scripts/nsh-version.test.mjs scripts/release-nsh.test.mjs scripts/apk-release.test.mjs
 
       - name: Run PiDeck NSH test gate
         working-directory: nsh-app

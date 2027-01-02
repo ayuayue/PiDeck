@@ -15,6 +15,12 @@ android {
         targetSdk 36
         versionCode 1
         versionName '0.1.0'
+        if (System.getenv('PIDECK_ANDROID_VERSION_CODE')) {
+            versionCode Integer.parseInt(System.getenv('PIDECK_ANDROID_VERSION_CODE'))
+        }
+        if (System.getenv('PIDECK_ANDROID_VERSION_NAME')) {
+            versionName System.getenv('PIDECK_ANDROID_VERSION_NAME')
+        }
     }
     testOptions.unitTests.includeAndroidResources = true
     compileOptions {

@@ -31,6 +31,14 @@ NSH 安卓手机版与桌面更新共用 AtomGit、CNB、GitHub 首选源和自�
 | CNB | `https://api.cnb.cool/<配置的组织/仓库>/-/releases/download/nsh-mobile-stable/PiDeckRemote.apk` |
 
 当前资产还未发布；检测无可用源时界面明确报错，不会退回旧版 Capacitor APK 或 Debug 包。签名发行前不可用 Debug APK 填入该 stable 资产。
+
+新版原生 APK 使用 `.github/workflows/release-nsh-mobile.yml`（Actions 名称 **Release NSH Android**），与旧版 Mobile Release 分开：
+
+- 默认 `publish_release=false`，只运行原生单测、Release 构建、签名和验证，上传 `pideck-nsh-android` Artifact，保留 14 天。推送到 `nsh` 分支且变更新版 Android、APK 校验脚本或该工作流时也会执行这一构建，永远不执行发布 job，可在手动入口登记前验收签名产物。
+- 直接复用仓库现有 `MOBILE_SIGNING_KEYSTORE_BASE64`、`MOBILE_STORE_PASSWORD`、`MOBILE_KEY_ALIAS`、`MOBILE_KEY_PASSWORD`、`MOBILE_EXPECTED_CERT_SHA256`，不生成替代发行密钥。签名前 zipalign，签名后核对有效 v2/v3 签名、唯一证书指纹、包名 `app.pideck.remote`、版本和不可调试标记，并输出哈希及元数据。
+- 版本默认来自 `nsh-app/mobile-native/android/build.gradle`，也可通过 `version_name` / `version_code` 覆盖。正式发布要求 versionCode 高于当前原生 stable APK；重跑上传完全相同的 APK 字节时允许复用当前版本。
+- 只有显式开启发布时，先上传 `nsh-mobile-v<version>-b<code>` 的版本附件，再更新 `nsh-mobile-stable/PiDeckRemote.apk`，最后重新下载核对字节。两个 Release 均不设为 GitHub Latest。AtomGit、CNB 仍需单独镜像同一 APK。
+
 默认稳定源继续由 NSH 读取基座配置，保留 `local-updater.mjs` 开发基座自带的本地更新入口。
 
 偏好保存在 NSH 状态目录现有 `nsh-update-sim.json` 中：
@@ -42,11 +50,15 @@ NSH 安卓手机版与桌面更新共用 AtomGit、CNB、GitHub 首选源和自�
 - 两版均使用 PiDeck 名称。Electron 版维持 `v0.x.y` 与原 GitHub Latest 更新入口；NSH 版从 `1.0.0` 起使用 `v1.*`，正式版与测试版分别更新 `nsh-latest`、`nsh-beta` 的签名清单。NSH 版本 Release 和滚动通道都配置了 `make_latest: "false"`，且不向旧版更新入口上传 Electron 更新元数据。
 - 更新入口隔离不代表 NSH 版本不会出现在 Release 列表中。发版前须用不带版本过滤的旧客户端验证实际更新检测行为。
 - 推送 `v1.*` 标签会触发发布。只验收构建时，手动运行 `Release NSH`，保留 `publish_release=false`，仅上传 Actions Artifacts，不推送版本标签。
+- 发布工作流、CI 或桌面打包/签名校验脚本推送到 `nsh` 分支时，自动执行五平台 Artifact 构建，不创建或更新 Release。该入口不依赖默认分支登记，可用于发布链路的分支验收。
+- 桌面发布先将 ref 固定为 commit SHA，再复用 CI NSH 对同一 SHA 运行 check、Rust 和 UI 门禁；通过后才打包。正式外壳发布必须选择全部平台并启用 Mac 签名/公证，防止覆盖通道时丢失其他平台。
+- 正式发布必须配置 `NSH_MANIFEST_SECRET`，并与 `nsh.json` 的 manifest 公钥一致；缺失或不匹配直接失败。代码包的 `NSH_RELEASE_SECRET` / `NSH_RELEASE_CERT` 必须成对配置，hot-only 必需。Apple/Android 签名材料不能替代 NSH 更新密钥。普通 Artifact 构建不要求更新密钥。
+- GitHub 的手动入口要求默认分支已包含对应工作流文件。仓库默认分支尚未登记 NSH 工作流时，须通过代码评审将工作流及依赖登记到默认分支后，再选择 NSH 分支运行。不要为测试推送发布 tag。
 
 ## 发版前验收
 
 1. 用不带版本过滤的旧 Electron 客户端验证它仍然只检测到 Electron 更新或返回无更新；同时确认 GitHub `/releases/latest` 仍指向 `v0.x.y`，对已启用的镜像也做相同检查。
-2. 用 NSH 客户端分别验证稳定版和测试版检测、验签、下载，再确认安装或热更生效。核对工作流确实生成 `latest.json` 和 `latest.json.sig`：缺少 `NSH_MANIFEST_SECRET` 时，普通构建会跳过清单生成，仅有安装包不代表更新通道可用。
+2. 用 NSH 客户端分别验证稳定版和测试版检测、验签、下载，再确认安装或热更生效。核对工作流确实生成 `latest.json` 和 `latest.json.sig`；仅有安装包不代表更新通道可用。正式发布缺少更新签名密钥时工作流应失败。
 3. 在 Windows、macOS、Linux 上分别测试旧版和新版互换顺序安装、独立启动和卸载，确认应用标识、安装目录、快捷方式及系统包名不会相互覆盖。状态目录分离不等于安装器兼容；未通过前不要承诺两版可并存。
 
 ## 分发端准备
@@ -88,6 +100,7 @@ Git 仓库镜像只同步代码，不能替代 Release 附件分发。每个源�
 ```powershell
 nsh check --offline
 node --test scripts/update-sources.test.mjs scripts/i18n.test.mjs
+node --test scripts/release-nsh.test.mjs scripts/apk-release.test.mjs
 cargo test --offline --manifest-path ext/pideck-core/Cargo.toml updater::tests
 node scripts/win-isolated-nsh.mjs test --offline Updater.test.tsx
 ```
