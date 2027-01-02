@@ -83,6 +83,8 @@ export async function runPluginAction(wb: Workbench, key: string) {
   if (!plugin?.contributes || !command || !preference(plugin, host.profiles.effective()).enabled) return;
   const action = command.action;
   if (action.type === "composer.insert") {
+    // A form's private command can only be submitted via its preview.
+    if (plugin.contributes.pages.some(page => page.content.some(block => block.type === "form" && block.command === command.id))) return;
     if (isSelectedSessionReadOnly(wb) || (wb.view() === "session" && !wb.selectedSession())) {
       wb.showToast(tr("只读会话无法插入草稿"), "danger");
       return;
@@ -114,7 +116,8 @@ export async function runPluginAction(wb: Workbench, key: string) {
     const page = plugin.contributes.pages.find(item => item.id === action.page);
     if (!page) return;
     const mode = action.type === "page.open" ? "page" : "panel";
-    host.extensions.surface.set({ plugin, mode, page });
+    const open = host.extensions.surface();
+    if (open?.page !== page || open.mode !== mode) host.extensions.surface.set({ plugin, mode, page });
     if (mode === "panel") wb.drawerOpen.set(true);
   }
 }

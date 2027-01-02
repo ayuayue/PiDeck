@@ -1,0 +1,24 @@
+{
+  "apiVersion": 2,
+  "id": "example.issue-template",
+  "name": "问题反馈模板",
+  "description": "整理问题和复现步骤，检查后追加到当前草稿。",
+  "permissions": ["composer.insert"],
+  "contributes": {
+    "commands": [
+      { "id": "open", "title": "问题反馈", "locations": ["sidebar", "palette"], "icon": "panel", "action": { "type": "page.open", "page": "report" } },
+      { "id": "quick", "title": "填写反馈", "locations": ["composer"], "action": { "type": "panel.open", "page": "report" } },
+      { "id": "append", "title": "整理反馈", "locations": [], "action": { "type": "composer.insert", "text": "请帮我分析以下问题：" } }
+    ],
+    "pages": [
+      { "id": "report", "title": "问题反馈", "content": [
+        { "type": "form", "title": "描述问题", "command": "append", "fields": [
+          { "id": "summary", "label": "问题简述", "type": "text", "required": true, "maxLength": 120, "default": "" },
+          { "id": "steps", "label": "复现步骤", "type": "text", "multiline": true, "default": "" },
+          { "id": "frequency", "label": "出现频率", "type": "select", "options": ["偶尔", "每次", "不确定"], "default": "不确定" },
+          { "id": "test", "label": "请附上回归测试建议", "type": "toggle", "default": false }
+        ] }
+      ] }
+    ]
+  }
+}

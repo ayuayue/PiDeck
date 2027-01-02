@@ -62,6 +62,7 @@ export interface Plugin {
   description: string;
   builtin: boolean;
   choices: Choice[];
+  permissions?: string[];
   contributes?: Contributions;
 }
 
@@ -215,7 +216,7 @@ export function registerPlugins(files?: PluginFiles) {
             if (ids.some(cmd => !contributes.commands.some(c => c.id === cmd && c.locations.length))) throw Error("选项只能引用有入口的命令");
           }
         }
-        plugins.push({ id, name: raw.name, description: raw.description, builtin: false, choices, contributes });
+        plugins.push({ id, name: raw.name, description: raw.description, builtin: false, choices, permissions, contributes });
       }
     } catch (error) {
       invalid.push({ id, index: i + 1, message: error instanceof Error ? error.message : "清单无效" });

@@ -5,6 +5,7 @@ import { fixtureSchedules } from "../testing/fixtureSchedules";
 import promptLibrary from "../examples/ui-plugins/prompts.json";
 import projectNotes from "../examples/ui-plugins/project-notes.json";
 import workOverview from "../examples/ui-plugins/work-overview.json";
+import issueTemplate from "../examples/ui-plugins/issue-template.json";
 import type { PluginRecords, PluginRecordScope } from "./api";
 import { AppShell } from "./AppShell";
 import type {
@@ -1010,7 +1011,7 @@ const fixtureImportSession = {
 
 function fixtureSettings(): SettingsResponse {
   return {
-    uiPlugins: { manifests: [promptLibrary, projectNotes, workOverview], errors: [] },
+    uiPlugins: { manifests: [promptLibrary, projectNotes, workOverview, issueTemplate], errors: [] },
     settings: { ...fixturePrefs, acpToolCount: fixtureTools.length },
     paths: {
       stateDir: "C:\\fixture\\nsh-state",

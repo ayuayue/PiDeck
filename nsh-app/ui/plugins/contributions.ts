@@ -8,6 +8,12 @@ export interface PluginSetting {
   options?: string[];
 }
 
+export interface PluginFormField extends PluginSetting {
+  required?: boolean;
+  multiline?: boolean;
+  maxLength?: number;
+}
+
 export type Action =
   | { type: "page.open" | "panel.open"; page: string }
   | { type: "composer.insert"; text: string; settings?: string[] }
@@ -32,6 +38,7 @@ export interface PluginPage {
     | { type: "heading" | "text"; text: string }
     | { type: "button"; command: string }
     | { type: "context"; fields: ContextField[] }
+    | { type: "form"; command: string; title: string; fields: PluginFormField[] }
     | { type: "records"; collection: string }
   )[];
 }
@@ -53,6 +60,7 @@ export const CONTRIBUTION_LIMITS = {
   settingLabel: 32,
   settingText: 256,
   settingOption: 32,
+  formText: 2000,
 } as const;
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -126,6 +134,33 @@ function readAction(raw: unknown): Action {
   return fail("不支持的动作类型");
 }
 
+export type PluginForm = Extract<PluginPage["content"][number], { type: "form" }>;
+
+export function validFormValue(field: PluginFormField, value: unknown): boolean {
+  if (field.type !== "text") return isPluginSettingValue(field, value);
+  const max = field.maxLength ?? CONTRIBUTION_LIMITS.settingText;
+  return typeof value === "string" && value.length <= max &&
+    settingLine(field.multiline ? value.replace(/\n/g, "") : value, max);
+}
+
+function readForm(raw: Record<string, unknown>): PluginForm {
+  if (!exact(raw, ["type", "command", "title", "fields"]) || !id(raw.command) || !text(raw.title, CONTRIBUTION_LIMITS.pageTitle) ||
+      !Array.isArray(raw.fields) || raw.fields.length < 1 || raw.fields.length > CONTRIBUTION_LIMITS.settings) return fail("表单字段无效");
+  const fields = Array.from(raw.fields, (entry): PluginFormField => {
+    if (!object(entry) || entry.type !== "text") return readSettings([entry])[0];
+    const { required = false, multiline = false, maxLength = multiline ? CONTRIBUTION_LIMITS.formText : CONTRIBUTION_LIMITS.settingText, ...base } = entry;
+    if (typeof required !== "boolean" || typeof multiline !== "boolean" || typeof maxLength !== "number" ||
+        !Number.isInteger(maxLength) || maxLength < 1 || maxLength > CONTRIBUTION_LIMITS.formText) return fail("表单文本属性无效");
+    const [field] = readSettings([{ ...base, default: "" }]);
+    if (typeof entry.default !== "string") return fail("表单默认文本无效");
+    const result = { ...field, required, multiline, maxLength, default: entry.default };
+    if (!validFormValue(result, result.default)) return fail("表单默认文本无效");
+    return result;
+  });
+  if (new Set(fields.map(field => field.id)).size !== fields.length) return fail("表单字段标识重复");
+  return { type: "form", command: raw.command, title: raw.title, fields };
+}
+
 export function readContributions(raw: unknown, permissions: readonly string[]): Contributions {
   if (!object(raw) || !exact(raw, ["commands", "pages", "settings"])) return fail("贡献字段无效");
   if (!Array.isArray(raw.commands) || raw.commands.length < 1 || raw.commands.length > CONTRIBUTION_LIMITS.commands) return fail("需要 1–32 个命令");
@@ -183,6 +218,10 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
         });
         return { type: "context", fields } as const;
       }
+      if (item.type === "form") {
+        if (index !== last) return fail("表单只能放在页面末尾");
+        return readForm(item);
+      }
       if (item.type === "records") {
         if (!permissions.includes("storage.project")) return fail("记录列表需要 storage.project 权限");
         if (!exact(item, ["type", "collection"]) || !id(item.collection)) return fail("记录集合标识无效");
@@ -199,8 +238,15 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
   for (const { action } of commands) if ((action.type === "page.open" || action.type === "panel.open") && !pages.some(page => page.id === action.page)) return fail("命令引用了不存在的页面");
   const pageButtons = pages.flatMap((page) => page.content.filter((item) => item.type === "button").map((item) => item.command));
   if (pageButtons.some((command) => !commandIds.has(command))) return fail("页面按钮引用了不存在的命令");
+  const forms = pages.flatMap(page => page.content.filter(item => item.type === "form"));
+  const formCommands = new Set(forms.map(form => form.command));
+  for (const commandId of formCommands) {
+    const command = commands.find(item => item.id === commandId);
+    if (command?.action.type !== "composer.insert" || command.action.settings || command.locations.length ||
+        pageButtons.includes(commandId)) return fail("表单需要独立的无入口草稿插入命令");
+  }
   if (!commands.some((item) => item.locations.length > 0)) return fail("至少需要一个工作台入口");
-  if (commands.some((item) => item.locations.length === 0 && !pageButtons.includes(item.id))) return fail("无入口命令必须由页面按钮引用");
+  if (commands.some((item) => item.locations.length === 0 && !pageButtons.includes(item.id) && !formCommands.has(item.id))) return fail("无入口命令必须由页面按钮引用");
   if (pages.some((page) => !commands.some((item) => item.locations.length > 0 && (item.action.type === "page.open" || item.action.type === "panel.open") && item.action.page === page.id))) return fail("每个页面都必须由工作台入口打开");
   return { commands, pages, ...(settings ? { settings } : {}) };
 }

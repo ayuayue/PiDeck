@@ -16,6 +16,8 @@ import { AI_PLUGIN_IDS, type AiPluginId, type AiPluginPreference } from "./aiWor
 import { ProfileSettings } from "./ProfileSettings";
 import { shortcutLabel } from "./actions";
 import { type PluginSetting } from "./contributions";
+import { PluginChoice } from "./PluginChoice";
+import issueTemplate from "../../examples/ui-plugins/issue-template.json";
 import type { FieldValues } from "./pluginValues";
 
 const pluginTemplate = () => `{
@@ -209,20 +211,7 @@ function PluginValuesEditor(props: { wb: Workbench; p: Palette; plugin: Plugin }
     <Each of={fields} key={field => field.id}>{field => {
       const item: PluginSetting = field();
       const value = () => values()[item.id] ?? item.default;
-      if (item.type === "toggle") return <View style={{ minHeight: CONTROL.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
-        <Text style={{ flex: 1, fontSize: TYPE.caption, color: p.ink }}>{item.label}</Text>
-        <Toggle p={p} checked={value() === true} label={item.label}
-          onChange={checked => update(item.id, checked)} disabled={wb.plugins.values.busy(plugin.id)} />
-      </View>;
-      if (item.type === "select") return <View style={{ gap: GAP.tight }}>
-        <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{item.label}</Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.tight }}>{(item.options ?? []).map(option => <View role="button" accessible focusable accessibilityLabel={tr("%{field}：%{value}", { field: item.label, value: option })}
-          accessibilityState={{ selected: value() === option }} onPress={() => update(item.id, option)}
-          style={{ height: CONTROL.md, paddingHorizontal: SPACE.md, justifyContent: "center", borderRadius: RADIUS.control, borderWidth: 1,
-            borderColor: value() === option ? p.brandBorder : p.hairlineStrong, backgroundColor: value() === option ? p.brandSoft : p.paper }}>
-          <Text style={{ color: p.ink, fontSize: TYPE.caption }}>{option}</Text>
-        </View>)}</View>
-      </View>;
+      if (item.type !== "text") return <PluginChoice p={p} item={item} value={value} update={update} disabled={wb.plugins.values.busy(plugin.id)} />;
       return <View style={{ gap: GAP.tight }}><Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{item.label}</Text>
         <Input value={typeof value() === "string" ? value() as string : ""} onChange={({ value: next }) => update(item.id, next)}
           accessibilityLabel={item.label} style={inputStyle(p)} />
@@ -416,6 +405,7 @@ function PluginGuide(props: { wb: Workbench; p: Palette }) {
   const examples = [
     { manifest: promptLibrary, label: "复制提示词库示例", hint: "复制示例，保存为 prompts.json。修改 commands 中的提示词和入口，重新扫描后启用「提示词库」。仅支持预设动作，不执行脚本。" },
     { manifest: projectNotes, label: "复制项目笔记示例", hint: "保存为 project-notes.json，重新扫描并启用「项目笔记」，即可按项目管理本地记录。" },
+    { manifest: issueTemplate, label: "复制问题反馈模板示例", hint: "保存为 issue-template.json，重新扫描并启用「问题反馈模板」。临时填写表单，预览后追加到草稿。" },
     { manifest: workOverview, label: "复制工作概览示例", hint: "保存为 work-overview.json，重新扫描并启用「工作概览」。在页面中逐项允许显示项目名称和会话标题。" },
   ];
   const copiedKey = signal("");

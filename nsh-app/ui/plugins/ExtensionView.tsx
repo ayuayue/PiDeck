@@ -9,6 +9,7 @@ import type { Workbench } from "../workbench";
 import { runPluginAction, type PluginSurface } from "./actions";
 import { ProjectRecords } from "./ProjectRecords";
 import { ContextBlock } from "./ContextBlock";
+import { DraftForm } from "./DraftForm";
 
 export function ExtensionView(props: { wb: Workbench; p: Palette }) {
   const open = props.wb.plugins.extensions.surface;
@@ -26,7 +27,8 @@ function Page(props: { wb: Workbench; p: Palette; surface: PluginSurface }) {
   const search = signal("");
   const records = page.content.find(block => block.type === "records");
   const context = page.content.find(block => block.type === "context");
-  const rows = page.content.filter(block => block.type !== "records" && block.type !== "context").map((block, index) => {
+  const form = page.content.find(block => block.type === "form");
+  const rows = page.content.filter(block => block.type !== "records" && block.type !== "context" && block.type !== "form").map((block, index) => {
     if (block.type !== "button") return { index, type: block.type, text: block.text, command: null };
     const command = plugin.contributes!.commands.find(c => c.id === block.command)!;
     return { index, type: block.type, text: command.title, command };
@@ -42,7 +44,7 @@ function Page(props: { wb: Workbench; p: Palette; surface: PluginSurface }) {
         <Btn p={p} tone="ghost" icon={ArrowLeft} label="返回" accessibilityLabel="返回工作台" onPress={() => wb.plugins.extensions.close()} />
         <Text style={{ flex: 1, fontSize: TYPE.caption, color: p.graphite, numberOfLines: 1, textOverflow: "ellipsis" }}>{plugin.name} · {plugin.id}</Text>
       </View>
-      <Scroll style={{ flex: 1, minHeight: 0 }}>
+      <Scroll testID="extension-scroll" style={{ flex: 1, minHeight: 0 }}>
         <View style={{ alignSelf: "center", width: "100%", maxWidth: LAYOUT.contentMax, padding: panel ? SPACE.md : SPACE.xl, gap: GAP.group }}>
           <Text style={{ fontSize: panel ? TYPE.title : TYPE.heading, fontWeight: 600, color: p.inkStrong }}>{page.title}</Text>
           {context ? <ContextBlock wb={wb} p={p} surface={props.surface} fields={context.fields} /> : null}
@@ -70,6 +72,7 @@ function Page(props: { wb: Workbench; p: Palette; surface: PluginSurface }) {
               );
             }}
           </Each>
+          {form ? <DraftForm wb={wb} p={p} surface={props.surface} form={form} /> : null}
           {records ? <ProjectRecords wb={wb} p={p} surface={props.surface} collection={records.collection} /> : null}
         </View>
       </Scroll>
