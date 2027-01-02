@@ -150,6 +150,7 @@ pub(super) fn emergency_stop() {
 #[cfg_attr(test, derive(Default))]
 pub(in crate::chat) struct Permit {
     pub(super) epoch: u64,
+    pub(super) dir: PathBuf,
     pub(super) policy: Arc<Policy>,
     pub(super) hotkey: bool,
     pub(super) palette: OverlayPalette,
@@ -163,10 +164,24 @@ pub(in crate::chat) fn permit(dir: &Path, desktop: bool) -> Option<Permit> {
     let pref = preference(&mut slot, dir);
     pref.enabled.then(|| Permit {
         epoch: EMERGENCY_EPOCH.load(Ordering::Acquire),
+        dir: dir.to_path_buf(),
         policy: pref.policy.clone(),
         hotkey: pref.hotkey.is_some(),
         palette: pref.palette,
     })
+}
+
+// A rule granted from the approval card must not advance EMERGENCY_EPOCH: the job it
+// just approved still belongs to the current epoch.
+pub(super) fn allow_app(dir: &Path, app: &str) -> Result<Arc<Policy>, String> {
+    let mut slot = GLOBAL.lock().unwrap();
+    let pref = preference(&mut slot, dir);
+    if !pref.enabled || pref.policy_error {
+        return Err("电脑操作未开启".into());
+    }
+    let next = pref.policy.with_allow(app)?;
+    pref.save_policy(next)?;
+    Ok(pref.policy.clone())
 }
 
 #[cfg(all(test, windows, target_arch = "x86_64"))]

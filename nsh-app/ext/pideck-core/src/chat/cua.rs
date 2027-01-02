@@ -89,6 +89,7 @@ struct Job {
     read_target: Option<Value>,
     scroll_step: Option<ScrollStep>,
     automatic: bool,
+    bundle: Option<String>,
     progress: Option<String>,
     cancelled: Arc<AtomicBool>,
 }
@@ -129,6 +130,8 @@ pub(super) struct Session {
     grant: Vec<Value>,
     browse_remaining: Option<u8>,
     scroll: Option<ScrollGrant>,
+    session_auto: bool,
+    dir: std::path::PathBuf,
     recent: std::collections::VecDeque<Value>,
 }
 
@@ -148,9 +151,14 @@ impl Session {
     }
 
     pub(super) fn begin(&mut self, permit: Option<preference::Permit>) {
+        // Session-level auto-approval survives turn boundaries in the same runtime,
+        // but never survives emergency stop, global toggle-off or policy edits.
+        let keep_auto = self.session_auto && self.enabled && !self.expired();
         *self = Self::default();
         if let Some(permit) = permit {
             self.epoch = permit.epoch;
+            self.dir = permit.dir;
+            self.session_auto = keep_auto;
             self.palette = permit.palette;
             self.hotkey = permit.hotkey;
             self.policy = permit.policy;
@@ -178,6 +186,11 @@ impl Session {
             && let Some(identity) = &action.identity
         {
             action.check_visibility(identity, &self.apps)?;
+        }
+        if (rule == Some(Rule::Allow) && action.identity.is_some())
+            || (self.session_auto && rule.is_none())
+        {
+            return Ok((true, None, None));
         }
         let repeat = self.hotkey && rule.is_none();
         let read = action.read_target().filter(|_| repeat);
@@ -263,6 +276,7 @@ impl Session {
             return json!({"enabled":false});
         }
         json!({"enabled":self.enabled, "hotkey":self.hotkey, "recent":self.recent,
+            "sessionAuto":self.session_auto,
             "overlay":self.local_turn.then_some(self.overlay.is_some()),
             "pauseId":self.local_turn.then_some(self.pause_id),
             "paused":self.paused,
@@ -332,7 +346,13 @@ impl Session {
                     self.record(&job, "已取消", None);
                 }
             }
-            Some("allow" | "allowTree" | "allowBrowse" | "allowScroll" | "deny") => {
+            Some("revokeSession") => {
+                self.session_auto = false;
+            }
+            Some(
+                "allow" | "allowTree" | "allowBrowse" | "allowScroll" | "allowSession" | "allowAlways"
+                | "deny",
+            ) => {
                 let job = self
                     .job
                     .as_mut()
@@ -340,6 +360,14 @@ impl Session {
                     .ok_or("操作已过期")?;
                 if self.paused && body["action"] != "deny" {
                     return Err("电脑操作已暂停".into());
+                }
+                let mut next_policy = None;
+                if body["action"] == "allowAlways" {
+                    let bundle = job
+                        .bundle
+                        .as_deref()
+                        .ok_or("此操作没有指定应用，请使用当前会话不再授权")?;
+                    next_policy = Some(preference::allow_app(&self.dir, bundle)?);
                 }
                 let browse = body["action"] == "allowBrowse";
                 let grant = if browse || body["action"] == "allowTree" {
@@ -372,6 +400,12 @@ impl Session {
                     .ok_or("操作已处理")?
                     .send(body["action"] != "deny")
                     .map_err(|_| "操作已取消")?;
+                if let Some(policy) = next_policy {
+                    self.policy = policy;
+                }
+                if body["action"] == "allowSession" {
+                    self.session_auto = true;
+                }
                 if let Some(grant) = grant {
                     self.grant = grant;
                     self.browse_remaining = browse.then_some(3);
@@ -1122,6 +1156,12 @@ pub(super) fn handle(
             );
         }
         action.prompt["id"] = json!(token);
+        let bundle = action
+            .identity
+            .as_ref()
+            .and_then(|i| i["bundle"].as_str())
+            .and_then(policy::executable);
+        action.prompt["appBundle"] = json!(bundle);
         action.prompt["canAllowTree"] = json!(read_target.is_some());
         let decision = if automatic {
             let _ = tx.send(true);
@@ -1142,6 +1182,7 @@ pub(super) fn handle(
             decision,
             read_target,
             automatic,
+            bundle,
             progress: None,
             cancelled: cancelled.clone(),
         });
@@ -1807,6 +1848,7 @@ mod tests {
                 read_target: None,
                 scroll_step: Some(step),
                 automatic: true,
+                bundle: None,
                 progress: None,
                 cancelled: Arc::default(),
             }),
@@ -1865,6 +1907,7 @@ mod tests {
             read_target: None,
             scroll_step: None,
             automatic: false,
+            bundle: None,
             progress: None,
             cancelled: Arc::default(),
         });
@@ -1961,6 +2004,7 @@ mod tests {
         let mut session = Session {
             grant: vec![target_a.clone()],
             job: Some(Job {
+                bundle: None,
                 id: "single-b".into(),
                 highlight: None,
                 call: "call".into(),
@@ -1985,6 +2029,7 @@ mod tests {
         let cancelled = Arc::new(AtomicBool::new(false));
         session.grant = vec![json!({"window":3}), target_a.clone()];
         session.job = Some(Job {
+            bundle: None,
             id: "auto-a".into(),
             highlight: None,
             call: "call".into(),
@@ -2058,5 +2103,109 @@ mod tests {
         drop(session.detach());
         assert!(cancel.load(Ordering::Acquire));
         assert!(session.preview.is_none() && session.recent.is_empty() && !session.enabled);
+    }
+
+    fn offer_job(session: &mut Session, id: &str, bundle: Option<&str>) -> mpsc::Receiver<bool> {
+        let (tx, rx) = mpsc::channel();
+        session.job = Some(Job {
+            id: id.into(),
+            highlight: None,
+            call: "call".into(),
+            prompt: json!({"id":id,"title":"测试操作"}),
+            decision: Some(tx),
+            read_target: None,
+            scroll_step: None,
+            automatic: false,
+            bundle: bundle.map(str::to_owned),
+            progress: None,
+            cancelled: Arc::default(),
+        });
+        rx
+    }
+
+    #[test]
+    fn session_auto_spans_turns_respects_exceptions_and_can_be_revoked() {
+        let apps = json!({"apps":[
+            {"pid":111,"app":"Demo","bundle":"demo.exe","windows":[{"window":1,"title":"Doc"}]},
+            {"pid":222,"app":"Ask","bundle":"ask.exe","windows":[{"window":2,"title":"Ask"}]},
+            {"pid":333,"app":"Secret","bundle":"secret.exe","windows":[{"window":3,"title":"Secret"}]}
+        ]});
+        let policy = || Arc::new(Policy::parse(json!({"autoRead":false,
+            "rules":{"ask.exe":"ask","secret.exe":"block"}})).unwrap());
+        let permit = || Some(preference::Permit {
+            policy: policy(), hotkey: false, ..Default::default()
+        });
+        let click = |window: u64| prepare(&json!({"verb":"click",
+            "args":{"window":window,"x":5,"y":6}}), &apps).unwrap();
+
+        let mut session = Session::default();
+        session.begin(permit());
+        assert!(!session.authorize(&click(1)).unwrap().0);
+        let rx = offer_job(&mut session, "s1", Some("demo.exe"));
+        session.control(&json!({"action":"allowSession","id":"s1"})).unwrap();
+        assert_eq!(rx.try_recv(), Ok(true));
+        assert_eq!(session.snapshot()["sessionAuto"], true);
+        assert!(session.authorize(&click(1)).unwrap().0);
+        assert!(session.authorize(&prepare(&json!({"verb":"apps","args":{}}), &apps).unwrap()).unwrap().0);
+        // Explicit Ask and Block rules are never bypassed by session auto-approval.
+        assert!(!session.authorize(&click(2)).unwrap().0);
+        assert!(session.authorize(&click(3)).is_err());
+
+        session.stop();
+        session.begin(permit());
+        assert_eq!(session.snapshot()["sessionAuto"], true);
+        assert!(session.authorize(&click(1)).unwrap().0);
+        session.control(&json!({"action":"revokeSession"})).unwrap();
+        assert_eq!(session.snapshot()["sessionAuto"], false);
+        assert!(!session.authorize(&click(1)).unwrap().0);
+
+        // Paused approval cannot enable session auto; global disable clears it on next begin.
+        session.paused = true;
+        let _rx = offer_job(&mut session, "s2", Some("demo.exe"));
+        assert!(session.control(&json!({"action":"allowSession","id":"s2"})).is_err());
+        assert!(!session.session_auto);
+        session.paused = false;
+        let rx = offer_job(&mut session, "s3", Some("demo.exe"));
+        session.control(&json!({"action":"allowSession","id":"s3"})).unwrap();
+        assert_eq!(rx.try_recv(), Ok(true));
+        session.begin(None);
+        assert!(!session.session_auto);
+        session.begin(permit());
+        assert!(!session.session_auto);
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn allow_always_persists_only_target_app_without_rotating_emergency_epoch() {
+        let dir = std::env::temp_dir().join(format!("cua-allow-{}", getrandom::u64().unwrap()));
+        computer_settings(&dir, &json!({"enabled":true,"policy":{"autoRead":false,"rules":{}}})).unwrap();
+        let epoch = EMERGENCY_EPOCH.load(Ordering::Acquire);
+        let mut session = Session::default();
+        session.begin(permit(&dir, true));
+
+        let rx = offer_job(&mut session, "p1", Some("Notepad.EXE"));
+        session.control(&json!({"action":"allowAlways","id":"p1"})).unwrap();
+        assert_eq!(rx.try_recv(), Ok(true));
+        assert_eq!(EMERGENCY_EPOCH.load(Ordering::Acquire), epoch);
+        assert!(!session.expired());
+
+        let stored: Value = serde_json::from_slice(
+            &std::fs::read(dir.join("computer-use-policy.json")).unwrap()).unwrap();
+        assert_eq!(stored["rules"]["notepad.exe"], "allow");
+        let apps = json!({"apps":[
+            {"pid":111,"app":"Notepad","bundle":"notepad.exe","windows":[{"window":1,"title":"A"}]},
+            {"pid":222,"app":"Other","bundle":"other.exe","windows":[{"window":2,"title":"B"}]}
+        ]});
+        session.policy = preference::permit(&dir, true).unwrap().policy;
+        let click = |w: u64| prepare(&json!({"verb":"click","args":{"window":w,"x":1,"y":2}}), &apps).unwrap();
+        assert!(session.authorize(&click(1)).unwrap().0);
+        assert!(!session.authorize(&click(2)).unwrap().0);
+
+        // Non-app prompts (apps/status) cannot write an app rule.
+        let before = std::fs::read(dir.join("computer-use-policy.json")).unwrap();
+        offer_job(&mut session, "p2", None);
+        assert!(session.control(&json!({"action":"allowAlways","id":"p2"})).is_err());
+        assert_eq!(std::fs::read(dir.join("computer-use-policy.json")).unwrap(), before);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

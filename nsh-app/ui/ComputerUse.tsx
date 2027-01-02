@@ -125,7 +125,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
     picking.set(false);
     draft.set(edit ? pref()?.policy ?? null : null);
   }
-  function setRule(name: string, rule?: "ask" | "block") {
+  function setRule(name: string, rule?: "ask" | "block" | "allow") {
     const policy = draft();
     if (!policy) return;
     const key = windows() ? name.trim().toLowerCase() : name.trim();
@@ -210,7 +210,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
     <If when={!!pref()?.supported || !!error()}>
       {() => (
         <Card p={p}>
-          <Row p={p} last title="电脑操作" desc={windows() ? "适用于所有本机原生 pi 会话。截图、点击、输入和按键始终需要确认。"
+          <Row p={p} last title="电脑操作" desc={windows() ? "适用于所有本机原生 pi 会话。默认逐次确认，可按当前会话或单个应用免确认。"
             : "适用于所有本机原生 pi 会话。每次操作都需批准，不支持全局快捷键。"}>
             <If when={!!pref() && !pref()?.policyError}>
               {() => <View style={row}>
@@ -274,7 +274,7 @@ export function ComputerSettings(props: { wb: Workbench; p: Palette }) {
                     <Each of={rules()} key={(item) => item[0]}>
                       {(item) => <View style={row}>
                         <Text style={{ ...note, flex: 1, minWidth: 0 }}>{item()[0]}</Text>
-                        <Text style={{ ...note, color: item()[1] === "block" ? p.danger : p.graphite }}>{tr(item()[1] === "block" ? "禁止访问" : "每次询问")}</Text>
+                        <Text style={{ ...note, color: item()[1] === "block" ? p.danger : item()[1] === "allow" ? p.success : p.graphite }}>{tr(item()[1] === "block" ? "禁止访问" : item()[1] === "allow" ? "永久允许" : "每次询问")}</Text>
                         <Btn p={p} small label="移除" accessibilityLabel={tr("移除例外 %{app}", { app: item()[0] })} tone="ghost" disabled={saving()} onPress={() => setRule(item()[0])} />
                       </View>}
                     </Each>
@@ -311,7 +311,7 @@ export function computerOutcomeColor(outcome: string | undefined, p: Palette) {
 
 export function computerActive(wb: Workbench) {
   const state = wb.chat.computer();
-  return !!(state?.paused || state?.running || state?.pending || state?.grant || state?.scroll ||
+  return !!(state?.paused || state?.running || state?.pending || state?.grant || state?.scroll || state?.sessionAuto ||
     (state?.recent?.length && (wb.chat.streaming() || wb.chat.sending() || wb.chat.compacting())));
 }
 
@@ -440,6 +440,14 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
             </View>
           )}
         </If>
+        <If when={!props.history() && !!state()?.sessionAuto}>
+          {() => (
+            <View style={row}>
+              <Text style={{ ...body, flex: 1, minWidth: 0 }}>{tr("当前会话已免确认（例外规则仍生效）")}</Text>
+              <Btn p={p} small label="关闭会话免确认" disabled={!!busy()} onPress={() => void wb.controlComputer({ action: "revokeSession" })} />
+            </View>
+          )}
+        </If>
         <Each of={requests()} key={(req) => req.id}>
           {(req) => {
             // 绑定当前可见的请求，不能把上一条的点击用于刚轮询到的下一条。
@@ -548,6 +556,15 @@ export function ComputerPanel(props: { wb: Workbench; p: Palette; docked?: boole
                     </View>
                   )}
                 </If>
+                <View style={{ ...row, flexWrap: "wrap", gap: GAP.tight }}>
+                  <Btn p={p} small label="允许当前会话不再授权" disabled={!canApprove()}
+                    onPress={() => { if (canApprove()) void wb.controlComputer({ action: "allowSession", id }); }} />
+                  <If when={!!req().appBundle}>
+                    {() => <Btn p={p} small label="永久授权" disabled={!canApprove()}
+                      onPress={() => { if (canApprove()) void wb.controlComputer({ action: "allowAlways", id }); }} />}
+                  </If>
+                </View>
+                <Text style={caption}>{tr("永久授权仅作用于当前应用，可在权限设置移除；「每次询问」「禁止访问」例外仍生效。")}</Text>
                 <View style={{ ...row, flexWrap: "wrap", justifyContent: "flex-end" }}>
                   <If when={!!req().background}>
                     {() => <Text style={{ ...caption, flexGrow: 1 }}>{tr("仅尝试后台操作")}</Text>}

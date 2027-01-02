@@ -7053,8 +7053,9 @@ export function createWorkbench(
     if (busy && (action !== "disable" || busy === "disable")) return;
     if (action === "revoke" && !state.grant) return;
     if (action === "revokeScroll" && !state.scroll) return;
+    if (action === "revokeSession" && !state.sessionAuto) return;
     const tree = action === "allowTree" || action === "allowBrowse";
-    if (action === "allow" || tree || action === "allowScroll" || action === "deny") {
+    if (action === "allow" || tree || action === "allowScroll" || action === "allowSession" || action === "allowAlways" || action === "deny") {
       if (!state.enabled || !command.id || state.pending?.id !== command.id) return;
       if (tree && !state.pending.canAllowTree) return;
       if (action === "allowScroll" && !state.pending.canAllowScroll) return;
@@ -7086,6 +7087,11 @@ export function createWorkbench(
         chat.computer.set({ ...current, scroll: null });
       } else if (action === "revoke") {
         chat.computer.set({ ...current, grant: null, grantedWindows: [], browseRemaining: null });
+      } else if (action === "revokeSession") {
+        chat.computer.set({ ...current, sessionAuto: false });
+      } else if (action === "allowSession" && current.pending?.id === command.id) {
+        chat.computerSelection.set(null);
+        chat.computer.set({ ...current, pending: null, sessionAuto: true });
       } else if ("id" in command && current.pending?.id === command.id) {
         chat.computerSelection.set(null);
         chat.computer.set({ ...current, pending: null });

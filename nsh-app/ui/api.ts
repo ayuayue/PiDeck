@@ -994,7 +994,8 @@ export interface ComputerState {
   finishing?: boolean;
   point?: ComputerPoint | null;
   enabled: boolean;
-  pending?: { id: string; title: string; target?: string | null; detail: string; disturb: boolean; background?: boolean; clickPreview?: ClickPreview; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[] } | null;
+  pending?: { id: string; title: string; target?: string | null; detail: string; disturb: boolean; background?: boolean; clickPreview?: ClickPreview; level?: string; canAllowScroll?: boolean; canAllowTree?: boolean; otherWindows?: ComputerWindow[]; appBundle?: string | null } | null;
+  sessionAuto?: boolean;
   running?: boolean;
   hotkey?: boolean;
   overlay?: boolean | null;
@@ -1011,7 +1012,7 @@ export interface ComputerState {
 
 export interface ComputerPolicy {
   autoRead: boolean;
-  rules: Record<string, "ask" | "block">;
+  rules: Record<string, "ask" | "block" | "allow">;
 }
 
 export interface ComputerDriver {
@@ -1032,10 +1033,10 @@ export interface ComputerPreference {
 
 export type ComputerCommand =
   | { action: "pause" | "resume"; id: number }
-  | { action: "disable" | "revoke" | "revokeScroll" }
+  | { action: "disable" | "revoke" | "revokeScroll" | "revokeSession" }
   | { action: "allowTree" | "allowBrowse"; id: string; extraWindows?: number[] }
   | { action: "allowScroll"; id: string; flexible?: boolean }
-  | { action: "allow" | "deny" | "preview"; id: string };
+  | { action: "allowSession" | "allowAlways" | "allow" | "deny" | "preview"; id: string };
 
 export interface ChatPollResponse {
   computer?: ComputerState;

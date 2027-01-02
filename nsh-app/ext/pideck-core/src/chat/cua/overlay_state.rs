@@ -157,6 +157,7 @@ mod tests {
             read_target: None,
             scroll_step: None,
             automatic: false,
+            bundle: None,
             progress: None,
             cancelled: Arc::default(),
         });

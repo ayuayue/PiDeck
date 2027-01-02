@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 pub(super) enum Rule {
     Ask,
     Block,
+    Allow,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
@@ -68,6 +69,15 @@ impl Policy {
             return Some(Rule::Block);
         };
         self.rules.get(&name).copied()
+    }
+
+    pub fn with_allow(&self, app: &str) -> Result<Self, String> {
+        let mut next = self.clone();
+        next.rules.insert(
+            executable(app).ok_or("无效的电脑操作权限，请使用完整的进程文件名")?,
+            Rule::Allow,
+        );
+        Ok(next)
     }
 
     // Keep the original identity locally for approval and the driver's preflight check.
@@ -173,11 +183,24 @@ mod tests {
             json!({"a/b.exe":"block"}),
             #[cfg(not(target_os = "linux"))]
             json!({"bad":"ask"}),
-            json!({"app.exe":"allow"}),
+            json!({"app.exe":"never"}),
             #[cfg(windows)]
             json!({"A.exe":"ask","a.exe":"block"}),
         ] {
             assert!(Policy::parse(json!({"autoRead":true,"rules":rules})).is_err());
         }
+        let allowed = Policy::parse(json!({"autoRead":false,"rules":{"Notepad.EXE":"allow"}})).unwrap();
+        assert_eq!(
+            allowed.rule(&json!({"bundle":"notepad.exe"})),
+            Some(Rule::Allow)
+        );
+        assert_eq!(allowed.with_allow("Other.EXE").unwrap().rules["other.exe"], Rule::Allow);
+        assert!(allowed.with_allow("bad/name.exe").is_err());
+        let mut listed = json!({"apps":[{"pid":1234,"app":"Notepad","bundle":"notepad.exe",
+            "windows":[{"window":9,"title":"Keep visible title"}]}]});
+        assert_eq!(
+            allowed.list(&mut listed).unwrap()["apps"][0]["windows"][0]["title"],
+            "Keep visible title"
+        );
     }
 }

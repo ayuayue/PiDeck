@@ -2472,13 +2472,31 @@ const api: PideckApi = {
       }
       return { ok: true };
     }
+    if (command.action === "revokeSession") {
+      fixtureComputer = { ...fixtureComputer, sessionAuto: false };
+      return { ok: true };
+    }
     if (command.action === "revokeScroll") fixtureComputer = { ...fixtureComputer, scroll: null, running: false, progress: null };
     else if (command.action === "revoke") fixtureComputer = { ...fixtureComputer, grant: null, grantedWindows: [], browseRemaining: null };
     else {
       const tree = command.action === "allowTree" || command.action === "allowBrowse";
-      if (command.action === "allow" || command.action === "deny" || command.action === "allowScroll" || tree) {
+      if (command.action === "allow" || command.action === "deny" || command.action === "allowScroll" || command.action === "allowSession" || command.action === "allowAlways" || tree) {
         if (fixtureComputer.paused && command.action !== "deny") throw new Error("电脑操作已暂停");
         if (command.id !== fixtureComputer.pending?.id) throw new Error("审批已过期");
+        if (command.action === "allowAlways") {
+          const app = fixtureComputer.pending.appBundle;
+          if (!app) throw new Error("此操作没有指定应用，请使用当前会话不再授权");
+          fixtureComputerPolicy = { ...fixtureComputerPolicy, rules: { ...fixtureComputerPolicy.rules, [app]: "allow" } };
+        }
+        if (command.action === "allowSession" || command.action === "allowAlways") {
+          const { target, title } = fixtureComputer.pending;
+          fixtureComputer = { enabled: true, hotkey: true, pauseId: fixtureComputer.pauseId,
+            sessionAuto: command.action === "allowSession" || !!fixtureComputer.sessionAuto,
+            recent: [{ id: command.id, title, target, outcome: "已完成" }] };
+          liveState = { ...liveState, streaming: false, status: "ready" };
+          chatEvents.push({ kind: "settled", aborted: false });
+          return { ok: true };
+        }
         if (command.action === "allowScroll") {
           if (!fixtureComputer.pending.canAllowScroll) throw new Error("不允许重复滚动");
           const target = "记事本 · 发布清单.txt";
@@ -2593,12 +2611,20 @@ const api: PideckApi = {
       fixtureDriverInstalled = fixtureComputerPlatform === "linux";
       fixtureDriverFailures = fixtureDriverInstalled ? ["dependencies", "session", "locked"] : ["osVersion", "accessibility", "recording"];
     }
-    fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: !fixtureComputerPlatform && fixtureComputerEnabled };
+    const sessionAuto = !!fixtureComputer.sessionAuto;
+    fixtureComputer = { enabled: fixtureComputerEnabled && backend !== "acp", hotkey: !fixtureComputerPlatform && fixtureComputerEnabled, sessionAuto };
     const rule = fixtureComputerPolicy.rules["notepad.exe"];
     if (!fixtureComputerPlatform && fixtureComputer.enabled && rule !== "block" && ["在记事本中填写发布清单", "检查记事本窗口", "向下滚动记事本", "点击记事本窗口", "前台点击记事本", "点击过期截图", "检查记事本弹窗", "滚动已最小化的记事本", "等待记事本加载"].includes(message)) {
       const id = `computer-${chatEvents.length}`;
       const read = message === "检查记事本窗口";
       const target = "记事本 · 发布清单.txt";
+      if ((!rule && sessionAuto) || rule === "allow") {
+        fixtureComputer.recent = [{ id, title: read ? "读取控件和文本" : message.includes("点击") ? "点击坐标" : message.includes("滚动") ? "向下滚动" : "在记事本中输入文本", target, outcome: "已完成" }];
+        fixtureComputer.pauseId = chatEvents.length + 1;
+        liveState = { ...liveState, status: "ready", streaming: false };
+        chatEvents.push({ kind: "user_message", id, text: message }, { kind: "settled", aborted: false });
+        return { ok: true };
+      }
       const autoRead = !rule && fixtureComputerPolicy.autoRead;
       if (autoRead && (message === "检查记事本弹窗" || message === "滚动已最小化的记事本")) {
         fixtureComputer.recent = [{ id, title: "向下滚动", target, outcome: "失败",
@@ -2614,16 +2640,16 @@ const api: PideckApi = {
         const disturb = message === "前台点击记事本";
         fixtureComputer.previewId = "window-" + id;
         fixtureComputer.point = { x: 128, y: 64 };
-        fixtureComputer.pending = { id, title: "点击坐标", level: "逐次确认", disturb, background: !disturb,
+        fixtureComputer.pending = { id, title: "点击坐标", level: "逐次确认", disturb, background: !disturb, appBundle: "notepad.exe",
           clickPreview: { id: message === "点击过期截图" ? "expired" : fixtureComputer.previewId, u: 128 / 256, v: 64 / 256 },
           detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt\n相对窗口左上角：横坐标 128，纵坐标 64" };
       } else fixtureComputer.pending = read ? {
-        id, title: "读取控件和文本", level: "只读", detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt", disturb: false, canAllowTree: !rule,
+        id, title: "读取控件和文本", level: "只读", detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt", disturb: false, canAllowTree: !rule, appBundle: "notepad.exe",
         otherWindows: [{ window: 8, title: "更新日志.txt" }, { window: 9, title: "内部备忘录.txt" }],
       } : message === "向下滚动记事本" ? {
-        id, title: "向下滚动", level: "滚动", disturb: false, background: true, canAllowScroll: !rule,
+        id, title: "向下滚动", level: "滚动", disturb: false, background: true, canAllowScroll: !rule, appBundle: "notepad.exe",
         detail: "窗口 #7 · PID 1234\n记事本 · 发布清单.txt\n向下滚动 96 逻辑点",
-      } : { id, title: "在记事本中输入文本", level: "逐次确认", disturb: true,
+      } : { id, title: "在记事本中输入文本", level: "逐次确认", disturb: true, appBundle: "notepad.exe",
         detail: "窗口：发布清单.txt · 记事本\n切换到该窗口，在光标处输入以下内容：\n\n发布前检查\n1. 核对版本号和变更记录\n2. 验证全新安装和旧版本升级\n3. 检查深色主题与窄窗口布局\n4. 确认回滚步骤并归档测试报告" };
       fixtureComputer.pauseId = chatEvents.length + 1;
       if (fixtureComputer.pending) fixtureComputer.pending.target = target;

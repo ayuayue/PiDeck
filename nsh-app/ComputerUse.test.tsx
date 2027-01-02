@@ -611,3 +611,74 @@ test("切会话和紧急停止都使迟到的截图失效，停止不等待预�
     wb.goHome();
   }
 });
+
+e2eTest("电脑操作当前会话免确认跨轮生效，可随时关闭恢复逐次确认", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await enableComputer(d, false);
+  const sendTask = async () => {
+    await d.app.type("id:composer-input", task);
+    await d.tap("发送消息");
+  };
+
+  await sendTask();
+  await d.waitLabel("允许当前会话不再授权");
+  await d.waitLabel("永久授权");
+  await d.tap("允许当前会话不再授权");
+  await d.waitNoLabel("允许当前会话不再授权");
+  await d.waitText("当前会话已免确认（例外规则仍生效）");
+  await d.waitLabel("关闭会话免确认");
+  await d.waitLabel("输入消息后可发送");
+
+  // 同一聊天会话的下一条消息不再弹出审批卡片。
+  await sendTask();
+  await d.app.waitFor("text:已完成");
+  await d.waitNoLabel("允许打断一次");
+  await d.waitNoLabel("仅允许一次");
+  d.expectText("当前会话已免确认（例外规则仍生效）");
+  await d.waitLabel("输入消息后可发送");
+
+  // 手动恢复逐次确认后，下一条消息重新询问。
+  await d.tap("关闭会话免确认");
+  await d.waitNoLabel("关闭会话免确认");
+  await d.app.waitUntil(() => !d.app.texts().includes("当前会话已免确认（例外规则仍生效）"));
+  await sendTask();
+  await d.waitLabel("允许打断一次");
+}, { width: 1040, height: 640 });
+
+e2eTest("电脑操作永久授权只放行当前应用规则，可在权限设置查看和移除", async (d) => {
+  await d.key("mod+n");
+  await d.waitText("开始一个新会话");
+  await enableComputer(d, false);
+  const sendTask = async () => {
+    await d.app.type("id:composer-input", task);
+    await d.tap("发送消息");
+  };
+
+  await sendTask();
+  await d.waitLabel("永久授权");
+  await d.tap("永久授权");
+  await d.waitNoLabel("永久授权");
+  await d.app.waitFor("text:已完成");
+  // 永久授权只按应用规则生效，不会打开当前会话的全局免确认开关。
+  d.expectNoText("当前会话已免确认（例外规则仍生效）");
+  await d.waitLabel("输入消息后可发送");
+
+  await sendTask();
+  await d.app.waitFor("text:已完成");
+  await d.waitNoLabel("允许打断一次");
+  await d.waitLabel("输入消息后可发送");
+
+  await d.tap("打开设置");
+  await d.tap("管理电脑操作权限");
+  await d.tap("编辑应用例外");
+  await d.waitLabel("移除例外 notepad.exe");
+  d.expectText("永久允许");
+  await d.tap("移除例外 notepad.exe");
+  await d.tap("保存权限");
+  await d.waitLabel("关闭全局电脑操作");
+  await d.tap("关闭设置");
+  // 移除永久规则后，下一条消息恢复逐次确认。
+  await sendTask();
+  await d.waitLabel("允许打断一次");
+}, { width: 1040, height: 640 });
