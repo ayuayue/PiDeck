@@ -32,9 +32,16 @@ export function historyDifference<T>(incoming: readonly T[], resident: readonly 
 	const added = new Set<string>();
 	const messages: T[] = [];
 	let seam = -1;
+	let before: Map<string, string> | undefined;
 	for (const row of incoming) {
 		const id = key(row);
 		if (existing.has(id)) {
+			// A page may fill several holes in the live window. Only interior
+			// rows need an anchor; the prefix and suffix keep their existing policies.
+			if (seam >= 0 && seam < messages.length) {
+				before ??= new Map();
+				for (let i = seam; i < messages.length; i++) before.set(key(messages[i]), id);
+			}
 			seam = messages.length;
 			continue;
 		}
@@ -42,7 +49,7 @@ export function historyDifference<T>(incoming: readonly T[], resident: readonly 
 		added.add(id);
 		messages.push(row);
 	}
-	return { messages, joined: seam >= 0, trailingCount: seam < 0 ? 0 : messages.length - seam };
+	return { messages, before, joined: seam >= 0, trailingCount: seam < 0 ? 0 : messages.length - seam };
 }
 
 /** A tool request or an interrupted stream does not prove normal completion. */
@@ -51,8 +58,24 @@ export function endsAnswer(reason: unknown) {
 }
 
 /** Keep the resident payload at an overlap, with any disk suffix after it. */
-export function joinHistory<T>(history: { messages: T[]; trailingCount?: number }, resident: T[]): T[] {
+export function joinHistory<T>(history: { messages: T[]; trailingCount?: number; before?: ReadonlyMap<string, string> }, resident: T[], key: (row: T) => string): T[] {
 	const { messages, trailingCount: n } = history;
 	if (!messages.length) return resident;
+	if (history.before?.size) {
+		const positions = new Map<string, number>();
+		resident.forEach((row, i) => {
+			if (!positions.has(key(row))) positions.set(key(row), i);
+		});
+		const output: T[] = [];
+		let cursor = 0;
+		const end = messages.length - (n ?? 0);
+		for (let i = 0; i < end; i++) {
+			const anchor = history.before.get(key(messages[i]));
+			const at = anchor === undefined ? undefined : positions.get(anchor);
+			if (at !== undefined) while (cursor < at) output.push(resident[cursor++]);
+			output.push(messages[i]);
+		}
+		return output.concat(resident.slice(cursor), messages.slice(end));
+	}
 	return n ? [...messages.slice(0, -n), ...resident, ...messages.slice(-n)] : [...messages, ...resident];
 }

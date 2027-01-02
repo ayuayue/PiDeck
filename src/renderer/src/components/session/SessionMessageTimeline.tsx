@@ -332,7 +332,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// Only a pure prefix can be grouped independently. An isolated branch
 	// or a page crossing the live tail must follow the controller's exact order.
 	const history = surfaceCachedEntry?.source === "runtime" ? surfaceCachedEntry.history : undefined;
-	const runtimeHistoryMessages = history && !history.nextAfterEntryId && !history.isolated && !history.trailingCount ? history.messages : undefined;
+	const runtimeHistoryMessages = history && !history.nextAfterEntryId && !history.isolated && !history.trailingCount && !history.before?.size ? history.messages : undefined;
 	// runtime history 变化只有三种：头部补页（prepend）、尾部并入 slideOut（append）、
 	// 版本失效重建。前两种保留旧消息引用，可增量 group，避免每次补页都全量重建历史。
 	const historyGroupStateRef = useRef<{

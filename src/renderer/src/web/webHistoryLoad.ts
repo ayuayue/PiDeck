@@ -30,7 +30,7 @@ export function uniqueMessage(messages: readonly UIMessage[], id: string) {
 	return messages[index];
 }
 export function prependHistory(older: UIMessage[], current: UIMessage[]) {
-	return joinHistory(historyDifference(older, current, webKey), current);
+	return joinHistory(historyDifference(older, current, webKey), current, webKey);
 }
 
 /** 只有主动翻页才保留旧前缀；最新窗口本身也会随回合增长向前移动。 */

@@ -9,7 +9,8 @@
  * 后三个函数被入口的运行时事件机调用，因此在此显式 export。
  * 入口 `session-atoms.ts` 用 `export *` 转出，所有既有 import 不变。
  */
-import { matchesRecoveredTail, messageEntryKey, splitLiveOverlap } from "./historySeam";
+import { joinHistory } from "../../../shared/historyIdentity";
+import { rebaseHistoryRows, matchesRecoveredTail, messageEntryKey, splitLiveOverlap } from "./historySeam";
 import { atom } from "jotai";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import { releaseSessionOutlineProjection } from "./outlineProjectionCache";
@@ -68,15 +69,17 @@ export const prependSessionMessagePageAtom = atom(
 		}
 		// 重叠防御：游标回退/并发翻页返回的页与已驻留段重复时按 entryId 滤掉页尾重叠部分
 		// （正常路径无重叠，过滤是幂等保险）。
-		const freshMessages = splitLiveOverlap(input.page.messages, current.messages).messages;
+		const diff = splitLiveOverlap(input.page.messages, current.messages);
+		const freshMessages = diff.messages;
 		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
-		const merged = [...incoming.messages, ...current.messages];
+		const merged = joinHistory({ ...diff, messages: incoming.messages, trailingCount: Math.min(diff.trailingCount, incoming.messages.length) }, current.messages, messageEntryKey);
+		const seamIndex = merged.indexOf(current.messages[0]);
 		// Do not rebuild the first visible reply from an older prefix on the commit frame.
 		// Keep the two fragments in order with their own geometry; the same reply ID still
 		// owns disclosure state. A reload from disk does not carry this in-memory boundary.
 		const atSeam = current.messages[0];
-		if (!remotePage && input.scrolling && input.visibleMessageIds?.length && incoming.messages.length > 0 && atSeam && atSeam.role !== "user") {
-			merged[incoming.messages.length] = { ...atSeam, meta: { ...atSeam.meta, historyViewportSeam: true } };
+		if (!remotePage && input.scrolling && input.visibleMessageIds?.length && seamIndex > 0 && atSeam && atSeam.role !== "user") {
+			merged[seamIndex] = { ...atSeam, meta: { ...atSeam.meta, historyViewportSeam: true } };
 		}
 		const bounded = boundHistoryWindow(
 			merged,
@@ -85,7 +88,7 @@ export const prependSessionMessagePageAtom = atom(
 			undefined,
 			false,
 			remotePage ? Infinity : input.scrolling ? SCROLL_WINDOW_TURNS : undefined,
-			!remotePage && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: incoming.messages.length } : undefined,
+			!remotePage && input.visibleMessageIds ? { visibleMessageIds: input.visibleMessageIds, split: seamIndex } : undefined,
 		);
 		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
@@ -226,6 +229,7 @@ export const appendSessionMessagePageAtom = atom(
 			? {
 					messages: detached ? bounded.messages : split.messages,
 					...(history?.isolated ? { isolated: true, latestPending: history.latestPending } : {}),
+					before: detached ? undefined : split.before,
 					trailingCount: detached ? 0 : split.trailingCount,
 					nextBefore: bounded.page.nextBefore,
 					nextBeforeEntryId: bounded.page.nextBeforeEntryId,
@@ -328,13 +332,11 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 	if (history?.nextAfterEntryId) return history;
 	// The runtime segment wins over a slide, and a slide over an older prefix.
 	const slideMessages = splitLiveOverlap(slideOut ?? [], segment).messages;
-	const dropKeys = new Set([...segment.map(messageEntryKey), ...slideMessages.map(messageEntryKey)]);
-	const rows = history?.messages ?? [];
-	const at = rows.length - (history?.trailingCount ?? 0);
-	const prefixMessages = rows.slice(0, at).filter((message) => !dropKeys.has(messageEntryKey(message)));
-	const trailing = rows.slice(at).filter((message) => !dropKeys.has(messageEntryKey(message)));
-	if (history?.trailingCount && trailing.length !== history.trailingCount) history = { ...history, trailingCount: trailing.length };
-	const messages = [...prefixMessages, ...slideMessages, ...trailing];
+	const { messages, before, trailingCount } = rebaseHistoryRows(history, segment, slideMessages);
+	if (history && (before?.size || trailingCount || history.before?.size || history.trailingCount)) {
+		const updated = { ...history, messages, before, trailingCount };
+		return slideMessages.length ? boundHistoryPrefix(updated) : updated;
+	}
 	// 空页已经证明窗口前只有不投影的文件条目时，保留「已到头」游标；否则下次 flush
 	// 丢掉空前缀，又会从窗口首条 entryId 反复请求同一空页。
 	if (messages.length === 0) {
@@ -353,7 +355,7 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 		nextBeforeEntryId,
 		version: history?.version ?? fileVersion,
 		recoveryBeforeEntryId: history?.recoveryBeforeEntryId,
-		trailingCount: trailing.length,
+		trailingCount: 0,
 	});
 }
 
@@ -521,6 +523,7 @@ export const prependSessionHistoryPageAtom = atom(
 		const trailingCount = input.replace ? split.trailingCount : baseMessages.length ? current.history?.trailingCount : split.trailingCount;
 		const bounded = {
 			messages: window.messages,
+			before: window.page.nextAfterEntryId ? undefined : input.replace || !baseMessages.length ? split.before : current.history?.before,
 			...(isolated ? { isolated: true, latestPending: input.replace ? false : current.history?.latestPending } : {}),
 			...(trailingCount && !window.page.nextAfterEntryId ? { trailingCount: Math.min(trailingCount, window.messages.length) } : {}),
 			nextBefore: window.page.nextBefore,

@@ -74,3 +74,33 @@ test("replay: explicit completion, prompt boundaries and reused display IDs", ()
 					}
 	assert.equal(cases, 96);
 });
+
+const { reconcileHistoryPrefix } = load("src/renderer/src/atoms/session-history-atoms.ts");
+const sequence = (n) => Array.from({ length: n }, (_, i) => row(String(i)));
+test("ordered replay: holes between multiple overlaps keep disk order and live payloads", () => {
+	const original = sequence(7);
+	for (let mask = 1; mask < 128; mask++) {
+		const live = original.filter((_, i) => mask & (1 << i)).map((m) => ({ ...m, text: "live" }));
+		const expected = original.map((m) => live.find((x) => messageEntryKey(x) === messageEntryKey(m)) ?? m);
+		let desktop = live,
+			web = ui(live);
+		for (let pass = 0; pass < 2; pass++) {
+			desktop = visibleHistory(splitLiveOverlap(original, desktop), desktop);
+			web = prependHistory(ui(original), web);
+			assert.deepEqual(Array.from(desktop, messageEntryKey), expected.map(messageEntryKey));
+			assert.deepEqual(Array.from(web, webKey), expected.map(messageEntryKey));
+			expected.forEach((m, i) => {
+				assert.equal(desktop[i], m);
+				assert.equal(web[i].parts[0].text, m.text);
+			});
+		}
+	}
+});
+test("ordered replay: runtime takeover and slide retain the missing middle", () => {
+	const disk = sequence(6),
+		live = [disk[1], disk[3], disk[5]];
+	const history = reconcileHistoryPrefix({ messages: disk, nextBefore: null }, live);
+	assert.deepEqual(Array.from(visibleHistory(history, live), messageEntryKey), disk.map(messageEntryKey));
+	const moved = reconcileHistoryPrefix(history, live.slice(1), undefined, live.slice(0, 1));
+	assert.deepEqual(Array.from(visibleHistory(moved, live.slice(1)), messageEntryKey), disk.map(messageEntryKey));
+});

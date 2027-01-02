@@ -104,6 +104,8 @@ export type SessionMessageCacheEntry = {
 		messages: ChatMessage[];
 		/** Count of disk rows following the live tail, included in the history budget. */
 		trailingCount?: number;
+		/** Interior disk rows keyed to their next resident entry. */
+		before?: ReadonlyMap<string, string>;
 		/** Independent active-branch window while the runtime still serves an obsolete branch. */
 		isolated?: boolean;
 		/** An unverified runtime tail offers a latest read, never a synthetic forward cursor. */
