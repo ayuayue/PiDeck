@@ -8,10 +8,15 @@ import { applyLanguage } from "../ui/i18n";
 
 applyLanguage("zh-CN");
 
+let pendingRead = true;
 const wb = createWorkbench({
   ...coreApi,
   async toolImages(sessionId, toolCallId) {
-    if (sessionId !== "pictures" || toolCallId !== "pic") throw new Error("图片不可用");
+    if (sessionId !== "pictures" || !["pic", "delayed"].includes(toolCallId)) throw new Error("图片不可用");
+    if (toolCallId === "delayed" && pendingRead) {
+      pendingRead = false;
+      throw new Error("当前分支未找到该消息");
+    }
     return [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAACVBMVEUZGBftZjD//PR+5Ut9AAAAT0lEQVR4nOXQORIAIAgDwMj/H21jgSSSGUtNy3oE4KFEigXShBMVkCCgf7JRW6kBuAEjRb4hgL2hAarFOorjHhjAgNq8AlpNATTPgIc/ZAKQ4gGRh/75sQAAAABJRU5ErkJggg==" }];
   },
 });
@@ -30,11 +35,12 @@ function finish() {
 }
 
 function picture(done: boolean, id = "pic") {
+  const path = id === "delayed" ? ".nsh/aux-night-term-review.png" : "C:/Temp/preview.png";
   wb.selectedSessionId.set("pictures");
   wb.timeline.set([{
     id: "image-step", kind: "assistant", streaming: true,
-    blocks: [{ type: "tool", id, name: "read", args: { path: "C:/Temp/preview.png" }, summary: "C:/Temp/preview.png",
-      done, result: done ? "Read image file C:/Temp/preview.png [image/png]\n[图片]" : "" }],
+    blocks: [{ type: "tool", id, name: "read", args: { limit: null, offset: null, path }, summary: path,
+      done, result: done ? `Read image file ${path} [image/png]\n[图片]` : "" }],
   }]);
 }
 
@@ -45,6 +51,7 @@ function Preview() {
       <View style={{ flexDirection: "row" }}>
         <View role="button" accessible accessibilityLabel="read-start" onPress={() => picture(false)}><Text>read-start</Text></View>
         <View role="button" accessible accessibilityLabel="read-done" onPress={() => picture(true)}><Text>read-done</Text></View>
+        <View role="button" accessible accessibilityLabel="read-delayed" onPress={() => picture(true, "delayed")}><Text>read-delayed</Text></View>
         <View role="button" accessible accessibilityLabel="read-missing" onPress={() => picture(true, "missing")}><Text>read-missing</Text></View>
       </View>
       <Timeline wb={wb} p={LIGHT} />

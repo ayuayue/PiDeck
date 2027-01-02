@@ -24,7 +24,7 @@ export function ChatImages(props: {
   onError?: () => void;
 }) {
   const p = props.p;
-  const size = () => props.toolPreview ? { width: 168, height: 112 } : { width: 68, height: 56 };
+  const size = () => props.toolPreview ? { width: 64, height: 44 } : { width: 68, height: 56 };
   const localIndex = linkedSignal<number | null>(() => {
     void props.images;
     return null;

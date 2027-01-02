@@ -215,6 +215,20 @@ test("formats relative time, durations and path tails", () => {
   expect(tailPath("", 2)).toBe("");
 });
 
+test("读取图片：首次展开早于图片落盘，自动补上小图并可放大", async () => {
+  const app = await open("./testing/TimelinePreview.tsx", { width: 660, height: 640, platform: "windows" });
+  await app.press("label:read-delayed");
+  await app.press("label:读取文件 .nsh/aux-night-term-review.png");
+  const thumb = "label:查看图片 1";
+  await app.waitFor(thumb);
+  const rect = app.layout(thumb)!;
+  expect(rect.width <= 72 && rect.height <= 56).toBe(true);
+  expect(app.texts()).toContain("Read image file .nsh/aux-night-term-review.png [image/png]");
+  await app.press(thumb);
+  await app.waitFor("label:关闭图片预览");
+  await app.press("label:关闭图片预览");
+});
+
 test("读取图片：流式结果到达后显示缩略图，可放大，缺图保留原文", async () => {
   const app = await open("./testing/TimelinePreview.tsx", { width: 660, height: 820, platform: "windows" });
   const read = "label:读取文件 C:/Temp/preview.png";

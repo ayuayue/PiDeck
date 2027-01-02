@@ -186,7 +186,7 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   const args = computed(() => safeStringify(block().args));
   const output = () => block().result ?? "";
   const imageSession = computed(() => expanded() && block().done !== false && !block().isError
-    && block().name === "read" && /(?:^|\n)\[图片\](?:\r?\n|$)/.test(output())
+    && classifyTool(block().name).category === "read" && /(?:^|\n)\[图片\](?:\r?\n|$)/.test(output())
     ? props.wb.selectedSessionId() : null);
   const callId = computed(() => block().id);
   const images = linkedSignal<ChatImage[]>(() => {
@@ -197,11 +197,23 @@ function ToolRow(props: { wb: Workbench; p: Palette; block: () => ToolBlock; onI
   effect(() => {
     const session = imageSession();
     const id = callId();
-    if (!session || !id || !props.wb.api.toolImages) return;
-    // 只取会话中实际返回的图片，绝不根据工具输出里的路径重新打开本地文件。
-    void props.wb.api.toolImages(session, id).then((items) => {
-      if (session === imageSession() && id === callId()) images.set(items);
-    }).catch(() => { /* 无可用图片时保留原始工具输出。 */ });
+    const readImages = props.wb.api.toolImages;
+    if (!session || !id || !readImages) return;
+    // tool_end 可能早于会话写入。只短暂重试会话内的图片，不打开输出中的文件路径。
+    const delays = [200, 800];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
+    const load = async (attempt: number) => {
+      const items = await readImages(session, id).catch(() => []);
+      if (!active || session !== imageSession() || id !== callId()) return;
+      if (items.length) images.set(items);
+      else if (attempt < delays.length) timer = setTimeout(() => void load(attempt + 1), delays[attempt]);
+    };
+    void load(0);
+    cleanup(() => {
+      active = false;
+      clearTimeout(timer);
+    });
   });
   const displayed = computed(() => images().length ? output().replace(/(?:^|\r?\n)\[图片\](?=\r?\n|$)/g, "").trim() : output());
   const preview = computed(() => outputPreview(displayed()));
