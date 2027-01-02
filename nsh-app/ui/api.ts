@@ -1164,6 +1164,8 @@ export interface LegacyMemoryPreview {
   entries: { id: string; project: string; file: string; content: string }[];
   duplicates: number; invalid: number; unmatched: number; imported: number;
 }
+export interface MemoryPageRequest { index: number; term: string; projects: string[] }
+export interface MemoryPage { index: number; pages: number; total: number; matched: number }
 export type MemoryAction =
   | { action: "previewLegacy" }
   | { action: "importLegacy"; ids: string[] }
@@ -1177,7 +1179,7 @@ export interface MemoryItem {
   id: number; project: string; content: string; pinned: boolean;
   source: string; session?: string | null; updated: number; expires: number | null;
 }
-export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[]; review: MemoryReview; legacy?: LegacyMemoryPreview }
+export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[]; review: MemoryReview; page?: MemoryPage; legacy?: LegacyMemoryPreview }
 
 export interface PaymentTicket {
   ticket: string;
@@ -1204,7 +1206,7 @@ export interface CommerceApi {
 
 export interface PideckApi {
   commerce?: CommerceApi;
-  memory(action: MemoryAction): Promise<MemoryState>;
+  memory(action: MemoryAction & { page?: MemoryPageRequest }): Promise<MemoryState>;
   schedules(action: ScheduleAction): Promise<ScheduledTask[]>;
   info(): Promise<AppInfo>;
   projects(): Promise<ProjectsResponse>;

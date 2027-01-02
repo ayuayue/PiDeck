@@ -1,10 +1,11 @@
 import { tr } from './i18n';
-import { cleanup, computed, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { Input } from "nsh/base";
-import { Check, ChevronDown, Plus, RefreshCw } from "nsh-icon-lucide";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Globe, Pencil, Plus, RefreshCw, Trash2 } from "nsh-icon-lucide";
 import type { LegacyMemoryPreview, MemoryAction, MemoryItem, MemoryReview, MemoryState, ModelInfo } from "./api";
 import { providerLabel } from "./ComposerPickers";
 import { Icon } from "./icon";
+import { IconButton } from "./widgets";
 import { stamp } from "./schedules";
 import { Btn, Card, inputStyle, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
@@ -13,8 +14,10 @@ import type { Workbench } from "./workbench";
 
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
 
+type MemoryHost = { api: Pick<Workbench["api"], "modelCatalog" | "memory">; projects: () => { id: string; name: string }[]; selectedProjectId: () => string | null };
+
 function ReviewEditor(props: {
-  p: Palette; wb: Workbench; review: MemoryReview; busy: boolean;
+  p: Palette; wb: MemoryHost; review: MemoryReview; busy: boolean;
   save: (time: string, model: ModelInfo) => void; cancel: () => void;
 }) {
   const { p, wb } = props;
@@ -163,7 +166,18 @@ function reviewStatus(review: MemoryReview, active: boolean) {
   return parts.join(" · ");
 }
 
-export function MemorySettings(props: { p: Palette; wb: Workbench }) {
+function Pager(props: { p: Palette; page: number; pages: number; disabled: boolean; go: (page: number) => void }) {
+  const { p } = props;
+  return <View style={{ ...row, gap: GAP.tight }}>
+    <IconButton p={p} icon={ChevronLeft} tooltip={tr("上一页记忆")} disabled={props.disabled || props.page <= 0}
+      onPress={() => props.go(props.page - 1)} />
+    <Text style={{ fontFamily: FONT_SANS, fontSize: TYPE.caption, color: p.graphite }}>{`${props.page + 1} / ${props.pages}`}</Text>
+    <IconButton p={p} icon={ChevronRight} tooltip={tr("下一页记忆")} disabled={props.disabled || props.page + 1 >= props.pages}
+      onPress={() => props.go(props.page + 1)} />
+  </View>;
+}
+
+export function MemorySettings(props: { p: Palette; wb: MemoryHost }) {
   const { p, wb } = props;
   const state = signal<MemoryState | null>(null);
   const busy = signal(false);
@@ -186,11 +200,14 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
   const temporary = signal(false);
   const hint = { fontFamily: FONT_SANS, fontSize: TYPE.caption, lineHeight: 18, color: p.graphite };
   const title = { fontFamily: FONT_SANS, fontSize: TYPE.body, fontWeight: 600, color: p.inkStrong } as const;
-  const project = (id: string) => id ? wb.projects().find(item => item.id === id)?.name ?? id : tr("全局");
-  const matches = computed(() => {
-    const q = query().trim().toLowerCase();
-    return (state()?.items ?? []).filter(item => !q || `${project(item.project)} ${item.content}`.toLowerCase().includes(q));
-  });
+  const names = computed(() => new Map(wb.projects().map(item => [item.id, item.name])));
+  const project = (id: string) => id ? names().get(id) ?? id : tr("全局");
+  const page = () => state()?.page?.index ?? 0;
+  const pages = () => state()?.page?.pages ?? 1;
+  const total = () => state()?.page?.total ?? 0;
+  const matches = () => state()?.items ?? [];
+  let scroll: ScrollRef | undefined;
+  let toolbarY = 0;
   function describe(item: MemoryItem) {
     const source = item.source === "manual" ? tr("手动") : item.source === "pi" ? "Pi"
       : item.source.startsWith("legacy:") ? tr("旧版记忆 · %{file}", { file: item.source.slice(7) })
@@ -201,21 +218,52 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
   // Reads never lock the editor. A mutation supersedes any in-flight snapshot.
   let version = 0;
   let timer: ReturnType<typeof setTimeout>;
+  let searchTimer: ReturnType<typeof setTimeout>;
+  const searching = signal(false);
+  function search(value: string) {
+    if (busy()) return;
+    // Discard older reads immediately, including during the debounce window.
+    version++;
+    refreshing.set(false);
+    query.set(value);
+    confirm.set(null);
+    clearTimeout(searchTimer);
+    searching.set(true);
+    searchTimer = setTimeout(() => {
+      searching.set(false);
+      void run({ action: "list" }, 0);
+    }, value ? 200 : 0);
+  }
+  function go(index: number) {
+    if (index < 0 || index >= pages() || busy() || refreshing() || searching()) return;
+    confirm.set(null);
+    scroll?.scrollTo({ y: Math.max(0, toolbarY - SPACE.md), animated: false });
+    void run({ action: "list" }, index);
+  }
   function schedulePoll() {
     timer = setTimeout(() => {
-      if (editing() !== null || confirm() !== null || configuring() || legacy()) schedulePoll();
+      if (editing() !== null || confirm() !== null || configuring() || legacy() || searching()) schedulePoll();
       else refresh();
     }, 5000);
   }
-  async function run(action: MemoryAction) {
+  async function run(action: MemoryAction, index = page()) {
     const list = action.action === "list";
-    if (busy() || (list && refreshing()) || (action.action === "runReview" && !canRun())) return;
+    if (busy() || (action.action === "runReview" && !canRun())) return;
+    const reset = action.action === "save" || action.action === "importLegacy";
+    const term = reset ? "" : query().trim().toLowerCase();
+    const projects = term ? [...names()].filter(([, name]) => name.toLowerCase().includes(term)).map(([id]) => id) : [];
+    if (term && tr("全局").toLowerCase().includes(term)) projects.push("");
+    if (searching()) {
+      clearTimeout(searchTimer);
+      searching.set(false);
+      index = 0;
+    }
     clearTimeout(timer);
     const id = ++version;
     refreshing.set(list);
     if (!list) { busy.set(true); error.set(""); imported.set(""); }
     try {
-      const snapshot = await wb.api.memory(action);
+      const snapshot = await wb.api.memory({ ...action, page: { index: reset ? 0 : index, term, projects } });
       if (id !== version) return;
       if (action.action === "previewLegacy") { confirm.set(null); legacy.set(snapshot.legacy ?? null); }
       if (action.action === "importLegacy" && snapshot.legacy) {
@@ -256,9 +304,9 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
   }
   const invalid = () => !content().trim() || Array.from(content().trim()).length > 400;
   refresh();
-  cleanup(() => { version++; clearTimeout(timer); });
+  cleanup(() => { version++; clearTimeout(timer); clearTimeout(searchTimer); });
   return (
-    <Scroll style={{ flex: 1, minHeight: 0 }}>
+    <Scroll ref={ref => { scroll = ref; }} style={{ flex: 1, minHeight: 0 }}>
       <View style={{ padding: SPACE.xl, gap: GAP.section }}>
         <If when={editing() === null && !legacy()}>{() => <Card p={p}>
           <Row p={p} last title={tr("启用记忆")} desc={tr("聊天时向当前后端发送相关记忆，最多 5 条。关闭后保留本地记录。")}>
@@ -313,11 +361,11 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
         <If when={!!legacy()}>{() => <LegacyPreview p={p} data={legacy()!} busy={busy()} project={project}
           cancel={() => legacy.set(null)} save={ids => void run({ action: "importLegacy", ids })} />}</If>
         <If when={!!state() && !legacy()}>
-          <View style={row}>
-            <Text style={title}>{tr("已保存 · %{count}", { count: state()?.items.length ?? 0 })}</Text>
+          <View style={row} onLayout={({ bounds }) => { toolbarY = bounds.origin.y; }}>
+            <Text style={title}>{tr("已保存 · %{count}", { count: total() })}</Text>
             <Input accessibilityLabel={tr("搜索记忆")} value={query()} placeholder={tr("搜索内容或项目")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
-              onChange={({ value }) => { query.set(value); confirm.set(null); }} />
-            <Btn p={p} icon={RefreshCw} accessibilityLabel={tr("刷新记忆")} label={tr("刷新")} disabled={busy() || refreshing()} onPress={refresh} />
+              readonly={busy()} onChange={({ value }) => search(value)} />
+            <IconButton p={p} icon={RefreshCw} tooltip={tr("刷新记忆")} size={CONTROL.md} disabled={busy() || refreshing()} onPress={refresh} />
             <If when={editing() === null}>
               <Btn p={p} label={tr("导入旧版记忆")} disabled={busy() || configuring()} onPress={() => void run({ action: "previewLegacy" })} />
               <Btn p={p} icon={Plus} label={tr("新增记忆")} tone="primary" disabled={busy() || configuring()} onPress={() => edit()} />
@@ -357,27 +405,50 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
         </If>
         <If when={editing() === null && !!state() && !legacy()}>
           <View style={{ gap: GAP.group }}>
-            <If when={!matches().length && !loadError()}>
-              <Text style={hint}>{state()?.items.length ? tr("没有匹配的记忆") : !state()?.enabled ? tr("还没有记忆。启用记忆后才能在聊天中学习和使用记忆。") : tr("还没有记忆。可以手动添加，或开启自动记忆后在聊天中说“记住：这个项目用 pnpm”。")}</Text>
+            <If when={pages() > 1 || !!query().trim()}>
+              <View style={row}>
+                <Text style={{ ...hint, flex: 1 }}>{query().trim() ? tr("匹配 %{count} 条记忆", { count: state()?.page?.matched ?? 0 }) : tr("按最近更新排序")}</Text>
+                <If when={pages() > 1}><Pager p={p} page={page()} pages={pages()} disabled={busy() || refreshing() || searching()} go={go} /></If>
+              </View>
             </If>
-            <Each of={matches()} key={item => `${item.id}:${item.updated}`}>
-              {(item, index) => (
-                <View style={{ ...row, paddingVertical: SPACE.sm, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
-                  <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
-                    <Text style={{ ...hint, color: p.charcoal, fontSize: TYPE.control }}>{item().content}</Text>
-                    <Text style={hint}>{describe(item())}</Text>
-                  </View>
-                  <If when={confirm() !== item().id}>
-                    <Btn p={p} small label={tr("编辑")} disabled={busy() || configuring()} onPress={() => edit(item())} />
-                    <Btn p={p} small label={tr("删除")} tone="ghost" disabled={busy() || configuring()} onPress={() => confirm.set(item().id)} />
-                  </If>
-                  <If when={confirm() === item().id}>
-                    <Btn p={p} small label={tr("取消")} disabled={busy()} onPress={() => confirm.set(null)} />
-                    <Btn p={p} small label={tr("确认删除")} tone="danger" disabled={busy()} onPress={() => void run({ action: "delete", id: item().id })} />
-                  </If>
-                </View>
-              )}
-            </Each>
+            <If when={!matches().length && !loadError() && !searching()}>
+              <Text style={hint}>{total() ? tr("没有匹配的记忆") : !state()?.enabled ? tr("还没有记忆。启用记忆后才能在聊天中学习和使用记忆。") : tr("还没有记忆。可以手动添加，或开启自动记忆后在聊天中说“记住：这个项目用 pnpm”。")}</Text>
+            </If>
+            <If when={matches().length > 0}>
+              <Card p={p}>
+                <Each of={matches()} key={item => `${item.id}:${item.updated}`}>
+                  {(item, index) => (
+                    <View style={{ ...row, gap: GAP.block, paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md,
+                      borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}
+                      hoverStyle={{ backgroundColor: p.ash }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
+                        <Text style={{ ...title, fontWeight: 500, lineHeight: 21 }}>{item().content}</Text>
+                        <View style={{ ...row, gap: GAP.tight }}>
+                          <Icon icon={item().project ? Folder : Globe} size={13} style={{ color: item().pinned ? p.brand : p.graphite }} />
+                          <Text style={{ ...hint, flex: 1 }}>{describe(item())}</Text>
+                        </View>
+                      </View>
+                      <If when={confirm() !== item().id}>
+                        <Text style={hint}>{stamp(item().updated).slice(0, 10)}</Text>
+                        <View style={{ ...row, gap: GAP.tight }}>
+                          <IconButton p={p} icon={Pencil} tooltip={tr("编辑")} disabled={busy() || configuring()} onPress={() => edit(item())} />
+                          <IconButton p={p} icon={Trash2} tooltip={tr("删除")} disabled={busy() || configuring()} onPress={() => confirm.set(item().id)} />
+                        </View>
+                      </If>
+                      <If when={confirm() === item().id}>
+                        <Btn p={p} small label={tr("取消")} disabled={busy()} onPress={() => confirm.set(null)} />
+                        <Btn p={p} small label={tr("确认删除")} tone="danger" disabled={busy()} onPress={() => void run({ action: "delete", id: item().id })} />
+                      </If>
+                    </View>
+                  )}
+                </Each>
+              </Card>
+            </If>
+            <If when={pages() > 1 && matches().length > 5}>
+              <View style={{ ...row, justifyContent: "flex-end" }}>
+                <Pager p={p} page={page()} pages={pages()} disabled={busy() || refreshing() || searching()} go={go} />
+              </View>
+            </If>
           </View>
         </If>
       </View>

@@ -259,7 +259,7 @@ pub(crate) fn run(
         }else{candidates.push(entry);}
     }
     preview.entries = candidates;
-    let mut result = snapshot(&tx).map_err(|e| e.to_string())?;
+    let mut result = snapshot(&tx, body).map_err(|e| e.to_string())?;
     result["legacy"] = json!(preview);
     tx.commit().map_err(|e| e.to_string())?;
     Ok(result)
