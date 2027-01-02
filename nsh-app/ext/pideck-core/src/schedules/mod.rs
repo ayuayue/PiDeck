@@ -5,6 +5,14 @@ mod tests;
 
 use super::{chat, settings, visible_entries, workspace};
 use calendar::Schedule;
+
+pub(crate) fn daily_next(time: &str, at: i64) -> Result<i64, String> {
+    Schedule::Weekly {
+        days: (0..=6).collect(),
+        time: time.to_owned(),
+    }
+    .next(at)
+}
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{

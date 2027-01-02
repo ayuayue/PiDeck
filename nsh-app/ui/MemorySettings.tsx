@@ -1,20 +1,135 @@
 import { tr } from './i18n';
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Plus } from "nsh-icon-lucide";
-import type { MemoryAction, MemoryItem, MemoryState } from "./api";
+import { Check, ChevronDown, Plus, RefreshCw } from "nsh-icon-lucide";
+import type { MemoryAction, MemoryItem, MemoryReview, MemoryState, ModelInfo } from "./api";
+import { providerLabel } from "./ComposerPickers";
+import { Icon } from "./icon";
+import { stamp } from "./schedules";
 import { Btn, Card, inputStyle, Row } from "./SettingsControls";
 import { Toggle } from "./SettingsToggle";
-import { FONT_SANS, GAP, SPACE, TYPE, type Palette } from "./theme";
+import { CONTROL, FONT_SANS, GAP, RADIUS, SPACE, TYPE, type Palette } from "./theme";
 import type { Workbench } from "./workbench";
 
 const row = { flexDirection: "row", alignItems: "center", gap: GAP.related } as const;
+
+function ReviewEditor(props: {
+  p: Palette; wb: Workbench; review: MemoryReview; busy: boolean;
+  save: (time: string, model: ModelInfo) => void; cancel: () => void;
+}) {
+  const { p, wb } = props;
+  const time = signal(props.review.time);
+  const valid = () => /^([01]\d|2[0-3]):[0-5]\d$/.test(time());
+  const selected = signal(props.review.model);
+  const models = signal<ModelInfo[]>([]);
+  const model = () => models().find(m => m.provider === selected()?.provider && m.id === selected()?.id);
+  const label = (m: ModelInfo) => `${providerLabel(m)}/${m.id}`;
+  const picker = signal(false);
+  const filter = signal("");
+  const options = computed(() => models().filter(m => `${label(m)} ${m.name}`.toLowerCase().includes(filter().trim().toLowerCase())));
+  const loading = signal(false);
+  const failed = signal(false);
+  let alive = true;
+  cleanup(() => { alive = false; });
+  async function load() {
+    if (loading()) return;
+    loading.set(true);
+    failed.set(false);
+    try {
+      const catalog = await wb.api.modelCatalog?.();
+      if (alive) models.set((catalog?.models ?? []).filter(m => m.provider && m.id && !m.groupDisabled && !catalog?.unavailableProviders?.includes(m.provider)));
+    } catch {
+      if (alive) failed.set(true);
+    } finally {
+      if (alive) loading.set(false);
+    }
+  }
+  void load();
+  const hint = { fontFamily: FONT_SANS, fontSize: TYPE.caption, color: p.graphite };
+  const field = { ...inputStyle(p), placeholderColor: p.graphite };
+  const save = () => {
+    const m = model();
+    if (valid() && m && !props.busy) props.save(time(), m);
+  };
+  return (
+    <View style={{ gap: GAP.related }}>
+      <View style={row}>
+        <Text style={hint}>{tr("每天（本地时间）")}</Text>
+        <Input accessibilityLabel={tr("每日回顾时间")} value={time()} placeholder="HH:mm" readonly={props.busy}
+          style={{ ...field, width: 88, borderColor: valid() ? p.hairlineStrong : p.danger }} onChange={({ value }) => time.set(value)} />
+        <View accessible focusable role="button" accessibilityLabel={tr("选择回顾模型")}
+          style={{ ...row, flex: 1, minWidth: 0, height: CONTROL.md, borderWidth: 1, borderColor: p.hairlineStrong,
+            paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control, backgroundColor: p.canvas }} hoverStyle={{ backgroundColor: p.ashHover }}
+          onPress={() => { if (!props.busy) { filter.set(""); picker.set(!picker()); } }}>
+          <Text style={{ ...hint, flex: 1, color: p.charcoal, numberOfLines: 1 }}>{loading() ? tr("加载中…") : model() ? label(model()!) : tr("选择 Pi 提供商和模型")}</Text>
+          <Icon icon={ChevronDown} size={14} style={{ color: p.graphite }} />
+        </View>
+      </View>
+      <If when={!valid()}><Text style={{ ...hint, color: p.danger }}>{tr("请输入 00:00 至 23:59 之间的时间。")}</Text></If>
+      <If when={!loading() && !models().length}>
+        <View style={row}>
+          <Text style={{ ...hint, flex: 1 }}>{failed() ? tr("无法读取模型目录。") : tr("请先在模型设置中配置可用的 Pi 模型。")}</Text>
+          <Btn p={p} small label={tr("重试")} onPress={() => void load()} />
+        </View>
+      </If>
+      <If when={picker() && !!models().length}>
+        {() => <View style={{ gap: GAP.tight }}>
+          <Input accessibilityLabel={tr("搜索回顾模型")} placeholder={tr("搜索提供商或模型")} value={filter()} style={field} onChange={({ value }) => filter.set(value)} />
+          <Scroll style={{ maxHeight: CONTROL.md * 4 }}>
+            <If when={!options().length}><Text style={hint}>{tr("没有匹配的模型")}</Text></If>
+            <Each of={options()} key={m => JSON.stringify([m.provider, m.id])}>{get => (
+              <View accessible focusable role="button" accessibilityLabel={tr("回顾模型 %{model}", { model: label(get()) })}
+                style={{ ...row, minHeight: CONTROL.md, paddingHorizontal: SPACE.sm, borderRadius: RADIUS.control }} hoverStyle={{ backgroundColor: p.ashHover }}
+                onPress={() => { selected.set(get()); picker.set(false); }}>
+                <Text style={{ ...hint, flex: 1, color: p.charcoal }}>{label(get())}</Text>
+                <If when={model() === get()}><Icon icon={Check} size={14} style={{ color: p.brand }} /></If>
+              </View>
+            )}</Each>
+          </Scroll>
+        </View>}
+      </If>
+      <View style={{ ...row, justifyContent: "flex-end" }}>
+        <Btn p={p} label={tr("取消")} disabled={props.busy} onPress={props.cancel} />
+        <Btn p={p} accessibilityLabel={tr("保存回顾设置")} label={props.review.enabled ? tr("保存回顾设置") : tr("保存并启用回顾")} tone="primary"
+          disabled={props.busy || !model() || !valid() || picker()} onPress={save} />
+      </View>
+    </View>
+  );
+}
+
+function reviewError(code: string | null) {
+  switch (code) {
+    case "invalid": return tr("模型返回的记忆格式无效，待回顾输入已保留。");
+    case "interrupted": return tr("上次回顾中断，待回顾输入已保留。");
+    case "storage": return tr("本地记忆库读写失败，请稍后重试。");
+    case "timeout": return tr("回顾超时，请稍后重试。");
+    case "unavailable": return tr("无法启动回顾模型，请检查 Pi 配置。");
+    default: return tr("上次回顾失败，请检查模型配置和网络后重试。");
+  }
+}
+
+function reviewStatus(review: MemoryReview, active: boolean) {
+  const parts = [tr("待回顾 %{count}", { count: review.pending })];
+  if (review.running) parts.unshift(tr("正在回顾…"));
+  if (active && review.nextAt) parts.push(tr("下次 %{time}", { time: stamp(review.nextAt) }));
+  if (review.lastAt) parts.push(tr("上次 %{time}", { time: stamp(review.lastAt) }));
+  if (review.lastResult === "learned") parts.push(tr("新增 %{count} 条记忆", { count: review.added }));
+  if (review.lastResult === "empty") parts.push(tr("没有新增记忆"));
+  if (review.enabled && !review.lastAt && !review.running) parts.push(tr("尚未回顾"));
+  return parts.join(" · ");
+}
 
 export function MemorySettings(props: { p: Palette; wb: Workbench }) {
   const { p, wb } = props;
   const state = signal<MemoryState | null>(null);
   const busy = signal(false);
   const error = signal("");
+  const refreshing = signal(false);
+  const loadError = signal(false);
+  const configuring = signal(false);
+  const review = () => state()!.review;
+  const canRun = () => !!state()?.enabled && review().enabled && !!review().model && !review().running && !configuring();
+  const reviewMode = () => !review().enabled ? tr("已关闭") : state()?.enabled ? tr("已开启") : tr("记忆关闭，回顾已暂停");
   const query = signal("");
   const editing = signal<number | null>(null);
   const confirm = signal<number | null>(null);
@@ -31,27 +146,49 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
     return (state()?.items ?? []).filter(item => !q || `${project(item.project)} ${item.content}`.toLowerCase().includes(q));
   });
   function describe(item: MemoryItem) {
-    const source = item.source === "manual" ? tr("手动") : item.source === "pi" ? "Pi" : `ACP · ${item.source.slice(4)}`;
+    const source = item.source === "manual" ? tr("手动") : item.source === "pi" ? "Pi"
+      : item.source === "review" ? tr("模型回顾") : `ACP · ${item.source.slice(4)}`;
     const expiry = item.expires ? tr(" · %{date} 到期 (UTC)", { date: new Date(item.expires).toISOString().slice(0, 10) }) : "";
     return `${project(item.project)} · ${source} · ${item.pinned ? tr("优先带入") : tr("相关时带入")}${expiry}`;
   }
+  // Reads never lock the editor. A mutation supersedes any in-flight snapshot.
+  let version = 0;
+  let timer: ReturnType<typeof setTimeout>;
+  function schedulePoll() {
+    timer = setTimeout(() => {
+      if (editing() !== null || confirm() !== null || configuring()) schedulePoll();
+      else refresh();
+    }, 5000);
+  }
   async function run(action: MemoryAction) {
-    if (busy()) return;
-    busy.set(true);
-    error.set("");
+    const list = action.action === "list";
+    if (busy() || (list && refreshing()) || (action.action === "runReview" && !canRun())) return;
+    clearTimeout(timer);
+    const id = ++version;
+    refreshing.set(list);
+    if (!list) { busy.set(true); error.set(""); }
     try {
-      state.set(await wb.api.memory(action));
-      if (action.action === "save") {
-        editing.set(null);
-        query.set("");
-      }
-      confirm.set(null);
+      const snapshot = await wb.api.memory(action);
+      if (id !== version) return;
+      state.set(snapshot);
+      loadError.set(false);
+      if (action.action === "save") { editing.set(null); query.set(""); }
+      if (action.action === "configureReview" || !snapshot.enabled) configuring.set(false);
+      if (confirm() !== null && !snapshot.items.some(item => item.id === confirm())) confirm.set(null);
     } catch (e) {
-      error.set(e instanceof Error ? e.message : String(e));
+      if (id !== version) return;
+      if (list) loadError.set(true);
+      else if (action.action === "save" && e instanceof Error && e.message === "此范围已有相同记忆") error.set(tr("此范围已有相同记忆"));
+      else error.set(tr("记忆操作失败，请检查设置后重试。"));
     } finally {
-      busy.set(false);
+      if (id === version) {
+        busy.set(false);
+        refreshing.set(false);
+        schedulePoll();
+      }
     }
   }
+  const refresh = () => void run({ action: "list" });
   function edit(item?: MemoryItem) {
     confirm.set(null);
     error.set("");
@@ -63,11 +200,12 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
     editing.set(item?.id ?? 0);
   }
   const invalid = () => !content().trim() || Array.from(content().trim()).length > 400;
-  void run({ action: "list" });
+  refresh();
+  cleanup(() => { version++; clearTimeout(timer); });
   return (
     <Scroll style={{ flex: 1, minHeight: 0 }}>
       <View style={{ padding: SPACE.xl, gap: GAP.section }}>
-        <Card p={p}>
+        <If when={editing() === null}>{() => <Card p={p}>
           <Row p={p} last title={tr("启用记忆")} desc={tr("聊天时向当前后端发送相关记忆，最多 5 条。关闭后保留本地记录。")}>
             <Toggle p={p} label={tr("启用记忆")} checked={!!state()?.enabled} disabled={!state() || busy()}
               onChange={enabled => void run({ action: "configure", enabled, learn: !!state()?.learn })} />
@@ -76,11 +214,55 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
             <Toggle p={p} label={tr("自动记住项目偏好")} checked={!!state()?.learn} disabled={!state()?.enabled || busy()}
               onChange={learn => void run({ action: "configure", enabled: !!state()?.enabled, learn })} />
           </Row>
-        </Card>
-        <If when={!!error()}>
+          <If when={!!state()}>
+            {() => <View style={{ paddingHorizontal: SPACE.lg, paddingVertical: SPACE.md, gap: GAP.related, borderTopWidth: 1, borderTopColor: p.hairline }}>
+              <View style={row}>
+                <Text style={{ ...title, flex: 1 }}>{`${tr("每日模型回顾")} · ${reviewMode()}`}</Text>
+                <If when={!configuring()}>
+                  <If when={review().enabled}>
+                    <Btn p={p} small tone="ghost" label={tr("关闭回顾")} disabled={busy()}
+                      onPress={() => void run({ action: "configureReview", enabled: false, time: review().time, model: review().model })} />
+                  </If>
+                  <Btn p={p} small label={tr("设置回顾")} disabled={busy() || !state()?.enabled || review().running}
+                    onPress={() => { confirm.set(null); configuring.set(true); }} />
+                  <If when={canRun()}>
+                    <Btn p={p} small label={tr("立即回顾")} disabled={busy()} onPress={() => void run({ action: "runReview" })} />
+                  </If>
+                </If>
+              </View>
+              <Text style={hint}>{tr("桌面端运行时，按项目将开启后成功对话中的短输入发给所选 Pi 模型，可能产生费用。不含助手回复、工具输出和附件，不扫描旧会话。关闭后保留待回顾输入，重启回顾时使用届时所选模型。请勿输入敏感信息。")}</Text>
+              <If when={configuring()}>
+                {() => <ReviewEditor p={p} wb={wb} review={review()} busy={busy()} cancel={() => { configuring.set(false); error.set(""); }}
+                  save={(time, { provider, id }) => void run({ action: "configureReview", enabled: true, time, model: { provider, id } })} />}
+              </If>
+              <If when={!configuring() && !!review().model}>
+                <Text style={{ ...hint, color: p.charcoal }}>{`${tr("每天 %{time}", { time: review().time })} · ${review().model?.provider}/${review().model?.id}`}</Text>
+              </If>
+              <Text style={hint}>{reviewStatus(review(), !!state()?.enabled)}</Text>
+              <If when={review().pending >= 500}><Text style={{ ...hint, color: p.warning }}>{tr("待回顾输入已满（500 条），请先运行回顾。")}</Text></If>
+              <If when={review().lastResult === "failed" || !!review().error}>
+                <Text style={{ ...hint, color: p.danger }}>{reviewError(review().error)}</Text>
+              </If>
+            </View>}
+          </If>
+        </Card>}</If>
+        <If when={!state() && !loadError()}><Text style={hint}>{tr("正在加载记忆…")}</Text></If>
+        <If when={loadError()}>
           <View style={row}>
-            <Text style={{ ...hint, color: p.danger, flex: 1 }}>{error()}</Text>
-            <If when={!state()}><Btn p={p} label={tr("重试")} onPress={() => void run({ action: "list" })} /></If>
+            <Text style={{ ...hint, color: p.danger, flex: 1 }}>{state() ? tr("刷新失败，当前显示上次加载的记忆。") : tr("无法加载记忆，请重试。")}</Text>
+            <Btn p={p} label={tr("重试")} disabled={refreshing() || busy()} onPress={refresh} />
+          </View>
+        </If>
+        <If when={!!error()}><Text style={{ ...hint, color: p.danger }}>{error()}</Text></If>
+        <If when={!!state()}>
+          <View style={row}>
+            <Text style={title}>{tr("已保存 · %{count}", { count: state()?.items.length ?? 0 })}</Text>
+            <Input accessibilityLabel={tr("搜索记忆")} value={query()} placeholder={tr("搜索内容或项目")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
+              onChange={({ value }) => { query.set(value); confirm.set(null); }} />
+            <Btn p={p} icon={RefreshCw} accessibilityLabel={tr("刷新记忆")} label={tr("刷新")} disabled={busy() || refreshing()} onPress={refresh} />
+            <If when={editing() === null}>
+              <Btn p={p} icon={Plus} label={tr("新增记忆")} tone="primary" disabled={busy() || configuring()} onPress={() => edit()} />
+            </If>
           </View>
         </If>
         <If when={editing() !== null}>
@@ -116,16 +298,10 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
         </If>
         <If when={editing() === null && !!state()}>
           <View style={{ gap: GAP.group }}>
-            <View style={row}>
-              <Text style={title}>{tr("已保存 · %{count}", { count: matches().length })}</Text>
-              <Input accessibilityLabel={tr("搜索记忆")} value={query()} placeholder={tr("搜索内容或项目")} style={{ ...inputStyle(p), flex: 1, minWidth: 0 }}
-                onChange={({ value }) => { query.set(value); confirm.set(null); }} />
-              <Btn p={p} icon={Plus} label={tr("新增记忆")} tone="primary" disabled={busy()} onPress={() => edit()} />
-            </View>
-            <If when={!matches().length}>
-              <Text style={hint}>{query().trim() ? tr("没有匹配的记忆") : tr("还没有记忆。可以手动添加，或开启自动记忆后在聊天中说“记住：这个项目用 pnpm”。")}</Text>
+            <If when={!matches().length && !loadError()}>
+              <Text style={hint}>{state()?.items.length ? tr("没有匹配的记忆") : !state()?.enabled ? tr("还没有记忆。启用记忆后才能在聊天中学习和使用记忆。") : tr("还没有记忆。可以手动添加，或开启自动记忆后在聊天中说“记住：这个项目用 pnpm”。")}</Text>
             </If>
-            <Each of={matches()} key={item => item.id}>
+            <Each of={matches()} key={item => `${item.id}:${item.updated}`}>
               {(item, index) => (
                 <View style={{ ...row, paddingVertical: SPACE.sm, borderTopWidth: index() ? 1 : 0, borderTopColor: p.hairline }}>
                   <View style={{ flex: 1, minWidth: 0, gap: GAP.tight }}>
@@ -133,8 +309,8 @@ export function MemorySettings(props: { p: Palette; wb: Workbench }) {
                     <Text style={hint}>{describe(item())}</Text>
                   </View>
                   <If when={confirm() !== item().id}>
-                    <Btn p={p} small label={tr("编辑")} disabled={busy()} onPress={() => edit(item())} />
-                    <Btn p={p} small label={tr("删除")} tone="ghost" disabled={busy()} onPress={() => confirm.set(item().id)} />
+                    <Btn p={p} small label={tr("编辑")} disabled={busy() || configuring()} onPress={() => edit(item())} />
+                    <Btn p={p} small label={tr("删除")} tone="ghost" disabled={busy() || configuring()} onPress={() => confirm.set(item().id)} />
                   </If>
                   <If when={confirm() === item().id}>
                     <Btn p={p} small label={tr("取消")} disabled={busy()} onPress={() => confirm.set(null)} />

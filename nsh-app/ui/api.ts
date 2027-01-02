@@ -1146,16 +1146,32 @@ export type PiResourceAction = {
 };
 export type PiResourceReply = ResourceList | { content: string; revision?: string };
 
+export interface MemoryReviewConfig {
+  enabled: boolean;
+  time: string;
+  model: { provider: string; id: string } | null;
+}
+export interface MemoryReview extends MemoryReviewConfig {
+  pending: number;
+  running: boolean;
+  nextAt: number | null;
+  lastAt: number | null;
+  lastResult: "learned" | "empty" | "failed" | null;
+  added: number;
+  error: string | null;
+}
 export type MemoryAction =
   | { action: "list" }
   | { action: "configure"; enabled: boolean; learn: boolean }
+  | ({ action: "configureReview" } & MemoryReviewConfig)
+  | { action: "runReview" }
   | { action: "save"; id?: number; project: string; content: string; temporary: boolean; pinned: boolean }
   | { action: "delete"; id: number };
 export interface MemoryItem {
   id: number; project: string; content: string; pinned: boolean;
-  source: string; updated: number; expires: number | null;
+  source: string; session?: string | null; updated: number; expires: number | null;
 }
-export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[] }
+export interface MemoryState { enabled: boolean; learn: boolean; items: MemoryItem[]; review: MemoryReview }
 
 export interface PaymentTicket {
   ticket: string;

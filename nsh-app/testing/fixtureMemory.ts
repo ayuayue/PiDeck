@@ -1,12 +1,43 @@
 import type { MemoryState, PideckApi } from "../ui/api";
+import { preview, week } from "../ui/schedules";
 
 let next = 1;
-let state: MemoryState = { enabled: false, learn: true, items: [] };
+let state: MemoryState = {
+  enabled: false, learn: true, items: [],
+  review: { enabled: false, time: "03:00", model: null, pending: 2, running: false,
+    nextAt: null, lastAt: null, lastResult: null, added: 0, error: null },
+};
+const nextAt = (time: string) => preview({ kind: "weekly", days: week, time }, Date.now());
+
 export const fixtureMemory: PideckApi["memory"] = async action => {
+  const { review } = state;
   switch (action.action) {
     case "configure":
-      state = { ...state, enabled: action.enabled, learn: action.learn };
+      state = { ...state, enabled: action.enabled, learn: action.learn,
+        review: { ...review, nextAt: action.enabled && review.enabled ? nextAt(review.time) : null } };
       break;
+    case "configureReview": {
+      const { enabled, model, time } = action;
+      const slot = nextAt(time);
+      if (enabled && (!state.enabled || !model?.provider || !model.id || !slot)) throw new Error("回顾配置无效");
+      state = { ...state, review: { ...review, enabled, model, time, nextAt: enabled ? slot : null } };
+      break;
+    }
+    case "runReview":
+      if (!state.enabled || !review.enabled || !review.model || review.running) throw new Error("无法启动回顾");
+      state = { ...state, review: { ...review, running: true } };
+      break;
+    case "list": {
+      // Finish only on a subsequent snapshot, so the UI has to refresh to see the result.
+      if (!review.running) break;
+      const updated = Date.now();
+      const learned = { id: next++, project: "", content: "提交前运行 pnpm lint", source: "review",
+        session: "fixture-private-session", updated, pinned: false, expires: null };
+      state = { ...state, items: review.pending ? [learned, ...state.items] : state.items,
+        review: { ...review, running: false, pending: 0, lastAt: updated,
+          lastResult: review.pending ? "learned" : "empty", added: review.pending ? 1 : 0 } };
+      break;
+    }
     case "save": {
       const { project, pinned, temporary } = action;
       const content = action.content.trim().replace(/\s+/g, " ");
