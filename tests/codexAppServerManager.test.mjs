@@ -316,6 +316,49 @@ test("native reverse approvals use the existing UI and stop sends exactly one na
 	assert.equal((await manager.getRuntimeState(tab.id)).isTurnActive, false);
 });
 
+test("native stop defers sends until turn/completed, then accepts the next prompt on the same thread", async (t) => {
+	let turn = 0;
+	const { manager, tab, cli, pending, advance, spawnCalls } = await waitingTurn(
+		t,
+		{},
+		{
+			"turn/start": () => ({ turn: { id: `turn-${++turn}`, status: "inProgress", items: [] } }),
+			"turn/interrupt": () => ({}), // ACK only: the old turn still owns the thread.
+		},
+	);
+	const followUp = { agentId: tab.id, message: "after stop" };
+	await manager.abort(tab.id);
+	await drain();
+	const interrupts = cli.methodFrames("turn/interrupt");
+	assert.equal(interrupts.length, 1);
+	assert.deepEqual(interrupts[0].params, { threadId: THREAD.id, turnId: "turn-1" });
+	const deferred = await manager.sendPrompt(followUp);
+	assert.equal(deferred.accepted, false);
+	assert.equal(deferred.deferral, "abort-in-progress");
+	assert.equal(cli.methodFrames("turn/start").length, 1);
+
+	const interrupted = { turn: { id: "turn-1", status: "interrupted", items: [] } };
+	notify(cli, "turn/completed", interrupted);
+	assert.equal((await pending).accepted, true);
+	const next = manager.sendPrompt(followUp);
+	await drain();
+	const starts = cli.methodFrames("turn/start");
+	assert.equal(starts.length, 2, "the follow-up must reach the original CLI without closing the agent");
+	assert.equal(starts[1].params.threadId, THREAD.id);
+	assert.equal(starts[1].params.input[0].text, followUp.message);
+
+	// Neither a late completion nor the previous stop's escalation timer may finish turn 2.
+	notify(cli, "turn/completed", interrupted);
+	advance(5001);
+	await drain();
+	assert.equal((await manager.getRuntimeState(tab.id)).isTurnActive, true);
+	notify(cli, "item/agentMessage/delta", { turnId: "turn-2", itemId: "reply", delta: "second answer" });
+	notify(cli, "turn/completed", { turnId: "turn-2", turn: { id: "turn-2", status: "completed", items: [] } });
+	assert.equal((await next).accepted, true);
+	assert.equal(manager.getMessages(tab.id).at(-1).text, "second answer");
+	assert.equal(spawnCalls.length, 1);
+});
+
 test("unconfirmed native turn timeout kills the owned process without reconnecting or resending", async (t) => {
 	const { manager, createAgent, lastProc, spawnCalls } = nativeHarness(t, { "turn/start": () => undefined }, { promptTurnTimeoutMs: 30, readAcpTurnRetrySettings: () => ({ enabled: true, maxRetries: 2, baseDelayMs: 1, maxDelayMs: 1 }) });
 	const tab = await createAgent(TOOL.id);
