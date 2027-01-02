@@ -894,6 +894,30 @@ test("TokenDance 缺 balance 结构时不匹配（字段缺失兜底 raw）", ()
 	assert.equal(probe.parseUsageResponseBody({ balance: {} }, "{}", td.parse).matched, false);
 });
 
+test("AI API 候选：/v1/credits 与推理端点同 base，排在通用 /usage 之前", () => {
+	const aiapi = probe.USAGE_PROBE_CANDIDATES.find((c) => c.baseUrlContains?.includes("api.aiapi.network"));
+	assert.ok(aiapi, "候选表应包含 AI API 适配器");
+	assert.equal(aiapi.templateId, "aiapi-network-balance");
+	assert.equal(probe.candidateApplies(aiapi, "https://api.aiapi.network/v1", "openai-completions"), true);
+	assert.equal(probe.candidateApplies(aiapi, "https://api.openai.com/v1", "openai-completions"), false);
+	assert.deepEqual([...probe.usageProbeUrls(aiapi, "https://api.aiapi.network/v1", ensureVersion)], ["https://api.aiapi.network/v1/credits"]);
+	assert.equal(probe.usageProbeUrls(aiapi, "https://api.aiapi.network", ensureVersion)[0], "https://api.aiapi.network/v1/credits");
+	const genericIdx = probe.USAGE_PROBE_CANDIDATES.findIndex((c) => c.path === "/usage" && c.apiTypes);
+	assert.ok(probe.USAGE_PROBE_CANDIDATES.indexOf(aiapi) < genericIdx);
+});
+
+test("AI API 响应：balance_usd 作为余额，0 也是有效值，缺字段时不匹配", () => {
+	const aiapi = probe.USAGE_PROBE_CANDIDATES.find((c) => c.baseUrlContains?.includes("api.aiapi.network"));
+	const res = probe.parseUsageResponseBody({ balance_usd: 158.53, spent_this_month_usd: 787.53, auto_topup: true }, "{}", aiapi.parse);
+	assert.equal(res.matched, true);
+	assert.equal(res.kind, "balance");
+	assert.equal(res.balance.value, 158.53);
+	const empty = probe.parseUsageResponseBody({ balance_usd: 0, spent_this_month_usd: 20, auto_topup: false }, "{}", aiapi.parse);
+	assert.equal(empty.matched, true);
+	assert.equal(empty.balance.value, 0);
+	assert.equal(probe.parseUsageResponseBody({ error: { message: "forbidden" } }, "{}", aiapi.parse).matched, false);
+});
+
 test("火山方舟 Agent Plan：全 0 的未订阅响应不匹配（自动落到 Coding Plan 候选）", () => {
 	// 未订阅 Agent Plan 时官方返回 200 但四个桶全 0；若当成有效用量就会显示 0/0 假进度条。
 	const body = {

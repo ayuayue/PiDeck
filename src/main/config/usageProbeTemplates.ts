@@ -46,6 +46,7 @@ export const USAGE_PROBE_CATEGORY_BY_TEMPLATE_ID: Record<string, UsageProbeTempl
 	"xai-billing": "subscription",
 	"commandcode-credits": "plan",
 	"tokendance-balance": "balance",
+	"aiapi-network-balance": "balance",
 	"minimax-plan": "plan",
 };
 

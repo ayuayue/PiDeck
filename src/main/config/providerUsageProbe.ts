@@ -11,6 +11,8 @@
  *     { data: { total_credits, total_usage } }（remaining 由 total-used 反推）
  *   - Moonshot / Kimi（baseUrl 含 api.moonshot.ai / api.moonshot.cn）：GET /users/me/balance →
  *     { data: { available_balance, voucher_balance, cash_balance } }（无 currency 字段，.ai=USD/.cn=CNY）
+ *   - AI API（baseUrl 含 api.aiapi.network）：GET /credits →
+ *     { balance_usd, spent_this_month_usd, auto_topup }（金额均为 USD，无 currency 字段）
  *   - 通用 OpenAI 兼容网关（api 归一化为 openai-completions / openai-responses / openai-codex-responses）：
  *     GET /usage → { balance, unit }（OpenAI 官方 /usage 结构；不限定 baseUrl，兜底所有 OpenAI 协议站点）
  *
@@ -365,6 +367,18 @@ export const USAGE_PROBE_CANDIDATES: UsageProbeCandidate[] = [
 			usedPath: "balance.credits_used",
 			remainingPath: "balance.balance",
 			scale: 1_000_000,
+		},
+	},
+	// AI API（aiapi.network）：预付费网关，余额端点 /v1/credits 与推理端点同 base，凭据就是
+	// 供应商 apiKey（子 key 无权读余额，返回 403）。响应 { balance_usd, spent_this_month_usd,
+	// auto_topup }，余额可为 0；币种只写在字段名里、没有独立字段，故与 Moonshot 一样不标币种。
+	{
+		path: "/credits",
+		baseUrlContains: ["api.aiapi.network"],
+		templateId: "aiapi-network-balance",
+		parse: {
+			kind: "balance",
+			valuePath: "balance_usd",
 		},
 	},
 	// MiniMax Coding Plan（Token Plan / M Plan）：官方 /v1/token_plan/remains 返回 general 桶的
