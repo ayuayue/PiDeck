@@ -1,4 +1,5 @@
 import promptLibrary from "../../examples/ui-plugins/prompts.json";
+import projectNotes from "../../examples/ui-plugins/project-notes.json";
 import { tr } from "../i18n";
 import { cleanup, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -290,8 +291,11 @@ function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
       <If when={!!plugin.contributes}>
         {() => <Text style={{ fontSize: TYPE.caption, color: p.slate }}>
           {plugin.contributes?.commands.some(c => c.action.type === "composer.insert")
-            ? tr("工作台插件 · 可追加草稿，不会自动发送") : tr("工作台插件 · 仅打开页面或面板")}
+            ? tr("工作台插件 · 可追加草稿，不会自动发送") : tr("工作台插件 · 页面与面板")}
         </Text>}
+      </If>
+      <If when={!!plugin.contributes?.pages.some(page => page.content.some(block => block.type === "records"))}>
+        <Text style={{ fontSize: TYPE.caption, color: p.slate }}>{tr("本地存储 · 记录按项目隔离，停用插件后保留。")}</Text>
       </If>
       <Each of={(plugin.contributes?.commands ?? []).filter(c => !!c.shortcut)} key={c => c.id}>
         {command => {
@@ -402,7 +406,7 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
 function PluginGuide(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const host = wb.plugins;
-  const copiedKey = signal<"" | "path" | "template" | "v2">("");
+  const copiedKey = signal<"" | "path" | "template" | "v2" | "notes">("");
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
@@ -413,7 +417,7 @@ function PluginGuide(props: { wb: Workbench; p: Palette }) {
 
   const pluginDir = () => pluginCopy.directory(wb.settings()?.paths.stateDir);
 
-  async function handleCopy(kind: "path" | "template" | "v2", text: string, toast: string) {
+  async function handleCopy(kind: "path" | "template" | "v2" | "notes", text: string, toast: string) {
     if (!text) return;
     const ok = await wb.copyText(text, toast);
     if (!ok || disposed) return;
@@ -452,6 +456,10 @@ function PluginGuide(props: { wb: Workbench; p: Palette }) {
             <ActionButton p={p} icon={copiedKey() === "v2" ? Check : Copy}
               label={copiedKey() === "v2" ? pluginCopy.copied : "复制提示词库示例"} accessibilityLabel={tr("复制提示词库示例")}
               onPress={() => void handleCopy("v2", JSON.stringify(promptLibrary, null, 2), tr("已复制插件清单模板"))} />
+            <Text style={detail}>{tr("保存为 project-notes.json，重新扫描并启用「项目笔记」，即可按项目管理本地记录。")}</Text>
+            <ActionButton p={p} icon={copiedKey() === "notes" ? Check : Copy}
+              label={copiedKey() === "notes" ? pluginCopy.copied : "复制项目笔记示例"} accessibilityLabel={tr("复制项目笔记示例")}
+              onPress={() => void handleCopy("notes", JSON.stringify(projectNotes, null, 2), tr("已复制插件清单模板"))} />
           </View>
           <SectionHeader p={p} title="外观插件 · v1" desc={pluginCopy.capabilitiesDesc} />
           <View style={{ ...panel, padding: 0, gap: 0 }}>

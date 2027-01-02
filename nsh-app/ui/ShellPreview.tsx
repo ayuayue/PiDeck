@@ -3,6 +3,8 @@ import { mount } from "nsh";
 import { fixtureMemory } from "../testing/fixtureMemory";
 import { fixtureSchedules } from "../testing/fixtureSchedules";
 import promptLibrary from "../examples/ui-plugins/prompts.json";
+import projectNotes from "../examples/ui-plugins/project-notes.json";
+import type { PluginRecords, PluginRecordScope } from "./api";
 import { AppShell } from "./AppShell";
 import type {
   AcpPresetInfo,
@@ -1007,7 +1009,7 @@ const fixtureImportSession = {
 
 function fixtureSettings(): SettingsResponse {
   return {
-    uiPlugins: { manifests: [promptLibrary], errors: [] },
+    uiPlugins: { manifests: [promptLibrary, projectNotes], errors: [] },
     settings: { ...fixturePrefs, acpToolCount: fixtureTools.length },
     paths: {
       stateDir: "C:\\fixture\\nsh-state",
@@ -1256,7 +1258,17 @@ function fixtureDelegations(projectIds: string[]): AgentApiDelegation[] {
     { ...second, requestId: "task-4", status: "failed" },
   ];
 }
+const recordStore = new Map<string, PluginRecords>();
+const recordKey = (s: PluginRecordScope) => JSON.stringify([s.pluginId, s.projectId, s.collection]);
 const api: PideckApi = {
+  pluginRecordsGet: async scope => recordStore.get(recordKey(scope)) ?? { revision: 0, items: [] },
+  pluginRecordsSave: async input => {
+    const key = recordKey(input);
+    if ((recordStore.get(key)?.revision ?? 0) !== input.revision) throw Error("PLUGIN_RECORDS_CONFLICT");
+    const next = { revision: input.revision + 1, items: input.items };
+    recordStore.set(key, next);
+    return next;
+  },
   agentApiPending: async () => {
     const grants = agentState.grants.filter(g => g.pendingCount);
     if (!grants.length) return { pendingCount: 0 };

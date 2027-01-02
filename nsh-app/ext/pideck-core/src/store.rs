@@ -1383,6 +1383,17 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         serde_json::from_str(body).map_err(|e| format!("请求体不是合法 JSON: {e}"))?
     };
 
+    if let Some(action) = route.strip_prefix("pluginRecords.") {
+        let project_id = payload
+            .get("projectId")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let exists = project_entries(root, &workspace::load(state_dir))?
+            .iter()
+            .any(|entry| entry.id == project_id);
+        return crate::plugin_records::dispatch(state_dir, action, &payload, exists)
+            .map(|value| value.to_string());
+    }
     if let Some(action) = route.strip_prefix("plugins.") {
         return match action {
             "enhanceInput" => crate::ai_workflows::enhance_input(
@@ -2844,6 +2855,82 @@ mod tests {
         ));
         fs::create_dir_all(&dir).expect("create fixture dir");
         dir
+    }
+
+    #[test]
+    fn plugin_records_routes_isolate_and_recheck_access() {
+        let root = fixture();
+        write_fixture(&root);
+        let state = state_for(&root);
+        let dir = state.join("ui-plugins");
+        fs::create_dir_all(&dir).unwrap();
+        let mut manifest: Value = serde_json::from_str(include_str!(
+            "../../../examples/ui-plugins/project-notes.json"
+        ))
+        .unwrap();
+        let path = dir.join("notes.json");
+        fs::write(&path, manifest.to_string()).unwrap();
+        let mut other = manifest.clone();
+        other["id"] = json!("demo.other");
+        fs::write(dir.join("other.json"), other.to_string()).unwrap();
+        let enabled = |value| {
+            crate::settings::update_prefs(
+                &state,
+                &json!({"uiPluginPrefs": {
+                    "demo.project-notes": {"enabled":value,"choice":"default"},
+                    "demo.other": {"enabled":true,"choice":"default"}
+                }}),
+            )
+            .unwrap();
+        };
+        let call = |route, args: &Value| {
+            dispatch_in(&root, &state, route, &args.to_string())
+                .map(|s| serde_json::from_str::<Value>(&s).unwrap())
+        };
+        let get = "pluginRecords.get";
+        let save = "pluginRecords.save";
+        let scope = json!({"pluginId":"demo.project-notes","projectId":"p1","collection":"notes"});
+        assert!(call(get, &scope).is_err());
+        enabled(true);
+        let empty = json!({"revision":0,"items":[]});
+        assert_eq!(call(get, &scope).unwrap(), empty);
+        let mut input = scope.clone();
+        input["revision"] = json!(0);
+        input["items"] = json!([{"id":"r1","title":"检查","body":"文档"}]);
+        let saved = call(save, &input).unwrap();
+        assert_eq!(saved["revision"], 1);
+        assert_eq!(call(save, &input).unwrap_err(), "PLUGIN_RECORDS_CONFLICT");
+        let mut query = scope.clone();
+        query["projectId"] = json!("p2");
+        assert_eq!(call(get, &query).unwrap(), empty);
+        query["projectId"] = json!("missing");
+        assert!(call(get, &query).is_err());
+        query = scope.clone();
+        query["pluginId"] = json!("demo.other");
+        assert_eq!(call(get, &query).unwrap(), empty);
+        query = scope.clone();
+        query["collection"] = json!("other");
+        assert!(call(get, &query).is_err());
+        manifest["contributes"]["pages"][0]["content"][0]["collection"] = json!("other");
+        fs::write(&path, manifest.to_string()).unwrap();
+        assert_eq!(call(get, &query).unwrap(), empty);
+        input["revision"] = json!(1);
+        input["items"] = json!([]);
+        assert!(call(save, &input).is_err());
+        manifest["contributes"]["pages"][0]["content"][0]["collection"] = json!("notes");
+        manifest["permissions"] = json!([]);
+        fs::write(&path, manifest.to_string()).unwrap();
+        assert!(call(get, &scope).is_err());
+        manifest["permissions"] = json!(["storage.project"]);
+        fs::write(&path, manifest.to_string()).unwrap();
+        enabled(false);
+        assert!(call(save, &input).is_err());
+        enabled(true);
+        assert_eq!(call(get, &scope).unwrap(), saved);
+        assert_eq!(call(save, &input).unwrap(), json!({"revision":2,"items":[]}));
+        fs::remove_file(path).unwrap();
+        assert!(call(get, &scope).is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

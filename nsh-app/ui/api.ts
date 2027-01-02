@@ -1208,7 +1208,13 @@ export interface CommerceApi {
   close(ticket: string): Promise<void>;
 }
 
+export type PluginRecordScope = { pluginId: string; projectId: string; collection: string };
+export type PluginRecord = { id: string; title: string; body: string };
+export type PluginRecords = { revision: number; items: PluginRecord[] };
+
 export interface PideckApi {
+  pluginRecordsGet(scope: PluginRecordScope): Promise<PluginRecords>;
+  pluginRecordsSave(input: PluginRecordScope & PluginRecords): Promise<PluginRecords>;
   commerce?: CommerceApi;
   memory(action: MemoryAction & { page?: MemoryPageRequest }): Promise<MemoryState>;
   schedules(action: ScheduleAction): Promise<ScheduledTask[]>;
@@ -1530,6 +1536,8 @@ export const coreApi: PideckApi = {
     request<{ state: ChatState }>("chat.sync", runtimeId !== undefined ? { runtimeId } : {}),
   chatRuntimes: () => request<ChatRuntimesResponse>("chat.runtimes"),
   chatClose: (target) => request<{ ok: boolean; closed?: number[] }>("chat.close", (target ?? {}) as Record<string, unknown>),
+  pluginRecordsGet: scope => request<PluginRecords>("pluginRecords.get", scope),
+  pluginRecordsSave: input => request<PluginRecords>("pluginRecords.save", input),
   settingsGet: () => request<SettingsResponse>("settings.get"),
   settingsUpdate: (patch) => request<{ ok: boolean; settings: unknown }>("settings.update", patch),
   updaterStatus: () => request<UpdateStatus>("updater.status"),

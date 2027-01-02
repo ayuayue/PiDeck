@@ -15,6 +15,7 @@ mod ui_plugins;
 mod workbench_plugins;
 pub(crate) use acp_discovery::preset_id;
 pub use acp_discovery::{load_acp, migrate_legacy_acp};
+pub(crate) use ui_plugins::{allows_records, valid_key as valid_plugin_key};
 
 static SETTINGS_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

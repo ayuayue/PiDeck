@@ -26,7 +26,7 @@ export interface PluginCommand {
 export interface PluginPage {
   id: string;
   title: string;
-  content: ({ type: "heading" | "text"; text: string } | { type: "button"; command: string })[];
+  content: ({ type: "heading" | "text"; text: string } | { type: "button"; command: string } | { type: "records"; collection: string })[];
 }
 
 export interface Contributions {
@@ -153,7 +153,8 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
     if (!object(entry) || !exact(entry, ["id", "title", "content"]) || !id(entry.id)) return fail("页面字段或标识无效");
     if (!text(entry.title, CONTRIBUTION_LIMITS.pageTitle)) return fail("页面标题无效（最多 48 个字符）");
     if (!Array.isArray(entry.content) || entry.content.length > CONTRIBUTION_LIMITS.pageContent) return fail("页面内容最多 32 项");
-    const content = entry.content.map((item) => {
+    const last = entry.content.length - 1;
+    const content = entry.content.map((item, index) => {
       if (!object(item) || typeof item.type !== "string") return fail("页面内容项无效");
       if (item.type === "heading" || item.type === "text") {
         if (!exact(item, ["type", "text"]) || !text(item.text, CONTRIBUTION_LIMITS.text)) return fail("页面文本无效（最多 500 个字符）");
@@ -162,6 +163,12 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
       if (item.type === "button") {
         if (!exact(item, ["type", "command"]) || !id(item.command)) return fail("页面按钮命令无效");
         return { type: "button", command: item.command } as const;
+      }
+      if (item.type === "records") {
+        if (!permissions.includes("storage.project")) return fail("记录列表需要 storage.project 权限");
+        if (!exact(item, ["type", "collection"]) || !id(item.collection)) return fail("记录集合标识无效");
+        if (index !== last) return fail("记录列表只能放在页面末尾");
+        return { type: "records", collection: item.collection } as const;
       }
       return fail("不支持的页面内容类型");
     });

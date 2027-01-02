@@ -30,7 +30,7 @@ pub(super) fn theme_choice(raw: &str) -> Option<&'static str> {
         .find(|&choice| choice == raw)
 }
 
-pub(super) fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     (1..=64).contains(&key.len())
         && key.as_bytes()[0].is_ascii_lowercase()
         && key
@@ -243,6 +243,39 @@ pub(super) fn discover(state_dir: &Path) -> Discovery {
         }
     }
     result
+}
+
+/// 读写时重新确认已经落盘的授权，避免旧窗口继续使用已停用或已移除的集合。
+pub(crate) fn allows_records(state: &Path, plugin: &str, collection: &str) -> bool {
+    if !super::load(state)
+        .ui_plugin_prefs
+        .get(plugin)
+        .is_some_and(|pref| pref.enabled)
+    {
+        return false;
+    }
+    let files = discover(state);
+    let mut matches = files.manifests.iter().filter(|m| m["id"] == plugin);
+    let Some(manifest) = matches.next() else {
+        return false;
+    };
+    matches.next().is_none()
+        && manifest["apiVersion"] == 2
+        && manifest["permissions"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|item| item == "storage.project"))
+        && manifest["contributes"]["pages"]
+            .as_array()
+            .is_some_and(|pages| {
+                pages.iter().any(|page| {
+                    page["content"]
+                        .as_array()
+                        .and_then(|list| list.last())
+                        .is_some_and(|block| {
+                            block["type"] == "records" && block["collection"] == collection
+                        })
+                })
+            })
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ import { Btn, inputStyle } from "../SettingsControls";
 import { CONTROL, GAP, LAYOUT, RADIUS, SPACE, TYPE, type Palette } from "../theme";
 import type { Workbench } from "../workbench";
 import { runPluginAction, type PluginSurface } from "./actions";
+import { ProjectRecords } from "./ProjectRecords";
 
 export function ExtensionView(props: { wb: Workbench; p: Palette }) {
   const open = props.wb.plugins.extensions.surface;
@@ -22,7 +23,8 @@ function Page(props: { wb: Workbench; p: Palette; surface: PluginSurface }) {
   const { wb, p } = props;
   const panel = mode === "panel";
   const search = signal("");
-  const rows = page.content.map((block, index) => {
+  const records = page.content.find(block => block.type === "records");
+  const rows = page.content.filter(block => block.type !== "records").map((block, index) => {
     if (block.type !== "button") return { index, type: block.type, text: block.text, command: null };
     const command = plugin.contributes!.commands.find(c => c.id === block.command)!;
     return { index, type: block.type, text: command.title, command };
@@ -45,7 +47,7 @@ function Page(props: { wb: Workbench; p: Palette; surface: PluginSurface }) {
             {() => <Input testID="plugin-filter" value={search()} onChange={({ value }) => search.set(value)}
               placeholder={tr("筛选页面内容")} style={inputStyle(p)} />}
           </If>
-          <If when={!visible().length}><Text style={{ fontSize: TYPE.control, color: p.graphite }}>{tr("没有匹配的内容")}</Text></If>
+          <If when={!visible().length && rows.length > 0}><Text style={{ fontSize: TYPE.control, color: p.graphite }}>{tr("没有匹配的内容")}</Text></If>
           <Each of={visible()} key={row => row.index}>
             {get => {
               const { command, type, text } = get();
@@ -65,6 +67,7 @@ function Page(props: { wb: Workbench; p: Palette; surface: PluginSurface }) {
               );
             }}
           </Each>
+          {records ? <ProjectRecords wb={wb} p={p} surface={props.surface} collection={records.collection} /> : null}
         </View>
       </Scroll>
     </View>

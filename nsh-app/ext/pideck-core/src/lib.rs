@@ -26,6 +26,7 @@ mod network;
 mod paste;
 mod paths;
 mod pi_resources;
+mod plugin_records;
 mod settings;
 mod store;
 mod terminal;

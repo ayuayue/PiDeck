@@ -1,0 +1,18 @@
+{
+  "apiVersion": 2,
+  "id": "demo.project-notes",
+  "name": "项目笔记",
+  "description": "记录项目决策和待办事项。笔记保存在本机，按项目分开。",
+  "permissions": ["storage.project"],
+  "contributes": {
+    "commands": [
+      { "id": "open", "title": "项目笔记", "icon": "book", "locations": ["sidebar", "palette"], "action": { "type": "page.open", "page": "notes" } },
+      { "id": "quick", "title": "随手记", "locations": ["composer"], "action": { "type": "panel.open", "page": "notes" } }
+    ],
+    "pages": [
+      { "id": "notes", "title": "项目笔记", "content": [
+        { "type": "records", "collection": "notes" }
+      ] }
+    ]
+  }
+}
