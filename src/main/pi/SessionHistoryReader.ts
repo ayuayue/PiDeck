@@ -20,7 +20,7 @@ import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveT
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
 import { readIndexedLineBatch } from "./sessionReader/readIndexedLineBatch";
-import { fileGeneration, historyVersion, historyWindowHash, indexedArchives, recentHistoryResponse, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
+import { canExtendHistory, retryHistoryRead, fileGeneration, historyVersion, historyWindowHash, indexedArchives, recentHistoryResponse, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
 import { SessionDisplayPaging, appendActiveMessages, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
 import { appendSnapshot, type AppendTable } from "./sessionReader/appendSnapshot";
 import { extractEntryResultText } from "./sessionReader/sessionToolText";
@@ -475,17 +475,11 @@ export class SessionHistoryReader {
 	}
 
 	async readLoadWindow(sessionPath: string, agentId = "_viewer", turnCount = SessionHistoryReader.DEFAULT_TURN_PAGE_SIZE, maxEntries = SessionHistoryReader.MAX_LOAD_WINDOW_ENTRIES, options?: SessionDisplayReadOptions): Promise<{ messages: ChatMessage[]; total: number; windowStart: number }> {
-		return this.paging.readLoadWindow(sessionPath, agentId, turnCount, maxEntries, options);
+		return retryHistoryRead(() => this.paging.readLoadWindow(sessionPath, agentId, turnCount, maxEntries, options));
 	}
 
 	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount = SessionHistoryReader.DEFAULT_TURN_PAGE_SIZE, beforeEntryId?: string, options?: SessionDisplayReadOptions): Promise<SessionMessagePage> {
-		const read = () => this.paging.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, options);
-		try {
-			return await read();
-		} catch (error) {
-			if (!(error instanceof Error) || error.message !== "history-changed") throw error;
-			return read();
-		}
+		return retryHistoryRead(() => this.paging.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, options));
 	}
 
 	async resolveEntryPosition(sessionPath: string, entryId: string): Promise<number | undefined> {
@@ -750,7 +744,7 @@ export class SessionHistoryReader {
 		// pi 运行中持续往 JSONL 追加行，运行中翻历史/看分页会反复触发索引失效；
 		// 全量重建成本随文件线性增长，大会话（几十 MB 以上）会造成可感知卡顿。
 		// 前置条件 endsWithNewline：旧最后一行以 \n 结尾，追加内容与旧内容边界干净。
-		if (cached && version.size > cached.size && cached.endsWithNewline && (await this.chainSourcesUnchanged(cached))) {
+		if (cached && canExtendHistory(cached, version) && (await this.chainSourcesUnchanged(cached))) {
 			const updated = await this.appendIndexFromTail(cached, hostPath, version, guard);
 			if (updated) {
 				if (source) source.value = "append";
@@ -1284,7 +1278,14 @@ export class SessionHistoryReader {
 		const messages = await this.readIndexedSessionMessages(index.hostPath, entries, body.add);
 		const check = historyWindowHash();
 		await this.readIndexedValues(index.hostPath, entries, check.add);
-		if (body.finish() !== check.finish() || fileGeneration(await stat(index.hostPath)) !== index.generation || !(await this.chainSourcesUnchanged(index))) throw new Error("history-changed");
+		if (body.finish() !== check.finish() || !(await this.chainSourcesUnchanged(index))) throw new Error("history-changed");
+		const current = await stat(index.hostPath);
+		if (fileGeneration(current) !== index.generation) {
+			// Only a linear append shares the previous context. Rewinds, edits
+			// and compactions rebuild it even when the visible bytes match.
+			const extended = canExtendHistory(index, current) ? await this.appendIndexFromTail(index, index.hostPath, current) : null;
+			if (!extended || extended.contextEdits !== index.contextEdits) throw new Error("history-changed");
+		}
 		return messages;
 	}
 

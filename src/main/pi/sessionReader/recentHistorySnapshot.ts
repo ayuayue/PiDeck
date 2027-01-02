@@ -8,6 +8,22 @@ import { isRoleMessageRole } from "../sessionEntryIds";
 export function fileGeneration(st: Stats) {
 	return [st.dev, st.ino, st.ctimeMs, st.mtimeMs, st.size].join(":");
 }
+/** A larger replacement file is not an append to this index. */
+export function canExtendHistory(index: Pick<SessionDisplayIndex, "generation" | "endsWithNewline" | "size">, current: Stats) {
+	return index.endsWithNewline && current.size > index.size && !!index.generation?.startsWith(`${current.dev}:${current.ino}:`);
+}
+
+/** Retry only a rejected display snapshot. Permission and parse errors must surface. */
+export async function retryHistoryRead<T>(read: () => Promise<T>): Promise<T> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await read();
+		} catch (error) {
+			if (attempt >= 3 || !(error instanceof Error) || error.message !== "history-changed") throw error;
+		}
+	}
+}
+
 export function historyVersion(index: Pick<SessionDisplayIndex, "mtimeMs" | "size" | "generation" | "chainSources">) {
 	if (!index.generation) return `${index.mtimeMs}:${index.size}`;
 	const token = createHash("sha256")

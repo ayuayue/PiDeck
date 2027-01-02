@@ -1189,3 +1189,60 @@ test("force scans cannot join a weaker sidecar read, and matching scans still sh
 	assert.equal((await strong).source, "rebuild");
 	assert.equal((await side).source, "sidecar");
 });
+
+function historyLine(n, parent = "e" + (n - 1), text = "value" + n) {
+	return JSON.stringify({ type: "message", id: "e" + n, parentId: parent, message: { role: n % 2 ? "user" : "assistant", content: [{ type: "text", text }] } }) + "\n";
+}
+for (const method of ["readLoadWindow", "readSessionDisplayTurnPage"])
+	test(method + " accepts a concurrent linear append without reading a later snapshot", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "append-page-"));
+		try {
+			const file = join(dir, "history.jsonl");
+			await writeFile(file, historyLine(1, null) + historyLine(2));
+			const reader = createReader((p) => p);
+			const read = reader.readIndexedSessionMessages.bind(reader);
+			let reads = 0;
+			reader.readIndexedSessionMessages = async (...args) => {
+				const messages = await read(...args);
+				await appendFile(file, historyLine(3 + reads++));
+				return messages;
+			};
+			const result = method === "readLoadWindow" ? await reader.readLoadWindow(file, "v", 1) : await reader.readSessionDisplayTurnPage(file, "v", undefined, 1);
+			assert.equal(result.total, 2);
+			assert.equal(result.messages.at(-1).text, "value2");
+			assert.equal(reads, 1);
+			assert.equal(await reader.resolveEntryPosition(file, "e3"), 2);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+test("verified reads reject a new branch, changed bytes and file replacement", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "changed-page-"));
+	const file = join(dir, "history.jsonl"),
+		original = historyLine(1, null) + historyLine(2);
+	const { rename } = await import("node:fs/promises");
+	try {
+		for (const mutate of [
+			() => appendFile(file, historyLine(3, "e1")),
+			() => writeFile(file, original.replace("value2", "edited") + historyLine(3)),
+			() => writeFile(file, original.replace("value2", "edited")),
+			async () => {
+				await rename(file, file + ".old");
+				await writeFile(file, original + historyLine(3));
+			},
+		]) {
+			await writeFile(file, original);
+			const reader = createReader((p) => p);
+			const index = await reader.getSessionDisplayIndex(file);
+			const read = reader.readIndexedSessionMessages.bind(reader);
+			reader.readIndexedSessionMessages = async (...args) => {
+				const messages = await read(...args);
+				await mutate();
+				return messages;
+			};
+			await assert.rejects(reader.readVerifiedPage(index, index.activeMessageEntries), /history-changed/);
+		}
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
