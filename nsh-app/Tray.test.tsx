@@ -297,6 +297,17 @@ test("托盘速控浮窗布局严格满足 4pt 格式塔组内小于组间，且
   expect(body.x + body.width - (dirPi.x + dirPi.width)).toBe(SPACE.lg);
 });
 
+test("Windows 更新重启后主窗首次显示未激活时补焦，随后不抢托盘浮窗焦点", async () => {
+  const app = await open("./testing/TrayPreview.tsx", { width: 760, height: 740, platform: "windows" });
+  await app.waitFor("text:tray:on");
+  const main = app.window("main");
+  await app.waitUntil(() => main.state()?.focused === true, { timeout: 1500 });
+  await app.press("label:模拟左键点击托盘");
+  const popover = app.window(TRAY_POPOVER_WINDOW_ID);
+  await app.waitUntil(() => popover.state()?.focused === true, { timeout: 1500 });
+  expect(main.state()?.focused).toBe(false);
+});
+
 test("托盘交互闭环：左键弹浮窗、快捷操作、关闭隐藏到托盘与重唤起、彻底退出", async () => {
   const app = await open("./testing/TrayPreview.tsx", { width: 760, height: 740, platform: "windows" });
   await app.waitFor("text:tray:on");

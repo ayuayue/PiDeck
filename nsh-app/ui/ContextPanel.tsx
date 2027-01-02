@@ -20,6 +20,7 @@ import {
   formatRate,
   formatTokens,
   formatTokensExact,
+  sessionCacheRate,
   type SessionMetricsSnapshot,
 } from "./sessionMetrics";
 import type { Palette } from "./theme";
@@ -670,15 +671,21 @@ function SessionMetricsCard(props: { p: Palette; metrics: () => SessionMetricsSn
       });
     }
     if (s.cacheHitPercent !== null) {
-      const avg =
-        s.cacheHitAveragePercent !== null && s.cacheHitSampleCount > 1
-          ? tr('均 %{percent}（%{count} 次采样）', { percent: formatPercent(s.cacheHitAveragePercent), count: s.cacheHitSampleCount })
-          : undefined;
       list.push({
         key: "cache",
         label: tr("缓存命中"),
-        value: formatPercent(s.cacheHitPercent),
-        tooltip: avg,
+        value: formatPercent(s.cacheHitPercent, 1),
+      });
+    }
+    const rate = sessionCacheRate(s);
+    if (rate.percent !== null) {
+      list.push({
+        key: "session-cache",
+        label: tr(rate.label),
+        value: formatPercent(rate.percent, 1),
+        tooltip: s.cacheHitAveragePercent !== null && s.cacheHitSampleCount > 0
+          ? tr('均 %{percent}（%{count} 次采样）', { percent: formatPercent(rate.percent, 1), count: s.cacheHitSampleCount })
+          : tr(rate.hint),
       });
     }
     if (s.costUsd !== null) {

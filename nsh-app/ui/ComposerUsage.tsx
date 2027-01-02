@@ -4,7 +4,7 @@ import { ArrowLeft, Check, Settings } from "nsh-icon-lucide";
 import type { AppSettings } from "./api";
 import { tr } from './i18n';
 import { Icon } from "./icon";
-import { formatCostUsd, formatDurationMs, formatPercent, formatRate, formatTokens } from "./sessionMetrics";
+import { formatCostUsd, formatDurationMs, formatPercent, formatRate, formatTokens, sessionCacheRate } from "./sessionMetrics";
 import { CONTROL, EASE_OUT, FONT_SANS, GAP, LAYOUT, RADIUS, SPACE, TABULAR_NUMS, TYPE, type Palette } from "./theme";
 import { IconButton, tip } from "./widgets";
 import type { Workbench } from "./workbench";
@@ -27,6 +27,7 @@ export function ComposerUsage(props: { wb: Workbench; p: Palette; compact: boole
   const picking = signal(false);
   const saving = signal(false);
   const m = wb.sessionMetrics;
+  const cacheRate = computed(() => sessionCacheRate(m()));
   const selected = () => wb.settings()?.settings.composerMetric ?? "context";
   const values = computed<Record<Metric, string>>(() => ({
     context: formatPercent(m().contextPercent), used: formatTokens(m().contextTokens), total: formatTokens(m().totalTokens),
@@ -104,13 +105,20 @@ export function ComposerUsage(props: { wb: Workbench; p: Palette; compact: boole
                 {detail(labels.total, () => values().total)}
                 {detail("输入 / 输出", () => `${formatTokens(m().inputTokens)} / ${formatTokens(m().outputTokens)}`)}
                 {detail("缓存读 / 写", () => `${formatTokens(m().cacheRead)} / ${formatTokens(m().cacheWrite)}`)}
+                <View style={row} tooltip={tip(p, tr(cacheRate().hint))}>
+                  <Text style={{ ...label, flex: 1 }}>{tr(cacheRate().label)}</Text>
+                  <Text style={value}>{formatPercent(cacheRate().percent, 1)}</Text>
+                </View>
                 {detail(labels.cost, () => values().cost)}
                 <View style={{ height: 1, backgroundColor: p.hairline }} />
-                <Text style={{ ...value, fontWeight: 600 }}>{tr("最近一次成功调用")}</Text>
+                <Text style={{ ...value, fontWeight: 600 }}>{tr(wb.usesAcp() ? "最近一次成功回合" : "最近一次成功调用")}</Text>
                 {detail(labels.cache, () => values().cache, "缓存读取占本次输入总量的比例")}
-                {detail(labels.speed, () => values().speed, "模型报告的输出 Token ÷ 首末流式片段间隔；单包返回不估算")}
-                {detail(labels.ttft, () => values().ttft, "从本次模型轮次开始到首个非空输出片段，含思考或工具参数")}
+                {detail(labels.speed, () => values().speed, wb.usesAcp() ? "回合输出 Token ÷ 首个片段到回合结束的时间，可能包含工具耗时" : "模型报告的输出 Token ÷ 首末流式片段间隔；单包返回不估算")}
+                {detail(labels.ttft, () => values().ttft, wb.usesAcp() ? "从回合开始到首个文本或思考片段" : "从本次模型轮次开始到首个非空输出片段，含思考或工具参数")}
                 {detail("调用耗时", () => formatDurationMs(m().totalMs))}
+                <If when={wb.usesAcp() && (m().cacheHitPercent === null || m().outputTokens === null || m().costUsd === null)}>
+                  <Text style={{ ...label, fontSize: TYPE.micro }}>{tr("「—」表示 ACP 未提供足够数据")}</Text>
+                </If>
                 <View style={{ ...row, justifyContent: "space-between", borderTopWidth: 1, borderColor: p.hairline, paddingTop: SPACE.sm }}>
                   <View role="button" focusable accessible accessibilityLabel={tr("压缩上下文")} disabled={!canCompact()}
                     style={{ ...action, opacity: canCompact() ? 1 : 0.5 }} hoverStyle={{ backgroundColor: p.ashHover }}

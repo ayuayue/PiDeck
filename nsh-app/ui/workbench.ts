@@ -1245,6 +1245,7 @@ export function createWorkbench(
         rawOpenMode === "ask" ? "ask" : rawOpenMode === "default" ? "default" : "builtin",
       );
       plugins.load(res);
+      plugins.profiles.applyStartup(drawerOpen);
       if (options?.syncCatalog) {
         void syncModelCatalog({ silent: true });
       }

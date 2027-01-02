@@ -40,6 +40,7 @@ export const timelineMessages: Record<string, string> = {
   "（无输出）": "(No output)",
   "思考过程": "Thinking",
   "执行过程 %{summary}": "Execution: %{summary}",
+  "思考 %{count} 步": "Thought %{count}",
   "%{count} 项异常": "Errors: %{count}",
   "显示更早的执行步骤": "Show earlier execution steps",
   "显示更早的步骤（还有 %{count} 步）": "Show earlier steps (%{count} remaining)",

@@ -909,7 +909,7 @@ test("过程摘要合并同类「调用工具」计数，单步工具失败不�
   expect(pg?.kind).toBe("process-group");
   if (pg?.kind !== "process-group") return;
   expect(pg.failedCount).toBe(2);
-  expect(pg.summary).toBe("已思考 · 调用工具 2 · 运行命令 1");
+  expect(pg.summary).toBe("思考 1 步 · 调用工具 2 · 运行命令 1");
 
   const anchors = extractTurnAnchors(entries);
   expect(anchors).toHaveLength(1);
@@ -1012,6 +1012,39 @@ test("deriveLiveActivity 准确提取运行中工具、并行计数、工具空�
   expect(deriveLiveActivity({ ...base, streaming: false, entries: gapEntries })).toBe(null);
 });
 
+test("已完成步数包含思考与工具，且不包含当前活动中的思考", () => {
+  const blocks = [
+    ...Array.from({ length: 445 }, (_, index) => ({
+      type: "tool" as const,
+      id: `tool-${index}`,
+      name: "read",
+      summary: `file-${index}.ts`,
+      done: true,
+    })),
+    ...Array.from({ length: 167 }, (_, index) => ({
+      type: "thinking" as const,
+      text: `thinking-${index}`,
+    })),
+  ];
+  const entries = buildTimelineEntries([
+    { id: "u1", kind: "user", text: "长任务" },
+    { id: "a1", kind: "assistant", streaming: false, blocks },
+  ], { activeTurn: false });
+  const live = deriveLiveActivity({
+    streaming: true, sending: false, preparing: false, stopping: false, retry: null, entries,
+  });
+  expect(live?.progress).toBe("已完成 612 步");
+
+  const withActiveThought = buildTimelineEntries([
+    { id: "u1", kind: "user", text: "长任务" },
+    { id: "a1", kind: "assistant", streaming: true, blocks },
+  ], { activeTurn: false });
+  const active = deriveLiveActivity({
+    streaming: true, sending: false, preparing: false, stopping: false, retry: null, entries: withActiveThought,
+  });
+  expect(active?.progress).toBe("已完成 611 步");
+});
+
 test("整轮计时跨步骤连续，流式更新不重置当前计时，并行工具各自计时", () => {
   expect(formatElapsed(-20)).toBe("0秒");
   expect(formatElapsed(59999)).toBe("59秒");
@@ -1060,7 +1093,7 @@ test("长回复运行中时底部常驻显示当前步骤，上翻阅览时合�
   const app = await preview();
   // 短会话工具空窗期不重复弹出底部常驻条
   await app.press("label:toolGap");
-  await app.waitUntil(() => app.shows("已思考 · 读取文件 1 · 思考中…"));
+  await app.waitUntil(() => app.shows("思考 1 步 · 读取文件 1 · 思考中…"));
   expect(app.layout("id:timeline-live-activity-bar")).toBeNull();
 
   expect(app.shows("当前 0秒")).toBe(true);

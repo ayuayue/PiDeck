@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 mod acp_discovery;
 pub(crate) mod ai_plugins;
 mod ui_plugins;
+mod workbench_plugins;
 pub(crate) use acp_discovery::preset_id;
 pub use acp_discovery::{load_acp, migrate_legacy_acp};
 
@@ -117,6 +118,10 @@ pub struct SettingsFile {
     pub last_settings_category: Option<String>,
     #[serde(default, deserialize_with = "ui_plugins::deserialize_prefs")]
     pub ui_plugin_prefs: ui_plugins::Prefs,
+    #[serde(default, deserialize_with = "workbench_plugins::deserialize_profiles")]
+    pub workspace_profiles: workbench_plugins::Profiles,
+    #[serde(default, deserialize_with = "workbench_plugins::deserialize_values")]
+    pub ui_plugin_values: workbench_plugins::PluginValues,
     #[serde(default, deserialize_with = "ai_plugins::deserialize")]
     pub ai_plugin_prefs: ai_plugins::Preferences,
     /// 用户收藏的模型键列表（格式：`provider/modelId`，保留收藏顺序）。
@@ -289,6 +294,8 @@ impl Default for SettingsFile {
             theme: default_theme(),
             last_settings_category: None,
             ui_plugin_prefs: BTreeMap::new(),
+            workspace_profiles: Default::default(),
+            ui_plugin_values: Default::default(),
             ai_plugin_prefs: Default::default(),
             favorite_models: Vec::new(),
             composer_metric: None,
@@ -846,6 +853,12 @@ pub fn update_prefs(state_dir: &Path, payload: &Value) -> Result<Value, String> 
     if let Some(prefs) = payload.get("uiPluginPrefs") {
         settings.ui_plugin_prefs = ui_plugins::parse_prefs(prefs)?;
     }
+    if let Some(profiles) = payload.get("workspaceProfiles") {
+        settings.workspace_profiles = workbench_plugins::parse_profiles(profiles)?;
+    }
+    if let Some(values) = payload.get("uiPluginValues") {
+        settings.ui_plugin_values = settings.ui_plugin_values.merge(values)?;
+    }
     if let Some(prefs) = payload.get("aiPluginPrefs") {
         settings.ai_plugin_prefs.patch(prefs)?;
     }
@@ -987,6 +1000,8 @@ pub fn settings_payload(state_dir: &Path, legacy_root: &Path) -> Value {
             "theme": settings.theme,
             "lastSettingsCategory": settings.last_settings_category,
             "uiPluginPrefs": settings.ui_plugin_prefs,
+            "workspaceProfiles": settings.workspace_profiles,
+            "uiPluginValues": settings.ui_plugin_values,
             "aiPluginPrefs": settings.ai_plugin_prefs,
             "aiPluginDefaults": crate::ai_workflows::default_prompts(),
             "favoriteModels": settings.favorite_models,

@@ -1,4 +1,3 @@
-import { PROFILES } from "./plugins/profiles";
 import { pluginActions, runPluginAction } from "./plugins/actions";
 import { tr } from './i18n';
 import { dialogAnimation } from "./plugins/motion";
@@ -178,8 +177,8 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
       : [];
     const commandItems = [
       ...goalItems,
-      ...PROFILES.filter(profile => profile.id !== wb.plugins.profiles.current().id).map(profile => ({
-        id: `profile:${profile.id}`, label: profile.id === "default" ? "恢复常规工作台" : profile.label,
+      ...wb.plugins.profiles.all().filter(profile => profile.id !== wb.plugins.profiles.current().id).map(profile => ({
+        id: `profile:${profile.id}`, label: profile.id === "default" ? "恢复常规工作台" : profile.name,
         group: "工作区", keywords: ["profile", "预设", profile.id],
       })),
       ...pluginActions(wb, "palette").map(c => ({
@@ -254,7 +253,7 @@ export function CommandPalette(props: { wb: Workbench; p: Palette }) {
   const run = (id: string) => {
     close();
     if (id.startsWith("profile:")) {
-      const profile = PROFILES.find(item => `profile:${item.id}` === id);
+      const profile = wb.plugins.profiles.get(id.slice("profile:".length));
       if (profile) wb.plugins.profiles.select(profile.id, wb.drawerOpen);
       return;
     }

@@ -170,6 +170,7 @@ export function computeMetricsSnapshot(
     requestTokens !== null ||
     contextTokens !== null ||
     cacheHitPercent !== null ||
+    cacheHitAveragePercent !== null ||
     costUsd !== null ||
     ttftMs !== null;
 
@@ -203,6 +204,18 @@ export function computeMetricsSnapshot(
     tone,
     hasAnyMetric,
   };
+}
+
+/** 没有逐次样本的旧归档只能计算累计占比，不能冒充最近一次或逐次均值。 */
+export function sessionCacheRate(s: SessionMetricsSnapshot) {
+  if (s.cacheHitAveragePercent !== null) {
+    return { label: "平均缓存命中率", percent: s.cacheHitAveragePercent, hint: "各次有缓存数据的调用命中率的算术平均值" };
+  }
+  if (s.inputTokens !== null && s.cacheRead !== null) {
+    const prompt = s.inputTokens + s.cacheRead + (s.cacheWrite ?? 0);
+    if (prompt > 0) return { label: "累计缓存命中率", percent: s.cacheRead / prompt * 100, hint: "累计缓存读取占会话输入总量的比例" };
+  }
+  return { label: "平均缓存命中率", percent: null, hint: "需要输入总量和缓存读取量才能计算命中率" };
 }
 
 export function formatTokens(value: number | null | undefined): string {

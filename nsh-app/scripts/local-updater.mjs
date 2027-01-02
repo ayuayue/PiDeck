@@ -40,7 +40,7 @@ const host = "127.0.0.1";
 const port = 4173;
 const url = `http://${host}:${port}/latest.json`;
 const read = (path) => readFileSync(path, "utf8").trim();
-const inputs = ["ui", "assets"];
+const inputs = ["ui", "assets", "examples/ui-plugins"];
 
 function shellInfo(dir) {
   const path = join(baseDir(dir), "nsh", "assets", "nsh-updater.json");
@@ -411,7 +411,7 @@ async function main([command = "watch", ...notes]) {
       break;
     case "watch":
       await serve();
-      console.log("正在监听 App.tsx、ui/、assets/，按 Ctrl+C 停止。");
+      console.log(`正在监听 App.tsx、${inputs.map(name => `${name}/`).join("、")}，按 Ctrl+C 停止。`);
       watchSources(src, async () => {
         // 同一进程持锁，工作线程执行同步构建，主线程继续响应下载和保存。
         const worker = new Worker(new URL(import.meta.url), { workerData: "watch-hot" });

@@ -51,6 +51,8 @@ const DEFAULT_SESSION_LIMIT: usize = 200;
 mod agent_api;
 #[path = "remote/mod.rs"]
 mod remote;
+#[path = "routing_gateway/mod.rs"]
+mod routing_gateway;
 #[path = "schedules/mod.rs"]
 pub(crate) mod schedules;
 #[path = "shared_catalog.rs"]
@@ -2753,6 +2755,9 @@ fn dispatch_in(root: &Path, state_dir: &Path, route: &str, body: &str) -> Result
         name if name.starts_with("agentApi.") => {
             agent_api::desktop(&name[9..], &payload, root, state_dir).map(|v| v.to_string())
         }
+        name if name.starts_with("routingGateway.") => {
+            routing_gateway::desktop(&name[15..], &payload, state_dir).map(|v| v.to_string())
+        }
         name if name.starts_with("remote.") => {
             remote::desktop(&name[7..], &payload, root, state_dir).map(|v| v.to_string())
         }
@@ -2805,6 +2810,14 @@ pub fn dispatch(route: &str, body: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routing_gateway_status_is_dispatched() {
+        let dir = fixture();
+        let result = dispatch_in(&dir, &dir, "routingGateway.status", "{}").unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&result).unwrap()["keys"], json!([]));
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn goal_mode_title_uses_goal_not_prompt() {

@@ -12,14 +12,21 @@
     "commands": [
       { "id": "library", "title": "提示词库", "icon": "book", "locations": ["sidebar", "palette"], "action": { "type": "page.open", "page": "prompts" } },
       { "id": "quick", "title": "快捷提示词", "icon": "panel", "locations": ["composer", "message", "messageMenu", "palette"], "action": { "type": "panel.open", "page": "prompts" } },
-      { "id": "review", "title": "代码审查", "locations": [], "action": { "type": "composer.insert", "text": "请审查当前项目的改动，按严重程度列出问题和验证建议。" } },
-      { "id": "summary", "title": "工作总结", "locations": [], "action": { "type": "composer.insert", "text": "请总结这次会话的关键决策、未解决问题和下一步安排。" } }
+      { "id": "review", "title": "代码审查", "locations": [], "action": { "type": "composer.insert", "text": "请审查当前项目的改动，按严重程度列出问题和验证建议。", "settings": ["focus", "include-tests"] } },
+      { "id": "summary", "title": "工作总结", "locations": [], "action": { "type": "composer.insert", "text": "请总结这次会话的关键决策、未解决问题和下一步安排。" } },
+      { "id": "style", "title": "按语气改写", "locations": [], "action": { "type": "composer.insert", "text": "请按所选语气改写：", "settings": ["tone"] } }
+    ],
+    "settings": [
+      { "id": "focus", "label": "审查重点", "type": "text", "default": "" },
+      { "id": "include-tests", "label": "包含测试建议", "type": "toggle", "default": false },
+      { "id": "tone", "label": "改写语气", "type": "select", "default": "简洁", "options": ["简洁", "详细"] }
     ],
     "pages": [
       { "id": "prompts", "title": "常用提示词", "content": [
         { "type": "text", "text": "点击下方提示词追加到当前草稿，确认后再发送。" },
         { "type": "button", "command": "review" },
-        { "type": "button", "command": "summary" }
+        { "type": "button", "command": "summary" },
+        { "type": "button", "command": "style" }
       ] }
     ]
   }

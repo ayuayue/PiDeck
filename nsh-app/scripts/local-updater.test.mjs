@@ -14,7 +14,7 @@ import { checkRuntimeParts, createDevShortcut, replaceFeed, watchSources, lockUp
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "pideck-local-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const dir of ["ui/nested", "assets", "current"]) mkdirSync(join(root, dir), { recursive: true });
+  for (const dir of ["ui/nested", "assets", "examples/ui-plugins", "current"]) mkdirSync(join(root, dir), { recursive: true });
   return root;
 }
 
@@ -79,12 +79,12 @@ test("基座和热更必须明确授权应用重启，windows 不能替代 appli
   assert.equal(config.window.title, "PiDeck");
 });
 
-test("基座打包副本包含 mobile-web 和 UI 依赖的测试夹具，不复制测试缓存", (t) => {
+test("基座打包副本包含 mobile-web、UI 依赖的插件示例和测试夹具，不复制测试缓存", (t) => {
   const root = fixture(t);
   const keys = join(root, ".nsh-updater-keys/local");
   for (const dir of ["scripts", "ext", "mobile-web", "testing/.nsh", ".nsh-updater-keys/local"]) mkdirSync(join(root, dir), { recursive: true });
   copyUpdaterScripts(join(root, "scripts"));
-  for (const file of ["App.tsx", "nsh.lock", "tsconfig.json", "mobile-web/index.html", "testing/fixtureMemory.ts", "testing/fixtureSchedules.ts", "testing/.nsh/cache"]) writeFileSync(join(root, file), "fixture");
+  for (const file of ["App.tsx", "nsh.lock", "tsconfig.json", "mobile-web/index.html", "examples/ui-plugins/prompts.json", "testing/fixtureMemory.ts", "testing/fixtureSchedules.ts", "testing/.nsh/cache"]) writeFileSync(join(root, file), "fixture");
   writeFileSync(join(root, "nsh.json"), JSON.stringify({ capabilities: { application: true } }));
   for (const file of ["manifest.pub", "root.pub"]) writeFileSync(join(keys, file), "fixture");
   mkdirSync(join(root, "ext/pideck-core"));
@@ -103,6 +103,7 @@ test("基座打包副本包含 mobile-web 和 UI 依赖的测试夹具，不复�
   assert.equal(result.status, 1);
   assert.match(result.stderr, /缺少更新签名密钥/);
   assert.equal(readFileSync(join(root, ".nsh-update-feed/app/mobile-web/index.html"), "utf8"), "fixture");
+  assert.equal(readFileSync(join(root, ".nsh-update-feed/app/examples/ui-plugins/prompts.json"), "utf8"), "fixture");
   for (const file of ["fixtureMemory.ts", "fixtureSchedules.ts"]) {
     assert.equal(readFileSync(join(root, ".nsh-update-feed/app/testing", file), "utf8"), "fixture");
   }
@@ -344,6 +345,9 @@ test("保存合并为串行构建，包含构建期间的修改，忽略输出�
     await third.promise;
     await wait(120);
     assert.equal(count, 3);
+    writeFileSync(join(root, "examples/ui-plugins/prompts.json"), "{}");
+    await wait(160);
+    assert.equal(count, 4);
   } finally {
     close();
   }

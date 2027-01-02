@@ -137,6 +137,7 @@ fn pick_f64(values: &[Option<&Value>]) -> Option<f64> {
 }
 
 /// 从单条 assistant 消息的 `usage` 对象提取用量与成本（兼容 pi / OpenAI / Anthropic 字段名）。
+#[derive(Default, Clone)]
 pub(crate) struct UsageSample {
     pub input: Option<u64>,
     pub output: Option<u64>,
@@ -254,6 +255,7 @@ pub(crate) fn extract_usage_sample(usage: &Value) -> Option<UsageSample> {
 struct SessionStats {
     turns: usize,
     model_calls: usize,
+    persisted_total_tokens: Option<u64>,
     has_input: bool,
     input_tokens: u64,
     has_output: bool,
@@ -282,6 +284,7 @@ struct SessionStats {
 impl SessionStats {
     /// ACP 归档把引擎侧累计的用量/性能快照随会话落盘，历史页优先采用这份快照。
     fn apply_persisted(&mut self, stats: &Value) {
+        self.persisted_total_tokens = stats["totalTokens"].as_u64();
         if let Some(n) = stats.get("turns").and_then(Value::as_u64) {
             self.turns = n as usize;
         }
@@ -428,7 +431,7 @@ impl SessionStats {
             "cacheRead": cache_read,
             "cacheWrite": cache_write,
             "cacheTotal": cache_total,
-            "totalTokens": total_tokens,
+            "totalTokens": self.persisted_total_tokens.or(total_tokens),
             "requestTokens": self.request_tokens,
             "contextTokens": self.context_tokens,
             "contextWindow": self.context_window,
@@ -2152,7 +2155,7 @@ mod tests {
                 { "id": "a1", "role": "assistant", "text": "收到", "timestamp": 1001 },
             ],
             "stats": {
-                "turns": 3, "modelCalls": 4,
+                "turns": 3, "modelCalls": 4, "totalTokens": 1700,
                 "inputTokens": 1000, "outputTokens": 200, "cacheRead": 300, "cacheWrite": 100,
                 "contextTokens": 1500, "contextWindow": 200000, "contextPercent": 0.75,
                 "cacheHitPercent": 21.4, "cacheHitAveragePercent": 25.0, "cacheHitSampleCount": 2,
@@ -2169,7 +2172,7 @@ mod tests {
         assert_eq!(stats["outputTokens"], json!(200));
         assert_eq!(stats["cacheRead"], json!(300));
         assert_eq!(stats["cacheTotal"], json!(400));
-        assert_eq!(stats["totalTokens"], json!(1600));
+        assert_eq!(stats["totalTokens"], json!(1700));
         assert_eq!(stats["contextTokens"], json!(1500));
         assert_eq!(stats["contextWindow"], json!(200000));
         assert_eq!(stats["contextPercent"], json!(0.75));

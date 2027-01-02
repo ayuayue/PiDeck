@@ -193,7 +193,7 @@ function ShellBody(props: { wb: Workbench; p: Palette; scheme: "light" | "dark";
   const editorMin = 300;
   const drawerMin = 264;
   // 四栏放不下时临时让出导航栏，避免右侧操作被裁掉。
-  const showSidebar = () => wb.plugins.profiles.current().id !== "focus" &&
+  const showSidebar = () => wb.plugins.profiles.current().sidebar &&
     (!wb.editorPane.open() || !wb.drawerOpen() || !panelWidth() ||
       panelWidth() >= leftSize() + chatMin + editorMin + drawerMin + 3);
   const project = wb.selectedProject;

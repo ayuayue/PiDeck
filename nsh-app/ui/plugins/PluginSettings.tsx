@@ -12,6 +12,8 @@ import { AppearancePluginCard } from "./AppearancePluginCard";
 import { APPEARANCE_PLUGIN, preference, type Plugin } from "./registry";
 import { AI_PLUGIN_IDS, type AiPluginId, type AiPluginPreference } from "./aiWorkflows";
 import { ProfileSettings } from "./ProfileSettings";
+import { type PluginSetting } from "./contributions";
+import type { FieldValues } from "./pluginValues";
 
 const pluginTemplate = () => `{
   "apiVersion": 1,
@@ -190,6 +192,50 @@ function AiPluginEditor(props: { wb: Workbench; p: Palette; id: AiPluginId }) {
   );
 }
 
+function PluginValuesEditor(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
+  const { wb, p, plugin } = props;
+  const fields = plugin.contributes?.settings ?? [];
+  const values = signal<FieldValues>(wb.plugins.values.get(plugin));
+  const update = (id: string, value: string | boolean) => values.set({ ...values(), [id]: typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, "").slice(0, 256) : value });
+  const save = () => void wb.plugins.values.save(plugin, values());
+  const reset = async () => {
+    if (await wb.plugins.values.save(plugin, {})) values.set(wb.plugins.values.get(plugin));
+  };
+  return <View style={{ paddingTop: SPACE.sm, gap: GAP.related }}>
+    <Text style={{ fontSize: TYPE.control, fontWeight: 600, color: p.inkStrong }}>{tr("插件自定义设置")}</Text>
+    <Each of={fields} key={field => field.id}>{field => {
+      const item: PluginSetting = field();
+      const value = () => values()[item.id] ?? item.default;
+      if (item.type === "toggle") return <View style={{ minHeight: CONTROL.md, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: GAP.related }}>
+        <Text style={{ flex: 1, fontSize: TYPE.caption, color: p.ink }}>{item.label}</Text>
+        <Toggle p={p} checked={value() === true} label={item.label}
+          onChange={checked => update(item.id, checked)} disabled={wb.plugins.values.busy(plugin.id)} />
+      </View>;
+      if (item.type === "select") return <View style={{ gap: GAP.tight }}>
+        <Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{item.label}</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.tight }}>{(item.options ?? []).map(option => <View role="button" accessible focusable accessibilityLabel={tr("%{field}：%{value}", { field: item.label, value: option })}
+          accessibilityState={{ selected: value() === option }} onPress={() => update(item.id, option)}
+          style={{ height: CONTROL.md, paddingHorizontal: SPACE.md, justifyContent: "center", borderRadius: RADIUS.control, borderWidth: 1,
+            borderColor: value() === option ? p.brandBorder : p.hairlineStrong, backgroundColor: value() === option ? p.brandSoft : p.paper }}>
+          <Text style={{ color: p.ink, fontSize: TYPE.caption }}>{option}</Text>
+        </View>)}</View>
+      </View>;
+      return <View style={{ gap: GAP.tight }}><Text style={{ fontSize: TYPE.caption, color: p.graphite }}>{item.label}</Text>
+        <Input value={typeof value() === "string" ? value() as string : ""} onChange={({ value: next }) => update(item.id, next)}
+          accessibilityLabel={item.label} style={inputStyle(p)} />
+      </View>;
+    }}</Each>
+    <View role="button" accessible focusable accessibilityLabel={tr("恢复插件设置默认值")} onPress={() => void reset()}
+      style={{ height: CONTROL.md, alignSelf: "flex-start", paddingHorizontal: SPACE.md, justifyContent: "center", borderRadius: RADIUS.control, backgroundColor: p.ash }}>
+      <Text style={{ color: p.ink, fontSize: TYPE.caption }}>{tr("恢复默认")}</Text>
+    </View>
+    <View role="button" accessible focusable accessibilityLabel={tr("保存插件设置")} onPress={save}
+      style={{ height: CONTROL.md, alignSelf: "flex-start", paddingHorizontal: SPACE.md, justifyContent: "center", borderRadius: RADIUS.control, backgroundColor: p.brand }}>
+      <Text style={{ color: p.onBrand, fontSize: TYPE.caption }}>{tr("保存设置")}</Text>
+    </View>
+  </View>;
+}
+
 function pluginName(plugin: Plugin) {
   return plugin.builtin ? tr(plugin.name) : plugin.name;
 }
@@ -246,6 +292,9 @@ function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
             ? tr("工作台插件 · 点击操作可追加草稿，不会自动发送") : tr("工作台插件 · 仅打开页面或面板")}
         </Text>}
       </If>
+      <If when={enabled() && !!plugin.contributes?.settings?.length}>
+        {() => <PluginValuesEditor wb={wb} p={p} plugin={plugin} />}
+      </If>
       <If when={enabled() && (!plugin.contributes || !!plugin.choices[0]?.commands)}>
         {() => aiId ? <AiPluginEditor wb={wb} p={p} id={aiId} /> : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GAP.related }}>
@@ -290,10 +339,12 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
         }>
           <Text style={{ ...heading, flex: 1 }}>{tr(pluginCopy.installed)} · {host.catalog().plugins.length}</Text>
           <ActionButton p={p} icon={RefreshCw} label={pluginCopy.reload} onPress={() => void wb.reloadSettings()} />
-          <ActionButton p={p} icon={LayoutTemplate} label="工作区预设" onPress={() => page.set("profiles")} />
           <ActionButton p={p} icon={BookOpen} label="开发指南" onPress={() => page.set("guide")} />
         </If>
       </View>
+      <If when={page() === "list"}>
+        {() => <ActionButton p={p} icon={LayoutTemplate} label="工作区预设" onPress={() => page.set("profiles")} />}
+      </If>
       <If when={!!host.error()}><Text style={{ ...detail, color: p.danger }}>{host.error()}</Text></If>
       <If when={page() === "list"}>
         {() => (

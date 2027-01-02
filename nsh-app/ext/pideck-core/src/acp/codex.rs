@@ -11,13 +11,19 @@ fn client_params() -> Value {
     json!({ "clientInfo": { "name": "codex_cli_rs", "title": "PiDeck", "version": "0.12" } })
 }
 
-fn list_models(mut request: impl FnMut(Value) -> Result<Value, String>) -> Result<CodexConfig, String> {
+fn list_models(
+    mut request: impl FnMut(Value) -> Result<Value, String>,
+) -> Result<CodexConfig, String> {
     let mut config = CodexConfig::default();
     let mut seen = HashSet::new();
     let mut params = json!({"limit":100});
     for _ in 0..DISCOVERY_MAX_PAGES {
         let page = request(params.clone())?;
-        config.add_models(page["data"].as_array().ok_or("Codex model/list 缺少 data")?);
+        config.add_models(
+            page["data"]
+                .as_array()
+                .ok_or("Codex model/list 缺少 data")?,
+        );
         if page["nextCursor"].is_null() {
             return Ok(config);
         }
@@ -31,10 +37,25 @@ fn list_models(mut request: impl FnMut(Value) -> Result<Value, String>) -> Resul
 }
 
 pub(super) fn preview_setup(proc: &mut DiscoveryProc, deadline: Instant) -> Result<Value, String> {
-    proc.request_with_protocol("initialize", client_params(), deadline.saturating_duration_since(Instant::now()), false)?;
-    writeln!(proc.stdin, "{}", json!({"method":"initialized","params":null})).map_err(|e| e.to_string())?;
+    proc.request_with_protocol(
+        "initialize",
+        client_params(),
+        deadline.saturating_duration_since(Instant::now()),
+        false,
+    )?;
+    writeln!(
+        proc.stdin,
+        "{}",
+        json!({"method":"initialized","params":null})
+    )
+    .map_err(|e| e.to_string())?;
     let mut config = list_models(|params| {
-        proc.request_with_protocol("model/list", params, deadline.saturating_duration_since(Instant::now()), false)
+        proc.request_with_protocol(
+            "model/list",
+            params,
+            deadline.saturating_duration_since(Instant::now()),
+            false,
+        )
     })?;
     if let Some(model) = config.models.iter().find(|model| model.is_default) {
         config.model = model.id.clone();
@@ -855,9 +876,12 @@ pub(super) fn handle_notification(
         // total 是线程累计值，inputTokens 已包含缓存读写；换算成 ACP usage_update 的非缓存输入口径。
         let tu = &params["tokenUsage"];
         let total = &tu["total"];
-        let cached_read = total["cachedInputTokens"].as_u64().unwrap_or(0);
-        let cache_write = total["cacheWriteInputTokens"].as_u64().unwrap_or(0);
-        let raw_input = total["inputTokens"].as_u64().unwrap_or(0);
+        let cached_read = total["cachedInputTokens"].as_u64();
+        let cache_write = total["cacheWriteInputTokens"].as_u64();
+        let input = total["inputTokens"]
+            .as_u64()
+            .and_then(|n| n.checked_sub(cached_read.unwrap_or(0)))
+            .and_then(|n| n.checked_sub(cache_write.unwrap_or(0)));
         emit_update(
             shared,
             &thread_id,
@@ -865,7 +889,8 @@ pub(super) fn handle_notification(
                 "sessionUpdate": "usage_update",
                 "used": tu["last"]["totalTokens"],
                 "size": tu["modelContextWindow"],
-                "inputTokens": raw_input.saturating_sub(cached_read).saturating_sub(cache_write),
+                "inputTokens": input,
+                "totalTokens": total["totalTokens"],
                 "outputTokens": total["outputTokens"],
                 "cachedReadTokens": cached_read,
                 "cachedWriteTokens": cache_write,
@@ -1115,6 +1140,39 @@ mod tests {
         assert_eq!(out[1]["sessionUpdate"], "tool_call_update");
         assert_eq!(out[1]["status"], "completed");
         assert_eq!(out[1]["rawOutput"]["output"], "a\nb");
+    }
+
+    #[test]
+    fn thread_cache_reads_are_included_in_input_and_missing_is_not_zero() {
+        let shared = Arc::new(Mutex::new(AcpShared::new()));
+        let cx = CodexShared::new();
+        shared.lock().unwrap().acp_session_id = "thread-1".into();
+        for (total, expected) in [
+            (
+                json!({"inputTokens":100,"cachedInputTokens":75,"outputTokens":10,"totalTokens":110}),
+                json!(75.0),
+            ),
+            (
+                json!({"inputTokens":200,"outputTokens":20,"totalTokens":220}),
+                Value::Null,
+            ),
+        ] {
+            shared.lock().unwrap().usage.begin_turn();
+            handle_notification(
+                &shared,
+                &json!({
+                    "method":"thread/tokenUsage/updated",
+                    "params":{"threadId":"thread-1","tokenUsage":{"total":total}}
+                }),
+                &cx,
+            );
+            let mut s = shared.lock().unwrap();
+            s.usage.finish_turn(None, true);
+            let stats = s.usage.to_json();
+            assert_eq!(stats["cacheHitPercent"], expected);
+            assert_eq!(stats["cacheHitAveragePercent"], 75.0);
+            assert_eq!(stats["totalTokens"], total["totalTokens"]);
+        }
     }
 
     #[test]

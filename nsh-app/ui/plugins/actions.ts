@@ -56,8 +56,19 @@ export async function runPluginAction(wb: Workbench, key: string) {
       if (!await wb.startNewSession() || project !== wb.selectedProjectId() || wb.view() !== "new" ||
           !host.catalog().plugins.includes(plugin) || !preference(plugin, host.profiles.effective()).enabled) return;
     }
+    const lines = [action.text];
+    if (action.settings?.length) {
+      const values = host.values.get(plugin);
+      for (const id of action.settings) {
+        const value = values[id];
+        if (value === true) {
+          const field = plugin.contributes.settings?.find(item => item.id === id);
+          if (field) lines.push(field.label);
+        } else if (value) lines.push(value);
+      }
+    }
     const draft = wb.draft();
-    wb.draft.set(draft + (draft && !draft.endsWith("\n") ? "\n" : "") + action.text);
+    wb.draft.set(draft + (draft && !draft.endsWith("\n") ? "\n" : "") + lines.join("\n"));
     host.extensions.close("page");
   } else if (action.type === "drawer.open") {
     host.extensions.close();

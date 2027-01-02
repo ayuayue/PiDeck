@@ -201,7 +201,8 @@ const historyByFile: Record<string, HistoryResponse> = {
   "C:\\sessions\\s1.jsonl": {
     sessionId: "s1",
     stats: { contextTokens: 40960, contextWindow: 128000, inputTokens: 8000, outputTokens: 2000,
-      cacheRead: 92000, cacheWrite: 0, cacheHitPercent: 92, cost: 0.36, ttftMs: 420, totalMs: 4420, tps: 86.5 },
+      cacheRead: 92000, cacheWrite: 0, cacheHitPercent: 92, cacheHitAveragePercent: 78.5, cacheHitSampleCount: 2,
+      cost: 0.36, ttftMs: 420, totalMs: 4420, tps: 86.5 },
     todos: [
       { id: "1", status: "completed", text: "补齐会话时间线" },
       { id: "2", status: "running", text: "接入文件抽屉" },
@@ -1349,8 +1350,8 @@ const api: PideckApi = {
       return fixtureInstall();
     },
     cancel: async () => {}, install: fixtureInstall, sync: fixtureInstall,
-    balance: async () => ({ balance: fixtureBalance }),
     discounts: async () => ({ "td-demo": 20, "td-demo-119": 37.5 }),
+    balance: async () => ({ balance: fixtureBalance }),
     account: async () => ({ mask: "••••1234", account: "fixture" }),
     create: async (_, amount) => fixturePayment(amount), watcha: async () => fixturePayment(),
     status: async (ticket) => ({ status: fixtureOrders.get(ticket)?.paid ? "paid" : "pending" }),
@@ -1630,6 +1631,8 @@ const api: PideckApi = {
     if (typeof patch.piWslDistro === "string") fixturePrefs.piWslDistro = patch.piWslDistro.trim();
     if (typeof patch.piWslExecutablePath === "string") fixturePrefs.piWslExecutablePath = patch.piWslExecutablePath.trim();
     if (typeof patch.theme === "string") fixturePrefs.theme = patch.theme;
+    if (patch.workspaceProfiles) fixturePrefs.workspaceProfiles = patch.workspaceProfiles as AppSettings["workspaceProfiles"];
+    if (patch.uiPluginValues) fixturePrefs.uiPluginValues = { ...(fixturePrefs.uiPluginValues ?? {}), ...(patch.uiPluginValues as AppSettings["uiPluginValues"]) };
     if (typeof patch.lastSettingsCategory === "string") fixturePrefs.lastSettingsCategory = patch.lastSettingsCategory;
     if (typeof patch.composerMetric === "string") fixturePrefs.composerMetric = patch.composerMetric as AppSettings["composerMetric"];
     if (patch.uiPluginPrefs) fixturePrefs.uiPluginPrefs = patch.uiPluginPrefs as AppSettings["uiPluginPrefs"];

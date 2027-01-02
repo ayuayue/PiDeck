@@ -1,8 +1,16 @@
 export type Location = "sidebar" | "composer" | "message" | "messageMenu" | "palette";
 
+export interface PluginSetting {
+  id: string;
+  label: string;
+  type: "text" | "toggle" | "select";
+  default: string | boolean;
+  options?: string[];
+}
+
 export type Action =
   | { type: "page.open" | "panel.open"; page: string }
-  | { type: "composer.insert"; text: string }
+  | { type: "composer.insert"; text: string; settings?: string[] }
   | { type: "drawer.open"; tab: "files" | "git" | "context" };
 
 export interface PluginCommand {
@@ -23,6 +31,7 @@ export interface PluginPage {
 export interface Contributions {
   commands: PluginCommand[];
   pages: PluginPage[];
+  settings?: PluginSetting[];
 }
 
 export const CONTRIBUTION_LIMITS = {
@@ -32,6 +41,10 @@ export const CONTRIBUTION_LIMITS = {
   commandTitle: 48,
   pageTitle: 48,
   text: 500,
+  settings: 12,
+  settingLabel: 32,
+  settingText: 256,
+  settingOption: 32,
 } as const;
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -46,7 +59,43 @@ function id(value: unknown): value is string {
 function text(value: unknown, max: number): value is string {
   return typeof value === "string" && !!value.trim() && value.length <= max && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(value);
 }
+function settingLine(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length <= max
+    && !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(value);
+}
+
+export function isPluginSettingValue(field: Pick<PluginSetting, "type" | "options">, value: unknown): value is string | boolean {
+  if (field.type === "text") return settingLine(value, CONTRIBUTION_LIMITS.settingText);
+  if (field.type === "toggle") return typeof value === "boolean";
+  return typeof value === "string" && (field.options?.includes(value) ?? false);
+}
+
 function fail(message: string): never { throw Error(message); }
+
+function readSettings(raw: unknown): PluginSetting[] {
+  if (!Array.isArray(raw) || raw.length > CONTRIBUTION_LIMITS.settings) return fail("设置字段必须为数组（最多 12 项）");
+  const settings = Array.from(raw, (entry): PluginSetting => {
+    if (!object(entry) || !id(entry.id)) return fail("设置字段或标识无效");
+    if (!settingLine(entry.label, CONTRIBUTION_LIMITS.settingLabel) || !entry.label.trim()) return fail("设置标签无效（最多 32 个字符）");
+    if (entry.type !== "text" && entry.type !== "toggle" && entry.type !== "select") return fail("不支持的设置类型");
+    const keys = ["id", "label", "type", "default"];
+    const field: PluginSetting = { id: entry.id, label: entry.label, type: entry.type, default: entry.default as string | boolean };
+    if (field.type === "select") {
+      keys.push("options");
+      const options = entry.options;
+      if (!Array.isArray(options) || options.length < 2 || options.length > 8 || new Set(options).size !== options.length
+          || Array.from(options).some(option => !settingLine(option, CONTRIBUTION_LIMITS.settingOption) || !option.trim())) {
+        return fail("选择设置需要 2–8 个不同的单行选项（每项最多 32 个字符）");
+      }
+      field.options = [...options];
+    }
+    if (!exact(entry, keys)) return fail("设置字段或标识无效");
+    if (!isPluginSettingValue(field, field.default)) return fail("设置默认值无效");
+    return field;
+  });
+  if (new Set(settings.map((field) => field.id)).size !== settings.length) return fail("设置标识重复");
+  return settings;
+}
 
 function readAction(raw: unknown): Action {
   if (!object(raw) || typeof raw.type !== "string") return fail("动作无效");
@@ -55,8 +104,12 @@ function readAction(raw: unknown): Action {
     return { type: raw.type, page: raw.page };
   }
   if (raw.type === "composer.insert") {
-    if (!exact(raw, ["type", "text"]) || !text(raw.text, CONTRIBUTION_LIMITS.text)) return fail("输入动作文本无效");
-    return { type: "composer.insert", text: raw.text };
+    if (!exact(raw, ["type", "text", "settings"]) || !text(raw.text, CONTRIBUTION_LIMITS.text)) return fail("输入动作文本无效");
+    if (!("settings" in raw)) return { type: "composer.insert", text: raw.text };
+    if (!Array.isArray(raw.settings) || raw.settings.length > CONTRIBUTION_LIMITS.settings) return fail("输入动作设置引用无效");
+    const settings = Array.from(raw.settings);
+    if (!settings.every(id) || new Set(settings).size !== settings.length) return fail("输入动作设置引用无效");
+    return { type: "composer.insert", text: raw.text, settings };
   }
   if (raw.type === "drawer.open") {
     if (!exact(raw, ["type", "tab"]) || (raw.tab !== "files" && raw.tab !== "git" && raw.tab !== "context")) return fail("抽屉标签无效");
@@ -66,7 +119,7 @@ function readAction(raw: unknown): Action {
 }
 
 export function readContributions(raw: unknown, permissions: readonly string[]): Contributions {
-  if (!object(raw) || !exact(raw, ["commands", "pages"])) return fail("贡献字段无效");
+  if (!object(raw) || !exact(raw, ["commands", "pages", "settings"])) return fail("贡献字段无效");
   if (!Array.isArray(raw.commands) || raw.commands.length < 1 || raw.commands.length > CONTRIBUTION_LIMITS.commands) return fail("需要 1–32 个命令");
   const pageRaw = raw.pages === undefined ? [] : raw.pages;
   if (!Array.isArray(pageRaw) || pageRaw.length > CONTRIBUTION_LIMITS.pages) return fail("页面最多 16 个");
@@ -84,6 +137,9 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
     return { id: entry.id, title: entry.title, action, locations: locationsRaw as Location[], order, icon: icon as PluginCommand["icon"] };
   });
   if (new Set(commands.map((item) => item.id)).size !== commands.length) return fail("命令标识重复");
+  const settings = "settings" in raw ? readSettings(raw.settings) : undefined;
+  const settingIds = new Set(settings?.map(({ id }) => id));
+  for (const command of commands) if (command.action.type === "composer.insert" && command.action.settings?.some((setting) => !settingIds.has(setting))) return fail("输入动作引用了不存在的设置");
   const pages = pageRaw.map((entry): PluginPage => {
     if (!object(entry) || !exact(entry, ["id", "title", "content"]) || !id(entry.id)) return fail("页面字段或标识无效");
     if (!text(entry.title, CONTRIBUTION_LIMITS.pageTitle)) return fail("页面标题无效（最多 48 个字符）");
@@ -111,5 +167,5 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
   if (!commands.some((item) => item.locations.length > 0)) return fail("至少需要一个工作台入口");
   if (commands.some((item) => item.locations.length === 0 && !pageButtons.includes(item.id))) return fail("无入口命令必须由页面按钮引用");
   if (pages.some((page) => !commands.some((item) => item.locations.length > 0 && (item.action.type === "page.open" || item.action.type === "panel.open") && item.action.page === page.id))) return fail("每个页面都必须由工作台入口打开");
-  return { commands, pages };
+  return { commands, pages, ...(settings ? { settings } : {}) };
 }

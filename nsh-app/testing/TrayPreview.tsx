@@ -394,7 +394,7 @@ function TrayHarness() {
 
 Application.setQuitMode("explicit");
 mount(() => (
-  <Window id="main" closeOnPress={false} defaultSize={{ width: 760, height: 740 }}>
+  <Window id="main" activate={false} closeOnPress={false} defaultSize={{ width: 760, height: 740 }}>
     <TrayHarness />
   </Window>
 ));

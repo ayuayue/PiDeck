@@ -30,7 +30,7 @@ pub(super) fn theme_choice(raw: &str) -> Option<&'static str> {
         .find(|&choice| choice == raw)
 }
 
-fn valid_key(key: &str) -> bool {
+pub(super) fn valid_key(key: &str) -> bool {
     (1..=64).contains(&key.len())
         && key.as_bytes()[0].is_ascii_lowercase()
         && key

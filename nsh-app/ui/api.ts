@@ -839,6 +839,8 @@ export interface TestModelResponse {
 export interface AppSettings {
   language?: import("./i18n/format").Language;
   uiPluginPrefs?: import("./plugins/registry").PluginPrefs;
+  workspaceProfiles?: import("./plugins/profiles").WorkspaceProfiles;
+  uiPluginValues?: import("./plugins/pluginValues").PluginValues;
   aiPluginPrefs?: import("./plugins/aiWorkflows").AiPluginPrefs;
   aiPluginDefaults?: Partial<Record<import("./plugins/aiWorkflows").AiPluginId, string>>;
   version: number;

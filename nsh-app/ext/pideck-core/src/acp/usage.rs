@@ -2,6 +2,7 @@
 //! 汇总为与 pi 一致的 SessionStats 口径（token / 缓存命中 / 上下文 / 费用 / TTFT / TPS）。
 
 use super::*;
+use crate::history::{UsageSample, extract_usage_sample};
 
 fn finite_u64(value: &Value) -> Option<u64> {
     let number = value.as_u64().or_else(|| {
@@ -21,85 +22,81 @@ fn pick_u64(list: &[Option<&Value>]) -> Option<u64> {
     list.iter().flatten().find_map(|v| finite_u64(v))
 }
 
-#[derive(Default, Clone)]
-struct Breakdown {
-    input: Option<u64>,
-    output: Option<u64>,
-    cache_read: Option<u64>,
-    cache_write: Option<u64>,
+fn fill_missing(target: &mut UsageSample, other: &UsageSample) {
+    target.input = target.input.or(other.input);
+    target.output = target.output.or(other.output);
+    target.cache_read = target.cache_read.or(other.cache_read);
+    target.cache_write = target.cache_write.or(other.cache_write);
+    target.total_tokens = target.total_tokens.or(other.total_tokens);
+    target.cost = target.cost.or(other.cost);
 }
 
-impl Breakdown {
-    fn any(&self) -> bool {
-        self.input.is_some()
-            || self.output.is_some()
-            || self.cache_read.is_some()
-            || self.cache_write.is_some()
+fn parse_usage(raw: &Value) -> UsageSample {
+    let mut usage = UsageSample::default();
+    for obj in [raw, &raw["usage"], &raw["_meta"]["usage"]] {
+        if !obj.is_object() {
+            continue;
+        }
+        let mut sample = extract_usage_sample(obj).unwrap_or_default();
+        sample.cache_read = sample.cache_read.or_else(|| {
+            pick_u64(&[
+                obj.get("cachedReadTokens"),
+                obj.get("cached_read_tokens"),
+                obj.get("cacheReadTokens"),
+                obj.get("cache_read_tokens"),
+                obj.get("cachedInputTokens"),
+                obj.get("cached_input_tokens"),
+                obj.get("prompt_cache_hit_tokens"),
+            ])
+        });
+        sample.cache_write = sample.cache_write.or_else(|| {
+            pick_u64(&[
+                obj.get("cachedWriteTokens"),
+                obj.get("cached_write_tokens"),
+                obj.get("cacheWriteTokens"),
+                obj.get("cache_write_tokens"),
+                obj.get("cacheWriteInputTokens"),
+                obj.get("cache_write_input_tokens"),
+            ])
+        });
+        sample.cost = parse_cost(obj).or(sample.cost);
+        fill_missing(&mut usage, &sample);
     }
+    usage
+}
 
-    fn delta_since(&self, base: &Breakdown) -> Breakdown {
-        let sub =
-            |now: Option<u64>, prev: Option<u64>| now.map(|n| n.saturating_sub(prev.unwrap_or(0)));
-        Breakdown {
-            input: sub(self.input, base.input),
-            output: sub(self.output, base.output),
-            cache_read: sub(self.cache_read, base.cache_read),
-            cache_write: sub(self.cache_write, base.cache_write),
+// 部分适配器的 input 已含缓存。仅在 total - output 能核对时拆分，避免二次扣减。
+fn normalize_input(usage: &mut UsageSample) {
+    if let (Some(total), Some(out), Some(read)) =
+        (usage.total_tokens, usage.output, usage.cache_read)
+    {
+        let Some(prompt) = total.checked_sub(out) else {
+            return;
+        };
+        if usage.input.is_none() || usage.input == Some(prompt) {
+            usage.input = prompt
+                .checked_sub(read)
+                .and_then(|n| n.checked_sub(usage.cache_write.unwrap_or(0)));
         }
     }
 }
 
-fn parse_breakdown(raw: &Value) -> Breakdown {
-    let nested = raw.get("usage").filter(|v| v.is_object());
-    let pick =
-        |key: &str| -> Option<&Value> { raw.get(key).or_else(|| nested.and_then(|n| n.get(key))) };
-    let input = pick_u64(&[
-        pick("inputTokens"),
-        pick("input_tokens"),
-        pick("promptTokens"),
-        pick("prompt_tokens"),
-        pick("input"),
-    ]);
-    let output = pick_u64(&[
-        pick("outputTokens"),
-        pick("output_tokens"),
-        pick("completionTokens"),
-        pick("completion_tokens"),
-        pick("output"),
-    ]);
-    let cache_read = pick_u64(&[
-        pick("cachedReadTokens"),
-        pick("cached_read_tokens"),
-        pick("cacheRead"),
-        pick("cache_read"),
-        pick("cachedInputTokens"),
-        pick("cacheReadTokens"),
-        pick("cacheReadInputTokens"),
-        pick("cache_read_input_tokens"),
-    ]);
-    let cache_write = pick_u64(&[
-        pick("cachedWriteTokens"),
-        pick("cached_write_tokens"),
-        pick("cacheWrite"),
-        pick("cache_write"),
-        pick("cacheWriteTokens"),
-        pick("cacheWriteInputTokens"),
-        pick("cacheCreationInputTokens"),
-        pick("cache_creation_input_tokens"),
-    ]);
-    Breakdown {
-        input,
-        output,
-        cache_read,
-        cache_write,
-    }
+fn token_total(usage: &UsageSample) -> Option<u64> {
+    usage.total_tokens.or_else(|| {
+        [
+            usage.input,
+            usage.output,
+            usage.cache_read,
+            usage.cache_write,
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(u64::saturating_add)
+    })
 }
 
 fn parse_cost(raw: &Value) -> Option<f64> {
-    let nested = raw.get("usage").filter(|v| v.is_object());
-    let value = raw
-        .get("cost")
-        .or_else(|| nested.and_then(|n| n.get("cost")))?;
+    let value = raw.get("cost")?;
     if let Some(number) = finite_f64(value) {
         return Some(number);
     }
@@ -123,16 +120,7 @@ fn parse_cost(raw: &Value) -> Option<f64> {
 pub(super) struct AcpUsage {
     turns: usize,
     model_calls: usize,
-    has_input: bool,
-    input_tokens: u64,
-    has_output: bool,
-    output_tokens: u64,
-    has_cache_read: bool,
-    cache_read: u64,
-    has_cache_write: bool,
-    cache_write: u64,
-    has_cost: bool,
-    cost: f64,
+    totals: UsageSample,
     context_tokens: Option<u64>,
     context_window: Option<u64>,
     context_percent: Option<f64>,
@@ -150,10 +138,8 @@ pub(super) struct AcpUsage {
     // 当前回合临时状态
     turn_started: Option<Instant>,
     turn_first_text: Option<Instant>,
-    turn_usage: Breakdown,
-    turn_saw_cumulative: bool,
-    turn_base: Breakdown,
-    cumulative: Breakdown,
+    turn_snapshot: UsageSample,
+    turn_has_context: bool,
 }
 
 impl AcpUsage {
@@ -170,9 +156,8 @@ impl AcpUsage {
         self.turns += 1;
         self.turn_started = Some(Instant::now());
         self.turn_first_text = None;
-        self.turn_usage = Breakdown::default();
-        self.turn_saw_cumulative = false;
-        self.turn_base = self.cumulative.clone();
+        self.turn_snapshot = UsageSample::default();
+        self.turn_has_context = false;
     }
 
     /// 发送前就失败（未真正交给 agent）时撤销本回合计数。
@@ -180,8 +165,7 @@ impl AcpUsage {
         self.turns = self.turns.saturating_sub(1);
         self.turn_started = None;
         self.turn_first_text = None;
-        self.turn_usage = Breakdown::default();
-        self.turn_saw_cumulative = false;
+        self.turn_snapshot = UsageSample::default();
     }
 
     pub(super) fn mark_first_text(&mut self) {
@@ -197,84 +181,66 @@ impl AcpUsage {
         };
         if let Some(used) = pick_u64(&[pick("used")]) {
             self.context_tokens = Some(used);
+            self.turn_has_context = true;
         }
         if let Some(size) = pick_u64(&[pick("size")]).filter(|&n| n > 0) {
             self.context_window = Some(size);
         }
-        if let Some(cost) = parse_cost(update) {
-            self.has_cost = true;
-            self.cost = cost;
-        }
         self.recompute_context_percent();
-        let breakdown = parse_breakdown(update);
-        if breakdown.any() {
-            self.cumulative = breakdown;
-            if self.turn_started.is_none() {
-                // 空闲/恢复时的快照直接作为累计基线。
-                self.set_totals(&self.cumulative.clone());
-            } else {
-                self.turn_saw_cumulative = true;
+        let mut snapshot = parse_usage(update);
+        if self.turn_started.is_none() {
+            normalize_input(&mut snapshot);
+            let total = snapshot.total_tokens;
+            let has_tokens = token_total(&snapshot).is_some();
+            fill_missing(&mut snapshot, &self.totals);
+            if has_tokens {
+                snapshot.total_tokens = total;
+                snapshot.total_tokens = token_total(&snapshot);
+            }
+            self.totals = snapshot;
+        } else {
+            // 只保留本轮上报过的字段，不把上回合的缓存读数当成零增量。
+            fill_missing(&mut snapshot, &self.turn_snapshot);
+            self.turn_snapshot = snapshot;
+            if let Some(cost) = self.turn_snapshot.cost {
+                self.totals.cost = Some(cost);
             }
         }
     }
 
-    fn set_totals(&mut self, usage: &Breakdown) {
-        if let Some(n) = usage.input {
-            self.has_input = true;
-            self.input_tokens = n;
+    fn settle_usage(&mut self, result: Option<&Value>) -> UsageSample {
+        let mut snapshot = std::mem::take(&mut self.turn_snapshot);
+        normalize_input(&mut snapshot);
+        let totals = &mut self.totals;
+        let delta = |now: Option<u64>, base: Option<u64>| now?.checked_sub(base.unwrap_or(0));
+        let mut usage = result.map(parse_usage).unwrap_or_default();
+        // prompt 回包是本轮值，缺项才用累计快照的差额；两路数据不能相加。
+        let diff = UsageSample {
+            input: delta(snapshot.input, totals.input),
+            output: delta(snapshot.output, totals.output),
+            cache_read: delta(snapshot.cache_read, totals.cache_read),
+            cache_write: delta(snapshot.cache_write, totals.cache_write),
+            total_tokens: delta(snapshot.total_tokens, totals.total_tokens),
+            cost: None,
+        };
+        fill_missing(&mut usage, &diff);
+        normalize_input(&mut usage);
+        let add = |base: &mut Option<u64>, n: Option<u64>| {
+            if let Some(n) = n {
+                *base = Some(base.unwrap_or(0).saturating_add(n));
+            }
+        };
+        add(&mut totals.input, usage.input);
+        add(&mut totals.output, usage.output);
+        add(&mut totals.cache_read, usage.cache_read);
+        add(&mut totals.cache_write, usage.cache_write);
+        add(&mut totals.total_tokens, token_total(&usage));
+        if snapshot.cost.is_none() {
+            if let Some(cost) = usage.cost {
+                totals.cost = Some(totals.cost.unwrap_or(0.0) + cost);
+            }
         }
-        if let Some(n) = usage.output {
-            self.has_output = true;
-            self.output_tokens = n;
-        }
-        if let Some(n) = usage.cache_read {
-            self.has_cache_read = true;
-            self.cache_read = n;
-        }
-        if let Some(n) = usage.cache_write {
-            self.has_cache_write = true;
-            self.cache_write = n;
-        }
-    }
-
-    fn accumulate(&mut self, usage: &Breakdown) {
-        if let Some(n) = usage.input {
-            self.has_input = true;
-            self.input_tokens = self.input_tokens.saturating_add(n);
-        }
-        if let Some(n) = usage.output {
-            self.has_output = true;
-            self.output_tokens = self.output_tokens.saturating_add(n);
-        }
-        if let Some(n) = usage.cache_read {
-            self.has_cache_read = true;
-            self.cache_read = self.cache_read.saturating_add(n);
-        }
-        if let Some(n) = usage.cache_write {
-            self.has_cache_write = true;
-            self.cache_write = self.cache_write.saturating_add(n);
-        }
-    }
-
-    fn prompt_tokens(usage: &Breakdown) -> Option<u64> {
-        let input = usage.input?;
-        let total = input
-            .saturating_add(usage.cache_read.unwrap_or(0))
-            .saturating_add(usage.cache_write.unwrap_or(0));
-        (total > 0).then_some(total)
-    }
-
-    fn cache_hit_percent(usage: &Breakdown) -> Option<f64> {
-        if usage.cache_read.is_none() && usage.cache_write.is_none() {
-            return None;
-        }
-        let denominator = usage
-            .input
-            .unwrap_or(0)
-            .saturating_add(usage.cache_read.unwrap_or(0))
-            .saturating_add(usage.cache_write.unwrap_or(0));
-        (denominator > 0)
-            .then(|| (usage.cache_read.unwrap_or(0) as f64 / denominator as f64) * 100.0)
+        usage
     }
 
     pub(super) fn finish_turn(&mut self, result: Option<&Value>, succeeded: bool) {
@@ -292,47 +258,23 @@ impl AcpUsage {
         });
         self.model_calls += 1;
 
-        let mut turn_usage = std::mem::take(&mut self.turn_usage);
-        if !turn_usage.any() {
-            if let Some(value) = result {
-                let raw = value
-                    .get("usage")
-                    .or_else(|| value.get("_meta").and_then(|m| m.get("usage")));
-                if let Some(raw) = raw.filter(|v| v.is_object()) {
-                    turn_usage = parse_breakdown(raw);
-                }
-            }
+        let turn_usage = self.settle_usage(result);
+        let hit = turn_usage.cache_hit_percent();
+        if let Some(hit) = hit {
+            self.cache_hit_sum += hit;
+            self.cache_hit_samples += 1;
         }
-        if !turn_usage.any() && self.turn_saw_cumulative {
-            turn_usage = self.cumulative.delta_since(&self.turn_base);
-        }
-        self.turn_saw_cumulative = false;
-
-        let has_usage = turn_usage.any();
-        if has_usage {
-            self.accumulate(&turn_usage);
-            if let Some(hit) = Self::cache_hit_percent(&turn_usage) {
-                self.cache_hit_sum += hit;
-                self.cache_hit_samples += 1;
-            }
-            if self.context_tokens.is_none() {
-                if let Some(output) = turn_usage.output.filter(|&n| n > 0) {
-                    if let Some(prompt) = Self::prompt_tokens(&turn_usage) {
-                        self.context_tokens = Some(prompt.saturating_add(output));
-                        self.recompute_context_percent();
-                    }
-                }
+        if !self.turn_has_context {
+            if let Some(context) = turn_usage.context_tokens() {
+                self.context_tokens = Some(context);
+                self.recompute_context_percent();
             }
         }
         if !succeeded {
             return;
         }
-        if has_usage {
-            if let Some(hit) = Self::cache_hit_percent(&turn_usage) {
-                self.cache_hit_latest = Some(hit);
-            }
-            self.request_tokens = Self::prompt_tokens(&turn_usage).or(self.request_tokens);
-        }
+        self.cache_hit_latest = hit;
+        self.request_tokens = turn_usage.prompt_tokens();
         if let Some(total) = total_ms {
             self.total_ms = Some(total);
             self.ttft_ms = ttft_ms;
@@ -362,26 +304,8 @@ impl AcpUsage {
         if let Some(n) = finite_u64(&stats["modelCalls"]) {
             self.model_calls = n as usize;
         }
-        if let Some(n) = finite_u64(&stats["inputTokens"]) {
-            self.has_input = true;
-            self.input_tokens = n;
-        }
-        if let Some(n) = finite_u64(&stats["outputTokens"]) {
-            self.has_output = true;
-            self.output_tokens = n;
-        }
-        if let Some(n) = finite_u64(&stats["cacheRead"]) {
-            self.has_cache_read = true;
-            self.cache_read = n;
-        }
-        if let Some(n) = finite_u64(&stats["cacheWrite"]) {
-            self.has_cache_write = true;
-            self.cache_write = n;
-        }
-        if let Some(c) = finite_f64(&stats["cost"]) {
-            self.has_cost = true;
-            self.cost = c;
-        }
+        self.totals = extract_usage_sample(stats).unwrap_or_default();
+        self.totals.total_tokens = token_total(&self.totals);
         if let Some(n) = finite_u64(&stats["contextTokens"]) {
             self.context_tokens = Some(n);
         }
@@ -415,30 +339,23 @@ impl AcpUsage {
         if let Some(v) = finite_f64(&stats["sessionTps"]) {
             self.session_tps = Some(v);
         }
-        self.cumulative = Breakdown {
-            input: self.has_input.then_some(self.input_tokens),
-            output: self.has_output.then_some(self.output_tokens),
-            cache_read: self.has_cache_read.then_some(self.cache_read),
-            cache_write: self.has_cache_write.then_some(self.cache_write),
-        };
         self.recompute_context_percent();
     }
 
     pub(super) fn to_json(&self) -> Value {
-        let input = self.has_input.then_some(self.input_tokens);
-        let output = self.has_output.then_some(self.output_tokens);
-        let cache_read = self.has_cache_read.then_some(self.cache_read);
-        let cache_write = self.has_cache_write.then_some(self.cache_write);
-        let cache_total = (self.has_cache_read || self.has_cache_write)
-            .then_some(self.cache_read.saturating_add(self.cache_write));
-        let total_tokens =
-            (self.has_input || self.has_output || self.has_cache_read || self.has_cache_write)
-                .then_some(
-                    self.input_tokens
-                        .saturating_add(self.output_tokens)
-                        .saturating_add(self.cache_read)
-                        .saturating_add(self.cache_write),
-                );
+        let UsageSample {
+            input,
+            output,
+            cache_read,
+            cache_write,
+            total_tokens,
+            cost,
+        } = &self.totals;
+        let cache_total = (cache_read.is_some() || cache_write.is_some()).then(|| {
+            cache_read
+                .unwrap_or(0)
+                .saturating_add(cache_write.unwrap_or(0))
+        });
         let cache_hit_avg = (self.cache_hit_samples > 0)
             .then(|| (self.cache_hit_sum / self.cache_hit_samples as f64).clamp(0.0, 100.0));
         json!({
@@ -458,7 +375,7 @@ impl AcpUsage {
             "cacheHitPercent": self.cache_hit_latest,
             "cacheHitAveragePercent": cache_hit_avg,
             "cacheHitSampleCount": self.cache_hit_samples,
-            "cost": self.has_cost.then_some(self.cost),
+            "cost": cost,
             "ttftMs": self.ttft_ms,
             "totalMs": self.total_ms,
             "tps": self.tps,
@@ -523,6 +440,8 @@ mod tests {
         assert_eq!(stats["cacheWrite"], json!(20));
         assert_eq!(stats["cacheTotal"], json!(120));
         assert_eq!(stats["totalTokens"], json!(470));
+        usage.apply_usage_update(&json!({"outputTokens":80}));
+        assert_eq!(usage.to_json()["totalTokens"], 500);
     }
 
     #[test]
@@ -549,6 +468,89 @@ mod tests {
         assert!(stats["tps"].as_f64().is_some());
         // 未收到 usage_update 时用 prompt + output 估算上下文占用。
         assert_eq!(stats["contextTokens"], json!(450));
+    }
+
+    #[test]
+    fn partial_response_keeps_snapshot_cache_and_does_not_recount_previous_turns() {
+        let mut usage = AcpUsage::default();
+        usage.begin_turn();
+        usage.finish_turn(
+            Some(&json!({"usage":{
+                "prompt_tokens": 100, "prompt_tokens_details": {"cached_tokens":80},
+                "completion_tokens": 20, "cost":0.1
+            }})),
+            true,
+        );
+        let first = usage.to_json();
+        assert_eq!(first["inputTokens"], 20);
+        assert_eq!(first["cacheHitPercent"], 80.0);
+        assert_eq!(first["cost"], 0.1);
+
+        usage.begin_turn();
+        usage.apply_usage_update(
+            &json!({"_meta":{"usage":{"inputTokens":220,"cachedReadTokens":80}}}),
+        );
+        usage.apply_usage_update(&json!({"outputTokens":60, "cost":0.3}));
+        usage.finish_turn(Some(&json!({"usage":{"outputTokens":40,"cost":0.2}})), true);
+        let stats = usage.to_json();
+        assert_eq!(stats["inputTokens"], 220);
+        assert_eq!(stats["totalTokens"], 360);
+        assert_eq!(stats["contextTokens"], 240);
+        assert_eq!(stats["cacheHitPercent"], 0.0);
+        assert_eq!(stats["cacheHitAveragePercent"], 40.0);
+        assert_eq!(stats["cacheHitSampleCount"], 2);
+        assert_eq!(stats["cost"], 0.3);
+    }
+
+    #[test]
+    fn missing_read_is_not_a_miss_or_the_previous_hit() {
+        let mut usage = AcpUsage::default();
+        usage.begin_turn();
+        usage.finish_turn(
+            Some(&json!({"usage":{"inputTokens":100, "outputTokens":10,
+            "totalTokens":110, "cachedReadTokens":60}})),
+            true,
+        );
+        assert_eq!(usage.to_json()["totalTokens"], 110);
+        assert_eq!(usage.to_json()["cacheHitPercent"], 60.0);
+        let mut resumed = AcpUsage::default();
+        resumed.restore(&usage.to_json());
+        for sample in [
+            json!({"inputTokens":20,"cachedWriteTokens":10}),
+            json!({"cachedReadTokens":40}),
+            json!({}),
+        ] {
+            resumed.begin_turn();
+            resumed.finish_turn(Some(&json!({"usage":sample})), true);
+            let stats = resumed.to_json();
+            assert!(stats["cacheHitPercent"].is_null());
+            assert_eq!(stats["cacheHitSampleCount"], 1);
+            assert_eq!(stats["cacheHitAveragePercent"], 60.0);
+        }
+    }
+
+    #[test]
+    fn metadata_and_total_fill_missing_breakdown_without_overwriting_context() {
+        let mut usage = AcpUsage::default();
+        usage.begin_turn();
+        usage.apply_usage_update(&json!({"used":35,"size":500}));
+        usage.finish_turn(
+            Some(&json!({"usage":{"totalTokens":110,"outputTokens":10},
+            "_meta":{"usage":{"cache":{"read":75}}}})),
+            true,
+        );
+        let stats = usage.to_json();
+        assert_eq!(stats["contextTokens"], 35);
+        assert_eq!(stats["inputTokens"], 25);
+        assert_eq!(stats["cacheHitPercent"], 75.0);
+        assert_eq!(stats["totalTokens"], 110);
+        usage.begin_turn();
+        usage.finish_turn(
+            Some(&json!({"usage":{"input_tokens":100,
+            "input_tokens_details":{"cached_tokens":10},"output_tokens":20}})),
+            false,
+        );
+        assert_eq!(usage.to_json()["cacheHitPercent"], 75.0);
     }
 
     #[test]

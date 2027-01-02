@@ -4,6 +4,7 @@ import type { PideckApi, SettingsResponse } from "../api";
 import { DEFAULT_THEME, normalizeThemeId, setFontFamilies, type ThemeId } from "../theme";
 import { fetchSystemFonts } from "./systemFonts";
 import type { FontTarget } from "./fontModel";
+import { createPluginValues } from "./pluginValues";
 import { createExtensions } from "./actions";
 import { createProfiles } from "./profiles";
 import { createAiPluginHost } from "./aiWorkflows";
@@ -26,7 +27,11 @@ export function createPluginHost(
   const catalog = signal(registerPlugins());
   const prefs = signal<PluginPrefs>({});
   const plugins = () => catalog().plugins;
-  const profiles = createProfiles(plugins, prefs, () => extensions.close());
+  const values = createPluginValues(api, report);
+  const profiles = createProfiles(plugins, prefs, () => extensions.close(), api, message => {
+    error.set(message);
+    if (message) report(message);
+  });
   const extensions = createExtensions(plugins, profiles.effective);
   const ai = createAiPluginHost(api, report);
   const active = computed(() => resolvePlugins(plugins(), profiles.effective()));
@@ -97,8 +102,10 @@ export function createPluginHost(
     if (current.theme !== theme()) setColorScheme(scheme());
   }
 
-  function load(res: Pick<SettingsResponse, "uiPlugins"> & { settings: Pick<SettingsResponse["settings"], "uiPluginPrefs" | "theme" | "aiPluginPrefs" | "aiPluginDefaults"> }) {
+  function load(res: Pick<SettingsResponse, "uiPlugins"> & { settings: Pick<SettingsResponse["settings"], "uiPluginPrefs" | "theme" | "aiPluginPrefs" | "aiPluginDefaults" | "workspaceProfiles" | "uiPluginValues"> }) {
     ai.load(res.settings);
+    profiles.load(res.settings.workspaceProfiles);
+    values.load(res.settings.uiPluginValues);
     const key = JSON.stringify(res.uiPlugins ?? null);
     if (key !== filesKey) {
       filesKey = key;
@@ -177,7 +184,7 @@ export function createPluginHost(
   const setTheme = (id: ThemeId) => configure(THEME_PLUGIN, true, normalizeThemeId(id));
   const toggleTheme = () => setTheme(theme() === "dark" ? lastLight : "dark");
   return {
-    catalog, extensions, profiles, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme, ai,
+    catalog, extensions, profiles, values, active, prefs, ready, error, level, load, configure, theme, scheme, setTheme, toggleTheme, ai,
     backgroundSrc, backgroundLoading, backgroundError,
     rejectBackground: (src: string) => {
       if (src !== backgroundSrc()) return;

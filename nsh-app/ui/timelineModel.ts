@@ -165,7 +165,7 @@ function summarizeProcessGroup(
   }
 
   const parts: string[] = [];
-  if (thinkingCount > 0) parts.push(tr("已思考"));
+  if (thinkingCount > 0) parts.push(tr("思考 %{count} 步", { count: thinkingCount }));
 
   const order: ToolCategory[] = [];
   const counts = new Map<ToolCategory, { label: string; count: number }>();
@@ -747,18 +747,23 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
   const lastEntry = input.entries[input.entries.length - 1];
   const lastTurn = lastEntry?.kind === "assistant-turn" ? lastEntry : null;
 
-  let completedTools = 0;
+  let completedSteps = 0;
   const runningTools: Array<{ block: ToolBlock; segIndex: number }> = [];
   if (lastTurn) {
     for (let si = 0; si < lastTurn.segments.length; si += 1) {
       const seg = lastTurn.segments[si];
       if (seg.kind !== "process-group") continue;
-      for (const step of seg.steps) {
-        if (step.kind !== "tool") continue;
-        if (step.block.done === false) {
+      const activeThinkingIndex = seg.live && seg.steps.at(-1)?.kind === "thinking"
+        ? seg.steps.length - 1
+        : -1;
+      for (let i = 0; i < seg.steps.length; i += 1) {
+        const step = seg.steps[i];
+        if (step.kind === "thinking") {
+          if (i !== activeThinkingIndex) completedSteps += 1;
+        } else if (step.block.done === false) {
           runningTools.push({ block: step.block, segIndex: si });
         } else {
-          completedTools += 1;
+          completedSteps += 1;
         }
       }
     }
@@ -771,7 +776,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
     const detail = target && target !== latest.block.name ? target : undefined;
     const progressParts: string[] = [];
     if (runningTools.length > 1) progressParts.push(tr("%{count} 项运行中", { count: runningTools.length }));
-    if (completedTools > 0) progressParts.push(tr("已完成 %{count} 步", { count: completedTools }));
+    if (completedSteps > 0) progressParts.push(tr("已完成 %{count} 步", { count: completedSteps }));
     const hiddenAboveTail = latest.segIndex < lastTurn.segments.length - 1;
     return {
       kind: "tool",
@@ -787,7 +792,7 @@ export function deriveLiveActivity(input: LiveActivityInput): LiveActivityState 
   const active = input.streaming || input.sending || Boolean(lastTurn?.streaming);
   if (!active) return null;
 
-  const progress = completedTools > 0 ? tr("已完成 %{count} 步", { count: completedTools }) : undefined;
+  const progress = completedSteps > 0 ? tr("已完成 %{count} 步", { count: completedSteps }) : undefined;
   const lastSeg = lastTurn?.segments[lastTurn.segments.length - 1];
 
   if (lastSeg?.kind === "process-group" && lastSeg.live) {

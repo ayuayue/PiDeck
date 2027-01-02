@@ -61,6 +61,9 @@ import { ProviderNetwork } from "./NetworkSettings";
 import { canGroup, groupName, newGroupId, ProviderGroupMenu } from "./ProviderGroupMenu";
 import { ModelCapabilityEditor, serializeModel, type ModelDraft } from "./ModelCapabilityEditor";
 import { clampLevel, supportedLevels } from "./modelThinking";
+import { coreApi } from "./api";
+import { RoutingGatewayPanel } from "./RoutingGatewayPanel";
+import { routingGatewayApi } from "./routingGatewayApi";
 import type { Palette } from "./theme";
 import { CONTROL, GAP, SPACE, EASE_OUT, FONT_MONO, FONT_SANS, RADIUS, TYPE } from "./theme";
 import type { Workbench } from "./workbench";
@@ -344,6 +347,7 @@ export function ModelSettingsSection(props: {
   const api = wb.api;
 
   const loading = signal(true);
+  const routingGatewayOpen = signal(false);
   const config = signal<ModelConfigResponse | null>(null);
   const selectedId = signal<string>("");
   const addingMode = signal(false);
@@ -1124,6 +1128,7 @@ export function ModelSettingsSection(props: {
   );
 
   return (
+    <If when={routingGatewayOpen()} else={
     <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
       {/* 顶部默认模型与思考强度速览条 */}
       <View
@@ -1409,6 +1414,7 @@ export function ModelSettingsSection(props: {
 
         <View style={{ flex: 1 }} />
 
+        <Btn p={p} small label="路由组" onPress={() => { if (canLeaveDraft()) routingGatewayOpen.set(true); }} />
         <Btn
           p={p}
           small
@@ -3367,5 +3373,8 @@ export function ModelSettingsSection(props: {
         </View>
       </If>
     </View>
+    }>
+      {() => <RoutingGatewayPanel p={p} wb={wb} providers={providers()} api={api === coreApi ? routingGatewayApi : undefined} onBack={() => routingGatewayOpen.set(false)} />}
+    </If>
   );
 }

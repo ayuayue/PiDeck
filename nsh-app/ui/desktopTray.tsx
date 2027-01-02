@@ -499,6 +499,18 @@ export function installDesktopTray(wb: Workbench, deps: DesktopTrayDeps = {}): D
     }
   });
 
+  // 更新重启是新进程，不会收到 reopen / secondInstance。只在首次显示时补一次激活。
+  if (os === "windows") {
+    let checked = false;
+    effect(() => {
+      if (checked) return;
+      const state = main.state();
+      if (!state) return;
+      checked = true;
+      if (state.visible && !state.minimized && !state.focused) main.focus();
+    });
+  }
+
   // 从 Dock 重开或再次启动单实例时自动唤起隐藏在托盘的主窗口。
   try {
     cleanup(app.on("reopen", () => showMainWindow()));

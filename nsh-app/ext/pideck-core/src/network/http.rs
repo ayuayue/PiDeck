@@ -144,7 +144,7 @@ fn endpoint(kind: &str, body: &Value) -> Result<(Url, String, String), String> {
 }
 
 #[cfg(windows)]
-fn system_curl() -> Result<Command, String> {
+pub(crate) fn system_curl() -> Result<Command, String> {
     use std::ffi::OsString;
     use std::os::windows::{ffi::OsStringExt, process::CommandExt};
     use std::path::PathBuf;
@@ -169,7 +169,7 @@ fn system_curl() -> Result<Command, String> {
 }
 
 #[cfg(not(windows))]
-fn system_curl() -> Result<Command, String> {
+pub(crate) fn system_curl() -> Result<Command, String> {
     let path = ["/usr/bin/curl", "/bin/curl"]
         .into_iter()
         .find(|p| std::path::Path::new(p).is_file())
