@@ -23,10 +23,17 @@ export interface PluginCommand {
   shortcut?: string;
 }
 
+export type ContextField = "project.name" | "session.title";
+
 export interface PluginPage {
   id: string;
   title: string;
-  content: ({ type: "heading" | "text"; text: string } | { type: "button"; command: string } | { type: "records"; collection: string })[];
+  content: (
+    | { type: "heading" | "text"; text: string }
+    | { type: "button"; command: string }
+    | { type: "context"; fields: ContextField[] }
+    | { type: "records"; collection: string }
+  )[];
 }
 
 export interface Contributions {
@@ -163,6 +170,18 @@ export function readContributions(raw: unknown, permissions: readonly string[]):
       if (item.type === "button") {
         if (!exact(item, ["type", "command"]) || !id(item.command)) return fail("页面按钮命令无效");
         return { type: "button", command: item.command } as const;
+      }
+      if (item.type === "context") {
+        if (index !== 0) return fail("上下文只能放在页面首项");
+        if (!exact(item, ["type", "fields"]) || !Array.isArray(item.fields) || !item.fields.length || item.fields.length > 2 ||
+            new Set(item.fields).size !== item.fields.length) return fail("上下文字段无效或重复");
+        const fields = item.fields.map((field): ContextField => {
+          if (field !== "project.name" && field !== "session.title") return fail("不支持的上下文字段");
+          if (field === "project.name" && !permissions.includes("context.project")) return fail("项目名称需要 context.project 权限");
+          if (field === "session.title" && !permissions.includes("context.session")) return fail("会话标题需要 context.session 权限");
+          return field;
+        });
+        return { type: "context", fields } as const;
       }
       if (item.type === "records") {
         if (!permissions.includes("storage.project")) return fail("记录列表需要 storage.project 权限");

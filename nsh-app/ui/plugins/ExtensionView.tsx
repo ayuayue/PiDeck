@@ -8,6 +8,7 @@ import { CONTROL, GAP, LAYOUT, RADIUS, SPACE, TYPE, type Palette } from "../them
 import type { Workbench } from "../workbench";
 import { runPluginAction, type PluginSurface } from "./actions";
 import { ProjectRecords } from "./ProjectRecords";
+import { ContextBlock } from "./ContextBlock";
 
 export function ExtensionView(props: { wb: Workbench; p: Palette }) {
   const open = props.wb.plugins.extensions.surface;
@@ -24,7 +25,8 @@ function Page(props: { wb: Workbench; p: Palette; surface: PluginSurface }) {
   const panel = mode === "panel";
   const search = signal("");
   const records = page.content.find(block => block.type === "records");
-  const rows = page.content.filter(block => block.type !== "records").map((block, index) => {
+  const context = page.content.find(block => block.type === "context");
+  const rows = page.content.filter(block => block.type !== "records" && block.type !== "context").map((block, index) => {
     if (block.type !== "button") return { index, type: block.type, text: block.text, command: null };
     const command = plugin.contributes!.commands.find(c => c.id === block.command)!;
     return { index, type: block.type, text: command.title, command };
@@ -43,6 +45,7 @@ function Page(props: { wb: Workbench; p: Palette; surface: PluginSurface }) {
       <Scroll style={{ flex: 1, minHeight: 0 }}>
         <View style={{ alignSelf: "center", width: "100%", maxWidth: LAYOUT.contentMax, padding: panel ? SPACE.md : SPACE.xl, gap: GAP.group }}>
           <Text style={{ fontSize: panel ? TYPE.title : TYPE.heading, fontWeight: 600, color: p.inkStrong }}>{page.title}</Text>
+          {context ? <ContextBlock wb={wb} p={p} surface={props.surface} fields={context.fields} /> : null}
           <If when={rows.length > 1}>
             {() => <Input testID="plugin-filter" value={search()} onChange={({ value }) => search.set(value)}
               placeholder={tr("筛选页面内容")} style={inputStyle(p)} />}

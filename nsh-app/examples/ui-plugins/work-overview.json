@@ -1,0 +1,22 @@
+{
+  "apiVersion": 2,
+  "id": "demo.work-overview",
+  "name": "工作概览",
+  "description": "核对当前项目和会话，然后打开文件或查看 Git 变更。",
+  "permissions": ["context.project", "context.session"],
+  "contributes": {
+    "commands": [
+      { "id": "open", "title": "工作概览", "icon": "panel", "locations": ["sidebar", "palette"], "action": { "type": "page.open", "page": "overview" } },
+      { "id": "quick", "title": "查看概览", "locations": ["composer"], "action": { "type": "panel.open", "page": "overview" } },
+      { "id": "files", "title": "打开项目文件", "locations": [], "action": { "type": "drawer.open", "tab": "files" } },
+      { "id": "git", "title": "查看 Git 变更", "locations": [], "action": { "type": "drawer.open", "tab": "git" } }
+    ],
+    "pages": [
+      { "id": "overview", "title": "工作概览", "content": [
+        { "type": "context", "fields": ["project.name", "session.title"] },
+        { "type": "button", "command": "files" },
+        { "type": "button", "command": "git" }
+      ] }
+    ]
+  }
+}

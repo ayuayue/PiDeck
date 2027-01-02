@@ -198,7 +198,9 @@ export function registerPlugins(files?: PluginFiles) {
         if (new Set(choices.map((choice) => choice.id)).size !== choices.length) throw Error("选项标识重复");
         plugins.push({ id, name: raw.name, description: raw.description, builtin: false, choices });
       } else {
-        if (raw.permissions !== undefined && (!Array.isArray(raw.permissions) || raw.permissions.some((permission) => permission !== "composer.insert" && permission !== "storage.project") || new Set(raw.permissions).size !== raw.permissions.length)) throw Error("权限无效，仅支持 composer.insert 和 storage.project");
+        const allowed = ["composer.insert", "storage.project", "context.project", "context.session"];
+        if (raw.permissions !== undefined && (!Array.isArray(raw.permissions) || raw.permissions.some(permission => !allowed.includes(permission)) ||
+            new Set(raw.permissions).size !== raw.permissions.length)) throw Error("插件权限无效或重复");
         const permissions = (raw.permissions ?? []) as string[];
         const contributes = readContributions(raw.contributes, permissions);
         const choicesRaw = raw.choices;

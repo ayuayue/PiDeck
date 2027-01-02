@@ -1,5 +1,6 @@
 import promptLibrary from "../../examples/ui-plugins/prompts.json";
 import projectNotes from "../../examples/ui-plugins/project-notes.json";
+import workOverview from "../../examples/ui-plugins/work-overview.json";
 import { tr } from "../i18n";
 import { cleanup, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
@@ -273,6 +274,7 @@ function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
   if (plugin.id === APPEARANCE_PLUGIN) return <AppearancePluginCard wb={wb} p={p} description={plugin.description} />;
   const host = wb.plugins;
   const { aiId, enabled } = pluginState(wb, plugin);
+  const fields = new Set(plugin.contributes?.pages.flatMap(page => page.content.flatMap(block => block.type === "context" ? block.fields : [])));
   return (
     <View style={{ gap: GAP.group, padding: SPACE.lg, borderWidth: 1, borderRadius: RADIUS.panel, borderColor: p.hairline, backgroundColor: p.paper }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: GAP.group }}>
@@ -296,6 +298,11 @@ function PluginDetail(props: { wb: Workbench; p: Palette; plugin: Plugin }) {
       </If>
       <If when={!!plugin.contributes?.pages.some(page => page.content.some(block => block.type === "records"))}>
         <Text style={{ fontSize: TYPE.caption, color: p.slate }}>{tr("本地存储 · 记录按项目隔离，停用插件后保留。")}</Text>
+      </If>
+      <If when={fields.size > 0}>
+        <Text style={{ fontSize: TYPE.caption, color: p.slate }}>{tr("仅在你允许后显示：%{fields}", {
+          fields: [...fields].map(field => tr(field === "project.name" ? "项目名称" : "会话标题")).join(" · "),
+        })}</Text>
       </If>
       <Each of={(plugin.contributes?.commands ?? []).filter(c => !!c.shortcut)} key={c => c.id}>
         {command => {
@@ -406,7 +413,12 @@ export function PluginSettings(props: { wb: Workbench; p: Palette }) {
 function PluginGuide(props: { wb: Workbench; p: Palette }) {
   const { wb, p } = props;
   const host = wb.plugins;
-  const copiedKey = signal<"" | "path" | "template" | "v2" | "notes">("");
+  const examples = [
+    { manifest: promptLibrary, label: "复制提示词库示例", hint: "复制示例，保存为 prompts.json。修改 commands 中的提示词和入口，重新扫描后启用「提示词库」。仅支持预设动作，不执行脚本。" },
+    { manifest: projectNotes, label: "复制项目笔记示例", hint: "保存为 project-notes.json，重新扫描并启用「项目笔记」，即可按项目管理本地记录。" },
+    { manifest: workOverview, label: "复制工作概览示例", hint: "保存为 work-overview.json，重新扫描并启用「工作概览」。在页面中逐项允许显示项目名称和会话标题。" },
+  ];
+  const copiedKey = signal("");
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
@@ -417,7 +429,7 @@ function PluginGuide(props: { wb: Workbench; p: Palette }) {
 
   const pluginDir = () => pluginCopy.directory(wb.settings()?.paths.stateDir);
 
-  async function handleCopy(kind: "path" | "template" | "v2" | "notes", text: string, toast: string) {
+  async function handleCopy(kind: string, text: string, toast: string) {
     if (!text) return;
     const ok = await wb.copyText(text, toast);
     if (!ok || disposed) return;
@@ -452,14 +464,14 @@ function PluginGuide(props: { wb: Workbench; p: Palette }) {
         <View style={{ gap: GAP.group }}>
           <SectionHeader p={p} title="工作台插件 · v2" desc="注册侧栏、命令面板、输入框和消息操作，打开原生页面或右侧面板。" />
           <View style={panel}>
-            <Text style={detail}>{tr("复制示例，保存为 prompts.json。修改 commands 中的提示词和入口，重新扫描后启用「提示词库」。仅支持预设动作，不执行脚本。")}</Text>
-            <ActionButton p={p} icon={copiedKey() === "v2" ? Check : Copy}
-              label={copiedKey() === "v2" ? pluginCopy.copied : "复制提示词库示例"} accessibilityLabel={tr("复制提示词库示例")}
-              onPress={() => void handleCopy("v2", JSON.stringify(promptLibrary, null, 2), tr("已复制插件清单模板"))} />
-            <Text style={detail}>{tr("保存为 project-notes.json，重新扫描并启用「项目笔记」，即可按项目管理本地记录。")}</Text>
-            <ActionButton p={p} icon={copiedKey() === "notes" ? Check : Copy}
-              label={copiedKey() === "notes" ? pluginCopy.copied : "复制项目笔记示例"} accessibilityLabel={tr("复制项目笔记示例")}
-              onPress={() => void handleCopy("notes", JSON.stringify(projectNotes, null, 2), tr("已复制插件清单模板"))} />
+            {examples.map(({ manifest, label, hint }) => (
+              <View style={{ gap: GAP.related }}>
+                <Text style={detail}>{tr(hint)}</Text>
+                <ActionButton p={p} icon={copiedKey() === manifest.id ? Check : Copy}
+                  label={copiedKey() === manifest.id ? pluginCopy.copied : label} accessibilityLabel={tr(label)}
+                  onPress={() => void handleCopy(manifest.id, JSON.stringify(manifest, null, 2), tr("已复制插件清单模板"))} />
+              </View>
+            ))}
           </View>
           <SectionHeader p={p} title="外观插件 · v1" desc={pluginCopy.capabilitiesDesc} />
           <View style={{ ...panel, padding: 0, gap: 0 }}>

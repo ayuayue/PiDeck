@@ -22,6 +22,14 @@
 - **用户**：启用提示词库的「全部入口」后，在「设置 → 插件系统 → 工作区预设」创建自定义预设。可将「代码审查」上移，或单独隐藏「提示词库」按钮。点「保存预设」后生效；设为启动项可在重启后恢复。隐藏按钮不关闭插件，仍可从命令面板或页面使用同一命令。想停用该插件的所有入口，请在「本地插件组合」里关闭它。
 - **开发者**：给命令添加 `"shortcut": "mod+alt+l"`（Windows / Linux 为 Ctrl+Alt+L，macOS 为 ⌘⌥L）。键位由清单提供，修改文件后重新扫描。快捷键仅在命令有可用的命令面板入口或可见的侧栏入口时生效。设置窗口、命令面板等打开时暂停快捷键。两个活跃插件占用同一组合时，按键只提示冲突，不执行任一命令；更改其中一个键位或停用其中一个插件即可恢复。插件详情会显示键位和不可用状态。
 
+### 工作概览与只读上下文（阶段 2）
+
+在「设置 → 插件系统 → 开发指南」复制[工作概览示例](../nsh-app/examples/ui-plugins/work-overview.json)，保存为插件目录中的 `work-overview.json`，重新扫描并启用。从侧栏打开「工作概览」，或从输入区选择「查看概览」打开右侧面板。可单独显示或隐藏项目名称和会话标题，也可不显示任何字段，直接打开文件或 Git 抽屉。
+
+- v2 根级 `permissions` 声明 `context.project`（项目名称）和/或 `context.session`（会话标题）。在 `content` **首项**使用 `{ "type": "context", "fields": ["project.name", "session.title"] }`。按数组顺序显示，至少一项，不可重复。只用一个字段时仅需对应的权限。未知字段、额外属性、权限缺失或位置错误会拒绝清单。
+- 声明权限不等于用户授权。每个字段都需要用户点击「本次显示」。未选项目或没有属于该项目的当前会话时，相应字段不可授权。切换项目或会话、退出页面或面板、停用或移除插件会清除本次授权。
+- 显示由宿主完成，不向插件返回值，不提供路径、消息正文、凭据等字段，也不能把显示值绑定到动作、记录、模型或草稿。名称和标题本身可能包含敏感文字，分享屏幕前可点「隐藏」。
+
 ### 项目笔记与本地记录（阶段 2）
 
 在「设置 → 插件系统 → 开发指南」点击「复制项目笔记示例」，保存为插件目录中的 `project-notes.json`，重新扫描并启用。也可以直接安装[项目笔记清单](../nsh-app/examples/ui-plugins/project-notes.json)。选择项目后，从侧栏或命令面板打开「项目笔记」，或从输入区的「随手记」打开右侧面板。两处显示同一组记录，支持按标题或正文搜索、新增、编辑和确认删除。**切换项目或离开页面前请保存编辑。**
@@ -62,8 +70,8 @@
 - 每个文件一个对象，单文件最多 64 KiB；最多扫描 64 个清单、总计 1 MiB。插件 `id` 全局唯一，不可用 `pideck.` 前缀。所有标识符以小写英文字母开头，只含小写字母、数字、`.`、`-`，最长 64，不能是 `constructor` 或 `prototype`。`name` 最长 32，`description` 最长 120。文本需为非空单行，未知字段会导致该清单被拒绝。
 - `contributes.commands` 必填，1–32 个。每项必填 `id`、`title`（最长 48）、`action`。`locations` 为不重复的入口数组：`sidebar` 侧栏、`palette` 命令面板（省略时的默认入口）、`composer` 输入框、`message` 消息操作栏、`messageMenu` 消息正文右键；`[]` 表示只通过页面按钮调用。`icon` 为侧栏图标 `book`、`star`、`panel` 或 `puzzle`（默认）；`order` 为 -1000 至 1000 的整数，默认 0，值小的优先。
 - 命令可选 `shortcut`，仅接受 `mod+alt+` 后接一个小写英文字母，且须包含 `sidebar` 或 `palette` 入口。格式不符、仅有页面按钮或消息等其他入口、同一清单重复键位都会拒绝整个清单。不能覆盖 `mod+k` 等宿主键位。
-- `contributes.pages` 可选，最多 16 页。每页必填 `id`、`title`（最长 48）、`content`（最多 32 项）。内容可为 `heading`、`text`（均含 `text` 字段，最长 500）、`button`（含 `command` 指向本插件命令）或末尾的 `records`（含 `collection`，须声明 `storage.project`）。命令与页面 ID 不得重名，每页至少有一条带入口的打开命令，无入口命令必须被按钮引用。
-- `action.type` 只接受 `page.open`（中栏）或 `panel.open`（右栏）加 `page`，`drawer.open` 加 `tab`（`files`、`git`、`context`），或 `composer.insert` 加 `text`（最长 500）。插入草稿须在根级声明 `"permissions": ["composer.insert"]`；打开页面本身无需权限，页面上的记录列表另需 `storage.project`。两种权限可同时声明，不能重复。消息入口不会把消息或所选文字传入插件。
+- `contributes.pages` 可选，最多 16 页。每页必填 `id`、`title`（最长 48）、`content`（最多 32 项）。内容可为首项的 `context`（见「工作概览与只读上下文」）、`heading`、`text`（均含 `text` 字段，最长 500）、`button`（含 `command` 指向本插件命令）或末尾的 `records`（含 `collection`，须声明 `storage.project`）。命令与页面 ID 不得重名，每页至少有一条带入口的打开命令，无入口命令必须被按钮引用。
+- `action.type` 只接受 `page.open`（中栏）或 `panel.open`（右栏）加 `page`，`drawer.open` 加 `tab`（`files`、`git`、`context`），或 `composer.insert` 加 `text`（最长 500）。插入草稿须在根级声明 `"permissions": ["composer.insert"]`；打开页面本身无需权限，记录列表另需 `storage.project`，上下文另需对应的 `context.project` 或 `context.session`。四项权限可组合，不能重复。消息入口不会把消息或所选文字传入插件。
 - 可选根级 `choices` 提供 1–8 组入口预设，每组填 `id`、`label`（最长 24）和 `commands`（非空、不重复、仅列有入口的命令 ID）。默认使用第一组；省略则显示所有入口。预设只控制入口，不会禁用页面上的按钮。v1 的 `colors`、`motion`、`titleBadge` 请保留在独立的 [v1 清单](../nsh-app/README.md#外观插件v1) 中。
 - 可选 `contributes.settings` 是最多 12 项的非代码设置声明：`{id,label,type,default}`；`type` 为 `text`（单行最多 256 字符）、`toggle`（布尔值）或 `select`（增加 `options`，2–8 个不重复单行选项，每项最多 32 字符），标签最多 32 字符。未知字段或默认值与类型不符会拒绝整个清单。插件详情页编辑后显式保存，值按插件隔离；清空设置恢复 schema 默认值。`composer.insert` action 可加 `settings` 字段列出需按序追加的设置 ID；静态 action 文本先写入草稿，其后每项设置值单独换行，空文本和关闭开关不追加，开启的开关追加其 label。
 - 工作区自定义预设记录布局、本地插件静音清单和侧栏偏好；最多 12 个，名称最多 32 字符，最多屏蔽 64 个插件。可选 `sidebarOrder`、`sidebarHidden` 各为最多 2048 个唯一 `插件ID:命令ID` 组成的列表。已排序入口优先，其余按清单顺序规则排列；旧预设无需迁移。启动项可配置，预设和字段值作为本地 JSON 保存。字段内容可能追加到草稿，请勿填入密钥等敏感信息。
