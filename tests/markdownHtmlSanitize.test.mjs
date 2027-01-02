@@ -100,3 +100,60 @@ test("会话/文件预览都接上统一净化序列（源码契约）", () => {
 	const presets = readFileSync("src/renderer/src/components/session/markdown/markdownPresets.ts", "utf8");
 	assert.match(presets, /FILE_PREVIEW_REHYPE_PLUGINS[^=]*=\s*\[\s*\.\.\.UNTRUSTED_MARKDOWN_REHYPE_PLUGINS/);
 });
+
+const drawing =
+	'<svg viewBox="0 0 100 100"><defs><linearGradient id="sun"><stop offset="0" stop-color="red"/></linearGradient><clipPath id="crop"><rect width="50" height="20"/></clipPath><g id="wheel"><circle r="9"/></g></defs><rect width="100" height="50" fill="url(#sun)" clip-path="url(#crop)"/><use href="#wheel" x="30"/><use xlink:href="#wheel" x="70"/><path style="stroke:red;stroke-width:4" d="M0 0L10 10"/></svg>';
+
+test("内联 SVG 保留渐变、裁剪、两种本地复用和安全描边，跨图 ID 隔离", () => {
+	const html = render(drawing + "\n\n" + drawing);
+	const ids = new Set();
+	for (const match of html.matchAll(/<svg\b[^>]*>([\s\S]*?)<\/svg>/g)) {
+		const body = match[1];
+		for (const [tag, attr] of [
+			["linearGradient", "fill"],
+			["clipPath", "clip-path"],
+			["g", "href"],
+		]) {
+			const id = body.match(new RegExp("<" + tag + ' id="([^"]+)"'))?.[1];
+			assert.ok(id, tag);
+			assert.ok(!ids.has(id));
+			ids.add(id);
+			if (attr === "href") assert.equal(body.split('href="#' + id + '"').length, 3);
+			else assert.ok(body.includes(attr + '="url(#' + id + ')"'));
+		}
+		assert.match(body, /<path[^>]+stroke="red"/);
+		assert.match(body, /<path[^>]+stroke-width="4"/);
+	}
+	assert.equal(ids.size, 6);
+});
+test("内联 SVG 不加载外部图像，不引用宿主节点，也不让样式逸出", () => {
+	const html = render(
+		'<svg><style>.rim{stroke:blue;stroke-width:3} body{display:none}</style><circle class="rim" r="4"/><use href="#outside"/><use href="https://example.invalid/a.svg#x"/><use href="data:image/svg+xml,foo"/><rect fill="url(https://example.invalid/a)" style="opacity:0.5;filter:url(#outside)" onload="bad()"/><image href="external"/><foreignObject><div>hidden</div></foreignObject></svg>',
+	);
+	assert.doesNotMatch(html, /outside|external|invalid|data:|style=|<style|display:none|onload|hidden|<use/);
+	assert.match(html, /<circle[^>]+stroke="blue"/);
+	assert.match(html, /<circle[^>]+stroke-width="3"/);
+});
+
+test("SVG copy budget counts each node in a reused group and resets per drawing", () => {
+	const group = '<g id="pair"><circle/><rect/></g>';
+	const svg = "<svg><defs>" + group + "</defs>" + '<use href="#pair"/>'.repeat(1366) + '<path d="M0 0"/></svg>';
+	const html = render(svg + "\n\n" + drawing);
+	assert.equal((html.match(/<use\b/g) ?? []).length, 1365 + 2);
+	assert.match(html, /M0 0/);
+});
+test("SVG copy budget follows nested references including forward symbol references", () => {
+	const html = render('<svg><use href="#outer"/><defs><symbol id="outer"><use href="#dot"/></symbol><circle id="dot"/></defs></svg>');
+	assert.equal((html.match(/<use\b/g) ?? []).length, 2);
+});
+test("SVG copy budget drops circular reuse and keeps unrelated shapes", () => {
+	const html = render('<svg><g id="ring"><use href="#ring"/></g><rect width="5"/></svg>');
+	assert.doesNotMatch(html, /<use\b/);
+	assert.match(html, /<rect/);
+});
+
+test("SVG copy budget charges nested targets on each reuse", () => {
+	const html = render('<svg><defs><symbol id="pair"><use href="#dot"/></symbol><circle id="dot"/></defs>' + '<use href="#pair"/>'.repeat(1366) + "</svg>");
+	// One copy of the dot in the definition, then three nodes per instance.
+	assert.equal((html.match(/<use\b/g) ?? []).length, 1366);
+});

@@ -1,3 +1,4 @@
+import { forkAnchor, latestForkTextMatch } from "../utils/forkAnchor";
 import type { UIMessage } from "ai";
 import type { SessionRuntimeTarget } from "../../../shared/types";
 import type { WebForkResult } from "./webApi";
@@ -21,17 +22,7 @@ export type { WebForkResult } from "./webApi";
  * 均不命中返回 undefined，由调用方走 getForkMessages 文本回退。
  */
 export function forkEntryIdFromMessage(message: UIMessage): string | undefined {
-	const metadata = message.metadata as Record<string, unknown> | undefined;
-	if (typeof metadata?.entryId === "string" && metadata.entryId) return metadata.entryId;
-	const marker = "-history-";
-	const historyIndex = message.id.lastIndexOf(marker);
-	if (historyIndex >= 0) {
-		const fromId = message.id.slice(historyIndex + marker.length).trim();
-		if (fromId && fromId !== String(metadata?._piDeckMsgSeq ?? "") && !/^\d+$/.test(fromId)) return fromId;
-	}
-	const dshMatch = /^dsh:(\d+)$/.exec(message.id);
-	if (dshMatch) return `seq:${dshMatch[1]}`;
-	return undefined;
+	return forkAnchor(message.id, message.metadata);
 }
 
 /**
@@ -43,12 +34,7 @@ export async function resolveWebForkEntryId(message: UIMessage, target: SessionR
 	if (direct) return direct;
 	try {
 		const forkMessages = await fetchForkMessages(target);
-		const targetText = uiMessageText(message).trim();
-		if (!targetText || !Array.isArray(forkMessages)) return undefined;
-		for (let i = forkMessages.length - 1; i >= 0; i -= 1) {
-			const item = forkMessages[i];
-			if (item?.entryId && item.text?.trim() === targetText) return item.entryId;
-		}
+		return latestForkTextMatch(uiMessageText(message), forkMessages);
 	} catch {
 		// 回退失败：交上层 toast（与桌面行为一致，不吞错也不中断）
 	}

@@ -284,10 +284,12 @@ test("installTemplate copies the pideck router with every reference file", async
 		const written = readFileSync(target, "utf8");
 		assert.match(written, /name: pideck/);
 		// 路由入口必须指向 references 里的真实文件；只装 SKILL.md 时用户那边是死链。
-		for (const reference of ["references/verify-result.mjs", "references/image-gen.md", "references/usage-probe.md", "references/pideck-doctor.md", "references/web-api/connect.md", "references/web-api/actions.md", "references/web-api/maintenance.md"]) {
-			assert.equal(existsSync(join(targetDir, reference)), true, `缺少安装的参考文件 ${reference}`);
-		}
-		assert.match(readFileSync(join(targetDir, "references", "web-api", "actions.md"), "utf8"), /\/api\/sessions\/<id>\/runtime/);
+		const references = Array.from(written.matchAll(/\]\((references\/[^)#]+)(?:#[^)]*)?\)/g), (match) => match[1]);
+		assert.ok(references.includes("references/web-api/message.md"));
+		assert.ok(references.includes("references/verify-result.mjs"));
+		for (const reference of references) assert.equal(existsSync(join(targetDir, reference)), true, "缺少安装的参考文件 " + reference);
+		assert.match(readFileSync(join(targetDir, "references", "web-api", "message.md"), "utf8"), /POST \/api\/sessions\/<id>\/prompt/);
+		for (const removed of ["actions.md", "maintenance.md"]) assert.equal(existsSync(join(targetDir, "references", "web-api", removed)), false);
 
 		// 幂等覆盖：重复安装不报错、内容一致（用户自定义配置在各自的数据文件，不在此模板文件）
 		const again = await manager.installTemplate("pideck");

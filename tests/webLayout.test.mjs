@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { webChatAppSource } from "./helpers/webChatAppSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const webCss = readFileSync("src/renderer/src/web/web.css", "utf8");
 const webSidebar = readFileSync("src/renderer/src/web/WebSidebar.tsx", "utf8");
@@ -98,7 +99,8 @@ test("Web timeline groups assistant messages into collapsible execution folds", 
 	assert.match(webTimeline, /groupTimelineEntries\(messages\.slice\(consumed\), \{ isStreaming: props\.streaming \}\)/);
 	// 流式末段正文不提升：挂 liveTextId 容器外常显，容器内不双显（桌面 isComplete 门控）。
 	assert.match(webTimeline, /liveTextString !== undefined/);
-	assert.match(webTimeline, /segment\.id === turn\.liveTextId\) return null/);
+	assert.match(webTimeline, /<WebProcessGroups[^>]*streaming=\{props\.isStreaming\}[^>]*liveTextId=\{turn\.liveTextId\}/);
+	assert.match(webTimeline, /if \(g\.kind === "interim"\)\s*return streaming && g\.id === liveTextId \? null :/);
 	assert.doesNotMatch(webTimeline, /<WebAssistantMessage /, "per-message rendering must be replaced by the turn component");
 	assert.match(webTimeline, /<WebAssistantTurn turn=\{entry\.turn\}/);
 	// chevron 方向：折叠态指向右（ChevronRight），展开态向下（ChevronDown），不再用 rotate-180 翻转 ChevronDown。
@@ -131,12 +133,19 @@ test("Web timeline groups assistant messages into collapsible execution folds", 
 // 历史行 metadata（chatMessagesToUiMessages 写入 timestamp/endedAt/model）→ 分组计算轮时间
 // → 用户气泡下时间、回复行头时间、轮尾「耗时 | 模型」。
 test("Web timeline shows question time and reply time/duration/model like the desktop", () => {
-	const webGrouping = readFileSync("src/renderer/src/web/webTimelineGrouping.ts", "utf8");
-	// 分组层：回合起点取触发用户消息时间、终点取最后一条消息结束点、模型最后一条带 model 的段
-	assert.match(webGrouping, /lastUserTimestamp = uiMessageTimestamp\(message\)/);
-	assert.match(webGrouping, /turnStartedAt = lastUserTimestamp \?\? messageTimestamp/);
-	assert.match(webGrouping, /turnEndedAt === undefined \|\| messageEndedAt > turnEndedAt/);
-	assert.match(webGrouping, /if \(messageModel\) turnModel = messageModel/);
+	const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+	const row = (id, role, timestamp, extra = {}) => ({ id, role, metadata: { timestamp, ...extra }, parts: [{ type: "text", text: id }] });
+	const model = { provider: "fixture", modelId: "one" };
+	const entries = groupTimelineEntries([row("q", "user", 100), row("a", "assistant", 200, { endedAt: 550, model: { provider: "fixture", modelId: "old" } }), row("b", "assistant", 300, { model }), row("err", "assistant", 600, { historyError: true }), row("after", "assistant", 700)]);
+	assert.deepEqual(
+		Array.from(entries, (e) => e.kind),
+		["user", "turn", "error", "turn"],
+	);
+	const turn = entries[1].turn;
+	assert.equal(turn.startedAt, 100);
+	assert.equal(turn.endedAt, 550);
+	assert.deepEqual({ ...turn.model }, model);
+	assert.equal(entries[3].turn.startedAt, 700, "a diagnostic must not start the next answer's clock");
 	// 用户气泡：气泡下方时间行（桌面 UserBubble 同款），数据来自 metadata.timestamp
 	assert.match(webTimeline, /const timestamp = uiMessageTimestamp\(props\.message\)/);
 	assert.match(webTimeline, /<time dateTime=\{new Date\(timestamp\)\.toISOString\(\)\}>\{formatTime\(timestamp\)\}<\/time>/);
@@ -193,11 +202,22 @@ test("Web stream recovery wires runtimeBusy into every decision site", () => {
 // 回归：「加载更多」前插的是更早历史，入口必须在消息流顶部（往上滚到顶才碰得到），
 // 曾经渲染在列表底部（最新消息处），语义反了。
 test("Web load-more-history entry stays at the top of the message flow", () => {
-	const loadMoreIndex = webTimeline.indexOf("{/* 分页加载更多");
-	// 消息行现在由 <VirtualStack items={timelineEntries}> 渲染（虚拟化）；判据是「入口位置」，不是具体写法。
-	const entriesIndex = webTimeline.indexOf("items={timelineEntries}");
-	assert.ok(loadMoreIndex >= 0 && entriesIndex >= 0, "load-more block and entries render must exist");
-	assert.ok(loadMoreIndex < entriesIndex, "load-more must render BEFORE the message entries (top of flow)");
+	const { projectWebTimelineRows } = loadTsCommonJs("src/renderer/src/web/webTimelineRows.ts");
+	const entries = [
+		{ kind: "user", id: "older", text: "question" },
+		{ kind: "turn", id: "newer", turn: { messageIds: ["answer"] } },
+	];
+	const { projectTimelineRows } = loadTsCommonJs("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+	const projection = projectWebTimelineRows(entries, { hasEarlier: true, empty: false, busyTail: false });
+	const rows = projectTimelineRows(projection.tree, new Set()).map(({ id }) => projection.rowById.get(id));
+	assert.deepEqual(
+		Array.from(rows, (row) => row.kind),
+		["leading", "entry", "entry", "tail"],
+		"load-more slot must precede message entries",
+	);
+	assert.match(webTimeline, /if \(row\.kind === "leading"\) \{[\s\S]*?onClick=\{onLoadMore\}/);
+	assert.match(webTimeline, /<FlatTimelineTree[^>]*tree=\{projection\.tree\}[^>]*renderRow=\{renderRow\}/);
+	assert.doesNotMatch(webTimeline, /<FlatTimelineViewport\b/);
 	// 底部不再残留第二份加载更多入口。
 	assert.equal((webTimeline.match(/hasMoreHistory && \(/g) ?? []).length, 1);
 });

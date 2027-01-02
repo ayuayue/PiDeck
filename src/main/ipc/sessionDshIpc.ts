@@ -5,6 +5,7 @@
 
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
+import { knownForeignSessionIds } from "../dsh/dshForeignSync";
 import { validateNpmSpec } from "../dsh/dshPluginNpmRunner";
 import { validateSearchKeyword } from "../dsh/dshPluginMarket";
 import type { ArchivedDshSession } from "../../shared/types";
@@ -140,12 +141,7 @@ export function registerSessionDshIpc(deps: SessionDshIpcDeps) {
 	ipcMain.handle(ipcChannels.dshListForeignSessions, async (): Promise<Array<{ dshSessionId: string; title?: string; cwd?: string; updatedAt?: number }>> => {
 		if (!listDshForeignSessions) return [];
 		const items = await listDshForeignSessions();
-		const known = new Set(
-			sessionCatalog
-				.listEntries()
-				.map((entry) => entry.dshSessionId)
-				.filter((id): id is string => Boolean(id)),
-		);
+		const known = knownForeignSessionIds(sessionCatalog.listEntries());
 		const dismissed = sessionCatalog.listDismissedDshSessionIds();
 		// 侧栏删过的 host 会话不要出现在「待导入」：否则看起来像没删掉。
 		// 归档恢复仍走独立入口，会带 restoreDismissed 清墓碑。

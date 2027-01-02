@@ -15,6 +15,7 @@
  * 适配器（见 bindChannelSource）；ACP 后端同理，走 AcpChannelToPiEvents
  * （见 bindAcpChannelSource）。因此 Web 线协议与前端零分支。
  */
+import { randomUUID } from "node:crypto";
 import { AcpChannelToPiEvents } from "./AcpChannelToPiEvents";
 import { DshChannelToPiEvents } from "./DshChannelToPiEvents";
 
@@ -93,7 +94,9 @@ export class PiEventToUiMessageStream {
 			const role = event.message?.role;
 			if (role === "assistant" && !this.finished) {
 				if (!this.currentMessageId) {
-					this.currentMessageId = String((event.message?.id as string | undefined) ?? `msg_${Date.now()}`);
+					// A translator can be recreated while a client still has earlier replies cached.
+					const supplied = event.message?.id;
+					this.currentMessageId = supplied == null || supplied === "" ? `msg_${randomUUID()}` : String(supplied);
 					// messageMetadata.timestamp：助手消息的墙钟时间。Web 时间线要在回复行头显式「回复时间」
 					// （桌面 TurnAuthorHeader 同源）；AI SDK 会把 start 帧的 metadata 并到 UIMessage.metadata，
 					// 外部流合并器也读同一字段（见 webExternalStream）。

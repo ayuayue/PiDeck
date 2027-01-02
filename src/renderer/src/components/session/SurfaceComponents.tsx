@@ -1,3 +1,6 @@
+import { userFormulaRanges } from "../../utils/normalizeMathDelimiters";
+import { UserFormula } from "./UserFormula";
+import { VisionBridgeDetail } from "./VisionBridgeDetail";
 import { useReadingState } from "./timeline/useReadingState";
 import { Fragment, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { writeClipboard } from "../../utils/clipboard";
@@ -12,7 +15,6 @@ import { TurnScrollbar } from "./timeline/TurnScrollbar";
 import { OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
 import { areOutlineRailItemsEqual, createOutlineItemIndex, resolveVisibleRailActiveId } from "./timeline/outlineRailActive";
-import { useTimelineOutlineActiveId } from "./timeline/useTimelineOutlineActiveId";
 import { useLazyValue } from "../../lib/hooks/use-render-reuse";
 import { useAtomValue } from "jotai";
 import type { TpsDisplayMode } from "../../../../shared/types/settings";
@@ -556,44 +558,6 @@ export const AssistantText = memo(
 	(prev, next) => prev.text === next.text && prev.isStreaming === next.isStreaming && prev.settle === next.settle && prev.images === next.images && prev.onOpenFile === next.onOpenFile,
 );
 
-/** 视觉桥「请求详情」展开面板：展示最近一次 input 转换的模型/耗时/token/提示词与每张图结果。
- * 事件数据来自扩展写的 pi-deck-vision-events.jsonl（经 IPC 拉取），与消息文本里的图片 #N 序号同源。 */
-function VisionBridgeDetail(props: { events: VisionEventsInfo | null; loading: boolean }) {
-	if (props.loading) {
-		return <p className="mt-2 text-micro text-muted-foreground">…</p>;
-	}
-	const batch = props.events?.events.filter((e) => e.kind === "input").at(-1);
-	if (!batch) {
-		return <p className="mt-2 text-micro text-muted-foreground">{t("app.visionNoEvents")}</p>;
-	}
-	return (
-		// scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。
-		<div className="mt-2 max-h-56 overflow-y-auto border-t border-border/60 pt-2 text-micro leading-relaxed text-muted-foreground">
-			<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-				<span className="font-mono text-foreground/80">{batch.model}</span>
-				<span>{formatDuration(batch.totalDurationMs)}</span>
-				<span>{t("app.imageAlt", { index: batch.items.length })}</span>
-			</div>
-			<ul className="mt-1 space-y-1">
-				{batch.items.map((it) => (
-					<li key={it.index} className={cn(it.ok ? "" : "text-danger", "break-words")}>
-						{t("app.visionRequestItem", {
-							index: it.index,
-							duration: it.cached ? "" : `${formatDuration(it.durationMs)} · `,
-							tokens: typeof it.outputTokens === "number" ? `${t("app.visionOutputTokens", { count: it.outputTokens })} · ` : "",
-							status: it.cached ? t("app.visionCacheHit") : it.ok ? "" : t("app.visionRequestFailed", { error: it.error ?? "" }),
-						})}
-					</li>
-				))}
-			</ul>
-			{/* 提示词完整显示：长模板换行展示，不再单行省略（用户反馈展开后内容看不全） */}
-			<p className="mt-1 break-words whitespace-pre-wrap" title={batch.prompt}>
-				{t("app.visionRequestPrompt")}：{batch.prompt}
-			</p>
-		</div>
-	);
-}
-
 /** 用户消息：右对齐气泡 + 附件 + hover 显隐精简操作栏（复制 / 撤销到这句之前 / 按需重发）。
  * 分工：用户栏只处理「我这句怎么重来」；分叉移到 AI 回复左下角，多选分享统一放在 AI 栏。
  * 「撤销」走 pi 原生 fork RPC（position: before）新建分支并回填原文到输入框，不改代码文件、不写 context_edit。 */
@@ -1061,7 +1025,16 @@ function renderBubbleSegments(
 		// 否则每个 chip 独占一行（用户实测截图：「不像行内 chip」）。
 		if (index > 0) nodes.push(" ");
 		if (segment.kind === "text") {
-			nodes.push(...renderChipText(segment.value, props.onOpenFile, props.validCommandNames, props.validFilePaths, props.onFileContextMenu, `text-${index}-`));
+			let cursor = 0;
+			const appendText = (end: number) => {
+				if (end > cursor) nodes.push(...renderChipText(segment.value.slice(cursor, end), props.onOpenFile, props.validCommandNames, props.validFilePaths, props.onFileContextMenu, `text-${index}-${cursor}-`));
+			};
+			for (const formula of userFormulaRanges(segment.value)) {
+				appendText(formula.start);
+				nodes.push(<UserFormula key={`math-${index}-${formula.start}`} tex={formula.tex} raw={formula.raw} display={formula.display} />);
+				cursor = formula.end;
+			}
+			appendText(segment.value.length);
 			return;
 		}
 		const { block } = segment;
@@ -1162,7 +1135,8 @@ type ConversationOutlineProps = {
 	newer?: boolean;
 	className?: string;
 	directoryKey?: string;
-	isReadingRowFrozen?: () => boolean;
+	activeOutlineId?: string;
+	onActiveOutlineId: (id: string | undefined) => void;
 	timelineRef?: RefObject<HTMLElement | null>;
 	onTimelineWheel?: (deltaY: number, precise?: boolean) => void;
 	items: Array<{ id: string; role: string; title: string; time: string; pending?: boolean }>;
@@ -1171,7 +1145,8 @@ type ConversationOutlineProps = {
 
 function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, next: ConversationOutlineProps): boolean {
 	return (
-		previous.isReadingRowFrozen === next.isReadingRowFrozen &&
+		previous.activeOutlineId === next.activeOutlineId &&
+		previous.onActiveOutlineId === next.onActiveOutlineId &&
 		previous.directoryKey === next.directoryKey &&
 		previous.older === next.older &&
 		previous.newer === next.newer &&
@@ -1185,7 +1160,7 @@ function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, ne
 
 function ConversationOutlineView(props: ConversationOutlineProps) {
 	// The visible timeline checkpoint owns rail feedback; clicking a tick updates it immediately.
-	const [railActiveId, setRailActiveId] = useTimelineOutlineActiveId(props.timelineRef, props.items, props.isReadingRowFrozen);
+	const { activeOutlineId: railActiveId, onActiveOutlineId: setRailActiveId } = props;
 	// 展开态是临时查看行为，不做持久化：每次开应用都弹一个 288px 面板挡正文，
 	// 用户第一反应是「我没点它」。收起即回到刻度条。
 	const [expanded, setExpanded] = useState(false);

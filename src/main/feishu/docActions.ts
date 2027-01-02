@@ -52,7 +52,7 @@ export function stripHostInstruction(text: string): string {
 		// 优先按双换行切开（指令块 / 用户原文）
 		const parts = next.split(/\n\n+/);
 		if (parts.length >= 2 && parts[0].includes("SEND_FILE")) {
-			next = parts.slice(1).join("\n\n");
+			next = next.slice(parts[0].length).trimStart();
 		} else {
 			// 单换行兜底：去掉所有“宿主指令特征行”，保留其余
 			next = next
@@ -77,7 +77,7 @@ export function stripHostInstruction(text: string): string {
 	if (/^当前会话已连接微信[（(]iLink/.test(next)) {
 		const parts = next.split(/\n\n+/);
 		if (parts.length >= 2 && parts[0].includes("iLink")) {
-			next = parts.slice(1).join("\n\n");
+			next = next.slice(parts[0].length).trimStart();
 		} else {
 			// 单换行兜底（用户原文为空时只剩指令块）：去掉已知指令特征行
 			next = next
@@ -100,7 +100,8 @@ export function stripHostInstruction(text: string): string {
 	// 飞书来源尾部宿主说明
 	next = next.replace(/\n{0,2}\[这是飞书群聊消息。请直接回复用户。\]\s*$/g, "").replace(/\n{0,2}\[飞书群聊消息。请直接回复用户。\]\s*$/g, "");
 
-	return next.replace(/\n{3,}/g, "\n\n").trim();
+	// Pi 用完整正文关联运行时请求和落盘记录。内部空行属于原文，不能在这里折叠。
+	return next.trim();
 }
 
 export function sanitizeFeishuUserVisibleText(text: string): string {

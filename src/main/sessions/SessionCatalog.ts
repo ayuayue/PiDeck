@@ -44,6 +44,8 @@ import {
 	setLocalSessionFilePath,
 } from "./catalog/catalogEntryProjection";
 import { createCatalogDraft, type CreateDraftInput } from "./catalog/catalogDraftCreate";
+import { AutomationExecutions } from "../automation/automationExecutions";
+import { saveAutomationTurn, AutomationTranscriptReader } from "../automation/automationTranscript";
 import { applyPersistedCatalogPatch, applyTransientCatalogPatch, type SessionCatalogPatch } from "./catalog/catalogEntryUpdate";
 import { importAcpSessionsIntoCatalog, mergeAcpSessions } from "./catalog/catalogAcpDiscovery";
 import type { AcpImportSessionInput, AcpImportSessionsResult, AcpSessionProvenance } from "../../shared/types/acp";
@@ -79,6 +81,8 @@ export type SessionTitleOrigin = "fallback" | "auto" | "manual" | "legacy";
 export type SessionCatalogEntry = {
 	id: string;
 	projectId: string;
+	automationDshHistory?: readonly string[];
+	automationRun?: import("../../shared/automationSessionEntries").AutomationSessionOwner;
 	originKey?: string;
 	title: string;
 	/**
@@ -434,6 +438,10 @@ export class SessionCatalog implements HostRebindStorePort {
 	/** #354 归并别名（被吸收的历史稳定 ID → 现存 ID）：随 catalog 快照一起落盘，重启后重建。 */
 	private mergedIdAliases = new Map<string, string>();
 	/** Runtime-only records share the catalog lookup contract without durable storage. */
+	private readonly executions = new AutomationExecutions((id) => this.get(id));
+	readonly openAutomationExecution = this.executions.openAutomationExecution;
+	readonly automationParent = this.executions.automationParent;
+	readonly closeAutomationExecution = this.executions.closeAutomationExecution;
 	private transientEntries = new Map<string, SessionCatalogEntry>();
 	/** 侧栏删除过的 DSH host 会话：刷新/自动导入跳过；手动导入会清掉墓碑。 */
 	private dismissedDshSessionIds = new Set<string>();
@@ -461,6 +469,26 @@ export class SessionCatalog implements HostRebindStorePort {
 		return dirname(this.filePath);
 	}
 
+	async saveAutomationTurn(sessionId: string, runId: string, messages: readonly import("../../shared/types").ChatMessage[]) {
+		const owner = this.get(sessionId)?.automationRun;
+		if (!owner || owner.id !== runId) throw new Error("Automation session ownership changed");
+		await saveAutomationTurn(this.rootDir, sessionId, owner, messages);
+	}
+
+	private automationRuns?: () => readonly import("../../shared/types").AutomationRun[];
+	setAutomationRuns(read: () => readonly import("../../shared/types").AutomationRun[]) {
+		this.automationRuns = read;
+	}
+
+	private transcripts() {
+		return new AutomationTranscriptReader(this.rootDir, (id) => this.get(id), this.automationRuns, this.executions.executionAddress);
+	}
+	readAutomationTurns(sessionId: string, runId?: string) {
+		return this.transcripts().readAutomationTurns(sessionId, runId);
+	}
+	readAutomationRunPage(...args: Parameters<AutomationTranscriptReader["readAutomationRunPage"]>) {
+		return this.transcripts().readAutomationRunPage(...args);
+	}
 	private get lockPath(): string {
 		return `${this.filePath}.lock`;
 	}
@@ -572,6 +600,8 @@ export class SessionCatalog implements HostRebindStorePort {
 
 	get(id: string): SessionCatalogEntry | undefined {
 		this.assertLoaded();
+		const execution = this.executions.get(id);
+		if (execution) return execution;
 		const transient = this.transientEntries.get(id);
 		if (transient) return cloneEntry(transient);
 		const canonical = this.resolveSessionId(id);
@@ -1185,6 +1215,7 @@ export class SessionCatalog implements HostRebindStorePort {
 				filePath: entry.filePath,
 				piSessionId: entry.piSessionId,
 				dshSessionId: entry.dshSessionId,
+				automationDshHistory: entry.automationDshHistory,
 				acpSessionId: entry.acpSessionId,
 				acpProvenance: entry.acpProvenance,
 				agentPreset: entry.agentPreset,
@@ -1208,7 +1239,13 @@ export class SessionCatalog implements HostRebindStorePort {
 			if (input.acpSessionId) entry.acpSessionId = input.acpSessionId;
 			let restoredDismissed = false;
 			if (input.dshSessionId) {
-				entry.dshSessionId = input.dshSessionId;
+				if (entry.automationRun) {
+					// The adopted host ID addresses pre-automation history. Keep transient
+					// execution IDs separate so discovery cannot import them again.
+					if (input.dshSessionId !== entry.dshSessionId && !entry.automationDshHistory?.includes(input.dshSessionId)) {
+						entry.automationDshHistory = [...(entry.automationDshHistory ?? []), input.dshSessionId];
+					}
+				} else entry.dshSessionId = input.dshSessionId;
 				// 只有明确找回才清墓碑。激活回写同一 host id 时如果清掉，
 				// 用户删映射后迟到的 attach 会让下次自动同步再导回来。
 				if (input.restoreDismissed && this.dismissedDshSessionIds.has(input.dshSessionId)) {
@@ -1275,6 +1312,7 @@ export class SessionCatalog implements HostRebindStorePort {
 				canonicalizeSessionPath(before.filePath ?? "", entry.environment) !== canonicalizeSessionPath(entry.filePath ?? "", entry.environment) ||
 				before.piSessionId !== entry.piSessionId ||
 				before.dshSessionId !== entry.dshSessionId ||
+				before.automationDshHistory !== entry.automationDshHistory ||
 				before.acpSessionId !== entry.acpSessionId ||
 				before.acpProvenance !== entry.acpProvenance ||
 				before.agentPreset !== entry.agentPreset ||

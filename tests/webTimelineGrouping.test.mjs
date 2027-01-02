@@ -11,6 +11,8 @@ import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
  */
 
 const load = createTsSandbox();
+const { projectTimelineRows } = load("src/renderer/src/components/session/timeline/timelineVisibleRows.ts");
+const visibleRows = (projection) => projectTimelineRows(projection.tree, new Set()).map(({ id }) => projection.rowById.get(id));
 const { groupTimelineEntries } = load("src/renderer/src/web/webTimelineGrouping.ts");
 // ── 回合前缀缓存（2027-02 性能治理）：流式期每帧只重分组当前回合 ──────────────
 const { validTurnPrefix, turnPrefixBoundary, sliceEntriesToBoundary } = load("src/renderer/src/web/webTimelineGrouping.ts");
@@ -64,6 +66,79 @@ test("前缀缓存的 suffix 重分组与全量分组结果一致（含 liveText
 const user = (id, text) => ({ id, role: "user", parts: [{ type: "text", text }] });
 const assistant = (id, parts) => ({ id, role: "assistant", parts });
 const text = (t) => ({ type: "text", text: t });
+
+test("Web prepends older pages without changing the shared geometry anchor", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const { buildTimelineRowLayout, readTimelineLayoutAnchor, planTimelineLayoutCommit, timelineScrollTopForRow } = load("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const options = { hasEarlier: true, empty: false, busyTail: false };
+	const current = [user("active-u", "read this"), assistant("active-a", [text("active")]), assistant("detail-a", [text("continued")])];
+	const earlier = [user("older-u", "before"), assistant("older-a", [text("older")])];
+	const first = projectWebTimelineRows(groupTimelineEntries(current, { isStreaming: false }), options);
+	const next = projectWebTimelineRows(groupTimelineEntries([...earlier, ...current], { isStreaming: false }), options);
+	const row = next.rowByMessage.get("detail-a");
+	assert.ok(row);
+	assert.equal(row, next.rowByMessage.get("active-a"));
+	assert.equal(row, first.rowByMessage.get("detail-a"));
+	assert.equal(visibleRows(next)[0].kind, "leading");
+	assert.equal(visibleRows(next).at(-1).kind, "tail");
+	const previousLayout = buildTimelineRowLayout(visibleRows(first), () => undefined);
+	const newLayout = buildTimelineRowLayout(visibleRows(next), () => undefined);
+	const anchor = readTimelineLayoutAnchor(previousLayout, previousLayout.topOf(row) + 17);
+	assert.equal(anchor.rowId, row);
+	const committed = planTimelineLayoutCommit(newLayout, anchor, 100);
+	assert.equal(committed.scrollTop, newLayout.topOf(row) + 17);
+	assert.equal(timelineScrollTopForRow(newLayout, row, 0, 100, "start"), newLayout.topOf(row));
+});
+
+test("Web empty state and the ask/status tail use the same row plan", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const empty = projectWebTimelineRows([], { hasEarlier: false, empty: true, busyTail: true });
+	assert.equal(Array.from(visibleRows(empty), (row) => row.kind).join(","), "leading,empty,tail");
+	assert.equal(empty.rowByMessage.size, 0);
+	assert.equal(empty.rowById.get("web:tail").kind, "tail");
+});
+
+test("the newer-page control stays after the rows without requiring an anchor reserve", () => {
+	const { buildTimelineRowLayout, timelineNewerControlSpace, timelinePaintWindow, TIMELINE_NEWER_CONTROL_PX } = load("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const { FlatTimelineRows } = load("src/renderer/src/components/session/timeline/FlatTimelineRows.tsx");
+	const viewportHeight = 400;
+	const unloadedTail = "Load newer";
+	for (const height of [180, 780]) {
+		const layout = buildTimelineRowLayout([{ id: "message", estimatedHeight: height }], () => height);
+		assert.equal(layout.height, height);
+		const direct = timelinePaintWindow(layout, 0, viewportHeight);
+		assert.equal(direct.trailingSpacePx, undefined);
+		assert.equal(FlatTimelineRows({ window: direct, renderRow: () => null }).props.children[1], null);
+		const reserve = timelineNewerControlSpace(layout, viewportHeight);
+		const tailScrollTop = Math.max(0, layout.height + reserve - viewportHeight);
+		const paint = timelinePaintWindow(layout, tailScrollTop, viewportHeight, 0, reserve);
+		const rendered = FlatTimelineRows({ window: paint, renderRow: () => null, unloadedTail });
+		const tail = rendered.props.children[1];
+		assert.equal(paint.scrollTop, tailScrollTop);
+		assert.equal(rendered.props.style.height, height + reserve);
+		assert.equal(tail.props.children, unloadedTail);
+		assert.equal(tail.props.style.top, height);
+		assert.equal(tail.props.style.paddingTop, Math.max(0, viewportHeight - height - TIMELINE_NEWER_CONTROL_PX));
+		assert.equal(tail.props.style.height - tail.props.style.paddingTop, TIMELINE_NEWER_CONTROL_PX);
+	}
+});
+
+test("a pending Web ask form retains its row offscreen without widening the viewport paint range", () => {
+	const { projectWebTimelineRows, WEB_TIMELINE_TAIL_ROW } = load("src/renderer/src/web/webTimelineRows.ts");
+	const { buildTimelineRowLayout, timelinePaintWindow } = load("src/renderer/src/components/session/timeline/timelineRowGeometry.ts");
+	const { FlatTimelineRows } = load("src/renderer/src/components/session/timeline/FlatTimelineRows.tsx");
+	const messages = Array.from({ length: 30 }, (_, i) => user(`u${i}`, "History"));
+	const projection = projectWebTimelineRows(groupTimelineEntries(messages, { isStreaming: false }), { hasEarlier: false, empty: false, busyTail: true });
+	const layout = buildTimelineRowLayout(visibleRows(projection), () => undefined);
+	const paint = timelinePaintWindow(layout, 20, 110, 0);
+	assert.ok(paint.range.end < visibleRows(projection).length - 1);
+	const renderRow = () => null;
+	const normal = FlatTimelineRows({ window: paint, renderRow }).props.children[0];
+	const retained = FlatTimelineRows({ window: paint, renderRow, retainedRows: [WEB_TIMELINE_TAIL_ROW, "missing", WEB_TIMELINE_TAIL_ROW] }).props.children[0];
+	assert.equal(retained.length, normal.length + 1);
+	assert.equal(retained.at(-1).props.id, WEB_TIMELINE_TAIL_ROW);
+	assert.equal(retained.at(-1).props.top, layout.topOf(WEB_TIMELINE_TAIL_ROW));
+});
 const reasoning = (t, state = "done") => ({ type: "reasoning", text: t, state });
 const tool = (callId, state = "output") => ({ type: "tool-bash", toolCallId: callId, toolName: "bash", state, input: {} });
 
@@ -166,4 +241,190 @@ test("回合时间在缺元数据时退化：无用户时间用首条 assistant�
 	// 模型取最后一条带 model 的 assistant（前面段有、后面段缺也保留）
 	const modelCarried = [withMeta(assistant("c1", [text("答")]), { timestamp: 1, model: { provider: "p", modelId: "m" } }), withMeta(assistant("c2", [text("续")]), { timestamp: 2 })];
 	assert.deepEqual(JSON.parse(JSON.stringify(turnOf(groupTimelineEntries(modelCarried), 0).model)), { provider: "p", modelId: "m" });
+});
+
+test("Web process groups retain prose boundaries and separate the latest automatic group from older tools", () => {
+	const { groupWebProcessSegments } = load("src/renderer/src/web/webTimelineGrouping.ts");
+	const segments = [
+		{ kind: "thinking", id: "plan", texts: ["plan"] },
+		{ kind: "tool", id: "one", part: { type: "tool-read" } },
+		{ kind: "interim", id: "middle", text: "checkpoint" },
+		{ kind: "tool", id: "two", part: { type: "tool-bash" } },
+		{ kind: "tool", id: "three", part: { type: "tool-read" } },
+	];
+	const groups = groupWebProcessSegments(segments);
+	assert.deepEqual(
+		Array.from(groups, (g) => g.id),
+		["web-group:plan", "middle", "web-group:two"],
+	);
+	assert.deepEqual(
+		Array.from(
+			groups.flatMap((group) => group.steps ?? [group]),
+			(step) => step.id,
+		),
+		segments.map((s) => s.id),
+	);
+	assert.equal(groupWebProcessSegments(segments.slice(0, 4)).at(-1).id, groups.at(-1).id);
+});
+
+test("ambiguous display ids keep separate rows without a misleading jump target", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const messages = ["a", "b"].map((entryId) => ({ ...user("same", entryId), metadata: { entryId } }));
+	const projection = projectWebTimelineRows(groupTimelineEntries(messages), { hasEarlier: false, empty: false, busyTail: false });
+	assert.equal(projection.rowById.size, 4);
+	assert.equal(projection.rowByMessage.has("same"), false);
+	assert.deepEqual(
+		Array.from(visibleRows(projection).slice(1, -1), (row) => row.entry.message.metadata.entryId),
+		["a", "b"],
+	);
+	const [entry] = groupTimelineEntries([assistant("dup", [text("first")]), assistant("dup", [text("final")])]);
+	assert.equal(entry.turn.finalText, "final");
+	assert.equal(entry.turn.segments[0].text, "first");
+});
+
+test("persisted user and turn anchors survive projection renames and prepend collisions", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const project = (messages) => projectWebTimelineRows(groupTimelineEntries(messages), { hasEarlier: false, empty: false, busyTail: false });
+	const records = (id) => [
+		{ ...user(id + "-user", "q"), metadata: { entryId: "u" } },
+		{ ...assistant(id, [text("answer")]), metadata: { entryId: "a" } },
+	];
+	const first = project(records("viewer")),
+		second = project(records("runtime"));
+	for (const suffix of ["", "-user"]) assert.equal(first.rowByMessage.get("viewer" + suffix), second.rowByMessage.get("runtime" + suffix));
+	const more = project([user("viewer-user", "old"), ...records("viewer")]);
+	assert.ok(more.rowById.has(first.rowByMessage.get("viewer-user")));
+	assert.ok(more.ambiguous.has("viewer-user"));
+});
+
+test("raw search entries locate projected rows, including a non-leading empty assistant", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const messages = [user("viewer-u", "question"), assistant("viewer-a", [text("answer")]), assistant("viewer-b", [])].map((m, i) => ({ ...m, metadata: { entryId: "raw" + i } }));
+	const project = (rows) => projectWebTimelineRows(groupTimelineEntries(rows), { hasEarlier: false, empty: false, busyTail: false });
+	const { rowByMessage } = project(messages);
+	for (const [i, m] of messages.entries()) {
+		assert.ok(rowByMessage.has("raw" + i));
+		assert.equal(rowByMessage.get("raw" + i), rowByMessage.get(m.id));
+	}
+	assert.equal(project([user("raw2", "different"), ...messages]).rowByMessage.has("raw2"), false);
+});
+
+test("Web process heading follows the active tool then failure without changing group boundaries", () => {
+	const { webToolActivity, webGroupActivity, groupWebProcessSegments } = load("src/renderer/src/web/webTimelineGrouping.ts");
+	const tool = (id, state) => ({ kind: "tool", id, part: { type: "tool-" + id, state } });
+	const steps = [tool("read", "input-available"), tool("bash", "output-error"), tool("edit", "output-available")];
+	const [g] = groupWebProcessSegments(steps);
+	assert.deepEqual({ ...webGroupActivity(g.steps) }, { name: "read", status: "running" });
+	steps[0].part.state = "output-available";
+	assert.deepEqual({ ...webGroupActivity(g.steps) }, { name: "bash", status: "error" });
+	steps[1].part.state = "output-available";
+	assert.equal(webGroupActivity(g.steps), undefined);
+	assert.equal(webToolActivity({ type: "dynamic-tool", toolName: "read", state: "output-error", aborted: true }).status, "aborted");
+	assert.equal(webToolActivity({ type: "tool-read", state: "input-available", errorText: "failed" }).status, "error");
+});
+
+function legacyDiffSlot(id = "t:diff:b", timestamp = 500) {
+	return { role: "assistant", id, metadata: { entryId: id, ptcNested: true, toolName: "edit", toolCallId: id, timestamp }, parts: [] };
+}
+test("legacy diff slot alone consumes history without a timestamp row", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const slot = legacyDiffSlot(),
+		entries = groupTimelineEntries([slot]);
+	assert.equal(sliceEntriesToBoundary(entries, 1).length, 1);
+	for (const hasEarlier of [true, false]) {
+		const projection = projectWebTimelineRows(entries, { hasEarlier, empty: false, busyTail: false });
+		assert.equal(projection.rowByMessage.has(slot.id), false);
+		assert.deepEqual(
+			Array.from(visibleRows(projection), (r) => r.kind),
+			hasEarlier ? ["leading", "tail"] : ["leading", "empty", "tail"],
+		);
+	}
+});
+test("legacy diff slot cannot lend its timestamp or identity to a visible answer", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const answer = { ...assistant("answer", [text("yes")]), metadata: { entryId: "stable", timestamp: 200 } };
+	const entries = groupTimelineEntries([legacyDiffSlot("one", 100), answer, legacyDiffSlot("two", 500)]);
+	const turn = entries[0].turn;
+	assert.equal(turn.id, "answer");
+	assert.equal(turn.startedAt, 200);
+	assert.equal(turn.endedAt, 200);
+	assert.equal(turn.finalText, "yes");
+	const projection = projectWebTimelineRows(entries, { hasEarlier: false, empty: false, busyTail: false });
+	for (const id of ["one", "two", "answer", "stable"]) assert.equal(projection.rowByMessage.get(id), "web:entry:e:stable");
+});
+test("legacy diff slot cannot redirect jumps into the next turn or hide real placeholders", () => {
+	const { projectWebTimelineRows } = load("src/renderer/src/web/webTimelineRows.ts");
+	const rows = [legacyDiffSlot(), user("q", "hello"), assistant("pending", [])];
+	const entries = groupTimelineEntries(rows, { isStreaming: true });
+	assert.equal(sliceEntriesToBoundary(entries, turnPrefixBoundary(rows, true)).length, 1);
+	const projection = projectWebTimelineRows(entries, { hasEarlier: false, empty: false, busyTail: true });
+	assert.equal(projection.rowByMessage.has(rows[0].id), false);
+	assert.ok(projection.rowByMessage.has("pending"));
+	assert.ok(projection.rowByMessage.has("q"));
+});
+
+test("asymmetric live suffixes reuse precisely the completed Web turns", () => {
+	for (const [previous, current] of [
+		[1, 2],
+		[2, 1],
+		[1, 3],
+		[3, 1],
+	]) {
+		const frame = [];
+		for (let i = 0; i < previous + 1; i++) {
+			frame.push(user("u" + i, "question"));
+			for (let j = 0; j < (i === previous ? current : 1); j++) frame.push(assistant("a" + i + "-" + j, [text("body" + j)]));
+		}
+		const boundary = turnPrefixBoundary(frame, true);
+		const prefix = sliceEntriesToBoundary(groupTimelineEntries(frame, { isStreaming: true }), boundary);
+		assert.ok(prefix);
+		const next = [...frame.slice(0, -1), assistant("updated", [text("fresh")])];
+		const hit = validTurnPrefix({ messages: frame.slice(0, boundary), entries: prefix, consumed: boundary }, next);
+		const combined = [...hit.entries, ...groupTimelineEntries(next.slice(hit.consumed), { isStreaming: true })];
+		assert.deepEqual(combined, [...groupTimelineEntries(next, { isStreaming: true })]);
+	}
+	const one = groupTimelineEntries([assistant("a", [text("x")]), assistant("b", [text("y")])]);
+	assert.equal(sliceEntriesToBoundary(one, 1), null);
+});
+
+for (const scenario of ["append", "restart", "timestamp", "next user"])
+	test("Web cached tail matches full grouping: " + scenario, () => {
+		const question = { ...user("new", "Q"), metadata: { timestamp: 100 } };
+		const frame = [user("old", "first"), assistant("answer", [text("done")]), question];
+		if (scenario !== "timestamp") frame.push(assistant("a", [text("before")]));
+		const entries = groupTimelineEntries(frame);
+		const cache = { messages: [...frame], entries, consumed: frame.length };
+		const next = scenario === "restart" ? frame : [...frame, assistant("late", [text("after")])];
+		if (scenario === "next user") next.push(user("last", "again"), assistant("last-a", [text("last")]));
+		const isStreaming = scenario === "restart" || scenario === "next user";
+		const hit = validTurnPrefix(cache, next, isStreaming);
+		assert.ok(hit);
+		assert.equal(hit.entries[1], entries[1]);
+		const actual = [...hit.entries, ...groupTimelineEntries(next.slice(hit.consumed), { isStreaming })];
+		assert.deepEqual(actual, [...groupTimelineEntries(next, { isStreaming })]);
+		assert.equal(hit.consumed, 2);
+		const independent = validTurnPrefix(cache, [...frame, user("another", "separate")], true);
+		assert.equal(independent.consumed, frame.length);
+		assert.equal(independent.entries, entries);
+	});
+
+test("settled history stops stale tool activity without losing failures or mutating the stream", () => {
+	const { webGroupActivity } = load("src/renderer/src/web/webTimelineGrouping.ts");
+	const steps = [
+		{ kind: "tool", id: "failed", part: { type: "tool-bash", state: "output-error" } },
+		{ kind: "tool", id: "live", part: { type: "tool-read", state: "input-available" } },
+	];
+	const call = { role: "assistant", id: "t", parts: steps.map((s) => s.part) };
+	for (const [reason, streaming, expected] of [
+		["stop", false, "error"],
+		["pending", false, "running"],
+		[undefined, true, "running"],
+		[undefined, false, "error"],
+	]) {
+		const answer = { id: "a", role: "assistant", metadata: { stopReason: reason }, parts: [{ type: "text", text: "answer" }] };
+		const turn = groupTimelineEntries([call, answer], { isStreaming: streaming })[0].turn;
+		assert.equal(webGroupActivity(steps, false, turn.stoppedTools)?.status, expected);
+		assert.equal(webGroupActivity(steps.slice(1), false, turn.stoppedTools)?.status, expected === "error" ? undefined : "running");
+		assert.equal(call.parts[1].state, "input-available");
+	}
 });

@@ -62,7 +62,7 @@ if (!SELFTEST) {
 	// 拼成一份临时聚合文件跑一次，既保留逐词/逐段口径，又不用为每份文件复制源码扫描。
 	tempDir = mkdtempSync(path.join(os.tmpdir(), "pideck-skills-checks-"));
 	const combined = path.join(tempDir, "web-api.md");
-	const webApiText = webApiFiles
+	const webApiText = [...webApiFiles, CHECK_DIR + "/contracts/actions.md", CHECK_DIR + "/contracts/endpoints.md"]
 		.map(
 			(file) => `
 

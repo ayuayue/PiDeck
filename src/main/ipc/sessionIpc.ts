@@ -162,7 +162,8 @@ export type DshBackendIpcDeps = {
 	 * 第三个参数二选一：`turnCount` = 渲染层契约的轮数（首屏 9 / 加载更多 3，由 main 侧
 	 * 按 24 条/轮换算成 host 的消息预算）；`maxMessages` = 显式消息窗口（Web/工具结果回读）。
 	 */
-	readDshHistoryPage?: (dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number }) => Promise<{ messages: import("../../shared/types").ChatMessage[]; total: number; nextBefore: number | null }>;
+	readDshHistoryPage?: (dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number; target?: import("../sessions/materializedTimelinePage").MaterializedTimelinePageTarget }) => Promise<import("../../shared/types").SessionMessagePage>;
+	readDshTimelineProcessIndex?: (dshSessionId: string) => Promise<import("../sessions/timelineProcessIndex").TimelineProcessIndex>;
 	/**
 	 * DSH 会话 host 投影里的当前模型选择（session/projections 的 modelSelection.next ?? lastUsed）。
 	 * 冷读、不激活会话；未装配 / host 未就绪 / 会话无选择时 undefined。
@@ -179,7 +180,7 @@ export type DshBackendIpcDeps = {
 	/** pi 轨迹事实（索引候选 + 小批读取 + 内容版本缓存）；缺省时回退旧的全文件扫描。 */
 	readSessionFacts?: (sessionPath: string) => Promise<import("../../shared/types/trajectory").SessionFactsResult>;
 	/** 用户检查点目录（导轨）：pi 索引派生；缺省返回空目录。 */
-	readSessionOutline?: (sessionPath: string, limit?: number, search?: boolean) => Promise<import("../../shared/types/outline").SessionOutlineSnapshot>;
+	readSessionOutline?: (sessionPath: string, limit?: number, search?: boolean, live?: readonly import("../../shared/types").ChatMessage[]) => Promise<import("../../shared/types/outline").SessionOutlineSnapshot>;
 	/** DSH 轨迹系统提示（运行时会话读投影缓存；历史会话从 host history 折叠 request/header；未装配返回 undefined）。 */
 	/** DSH 「查看完整输出」（工具结果全文随投影消息存 meta.fullText）；未装配时抛错。 */
 	readDshMessageFullText?: (agentId: string, messageId: string) => Promise<{ text: string }>;
@@ -328,7 +329,8 @@ export type SessionIpcDeps = {
 	 * **绝不**落回本机/生图那条「没有会话文件」的分支——那条分支会把远端历史读成一个空页，
 	 * 再被渲染层 force 写进缓存（重启后点开远端会话看不到历史）。
 	 */
-	readRemoteSessionHistoryPage?: (input: { hostId: string; locator: import("../../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string; afterEntryId?: string }) => Promise<import("../../shared/types").SessionMessagePage>;
+	readRemoteSessionHistoryPage?: (input: import("../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<import("../../shared/types").SessionMessagePage>;
+	readRemoteTimelineProcessIndex?: import("../remote/RemoteSessionHistoryReader").RemoteSessionHistoryReader["readProcessIndex"];
 	copyCatalogSession: (sessionId: string) => Promise<{ cancelled: boolean; targetSessionId?: string }>;
 	exportCatalogSessionHtml: (sessionId: string) => Promise<Record<string, unknown> & { path: string }>;
 	/**
@@ -426,6 +428,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		resolveSessionAgentInstruction,
 		dshBackend,
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		archiveRemoteSession,
 		unarchiveRemoteSession,
 		deleteArchivedRemoteSession,
@@ -475,12 +478,12 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 	/** 归档 / 远端归档删除（含一步式确认 broker）在独立模块注册，位置保持原位。 */
 	const archiveActions = registerSessionCatalogArchiveIpc({
 		sessionCatalog,
+		getMainWindow,
 		sessionRuntimeCoordinator,
 		projectStore,
 		sessionScanner,
 		mainCopy,
 		appLogger,
-		getMainWindow,
 		archiveRemoteSession,
 		unarchiveRemoteSession,
 		deleteArchivedRemoteSession,
@@ -495,6 +498,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		getMainWindow,
 		readImageSessionMessages,
 		readRemoteSessionHistoryPage,
+		readRemoteTimelineProcessIndex,
 		readVideoSessionMessages,
 		dshBackend,
 	});

@@ -1,4 +1,3 @@
-import { sessionTimelineControllerSource } from "./helpers/sessionTimelineControllerSources.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -83,10 +82,9 @@ test("unknown active checkpoints do not highlight an unrelated rail tick", () =>
 	assert.equal(railActive.resolveVisibleRailActiveId("missing", createIndex(source), source), undefined);
 });
 
-const activeHookSource = readFileSync("src/renderer/src/components/session/timeline/useTimelineOutlineActiveId.ts", "utf8");
-const stickSource = readFileSync("src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts", "utf8");
-const scrollerSource = readFileSync("src/renderer/src/components/agents/message-scroller.tsx", "utf8");
-const controllerSource = sessionTimelineControllerSource;
+const sharedViewportSource = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+const stageSource = readFileSync("src/renderer/src/components/session/SessionSurfaceStage.tsx", "utf8");
+const flatSource = readFileSync("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", "utf8");
 
 test("equivalent outline values do not force a rail recomputation", () => {
 	const previous = [{ id: "one", role: "user", title: "First", time: "10:00" }];
@@ -96,19 +94,13 @@ test("equivalent outline values do not force a rail recomputation", () => {
 	assert.equal(railActive.areOutlineRailItemsEqual(previous, equivalent), true);
 	assert.equal(railActive.areOutlineRailItemsEqual(previous, changed), false);
 });
-test("outline hook caches content positions and rate-limits remeasurement", () => {
-	assert.match(activeHookSource, /const positionsRef = useRef/);
-	assert.match(activeHookSource, /CONTENT_MEASURE_INTERVAL_MS = 120/);
-	assert.match(activeHookSource, /resolveActiveOutlineItemId\(\s*positionsRef\.current/);
-	assert.match(activeHookSource, /contentResizeObserver\?\.observe\(content\)/);
+test("outline consumes the shared committed layout without its own DOM measurement", () => {
+	assert.match(sharedViewportSource, /publishOutline\(paint\)/);
+	assert.match(sharedViewportSource, /projectOutlineRailPositions\(layout/);
+	assert.doesNotMatch(sharedViewportSource, /measureOutlineItemPositions|CONTENT_MEASURE_INTERVAL_MS/);
 });
 
-test("rail wheel input uses the stick-to-bottom wheel bridge", () => {
-	assert.match(stickSource, /const scrollByWheel = useCallback<ScrollByWheel>/);
-	// rail 输入没有嵌套滚动 target，直接走 applyWheelOnScroll（escape 解析在
-	// applyWheelEscape 内，仅处理带 target 的事件路径）
-	assert.match(stickSource, /const scrollByWheel = useCallback<ScrollByWheel>\(\s*\(deltaY, precise\) => \{[\s\S]*?applyWheelOnScroll\(scroll, deltaY\);[\s\S]*?scroll\.scrollBy\(\{\s*top: deltaY\s*\?*[\s\S]{0,20}?\}\)/);
-	assert.match(stickSource, /if \(precise &&[\s\S]*?restoreAt\(scroll\.scrollTop \+ deltaY\)/);
-	assert.match(scrollerSource, /scrollByWheel: engineScrollByWheel/);
-	assert.match(controllerSource, /api\.scrollByWheel\(deltaY, precise\)/);
+test("rail wheel input goes directly to the single viewport handle", () => {
+	assert.match(stageSource, /onTimelineWheel=\{\(delta\) => flat\.current\?\.wheelBy\(delta\)\}/);
+	assert.match(flatSource, /wheelBy\(deltaY\)\s*\{/);
 });

@@ -153,6 +153,7 @@ export function AutomationWorkspace(props: AutomationWorkspaceProps) {
 
 			<div className="flex min-h-0 flex-1 flex-col gap-3 px-5 pb-5 pt-3">
 				<AutomationAiCreator
+					page={isActive ? route.kind : "inactive"}
 					projectId={props.projectId}
 					draft={draft}
 					onDraftChange={setDraft}

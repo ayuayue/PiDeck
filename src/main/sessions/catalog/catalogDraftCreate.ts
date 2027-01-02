@@ -13,6 +13,9 @@ export type DraftCreateHost = {
 
 export type CreateDraftInput = {
 	projectId: string;
+	automationRun?: SessionCatalogEntry["automationRun"];
+	priorAutomationSessions?: readonly string[];
+	preserveManualPreferences?: (id: string) => boolean;
 	title: string;
 	environment: SessionEnvironment;
 	/** 第 12 步：WSL 项目按自己的档案记录身份；缺省时回退 identityContext（兼容旧调用）。 */
@@ -66,6 +69,23 @@ export type CreateDraftInput = {
 export async function createCatalogDraft(host: DraftCreateHost, input: CreateDraftInput): Promise<SessionCatalogEntry> {
 	const entry = await host.enqueueMutation((entries) => {
 		const now = Date.now();
+		const owner = input.automationRun;
+		if (owner) {
+			if (owner.projectId !== input.projectId || !owner.taskId) throw new Error("Invalid automation owner");
+			const eligible = entries.filter((e) => e.projectId === owner.projectId && !e.supersededBy && !e.noSession && e.environment === input.environment && (e.backend ?? "pi") === (input.backend ?? "pi"));
+			const current = eligible.find((e) => e.automationRun?.taskId === owner.taskId && e.automationRun.projectId === owner.projectId) ?? input.priorAutomationSessions?.map((id) => eligible.find((e) => e.id === id && !e.automationRun)).find(Boolean);
+			if (current) {
+				current.automationRun = { ...owner };
+				current.updatedAt = now;
+				current.status = "active";
+				if (!input.preserveManualPreferences?.(current.id)) {
+					current.model = cloneModelPreference(input.model);
+					current.thinkingLevel = input.thinkingLevel;
+					current.permissionPreset = input.permissionPreset;
+				}
+				return { value: cloneEntry(current), changed: true };
+			}
+		}
 		// 幂等去重：DSH 外部会话按 host 会话 id 唯一映射。同一 dshSessionId 重复
 		// 导入（自动同步与手动导入并发、配置页重复点击、host-ready 重放）时
 		// 不再新建条目，只更新标题/项目归属——否则侧栏出现两条同 host 会话记录，
@@ -110,6 +130,7 @@ export async function createCatalogDraft(host: DraftCreateHost, input: CreateDra
 		const nextEntry: SessionCatalogEntry = {
 			id: randomUUID(),
 			projectId: input.projectId,
+			...(input.automationRun && { automationRun: { ...input.automationRun } }),
 			title: input.title,
 			// 导入已有 host 会话（带 dshSessionId）标题已由 host 确认；纯草稿留一次领取机会。
 			titleLocked: (input.titleOrigin ?? (input.dshSessionId ? "manual" : undefined)) !== undefined,
@@ -126,7 +147,7 @@ export async function createCatalogDraft(host: DraftCreateHost, input: CreateDra
 			wslUser: input.environment === "wsl" ? (input.wslUser ?? host.identityContext.wslUser) : undefined,
 			// 带 dshSessionId = 导入已有 host 会话（数据在 $DSH_HOME），
 			// 不是「尚未发送」的草稿：置 active，重启清理/重新打开都按真实会话处理。
-			status: input.dshSessionId ? "active" : "draft",
+			status: input.dshSessionId || input.automationRun ? "active" : "draft",
 			model: cloneModelPreference(input.model),
 			thinkingLevel: input.thinkingLevel,
 			permissionPreset: input.permissionPreset,

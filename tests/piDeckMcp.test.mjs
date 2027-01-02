@@ -87,8 +87,8 @@ async function fixture(t, override = {}) {
 		listRuns: (projectId) => automationStore.listRuns().filter((run) => run.projectId === projectId),
 		getRun: (runId) => automationStore.getRun(runId),
 		createTask: (input) => automationStore.createTask(input),
-		updateTask: (taskId, patch) => automationStore.updateTask(taskId, patch),
-		deleteTask: (taskId) => automationStore.deleteTask(taskId),
+		updateTask: (taskId, patch, expectedProjectId) => automationStore.updateTask(taskId, patch, undefined, expectedProjectId),
+		deleteTask: (taskId, expectedProjectId) => automationStore.deleteTask(taskId, expectedProjectId),
 		runNow: async (taskId) => {
 			const task = automationStore.getTask(taskId);
 			if (!task) throw new Error("Automation task not found");

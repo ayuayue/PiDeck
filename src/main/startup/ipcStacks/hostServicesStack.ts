@@ -96,7 +96,7 @@ export interface HostServicesStackContext {
 	readonly remoteFeatureEnabled?: boolean;
 	readonly remoteHostServiceIfEnabled?: () => Promise<import("../../remote/RemoteHostConnectionService").RemoteHostConnectionService> | undefined;
 	readonly runPinnedRemoteCommand?: (input: { hostId: string; remoteCommand: string; timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr?: string }>;
-	readonly getReadRemoteSessionHistoryPage?: () => ((input: { hostId: string; locator: import("../../../shared/projectLocation").SshSessionLocator; before?: number; beforeEntryId?: string }) => Promise<import("../../../shared/types").SessionMessagePage>) | undefined;
+	readonly getReadRemoteSessionHistoryPage?: () => ((input: import("../../remote/RemoteSessionHistoryReader").RemoteTimelinePageRequest) => Promise<import("../../../shared/types").SessionMessagePage>) | undefined;
 }
 
 export function registerHostServicesStack(ctx: HostServicesStackContext): void {
@@ -208,13 +208,13 @@ export function registerHostServicesStack(ctx: HostServicesStackContext): void {
 				if (!automationStore) throw new Error("operation-failed");
 				return automationStore.createTask(input);
 			},
-			updateTask: async (taskId, patch) => {
+			updateTask: async (taskId, patch, expectedProjectId) => {
 				if (!automationStore) throw new Error("operation-failed");
-				return automationStore.updateTask(taskId, patch);
+				return automationStore.updateTask(taskId, patch, undefined, expectedProjectId);
 			},
-			deleteTask: async (taskId) => {
+			deleteTask: async (taskId, expectedProjectId) => {
 				if (!automationStore) throw new Error("operation-failed");
-				return automationStore.deleteTask(taskId);
+				return automationStore.deleteTask(taskId, expectedProjectId);
 			},
 			runNow: async (taskId) => {
 				if (!automationRunCoordinator) throw new Error("operation-failed");

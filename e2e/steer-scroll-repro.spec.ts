@@ -98,7 +98,9 @@ async function wheelDownAndCheckJumpBack(window: Page, steps = 10, deltaPerStep 
 							resolve({
 								maxTop,
 								finalTop,
-								jumpedBack: finalTop < maxTop - 10,
+								// 折叠或虚拟化会缩短内容，浏览器会把 scrollTop 限制到新的最大值。
+								// 只有从仍可到达的位置实际向上退回，才是滚动回跳。
+								jumpedBack: finalTop < Math.min(maxTop, timeline.scrollHeight - timeline.clientHeight) - 10,
 								lastDist: timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight,
 							});
 						}, settleMsArg);

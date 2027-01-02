@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { AlertTriangle, Loader2, Play, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import type { AutomationDraftProposal, AutomationTask } from "../../../../shared/types";
@@ -13,6 +13,7 @@ import { formatScheduleHuman } from "./automationPresentation";
 
 interface AutomationAiCreatorProps {
 	projectId?: string;
+	page: "tasks" | "history" | "settings" | "editor" | "inactive";
 	draft: AutomationDraftProposal | null;
 	onDraftChange: (draft: AutomationDraftProposal | null) => void;
 	onCustomizeDraft: (draft: AutomationDraftProposal) => void;
@@ -29,7 +30,7 @@ const EXAMPLES: ReadonlyArray<{ labelKey: TranslationKey; promptKey: Translation
  * 顶部「AI 一句话创建」浮卡（PiDeck Composer 签名风格）。
  * 复用主进程 `automation:generate-draft`（pi-enhance-host 侧车），将自然语言直接转为可确认/试跑/微调的结构化草稿。
  */
-export function AutomationAiCreator({ projectId, draft, onDraftChange, onCustomizeDraft, onCreated }: AutomationAiCreatorProps) {
+export function AutomationAiCreator({ projectId, page, draft, onDraftChange, onCustomizeDraft, onCreated }: AutomationAiCreatorProps) {
 	const projects = useAtomValue(projectInventoryAtom);
 	const agents = useAtomValue(agentProfilesAtom);
 	const [instruction, setInstruction] = useState("");
@@ -37,12 +38,25 @@ export function AutomationAiCreator({ projectId, draft, onDraftChange, onCustomi
 	const [committing, setCommitting] = useState<"confirm" | "run" | null>(null);
 	const generatingRef = useRef(false);
 	const committingRef = useRef(false);
-	const genSeqRef = useRef(0);
-
-	// 切换项目范围时作废在途草稿请求，防止旧项目回包覆盖当前页面。
-	useEffect(() => {
-		genSeqRef.current += 1;
+	const scope = useRef(0);
+	const navigation = useRef(0);
+	// A project change releases its controls. Old requests may finish, but no longer own this draft.
+	useLayoutEffect(() => {
+		generatingRef.current = false;
+		committingRef.current = false;
+		setGenerating(false);
+		setCommitting(null);
+		return () => {
+			scope.current++;
+		};
 	}, [projectId]);
+	// Opening a drawer only invalidates navigation, not the requested create or run.
+	useLayoutEffect(
+		() => () => {
+			navigation.current++;
+		},
+		[page],
+	);
 
 	const busy = generating || committing !== null;
 	const effectiveProjectId = draft ? (projectId ?? draft.projectId) : "";
@@ -57,13 +71,13 @@ export function AutomationAiCreator({ projectId, draft, onDraftChange, onCustomi
 		if (textOverride !== undefined) setInstruction(text);
 		generatingRef.current = true;
 		setGenerating(true);
-		const seq = ++genSeqRef.current;
+		const seq = scope.current;
 		try {
 			const result = await desktopApi.automation.generateDraft({
 				instruction: text,
 				...(projectId ? { projectId } : {}),
 			});
-			if (seq !== genSeqRef.current) return;
+			if (seq !== scope.current) return;
 			if (!result.ok) {
 				showNotice(result.message, 3500);
 				return;
@@ -72,10 +86,10 @@ export function AutomationAiCreator({ projectId, draft, onDraftChange, onCustomi
 			const normalizedDraft = projectId ? { ...result.draft, projectId } : result.draft;
 			onDraftChange(normalizedDraft);
 		} catch (error) {
-			if (seq !== genSeqRef.current) return;
+			if (seq !== scope.current) return;
 			showNotice(error instanceof Error ? error.message : String(error), 3500);
 		} finally {
-			if (seq === genSeqRef.current) {
+			if (seq === scope.current) {
 				generatingRef.current = false;
 				setGenerating(false);
 			}
@@ -84,6 +98,8 @@ export function AutomationAiCreator({ projectId, draft, onDraftChange, onCustomi
 
 	const commitDraft = async (runNow: boolean) => {
 		if (!draft || committingRef.current || generatingRef.current) return;
+		const owner = scope.current;
+		const origin = navigation.current;
 		committingRef.current = true;
 		setCommitting(runNow ? "run" : "confirm");
 		try {
@@ -101,7 +117,7 @@ export function AutomationAiCreator({ projectId, draft, onDraftChange, onCustomi
 			let runSucceeded = false;
 			if (runNow) {
 				try {
-					const run = await desktopApi.automation.runNow(created.id);
+					const run = await desktopApi.automation.runNow(created.id, created.projectId);
 					runSucceeded = true;
 					showNotice(run?.status === "skipped" ? t("automation.runSkippedAlreadyRunning") : t("automation.runStarted"), 2500);
 				} catch (runError) {
@@ -111,14 +127,17 @@ export function AutomationAiCreator({ projectId, draft, onDraftChange, onCustomi
 			} else {
 				showNotice(t("automation.taskSaved"), 2000);
 			}
+			if (owner !== scope.current) return;
 			onDraftChange(null);
 			setInstruction("");
-			onCreated(created, runSucceeded);
+			if (origin === navigation.current && page !== "editor" && page !== "inactive") onCreated(created, runSucceeded);
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3500);
 		} finally {
-			committingRef.current = false;
-			setCommitting(null);
+			if (owner === scope.current) {
+				committingRef.current = false;
+				setCommitting(null);
+			}
 		}
 	};
 

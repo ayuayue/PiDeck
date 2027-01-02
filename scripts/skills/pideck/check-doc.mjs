@@ -1,5 +1,5 @@
-// 判据：Web API 文档（references/web-api/actions.md）第 7 节的动作表与端点表，逐条对得上源码 WebApiRoutes.ts。
-// 用法：node check-doc.mjs [文档路径]  —— 不给参数就校验 resources/skills/pideck/references/web-api/actions.md。
+// 判据：Web API 文档（contracts/actions.md）第 7 节的动作表与端点表，逐条对得上源码 WebApiRoutes.ts。
+// 用法：node check-doc.mjs [文档路径]  —— 不给参数就校验 scripts/skills/pideck/contracts/actions.md。
 // 为什么要有它：这两张表是照着源码抄的，抄漏抄多都没人看得见。
 // 会红的五种：文档漏动作、文档多动作、7.1/7.2 表整段被删（空集一律判红）、
 //   7.2 的某条端点在源码里没有完整路由（不是只查前缀）、7.2 的方法列与源码不一致。
@@ -37,10 +37,7 @@ if (process.argv.includes("--selftest")) {
 const srcArg = process.argv.find((a) => a.startsWith("--src="));
 const pick = (base) => (fs.existsSync(path.join(base, "web/WebApiRoutes.ts")) ? base : fs.existsSync(path.join(base, "main/web/WebApiRoutes.ts")) ? path.join(base, "main") : base);
 const SRC_BASE = pick(srcArg ? path.resolve(srcArg.slice(6)) : path.resolve(here, "../../../src/main"));
-// 2026-11-22：默认不再写死单个 actions.md。web-api 已按主题拆成 9 份，错误码表搬到 endpoints.md，
-// 写死单文件会让判据读不到拆分后的内容，报「文档缺 N 个错误码」——那是判据瞎了，不是文档错。
-// 现在默认读整个 web-api 目录拼合；仍可用位置参数指定单个文件。
-const WEBAPI_DIR = path.resolve(here, "../../..", "resources/skills/pideck/references/web-api");
+const WEBAPI_DIR = path.join(here, "contracts");
 const docArg = process.argv.slice(2).find((a) => !a.startsWith("--"));
 const SKILL = docArg ? path.resolve(docArg) : path.join(WEBAPI_DIR, "actions.md");
 const SRC = path.join(SRC_BASE, "web/WebApiRoutes.ts");
@@ -391,19 +388,8 @@ checkBodyFields("acp-config", acpFields, acpRow?.split("|")[3] ?? "");
 //      从不重复全路径——重复 21 遍是冗余，不是遗漏
 // 三类都归一对之后 60 条 0 假红。它挡的是 2026-11-18 实测过的事故：上游把技能拆成
 // 九份，会话之外 29 条端点一条都没写，十一条判据全绿——因为每一条都只验「文档→源码」。
-const SKILL_ROOT = path.resolve(path.dirname(SKILL), "../..");
-const CORPUS = [path.join(SKILL_ROOT, "SKILL.md")]
-	.concat(
-		fs
-			.readdirSync(path.dirname(SKILL))
-			.filter((f) => f.endsWith(".md"))
-			.map((f) => path.join(path.dirname(SKILL), f)),
-	)
-	.filter((f) => fs.existsSync(f));
-if (CORPUS.length < 5) {
-	console.log("FAIL 文档只找到 " + CORPUS.length + " 份，references/web-api/ 全套没读到（判据自己坏了）");
-	process.exit(1);
-}
+// 全量协议表仅供仓内校验，发布的通信页独立参与双向比对。
+const CORPUS = [SKILL, path.join(path.dirname(SKILL), "endpoints.md"), ...["connect", "read", "message"].map((file) => path.resolve(here, "../../../resources/skills/pideck/references/web-api", file + ".md"))];
 const PH = /<[^>\/]+>|\$[A-Za-z_][A-Za-z0-9_]*|:[A-Za-z][A-Za-z0-9]*/g;
 const normPath = (s) => {
 	let x = s.split("?")[0];

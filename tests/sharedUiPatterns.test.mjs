@@ -108,9 +108,14 @@ test("Toast 单通道：迁移清单内的组件不再直接 import sonner（Wav
 	assert.doesNotMatch(THEME_SECTION, /from "sonner"/, "CustomThemeSection 须经 showNotice");
 	assert.doesNotMatch(THEME_SECTION, /\btoast\(/, "CustomThemeSection 不得直呼 toast()");
 	assert.doesNotMatch(WALLPAPER, /from "sonner"/, "WallpaperVideoLayer 须经 showNotice");
-	assert.doesNotMatch(TIMELINE_CONTROLLER, /from "sonner"/, "useSessionTimelineController 须经 showNotice");
+	assert.doesNotMatch(TIMELINE_CONTROLLER, /from "sonner"/, "时间线不直接调用 sonner");
 	assert.match(THEME_SECTION, /showNotice/, "CustomThemeSection 使用 showNotice");
-	assert.match(TIMELINE_CONTROLLER, /showNotice/, "timeline controller 使用 showNotice");
+	const timeline = read("components/session/SessionMessageTimeline.tsx");
+	const viewport = read("components/session/timeline/SessionTimelineViewport.tsx");
+	assert.match(TIMELINE_CONTROLLER, /loadMoreError/);
+	assert.match(timeline, /failure: controller\.loadMoreError/);
+	assert.match(viewport, /page\.failure \? \([\s\S]*?role="alert"[\s\S]*?page\.failure\.reason/);
+	assert.match(viewport, /page\.failure\?\.direction[\s\S]*?page\.latest[\s\S]*?page\[direction\][\s\S]*?common\.retry/);
 });
 
 test("z-layer 语义 token：不再新增 9999 旁路（Wave 2 §5）", () => {

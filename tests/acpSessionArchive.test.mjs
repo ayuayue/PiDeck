@@ -237,3 +237,26 @@ test("未配置 userData 目录时写盘静默失败、读回为空（fail-safe�
 	assert.match(warnings[0].message, /write failed/);
 	assert.equal((await archive.read("sess-no-root")).length, 0);
 });
+
+test("concurrent archive reads share a sealed snapshot and revalidate replacements and corruption", async (t) => {
+	const { archive } = await tempArchive(t);
+	const m = message({ meta: { nested: { text: "left" } } });
+	await archive.save("one", [m]);
+	await archive.save("two", [m]);
+	const [a, b] = await Promise.all([archive.readSnapshot("one"), archive.readSnapshot("one")]);
+	assert.equal(a, b);
+	assert.equal(await archive.readSnapshot("one"), a);
+	assert.notEqual(await archive.readSnapshot("two"), a);
+	assert.equal(Object.isFrozen(a[0].meta.nested), true);
+	const copy = await archive.read("one");
+	copy[0].meta.nested.text = "edit";
+	assert.equal(a[0].meta.nested.text, "left");
+	const path = archive.filePathFor("one");
+	const raw = await readFile(path, "utf8");
+	await writeFile(path, raw.replace("left", "next"));
+	assert.equal((await archive.readSnapshot("one"))[0].meta.nested.text, "next");
+	await writeFile(path, "{");
+	assert.equal((await archive.readSnapshot("one")).length, 0);
+	await archive.save("one", [m]);
+	assert.equal((await archive.readSnapshot("one"))[0].meta.nested.text, "left");
+});

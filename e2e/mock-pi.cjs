@@ -67,6 +67,8 @@ let sessionId =
 // 桌面端 resume 历史会话时会传 --session <path>（PiProcess.start:305 → finalPiArgs.push("--session", sessionPath)）。
 // 真实 pi 会加载该文件续写；mock 必须同样尊重它，否则「未启动会话重发」会在 mock 自己的
 // mock-<hash>.jsonl 里另起炉灶，丢掉截断前保留的历史（编辑后的首轮回复从时间线消失）。
+// A no-session process must neither create nor auto-resume the cwd fixture.
+const noSession = process.argv.includes("--no-session");
 const sessionArgIndex = process.argv.indexOf("--session");
 const resumeSessionPath = sessionArgIndex >= 0 && process.argv[sessionArgIndex + 1] ? process.argv[sessionArgIndex + 1] : null;
 // 原生 CLI --fork <path>（技术路线 B 独立分叉用）：启动时从源文件复制出新的分支文件与新 sessionId 打开，
@@ -114,7 +116,7 @@ let PROJECT_SESSION_FILE_PATH = path.join(PROJECT_SESSIONS_DIR, sessionId + ".js
 // as with real pi; retain the older dual-file fixture for existing recovery tests.
 const TMP_SESSION_FILE_PATH = process.env.PIDECK_MOCK_SESSION_IN_PROJECT === "1" ? PROJECT_SESSION_FILE_PATH : path.join(require("node:os").tmpdir(), sessionId + ".jsonl");
 function ensureSessionFile() {
-	if (sessionFile) return;
+	if (noSession || sessionFile) return;
 	try {
 		fs.mkdirSync(PROJECT_SESSIONS_DIR, { recursive: true });
 		fs.writeFileSync(TMP_SESSION_FILE_PATH, "", { flag: "a" });
@@ -156,7 +158,7 @@ if (!resumeSessionPath && forkSourcePath && fs.existsSync(forkSourcePath)) {
 		/* 读取失败走默认新建 */
 	}
 }
-if (!resumeSessionPath && !sessionHeaderWritten && fs.existsSync(TMP_SESSION_FILE_PATH)) {
+if (!noSession && !resumeSessionPath && !sessionHeaderWritten && fs.existsSync(TMP_SESSION_FILE_PATH)) {
 	sessionFile = TMP_SESSION_FILE_PATH;
 	try {
 		sessionHeaderWritten = fs.statSync(TMP_SESSION_FILE_PATH).size > 0;
@@ -315,7 +317,23 @@ let lastEntryId = null;
 // 回退成只有第一轮）。resume（--session）时读的是截断/编辑后的真实文件，同样适用。
 if (sessionFile && fs.existsSync(sessionFile)) {
 	try {
-		const content = fs.readFileSync(sessionFile, "utf8");
+		// Limit the mock runtime's resume window too; otherwise V8's string size
+		// limit is hit before PiDeck can exercise the real paged reader.
+		const size = fs.statSync(sessionFile).size;
+		let content;
+		if (size > 32 * 1024 * 1024) {
+			const fd = fs.openSync(sessionFile, "r");
+			try {
+				const tail = Buffer.alloc(8 * 1024 * 1024);
+				const bytes = fs.readSync(fd, tail, 0, tail.length, size - tail.length);
+				const boundary = tail.indexOf(10);
+				if (boundary < 0) throw new Error("mock session tail has no complete entry");
+				content = tail.toString("utf8", boundary + 1, bytes);
+				sessionHeaderWritten = true;
+			} finally {
+				fs.closeSync(fd);
+			}
+		} else content = fs.readFileSync(sessionFile, "utf8");
 		let maxSeq = 0;
 		const entries = parseSessionEntries(content.split("\n"));
 		const projection = buildSessionProjection(entries);
@@ -371,7 +389,7 @@ if (sessionFile && fs.existsSync(sessionFile)) {
  * startedAt/finishedAt 让文件时间戳与真实 pi 一致：user 条目在提问时落盘，assistant
  * 条目在回复写完时落盘，内容里带 timestamp(请求开始)+durationMs(实测耗时)。
  * 不传时退化为「现在写盘」，供子代理重放等即时场景使用。 */
-function appendSessionMessages(userText, assistantText, startedAt, finishedAt, processMessages = []) {
+function appendSessionMessages(userText, assistantText, startedAt, finishedAt, processMessages = [], phase = "complete") {
 	ensureSessionFile();
 	if (!sessionFile) return;
 	const now = Date.now();
@@ -396,35 +414,46 @@ function appendSessionMessages(userText, assistantText, startedAt, finishedAt, p
 		lastEntryId = headerId;
 		sessionHeaderWritten = true;
 	}
-	const userParent = lastEntryId;
-	const userId = `e${nextEntrySeq++}`;
-	userEntryIds.push(userId);
-	lines.push(
-		JSON.stringify({
-			type: "message",
-			id: userId,
-			parentId: userParent,
-			timestamp: new Date(turnStartedAt).toISOString(),
-			message: { role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt },
-		}),
-	);
-	let parentId = userId;
+	let parentId = lastEntryId;
+	if (phase !== "answer") {
+		const userId = `e${nextEntrySeq++}`;
+		userEntryIds.push(userId);
+		lines.push(
+			JSON.stringify({
+				type: "message",
+				id: userId,
+				parentId,
+				timestamp: new Date(turnStartedAt).toISOString(),
+				message: { role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt },
+			}),
+		);
+		parentId = userId;
+	}
 	for (const message of processMessages) {
 		const id = `e${nextEntrySeq++}`;
 		lines.push(JSON.stringify({ type: "message", id, parentId, timestamp: new Date(turnStartedAt).toISOString(), message }));
 		parentId = id;
 	}
-	const assistantId = `e${nextEntrySeq++}`;
-	lines.push(
-		JSON.stringify({
-			type: "message",
-			id: assistantId,
-			parentId,
-			timestamp: new Date(turnFinishedAt).toISOString(),
-			message: { role: "assistant", content: [{ type: "text", text: assistantText }], timestamp: turnStartedAt, durationMs: Math.max(0, turnFinishedAt - turnStartedAt) },
-		}),
-	);
-	lastEntryId = assistantId;
+	if (phase !== "question") {
+		const assistantId = `e${nextEntrySeq++}`;
+		lines.push(
+			JSON.stringify({
+				type: "message",
+				id: assistantId,
+				parentId,
+				timestamp: new Date(turnFinishedAt).toISOString(),
+				message: {
+					role: "assistant",
+					content: [{ type: "text", text: assistantText }],
+					timestamp: turnStartedAt,
+					durationMs: Math.max(0, turnFinishedAt - turnStartedAt),
+					...(phase === "answer" ? { stopReason: "stop" } : {}),
+				},
+			}),
+		);
+		parentId = assistantId;
+	}
+	lastEntryId = parentId;
 	const payload = lines.join("\n") + "\n";
 	// 双写：tmp（runtime sessionFile）+ 项目 sessions（历史扫描）。
 	// resume 模式下 sessionFile 已在项目 sessions 目录（--session 指向），
@@ -434,7 +463,7 @@ function appendSessionMessages(userText, assistantText, startedAt, finishedAt, p
 	} catch {
 		/* ignore */
 	}
-	if (PROJECT_SESSION_FILE_PATH !== sessionFile) {
+	if (phase === "complete" && PROJECT_SESSION_FILE_PATH !== sessionFile) {
 		try {
 			fs.mkdirSync(PROJECT_SESSIONS_DIR, { recursive: true });
 			fs.appendFileSync(PROJECT_SESSION_FILE_PATH, payload);
@@ -531,14 +560,8 @@ const SUBAGENT_FG_ENTRY_ID = "fg-e2e-262";
 let subagentReplay = null;
 
 function createSubagentReplay() {
-	const ts = require("typescript");
-	const { createRequire } = require("node:module");
-	const bridgePath = path.join(__dirname, "..", "resources", "extensions", "pi-deck-subagents.ts");
-	const source = fs.readFileSync(bridgePath, "utf8");
-	const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-	const bridgeModule = {};
-	// 以桥接文件自身为模块解析基准：桥接将来新增相对 import 时不会错误地按 e2e/ 目录解析
-	new Function("exports", "require", outputText)(bridgeModule, createRequire(bridgePath));
+	// Node 24 loads this erasable TypeScript module natively, with its own path as the import base.
+	const bridgeModule = require("../resources/extensions/pi-deck-subagents.ts");
 	const handlers = new Map();
 	const lifecycle = new Map();
 	// 最小 pi 扩展 API（与 tests/piSubagentsBridge.test.mjs 的 createMockPi 同构）
@@ -626,6 +649,8 @@ function startStream(userText, options = {}) {
 	// startedAt+durationMs 冻结（见 AgentManager.upsertAssistantMessage）。
 	const turnStartedAt = Date.now();
 	const slow = userText.includes("SLOW");
+	// This turn pauses after its first visible text delta until the client sends abort.
+	const holdStream = userText.startsWith("HOLD_STREAM ");
 	// SLOWDRIP：给「必须在流式中完成的交互」用的超长慢流（600ms × 40 ≈ 24s）。
 	// 普通 SLOW（220ms × ~15 ≈ 3.3s）在这台机器上常在两三秒内就结算，测试点到一半
 	// agent 已经 idle，断言到的是结算后的状态（session-history-agent-states 流中删除用例曾因此误判）。
@@ -643,6 +668,19 @@ function startStream(userText, options = {}) {
 		return match ? Number(match[1]) : 0;
 	})();
 	const manyToolDelayMs = Math.max(streamIntervalMs, 250);
+	const outlineProbe = userText.startsWith("SLOWDRIP OUTLINE_ACK");
+	const stagedReplay = outlineProbe || Boolean(process.env.PIDECK_REAL_HISTORY_REPLAY && manyToolCount > 0 && userText.includes("WRITE_EACH_TOOL"));
+	if (stagedReplay) {
+		// Keep these tool calls in their own user turn, not the preceding historical reply.
+		const relative = resumeSessionPath && path.relative(PROJECT_SESSIONS_DIR, resumeSessionPath);
+		if (!relative || path.isAbsolute(relative) || relative.split(path.sep)[0] === ".." || sessionFile !== resumeSessionPath) throw new Error("Expected to append to the isolated resumed replay file");
+		appendSessionMessages(userText, "", turnStartedAt, undefined, [], "question");
+		if (outlineProbe) {
+			const content = [{ type: "text", text: userText }];
+			emit({ type: "message_start", message: { role: "user", content } });
+			emit({ type: "message_end", message: { role: "user", content, timestamp: turnStartedAt } });
+		}
+	}
 	let manyToolEmitted = 0;
 	// prompt 含 "MDEMO" 时回复富 markdown，用于截图巡检渲染元素（链接/代码/表格/引用）
 	// raw 模式（Ask 回答回显）：不套模板、不截断，保证长 JSON 答案完整回传
@@ -655,7 +693,7 @@ function startStream(userText, options = {}) {
 				: userText.includes("LONG")
 					? "Mock 回复：「LONG」" +
 						Array.from({ length: 120 })
-							.map((_, i) => `第 ${i + 1} 行：长回答示例文本，用于撑高时间线高度（滚动/贴底类用例需要内容溢出视口）。`)
+							.map((_, i) => `第 ${i + 1} 行：长回答示例文本，用于撑高时间线高度（滚动/贴底类用例需要内容溢出视口）。${i === 119 && /^LONG 轮次-\d{2}$/.test(userText) ? ` [${userText}]` : ""}`)
 							.join("\n")
 					: userText.includes("MDEMO")
 						? [
@@ -697,7 +735,12 @@ function startStream(userText, options = {}) {
 	const chunkCount = slowLong ? 40 : slow ? 18 : burst ? 24 : 12;
 	const per = Math.max(1, Math.ceil(reply.length / chunkCount));
 	streamChunks = [];
-	for (let i = 0; i < reply.length; i += per) streamChunks.push(reply.slice(i, i + per));
+	if (holdStream) {
+		const boundary = reply.indexOf("」") + 1;
+		streamChunks.push(reply.slice(0, boundary), reply.slice(boundary));
+	} else {
+		for (let i = 0; i < reply.length; i += per) streamChunks.push(reply.slice(i, i + per));
+	}
 	streamStep = 0;
 
 	emit({ type: "agent_start" });
@@ -772,6 +815,18 @@ function startStream(userText, options = {}) {
 			manyToolEmitted += 1;
 			// 将执行窗口留在 start / end 之间，组头只展示仍在运行的工具详情。
 			streamTimer = setTimeout(() => {
+				if (userText.includes("WRITE_EACH_TOOL") && sessionFile) {
+					// Persist this actual tick before emitting the completion, so a concurrent
+					// history read observes a growing JSONL rather than a replay after agent_end.
+					const parentId = lastEntryId;
+					const callId = `e${nextEntrySeq++}`;
+					const resultId = `e${nextEntrySeq++}`;
+					const timestamp = new Date().toISOString();
+					const call = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id, name: "bash", arguments: { command: "echo " + id } }] };
+					const result = { role: "toolResult", toolCallId: id, toolName: "bash", isError: false, content: [{ type: "text", text: id }] };
+					fs.appendFileSync(sessionFile, JSON.stringify({ type: "message", id: callId, parentId, timestamp, message: call }) + "\n" + JSON.stringify({ type: "message", id: resultId, parentId: callId, timestamp, message: result }) + "\n");
+					lastEntryId = resultId;
+				}
 				emit({ type: "tool_execution_end", toolCallId: id });
 				emitChunk();
 			}, manyToolDelayMs);
@@ -787,7 +842,7 @@ function startStream(userText, options = {}) {
 				timestamp: turnStartedAt,
 				durationMs: turnFinishedAt - turnStartedAt,
 			};
-			appendSessionMessages(userText, reply, turnStartedAt, turnFinishedAt, processMessages);
+			appendSessionMessages(userText, reply, turnStartedAt, turnFinishedAt, processMessages, stagedReplay ? "answer" : "complete");
 			conversationMessages.push({ role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt }, ...processMessages, { role: "assistant", content: [{ type: "text", text: reply }], timestamp: turnStartedAt, durationMs: turnFinishedAt - turnStartedAt, stopReason: "stop" });
 			emit({ type: "message_end", message: full });
 			// steer 队列非空：同 run 继续（无 agent_end/agent_settled 间隔）
@@ -807,7 +862,7 @@ function startStream(userText, options = {}) {
 			assistantMessageEvent: { type: "text_delta", delta: streamChunks[streamStep] },
 		});
 		streamStep += 1;
-		streamTimer = setTimeout(emitChunk, chunkDelay(streamStep));
+		streamTimer = holdStream ? null : setTimeout(emitChunk, chunkDelay(streamStep));
 	};
 	streamTimer = setTimeout(emitChunk, chunkDelay(0));
 }

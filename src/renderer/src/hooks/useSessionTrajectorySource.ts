@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { visibleHistory, needsDiskWindow } from "../atoms/historySeam";
+import { useHistoryRead } from "./useHistoryRead";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atom, useAtomValue, useSetAtom } from "jotai";
 import { desktopApi } from "../desktopApi";
 import type { SessionFactsCoverage, SessionProcessEvent } from "../../../shared/types/trajectory";
@@ -78,6 +80,13 @@ export function useSessionTrajectorySource(sessionId: string | undefined) {
 	const [processCoverage, setProcessCoverage] = useState<SessionFactsCoverage | undefined>(() => (sessionId ? getCachedProcessFacts(sessionId)?.coverage : undefined));
 	const [modelTraces, setModelTraces] = useState<TrajectoryModelTraceSummary[]>([]);
 	const loadSequenceRef = useRef(0);
+	const observeRead = useHistoryRead(sessionId);
+	useLayoutEffect(() => {
+		setIsLoadingMore(false);
+		return () => {
+			loadSequenceRef.current++;
+		};
+	}, [sessionId]);
 	const processSequenceRef = useRef(0);
 	const traceSequenceRef = useRef(0);
 	const processVersionRef = useRef<string | undefined>(undefined);
@@ -190,7 +199,7 @@ export function useSessionTrajectorySource(sessionId: string | undefined) {
 	const messages = useMemo(() => {
 		if (!cachedEntry) return [];
 		if (cachedEntry.source === "runtime" && cachedEntry.history) {
-			return [...cachedEntry.history.messages, ...cachedEntry.messages];
+			return visibleHistory(cachedEntry.history, cachedEntry.messages);
 		}
 		return cachedEntry.messages;
 	}, [cachedEntry]);
@@ -236,7 +245,10 @@ export function useSessionTrajectorySource(sessionId: string | undefined) {
 	const runtimeHistory = cachedEntry?.source === "runtime" ? cachedEntry.history : undefined;
 	// 判据与主时间线同源（resolveEarlierHistoryCursor）：两边各写一份，就会出现「轨迹面板
 	// 显示加载更多、主时间线不显示」或者「按钮在但锚点缺、点了静默无反应」的分叉。
-	const earlierHistoryCursor = useMemo(() => resolveEarlierHistoryCursor({ runtimeHistory, windowMessages: cachedEntry?.messages ?? [], windowStartFilePos: cachedEntry?.windowStartFilePos }), [runtimeHistory, cachedEntry?.messages, cachedEntry?.windowStartFilePos]);
+	const earlierHistoryCursor = useMemo(
+		() => resolveEarlierHistoryCursor({ runtimeHistory, windowMessages: cachedEntry?.messages ?? [], windowStartFilePos: cachedEntry?.windowStartFilePos, windowStart: cachedEntry?.windowStart }),
+		[runtimeHistory, cachedEntry?.messages, cachedEntry?.windowStartFilePos, cachedEntry?.windowStart],
+	);
 	const hasMore = diskPage ? typeof diskPage.nextBefore === "number" && diskPage.nextBefore > 0 : Boolean(cachedEntry?.source === "runtime" && earlierHistoryCursor);
 
 	const loadMore = useCallback(() => {
@@ -244,20 +256,29 @@ export function useSessionTrajectorySource(sessionId: string | undefined) {
 		const sequence = ++loadSequenceRef.current;
 		const expectedRevision = cachedEntry.revision;
 
+		const recoverWindow = async () => {
+			const page = await desktopApi.sessions.readRecordMessagePage(sessionId, undefined, 100);
+			if (loadSequenceRef.current !== sequence || sessionHistoryUnavailableState(page) || page.anchorLost) return;
+			prependHistoryPage({ sessionId, expectedRevision, page, replace: true, isolate: true });
+		};
 		if (diskPage) {
 			const before = diskPage.nextBefore;
 			// 0 是文件头而不是「还有更早」：放过会发出一次空页请求，界面毫无变化。
 			if (typeof before !== "number" || before <= 0) return;
 			setIsLoadingMore(true);
 			void desktopApi.sessions
-				.readRecordMessagePage(sessionId, before, 100)
+				.readRecordMessagePage(sessionId, before, 100, { beforeEntryId: diskPage.nextBeforeEntryId })
 				.then((page) => {
 					if (loadSequenceRef.current !== sequence) return;
 					// DSH host 被手动停止时返回「暂时读不了」的空页：不能当前缀写进缓存，
 					// 否则 total 归零、游标被清空，「加载更多」消失且无法重试。保持现状即可，
 					// 恢复路径由时间线的「启动 host」专态给出。
 					if (sessionHistoryUnavailableState(page)) return;
+					if (needsDiskWindow(cachedEntry, page)) return recoverWindow();
 					prependMessagePage({ sessionId, before, expectedRevision, page });
+				})
+				.catch(() => {
+					/* Preserve the cursor so a failed read can be retried. */
 				})
 				.finally(() => {
 					if (loadSequenceRef.current === sequence) setIsLoadingMore(false);
@@ -268,6 +289,11 @@ export function useSessionTrajectorySource(sessionId: string | undefined) {
 		if (cachedEntry.source !== "runtime") return;
 		if (!earlierHistoryCursor) return;
 		const { before, beforeEntryId } = earlierHistoryCursor;
+		const read = observeRead(sessionId);
+		if (read.revision !== expectedRevision) {
+			read.finish();
+			return;
+		}
 
 		setIsLoadingMore(true);
 		void desktopApi.sessions
@@ -276,12 +302,17 @@ export function useSessionTrajectorySource(sessionId: string | undefined) {
 				if (loadSequenceRef.current !== sequence) return;
 				// 与 disk 翻页同源：host 被停时的空页不是新历史（否则同样的游标/total 损坏）。
 				if (sessionHistoryUnavailableState(page)) return;
-				prependHistoryPage({ sessionId, expectedRevision, before, page });
+				if (page.anchorLost) return recoverWindow();
+				prependHistoryPage({ sessionId, expectedRevision, readVersions: read.versions, before, page });
+			})
+			.catch(() => {
+				/* Preserve the cursor so a failed read can be retried. */
 			})
 			.finally(() => {
+				read.finish();
 				if (loadSequenceRef.current === sequence) setIsLoadingMore(false);
 			});
-	}, [cachedEntry, diskPage, earlierHistoryCursor, isLoadingMore, prependHistoryPage, prependMessagePage, sessionId]);
+	}, [observeRead, cachedEntry, diskPage, earlierHistoryCursor, isLoadingMore, prependHistoryPage, prependMessagePage, sessionId]);
 
 	return {
 		messages,

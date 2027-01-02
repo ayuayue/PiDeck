@@ -56,7 +56,7 @@ export class SessionRuntimePreferences {
 	 * 不能再用那份快照。lastApplied 按 agentId+prefs 去重，避免每次 send 都 setModel。
 	 * @returns 是否真正调用了 applyPreferences（绑定路径据此决定要不要再 publish）。
 	 */
-	async applyLatestPreferences(sessionId: string, agentId: string): Promise<boolean> {
+	async applyLatestPreferences(sessionId: string, agentId: string, check: () => void = () => {}): Promise<boolean> {
 		const latest = this.catalog.get(sessionId);
 		if (!latest) throw new Error(`Session not found: ${sessionId}`);
 		const preferences = snapshotPreferences(latest);
@@ -64,7 +64,9 @@ export class SessionRuntimePreferences {
 		if (last?.agentId === agentId && sameAppliedPreferences(last.preferences, preferences)) {
 			return false;
 		}
-		await this.applyPreferences(latest, agentId);
+		check();
+		await this.applyPreferences(latest, agentId, check);
+		check();
 		// 降级路径（远端/DSH 采纳宿主模型）会在 applyPreferences 内部改写 catalog：
 		// 这里必须重读，否则会把「采纳前的旧快照」记成已应用，下次激活又重试同一个必然失败的 set_model。
 		const applied = this.catalog.get(sessionId) ?? latest;
@@ -73,7 +75,7 @@ export class SessionRuntimePreferences {
 		return true;
 	}
 
-	private async applyPreferences(entry: SessionCatalogEntry, agentId: string): Promise<void> {
+	private async applyPreferences(entry: SessionCatalogEntry, agentId: string, check: () => void): Promise<void> {
 		// DSH 草稿的 entry.model 可能来自 pi 的 models.json（引导页/欢迎页选型在
 		// 创建时不知道后端，或用户切了默认后端）；host 目录没有该 provider/模型时
 		// selectModel 会拒绝。降级为「应用宿主默认模型」并告警，不让整个激活失败
@@ -109,15 +111,17 @@ export class SessionRuntimePreferences {
 		let deliveredToRuntime = false;
 		if (entry.model && !modelAlreadyApplied) {
 			try {
+				check();
 				await this.agents.setModel(agentId, entry.model.provider, entry.model.modelId);
 				deliveredToRuntime = true;
 			} catch (error) {
+				check();
 				if (isRemote) {
 					// 只有「远端确实不认识这个模型」才采纳宿主机当前模型。RPC 超时/远端进程刚退出是
 					// **瞬时故障**：那时拿 get_state 去覆盖 catalog 等于把用户显式选择的偏好静默销毁，
 					// 而用户看不到任何提示。瞬时故障保留偏好、下次激活自然重试。
 					if (/model not found/i.test(errorMessage(error))) {
-						await this.adoptRuntimeModelAfterRejection(entry.id, agentId, error);
+						await this.adoptRuntimeModelAfterRejection(entry.id, agentId, error, check);
 					} else {
 						void this.logger?.warn("session-runtime", "remote model preference deferred: runtime error", {
 							sessionId: entry.id,
@@ -156,9 +160,11 @@ export class SessionRuntimePreferences {
 		}
 		if (entry.thinkingLevel && !thinkingAlreadyApplied) {
 			try {
+				check();
 				await this.agents.setThinking(agentId, entry.thinkingLevel);
 				deliveredToRuntime = true;
 			} catch (error) {
+				check();
 				// 远端会话与 DSH 同语义：档位能力由后端裁决，本机偏好带到远端可能整体不适用，
 				// 降级为「沿用 runtime 当前档位」，不阻断激活。
 				if (!isDsh && !isRemote) throw error;
@@ -178,7 +184,8 @@ export class SessionRuntimePreferences {
 		// 显示与实际不一致，点开选择器才跳变（#545）。只在本次真的下发过偏好时读一次；
 		// 远端会话按既有纪律不加跨 ssh 往返，DSH 由 host 自己的选择投影兜底。
 		if (deliveredToRuntime && entry.thinkingLevel && !isDsh && !isRemote) {
-			await this.calibrateThinkingLevel(entry, agentId);
+			check();
+			await this.calibrateThinkingLevel(entry, agentId, check);
 		}
 		// DSH 权限预设（草稿期预选 / 会话内切换回写）：激活时经 /permission 命令应用。
 		// 这是「尽力应用」的偏好：host 拒绝、或投影迟迟不落地时，不能连带把用户真实消息一起挡掉
@@ -186,8 +193,10 @@ export class SessionRuntimePreferences {
 		// 明确告知——权限语义静默不一致比报错更危险。其它后端没有这个能力面，失败照旧抛。
 		if (entry.permissionPreset && this.agents.setPermission) {
 			try {
+				check();
 				await this.agents.setPermission(agentId, entry.permissionPreset);
 			} catch (error) {
+				check();
 				if (!isDsh) throw error;
 				void this.logger?.warn("session-runtime", "DSH permission preference ignored", {
 					sessionId: entry.id,
@@ -203,11 +212,12 @@ export class SessionRuntimePreferences {
 	 * 回读运行态真实档位并写回 catalog（调用点见 applyPreferences）。
 	 * 失败只记日志：这是展示修正，不能连带激活失败。
 	 */
-	private async calibrateThinkingLevel(entry: SessionCatalogEntry, agentId: string): Promise<void> {
+	private async calibrateThinkingLevel(entry: SessionCatalogEntry, agentId: string, check: () => void): Promise<void> {
 		try {
 			const runtimeSelection = await this.agents.getRuntimeModelThinkingState?.(agentId);
 			const effective = runtimeSelection?.thinkingLevel;
 			if (!effective || effective === entry.thinkingLevel) return;
+			check();
 			await this.catalog.update(entry.id, { thinkingLevel: effective, updatedAt: Date.now() });
 			void this.logger?.info("session-runtime", "thinking level clamped by runtime; catalog updated", {
 				sessionId: entry.id,
@@ -215,6 +225,7 @@ export class SessionRuntimePreferences {
 				thinkingLevel: effective,
 			});
 		} catch (error) {
+			check();
 			void this.logger?.warn("session-runtime", "failed to calibrate thinking level", {
 				sessionId: entry.id,
 				error: errorMessage(error),
@@ -231,7 +242,7 @@ export class SessionRuntimePreferences {
 	 * 不是一回事」）。同时要刷新 lastAppliedBySession，否则之后每次激活都会重试同一个必然失败的
 	 * set_model。
 	 */
-	private async adoptRuntimeModelAfterRejection(sessionId: string, agentId: string, error: unknown): Promise<void> {
+	private async adoptRuntimeModelAfterRejection(sessionId: string, agentId: string, error: unknown, check: () => void): Promise<void> {
 		void this.logger?.info("session-runtime", "remote model preference not available on host; keeping host model", {
 			sessionId,
 			agentId,
@@ -241,11 +252,13 @@ export class SessionRuntimePreferences {
 			const runtimeSelection = await this.agents.getRuntimeModelThinkingState?.(agentId);
 			if (!runtimeSelection) return;
 			const model = createSessionModelPreference(runtimeSelection.provider, runtimeSelection.modelId, runtimeSelection.modelName);
+			check();
 			const updated = await this.catalog.update(sessionId, {
 				model,
 				...(runtimeSelection.thinkingLevel !== undefined ? { thinkingLevel: runtimeSelection.thinkingLevel } : {}),
 				updatedAt: Date.now(),
 			});
+			check();
 			this.lastAppliedBySession.set(sessionId, { agentId, preferences: snapshotPreferences(updated) });
 			this.lastRequestedThinkingBySession.delete(sessionId);
 		} catch (adoptError) {

@@ -120,6 +120,7 @@ test("floating ask card", async ({ window }) => {
 	await window.waitForTimeout(500);
 	const dragged = await window.evaluate(geometry);
 	expect(dragged.layerTop).toBeGreaterThanOrEqual(11);
+	expect(await layer.evaluate((el) => el.parentElement?.scrollTop)).toBe(0);
 	expect(dragged.layerTop).toBeLessThan(20);
 	expect(dragged.reserve).toBe("0px");
 	// 真正记住了拖动后的位置（不是默认的 {0,0}）

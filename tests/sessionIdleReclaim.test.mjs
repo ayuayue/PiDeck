@@ -87,8 +87,9 @@ test("空闲回收：detach 后已不可能再渲染的 DSH 回显整段清除",
 test("空闲回收：没有缓存条目时不动 LRU 与其他会话状态", () => {
 	const store = createStore();
 	store.set(atoms.sessionMessageLruAtom, ["ghost"]);
-	store.set(atoms.sessionScrollAnchorByIdAtom, { stale: { messageId: "m1", offsetTop: 10 } });
+	const reading = { anchors: [{ rowId: "m1", offsetPx: 10 }] };
+	store.set(atoms.rememberTimelineReadingAtom, { sessionId: "stale", branchKey: "branch", snapshot: reading });
 	assert.equal(store.set(atoms.reclaimIdleSessionStateAtom, { now: NOW, idleMs: IDLE_MS }), 0);
 	assert.deepEqual(store.get(atoms.sessionMessageLruAtom), ["ghost"]);
-	assert.deepEqual(store.get(atoms.sessionScrollAnchorByIdAtom), { stale: { messageId: "m1", offsetTop: 10 } });
+	assert.equal(store.get(atoms.timelineReadingByBranchAtom).get("branch")?.snapshot, reading);
 });

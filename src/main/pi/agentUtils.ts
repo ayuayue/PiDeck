@@ -122,6 +122,26 @@ export function leadingSummaryCards(all: ChatMessage[], windowStart: number): Ch
 	return cards;
 }
 
+// Exact comparison is deliberately bounded to short plain text. Never send
+// attachments, tool bodies, thinking, or metadata to validate an old page.
+function plainPrefix(all: ChatMessage[], end: number) {
+	const rows: { entryId: string; role: string; text: string }[] = [];
+	let budget = 4096;
+	for (let i = end - 1; i >= 0 && rows.length < 32; i--) {
+		const m = all[i];
+		const id = m.meta?.entryId;
+		if ((m.role !== "user" && m.role !== "assistant") || typeof id !== "string" || !id || typeof m.text !== "string" || m.images?.length) break;
+		budget -= id.length + m.text.length;
+		if (budget < 0) break;
+		rows.push({ entryId: id, role: m.role, text: m.text });
+	}
+	return rows.reverse();
+}
+// Allocate at capture, before buffering, IPC or replay. Only compare within a binding.
+let snapshotSequence = 0;
+export function nextSnapshotSequence() {
+	return ++snapshotSequence;
+}
 /**
  * 构造 agents:message 事件的 payload（增量 flush 协议，2026-08 渲染卡顿优化）。
  *
@@ -147,6 +167,10 @@ export function buildMessageFlushPayload(
 	totalLength?: number;
 	windowStart?: number;
 	fileVersion?: string;
+	/** Captured by the runtime loader, not statted at emission. */
+	fileVersionSource?: "runtime-load";
+	snapshotSequence?: number;
+	prefixWitness?: ReturnType<typeof plainPrefix>;
 	windowStartFilePos?: number;
 	/** trim 窗口右移滑出显示区的旧窗口头部轮次（仅全量 flush 携带，渲染层并入历史前缀） */
 	slideOut?: ChatMessage[];
@@ -161,9 +185,10 @@ export function buildMessageFlushPayload(
 			agentId,
 			messages: stripToolResultForDelivery(all.slice(dirtyFrom), fileVersion),
 			upsertFrom: dirtyFrom,
+			...(typeof windowStartFilePos === "number" && windowStartFilePos >= 0 ? { windowStartFilePos } : {}),
 			totalLength: all.length,
 			...(boundedWindow > 0 ? { windowStart: boundedWindow } : {}),
-			...(fileVersion ? { fileVersion } : {}),
+			...(fileVersion ? { fileVersion, fileVersionSource: "runtime-load" as const, snapshotSequence: nextSnapshotSequence() } : {}),
 		};
 	}
 	// dirtyFrom 缺失或落到窗口之前（重载后窗口右移）：升级为窗口化全量
@@ -172,12 +197,14 @@ export function buildMessageFlushPayload(
 	// windowStartFilePos：窗口首条消息在会话文件消息下标空间中的位置，
 	// 供渲染层在窗口消息缺 entryId 时作为首次补历史的数值游标（主进程缓存/文件路径都能消费）。
 	const summaryCards = leadingSummaryCards(all, boundedWindow);
+	const prefixWitness = fileVersion && boundedWindow ? plainPrefix(all, boundedWindow) : undefined;
 	return {
 		agentId,
 		messages: [...summaryCards, ...stripToolResultForDelivery(all.slice(boundedWindow), fileVersion)],
+		...(prefixWitness?.length ? { prefixWitness } : {}),
 		totalLength: all.length,
 		...(boundedWindow > 0 ? { windowStart: boundedWindow } : {}),
-		...(fileVersion ? { fileVersion } : {}),
+		...(fileVersion ? { fileVersion, fileVersionSource: "runtime-load" as const, snapshotSequence: nextSnapshotSequence() } : {}),
 		...(typeof windowStartFilePos === "number" && windowStartFilePos >= 0 ? { windowStartFilePos } : {}),
 	};
 }

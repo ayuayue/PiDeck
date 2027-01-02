@@ -146,7 +146,7 @@ test("接线：attach 截断信息进运行时窗口协议（main），渲染层
 	assert.match(controller, /resolveEarlierHistoryCursor\(\{[\s\S]*?runtimeHistory,[\s\S]*?windowMessages: messages,[\s\S]*?windowStartFilePos: cachedEntry\?\.windowStartFilePos,/);
 	assert.match(controller, /const before = diskPage \? diskPage.nextBefore : earlierHistoryCursor\?\.before;/);
 	assert.match(controller, /const beforeEntryId = diskPage \? diskPage.nextBeforeEntryId : earlierHistoryCursor\?\.beforeEntryId;/);
-	assert.match(controller, /readRecordMessagePage\(sessionId, before \?\? undefined, pageSize, pageOptions\)/);
+	assert.match(controller, /readOlderPage\(sessionId, before \?\? undefined, beforeEntryId, expectedRevision, source, source === "scroll" && !!diskPage\)/);
 	const policy = read("src/renderer/src/components/session/timeline/historyPagePolicy.ts");
 	// 文件下标游标：只有 >0 才是「真有更早」（0 = 文件头，旧实现回 0 时按钮常驻）。
 	assert.match(policy, /typeof filePos === "number" && filePos > 0\) return \{ before: filePos \};/);

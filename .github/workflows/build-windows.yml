@@ -1,23 +1,12 @@
 name: Build Windows
 
 on:
-  pull_request:
-    branches: [dev]
-    paths:
-      - ".github/workflows/build-windows.yml"
-      - "src/main/pi/SessionHistoryReader.ts"
-      - "src/main/pi/sessionReader/**"
-      - "src/main/ipc/sessionMessageReadIpc.ts"
-      - "src/renderer/src/atoms/session-history-window.ts"
-      - "src/renderer/src/components/session/**"
-      - "src/renderer/src/hooks/**/timeline/**"
-      - "src/renderer/src/lib/stick-to-bottom/**"
-      - "src/renderer/src/styles/timeline.css"
-      - "e2e/timeline-*.spec.ts"
-      - "e2e/release-core.spec.ts"
-      - "e2e/smoke.spec.ts"
   workflow_dispatch:
     inputs:
+      upload_installer:
+        description: 上传安装包及配套文件到 Actions 制品
+        type: boolean
+        default: false
       ref:
         description: 构建分支、tag 或提交 SHA（留空构建 main）
         type: string
@@ -41,13 +30,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["x64"]' || (inputs.arch == 'both' && '["x64", "arm64"]' || format('["{0}"]', inputs.arch))) }}
+        arch: ${{ fromJSON(inputs.arch == 'both' && '["x64", "arm64"]' || format('["{0}"]', inputs.arch)) }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.sha || inputs.ref || 'main' }}
+          ref: ${{ inputs.ref || 'main' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -101,7 +90,7 @@ jobs:
           REMOTE_SFTP_ARCH: ${{ matrix.arch }}
 
       - name: Smoke test installed Windows x64 package
-        if: (github.event_name == 'pull_request' || inputs.smoke) && matrix.arch == 'x64'
+        if: inputs.smoke && matrix.arch == 'x64'
         timeout-minutes: 12
         shell: pwsh
         run: |
@@ -117,7 +106,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Upload installed smoke logs on failure
-        if: failure() && (github.event_name == 'pull_request' || inputs.smoke) && matrix.arch == 'x64'
+        if: failure() && inputs.smoke && matrix.arch == 'x64'
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-windows-installed-smoke
@@ -125,6 +114,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload Windows ${{ matrix.arch }} artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_installer
         uses: actions/upload-artifact@v4
         with:
           name: PiDeck-windows-${{ matrix.arch }}

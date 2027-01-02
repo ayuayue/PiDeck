@@ -193,11 +193,11 @@ test("Windows: official 0.12 data survives candidate upgrade, resume and second 
 				await expect(current.page.locator(".message-timeline")).toContainText("升级后继续对话", { timeout: 30_000 });
 				await current.page.locator(".composer .rich-input").fill("SLOWDRIP TOOLMANY 30 Windows unified scroll");
 				await current.page.keyboard.press("Enter");
-				const content = current.page.locator("[data-process-group-content]").last();
-				await expect.poll(() => content.locator(".tool-card").count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(20);
-				expect(await content.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(2);
-				const timeline = current.page.locator(".message-timeline").first();
-				await content.locator(".tool-card").last().hover();
+				const timeline = current.page.locator("[data-flat-timeline-viewport]:visible");
+				await expect(timeline).toHaveCount(1);
+				await expect(timeline).toContainText("step-19", { timeout: 30_000 });
+				await expect.poll(() => timeline.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(2);
+				await timeline.hover();
 				await current.page.mouse.wheel(0, -220);
 				await expect.poll(() => timeline.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeGreaterThan(100);
 				await expect(current.page.locator("[data-scroll-to-bottom]")).toBeVisible();

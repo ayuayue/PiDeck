@@ -7553,6 +7553,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"tool.diff": "diff",
 	"tool.viewDiff": "View this diff",
 	"editor.unsavedMarker": " · Unsaved",
+	"timeline.remoteJumpLimit": "This jump exceeds the history read limit. Your page is unchanged. Load earlier messages one page at a time.",
 	"timeline.loadFailed": "Session history failed to load",
 	"timeline.loadFailedHint": "Session history could not be loaded. Use the error details below to retry or report the problem; this does not mean the session file is missing.",
 	// DSH host manually stopped: not a stale session file (DSH sessions have no pi session
@@ -7572,6 +7573,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"timeline.showEarlierSteps": "Show {count} earlier steps",
 	"timeline.loadMoreHistory": "Load more history messages ({count})",
 	"timeline.loadMoreTurns": "Load more conversations",
+	"timeline.toolResultEmpty": "No text output",
 	"timeline.loadMoreFailed": "Failed to load earlier history",
 	"timeline.loadMoreFailedHint": "The session file or DSH host may be temporarily unavailable. Click the button to retry.",
 	"timeline.loadMoreRetryable": "New messages arrived while loading. Click the button again.",

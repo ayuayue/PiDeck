@@ -1,6 +1,9 @@
-import type { AgentBackend, AgentGatewayCapability, AgentRuntimeState, AgentTab, AvailableModel, ChatMessage, CreateAgentInput, DshSkillView, ImageContent, PiCommand, Project, SendPromptInput, SendPromptResult, SessionRuntimeModelSelection, SessionUiResponseInput } from "../../shared/types";
+import type { AgentBackend, AgentGatewayCapability, AgentRuntimeState, AgentTab, AvailableModel, ChatMessage, CreateAgentInput, DshSkillView, ImageContent, PiCommand, Project, SendPromptInput, SendPromptResult, SessionMessagePage, SessionRuntimeModelSelection, SessionUiResponseInput } from "../../shared/types";
 import { emitAgentMessageMeasured } from "../perf/messageFlushMeter";
 import type { SessionProcessEvent } from "../../shared/types/trajectory";
+import { materializedTimelinePage, type MaterializedTimelinePageTarget } from "../sessions/materializedTimelinePage";
+import { indexMaterializedTimelineProcesses } from "../sessions/materializedTimelineProcesses";
+import type { DshExportMessagesCollection } from "./dshExportMessages";
 // DSH 会话 id 品牌类型（零运行时成本，仅类型擦除）
 import type { SessionId } from "@deepseek-ai/dsh-session/types";
 import { agentEventTags, ipcChannels } from "../../shared/ipc";
@@ -111,9 +114,9 @@ export class DshAgentManager implements SessionAgentGateway {
 	 * 会话内查找的历史快照缓存（单份）：用户逐字输入时每 160ms 就会查一次，
 	 * 同一个 cursor（会话没有新事件）下不必重走整段分页。切换会话/新事件/超时即失效。
 	 */
-	private sessionFindCache?: { dshSessionId: string; cursor: number; messages: ChatMessage[]; expiresAt: number };
+	private sessionFindCache?: { dshSessionId: string; cursor: number; snapshot: DshExportMessagesCollection; expiresAt: number };
 	/** 正在构建的历史快照（按会话合并并发）：连续输入会并发发起多次检索，不能各走一遍分页。 */
-	private readonly sessionFindInflight = new Map<string, Promise<ChatMessage[]>>();
+	private readonly sessionFindInflight = new Map<string, Promise<DshExportMessagesCollection>>();
 	/** mux 帧分发/投影模块的宿主出口（模块只经这些方法回读会话 map 与输出通道，状态仍留宿主）。 */
 	private readonly muxFrameHost: DshMuxFrameHost = {
 		findRuntimeBySessionId: (sessionId) => this.findRuntimeBySessionId(sessionId),
@@ -810,6 +813,12 @@ export class DshAgentManager implements SessionAgentGateway {
 				runtime.thinkingId = undefined;
 				runtime.thinkingStartedAt = undefined;
 				runtime.projectionSeq.clear();
+				// The host cannot finish the previous stream. Preserve its partial text
+				// even if recovery cannot read the journal before a new attempt starts.
+				if (runtime.projection.pendingAssistantId) {
+					runtime.projection = projectDshEvent(runtime.projection, { type: "turn/end", time: Date.now() }, agentId);
+					runtime.messages = runtime.projection.messages;
+				}
 				const history = await this.historyPage(String(runtime.sessionId), { maxMessages: 200 }).catch(() => null);
 				if (history?.result.ok) {
 					const entries = (history.result.value.events ?? [])
@@ -1004,8 +1013,20 @@ export class DshAgentManager implements SessionAgentGateway {
 	}
 
 	/** 历史分页（D04）：实现在 manager/dshHistoryReads（seq 游标 + 轮分页预算）。 */
-	async readHistoryPage(dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number } = {}): Promise<{ messages: ChatMessage[]; total: number; nextBefore: number | null }> {
-		return readDshHistoryPage(this.historyReadHost, dshSessionId, beforeSeq, options);
+	async readHistoryPage(dshSessionId: string, beforeSeq: number | undefined, options: { turnCount?: number; maxMessages?: number; target?: MaterializedTimelinePageTarget } = {}): Promise<SessionMessagePage> {
+		const { target } = options;
+		if (target?.beforeEntryId || target?.afterEntryId) {
+			// Addresses belong to projected messages, not to the host's event sequence.
+			// A missing prefix in an export snapshot must never be reported as the history boundary.
+			const snapshot = await this.readAddressableTimelineSnapshot(dshSessionId);
+			const messages = target.entryOnly ? snapshot.messages : indexMaterializedTimelineProcesses(snapshot.messages).messages;
+			const page = materializedTimelinePage(messages, undefined, options.turnCount, target);
+			if (target.afterEntryId && !page.messages.length && !messages.some((m) => (m.meta?.entryId ?? m.id) === target.afterEntryId || m.id === target.afterEntryId)) return { ...page, anchorLost: true };
+			const client = await this.ensureClient();
+			return { ...page, messages: await this.hydrateDshImageRefs(client, dshSessionId as SessionId, page.messages) };
+		}
+		const page = await readDshHistoryPage(this.historyReadHost, dshSessionId, beforeSeq, options);
+		return { ...page, messages: [...indexMaterializedTimelineProcesses(page.messages).messages] };
 	}
 
 	/**
@@ -1022,7 +1043,7 @@ export class DshAgentManager implements SessionAgentGateway {
 	async searchSessionMessages(dshSessionId: string, query: string, limit = DSH_SESSION_FIND_MAX_MATCHES): Promise<DshSessionFindResult> {
 		const trimmed = query.trim();
 		if (!trimmed || !dshSessionId) return { matches: [], hitCount: 0 };
-		const messages = await this.searchSessionMessagesSnapshot(dshSessionId);
+		const { messages } = await this.readSharedHistorySnapshot(dshSessionId);
 		return findDshSessionMatches(messages, trimmed, limit);
 	}
 
@@ -1031,29 +1052,31 @@ export class DshAgentManager implements SessionAgentGateway {
 	 * 缓存过期才重建。cursor 读不到（桥未挂载/冷启动）时退化为每次重读，不做缓存——
 	 * 拿不到失效信号就缓存会把「刚发出去的消息」永久排除在搜索之外。
 	 */
-	private async searchSessionMessagesSnapshot(dshSessionId: string): Promise<ChatMessage[]> {
+	private async readSharedHistorySnapshot(dshSessionId: string): Promise<DshExportMessagesCollection> {
 		// cursor 与分页都要 host：先确保拉起（历史会话首次搜索可能 host 还没启动）。
 		await this.ensureClient();
 		const cursor = await this.readSessionFindCursor(dshSessionId);
 		const cached = this.sessionFindCache;
 		if (cursor !== undefined && cached && cached.dshSessionId === dshSessionId && cached.cursor === cursor && cached.expiresAt > Date.now()) {
-			return cached.messages;
+			return cached.snapshot;
 		}
-		const messages = await this.buildSessionFindSnapshot(dshSessionId);
-		if (cursor !== undefined) {
-			this.sessionFindCache = { dshSessionId, cursor, messages, expiresAt: Date.now() + DshAgentManager.SESSION_FIND_CACHE_TTL_MS };
+		const snapshot = await this.buildSessionFindSnapshot(dshSessionId, cursor);
+		if (cursor !== undefined && !snapshot.truncated) {
+			this.sessionFindCache = { dshSessionId, cursor, snapshot, expiresAt: Date.now() + DshAgentManager.SESSION_FIND_CACHE_TTL_MS };
 		}
-		return messages;
+		return snapshot;
 	}
 
 	/** 同会话的快照构建只跑一遍：并发检索共享同一个 Promise（失败同步给所有等待方）。 */
-	private buildSessionFindSnapshot(dshSessionId: string): Promise<ChatMessage[]> {
-		const existing = this.sessionFindInflight.get(dshSessionId);
+	private buildSessionFindSnapshot(dshSessionId: string, cursor: number | undefined): Promise<DshExportMessagesCollection> {
+		// A changed cursor must not join the previous history generation.
+		const key = JSON.stringify([dshSessionId, cursor]);
+		const existing = this.sessionFindInflight.get(key);
 		if (existing) return existing;
-		const promise = this.collectAllDshSessionMessages(dshSessionId).finally(() => {
-			if (this.sessionFindInflight.get(dshSessionId) === promise) this.sessionFindInflight.delete(dshSessionId);
+		const promise = this.readSessionExportMessages(dshSessionId, { includeImages: false }).finally(() => {
+			if (this.sessionFindInflight.get(key) === promise) this.sessionFindInflight.delete(key);
 		});
-		this.sessionFindInflight.set(dshSessionId, promise);
+		this.sessionFindInflight.set(key, promise);
 		return promise;
 	}
 
@@ -1145,9 +1168,15 @@ export class DshAgentManager implements SessionAgentGateway {
 		return readDshSessionExportMessages(this.sessionExportHost, dshSessionId, options);
 	}
 
-	/** 会话查找复用同一收集器，不回填图片，保持搜索签名与附件传输开销不变。 */
-	private async collectAllDshSessionMessages(dshSessionId: string): Promise<ChatMessage[]> {
-		return (await this.readSessionExportMessages(dshSessionId, { includeImages: false })).messages;
+	private async readAddressableTimelineSnapshot(dshSessionId: string): Promise<DshExportMessagesCollection> {
+		const snapshot = await this.readSharedHistorySnapshot(dshSessionId);
+		if (snapshot.truncated) throw new Error("DSH_TIMELINE_ADDRESS_WINDOW_LIMIT");
+		return snapshot;
+	}
+
+	async readTimelineProcessIndex(dshSessionId: string) {
+		const snapshot = await this.readAddressableTimelineSnapshot(dshSessionId);
+		return indexMaterializedTimelineProcesses(snapshot.messages).index;
 	}
 
 	async prepareResendFromMessage(agentId: string, messageId: string): Promise<{ text: string; images?: ImageContent[] }> {

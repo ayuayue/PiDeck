@@ -1,3 +1,4 @@
+import { fileGeneration, historyVersion, HistoryLoadCancelled, recentHistorySnapshot } from "./sessionReader/recentHistorySnapshot";
 import { stat } from "node:fs/promises";
 import type { AgentTab, ChatMessage, SessionMessagePage } from "../../shared/types";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
@@ -6,7 +7,7 @@ import type { PiProcess } from "./PiProcess";
 import type { AppLogger } from "../logging/AppLogger";
 import { SessionHistoryReader, applySessionContextEdits, boundTurnWindowStart } from "./SessionHistoryReader";
 import type { StoppedMessageIdentityCache } from "./stoppedMessageIdentity";
-import { mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
+import { isTrackedPrompt, mergeHistoryWithPreservedMessages, stabilizeProjectedIdsFromIdentities, stabilizeReloadedMessageIds } from "./historyMessages";
 import { isRoleMessageRole } from "./sessionEntryIds";
 import { estimateMessagesPayloadBytes } from "./messagePayloadSize";
 import { countRoleMessagesBefore, stripToolResultForDelivery, trimHistoryMessages, turnTrimStartIndex } from "./agentUtils";
@@ -46,10 +47,27 @@ export interface RuntimeHistoryLoaderHost {
 	clearAbortedDuringAsk(agentId: string): void;
 }
 
+interface HistoryRead {
+	agentId: string;
+	runtime: ReturnType<RuntimeHistoryLoaderHost["requireRuntime"]>;
+	t0: number;
+	skipEntries: boolean;
+	assertCurrentRuntime: () => void;
+	priorIds?: Set<string>;
+	preserveMessagesAfter: number;
+}
+
 /** 运行期历史窗口加载：`loadMessages` / 缓存优先翻页 / 压缩后单飞重载（拆分第六刀）。 */
 export class RuntimeHistoryLoader {
 	/** 压缩成功后的在途重载集合（单飞锁），语义见 reloadMessagesAfterCompaction 注释。 */
 	private readonly compactionReloadInFlight = new Set<string>();
+
+	isReloadingAfterCompaction(agentId: string): boolean {
+		return this.compactionReloadInFlight.has(agentId);
+	}
+	// Keep the latest owner even if its read fails. An older result must not
+	// acquire authority again after a failed refresh.
+	private readonly latestLoad = new WeakMap<object, symbol>();
 
 	constructor(private readonly host: RuntimeHistoryLoaderHost) {}
 
@@ -73,6 +91,7 @@ export class RuntimeHistoryLoader {
 	async tryReadRuntimeTurnPage(sessionPath: string, agentId: string, options: { beforeEntryId?: string; before?: number; turnCount?: number }): Promise<SessionMessagePage | null> {
 		const runtime = this.host.agents.get(agentId);
 		const list = this.host.messages.get(agentId);
+		const loadedVersion = this.host.sessionFileVersionByAgent.get(agentId);
 		if (!runtime || !list || list.length === 0) return null;
 		// 防御：运行时已切到别的会话（替换/重绑）时禁止用其缓存应答本会话的翻页，
 		// 交给文件路径（调用方以稳定 sessionId 经 coordinator 解析，此处兜底双保险）。
@@ -133,12 +152,17 @@ export class RuntimeHistoryLoader {
 		// 给 0 的话渲染层按 `nextBefore !== null` 判定还有更早历史，于是「加载更多对话」
 		// 永远挂在第一条消息上方，点一次只换来一页空数据、界面毫无变化（2026-12 真机）。
 		const anchorPosition = await this.sessionHistoryReader.resolveEntryPosition(sessionPath, oldestEntryId);
+		if (anchorPosition === undefined) return null;
+		if (options.beforeEntryId && (await this.sessionHistoryReader.resolveEntryPosition(sessionPath, options.beforeEntryId)) === undefined) return null;
 		const hasEarlier = typeof anchorPosition === "number" && anchorPosition > 0;
 		const nextBefore = hasEarlier ? anchorPosition : null;
 		const total = await this.sessionHistoryReader.getActiveEntryCount(sessionPath);
 		// 与文件路径同口径的会话文件版本：渲染层据此检测压缩/外部改写并丢弃已缓存的历史前缀
 		// （indexVersion 缺失会让 cache 页沿用旧版本，压缩后前缀失效不可见）。
 		const indexVersion = await this.sessionHistoryReader.getSessionIndexVersion(sessionPath);
+		// The index belongs to the active file, not necessarily this runtime's
+		// projection. On a reload or intervening write let the indexed reader serve it.
+		if (this.host.agents.get(agentId) !== runtime || this.host.messages.get(agentId) !== list || this.host.sessionFileVersionByAgent.get(agentId) !== loadedVersion || (loadedVersion !== undefined && indexVersion !== loadedVersion)) return null;
 		void this.host.appLogger?.info("agent", "Runtime history cache hit", {
 			agentId,
 			start,
@@ -172,6 +196,8 @@ export class RuntimeHistoryLoader {
 
 		const process = runtime.process;
 		const { deckSessionId, sessionPath } = runtime.tab;
+		const owner = Symbol();
+		this.latestLoad.set(runtime, owner);
 		// create() 起步的后台历史加载先于协调器 bind 启动：捕获到的 runtimeGeneration 是
 		// undefined，随后首次 bind 才写入具体代际。「未绑定 → 首次绑定」是同一运行时的绑定
 		// 动作，不是「换了运行时」——按值比较会把新 runtime 的首次历史加载全部误取消，
@@ -180,11 +206,35 @@ export class RuntimeHistoryLoader {
 		let expectedGeneration = runtime.tab.runtimeGeneration;
 		const assertCurrentRuntime = () => {
 			// 历史读取跨多个 await；发布消息、分页游标和压缩计数前必须仍属于原运行时。
-			if (this.host.agents.get(agentId) !== runtime || runtime.process !== process || runtime.tab.deckSessionId !== deckSessionId || runtime.tab.sessionPath !== sessionPath) throw new Error("History load cancelled: runtime changed");
+			if (this.host.agents.get(agentId) !== runtime || runtime.process !== process || runtime.tab.deckSessionId !== deckSessionId || runtime.tab.sessionPath !== sessionPath) throw new HistoryLoadCancelled("runtime changed");
+			if (this.latestLoad.get(runtime) !== owner) throw new HistoryLoadCancelled("superseded");
 			if (expectedGeneration === undefined) expectedGeneration = runtime.tab.runtimeGeneration;
-			else if (runtime.tab.runtimeGeneration !== expectedGeneration) throw new Error("History load cancelled: runtime changed");
+			else if (runtime.tab.runtimeGeneration !== expectedGeneration) throw new HistoryLoadCancelled("runtime changed");
 		};
 
+		// A conflicting file read gets one fresh attempt under the original owner.
+		const priorIds = options?.preserveMessagesAfter === undefined ? new Set(this.host.messages.get(agentId)?.map((m) => m.id)) : undefined;
+		const read = { agentId, runtime, t0, skipEntries, assertCurrentRuntime, priorIds, preserveMessagesAfter: options?.preserveMessagesAfter ?? t0 };
+		try {
+			const messages = await this.readAttempt(read, earlyMessagesPromise);
+			if (messages) return messages;
+			assertCurrentRuntime();
+			const fresh = await this.readAttempt(read);
+			if (!fresh) throw new Error("Session history changed during both reads");
+			return fresh;
+		} catch (error) {
+			// A rejected stale request must not turn the replacement's loading row into an error.
+			assertCurrentRuntime();
+			throw error;
+		}
+	}
+
+	private async readAttempt(read: HistoryRead, earlyMessagesPromise?: Promise<RpcResponse>) {
+		const { agentId, runtime, t0, skipEntries, assertCurrentRuntime, priorIds, preserveMessagesAfter } = read;
+		const {
+			process,
+			tab: { sessionPath },
+		} = runtime;
 		// 有会话文件时禁止再发 get_messages：pi 会把整段历史打成单行 JSON，
 		// PiRpcClient 在 stdout data 回调里同步 JSON.parse，主进程事件循环被堵住，
 		// 窗口关闭/最小化/设置都点不了。earlyPromise / JSONL 尾部读取才是安全路径。
@@ -212,13 +262,17 @@ export class RuntimeHistoryLoader {
 
 		const [response, entriesResult] = await Promise.all([messagesPromise, entriesPromise ?? Promise.resolve(undefined)]);
 		assertCurrentRuntime();
+		if (!response.success) throw new Error(response.error || "History read failed");
+		const snapshot = recentHistorySnapshot(response, sessionPath);
+		if (sessionPath && earlyMessagesPromise && !snapshot) return;
 		const t1 = Date.now();
 
 		const rawMessages = (response.data as { messages?: unknown[] } | undefined)?.messages ?? [];
 
 		// 解析 entryId 列表（需要先于 convertAgentMessages，用于把消息关联到 pi 的会话分支）。
 		let activeEntryIds: string[] | undefined;
-		if (useFileEntryIds && sessionPath) {
+		if (snapshot) activeEntryIds = snapshot.entryIds;
+		else if (useFileEntryIds && sessionPath) {
 			// 只数消费 entryId 槽位的角色消息：getRecentActiveEntryIds 按同一规则过滤
 			// （pi 0.86 的 role:"system" 条目不算槽位，见 sessionEntryIds.isRoleMessageRole）。
 			const roleCount = rawMessages.reduce<number>((count, message) => {
@@ -255,7 +309,8 @@ export class RuntimeHistoryLoader {
 		// 更新条目，少算会让「加载更多」锚点前移。（trimmedStart 之前的条目已滑出窗口）
 		const windowEntryCount = Math.max(0, rawMessages.length - trimmedStart);
 		let headOffset: number;
-		if (useFileEntryIds && sessionPath && activeEntryIds) {
+		if (snapshot) headOffset = Math.max(0, snapshot.entryCount - windowEntryCount);
+		else if (useFileEntryIds && sessionPath && activeEntryIds) {
 			// 文件 entryId 已是尾部窗口，不是全量分支：headOffset 必须用
 			// 文件总数 - 窗口条数，否则「加载更多」会以为已经在文件头。
 			const activeFileCount = await this.sessionHistoryReader.getActiveEntryCount(sessionPath).catch(() => activeEntryIds.length);
@@ -279,7 +334,7 @@ export class RuntimeHistoryLoader {
 		// 应用与停止态同一份投影过滤，否则启动 Agent 后被删消息「复活」、编辑回退原文
 		// （issue #482）。只过滤投影后的消息，rawMessages / activeEntryIds /
 		// windowStartFilePos 仍按原始条数计算（getRecentActiveEntryIds 槽位对齐依赖它）。
-		const contextEdits = useFileEntryIds && sessionPath ? await this.sessionHistoryReader.getSessionContextEdits(sessionPath).catch(() => undefined) : undefined;
+		const contextEdits = useFileEntryIds && sessionPath ? await this.sessionHistoryReader.getSessionContextEdits(sessionPath, response).catch(() => undefined) : undefined;
 		assertCurrentRuntime();
 
 		// 解析会话文件里的压缩记录：拿到所有压缩段摘要 + 归档消息。
@@ -296,14 +351,16 @@ export class RuntimeHistoryLoader {
 			rawMessageCount: rawMessages.length,
 		});
 		if (sessionPath) {
-			const archiveData = await this.host.scanCompactions(sessionPath).catch((err) => {
-				void this.host.appLogger?.warn("agent", "Failed to parse session archives", {
-					agentId,
-					sessionPath: runtime.tab.sessionPath,
-					error: err instanceof Error ? err.message : String(err),
-				});
-				return null;
-			});
+			const archiveData =
+				snapshot?.archives ??
+				(await this.host.scanCompactions(sessionPath).catch((err) => {
+					void this.host.appLogger?.warn("agent", "Failed to parse session archives", {
+						agentId,
+						sessionPath: runtime.tab.sessionPath,
+						error: err instanceof Error ? err.message : String(err),
+					});
+					return null;
+				}));
 			assertCurrentRuntime();
 			if (archiveData && archiveData.compactions.length > 0) {
 				void this.host.appLogger?.info("agent", "Session archives parsed", {
@@ -334,28 +391,25 @@ export class RuntimeHistoryLoader {
 
 		// 将压缩摘要插到消息最前面（在 trim 之后，避免被按 user 轮次切掉）。
 		const finalRaw = compactionSummaryRaw ? [compactionSummaryRaw, ...trimmed] : trimmed;
-		// 文件版本与投影作为同一快照发布；stat 之后不再 await，避免读盘期间清理的状态被补回。
-		let fileVersion: string | undefined;
-		if (sessionPath) {
-			try {
-				const version = await stat(this.host.toSessionHostPath(sessionPath));
-				fileVersion = `${version.mtimeMs}:${version.size}`;
-			} catch {
-				// 缺失文件仍可发布已读取的历史，但不能沿用旧版本。
-			}
-			assertCurrentRuntime();
-		}
-		this.host.messageHeadOffsetByAgent.set(agentId, headOffset);
-		// 把压缩次数写回 tab，供前端（会话头/标签）展示"已压缩 N 次"。
-		if (compactionCount !== undefined && runtime.tab.compactionCount !== compactionCount) {
-			runtime.tab.compactionCount = compactionCount;
-			this.host.emitState();
-		}
-
 		const projected = this.host.convertAgentMessages(agentId, finalRaw, activeEntryIds);
 		// 投影之后按 meta.entryId 过滤/替换（与停止态、历史页同一个函数）：只有带 entryId 的
 		// 消息参与，压缩摘要卡与实时消息原样保留。
 		const messages = contextEdits ? applySessionContextEdits(projected, contextEdits) : projected;
+		// The final stat only validates the captured content. Never stamp
+		// a previous read with a new file version.
+		let fileVersion = snapshot?.fileVersion;
+		if (sessionPath) {
+			if (snapshot?.verifyWindow && !(await snapshot.verifyWindow())) return;
+			assertCurrentRuntime();
+			const current = await stat(this.host.toSessionHostPath(sessionPath)).catch((error: NodeJS.ErrnoException) => {
+				if (error.code !== "ENOENT") throw error;
+				return undefined;
+			});
+			assertCurrentRuntime();
+			const generation = current && Number.isFinite(current.ctimeMs) ? fileGeneration(current) : undefined;
+			if (snapshot && (generation !== snapshot.generation || Boolean(current) !== Boolean(fileVersion))) return;
+			if (!snapshot && current) fileVersion = historyVersion({ mtimeMs: current.mtimeMs, size: current.size, generation });
+		}
 		const t2 = Date.now();
 		this.host.recordTiming("session.history.load", t0, {
 			agentId,
@@ -374,17 +428,24 @@ export class RuntimeHistoryLoader {
 			totalMs: t2 - t0,
 		});
 		// abort 时 ask_question 的 answer 已被覆写为 null，不再需要跟踪
-		this.host.clearAbortedDuringAsk(agentId);
+
+		const current = this.host.messages.get(agentId) ?? [];
+		// On ordinary reloads a future timestamp on an old row is not a new send.
+		// Explicit creation/compaction windows may include rows from before the call.
+		const live = priorIds ? current.filter((m) => m.meta?.entryId || isTrackedPrompt(m) || !priorIds.has(m.id)) : current;
 		const nextMessages = stabilizeProjectedIdsFromIdentities(
 			// 会话级身份延续：新 agent 首次投影时本地缓存为空，把 id 还原成 UI 手里的旧 id
 			//（restart/崩溃重连后窗口重下发必须复用旧 key，否则渲染层整窗 remount、动画重放）。
 			// list 是捕获先后的完整快照，这里只读不消费——同一会话后续 runtime 仍可继续对齐。
 			this.host.stoppedMessageIdentities.list(runtime.tab.sessionPath ? this.host.toSessionHostPath(runtime.tab.sessionPath) : ""),
-			stabilizeReloadedMessageIds(this.host.messages.get(agentId) ?? [], mergeHistoryWithPreservedMessages(messages, this.host.messages.get(agentId) ?? [], options?.preserveMessagesAfter)),
+			stabilizeReloadedMessageIds(current, mergeHistoryWithPreservedMessages(messages, live, preserveMessagesAfter, projected)),
 		);
 		// 重载后把进行中的消息身份（activeAssistantMessageIds/toolMessageIds）从
 		// 运行期副本重定向到投影版：后续事件继续更新投影版（位置正确、单份），
 		// 避免「投影 partial + 运行期完整版」双份或事件 append 到错误轮次。
+		assertCurrentRuntime();
+		this.host.clearAbortedDuringAsk(agentId);
+		this.host.messageHeadOffsetByAgent.set(agentId, headOffset);
 		this.host.rebindInFlightMessages(agentId, nextMessages, messages);
 		this.host.messages.set(agentId, nextMessages);
 		// 显示窗口 = 尾部 9 轮（DOM 3 / atom 9 / main 12 模型；轮次起点对齐 user 消息，
@@ -396,7 +457,13 @@ export class RuntimeHistoryLoader {
 			if (fileVersion !== undefined) this.host.sessionFileVersionByAgent.set(agentId, fileVersion);
 			else this.host.sessionFileVersionByAgent.delete(agentId);
 		}
+		if (compactionCount !== undefined && runtime.tab.compactionCount !== compactionCount) {
+			runtime.tab.compactionCount = compactionCount;
+			this.host.emitState();
+			assertCurrentRuntime();
+		}
 		this.host.refreshAutoTitle(agentId);
+		assertCurrentRuntime();
 		this.host.scheduleMessageEmit(agentId, true);
 		return nextMessages;
 	}
@@ -410,12 +477,15 @@ export class RuntimeHistoryLoader {
 	 * 期间到达的后续请求不需要再排一次（晚到的更新由下一次事件或本次读到的尾部覆盖）。
 	 */
 	reloadMessagesAfterCompaction(agentId: string) {
+		// The compacted model context is not the transcript of a fileless execution.
+		const tab = this.host.agents?.get(agentId)?.tab;
+		if (tab?.noSession && tab.automationRunId) return;
 		if (this.compactionReloadInFlight.has(agentId)) return;
 		this.compactionReloadInFlight.add(agentId);
-		// 自动压缩可能早于当前提问写盘。仅接回本次请求和重读期间新增的消息。
+		// 派发中的请求按对象逐条接回。未经过派发器的旧调用仍以末条提问划定窗口。
 		const current = this.host.messages.get(agentId) ?? [];
 		const latest = current.findLast((message) => message.role === "user" || message.role === "assistant");
-		const preserveMessagesAfter = latest?.role === "user" && latest.meta?.requestId && !latest.meta.entryId ? latest.timestamp : Date.now();
+		const preserveMessagesAfter = latest?.role === "user" && !isTrackedPrompt(latest) && latest.meta?.requestId && !latest.meta.entryId ? latest.timestamp : Date.now();
 		void this.loadMessages(agentId, false, undefined, { preserveMessagesAfter })
 			.catch(() => undefined)
 			.finally(() => {

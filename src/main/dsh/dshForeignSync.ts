@@ -93,10 +93,11 @@ export function normalizeForeignTitle(title: string | undefined): string | undef
 }
 
 /** catalog 中已映射的 host 会话 id 集合（导入过滤/去重用）。 */
-export function knownForeignSessionIds(entries: ReadonlyArray<{ dshSessionId?: string }>): Set<string> {
+export function knownForeignSessionIds(entries: ReadonlyArray<{ dshSessionId?: string; automationDshHistory?: readonly string[] }>): Set<string> {
 	const known = new Set<string>();
 	for (const entry of entries) {
 		if (entry.dshSessionId) known.add(entry.dshSessionId);
+		for (const id of entry.automationDshHistory ?? []) known.add(id);
 	}
 	return known;
 }

@@ -1,16 +1,16 @@
+import { processDisclosureSample } from "./helpers/processDisclosureSample.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
-const turnRow = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
-const stick = readFileSync("src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts", "utf8");
+const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
 
 test("ThinkingStep only types an open live entry or a pending unstopped projection", () => {
 	let live;
 	const { ThinkingStep } = loadTsCommonJs("src/renderer/src/components/session/turn/ThinkingStep.tsx", {
 		stubs: {
-			react: { memo: (component) => component },
+			react: { memo: (component) => component, useMemo: (compute) => compute() },
 			"../../../atoms/session-atoms": { streamingThinkingEntryByIdAtomFamily: (id) => id },
 			"../TimelineEventCards": { ThinkingBlock: () => null },
 			"../sessionPaneActive": { useSessionPaneRenderMode: () => "active", usePacedAtomValue: () => live },
@@ -28,15 +28,11 @@ test("ThinkingStep only types an open live entry or a pending unstopped projecti
 	assert.equal(streaming(0), false);
 });
 
-test("execution Collapsible onOpenChange sets open state instead of toggling", () => {
-	assert.match(turnRow, /<Collapsible\s+className="execution-summary"\s+open=\{stepsVisible\}[^>]*onOpenChange=\{setExecutionOpen\}/);
-	const handler = turnRow.match(/const\s+setExecutionOpen\s*=\s*\(open:\s*boolean\)\s*=>\s*\{([\s\S]*?)^\s*\};/m)?.[1];
-	assert.ok(handler, "missing controlled execution handler");
-	assert.match(handler, /setStepsVisibleFromUser\(\s*open\s*\);\s*$/);
-	assert.doesNotMatch(turnRow, /onOpenChange=\{toggleSteps\}/);
-});
-
-test("stick-to-bottom follow flag is strict isAtBottom (not near-bottom OR)", () => {
-	assert.match(stick, /对外「是否锁底跟随」只用严格 isAtBottom/);
-	assert.doesNotMatch(stick, /isAtBottom:\s*isAtBottom\s*\|\|\s*isNearBottom/);
+test("execution summary consumes the viewport's keyed expansion state", () => {
+	const { model, toolRow, groupRow, executionRow } = processDisclosureSample(loadTsCommonJs("src/renderer/src/components/app/AppUtils.ts").groupToolMessages, loadTsCommonJs("src/renderer/src/components/session/timeline/timelineStoredHistoryProjection.ts").projectStoredHistory);
+	const head = model.material.get(executionRow);
+	assert.equal(head.summary.toolCount, 1);
+	assert.equal(head.id, executionRow);
+	assert.match(viewport, /<ProcessSummaryToggle\b[^>]*expanded=\{expanded\.has\(id\)\}[^>]*onToggle=\{onToggle\}/);
+	assert.match(viewport, /const opening = !expanded\.has\(id\)/);
 });

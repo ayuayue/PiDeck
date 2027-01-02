@@ -91,6 +91,21 @@ function streamingHistory() {
 	return { store, get, send, prepend };
 }
 
+test("重复页和乱序到达的旧页不能重复插入同一事件，也不能覆盖迟到的尾部更新", () => {
+	const { get, send, prepend } = streamingHistory();
+	const first = get().revision;
+	const page = { messages: [row(8), row(9), { ...row(9), id: "alias" }, row(10)], nextBefore: 8, total: 12, indexVersion: "1:500" };
+	send({ upsertFrom: 11, messages: [{ ...row(11), text: "new" }] });
+	assert.equal(prepend(first, { before: 9, page }), false);
+	assert.equal(prepend(first, { before: 10, page }), true);
+	assert.equal(prepend(first, { before: 10, page }), false);
+	assert.deepEqual(
+		Array.from(get().history.messages, (message) => message.id),
+		["message-8", "message-9"],
+	);
+	assert.equal(get().messages.at(-1).text, "new");
+});
+
 test("停止后尾部快照向前多覆盖一轮，只消除接缝重复，不裁掉已经读到的开头", () => {
 	const { reconcileHistoryPrefix } = load("src/renderer/src/atoms/session-history-atoms.ts");
 	const messages = Array.from({ length: 72 }, (_, i) => ({ ...row(i), role: i % 2 ? "assistant" : "user" }));
@@ -104,6 +119,42 @@ test("停止后尾部快照向前多覆盖一轮，只消除接缝重复，不�
 	assert.equal(result.nextBefore, null);
 	assert.equal(result.recoveryBeforeEntryId, undefined);
 	assert.equal(reconcileHistoryPrefix(history, segment, "2:400"), undefined);
+});
+test("同代历史按方向只接受第一个有效提交，流式追加和重复投递不改变顺序", () => {
+	function* permutations(remaining) {
+		if (!remaining.length) yield [];
+		for (const event of remaining) {
+			for (const rest of permutations(remaining.filter((other) => other !== event))) yield [event, ...rest];
+		}
+	}
+	for (const events of permutations(["older", "newer", "duplicate", "stream"])) {
+		const { get, store, send, prepend } = streamingHistory();
+		const version = { total: 12, indexVersion: "1:500" };
+		const initial = get().revision;
+		assert.equal(prepend(initial, { replace: true, targetEntryId: "entry-5", page: { ...version, messages: [row(5), row(6)], nextBefore: 5, nextAfterEntryId: "entry-6" } }), true);
+		const revision = get().revision;
+		let winner;
+		let tail = "sample";
+		for (const event of events) {
+			if (event === "stream") {
+				tail = "streamed";
+				send({ upsertFrom: 11, messages: [{ ...row(11), text: tail }] });
+			} else {
+				const accepted =
+					event === "older"
+						? prepend(revision, { before: 5, page: { ...version, messages: [row(4), row(4), row(5)], nextBefore: 4 } })
+						: store.set(atoms.appendSessionMessagePageAtom, { sessionId, expectedRevision: revision, afterEntryId: "entry-6", page: { ...version, messages: [row(6), row(7), row(7)], nextBefore: 6, nextAfterEntryId: "entry-7" } });
+				assert.equal(accepted, !winner, events.join(","));
+				winner ??= event === "older" ? "older" : "newer";
+			}
+			const expected = winner === "older" ? [4, 5, 6] : winner === "newer" ? [5, 6, 7] : [5, 6];
+			assert.deepEqual(
+				Array.from(get().history.messages, (message) => message.meta.entryId),
+				expected.map((n) => row(n).meta.entryId),
+			);
+			assert.equal(get().messages.at(-1).text, tail);
+		}
+	}
 });
 
 test("连续输出只改末尾，不能让在途的历史页、定位和向后翻页一直失效", () => {
@@ -138,4 +189,79 @@ test("更换运行实例、改写文件、窗口边界变化不能放行旧请�
 		send(patch, generation);
 		assert.equal(prepend(old, { replace: true }), false, JSON.stringify(patch));
 	}
+});
+
+test("resident jump invalidates old history generations and late page tickets", () => {
+	for (const version of ["1:500", "2:300"]) {
+		const { get, prepend } = streamingHistory();
+		assert.equal(prepend(get().revision), true);
+		const old = get().revision;
+		const jump = prepend(old, { replace: true, targetEntryId: "entry-10", page: { messages: [row(10)], total: 12, nextBefore: 10, indexVersion: version } });
+		assert.equal(jump, true);
+		assert.equal(get().history?.version, version === "1:500" ? "1:500" : undefined);
+		assert.ok(get().revision > old);
+		assert.equal(prepend(old, { before: 8, page: { messages: [row(7)], nextBefore: 7, total: 12, indexVersion: "1:500" } }), false);
+	}
+});
+test("an outline jump back into the runtime tail must not publish an empty detached history", () => {
+	const { get, prepend } = streamingHistory();
+	const jump = (n) => prepend(get().revision, { replace: true, targetEntryId: "entry-" + n, page: { messages: [row(n)], total: 12, nextBefore: n, nextAfterEntryId: "entry-" + n, indexVersion: "1:500" } });
+	assert.equal(jump(2), true);
+	assert.equal(get().history.messages[0].id, "message-2");
+	assert.equal(jump(10), true);
+	assert.equal(get().history, undefined);
+	const current = get();
+	const visible = current.history?.nextAfterEntryId ? current.history.messages : [...(current.history?.messages ?? []), ...current.messages];
+	assert.deepEqual(
+		Array.from(visible, (m) => m.id),
+		["message-10", "message-11"],
+	);
+});
+
+test("a jump recovers from an empty detached page without discarding an attached prefix", () => {
+	const { store, get, prepend } = streamingHistory();
+	const jump = () => prepend(get().revision, { replace: true, targetEntryId: "entry-11", page: { messages: [row(11)], total: 12, nextBefore: 11, indexVersion: "1:500" } });
+	assert.equal(prepend(get().revision), true);
+	const attached = get().history;
+	assert.equal(jump(), true);
+	assert.equal(get().history, attached);
+	const old = get().revision;
+	store.set(atoms.sessionMessagesCacheAtom, { [sessionId]: { ...get(), history: { messages: [], nextBefore: null, nextAfterEntryId: "entry-11" } } });
+	assert.equal(jump(), true);
+	assert.equal(get().history, undefined);
+	assert.equal(prepend(old), false);
+});
+
+for (const [grow, version, keep] of [
+	[false, "3:700", true],
+	[true, "3:700", false],
+	[true, "3:1000", false],
+	[true, "3:1100", true],
+	[false, "3:500", false],
+]) {
+	test(`resident jump checks both prefix and runtime version: ${grow} -> ${version}`, () => {
+		const { get, send, prepend } = streamingHistory();
+		assert.equal(prepend(get().revision), true);
+		if (grow) send({ fileVersion: "2:1000" });
+		const before = get();
+		assert.equal(prepend(before.revision, { replace: true, targetEntryId: "entry-10", page: { messages: [row(10)], total: 12, nextBefore: 10, indexVersion: version } }), true);
+		assert.equal(!!get().history, keep);
+		assert.equal(prepend(before.revision), false);
+	});
+}
+
+test("a new local generation drops the retained page even when mtime and size repeat", () => {
+	const { get, send, prepend } = streamingHistory();
+	const version = (letter) => "1:g" + letter.repeat(64) + ":500";
+	const page = { messages: [row(8), row(9)], total: 12, nextBefore: 8, indexVersion: version("a") };
+	send({ fileVersion: version("a"), fileVersionSource: "runtime-load", snapshotSequence: 1 });
+	assert.ok(prepend(get().revision, { page }));
+	const old = get().revision;
+	send({ fileVersion: version("b"), fileVersionSource: "runtime-load", snapshotSequence: 2 });
+	assert.equal(get().history, undefined);
+	assert.equal(prepend(old, { page }), false);
+	assert.ok(prepend(get().revision, { page: { ...page, indexVersion: version("b"), messages: [{ ...row(8), text: "corrected" }, row(9)] } }));
+	assert.equal(get().history.messages[0].text, "corrected");
+	send({ fileVersion: version("a"), fileVersionSource: "runtime-load", snapshotSequence: 1 });
+	assert.equal(get().history.messages[0].text, "corrected");
 });

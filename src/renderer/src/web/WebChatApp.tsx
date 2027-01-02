@@ -12,6 +12,7 @@
  * UI 层与桌面端对齐：WebSidebar / WebHeader / WebTimeline / WebComposer，
  * 复用桌面设计 token、shadcn 组件、lucide 图标与 timeline/surfaces 样式类。
  */
+import { olderCursorAdvanced, navigateWebSearch, shareOlderRead, type OlderRead } from "./webSearchNavigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChat } from "@ai-sdk/react";
@@ -59,7 +60,7 @@ import { resolveComposerHidden } from "./composerCollapse";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { useExternalSessionStream } from "./webExternalStream";
 import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
-import { catchUpRetryDelay, decideHistorySnapshotApplication, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
+import { verifyMixedPrefix, canPrependWebHistory, webHistoryChanged, webPageMeta, catchUpRetryDelay, decideHistorySnapshotApplication, prependHistory, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
@@ -70,6 +71,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	const [creatingProjectId, setCreatingProjectId] = useState<string>("");
 	const [connected, setConnected] = useState(false);
 	const [loadingMore, setLoadingMore] = useState(false);
+	const olderRead = useRef<OlderRead<Awaited<ReturnType<typeof fetchMessagePage>>> | undefined>(undefined);
 	// 时间线首屏加载态：切换会话且本地无缓存时显示骨架，而不是闪一帧空问候页。
 	// ACP 冷会话要等 runtime 激活（session/load 重放 agent 侧历史）后才拿得到内容。
 	const [historyPhase, setHistoryPhase] = useState<{ sessionId: string; phase: WebHistoryPhase } | null>(null);
@@ -86,7 +88,12 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			setModelsRefreshing(false);
 		}
 	};
-	const [commandError, setCommandError] = useState<string | null>(null);
+	const [commandError, setActionError] = useState<string | null>(null);
+	const [searchError, setSearchError] = useState<{ session: string; intent: number; message: string } | null>(null);
+	const setCommandError = useCallback((message: string | null, owner?: { session: string; intent: number }) => {
+		if (owner) setSearchError(message ? { ...owner, message } : null);
+		else setActionError(message);
+	}, []);
 	// composer 上方错误横幅的关闭指纹（=错误文本）：同一条错误保持关闭，
 	// 错误清零后重置（见下方 effect），换新错误自然重新出现。
 	const [errorDismissed, setErrorDismissed] = useState<string | null>(null);
@@ -256,34 +263,31 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	}, []);
 
 	const timelineJumpRef = useRef<WebTimelineJumpApi | null>(null);
-
-	// 虚拟化后离屏消息没有 DOM（锚点 getElementById 会静默返回 null）：
-	// 先让时间线按行索引把目标行拉进视口，短列表（未虚拟化）才退回锚点跳转。
-	const scrollToMessage = (messageId: string) => {
-		if (timelineJumpRef.current?.jumpTo(messageId)) return;
-		document.getElementById(`web-msg-${messageId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-	};
+	const searchIntentRef = useRef(0);
 
 	/**
-	 * 搜索命中跳转：全会话检索的命中可能落在「还没加载的历史页」里，直接 scrollIntoView
+	 * 搜索命中可能在还没加载的历史页；共享视口只接收已知行 ID。
 	 * 会静默失败（用户以为点了没反应）。这里按需向前翻页——最多补拉 MAX_SEARCH_JUMP_PAGES
 	 * 页，每页之间等一帧让 React 提交，命中出现即滚动；仍找不到就停在已加载的最早一条。
 	 */
 	const jumpToSearchHit = async (messageId: string) => {
 		if (!activeSessionId) return;
-		for (let page = 0; page <= MAX_SEARCH_JUMP_PAGES; page += 1) {
-			// 虚拟化后离屏行没有 DOM：先问时间线「这条在不在已加载条目里」，再决定要不要继续翻页。
-			if (timelineJumpRef.current?.jumpTo(messageId)) return;
-			const meta = historyMetaRef.current[activeSessionId];
-			if (page === MAX_SEARCH_JUMP_PAGES || !meta || meta.nextBefore == null) return;
-			await loadOlderMessages();
-			// 等 React 提交这一页再检查（同帧内 DOM 还是旧的）
-			await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-		}
+		await navigateWebSearch({
+			intent: searchIntentRef,
+			active: () => activeSessionIdRef.current === activeSessionId,
+			jump: () => timelineJumpRef.current?.jumpTo(messageId) ?? false,
+			cursor: () => historyMetaRef.current[activeSessionId]?.nextBefore,
+			load: loadOlderMessages,
+			failed: () => setCommandError(t("timeline.loadMoreFailedHint"), { session: activeSessionId, intent: searchIntentRef.current }),
+			settled: (result) => setCommandError(result === "found" ? null : result === "exhausted" ? t("app.searchNoResults") : t("timeline.loadMoreTurns"), { session: activeSessionId, intent: searchIntentRef.current }),
+			frame: () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+			limit: MAX_SEARCH_JUMP_PAGES,
+		});
 	};
 
 	const shellRef = useDrawerSwipe(mobileSidebarOpen, setMobileSidebarOpen, () => overlayOpenRef.current);
 
+	if (activeSessionIdRef.current !== activeSessionId) searchIntentRef.current++;
 	activeSessionIdRef.current = activeSessionId;
 	useEffect(() => {
 		recoveryLastAttemptRef.current = 0;
@@ -303,7 +307,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	// 外部流订阅：桌面端/其他设备发起的回复实时打字机渲染；本端 useChat 发送期间关流，
 	// 防双路渲染同一轮。runtimeBusy 供收尾兑底；onSettled 磁盘重拉权威终态（已有在途去重）。
 	const runtimeBusy = activeRuntime?.status === "running" || activeRuntime?.status === "starting";
-	const { liveMessage, externalStreaming, priorId, clearLive } = useExternalSessionStream({
+	const { liveMessage, externalStreaming, priorBoundary, clearLive } = useExternalSessionStream({
 		sessionId: activeSessionId,
 		messages,
 		enabled: Boolean(activeSessionId) && !streaming,
@@ -899,30 +903,45 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	};
 
 	/** 向前翻一页历史（线索按钮与搜索跳转共用）；失败保持现状，返回是否真的加了页。 */
-	const loadOlderMessages = async (): Promise<boolean> => {
-		if (!activeSessionId || loadingMore) return false;
+	const loadOlderMessages = async (intent?: number): Promise<boolean> => {
+		if (!activeSessionId) return false;
 		const meta = historyMetaRef.current[activeSessionId];
 		if (!meta || meta.nextBefore == null) return false;
+		const pending = shareOlderRead(olderRead, activeSessionId, meta, meta.nextBefore, fetchMessagePage);
 		setLoadingMore(true);
 		try {
-			const page = await fetchMessagePage(activeSessionId, meta.nextBefore);
-			if (activeSessionIdRef.current !== activeSessionId || historyMetaRef.current[activeSessionId] !== meta) return false;
+			const page = await pending.result;
+			if (activeSessionIdRef.current !== activeSessionId) return false;
+			if (intent !== undefined && intent !== searchIntentRef.current) return false;
+			// A manual load may have committed this exact shared read first.
+			// Another cursor update (refresh, replacement) does not prove success.
+			const current = historyMetaRef.current[activeSessionId];
+			if (current !== meta) return pending.committed !== undefined && current === pending.committed;
+			if (!canPrependWebHistory(meta, page)) {
+				await refreshSessionMessages(activeSessionId, { fresh: true });
+				return false;
+			}
+			if (!olderCursorAdvanced(meta.nextBefore, page.nextBefore)) return false;
+			// Empty projections still advance past non-message entries.
 			// 前插更早的消息：更新缓存与游标后，把「旧页 + 当前全部消息」重新注入
-			historyMetaRef.current[activeSessionId] = {
-				paged: true,
-				total: page.total,
-				nextBefore: page.nextBefore,
-			};
 			const older = chatMessagesToUiMessages(page.messages);
-			const merged = [...older, ...messagesBySessionRef.current[activeSessionId]];
+			const merged = prependHistory(older, messagesBySessionRef.current[activeSessionId]);
+			historyMetaRef.current[activeSessionId] = {
+				...webPageMeta(page, meta),
+				paged: true,
+			};
 			messagesBySessionRef.current[activeSessionId] = merged;
 			setMessages(merged);
-			return older.length > 0;
+			pending.committed = historyMetaRef.current[activeSessionId];
+			return true;
 		} catch {
 			// 分页失败保持现状
 			return false;
 		} finally {
-			setLoadingMore(false);
+			if (olderRead.current === pending) {
+				olderRead.current = undefined;
+				setLoadingMore(false);
+			}
 		}
 	};
 
@@ -1000,7 +1019,10 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				const backend = snapshot.sessions.find((session) => session.id === sessionId)?.backend;
 				const runtimeStatus = snapshot.runtimes.find((runtime) => runtime.sessionId === sessionId)?.status;
 				const acpRuntimePending = !options?.authoritative && backend === "acp" && (runtimeStatus === undefined || runtimeStatus === "starting");
-				const page = await fetchMessagePage(sessionId);
+				const startedMeta = historyMetaRef.current[sessionId];
+				const latestPage = await fetchMessagePage(sessionId);
+				if (!isCurrent()) return;
+				const page = authoritative ? latestPage : await verifyMixedPrefix(startedMeta, latestPage, (before) => fetchMessagePage(sessionId, before, 1));
 				// 期间本地发起了新一轮：这份响应可能是在发送前取回的旧窗口，套用会把刚发出的
 				// 消息与回复整段抹掉（用户报障的根因）。丢弃，等收尾时的新代际请求。
 				if (!isCurrent()) return;
@@ -1010,6 +1032,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				// 应用它会把已显示的历史抹成空白，并让首屏误判「加载完成」。
 				if (!shouldApplyHistorySnapshot({ backend, nextCount: incoming.length, previousCount: previous.length, acpRuntimePending })) return;
 				const meta = historyMetaRef.current[sessionId];
+				const changed = webHistoryChanged(meta, page, previous);
+				if (changed && (meta !== startedMeta || startedWhileStreaming || statusRef.current === "streaming" || statusRef.current === "submitted") && !authoritative) return;
 				const window = reconcileHistoryWindow(previous, meta, incoming, page, authoritative);
 				if (!window) return;
 				const history = window.messages;
@@ -1018,7 +1042,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				// 或本地已翻过更早分页时，短快照不得覆盖缓存与时间线。
 				const decision = decideHistorySnapshotApplication({
 					localMessages: previous,
-					windowAdvanced: advanced,
+					windowAdvanced: changed || advanced,
+					completeCacheRefresh: !meta && epochAtStart === 0 && page.nextBefore === null && page.total === history.length,
 					incomingMessages: history,
 					localStreamLive: statusRef.current === "submitted" || statusRef.current === "streaming",
 					requestStartedWhileStreaming: startedWhileStreaming && !options?.recovery,
@@ -1170,13 +1195,13 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	const hasMoreHistory = Boolean(activeMeta && activeMeta.nextBefore != null && !streaming);
 	const moreCount = activeMeta ? Math.max(0, activeMeta.total - messagesBySessionRef.current[activeSessionId]?.length) : 0;
 
-	const timelineMessages = withExternalReply(messages, liveMessage, priorId);
+	const timelineMessages = withExternalReply(messages, liveMessage, priorBoundary);
 	// 外部流已在渲染同一轮时不挂传输层错误条：断流后由外部流回放接管，
 	// 两边同时显示会出现「Network error + 正文在输出」的错乱观感。
 	const transportError = error && !externalStreaming && !liveMessage && !delivery.notice ? error.message : null;
 	// composer 上方横幅的数据源：传输/命令错误 + 当前会话的待答请求。
 	// 时间线列表尾的 diagnostic-card / WebAskCard 保留（就近语境），横幅负责「滚离底部也看得见」。
-	const activeError = transportError ?? commandError;
+	const activeError = transportError ?? commandError ?? (searchError?.session === activeSessionId && searchError.intent === searchIntentRef.current ? searchError.message : null);
 	const activePendingUi = (state.pendingUiRequests ?? []).find((item) => item.sessionId === activeSessionId);
 	useEffect(() => {
 		if (!activeError) setErrorDismissed(null);
@@ -1283,6 +1308,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				{/* 编辑/重发/删除走 fork 化写入：pi 恒可，DSH 需要活跃 runtime（历史会话没有运行时命令），
 					ACP 一律不给——投影/归档由 agent CLI 主导，运行时没有 fork 命令，摆出入口只会报错。 */}
 				<WebTimeline
+					key={activeSessionId || "home"}
 					messages={timelineMessages}
 					hasActiveSession={Boolean(activeSession)}
 					historyPhase={activeHistoryPhase}
@@ -1292,7 +1318,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 					moreCount={moreCount}
 					loadingMore={loadingMore}
 					streaming={combinedStreaming}
-					error={transportError ?? commandError}
+					error={activeError}
 					pendingUiRequest={activePendingUi}
 					uiResponding={uiResponding}
 					onRespondUi={(response) => void handleRespondUi(response)}

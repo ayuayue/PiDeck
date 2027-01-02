@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { mergeHistoryWithPreservedMessages } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+const { mergeHistoryWithPreservedMessages, stabilizeReloadedMessageIds } = loadTsCommonJs("src/main/pi/historyMessages.ts");
 
 /**
  * 双份回归（issue：中间回复在上一轮/下一轮都显现）复现测试。
@@ -186,4 +186,102 @@ test("M1: 连发多条同文本：尾部窗口内一一消耗，不误删也不�
 	assert.equal(merged.length, 40, "两条副本各消耗一条，不多删");
 	assert.equal(merged[38].id, "agent-1-history-e38");
 	assert.equal(merged[39].id, "agent-1-history-e39");
+});
+
+test("an old entry cannot consume a new identical request or survive as a second projection", () => {
+	const old = projectedMessage("same", "one", "user");
+	const first = runtimeMessageAt("same", 2000000, "user"),
+		second = runtimeMessageAt("same", 2000000, "user");
+	first.meta = { requestId: "first" };
+	second.meta = { requestId: "second" };
+	const rows = mergeHistoryWithPreservedMessages([old], [old, first, second], 1500000);
+	assert.deepEqual(
+		Array.from(rows, (m) => m.id),
+		[old.id, first.id, second.id],
+	);
+	const replacement = { ...old, text: "corrected" };
+	const next = mergeHistoryWithPreservedMessages([replacement], [old, first, second], 1500000);
+	assert.deepEqual(
+		Array.from(stabilizeReloadedMessageIds([old, first, second], next), (m) => m.id),
+		[old.id, first.id, second.id],
+	);
+});
+
+test("settled sends reserve their own disk rows without resurrecting deleted history", () => {
+	const { trackPromptHistory, finishPromptHistory, mergeHistoryWithPreservedMessages: merge } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+	const old = runtimeMessage("again", "user"),
+		pending = runtimeMessage("again", "user");
+	trackPromptHistory(old)(true);
+	finishPromptHistory([old]);
+	trackPromptHistory(pending)(true);
+	const disk = projectedMessage("again", "e1", "user");
+	assert.deepEqual(
+		Array.from(merge([disk], [old, pending], 3000000), (r) => r.id),
+		[old.id, pending.id],
+	);
+	assert.deepEqual(
+		Array.from(merge([], [old, pending], 3000000), (r) => r.id),
+		[pending.id],
+	);
+	pending.meta = { persistedTimestamp: 7000000 };
+	assert.deepEqual(
+		Array.from(merge([{ ...disk, timestamp: 7000000 }], [old, pending], 3000000), (r) => r.id),
+		[pending.id],
+	);
+});
+
+test("confirmed steering drains before earlier follow-ups without reordering the unsaved tail", () => {
+	const { trackPromptHistory, mergeHistoryWithPreservedMessages: merge } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+	const rows = ["followUp", "steer", "steer"].map((streamingBehavior) => runtimeMessage("again", "user", { meta: { streamingBehavior } }));
+	const disk = rows.map((_, i) => projectedMessage("again", "e" + i, "user"));
+	for (const row of rows) trackPromptHistory(row)(true, { disposition: "queued" });
+	for (let n = 0; n <= 3; n++) {
+		const saved = [1, 2, 0].slice(0, n);
+		const order = [...saved, ...[0, 1, 2].filter((i) => !saved.includes(i))];
+		assert.deepEqual(
+			Array.from(merge(disk.slice(0, n), rows, 3000000), (row) => row.id),
+			order.map((i) => rows[i].id),
+		);
+	}
+});
+
+for (const size of [31, 32, 33, 80]) {
+	test("dequeued prompts outside the fallback tail: " + size, () => {
+		const { trackPromptHistory, claimPromptStart, finishPromptHistory, mergeHistoryWithPreservedMessages: merge } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+		const disk = Array.from({ length: size }, (_, i) => projectedMessage("tool " + i, "tool-" + i));
+		const first = runtimeMessage("same", "user"),
+			second = runtimeMessage("same", "user"),
+			pending = runtimeMessage("same", "user");
+		const submitted = [first, second, pending];
+		for (const row of submitted) trackPromptHistory(row)(true, { disposition: "queued" });
+		for (const row of [first, second]) {
+			claimPromptStart([{ message: row }]);
+			row.meta = { persistedTimestamp: row.timestamp };
+		}
+		const records = [projectedMessage("same", "one", "user"), projectedMessage("same", "two", "user"), ...disk];
+		const users = (rows) =>
+			Array.from(
+				rows.filter((x) => x.role === "user"),
+				(x) => [x.id, x.meta?.entryId],
+			);
+		const saved = [
+			[first.id, "one"],
+			[second.id, "two"],
+		];
+		assert.deepEqual(users(merge(records, submitted, 1)), [...saved, [pending.id, undefined]]);
+		finishPromptHistory(submitted);
+		assert.deepEqual(users(merge(records, submitted, 1)), saved);
+		assert.deepEqual(users(merge([], submitted, 1)), []);
+	});
+}
+test("a source time alone cannot claim an old identical prompt", () => {
+	const { trackPromptHistory, claimPromptStart, mergeHistoryWithPreservedMessages: merge } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+	const history = longProjection(false),
+		live = runtimeMessage("继续", "user");
+	trackPromptHistory(live)(true);
+	live.meta = { persistedTimestamp: live.timestamp };
+	assert.equal(merge(history, [live], 1).length, 41);
+	claimPromptStart([{ message: live }]);
+	live.meta.persistedTimestamp++;
+	assert.equal(merge(history, [live], 1).length, 41);
 });

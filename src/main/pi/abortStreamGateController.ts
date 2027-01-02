@@ -1,18 +1,23 @@
 import { createStreamGateState, isStreamGateSealed, noteAbortSettled, openStreamGateForNewRun, sealStreamGate, type StreamGateState } from "./streamGate";
 
 /**
- * get_state 的三态结果。
+ * get_state 区分运行、空闲、无回包和无效回包。
  *
  * 为什么不能把「查询 reject/超时」当成「已停」：pi 被 bash 子进程（Windows 下 MS Store
  * shim/python3 等会持有 stdout 管道）堵住时主线程不读 stdin，get_state 根本不会回包
  * ——这正是「点了停止却停不下来」的现场。把它判成 idle 会让升级链在最该生效时收手。
  */
-type StreamingProbe = "streaming" | "idle" | "unknown";
+type StreamingProbe = "streaming" | "idle" | "unknown" | "invalid";
 
-/** 未经类型信任的 RPC 返回值：无回包 = unknown（僵死），其余按 isStreamingResponse 判。 */
+/** 只有明确的空闲回包可以恢复发送。错误回包不授予重复中止权限。 */
 function probeStreaming(response: unknown): StreamingProbe {
 	if (response === undefined) return "unknown";
-	return isStreamingResponse(response) ? "streaming" : "idle";
+	if (!response || typeof response !== "object" || !("success" in response) || response.success !== true || !("data" in response)) return "invalid";
+	const data = response.data;
+	if (!data || typeof data !== "object" || !("isStreaming" in data) || typeof data.isStreaming !== "boolean") return "invalid";
+	if (data.isStreaming) return "streaming";
+	if ("isCompacting" in data && data.isCompacting !== false) return "invalid";
+	return "idle";
 }
 
 /** abort 升级需要的最小 RPC 客户端形状（AgentManager 注入 runtime.process.client）。 */
@@ -28,6 +33,7 @@ export interface AbortGateHost {
 	emitAbortSlowNotice(agentId: string): void;
 	/** abort 升级确认 pi 仍在流式：宿主须撤掉本地的乐观 idle（Issue #371）。 */
 	noteStillStreamingAfterAbort(agentId: string): void;
+	noteIdleAfterAbort(agentId: string): void;
 }
 
 /** 单次 abort 的身份；RPC 回包只可更新发起它的上下文，不能污染下一轮。 */
@@ -36,13 +42,6 @@ interface AbortEscalationContext {
 	readonly hadActiveTool: boolean;
 	acked: boolean;
 	failed: boolean;
-}
-
-/** 未经类型信任的 RPC 返回值，只有成功且明确仍流式才允许升级/警告。 */
-function isStreamingResponse(response: unknown): boolean {
-	if (!response || typeof response !== "object" || !("success" in response) || response.success !== true || !("data" in response)) return false;
-	const data = response.data;
-	return Boolean(data && typeof data === "object" && "isStreaming" in data && data.isStreaming === true);
 }
 
 /**
@@ -173,12 +172,17 @@ export class AbortStreamGateController {
 			const response = await client.request({ type: "get_state" }, 5_000).catch(() => undefined);
 			// get_state/abort_bash 等 await 期间可能开始新回合或重建进程，旧查询没有补刀权限。
 			if (!this.isCurrentEscalation(agentId, escalation)) return;
-			// 三态：无回包（僵死）不当「已停」，否则被子进程堵住的 pi 永远收不到升级命令。
+			// 无回包（僵死）不当「已停」，否则被子进程堵住的 pi 永远收不到升级命令。
 			const probe = probeStreaming(response);
 			if (probe === "idle") {
 				// pi 已确认空闲，升级目标达成：清掉上下文，否则它会一直把「可能仍在忙碌」
 				// 钉在本地判定上（sendPrompt 据此补 streamingBehavior，见 Issue #371）。
 				this.clearEscalation(agentId);
+				this.host.noteIdleAfterAbort(agentId);
+				return;
+			}
+			if (probe === "invalid") {
+				this.scheduleVerification(agentId, escalation);
 				return;
 			}
 			const stuck = probe === "unknown";
@@ -190,6 +194,7 @@ export class AbortStreamGateController {
 			if (!shouldSendAbortBash && !shouldResendAbort) {
 				// ack pending / acked 且无工具在跑：pi 正在按语义收敛到 idle，不补刀。
 				this.host.logInfo("Abort escalation skipped: abort RPC ack pending/acked, waiting for idle", { agentId, acked: escalation.acked });
+				this.scheduleVerification(agentId, escalation);
 				return;
 			}
 			this.host.logWarn("Abort escalation: pi still streaming after abort", { agentId, abortBash: shouldSendAbortBash, resendAbort: shouldResendAbort, stuck });
@@ -202,21 +207,26 @@ export class AbortStreamGateController {
 				if (!this.isCurrentEscalation(agentId, escalation)) return;
 			}
 			// 第二轮必须重新查询，而不是四秒后无条件声称仍在运行。
-			this.clearEscalationVerifyTimer(agentId);
-			const verifyTimer = setTimeout(() => {
-				if (this.escalationVerifyTimers.get(agentId) !== verifyTimer) return;
-				this.escalationVerifyTimers.delete(agentId);
-				void this.verifyStillRunning(agentId, escalation);
-			}, AbortStreamGateController.ABORT_ESCALATION_VERIFY_MS);
-			verifyTimer.unref?.();
-			this.escalationVerifyTimers.set(agentId, verifyTimer);
+			this.scheduleVerification(agentId, escalation);
 		} catch {
 			// RPC 失败（进程退出等）不再升级；agent 生命周期由 exit 路径接管。
 		}
 	}
 
+	/** 丢失 settled 时只读复查，始终只有一个定时器或查询，不重复中止或弹窗。 */
+	private scheduleVerification(agentId: string, escalation: AbortEscalationContext, warned = false): void {
+		this.clearEscalationVerifyTimer(agentId);
+		const verifyTimer = setTimeout(() => {
+			if (this.escalationVerifyTimers.get(agentId) !== verifyTimer) return;
+			this.escalationVerifyTimers.delete(agentId);
+			void this.verifyStillRunning(agentId, escalation, warned);
+		}, AbortStreamGateController.ABORT_ESCALATION_VERIFY_MS);
+		verifyTimer.unref?.();
+		this.escalationVerifyTimers.set(agentId, verifyTimer);
+	}
+
 	/** 验证窗口结束后，仅对仍属于同一进程/同一次 abort 的 running 状态提示。 */
-	private async verifyStillRunning(agentId: string, escalation: AbortEscalationContext): Promise<void> {
+	private async verifyStillRunning(agentId: string, escalation: AbortEscalationContext, warned: boolean): Promise<void> {
 		if (!escalation.client || !this.isCurrentEscalation(agentId, escalation)) return;
 		let probe: StreamingProbe;
 		try {
@@ -229,8 +239,12 @@ export class AbortStreamGateController {
 		if (!this.isCurrentEscalation(agentId, escalation)) return;
 		if (probe === "idle") {
 			this.clearEscalation(agentId);
+			this.host.noteIdleAfterAbort(agentId);
 			return;
 		}
+		const notify = !warned && probe !== "invalid";
+		this.scheduleVerification(agentId, escalation, warned || notify);
+		if (!notify) return;
 		this.host.logWarn("Abort escalation: still running after second attempt", { agentId, probe });
 		// pi 权威回复「仍在流式」：abort 超时后本地已被复位 idle，必须纠正后才发 notice，
 		// 否则用户看到空闲、发消息却被 pi 以忙碌拒收（Issue #371）。

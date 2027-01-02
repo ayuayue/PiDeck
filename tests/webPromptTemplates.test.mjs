@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
+import { loopbackRequest } from "./helpers/loopbackRequest.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { WebWorkspaceRoutes } = loadTsCommonJs("src/main/web/WebWorkspaceRoutes.ts");
@@ -367,14 +368,14 @@ test("the HTTP service applies the existing Bearer auth and CORS to both templat
 	try {
 		const base = `http://127.0.0.1:${service.current.port}`;
 		for (const path of ["/api/prompt-templates", "/api/prompt-templates/review"]) {
-			const unauthorized = await fetch(`${base}${path}`);
+			const unauthorized = await loopbackRequest(`${base}${path}`);
 			assert.equal(unauthorized.status, 401);
-			assert.equal(unauthorized.headers.get("access-control-allow-origin"), "*");
-			const invalid = await fetch(`${base}${path}`, { headers: { authorization: "Bearer wrong" } });
+			assert.equal(unauthorized.headers["access-control-allow-origin"], "*");
+			const invalid = await loopbackRequest(`${base}${path}`, { headers: { authorization: "Bearer wrong" } });
 			assert.equal(invalid.status, 401);
-			const authorized = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${service.current.token}` } });
+			const authorized = await loopbackRequest(`${base}${path}`, { headers: { authorization: `Bearer ${service.current.token}` } });
 			assert.equal(authorized.status, 200);
-			assert.equal(authorized.headers.get("access-control-allow-origin"), "*");
+			assert.equal(authorized.headers["access-control-allow-origin"], "*");
 		}
 	} finally {
 		await service.stop();

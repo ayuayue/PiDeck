@@ -182,6 +182,8 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 	const prewarmStartedForSessionRef = useRef<string | undefined>(undefined);
 	useEffect(() => {
 		if (!props.sessionId || !window.piDesktop) return;
+		// Browsing a scheduled transcript must not claim a runtime (including ACP).
+		if (sessionRecords[props.sessionId]?.automationRun) return;
 		// 引导页虚拟会话（GUIDE_BOOTSTRAP_SESSION_ID）没有 catalog 记录，activateRuntime
 		// 必然报「会话不存在」：预热只能跳过——真正的 standby 预热由首次发送时的
 		// createDraft IPC 触发（sessionIpc createDraft → ensureStandbyAgent）。

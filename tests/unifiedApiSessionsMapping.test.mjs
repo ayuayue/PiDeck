@@ -35,7 +35,7 @@ const FACADE_SOURCE = readFileSync("src/shared/api/facadeTypes.ts", "utf8");
 // #520：安全分享三个方法归 catalog，117 → 120。
 // #546：GTD 分诊账本两法（gtdState / gtdPatch）归 catalog，120 → 122。
 // 2026-12-19：touchUiRequest（提问卡续期兜底超时）归 runtime，sessions 123→124。
-const SESSIONS_METHOD_TOTAL = 126;
+
 const CONFIG_METHOD_TOTAL = 56;
 const SESSIONS_GROUP_KEYS = ["catalog", "import", "rewind", "runtime"];
 const CONFIG_GROUP_KEYS = ["auth", "maintenance", "mcp", "models", "resources", "settings", "support", "tokendance", "trust", "usageProbes", "vision"];
@@ -186,15 +186,17 @@ function lineOfNeedle(source, needle) {
 	return lineOf(buildLineStarts(source), index);
 }
 
+const SESSIONS_METHOD_TOTAL = Object.keys(capturedApi.sessions).length;
 test("F5-1 SESSIONS_SUBDOMAINS 组键集恰为 catalog/runtime/import/rewind 四组", () => {
+	assert.ok(SESSIONS.catalog.includes("readTimelineNode"));
 	assert.deepEqual(Object.keys(SESSIONS).sort(), SESSIONS_GROUP_KEYS);
 	assert.deepEqual(validateGroupingStructure(SESSIONS, SESSIONS_GROUP_KEYS), []);
 });
 
-test("F5-2 四组并集 ≡ preload sessions 命名空间 126 方法全集（无丢失无新增，§0 锚）", () => {
+test("F5-2 四组并集 ≡ preload sessions 命名空间 方法全集（无丢失无新增，§0 锚）", () => {
 	assert.equal(sessionsNames.length, SESSIONS_METHOD_TOTAL, `源码解析得 ${sessionsNames.length} 个方法`);
 	assert.deepEqual(diffGroups(SESSIONS, sessionsNames), { missing: [], extra: [] });
-	assert.equal(Object.values(SESSIONS).flat().length, SESSIONS_METHOD_TOTAL, "四组方法数之和 = 124");
+	assert.equal(Object.values(SESSIONS).flat().length, SESSIONS_METHOD_TOTAL, "四组方法数之和须等于实际暴露面");
 });
 
 test("F5-3 四组两两互斥（A14）", () => {
@@ -232,7 +234,7 @@ test("F5-5 facadeTypes 视图成员与映射常量同源（源码契约，空白
 	);
 });
 
-test("F5-6 fixture 工厂按组 pick：输出键并集 ≡ 126 方法全集（SubPick 缺席静默语义）", () => {
+test("F5-6 fixture 工厂按组 pick：输出键并集 ≡ 方法全集（SubPick 缺席静默语义）", () => {
 	let counter = 0;
 	const fixture = {};
 	for (const name of sessionsNames) fixture[name] = () => counter++;

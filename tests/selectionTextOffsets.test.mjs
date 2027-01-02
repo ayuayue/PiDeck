@@ -230,9 +230,7 @@ test("TurnRow mounts the preserve hook exactly once with the row ref", () => {
 	assert.equal(calls.length, 1, "只允许一个挂载点，避免同一行挂两份 observer");
 	assert.match(TURN_ROW_SOURCE, /import \{ useStreamSelectionPreserve \} from "\.\.\/\.\.\/\.\.\/hooks\/useStreamSelectionPreserve";/);
 	assert.match(TURN_ROW_SOURCE, /useStreamSelectionPreserve\(rowRef\)/);
-	// hooks 必须在「无内容提前 return null」之前调用（TurnRow 会先渲染空壳再长出正文）
-	const hookIndex = TURN_ROW_SOURCE.indexOf("useStreamSelectionPreserve(rowRef)");
-	const earlyReturnIndex = TURN_ROW_SOURCE.search(/if\s*\(\s*!showReplyLoading\s*&&\s*displayItems\.length\s*===\s*0\s*&&\s*allImages\.length\s*===\s*0\s*\)\s*return\s+null\s*;/);
+	assert.match(TURN_ROW_SOURCE, /function useTurnRowRef\(\) \{[\s\S]*useStreamSelectionPreserve\(rowRef\);[\s\S]*return rowRef;/);
+	assert.match(TURN_ROW_SOURCE, /function FlatTurnOutcome\([^)]*\) \{\s*const rowRef = useTurnRowRef\(\);/);
 	assert.match(TURN_ROW_SOURCE, /<article\s+ref=\{rowRef\}/);
-	assert.ok(hookIndex > 0 && earlyReturnIndex > hookIndex, "hook 必须在提前 return 之前调用");
 });

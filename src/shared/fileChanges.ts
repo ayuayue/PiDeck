@@ -169,9 +169,8 @@ export function hasFileChangePayload(entry: { originalContent: string; content: 
  */
 export function collectSessionFileChanges(messages: readonly ChatMessage[]): SessionFileChange[] {
 	const map = new Map<string, SessionFileChange>();
-	for (const message of messages) {
-		const target = getToolDiffTarget(message);
-		if (!target) continue;
+	function add(target: ReturnType<typeof getToolDiffTarget>) {
+		if (!target) return;
 		const prev = map.get(target.path);
 		// 新条目没有内容（ACP 只上报路径）时保留上一次的 diff 载荷。
 		const payload = hasFileChangePayload(target);
@@ -181,6 +180,13 @@ export function collectSessionFileChanges(messages: readonly ChatMessage[]): Ses
 			originalContent: payload ? target.originalContent : (prev?.originalContent ?? ""),
 			content: payload ? target.content : (prev?.content ?? ""),
 		});
+	}
+	for (const message of messages) {
+		add(getToolDiffTarget(message));
+		const edits = message.meta?.additionalFileEdits;
+		if (message.role === "tool" && Array.isArray(edits)) {
+			for (const args of edits) add(getToolDiffTarget({ ...message, meta: { toolName: "edit", args } }));
+		}
 	}
 	return [...map.values()];
 }

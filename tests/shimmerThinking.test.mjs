@@ -22,6 +22,7 @@ const enUS = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8")
 function loadRespondingIndicator() {
 	return createTsSandbox({
 		stubs: {
+			"./timeline/StoredHistoryBody": { HistoryBodyStatus: () => null, useStoredHistoryBody: () => undefined },
 			react: { memo: (component) => component, useCallback: (callback) => callback, useEffect: () => {}, useMemo: (factory) => factory(), useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
 			"../../lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
 			"./timeline/useReadingState": { useReadingState: () => [undefined, () => {}] },
@@ -170,7 +171,8 @@ test("ThinkingBlock 折叠态把耗时和预览放在同一行，流式默认单
 	// 折叠预览吃打字机输出 + 尾部跟随（一行跑马灯）；展开正文走 MarkdownStream 自己的打字机
 	assert.match(block, /disabled: !props\.isStreaming,/);
 	assert.match(block, /<SingleLinePreview[\s\S]*text=\{displayedContent\}/);
-	assert.match(block, /<MarkdownStream[\s\S]*text=\{props\.text\}/);
+	assert.ok(block.includes("useStoredHistoryBody(props.sessionId, expanded && !props.paused ? props.body : undefined)"));
+	assert.match(block, /<MarkdownStream[\s\S]*text=\{historyText \?\? props\.text\}/);
 	assert.match(block, /!expanded && \(?/);
 	assert.match(block, /<SingleLinePreview/);
 	assert.match(block, /showSweep=\{false\}/);

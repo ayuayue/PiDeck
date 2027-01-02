@@ -61,3 +61,21 @@ test("forkPromptText：编辑用新文本；重发优先 fork 返回原文，缺
 	assert.equal(forkPromptText("resend", {}, message), "timeline text");
 	assert.equal(forkPromptText("resend", { text: "" }, message), "timeline text");
 });
+
+test("desktop and web resolve the same fork anchor without confusing display sequences with entries", async () => {
+	const { resolveUserForkAnchorId } = load("src/renderer/src/utils/assistantTurnFork.ts");
+	for (const [id, meta, want] of [
+		["dsh:14", { entryId: "stored" }, "stored"],
+		["dsh:14", {}, "seq:14"],
+		["x-history-17", {}, "fallback"],
+		["x-history-abc", { _piDeckMsgSeq: "abc" }, "fallback"],
+		["x-history-abc", {}, "abc"],
+	]) {
+		const fetcher = async () => [
+			{ entryId: "first", text: "q" },
+			{ entryId: "fallback", text: " q " },
+		];
+		assert.equal(await resolveUserForkAnchorId({ id, meta, text: "q" }, target, fetcher), want);
+		assert.equal(await resolveWebForkEntryId(userMessage(id, "q", meta), target, fetcher), want);
+	}
+});

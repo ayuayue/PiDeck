@@ -11,78 +11,299 @@
  * 覆盖了本地已有缓存，切走再切回就会一直空白。历史在 ACP 里不可删除，所以空结果
  * 永远不是「历史被清空」的权威信号。
  */
+import { firstAutomationCursor, isAutomationMessageId } from "../../../shared/automationSessionEntries";
+import { isReplyRow } from "./webMessageParts";
+import { stripThinkingTags } from "../components/session/TimelineFormat";
+import { endsAnswer as isAnswerStop, joinHistory, historyDifference, historyKey, storedEntryId } from "../../../shared/historyIdentity";
 import type { AgentBackend } from "../../../shared/types";
 import type { UIMessage } from "ai";
 
-export type HistoryMeta = { total: number; nextBefore: number | null; paged?: boolean };
+export type HistoryMeta = { total: number; nextBefore: number | null; paged?: boolean; indexVersion?: string; automationVersion?: string; appendOrigin?: string };
+export function canExtendWebHistory(prior: HistoryMeta, next: HistoryMeta) {
+	if (prior.automationVersion !== next.automationVersion) return false;
+	if (prior.indexVersion === next.indexVersion) return true;
+	if (!prior.indexVersion || !next.indexVersion || !prior.appendOrigin || prior.appendOrigin !== next.appendOrigin) return false;
+	return Number(next.indexVersion.split(":").at(-1)) > Number(prior.indexVersion.split(":").at(-1));
+}
+// The cursor at zero saved runs deliberately crosses into native history.
+export function canPrependWebHistory(prior: HistoryMeta, page: HistoryMeta) {
+	if (prior.nextBefore === firstAutomationCursor) return true;
+	if (prior.nextBefore != null && prior.nextBefore < firstAutomationCursor && prior.paged && prior.automationVersion && !page.automationVersion) return canExtendWebHistory({ ...prior, automationVersion: undefined }, page);
+	return canExtendWebHistory(prior, page);
+}
+// A mixed session refresh starts on the separately versioned automation tail. Confirm
+// the retained Pi prefix independently before carrying its version forward.
+export async function verifyMixedPrefix<T extends HistoryMeta>(prior: HistoryMeta | undefined, page: T, readNative: (before: number) => Promise<HistoryMeta>): Promise<T> {
+	if (!prior?.paged || prior.automationVersion !== page.automationVersion || !prior.indexVersion || page.indexVersion || page.nextBefore == null || page.nextBefore < firstAutomationCursor) return page;
+	const native = await readNative(firstAutomationCursor);
+	if (native.indexVersion !== prior.indexVersion) return page;
+	return { ...page, indexVersion: prior.indexVersion, appendOrigin: prior.appendOrigin };
+}
+export function webHistoryChanged(meta: HistoryMeta | undefined, page: HistoryMeta, previous: readonly WebHistoryRow[]) {
+	if (meta) return !canExtendWebHistory(meta, page);
+	// Restored Web caches contain rows but no cursor metadata.
+	return previous.some((row) => isAutomationMessageId(storedEntryId(row.metadata) ?? row.id));
+}
+export function webPageMeta(page: HistoryMeta, prior?: HistoryMeta): HistoryMeta {
+	const { total, nextBefore, indexVersion, appendOrigin } = page;
+	const automationVersion = page.automationVersion ?? prior?.automationVersion;
+	return { total, nextBefore, ...(automationVersion ? { automationVersion } : {}), ...(indexVersion ? { indexVersion } : {}), ...(appendOrigin ? { appendOrigin } : {}) };
+}
+
+type WebHistoryRow = { id: string; metadata?: unknown };
+export function webKey(row: WebHistoryRow) {
+	return historyKey(row.id, row.metadata);
+}
+// Mutations use the original transport ID. A stale or ambiguous
+// handle cannot safely address a record, even if its text matches.
+export function uniqueMessage(messages: readonly UIMessage[], id: string) {
+	const index = messages.findIndex((m) => m.id === id);
+	if (index < 0 || messages.some((m, i) => i !== index && m.id === id)) return;
+	return messages[index];
+}
+export function prependHistory(older: UIMessage[], current: UIMessage[]) {
+	return joinHistory(historyDifference(older, current, webKey), current, webKey);
+}
 
 /** 只有主动翻页才保留旧前缀；最新窗口本身也会随回合增长向前移动。 */
 export function reconcileHistoryWindow(previous: UIMessage[], meta: HistoryMeta | undefined, incoming: UIMessage[], page: HistoryMeta, authoritative: boolean) {
-	const latest = { messages: incoming, meta: { total: page.total, nextBefore: page.nextBefore } };
-	if (!meta || authoritative) return latest;
+	const rows = historyDifference(incoming, [], webKey).messages;
+	const latest = { messages: rows, meta: webPageMeta(page) };
+	if (!meta || authoritative || !canExtendWebHistory(meta, page)) return latest;
 	if (meta.paged && page.nextBefore != null) {
-		const overlap = previous.findIndex((message) => message.id === incoming[0]?.id);
-		if (overlap >= 0) return { messages: [...previous.slice(0, overlap), ...incoming], meta: { ...meta, total: page.total } };
+		const head = rows[0] && webKey(rows[0]);
+		const overlap = previous.findIndex((message) => webKey(message) === head);
+		if (overlap >= 0) return { messages: prependHistory(previous.slice(0, overlap), rows), meta: { ...webPageMeta(page), paged: true, nextBefore: meta.nextBefore } };
 		if (page.total <= meta.total) return null;
 	}
 	return latest;
 }
 
-function replyText(message: UIMessage) {
-	return message.parts
-		.flatMap((part) => (part.type === "text" ? [part.text] : []))
-		.join("")
-		.trim();
+function visibleParts(parts: UIMessage["parts"]) {
+	return parts.flatMap((part) => (part.type === "text" ? [stripThinkingTags(part.text)] : [])).join("");
 }
 
-/** 判断一条历史 assistant 是否已经包含外部流的同一轮内容。 */
-function matchesExternalReply(candidate: UIMessage, live: UIMessage) {
-	if (candidate.role !== "assistant") return false;
-	if (candidate.id === live.id) return true;
-	const candidateText = replyText(candidate);
-	const liveText = replyText(live);
-	if (candidateText && liveText && (candidateText.startsWith(liveText) || liveText.startsWith(candidateText))) return true;
-	const liveToolCallIds = new Set(live.parts.flatMap((part) => ("toolCallId" in part && typeof part.toolCallId === "string" ? [part.toolCallId] : [])));
-	return liveToolCallIds.size > 0 && candidate.parts.some((part) => "toolCallId" in part && typeof part.toolCallId === "string" && liveToolCallIds.has(part.toolCallId));
+type ReplyPart = UIMessage["parts"][number];
+function toolKey(part: ReplyPart) {
+	return "toolCallId" in part ? part.toolCallId : undefined;
 }
-
-/** 找本轮历史中与外部流重叠的 assistant，允许它后面还有工具卡或另一条 assistant。 */
-function externalReplyMatchIndex(messages: UIMessage[], live: UIMessage, priorId?: string) {
-	const priorIndex = priorId ? messages.findIndex((message) => message.id === priorId) : -1;
-	for (let index = messages.length - 1; index > priorIndex; index -= 1) {
-		if (matchesExternalReply(messages[index], live)) return index;
+function replyTools(message: UIMessage) {
+	const tools = new Map<string, ReplyPart>();
+	for (const part of message.parts) {
+		const id = toolKey(part);
+		if (id) tools.set(id, part);
 	}
-	return -1;
+	return tools;
+}
+function toolResult(part: ReplyPart) {
+	return "state" in part && (part.state === "output-available" || part.state === "output-error") ? part.state : undefined;
 }
 
-/** SSE id 常与落盘 id 不同；只在 priorId 之后核对本轮，避免把前一轮相同的回答算作已落盘。 */
-export function historyContainsReply(messages: UIMessage[], live: UIMessage, priorId?: string) {
-	return externalReplyMatchIndex(messages, live, priorId) >= 0;
+// A call ID alone cannot resolve conflicting terminal results across turns.
+// Structured stream payloads and disk previews may use different representations.
+function conflictingResult(disk: ReplyPart, live: ReplyPart) {
+	const state = toolResult(disk);
+	if (!state || !toolResult(live)) return false;
+	if (state !== toolResult(live)) return true;
+	if (!("output" in disk) || !("output" in live)) return false;
+	return typeof disk.output === "string" && typeof live.output === "string" && disk.output !== live.output;
 }
 
-export function withExternalReply(messages: UIMessage[], live: UIMessage | null, priorId?: string) {
-	if (!live || !live.parts.length) return messages;
-	// 切回时本地残帧可能就是订阅边界本身。它和重放流共用一个消息身份，不能生成两个同名的行。
-	if (live.id && live.id === priorId) {
-		const index = messages.findIndex((message) => message.role === "assistant" && message.id === live.id);
-		if (index >= 0) {
-			const previous = replyText(messages[index]);
-			const incoming = replyText(live);
-			if (previous.length > incoming.length && previous.startsWith(incoming)) return messages;
-			return messages.map((message, i) => (i === index ? live : message));
+function replyTime(row: UIMessage) {
+	const value = (row.metadata as { timestamp?: unknown } | undefined)?.timestamp;
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+// A persisted stop ends the answer even before the following prompt arrives.
+function endsAnswer(row: UIMessage) {
+	return isAnswerStop((row.metadata as { stopReason?: unknown } | undefined)?.stopReason);
+}
+
+// Disk pages store separate assistant and tool rows. The stream bundles
+// their parts. Compare only a contiguous assistant run anchored by a real
+// call ID and leave all stored rows addressable during partial catch-up.
+function projectedToolTurn(messages: UIMessage[], live: UIMessage, index: number, prior: number, tools: Map<string, ReplyPart>) {
+	let start = index,
+		end = index + 1;
+	// A clipped page can begin with the preceding turn's assistant tail.
+	// Only consume the text immediately preceding the matching tool, from right to left.
+	const anchor = messages[index].parts.map(toolKey).find((id) => id && tools.has(id));
+	const anchorIndex = anchor ? live.parts.findIndex((part) => toolKey(part) === anchor) : -1;
+	const prefix = anchorIndex < 0 ? "" : visibleParts(live.parts.slice(0, anchorIndex));
+	let cursor = prefix.length;
+	while (start > prior + 1 && isReplyRow(messages[start - 1])) {
+		const previous = messages[start - 1];
+		if (endsAnswer(previous)) break;
+		if (
+			previous.parts.some((part) => {
+				const key = toolKey(part);
+				return key && !tools.has(key);
+			})
+		)
+			break;
+		const chunk = visibleParts(previous.parts);
+		if (chunk && !prefix.endsWith(chunk, cursor)) break;
+		cursor -= chunk.length;
+		start--;
+	}
+	while (end < messages.length && isReplyRow(messages[end]) && !endsAnswer(messages[end - 1])) end++;
+	if (end - start < 2) return;
+	const rows = messages.slice(start, end);
+	const stored = new Map<string, ReplyPart>();
+	for (const row of rows)
+		for (const [id, part] of replyTools(row)) {
+			if (tools.has(id)) stored.set(id, part);
 		}
+	if (!stored.size) return;
+	// Trim at the same part boundaries on both sides. A tool call
+	// separates text chunks even when the producer leaves trailing spaces.
+	const text = visibleParts(live.parts);
+	const disk = rows.map((row) => visibleParts(row.parts)).join("");
+	if (!text.startsWith(disk) && !disk.startsWith(text)) return { complete: false, projected: messages };
+	const complete = disk.startsWith(text) && toolsCovered(tools, stored);
+	if (complete) return { complete, projected: messages };
+	// During persistence keep the original entries (including empty ones)
+	// and append only the part of the stream that has not been recorded.
+	let remaining = Math.min(text.length, disk.length);
+	const parts: ReplyPart[] = [];
+	const reasoning = rows.flatMap((row) => row.parts.filter((p) => p.type === "reasoning").map((p) => p.text)).join("");
+	let thought = 0;
+	for (const part of live.parts) {
+		const key = toolKey(part);
+		if (key && stored.has(key)) continue;
+		if (part.type === "reasoning" && reasoning.startsWith(part.text, thought)) {
+			thought += part.text.length;
+			continue;
+		}
+		if (part.type === "text" && remaining) {
+			const content = stripThinkingTags(part.text);
+			const suffix = remaining < content.length ? content.slice(remaining) : "";
+			remaining = Math.max(0, remaining - content.length);
+			if (suffix) parts.push({ ...part, text: suffix });
+		} else parts.push(part);
 	}
-	const matchIndex = externalReplyMatchIndex(messages, live, priorId);
-	if (matchIndex < 0) return [...messages, live];
+	const projected = messages.slice();
+	for (let i = start; i < end; i++) {
+		const row = messages[i];
+		const upgraded = row.parts.map((part) => {
+			const key = toolKey(part);
+			const next = key && tools.get(key);
+			return next && toolResult(next) && !toolResult(part) ? next : part;
+		});
+		if (upgraded.some((part, n) => part !== row.parts[n])) projected[i] = { ...row, parts: upgraded };
+	}
+	if (parts.length) {
+		const tail = projected[end - 1];
+		projected[end - 1] = { ...tail, parts: [...tail.parts, ...parts] };
+	}
+	return { complete, projected };
+}
 
-	// priorId 是订阅开始时历史尾部的边界。它之后的内容都属于当前外部回合，
-	// 即使历史快照已经落了工具卡或另一条中间 assistant，也要整体交给 live 聚合，避免过程内容双显。
-	const priorIndex = priorId ? messages.findIndex((message) => message.id === priorId) : -1;
-	// 从匹配消息向前保留当前回合的用户消息，assistant 形态的工具/中间消息全部由
-	// live 聚合替代。priorId 只作为安全边界，防止回溯进上一轮 assistant。
-	let baseIndex = matchIndex - 1;
-	while (baseIndex > priorIndex && messages[baseIndex].role === "assistant") baseIndex -= 1;
-	return [...messages.slice(0, baseIndex + 1), live];
+function toolsCovered(tools: Map<string, ReplyPart>, diskTools: Map<string, ReplyPart>) {
+	return [...tools].every(([id, part]) => {
+		const disk = diskTools.get(id);
+		return disk && (!toolResult(part) || toolResult(part) === toolResult(disk));
+	});
+}
+
+// An evicted subscription boundary invalidates text-only fallback. Exact IDs
+// still identify a replay, even when the cached frame was the boundary.
+function externalReplyMatch(messages: UIMessage[], live: UIMessage, boundary?: string | { key: string }) {
+	const matchesBoundary = (m: UIMessage) => (typeof boundary === "string" ? m.id === boundary : webKey(m) === boundary?.key);
+	const prior = boundary ? messages.findIndex(matchesBoundary) : -1;
+	const ambiguousBoundary = prior >= 0 && messages.some((m, i) => i !== prior && matchesBoundary(m));
+	// A live frame may only have a transport ID. Once it carries a stored
+	// entry, a different entry cannot be rescued by text or a tool call.
+	const entry = storedEntryId(live.metadata);
+	const exact = entry ? messages.findIndex((m) => isReplyRow(m) && webKey(m) === webKey(live)) : live.id ? messages.findIndex((m) => isReplyRow(m) && m.id === live.id) : -1;
+	if (entry && exact < 0) return;
+	if (!entry && exact >= 0 && !uniqueMessage(messages, live.id)) return;
+	const text = visibleParts(live.parts);
+	const tools = replyTools(live);
+	let index = exact;
+	if (index < 0) {
+		const time = replyTime(live);
+		const anchored = prior >= 0 && !ambiguousBoundary;
+		let allowText = !boundary || anchored;
+		let pastToolTurn = false;
+		let timed = -1;
+		let answered = false;
+		let fallback = -1;
+		for (let i = prior + 1; i < messages.length; i++) {
+			const row = messages[i];
+			if (answered && (!isReplyRow(row) || endsAnswer(messages[i - 1]))) {
+				// Tool IDs are scoped to a turn. With no reliable boundary, check
+				// the rest of the window for conflicting turns before claiming one.
+				if (tools.size && anchored) break;
+				if (index >= 0) pastToolTurn = true;
+				allowText = false;
+			}
+			if (!isReplyRow(row)) continue;
+			answered = true;
+			if (tools.size && row.parts.some((part) => tools.has(toolKey(part) ?? ""))) {
+				if (pastToolTurn || ambiguousBoundary) return;
+				if (
+					!anchored &&
+					row.parts.some((part) => {
+						const next = tools.get(toolKey(part) ?? "");
+						return next && conflictingResult(part, next);
+					})
+				)
+					return;
+				if (index < 0) index = i;
+				if (anchored) break;
+				continue;
+			}
+			const candidate = visibleParts(row.parts);
+			if (!text || !candidate || !(text.startsWith(candidate) || candidate.startsWith(text))) continue;
+			// A moving window or a delayed refresh can span several turns.
+			// Require unique corroboration outside the subscription turn.
+			if (time !== undefined && replyTime(row) === time) timed = timed === -1 ? i : -2;
+			if (allowText) fallback = i;
+		}
+		if (index < 0) index = timed === -1 ? fallback : timed;
+	}
+	if (index < 0) return;
+	if (tools.size) {
+		const turn = projectedToolTurn(messages, live, index, prior, tools);
+		if (turn) return turn;
+	}
+	const row = messages[index];
+	const stored = visibleParts(row.parts);
+	const diskTools = replyTools(row);
+	const complete = stored.startsWith(text) && toolsCovered(tools, diskTools);
+	const longer = stored.length > text.length && stored.startsWith(text);
+	return { index, complete, longer, tools, diskTools };
+}
+
+export function historyContainsReply(messages: UIMessage[], live: UIMessage, boundary?: string | { key: string }) {
+	return externalReplyMatch(messages, live, boundary)?.complete ?? false;
+}
+
+export function withExternalReply(messages: UIMessage[], live: UIMessage | null, boundary?: string | { key: string }) {
+	if (!live?.parts.length) return messages;
+	const match = externalReplyMatch(messages, live, boundary);
+	if (!match) return [...messages, live];
+	if ("projected" in match) return match.projected;
+	if (match.longer && match.complete) return messages;
+	// Only empty placeholders are expendable. Separate tool output, system
+	// records and later turns survive even if the stream arrives late.
+	let end = match.index + 1;
+	while (messages[end] && isReplyRow(messages[end]) && !messages[end].parts.length && !storedEntryId(messages[end].metadata)) end++;
+	const row = messages[match.index];
+	const base = match.longer ? row : live;
+	const other = match.longer ? match.tools : match.diskTools;
+	const retained = [...other].filter(([id]) => !(match.longer ? match.diskTools : match.tools).has(id)).map(([, part]) => part);
+	const parts = base.parts.map((part) => {
+		const stored = other.get(toolKey(part) ?? "");
+		// Like multi-row projection, upgrade pending tools but keep completed disk results.
+		return stored && toolResult(stored) && (!match.longer || !toolResult(part)) ? stored : part;
+	});
+	const merged = retained.length || parts.some((part, i) => part !== base.parts[i]) ? { ...base, parts: [...retained, ...parts] } : base;
+	// Keep the stored address while the text is still streaming. Search,
+	// virtual rows and fold state must survive the handoff back to disk.
+	const projected = storedEntryId(row.metadata) || endsAnswer(row) ? { ...merged, id: row.id, metadata: row.metadata } : merged;
+	return [...messages.slice(0, match.index), projected, ...messages.slice(end)];
 }
 
 /** 时间线首屏阶段：loading 显示骨架，error 显示重试入口。 */
@@ -143,9 +364,24 @@ export function shouldActivateAcpHistory(input: { backend?: AgentBackend; hasRun
  * 已经知道内容变了（编辑/删除/压缩），必须以磁盘为准。本地发送代际（epoch）护栏
  * 由调用方另行把关——那一条与 force 无关，发送期间的任何快照都不可信。
  */
+// A complete first read may correct the interior of a restored cache. A
+// display ID alone cannot prove the last stored event has been reached.
+function sameStoredWindow(local: readonly WebHistoryRow[], incoming: readonly WebHistoryRow[]) {
+	const end = storedEntryId(incoming.at(-1)?.metadata);
+	if (!end || end !== storedEntryId(local.at(-1)?.metadata) || incoming.length < 2 || webKey(local[0]) !== webKey(incoming[0])) return false;
+	const keys = local.map(webKey);
+	if (new Set(keys).size !== keys.length) return false;
+	let index = 0;
+	for (const key of keys) {
+		if (index < incoming.length && key === webKey(incoming[index])) index++;
+	}
+	return index === incoming.length;
+}
+
 export function decideHistorySnapshotApplication(input: {
-	localMessages: ReadonlyArray<{ id: string }>;
-	incomingMessages: ReadonlyArray<{ id: string }>;
+	completeCacheRefresh?: boolean;
+	localMessages: ReadonlyArray<WebHistoryRow>;
+	incomingMessages: ReadonlyArray<WebHistoryRow>;
 	/** 本端 SSE 是否还在收帧（submitted / streaming）。 */
 	localStreamLive: boolean;
 	/**
@@ -167,9 +403,10 @@ export function decideHistorySnapshotApplication(input: {
 	const incomingCount = input.incomingMessages.length;
 	if (isStaleAgainstLiveStream({ localStreamLive: input.localStreamLive, nextCount: incomingCount, previousCount })) return "skip";
 	if (incomingCount < previousCount && !input.windowAdvanced) {
-		const incomingIds = new Set(input.incomingMessages.map((message) => message.id));
+		if (input.completeCacheRefresh && sameStoredWindow(input.localMessages, input.incomingMessages)) return "apply";
+		const incomingIds = new Set(input.incomingMessages.map(webKey));
 		// 本地有快照里不存在的消息 = 快照比本地旧（乐观/流式尾巴、发送前取回的旧窗口）。
-		if (input.localMessages.some((message) => !incomingIds.has(message.id))) return "skip";
+		if (input.localMessages.some((message) => !incomingIds.has(webKey(message)))) return "skip";
 	}
 	return "apply";
 }

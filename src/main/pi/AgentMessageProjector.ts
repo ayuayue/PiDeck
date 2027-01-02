@@ -78,8 +78,8 @@ export class AgentMessageProjector {
 	constructor(private readonly deps: AgentMessageProjectorDeps) {}
 
 	convert(agentId: string, rawMessages: unknown[], activeEntryIds?: string[]): ChatMessage[] {
-		const historicalToolCalls = this.collectHistoricalToolCalls(rawMessages);
-		const historicalOriginalContentByPath = this.collectHistoricalOriginalContentByPath(rawMessages, historicalToolCalls);
+		// 同一 ID 可在后续回合复用。按消息顺序配对，避免翻页范围改变已显示结果的参数和耗时。
+		const pendingCalls = new Map<string, { name: string; args: unknown; timestamp?: number }>();
 		// 用于生成元消息 id（compaction/branchSummary）的计数器
 		let metaSeq = 0;
 		// entryId 按 active branch 顺序与 rawMessages 一一对应。
@@ -123,6 +123,20 @@ export class AgentMessageProjector {
 						];
 					}
 					if (typed.role === "assistant") {
+						if (Array.isArray(typed.content)) {
+							for (const block of typed.content) {
+								if (!block || typeof block !== "object") continue;
+								const toolCall = block as Record<string, unknown>;
+								if (toolCall.type !== "toolCall" || !toolCall.id) continue;
+								pendingCalls.set(String(toolCall.id), {
+									name: String(toolCall.name ?? "tool"),
+									args: toolCall.arguments,
+									// 旧会话没有 durationMs，只能用发起 toolCall 的 assistant 时间戳作为兜底起点；
+									// 同一条 assistant 内并发多个工具时精度有限，但比完全不显示耗时更接近历史行为。
+									timestamp: typeof typed.timestamp === "number" ? typed.timestamp : undefined,
+								});
+							}
+						}
 						// 工具调用回合常见「assistant 仅含 toolCall、无可见文本」：
 						// 这时不能直接跳过，因为可能包含 thinking 内容。如果 thinking 也被丢掉，
 						// 渲染时多步思考会混入下一个回答块，用户在历史会话中看到的信息不完整。
@@ -215,7 +229,8 @@ export class AgentMessageProjector {
 						entryIndex = taken.nextIndex;
 						const currentEntryId = taken.entryId;
 						const toolCallId = String(typed.toolCallId ?? `history-tool-${index}`);
-						const historicalCall = historicalToolCalls.get(toolCallId);
+						const historicalCall = typed.toolCallId == null ? undefined : pendingCalls.get(toolCallId);
+						if (historicalCall) pendingCalls.delete(toolCallId);
 						const toolName = String(typed.toolName ?? historicalCall?.name ?? "tool");
 						const isError = Boolean(typed.isError);
 						const startedAt = typeof typed.startedAt === "number" ? typed.startedAt : historicalCall?.timestamp;
@@ -227,12 +242,10 @@ export class AgentMessageProjector {
 						// 工具结果里的图片块（如生图扩展返回的 image content）同样要恢复：
 						// 只喂给文本展示会被丢弃，重新打开历史时用户看不到生成图。
 						const resultImages = this.extractImages(typed.content);
-						const filePath = this.getToolPathFromArgs(historicalCall?.args);
+
 						// 历史工具结果同样带 pi 0.99 的截断信息（details.truncation / fullOutputPath）
 						const piTruncation = extractSharedPiTruncation(result);
-						const detailsRecord = asRecord(typed.details);
-						const piDeckOriginalContent = typeof detailsRecord?._piDeckOriginalContent === "string" ? detailsRecord._piDeckOriginalContent : undefined;
-						const originalContent = piDeckOriginalContent ?? (filePath ? historicalOriginalContentByPath.get(filePath) : undefined);
+
 						const detailText = this.deps.purpose === "share" ? "" : this.formatToolDetail(toolName, historicalCall?.args, result, isError ? "error" : "done");
 						// detailText 整体截断（拼接后可能超单段上限）并标记 truncated/fullLength，
 						// 渲染层据此提供「查看完整输出」按需加载（sessionsCatalogReadMessageFullText）。
@@ -328,55 +341,6 @@ export class AgentMessageProjector {
 				// 生图等本地落盘的纯图片 assistant 消息（无 text/thinking 但有 images）同样保留。
 				.filter((message: ChatMessage) => Boolean(message.text.trim() || message.thinking?.trim() || (message.images?.length ?? 0) > 0))
 		);
-	}
-
-	private collectHistoricalToolCalls(rawMessages: unknown[]) {
-		const calls = new Map<string, { name: string; args: unknown; timestamp?: number }>();
-		for (const message of rawMessages) {
-			if (!message || typeof message !== "object") continue;
-			const typed = message as Record<string, unknown>;
-			if (typed.role !== "assistant" || !Array.isArray(typed.content)) continue;
-			for (const block of typed.content) {
-				if (!block || typeof block !== "object") continue;
-				const toolCall = block as Record<string, unknown>;
-				if (toolCall.type !== "toolCall" || !toolCall.id) continue;
-				// pi 的历史文件把工具参数保存在 assistant.content 的 toolCall 块中，
-				// toolResult 只带结果；恢复历史详情时必须先建立 toolCallId → 参数映射。
-				calls.set(String(toolCall.id), {
-					name: String(toolCall.name ?? "tool"),
-					args: toolCall.arguments,
-					// 旧会话没有 durationMs，只能用发起 toolCall 的 assistant 时间戳作为兜底起点；
-					// 同一条 assistant 内并发多个工具时精度有限，但比完全不显示耗时更接近历史行为。
-					timestamp: typeof typed.timestamp === "number" ? typed.timestamp : undefined,
-				});
-			}
-		}
-		return calls;
-	}
-
-	private collectHistoricalOriginalContentByPath(rawMessages: unknown[], historicalToolCalls: Map<string, { name: string; args: unknown }>) {
-		const originals = new Map<string, string>();
-		for (const message of rawMessages) {
-			if (!message || typeof message !== "object") continue;
-			const typed = message as Record<string, unknown>;
-			if (typed.role !== "toolResult") continue;
-			const toolCallId = String(typed.toolCallId ?? "");
-			const historicalCall = historicalToolCalls.get(toolCallId);
-			if (!historicalCall || historicalCall.name !== "read") continue;
-			const filePath = this.getToolPathFromArgs(historicalCall.args);
-			if (!filePath) continue;
-			// 旧历史会话没有保存 originalContent；同一轮写入前通常会先 read 目标文件，
-			// 用最近一次 read 结果作为后续 write/edit/patch 的 diff 基准。
-			const content = this.extractText(typed.content);
-			if (content) originals.set(filePath, content);
-		}
-		return originals;
-	}
-
-	private getToolPathFromArgs(args: unknown) {
-		if (!args || typeof args !== "object") return "";
-		const typed = args as Record<string, unknown>;
-		return String(typed.path ?? typed.filePath ?? typed.file ?? typed.target_file ?? typed.targetFile ?? "");
 	}
 
 	formatToolDetail(toolName: string, args: unknown, result: unknown, status: ToolDetailStatus) {

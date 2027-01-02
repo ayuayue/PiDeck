@@ -36,6 +36,8 @@ test("macOS afterPack cleans the real bundle Resources and keeps only its target
 		const source = join(appOutDir, "fixture");
 		const archive = join(resources, "app.asar");
 		await put(join(source, "node_modules/node-pty/README.md"), "removable docs");
+		await put(join(source, "package.json"), JSON.stringify({ dependencies: { "node-pty": "1" } }));
+		await put(join(source, "node_modules/node-pty/package.json"), JSON.stringify({ name: "node-pty" }));
 		for (const arch of ["darwin-x64", "darwin-arm64", "win32-x64"]) await put(join(source, "node_modules/node-pty/prebuilds", arch, "pty.node"), "NATIVE");
 		await mkdir(resources, { recursive: true });
 		await createAsarPackageWithOptions(source, archive, { unpack: "*.node" });

@@ -8,7 +8,7 @@
  * - tool-invocation part → 工具卡片（复用桌面 tool-card 视觉）
  * - 流式期间底部显示响应指示器；出错显示诊断卡
  */
-import { Fragment, memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Loader2, ArrowDown, Brain, Check, ChevronDown, ChevronRight, ChevronUp, Clock, Copy, ListTree, MessagesSquare, Pencil, RefreshCw, Share2, Trash2, Wrench, X } from "lucide-react";
 import type { UIMessage } from "ai";
 import { Button } from "@/components/ui-shadcn/button";
@@ -18,17 +18,24 @@ import { cn } from "@/lib/utils";
 import { batchValueOf, splitAskOption, formatAskTitle, serializeBatchAnswers } from "../utils/askUi";
 import { WebAssistantText } from "./WebAssistantText";
 import type { WebPendingUiRequest } from "./webTypes";
-import { VirtualStack } from "@/components/ui-shadcn/virtual-stack";
+import type { FlatTimelineViewportHandle } from "@/components/session/timeline/FlatTimelineViewport";
+import { FlatTimelineTree, type FlatTimelineTreeProps } from "@/components/session/timeline/FlatTimelineTree";
+import type { RowId } from "@/components/session/timeline/timelineVisibleRows";
 import type { AgentUiResponse } from "../../../shared/types";
 import { MarkdownStream } from "@/components/session/MarkdownStream";
 import { SingleLinePreview } from "@/components/session/SingleLinePreview";
+import type { RunStepsVisibleMemoryEntry } from "@/atoms/session-atoms";
 import { useTurnExecution } from "@/components/session/turn/useTurnExecution";
+import { activityCountsFromToolNames } from "../../../shared/toolActivityCategory";
+import { ProcessGroupHead } from "@/components/session/turn/ProcessGroupHead";
+import { TimelineProcessBody, type ProcessReadings, useProcessReadings } from "@/components/session/timeline/TimelineProcessBody";
+import { groupWebProcessSegments, webToolActivity, webGroupActivity } from "./webTimelineGrouping";
 import { TimelineMarker } from "../components/session/TimelineMarker";
 import { LogoMark } from "../components/app/LogoMark";
 import { copyTextToClipboard } from "./webClipboard";
 import type { WebHistoryPhase } from "./webHistoryLoad";
 import { formatDuration, formatTime } from "../components/session/TimelineFormat";
-import { useWebTimelineViewport } from "./webTimelineViewport";
+import { projectWebTimelineRows, WEB_TIMELINE_TAIL_ROW } from "./webTimelineRows";
 
 /** 命令式跳转句柄：虚拟化后离屏行没有 DOM，父组件必须走这份映射而不是 getElementById。 */
 export type WebTimelineJumpApi = {
@@ -96,7 +103,7 @@ export const WebUserBubble = memo(function WebUserBubble(props: {
 					))}
 				</div>
 			) : null}
-			{editing ? (
+			{editing && manage ? (
 				<div className="w-fit min-w-0 max-w-[min(82%,64ch)] rounded-lg border border-primary/40 bg-muted/60 px-3 py-2">
 					<textarea
 						className="min-h-16 w-full resize-y rounded-md bg-transparent text-sm text-text-primary outline-none"
@@ -273,13 +280,12 @@ export const WebThinkingBlock = memo(function WebThinkingBlock(props: {
 });
 
 /** 工具卡片（复用桌面 tool-card 视觉：图标 + 工具名 + 状态）。 */
-export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart }) {
+export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart; stopped?: boolean }) {
 	const { part } = props;
-	// 静态工具 part 不携带 toolName，名称嵌在 type 里（`tool-${name}`）；动态工具带 toolName
-	const toolName = part.toolName || (typeof part.type === "string" && part.type.startsWith("tool-") ? part.type.slice("tool-".length) : "tool");
-	const state = part.state ?? "input-streaming";
-	const running = state === "input-streaming" || state === "input-available";
-	const error = state === "output-error" || state === "error" || Boolean(part.errorText);
+	const { name: toolName, status } = webToolActivity(part);
+	const stopped = props.stopped && status === "running";
+	const running = status === "running" && !stopped;
+	const error = status === "error" || status === "aborted";
 	const [expanded, setExpanded] = useState(false);
 	const inputText = prettyToolValue(part.input);
 	const outputText = prettyToolValue(part.output);
@@ -288,7 +294,7 @@ export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart 
 	const hasBody = Boolean(inputText || outputText || errorText);
 	return (
 		<TimelineMarker kind="tool" tone={error ? "error" : running ? "active" : "success"} contentClassName="pb-1">
-			<section className={cn("tool-card w-full min-w-0 overflow-hidden", running && "tone-running", error && "tone-error")} data-status={error ? "error" : running ? "running" : "done"} data-tool-name={toolName}>
+			<section className={cn("tool-card w-full min-w-0 overflow-hidden", running && "tone-running", error && "tone-error")} data-status={error ? "error" : running ? "running" : stopped ? "stopped" : "done"} data-tool-name={toolName}>
 				<button type="button" className="relative flex min-h-7 w-full cursor-pointer items-center rounded-md px-1 py-1 text-left pointer-coarse:min-h-9" onClick={() => hasBody && setExpanded((value) => !value)} aria-expanded={expanded}>
 					<span className="tool-card-trigger flex min-w-0 items-center gap-2 text-control leading-5 text-text-secondary">
 						<span className="tool-card-icon">
@@ -301,8 +307,10 @@ export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart 
 									<span className="tool-card-spinner animate-pideck-spin" aria-hidden="true" />
 									{t("tool.statusRunning")}
 								</span>
+							) : stopped ? (
+								t("tool.statusStopped")
 							) : error ? (
-								<span className="inline-flex items-center gap-1">{t("tool.statusError")}</span>
+								<span className="inline-flex items-center gap-1">{t(status === "aborted" ? "tool.statusAborted" : "tool.statusError")}</span>
 							) : null}
 						</span>
 						{hasBody ? expanded ? <ChevronDown size={14} className="ml-auto shrink-0 text-text-tertiary" aria-hidden="true" /> : <ChevronRight size={14} className="ml-auto shrink-0 text-text-tertiary" aria-hidden="true" /> : null}
@@ -333,11 +341,87 @@ function ToolValueBlock(props: { label: string; text: string; tone?: "error" }) 
 	);
 }
 
+type WebFoldMemory = {
+	steps?: RunStepsVisibleMemoryEntry;
+	groups?: ReadonlyMap<string, boolean>;
+	suppressed?: string;
+};
+
+function WebProcessGroups({
+	memory,
+	readings,
+	segments,
+	streaming,
+	stoppedTools,
+	suppressed,
+	liveTextId,
+	onOpenFile,
+}: {
+	memory: WebFoldMemory;
+	readings: ProcessReadings;
+	segments: TurnSegment[];
+	streaming: boolean;
+	stoppedTools?: boolean;
+	suppressed?: string;
+	liveTextId?: string;
+	onOpenFile?: (path: string, line?: number) => void;
+}) {
+	const groups = useMemo(() => groupWebProcessSegments(segments), [segments]);
+	const latest = groups.findLast((g) => g.kind === "group")?.id;
+	const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => memory.groups ?? new Map());
+	// A manually reopened outer fold starts closed below it. New streaming
+	// groups may still advance the auto-open slot.
+	const renderStep = (segment: Exclude<TurnSegment, { kind: "interim" }>) => (segment.kind === "thinking" ? <WebThinkingBlock key={segment.id} text={segment.texts.join("\n\n")} running={segment.running ?? false} /> : <WebToolCard key={segment.id} part={segment.part} stopped={stoppedTools} />);
+	return groups.map((g) => {
+		if (g.kind === "interim")
+			return streaming && g.id === liveTextId ? null : (
+				<div key={g.id} className="timeline-inline-text">
+					<WebAssistantText text={g.text} onOpenFile={onOpenFile} />
+				</div>
+			);
+		const active = streaming && g.id === latest;
+		const open = overrides.get(g.id) ?? (active && g.id !== suppressed);
+		const liveTail = streaming && g === groups.at(-1);
+		const toolActivity = webGroupActivity(g.steps, liveTail, stoppedTools);
+		const counts = activityCountsFromToolNames(g.steps.flatMap((s) => (s.kind === "tool" ? [webToolActivity(s.part).name] : [])));
+		return (
+			<div key={g.id} data-process-group-id={g.id}>
+				<ProcessGroupHead
+					group={{ counts, extensionCount: 0, members: [], toolActivity }}
+					running={toolActivity ? toolActivity.status === "running" : liveTail}
+					open={open}
+					onToggle={(value) => {
+						const next = new Map(overrides).set(g.id, value);
+						memory.groups = next;
+						setOverrides(next);
+					}}
+				/>
+				{open && <TimelineProcessBody readings={readings} group={g.id} members={g.steps.map((s, order) => ({ id: s.id, parentId: g.id, order, depth: 2, kind: "header" }))} render={(row) => renderStep(g.steps[row.order])} report={ignoreLocalDemand} />}
+			</div>
+		);
+	});
+}
+function ignoreLocalDemand() {}
+
 /** 桌面和网页共用同一轮的开合规则；流式末段与最终正文都放在过程之外。 */
-export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
+export const WebAssistantTurn = memo(function WebAssistantTurn(props: { rowId?: string; folds?: Map<string, WebFoldMemory>; turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
 	const { turn } = props;
-	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: turn.id, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
+	const foldKey = props.rowId ?? turn.id;
+	const [memory] = useState<WebFoldMemory>(() => props.folds?.get(foldKey) ?? {});
+	const [steps, setSteps] = useState(memory.steps);
+	const remember = useCallback(
+		(entry: RunStepsVisibleMemoryEntry | undefined) => {
+			memory.steps = entry;
+			if (!entry?.visible) memory.groups = undefined;
+			props.folds?.set(foldKey, memory);
+			setSteps(entry);
+		},
+		[memory, props.folds, foldKey],
+	);
+	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: foldKey, stepsVisibleMemory: steps, onStepsVisibleMemoryChange: remember, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
+	const [suppressedGroup, setSuppressedGroup] = useState(memory.suppressed);
 	const hasProcess = turn.segments.length > 0;
+	const readings = useProcessReadings();
 	// 流式中的末段正文挂折叠容器外常显（打字机，桌面 liveInterimId 同款）：它仍在 segments
 	// 里参与计数，但容器内不再重复渲染；收尾后重分组提升为 finalText，此处自然消失。
 	const liveTextSegment = props.isStreaming && turn.liveTextId ? turn.segments.find((segment) => segment.kind === "interim" && segment.id === turn.liveTextId) : undefined;
@@ -364,7 +448,13 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					<button
 						type="button"
 						className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-control text-text-secondary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:h-9"
-						onClick={toggleSteps}
+						onClick={() => {
+							if (!processOpen) {
+								memory.suppressed = groupWebProcessSegments(turn.segments).findLast((node) => node.kind === "group")?.id;
+								setSuppressedGroup(memory.suppressed);
+							}
+							toggleSteps();
+						}}
 						aria-expanded={processOpen}
 						title={processOpen ? t("common.collapse") : t("common.expand")}
 					>
@@ -394,21 +484,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					</button>
 					{processOpen ? (
 						<div className="execution-fold-details flex flex-col">
-							{turn.segments.map((segment) => {
-								if (props.isStreaming && segment.id === turn.liveTextId) return null; // 已挂容器外，容器内不双显
-								if (segment.kind === "thinking") {
-									// 按段流式状态驱动 sweep：只有真正还在流的思考块转圈，已完成的块即使本轮仍在流式也不闪
-									return <WebThinkingBlock key={segment.id} text={segment.texts.join("\n\n")} running={segment.running ?? false} />;
-								}
-								if (segment.kind === "tool") {
-									return <WebToolCard key={segment.id} part={segment.part} />;
-								}
-								return (
-									<div key={segment.id} className="timeline-inline-text">
-										<WebAssistantText text={segment.text} onOpenFile={props.onOpenFile} />
-									</div>
-								);
-							})}
+							<WebProcessGroups memory={memory} readings={readings} suppressed={suppressedGroup} segments={turn.segments} streaming={props.isStreaming} stoppedTools={turn.stoppedTools} liveTextId={turn.liveTextId} onOpenFile={props.onOpenFile} />
 							<button
 								type="button"
 								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:min-h-9 pointer-coarse:px-2"
@@ -695,6 +771,8 @@ function WebHistoryError(props: { onRetry?: () => void }) {
 	);
 }
 
+const WEB_ACTIVE_FORM_ROWS = [WEB_TIMELINE_TAIL_ROW] as const;
+const WEB_EXPANDED_ROWS: ReadonlySet<RowId> = new Set();
 export function WebTimeline(props: {
 	messages: UIMessage[];
 	hasActiveSession: boolean;
@@ -736,88 +814,39 @@ export function WebTimeline(props: {
 }) {
 	const { messages, hasActiveSession, hasMoreHistory, moreCount, loadingMore, streaming, error, onLoadMore } = props;
 	const timelineRef = useRef<HTMLDivElement | null>(null);
-	const lastScrollTopRef = useRef<number | null>(null);
-	const stickToBottomRef = useRef(true);
-	const [showScrollToBottom, setShowScrollToBottom] = useState(false);
-	const showScrollToBottomRef = useRef(false);
-	const nearBottomRef = useRef(true);
-	// 自动贴底/回到底部这类「程序化滚动」不参与顶栏收起的方向判定：
-	// 否则流式增量会把顶栏一路收起，而用户根本没滑过屏
-	const programmaticScrollRef = useRef(false);
-	// 平滑滚到底期间持续抑制：一次 scrollTo 会连发多帧滚动事件，只跳第一帧仍会把顶栏收起
-	const suppressUntilNearBottomRef = useRef(false);
-	const lastScrollHeightRef = useRef<number | null>(null);
-
-	const updateScrollState = () => {
-		const el = timelineRef.current;
-		if (!el) return;
-		const previousScrollTop = lastScrollTopRef.current;
-		lastScrollTopRef.current = el.scrollTop;
-		// 跟底模式下向下位移一定是自动跟随（用户已经在底部，无法再往下滚）：
-		// 滚动事件可能晚于下一次 scrollTo 到达，单次标记挡不住，所以按方向再兜一层
-		const wasFollowing = stickToBottomRef.current;
-		const delta = previousScrollTop === null ? 0 : el.scrollTop - previousScrollTop;
-		// 内容高度变化引起的位移（加载更多前插、过程组折叠、流式增长）不是用户滚动：
-		// 浏览器锚定会让 scrollTop 随 scrollHeight 同步跳动，位移与高度变化量近似相等
-		const scrollHeight = el.scrollHeight;
-		const heightDelta = lastScrollHeightRef.current === null ? 0 : scrollHeight - lastScrollHeightRef.current;
-		lastScrollHeightRef.current = scrollHeight;
-		const contentDriven = heightDelta !== 0 && Math.abs(delta - heightDelta) <= 2;
-		const programmatic = programmaticScrollRef.current || suppressUntilNearBottomRef.current || (wasFollowing && delta > 0) || contentDriven;
-		programmaticScrollRef.current = false;
-		if (!programmatic && previousScrollTop !== null && Math.abs(delta) <= el.clientHeight) {
-			props.onScrollTopChange?.(el.scrollTop, delta);
-		}
-		const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-		const nearBottom = distance < 160;
-		stickToBottomRef.current = nearBottom;
-		if (nearBottom) suppressUntilNearBottomRef.current = false;
-		if (nearBottom !== nearBottomRef.current) {
-			nearBottomRef.current = nearBottom;
-			props.onNearBottomChange?.(nearBottom);
-		}
-		const nextShowScrollToBottom = !nearBottom && messages.length > 0;
-		if (nextShowScrollToBottom !== showScrollToBottomRef.current) {
-			showScrollToBottomRef.current = nextShowScrollToBottom;
-			setShowScrollToBottom(nextShowScrollToBottom);
-		}
-	};
-
-	const scrollToBottom = () => {
-		const el = timelineRef.current;
-		if (!el) return;
-		stickToBottomRef.current = true;
-		showScrollToBottomRef.current = false;
-		setShowScrollToBottom(false);
-		programmaticScrollRef.current = true;
-		suppressUntilNearBottomRef.current = true;
-		el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-	};
-
-	// 新消息或流式增量到达时，仅在用户原本接近底部时跟随，避免打断用户阅读历史。
-	useEffect(() => {
-		const frame = requestAnimationFrame(() => {
-			const el = timelineRef.current;
-			if (el && stickToBottomRef.current) {
-				programmaticScrollRef.current = true;
-				el.scrollTo({ top: el.scrollHeight });
+	const viewport = useRef<FlatTimelineViewportHandle | null>(null);
+	const lastScrollTop = useRef<number | null>(null);
+	const nearBottomRef = useRef<boolean | null>(null);
+	const lastJumpNonce = useRef(props.jumpToLatestNonce);
+	const [nearBottom, setNearBottom] = useState(true);
+	const attachViewport = useCallback((element: HTMLDivElement | null) => {
+		timelineRef.current = element;
+		lastScrollTop.current = null;
+		nearBottomRef.current = null;
+	}, []);
+	const reportWindow = useCallback<NonNullable<FlatTimelineTreeProps["onWindow"]>>(
+		(_paint, movement) => {
+			const element = timelineRef.current;
+			if (!element) return;
+			const top = element.scrollTop;
+			const previous = lastScrollTop.current;
+			lastScrollTop.current = top;
+			if (movement === "scroll" && previous !== null && Math.abs(top - previous) <= element.clientHeight) props.onScrollTopChange?.(top, top - previous);
+			const near = element.scrollHeight - element.clientHeight - top < 160;
+			if (near !== nearBottomRef.current) {
+				nearBottomRef.current = near;
+				setNearBottom(near);
+				props.onNearBottomChange?.(near);
 			}
-			updateScrollState();
-		});
-		return () => cancelAnimationFrame(frame);
-		// messages 变化既覆盖新消息，也覆盖同一条 assistant 消息的流式增量。
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [messages, streaming]);
+		},
+		[props.onScrollTopChange, props.onNearBottomChange],
+	);
 
-	// 外部「跳到最新」（composer 上方待答横幅点击）：复用 scrollToBottom 的
-	// 程序化滚动抑制，顶栏不会被这次滚动误收起。
-	const lastJumpNonceRef = useRef(0);
 	useEffect(() => {
-		if (props.jumpToLatestNonce == null || props.jumpToLatestNonce === lastJumpNonceRef.current) return;
-		lastJumpNonceRef.current = props.jumpToLatestNonce;
-		scrollToBottom();
+		if (props.jumpToLatestNonce == null || props.jumpToLatestNonce === lastJumpNonce.current) return;
+		lastJumpNonce.current = props.jumpToLatestNonce;
+		viewport.current?.followEnd();
 	}, [props.jumpToLatestNonce]);
-	useWebTimelineViewport(timelineRef, stickToBottomRef, programmaticScrollRef);
 	// 回合聚合：连续 assistant 消息合并成「过程组 + 常驻正文」（桌面 TurnRow 语义）。
 	// 流式中的末尾回合不提升 final（对齐桌面 isRunTail 门控，见 groupTimelineEntries 注释）。
 	// streaming 仅指「正在收流」，与 useChat 的 status 无关，由调用方在收流期间置真。
@@ -826,7 +855,7 @@ export function WebTimeline(props: {
 	// 已完成回合按消息引用判据复用分组结果，每帧只对当前（流式尾）回合重分组。
 	const turnPrefixCacheRef = useRef<TurnPrefixCache | null>(null);
 	const timelineEntries = useMemo<TimelineEntry[]>(() => {
-		const cached = turnPrefixCacheRef.current ? validTurnPrefix(turnPrefixCacheRef.current, messages) : null;
+		const cached = turnPrefixCacheRef.current ? validTurnPrefix(turnPrefixCacheRef.current, messages, props.streaming) : null;
 		const consumed = cached ? cached.consumed : 0;
 		const prefixEntries = cached ? cached.entries : [];
 		const suffixEntries = groupTimelineEntries(messages.slice(consumed), { isStreaming: props.streaming });
@@ -834,133 +863,103 @@ export function WebTimeline(props: {
 		// 回写缓存：覆盖到可缓存边界（流式中=当前回合起点，非流式=全量）。
 		// 裁剪出的前缀条目引用与 entries 共享——历史回合对象跨帧稳定，memo 才有效。
 		const boundary = turnPrefixBoundary(messages, props.streaming);
-		const prefix = boundary > consumed ? sliceEntriesToBoundary(entries, boundary) : null;
-		if (prefix && prefix.length > 0) {
-			turnPrefixCacheRef.current = { messages: messages.slice(0, boundary), entries: prefix, consumed: boundary };
-		} else if (!props.streaming) {
-			// 非流式但边界不可裁（异常形态）：直接缓存全量结果
-			turnPrefixCacheRef.current = { messages: [...messages], entries, consumed: messages.length };
+		if (!boundary) turnPrefixCacheRef.current = null;
+		else if (!cached || boundary !== turnPrefixCacheRef.current?.consumed) {
+			const prefix = boundary === consumed ? prefixEntries : sliceEntriesToBoundary(entries, boundary);
+			turnPrefixCacheRef.current = prefix ? { messages: messages.slice(0, boundary), entries: prefix, consumed: boundary } : null;
 		}
 		return entries;
 	}, [messages, props.streaming]);
-	const lastEntryId = timelineEntries.length > 0 ? timelineEntries[timelineEntries.length - 1].id : "";
+	// The session-keyed timeline survives virtual row unmounts. Evict turns
+	// when their source leaves the loaded history, not when they leave the screen.
+	const [folds] = useState(() => new Map<string, WebFoldMemory>());
+	const lastEntry = timelineEntries.at(-1);
 
-	// 虚拟化接线：行数超过 minRows 时只有视口附近的行在 DOM 里，
-	// `document.getElementById('web-msg-*')` 对离屏消息返回 null（跳转会静默失效）。
-	// 所以跳转必须先换算成行索引，让虚拟器把行拉进视口。
-	const entryVirtualizerRef = useRef<{ scrollToIndex: (index: number, options?: { align?: "start" | "center" | "end" | "auto" }) => void } | null>(null);
-	const entryIndexByMessageId = useMemo(() => {
-		const index = new Map<string, number>();
-		timelineEntries.forEach((entry, position) => {
-			index.set(entry.id, position);
-			// 回合聚合后，非首条消息的锚点是行内一个 sr-only span：跳转要落到它所在的回合行。
-			if (entry.kind === "turn") {
-				for (const messageId of entry.turn.messageIds) if (!index.has(messageId)) index.set(messageId, position);
-			}
-		});
-		return index;
-	}, [timelineEntries]);
+	const hasTailContent = Boolean(streaming || error || props.pendingUiRequest);
+	const projection = useMemo(() => projectWebTimelineRows(timelineEntries, { hasEarlier: hasMoreHistory, empty: messages.length === 0, busyTail: hasTailContent }), [timelineEntries, hasMoreHistory, messages.length, hasTailContent]);
+	useEffect(() => {
+		for (const id of folds.keys()) if (!projection.rowById.has(id)) folds.delete(id);
+	}, [folds, projection.rowById]);
+	const estimateRow = useCallback<FlatTimelineTreeProps["estimateRow"]>(({ id }) => projection.rowById.get(id)?.estimatedHeight ?? 0, [projection.rowById]);
 	useImperativeHandle(
 		props.jumpApiRef,
 		() => ({
 			jumpTo: (messageId: string) => {
-				const position = entryIndexByMessageId.get(messageId);
-				if (position === undefined) return false;
-				const virtualizer = entryVirtualizerRef.current;
-				if (!virtualizer) {
-					// 行数 ≤ minRows 时没有虚拟化，DOM 就在，沿用原来的锚点跳转。
-					document.getElementById(`web-msg-${messageId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-					return true;
-				}
-				programmaticScrollRef.current = true;
-				virtualizer.scrollToIndex(position, { align: "start" });
-				return true;
+				const row = projection.rowByMessage.get(messageId);
+				return row !== undefined && Boolean(viewport.current?.scrollToRow(row, "start"));
 			},
-			has: (messageId: string) => entryIndexByMessageId.has(messageId),
+			has: (messageId: string) => projection.rowByMessage.has(messageId),
 		}),
-		[entryIndexByMessageId],
+		[projection.rowByMessage],
 	);
 
-	return (
-		<section className="message-timeline relative h-full min-h-0 flex-1 overflow-y-auto" ref={timelineRef} onScroll={updateScrollState}>
-			{/* 间距只走 .message-list > * + *，不要再叠 flex gap，否则手机会变成 32px。 */}
-			<div className="message-list flex flex-col p-3 pb-4 sm:p-4 sm:px-6 sm:pb-6">
-				{/* 分页加载更多：历史向上前插，入口必须在消息流顶部——往上滚到顶才碰得到；
-					放底部语义反了（底部是最新消息）。前插后靠浏览器原生 scroll anchoring 稳住视口。 */}
-				{hasMoreHistory && (
-					<div className="flex justify-center py-1">
-						<Button variant="outline" size="sm" disabled={loadingMore} onClick={onLoadMore} className="h-8 px-4 text-caption">
-							{loadingMore ? <Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" /> : null}
-							{loadingMore ? t("timeline.loadingMore") : t("timeline.loadMoreHistory", { count: moreCount })}
-						</Button>
-					</div>
-				)}
-				{!hasActiveSession && messages.length === 0 ? (
-					<div className="empty-state">
-						<div className="empty-greeting">
-							<div className="empty-logo">
-								<LogoMark size={40} />
-							</div>
-							<h1>{t("web.emptyGreeting")}</h1>
+	const renderRow: FlatTimelineTreeProps["renderRow"] = ({ id }) => {
+		const row = projection.rowById.get(id);
+		if (!row) return null;
+		if (row.kind === "leading") {
+			return (
+				<div className="px-3 pt-3 sm:px-6 sm:pt-4">
+					{hasMoreHistory && (
+						<div className="flex justify-center pt-1 pb-5">
+							<Button variant="outline" size="sm" disabled={loadingMore} onClick={onLoadMore} className="h-8 px-4 text-caption">
+								{loadingMore ? <Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" /> : null}
+								{loadingMore ? t("timeline.loadingMore") : t("timeline.loadMoreHistory", { count: moreCount })}
+							</Button>
 						</div>
-						<p className="empty-hint">{t("web.emptySelection")}</p>
-					</div>
-				) : messages.length === 0 && props.historyPhase === "loading" ? (
-					<WebHistoryLoading label={props.historyLoadingLabel ?? t("web.historyLoading")} />
-				) : messages.length === 0 && props.historyPhase === "error" ? (
-					<WebHistoryError onRetry={props.onRetryHistory} />
-				) : messages.length === 0 ? (
-					<div className="empty-state">
-						<div className="empty-greeting">
-							<div className="empty-logo">
-								<LogoMark size={40} />
+					)}
+				</div>
+			);
+		}
+		if (row.kind === "empty") {
+			return (
+				<div className="px-3 sm:px-6">
+					{hasActiveSession && props.historyPhase === "loading" ? (
+						<WebHistoryLoading label={props.historyLoadingLabel ?? t("web.historyLoading")} />
+					) : hasActiveSession && props.historyPhase === "error" ? (
+						<WebHistoryError onRetry={props.onRetryHistory} />
+					) : (
+						<div className="empty-state">
+							<div className="empty-greeting">
+								<div className="empty-logo">
+									<LogoMark size={40} />
+								</div>
+								<h1>{t("web.emptyGreeting")}</h1>
 							</div>
-							<h1>{t("web.emptyGreeting")}</h1>
+							{!hasActiveSession && <p className="empty-hint">{t("web.emptySelection")}</p>}
 						</div>
-					</div>
-				) : (
-					<>
-						<VirtualStack
-							items={timelineEntries}
-							getKey={(entry) => entry.id}
-							scrollRef={timelineRef}
-							// 虚拟行是 absolute，不参与父容器 flex 布局：原来 .message-list 的 gap-4 由行自己补。
-							rowClassName="pb-4"
-							virtualizerRef={entryVirtualizerRef}
-							renderItem={(entry) => {
-								const exiting = entry.kind === "user" ? Boolean(props.exitingMessageIds?.has(entry.id)) : entry.turn.messageIds.some((messageId) => Boolean(props.exitingMessageIds?.has(messageId)));
-								return (
-									<div id={`web-msg-${entry.id}`} className={cn("scroll-mt-24 [[data-header-hidden=on]_&]:scroll-mt-0", exiting && "web-msg-exiting")}>
-										{entry.kind === "user" ? (
-											<WebUserBubble
-												message={entry.message}
-												canManage={props.canManageMessages}
-												canDelete={props.canDeleteMessage ?? props.canManageMessages}
-												onEdit={props.onEditMessage}
-												onDelete={props.onDeleteMessage}
-												onResend={props.onResendMessage}
-												pendingAction={props.pendingMessageAction?.id === entry.message.id ? props.pendingMessageAction.kind : null}
-												flash={props.flashMessageId === entry.message.id}
-											/>
-										) : (
-											<>
-												{/* 回合聚合后锚点补偿：回合内非首条消息保留 web-msg-{id} 定位（跳转/分支定位用） */}
-												{entry.turn.messageIds
-													.filter((messageId) => messageId !== entry.id)
-													.map((messageId) => (
-														<span key={messageId} id={`web-msg-${messageId}`} className="sr-only" />
-													))}
-												<WebAssistantTurn turn={entry.turn} isStreaming={streaming && entry.id === lastEntryId} onOpenFile={props.onOpenFile} />
-											</>
-										)}
-									</div>
-								);
-							}}
+					)}
+				</div>
+			);
+		}
+		if (row.kind === "entry") {
+			const { entry } = row;
+			const addressable = !projection.ambiguous.has(entry.id);
+			const exiting = entry.kind !== "turn" ? props.exitingMessageIds?.has(entry.id) : entry.turn.messageIds.some((messageId) => props.exitingMessageIds?.has(messageId));
+			return (
+				<div id={addressable ? "web-msg-" + entry.id : undefined} className={cn("px-3 pb-4 sm:px-6", exiting && "web-msg-exiting")}>
+					{entry.kind === "error" ? (
+						<div role="alert" className="diagnostic-card tone-error whitespace-pre-wrap break-words p-3 text-control text-danger">
+							{uiMessageText(entry.message)}
+						</div>
+					) : entry.kind === "user" ? (
+						<WebUserBubble
+							message={entry.message}
+							canManage={addressable && props.canManageMessages}
+							canDelete={addressable && (props.canDeleteMessage ?? props.canManageMessages)}
+							onEdit={props.onEditMessage}
+							onDelete={props.onDeleteMessage}
+							onResend={props.onResendMessage}
+							pendingAction={props.pendingMessageAction?.id === entry.message.id ? props.pendingMessageAction.kind : null}
+							flash={props.flashMessageId === entry.message.id}
 						/>
-					</>
-				)}
-
-				{/* 流式响应指示器 */}
+					) : (
+						<WebAssistantTurn turn={entry.turn} rowId={row.id} folds={folds} isStreaming={streaming && entry === lastEntry} onOpenFile={props.onOpenFile} />
+					)}
+				</div>
+			);
+		}
+		return (
+			<div className="flex flex-col gap-4 px-3 pb-6 sm:px-6 sm:pb-8">
 				{streaming && (
 					<div className="responding-indicator" data-kind="waiting">
 						<span className="responding-indicator-dots flex gap-1" aria-hidden="true">
@@ -971,18 +970,33 @@ export function WebTimeline(props: {
 						<span className="responding-indicator-label">{t("app.statusRunning")}</span>
 					</div>
 				)}
-
-				{/* 错误诊断卡 */}
-				{error ? <div className="diagnostic-card tone-error p-3 text-control text-danger">{error}</div> : null}
-
-				{props.pendingUiRequest && props.onRespondUi ? <WebAskCard request={props.pendingUiRequest} busy={Boolean(props.uiResponding)} onRespond={props.onRespondUi} /> : null}
+				{error && <div className="diagnostic-card tone-error p-3 text-control text-danger">{error}</div>}
+				{props.pendingUiRequest && props.onRespondUi && <WebAskCard request={props.pendingUiRequest} busy={Boolean(props.uiResponding)} onRespond={props.onRespondUi} />}
 			</div>
+		);
+	};
 
-			{showScrollToBottom && (
-				<Button variant="secondary" size="icon" className="absolute right-4 bottom-4 z-10 size-9 rounded-full border border-border bg-background/95 shadow-md" onClick={scrollToBottom} aria-label={t("web.scrollToBottom")} title={t("web.scrollToBottom")}>
+	return (
+		<div className="relative flex min-h-0 flex-1 flex-col">
+			<FlatTimelineTree
+				ref={viewport}
+				tree={projection.tree}
+				expanded={WEB_EXPANDED_ROWS}
+				estimateRow={estimateRow}
+				renderRow={renderRow}
+				className="h-full flex-1"
+				contentClassName="message-list"
+				plainContent
+				openAtEnd
+				onViewport={attachViewport}
+				onWindow={reportWindow}
+				retainedRows={props.pendingUiRequest ? WEB_ACTIVE_FORM_ROWS : undefined}
+			/>
+			{!nearBottom && messages.length > 0 && (
+				<Button variant="secondary" size="icon" className="absolute right-4 bottom-4 z-10 size-9 rounded-full border border-border bg-background/95 shadow-md" onClick={() => viewport.current?.followEnd()} aria-label={t("web.scrollToBottom")} title={t("web.scrollToBottom")}>
 					<ArrowDown className="size-4" aria-hidden="true" />
 				</Button>
 			)}
-		</section>
+		</div>
 	);
 }

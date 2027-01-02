@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { loopbackRequest } from "./helpers/loopbackRequest.mjs";
 
 import { OneDriveObjectStorage } from "../src/main/cloudSync/adapters/OneDriveObjectStorage.ts";
 import { createCloudSyncObjectStorage } from "../src/main/cloudSync/adapters/index.ts";
@@ -281,6 +282,7 @@ function minimalSettings() {
 
 test("manager OneDrive OAuth flow completes via loopback callback and configures the provider", async () => {
 	const base = await mkdtemp(join(tmpdir(), "pideck-od-manager-"));
+	let manager;
 	try {
 		const userDataDir = join(base, "userData");
 		const homeDir = join(base, "home");
@@ -321,7 +323,7 @@ test("manager OneDrive OAuth flow completes via loopback callback and configures
 		};
 
 		let exchangedCode = "";
-		const manager = new CloudSyncManager({
+		manager = new CloudSyncManager({
 			userDataDir,
 			homeDir,
 			deviceName: "test",
@@ -355,7 +357,7 @@ test("manager OneDrive OAuth flow completes via loopback callback and configures
 
 		// 模拟真实回环回调（本地 127.0.0.1，非外部网络）。
 		const state = new URL(flow.verificationUrl).searchParams.get("state");
-		const callback = await fetch(`http://127.0.0.1:${flow.port}/?code=the-auth-code&state=${state}`);
+		const callback = await loopbackRequest(`http://127.0.0.1:${flow.port}/?code=the-auth-code&state=${state}`);
 		assert.equal(callback.status, 200);
 
 		// 轮询：先仍可能 pending（回调落盘有延迟），重试直到 ok。
@@ -374,20 +376,20 @@ test("manager OneDrive OAuth flow completes via loopback callback and configures
 
 		// 错误状态：无活动流程。
 		assert.equal((await manager.pollOneDriveOAuth()).status, "error");
-
-		await manager.dispose();
 	} finally {
+		await manager?.dispose();
 		await rm(base, { recursive: true, force: true });
 	}
 });
 
 test("manager OneDrive OAuth rejects a callback with a mismatched state", async () => {
 	const base = await mkdtemp(join(tmpdir(), "pideck-od-manager-"));
+	let manager;
 	try {
 		const userDataDir = join(base, "userData");
 		const homeDir = join(base, "home");
 		await mkdir(homeDir, { recursive: true });
-		const manager = new CloudSyncManager({
+		manager = new CloudSyncManager({
 			userDataDir,
 			homeDir,
 			deviceName: "test",
@@ -405,12 +407,11 @@ test("manager OneDrive OAuth rejects a callback with a mismatched state", async 
 
 		const flow = await manager.startOneDriveOAuth("client-oauth-123");
 		// 错误 state → 回调返回 404，flow 保持 pending。
-		const callback = await fetch(`http://127.0.0.1:${flow.port}/?code=x&state=wrong-state`);
+		const callback = await loopbackRequest(`http://127.0.0.1:${flow.port}/?code=x&state=wrong-state`);
 		assert.equal(callback.status, 404);
 		assert.equal((await manager.pollOneDriveOAuth()).status, "pending");
-
-		await manager.dispose();
 	} finally {
+		await manager?.dispose();
 		await rm(base, { recursive: true, force: true });
 	}
 });

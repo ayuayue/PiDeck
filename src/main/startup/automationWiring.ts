@@ -88,16 +88,16 @@ export function setupAutomationRuntime(deps: {
 		logger: appLogger,
 		resolveAgentPrompt: (agentId) => agentProfileStore?.get(agentId)?.systemPrompt,
 		readRunOutcome: (target) => extractAutomationRunOutcome(compositeAgentGateway.getMessages(target.agentId)),
-		notifyRunFinished: (run, task) => {
+		notifyRunFinished: (run) => {
 			const settings = settingsStore.get();
 			notifyAutomationRunFinished({
 				run,
-				taskName: task.name,
+				taskName: run.taskName,
 				enabled: settings.enableNotifications,
 				alertOnlyWhenUnfocused: settings.alertOnlyWhenUnfocused,
 				windowFocused: isMainWindowFocused(getMainWindow()),
 				logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
-				bodyFor: (success) => (success ? mainCopy("mainNotification.automationDone", { name: task.name }) : mainCopy("mainNotification.automationFailed", { name: task.name, error: run.error || run.status })),
+				bodyFor: (success) => (success ? mainCopy("mainNotification.automationDone", { name: run.taskName }) : mainCopy("mainNotification.automationFailed", { name: run.taskName, error: run.error || run.status })),
 				actionLabel: mainCopy("mainNotification.open"),
 				onClick: () => activateNotification(run.sessionId),
 				logger: appLogger,

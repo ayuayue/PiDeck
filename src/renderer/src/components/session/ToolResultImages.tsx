@@ -9,13 +9,20 @@ import { ImageLightbox } from "./ImageLightbox";
 import { ImageActionButtons } from "./imageActions";
 
 /** 大图历史只在展开后按文件条目取回；切换会话或折叠后忽略旧请求。 */
-export function DeferredToolImages({ sessionId, entryId }: { sessionId: string; entryId: string }) {
+type ToolImageOccurrence = { sessionId: string; entryId: string };
+
+export function DeferredToolImages(props: ToolImageOccurrence) {
+	// An address change must discard both the pending read and already painted images.
+	return <ToolImageOccurrenceView key={JSON.stringify([props.sessionId, props.entryId])} {...props} />;
+}
+
+function ToolImageOccurrenceView({ sessionId, entryId }: ToolImageOccurrence) {
 	const [images, setImages] = useState<ImageContent[]>();
 	const [attempt, retry] = useState(0);
 	useEffect(() => {
 		let disposed = false;
 		void desktopApi.sessions
-			.readRecordMessagePage(sessionId, undefined, 1, { beforeEntryId: entryId, includeBeforeEntry: true })
+			.readRecordMessagePage(sessionId, undefined, 1, { beforeEntryId: entryId, includeBeforeEntry: true, entryOnly: true })
 			.then((page) => {
 				if (!disposed) setImages(page.messages.find((m) => m.meta?.entryId === entryId)?.images ?? []);
 			})

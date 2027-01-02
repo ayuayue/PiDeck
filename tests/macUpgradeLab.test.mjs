@@ -1,4 +1,5 @@
 import test from "node:test";
+import { loopbackRequest } from "./helpers/loopbackRequest.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -96,12 +97,12 @@ test("real artifact feed supports HEAD/ranges and refuses traversal or unlisted 
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	t.after(() => new Promise((resolve) => server.close(resolve)));
 	const base = `http://127.0.0.1:${server.address().port}`;
-	const response = await fetch(`${base}/app.zip`, { headers: { Range: "bytes=3-6" } });
+	const response = await loopbackRequest(`${base}/app.zip`, { headers: { Range: "bytes=3-6" } });
 	assert.equal(response.status, 206);
-	assert.equal(response.headers.get("content-range"), "bytes 3-6/10");
-	assert.equal(await response.text(), "3456");
-	assert.equal((await fetch(`${base}/app.zip`, { method: "HEAD" })).headers.get("content-length"), "10");
-	assert.equal((await fetch(`${base}/app.zip`, { headers: { Range: "bytes=100-" } })).status, 416);
-	assert.equal((await fetch(`${base}/private.txt`)).status, 404);
-	assert.equal((await fetch(`${base}/%2e%2e%2fprivate.txt`)).status, 404);
+	assert.equal(response.headers["content-range"], "bytes 3-6/10");
+	assert.equal(response.body, "3456");
+	assert.equal((await loopbackRequest(`${base}/app.zip`, { method: "HEAD" })).headers["content-length"], "10");
+	assert.equal((await loopbackRequest(`${base}/app.zip`, { headers: { Range: "bytes=100-" } })).status, 416);
+	assert.equal((await loopbackRequest(`${base}/private.txt`)).status, 404);
+	assert.equal((await loopbackRequest(`${base}/%2e%2e%2fprivate.txt`)).status, 404);
 });

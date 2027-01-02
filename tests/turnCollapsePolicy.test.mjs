@@ -1,4 +1,5 @@
-import { sessionTimelineControllerSource } from "./helpers/sessionTimelineControllerSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -60,31 +61,53 @@ test("SettingsStore 启动时清理旧开关字段并落盘一次", () => {
 	assert.match(settingsStore, /void this\.save\(\)\.catch\(\(\) => undefined\)/);
 });
 
+const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+const disclosure = readFileSync("src/renderer/src/components/session/timeline/useTimelineDisclosure.ts", "utf8");
 test("手动开合按会话和轮次隔离，删除会话时释放", () => {
-	assert.match(sessionAtoms, /runStepsVisibleMemoryBySessionIdAtomFamily/);
-	assert.match(turnRow, /runStepsVisibleMemoryBySessionIdAtomFamily/);
-	assert.match(sessionAtoms, /runStepsVisibleMemoryBySessionIdAtomFamily[.]remove[(]sessionId[)]/);
+	assert.match(viewport, /useTimelineDisclosure\(sessionId, branchKey\)/);
+	assert.match(disclosure, /useAtom\(readScope\(branchKey\)\)/);
+	assert.match(sessionAtoms, /set\(removeSessionTimelineReadingAtom, sessionId\)/);
 });
-// 「发送后动画先向上再向下」根因回归（2026-10）：折叠信号在置顶动画途中到达，
-// 上一轮执行过程从新消息上方骤缩，动画中的视口补偿把 scrollTop 往回带。
-test("send-pin animation defers the new-turn collapse until it settles", () => {
-	const controller = sessionTimelineControllerSource;
-	const sendScroll = readFileSync("src/renderer/src/hooks/timeline/sendScroll.ts", "utf8");
-	// 延后开合的行为由 turnExecutionCollapseDefer 实测。
-	// 会话级标记 atom + 删除会话时清理（family 无自动 GC）
-	assert.match(sessionAtoms, /export const sendPinAnimatingByIdAtom = atom<Record<string, boolean>>\(\{\}\)/);
-	assert.match(sessionAtoms, /sendPinAnimatingBySessionIdAtomFamily/);
-	assert.match(sessionAtoms, /sendPinAnimatingBySessionIdAtomFamily\.remove\(sessionId\)/);
-	assert.match(sessionAtoms, /set\(sendPinAnimatingByIdAtom, \(prevMap\) =>/);
-	// TurnRow 订阅并透传给 useTurnExecution
-	assert.match(turnRow, /sendPinAnimatingBySessionIdAtomFamily\(props\.sessionId\)/);
-	assert.match(turnRow, /\bsendPinAnimating,/);
-	// controller 在动画生命周期内维护标记：开始置 true、完成/取消置 false，
-	// 且 pin 立即结束（短会话/无行/距离 0）时同步兜底，避免标记悬挂让折叠永不执行。
-	assert.match(controller, /setSendPinAnimating\(true\)/);
-	assert.match(controller, /onCancel: \(\) => setSendPinAnimating\(false\)/);
-	assert.match(controller, /if \(!sendScrollRef\.current\.isAnimating\) setSendPinAnimating\(false\)/);
-	// 动画被用户滚动/切会话打断时 positioner 必须通知（否则 onComplete 永不触发）
-	assert.match(sendScroll, /onCancel\?: \(\) => void;/);
-	assert.match(sendScroll, /if \(wasAnimating\) this\.callbacks\?\.onCancel\?\.\(\);/);
+test("submission animation defers the new-turn collapse until it settles", () => {
+	const host = quickMessageHookHost();
+	let tick = 0,
+		manual = new Set(["row"]),
+		writes = 0;
+	const { useTimelineDisclosure } = loadTsCommonJs("src/renderer/src/components/session/timeline/useTimelineDisclosure.ts", {
+		stubs: {
+			react: host.react,
+			"../../../atoms/session-timeline-atoms": { readScope: (id) => id, newTurnCollapseTickBySessionIdAtomFamily: (id) => id },
+			jotai: {
+				useAtomValue: () => tick,
+				useAtom: () => [
+					manual,
+					(update) => {
+						manual = update(manual);
+						writes++;
+					},
+				],
+			},
+		},
+	});
+	const render = () => host.render(() => useTimelineDisclosure("a", "branch"));
+	render().setSubmissionAnimating(true);
+	tick++;
+	render();
+	tick++;
+	render();
+	assert.equal(writes, 0);
+	assert.ok(manual.has("row"));
+	render().setSubmissionAnimating(false);
+	render();
+	render();
+	assert.equal(writes, 1);
+	assert.equal(manual.size, 0);
+	host.unmount();
+	const flat = readFileSync("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", "utf8");
+	assert.match(viewport, /onSubmissionMotion=\{setSubmissionAnimating\}/);
+	assert.match(flat, /submission !== null && submission.progress < 1/);
+	assert.match(flat, /onSubmissionMotion\?\.\(submissionAnimating\)/);
+	assert.match(flat, /interruptSubmissionMotion/);
+	assert.match(flat, /setSubmission\(null\)/);
+	assert.match(disclosure, /newTurnCollapseTickBySessionIdAtomFamily\(sessionId\)/);
 });

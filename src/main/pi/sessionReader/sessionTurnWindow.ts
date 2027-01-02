@@ -1,3 +1,4 @@
+import { forEachTurnStart } from "../../../shared/historyIdentity";
 type RoleEntry = { role?: string };
 
 /** 静态可索引跳表。第 k 层每 2^k 轮连接一次，跨度由层级确定。第 0 个节点是哨兵。 */
@@ -8,17 +9,12 @@ class TurnSkipList {
 
 	constructor(entries: ReadonlyArray<RoleEntry>) {
 		this.length = entries.length;
-		let user = false;
-		for (let i = 0; i < entries.length; i++) {
-			const role = entries[i].role;
-			if (role === "assistant") user = false;
-			if (role !== "user" || user) continue;
-			user = true;
+		forEachTurnStart(entries, (i) => {
 			const rank = this.starts.length;
 			this.starts.push(i);
 			this.next.push([]);
 			for (let level = 0, span = 1; rank % span === 0; level++, span *= 2) this.next[rank - span][level] = rank;
-		}
+		});
 	}
 
 	rankBefore(position: number): number {
@@ -53,6 +49,13 @@ export function findTurnPageStart(entries: ReadonlyArray<RoleEntry>, before: num
 	return rank <= 1 ? 0 : turns.at(rank);
 }
 
+/** Exclusive end of a forward slice beginning in an existing turn. */
+export function findTurnPageEnd(entries: ReadonlyArray<RoleEntry>, start: number, count: number): number {
+	if (start >= entries.length || count < 1) return start;
+	const turns = turnIndex(entries);
+	return turns.at(turns.rankBefore(start + 1) + count);
+}
+
 /**
  * 空页不变量：只要有更早历史（before > 0），窗口起点就必须严格小于 before。
  *
@@ -72,7 +75,7 @@ export function clampTurnWindowStart(start: number, before: number): number {
  * 且没有数值游标时，旧写法让游标落回 total（文件尾部），表现是「点加载更多反而跳回最新」，
  * 比原地踏步更糟（#474 记录）。这里改成显式失败，让界面停下来而不是反向跳。
  */
-export function resolveTurnPageBefore(before: number | undefined, beforeEntryId: string | undefined, entries: ReadonlyArray<{ id: string }>, total: number, entryPositions?: ReadonlyMap<string, number>): number | null {
+export function resolveTurnPageBefore(before: number | undefined, beforeEntryId: string | undefined, entries: ReadonlyArray<{ id: string }>, total: number, entryPositions?: Pick<ReadonlyMap<string, number>, "get">): number | null {
 	let resolved = before;
 	if (beforeEntryId) {
 		const position = entryPositions ? (entryPositions.get(beforeEntryId) ?? -1) : entries.findIndex((entry) => entry.id === beforeEntryId);

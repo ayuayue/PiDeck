@@ -259,8 +259,9 @@ export function parseRichInputChips(text: string, validCommandNames?: Set<string
 				continue;
 			}
 		} else {
-			// 时间线等未传白名单：回退首词（仅展示）
-			name = captured.split(/\s/)[0] ?? "";
+			// 仅在没有明确引用名单时推断。实体、转义路径和词内的 & 都属于原文，不能吞掉后续中文。
+			if (/^(?:[A-Za-z][A-Za-z0-9]{0,31}|#(?:[xX][0-9a-fA-F]+|[0-9]+));/.test(captured) || /[\w\\]/.test(text[start - 1] ?? "")) continue;
+			name = /^\S+/.exec(captured)?.[0] ?? "";
 		}
 		if (!name) continue;
 		const raw = `&${name}`;

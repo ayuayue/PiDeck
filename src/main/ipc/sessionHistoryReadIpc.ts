@@ -73,7 +73,13 @@ export function registerSessionHistoryReadIpc(deps: SessionHistoryReadIpcDeps): 
 		const entry = sessionCatalog.get(sessionId);
 		if (!entry?.filePath || !readSessionOutline) return empty;
 		const bounded = typeof limit === "number" && Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 10_000) : undefined;
-		return readSessionOutline(entry.filePath, bounded, search === true);
+		const live = search === true ? undefined : sessionRuntimeCoordinator?.getRuntimeMessages?.(sessionId);
+		const result = await readSessionOutline(entry.filePath, bounded, search === true, live?.value);
+		if (live) {
+			const current = sessionRuntimeCoordinator.getTarget(sessionId);
+			if (current?.agentId !== live.target.agentId || current.runtimeGeneration !== live.target.runtimeGeneration || sessionCatalog.get(sessionId)?.filePath !== entry.filePath) return empty;
+		}
+		return result;
 	});
 	// 边界校验 + 本地会话文件存在性判定：远端/DSH 会话没有本机文件，直接返回空（引用面板不展示）。
 	ipcMain.handle(ipcChannels.sessionsCatalogReadReferenceMessages, async (_event, rawSessionId: unknown) => {

@@ -1,3 +1,4 @@
+import { storedEntryId } from "../../../shared/historyIdentity";
 /**
  * webExternalStream — 订阅「别处发起」的回复流，在 Web 端实时渲染。
  *
@@ -15,7 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { UIMessage } from "ai";
 import { getWebToken } from "./webApi";
-import { historyContainsReply } from "./webHistoryLoad";
+import { historyContainsReply, webKey } from "./webHistoryLoad";
 
 /** AI SDK UIMessageStream 单帧（与服务端 WebEventStream 产出的形状一致）。 */
 export type ExternalStreamFrame = Record<string, unknown>;
@@ -40,6 +41,7 @@ export class ExternalReplyMerger {
 	private messageId: string | null = null;
 	/** 本轮回复的墙钟时间（第一个 start 帧的 messageMetadata.timestamp）。 */
 	private startedAt = 0;
+	private entryId?: string;
 	private parts: ExternalReplyPart[] = [];
 	private finished = false;
 	private errorText: string | null = null;
@@ -51,6 +53,9 @@ export class ExternalReplyMerger {
 		return this.messageId !== null;
 	}
 
+	isInterrupted(): boolean {
+		return this.errorText !== null;
+	}
 	isFinished(): boolean {
 		return this.finished;
 	}
@@ -75,7 +80,7 @@ export class ExternalReplyMerger {
 		return {
 			// metadata.timestamp：本轮回复的墙钟时间（时间线行头），与服务端 start 帧的
 			// messageMetadata 同源；useChat 侧由 AI SDK 自动并进 UIMessage.metadata。
-			message: { id: this.messageId, role: "assistant", parts, metadata: { timestamp: this.startedAt } },
+			message: { id: this.messageId, role: "assistant", parts, metadata: { timestamp: this.startedAt, ...(this.entryId ? { entryId: this.entryId } : {}) } },
 			finished: this.finished,
 			errorText: this.errorText,
 		};
@@ -90,6 +95,7 @@ export class ExternalReplyMerger {
 			if (this.messageId === null) this.messageId = typeof frame.messageId === "string" && frame.messageId ? frame.messageId : `external_${Date.now()}`;
 			// 服务端在 start 帧带本轮开始时间；缺省（旧服务端/中途接入的旧帧）用到达时刻。
 			const metadata = frame.messageMetadata && typeof frame.messageMetadata === "object" ? (frame.messageMetadata as { timestamp?: unknown }) : undefined;
+			this.entryId ??= storedEntryId(metadata);
 			this.startedAt = typeof metadata?.timestamp === "number" && Number.isFinite(metadata.timestamp) ? metadata.timestamp : Date.now();
 			// start-step：同一条消息内的下一跳（工具循环），不再拆消息。
 			return this.snapshot();
@@ -181,7 +187,7 @@ export class ExternalReplyMerger {
 			return this.snapshot();
 		}
 
-		if (type === "error") {
+		if (type === "error" || type === "abort" || (type === "finish" && (frame.finishReason === "error" || frame.finishReason === "abort"))) {
 			this.errorText = typeof frame.errorText === "string" ? frame.errorText : "Agent 运行失败";
 			return this.finish();
 		}
@@ -204,6 +210,7 @@ export class ExternalReplyMerger {
 	reset(): void {
 		this.messageId = null;
 		this.startedAt = 0;
+		this.entryId = undefined;
 		this.parts = [];
 		this.finished = false;
 		this.errorText = null;
@@ -252,9 +259,10 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 	const settleRef = useRef<(() => void) | null>(null);
 	const invalidateRef = useRef<(() => void) | null>(null);
 	const lastReply = useRef<UIMessage | null>(null);
-	const boundary = useRef<{ id: string | undefined; priorId: string | undefined } | undefined>(undefined);
-	const tailId = useRef<string | undefined>(undefined);
-	tailId.current = options.messages?.at(-1)?.id;
+	const boundary = useRef<{ id: string | undefined; priorBoundary: { key: string } | undefined } | undefined>(undefined);
+	const tailKey = useRef<string | undefined>(undefined);
+	const tail = options.messages?.at(-1);
+	tailKey.current = tail ? webKey(tail) : undefined;
 	const onSettledRef = useRef(onSettled);
 	onSettledRef.current = onSettled;
 
@@ -275,12 +283,15 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 		let retry: ReturnType<typeof setTimeout> | undefined;
 		const catchUp = async (request: number, attempt = 0) => {
 			const live = lastReply.current;
-			const history = await onSettledRef.current(sessionId);
+			const history = await onSettledRef.current(sessionId).catch(() => undefined);
 			if (closed || revision !== request || lastReply.current !== live) return;
-			if (history && (!live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, boundary.current?.priorId)))) {
+			// A successful refresh after an explicit error/abort is authoritative
+			// once retries are spent. Silence or a failed read is not a deletion.
+			const exhausted = attempt >= 4;
+			if (history && ((merger.isInterrupted() && exhausted) || !live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, boundary.current?.priorBoundary)))) {
 				lastReply.current = null;
 				setReply(null);
-			} else if (attempt < 4) {
+			} else if (!exhausted) {
 				retry = setTimeout(() => void catchUp(request, attempt + 1), 300 * 2 ** attempt);
 			}
 		};
@@ -335,7 +346,7 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 			// 它的起点不能移到已落盘的回答之后；不同消息即使正文相同也必须另起边界。
 			if (!merger.hasContent()) {
 				const id = typeof frame.messageId === "string" ? frame.messageId : undefined;
-				if (!id || id !== boundary.current?.id) boundary.current = { id, priorId: tailId.current };
+				if (!id || id !== boundary.current?.id) boundary.current = { id, priorBoundary: tailKey.current ? { key: tailKey.current } : undefined };
 			}
 			const snapshot = merger.applyFrame(frame);
 			if (snapshot) {
@@ -373,5 +384,5 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 		return () => clearTimeout(timer);
 	}, [runtimeBusy, externalStreaming, liveMessage, visible]);
 
-	return { liveMessage, externalStreaming, priorId: boundary.current?.priorId, clearLive };
+	return { liveMessage, externalStreaming, priorBoundary: boundary.current?.priorBoundary, clearLive };
 }

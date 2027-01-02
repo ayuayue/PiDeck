@@ -139,17 +139,15 @@ export async function copyElementAsPng(element: HTMLElement): Promise<void> {
 }
 
 /**
- * 多选「分享为图片」：克隆 .message-list、只留选中项（含虚拟化包装层），再走同一套导出预处理。
- *
- * 只认 dataset.messageId 会把虚拟化包装 div 全判成「未选中」删掉（导出空白图）：
- * 这类包装层没有 data-message-id，唯一 id 落在 data-solid-run-id / data-virtual-run-id 上。
+ * 多选「分享为图片」：克隆独立的导出层，只保留 data-export-item-id 对应的卡片。
+ * 导出层标识不依赖会话视口或虚拟行。
  */
 export async function copySelectedMessagesAsPng(source: HTMLElement, captureIds: ReadonlySet<string>): Promise<void> {
 	await renderAnswerSections(source);
 	const clone = source.cloneNode(true) as HTMLElement;
 	for (const item of Array.from(clone.children)) {
 		if (!(item instanceof HTMLElement)) continue;
-		const id = item.dataset.messageId ?? item.dataset.solidRunId ?? item.dataset.virtualRunId;
+		const id = item.dataset.exportItemId;
 		if (!id || !captureIds.has(id)) item.remove();
 	}
 	clone.classList.add("multi-select-image-export");

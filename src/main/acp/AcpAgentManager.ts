@@ -231,6 +231,9 @@ export class AcpAgentManager implements SessionAgentGateway {
 		for (const listener of this.outputListeners) listener(channel, payload);
 	}
 
+	runtimeIdentity(tab: AgentTab) {
+		return this.runtimes.get(tab.id);
+	}
 	list(): AgentTab[] {
 		return [...this.runtimes.values()].map((runtime) => ({ ...runtime.tab, status: runtime.status }));
 	}

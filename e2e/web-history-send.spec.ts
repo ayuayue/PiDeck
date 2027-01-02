@@ -125,6 +125,9 @@ test("web history: a stale pre-send snapshot must not wipe the turn just sent", 
 	await page.keyboard.press("Enter");
 	await expect(page.locator(".assistant-text").last()).toContainText("third", { timeout: 30_000 });
 	await expect(page.locator(".user-bubble", { hasText: "third" })).toHaveCount(1);
+	const viewport = page.locator("[data-flat-timeline-viewport]");
+	await expect(viewport).toHaveCount(1);
+	await expect(viewport.locator(".user-bubble", { hasText: "third" })).toHaveCount(1);
 });
 
 test("web history: sending before the history request returns still renders the turn", async ({ app }) => {
@@ -245,5 +248,112 @@ test("网页版手动查看正在输出的过程，回答完成后自动收起�
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await toggle.click();
 	await expect(page.locator(".execution-fold-details")).toContainText("phase-0");
+	const details = page.locator(".execution-fold-details");
+	const groups = details.locator("[data-process-group-head]");
+	await expect(groups.first()).toBeVisible();
+	const first = groups.first(),
+		last = groups.last();
+	await first.click();
+	await last.click();
+	const card = details.locator(".tool-card").last().locator("button[aria-expanded]").first();
+	await card.click();
+	await expect(card).toHaveAttribute("aria-expanded", "true");
+	await last.click();
+	await expect(first).toHaveAttribute("aria-expanded", "true");
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	await last.click();
+	await expect(card).toHaveAttribute("aria-expanded", "false");
+	await card.click();
+	await toggle.click();
+	await toggle.click();
+	await expect(details.locator("[data-process-group-head][aria-expanded=true]")).toHaveCount(0);
+	await last.click();
+	await expect(card).toHaveAttribute("aria-expanded", "false");
 	await expect(answer).toHaveCount(1);
 });
+
+for (const [newer, manual, scenario] of [
+	[44, false],
+	[12, false],
+	[1, false],
+	[12, true],
+	[1, true],
+	[12, true, "settled"],
+	[12, true, "failure"],
+	[12, true, "stalled"],
+] as const)
+	test("web search: newest hit wins at row " + newer + (scenario ?? "") + (manual ? " after manual load" : ""), async ({ app }) => {
+		test.setTimeout(90000);
+		expect(await waitForHealthy()).toBe(true);
+		const page = await app.firstWindow();
+		await page.goto(BASE);
+		await expect(page.locator("textarea#prompt")).toBeVisible({ timeout: 20000 });
+		const id = await seedSessionWithReply(page);
+		const row = (n: number) => ({ id: "m" + n, role: "user", text: "search-row-" + n + "!", timestamp: 1700000000000 + n });
+		let release!: () => void;
+		const gate = new Promise<void>((r) => {
+			release = r;
+		});
+		let reads = 0;
+		await page.route("**/api/sessions/" + id + "/messages/page**", async (route) => {
+			const before = new URL(route.request().url()).searchParams.get("before");
+			const older = before !== null;
+			if (older) {
+				reads++;
+				await gate;
+				if (reads === 1 && scenario === "failure") return route.fulfill({ status: 503, json: {} });
+				if (reads === 1 && scenario === "stalled") return route.fulfill({ json: { messages: [], total: 48, nextBefore: 24 } });
+			}
+			await route.fulfill({ json: { messages: Array.from({ length: older ? 12 : 24 }, (_, i) => row(i + (older ? Number(before) - 12 : 24))), total: 48, nextBefore: older ? (before === "24" ? 12 : null) : 24 } });
+		});
+		await page.route("**/api/sessions/" + id + "/search?**", async (route) => {
+			const q = new URL(route.request().url()).searchParams.get("q");
+			const m = row(q === "old" ? 22 : newer);
+			await route.fulfill({ json: { result: { sessions: [{ matches: [{ messageId: m.id, role: "user", snippet: m.text }], hitCount: 1 }] } } });
+		});
+		await page.reload();
+		await expect(page.locator(".user-bubble", { hasText: row(47).text })).toBeInViewport({ timeout: 18000 });
+		const jump = async (q: string, n: number) => {
+			await page.keyboard.press("Control+k");
+			const dialog = page.getByRole("dialog");
+			await dialog.locator("input").fill(q);
+			await dialog
+				.getByRole("button")
+				.filter({ hasText: row(n).text })
+				.click();
+			await expect(dialog).toHaveCount(0);
+		};
+		if (manual) {
+			const timeline = page.locator(".message-timeline").first();
+			await timeline.evaluate((el) => (el.scrollTop = 0));
+			await timeline.locator("button.h-8.px-4.text-caption").first().click();
+		} else await jump("old", 22);
+		await expect.poll(() => reads).toBe(1);
+		if (scenario === "settled") {
+			release();
+			await expect(page.locator(".user-bubble", { hasText: row(22).text })).toBeAttached();
+		}
+		await jump("new", newer);
+		const target = page.locator(".user-bubble", { hasText: row(newer).text });
+		if (newer === 44) await expect(target).toBeInViewport();
+		release();
+		await page.waitForTimeout(1200);
+		if (scenario === "failure" || scenario === "stalled") {
+			await expect(page.getByText("可能是会话文件或 DSH host 暂时不可用；按钮可再点重试。").first()).toBeVisible();
+			expect(reads).toBe(1);
+			await expect(target).toHaveCount(0);
+			await jump("new", newer);
+			await expect(target).toBeInViewport();
+			await expect(page.getByText("可能是会话文件或 DSH host 暂时不可用；按钮可再点重试。")).toHaveCount(0);
+			expect(reads).toBe(2);
+			return;
+		}
+		await expect(target).toBeInViewport();
+		const y = await target.evaluate((el) => el.getBoundingClientRect().top);
+		await page.waitForTimeout(550);
+		await expect(target).toBeInViewport();
+		expect(Math.abs((await target.evaluate((el) => el.getBoundingClientRect().top)) - y)).toBeLessThan(2);
+		await expect(page.locator(".user-bubble", { hasText: row(22).text })).not.toBeInViewport();
+		await expect(page.getByText("可能是会话文件或 DSH host 暂时不可用；按钮可再点重试。")).toHaveCount(0);
+		expect(reads).toBe(newer === 1 ? 2 : 1);
+	});

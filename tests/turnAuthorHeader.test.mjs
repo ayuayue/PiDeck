@@ -1,3 +1,4 @@
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -10,13 +11,22 @@ const header = readFileSync("src/renderer/src/components/session/turn/TurnAuthor
 const backendMark = readFileSync("src/renderer/src/components/session/SessionSourceBadge.tsx", "utf8");
 const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
 
-test("TurnRow always mounts a Pi/DSH author header, not DSH-only text", () => {
-	// 行头签名：头像 + 时间（模型名与耗时一起放底部耗时行，见下一个用例）。
-	// 正则必须空白容忍，否则改一次格式化整组断言就红。
-	assert.match(turnRow, /<TurnAuthorHeader[\s\S]*?backend=\{props\.backend\}[\s\S]*?acpToolId=\{props\.acpToolId\}[\s\S]*?endedAt=\{run\.endedAt\}[\s\S]*?\/>/);
-	// 旧策略：Pi 默认不署名、只给 DSH 短标签。时间线行头已改回两边都用 logo。
-	assert.doesNotMatch(turnRow, /props\.backend === "dsh" &&/);
-	assert.doesNotMatch(turnRow, /sessionBackend\.dsh/);
+test("desktop timeline always mounts a Pi/DSH author header, not DSH-only text", () => {
+	const { TurnAuthorHeader } = loadTsCommonJs("src/renderer/src/components/session/turn/TurnAuthorHeader.tsx", {
+		stubs: { jotai: { useAtomValue: () => [] }, "../../../atoms": {}, "../../../i18n": { t: (key) => key }, "../TimelineFormat": { formatTime: (ms) => String(ms) }, "../../ui-shadcn/avatar": { Avatar: "div", AvatarFallback: "span" }, "../SessionSourceBadge": { PiLogo: "pi-logo", DshLogo: "dsh-logo" } },
+	});
+	for (const backend of ["pi", "dsh"]) {
+		const { props } = TurnAuthorHeader({ backend, endedAt: 456 });
+		const [avatar, time] = props.children;
+		assert.equal(props["data-turn-author"], backend);
+		assert.equal(props["aria-label"], "sessionBackend." + backend);
+		assert.equal(avatar.props.children.props.children.type, backend + "-logo");
+		assert.equal(time.props.children, "456");
+	}
+	const viewport = readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8");
+	assert.match(viewport, /if \(row\?\.kind === "author"\)\s*return \([\s\S]*?<TurnAuthorHeader backend=\{backend\} acpToolId=\{acpToolId\} endedAt=\{row\.run\.endedAt\} \/>/);
+	assert.doesNotMatch(viewport, /backend === "dsh" &&[\s\S]{0,90}<TurnAuthorHeader/);
+	assert.doesNotMatch(viewport, /sessionBackend\.dsh/);
 });
 
 test("TurnAuthorHeader uses shadcn Avatar logos without a visible name", () => {

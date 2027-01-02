@@ -434,3 +434,85 @@ test("web frontend reloads authoritative messages on stream finish", () => {
 	assert.match(webPageSource, /loadSessionMessages\(sessionId\)/);
 	assert.match(webPageSource, /async function finishStream/);
 });
+
+function dshTurnsAfterEviction(secondText) {
+	const router = new WebEventStreamRouter((id) => id);
+	let emit;
+	router.bindChannelSource((handler) => {
+		emit = handler;
+		return () => {};
+	});
+	function send(id, text, done) {
+		emit(id, "agents:text-stream", { agentId: id, text, done, turnEnded: done });
+	}
+	function collect() {
+		const frames = [];
+		const close = router.add(
+			"session",
+			(wire) => {
+				if (wire !== SSE_DONE) frames.push(JSON.parse(wire.slice(6)));
+				return true;
+			},
+			() => {},
+			undefined,
+			{ keepAlive: true },
+		);
+		return { frames, close };
+	}
+	const first = collect();
+	send("session", "one", false);
+	send("session", "one", true);
+	first.close();
+	for (let i = 0; i < 65; i++) send("other-" + i, "filler", false);
+	const second = collect();
+	emit("session", "agents:text-stream", { agentId: "session", text: "", done: true, reset: true });
+	send("session", secondText, false);
+	const replay = collect();
+	second.close();
+	replay.close();
+	router.unbindChannelSource();
+	return [first.frames, second.frames, replay.frames];
+}
+for (const text of ["one", "two"])
+	test("DSH transport identity survives eviction: " + text, async () => {
+		const { readUIMessageStream } = await import("ai");
+		const { ExternalReplyMerger } = loadTsCommonJs("src/renderer/src/web/webExternalStream.ts");
+		const { historyContainsReply, withExternalReply, webKey } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+		const [before, after, replayed] = dshTurnsAfterEviction(text);
+		const stream = new ReadableStream({
+			start(controller) {
+				for (const frame of before) controller.enqueue(frame);
+				controller.close();
+			},
+		});
+		let cached;
+		for await (const message of readUIMessageStream({ stream })) cached = message;
+		assert.equal(cached.id, before[0].messageId);
+		const merger = new ExternalReplyMerger();
+		for (const frame of after) merger.applyFrame(frame);
+		const live = merger.finish().message;
+		assert.equal(live.parts[0].text, text);
+		assert.equal(live.id, replayed[0].messageId);
+		const next = { id: "next", role: "user", parts: [{ type: "text", text: "Q" }] };
+		const history = [cached, next],
+			boundary = { key: webKey(next) };
+		assert.equal(historyContainsReply(history, live, boundary), false);
+		assert.deepEqual([...withExternalReply(history, live, boundary)], [cached, next, live]);
+		assert.notEqual(live.id, cached.id);
+	});
+test("ACP tool-first runs use distinct fallback IDs across translator lifetimes", () => {
+	const { AcpChannelToPiEvents } = loadTsCommonJs("src/main/web/AcpChannelToPiEvents.ts");
+	function start() {
+		const translator = new AcpChannelToPiEvents();
+		const user = { id: "q", role: "user", text: "Q" };
+		const tool = { id: "t", role: "tool", text: "", meta: { toolCallId: "shared", toolName: "read", args: {}, status: "running" } };
+		for (const messages of [[user], [user, tool]]) {
+			const events = translator.push("agents:message", { agentId: "a", deckSessionId: "s", messages, totalLength: messages.length });
+			if (events.length) return new PiEventToUiMessageStream().push(events[0])[0].messageId;
+		}
+	}
+	const a = start(),
+		b = start();
+	assert.ok(a && b);
+	assert.notEqual(a, b);
+});

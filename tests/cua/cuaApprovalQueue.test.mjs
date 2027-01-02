@@ -29,7 +29,8 @@ test("enqueue drops the oldest request beyond the capacity cap", () => {
 
 test("dequeue removes only the head", () => {
 	const q = [{ requestId: "a" }, { requestId: "b" }, { requestId: "c" }];
-	const next = queue.dequeueApproval(q);
+	const next = queue.dequeueApproval(q, "a");
+	assert.deepStrictEqual(queue.dequeueApproval(next, "a"), next);
 	assert.deepStrictEqual(
 		next.map((item) => item.requestId),
 		["b", "c"],

@@ -42,13 +42,13 @@ async function dragSelect(window: Page, from: { x: number; y: number }, to: { x:
 
 /** Selection.toString()：用户实际看到/复制到的高亮文本（跨块级边界时 Chromium 会补 \n）。 */
 function selectedText(window: Page): Promise<string> {
-	return window.evaluate(() => window.getSelection()?.toString() ?? "");
+	return window.evaluate(() => globalThis.getSelection()?.toString() ?? "");
 }
 
 /** Range.toString()：与 lib/selectionTextOffsets 的校验口径一致（纯文本节点拼接，不补块级分隔）。 */
 function selectedRangeText(window: Page): Promise<string> {
 	return window.evaluate(() => {
-		const selection = window.getSelection();
+		const selection = globalThis.getSelection();
 		if (!selection || selection.isCollapsed || selection.rangeCount === 0) return "";
 		return selection.getRangeAt(0).toString();
 	});
@@ -75,7 +75,7 @@ function liveParagraphRect(window: Page): Promise<ParagraphRect | null> {
 		const rect = paragraph.getBoundingClientRect();
 		if (rect.width < 40 || rect.height <= 0) return null;
 		// 必须完整落在视口内，否则鼠标事件会点到视口外，选不中文字
-		if (rect.top < 8 || rect.bottom > window.innerHeight - 8) return null;
+		if (rect.top < 8 || rect.bottom > globalThis.innerHeight - 8) return null;
 		return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
 	});
 }
@@ -174,7 +174,7 @@ test("selection survives the live-to-settled answer swap at stream end", async (
 
 	// settle：live 副本卸载、settled 正文接管（TurnRow 的 live→settled 换树）
 	await expect(timeline.locator("[data-live-answer]")).toHaveCount(0, { timeout: 60_000 });
-	await expect(timeline.locator(".turn-row--complete")).toHaveCount(1, { timeout: 60_000 });
+	await expect(timeline.locator("[data-final-answer]")).toHaveCount(1, { timeout: 60_000 });
 	// 等 settle 后的全量渲染（requestIdleCallback 调度 heavy 插件管线）再断言
 	await window.waitForTimeout(1_200);
 

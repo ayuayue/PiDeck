@@ -60,11 +60,10 @@ test("UI 2.0: messages and composer share inline width, not parent padding", () 
 	// 低于 100% 宽屏不受影响；仍是同一基准的 inline width 契约
 	assert.match(chatContentWidth, /width: "min\(var\(--chat-content-pct-set, 80%\), calc\(100% - 48px\)\)"/);
 	assert.match(chatContentWidth, /marginInline: "auto"/);
-	// 时间线侧：宽度 style 挂在 MessageScroller 的 contentProps（内层 [role=log]）上，
-	// 视口铺满面板、滚动条贴面板最右；内容列仍与 composer 同宽居中。
-	// 例外：空态（起始页/EmptyState）去掉约束——起始页自带 max-w-[980px]，
-	// 保持与引导页一致（见 SessionMessageTimeline.showSurfaceEmptyState）。
-	assert.match(timeline, /contentProps=\{showSurfaceEmptyState \? undefined : \{ style: chatContentWidthStyle \}\}/);
+	// The route opts out for the start surface; the viewport applies the shared width to the inner log, not the panel.
+	assert.match(timeline, /unconstrainedContent=\{showSurfaceEmptyState\}/);
+	const viewport = readFileSync("src/renderer/src/components/session/timeline/FlatTimelineViewport.tsx", "utf8");
+	assert.match(viewport, /role=\{processBody \? undefined : "log"\}[^>]*style=\{plainContent \|\| unconstrainedContent \? undefined : chatContentWidthStyle\}/);
 	assert.match(composerArea, /\.\.\.chatContentWidthStyle/);
 	assert.doesNotMatch(tailwind, /100cqi|--chat-inline-pad|--chat-side-gap|@utility chat-content-width/);
 	assert.doesNotMatch(foundation, /--chat-inline-pad|--chat-side-gap|--content-max-width|@container/);
@@ -78,9 +77,9 @@ test("UI 2.0: messages and composer share inline width, not parent padding", () 
 	assert.ok(composerRule, ".composer rule must exist");
 	assert.match(composerRule, /padding-inline:\s*0/);
 	assert.doesNotMatch(composerRule, /padding:\s*var\(--space-1\)\s*var\(--space-2\)/);
-	// 消息列宽度类随右键边界下沉到 MessageMenuBoundary，时间线仍用它包住消息列表。
-	assert.match(timeline, /<MessageMenuBoundary[\s\S]*<\/MessageMenuBoundary>/);
-	assert.match(messageMenu, /className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast"/);
+	// The live list gives layout to the viewport; the export wrapper retains its capture styling.
+	assert.match(timeline, /<MessageMenuBoundary flat\b[\s\S]*?<SessionTimelineViewport[\s\S]*?<\/MessageMenuBoundary>/);
+	assert.match(messageMenu, /className=\{flat \? "contents" : "message-list min-w-0 w-full mx-auto transition-opacity duration-fast"\}/);
 	assert.match(composerPanels, /<ComposerWidgetFrame[\s\S]*?className="queued-track"/);
 	assert.match(runtimeOverlay, /ask-inline-bar ask-inline-bar--active w-full/);
 });

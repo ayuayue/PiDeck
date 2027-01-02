@@ -127,3 +127,160 @@ test("carries timestamp/endedAt/model in UIMessage metadata for the timeline", (
 	assert.equal(toolMessage.metadata.timestamp, 1300);
 	assert.equal("model" in toolMessage.metadata, false);
 });
+
+function acpToolSnapshots() {
+	const { initialAcpProjection, projectAcpSessionUpdate } = loadTsCommonJs("src/main/acp/AcpEventProjector.ts");
+	let s = initialAcpProjection();
+	return [
+		{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "question" } },
+		{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "checking" } },
+		{ sessionUpdate: "tool_call", title: "read", toolCallId: "call", status: "in_progress", rawInput: { path: "test" } },
+		{ sessionUpdate: "tool_call_update", toolCallId: "call", status: "completed", content: [{ type: "content", content: { type: "text", text: "result body" } }] },
+		{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } },
+	].map((update) => {
+		s = projectAcpSessionUpdate(s, update, "agent");
+		return s.messages;
+	});
+}
+test("ACP history keeps pending tool calls open", () => {
+	const rows = chatMessagesToUiMessages(acpToolSnapshots()[2]);
+	assert.equal(rows.at(-1).parts[0].state, "input-available");
+});
+test("ACP history retains content-only output after the live tool loop settles", () => {
+	const { AcpChannelToPiEvents } = loadTsCommonJs("src/main/web/AcpChannelToPiEvents.ts");
+	const { PiEventToUiMessageStream } = loadTsCommonJs("src/main/web/WebEventStream.ts");
+	const { ExternalReplyMerger } = loadTsCommonJs("src/renderer/src/web/webExternalStream.ts");
+	const { withExternalReply, historyContainsReply } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+	const translator = new AcpChannelToPiEvents(),
+		adapter = new PiEventToUiMessageStream(),
+		merger = new ExternalReplyMerger();
+	const snapshots = acpToolSnapshots();
+	for (const messages of snapshots) for (const event of translator.push("agents:message", { agentId: "agent", deckSessionId: "session", messages, totalLength: messages.length })) for (const frame of adapter.push(event)) merger.applyFrame(frame);
+	const live = merger.finish().message;
+	const rows = chatMessagesToUiMessages(snapshots.at(-1));
+	assert.equal(live.id, rows[1].id);
+	assert.equal(live.parts.find((p) => p.toolCallId === "call").output.text, "result body");
+	const pending = chatMessagesToUiMessages(snapshots[2]);
+	assert.equal(historyContainsReply(pending, live, rows[0].id), false);
+	assert.equal(withExternalReply(pending, live, rows[0].id)[2].parts[0].output.text, "result body");
+	assert.equal(historyContainsReply(rows, live, rows[0].id), true);
+	const merged = withExternalReply(rows, live, rows[0].id);
+	assert.equal(
+		Array.from(merged, (r) =>
+			r.parts
+				.filter((p) => p.type === "text")
+				.map((p) => p.text)
+				.join(""),
+		).join(""),
+		"questioncheckingdone",
+	);
+	assert.equal(merged[2].parts[0].output, "result body");
+});
+
+test("ACP history keeps explicit output and errors ahead of text fallback", () => {
+	for (const result of [0, false, "", { ok: true }]) {
+		const [row] = chatMessagesToUiMessages([message({ role: "tool", meta: { toolName: "read", status: "completed", result, fullText: "fallback" } })]);
+		assert.equal(row.parts[0].output, result);
+	}
+	const [row] = chatMessagesToUiMessages([message({ role: "tool", meta: { toolName: "read", status: "error", fullText: "failed" } })]);
+	assert.equal(row.parts[0].state, "output-error");
+	assert.equal(row.parts[0].output, "failed");
+});
+
+function archivedEdit() {
+	const id = "call:diff:src/b.ts";
+	return message({ id, role: "tool", text: "edit", meta: { toolName: "edit", toolCallId: id, status: "completed", ptcNested: true, args: { filePath: "src/b.ts", oldText: "old", newText: "new" } } });
+}
+for (const isStreaming of [false, true])
+	test("archived ACP diff keeps the answer visible and the page addressable: " + isStreaming, () => {
+		const { materializedTimelinePage } = loadTsCommonJs("src/main/sessions/materializedTimelinePage.ts");
+		const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+		const { collectSessionFileChanges } = loadTsCommonJs("src/shared/fileChanges.ts");
+		const edit = archivedEdit();
+		const rows = [message({ id: "old", role: "user" }), message({ id: "old-answer", stopReason: "stop" }), message({ id: "q", role: "user" }), message({ id: "visible", role: "tool", text: "edit", meta: { toolCallId: "call", toolName: "edit" } }), message({ id: "a", text: "answer" }), edit];
+		const page = materializedTimelinePage(rows, undefined, 1);
+		const ui = chatMessagesToUiMessages(page.messages);
+		assert.equal(page.nextBefore, 2);
+		assert.equal(ui.length, page.total - page.nextBefore);
+		const turn = groupTimelineEntries(ui, { isStreaming })[1].turn;
+		assert.equal(turn.toolCount, 1);
+		if (isStreaming) assert.ok(turn.liveTextId);
+		else assert.equal(turn.finalText, "answer");
+		assert.equal(turn.messageIds.at(-1), edit.id);
+		assert.equal(ui.at(-1).metadata.entryId, edit.id);
+		assert.equal(collectSessionFileChanges(page.messages)[0].path, "src/b.ts");
+	});
+test("archived ACP diff detection preserves DSH subcalls and ordinary edits", () => {
+	const edit = archivedEdit();
+	const rows = chatMessagesToUiMessages([
+		{ ...edit, id: "dsh:ptc:" + edit.id, meta: { ...edit.meta, ptcParentCallId: "outer" } },
+		{ ...edit, meta: { ...edit.meta, ptcNested: false } },
+	]);
+	for (const row of rows) assert.equal(row.parts[0].toolCallId, edit.id);
+});
+
+for (const reason of ["stop", "toolUse", undefined])
+	test("Web answer boundary before the next user arrives: " + reason, () => {
+		const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+		const { withExternalReply, webKey } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+		const disk = chatMessagesToUiMessages([message({ role: "user", id: "q", text: "question" }), message({ id: "old", text: "previous", stopReason: reason, timestamp: 10, meta: { entryId: "first" } }), archivedEdit()]);
+		const live = { id: "stream", role: "assistant", parts: [{ type: "text", text: "next" }], metadata: { timestamp: 30 } };
+		for (const isStreaming of [true, false]) {
+			const grouped = groupTimelineEntries(withExternalReply(disk, live, { key: webKey(disk.at(-1)) }), { isStreaming });
+			assert.equal(grouped.length, reason === "stop" ? 3 : 2);
+			if (reason === "stop") {
+				assert.equal(grouped[1].turn.finalText, "previous");
+				assert.equal(grouped.at(-1).turn.startedAt, 30);
+				assert.equal(grouped[1].turn.messageIds.at(-1), archivedEdit().id);
+			} else assert.equal(grouped[1].turn.segments[0].text, "previous");
+			if (isStreaming) assert.ok(grouped.at(-1).turn.liveTextId);
+			else assert.equal(grouped.at(-1).turn.finalText, "next");
+		}
+	});
+test("Web answer boundary separates consecutive persisted Pi turns with no visible prompt", () => {
+	const { groupTimelineEntries } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+	const { AgentMessageProjector } = loadTsCommonJs("src/main/pi/AgentMessageProjector.ts");
+	const projector = new AgentMessageProjector({ translate: (key) => key, isAskAborted: () => false });
+	const rows = projector.convert(
+		"agent",
+		[1, 2].map((timestamp) => ({ role: "assistant", timestamp, content: [{ type: "text", text: "same" }], stopReason: "stop" })),
+		["a", "b"],
+	);
+	const turns = groupTimelineEntries(chatMessagesToUiMessages(rows));
+	assert.deepEqual(
+		Array.from(turns, (r) => [r.turn.historyKey, r.turn.finalText]),
+		[
+			["e:a", "same"],
+			["e:b", "same"],
+		],
+	);
+});
+
+for (const partial of [false, true])
+	test("DSH terminal errors stay addressable outside reply text: " + partial, () => {
+		const { projectDshEvent } = loadTsCommonJs("src/main/dsh/dshEventProjector.ts");
+		const { groupTimelineEntries, sliceEntriesToBoundary } = loadTsCommonJs("src/renderer/src/web/webTimelineGrouping.ts");
+		const { projectWebTimelineRows } = loadTsCommonJs("src/renderer/src/web/webTimelineRows.ts");
+		const { historyContainsReply, withExternalReply } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+		let state;
+		const push = (type, seq, data) => (state = projectDshEvent(state, { type, seq, time: seq, data }, "sim"));
+		push("user/message", 1, { content: [{ type: "text", text: "question" }] });
+		if (partial) push("assistant/chunk", 2, { chunk: { type: "text-delta", text: "partial" } });
+		push("turn/end", 3, { reason: { kind: "error", error: { message: "failure" } } });
+		const rows = chatMessagesToUiMessages(state.messages);
+		const entries = groupTimelineEntries(rows);
+		assert.deepEqual(
+			Array.from(entries, (e) => e.kind),
+			partial ? ["user", "turn", "error"] : ["user", "error"],
+		);
+		if (partial) assert.equal(entries[1].turn.finalText, "partial");
+		assert.equal(entries.at(-1).message.parts[0].text, "failure");
+		assert.equal(sliceEntriesToBoundary(entries, rows.length).length, entries.length);
+		const projection = projectWebTimelineRows(entries, {});
+		assert.equal(projection.rowByMessage.get("dsh:3"), "web:entry:m:dsh:3");
+		for (const id of ["sse", "dsh:3"]) {
+			const live = { role: "assistant", id, parts: [{ type: "text", text: "failure" }] };
+			assert.equal(historyContainsReply(rows, live, rows[0].id), false);
+			assert.equal(withExternalReply(rows, live, rows[0].id).at(-2), rows.at(-1));
+		}
+	});

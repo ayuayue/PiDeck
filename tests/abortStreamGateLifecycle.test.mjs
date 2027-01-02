@@ -8,6 +8,7 @@ function harness() {
 	const timers = new Set();
 	const requests = [];
 	const notices = [];
+	const idle = [];
 	const stillStreaming = [];
 	const warnings = [];
 	const load = createTsSandbox({
@@ -33,6 +34,7 @@ function harness() {
 		logInfo: () => {},
 		logWarn: (message) => warnings.push(message),
 		emitAbortSlowNotice: (agentId) => notices.push(agentId),
+		noteIdleAfterAbort: (id) => idle.push(id),
 		noteStillStreamingAfterAbort: (agentId) => stillStreaming.push(agentId),
 	});
 	const begin = (hadActiveTool = true) => {
@@ -52,6 +54,7 @@ function harness() {
 		gate,
 		timers,
 		requests,
+		idle,
 		notices,
 		stillStreaming,
 		warnings,
@@ -135,7 +138,7 @@ for (const result of [
 		await h.fire(4000);
 		assert.deepEqual(h.requests, ["get_state", "abort_bash", "get_state"]);
 		assert.deepEqual(h.notices, []);
-		assert.equal(h.timers.size, 0);
+		assert.equal(h.timers.size, result.name === "idle" ? 0 : 1);
 	});
 }
 
@@ -147,6 +150,8 @@ test("slow-abort verification warns only when the original turn is still streami
 	assert.deepEqual(h.requests, ["get_state", "abort_bash", "get_state"]);
 	assert.deepEqual(h.notices, ["agent-a"]);
 	assert.deepEqual(h.stillStreaming, ["agent-a"], "pi 确认仍在流式时必须通知宿主纠正本地乐观 idle（Issue #371）");
+	assert.equal(h.timers.size, 1, "仅保留只读复查");
+	h.gate.clearAgent("agent-a");
 	assert.equal(h.timers.size, 0);
 });
 
@@ -174,6 +179,8 @@ test("late failure from the previous abort cannot change the next abort's escala
 	h.gate.markAbortFailed("agent-a", old);
 	await h.fire(1500);
 	assert.deepEqual(h.requests, ["get_state"], "旧 RPC 失败不能让当前 ack-pending 回合被二次 abort");
+	assert.equal(h.timers.size, 1, "仅保留只读复查");
+	h.gate.clearAgent("agent-a");
 	assert.equal(h.timers.size, 0);
 });
 
@@ -182,6 +189,8 @@ test("ack-pending abort without an executing tool does not send a second abort",
 	h.begin(false);
 	await h.fire(1500);
 	assert.deepEqual(h.requests, ["get_state"]);
+	assert.equal(h.timers.size, 1, "仅保留只读复查");
+	h.gate.clearAgent("agent-a");
 	assert.equal(h.timers.size, 0);
 });
 
@@ -213,5 +222,39 @@ test("a still-unanswering agent warns after the second attempt", async () => {
 	await h.fire(1500);
 	await h.fire(4000);
 	assert.deepEqual(h.notices, ["agent-a"], "二次中止后仍无响应必须让用户看到「停止慢」提示");
+	assert.equal(h.timers.size, 1, "仅保留只读复查");
+	h.gate.clearAgent("agent-a");
 	assert.equal(h.timers.size, 0);
+});
+
+for (const activeTool of [true, false]) {
+	test(`missing settled after abort recovers on explicit idle (tool=${activeTool})`, async () => {
+		const h = harness();
+		const escalation = h.begin(activeTool);
+		await h.fire(1500);
+		h.gate.markAbortFailed("agent-a", escalation);
+		await h.fire(4000);
+		const warnings = h.notices.length;
+		for (const reply of [{ success: false }, null, { success: true, data: { isStreaming: false, isCompacting: true } }]) {
+			h.handle(async () => reply);
+			await h.fire(4000);
+			assert.equal(h.gate.isAborting("agent-a"), true);
+		}
+		h.handle(async () => ({ success: true, data: { isStreaming: false, isCompacting: false } }));
+		await h.fire(4000);
+		assert.equal(h.gate.isAborting("agent-a"), false);
+		assert.deepEqual(h.idle, ["agent-a"]);
+		assert.equal(h.notices.length, warnings);
+		assert.equal(h.requests.filter((type) => type === "abort").length, 0);
+		assert.equal(h.timers.size, 0);
+	});
+}
+
+test("failed state query cannot grant permission to send into an aborting turn", async () => {
+	const h = harness();
+	h.begin(false);
+	h.handle(async () => ({ success: false }));
+	await h.fire(1500);
+	assert.equal(h.gate.isAborting("agent-a"), true);
+	assert.deepEqual(h.requests, ["get_state"]);
 });

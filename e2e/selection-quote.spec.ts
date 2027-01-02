@@ -62,7 +62,9 @@ test("selection quote: cross-paragraph selection keeps the toolbar and quotes th
 	const answer = window.locator(".message-timeline [data-final-answer]").last();
 	await expect(answer).toContainText("以下是渲染元素巡检", { timeout: 30_000 });
 	// 只验证 settled 正文：本轮跑完 + live 副本已卸载 + 让结算期自动定位流水线走完
-	await expect(timeline.locator(".turn-row--complete")).toHaveCount(1, { timeout: 60_000 });
+	await expect(timeline.locator("[data-final-answer]")).toHaveCount(1, { timeout: 60_000 });
+	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", { timeout: 60_000 });
+	await expect(timeline.locator("[data-timeline-selection-live]")).toHaveCount(0);
 	await expect(timeline.locator("[data-live-answer]")).toHaveCount(0, { timeout: 30_000 });
 	await window.waitForTimeout(1_200);
 

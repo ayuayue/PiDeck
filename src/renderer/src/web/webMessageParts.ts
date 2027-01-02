@@ -11,6 +11,14 @@ function uiMessageMetadata(message: UIMessage): Record<string, unknown> | undefi
 	return metadata && typeof metadata === "object" && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : undefined;
 }
 
+/** 历史错误沿用 SDK 的 assistant 外壳，不能充当回答或实时流的落盘凭据。 */
+export function isHistoryError(message: UIMessage): boolean {
+	return message.role === "assistant" && uiMessageMetadata(message)?.historyError === true;
+}
+export function isReplyRow(message: UIMessage): boolean {
+	return message.role === "assistant" && !isHistoryError(message);
+}
+
 /** 消息墙钟时间（历史行由 chatMessagesToUiMessages 写入；实时消息由流帧/本地发送时补上）。 */
 export function uiMessageTimestamp(message: UIMessage): number | undefined {
 	const value = uiMessageMetadata(message)?.timestamp;

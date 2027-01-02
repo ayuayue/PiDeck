@@ -88,7 +88,7 @@ test("edit/write diff cards expose an accessible open-file action", () => {
 	assert.match(toolCalls, /onOpenFile=\{props\.onOpenFile\}/);
 	assert.match(readFileSync("src/renderer/src/components/session/turn/ToolStep.tsx", "utf8"), /onOpenFile=\{props\.onOpenFile\}/);
 	// 过程成员行（2027-02 起 TurnStepRow 随平铺渲染下线，这个透传关系落在过程组组体里）
-	assert.match(readFileSync("src/renderer/src/components/session/turn/ProcessGroupStep.tsx", "utf8"), /<ToolStep[\s\S]*?onOpenFile=\{props\.onOpenFile\}/);
+	assert.match(readFileSync("src/renderer/src/components/session/timeline/SessionTimelineViewport.tsx", "utf8"), /<ToolCard[^>]*onOpenFile=\{onOpenFile\}/);
 	assert.match(readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8"), /"tool\.openFile": "打开文件"/);
 	assert.match(readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8"), /"tool\.openFile": "Open file"/);
 	// 每个分屏栏在 injector 绑定自己的 runtime cwd/project；App 只消费这份上下文。
@@ -197,7 +197,7 @@ test("tool card keeps status pills only for non-default states; done rows go sil
 // 作用对象（否则同一行把命令印两遍），短语侧靠 meta.kind 选动词而不是拿标题当工具名。
 test("ACP title-like tool names never repeat the argument on the tool row", () => {
 	assert.match(toolCalls, /getToolPhraseFromArgs\(toolName, props\.message\.meta\?\.args, props\.message\.meta\?\.kind\)/);
-	assert.match(toolCalls, /const title = getToolName\(message\);\s*return title\.includes\(value\) \? "" : value;/);
+	assert.match(timelineFormat, /const title = getToolName\(message\);\s*return title\.includes\(value\) \? "" : value;/);
 });
 
 // 2026-10 过程行排版：主标签 = 语义动词，作用对象进等宽 chip 单行截断，

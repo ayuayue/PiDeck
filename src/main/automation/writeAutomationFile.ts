@@ -8,6 +8,7 @@ export type PersistedAutomationState = {
 	settings: AutomationSettings;
 	tasks: AutomationTask[];
 	runs: AutomationRun[];
+	retiredTurns?: (import("../../shared/automationSessionEntries").AutomationSessionOwner & { sessionId: string })[];
 };
 
 export async function writeAutomationFile(path: string, state: PersistedAutomationState): Promise<void> {

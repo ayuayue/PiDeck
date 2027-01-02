@@ -82,10 +82,10 @@ it("两处默认值同口径：主进程 defaultSettings 与渲染层 createDefa
 it("发送定位 effect：关闭时提前返回，不 pin、不强制回底", () => {
 	const controller = sessionTimelineControllerSource;
 	const gate = controller.indexOf("store.get(scrollToLatestOnSendAtom) === false");
-	const pin = controller.indexOf("sendScrollRef.current.pin(");
+	const reposition = controller.search(/viewport\.(?:positionSubmission|followLatest)\(/);
 	assert.ok(gate > 0, "controller 必须读开关");
-	assert.ok(pin > 0, "发送定位仍走 SendScrollPositioner.pin");
-	assert.ok(gate < pin, "门控必须在 pin 之前（关闭即返回）");
+	assert.ok(reposition > 0, "已确认的提交必须交给共享视口");
+	assert.ok(gate < reposition, "关闭开关必须先于视口定位");
 	// 关闭时也要推进 positioned 标记，避免重新打开开关后把旧消息当新发送再拽一次
 	const gateBlock = controller.slice(gate, gate + 320);
 	assert.match(gateBlock, /positionedSendMessageRef\.current = sendMessageId/);

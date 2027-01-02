@@ -28,12 +28,6 @@ const sandbox = createTsSandbox({
 		"../desktopApi": {},
 		"../i18n": { t: (key) => key },
 		"./timeline/autoExpandThreshold": { TURN_WINDOW_AUTO_EXPAND_THRESHOLD: 120, resolveAutoExpandThreshold: (h) => Math.max(120, Math.round(h * 0.4)) },
-		"./timeline/scrollHistoryPolicy": {},
-		"../components/session/timeline/turnRenderWindow": {
-			TIMELINE_MOUNTED_TURN_LIMIT: 3,
-			TIMELINE_SCROLLED_TURN_LIMIT: 3,
-			TIMELINE_WINDOW_EXPAND_STEP: 3,
-		},
 	},
 	globals: { Date },
 });

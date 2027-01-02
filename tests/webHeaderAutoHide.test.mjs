@@ -68,20 +68,18 @@ test("接线契约：收起靠 grid-rows + inert，滚动回调来自时间线",
 	assert.match(app, /data-header-hidden=\{\s*headerHidden\s*\?\s*"on"\s*:\s*undefined\s*\}/);
 
 	const timeline = readFileSync("src/renderer/src/web/WebTimeline.tsx", "utf8");
-	assert.match(timeline, /props\.onScrollTopChange\?\.\(\s*el\.scrollTop\s*,\s*delta\s*\)/, "滚动回调必须在既有 onScroll 里上报，不新增监听器");
-	assert.match(timeline, /!programmatic\s*&&\s*previousScrollTop\s*!==\s*null\s*&&\s*Math\.abs\(\s*delta\s*\)\s*<=\s*el\.clientHeight/, "程序化滚动与超一屏的跳转都不得触发收起");
-
-	const css = readFileSync("src/renderer/src/web/web.css", "utf8");
-	assert.match(timeline, /\[\[data-header-hidden=on\]_&\]:scroll-mt-0/, "顶栏收起后消息跳转不再为头部留白（用 Tailwind 任意变体，不写手写 CSS）");
+	assert.match(timeline, /movement === "scroll" && previous !== null && Math\.abs\(top - previous\) <= element\.clientHeight/, "程序化滚动和超一屏位移不收起顶栏");
+	assert.match(timeline, /viewport\.current\?\.scrollToRow\(row, "start"\)/, "跳转以顶栏下方共享视口的坐标为准");
+	assert.doesNotMatch(app, /getElementById\(\x60web-msg-/);
 	assert.doesNotMatch(readFileSync("src/renderer/src/web/web.css", "utf8"), /scroll-mt-24/, "web.css 不得再手写规则去压 utility");
 });
 
 test("接线契约：自动贴底与回到底部算程序化滚动，不参与顶栏收起判定", () => {
 	const timeline = readFileSync("src/renderer/src/web/WebTimeline.tsx", "utf8");
-	assert.match(timeline, /programmaticScrollRef\.current\s*=\s*true[\s\S]{0,120}el\.scrollTo\(\s*\{\s*top:\s*el\.scrollHeight\s*\}\s*\)/, "流式自动贴底必须先标记程序化，再 scrollTo");
-	assert.match(timeline, /suppressUntilNearBottomRef\.current\s*=\s*true/, "回到底部的平滑滚动要持续抑制到贴底为止");
-	assert.match(timeline, /const\s+programmatic\s*=\s*programmaticScrollRef\.current\s*\|\|\s*suppressUntilNearBottomRef\.current/, "上报前必须同时看两个抑制标记");
-	assert.match(timeline, /if\s*\(!programmatic\s*&&\s*previousScrollTop\s*!==\s*null/, "程序化滚动不得上报位移");
+	assert.match(timeline, /onWindow=\{reportWindow\}/);
+	assert.match(timeline, /movement === "scroll" && previous !== null[\s\S]{0,112}props\.onScrollTopChange\?\.\(top, top - previous\)/);
+	assert.match(timeline, /viewport\.current\?\.followEnd\(\)/);
+	assert.doesNotMatch(timeline, /\.scrollTo\(|stickToBottomRef|programmaticScrollRef/);
 });
 
 test("step：单帧小位移累计后收起（真实滚动每帧只有几像素）", () => {

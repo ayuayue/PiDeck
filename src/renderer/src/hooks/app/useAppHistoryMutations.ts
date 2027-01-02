@@ -3,6 +3,7 @@ import { sessionMessagesCacheAtom } from "../../atoms";
 import { setSessionAttachmentsAtom, setSessionDraftAtom } from "../../atoms/composer-atoms";
 import { hydrateImageContents } from "../../../../shared/imageContentSrc";
 import { t } from "../../i18n";
+import { isTailUserMessageInCacheEntry } from "../../components/session/timeline/nextUserByRun";
 import type { ImageContent, SessionRecord } from "../../../../shared/types";
 import { useSessionHistoryMutations, type SessionHistoryMutationsDeps } from "../useSessionHistoryMutations";
 
@@ -84,13 +85,7 @@ export function useAppHistoryMutations(deps: AppHistoryMutationsDeps): ReturnTyp
 		isRemoteSession: (sessionId) => getSessionRecord(sessionId)?.locator?.kind === "ssh",
 		// fork 锚点是否为最后一条用户消息：尾部 → 替换语义（旧会话隐藏）；非尾部 → 分支模式（旧会话保留可见）。
 		// 缓存缺失时按非尾部处理（false），宁可两会话并存也不隐藏可能还有独属内容的旧会话。
-		isLastUserMessage: (sessionId, message) => {
-			const cached = store.get(sessionMessagesCacheAtom)?.[sessionId]?.messages;
-			if (!cached) return false;
-			const index = cached.findIndex((candidate) => candidate.id === message.id);
-			if (index < 0) return false;
-			return !cached.slice(index + 1).some((candidate) => candidate.role === "user");
-		},
+		isLastUserMessage: (sessionId, message) => isTailUserMessageInCacheEntry(store.get(sessionMessagesCacheAtom)?.[sessionId], message.id),
 		// 生图重发：把失败的提示词（+参考图）放回输入框供一键重试。参考图直接整体替换附件栏
 		//（重发目标就是这轮消息自身，不需要前插保留——那是失败后保留用户新粘贴图的场景）。
 		restoreImageGenTurn: (sessionId, text, images) => {

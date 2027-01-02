@@ -43,6 +43,9 @@ async function proxyTo(upstream) {
 			{
 				host: "127.0.0.1",
 				port: upstream,
+				// The relay can restart on the same port. A pooled socket to the old
+				// listener would test a TCP reset instead of the new listener's policy.
+				agent: false,
 				path: request.url?.startsWith("/") ? request.url : "/",
 				method: request.method,
 				headers: { ...request.headers, host: "phone.pideck.dev", "x-forwarded-proto": "https" },

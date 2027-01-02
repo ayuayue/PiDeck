@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { bindingKey, RunObservation } from "./runObservation";
 import type { AutomationRun, AutomationRunStatus, AutomationTask, SessionRuntimeEvent, SessionRuntimeTarget } from "../../shared/types";
 import { isAutomationRunTerminal } from "../../shared/types";
 import { isLocalProject } from "../../shared/projectLocation";
@@ -15,6 +15,7 @@ import type { AutomationStore } from "./AutomationStore";
 const RUNTIME_METRIC_THROTTLE_MS = 1_000;
 
 type ActiveRunTracker = {
+	quietWhenClean?: boolean;
 	runId: string;
 	taskId: string;
 	projectId: string;
@@ -25,20 +26,15 @@ type ActiveRunTracker = {
 	sessionId?: string;
 	target?: SessionRuntimeTarget;
 	timeoutHandle?: NodeJS.Timeout;
-	stepCount: number;
+	observation: RunObservation;
+	pending?: Map<string, RunObservation>;
 	/** 上次落库的步数，用于避免节流周期内重复写入相同值制造无效 revision */
 	persistedStepCount: number;
-	wasExecutingTool: boolean;
+
 	lastMetricUpdate: number;
 	completed: boolean;
 	/** 已有终态接管收尾，等待指标或中止运行时期间不再接受其他终态。 */
 	settling?: boolean;
-	/**
-	 * 回合确实开始过的证据（agent_start 边沿 isTurnActive=true 或工具调用边沿）。
-	 * agents:state idle 只有在此标志置位后才允许判定为成功完成，
-	 * 避免把 dispatch 前残留的空闲快照误判成「回合已结束」。
-	 */
-	turnStarted: boolean;
 };
 
 type RunnableTaskCheck =
@@ -62,7 +58,7 @@ export type AutomationRunCoordinatorDeps = {
 	resolveAgentPrompt?: (agentId: string) => string | undefined;
 	/** 可选：在停止 runtime 之前读取最终助手回复并抽取摘要与 clean/finding 判定。 */
 	readRunOutcome?: (target: SessionRuntimeTarget) => Promise<{ summary?: string; outcome?: "finding" | "clean" }> | { summary?: string; outcome?: "finding" | "clean" };
-	notifyRunFinished?: (run: AutomationRun, task: AutomationTask) => void;
+	notifyRunFinished?: (run: AutomationRun) => void;
 	/** catalog 变更后向渲染层广播（sessionsCatalogRefreshed），让侧栏静默重拉新会话。 */
 	notifySessionCatalogChanged?: (projectId: string) => void;
 };
@@ -81,7 +77,7 @@ export class AutomationRunCoordinator {
 	private readonly logger?: AppLogger;
 	private readonly resolveAgentPrompt?: (agentId: string) => string | undefined;
 	private readonly readRunOutcome?: (target: SessionRuntimeTarget) => Promise<{ summary?: string; outcome?: "finding" | "clean" }> | { summary?: string; outcome?: "finding" | "clean" };
-	private readonly notifyRunFinished?: (run: AutomationRun, task: AutomationTask) => void;
+	private readonly notifyRunFinished?: (run: AutomationRun) => void;
 	private readonly notifySessionCatalogChanged?: (projectId: string) => void;
 
 	private activeTrackers = new Map<string, ActiveRunTracker>();
@@ -90,6 +86,9 @@ export class AutomationRunCoordinator {
 	 * 并发入口（completeRun vs abortRun/timeout）可能同时进入，用互斥集防止双重终态 + 双重通知。
 	 */
 	private readonly finalizing = new Set<string>();
+	// A failed capture remains inspectable until this same task runs again.
+	// Ownership is pinned to the exact runtime generation, never just a session.
+	private readonly retained = new Map<string, { runId: string; projectId: string; ownerId: string; target: SessionRuntimeTarget; saved: boolean; captured: boolean }>();
 	private draining = false;
 	/**
 	 * 已 dispose（应用退出路径）。置位后不再启动新 run、不再建会话、不再派发提示词、不再落库：
@@ -138,6 +137,7 @@ export class AutomationRunCoordinator {
 				trigger,
 				scheduledFor,
 				status: "queued",
+				exclusiveTask: true,
 			},
 			now,
 		);
@@ -146,9 +146,11 @@ export class AutomationRunCoordinator {
 		return run;
 	}
 
-	async runNow(taskId: string, now = Date.now()): Promise<AutomationRun> {
+	async runNow(taskId: string, now = Date.now(), expectedProjectId?: string): Promise<AutomationRun> {
 		const task = this.store.getTask(taskId);
 		if (!task) throw new Error("Automation task not found");
+		// A stale inbox or task card must not dispatch against a newly assigned project.
+		if (expectedProjectId !== undefined && task.projectId !== expectedProjectId) throw new Error(mainProcessT(this.getLocale?.() ?? "en-US", "automation.queuedProjectChanged"));
 		return this.enqueueRun(task, undefined, "manual", now);
 	}
 
@@ -161,6 +163,9 @@ export class AutomationRunCoordinator {
 	private async interruptRun(runId: string, status: "aborted" | "timed-out" | "budget-exhausted", message: string, budgetReason?: AutomationRun["budgetReason"]): Promise<boolean> {
 		const tracker = this.activeTrackers.get(runId);
 		if (this.disposed || this.finalizing.has(runId) || tracker?.completed || tracker?.settling) return false;
+		// Acceptance fixes ownership before its write finishes. Preserve a decisive event
+		// already observed for this binding, including a budget edge awaiting settlement.
+		if (tracker?.target && tracker.pending?.get(bindingKey(tracker.target))?.decision) return false;
 		// 排队中的运行尚无 tracker，仍允许手动取消。
 		if (!tracker && status !== "aborted") return false;
 		if (tracker) {
@@ -184,7 +189,10 @@ export class AutomationRunCoordinator {
 
 	/** 判断给定 sessionId 是否当前正在作为后台自动任务运行（供例外十一端点防自增殖）。 */
 	isAutomationSession(sessionId: string): boolean {
+		if (this.catalog.automationParent?.(sessionId)) return true;
 		for (const tracker of this.activeTrackers.values()) {
+			// Only a verified, separate manual binding retains manual caller rights.
+			if (tracker.sessionId && this.catalog.automationParent?.(tracker.sessionId) === sessionId && this.sessionRuntimeCoordinator.hasManualBinding?.(sessionId)) return false;
 			if (tracker.sessionId === sessionId || tracker.target?.sessionId === sessionId) return true;
 		}
 		return this.store.listRuns().some((run) => run.sessionId === sessionId && !isAutomationRunTerminal(run.status));
@@ -194,10 +202,19 @@ export class AutomationRunCoordinator {
 		if (this.activeTrackers.size === 0) return;
 
 		for (const [runId, tracker] of this.activeTrackers.entries()) {
-			const trackedSessionId = tracker.target?.sessionId ?? tracker.sessionId;
-			if (trackedSessionId && trackedSessionId === event.sessionId) {
-				this.handleTrackerEvent(runId, tracker, event);
-				break;
+			if (tracker.sessionId !== event.sessionId || tracker.completed || tracker.settling) continue;
+			if (tracker.pending) {
+				if (typeof event.sourceChannel !== "string" || !event.sourceChannel.includes("state")) continue;
+				const key = bindingKey(event);
+				let observation = tracker.pending.get(key);
+				if (!observation) {
+					observation = new RunObservation();
+					tracker.pending.set(key, observation);
+				}
+				observation.observe(event, tracker);
+			} else if (tracker.target && event.agentId === tracker.target.agentId && event.runtimeGeneration === tracker.target.runtimeGeneration) {
+				tracker.observation.observe(event, tracker);
+				this.applyObservation(runId, tracker);
 			}
 		}
 	}
@@ -255,6 +272,7 @@ export class AutomationRunCoordinator {
 			if (tracker.timeoutHandle) clearTimeout(tracker.timeoutHandle);
 		}
 		this.activeTrackers.clear();
+		this.retained.clear();
 	}
 
 	/**
@@ -283,12 +301,11 @@ export class AutomationRunCoordinator {
 			timeoutMs: initialTask.budget.timeoutMs,
 			maxTokens: initialTask.budget.maxTokens,
 			maxCostUsd: initialTask.budget.maxCostUsd,
-			stepCount: 0,
+			observation: new RunObservation(),
 			persistedStepCount: 0,
-			wasExecutingTool: false,
+
 			lastMetricUpdate: now,
 			completed: false,
-			turnStarted: false,
 		};
 		if (this.disposed) return;
 		this.activeTrackers.set(runId, tracker);
@@ -302,6 +319,51 @@ export class AutomationRunCoordinator {
 		}
 	}
 
+	/** Retry the prior capture before createDraft replaces the catalog owner. */
+	private async releasePrevious(task: AutomationTask) {
+		const prior = this.retained.get(task.id);
+		if (!prior) return;
+		const { target, runId } = prior;
+		const current = this.sessionRuntimeCoordinator.getTarget(target.sessionId);
+		if (!current || bindingKey(current) !== bindingKey(target)) {
+			this.catalog.closeAutomationExecution?.(target.sessionId);
+			this.retained.delete(task.id);
+			return;
+		}
+		const run = this.store.getRun(runId);
+		if (run && !isAutomationRunTerminal(run.status)) throw new Error("Automation session is busy");
+		const state = await this.sessionRuntimeCoordinator.getRuntimeState(target);
+		if (this.disposed) return;
+		if (!state.ok || bindingKey(state.value.target) !== bindingKey(target) || state.value.value.isTurnActive || state.value.value.isExecutingTool) throw new Error("Automation session is busy");
+		if (!prior.saved) {
+			if (!run || run.sessionId !== prior.ownerId || run.projectId !== prior.projectId || run.taskId !== task.id) throw new Error("Automation transcript ownership unavailable");
+			// Do not read retained content after its durable owner disappeared or changed.
+			const owner = this.catalog.get(prior.ownerId);
+			if (!owner || owner.id !== prior.ownerId || owner.projectId !== prior.projectId || owner.automationRun?.id !== runId || owner.automationRun.taskId !== task.id || owner.automationRun.projectId !== prior.projectId || owner.automationRun.queuedAt !== run.queuedAt)
+				throw new Error("Automation transcript ownership unavailable");
+			const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
+			if (snapshot && bindingKey(snapshot.target) !== bindingKey(target)) throw new Error("Automation runtime changed");
+			// A failed write proves there was content. An empty retry cannot certify its recovery.
+			if (prior.captured && !snapshot?.value.length) throw new Error("Automation transcript unavailable for retry");
+			if (snapshot?.value.length) {
+				prior.captured = true;
+				await this.catalog.saveAutomationTurn(prior.ownerId, runId, snapshot.value);
+				prior.saved = true;
+			}
+		}
+		if (!this.disposed) await this.releaseOwned(task.id, target);
+	}
+	private async releaseOwned(taskId: string, target: SessionRuntimeTarget) {
+		const current = this.sessionRuntimeCoordinator.getTarget(target.sessionId);
+		if (current && bindingKey(current) === bindingKey(target)) {
+			const result = await this.sessionRuntimeCoordinator.stopRuntime(target);
+			if (result && !result.ok) throw new Error("Automation runtime could not be released");
+		}
+		if (this.retained.get(taskId)?.target === target) {
+			this.catalog.closeAutomationExecution?.(target.sessionId);
+			this.retained.delete(taskId);
+		}
+	}
 	/** 从登记启动状态到发出提示词，共用同一个跟踪器与异常出口。 */
 	private async startRun(run: AutomationRun, tracker: ActiveRunTracker, now: number): Promise<void> {
 		const runId = run.id;
@@ -310,7 +372,21 @@ export class AutomationRunCoordinator {
 		if (this.disposed || tracker.completed || tracker.settling) return;
 
 		// updateRun 落盘期间任务可能改绑项目、被禁用或被删除，创建会话前同步重查一次。
-		const check = this.checkRunnableTask(run);
+		let check = this.checkRunnableTask(run);
+		if (check.ok && this.retained.has(run.taskId)) {
+			// A task can move while its last transcript still belongs to the old
+			// project. Never expose the old storage error or path in the new one.
+			const moved = this.retained.get(run.taskId)?.projectId !== run.projectId;
+			try {
+				await this.releasePrevious(check.task);
+			} catch (error) {
+				if (moved) throw new Error("Previous automation session could not be recovered");
+				throw error;
+			}
+			if (this.disposed || tracker.completed || tracker.settling) return;
+			check = this.checkRunnableTask(run);
+		}
+
 		if (!check.ok) {
 			await this.finalizeRun(runId, check.status, check.error, {
 				at: Date.now(),
@@ -330,15 +406,22 @@ export class AutomationRunCoordinator {
 		}
 
 		const locale = this.getLocale?.() ?? "zh-CN";
-		const dateLabel = new Date(now).toLocaleString(locale, { hour12: false });
 		const prefix = mainProcessT(locale, "automation.sessionTitlePrefix");
-		const title = `${prefix} ${task.name} (${dateLabel})`;
+		const title = `${prefix} ${task.name}`;
 		const environment = project.environment === "wsl" ? "wsl" : "native";
 
 		let sessionDraft: import("../../shared/types").SessionRecord;
 		try {
 			sessionDraft = await this.catalog.createDraft({
 				projectId: project.id,
+				// Persist ownership with the draft, before any catalog refresh or runtime event.
+				automationRun: { id: run.id, projectId: project.id, taskId: task.id, queuedAt: run.queuedAt },
+				preserveManualPreferences: (id) => this.sessionRuntimeCoordinator.hasManualBinding?.(id) ?? false,
+				priorAutomationSessions: this.store
+					.listRuns()
+					.filter((prior) => prior.projectId === project.id && prior.taskId === task.id && prior.sessionId)
+					.sort((a, b) => b.queuedAt - a.queuedAt)
+					.map((prior) => prior.sessionId!),
 				title,
 				environment,
 				source: "pi",
@@ -354,13 +437,13 @@ export class AutomationRunCoordinator {
 			return;
 		}
 
-		const sessionId = sessionDraft.id;
-		tracker.sessionId = sessionId;
+		const ownerId = sessionDraft.id;
+		tracker.sessionId = ownerId;
 		if (this.disposed || tracker.completed || tracker.settling) return;
-		// 新 draft 已落 catalog：广播刷新让侧栏立即出现会话行（catalog 无内部广播机制，
+		// 本轮持久会话已绑定：广播刷新让侧栏立即出现会话行（catalog 无内部广播机制，
 		// 不广播的话渲染层要等下一次交互才会拉到，且期间 DSH agent 行会先落成孤儿条目）。
 		this.notifySessionCatalogChanged?.(project.id);
-		await this.store.updateRun(runId, { sessionId, updatedAt: Date.now() }, { type: "session-created", message: `Session ${sessionId} created`, at: Date.now() });
+		await this.store.updateRun(runId, { sessionId: ownerId, updatedAt: Date.now() }, { type: "session-created", message: `Run ${runId} bound to session ${ownerId}`, at: Date.now() });
 		if (this.disposed || tracker.completed || tracker.settling) return;
 
 		// Setup timeout watch：timeoutMs 缺省（留空不限）时不挂 watch——
@@ -374,14 +457,27 @@ export class AutomationRunCoordinator {
 			}
 		}
 
-		const requestId = randomUUID();
+		const requestId = runId;
 		const agentPersona = task.agentId ? this.resolveAgentPrompt?.(task.agentId) : undefined;
 		if (task.agentId && !agentPersona?.trim()) {
 			void this.logger?.warn("automation", "Bound agent profile not found; running without persona", { runId, taskId: task.id, agentId: task.agentId });
 		}
+		// A later edit, deletion or move must not change this run's inbox or notification policy.
+		tracker.quietWhenClean = task.quietWhenClean ?? this.store.getSettings().quietWhenClean;
 		const quietHint = task.quietWhenClean === true;
 		const dshMessage = buildAutomationDshMessage(task.prompt, agentPersona, quietHint);
+		let sessionId = ownerId;
+		const releaseUnused = () => {
+			if (sessionId !== ownerId && !tracker.target && !this.sessionRuntimeCoordinator.hasBoundRuntime(sessionId)) this.catalog.closeAutomationExecution(sessionId);
+		};
 		try {
+			// Choose the dispatch address immediately before send. The run and its
+			// immutable transcript keep the persistent owner, even during a manual turn.
+			if (this.sessionRuntimeCoordinator.hasManualBinding?.(ownerId)) {
+				sessionId = this.catalog.openAutomationExecution(ownerId, runId, task);
+				tracker.sessionId = sessionId;
+			}
+			const pending = (tracker.pending = new Map<string, RunObservation>());
 			const result = await this.sessionRuntimeCoordinator.send({
 				sessionId,
 				requestId,
@@ -393,6 +489,7 @@ export class AutomationRunCoordinator {
 
 			if (this.disposed) return;
 			if (!result.accepted) {
+				releaseUnused();
 				if (!tracker.completed && !tracker.settling) await this.finalizeRun(runId, "failed", result.error || "Prompt dispatch rejected", { at: Date.now() });
 				return;
 			}
@@ -405,123 +502,49 @@ export class AutomationRunCoordinator {
 			// send 在途时取消/超时还拿不到 target。只中止迟到的这一代运行，不再推进已结束的任务。
 			if (tracker.completed || tracker.settling) {
 				await this.abortRunTarget(runId, target);
+				// Cancellation may have settled before send returned its target. Never
+				// use the user-facing remap fallback to stop a replacement generation.
+				const current = this.sessionRuntimeCoordinator.getTarget(sessionId);
+				if (result.agentId && result.runtimeGeneration !== undefined && current?.agentId === target.agentId && current.runtimeGeneration === target.runtimeGeneration && current.sessionId === sessionId) await this.sessionRuntimeCoordinator.stopRuntime(target);
 				return;
 			}
 			tracker.target = target;
 			this.notifySessionCatalogChanged?.(project.id);
 			await this.store.updateRun(runId, { status: "running", agentId: target.agentId, runtimeGeneration: target.runtimeGeneration, updatedAt: Date.now() }, { type: "prompt-accepted", at: Date.now() });
+			// Include events arriving while prompt acceptance is being persisted.
+			tracker.observation = pending.get(bindingKey(target)) ?? new RunObservation();
+			tracker.pending = undefined;
+			this.applyObservation(runId, tracker);
 		} catch (err) {
 			if (!tracker.completed && !tracker.settling) await this.finalizeRun(runId, "failed", err instanceof Error ? err.message : String(err), { at: Date.now() });
+		} finally {
+			releaseUnused();
 		}
 	}
 
-	/**
-	 * Run 事件状态机（终态判定契约）。
-	 *
-	 * 为什么不能用 isTurnActive 缺失/false 判定完成：agents:runtime-state 事件大多是
-	 * 「局部补丁」——emitStreamingStatePatch（消息 flush 时 50ms 节流）与工具边沿事件
-	 * 只带 isStreaming/isExecutingTool，不带 isTurnActive；若把缺失字段当作 false，
-	 * run 会在首个流式补丁/首个工具结束时被误判为「回合已结束」→ 立即 finalize(succeeded)
-	 * 并 stopRuntime 杀掉 pi 进程，会话文件来不及落盘（表现为历史会话打开空白、0 token）。
-	 *
-	 * 因此终态只信 agents:state（AgentTab 快照，emitState 在 agent_settled/error/退出时发出）：
-	 *   idle    → 回合真正完成（settled 是 pi 的最终稳定点，无重试/压缩排队）→ succeeded
-	 *   error   → 回合出错（agent_end 带 error 时 tab.status 置 error）→ failed
-	 *   closed  → pi 进程在回合结束前退出 → failed（防止 run 挂到 timeoutMs）
-	 *   running → 回合开始证据（turnStarted）。DSH 控制态只有 idle/running 两值
-	 *             （dshRuntimeControl：turn/start → running），applyControl 在状态变化时
-	 *             必发 agents:state 快照；pi 只在 agent_settled/error/退出时发快照，
-	 *             收到 running 快照同样说明回合已开始。DSH 纯对话回合没有工具边沿、
-	 *             runtime-state 也没有 isTurnActive，只能靠 running 快照确认「回合开始过」
-	 *             ——否则 dispatch 后残留的 idle 快照会把 run 误判成完成。
-	 * runtime-state 只用于 turnStarted 记账、工具步数指标与预算校验。
-	 */
-	private handleTrackerEvent(runId: string, tracker: ActiveRunTracker, event: SessionRuntimeEvent): void {
-		if (tracker.completed || tracker.settling) return;
+	private applyObservation(runId: string, tracker: ActiveRunTracker) {
+		if (tracker.completed || tracker.settling || this.disposed) return;
+		const { decision, stepCount, inputTokens, outputTokens, costUsd } = tracker.observation;
+		if (decision) {
+			if (decision.kind === "budget") this.detach("handleBudgetExhausted:" + decision.reason, this.interruptRun(runId, "budget-exhausted", decision.error, decision.reason));
+			else void this.completeRun(runId, decision.kind, decision.kind === "failed" ? decision.error : undefined);
+			return;
+		}
 		const now = Date.now();
-		const channel = typeof event.sourceChannel === "string" ? event.sourceChannel : "";
-		const payload = isRecord(event.payload) ? event.payload : undefined;
-		if (!channel || !payload) return;
-
-		// agents:state（AgentTab 快照）：emitState 发的是全量 tab 列表，
-		// 桥接层已拆成单 tab 事件转发到这里；这是终态判定的唯一依据。
-		if (channel.includes("state") && !channel.includes("runtime-state")) {
-			const status = payload.status;
-			if (status === "error") {
-				const errorMsg = typeof payload.error === "string" ? payload.error : "Runtime error";
-				void this.completeRun(runId, "failed", errorMsg);
-				return;
-			}
-			if (status === "closed") {
-				void this.completeRun(runId, "failed", "Runtime process exited before the run finished");
-				return;
-			}
-			if (status === "running") {
-				// DSH 回合开始证据：applyControl 在 idle→running 状态变化时必发快照
-				// （turn/start 触发）；pi 侧若发出 running 快照同样说明回合已开始（无害）。
-				// 不能放在 idle 分支兜底——DSH 没有其他 turnStarted 来源。
-				tracker.turnStarted = true;
-				return;
-			}
-			if (status === "idle" && tracker.turnStarted) {
-				// 必须确认回合真的开始过：否则 dispatch 前残留的空闲快照会被误判成完成。
-				// willRetry/自动压缩期间 status 保持 running，不会走到这里。
-				void this.completeRun(runId, "succeeded");
-				return;
-			}
-			return;
-		}
-
-		// agents:runtime-state：局部补丁与完整快照混合，只做记账，不做终态判定。
-		if (!channel.includes("runtime-state")) return;
-		const state = isRecord(payload.state) ? payload.state : undefined;
-		if (!state) return;
-		const isExecutingTool = state.isExecutingTool === true;
-
-		// 工具步数在 false → true 边沿 +1；工具调用只发生在回合内，
-		// 因此它同时是「回合确实开始」的证据（agent_start 边沿丢失时的兜底）。
-		if (!tracker.wasExecutingTool && isExecutingTool) {
-			tracker.stepCount += 1;
-			tracker.turnStarted = true;
-		}
-		tracker.wasExecutingTool = isExecutingTool;
-
-		// isTurnActive 只有显式 boolean 才可信（见方法注释）；true 记回合开始，
-		// false 仅作状态记录——绝不作为完成信号。
-		if (typeof state.isTurnActive === "boolean" && state.isTurnActive) {
-			tracker.turnStarted = true;
-		}
-
-		// 指标只在补丁带值时采集：流式补丁不含 token/cost 字段，
-		// 若按 0 兜底会把完整快照写入的真实值反复清零（历史 bug：run 记录恒为 0 token）。
-		const inputTokens = typeof state.inputTokens === "number" ? state.inputTokens : undefined;
-		const outputTokens = typeof state.outputTokens === "number" ? state.outputTokens : undefined;
-		const costUsd = typeof state.cost === "number" ? state.cost : undefined;
-
-		// 预算校验：仅在有真实值时评估，避免 0 值误触发。
-		const totalTokens = (inputTokens ?? 0) + (outputTokens ?? 0);
-		if (tracker.maxTokens && inputTokens !== undefined && outputTokens !== undefined && totalTokens >= tracker.maxTokens) {
-			this.detach("handleBudgetExhausted:tokens", this.interruptRun(runId, "budget-exhausted", `Exceeded token budget (${totalTokens} >= ${tracker.maxTokens})`, "tokens"));
-			return;
-		}
-		if (tracker.maxCostUsd && costUsd !== undefined && costUsd >= tracker.maxCostUsd) {
-			this.detach("handleBudgetExhausted:cost", this.interruptRun(runId, "budget-exhausted", `Exceeded cost budget ($${costUsd} >= $${tracker.maxCostUsd})`, "cost"));
-			return;
-		}
-
 		// 节流落库：只写补丁实际携带的字段 + 步数变化，避免空补丁每秒制造无效 revision 刷屏渲染层。
-		const stepChanged = tracker.stepCount !== tracker.persistedStepCount;
+		const stepChanged = stepCount !== tracker.persistedStepCount;
 		const hasMetrics = inputTokens !== undefined || outputTokens !== undefined || costUsd !== undefined;
 		if (now - tracker.lastMetricUpdate >= RUNTIME_METRIC_THROTTLE_MS && (hasMetrics || stepChanged)) {
 			tracker.lastMetricUpdate = now;
-			tracker.persistedStepCount = tracker.stepCount;
+			tracker.persistedStepCount = stepCount;
+			tracker.observation.inputTokens = tracker.observation.outputTokens = tracker.observation.costUsd = undefined;
 			this.detach(
 				"persist-run-metrics",
 				this.store.updateRun(runId, {
 					...(inputTokens !== undefined ? { inputTokens } : {}),
 					...(outputTokens !== undefined ? { outputTokens } : {}),
 					...(costUsd !== undefined ? { costUsd } : {}),
-					stepCount: tracker.stepCount,
+					stepCount,
 					updatedAt: now,
 				}),
 			);
@@ -560,7 +583,7 @@ export class AutomationRunCoordinator {
 				inputTokens,
 				outputTokens,
 				costUsd,
-				stepCount: tracker.stepCount,
+				stepCount: tracker.observation.stepCount,
 			});
 		} catch {
 			// 收尾链路异常不允许抛成 unhandled rejection；
@@ -626,21 +649,41 @@ export class AutomationRunCoordinator {
 				}
 			}
 
-			// 成功完成后停掉该会话的 runtime 释放 pi 子进程；失败时保留现场，便于用户打开会话排查
-			if (tracker?.target && status === "succeeded") {
+			// Capture only this generation, before releasing the execution context.
+			if (tracker?.target) {
+				const target = tracker.target;
+				const ownerId = run?.sessionId ?? target.sessionId;
+				let saved = false;
+				let captured = false;
 				try {
-					await this.sessionRuntimeCoordinator.stopRuntime(tracker.target);
-				} catch {
-					// Non-fatal if runtime stop fails
+					const snapshot = this.sessionRuntimeCoordinator.getRuntimeMessages(target.sessionId);
+					if (snapshot && snapshot.target.sessionId === target.sessionId && snapshot.target.agentId === target.agentId && snapshot.target.runtimeGeneration === target.runtimeGeneration && snapshot.value.length) {
+						captured = true;
+						await this.catalog.saveAutomationTurn(ownerId, runId, snapshot.value);
+						saved = true;
+					} else if (status === "succeeded") {
+						status = "failed";
+						error = "Automation transcript unavailable for this execution";
+					}
+				} catch (cause) {
+					if (status === "succeeded") status = "failed";
+					error = [error, "Automation transcript save failed: " + (cause instanceof Error ? cause.message : String(cause))].filter(Boolean).join("\n");
+				}
+				if (this.disposed) return;
+				this.retained.set(tracker.taskId, { runId, projectId: tracker.projectId, ownerId, target, saved, captured });
+				if (saved) {
+					try {
+						await this.releaseOwned(tracker.taskId, target);
+					} catch (cause) {
+						void this.logger?.warn("automation", "Failed to release automation runtime", { runId, error: String(cause) });
+					}
 				}
 			}
 
 			// await git/readRunOutcome/stopRuntime 期间若发生应用退出，立即放弃落库与通知
 			if (this.disposed) return;
 
-			const task = run ? this.store.getTask(run.taskId) : undefined;
-			const quietPolicy = task?.quietWhenClean ?? this.store.getSettings().quietWhenClean ?? true;
-			const shouldSilence = status === "succeeded" && outcome === "clean" && quietPolicy;
+			const shouldSilence = status === "succeeded" && outcome === "clean" && tracker?.quietWhenClean === true;
 
 			// 自动运行的终态必须留痕：无人值守触发的 agent 活动只能靠日志回溯
 			void this.logger?.info("automation", "Automation run finished", { runId, taskId: tracker?.taskId ?? run?.taskId, status, durationMs, ...(outcome ? { outcome } : {}), ...(error ? { error } : {}) });
@@ -673,13 +716,10 @@ export class AutomationRunCoordinator {
 
 			// Trigger desktop notification when configured (suppressed when clean + quiet policy)
 			if (!this.disposed && this.notifyRunFinished && updatedRun && !shouldSilence) {
-				const latestTask = task ?? this.store.getTask(updatedRun.taskId);
-				if (latestTask) {
-					try {
-						this.notifyRunFinished(updatedRun, latestTask);
-					} catch {
-						// Ignore notification errors
-					}
+				try {
+					this.notifyRunFinished(updatedRun);
+				} catch {
+					// Ignore notification errors
 				}
 			}
 		} finally {
@@ -689,10 +729,6 @@ export class AutomationRunCoordinator {
 			this.detach("drainQueue", this.drainQueue());
 		}
 	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function statusToEventType(status: AutomationRunStatus): import("../../shared/types").AutomationRunEventType {

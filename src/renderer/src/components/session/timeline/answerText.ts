@@ -1,4 +1,5 @@
 import { createTextTransformCache } from "../../../../../shared/fileChanges.ts";
+import type { ChatMessage } from "../../../../../shared/types";
 
 /**
  * 助手正文的展示文本：去掉终端控制码和内嵌思考，保留现有正文清理语义。
@@ -17,3 +18,8 @@ export const cleanAnswerText = createTextTransformCache((text: string) => {
 		.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
 		.trim();
 });
+
+/** A stored answer can have a body even before its indexed text is fetched. */
+export function hasTimelineAnswerBody(message: Pick<ChatMessage, "text" | "meta">): boolean {
+	return message.meta?.timelineDeferredText === true || Boolean(cleanAnswerText(message.text));
+}

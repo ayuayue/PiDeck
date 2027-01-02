@@ -333,3 +333,72 @@ test("an authoritative empty reload cancels live handoff, retries and delayed fr
 	context.mock.timers.tick(10_000);
 	assert.deepEqual(await app.render(), []);
 });
+
+test("overlapping older reads advance once, including an all-duplicate page", async (context) => {
+	const stored = (id, entryId) => ({ id, role: "user", text: id, meta: { entryId } });
+	const app = await mount(context, page([stored("current", "c")], 4));
+	app.older = page([stored("first", "a"), stored("other", "a"), stored("disk", "c")], 2);
+	app.view.WebTimeline.onLoadMore();
+	assert.deepEqual(await app.render(), ["first", "current"]);
+	app.older = page([stored("repeat", "a")]);
+	app.view.WebTimeline.onLoadMore();
+	assert.deepEqual(await app.render(), ["first", "current"]);
+	assert.equal(app.view.WebTimeline.hasMoreHistory, false);
+});
+
+test("deleting after an exit animation must still address the same session and entry", async () => {
+	const writes = [];
+	const { useWebMessageActions } = loadTsCommonJs("src/renderer/src/web/useWebMessageActions.ts", {
+		stubs: {
+			"@/i18n": { t: (key) => key },
+			"./WebTimeline": {},
+			"./webMarkdown": {},
+			"./webApi": { deleteRuntimeMessage: async () => writes.push("remote") },
+		},
+		globals: { setTimeout: (callback) => queueMicrotask(callback) },
+	});
+	const message = (entryId) => ({ id: "display", role: "user", metadata: { entryId }, parts: [] });
+	for (const scenario of ["replaced", "duplicate", "switched", "unchanged"]) {
+		const messages = [message("one")],
+			cache = { current: { s: messages } },
+			session = { current: "s" };
+		const noop = () => {};
+		const actions = useWebMessageActions({
+			messages,
+			messagesBySessionRef: cache,
+			activeSessionIdRef: session,
+			activeSessionId: "s",
+			activeTarget: { sessionId: "s" },
+			setExitingMessageIds: noop,
+			setPendingMessageAction: noop,
+			setCommandError: noop,
+			reloadActiveHistory: noop,
+			applyLocalMessages: () => writes.push("local"),
+		});
+		const pending = actions.handleDeleteMessage("display");
+		if (scenario === "replaced") cache.current.s = [message("two")];
+		if (scenario === "duplicate") cache.current.s = [...messages, message("two")];
+		if (scenario === "switched") session.current = "other";
+		await pending;
+		assert.deepEqual(writes, scenario === "unchanged" ? ["local", "remote"] : [], scenario);
+	}
+});
+
+for (const outcome of ["error", "abort", "finish"])
+	test("external settle exhaustion: " + outcome, async (context) => {
+		context.mock.timers.enable({ apis: ["setTimeout"] });
+		const app = await mount(context);
+		app.start();
+		app.stream.emit({ type: outcome, errorText: "interrupted" });
+		const overlay = [...ids(old), "live"];
+		assert.deepEqual(await app.render(), overlay);
+		for (const delay of [300, 600, 1200]) {
+			context.mock.timers.tick(delay);
+			assert.deepEqual(await app.render(), overlay);
+		}
+		context.mock.timers.tick(2400);
+		assert.deepEqual(await app.render(), outcome === "finish" ? overlay : ids(old));
+		app.start("new", "successor", 9);
+		context.mock.timers.tick(5000);
+		assert.deepEqual(await app.render(), [...ids(old), "successor"]);
+	});

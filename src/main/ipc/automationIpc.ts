@@ -67,7 +67,7 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 		}
 	});
 
-	ipcMain.handle(ipcChannels.automationUpdateTask, async (_event, taskId: string, patch: UpdateAutomationTaskInput): Promise<AutomationTask> => {
+	ipcMain.handle(ipcChannels.automationUpdateTask, async (_event, taskId: string, patch: UpdateAutomationTaskInput, expectedProjectId?: string): Promise<AutomationTask> => {
 		if (typeof taskId !== "string" || !taskId.trim()) {
 			throw new Error("Valid task ID is required");
 		}
@@ -75,7 +75,7 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 			throw new Error("Invalid automation task patch");
 		}
 		try {
-			const task = await automationStore.updateTask(taskId.trim(), patch);
+			const task = await automationStore.updateTask(taskId.trim(), patch, undefined, expectedProjectId);
 			void appLogger.info("automation", "Updated task", { taskId: task.id, name: task.name });
 			void automationScheduler.tick();
 			return task;
@@ -88,12 +88,12 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 		}
 	});
 
-	ipcMain.handle(ipcChannels.automationDeleteTask, async (_event, taskId: string): Promise<boolean> => {
+	ipcMain.handle(ipcChannels.automationDeleteTask, async (_event, taskId: string, expectedProjectId?: string): Promise<boolean> => {
 		if (typeof taskId !== "string" || !taskId.trim()) {
 			throw new Error("Valid task ID is required");
 		}
 		try {
-			const deleted = await automationStore.deleteTask(taskId.trim());
+			const deleted = await automationStore.deleteTask(taskId.trim(), expectedProjectId);
 			void appLogger.info("automation", "Deleted task", { taskId, deleted });
 			return deleted;
 		} catch (err) {
@@ -105,12 +105,12 @@ export function registerAutomationIpc(deps: AutomationIpcDeps): () => void {
 		}
 	});
 
-	ipcMain.handle(ipcChannels.automationRunNow, async (_event, taskId: string): Promise<AutomationRun> => {
+	ipcMain.handle(ipcChannels.automationRunNow, async (_event, taskId: string, expectedProjectId?: string): Promise<AutomationRun> => {
 		if (typeof taskId !== "string" || !taskId.trim()) {
 			throw new Error("Valid task ID is required");
 		}
 		try {
-			const run = await automationRunCoordinator.runNow(taskId.trim());
+			const run = await automationRunCoordinator.runNow(taskId.trim(), Date.now(), expectedProjectId);
 			void appLogger.info("automation", "Manual run triggered", { taskId, runId: run.id });
 			return run;
 		} catch (err) {

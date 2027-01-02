@@ -7,6 +7,7 @@ import type { AppLogger } from "../logging/AppLogger";
 import type { SettingsStore } from "../settings/SettingsStore";
 import type { ExtensionUiGate } from "./extensionUiGate";
 import type { MessagePerfTracker } from "./messagePerfTracker";
+import { trackPromptHistory } from "./historyMessages";
 import type { PiProcess } from "./PiProcess";
 import type { RpcResponse } from "./PiRpcClient";
 
@@ -38,7 +39,9 @@ export interface PromptDispatchHost {
 	 */
 	isAborting(agentId: string): boolean;
 	settleAcceptedPrompt(agentId: string, runtime: PromptRuntime, agentMessage: string, responseData: unknown, alreadyBusy: boolean): Promise<void>;
-	addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]): void;
+	removeRejectedPrompt(agentId: string, row: ChatMessage): void;
+	publishPromptIdentity(agentId: string): void;
+	addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]): ChatMessage;
 	addLocalizedMessage(agentId: string, role: ChatMessage["role"], i18nKey: string, fallbackText: string, options?: { params?: I18nParams; debugDetails?: string; meta?: Record<string, unknown> }): void;
 	executeBashCommand(agentId: string, command: string, excludeFromContext: boolean): Promise<SendPromptResult>;
 	advanceActivity(agentId: string, phase: AgentActivityPhase, startNewCycle?: boolean): void;
@@ -286,14 +289,39 @@ export class PromptDispatch {
 
 		// 乐观更新：在等待 RPC 返回前先把用户消息写入会话，让用户立即看到自己的消息。
 		// 只展示用户原文；agentMessage 里的宿主指令不进 UI 气泡。
-		// 如果后续 RPC 失败，再追加错误消息；用户消息本身仍保留在聊天中（用户确已发送）。
+		// 明确拒收时撤回本次乐观消息。投递结果未知时保留，避免误导用户重发。
 		const optimisticMeta = {
+			// 追加消息先回显。直到用户事件实际出队，它没有自己的助手回复。
+			...(alreadyBusy ? { queuedDuringRun: true } : {}),
 			...(promptDeliveryBehavior ? { streamingBehavior: promptDeliveryBehavior } : {}),
 			// 与渲染层乐观气泡共用 requestId：发送完成立刻中断再删时，
 			// 删除按钮仍拿着乐观 id，不能再另起 UUID 导致 Message not found。
 			...(input.requestId ? { requestId: input.requestId } : {}),
 		};
-		this.addMessage(input.agentId, "user", trimmed || this.translate("session.imagePlaceholder"), Object.keys(optimisticMeta).length > 0 ? optimisticMeta : undefined, input.images);
+		const optimistic = this.addMessage(input.agentId, "user", trimmed || this.translate("session.imagePlaceholder"), Object.keys(optimisticMeta).length > 0 ? optimisticMeta : undefined, input.images);
+		const settleHistory = trackPromptHistory(optimistic);
+		// Same-text prompts need the receipt order before any following user event.
+		// Promise-only clients use the same registration after await.
+		let registered = false;
+		const registerPrompt = (response: RpcResponse) => {
+			if (!response.success || registered) return;
+			registered = true;
+			const previous = optimistic.meta?.persistedTimestamp;
+			const disposition = (response.data as { disposition?: unknown } | undefined)?.disposition;
+			const changeQueue = (disposition === "started" || disposition === "queued") && (disposition === "queued") !== alreadyBusy;
+			if (changeQueue) optimistic.meta = { ...optimistic.meta, queuedDuringRun: disposition === "queued" };
+			settleHistory(true, response.data);
+			// Both user events may have arrived before this receipt. The optimistic
+			// snapshot has already crossed IPC; changing its meta alone cannot update it.
+			if (changeQueue || previous !== optimistic.meta?.persistedTimestamp) this.host.publishPromptIdentity(input.agentId);
+			// An extension consumed this request without starting a user turn. Retract
+			// only this optimistic object; the RPC remains a successful submission.
+			if ((response.data as { disposition?: unknown } | undefined)?.disposition === "handled" && !optimistic.meta?.entryId) this.host.removeRejectedPrompt(input.agentId, optimistic);
+		};
+		const rejectPrompt = () => {
+			settleHistory(false);
+			this.host.removeRejectedPrompt(input.agentId, optimistic);
+		};
 
 		// streamingBehavior 只在 agent 忙碌时需要；UI 可以显式传 steer/followUp 以复用 pi 队列语义。
 		// 当前端排队 flush 连续发送多条消息时，第一条会触发 agent_start 使 agent 变忙碌，
@@ -324,7 +352,7 @@ export class PromptDispatch {
 				agentId: input.agentId,
 				requestId: input.requestId,
 			});
-			const response = await runtime.process.client.request(requestPayload, this.settingsStore.get().rpcTimeout);
+			const response = await runtime.process.client.request(requestPayload, this.settingsStore.get().rpcTimeout, registerPrompt);
 			void this.appLogger?.info("session-perf", "Prompt RPC response received", {
 				agentId: input.agentId,
 				requestId: input.requestId,
@@ -336,9 +364,9 @@ export class PromptDispatch {
 				// 压缩拒收：压缩刚开始、宿主还没收到 compaction_start 的窗口里会走到这里
 				// （isPiCompactionRejection 与上游 prompt() 的抛错文案同源）。它和「忙碌拒收」
 				// 不同——重发多少次都要等压缩结束，所以不补发、也不报失败，交给渲染层重排队。
-				// 代价：上面已按乐观路径写过用户消息（addMessage），渲染层会按 requestId 撤掉
-				// 自己的气泡，服务端这份会在压缩成功的消息重载时被盘上的真实内容覆盖。
+				// 主进程撤回这次乐观消息，渲染层按 requestId 清理自己的待发气泡。
 				if (isPiCompactionRejection(rejectionText)) {
+					rejectPrompt();
 					if (!alreadyBusy) this.messagePerf.discardInFlight(input.agentId);
 					return this.deferWhileCompacting(input, runtime, rejectionText);
 				}
@@ -354,10 +382,11 @@ export class PromptDispatch {
 						requestId: input.requestId,
 						streamingBehavior: busyRetryBehavior,
 					});
-					const retry = await runtime.process.client.request(retryPayload, this.settingsStore.get().rpcTimeout);
+					const retry = await runtime.process.client.request(retryPayload, this.settingsStore.get().rpcTimeout, registerPrompt);
 					busyRetryResponse = retry;
 					if (retry.success) {
 						// 重发成功：用户消息已按队列语义投递，走与正常发送相同的收尾。
+						registerPrompt(retry);
 						await this.settleAcceptedPrompt(input.agentId, runtime, agentMessage, retry.data, alreadyBusy);
 						return { accepted: true };
 					}
@@ -366,6 +395,7 @@ export class PromptDispatch {
 				// pi RPC 会把不支持图片、忙碌队列参数缺失等前置错误作为 success:false 返回；
 				// 必须显式显示出来，否则 UI 会停在"已发送但无响应"的状态。
 				// 忙碌拒收的重发也失败时，用重发的错误原文（更能反映 pi 当前状态）。
+				rejectPrompt();
 				const errorMessage = busyRetryBehavior ? (busyRetryResponse?.error ?? rejectionText) : rejectionText;
 				runtime.tab.status = statusBeforePrompt === "running" ? "running" : "idle";
 				if (statusBeforePrompt !== "running") this.host.clearActivity(input.agentId);
@@ -386,6 +416,7 @@ export class PromptDispatch {
 				};
 			}
 
+			registerPrompt(response);
 			await this.settleAcceptedPrompt(input.agentId, runtime, agentMessage, response.data, alreadyBusy);
 			return { accepted: true };
 		} catch (error) {

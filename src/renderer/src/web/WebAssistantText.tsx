@@ -9,12 +9,7 @@
 import { isValidElement, memo, type ReactNode } from "react";
 import "katex/dist/katex.min.css";
 import { MarkdownStream } from "@/components/session/MarkdownStream";
-import { stripAnsi } from "@/components/session/TimelineFormat";
-
-/** 从正文里剥除 <thinking> 标签（思考内容由 reasoning part 单独渲染）。 */
-function stripThinkingTags(text: string): string {
-	return text.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "").trim();
-}
+import { stripAnsi, stripThinkingTags } from "@/components/session/TimelineFormat";
 
 function extractText(node: ReactNode): string {
 	if (typeof node === "string" || typeof node === "number") return String(node);

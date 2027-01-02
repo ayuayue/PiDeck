@@ -192,10 +192,10 @@ export type OutlineRailItem = { id: string; role: string; title: string; time: s
  *
  * 判据：tests/outlineTurnCountParity.test.mjs。
  */
-export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directoryEntryIds: readonly (string | { entryId: string; persistedTimestamp?: number })[]): number {
+export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directoryEntryIds: readonly (string | { entryId: string; persistedTimestamp?: number; title?: string })[]): number {
 	return mergeOutlineRailItems(
 		loaded,
-		directoryEntryIds.map((entryId) => ({ ...(typeof entryId === "string" ? { entryId } : entryId), title: "", time: "" })),
+		directoryEntryIds.map((entryId) => ({ title: "", time: "", ...(typeof entryId === "string" ? { entryId } : entryId) })),
 	).length;
 }
 /**
@@ -208,34 +208,50 @@ export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory
 function railKeyOf(item: { entryId?: string; id: string }): string {
 	return item.entryId ? "e:" + item.entryId : "m:" + item.id;
 }
-export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], directory: readonly { entryId: string; persistedTimestamp?: number; title: string; time?: string }[]): OutlineRailItem[] {
-	const loadedUsers = loaded.filter((item) => item.role === "user");
-	if (directory.length === 0) {
-		// 早退分支同样要去重：目录还没拉到（加载首帧、或索引未建）时走的就是这条路，
-		// 而「末尾多一条」正是在这种时刻出现的 —— 早退绕过去重等于判据只在有目录时成立。
-		const seen = new Set<string>();
-		const unique: OutlineRailItem[] = [];
-		for (const item of loadedUsers) {
-			const key = railKeyOf(item);
-			if (seen.has(key)) continue;
-			seen.add(key);
-			unique.push(item);
-		}
-		return unique;
+export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], directory: readonly { entryId: string; liveMessageId?: string; persistedTimestamp?: number; title: string; time?: string }[]): OutlineRailItem[] {
+	// Deduplicate within each identity namespace before inferring aliases.
+	const users = new Map<string, OutlineRailItem>();
+	for (const item of loaded) if (item.role === "user" && !users.has(railKeyOf(item))) users.set(railKeyOf(item), item);
+	const loadedUsers = Array.from(users.values());
+	if (!directory.length) return loadedUsers;
+	const claimed = new Map(loadedUsers.filter((item) => item.entryId).map((item) => [item.entryId, item]));
+	// A directory response may predate an event binding. Never let an
+	// old receipt compete with that event for the same stored entry.
+	const eventTimes = new Set(loadedUsers.filter((item) => !item.entryId && item.persistedTimestamp !== undefined).map((item) => item.persistedTimestamp));
+	const aliases = new Map(directory.filter((row) => row.liveMessageId && !eventTimes.has(row.persistedTimestamp)).map((row) => [row.liveMessageId, row.entryId]));
+	const disk = new Map<string, (typeof directory)[number]>();
+	for (const row of directory) if (!disk.has(row.entryId)) disk.set(row.entryId, row);
+	const byTime = new Map<number, (typeof directory)[number] | null>();
+	for (const row of disk.values()) {
+		const time = row.persistedTimestamp;
+		if (time !== undefined) byTime.set(time, byTime.has(time) ? null : row);
 	}
-	// Only bind a unique file timestamp from the actual message_start event, never a UI clock/title.
-	const byTime = new Map<number, string | null>();
-	for (const { entryId, persistedTimestamp: time } of directory) {
-		if (time !== undefined) byTime.set(time, byTime.has(time) ? null : entryId);
-	}
-	const claimed = new Set(loadedUsers.map((item) => item.entryId));
-	for (const item of loadedUsers) {
-		if (item.entryId || item.persistedTimestamp === undefined) continue;
-		const entryId = byTime.get(item.persistedTimestamp);
-		if (entryId && !claimed.has(entryId)) {
-			claimed.add(entryId);
-			loadedUsers[loadedUsers.indexOf(item)] = { ...item, entryId };
+	const candidates = new Map<number, number[]>();
+	loadedUsers.forEach((item, index) => {
+		const time = item.persistedTimestamp;
+		if (item.entryId) return;
+		if (time === undefined) {
+			const entryId = aliases.get(item.id);
+			if (entryId) loadedUsers[index] = { ...item, entryId };
+			return;
 		}
+		const group = candidates.get(time) ?? [];
+		group.push(index);
+		candidates.set(time, group);
+	});
+	for (const [time, group] of candidates) {
+		const row = byTime.get(time);
+		if (!row) continue;
+		// A history page and its live copy can both be resident. An exact,
+		// unique event time and matching full text identify the overlap.
+		const stored = claimed.get(row.entryId);
+		if (stored && (group.length !== 1 || stored.searchText === undefined || stored.searchText !== loadedUsers[group[0]].searchText)) continue;
+		// A real persisted time is mandatory. Titles can only narrow a tie,
+		// never link two identical sends or identify an entry on their own.
+		const matches = group.length === 1 ? group : group.filter((i) => row.title && loadedUsers[i].title === row.title);
+		if (matches.length !== 1) continue;
+		const index = matches[0];
+		loadedUsers[index] = { ...loadedUsers[index], entryId: row.entryId };
 	}
 	const loadedByEntryId = new Map<string, OutlineRailItem>();
 	for (const item of loadedUsers) {

@@ -402,7 +402,8 @@ test.describe("远端会话功能级验收（真机 · Phase 4 P4.2）", () => {
 				// 输入即「发送意图」：ComposerArea 首键就 activateRuntime（远端 runtime 在这里起来）。
 				await expect(window.locator('.composer[data-session-id="' + sessionId + '"]')).toContainText(PROMPT);
 				await window.keyboard.press("Enter");
-				const timeline = window.locator(".message-timeline");
+				const timeline = window.locator("[data-flat-timeline-viewport]:visible");
+				await expect(timeline, "远端会话必须使用唯一共享视口").toHaveCount(1, { timeout: timeouts.helperMs });
 				await expect(timeline.locator(".user-turn-text").filter({ hasText: PROMPT }), "用户消息必须进时间线").toBeVisible({ timeout: timeouts.helperMs });
 				const assistant = timeline.locator(".assistant-text");
 				await expect(assistant.first(), "远端 pi 必须回出 assistant 卡片").toBeVisible({ timeout: timeouts.helperMs });
@@ -449,7 +450,8 @@ test.describe("远端会话功能级验收（真机 · Phase 4 P4.2）", () => {
 				await expect(rows, "远端项目下必须恰好一条会话行").toHaveCount(1, { timeout: timeouts.helperMs });
 				await rows.first().click();
 				await expect(window.locator('[role="tab"][data-session-id="' + sessionId + '"]'), "点开会话必须重新登记 Tab").toHaveCount(1, { timeout: timeouts.helperMs });
-				const timeline = window.locator(".message-timeline");
+				const timeline = window.locator("[data-flat-timeline-viewport]:visible");
+				await expect(timeline, "远端会话必须使用唯一共享视口").toHaveCount(1, { timeout: timeouts.helperMs });
 				await expect(timeline.locator(".user-turn-text").filter({ hasText: PROMPT }), "重开后必须还能看到刚才的 prompt").toBeVisible({ timeout: timeouts.helperMs });
 				const reply = timeline.locator(".assistant-text");
 				await expect(reply.first(), "重开后必须还能看到刚才的回复卡片").toBeVisible({ timeout: timeouts.helperMs });

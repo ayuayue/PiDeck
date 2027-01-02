@@ -1,38 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import ts from "typescript";
-import vm from "node:vm";
-
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // findTurnPageStart：轮次分页起点（2026-08 激活分页）。
 // 核心契约：页边界永远对齐完整轮次（user 消息为轮次起点），
 // 字节预算只从旧侧整轮丢弃，最新一轮永不拆分。
 
-function loadFindTurnPageStart() {
-	const source = readFileSync("src/main/pi/sessionReader/sessionTurnWindow.ts", "utf8");
-	const output = ts.transpileModule(source, {
-		compilerOptions: {
-			module: ts.ModuleKind.CommonJS,
-			target: ts.ScriptTarget.ES2022,
-			esModuleInterop: true,
-		},
-		fileName: "sessionTurnWindow.ts",
-	}).outputText;
-	const module = { exports: {} };
-	vm.runInNewContext(
-		output,
-		{
-			module,
-			exports: module.exports,
-			require: () => ({}),
-		},
-		{ filename: "sessionTurnWindow.ts" },
-	);
-	return module.exports.findTurnPageStart;
-}
-
-const findTurnPageStart = loadFindTurnPageStart();
-
+const { findTurnPageStart, boundTurnWindowStart } = loadTsCommonJs("src/main/pi/sessionReader/sessionTurnWindow.ts");
 // 构造测试数据：role 序列 + 每条 100 字节
 function entries(roles, byteLength = 100) {
 	return roles.map((role) => ({ role, byteLength }));

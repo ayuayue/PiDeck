@@ -1,5 +1,6 @@
 /**
  * ACP 回合结算的纯判定/结果 shaping（sendPrompt 内最难懂的语义收口到这里）：
+ * - settleAcpTurn 与 closeThinking：结束投影里的思考、正文和被中断的工具。
  * - resolvePromptDispatch：派发前 4 类前置拒绝（连接死/宿主指令/图片能力/回合中）。
  * - hasTurnOutput：本回合是否有可见产出（assistant/tool 条目），空回合守卫与
  *   失败路径 delivery 判定共用同一口径。
@@ -7,6 +8,9 @@
  * - escalatedStopRejection：升级强杀后的结果（delivery=unknown，不回填草稿防重发）。
  * 纯函数、可直接单测；副作用（回滚/flush/logger）留在 manager。
  */
+import type { AcpStopReason } from "./acpProtocol";
+import type { AcpProjectionState } from "./AcpEventProjector";
+
 import type { ChatMessage, SendPromptInput, SendPromptResult } from "../../shared/types/session";
 import type { AcpAgentRuntime, AcpAbortEscalationReason } from "./acpAgentRuntime";
 import type { AcpSessionConnection } from "./AcpConnection";
@@ -146,4 +150,46 @@ export function escalatedStopRejection(reason: AcpAbortEscalationReason, message
 		i18nParams: { tool: toolName },
 		debugDetails: `escalated=${reason}: ${message}`,
 	};
+}
+
+/**
+ * 思考段终点（本地计时）：ACP wire 每帧都不带时间戳（`_meta` 是各厂商开放命名空间，没有
+ * 可依赖的字段），所以思考区间只能在 chunk 到达时本地测量——起点 = 首帧 thought 到达时刻，
+ * 终点 = 思考之后第一个非思考事件（正文 / 工具卡 / 切段 / 回合结算，含 abort）到达的时刻。
+ *
+ * 不补这一步，渲染层只能回落到 `message.timestamp`（buildTurnDisplay / groupMessages 的兜底）：
+ * 它与 ACP 写入的 `thinkingStartedAt` 同值，两端相减恒为 0，用户看到「思考了 0ms」。
+ * pi（timestamp + durationMs）与 DSH（事件时间）两条链路各自都写好了区间，只有 ACP 缺这一段。
+ */
+export function closeThinking(message: ChatMessage, now: number): ChatMessage {
+	if (message.thinkingStartedAt === undefined || message.thinkingEndedAt !== undefined) return message;
+	return { ...message, thinkingEndedAt: Math.max(message.thinkingStartedAt, now) };
+}
+
+/** session/prompt 结算(stopReason 回填 + 活动流式消息收口 + 思考区间收尾)。
+ *
+ * 思考区间收尾与切段/工具卡同一判据（closeThinking）：回合结束时思考必然已经停了，
+ * abort 打断思考的场景同样按结算时刻封口——不然渲染层只能取 message.timestamp 兜底得 0ms。 */
+export function settleAcpTurn(state: AcpProjectionState, stopReason: AcpStopReason | "aborted" | "error", now: number = Date.now()): AcpProjectionState {
+	const active = state.activeAssistantIndex !== undefined ? state.messages[state.activeAssistantIndex] : undefined;
+
+	const reason = stopReason === "end_turn" || stopReason === "refusal" ? "stop" : stopReason === "max_tokens" || stopReason === "max_turn_requests" ? "length" : stopReason === "cancelled" || stopReason === "aborted" ? "aborted" : "error";
+	let messages = state.messages;
+	if (active && state.activeAssistantIndex !== undefined) {
+		messages = [...state.messages];
+		messages[state.activeAssistantIndex] = { ...closeThinking(active, now), stopReason: reason };
+	}
+	// A failed/cancelled prompt can end without any assistant text or tool result.
+	// Preserve partial payloads and distinguish interruption from a reported tool failure.
+	if (reason === "aborted" || reason === "error") {
+		for (let i = messages.length - 1; i >= 0; i--) {
+			const row = messages[i];
+			if (row.role === "user") break;
+			if (row.role !== "tool" || row.meta?.status !== "running") continue;
+			if (messages === state.messages) messages = [...state.messages];
+			const meta = { ...row.meta, status: "error", isError: true, turnStopReason: reason, detailText: undefined };
+			messages[i] = { ...row, meta };
+		}
+	}
+	return { ...state, messages, activeAssistantIndex: undefined };
 }

@@ -594,6 +594,27 @@ test("create attach 历史投影过滤注入上下文（source.kind=agent-instru
 	assert.equal(messages[1].role, "assistant");
 });
 
+test("DSH sequential tool page and process index share projected identities", async () => {
+	const { host, sessions, historyBySession } = makeFakeHost();
+	const id = "session-indexed";
+	sessions.set(id, { sessionId: id, cwd: PROJECT.path, running: false, blank: false });
+	historyBySession.set(id, [
+		event("turn/start", 1),
+		event("user/message", 2, { content: [{ type: "text", text: "question" }], source: { kind: "user", rpcId: "rpc-2" } }),
+		event("tool/call", 4, { toolName: "read", callId: "call-1", arguments: "{}" }),
+		event("tool/result", 5, { message: { source: { callId: "call-1" }, content: [{ type: "text", text: "ok" }] } }),
+		event("assistant/message", 7, { message: { content: [{ type: "text", text: "done" }] } }),
+	]);
+	const manager = new DshAgentManager(host, () => PROJECT);
+	const page = await manager.readHistoryPage(id, undefined, { turnCount: 1 });
+	const tool = page.messages.find((message) => message.role === "tool");
+	assert.ok(tool);
+	assert.equal(page.messages.at(-1).meta.historyReplyId, tool.id);
+	const index = await manager.readTimelineProcessIndex(id);
+	const [head] = index.groupsForReply(tool.id);
+	assert.equal(index.children(head, 0, 1).value.slots[0].entryId, tool.id);
+});
+
 test("readHistoryPage 显式消息窗口（maxMessages）保持 disk 分页协议（seq 游标、hasMore 边界）", async () => {
 	const { host, sessions, historyBySession, calls } = makeFakeHost();
 	sessions.set("session-hist-1", { sessionId: "session-hist-1", cwd: PROJECT.path, running: false, blank: false });
@@ -2340,3 +2361,73 @@ test("attach 的 journal 回放不触发 onAgentSettled；实时回合照常触�
 	assert.equal(settled.length, 1, "实时回合仍要触发完成信号");
 	assert.equal(settled[0].agentId, tab.id);
 });
+
+test("a truncated DSH export never becomes a cached addressable snapshot", async () => {
+	const { host } = makeFakeHost();
+	host.readSessionCursor = async () => 12;
+	const manager = new DshAgentManager(host, () => PROJECT);
+	let reads = 0;
+	manager.readSessionExportMessages = async () => ({
+		messages: [
+			{ id: "q", role: "user", text: "ask" },
+			{ id: "tool", role: "tool", text: "result", meta: { toolName: "read" } },
+			{ id: "a", role: "assistant", text: "answer", stopReason: "stop" },
+		],
+		truncated: ++reads === 1,
+	});
+	await assert.rejects(manager.readTimelineProcessIndex("scope"), /DSH_TIMELINE_ADDRESS_WINDOW_LIMIT/);
+	const recovered = await manager.readTimelineProcessIndex("scope");
+	assert.equal(recovered.groupsForReply("tool")[0].childCount, 1);
+	assert.equal(reads, 2);
+	await manager.readTimelineProcessIndex("scope");
+	assert.equal(reads, 2);
+});
+
+for (const interrupted of [true, false])
+	test("DSH host restart with unavailable history keeps each reply and echo separate, interrupted=" + interrupted, async () => {
+		const { host, client, muxCalls } = makeFakeHost();
+		let ready;
+		host.onHostReady = (fn) => {
+			ready = fn;
+			return () => {};
+		};
+		const manager = new DshAgentManager(host, () => PROJECT);
+		const tab = await manager.create({ projectId: "project-1", backend: "dsh" });
+		await flush();
+		const push = (...es) => client.pushFrames(...es.map((e) => sessionEventFrame("session-fake-1", e)));
+		const live = (text) => ({ type: "assistant/live-chunk", time: Date.now(), data: { liveId: "dsh:live:session-fake-1:1", chunk: { type: "text-delta", text } } });
+		const finish = (seq, text) => event("assistant/message", seq, { message: { role: "assistant", content: [{ type: "text", text }] } });
+		push(event("turn/start", 1), live("old"));
+		if (!interrupted) push(finish(2, "old"), event("turn/end", 3));
+		await flush();
+		const original = manager.getMessages(tab.id)[0];
+		if (!interrupted) assert.equal(original.text, "old");
+		client.sessions.history = async () => {
+			throw Error("unavailable");
+		};
+		host.triggerExit();
+		host.restartHost();
+		ready();
+		for (let i = 0; i < 100 && muxCalls.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+		assert.ok(muxCalls.length >= 2);
+		push(event("turn/start", 4), live("n"));
+		await flush();
+		const anchorMessageId = manager.getMessages(tab.id).at(-1).id;
+		push(live("ew"), finish(5, "new"), event("turn/end", 6));
+		await flush();
+		const rows = manager.getMessages(tab.id);
+
+		assert.deepEqual(
+			Array.from(rows, (m) => m.text),
+			["old", "new"],
+		);
+		assert.notEqual(rows[0].id, rows[1].id);
+		assert.equal(rows[0].id, original.id);
+		assert.equal(rows[1].id, anchorMessageId);
+		const { injectAskEchoMessage } = loadTsCommonJs("src/renderer/src/utils/askUi.ts");
+		const echoed = injectAskEchoMessage(rows, { agentId: tab.id, anchorMessageId, answeredAt: 9, echo: { requestId: "r", cancelled: false, items: [{ question: "Q", answer: "A", answered: true }] } });
+		assert.deepEqual(
+			Array.from(echoed, (m) => m.id),
+			[original.id, anchorMessageId, "dsh-ask-echo:r"],
+		);
+	});

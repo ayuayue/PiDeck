@@ -229,6 +229,12 @@ test("SessionHistoryReader updates metadata when incremental history append chan
 		assert.equal(after.model?.provider, "anthropic");
 		assert.equal(after.model?.modelId, "claude-sonnet-4");
 		assert.equal(after.thinkingLevel, "max");
+		assert.ok(first.appendOrigin);
+		assert.equal(after.appendOrigin, first.appendOrigin);
+		assert.notEqual(after.indexVersion, first.indexVersion);
+		await appendFile(sessionPath, JSON.stringify({ id: "edit", type: "context_edit", parentId: "e4", targetId: "e1", replacement: null }) + "\n");
+		const edited = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, 10);
+		assert.notEqual(edited.appendOrigin, after.appendOrigin);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
@@ -1097,6 +1103,9 @@ test("context_edit：被移出的消息不出现，被改写的显示新正文",
 		const page = await reader.readSessionDisplayTurnPage(sessionPath, "viewer", undefined, 100);
 		// a1 被移出 → 不出现；u2 被改写 → 显示改写后的正文
 		assert.equal(JSON.stringify(joined(page.messages)), JSON.stringify(["q1:u1", "rewritten q2:u2", "a2:a2"]));
+		const window = await reader.readLoadWindow(sessionPath, "viewer", 9, 100);
+		assert.deepEqual(joined(window.messages), joined(page.messages));
+		assert.equal(window.total, 4);
 		const replacedMessage = page.messages.find((message) => message.meta?.entryId === "u2");
 		assert.equal(replacedMessage.meta?.contextEdit, undefined, "编辑后不再带任何标记");
 		assert.equal(replacedMessage.meta?.contextEditOriginalText, undefined, "元数据随标记一并下线（原文在文件里，不在载荷里再存一份）");
@@ -1172,3 +1181,190 @@ test("无 context_edit 时消息原样展示", async () => {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("force scans cannot join a weaker sidecar read, and matching scans still share", async () => {
+	const { SessionIndexBuilds } = loadTsCommonJs("src/main/pi/sessionReader/sessionIndexBuild.ts");
+	const pool = new SessionIndexBuilds(),
+		v = { dev: 1, ino: 2, mtimeMs: 3, ctimeMs: 4, size: 5 };
+	const slow = Promise.withResolvers();
+	const side = pool.read("file", v, () => slow.promise, false);
+	const strong = pool.read("file", v, async () => ({ source: "rebuild" }), true);
+	assert.notEqual(strong, side);
+	assert.equal(
+		pool.read("file", v, async () => assert.fail(), true),
+		strong,
+	);
+	slow.resolve({ source: "sidecar" });
+	assert.equal((await strong).source, "rebuild");
+	assert.equal((await side).source, "sidecar");
+});
+
+function historyLine(n, parent = "e" + (n - 1), text = "value" + n) {
+	return JSON.stringify({ type: "message", id: "e" + n, parentId: parent, message: { role: n % 2 ? "user" : "assistant", content: [{ type: "text", text }] } }) + "\n";
+}
+for (const method of ["readLoadWindow", "readSessionDisplayTurnPage"])
+	test(method + " accepts a concurrent linear append without reading a later snapshot", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "append-page-"));
+		try {
+			const file = join(dir, "history.jsonl");
+			await writeFile(file, historyLine(1, null) + historyLine(2));
+			const reader = createReader((p) => p);
+			const read = reader.readIndexedSessionMessages.bind(reader);
+			let reads = 0;
+			reader.readIndexedSessionMessages = async (...args) => {
+				const messages = await read(...args);
+				await appendFile(file, historyLine(3 + reads++));
+				return messages;
+			};
+			const result = method === "readLoadWindow" ? await reader.readLoadWindow(file, "v", 1) : await reader.readSessionDisplayTurnPage(file, "v", undefined, 1);
+			assert.equal(result.total, 2);
+			assert.equal(result.messages.at(-1).text, "value2");
+			assert.equal(reads, 1);
+			assert.equal(await reader.resolveEntryPosition(file, "e3"), 2);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+test("verified reads reject a new branch, changed bytes and file replacement", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "changed-page-"));
+	const file = join(dir, "history.jsonl"),
+		original = historyLine(1, null) + historyLine(2);
+	const { rename } = await import("node:fs/promises");
+	try {
+		for (const mutate of [
+			() => appendFile(file, historyLine(3, "e1")),
+			() => writeFile(file, original.replace("value2", "edited") + historyLine(3)),
+			() => writeFile(file, original.replace("value2", "edited")),
+			async () => {
+				await rename(file, file + ".old");
+				await writeFile(file, original + historyLine(3));
+			},
+		]) {
+			await writeFile(file, original);
+			const reader = createReader((p) => p);
+			const index = await reader.getSessionDisplayIndex(file);
+			const read = reader.readIndexedSessionMessages.bind(reader);
+			reader.readIndexedSessionMessages = async (...args) => {
+				const messages = await read(...args);
+				await mutate();
+				return messages;
+			};
+			await assert.rejects(reader.readVerifiedPage(index, index.activeMessageEntries), /history-changed/);
+		}
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+for (const change of ["append", "root", "orphan", "reparent"]) {
+	test(`history pages agree with a cold read after ${change} during paging`, async () => {
+		const dir = await mkdtemp(join(tmpdir(), "history-parent-"));
+		try {
+			const path = join(dir, "session.jsonl");
+			const line = (id, parentId) => JSON.stringify({ id, parentId, type: "message", message: { role: "user", content: [{ type: "text", text: id }] } }) + "\n";
+			const prefix = Array.from({ length: 12 }, (_, i) => line("e" + (i + 1), i ? "e" + i : null)).join("");
+			await writeFile(path, prefix);
+			const reader = createReader((p) => p);
+			const read = reader.readIndexedSessionMessages.bind(reader);
+			reader.readIndexedSessionMessages = async (...args) => {
+				const result = await read(...args);
+				reader.readIndexedSessionMessages = read;
+				if (change === "reparent") await writeFile(path, prefix.replace('"parentId":"e5"', '"parentId":"e1"'));
+				await appendFile(path, line("e13", change === "root" ? null : change === "orphan" ? "missing" : "e12") + line("e14", "e13"));
+				return result;
+			};
+			const page = async (r) => Array.from((await r.readSessionDisplayTurnPage(path, "view", 4, 4)).messages, (m) => m.id);
+			const during = await page(reader);
+			const cold = await page(createReader((p) => p));
+			assert.deepEqual(cold, change === "append" ? ["e1", "e2", "e3", "e4"] : change === "reparent" ? ["e1", "e6", "e7", "e8"] : ["e13", "e14"]);
+			assert.deepEqual(during, cold);
+			assert.deepEqual(await page(reader), cold);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+}
+
+test("older page prefetch preserves viewer identity and renderer boundaries", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "prefetch-viewer-"));
+	try {
+		const file = join(dir, "history.jsonl");
+		await writeFile(file, Array.from({ length: 12 }, (_, i) => JSON.stringify({ type: "message", id: "m" + i, parentId: i ? "m" + (i - 1) : null, message: { role: i % 2 ? "assistant" : "user", content: "q" + i } }) + "\n").join(""));
+		const r = createReader((x) => x);
+		const convert = r.deps.convertMessages;
+		const jobs = [];
+		const core = r.paging.readTurnPageCore.bind(r.paging);
+		r.paging.readTurnPageCore = (...args) => {
+			const job = core(...args);
+			jobs.push(job);
+			return job;
+		};
+		let reads = 0;
+		r.deps.convertMessages = (agent, ...args) => {
+			reads++;
+			return convert(agent, ...args).map((m) => ({ ...m, agentId: agent }));
+		};
+		const page = (viewer, before, entryRendererTypes) => r.readSessionDisplayTurnPage(file, viewer, before, 1, undefined, { entryRendererTypes });
+		const first = await page("a", undefined, ["x,y"]);
+		const older = first.nextBefore;
+		assert.ok(older > 0);
+		// Wait for the background result before checking whether it is reused.
+		await Promise.allSettled(jobs);
+		assert.equal(r.paging.prefetchCache.size, 1);
+		const beforeHit = reads;
+		const cached = await page("a", older, ["x,y"]);
+		assert.equal(reads, beforeHit);
+		assert.equal(cached.messages[0].agentId, "a");
+		const other = await page("b", older, ["x,y"]);
+		assert.equal(other.messages[0].agentId, "b");
+		await Promise.allSettled(jobs);
+		const beforeSplit = reads;
+		await page("a", older, ["x", "y"]);
+		assert.ok(reads > beforeSplit);
+		await Promise.allSettled(jobs);
+	} finally {
+		await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+	}
+});
+
+for (const timing of ["foreground", "prefetch"]) {
+	test(`discard obsolete older prefetch without rescanning after growth during ${timing}`, async () => {
+		const dir = await mkdtemp(join(tmpdir(), "obsolete-prefetch-"));
+		try {
+			const file = join(dir, "history.jsonl");
+			const line = (i) => JSON.stringify({ type: "message", id: "m" + i, parentId: i ? "m" + (i - 1) : null, message: { role: i % 2 ? "assistant" : "user", content: "q" + i } }) + "\n";
+			await writeFile(file, Array.from({ length: 16 }, (_, i) => line(i)).join(""));
+			const reader = createReader((x) => x);
+			const fetch = reader.readIndexedSessionMessages.bind(reader);
+			const build = reader.buildOwnIndex.bind(reader);
+			const core = reader.paging.readTurnPageCore.bind(reader.paging);
+			let reads = 0,
+				scans = 0;
+			const jobs = [];
+			reader.buildOwnIndex = (...args) => {
+				if (args[3]) scans++;
+				return build(...args);
+			};
+			reader.readIndexedSessionMessages = async (...args) => {
+				const result = await fetch(...args);
+				if (++reads === (timing === "foreground" ? 1 : 2)) await appendFile(file, line(16));
+				return result;
+			};
+			reader.paging.readTurnPageCore = (...args) => {
+				const job = core(...args);
+				jobs.push(job);
+				return job;
+			};
+			const page = await reader.readSessionDisplayTurnPage(file, "v", undefined, 1);
+			await Promise.allSettled(jobs);
+			assert.equal(page.messages.at(-1).id, "m15");
+			assert.equal(reads, timing === "foreground" ? 1 : 2);
+			assert.equal(scans, 0);
+			assert.equal(reader.paging.prefetchCache.size, 0);
+			assert.equal((await reader.readSessionDisplayTurnPage(file, "v", undefined, 1)).messages.at(-1).id, "m16");
+			await Promise.allSettled(jobs);
+		} finally {
+			await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+		}
+	});
+}
